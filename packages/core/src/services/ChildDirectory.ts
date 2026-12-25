@@ -67,6 +67,14 @@ interface StandingPlan {
 /** The plans one plan's tasks lead to, by session. */
 type LedPlans = ReadonlyMap<string, Pick<StandingPlan, 'task' | 'tasks'>>;
 
+/** How many plans hang below each, by session. */
+function plansBelow(plans: readonly StandingPlan[]): Map<string, number> {
+  const above = new Map(plans.map(({ entry }) => [entry.sessionId, entry.parent]));
+  const hanging = new Map<string, number>();
+  for (const { entry } of plans) for (let up = above.get(entry.sessionId); up !== undefined; up = above.get(up)) hanging.set(up, (hanging.get(up) ?? 0) + 1);
+  return hanging;
+}
+
 /** One child plan, once the directory has found it in this tree. */
 export interface ChildPlanHandle {
   entry(): ChildPlanEntry;
@@ -170,8 +178,7 @@ export class ChildDirectory {
       return false;
     };
     const below = plans.filter(({ entry }) => inside(entry.sessionId, top)).sort((a, b) => a.entry.depth - b.entry.depth);
-    const hanging = new Map<string, number>();
-    for (const { entry } of plans) for (let up = above.get(entry.sessionId); up !== undefined; up = above.get(up)) hanging.set(up, (hanging.get(up) ?? 0) + 1);
+    const hanging = plansBelow(plans);
     const row = (plan: StandingPlan): TreePlanRow => this.planRow(tree, plan, hanging.get(plan.entry.sessionId) ?? 0, reader, whole);
     const page = below.slice(from - 1, from - 1 + TREE_LIMITS.plans);
     const next = from + page.length;
@@ -290,6 +297,13 @@ export class ChildDirectory {
     };
   }
 
+  /** One plan's row as the root's own view has it. */
+  private rowOf(tree: TreeLedger, sessionId: string): TreePlanRow | undefined {
+    const plans = this.standing(tree);
+    const plan = plans.find(({ entry }) => entry.sessionId === sessionId);
+    return plan && this.planRow(tree, plan, plansBelow(plans).get(sessionId) ?? 0, this.host.rootSessionId(), false);
+  }
+
   /** Its own question first, since only the plan above can end that wait. */
   private waitOf({ sessionId, parent, refused }: ChildPlanEntry, taskId: string): string | undefined {
     const asked = parent === this.host.rootSessionId() ? this.host.root().question(taskId) : this.seats.get(parent)?.question(taskId);
@@ -310,7 +324,10 @@ export class ChildDirectory {
     const entry = () => this.entries(tree).find((child) => child.sessionId === sessionId)!;
     return {
       entry,
-      view: () => this.view(sessionId, entry()),
+      view: () => {
+        const row = this.rowOf(tree, sessionId);
+        return { ...this.view(sessionId, entry()), ...(row ? { row } : {}) };
+      },
       watch: (listener) => this.watch(sessionId, listener),
       message: (text) => this.seats.get(sessionId)?.hear(text) ?? this.ended(entry()),
       control: async (taskId, control) => (await this.seats.get(sessionId)?.control(taskId, control)) ?? this.ended(entry()),

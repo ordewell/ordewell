@@ -67,6 +67,18 @@ describe('child view host', () => {
     expect(message).not.toHaveBeenCalled();
     host.dispose();
   });
+  it('stops a task of the plan that holds it, open or not, and refuses in the tree\'s words', async () => {
+    const control = vi.fn(async () => ({ ok: true as const, message: 'Stopped #2 "Write the CSV".' }));
+    const { host, directory } = selected({ control });
+    expect(await host.plans()).toHaveLength(1);
+    expect(await host.stop('child', 'nested')).toBe('Stopped #2 "Write the CSV".');
+    expect(control).toHaveBeenCalledWith('nested', { kind: 'stop' });
+    control.mockResolvedValue({ ok: false, code: 'view_only', message: 'Continue its task.' } as never);
+    await expect(host.stop('child', 'nested')).rejects.toThrow('This child plan has ended, so it only reads.');
+    directory.find.mockResolvedValue(null);
+    await expect(host.stop('child', 'nested')).rejects.toThrow(NOT_OPEN);
+    host.dispose();
+  });
   it('closes a child that leaves the tree, rather than draw a plan nothing can reach', async () => {
     let changed = () => {};
     const { host, post, directory } = selected({});

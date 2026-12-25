@@ -4,6 +4,7 @@ import type { AiProvider, ChildPlanEntry, ChildPlanView, ApprovalDecision, Appro
 import type { Key } from '../keys';
 import type { ComposerFile } from '../attachFiles';
 import type {
+  StopBelow,
   LandedTaskView, ModelView, ModeView, PickedPlanner, RewindTargetView, RunnerView, SessionView,
   SharedPrompt, TuiState,
 } from '../state';
@@ -165,6 +166,8 @@ export type Effect =
   | { type: 'messageChildTask'; rootId: string; childId: string; taskId: string; text: string }
   /** `question` is the whole of what the task waits on, as the daemon compares it. */
   | { type: 'answerChildCheckpoint'; rootId: string; childId: string; taskId: string; answer: 'approve' | 'reject'; question: string; reason?: string }
+  /** Stops one task from below the root: on the root's own command where the root holds it, on the child's route further down. */
+  | ({ type: 'stopTaskBelow' } & StopBelow)
   /** A run's end stood with every task passed: show the first-run feedback notice if this machine still owes it (ADR-0075). */
   | { type: 'firstRunFeedback'; summary: ExecutionSummary }
   /** A run's work was merged: say the hint to `ordewell report` if this workspace has not heard it. */

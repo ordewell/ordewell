@@ -13,6 +13,7 @@ export interface CardActions {
   open(id: string): void;
   openChat(id: string): void;
   toggleFold(id: string): void;
+  openSubplanner(id: string): void;
   togglePeek(id: string): void;
   hover(id: string | null): void;
   move(id: string, key: NavKey): void;
@@ -31,6 +32,8 @@ export interface TaskCardProps {
   /** A selected card's edges are highlighted, so a card one of them reaches says so too. */
   related: boolean;
   peek: Peek | null;
+  /** Its task has a child plan to open. */
+  subplanner?: boolean;
 }
 
 const TRAIT_ICONS: Record<BadgeKind, IconComponent> = {
@@ -64,7 +67,7 @@ function CardElapsed({ elapsed }: { elapsed: ElapsedView }): JSX.Element {
  * what kind of task it is and where it stands. Compact keeps the first two,
  * and the face's accessible description carries what the third would say.
  */
-function TaskCardView({ node, density, selected, tabbable, related, peek }: TaskCardProps): JSX.Element {
+function TaskCardView({ node, density, selected, tabbable, related, peek, subplanner = false }: TaskCardProps): JSX.Element {
   const actions = useContext(CardActionsContext)!;
   const tab = tabbable ? 0 : -1;
   const failure = node.row.failure;
@@ -149,16 +152,24 @@ function TaskCardView({ node, density, selected, tabbable, related, peek }: Task
         />
       )}
       {node.fold && (
-        <button
-          type="button"
-          className="graph-card-fold"
-          tabIndex={tab}
-          aria-expanded={node.expanded}
-          onClick={() => actions.toggleFold(node.id)}
-        >
-          {node.expanded ? <ChevronDown size={12} aria-hidden /> : <ChevronRight size={12} aria-hidden />}
-          <span>{node.fold.summary}</span>
-        </button>
+        <div className="graph-card-foot-row">
+          <button
+            type="button"
+            className="graph-card-fold"
+            tabIndex={tab}
+            aria-expanded={node.expanded}
+            onClick={() => actions.toggleFold(node.id)}
+          >
+            {node.expanded ? <ChevronDown size={12} aria-hidden /> : <ChevronRight size={12} aria-hidden />}
+            <span>{node.fold.summary}</span>
+          </button>
+          {subplanner && (
+            <button type="button" className="graph-card-subplanner" tabIndex={tab} aria-label={`Open subplanner: #${node.orderLabel} ${node.title}`} title="Open subplanner"
+              onClick={() => actions.openSubplanner(node.id)}>
+              Open
+            </button>
+          )}
+        </div>
       )}
       {node.fold && node.expanded && (
         <ul className="graph-card-subtasks" aria-label={`Inside #${node.orderLabel}`}>
@@ -188,5 +199,5 @@ function TaskCardView({ node, density, selected, tabbable, related, peek }: Task
  */
 export const TaskCard = memo(TaskCardView, (a, b) =>
   a.node.viewKey === b.node.viewKey && a.density === b.density && a.selected === b.selected && a.tabbable === b.tabbable
-  && a.related === b.related && !!a.peek === !!b.peek && a.peek?.heading === b.peek?.heading
+  && a.related === b.related && a.subplanner === b.subplanner && !!a.peek === !!b.peek && a.peek?.heading === b.peek?.heading
   && a.peek?.lines.join('\n') === b.peek?.lines.join('\n'));

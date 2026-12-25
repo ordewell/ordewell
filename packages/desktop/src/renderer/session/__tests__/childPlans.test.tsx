@@ -19,7 +19,7 @@ afterEach(() => {
   hosts = [];
 });
 
-const delegated = (id: string, title: string, status: TaskStatus): SurfaceTask => surfaceTask({ id, order: 1, title, type: 'delegated', goal: `Goal of ${title}`, status });
+const delegated = (id: string, title: string, status: TaskStatus): SurfaceTask => surfaceTask({ id, order: 1, title, type: 'delegated', goal: `Goal of ${title}`, status, attempted: true });
 const entry = (over: Partial<ChildPlanEntry> & { sessionId: string }): ChildPlanEntry => ({ parent: 's1', node: '0/1', taskId: 'd', title: 'Reports', depth: 1, state: 'working', ...over });
 
 const CHILD = entry({ sessionId: 'child' });
@@ -52,7 +52,7 @@ async function openWindow({ children = [CHILD, NESTED], status = 'in_progress', 
   });
   const host = new DaemonHost('/work/acme');
   hosts.push(host);
-  const navigator = { openTask: vi.fn(), openFile: vi.fn(), showPlan: vi.fn(), showPlanner: vi.fn() };
+  const navigator = { openTask: vi.fn(), openChildTask: vi.fn(), openFile: vi.fn(), showPlan: vi.fn(), showPlanner: vi.fn() };
   host.setNavigator(navigator);
   render(<>
     <section data-testid="planner"><ChatSurface host={host} layout="conversation" /></section>
@@ -74,6 +74,13 @@ async function openWindow({ children = [CHILD, NESTED], status = 'in_progress', 
 }
 
 describe('Open subplanner in the plan panel', () => {
+  it('opens the log of a child plan\'s task in a tab', async () => {
+    const { navigator, planner, openSubplanner } = await openWindow({ status: 'completed' });
+    await openSubplanner();
+    fireEvent.click(await planner.findByRole('button', { name: 'Open chat of #1 Write the CSV, in Reports' }));
+    await waitFor(() => expect(navigator.openChildTask).toHaveBeenCalledWith('child', 'n', '1:#1 Write the CSV'));
+  });
+
   it('opens the child plan in the planner tab, brought to the front, with its tasks and a way back', async () => {
     const { navigator, planner, panel, openSubplanner } = await openWindow();
     await openSubplanner();

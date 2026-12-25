@@ -46,7 +46,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   // start planning, and an alias for it only shadowed `/planner` on completion.
   { name: 'run', usage: '/run', description: 'Run the plan: a drafted one starts, and a running one takes in the tasks that wait for approval', category: 'planning' },
   { name: 'decisions', usage: '/decisions [all]', description: "Read the planner's decision record: what it decided, your constraints, what it rejected and what is open (all: closed entries too)", category: 'planning' },
-  { name: 'stop', usage: '/stop', description: 'Stop the planner or the running execution, whichever is active; in a subplanner, asks before it stops the whole run', category: 'planning' },
+  { name: 'stop', usage: '/stop', description: 'Stop the planner or the running execution, whichever is active; in a subplanner, asks whether to stop its plan or the whole run', category: 'planning' },
   { name: 'resume-run', usage: '/resume-run', description: 'After a restart: land the work it owed, continue the tasks it cut off in their saved sessions, start the rest, and list what is left for you', category: 'planning' },
   { name: 'resend', usage: '/resend cancel', description: "Keep what waits on the planner's usage limit from being sent at the reset: it goes with your next message", category: 'planning', listedWhen: 'resend-pending' },
   { name: 'merge', usage: '/merge [review|discard|cleanup]', description: "Land an isolated run's branch: merge it into yours (asks first), or review it, discard it or clean it up", category: 'planning' },

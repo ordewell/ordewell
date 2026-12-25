@@ -1022,6 +1022,11 @@ export class ApiClient {
     return this.call('children.taskMessage', 'Could not message the task', { params: { id: rootId, childId, taskId }, body: { message } });
   }
 
+  /** Stops one task of that child plan; a delegated one takes every plan below it along. */
+  stopChildTask(rootId: string, childId: string, taskId: string): Promise<ChildTaskControlResponse> {
+    return this.call('children.taskStop', 'Could not stop the task', { params: { id: rootId, childId, taskId }, body: {} });
+  }
+
   answerChildCheckpoint(rootId: string, childId: string, taskId: string, { answer, question, reason }: ChildCheckpointAnswer): Promise<ChildTaskControlResponse> {
     return this.call(answer === 'approve' ? 'children.checkpointApprove' : 'children.checkpointReject', 'Could not answer the checkpoint', {
       params: { id: rootId, childId, taskId },

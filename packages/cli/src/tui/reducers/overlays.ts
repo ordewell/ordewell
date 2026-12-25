@@ -13,6 +13,7 @@ import { assignTaskEffort, assignTaskSkills, assignTaskMode, assignTaskModel, as
 import { say } from '../transcript';
 import { clamp, digitRow, editText, exit, fail, step, type Step } from './shared';
 import { answerSaveSettings } from './settings';
+import { stopAnswered } from './children';
 import { chooseAnswer, chooseEscalation, confirmedAnswer, noteEntered } from './inbox';
 import { handleStepperKey } from './stepper';
 import { accountHomePrompt, addAccount, chooseAccountAction, chooseAccountRow } from './accounts';
@@ -84,6 +85,9 @@ function runConfirm(
     return refusal ? fail(closed, refusal) : step(closed, [{ type: 'selfUpdate' }]);
   }
   if (overlay.action.kind === 'stop-run') return step(say(closed, 'system', 'Stopping the whole run.'), [{ type: 'stopExecution', sessionId: overlay.action.rootId }]);
+  if (overlay.action.kind === 'stop-below') {
+    return stopAnswered(closed, overlay.action);
+  }
   if (overlay.action.kind === 'remove-task') {
     if (!state.sessionId) return step(closed);
     return step(closed, [{ type: 'removeTask', sessionId: state.sessionId, taskId: overlay.action.taskId }]);

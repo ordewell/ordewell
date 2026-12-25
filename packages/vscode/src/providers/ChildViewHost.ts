@@ -1,4 +1,4 @@
-import { CHILD_PLAN_ENDED, CHILD_PLAN_NOT_OPEN, type ChildDirectory, type ChildPlanHandle } from '@ordewell/core';
+import { CHILD_PLAN_ENDED, CHILD_PLAN_NOT_OPEN, type ChildDirectory, type ChildPlanEntry, type ChildPlanHandle } from '@ordewell/core';
 import { ChildView, messageOf, type ChildPlanPort } from '@ordewell/ui/host';
 import type { ChildCheckpointAnswer, HostToWebview } from '@ordewell/ui/protocol';
 
@@ -88,6 +88,17 @@ export class ChildViewHost implements Omit<ChildPlanPort, 'openTaskLog'> {
     const handle = await this.reach(childId);
     const outcome = await handle.control(taskId, { kind: 'checkpoint', answer, question, ...(reason ? { reason } : {}) });
     if (!outcome.ok) throw new Error(refusalText(outcome));
+  }
+
+  plans(): Promise<readonly ChildPlanEntry[]> { return this.directory().list(); }
+
+  /** The plan that holds the task need not be the one open: a whole plan is stopped as a task of the one above. */
+  async stop(childId: string, taskId: string): Promise<string> {
+    const handle = await this.directory().find(childId);
+    if (!handle) throw new Error(CHILD_PLAN_NOT_OPEN);
+    const outcome = await handle.control(taskId, { kind: 'stop' });
+    if (!outcome.ok) throw new Error(refusalText(outcome));
+    return outcome.message;
   }
 
   async show(id: string): Promise<void> {

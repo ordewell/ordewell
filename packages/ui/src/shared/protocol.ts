@@ -156,6 +156,10 @@ export type WebviewToHost =
   | { type: 'messageChild'; childId: string; text: string }
   | ({ type: 'answerChildCheckpoint' } & ChildCheckpointAnswer)
   | { type: 'openChildTaskLog'; childId: string; taskId: string }
+  /** Stop one task of the child plan that holds it; the host asks first where a plan stands below that task. */
+  | { type: 'stopChildTask'; childId: string; taskId: string }
+  /** Stop a child plan with every plan below it; the host asks first. */
+  | { type: 'stopChildPlan'; childId: string }
   | { type: 'getTaskCommands'; taskId: string }
   | { type: 'invokeTaskCommand'; taskId: string; name: string; args: string }
   /** Chat input: a message for the planner, or a slash command. */
@@ -292,7 +296,8 @@ export type HostToWebview =
   | { type: 'childClosed' }
   | { type: 'childConversation'; childId: string; message: ConversationPatch }
   | { type: 'childMessageResult'; childId: string; status?: 'queued' | 'woken'; error?: string }
-  | { type: 'childNotice'; childId: string; message: string }
+  /** `taskId`: the one task of it the news is about, for a tab that shows that task alone. */
+  | { type: 'childNotice'; childId: string; taskId?: string; message: string }
   | { type: 'taskCommands'; taskId: string; commands: readonly RunnerCommand[] }
   | { type: 'setState'; state: ChatState }
   | ConversationPatch

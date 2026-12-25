@@ -68,6 +68,7 @@ export function fakeDaemon(answers: Partial<Record<RouteId, Answer>> = {}) {
     'phones.list': () => ok({ relay: null, link: 'off', phones: [] }),
     'sessions.open': () => ok({ lastOpenedAt: '2026-12-11T09:00:00.000Z' }),
   };
+  const childSockets = new Map<string, ((event: StreamEvent) => void)[]>();
   const prefsGet = vi.fn(async () => ({ sessionPins: { ...sessionPins } }));
   const prefsSet = vi.fn(async (key: string, value: unknown) => {
     if (key === 'sessionPins') {
@@ -111,7 +112,10 @@ export function fakeDaemon(answers: Partial<Record<RouteId, Answer>> = {}) {
         subscribe,
         join,
         leave,
-        subscribeChild: () => () => undefined,
+        subscribeChild: (_rootId: string, childId: string, cb: (event: StreamEvent) => void) => {
+          childSockets.set(childId, [...childSockets.get(childId) ?? [], cb]);
+          return () => { childSockets.set(childId, (childSockets.get(childId) ?? []).filter((one) => one !== cb)); };
+        },
       },
     },
   });
@@ -136,6 +140,9 @@ export function fakeDaemon(answers: Partial<Record<RouteId, Answer>> = {}) {
       joinAnswer = typeof answer === 'function' ? answer : () => answer;
     },
     /** The session's socket closing, as when its daemon goes away. */
+    closeChild(childId: string, code: number, reason = ''): void {
+      for (const cb of [...childSockets.get(childId) ?? []]) cb({ kind: 'closed', code, reason });
+    },
     close(sessionId: string, code = 1006, reason = ''): void {
       for (const cb of [...(sockets.get(sessionId) ?? [])]) cb({ kind: 'closed', code, reason });
     },

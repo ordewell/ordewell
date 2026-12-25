@@ -1,6 +1,6 @@
 import type { ConnectedMachine, SessionPlannerActivity, SessionRunActivity } from '@ordewell/core';
 import { taskPlacement, typedRunnerModelId } from '@ordewell/core/plan-utils';
-import { DEFAULT_DAEMON_PORT, DEFAULT_MAX_PARALLEL, EMPTY_CONVERSATION, TERMINAL_UI_SIGN_IN, describeRunnerSignIn, signInOfVerdict, type AccountsResponse, EMPTY_HOLD, EMPTY_RUN, NO_TURN, RUN_SETTINGS_DEFAULTS, isTaskRunning, logContinues, logResumes, taskRef, taskRefOf, titledTaskRef, titledTaskRefOf, type AccountLimitSnapshot, type GlobalRunSettings, type OverrideDirection, type TaskStatus, type AttemptUsage, type AiProvider, type ApprovalBlock, type AwaitingReason, type ChildPlanEntry, type ConversationView, type DecisionRecordEntry, type HandoffDigest, type IsolationHandoff, type IsolationLandedTask, type IsolationPreview, type PromptHold, type QueuedTaskMessage, type RunTask, type RunView, type SessionHolder, type SkipOrigin, type SupervisorLevel, type TaskIsolation, type TaskLogFollow, type TaskType, type TurnGate } from '@ordewell/core';
+import { DEFAULT_DAEMON_PORT, DEFAULT_MAX_PARALLEL, EMPTY_CONVERSATION, TERMINAL_UI_SIGN_IN, describeRunnerSignIn, signInOfVerdict, type AccountsResponse, EMPTY_HOLD, EMPTY_RUN, NO_TURN, RUN_SETTINGS_DEFAULTS, isTaskRunning, logContinues, logResumes, taskRef, taskRefOf, titledTaskRef, titledTaskRefOf, type AccountLimitSnapshot, type GlobalRunSettings, type OverrideDirection, type TaskStatus, type AttemptUsage, type AiProvider, type ApprovalBlock, type AwaitingReason, type ChildPlanEntry, type TreePlanRow, type ConversationView, type DecisionRecordEntry, type HandoffDigest, type IsolationHandoff, type IsolationLandedTask, type IsolationPreview, type PromptHold, type QueuedTaskMessage, type RunTask, type RunView, type SessionHolder, type SkipOrigin, type SupervisorLevel, type TaskIsolation, type TaskLogFollow, type TaskType, type TurnGate } from '@ordewell/core';
 import type { PlannerPulse } from './plannerPulse';
 import type { ComposerFile } from './attachFiles';
 import { emptyEditor, type EditorState } from './editor';
@@ -412,6 +412,17 @@ export type PromptAction =
   /** The note an escalation's answer takes; `required` refuses an empty one. */
   | { kind: 'escalation-note'; escalationId: string; option: string; required: boolean; confirm?: string };
 
+/** One task to stop from below the root. `planId` holds the task, `viewedId` is the plan the person asked from, and `done` is what it says there afterwards. */
+export interface StopBelow {
+  rootId: string;
+  planId: string;
+  taskId: string;
+  viewedId: string;
+  /** The child plan the question named, for a stop that ends one: a later attempt at the same task is another. */
+  stops?: string;
+  done: string;
+}
+
 /** A confirmation overlay for destructive actions — enter confirms, escape cancels, unless it offers a `choice`. */
 export type ConfirmAction =
   /** Quitting during a live run: the TUI exits either way, and `keepRun` leaves its daemon to finish. */
@@ -422,6 +433,8 @@ export type ConfirmAction =
   | { kind: 'remove-task'; taskId: string }
   /** Asked from a plan below the root: the run is the root's, and every plan in it ends (ADR-0055). */
   | { kind: 'stop-run'; rootId: string }
+  /** Asked from there too: one task of a plan below the root, or that plan itself by the task it works for. */
+  | ({ kind: 'stop-below' } & StopBelow)
   | { kind: 'delete-session'; sessionId: string }
   /** Forgets a runner account; its folder is kept (ADR-0082). */
   | { kind: 'remove-account'; runnerId: string }
@@ -546,6 +559,8 @@ export interface FailureAhead {
 export interface ChildFrame {
   entry: ChildPlanEntry;
   parent: TuiState;
+  /** How it is doing, as the tree says it, as of the last read; an older daemon has none. */
+  row?: TreePlanRow;
   /** Until the first read of the child lands, there is nothing to show of it yet. */
   reading: boolean;
   /** Its socket is down and the effects side is bringing it back; what is on screen may be behind. */
@@ -782,7 +797,7 @@ export interface TuiState {
   /** When the planner's open turn was last heard from, and its call in flight (see `plannerPulse.ts`). */
   plannerPulse: PlannerPulse | null;
   overlay: Overlay | null;
-  /** What came up while `stop-run` was being answered, shown once it is: see `holdStopQuestion`. */
+  /** What came up while a stop's question was being answered, shown once it is: see `holdStopQuestion`. */
   overlaysBehind: Overlay[];
   /** The viewed plan went and this one took its place with the words written there: the first Enter says where they would go. */
   movedUnasked: boolean;
@@ -935,6 +950,9 @@ export function continuesTask(task: TaskView | undefined): boolean {
   return task ? logContinues(task) : false;
 }
 
+/** Whether a task has an attempt under way, at work or waiting: what a stop or a plain message reaches. */
+export const taskUnderWay = (task: TaskView | undefined): boolean => !!task && (isTaskRunning(task) || task.status === 'awaiting_user');
+
 /** A task paused on a usage limit, whose composer resumes it now with what is typed. */
 export function resumesTask(task: TaskView | undefined): boolean {
   return task ? logResumes(task) : false;
@@ -984,6 +1002,11 @@ export function questionAbove(state: TuiState): { task: TaskView; question: stri
 export function checkpointsBelow(tree: readonly ChildPlanEntry[], plan: string, taskId: string): number {
   const of = (child: ChildPlanEntry): number => (child.checkpoints?.length ?? 0) + tree.filter((next) => next.parent === child.sessionId).reduce((sum, next) => sum + of(next), 0);
   return tree.filter((child) => child.parent === plan && child.taskId === taskId).reduce((sum, child) => sum + of(child), 0);
+}
+
+/** How many plans still going hang below the plan `sessionId`: what a stop of it takes along. */
+export function livePlansBelow(tree: readonly ChildPlanEntry[], sessionId: string): number {
+  return tree.filter((child) => child.parent === sessionId).reduce((sum, child) => sum + (child.state === 'ended' ? 0 : 1) + livePlansBelow(tree, child.sessionId), 0);
 }
 
 /**

@@ -260,7 +260,7 @@ body:is(.vscode-light, .vscode-high-contrast-light) .child-plan-view :is(.task-r
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 0 var(--ow-space-3);
+  gap: var(--ow-space-1) var(--ow-space-3);
   padding: 0 var(--ow-space-1);
 }
 
@@ -279,6 +279,28 @@ body:is(.vscode-light, .vscode-high-contrast-light) .child-plan-view :is(.task-r
   font-variant-numeric: tabular-nums;
   color: var(--ow-fg-secondary);
 }
+
+/* The count stays by the title, and the one act on the whole plan at the far end of its line. */
+.child-plan-title > .child-plan-count { margin-right: auto; }
+
+.child-plan-facts {
+  padding: 0 var(--ow-space-1);
+  font: var(--ow-type-small);
+  font-variant-numeric: tabular-nums;
+  color: var(--ow-fg-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* The control keeps its place as the list under it grows, so a press never moves the page from under the focus. */
+.child-plan-tasks-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ow-space-3);
+  margin: var(--ow-space-3) 0 var(--ow-space-1);
+}
+
+.child-plan-tasks-head > .plan-stage-head { margin: 0; }
 
 .child-plan-tasks {
   container: child-plan / inline-size;
@@ -317,14 +339,26 @@ body:is(.vscode-light, .vscode-high-contrast-light) .child-plan-view :is(.task-r
   overflow-wrap: anywhere;
 }
 
+.child-task:focus-visible {
+  outline: var(--ow-focus-width) solid var(--ow-focus-ring);
+  outline-offset: calc(-1 * var(--ow-focus-width));
+  border-radius: var(--ow-radius-sm);
+}
+
+/* Drawn only as it nears the screen: the whole of a long plan is a few hundred rows. */
+.child-plan-tasks-head ~ .task-list > .child-task {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 64px;
+}
+
 /* A subplanner's state and buttons share a line, and its counts take the next. */
-.child-task .task-delegated-meta {
+.task-row-card .task-delegated-meta {
   order: 1;
   flex: 1 0 100%;
 }
 
 /* What a row says under its three lines starts where its title does. */
-.child-task .task-row-card > :is(.task-failure-peek, .child-task-note, .task-script-body, .child-question) {
+.child-task .task-row-card > :is(.task-failure-peek, .child-task-note, .task-fold, .child-question) {
   margin: 0 var(--ow-space-2) var(--ow-space-2) calc(var(--ow-space-3) + var(--ow-icon-secondary) + var(--ow-space-2));
 }
 
@@ -337,7 +371,7 @@ body:is(.vscode-light, .vscode-high-contrast-light) .child-plan-view :is(.task-r
   cursor: auto;
 }
 
-/* The whole script is drawn below, so its first line is not said twice. */
+/* The folded script below says its first line, so the row does not say it twice. */
 .child-task .task-row-assignment:has(> .task-row-command) {
   display: none;
 }
@@ -346,7 +380,7 @@ body:is(.vscode-light, .vscode-high-contrast-light) .child-plan-view :is(.task-r
 .child-question > .checkpoint-panel { margin: 0; }
 
 /* Wide enough, a row is one line: the title, who runs it, then its state and its buttons. */
-@container child-plan (min-width: 720px) {
+@container child-plan (min-width: 840px) {
   .child-task .task-with-controls-top > .task-card > .task-card-header.task-summary-row {
     display: grid;
     grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) minmax(0, 6fr);
@@ -7508,6 +7542,15 @@ body.vscode-high-contrast-light .pending-message {
   padding: 8px 14px;
   border-bottom: 1px solid var(--border-subtle);
   background: var(--bg-secondary);
+}
+
+.task-log-plan {
+  min-width: 0;
+  font-size: 11px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .task-log-runner {

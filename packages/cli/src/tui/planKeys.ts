@@ -55,7 +55,7 @@ export const PLAN_KEYS = {
     hint: (task) => (task && taskRowView(task).waitsForApproval ? 'f approve' : 'f start'),
   },
   runPlan: { keys: 'E', meaning: 'run the whole plan', group: 'Run', hint: 'E run plan' },
-  stop: { keys: 'S', meaning: "stop the run; it asks first in a subplanner's plan", group: 'Run', hint: 'S stop' },
+  stop: { keys: 'S', meaning: "stop the run; in a subplanner's plan it asks first whether that plan or the whole run", group: 'Run', hint: 'S stop' },
   cancel: {
     keys: 'c',
     meaning: "cancel the task's runner, withdraw a conflict repair waiting to start, or keep a task paused on a usage limit from resuming on its own",
@@ -94,9 +94,11 @@ export const TASK_EDITOR_KEYS: readonly { keys: string; meaning: string }[] = [
 
 const GROUPS: readonly PlanKeyGroup[] = ['Navigation', 'Assign', 'Run', 'Status', 'Other'];
 
-export function planKeysByGroup(): [PlanKeyGroup, PlanKey[]][] {
-  const entries: PlanKey[] = Object.values(PLAN_KEYS);
-  return GROUPS.map((group) => [group, entries.filter((entry) => entry.group === group)]);
+export function planKeysByGroup(belowRoot = false): [PlanKeyGroup, PlanKey[]][] {
+  const entries: PlanKey[] = belowRoot
+    ? (Object.keys(PLAN_KEYS) as PlanKeyId[]).flatMap((id) => (CHILD_PLAN_KEYS[id] ? [{ ...PLAN_KEYS[id], ...CHILD_PLAN_KEYS[id] }] : []))
+    : Object.values(PLAN_KEYS);
+  return GROUPS.map((group): [PlanKeyGroup, PlanKey[]] => [group, entries.filter((entry) => entry.group === group)]).filter(([, keys]) => keys.length > 0);
 }
 
 function hintOf(id: PlanKeyId, task: TaskView | undefined): string {
@@ -132,13 +134,37 @@ function taskKeyIds(task: TaskView | undefined, runActive: boolean): PlanKeyId[]
   }
 }
 
+/** A plan below the root: `live` while its subplanner is there, `ended` once it only reads. */
+export type BelowRoot = 'live' | 'ended';
+
 /** A plan below the root is read here, not edited: these are the keys that do anything there, and no route continues a task. */
-const CHILD_PLAN_KEYS: ReadonlySet<PlanKeyId> = new Set<PlanKeyId>(['log', 'delegatedLog', 'stop', 'expand', 'keys', 'chat']);
+const CHILD_PLAN_KEYS: Partial<Record<PlanKeyId, { hint?: string; meaning?: string }>> = {
+  move: {},
+  scroll: {},
+  expand: { meaning: "reveal a task's subtasks, or show its details" },
+  log: {},
+  delegatedLog: { hint: 'l log', meaning: "open a delegated task's own log" },
+  back: { meaning: "collapse the task, leave a task's chat for the plan, or go back to the plan above" },
+  stop: { hint: 'S stop plan or run', meaning: 'stop this plan or the whole run: it asks which first' },
+  cancel: { meaning: 'stop the task; a delegated one asks first, since every plan below it stops too' },
+  keys: {},
+  chat: {},
+};
+
+/** What a plan below the root offers of `ids`, worded as it acts there. */
+function childHints(ids: readonly PlanKeyId[], task: TaskView | undefined, below: BelowRoot): string[] {
+  return ids.flatMap((id) => {
+    const key = CHILD_PLAN_KEYS[id];
+    if (!key) return [];
+    if (id === 'cancel') return below === 'ended' || (task && resumeLabel(task)) ? [] : [task?.type === 'delegated' ? 'c stop plan' : 'c stop task'];
+    if (id === 'stop' && below === 'ended') return ['S stop whole run'];
+    return [key.hint ?? hintOf(id, task)];
+  });
+}
 
 /** The plan footer's hints for the selected task, ending in the keys that are always there. */
-export function planFooterHints(task: TaskView | undefined, runActive: boolean, belowRoot = false): string[] {
+export function planFooterHints(task: TaskView | undefined, runActive: boolean, below?: BelowRoot): string[] {
   const ids = taskKeyIds(task, runActive).flatMap((id): PlanKeyId[] => (id === 'log' && task?.type === 'delegated' ? ['log', 'delegatedLog'] : [id]));
   const all: PlanKeyId[] = [...ids, 'expand', 'keys', 'chat'];
-  if (!belowRoot) return all.map((id) => hintOf(id, task));
-  return all.filter((id) => CHILD_PLAN_KEYS.has(id)).map((id) => (id === 'delegatedLog' ? 'l log' : id === 'stop' ? 'S stop whole run' : hintOf(id, task)));
+  return below ? childHints(all, task, below) : all.map((id) => hintOf(id, task));
 }

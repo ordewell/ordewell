@@ -5,7 +5,7 @@ import { activeToken, argCompletions, argContext, composerCompletions, findComma
 import { applyKey, commit } from './editor';
 import { endRunningCompactions, hear, say, sayPrompt, wiped } from './transcript';
 import { announceMerge, askMergeHeld, blockedPicker, handoffArrived, showDiff } from './handoff';
-import { continuesTask, findTask, isTaskRunning, planPaneOpen, planRows, plannerInFlight, rootFrame, scriptTaskView, viewOnly, waitingApproval, waitingCheckpoint, type RunStatus, type TaskView, type TuiState } from './state';
+import { continuesTask, findTask, isTaskRunning, planPaneOpen, planRows, plannerInFlight, rootFrame, scriptTaskView, viewOnly, waitingApproval, waitingCheckpoint, taskUnderWay, type RunStatus, type TaskView, type TuiState } from './state';
 import type { Key } from './keys';
 import { handleOverlayKey } from './reducers/overlays';
 import { syncApprovals } from './reducers/approvals';
@@ -16,7 +16,7 @@ import { refillAccounts } from './reducers/accounts';
 import { revertPreviewed } from './reducers/revert';
 import { adoptCompaction, followCompaction } from './reducers/compaction';
 import { disarmStop, drainQueue, forceSendPlanner, giveBackToEditor, giveBackUnsent, plannerEscape, queueToEditor, restoreForced, shareHeld, takenBack, unqueueNewest } from './reducers/turnQueue';
-import { applySettings, foldRun, followSession, leaveSession, planSnapshot, withRun } from './reducers/incoming';
+import { applySettings, foldRun, followSession, keptRow, leaveSession, planSnapshot, withRun } from './reducers/incoming';
 import { pulseAfter } from './plannerPulse';
 import { foldSavedFailure, reportTurnFailure } from './reducers/turnFailure';
 import { refillPicker, refillSessionPicker, reseedRunnerChoice, SESSION_PICKERS } from './reducers/pickers';
@@ -849,7 +849,7 @@ function showPlan(state: TuiState, plan: unknown): TuiState {
   };
   return settlePlan({
     ...next,
-    selectedTask: clampSelection(state.selectedTask, planRows(next).length),
+    selectedTask: clampSelection(keptRow(state, next), planRows(next).length),
     focus: tasks.length === 0 ? 'chat' : state.focus,
   });
 }
@@ -902,7 +902,18 @@ function childRead(state: TuiState, view: ChildPlanView): TuiState {
   const run = plan ? showPlan(replayed, plan) : withRun(replayed, view.run);
   const status = { ...run, status: runStatus(run, run.tasks) };
   const shown = view.plannerCompaction ? adoptCompaction(status, view.plannerCompaction) : status;
-  return back ? say(shown, 'system', 'Reconnected to this plan.') : shown;
+  const placed = state.child?.reading ? settlePlan({ ...shown, selectedTask: firstToSee(shown) }) : shown;
+  return back ? say(placed, 'system', 'Reconnected to this plan.') : placed;
+}
+
+const NOT_RUNNING_BELOW = 'This task is not running, and only its subplanner can go on with it: esc twice, then ask its subplanner.';
+
+const NEEDS_EYES = new Set(['awaiting_user', 'failed']);
+
+/** The row a plan just opened starts on: the first task that runs, waits or failed, a subtask's by its parent. */
+function firstToSee(state: TuiState): number {
+  const shows = (task: TaskView): boolean => isTaskRunning(task) || NEEDS_EYES.has(task.status) || (task.subtasks ?? []).some(shows);
+  return Math.max(0, planRows(state).findIndex(({ task }) => shows(task)));
 }
 
 function runStatus(state: TuiState, tasks: TaskView[]): RunStatus {
@@ -1125,9 +1136,10 @@ function submit(state: TuiState): Step {
       return step({ ...cleared, taskView: { ...state.taskView, notice } });
     }
     if (state.taskView.notice) cleared.taskView = { ...state.taskView, notice: undefined };
-    // Neither has a route below the root; the draft stays for the plan above.
-    if (state.child && !waitingCheckpoint(task) && (continuesTask(task) || (command && offered.length > 0))) {
-      return step(reportError(state, 'A plan below the root takes plain messages: continue this task, or run its commands, from the plan above.'));
+    // Neither has a route below the root, so the draft stays. A task paused on a usage limit goes on with a plain message.
+    if (state.child && !waitingCheckpoint(task)) {
+      if (command && offered.length > 0) return step(reportError(state, 'A runner\'s own commands have no route below the root: send plain words.'));
+      return taskUnderWay(task) ? step(cleared, [{ type: 'sendTaskMessage', sessionId: state.sessionId, taskId, text }]) : step(reportError(state, NOT_RUNNING_BELOW));
     }
     // At a checkpoint a plain message is refused by the daemon, so enter is the
     // answer: the text is the reason a rejection carries, and the runner goes

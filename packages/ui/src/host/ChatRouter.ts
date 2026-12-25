@@ -209,6 +209,12 @@ export class ChatRouter {
       case 'answerChildCheckpoint':
         await this.handler.answerChildCheckpoint(msg);
         return;
+      case 'stopChildTask':
+        await this.handler.stopChildTask(msg);
+        return;
+      case 'stopChildPlan':
+        await this.handler.stopChildPlan(msg);
+        return;
       case 'openChildTaskLog':
         await port.children?.openTaskLog(msg.childId, msg.taskId);
         return;

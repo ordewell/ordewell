@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createTask, RUN_SETTINGS_DEFAULTS, type CommandOutcome, type IsolationMergeBlock, type SurfacePlan, type Task, type TaskLogEvent } from '@ordewell/core';
+import { createTask, RUN_SETTINGS_DEFAULTS, type ChildPlanEntry, type CommandOutcome, type IsolationMergeBlock, type SurfacePlan, type Task, type TaskLogEvent } from '@ordewell/core';
 import type { HostToWebview, SettingsChange, WebviewToHost } from '../../protocol';
 import { messageOf } from '../daemonTransport';
 import { WebviewHandler, type RunBlock, type TakenBack, type WebviewSession } from '../WebviewHandler';
@@ -11,7 +11,7 @@ const BLOCK: RunBlock = { autonomous: true, run: { ...RUN_SETTINGS_DEFAULTS }, m
 const TRANSCRIPT = { tasks: [], runners: [], status: 'draft', generatedAt: '', lastUpdated: '' } as SurfacePlan;
 
 /** A session that answers what the test says, behind the port both hosts supply. */
-function harness(answers: { waits?: boolean; outcome?: CommandOutcome | Error; logs?: Record<number, TaskLogEvent[]>; tasks?: Task[]; edits?: (revision?: string) => { revision?: string }; reviewing?: boolean; back?: TakenBack; on?: boolean; block?: Partial<RunBlock>; unreadable?: boolean } = {}) {
+function harness(answers: { waits?: boolean; outcome?: CommandOutcome | Error; logs?: Record<number, TaskLogEvent[]>; tasks?: Task[]; edits?: (revision?: string) => { revision?: string }; reviewing?: boolean; back?: TakenBack; on?: boolean; block?: Partial<RunBlock>; unreadable?: boolean; plans?: ChildPlanEntry[]; onAsk?: () => void } = {}) {
   const calls: unknown[][] = [];
   const posts: HostToWebview[] = [];
   const refusals: string[] = [];
@@ -72,6 +72,8 @@ function harness(answers: { waits?: boolean; outcome?: CommandOutcome | Error; l
         refresh: async () => {}, open: async () => {}, close: () => {}, openTaskLog: async () => {},
         message: async (...given) => { await answer('child.message', ...given); return 'queued'; },
         answer: async (given) => { await answer('child.answer', given); },
+        plans: async () => answers.plans ?? [],
+        stop: async (...given) => { await answer('child.stop', ...given); return 'Stopped #2 "Write the CSV".'; },
         show: async (childId) => {
           if (answers.unreadable) throw new Error('The plan cannot be read.');
           drawn.push(childId);
@@ -83,7 +85,7 @@ function harness(answers: { waits?: boolean; outcome?: CommandOutcome | Error; l
     },
     {
       tasks: () => answers.tasks ?? [],
-      ask: async (request) => { asked.push(request.message); return window.says as never; },
+      ask: async (request) => { asked.push(request.message); answers.onAsk?.(); return window.says as never; },
       refuse: (error) => refused.push(messageOf(error)),
     },
     { stop: () => { calls.push(['stopped on screen']); }, giveBack: (...given) => { calls.push(['giveBack', ...given]); } },
@@ -585,5 +587,90 @@ describe('WebviewHandler: a child plan', () => {
     const refused = harness({ unreadable: true, outcome: new Error('Tree unavailable') });
     await refused.handler.messageChild(words);
     expect(refused.posts).toEqual([{ type: 'childMessageResult', childId: 'k1', error: 'Tree unavailable' }]);
+  });
+});
+
+describe('WebviewHandler: a stop below the root', () => {
+  const plan = (sessionId: string, parent: string, taskId: string, title: string, over: Partial<ChildPlanEntry> = {}): ChildPlanEntry => ({ sessionId, parent, taskId, title, node: 'root/1', depth: 2, state: 'working', ...over });
+  const TREE = [
+    plan('k1', 's1', 'd', 'Reports', { depth: 1 }),
+    plan('k2', 'k1', 'csv', 'CSV writer', { state: 'parked' }),
+    plan('k3', 'k2', 'q', 'Quoting', { depth: 3 }),
+    plan('k4', 'k2', 'old', 'An earlier try', { depth: 3, state: 'ended' }),
+  ];
+
+  it('stops one task of the plan that holds it at once, and says what it stopped', async () => {
+    const h = harness({ plans: TREE });
+    await h.handler.stopChildTask({ type: 'stopChildTask', childId: 'k1', taskId: 'plain' });
+    expect(h.asked).toEqual([]);
+    expect(h.calls).toEqual([['child.stop', 'k1', 'plain']]);
+    expect(h.posts).toEqual([{ type: 'childNotice', childId: 'k1', taskId: 'plain', message: 'Stopped #2 "Write the CSV".' }]);
+    expect(h.drawn).toEqual(['k1']);
+  });
+
+  it('asks before it stops a delegated task, naming its plan and how many live ones go with it', async () => {
+    const h = harness({ plans: TREE });
+    await h.handler.stopChildTask({ type: 'stopChildTask', childId: 'k1', taskId: 'csv' });
+    expect(h.asked).toEqual(['Stop the plan "CSV writer"?']);
+    expect(h.calls).toEqual([]);
+    expect(h.posts).toEqual([]);
+    h.window.says = 'stop';
+    await h.handler.stopChildTask({ type: 'stopChildTask', childId: 'k1', taskId: 'csv' });
+    expect(h.calls).toEqual([['child.stop', 'k1', 'csv']]);
+    expect(h.posts).toEqual([{ type: 'childNotice', childId: 'k1', taskId: 'csv', message: 'Stopped #2 "Write the CSV". The plan below it stops too.' }]);
+  });
+
+  it('stops a whole plan through the task that holds it, in the plan above', async () => {
+    const h = harness({ plans: TREE });
+    h.window.says = 'stop';
+    await h.handler.stopChildPlan({ type: 'stopChildPlan', childId: 'k2' });
+    expect(h.calls).toEqual([['child.stop', 'k1', 'csv']]);
+  });
+
+  it('stops a first-level plan as the root\'s own task', async () => {
+    const h = harness({ plans: TREE });
+    h.window.says = 'stop';
+    await h.handler.stopChildPlan({ type: 'stopChildPlan', childId: 'k1' });
+    expect(h.asked).toEqual(['Stop the plan "Reports"?']);
+    expect(h.calls).toEqual([['execute', { command: 'stop_task', task: 'd' }]]);
+    expect(h.posts).toEqual([{ type: 'childNotice', childId: 'k1', message: 'Done. The 2 plans below it stop too.' }]);
+  });
+
+  it('says why a stop did not happen, and that an ended plan has nothing to stop', async () => {
+    const refused = harness({ plans: TREE, outcome: new Error('It has finished already.') });
+    await refused.handler.stopChildTask({ type: 'stopChildTask', childId: 'k1', taskId: 'plain' });
+    expect(refused.posts).toEqual([{ type: 'childNotice', childId: 'k1', taskId: 'plain', message: 'Not stopped: It has finished already.' }]);
+    const ended = harness({ plans: TREE });
+    await ended.handler.stopChildPlan({ type: 'stopChildPlan', childId: 'k4' });
+    expect(ended.asked).toEqual([]);
+    expect(ended.calls).toEqual([]);
+    expect(ended.posts).toEqual([{ type: 'childNotice', childId: 'k4', message: 'Not stopped: This child plan has ended, so it only reads.' }]);
+  });
+
+  describe('while the question is up', () => {
+    /** Answers yes, once `meanwhile` has happened. */
+    const asking = (meanwhile: (h: ReturnType<typeof harness>, plans: ChildPlanEntry[]) => void) => {
+      const plans = [...TREE];
+      const h: ReturnType<typeof harness> = harness({ plans, onAsk: () => { h.window.says = 'stop'; meanwhile(h, plans); } });
+      return h;
+    };
+
+    it('stops nothing in another session the window went to', async () => {
+      const h = asking((now) => { now.window.shows = 's2'; });
+      await h.handler.stopChildPlan({ type: 'stopChildPlan', childId: 'k1' });
+      expect(h.asked).toHaveLength(1);
+      expect(h.calls).toEqual([]);
+      expect(h.posts).toEqual([]);
+    });
+
+    it.each<[string, (plans: ChildPlanEntry[]) => void, string]>([
+      ['ended', (plans) => { plans[1] = { ...plans[1]!, state: 'ended' }; }, 'Not stopped: "CSV writer" ended while you were asked, so there was nothing left to stop.'],
+      ['ended and a fresh retry took its task', (plans) => { plans[1] = { ...plans[1]!, state: 'ended' }; plans.push(plan('k5', 'k1', 'csv', 'CSV writer')); }, 'Not stopped: "CSV writer" was started again while you were asked. The new attempt goes on: stop it if you mean that one.'],
+    ])('stops no later attempt where the plan %s', async (_how, change, message) => {
+      const h = asking((_now, plans) => change(plans));
+      await h.handler.stopChildPlan({ type: 'stopChildPlan', childId: 'k2' });
+      expect(h.calls).toEqual([]);
+      expect(h.posts).toEqual([{ type: 'childNotice', childId: 'k2', message }]);
+    });
   });
 });

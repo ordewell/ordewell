@@ -11,7 +11,8 @@ import PlannerPauseBar from './components/PlannerPauseBar';
 import EscalationInbox from './components/EscalationInbox';
 import DockResizeHandle from './components/DockResizeHandle';
 import { ConversationBlocks } from './components/ChatMessage';
-import ChildPlanPanel, { ChildChoice, ChildQuestions, findTask, NO_CHILD_NOTICE, UndeliveredAnswers, type ChildNotice } from './components/ChildPlanPanel';
+import { findTask } from './components/ChildPlanTasks';
+import ChildPlanPanel, { ChildChoice, ChildQuestions, NO_CHILD_NOTICE, UndeliveredAnswers, type ChildNotice } from './components/ChildPlanPanel';
 import { reduceHost, runnersOn, INITIAL_HOST_STATE, type HostState } from './hostState';
 import ModelSelector, { API_PROVIDER_LABELS } from './components/ModelSelector';
 import PlanCardGroup from './components/PlanCardGroup';
@@ -147,6 +148,8 @@ export default function App({ layout = 'chat', selection, goal }: {
   // has since closed, so none is drawn until they open one again.
   const childLeft = useRef(false);
   const childOpener = useRef<HTMLElement | null>(null);
+  /** The child a person went up from, whose button takes the focus in the plan above it. */
+  const [cameFrom, setCameFrom] = useState<string | undefined>();
   /** The row whose child plans are listed. */
   const choiceOpener = useRef<HTMLElement | null>(null);
   const inChild = childView !== null;
@@ -159,8 +162,10 @@ export default function App({ layout = 'chat', selection, goal }: {
     setChildNotice(NO_CHILD_NOTICE);
   };
   useEffect(() => {
-    if (inChild) return;
-    childOpener.current?.focus();
+    if (inChild || !childOpener.current) return;
+    // What opened it may have gone with its tab: the focus then stays in the chat, not on <body>.
+    if (childOpener.current.isConnected) childOpener.current.focus();
+    else chatContainerRef.current?.focus();
     childOpener.current = null;
   }, [inChild]);
   // The webview's own switch is false in any build; the host says (ADR-0055 D21).
@@ -1302,8 +1307,9 @@ export default function App({ layout = 'chat', selection, goal }: {
     );
   };
 
-  const openChild = (childId: string) => {
+  const openChild = (childId: string, from?: string) => {
     expectChild();
+    setCameFrom(from);
     bridge.post({ type: 'openChild', childId });
   };
   const leaveChild = () => {
@@ -1382,10 +1388,11 @@ export default function App({ layout = 'chat', selection, goal }: {
       rootQuestion={checkpoint?.taskTitle}
       post={bridge.post}
       rootGoal={goal ?? blocks.find((block): block is MessageBlock => block.type === 'message' && block.role === 'user')?.text}
+      cameFrom={cameFrom}
       onOpen={openChild}
       onRoot={leaveChild}
       // The depth, not the root id: the tree may not have been told yet.
-      onBack={() => { if (childView.child.depth <= 1) leaveChild(); else openChild(childView.child.parent); }}
+      onBack={() => { if (childView.child.depth <= 1) leaveChild(); else openChild(childView.child.parent, childView.child.sessionId); }}
       onRootQuestion={() => { leaveChild(); setDockExpanded(true); }}
     />}
     {/* Hidden, not unmounted: the composer's draft and the scroll position are the root's own. */}
@@ -1394,7 +1401,7 @@ export default function App({ layout = 'chat', selection, goal }: {
     <ErrorSignInContext.Provider value={errorSignIn}>
     <div className={`chat-container chat-layout-${layout}`} tabIndex={-1} hidden={inChild} ref={chatContainerRef}>
       {!inChild && childNotice.message && <p role="status">{childNotice.message}</p>}
-      <ChildQuestions tree={childTree.children} onOpen={openChild} />
+      <ChildQuestions tree={childTree.children} onOpen={(childId) => openChild(childId)} />
       {/* A refusal can come after the child plan has closed, with no panel left to read the words in. */}
       {!inChild && <UndeliveredAnswers
         items={childAnswers.stranded({

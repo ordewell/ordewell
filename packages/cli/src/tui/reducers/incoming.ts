@@ -3,7 +3,8 @@ import {
   type PlanSnapshot, type RunInput, type RunTask, type RunView, type SessionMessage, type SettingsResponse, type SurfacePlan, type SurfacePlanState,
 } from '@ordewell/core';
 import { sanitize } from '../ansi';
-import { SESSION_KEYS, initialState, type SessionKey, type TaskView, type TuiState } from '../state';
+import { clampSelection } from './shared';
+import { SESSION_KEYS, initialState, planRows, type SessionKey, type TaskView, type TuiState } from '../state';
 import { hear } from '../transcript';
 import { dropApproval, enqueueApproval } from './approvals';
 import { refillInbox } from './inbox';
@@ -218,11 +219,13 @@ function supervisorOfRun(runSettings: RunView['runSettings']): Pick<TuiState, 'r
 
 /** The pane's fields, all derived from the run view the surface folds. */
 export function withRun(state: TuiState, run: RunView): TuiState {
+  const tasks = taskViews(run.tasks, state.tasks);
   // An open inbox follows the list as core sends it, with no polling (ADR-0053).
   return refillInbox({
     ...state,
     run,
-    tasks: taskViews(run.tasks, state.tasks),
+    tasks,
+    selectedTask: keptRow(state, { tasks, expandedTaskId: state.expandedTaskId }),
     handoff: run.handoff ?? null,
     runMerge: run.runMerge
       ? { waitingAtGate: run.runMerge.waitingAtGate, paused: run.runMerge.paused, handoff: { repos: run.runMerge.repos, landed: run.runMerge.landed } }
@@ -230,6 +233,20 @@ export function withRun(state: TuiState, run: RunView): TuiState {
     runAutoMerge: run.runSettings?.mergeAtGatesAutomatically ?? null,
     ...supervisorOfRun(run.runSettings),
   });
+}
+
+/**
+ * Where the cursor goes when the plan under it is replaced: with its task,
+ * which a planner may have moved, since the pane's keys act on whatever the
+ * cursor is on. A task that is gone leaves it on the nearest row.
+ */
+export function keptRow(before: Pick<TuiState, 'tasks' | 'expandedTaskId' | 'selectedTask'>, after: Pick<TuiState, 'tasks' | 'expandedTaskId'>): number {
+  if (before.tasks === after.tasks && before.expandedTaskId === after.expandedTaskId) return before.selectedTask;
+  const id = planRows(before)[before.selectedTask]?.task.id;
+  const rows = planRows(after);
+  if (id === undefined || rows[before.selectedTask]?.task.id === id) return before.selectedTask;
+  const row = rows.findIndex(({ task }) => task.id === id);
+  return row < 0 ? clampSelection(before.selectedTask, rows.length) : row;
 }
 
 const FRESH = initialState();

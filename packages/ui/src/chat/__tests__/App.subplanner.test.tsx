@@ -64,7 +64,7 @@ describe('subplanner navigation', () => {
     fireEvent.change(screen.getByLabelText('Message subplanner'), { target: { value: 'Please check it' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(api.post).toHaveBeenCalledWith({ type: 'messageChild', childId: 'child', text: 'Please check it' });
-    fireEvent.click(screen.getByRole('button', { name: 'Open chat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open chat of #1 Nested, in Delegate' }));
     expect(api.post).toHaveBeenCalledWith({ type: 'openChildTaskLog', childId: 'child', taskId: 'n' });
     fireEvent.click(screen.getByRole('button', { name: /Open subplanner: Nested/ }));
     expect(api.post).toHaveBeenCalledWith({ type: 'openChild', childId: 'nested' });

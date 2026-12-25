@@ -174,6 +174,13 @@ export class TaskLogViewHost {
     failed?.();
   }
 
+  /** Its live batches were missed for a while: what it shows is read again, a later attempt included unless an earlier one was picked. */
+  reread(): void {
+    if (!this.ready) return;
+    if (this.follow.followLatest) this.loadLatest();
+    else this.load(this.follow.attempt);
+  }
+
   /**
    * The limits of the account the task's runner uses now, when they differ
    * from what the view was last sent. Never the planner's or another

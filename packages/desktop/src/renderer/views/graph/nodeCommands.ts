@@ -1,6 +1,6 @@
 import type { GraphNode } from './graphModel';
 
-export type NodeCommandId = 'login' | 'message' | 'stop' | 'retry' | 'skip' | 'diff' | 'fold';
+export type NodeCommandId = 'login' | 'subplanner' | 'message' | 'stop' | 'retry' | 'skip' | 'diff' | 'fold';
 
 export interface NodeCommand {
   id: NodeCommandId;
@@ -13,10 +13,11 @@ export interface NodeCommand {
  * exactly when it is on that card. Structure (add, remove, rewire) is not
  * here: the canvas cannot edit it.
  */
-export function nodeCommands(node: GraphNode, expanded: boolean): NodeCommand[] {
+export function nodeCommands(node: GraphNode, expanded: boolean, subplanner = false): NodeCommand[] {
   const commands: NodeCommand[] = [];
   // A signed-out agent's own way in is the first fix a failed task has.
   if (node.signIn) commands.push({ id: 'login', label: node.signIn.action === 'key' ? 'Set API key…' : 'Log in' });
+  if (subplanner) commands.push({ id: 'subplanner', label: 'Open subplanner' });
   if (node.row.chatAvailable) commands.push({ id: 'message', label: 'Message' });
   if (node.actions.includes('cancel')) commands.push({ id: 'stop', label: 'Stop' });
   if (node.actions.includes('retry')) commands.push({ id: 'retry', label: 'Retry' });

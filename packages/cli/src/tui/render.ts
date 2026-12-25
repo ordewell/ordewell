@@ -559,7 +559,7 @@ function renderPlan(state: TuiState, rows: number, cols: number): string[] {
 
 function renderOverlay(state: TuiState, rows: number, cols: number): string[] {
   const overlay = state.overlay!;
-  if (overlay.kind === 'help') return renderHelp(overlay.scroll ?? 0, overlay.sheet ?? 'commands', rows, cols, listingContext(state));
+  if (overlay.kind === 'help') return renderHelp(overlay.scroll ?? 0, overlay.sheet ?? 'commands', rows, cols, listingContext(state), state.child !== null);
   if (overlay.kind === 'record') return renderRecord(state, overlay, rows, cols);
   if (overlay.kind === 'approval') {
     return frame('Approval needed', approvalLayout(state, overlay.request, overlay.scroll ?? 0, rows, cols).lines, rows, cols);
@@ -868,8 +868,8 @@ function keyHints(hints: readonly (readonly [string, string])[]): string {
   return hints.map(([key, meaning]) => `${style.bold(key)} ${style.grey(meaning)}`).join(style.grey(' · '));
 }
 
-function renderHelp(scroll: number, sheet: HelpSheet, rows: number, cols: number, listing: ListingContext): string[] {
-  const { lines, room, maxScroll } = helpLayout(rows, cols, sheet, listing);
+function renderHelp(scroll: number, sheet: HelpSheet, rows: number, cols: number, listing: ListingContext, belowRoot: boolean): string[] {
+  const { lines, room, maxScroll } = helpLayout(rows, cols, sheet, listing, belowRoot);
   const offset = Math.min(scroll, maxScroll);
   const footer = style.grey(offset < maxScroll ? '↑↓ scroll · any other key closes' : 'any key closes');
 

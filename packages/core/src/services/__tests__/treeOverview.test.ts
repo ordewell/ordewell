@@ -51,6 +51,31 @@ async function treeOf(rootTasks: Task[], questions: Record<string, string> = {})
 
 const usage = (tokens: number) => ({ inputTokens: tokens, outputTokens: 0 }) as never;
 
+describe('a plan opened on its own', () => {
+  it('carries its row of the tree, at any depth: what it spent, what is left and what it waits for', async () => {
+    const { directory, carve, seat } = await treeOf([handing('d', 1, 'one')]);
+    const nested = handing('n', 2, 'two');
+    carve(ROOT_NODE, 'one', 'd', 5_000);
+    carve('root/1', 'two', 'n').spent(usage(400), { taskId: 'a', attempt: 1 });
+    seat('one', 'd', { tasks: [nested], questions: { n: 'Which port?' } });
+    seat('two', 'n', { tasks: [createTask({ id: 'a', order: 1, title: 'A', status: 'completed' })] });
+
+    expect((await directory.find('two'))!.view().row).toMatchObject({
+      node: 'root/1/1', taskId: 'n', status: 'in_progress', tokens: { spent: 400, budget: 1_000, left: 600 },
+      tasks: { completed: 1 }, waitsFor: 'the plan above to answer: "Which port?"', below: 0,
+    });
+    expect((await directory.find('one'))!.view().row).toMatchObject({ task: '#1', tokens: { spent: 400 }, below: 1 });
+  });
+
+  it('carries none once no task of the tree leads to it', async () => {
+    const { directory, carve, seat } = await treeOf([handing('d', 1, 'another')]);
+    carve(ROOT_NODE, 'one', 'd');
+    seat('one', 'd');
+
+    expect((await directory.find('one'))!.view().row).toBeUndefined();
+  });
+});
+
 describe('the view of a tree', () => {
   it('says of each plan below its goal, its tasks by state, its tokens spent and left, and what it waits for', async () => {
     const { directory, carve, seat } = await treeOf([handing('d', 1, 'one')], { d: 'Which of the two APIs?' });

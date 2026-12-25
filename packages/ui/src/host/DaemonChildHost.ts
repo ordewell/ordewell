@@ -1,21 +1,26 @@
 import type {
-  AccountLimitsFrame, ChildPlanView, ChildTreeFrame, RunSnapshotFrame, SessionMessage, SessionNotice, StreamStamp,
+  AccountLimitsFrame, ChildPlanEntry, ChildPlanView, ChildTreeFrame, RunSnapshotFrame, SessionMessage, SessionNotice, StreamStamp, SurfaceTask,
 } from '@ordewell/core';
 import {
-  beforeOpenTurn, CHILD_PLAN_ENDED, CHILD_PLAN_NOT_OPEN, DaemonRefusal, DaemonStream, ReconnectBackoff,
+  beforeOpenTurn, CHILD_PLAN_ENDED, CHILD_PLAN_NOT_OPEN, DaemonRefusal, DaemonStream, ReconnectBackoff, titledTaskRefOf,
   type DaemonFrame, type DaemonRouteId, type RouteBody, type RouteResponse,
 } from '@ordewell/core/plan-utils';
 import type { ChildCheckpointAnswer, HostToWebview } from '../shared/protocol';
+import { taskRefBelow } from './childTask';
 import { ConversationViewHost } from './ConversationViewHost';
 import { joinedTurn, replayTurn } from './DaemonStream';
 import { messageOf, type StreamEvent } from './daemonTransport';
 import type { ChildPlanPort } from './WebviewHandler';
 
-const NO_LOG = 'The log of a subplanner\'s task opens in the terminal for now: ordewell tasks, or the TUI.';
+const NO_LOG = 'This screen does not show the log of a subplanner\'s task. Open the session on your computer to read it.';
+const NO_STOP = 'This daemon is older than this window and cannot stop a subplanner\'s task.';
 const NO_SOCKET = 'This window cannot follow a child plan live: what shows is as it was when opened.';
 
 /** The daemon's close codes for a child socket: this root does not hold the plan, or has itself closed. */
 const GONE = new Set([4404, 1001]);
+
+/** A busy child sends a status many times a second, and each read of it is the whole plan. */
+const READ_EVERY_MS = 1_000;
 
 /** What moves a child's card: the frames after which its view is read again. */
 const VIEW_CHANGES: ReadonlySet<string> = new Set([
@@ -32,6 +37,10 @@ export interface DaemonChildPorts {
   /** The session at the top, which every child is found through. */
   rootId(): string;
   post(message: HostToWebview): void;
+  /** Shows a child task's log, and answers whether this host has a place for one. `title` is the task as its plan numbers it. */
+  openTaskLog?(childId: string, taskId: string, title: string): boolean;
+  /** Each frame of the open child's socket as it comes, for a view of its own on it. */
+  frame?(frame: DaemonFrame): void;
 }
 
 /** The child as the pane draws it: the read, less the place in the socket it was taken at. */
@@ -42,7 +51,7 @@ function withoutPosition(read: ChildRead): ChildPlanView {
 }
 
 /** What a surface says for a refusal: an ended child's own words offer a Continue a fresh retry may have taken away. */
-function asSaid(error: unknown): unknown {
+export function asSaid(error: unknown): unknown {
   return error instanceof DaemonRefusal && error.code === 'child_view_only' ? new Error(CHILD_PLAN_ENDED) : error;
 }
 
@@ -67,7 +76,11 @@ class Selection {
   readonly conversation: ConversationViewHost;
   private view: ChildPlanView | undefined;
   get shown(): boolean { return this.view !== undefined; }
+  get node(): string | undefined { return this.view?.child.node; }
+  get tasks(): readonly SurfaceTask[] { return this.view?.plan?.tasks ?? []; }
   private reading = false;
+  private readAt = 0;
+  private due: ReturnType<typeof setTimeout> | undefined;
   private again = false;
   stream: ChildStream | undefined;
   unsubscribe: (() => void) | undefined;
@@ -90,6 +103,7 @@ class Selection {
 
   /** The read of the child, which replaces what the pane shows and redraws its conversation. */
   adopt(read: ChildRead): StreamStamp {
+    this.readAt = Date.now();
     const view = withoutPosition(read);
     this.view = view;
     this.ports.post({ type: 'childView', view });
@@ -115,7 +129,16 @@ class Selection {
       return;
     }
     this.conversation.receive(frame);
-    if (VIEW_CHANGES.has(frame.type)) void this.show().catch((error: unknown) => this.host.report(this.id, error));
+    if (VIEW_CHANGES.has(frame.type)) this.showSoon();
+  }
+
+  /** The card moved: read now where the last read is old enough, and else once it is, so the last move is always read. */
+  showSoon(): void {
+    if (this.due !== undefined || this.closed) return;
+    this.due = setTimeout(() => {
+      this.due = undefined;
+      void this.show().catch((error: unknown) => this.host.report(this.id, error));
+    }, Math.max(0, this.readAt + READ_EVERY_MS - Date.now()));
   }
 
   /** The child's card again, read now: after a frame that moved it, or an answer, or a seat leaving. Reads that overlap are one more read. */
@@ -125,6 +148,7 @@ class Selection {
     try {
       do {
         this.again = false;
+        this.readAt = Date.now();
         const read = await this.read();
         if (this.closed) return;
         const view = withoutPosition(read);
@@ -139,6 +163,7 @@ class Selection {
   stop(): void {
     this.closed = true;
     clearTimeout(this.timer);
+    clearTimeout(this.due);
     this.stream?.close();
     this.unsubscribe?.();
     this.stream = undefined;
@@ -206,6 +231,7 @@ export class DaemonChildHost implements ChildPlanPort {
       if (event.kind === 'frame') {
         selection.backoff.reset();
         stream.receive(event.frame as DaemonFrame);
+        this.ports.frame?.(event.frame as DaemonFrame);
         return;
       }
       selection.stream = undefined;
@@ -252,12 +278,36 @@ export class DaemonChildHost implements ChildPlanPort {
     if (this.selected?.id === childId) await this.selected.show();
   }
 
+  /** The child on screen again, no more often than its own frames have it read. */
+  showSoon(childId: string): void {
+    if (this.selected?.id === childId) this.selected.showSoon();
+  }
+
+  /** Whether a child is open here: a daemon that let one go closed it. */
+  get holding(): boolean { return this.selected !== undefined; }
+
   private requireOpen(childId: string): void {
     if (this.selected?.id !== childId) throw new Error(CHILD_PLAN_NOT_OPEN);
   }
 
-  async openTaskLog(childId: string, _taskId: string): Promise<void> {
-    this.ports.post({ type: 'childNotice', childId, message: NO_LOG });
+  async plans(): Promise<readonly ChildPlanEntry[]> {
+    return (await this.ports.call('children.list', { id: this.ports.rootId() })).children;
+  }
+
+  async stop(childId: string, taskId: string): Promise<string> {
+    try {
+      return (await this.ports.call('children.taskStop', { id: this.ports.rootId(), childId, taskId }, {})).message;
+    } catch (error) {
+      // A route the daemon lacks is answered with no code of its own; one it has names what it did not find.
+      if (error instanceof DaemonRefusal && error.status === 404 && !error.code) throw new Error(NO_STOP);
+      throw asSaid(error);
+    }
+  }
+
+  async openTaskLog(childId: string, taskId: string): Promise<void> {
+    const open = this.selected?.id === childId ? this.selected : undefined;
+    const title = titledTaskRefOf(open?.tasks ?? [], taskId);
+    if (!this.ports.openTaskLog?.(childId, taskId, open?.node !== undefined && title ? taskRefBelow(open.node, title) : title ?? taskId)) this.ports.post({ type: 'childNotice', childId, message: NO_LOG });
   }
 
   close(): void { ++this.generation; this.closeSelection(); }

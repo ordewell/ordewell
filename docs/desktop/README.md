@@ -504,7 +504,18 @@ scrolls up and down; `Shift` and the wheel, a sideways swipe, or the ‹ and ›
 buttons move one stage at a time. There is nothing to drag. Click a card to
 open its task and light up its dependencies; **Compact** fits more on screen,
 and **Critical path** marks the longest chain of unfinished work. Subtasks
-and child plans fold into their parent with a count.
+and child plans fold into their parent with a count; **Open** beside a delegated
+task's count opens its subplanner.
+
+**Open subplanner**, on a delegated task, opens that task's own plan in the
+planner's tab: what it has spent and has left, what it waits for, its tasks, its
+conversation and a box that writes to that subplanner. A long plan shows first
+the tasks that run, wait or failed, and **Show all tasks** the rest. **Open
+chat** on one of its tasks opens that task's log in a tab, which names the
+subplanner, takes a message while the task runs and says why when it takes none.
+**Stop** on a task ends that task; stopping a delegated task, or **Stop this
+plan**, asks first and says how many plans stop with it. **Back** goes up one
+level, and the name of any plan above goes straight to it.
 
 ### Sessions
 

@@ -1,8 +1,8 @@
-import { EMPTY_HOLD, aheadOfDraft, holdPrompt, parseCount, unsendAll, unsendLatest, type ChildPlanEntry, type ChildPlanView, type DaemonErrorCode, type RunTask } from '@ordewell/core';
+import { EMPTY_HOLD, aheadOfDraft, holdPrompt, parseCount, resumeLabel, unsendAll, unsendLatest, type ChildPlanEntry, type ChildPlanView, type DaemonErrorCode, type RunTask } from '@ordewell/core';
 import { sanitize, truncate } from '../ansi';
 import type { Key } from '../keys';
 import { commit } from '../editor';
-import { initialState, plannerInFlight, questionAbove, rootFrame, viewOnly, type TuiState } from '../state';
+import { initialState, livePlansBelow, plannerInFlight, questionAbove, refFor, rootFrame, selectedPlanRow, taskUnderWay, viewOnly, type ConfirmOption, type StopBelow, type TaskView, type TuiState } from '../state';
 import { say } from '../transcript';
 import { scrollChat, scrollDelta, settlePanes } from './pointer';
 import { answerCheckpoint, openTaskView } from './taskView';
@@ -88,7 +88,7 @@ export function childrenListed(state: TuiState, action: Extract<Action, { type: 
 
 /** A read of the child is not the first any more: what it replaces is shown, and the socket's frames go on top of it. */
 export function readLanded(state: TuiState, view: ChildPlanView): TuiState {
-  return state.child ? { ...state, goal: view.goal ?? state.goal, child: { ...state.child, entry: view.child, reading: false, lost: false } } : state;
+  return state.child ? { ...state, goal: view.goal ?? state.goal, child: { ...state.child, entry: view.child, row: view.row ?? state.child.row, reading: false, lost: false } } : state;
 }
 
 const heldAbove = (state: TuiState, sessionId: string): boolean => {
@@ -232,6 +232,7 @@ export function childKey(state: TuiState, key: Key): Step | null {
   if (!state.child) return null;
   if (state.focus === 'plan') {
     if (key.name === 'char' && key.char === 'S') return askStopRun(state);
+    if (key.name === 'char' && key.char === 'c') return stopTaskHere(state);
     return key.name === 'char' && !PLAN_LETTERS.has(key.char ?? '') ? step(reportError(state, BELONGS_ABOVE)) : null;
   }
   if (!viewOnly(state)) {
@@ -288,29 +289,87 @@ export function takeBackHeld(state: TuiState): TuiState | null {
   return { ...state, queuedPrompts: newest.rest, editor };
 }
 
-/** The widest a plan's title gets in the question, so a long one never pushes the answers off a small terminal. */
+/** The widest a plan's title gets in a question, so a long one never pushes the answers off a small terminal. */
 const ASKED_TITLE_COLS = 40;
+
+/** A title as a question or a one-line answer names it. */
+const named = (title: string, cols = ASKED_TITLE_COLS): string => `"${truncate(sanitize(title).replace(/\s+/g, ' ').trim(), cols)}"`;
+
+const planNamed = ({ node, title }: ChildPlanEntry): string => `plan ${node.replace(/^root\//, '')} ${named(title)}`;
+
+const andBelow = (plans: number): string => (plans === 0 ? '' : ` and the ${plans === 1 ? 'plan' : `${plans} plans`} below it`);
+
+const KEEP: ConfirmOption = { label: 'Keep it running', confirms: false };
 
 /**
  * A stop below the root ends work the person is not looking at, so it is asked
  * first, and starts on the answer that keeps the run: the same Enter that sent
- * `/stop` must not also say yes.
+ * `/stop` must not also say yes. A plan is stopped by the task it works for, in
+ * the plan above, so one that has ended has nothing of its own to stop.
  */
 function askStopRun(state: TuiState): Step {
-  const title = truncate(sanitize(state.child?.entry.title ?? '').replace(/\s+/g, ' ').trim(), ASKED_TITLE_COLS);
-  return step({
-    ...state,
-    overlay: {
-      kind: 'confirm',
-      title: 'Stop the whole run?',
-      message: `Every plan and task of the run stops, not only "${title}".`,
-      action: { kind: 'stop-run', rootId: rootId(state) },
-      choice: { options: [{ label: 'Keep it running', confirms: false }, { label: 'Stop the whole run', confirms: true }], index: 0 },
-    },
-  });
+  const { child } = state;
+  const run: ConfirmOption = { label: 'Stop the whole run', confirms: true };
+  const only = child && !viewOnly(state) && child.entry.taskId && child.parent.sessionId && state.sessionId
+    ? { taskId: child.entry.taskId, planId: child.parent.sessionId, viewedId: state.sessionId, stops: state.sessionId, below: andBelow(livePlansBelow(state.childTree, state.sessionId)) }
+    : null;
+  if (!child || !only) return askStop(state, 'Stop the whole run?', `Every plan and task of the run stops, not only ${named(child?.entry.title ?? '')}.`, [KEEP, run]);
+  const { below, ...task } = only;
+  const room = Math.min(ASKED_TITLE_COLS, state.cols - 32);
+  return askStop(state, 'Stop this plan, or the whole run?', `This plan only: its own tasks${below} stop, and the rest goes on. The whole run: every plan and task stops, not only ${named(child.entry.title)}.`, [
+    KEEP,
+    { label: `Stop this plan only${room < 8 ? '' : `: ${named(child.entry.title, room)}`}`, confirms: true, action: { kind: 'stop-below', rootId: rootId(state), ...task, done: `Stopped ${planNamed(child.entry)}${below}.` } },
+    run,
+  ]);
 }
 
-const stopQuestion = ({ overlay }: TuiState) => (overlay?.kind === 'confirm' && overlay.action.kind === 'stop-run' ? { overlay, rootId: overlay.action.rootId } : null);
+function askStop(state: TuiState, title: string, message: string, options: ConfirmOption[]): Step {
+  return step({ ...state, overlay: { kind: 'confirm', title, message, action: { kind: 'stop-run', rootId: rootId(state) }, choice: { options, index: 0 } } });
+}
+
+/** `c` on a task of the viewed plan: it stops there, a delegated one once it is asked about. */
+function stopTaskHere(state: TuiState): Step {
+  const task = selectedPlanRow(state)?.task;
+  if (!state.child || !state.sessionId || !task) return step(state);
+  if (viewOnly(state)) return step(reportError(state, VIEW_ONLY));
+  const ref = refFor(state, task);
+  if (!taskUnderWay(task)) return step(reportError(state, `Task ${ref} is not running: there is nothing to stop.`));
+  // Ending a scheduled resume is the root's to do, on the root's own tasks.
+  if (resumeLabel(task)) return step(reportError(state, `Task ${ref} resumes by itself, and that cannot be called off here. Stopping this plan ends it: S.`));
+  return askStopDelegated(state, task)
+    ?? step(state, [{ type: 'stopTaskBelow', rootId: rootId(state), planId: state.sessionId, taskId: task.id, viewedId: state.sessionId, done: `Stopped task ${ref} ${named(task.title)} in ${planNamed(state.child.entry)}.` }]);
+}
+
+/**
+ * The question before a delegated task stops, on whichever plan holds it: the
+ * plans below it stop too, and none of them is on screen. Null where no plan
+ * runs below it, which leaves an ordinary stop.
+ */
+export function askStopDelegated(state: TuiState, task: TaskView): Step | null {
+  const plan = state.sessionId && task.type === 'delegated' ? chosen(state.childTree, state.sessionId, task.id) : null;
+  if (!state.sessionId || !plan || plan.state === 'ended') return null;
+  const below = andBelow(livePlansBelow(state.childTree, plan.sessionId));
+  const here = state.child ? planNamed(state.child.entry) : '';
+  const action: StopBelow = { rootId: rootId(state), planId: state.sessionId, taskId: task.id, viewedId: state.sessionId, stops: plan.sessionId, done: `Stopped ${planNamed(plan)}${below}${here ? `, in ${here}` : ''}.` };
+  return askStop(state, `Stop ${named(task.title)}?`, `This task is a plan of its own: its own tasks${below} stop with it. The rest of ${here || 'the run'} goes on.`, [
+    KEEP,
+    { label: 'Stop it', confirms: true, action: { kind: 'stop-below', ...action } },
+  ]);
+}
+
+/** The yes to a plan's stop, for the plan that was asked about: another may have taken its task while the question stood. */
+export function stopAnswered(state: TuiState, { rootId: root, planId, taskId, viewedId, stops, done }: StopBelow): Step {
+  if (stops) {
+    const now = chosen(state.childTree, planId, taskId);
+    if (!now || now.state === 'ended') return step(reportError(state, 'That plan has already ended: nothing was stopped.'));
+    if (now.sessionId !== stops) return step(reportError(state, 'That plan is over and its task started over as another plan: nothing was stopped.'));
+  }
+  // The root's own command says what it did in the root's chat.
+  return step(state, [viewedId === root ? { type: 'taskAction', sessionId: root, taskId, action: 'cancel' } : { type: 'stopTaskBelow', rootId: root, planId, taskId, viewedId, done }]);
+}
+
+/** Any question a stop below the root asks: the whole run's, a plan's own, or a delegated task's. */
+const stopQuestion = ({ overlay }: TuiState) => (overlay?.kind === 'confirm' && (overlay.action.kind === 'stop-run' || overlay.action.kind === 'stop-below') ? { overlay, rootId: overlay.action.rootId } : null);
 
 /**
  * The stop's question keeps the screen until it is answered: an Enter meant to

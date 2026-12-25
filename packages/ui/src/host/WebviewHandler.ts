@@ -1,9 +1,10 @@
-import type { Attachment, CommandOutcome, ExecutionCommand, RunnerCommand, RunnerId, SurfacePlan, Task, TaskLogEvent } from '@ordewell/core';
+import type { Attachment, ChildPlanEntry, CommandOutcome, ExecutionCommand, RunnerCommand, RunnerId, SurfacePlan, Task, TaskLogEvent } from '@ordewell/core';
 // The browser-safe entry: the desktop renderer runs this too.
-import { CHILD_PLAN_NOT_OPEN, checkpointCommand, checkpointNotWaiting, loopRemovalRefusal, newTaskFields, planEditChain, walkPlan } from '@ordewell/core/plan-utils';
+import { CHILD_PLAN_ENDED, CHILD_PLAN_NOT_OPEN, checkpointCommand, checkpointNotWaiting, loopRemovalRefusal, newTaskFields, planEditChain, walkPlan } from '@ordewell/core/plan-utils';
 import type { ChildCheckpointAnswer, HostToWebview, SettingsChange, TaskEdit, WebviewToHost } from '../shared/protocol';
 import type { ChatSessionHost } from './ChatSessionHost';
 import type { ConversationViewHost } from './ConversationViewHost';
+import { agreedToEnd, livePlanOf, livePlansUnder } from './childStops';
 import { discardRunConfirmation, removeAttachmentsConfirmation, removeTaskConfirmation, runSettingRiskConfirmations } from './confirmations';
 import { messageOf } from './daemonTransport';
 import type { PlannerChange } from './plannerChoice';
@@ -84,6 +85,10 @@ export interface ChildPlanPort {
    */
   message(childId: string, text: string): Promise<'woken' | 'queued'>;
   answer(answer: ChildCheckpointAnswer): Promise<void>;
+  /** Every plan below the root as the tree has them now: what a stop would take along. */
+  plans(): Promise<readonly ChildPlanEntry[]>;
+  /** Stops one task of the child plan `childId`, which holds it, and answers in the seam's words. A refusal is thrown. */
+  stop(childId: string, taskId: string): Promise<string>;
   /** Draws the child again as it is now, if it is still the one on screen. */
   show(childId: string): Promise<void>;
   openTaskLog(childId: string, taskId: string): Promise<void>;
@@ -393,6 +398,44 @@ export class WebviewHandler {
     await this.showChild(children, answer.childId, error === undefined);
   }
 
+  /** One task of a child plan: at once, as the root's own is, but asked first where it is a plan's delegated task. */
+  async stopChildTask({ childId, taskId }: Message<'stopChildTask'>): Promise<void> {
+    await this.stopBelow({ childId, taskId }, (plans) => ({ holder: childId, taskId, plan: livePlanOf(plans, childId, taskId) }));
+  }
+
+  /** A whole child plan, which is stopped as the task of the plan above that it carries out. */
+  async stopChildPlan({ childId }: Message<'stopChildPlan'>): Promise<void> {
+    await this.stopBelow({ childId }, (plans) => {
+      const plan = plans.find((one) => one.sessionId === childId);
+      if (!plan?.taskId || plan.state === 'ended') throw new Error(CHILD_PLAN_ENDED);
+      return { holder: plan.depth <= 1 ? undefined : plan.parent, taskId: plan.taskId, plan };
+    });
+  }
+
+  /** `at` is the child a person acts from, where what became of it is said. No `holder` is the root. */
+  private async stopBelow(at: { childId: string; taskId?: string }, of: (plans: readonly ChildPlanEntry[]) => { holder: string | undefined; taskId: string; plan: ChildPlanEntry | undefined }): Promise<void> {
+    const { children, session } = this.port;
+    if (!children) return;
+    let message: string;
+    let landed = false;
+    try {
+      const plans = await children.plans();
+      const { holder, taskId, plan } = of(plans);
+      if (plan && !await agreedToEnd({ plans: () => children.plans(), ask: (request) => this.surface.ask(request) }, plan, plans, holder, taskId)) return;
+      if (!this.shown(session)) return;
+      message = holder === undefined ? await stoppedByCommand(session, taskId) : await children.stop(holder, taskId);
+      const below = plan ? livePlansUnder(plan, plans) : 0;
+      if (below > 0) message += below === 1 ? ' The plan below it stops too.' : ` The ${below} plans below it stop too.`;
+      landed = true;
+    } catch (error) {
+      // Asked in a session the window has left: nothing there to tell.
+      if (!this.shown(session)) return;
+      message = `Not stopped: ${messageOf(error)}`;
+    }
+    this.port.post({ type: 'childNotice', ...at, message });
+    await this.showChild(children, at.childId, landed);
+  }
+
   /**
    * The child as it is after an act on it, landed or refused: a question that
    * has moved on is refused, and the one waiting now is what is shown next. The
@@ -441,6 +484,12 @@ export async function latestTaskCommands(session: Pick<WebviewSession, 'taskLogA
 }
 
 type Settled = { ok: true } | Pick<Extract<CommandOutcome, { ok: false }>, 'ok' | 'message' | 'payload'>;
+
+async function stoppedByCommand(session: WebviewSession, taskId: string): Promise<string> {
+  const outcome = await session.execute({ command: 'stop_task', task: taskId });
+  if (!outcome.ok) throw new Error(outcome.message);
+  return outcome.message;
+}
 
 /** A call that brought no outcome is a refusal to the webview too: its entry must not stay sending. */
 async function settled(call: () => Promise<CommandOutcome>): Promise<Settled> {

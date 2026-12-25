@@ -31,6 +31,8 @@ function harness(over: Record<string, unknown> = {}) {
     listChildren: vi.fn().mockResolvedValue({ children: [] }),
     messageChild: vi.fn().mockResolvedValue({ status: 'queued' }),
     messageChildTask: vi.fn().mockResolvedValue({ status: 'queued' }),
+    stopChildTask: vi.fn().mockResolvedValue({ message: 'Stopped.' }),
+    execute: vi.fn().mockResolvedValue({ message: 'Stopped.' }),
     answerChildCheckpoint: vi.fn().mockResolvedValue({ ok: true }),
     approveTaskCheckpoint: vi.fn().mockResolvedValue({ ok: true }),
     rejectTaskCheckpoint: vi.fn().mockResolvedValue({ ok: true }),
@@ -77,6 +79,41 @@ describe('a checkpoint answered from a plan below the one that holds it', () => 
 
     expect(of(h.actions, 'childFailed')).toEqual([]);
     expect(of(h.actions, 'failed')).toHaveLength(1);
+  });
+});
+
+describe('stopping a task from below the root', () => {
+  const stop = (planId: string) => ({ type: 'stopTaskBelow', rootId: ROOT, planId, taskId: 't', viewedId: CHILD, done: 'Stopped task #2 "Runner task" in plan 1 "Delegated".' }) as const;
+
+  it('goes to the child route of the plan that holds it, and says on the viewed plan what stopped', async () => {
+    const h = harness();
+    await runEffect(stop('deeper'), h.deps);
+
+    expect(h.api.stopChildTask).toHaveBeenCalledWith(ROOT, 'deeper', 't');
+    expect(h.api.execute).not.toHaveBeenCalled();
+    expect(h.actions).toEqual([{ type: 'notice', message: 'Stopped task #2 "Runner task" in plan 1 "Delegated".', sessionId: CHILD }]);
+  });
+
+  it('is the root\'s own command where the root holds the task', async () => {
+    const h = harness();
+    await runEffect(stop(ROOT), h.deps);
+
+    expect(h.api.execute).toHaveBeenCalledWith(ROOT, { command: 'stop_task', task: 't' });
+    expect(h.api.stopChildTask).not.toHaveBeenCalled();
+  });
+
+  it('says so in plain words on a daemon that has no such route, and nothing stopped', async () => {
+    const h = harness({ stopChildTask: vi.fn().mockRejectedValue(new DaemonRefusal('Not Found', 404)) });
+    await runEffect(stop('deeper'), h.deps);
+
+    expect(h.actions).toEqual([{ type: 'childFailed', sessionId: CHILD, message: expect.stringMatching(/older version that cannot stop a task in a subplanner's plan/) }]);
+  });
+
+  it('shows the daemon\'s own refusal', async () => {
+    const h = harness({ stopChildTask: vi.fn().mockRejectedValue(new DaemonRefusal('Task #2 is not running.', 409, { code: 'child_refused' })) });
+    await runEffect(stop('deeper'), h.deps);
+
+    expect(h.actions).toEqual([{ type: 'childFailed', sessionId: CHILD, message: 'Task #2 is not running.', code: 'child_refused' }]);
   });
 });
 
