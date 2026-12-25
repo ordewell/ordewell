@@ -5,6 +5,8 @@
  * what the relay needs. test/codec.test.ts runs protocol/vectors/wire.json
  * through it, the same file core's tests read, so the two cannot drift.
  *
+ * And the two requests about a typed code, held to protocol/vectors/code.json.
+ *
  * Pure: no I/O and no crypto. The signature check is auth.ts.
  */
 
@@ -39,6 +41,10 @@ export const LIMITS = {
   authWindowSeconds: 60,
   /** The header is a few hundred bytes; a longer one is refused unread. */
   maxHeaderBytes: 1024,
+  /** An invite sealed under a typed code: 1,024 bytes and a tag. */
+  sealedInviteBytes: 1024 + 16,
+  /** The largest request about a typed code is some 1,500. */
+  maxCodeBodyBytes: 2048,
 } as const;
 
 /** WebSocket close codes. 4000-4999 are the application's (RFC 6455, 7.4.2). */
@@ -295,6 +301,25 @@ function decodeControl(body: Uint8Array, sender: Sender | undefined): WireResult
   if (sender !== undefined && SENDERS[known] !== sender) return refuse('not-allowed-from-sender', `${sender} may not send ${known}`);
   const message = readControl(known, parsed.value);
   return message.ok ? accept({ kind: 'control', message: message.value }) : message;
+}
+
+/** What `POST /v1/code` takes: a sealed invite to keep, or the address of one to give. */
+export type CodeRequest =
+  | { type: 'code.leave'; address: string; sealed: string }
+  | { type: 'code.take'; address: string };
+
+export function decodeCodeRequest(json: string): WireResult<CodeRequest> {
+  const parsed = parseObject(json);
+  if (!parsed.ok) return parsed;
+  const { type, address, sealed } = parsed.value;
+  if (type === undefined) return refuse('missing-field', 'no type');
+  if (type !== 'code.leave' && type !== 'code.take') return refuse('unknown-type', 'no request about a typed code');
+  if (address === undefined) return refuse('missing-field', 'no address');
+  if (!isBase64urlOf(address, 32)) return refuse('bad-field', 'address is not 32 bytes');
+  if (type === 'code.take') return accept({ type, address });
+  if (sealed === undefined) return refuse('missing-field', 'nothing sealed');
+  if (!isBase64urlOf(sealed, LIMITS.sealedInviteBytes)) return refuse('bad-field', `sealed is not ${LIMITS.sealedInviteBytes} bytes`);
+  return accept({ type, address, sealed });
 }
 
 function parseObject(json: string): WireResult<JsonObject> {

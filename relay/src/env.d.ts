@@ -5,6 +5,8 @@ declare namespace Cloudflare {
     ROOM: DurableObjectNamespace<import('./room').RelayRoom>;
     /** One counter per client address, over all its rooms. */
     ADDRESS_METER: DurableObjectNamespace<import('./addressMeter').AddressMeter>;
+    /** Where sealed pairing invites wait for a typed code: one object for the relay (src/codeDesk.ts). */
+    CODE_DESK: DurableObjectNamespace<import('./codeDesk').CodeDesk>;
     /** Connects per address (an IPv4 address or an IPv6 /64), counted before any room is touched. */
     ADDRESS_LIMITER: RateLimit;
     /** Connects per IPv6 /48. */

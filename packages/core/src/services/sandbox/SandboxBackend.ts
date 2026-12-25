@@ -100,6 +100,13 @@ export interface SandboxProfile {
   env: Readonly<Record<string, string>>;
   /** The variables the command keeps from the host's environment; absent keeps them all. Its credentials live there too. */
   inheritEnv?: readonly string[];
+  /**
+   * The folder of the tools that macOS's `/usr/bin` shims (`git`, `make`,
+   * `python3`) stand for, put on the command's PATH just before `/usr/bin`.
+   * With Xcode selected a shim starts Xcode itself to find its tool, which
+   * reads far more of it than a sealed run may (ADR-0036 S1).
+   */
+  shimmedTools?: string;
   limits?: SandboxLimits;
 }
 
@@ -188,7 +195,7 @@ export class SandboxUnsupportedError extends Error {
  * an option.
  */
 export function assertProfilePaths(backend: string, profile: SandboxProfile): void {
-  const paths = [...profile.write, ...(profile.linkless ?? []), ...(profile.gitWorktrees ?? []), ...(profile.gitEntries ?? []).map((entry) => entry.path), ...(profile.gitless ?? []), ...(profile.read === 'host' ? [] : profile.read), ...(profile.throwaway ?? []), ...(profile.masked ?? [])];
+  const paths = [...profile.write, ...(profile.linkless ?? []), ...(profile.gitWorktrees ?? []), ...(profile.gitEntries ?? []).map((entry) => entry.path), ...(profile.gitless ?? []), ...(profile.read === 'host' ? [] : profile.read), ...(profile.throwaway ?? []), ...(profile.masked ?? []), ...(profile.shimmedTools ? [profile.shimmedTools] : [])];
   for (const p of paths) {
     if (!path.posix.isAbsolute(p) || p.includes('\0')) throw new SandboxUnsupportedError(backend, `the path ${JSON.stringify(p)}`);
   }
@@ -211,9 +218,14 @@ export function assertLimits(backend: string, limits: SandboxLimits): void {
  * directories the command writes, so it is set inside (ADR-0036 S1).
  */
 export function keptEnv(invocation: SandboxInvocation, profile: SandboxProfile): NodeJS.ProcessEnv {
-  return profile.inheritEnv === undefined
+  const kept: NodeJS.ProcessEnv = profile.inheritEnv === undefined
     ? invocation.env
     : Object.fromEntries(profile.inheritEnv.flatMap((name) => (invocation.env[name] === undefined ? [] : [[name, invocation.env[name]]])));
+  const tools = profile.shimmedTools;
+  if (tools === undefined || kept.PATH === undefined) return kept;
+  // Before the shims alone, so a tool the user put ahead of them, Homebrew's git say, still wins.
+  const PATH = kept.PATH.split(':').flatMap((dir) => (/^\/usr\/bin\/*$/.test(dir) ? [tools, dir] : [dir])).join(':');
+  return { ...kept, PATH };
 }
 
 export type ProbeExec = (file: string, args: string[], env: NodeJS.ProcessEnv) => Promise<{ code: number | null; output: string }>;

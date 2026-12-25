@@ -28,6 +28,7 @@ import { childLease, processLeaseHost, UNLEASED, type LeaseHost, type SessionHel
 import type { SessionNotice } from './SessionMessage';
 import { RUN_SETTINGS_DEFAULTS } from './SettingsService';
 import type { SlotPool } from './SlotPool';
+import { workspaceRepoGroup } from './repoGroup';
 import { refuseUsersCheckout } from './stateRoot';
 import type { TaskOrchestratorOptions } from './TaskOrchestrator';
 import type { NodeBudget } from './TreeLedger';
@@ -728,7 +729,10 @@ function childSignIn({ signIn, modelResolver }: SessionDeps, cwd: string): Sessi
  */
 export function childSessionDeps(deps: SessionDeps, { task, cwd, placement, authority, brief, link }: ChildSpec): SessionDeps {
   const given = deps.childDeps?.(task) ?? {};
-  const fsAdapter = given.fsAdapter ?? deps.fsAdapter.rootedAt?.(cwd);
+  const fsAdapter = given.fsAdapter ?? deps.fsAdapter.rootedAt?.(cwd, {
+    stateRoot: placement.stateRoot,
+    repos: () => workspaceRepoGroup(cwd, deps.config.workspaceRepos ?? []),
+  });
   if (!fsAdapter) throw new Error('This host cannot root a planner in a task\'s worktree, so it cannot run a child plan.');
   const signIn = childSignIn(deps, cwd);
   return {

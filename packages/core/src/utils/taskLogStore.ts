@@ -29,10 +29,85 @@ export interface TaskLogLocation {
 /** One attempt's file, open for appending. */
 export interface TaskLogFile {
   readonly attempt: number;
+  /** On disk as this returns: a host that dies after it loses nothing of them. */
   append(events: readonly TaskLogEvent[]): void;
+  /**
+   * The attempt is over: nothing is held open for it from here on. A later
+   * append, a verdict that settles once the runner is gone, still reaches the
+   * file. Absent from a log that holds nothing open.
+   */
+  close?(): void;
 }
 
 const EXTENSION = '.jsonl';
+
+interface OpenLog { readonly fd: number; readonly dev: bigint; readonly ino: bigint }
+
+/**
+ * How many logs are held open at once, over every session of the process.
+ * Past it an append opens and closes a file, as one with nothing held would:
+ * slower, never short of descriptors for the runners' pipes and for git.
+ */
+const MAX_OPEN_LOGS = 256;
+
+/** The logs held open between appends, by path, the one written to longest ago first. */
+const openLogs = new Map<string, OpenLog>();
+
+function closeLog(file: string): void {
+  const log = openLogs.get(file);
+  if (!log) return;
+  openLogs.delete(file);
+  try {
+    fs.closeSync(log.fd);
+  } catch {
+    // Every line was written before this: a close that fails is no failed append.
+  }
+}
+
+/** Whether the file at `file` is still the one held open: a write to one moved or deleted since succeeds, and nobody reads it. */
+function stillThere(file: string, log: OpenLog): boolean {
+  try {
+    const now = fs.statSync(file, { bigint: true });
+    // Node's two stats may name one Windows volume differently, so there the file's own number decides, as in `openConfined`.
+    return now.ino === log.ino && (process.platform === 'win32' || now.dev === log.dev);
+  } catch {
+    return false;
+  }
+}
+
+/** The descriptor to append to `file` with, kept from its last append where that still leads there. */
+function openLog(file: string): number {
+  const held = openLogs.get(file);
+  if (held && stillThere(file, held)) {
+    openLogs.delete(file);
+    openLogs.set(file, held);
+    return held.fd;
+  }
+  closeLog(file);
+  const fd = fs.openSync(file, 'a');
+  try {
+    const { dev, ino } = fs.fstatSync(fd, { bigint: true });
+    openLogs.set(file, { fd, dev, ino });
+  } catch (err: unknown) {
+    fs.closeSync(fd);
+    throw err;
+  }
+  if (openLogs.size > MAX_OPEN_LOGS) {
+    const [oldest] = openLogs.keys();
+    closeLog(oldest);
+  }
+  return fd;
+}
+
+/**
+ * Let go of every log held open under `dir`, before it is removed: Windows
+ * keeps a folder while a file in it is open. An append after it opens its
+ * file again, or fails where the folder is gone.
+ */
+export function releaseTaskLogs(dir: string): void {
+  const under = path.join(dir, path.sep);
+  for (const file of [...openLogs.keys()]) if (file.startsWith(under)) closeLog(file);
+}
 
 function taskDir({ baseDir, sessionId, rootSessionId }: TaskLogLocation, taskId: string): string {
   return path.join(sessionDataDir(sessionId, baseDir, rootSessionId), 'tasks', idSegment(taskId));
@@ -75,11 +150,22 @@ export function openTaskLog(location: TaskLogLocation, taskId: string, attempt?:
       if ((err as NodeJS.ErrnoException).code === 'EEXIST') { number = Math.max(number + 1, next); continue; }
       throw err;
     }
+    let over = false;
     return {
       attempt: number,
       append(events) {
         if (events.length === 0) return;
-        fs.appendFileSync(file, events.map((e) => `${JSON.stringify(e)}\n`).join(''));
+        const lines = events.map((e) => `${JSON.stringify(e)}\n`).join('');
+        try {
+          fs.appendFileSync(over ? file : openLog(file), lines);
+        } catch (err: unknown) {
+          closeLog(file);
+          throw err;
+        }
+      },
+      close() {
+        over = true;
+        closeLog(file);
       },
     };
   }

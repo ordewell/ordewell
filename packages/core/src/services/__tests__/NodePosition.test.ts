@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import path from 'path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { DelegatedFrom } from '../../interfaces/IFileSystem';
 import { createTask, type Task } from '../../models/Task';
 import type { UsageRecord } from '../../models/Usage';
 import { FakeEventStore, FakeWorktreeIsolation, fakeConfig, flushMicrotasks } from '../../testing';
@@ -645,6 +646,21 @@ describe('childSessionDeps', () => {
   });
 
   // A child's processes are the root session's work: they name its planner (ADR-0085).
+  it('roots the child\'s filesystem in its worktree, naming the checkout its git directories and packages are in', () => {
+    const rootedAt = vi.fn((_workspace: string, _from?: DelegatedFrom) => ({}));
+    const stateRoot = stateDir();
+    const cwd = path.join(worktreesDirOf(stateRoot), 'run', '1-part');
+    for (const repo of ['api', 'nested/web']) mkdirSync(path.join(cwd, repo, '.git'), { recursive: true });
+    childSessionDeps(
+      { config: { aiProvider: 'claude-code', workspaceRepos: ['api', 'nested/web'] }, fsAdapter: { rootedAt }, runner: {}, settings: () => ({}) } as unknown as SessionDeps,
+      { task: { title: 'delegated task', assignedRunner: 'claude-code' }, cwd, placement: { stateRoot }, authority: {}, brief: {}, link: { changed() {} } } as unknown as ChildSpec,
+    );
+    const [workspace, from] = rootedAt.mock.calls[0];
+    expect(workspace).toBe(cwd);
+    expect(from?.stateRoot).toBe(stateRoot);
+    expect(from?.repos()).toEqual(['api', 'nested/web']);
+  });
+
   it('spawns the child\'s processes with the root session\'s planner variables', () => {
     const spawnEnv = () => ({ AI_PROVIDER: 'openrouter' });
     expect(childDeps(undefined, { spawnEnv }).spawnEnv).toBe(spawnEnv);

@@ -189,7 +189,10 @@ and completion evidence.
   to be done), its files' paths, the retry's note, what its first message
   said of the attempts before it, what a person or the planner sent it or
   answered at a checkpoint since (the newest whole messages, up to 6,000
-  characters; a continue's earlier ones only while Ordewell keeps running), a loop's
+  characters), why they denied requests of its (the newest five distinct reasons,
+  newest first, each cut at 600 characters beside what was refused; never a denial
+  no one worded, as one for want of an answer in time, nor the classifier's hint),
+  both kept for a continue only while Ordewell keeps running, a loop's
   check its verdict rule (ADR-0045 L2) in place of "complete once the brief is
   done", the rules where its instructions do not hold them (C2), and where to
   read its skills, earlier handoffs and the board again, never their bodies.
@@ -647,7 +650,10 @@ and completion evidence.
   the read is skipped even if its socket delivers it later; a newer
   attempt's batch is kept because it belongs to another file. The view
   follows newer attempts unless the reader picks an earlier one, and
-  ignores late batches from older attempts. Earlier attempts are kept,
+  ignores late batches from older attempts. The file stays open while its
+  attempt runs, a bounded number at once, each batch written as it comes, and
+  closes with the attempt, its host or its session: Windows cannot delete a
+  folder with an open file in it. Earlier attempts are kept,
   and the log is deleted with the session. A session nobody has opened or saved for
   the configured number of days (60 by default; 0 turns cleanup off; the latest of
   `lastOpenedAt`, `updatedAt` and `createdAt`), unpinned and held

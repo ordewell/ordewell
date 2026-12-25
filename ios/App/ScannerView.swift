@@ -2,7 +2,7 @@
 import SwiftUI
 import UIKit
 
-/// Scans the pairing code, or takes its link from the clipboard.
+/// Scans the pairing code, takes the one to type in its place, or takes its link from the clipboard.
 struct ScannerView: View {
     @Binding var path: [Route]
     @State private var access = AVCaptureDevice.authorizationStatus(for: .video)
@@ -16,10 +16,13 @@ struct ScannerView: View {
                     Text("Or run `ordewell pair` in a terminal.").font(.subheadline).foregroundStyle(.secondary)
                 }
                 .multilineTextAlignment(.center)
+                // First where the camera cannot be used: it is then the way.
+                if !canScan { Button { path.append(.typeCode) } label: { Text("Type the code").frame(maxWidth: .infinity) }.mainAction() }
                 camera
-                    .frame(maxWidth: .infinity, minHeight: 320)
+                    .frame(maxWidth: .infinity, minHeight: canScan ? 320 : 160)
                     .background(Color(uiColor: .secondarySystemGroupedBackground))
                     .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                if canScan { Button("Type a code") { path.append(.typeCode) }.otherAction() }
                 // The system's own button: it reads the clipboard only when tapped, and asks nothing.
                 PasteButton(payloadType: String.self) { links in
                     if let link = links.first { found(link) }
@@ -35,7 +38,7 @@ struct ScannerView: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .onGround()
-        .navigationTitle("Scan the code")
+        .navigationTitle(canScan ? "Scan the code" : "Pair a computer")
         .navigationBarTitleDisplayMode(.inline)
         .task {
             if access == .notDetermined {
@@ -45,11 +48,20 @@ struct ScannerView: View {
         }
     }
 
+    /// True while the system still asks, too: the camera is the main way until it is refused.
+    private var canScan: Bool {
+        switch access {
+        case .authorized: return AVCaptureDevice.default(for: .video) != nil
+        case .notDetermined: return true
+        default: return false
+        }
+    }
+
     @ViewBuilder
     private var camera: some View {
         switch access {
         case .authorized:
-            if AVCaptureDevice.default(for: .video) != nil {
+            if canScan {
                 QRCameraView { found($0) }
             } else {
                 noCamera("This device has no camera.")

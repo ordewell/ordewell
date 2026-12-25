@@ -11,3 +11,5 @@ export type { AcceptedConnection, AcceptedPairing, StartedHandshake } from './ha
 export { FRAME_KIND, MAX_FRAME_BODY, NoiseSession } from './session';
 export type { SessionOptions } from './session';
 export { E2eStore } from './store';
+export { makeTypedCode, sealUnderCode } from './typedCode';
+export type { SealedInvite } from './typedCode';

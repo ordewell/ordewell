@@ -9,7 +9,7 @@
  * not asked for a connect: asking would cost the request that refusing saves.
  */
 import { DurableObject } from 'cloudflare:workers';
-import { bucket, take, type Bucket } from './allowance';
+import { bucket, take, wholeAt, type Bucket } from './allowance';
 import { ADDRESS_FRAMES, ADDRESS_NEW_PHONES as PHONES } from './limits';
 
 const NEW_PHONES = 'newPhones';
@@ -30,17 +30,14 @@ export class AddressMeter extends DurableObject<Env> {
     const left = kept ?? bucket(PHONES.burst, now);
     if (!take(left, PHONES, count, now)) return false;
     this.ctx.storage.kv.put(NEW_PHONES, left);
-    if (!kept) void this.ctx.storage.setAlarm(whole(left));
+    if (!kept) void this.ctx.storage.setAlarm(wholeAt(left, PHONES));
     return true;
   }
 
   /** Forgets the address once there is nothing left to remember. */
   async alarm(): Promise<void> {
     const left = this.ctx.storage.kv.get<Bucket>(NEW_PHONES);
-    if (left && whole(left) > Date.now()) await this.ctx.storage.setAlarm(whole(left));
+    if (left && wholeAt(left, PHONES) > Date.now()) await this.ctx.storage.setAlarm(wholeAt(left, PHONES));
     else await this.ctx.storage.deleteAll();
   }
 }
-
-/** When nothing is missing any more. */
-const whole = ({ left, at }: Bucket): number => at + ((PHONES.burst - left) / PHONES.perSecond) * 1000;
