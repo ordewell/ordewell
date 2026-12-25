@@ -2060,6 +2060,7 @@ export class Session {
         holdQuestions: (held) => this.orchestrator.holdQuestions(held),
         owesChildren: (text) => this.orchestrator.owesChildren(text),
         refusedStart: () => this.orchestrator.refusedStart,
+        atWork: () => this.orchestrator.hasLiveWork || this.orchestrator.isMerging,
         runIsLive: () => this.runIsLive,
         unmerged: () => this.runMergeView() !== null,
         wakeOwed: () => this.supervision.wakeOwed || this.plan?.plannerResend?.at !== undefined,

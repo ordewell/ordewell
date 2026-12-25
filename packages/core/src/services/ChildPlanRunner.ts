@@ -35,7 +35,7 @@ export interface NodeState {
   /** Why this node stops now, or null: what ends it with no call of its own. */
   stoppedFor: NodeEnd | null;
   /** Why its tasks may spend nothing more, and what its subplanner still has for its report; null while they may (ADR-0056 M5). */
-  workStopped: { why: string; tokens: number } | null;
+  workStopped: { why: string; tokens: number; working: boolean } | null;
   /** Why nothing may start here though what is in flight may finish, or null (ADR-0056 M10). */
   withdrawn: string | null;
   /** Why what is ready cannot start, with nothing live to free room: its subplanner is told first, and it ends `blocked` if nothing comes of that (ADR-0056 M5). */
@@ -335,7 +335,8 @@ export class ChildPlanSession extends AbstractRunnerSession {
     }
     if (!state.workStopped) this.lastTurn = false;
     else if (!this.asking) {
-      if (state.live || state.plannerBusy || this.opening > 0 || this.heard > 0) return;
+      // Not `live`: a retry or a limit's reset still to come would be refused for budget, and hold the last turn for good.
+      if (state.workStopped.working || state.plannerBusy || this.opening > 0 || this.heard > 0) return;
       if (this.lastTurn) this.haltFor(state.workStopped.why);
       else {
         this.lastTurn = true;

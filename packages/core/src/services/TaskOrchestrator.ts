@@ -1492,12 +1492,6 @@ export class TaskOrchestrator {
   owesChildren(message: string): string[] {
     const held: string[] = [];
     for (const task of this.store.allTasks) {
-      // What a spent budget or a Stop cut goes on in its session: started over, it would be paid for twice (ADR-0056 M5).
-      if (task.type === 'ai' && !task.ops && task.status === 'pending' && !this.attempts.has(task.id)) {
-        const goesOn = continuability(task);
-        if (goesOn.ok) this.starts.oweReopen(task.id, { message: BUDGET_RAISED_MESSAGE, resumeSessionId: goesOn.sessionId });
-        continue;
-      }
       if (task.type !== 'delegated' || task.status === 'completed' || task.status === 'skipped' || this.attempts.has(task.id)) continue;
       const reopens = continuability(task);
       if (reopens.ok) this.starts.oweReopen(task.id, { message: reopenMessage(task, message), resumeSessionId: reopens.sessionId });
@@ -2339,7 +2333,10 @@ export class TaskOrchestrator {
       if (task?.status === 'pending') {
         this.starts.hold(id, OUT_OF_BUDGET_HOLD, 'out-of-budget');
         const goesOn = continuability(task);
-        if (goesOn.ok) this.starts.oweReopen(id, { message: BUDGET_RAISED_MESSAGE, resumeSessionId: goesOn.sessionId });
+        if (goesOn.ok) {
+          this.starts.oweReopen(id, { message: BUDGET_RAISED_MESSAGE, resumeSessionId: goesOn.sessionId });
+          this.cutForBudget.set(id, asBriefed(task));
+        }
       }
       return released;
     });
@@ -2348,8 +2345,17 @@ export class TaskOrchestrator {
     await this.tick();
   }
 
+  /** What {@link stopSpending} cut with a session to go on in, and how each read then. */
+  private readonly cutForBudget = new Map<string, string>();
+
   /** The budget that stopped them was raised: what {@link stopSpending} ended goes on. */
   async budgetRaised(): Promise<void> {
+    for (const [id, briefed] of this.cutForBudget) {
+      const task = this.store.get(id);
+      // Edited since, it runs as it now reads: its session would go on with the old brief.
+      if (!task || asBriefed(task) !== briefed) this.starts.startAfresh(id);
+    }
+    this.cutForBudget.clear();
     this.starts.budgetRaised();
     if (this.isScheduling) await this.tick();
   }
@@ -3828,6 +3834,9 @@ const NO_CHILD_PLANS: IRunner = {
   stopAll: () => undefined,
   activeCount: 0,
 };
+
+/** What a runner works from, as the plan holds it: a change to any of it makes a saved session the wrong place to go on. */
+const asBriefed = ({ title, prompt, skills, assignedRunner, assignedModel, taskMode }: Readonly<Task>): string => JSON.stringify([title, prompt, skills, assignedRunner, assignedModel, taskMode]);
 
 const BUDGET_RAISED_MESSAGE = 'You were stopped before you finished, and your plan goes on now. Carry on with the task from where you stopped.';
 

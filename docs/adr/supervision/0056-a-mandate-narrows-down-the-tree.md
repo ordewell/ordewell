@@ -229,18 +229,19 @@ Judgment stays the planner's.
     subplanner then has one last turn, told why, about how many tokens it has and that
     the turn is for the report, and may ask for a raise instead. That turn is paid for
     even where one total an agent reported at the end of its turn went past the limit,
-    so a node can pass its limit by one turn's allowance more. A last turn that ends with
+    so a node can pass its limit by that turn's calls more, and it may spend the whole of its share. A last turn that ends with
     neither a report nor a question ends the node `blocked` with a derived report, and so
     does a turn that spends the share itself. A node with no subplanner stops as its
     tasks do.
   - A subplanner is told once, while it can still choose, when a third of its limit or
     less is left for tasks: it leaves something out, or asks for more. A raise makes
-    both notices news again, and what the stop ended goes on in its saved session.
+    both notices news again, and what the stop ended goes on in its saved session, unless
+    it was edited since.
   - A child that ended for its budget is raised as it is continued: `retry_task` from
     `session` with `raiseTokens`, or `ordewell continue <task> <message> --raise <tokens>`.
     The raise is a grant to the task (below), refused where the parent cannot pay for
     what the task would then draw or where it would still leave nothing. Finished tasks
-    stay finished and cut ones go on in their sessions. The derived report says how.
+    stay finished, and the rest starts as on any Continue. The derived report says how.
   - A child's plan is weighed as it is written: its open tasks at what an attempt
     typically spends, 3,000,000 tokens for a change and 8,000,000 for a read-only
     investigation or review, against what is left. One that comes to more is taken with

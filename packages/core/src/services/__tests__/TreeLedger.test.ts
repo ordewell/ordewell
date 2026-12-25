@@ -335,6 +335,33 @@ describe('spending (ADR-0056 M5)', () => {
     });
   });
 
+  it('pays for the last turn though its planner parked with no room to keep one, and an agent\'s total passed the limit', async () => {
+    const ledger = await open(200);
+    const budget = child(ledger, ROOT_NODE, 100);
+    for (let i = 0; i < 9; i += 1) budget.hold();
+    turnOf(budget, 10);
+    budget.parked();
+    budget.spent(used(95, { aggregate: true }), { taskId: 't', attempt: 1 });
+    expect(budget.workStoppedFor()).not.toBeNull();
+    expect(budget.reportTokens()).toBeGreaterThanOrEqual(R);
+    expect(budget.turnRefusal()).toBeNull();
+  });
+
+  it('leaves the last turn all it was kept, on the least budget a child takes', async () => {
+    const ledger = await TreeLedger.open(new FakeEventStore(), { sessionId: 'root-session', limit: 4_000_000 }, { sessionReserve: 200_000 });
+    const budget = child(ledger, ROOT_NODE, 3_000_000);
+    budget.turnSpent(used(281_000));
+    budget.parked();
+    const work = budget.hold();
+    while (!budget.workStoppedFor()) budget.spent(used(200_000), { taskId: 't', attempt: 1 });
+    work.release();
+    // Reading what finished, then the report: at a p90 call each, both must be paid for.
+    budget.turnSpent(used(281_000));
+    expect(budget.stoppedFor()).toBeNull();
+    budget.turnSpent(used(281_000));
+    expect(budget.stoppedFor()).toBeNull();
+  });
+
   it('says it again after a raise, once it has reached that too', async () => {
     const ledger = await open(100);
     const budget = child(ledger, ROOT_NODE, 25);

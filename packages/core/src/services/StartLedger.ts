@@ -234,6 +234,11 @@ export class StartLedger<Admission> {
     this.resumes.delete(taskId);
   }
 
+  /** Changed since a reopen was owed it: its next start is a new attempt. */
+  startAfresh(taskId: string): void {
+    this.reopens.delete(taskId);
+  }
+
   /** Its plan's budget was raised: what only that held goes on. */
   budgetRaised(): void {
     for (const [id, { kind }] of this.held) if (kind === 'out-of-budget') this.held.delete(id);

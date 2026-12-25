@@ -23,28 +23,35 @@ const REPORT: Turn = async (tools) => {
 };
 
 /** Each spawn of a task takes the next of its steps: the usage it reports, then whether it passes or works on. */
-function spendingRunner(steps: Record<string, { record: Partial<UsageRecord>; passes?: boolean }[]>) {
+function spendingRunner(steps: Record<string, { record: Partial<UsageRecord>; passes?: boolean; after?: number; failsTurn?: true }[]>) {
   const spawned: string[] = [];
+  const starts: { taskId: string; prompt: string; resumed: boolean }[] = [];
   const stopped: string[] = [];
   const byId = new Map<string, string>();
   const runner: IRunner = {
     spawn: vi.fn(async (opts) => {
       const nth = spawned.filter((id) => id === opts.taskId).length;
       spawned.push(opts.taskId);
+      starts.push({ taskId: opts.taskId, prompt: opts.prompt, resumed: opts.resumeSessionId !== undefined });
       const session = new FakeRunnerSession(`s-${opts.taskId}-${spawned.length}`, opts.taskId);
       byId.set(session.id, opts.taskId);
       const step = steps[opts.taskId]?.[nth] ?? { record: {}, passes: true };
       setTimeout(() => {
+        if (step.failsTurn) {
+          session.emitEvent({ type: 'error', message: 'API Error: 502 Bad Gateway', usageLimit: false });
+          session.emitTurnEnd('failed');
+          return;
+        }
         session.emitEvent({ type: 'usage', record: { source: 'claude-code', ...step.record } });
         if (step.passes) session.reportComplete({ status: 'done', summary: `${opts.taskId} is done.` });
-      }, 5);
+      }, step.after ?? 5);
       return session;
     }),
     stop: vi.fn(async (id: string) => { stopped.push(byId.get(id) ?? id); }),
     stopAll: vi.fn(),
     activeCount: 0,
   };
-  return { runner, spawned, stopped };
+  return { runner, spawned, starts, stopped };
 }
 
 const verdictOf = (parent: ReturnType<typeof tree>['parent']) => parent.planTasks.find((t) => t.id === 'd')?.verdict;
@@ -114,5 +121,43 @@ describe('a child whose budget runs low', () => {
     expect(low).toHaveLength(1);
     expect(low[0]).toContain('500000 of its 2000000 tokens are left for tasks');
     parent.destroy();
+  });
+});
+
+describe('what else is under way as the budget runs out', () => {
+  it('does not hold the last turn for a task that would only retry a failed turn: its retry has no budget', async () => {
+    const { runner } = spendingRunner({ a: [{ record: {}, failsTurn: true }], b: [{ record: { inputTokens: 1_900_000 }, after: 300 }] });
+    const { parent, planner } = tree([SUBMIT([reading('a', 1), reading('b', 2)]), REPORT], { runner, tasks: readOnlyTree() });
+    await parent.execute({ command: 'run_plan' }, { kind: 'user' });
+    await vi.waitFor(() => expect(statusOf(parent, 'd')).toBe('failed'), soon);
+    expect(planner.asked.at(-1)).toContain('last turn');
+    expect(verdictOf(parent)?.reason).toContain('Its budget ran out.');
+    parent.destroy();
+  });
+
+  const raisedAfter = async (inLastTurn: Turn) => {
+    const { runner, starts } = spendingRunner({ b: [{ record: { inputTokens: 1_900_000 } }] });
+    const ASK: Turn = async (tools, text) => {
+      await inLastTurn(tools, text);
+      await tools.checkpoint!({ question: 'May I have more?' }, quiet());
+    };
+    const { parent } = tree([SUBMIT([reading('b', 1)]), ASK, AWAIT, DONE], { runner, tasks: readOnlyTree() });
+    await parent.execute({ command: 'run_plan' }, { kind: 'user' });
+    await vi.waitFor(() => expect(parent.awaitsCheckpoint('d')).toBe(true), soon);
+    expect(await parent.execute({ command: 'answer_checkpoint', task: 'd', answer: 'approve', raiseTokens: 1_500_000 }, { kind: 'user' })).toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(starts.filter(({ taskId }) => taskId === 'b')).toHaveLength(2), soon);
+    parent.destroy();
+    return starts.filter(({ taskId }) => taskId === 'b')[1];
+  };
+
+  it('goes on in the cut task\'s own session once a raise answers the last turn', async () => {
+    expect((await raisedAfter(AWAIT)).resumed).toBe(true);
+  });
+
+  it('starts it afresh where the last turn edited it, so its new prompt is what runs', async () => {
+    const EDIT: Turn = async (tools) => { await tools.editPlan!({ ops: [{ op: 'update', taskId: 'b', changes: { prompt: 'only look at the pool' } }] } as never, quiet()); };
+    const again = await raisedAfter(EDIT);
+    expect(again.resumed).toBe(false);
+    expect(again.prompt).toContain('only look at the pool');
   });
 });

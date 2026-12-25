@@ -83,6 +83,8 @@ export interface ChildSeatHost {
   /** Why nothing may start here, what is in flight finishing first (ADR-0056 M10). */
   withdrawn(): string | null;
   refusedStart(): string | null;
+  /** An attempt is live or work is merging: not what a retry or a limit's reset would start later. */
+  atWork(): boolean;
   runIsLive(): boolean;
   /** What landed is not merged into the delegated task's branch yet. */
   unmerged(): boolean;
@@ -296,7 +298,7 @@ export class ChildSeat implements NodeSeat {
   private workStopped(): NodeState['workStopped'] {
     const { funds } = this.host;
     const why = funds.workStoppedFor();
-    return why === null ? null : { why, tokens: funds.reportTokens() };
+    return why === null ? null : { why, tokens: funds.reportTokens(), working: this.host.atWork() };
   }
 
   /** Why this node stops now: a child has nobody else to wait for (ADR-0056 M5, M8). */

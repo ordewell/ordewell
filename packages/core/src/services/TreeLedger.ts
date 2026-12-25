@@ -623,7 +623,8 @@ export class TreeLedger {
     const estimate = Math.min(2 * call, this.reserve(path));
     const live = this.live.get(path) ?? 0;
     if (live > 0 && this.workReach(node) <= live * estimate) this.stopWork(path);
-    if (!turn) return;
+    // The last turn may spend all it was kept: stopped two calls short, a small share was over before the report.
+    if (!turn || this.workStopped.has(path)) return;
     const reach = this.openChildren(path).reduce((total, child) => total + this.room(child), Math.max(node.kept, this.free(node)));
     if (reach <= estimate) this.spentOut(path);
   }
@@ -645,6 +646,8 @@ export class TreeLedger {
     const { spent, limit } = this.at(path);
     const why = `Level ${levelOf(path)} is out of budget for its tasks: ${spent} of its ${limit} tokens are spent, and what is left is kept for its report.`;
     this.workStopped.set(path, why);
+    // Now, and not only as a turn parks: one parked while its live sessions held all the room had nothing to keep.
+    this.topUpTurn(path);
     const listener = this.workStopListeners.get(path);
     if (listener) queueMicrotask(() => listener(why));
   }
@@ -686,6 +689,10 @@ export class TreeLedger {
   private keepLastTurn(path: NodePath): void {
     if (!this.workStopped.has(path) || this.lastTurnKept.has(path)) return;
     this.lastTurnKept.add(path);
+    this.topUpTurn(path);
+  }
+
+  private topUpTurn(path: NodePath): void {
     const tokens = this.turnReserve(path) - this.at(path).kept;
     if (tokens > 0) this.write({ kind: 'reserve_kept', node: path, tokens });
   }

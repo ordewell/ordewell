@@ -106,6 +106,7 @@ function seated(over: Partial<ChildSeatHost> = {}) {
     nodeRefusal: () => state.refusal,
     withdrawn: () => null,
     refusedStart: () => null,
+    atWork: () => false,
     runIsLive: () => false,
     unmerged: () => false,
     wakeOwed: () => false,

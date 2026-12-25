@@ -94,6 +94,12 @@ export interface ChildFundingHost extends FundingHost {
   raised(): void;
 }
 
+/** What a task's attempts have left of its time, or undefined where it states none. */
+function timeLeft({ budget, attemptUsage }: Task): number | undefined {
+  if (budget?.wallClockMs === undefined) return undefined;
+  return budget.wallClockMs - (attemptUsage ?? []).reduce((total, attempt) => total + attempt.wallTimeMs, 0);
+}
+
 abstract class Funding implements NodeFunding {
   abstract readonly path: NodePath;
   abstract readonly tree: TreeLedger | null;
@@ -158,11 +164,16 @@ abstract class Funding implements NodeFunding {
     const granted = (task.budget?.tokens ?? 0) + tree.raisedOn(this.path, task.id);
     const tokens = granted - tree.spentOn(this.path, task.id);
     if (tokens <= 0) throw new Error(`Task "${task.title}" has spent its budget of ${granted} tokens, so no child can start on it.`);
-    const clock = task.budget?.wallClockMs;
-    if (clock === undefined) return { tokens };
-    const wallClockMs = clock - (task.attemptUsage ?? []).reduce((total, attempt) => total + attempt.wallTimeMs, 0);
-    if (wallClockMs <= 0) throw new Error(`Task "${task.title}" has spent its time of ${clock} ms, so no child can start on it.`);
+    const wallClockMs = timeLeft(task);
+    if (wallClockMs === undefined) return { tokens };
+    const refused = this.timeRefusal(task);
+    if (refused) throw new Error(refused);
     return { tokens, wallClockMs };
+  }
+
+  private timeRefusal(task: Task): string | null {
+    const left = timeLeft(task);
+    return left !== undefined && left <= 0 ? `Task "${task.title}" has spent its time of ${task.budget?.wallClockMs} ms, so no child can start on it.` : null;
   }
 
   async raise(taskId: string, tokens: number): Promise<string | null> {
@@ -171,6 +182,8 @@ abstract class Funding implements NodeFunding {
   }
 
   async raiseEnded(task: Task, tokens: number): Promise<string | null> {
+    const spentTime = this.timeRefusal(task);
+    if (spentTime) return spentTime;
     const tree = await this.currentTree();
     // What a crash left open is closed as its next carve would, or it would hold what this raise asks for.
     tree.closeChildren(this.path, (taskId) => taskId === task.id);
