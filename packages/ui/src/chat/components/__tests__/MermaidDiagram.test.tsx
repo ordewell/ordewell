@@ -38,7 +38,7 @@ describe('MermaidDiagram', () => {
     expect(renderer).toHaveBeenCalledWith('flowchart LR\n  A --> B', { dark: false });
     expect(screen.getByRole('button', { name: /zoom in/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /zoom out/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /reset|fit/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /reset|fit/i })).toHaveAttribute('title', 'Reset zoom (0)');
     expect(screen.getByRole('status', { name: /zoom/i })).toHaveTextContent('100%');
     // View-only: no button to toggle to raw source code.
     expect(screen.queryByRole('button', { name: /code|source|raw/i })).toBeNull();
@@ -196,5 +196,88 @@ describe('MermaidDiagram', () => {
     });
     await waitFor(() => expect(container.textContent).toContain('Hello'));
     expect(renderer).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the last diagram while a growing source is invalid, and falls back once it is complete', async () => {
+    const renderer = vi.fn<MermaidRenderer>((source) => (
+      source.endsWith('-->') ? Promise.reject(new Error('incomplete')) : Promise.resolve(SAMPLE_SVG)
+    ));
+    const draw = (source: string, incomplete: boolean): JSX.Element => (
+      <MermaidDiagram source={source} renderer={renderer} incomplete={incomplete} />
+    );
+    const { container, rerender } = render(draw('graph TD\nA-->B', true));
+    await waitFor(() => expect(container.querySelector('.mermaid-stage svg')).not.toBeNull());
+
+    rerender(draw('graph TD\nA-->B\nB -->', true));
+    await act(async () => { await Promise.resolve(); });
+    expect(renderer).toHaveBeenCalledTimes(2);
+    expect(container.querySelector('.mermaid-stage svg')).not.toBeNull();
+
+    rerender(draw('graph TD\nA-->B\nB -->', false));
+    await waitFor(() => expect(container.querySelector('.mermaid-fallback')).not.toBeNull());
+  });
+
+  it('focuses the stage on a click, so the zoom keys work', async () => {
+    const renderer = vi.fn<MermaidRenderer>().mockResolvedValue(SAMPLE_SVG);
+    const { container } = render(<MermaidDiagram source="graph TD" renderer={renderer} />);
+    await waitFor(() => expect(container.querySelector('.mermaid-stage svg')).not.toBeNull());
+    const stage = container.querySelector('.mermaid-stage') as HTMLElement;
+    fireEvent.pointerDown(stage, { button: 0, pointerId: 1 });
+    expect(stage).toHaveFocus();
+  });
+
+  it('raises the zoom limit for wide diagrams and steps by powers of two beyond 400%', async () => {
+    const wideSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2000 100"><rect width="2000" height="100"/></svg>';
+    // Fitted width 400px for a 2000px viewBox -> maxZoom = max(4, 2 * 2000 / 400) = 10 (1000%).
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+      x: 0, y: 0, top: 0, left: 0, bottom: 20, right: 400, width: 400, height: 20,
+      toJSON: () => ({}),
+    } as DOMRect);
+
+    const renderer = vi.fn<MermaidRenderer>().mockResolvedValue(wideSvg);
+    const { container } = render(<MermaidDiagram source="flowchart LR\nA-->B" renderer={renderer} />);
+    await waitFor(() => expect(container.querySelector('.mermaid-stage svg')).not.toBeNull());
+
+    const zoomIn = screen.getByRole('button', { name: 'Zoom in' });
+    const zoomOut = screen.getByRole('button', { name: 'Zoom out' });
+    const status = screen.getByRole('status', { name: 'Zoom' });
+
+    const expectedUp = ['125%', '150%', '200%', '300%', '400%', '800%', '1000%'];
+    for (const label of expectedUp) {
+      expect(zoomIn).not.toBeDisabled();
+      fireEvent.click(zoomIn);
+      expect(status).toHaveTextContent(label);
+    }
+    expect(zoomIn).toBeDisabled();
+
+    // Zooming out retraces the exact same steps above 400%.
+    for (const label of ['800%', '400%', '300%']) {
+      fireEvent.click(zoomOut);
+      expect(status).toHaveTextContent(label);
+    }
+    expect(zoomIn).not.toBeDisabled();
+
+    // Ctrl + wheel zooms past 400% and clamps at 1000%.
+    const stage = container.querySelector('.mermaid-stage') as HTMLElement;
+    for (let i = 0; i < 15; i++) {
+      act(() => {
+        stage.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, ctrlKey: true, bubbles: true, cancelable: true }));
+      });
+    }
+    expect(status).toHaveTextContent('1000%');
+    expect(zoomIn).toBeDisabled();
+  });
+
+  it('keeps the 400% zoom limit when viewBox is missing or width is zero', async () => {
+    const noViewBoxSvg = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="2000" height="100"/></svg>';
+    const renderer = vi.fn<MermaidRenderer>().mockResolvedValue(noViewBoxSvg);
+    const { container } = render(<MermaidDiagram source="flowchart LR\nC-->D" renderer={renderer} />);
+    await waitFor(() => expect(container.querySelector('.mermaid-stage svg')).not.toBeNull());
+
+    const zoomIn = screen.getByRole('button', { name: 'Zoom in' });
+    const status = screen.getByRole('status', { name: 'Zoom' });
+    for (let i = 0; i < 5; i++) fireEvent.click(zoomIn);
+    expect(status).toHaveTextContent('400%');
+    expect(zoomIn).toBeDisabled();
   });
 });

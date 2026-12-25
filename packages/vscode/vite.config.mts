@@ -9,6 +9,9 @@ const here = (relPath: string): string => fileURLToPath(new URL(relPath, import.
 
 export default defineConfig({
   plugins: [react()],
+  // Webview assets live under the extension's resource origin, never the document's root,
+  // so lazy chunks and their preloads must resolve relative to the importing module.
+  base: './',
   build: {
     outDir: 'dist/webviews',
     rollupOptions: {

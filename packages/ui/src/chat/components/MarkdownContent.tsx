@@ -107,7 +107,7 @@ function extractMermaidSlots(fragment: DocumentFragment, streaming: boolean): Ex
   for (const pre of pres) {
     if (pre.children.length !== 1) continue;
     const code = pre.firstElementChild;
-    if (!code || code.localName !== 'code' || !code.classList.contains('language-mermaid')) continue;
+    if (!code || code.localName !== 'code' || !Array.from(code.classList).some((name) => name.toLowerCase() === 'language-mermaid')) continue;
     const key = String(extracted.length);
     const source = (code.textContent ?? '').replace(/\n$/, '');
     const slot = document.createElement('div');
@@ -204,6 +204,7 @@ export default function MarkdownContent({
         <MermaidDiagram
           source={slot.source}
           debounceMs={slot.maybeIncomplete ? STREAM_DEBOUNCE_MS : 0}
+          incomplete={slot.maybeIncomplete}
         />,
         slot.element,
         slot.key,

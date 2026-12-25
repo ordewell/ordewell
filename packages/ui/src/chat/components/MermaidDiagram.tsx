@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import React, { useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import { sanitizeMermaidSvg } from '../../mermaid/sanitize';
 import {
@@ -9,9 +9,9 @@ import {
   type MermaidRenderer,
 } from '../mermaid';
 
-const ZOOM_STEPS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4] as const;
-const MIN_ZOOM = ZOOM_STEPS[0];
-const MAX_ZOOM = ZOOM_STEPS[ZOOM_STEPS.length - 1];
+const BASE_ZOOM_STEPS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4] as const;
+const MIN_ZOOM = BASE_ZOOM_STEPS[0];
+const BASE_MAX_ZOOM = BASE_ZOOM_STEPS[BASE_ZOOM_STEPS.length - 1];
 
 export interface MermaidDiagramProps {
   /** Mermaid diagram source text. */
@@ -22,24 +22,60 @@ export interface MermaidDiagramProps {
   dark?: boolean;
   /** Optional debounce delay (ms) before calling the renderer while streaming. */
   debounceMs?: number;
+  /** The source may still be growing: a failed render keeps the last diagram instead of falling back to code. */
+  incomplete?: boolean;
   /** Optional extra class name for the outer container. */
   className?: string;
 }
 
-function clampZoom(value: number): number {
-  const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, value));
+function buildZoomSteps(maxZoom: number): number[] {
+  const steps: number[] = [...BASE_ZOOM_STEPS];
+  let next = BASE_MAX_ZOOM * 2;
+  while (next < maxZoom * 0.999) {
+    steps.push(next);
+    next *= 2;
+  }
+  if (maxZoom > BASE_MAX_ZOOM * 1.001) {
+    steps.push(maxZoom);
+  }
+  return steps;
+}
+
+function clampZoom(value: number, maxZoom: number): number {
+  const clamped = Math.min(maxZoom, Math.max(MIN_ZOOM, value));
   return Math.round(clamped * 100) / 100;
 }
 
-function nextZoomIn(current: number): number {
-  return ZOOM_STEPS.find((step) => step > current * 1.001) ?? MAX_ZOOM;
+function nextZoomIn(current: number, maxZoom: number): number {
+  const steps = buildZoomSteps(maxZoom);
+  return steps.find((step) => step > current * 1.001) ?? maxZoom;
 }
 
-function nextZoomOut(current: number): number {
-  for (let i = ZOOM_STEPS.length - 1; i >= 0; i--) {
-    if (ZOOM_STEPS[i] < current * 0.999) return ZOOM_STEPS[i];
+function nextZoomOut(current: number, maxZoom: number): number {
+  const steps = buildZoomSteps(maxZoom);
+  for (let i = steps.length - 1; i >= 0; i--) {
+    if (steps[i] < current * 0.999) return steps[i];
   }
   return MIN_ZOOM;
+}
+
+function readViewBoxWidth(svgEl: SVGSVGElement): number | null {
+  const raw = svgEl.getAttribute('viewBox');
+  if (!raw) return null;
+  const parts = raw.trim().split(/[\s,]+/).map(Number);
+  if (parts.length !== 4 || !Number.isFinite(parts[2]) || parts[2] <= 0) return null;
+  return parts[2];
+}
+
+function computeMaxZoom(svgEl: SVGSVGElement, currentZoom: number): number {
+  const viewBoxWidth = readViewBoxWidth(svgEl);
+  if (viewBoxWidth === null) return BASE_MAX_ZOOM;
+  const rectWidth = svgEl.getBoundingClientRect().width;
+  const fittedWidth = rectWidth > 0 && currentZoom > 0
+    ? rectWidth / currentZoom
+    : svgEl.clientWidth;
+  if (!Number.isFinite(fittedWidth) || fittedWidth <= 0) return BASE_MAX_ZOOM;
+  return Math.round(Math.max(BASE_MAX_ZOOM, (2 * viewBoxWidth) / fittedWidth) * 100) / 100;
 }
 
 /**
@@ -51,6 +87,7 @@ export default function MermaidDiagram({
   renderer: rendererProp,
   dark: darkProp,
   debounceMs = 0,
+  incomplete = false,
   className,
 }: MermaidDiagramProps): JSX.Element {
   const contextRenderer = useContext(MermaidContext);
@@ -62,10 +99,16 @@ export default function MermaidDiagram({
   ));
   const [failed, setFailed] = useState(false);
   const [zoom, setZoom] = useState(1);
+  const [maxZoom, setMaxZoom] = useState<number>(BASE_MAX_ZOOM);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
 
   const stageRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const maxZoomRef = useRef(maxZoom);
+  maxZoomRef.current = maxZoom;
   const dragRef = useRef<{ pointerId: number; startX: number; startY: number; originX: number; originY: number } | null>(null);
 
   useEffect(() => {
@@ -83,14 +126,18 @@ export default function MermaidDiagram({
     }
 
     let cancelled = false;
+    const fail = (): void => {
+      if (incomplete) return;
+      setSvg(null);
+      setFailed(true);
+    };
     const invoke = (): void => {
       void renderer(source, { dark }).then(
         (raw) => {
           if (cancelled) return;
           const clean = sanitizeMermaidSvg(raw);
           if (!clean) {
-            setSvg(null);
-            setFailed(true);
+            fail();
             return;
           }
           setCachedMermaidSvg(renderer, source, dark, clean);
@@ -98,9 +145,7 @@ export default function MermaidDiagram({
           setFailed(false);
         },
         () => {
-          if (cancelled) return;
-          setSvg(null);
-          setFailed(true);
+          if (!cancelled) fail();
         },
       );
     };
@@ -117,7 +162,28 @@ export default function MermaidDiagram({
     return () => {
       cancelled = true;
     };
-  }, [renderer, source, dark, debounceMs]);
+  }, [renderer, source, dark, debounceMs, incomplete]);
+
+  // Very wide diagrams shrink well below natural size at 100% fit, so raise their
+  // zoom cap to twice natural width; re-measure whenever the stage resizes.
+  useLayoutEffect(() => {
+    if (!svg) {
+      setMaxZoom(BASE_MAX_ZOOM);
+      return;
+    }
+    const measure = (): void => {
+      const svgEl = canvasRef.current?.querySelector('svg');
+      const nextMax = svgEl ? computeMaxZoom(svgEl, zoomRef.current) : BASE_MAX_ZOOM;
+      setMaxZoom(nextMax);
+      setZoom((prev) => (prev > nextMax ? nextMax : prev));
+    };
+    measure();
+    const stage = stageRef.current;
+    if (!stage || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, [svg]);
 
   // Attach a non-passive wheel listener so Ctrl/Meta + wheel zooms the diagram
   // without triggering browser zoom, while normal wheel keeps scrolling the host.
@@ -128,7 +194,7 @@ export default function MermaidDiagram({
       if (!event.ctrlKey && !event.metaKey) return;
       event.preventDefault();
       if (event.deltaY === 0) return;
-      setZoom((prev) => clampZoom(event.deltaY < 0 ? prev * 1.15 : prev / 1.15));
+      setZoom((prev) => clampZoom(event.deltaY < 0 ? prev * 1.15 : prev / 1.15, maxZoomRef.current));
     };
     stage.addEventListener('wheel', onWheel, { passive: false });
     return () => stage.removeEventListener('wheel', onWheel);
@@ -142,8 +208,8 @@ export default function MermaidDiagram({
     );
   }
 
-  const handleZoomIn = (): void => setZoom((prev) => nextZoomIn(prev));
-  const handleZoomOut = (): void => setZoom((prev) => nextZoomOut(prev));
+  const handleZoomIn = (): void => setZoom((prev) => nextZoomIn(prev, maxZoomRef.current));
+  const handleZoomOut = (): void => setZoom((prev) => nextZoomOut(prev, maxZoomRef.current));
   const handleReset = (): void => {
     setZoom(1);
     setPan({ x: 0, y: 0 });
@@ -170,6 +236,8 @@ export default function MermaidDiagram({
       originY: pan.y,
     };
     setDragging(true);
+    // preventDefault below also cancels the focus a click gives, which the zoom keys need.
+    stage.focus({ preventScroll: true });
     stage.setPointerCapture?.(event.pointerId);
     event.preventDefault();
   };
@@ -213,7 +281,7 @@ export default function MermaidDiagram({
           className="mermaid-btn"
           aria-label="Zoom in"
           title="Zoom in (+)"
-          disabled={zoom >= MAX_ZOOM}
+          disabled={zoom >= maxZoom}
           onClick={handleZoomIn}
         >
           <ZoomIn size={14} strokeWidth={1.5} aria-hidden="true" />
@@ -222,7 +290,7 @@ export default function MermaidDiagram({
           type="button"
           className="mermaid-btn"
           aria-label="Reset zoom"
-          title="Reset zoom and fit (0)"
+          title="Reset zoom (0)"
           onClick={handleReset}
         >
           <RotateCcw size={14} strokeWidth={1.5} aria-hidden="true" />
@@ -242,6 +310,7 @@ export default function MermaidDiagram({
         onPointerCancel={endDrag}
       >
         <div
+          ref={canvasRef}
           className="mermaid-canvas"
           style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
           dangerouslySetInnerHTML={{ __html: svg }}

@@ -8892,7 +8892,8 @@ body.vscode-high-contrast-light .pending-message {
   align-items: center;
   justify-content: center;
   width: 100%;
-  transform-origin: center center;
+  /* The stage clips tall diagrams, so their centre can lie outside the visible area. */
+  transform-origin: top center;
 }
 
 .mermaid-canvas > svg {

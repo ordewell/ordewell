@@ -13,6 +13,8 @@ let nextRenderId = 0;
 function loadMermaid(): Promise<MermaidModule> {
   if (!mermaidPromise) {
     mermaidPromise = import('mermaid').then((mod) => mod.default);
+    // A failed chunk load must not disable every later diagram.
+    mermaidPromise.catch(() => { mermaidPromise = null; });
   }
   return mermaidPromise;
 }

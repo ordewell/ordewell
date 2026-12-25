@@ -31,10 +31,10 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
  */
 const TARGETS = {
   cli: { dir: 'packages/cli', roots: ['string-width'] },
-  vscode: { dir: 'packages/vscode', roots: ['@ordewell/core', 'react', 'react-dom'] },
+  vscode: { dir: 'packages/vscode', roots: ['@ordewell/core', '@ordewell/ui', 'react', 'react-dom'] },
   ui: {
     dir: 'packages/ui',
-    roots: ['lucide-react'],
+    roots: ['lucide-react', 'mermaid'],
     notes: [
       'This package is private and has no artifact of its own: it is bundled into the',
       'desktop app and the VS Code extension, whose notices carry these packages too.',
@@ -49,6 +49,7 @@ const TARGETS = {
       'node-pty',
       'monaco-editor',
       'lucide-react',
+      'mermaid',
       '@xterm/xterm',
       '@xterm/addon-fit',
       '@fontsource-variable/inter',
@@ -93,7 +94,7 @@ function findPackageDir(name, fromDir) {
 
 // Monaco ships `ThirdPartyNotices.txt` for the code it inlines, and a notice
 // that reproduces only `LICENSE` would leave that code unattributed.
-const LICENSE_FILES = /^((licen[cs]e|copying)(\.[a-z]+)?|third[- ]?party[- ]?notices(\.(txt|md))?)$/i;
+const LICENSE_FILES = /^((licen[cs]e|copying)(\.[a-z]+)?|third[-_ ]?party[-_ ]?notices(\.(txt|md))?)$/i;
 
 function licenseFiles(dir) {
   return fs

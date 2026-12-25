@@ -232,4 +232,14 @@ describe('MarkdownContent', () => {
       expect(container.textContent).toContain('After');
     });
   });
+
+  it('draws a fence whose language is not lower case', async () => {
+    const renderer = vi.fn<MermaidRenderer>().mockResolvedValue('<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>');
+    const { container } = render(
+      <MermaidContext.Provider value={renderer}>
+        <MarkdownContent html={renderMarkdown('```Mermaid\ngraph TD\n```')} />
+      </MermaidContext.Provider>,
+    );
+    await waitFor(() => expect(container.querySelector('.mermaid-stage svg')).not.toBeNull());
+  });
 });
