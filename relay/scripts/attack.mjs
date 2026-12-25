@@ -394,6 +394,11 @@ const untilMidnight = ({ retryAfter }) => {
 const oneRoomThenEveryone = {
   'one room uses up its part of the day, whoever is in it, and is refused until midnight': async () => {
     const who = identity();
+    // One that lists a phone, and so keeps a record. Another is a stranger's, whose address alone is held to its day.
+    const first = await connect({ who });
+    await first.line.control({ type: 'allowlist', phones: [identity().key] });
+    await wait(200);
+    first.line.socket.destroy();
     let taken = 0;
     let last;
     for (let i = 0; i < 40; i++) {

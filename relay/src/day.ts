@@ -20,6 +20,15 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export interface Used {
   day: number;
   used: number;
+  /** Of an address: everyone's frames were used up when it last told of its own. */
+  over?: boolean;
+}
+
+/** Which of everyone's budgets are used up, on the day of the object that says so. */
+export interface Everyone {
+  day: number;
+  frames: boolean;
+  requests: boolean;
 }
 
 export const dayOf = (now: number): number => Math.floor(now / DAY_MS);
@@ -33,7 +42,7 @@ export const untilTomorrow = (now: number): number => Math.min(RETRY_AFTER.close
 
 /** The parts of the day's requests that each may have, in what each is counted in. */
 export function budgets(env: Env): { room: number; address: number; everyone: { frames: number; requests: number }; lot: number; requestLot: number } {
-  const set = (env.RELAY_DAY_REQUESTS ?? '').trim();
+  const set = String(env.RELAY_DAY_REQUESTS ?? '').trim();
   // Digits alone: `10M` must not be read as 10. In less than 1,000 not one connect fits.
   const requests = /^\d{4,12}$/.test(set) && Number(set) >= 1000 ? Number(set) : DAY.requests;
   const frames = requests * DAY.framesPerRequest;
@@ -54,8 +63,8 @@ export const everyoneOf = (env: Env): DurableObjectStub<AddressMeter> => env.ADD
 
 /**
  * What a connect, or a request about a typed code, costs its address: the objects
- * it is billed for, and a connect's first frames. Everyone's day is told of the
- * objects alone, or it would be over after 7,000 connects that send nothing.
+ * it is billed for, and a connect's first frames. Everyone's day is told of those
+ * once they came (room.ts), or it would be over after 7,000 connects that send nothing.
  */
 export const PRICE = { connect: CONNECT_FRAMES + FIRST_FRAMES, code: CONNECT_FRAMES } as const;
 
@@ -64,7 +73,10 @@ let everyone = { full: false, day: 0, until: 0 };
 const spent = new Map<string, { day: number; until: number }>();
 const MOST_REMEMBERED = 10_000;
 
-function learn(full: boolean, now: number): void {
+function learn({ day, frames, requests }: Everyone, now: number): void {
+  // Of an object whose clock is still before midnight, or already after it.
+  if (day !== dayOf(now)) return;
+  const full = frames || requests;
   everyone = { full, day: dayOf(now), until: now + REMEMBER_DAY_MS };
 }
 
@@ -89,7 +101,7 @@ export async function dayOver(env: Env, from: string, price: number): Promise<Re
   const now = Date.now();
   if (!known(now)) {
     try {
-      learn(await everyoneOf(env).full(), now);
+      learn(await everyoneOf(env).everyone(), now);
     } catch {
       // One object that is slow must not stop the whole relay.
     }

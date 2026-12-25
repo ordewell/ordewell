@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AddressMeter } from '../src/addressMeter';
 import { fromBase64url } from '../src/codec';
 import { REFUSAL_HEADER } from '../src/counts';
-import { budgets } from '../src/day';
+import { budgets, usedToday } from '../src/day';
 import type { RelayRoom } from '../src/room';
 import { connect, freshAddress, identity, open, request, type HeaderOptions, type Identity } from './helpers';
 
@@ -182,12 +182,10 @@ describe('one address\'s day', () => {
 describe('a refusal that is remembered', () => {
   it('does not outlast ten minutes, so a clock that is behind at midnight costs nobody the new day', async () => {
     const from = freshAddress();
-    const late = { getByName: () => ({ full: () => Promise.resolve(true), enter: () => Promise.resolve(false) }) } as unknown as Env['ADDRESS_METER'];
+    const late = { getByName: () => ({ everyone: () => Promise.resolve({ day: midnight / DAY, frames: true, requests: true }), enter: () => Promise.resolve(true) }) } as unknown as Env['ADDRESS_METER'];
     at(DAY + 2);
-    expect(await stranger(from, { ADDRESS_METER: late })).toEqual([429, 'day-full', '3600']);
-    at(DAY + 11 * 60_000);
-    expect(await stranger(from)).toBe('let in');
-    const other = { getByName: () => ({ full: () => Promise.resolve(false), enter: () => Promise.resolve(false) }) } as unknown as Env['ADDRESS_METER'];
+    expect(await stranger(from, { ADDRESS_METER: late })).toBe('let in');
+    const other = { getByName: () => ({ everyone: () => Promise.resolve({ day: midnight / DAY + 1, frames: false, requests: false }), enter: () => Promise.resolve(false) }) } as unknown as Env['ADDRESS_METER'];
     expect(await stranger(from, { ADDRESS_METER: other })).toEqual([429, 'day-limit', '3600']);
     expect(await stranger(from)).toEqual([429, 'day-limit', '3600']);
     at(DAY + 22 * 60_000);
@@ -260,8 +258,11 @@ describe('one room\'s day', () => {
       vi.spyOn(state, 'abort').mockImplementation(() => undefined);
       const [ws] = state.getWebSockets('daemon');
       ws.close(4008);
-      for (let i = 0; i < 1025; i++) await instance.webSocketMessage(ws, new ArrayBuffer(34));
-      expect(state.storage.kv.get<{ today: { used: number } }>('room')?.today.used).toBeGreaterThanOrEqual(3121 + 1024);
+      for (let i = 0; i < 1024; i++) await instance.webSocketMessage(ws, new ArrayBuffer(34));
+      // What others send before its last one counts too.
+      (instance as unknown as { today: { used: number } }).today.used += 40_000;
+      await instance.webSocketMessage(ws, new ArrayBuffer(34));
+      expect(state.storage.kv.get<{ today: { used: number } }>('room')?.today.used).toBe(3121 + 40_000 + 1025);
     });
   });
 
@@ -316,6 +317,34 @@ describe('the relay\'s day', () => {
     await new Promise((resume) => setTimeout(resume, 50));
     expect(await spend(heavy, 2048)).toBe(false);
     expect(await spend(light, 2048)).toBe(true);
+    // Not for as long as its counter is awake alone.
+    await evictDurableObject(meterOf(heavy));
+    expect(await spend(heavy, 2048)).toBe(false);
+  });
+
+  it('lets a heavy address that is connected go on when only the requests are used up', async () => {
+    const heavy = freshAddress();
+    await meterOf('everyone').spent('requests', 60_000);
+    expect(await spend(heavy, 700_000)).toBe(true);
+    await new Promise((resume) => setTimeout(resume, 50));
+    expect(await spend(heavy, 2048)).toBe(true);
+  });
+
+  it('is told of the frames a connect paid for once they came', async () => {
+    const room = await computer();
+    await speak(room, 'daemon', 100);
+    // At this chance a lot is told of for 100 frames or more.
+    vi.spyOn(Math, 'random').mockReturnValue(1 - 99.5 / 15_625);
+    const told = () => runInDurableObject(meterOf('everyone'), (_: AddressMeter, state) => state.storage.kv.get<{ day: number; used: number }>('frames'));
+    const before = usedToday(await told(), Date.now()).used;
+    await runInDurableObject(room.stub, async (instance: RelayRoom, state) => {
+      const [ws] = state.getWebSockets('daemon');
+      ws.close(1000);
+      await instance.webSocketClose(ws, 1000, '');
+      await instance.webSocketError(ws);
+    });
+    await new Promise((resume) => setTimeout(resume, 50));
+    expect(usedToday(await told(), Date.now()).used).toBe(before + 15_625);
   });
 
   it('ends at 60,000 requests, refused ones too, long before the website would have none', async () => {
@@ -360,6 +389,10 @@ describe('the relay\'s day', () => {
 
   it.each([undefined, '', '0', '-5', '10M', '100,000', '1e999', '0x10', '999'])('is the free plan\'s when the setting is %j', (RELAY_DAY_REQUESTS) => {
     expect(budgets({ ...env, RELAY_DAY_REQUESTS })).toMatchObject({ room: 500_000, address: 1_000_000, everyone: { frames: 1_400_000, requests: 60_000 } });
+  });
+
+  it('may be set as a number, as wrangler.jsonc can', () => {
+    expect(budgets({ ...env, RELAY_DAY_REQUESTS: 5_000_000 as unknown as string }).room).toBe(25_000_000);
   });
 
   it('is as long as the owner says', async () => {

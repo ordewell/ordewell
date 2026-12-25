@@ -12,12 +12,11 @@
  */
 import { DurableObject } from 'cloudflare:workers';
 import { bucket, take, wholeAt, type Bucket } from './allowance';
-import { budgets, everyoneOf, lotsFor, midnightAfter, usedToday, type Used } from './day';
+import { budgets, dayOf, everyoneOf, lotsFor, midnightAfter, usedToday, type Everyone, type Used } from './day';
 import { ADDRESS_FRAMES, ADDRESS_NEW_PHONES as PHONES } from './limits';
 
 const NEW_PHONES = 'newPhones';
 const TODAY = 'today';
-type Everyone = 'frames' | 'requests';
 
 export class AddressMeter extends DurableObject<Env> {
   // In memory alone: it is whole again after ten idle seconds, and Cloudflare puts
@@ -25,9 +24,6 @@ export class AddressMeter extends DurableObject<Env> {
   private readonly frames = bucket(ADDRESS_FRAMES.burst, Date.now());
   /** Exact while this is awake. After a sleep it is what was stored, which is right on average. */
   private today = this.ctx.storage.kv.get<Used>(TODAY);
-
-  /** The day on which this was told that everyone's is used up. */
-  private everyoneOver = -1;
 
   /**
    * Takes `price` frames off the address's day. False once that is used up. `told`
@@ -38,7 +34,7 @@ export class AddressMeter extends DurableObject<Env> {
     this.today = usedToday(this.today, now);
     const all = budgets(this.env);
     // What is left of everyone's day is for those who used little of it: no more than one room may.
-    if (this.everyoneOver === this.today.day && this.today.used >= all.room) return false;
+    if (this.today.over && this.today.used >= all.room) return false;
     const { address } = all;
     // What is left is less than that. All of it is taken, so that the day stays over through a sleep.
     if (this.today.used + price > address) {
@@ -54,8 +50,8 @@ export class AddressMeter extends DurableObject<Env> {
    * off its day. Refused ones cost nothing, here or of everyone's day: an address
    * that goes on asking with a thousand sockets must not use up what others have.
    */
-  takeFrames(count: number): boolean {
-    return take(this.frames, ADDRESS_FRAMES, count, Date.now()) && this.enter(count);
+  takeFrames(count: number, told = count): boolean {
+    return take(this.frames, ADDRESS_FRAMES, count, Date.now()) && this.enter(count, told);
   }
 
   private pay(count: number, told: number, now: number): void {
@@ -74,7 +70,11 @@ export class AddressMeter extends DurableObject<Env> {
 
   private async tellEveryone(frames: number, day: number): Promise<void> {
     try {
-      if (await everyoneOf(this.env).spent('frames', frames)) this.everyoneOver = day;
+      const all = await everyoneOf(this.env).spent('frames', frames);
+      if (!all.frames || all.day !== day || this.today?.day !== day || this.today.over) return;
+      this.today.over = true;
+      const now = Date.now();
+      await this.store({ ...usedToday(this.ctx.storage.kv.get<Used>(TODAY), now), over: true }, now);
     } catch {
       // The count is a little low.
     }
@@ -112,17 +112,19 @@ export class AddressMeter extends DurableObject<Env> {
 
   // ---- of the one that counts for everyone ----------------------------------
 
-  /** Adds what stands for many frames or requests, a row each time. True once the relay's day is used up. */
-  spent(what: Everyone, amount: number): boolean {
+  /** Adds what stands for many frames or requests, a row each time. */
+  spent(what: 'frames' | 'requests', amount: number): Everyone {
     const now = Date.now();
     const kept = usedToday(this.ctx.storage.kv.get<Used>(what), now);
     // Nothing is refused by how much it is over, so a flood need not go on being written.
     if (kept.used < budgets(this.env).everyone[what]) this.ctx.storage.kv.put(what, { ...kept, used: kept.used + amount });
-    return this.full();
+    return this.everyone();
   }
 
-  full(): boolean {
+  everyone(): Everyone {
+    const now = Date.now();
     const most = budgets(this.env).everyone;
-    return (['frames', 'requests'] as const).some((what) => usedToday(this.ctx.storage.kv.get<Used>(what), Date.now()).used >= most[what]);
+    const over = (what: 'frames' | 'requests') => usedToday(this.ctx.storage.kv.get<Used>(what), now).used >= most[what];
+    return { day: dayOf(now), frames: over('frames'), requests: over('requests') };
   }
 }

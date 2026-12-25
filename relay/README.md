@@ -295,7 +295,8 @@ Counted in frames, 20 to a request, from midnight to midnight UTC (`DAY` in `src
 | Everyone, requests to the Worker | 60,000 | New connects end; the 40,000 left are for the website and for refusals, which count too. |
 
 People behind one address share its budget, because the relay cannot tell a home from
-a stranger with many keys. No one computer can use up more than half of it, so a heavy
+a stranger with many keys. A room that has never listed a phone keeps nothing, so only its
+addresses are held to a day. No one computer can use up more than half of it, so a heavy
 user does not lock out the others. Somebody who means to can, in minutes, until
 midnight; that was so by the minute before, and a larger budget would let one
 address end everyone's day. When every frame counts as a request (below), Cloudflare's own
