@@ -8,7 +8,7 @@ export interface IsolationPreviewNotice {
   repos: { name: string; detail: string }[];
   /** What tasks share live, when something is shared. */
   shared?: string;
-  /** A second sentence the summary leaves to the reader: the start-time decision, the ops tasks, a failure's reason. */
+  /** A second sentence the summary leaves to the reader: the ops tasks, a failure's reason. */
   note?: string;
 }
 
@@ -54,11 +54,11 @@ export function describeIsolationPreview(preview: IsolationPreview): IsolationPr
   const notice = (summary: string, note?: string) => ({ summary, repos, ...(shared ? { shared } : {}), ...(note ? { note } : {}) });
   switch (preview.status) {
     case 'ready':
-      return notice('Code tasks run in isolated git worktrees based on the repositories and branches below.', `${OPS_TASKS} The base branch is read again when a run starts.`);
+      return notice('Code tasks run in isolated git worktrees from the branches below.', `${OPS_TASKS} Each run reads the branches again.`);
     case 'dirty':
       return notice(
-        'Code tasks get isolated worktrees from the repositories and branches below once you decide what to do with uncommitted changes.',
-        `Starting a run asks whether to stash them or run without isolation. ${OPS_TASKS}`,
+        'Starting a run asks whether to stash your uncommitted changes, so code tasks get isolated worktrees, or run without isolation.',
+        OPS_TASKS,
       );
     case 'disabled':
       return notice('Worktree isolation is turned off, so tasks run in the workspace without isolated worktrees.');

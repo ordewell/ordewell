@@ -9,8 +9,8 @@ describe('describeIsolationPreview', () => {
   it('says code tasks get isolated worktrees from the repositories and branches listed, and that ops tasks do not', () => {
     const notice = describeIsolationPreview(of('ready', [on('.', 'main')]));
 
-    expect(notice.summary).toBe('Code tasks run in isolated git worktrees based on the repositories and branches below.');
-    expect(notice.note).toContain('Ops and script tasks use your checkout');
+    expect(notice.summary).toBe('Code tasks run in isolated git worktrees from the branches below.');
+    expect(notice.note).toBe('Ops and script tasks use your checkout. Each run reads the branches again.');
     expect(notice.repos).toEqual([{ name: 'This workspace', detail: 'on main (a1b2c3d)' }]);
   });
 
@@ -37,8 +37,8 @@ describe('describeIsolationPreview', () => {
   it('waits for the start-time decision on a dirty tree rather than promising or denying isolation', () => {
     const notice = describeIsolationPreview(of('dirty', [on('.', 'main', { dirty: true })]));
 
-    expect(notice.summary).toContain('once you decide what to do with uncommitted changes');
-    expect(notice.note).toContain('stash them or run without isolation');
+    expect(notice.summary).toContain('asks whether to stash your uncommitted changes');
+    expect(notice.summary).toContain('or run without isolation');
     expect(notice.repos[0].detail).toBe('on main (a1b2c3d) · uncommitted changes to tracked files');
     expect(notice.summary).not.toContain('without isolated worktrees');
   });

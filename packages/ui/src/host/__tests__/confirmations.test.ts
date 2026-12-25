@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createTask } from '@ordewell/core';
-import { manualOverrideConfirmation, pastGateConfirmation } from '@ordewell/core/plan-utils';
+import { DELEGATION_RISK, manualOverrideConfirmation, pastGateConfirmation } from '@ordewell/core/plan-utils';
 import {
   discardRunConfirmation, forkStopsRunConfirmation, mergeAllConfirmation, mergeBesideOpsQuestion, mergePastChecksQuestion, overrideConfirmation,
   removalPrompt, runSettingRiskConfirmations, startPastGateConfirmation,
@@ -16,6 +16,13 @@ describe('confirmations as data', () => {
     // A budget already on asks nothing new.
     expect(runSettingRiskConfirmations({ delegationTokens: 90_000 }, 50_000, true)).toEqual([]);
     expect(runSettingRiskConfirmations({ autorun: false }, 0, true)).toEqual([]);
+  });
+
+  it('says once that no person reads a subplanner\'s plan, beside the budget and the network risk', () => {
+    const [asked] = runSettingRiskConfirmations({ delegationTokens: 200_000_000 }, 0, true);
+    expect(asked.detail).toContain('up to 200 million tokens');
+    expect(asked.detail).toContain(DELEGATION_RISK);
+    expect(asked.detail?.match(/approves and runs its own plan, and no person reads it/g)).toHaveLength(1);
   });
 
   it('keeps core\'s wording and gives each yes the button it always had', () => {

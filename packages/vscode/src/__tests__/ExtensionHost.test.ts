@@ -1160,7 +1160,7 @@ describe("the Settings panel's Run block", () => {
     h.chat.messages.fire({ type: 'changeSettings', change: { run } });
 
     await vi.waitFor(() => expect(h.chat.provider.setRunSettings).toHaveBeenCalled());
-    expect(JSON.stringify(warning.mock.calls[0])).toMatch(/a plan nobody read/);
+    expect(JSON.stringify(warning.mock.calls[0])).toMatch(/no person reads it/);
     expect(h.settings.updateRunSettings).not.toHaveBeenCalled();
 
     warning.mockReset().mockImplementation(async (...args: unknown[]) => args.at(-1));

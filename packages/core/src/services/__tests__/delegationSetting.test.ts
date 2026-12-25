@@ -191,7 +191,7 @@ describe('the delegation setting (ADR-0055 D21)', () => {
   // A tree sized from the planner's old example spent its budget planning: each surface offers a first budget and warns below a floor, in these words.
   it('suggests a first tree budget, and warns of one too small to get past planning, for every surface (ADR-0055 D19)', () => {
     expect(SUGGESTED_TREE_BUDGET).toBe(200_000_000);
-    expect(TREE_BUDGET_SUGGESTION).toBe('200 million tokens is a reasonable first budget for a tree. A median task attempt uses about 4 million tokens, large ones 10 to 30 million, and planning comes on top. Most of these are cached context read again, not new text.');
+    expect(TREE_BUDGET_SUGGESTION).toBe('200 million tokens is a reasonable first budget. A median task attempt uses about 4 million tokens, a large one 10 to 30 million, plus planning. Most of it is cached context read again.');
     expect(treeBudgetWarning(29_999_999)).toBe('Under 30 million tokens a tree may spend it all on planning and its first tasks and stop blocked: each delegated task needs at least 3 million.');
     expect(treeBudgetWarning(30_000_000)).toBeNull();
     expect(treeBudgetWarning(0)).toBeNull();
@@ -205,12 +205,13 @@ describe('the delegation setting (ADR-0055 D21)', () => {
 
   it('says what M9 says its confirmation must: no person reads the plan, and it runs with the network', () => {
     expect(DELEGATION_RISK).toMatch(/no person reads it/);
-    expect(DELEGATION_RISK).toMatch(/keep the network they have in a flat run/);
+    expect(DELEGATION_RISK).toContain(SUBPLANNER_CHILD);
+    expect(DELEGATION_RISK).toMatch(/keep their usual network access/);
     expect(DELEGATION_RISK).toMatch(/instruction injected/);
   });
 
   it('says the network risk on its own, for a surface that names no container', () => {
-    expect(DELEGATION_NETWORK_RISK).toMatch(/keep the network they have in a flat run/);
+    expect(DELEGATION_NETWORK_RISK).toMatch(/keep their usual network access/);
     expect(DELEGATION_NETWORK_RISK).toMatch(/instruction injected/);
     expect(DELEGATION_NETWORK_RISK).not.toMatch(/container/i);
     expect(DELEGATION_RISK).toContain(DELEGATION_NETWORK_RISK);
@@ -218,7 +219,7 @@ describe('the delegation setting (ADR-0055 D21)', () => {
 
   it('does not let a container stand in for a boundary: delegation starts none, and one is opt-in', () => {
     // A container is a separate, opt-in choice (ADR-0059): the warning may not read as if turning delegation on held a subplanner's tasks.
-    expect(DELEGATION_RISK).toMatch(/starts no container of its own/);
+    expect(DELEGATION_RISK).toMatch(/run in a container only with the containers setting/);
     expect(DELEGATION_RISK).toMatch(/opt-in/);
     expect(DELEGATION_RISK).not.toMatch(/sandbox|isolated|contained|protected by/i);
   });

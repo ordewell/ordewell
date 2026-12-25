@@ -26,7 +26,7 @@ const PLAN = surfacePlan([
 const PASSED: ExecutionSummary = { total: 2, completed: 2, failed: 0, blocked: 0, skipped: 0 };
 
 const TITLE = 'How did it go?';
-const BODY = 'Ordewell is open source and built in the open, and feedback from a first run is what it needs most.';
+const BODY = 'Feedback from a first run is what Ordewell needs most.';
 
 let offs: Array<() => void> = [];
 afterEach(() => {

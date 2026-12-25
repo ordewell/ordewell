@@ -1,6 +1,6 @@
 import type { GlobalRunSettings, OverrideDirection, RevertPreviewTask, Task } from '@ordewell/core';
 import {
-  ACT_RISK, AUTORUN_RISK, DELEGATION_RISK, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, treeBudgetHint,
+  ACT_RISK, AUTORUN_RISK, DELEGATION_RISK, SUBPLANNER_ACCOUNTING, treeBudgetHint,
   dependentsNotice, dependentsOf, loopLeaveNotice, manualOverrideConfirmation, pastGateConfirmation,
   revertEffect, revertListLine, revertTaskRef,
 } from '@ordewell/core/plan-utils';
@@ -156,7 +156,7 @@ export function runSettingRiskConfirmations(
     asked.push(yes('run_setting_risk', 'Start plans without review?', 'accept', 'Turn autorun on', `Each plan starts at once. ${AUTORUN_RISK}`));
   }
   if (delegationOffered && delegationTokens === 0 && (changes.delegationTokens ?? 0) > 0) {
-    asked.push(yes('run_setting_risk', 'Turn Subplanners on?', 'accept', 'Turn Subplanners on', `${treeBudgetHint(changes.delegationTokens ?? 0)} ${SUBPLANNER_ACCOUNTING} ${SUBPLANNER_CHILD} ${DELEGATION_RISK}`));
+    asked.push(yes('run_setting_risk', 'Turn Subplanners on?', 'accept', 'Turn Subplanners on', `${treeBudgetHint(changes.delegationTokens ?? 0)} ${SUBPLANNER_ACCOUNTING} ${DELEGATION_RISK}`));
   }
   return asked;
 }
