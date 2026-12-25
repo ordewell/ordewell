@@ -16,13 +16,16 @@ import {
   type ViewScopeKind,
   type WorkspaceReader,
 } from '@ordewell/core';
-import { failure } from './errors';
+import type { OrchestratorPool } from '../pool/orchestratorPool';
+import { ChildNotFoundError, failure } from './errors';
+import { callerWorkspace, sameWorkspace } from './liveSession';
 
 /*
  * The user principal's reads of a workspace's files and git (ADR-0064): every
  * route is a GET, takes its workspace per request, and answers from the
- * reader alone. None touches the pool, so none takes or waits on a session's
- * lease (R4), and a session another host holds is read all the same.
+ * reader alone. None but a child plan's task diff touches the pool, so none
+ * takes or waits on a session's lease (R4), and a session another host holds is
+ * read all the same.
  */
 
 const SCOPES: readonly ViewScopeKind[] = ['checkout', 'integration', 'task'];
@@ -136,5 +139,24 @@ export function taskDiffRoute(reader: WorkspaceReader) {
   router.get('/:sessionId/tasks/:taskId/diff', read('read task diff', (c) => reader.taskDiff(workspaceOf(c), c.req.param('sessionId') ?? '', c.req.param('taskId') ?? '', {
     repo: optional(c, 'repo'), path: optional(c, 'path'), names: flag(c, 'names'),
   }) satisfies Promise<TaskDiffResponse>));
+  return router;
+}
+
+/**
+ * `GET /api/sessions/:id/children/:childId/tasks/:taskId/diff`: the same of a
+ * child plan's task. The root's directory names the child first, as for every
+ * route under it, so an id the tree does not hold reads nothing.
+ */
+export function childTaskDiffRoute(pool: OrchestratorPool, reader: WorkspaceReader) {
+  const router = new Hono();
+  router.use('/:id/children/*', sameWorkspace(pool, 'id'));
+  router.get('/:id/children/:childId/tasks/:taskId/diff', read('read child task diff', async (c) => {
+    const child = await pool.session(c.req.param('id') ?? '', callerWorkspace(c)).children.find(c.req.param('childId') ?? '');
+    if (!child) throw new ChildNotFoundError();
+    const { baseDir, sessionId, rootSessionId } = child.logLocation();
+    return reader.taskDiff(baseDir ?? workspaceOf(c), sessionId, c.req.param('taskId') ?? '', {
+      repo: optional(c, 'repo'), path: optional(c, 'path'), names: flag(c, 'names'), rootSessionId,
+    }) satisfies Promise<TaskDiffResponse>;
+  }));
   return router;
 }

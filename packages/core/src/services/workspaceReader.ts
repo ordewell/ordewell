@@ -15,7 +15,7 @@ import type { LegacyPlanState } from '../models/Task';
 import { openConfined, PathSwappedError } from '../utils/confinedOpen';
 import { realPathOf } from '../utils/realPath';
 import { contentTypeOf } from './contentType';
-import { listSessions, readSession } from '../utils/sessionStore';
+import { listSessions, loadChildSession, readSession } from '../utils/sessionStore';
 import { readTaskPatch } from '../utils/taskLogStore';
 import { augmentedPath, withPath } from '../utils/shellPath';
 import { cleanEnv, defaultExecFile, MAX_BUFFER, NO_HOOKS, submodulesUnread, tryGit, type GitExecFn, type GitInvoker, type GitResult } from './gitExec';
@@ -319,6 +319,16 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
     // Every path read below is anchored to the record's roots, so they are held to this workspace's first.
     const fault = run ? savedRunFault(run, { workspaceRoot: workspace }) : null;
     if (fault) gone(`The run session "${sessionId}" saved is not one of this workspace's: ${fault}.`);
+    return { plan: loaded.plan, run };
+  }
+
+  /** A child plan's, kept with its root's session: its run works in a task's worktree, under this workspace's state root. */
+  function savedChildRun(workspace: string, rootSessionId: string, sessionId: string): { plan: LegacyPlanState; run: IsolationRun | undefined } {
+    const loaded = loadChildSession({ baseDir: workspace, rootSessionId, sessionId });
+    if (!loaded) gone(`No child plan "${sessionId}" is saved under session "${rootSessionId}".`);
+    const run = loaded.plan.isolation?.run;
+    const fault = run ? savedRunFault(run, { stateRoot: workspace }) : null;
+    if (fault) gone(`The run child plan "${sessionId}" saved is not one of this workspace's: ${fault}.`);
     return { plan: loaded.plan, run };
   }
 
@@ -1055,18 +1065,19 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
    * carries the whole file on each side: once a task has landed, no scope holds
    * it to ask `content` for.
    */
-  async function taskDiff(workspace: string, sessionId: string, taskId: string, options: Pick<TaskDiffRead, 'repo' | 'path'> & { names?: boolean }): Promise<TaskDiffResult> {
+  async function taskDiff(workspace: string, sessionId: string, taskId: string, options: Pick<TaskDiffRead, 'repo' | 'path'> & { names?: boolean; /** Set for a child plan's session, which is read under its root's. */ rootSessionId?: string }): Promise<TaskDiffResult> {
     if (options.path !== undefined) checked(options.path);
-    const { plan, run } = savedRun(workspace, sessionId);
+    const { rootSessionId, names, ...asked } = options;
+    const { plan, run } = rootSessionId === undefined ? savedRun(workspace, sessionId) : savedChildRun(workspace, rootSessionId, sessionId);
     const task = plan.tasks.find((t) => t.id === taskId);
     if (!task) gone(`No task "${taskId}" in session "${sessionId}".`);
     const saved = savedPatchOf(task.handoff);
     const read = saved
-      ? readSavedPatch(readTaskPatch({ baseDir: workspace, sessionId }, taskId, saved.attempt), saved, options)
+      ? readSavedPatch(readTaskPatch({ baseDir: workspace, sessionId, ...(rootSessionId === undefined ? {} : { rootSessionId }) }, taskId, saved.attempt), saved, asked)
       : run?.tasks[taskId]
-        ? await readTaskDiff(invoker, run, taskId, options, sideAt)
-        : await diffWithoutRecord(task, { runOpen: run !== undefined, merged: plan.mergedRun !== undefined }, (landings) => readLandedDiff(invoker, workspace, landings, options, sideAt));
-    if (!options.names || !read.available) return read;
+        ? await readTaskDiff(invoker, run, taskId, asked, sideAt)
+        : await diffWithoutRecord(task, { runOpen: run !== undefined, merged: plan.mergedRun !== undefined }, (landings) => readLandedDiff(invoker, workspace, landings, asked, sideAt, rootSessionId !== undefined));
+    if (!names || !read.available) return read;
     return { available: true, text: read.text.split('\0').filter((name) => name && userPath(name)).join('\0') };
   }
 
