@@ -242,6 +242,52 @@ lists for free teams too.
 The deployment target is iOS 18, the previous major release, so the app runs
 on iOS 18 and iOS 26.
 
+## Send a build to TestFlight
+
+`.github/workflows/ios-testflight.yml` builds the app from `main`, with its
+session page, signs it in Apple's cloud and uploads it. It starts only by hand:
+
+```sh
+gh workflow run ios-testflight.yml --ref main
+```
+
+The version is the repository's own, from the root `package.json`. The build
+number is the time in UTC (`20261225.173015`), so it rises without a commit; the
+run's summary names it with the commit. App Store Connect then takes a while to
+process a build before testers see it.
+
+It needs, once:
+
+1. The app in App Store Connect, under the bundle id in `Signing.xcconfig`. The
+   export makes certificates and profiles, but registers no app id.
+2. A **team** key for the App Store Connect API (*Users and Access >
+   Integrations*). Apple documents cloud signing for the Admin role; whether a
+   key with a lesser role can sign is not documented.
+3. A GitHub environment named `testflight` whose deployment branches are the
+   branch `main` and nothing else, with these as **environment** secrets, never
+   repository ones, which a workflow on any branch can read:
+
+| Secret | What |
+|---|---|
+| `IOS_APP_STORE_KEY` | The text of the `.p8` file, its BEGIN and END lines included |
+| `IOS_APP_STORE_KEY_ID` | The key's id |
+| `IOS_APP_STORE_ISSUER_ID` | The issuer id above the list of team keys |
+| `IOS_TEAM_ID` | The team id |
+
+A required reviewer on the environment is worth having too: without one, a
+change merged to `main` can reach the key with nobody asked. The workflow stops
+and says what is wrong when the environment is missing or open to another
+branch, and when a secret is missing.
+
+The work is in `scripts/ios-testflight.sh`. The archive is made without the key
+and signed ad hoc, so that it keeps its entitlements; only the export, which
+runs none of our code, gets the key. An app extension needs its own signature
+there: the script stops until it has one.
+
+`project.yml` answers App Store Connect's encryption question with
+`ITSAppUsesNonExemptEncryption: false`, because all the cryptography is iOS's
+own. Answer it again before adding a cryptographic library or a cipher.
+
 ## CI
 
 The `ios` job in `.github/workflows/ci.yml` runs on `macos-26-intel`. It generates
@@ -258,5 +304,5 @@ unverified: run them by hand as above.
 
 ## Not here yet
 
-Push and the Notification Service Extension, and App Store and TestFlight builds
-are later tasks.
+Push and the Notification Service Extension, and the App Store release, are
+later tasks.
