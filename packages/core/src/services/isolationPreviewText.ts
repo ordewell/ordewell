@@ -54,7 +54,7 @@ export function describeIsolationPreview(preview: IsolationPreview): IsolationPr
   const notice = (summary: string, note?: string) => ({ summary, repos, ...(shared ? { shared } : {}), ...(note ? { note } : {}) });
   switch (preview.status) {
     case 'ready':
-      return notice('Code tasks run in isolated git worktrees from the branches below.', `${OPS_TASKS} The base branch is read again when a run starts.`);
+      return notice('Code tasks run in isolated git worktrees from the branches below.', `${OPS_TASKS} Each run reads the branches again.`);
     case 'dirty':
       return notice(
         'Starting a run asks whether to stash your uncommitted changes, so code tasks get isolated worktrees, or run without isolation.',

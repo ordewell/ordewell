@@ -21,17 +21,20 @@ export const trailerSummary = (run: GlobalRunSettings): string => `${PLANNED_WIT
 export const autorunSummary = (run: GlobalRunSettings): string => `Autorun: ${onOff(run.autorun)}`;
 export const TASK_CONNECTORS_LABEL = 'Let tasks use my claude.ai connectors';
 // Names no subplanner: a surface that offers no delegation says nothing of one (ADR-0056 M9).
-export const TASK_CONNECTORS_HINT = 'Claude Code tasks load your claude.ai connectors, such as mail and documents, only when this is on. Your planner has them either way.';
+export const TASK_CONNECTORS_HINT = 'When on, Claude Code tasks load your claude.ai connectors, such as mail and documents. Your planner always does.';
 export const taskConnectorsSummary = (run: GlobalRunSettings): string => `${TASK_CONNECTORS_LABEL}: ${onOff(run.tasksUseClaudeAiConnectors)}`;
 /**
  * What the Parallel limit counts, on every surface (ADR-0059 L1). `subplanners`:
  * whether the surface offers delegation; one that does not says nothing of a
  * subplanner (ADR-0056 M9).
  */
-export const parallelScope = (subplanners: boolean): string =>
-  `${subplanners ? 'The tasks of its subplanners and their planning turns count too. ' : ''}Scripts that only wait outside the checkout don't count. Each open run has its own limit.`;
+const parallelCounts = (subplanners: boolean): string =>
+  subplanners
+    ? "Its subplanners' tasks and planning turns count too; scripts that only wait outside the checkout don't."
+    : "Scripts that only wait outside the checkout don't count.";
+export const parallelScope = (subplanners: boolean): string => `${parallelCounts(subplanners)} Each run has its own limit.`;
 export const parallelHint = (limit: number, subplanners: boolean): string =>
-  `Up to ${limit} task${limit === 1 ? '' : 's'} at once in a run. ${parallelScope(subplanners)}`;
+  `Up to ${limit} task${limit === 1 ? '' : 's'} at once in each run. ${parallelCounts(subplanners)}`;
 export const delegationSummary = (run: GlobalRunSettings): string =>
   `Delegation: ${run.delegationTokens > 0 ? `on, ${treeTokens(run.delegationTokens)} for a tree` : run.delegationBudget > 0 ? `off, ${treeTokens(run.delegationBudget)} kept for a tree` : 'off'}`;
 
@@ -107,11 +110,13 @@ export function containersOffered(place: DelegationPlace = placeHere(CONTAINERS_
 }
 
 export const ACT_RISK = 'Tasks it adds run too, ops tasks included, which can act on real systems unattended.';
-export const AUTORUN_RISK = 'Plans start without review, ops tasks included, which can act on real systems unattended. In Full nobody is asked at all: the planner may start anything, script tasks included, from a plan no person read.';
+export const AUTORUN_RISK = 'Plans start without review, ops tasks included, which can act on real systems unattended. In Full the planner may start anything, script tasks included, and nobody is asked.';
+/** Who approves and reads a subplanner's plan. {@link DELEGATION_RISK} opens with it, so a surface shows one or the other. */
+export const SUBPLANNER_CHILD = 'A subplanner plans in Act with autorun: it approves and runs its own plan, and no person reads it.';
 /** What turning delegation on accepts below the root, as Act and autorun accept it at the root (ADR-0056 M9). A container is not named as a remedy: only its own setting runs one, a child's tasks included (ADR-0059). */
 /** What a subplanner's tasks may reach (ADR-0056 M9), apart from the containers sentence, for a surface that offers no containers setting. */
-export const DELEGATION_NETWORK_RISK = 'A subplanner\'s change tasks keep the network they have in a flat run, so an instruction injected into something a subplanner read can become a plan nobody read, and run with that network. In Full with autorun its scripts run as your planner\'s do: they may push, open a pull request and act on real systems, before any check has read the work, and nobody is asked.';
-export const DELEGATION_RISK = `A subplanner approves and runs its own plan, and no person reads it. ${DELEGATION_NETWORK_RISK} Delegation starts no container of its own: containers are opt-in, and only that setting runs a child's tasks in one.`;
+export const DELEGATION_NETWORK_RISK = 'A subplanner\'s change tasks keep their usual network access, so an instruction injected into something it read can become a plan that runs with that network. In Full with autorun its scripts, like your planner\'s, may push, open a pull request and act on real systems before any check has read the work, and nobody is asked.';
+export const DELEGATION_RISK = `${SUBPLANNER_CHILD} ${DELEGATION_NETWORK_RISK} Its tasks run in a container only with the containers setting, which is opt-in.`;
 
 /**
  * `changes` with the budget it turns delegation on at also kept as the user's
@@ -127,12 +132,11 @@ export function rememberDelegationBudget<T extends Partial<GlobalRunSettings>>(c
 /** What the Subplanners setting tells a user on every surface (ADR-0055, ADR-0056): where delegated work stops, how it is counted, and what runs unread. */
 export const SUBPLANNER_SCOPE = 'Lets a plan hand a separable part of its goal to a subplanner on its own branch, within a mandate it cannot widen.';
 /** When a change of the setting reaches a planner, and which one (ADR-0055 D21, ADR-0030). */
-export const SUBPLANNER_APPLIES = 'A change of Subplanners applies to this session with your next message, and to new sessions; other open ones keep theirs.';
+export const SUBPLANNER_APPLIES = 'Changes to Subplanners reach this session with your next message, and new sessions; other open ones keep theirs.';
 /** What a surface says while a change of it waits for that message (`delegationPending`). */
 export const SUBPLANNER_PENDING = 'applies with your next message';
 export const SUBPLANNER_PENDING_HINT = `Your change ${SUBPLANNER_PENDING}.`;
-export const SUBPLANNER_ACCOUNTING = 'The whole tree shares one token budget, counted approximately after each call, so a tree can pass it a little.';
-export const SUBPLANNER_CHILD = 'A subplanner plans in Act with autorun: it approves and runs its own plan, and no person reads it.';
+export const SUBPLANNER_ACCOUNTING = 'The whole tree shares one budget, counted approximately after each call, so it can overspend a little.';
 
 /**
  * The tree budget a surface offers the first time Subplanners is turned on

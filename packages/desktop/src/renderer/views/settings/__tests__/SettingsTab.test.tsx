@@ -570,7 +570,7 @@ describe('the Settings view', () => {
 
     const parallel = screen.getByRole('textbox', { name: /Parallel tasks/ });
     fireEvent.change(parallel, { target: { value: '4' } });
-    expect(screen.getByText(/^Up to 4 tasks at once in a run\. .*Scripts that only wait outside the checkout don't count\. Each open run has its own limit\.$/)).toBeInTheDocument();
+    expect(screen.getByText(/^Up to 4 tasks at once in each run\. .*scripts that only wait outside the checkout don't( count)?\.$/i)).toBeInTheDocument();
     fireEvent.blur(parallel);
     await waitFor(() => expect(w.daemon.calls('settings.update').at(-1)?.[1]).toMatchObject({ env: { ORDEWELL_MAX_PARALLEL: '4' } }));
 
@@ -1392,7 +1392,7 @@ describe('the Settings view', () => {
       const { w } = await mount('dark', { advancedOpen: true });
       const lets = await screen.findByRole('checkbox', { name: /Let tasks use my claude\.ai connectors/ });
       expect(lets).not.toBeChecked();
-      expect(lets.closest('label')).toHaveTextContent('Your planner has them either way.');
+      expect(lets.closest('label')).toHaveTextContent('Your planner always does.');
 
       fireEvent.click(lets);
       await waitFor(() => expect(w.daemon.calls('settings.update').at(-1)?.[1]).toMatchObject({ run: { tasksUseClaudeAiConnectors: true } }));
@@ -1542,7 +1542,7 @@ describe('the Settings view', () => {
     it('says that a change reaches this session with the next message, and no other open one', async () => {
       await mount('dark', { advancedOpen: true });
       await screen.findByRole('checkbox', { name: /Subplanners/ });
-      expect(toggle().closest('label')).toHaveTextContent('A change of Subplanners applies to this session with your next message, and to new sessions; other open ones keep theirs.');
+      expect(toggle().closest('label')).toHaveTextContent('Changes to Subplanners reach this session with your next message, and new sessions; other open ones keep theirs.');
       expect(toggle().closest('label')).not.toHaveTextContent('Your change applies with your next message.');
     });
 
@@ -1591,7 +1591,7 @@ describe('the Settings view', () => {
       const ask = screen.getByRole('group', { name: 'Turn Subplanners on' });
       expect(ask).toHaveTextContent('Turn Subplanners on?');
       expect(ask).toHaveTextContent(/no person reads it/);
-      expect(ask).toHaveTextContent(/keep the network they have in a flat run/);
+      expect(ask).toHaveTextContent(/keep their usual network access/);
       expect(ask).toHaveTextContent(/counted approximately/);
       expect(ask.textContent).not.toMatch(/container/i);
       fireEvent.click(within(ask).getByRole('button', { name: 'Cancel' }));

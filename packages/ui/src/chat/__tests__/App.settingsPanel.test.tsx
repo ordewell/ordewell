@@ -227,7 +227,7 @@ describe('run settings in the Settings panel', () => {
 
     it('says a change reaches this session with the next message, and no other open one', () => {
       const block = screen.getByRole('region', { name: 'Run' });
-      expect(block).toHaveTextContent('A change of Subplanners applies to this session with your next message, and to new sessions; other open ones keep theirs.');
+      expect(block).toHaveTextContent('Changes to Subplanners reach this session with your next message, and new sessions; other open ones keep theirs.');
       expect(block).toHaveTextContent('Supervisor, automerge and autorun apply to this session');
     });
 
@@ -267,7 +267,7 @@ describe('run settings in the Settings panel', () => {
   });
 
   it('says what the Parallel limit counts', () => {
-    expect(screen.getByText("Up to 5 tasks at once in a run. The tasks of its subplanners and their planning turns count too. Scripts that only wait outside the checkout don't count. Each open run has its own limit.")).toBeInTheDocument();
+    expect(screen.getByText("Up to 5 tasks at once in each run. Its subplanners' tasks and planning turns count too; scripts that only wait outside the checkout don't.")).toBeInTheDocument();
   });
 
   it('a number commits on Enter, any whole number at or above its floor', () => {

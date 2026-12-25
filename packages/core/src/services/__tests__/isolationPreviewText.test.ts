@@ -10,7 +10,7 @@ describe('describeIsolationPreview', () => {
     const notice = describeIsolationPreview(of('ready', [on('.', 'main')]));
 
     expect(notice.summary).toBe('Code tasks run in isolated git worktrees from the branches below.');
-    expect(notice.note).toContain('Ops and script tasks use your checkout');
+    expect(notice.note).toBe('Ops and script tasks use your checkout. Each run reads the branches again.');
     expect(notice.repos).toEqual([{ name: 'This workspace', detail: 'on main (a1b2c3d)' }]);
   });
 
