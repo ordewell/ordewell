@@ -135,4 +135,5 @@ it('keeps the wait when the link\'s file could not be written for a moment', asy
   clock.mockRestore();
   await settled(2_500);
   expect(relay.asked).toBe(1);
+  expect(computer.phones.list().problem).toBe('The relay is resting and asked this computer to wait 60 minutes.');
 });

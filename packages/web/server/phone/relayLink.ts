@@ -89,6 +89,8 @@ export class RelayLink {
   private clearing: object | undefined;
   /** What was left of a wait the relay asked for when the last connection was given up. */
   private restsUntil: number | undefined;
+  /** Why the link was last not connected. */
+  private problem: string | undefined;
   /** A send found no room: the pump goes on when what is there has gone. */
   private full = false;
   private readonly lines = new Allowance(10, 1 / 60);
@@ -183,16 +185,19 @@ export class RelayLink {
       this.lease.say({ link: 'off', problem: "This computer's keys for the relay cannot be read." });
       throw err;
     }
-    // Neither may keep a paired phone waiting.
-    this.quietly(() => this.lease.say({ link: 'connecting' }));
+    // Neither of the two may keep a paired phone waiting.
     const invite = this.quietly(() => this.openInvite());
     const rest = invite && invite.id !== this.dialledFor ? undefined : this.restsUntil;
     this.dialledFor = invite?.id ?? this.dialledFor;
+    this.quietly(() => this.lease.say({ link: 'connecting', ...(rest !== undefined && this.problem ? { problem: this.problem } : {}) }));
     this.connection = new RelayConnection(this.deps.relay, key, {
       opened: () => this.quietly(() => this.opened()),
       frame: (frame) => this.quietly(() => this.read(frame)) ?? false,
       closed: () => this.forgetAll(),
-      word: (word) => this.quietly(() => this.lease.say(word)),
+      word: (word) => {
+        this.problem = word.problem;
+        this.quietly(() => this.lease.say(word));
+      },
     });
     this.connection.start(rest);
   }
