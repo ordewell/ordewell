@@ -49,7 +49,8 @@ export default function PlanApprovalCard({ tasks, isolationPreview, runSettings,
           {onEditSettings && <Button variant="ghost" size="sm" onClick={onEditSettings}>Edit</Button>}
         </div>
       )}
-      {(!touch || runSettings?.run.autorun) && <PlanApprovalNote runSettings={runSettings} />}
+      {/* With autorun off the title and Run plan already say that nothing has started. */}
+      {runSettings?.run.autorun && <PlanApprovalNote runSettings={runSettings} />}
       <div className="plan-approval-actions">
         <Button onClick={onAskForChanges}>Ask for changes</Button>
         <Button variant="primary" onClick={onApprove}>Run plan</Button>

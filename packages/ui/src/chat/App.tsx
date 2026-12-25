@@ -1466,8 +1466,7 @@ export default function App({ layout = 'chat', selection, goal }: {
         <section className="setup-block">
           <div className="setup-block-title">Planner</div>
           <div className="setup-block-hint">
-            Researches your codebase and writes the plan. A coding agent plans on its own
-            subscription.
+            Writes the plan. A coding agent uses its own subscription.
           </div>
           {offeredBackends.length > 0 ? (
             <>
@@ -1559,8 +1558,7 @@ export default function App({ layout = 'chat', selection, goal }: {
         <section className="setup-block">
           <div className="setup-block-title">Runners</div>
           <div className="setup-block-hint">
-            Coding agents, and the built-in runner on each provider with a key, execute the plan's tasks.
-            The planner assigns only the ones switched on.
+            The planner assigns tasks only to the ones switched on.
           </div>
           <div className="runner-pills" data-runners={runnersKnown ? 'known' : 'checking'}>
             {orderByChoice(runnerList, (r) => choiceByRunner[r.id] ?? READY_CHOICE).map((r) => {

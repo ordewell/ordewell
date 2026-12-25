@@ -45,7 +45,7 @@ export default function GetStarted({ runnerNames, hostPlatform, onConfigure, onD
       </div>
       <h2>Install a coding agent to start</h2>
       <p className="get-started-copy">
-        Ordewell works on the subscription you already have. No API key needed.
+        Uses the subscription you already have. No API key needed.
       </p>
       <InstallAgent platform={hostPlatform} onOpenLink={onOpenLink} />
       {others.length > 0 && <p className="get-started-alt">Ordewell also works with {orNames(others)}.</p>}
@@ -63,7 +63,7 @@ export default function GetStarted({ runnerNames, hostPlatform, onConfigure, onD
         </button>
       </div>
       {/* Worded for every host: where a key is kept differs (VS Code's secret storage, the desktop's ~/.ordewell/.env). */}
-      <p className="get-started-alt">Or add a provider's API key instead: Ordewell plans on it and, where the provider lists its models, runs tasks on its built-in runner. You pick the planner model right after.</p>
+      <p className="get-started-alt">An API key can plan and, where the provider lists its models, run tasks.</p>
       <PlanApprovalNote runSettings={runSettings} />
       <IsolationNotice preview={isolationPreview} />
     </div>

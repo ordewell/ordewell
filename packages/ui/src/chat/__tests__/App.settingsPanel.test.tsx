@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { render, screen, within, fireEvent, cleanup } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { RUN_SETTINGS_DEFAULTS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, TREE_BUDGET_SUGGESTION, type GlobalRunSettings } from '@ordewell/core';
+import { RUN_SETTINGS_DEFAULTS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, TASK_CONNECTORS_HINT, TREE_BUDGET_SUGGESTION, type GlobalRunSettings } from '@ordewell/core';
 
 import App from '../../test/ChatApp';
 import { api, post as send } from './webview';
@@ -109,7 +109,7 @@ describe('run settings in the Settings panel', () => {
 
   it('has Task connectors Off by default, saying what it lets tasks use', () => {
     expect(row('Task connectors').getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('region', { name: 'Run' })).toHaveTextContent('Let tasks use my claude.ai connectors');
+    expect(screen.getByRole('region', { name: 'Run' })).toHaveTextContent(TASK_CONNECTORS_HINT);
   });
 
   it('has no Task connectors row for a host that does not know the setting', () => {
@@ -120,7 +120,10 @@ describe('run settings in the Settings panel', () => {
   it('says which Run choices follow this session and which are machine-wide', () => {
     const block = screen.getByRole('region', { name: 'Run' });
 
-    expect(block).toHaveTextContent(/apply to this session; your last change is the default for new ones\./);
+    expect(block).toHaveTextContent(/Supervisor, automerge and autorun apply to this session and new ones\./);
+    expect(block).toHaveTextContent(/Autonomy, Parallel tasks and Task connectors apply to every session\./);
+
+    settings({ tasksUseClaudeAiConnectors: undefined as unknown as boolean });
     expect(block).toHaveTextContent(/Autonomy and Parallel tasks apply to every session\./);
   });
 

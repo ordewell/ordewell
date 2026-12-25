@@ -158,7 +158,7 @@ export default function EmptyState({ onLoadSession, runSettings, signedOut, sign
         <h2>What would you like to build?</h2>
         <p className="empty-state-lead">Describe your goal.</p>
         <p className="empty-state-support">
-          Ordewell will research your codebase, generate a structured task plan, and execute it.
+          Ordewell researches your codebase and plans it.
         </p>
       </div>
       {signInFirst && signIns}
@@ -173,7 +173,7 @@ export default function EmptyState({ onLoadSession, runSettings, signedOut, sign
       {/* Hidden, not removed: the screen is centred, so a list that went would move it under someone typing. */}
       {examples && examples.goals.length > 0 && (
         <div className={`empty-state-examples${examples.hidden ? ' hidden' : ''}`} role="group" aria-label="Example goals">
-          <p className="empty-state-examples-lead">Or start from an example. It only fills the box below.</p>
+          <p className="empty-state-examples-lead">Or edit an example</p>
           {examples.goals.map((goal) => (
             <button type="button" className="empty-state-example" key={goal} onClick={() => examples.onChoose(goal)}>{goal}</button>
           ))}

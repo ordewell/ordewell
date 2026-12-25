@@ -115,7 +115,7 @@ describe('a task card, pinned before its rules move to core', () => {
     render(<TaskCard task={makeTask({ status: 'awaiting_user', awaitingReason: 'files-changed', ops: true })} models={[]} isExecuting expanded onExpandedChange={noop} />);
     expect(badge()?.textContent).toBe('Changed tracked files');
     expect(document.querySelector('.task-ops-note.warn')?.textContent)
-      .toBe('This ops task changed tracked files in your checkout, and nothing was committed. Check the changes, then mark it complete or retry it.');
+      .toBe('This task changed tracked files in your checkout; nothing was committed. Check them, then mark it complete or retry it.');
   });
 
   it('badges a skipped task apart from a done one, with why, whether or not a run is drawn', () => {

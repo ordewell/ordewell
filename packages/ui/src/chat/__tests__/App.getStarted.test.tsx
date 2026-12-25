@@ -42,7 +42,7 @@ describe('the first screen when nothing can plan', () => {
   });
 
   it('says where the command goes and that nothing is left to click after it', () => {
-    expect(card().textContent).toContain('Paste one into a terminal. This screen moves on by itself once the agent is installed.');
+    expect(card().textContent).toContain('Paste one into a terminal. This screen then moves on by itself.');
   });
 
   it('copies an install command, and says so', () => {
@@ -57,7 +57,7 @@ describe('the first screen when nothing can plan', () => {
   });
 
   it('shows the film to someone who is just looking, and says how to play the demo', () => {
-    expect(card().textContent).toContain('Just looking? Watch the film. With Node and git installed, npx ordewell demo plays a run in a terminal.');
+    expect(card().textContent).toContain('Just looking? Watch the film, or run npx ordewell demo (needs Node and git).');
     fireEvent.click(within(card()).getByRole('link', { name: 'Watch the film' }));
     expect(sent()).toContainEqual({ type: 'openLink', url: 'https://ordewell.ai/#run' });
   });
