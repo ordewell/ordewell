@@ -11,7 +11,9 @@ ordewell report --output run-report.md  # write the Markdown to a file
 ```
 
 The terminal UI and the desktop app mention it once per workspace, after the
-first merge there; `ordewell run` and anything that prints JSON never do.
+first merge there, and not before Ordewell has asked how a run went on this
+machine, so the two never show together; `ordewell run` and anything that
+prints JSON never do.
 `ORDEWELL_NO_FEEDBACK_NOTICE=1` turns that line off.
 
 ## What it holds

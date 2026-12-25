@@ -3,7 +3,7 @@ import type { IpcMainInvokeEvent } from 'electron';
 
 const handlers = new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown>();
 const claims = vi.hoisted(() => ({
-  claimForWindow: vi.fn((_raw: unknown, _options: unknown) => false),
+  claimFirstRunFeedback: vi.fn((_options: unknown) => false),
   claimShareHintForWindow: vi.fn((_raw: unknown, _options: unknown) => false),
 }));
 
@@ -33,7 +33,7 @@ describe('the first-run feedback channels', () => {
 
   beforeEach(() => {
     handlers.clear();
-    claims.claimForWindow.mockClear();
+    claims.claimFirstRunFeedback.mockClear();
     claims.claimShareHintForWindow.mockClear();
     vi.stubEnv(TEST_WINDOWS_ENV, '');
     const inert = (): unknown => new Proxy(() => inert(), { get: (_target, key) => (key === 'then' ? undefined : inert()) });
@@ -48,9 +48,8 @@ describe('the first-run feedback channels', () => {
   const invoke = (channel: string, ...args: unknown[]): unknown => handlers.get(channel)?.(app, ...args);
 
   it('claims the notice with the environment that holds the file\'s off switch', () => {
-    const summary = { total: 1, completed: 1, failed: 0, blocked: 0, skipped: 0 };
-    invoke(CHANNELS.feedbackClaim, summary);
-    expect(claims.claimForWindow).toHaveBeenCalledWith(summary, { interactive: true, env: feedbackEnv });
+    invoke(CHANNELS.feedbackClaim);
+    expect(claims.claimFirstRunFeedback).toHaveBeenCalledWith({ interactive: true, env: feedbackEnv });
   });
 
   it('claims the share hint with the same environment', () => {

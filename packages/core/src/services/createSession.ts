@@ -72,7 +72,8 @@ import { SkillsService } from './SkillsService';
 import { resolveSkillInvocation, type SkillInvocation } from './skillInvocation';
 import { plannedSkillLookup, type SkillCatalogLookup } from './taskSkills';
 import { claimTrailerDisclosure, TRAILER_DISCLOSURE } from './TrailerDisclosure';
-import { surfacePlan, type QueuedPlannerMessage, type RunActivity, type RunMergeView, type RunView, type SessionBroadcaster, type PlannerTurnReplay, type SessionMessage, type SessionNotice } from './SessionMessage';
+import { executionSummary, surfacePlan, type QueuedPlannerMessage, type RunActivity, type RunMergeView, type RunView, type SessionBroadcaster, type PlannerTurnReplay, type SessionMessage, type SessionNotice } from './SessionMessage';
+import { feedbackDue } from './FirstRunFeedback';
 import { OpenTurnRecord } from './OpenTurnRecord';
 import { EMPTY_RUN, reduceRun } from './runView';
 import { SessionEventRelay } from './SessionEventRelay';
@@ -1282,7 +1283,8 @@ export class Session {
         const handoff = this.owedHandoff();
         if (handoff) this.broadcast({ type: 'isolation_handoff', ...handoff });
       },
-      runConcluded: (held) => this.events.runConcluded(held),
+      // An end that stands only because the planner cannot go on is not the moment: it may be waiting for the person.
+      runConcluded: (held) => this.events.runConcluded(held === undefined && this.feedbackDue(), held),
       landedPaths: (taskId) => this.runs.changedPaths(taskId),
       nodes: () => this.funds.tree?.openingsOf(this.funds.path) ?? [this.funds.path],
       // Async so a failed save rejects, as a turn's failure does: the input already waits on the plan, and a Stop that took must not throw.
@@ -1412,6 +1414,24 @@ export class Session {
     if (!scheduled && !resumable && !this.orchestrator.autoMergeWait && closedWithNothingLeft(this.store.planTasks)) return {};
     const at = wakeUpReply(this.plan.conversationHistory ?? []);
     return at === undefined ? {} : { plannerWaits: at };
+  }
+
+  /** What a merge says of the first-run feedback notice: nothing while the run goes on, whose end says it (ADR-0075). */
+  private mergeFeedback(result: IsolationMergeResult, endFollows = false): { feedbackDue?: true } {
+    const over = !endFollows && !this.orchestrator.activity.advancesOnItsOwn && !this.supervision.endUnsettled;
+    return result.outcome === 'merged' && over && this.feedbackDue() ? { feedbackDue: true } : {};
+  }
+
+  /** Whether the run as it stands, ended, is one to show the first-run feedback notice at (ADR-0075). */
+  private feedbackDue(): boolean {
+    // A child plan's merge goes into its delegated task's branch, never the user's (ADR-0055 D12).
+    if (this.position.answersToParent) return false;
+    return feedbackDue({
+      summary: executionSummary(this.store.allTasks),
+      merged: this.runs.mergedIntoCheckout,
+      waiting: this.runMergeView() !== null || this.escalations().length > 0 || this.approvals.outstanding().length > 0
+        || this.plan?.plannerResend !== undefined || this.plan?.plannerContextPause !== undefined,
+    });
   }
 
   /** What holds a merge nobody asked for here, as a list or a refusal names it (ADR-0055 D9). */
@@ -2355,7 +2375,7 @@ export class Session {
       onRunStarted: () => {
         if (this.plan) this.announcePlan();
       },
-      onAutoMerge: ({ trigger, result, waitedOut }) => {
+      onAutoMerge: ({ trigger, result, waitedOut, endFollows }) => {
         if (!this.plan) return;
         const taskId = trigger.kind === 'gate' ? trigger.taskId : undefined;
         // Saved either way: the run record changed with the merge.
@@ -2367,7 +2387,7 @@ export class Session {
           }
           return true;
         });
-        this.broadcast({ type: 'isolation_merge', result, trigger });
+        this.broadcast({ type: 'isolation_merge', result, trigger, ...this.mergeFeedback(result, endFollows) });
         // No confirmation was asked of an automatic merge, so the trailer is disclosed beside it (ADR-0030).
         if (result.outcome === 'merged' && claimTrailerDisclosure({ trailerOn: this.plannedWithTrailer() })) this.notice('info', TRAILER_DISCLOSURE);
         this.announceClosed();
@@ -3695,7 +3715,7 @@ export class Session {
     // Ahead of the ops refusal: with no run there is nothing to merge once the ops task ends either.
     this.runs.requireRun();
     const result = await this.saves.control(() => this.orchestrator.mergeRun({ besideOps }));
-    this.broadcast({ type: 'isolation_merge', result });
+    this.broadcast({ type: 'isolation_merge', result, ...this.mergeFeedback(result) });
     this.announceClosed();
     return result;
   }

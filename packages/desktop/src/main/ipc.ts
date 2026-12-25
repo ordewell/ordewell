@@ -14,7 +14,7 @@ import { readClipboard, writeClipboard } from './clipboard';
 import { droppedFolder } from './droppedFolder';
 import { EditorChoices } from './editors/EditorChoices';
 import { launchDetached } from './editors/start';
-import { claimForWindow, claimShareHintForWindow } from './firstRunFeedback';
+import { claimFirstRunFeedback, claimShareHintForWindow } from './firstRunFeedback';
 import type { ProjectOpener } from './projectOpener';
 import type { RecentsStore } from './recents';
 import type { MachineSetup } from './remote/MachineSetup';
@@ -360,7 +360,7 @@ export function registerIpc(deps: IpcDeps): void {
   handle(CHANNELS.updateRestart, () => deps.restartToUpdate());
   handle(CHANNELS.updateDismissNotice, () => { deps.updates.dismissNotice(); });
   // A hidden test run has no one to show it to (ADR-0075).
-  handle(CHANNELS.feedbackClaim, (_event, summary) => claimForWindow(summary, { interactive: !windowsHidden(), env: deps.feedbackEnv }));
+  handle(CHANNELS.feedbackClaim, () => claimFirstRunFeedback({ interactive: !windowsHidden(), env: deps.feedbackEnv }));
   handle(CHANNELS.feedbackClaimShareHint, (_event, workspace) => claimShareHintForWindow(workspace, { interactive: !windowsHidden(), env: deps.feedbackEnv }));
 
   handle(CHANNELS.notifyShow, (event, raw) => {

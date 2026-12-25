@@ -2,7 +2,7 @@ import { execSync } from 'child_process';
 import {
   clipboardCopyCommand, getProviderMeta, isApiProvider, isCliProvider, isUserMessage, plannerKeyNeeded, runnerForProvider, describeRefusedPlannerModel, mergeOutcome, confirmedOverride, newTaskFields, taskActionCommand, TERMINAL_UI_COMMANDS, type HasBinFn, type SerializedConversationMessage, type SurfacePlan,
   type PlannerModelRecall,
-  type Attachment, type ModelsResponse, type RunnersResponse, type ExecutionSummary, type SettingsUpdateResponse, type AccountsResponse,
+  type Attachment, type ModelsResponse, type RunnersResponse, type SettingsUpdateResponse, type AccountsResponse,
 } from '@ordewell/core';
 import { describeConnectionRefused, isConnectionRefused } from '../daemon';
 import { RequestTimeoutError, UnreadableResponseError, deliveryOf, type ApiClient } from '../apiClient';
@@ -102,7 +102,7 @@ export interface EffectDeps {
    * Whether this machine still owes the first-run feedback notice, claiming it
    * if so (core's `claimFirstRunFeedback`, ADR-0075). Absent, it never shows.
    */
-  claimFirstRunFeedback?(summary: ExecutionSummary): boolean;
+  claimFirstRunFeedback?(): boolean;
   /** Whether `workspace` still owes the hint to `ordewell report` after a merge, claiming it if so (core's `claimShareHint`). Absent, it never shows. */
   claimShareHint?(workspace: string): boolean;
   /** Opens `url` in the person's browser, resolving to whether one could be started. Absent, none can. */
@@ -1245,7 +1245,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
 
     // Held in place: a notice must not move the conversation someone is reading.
     case 'firstRunFeedback':
-      if (deps.claimFirstRunFeedback?.(effect.summary)) dispatch({ type: 'notice', message: FIRST_RUN_FEEDBACK_LINE, holdPlace: true });
+      if (deps.claimFirstRunFeedback?.()) dispatch({ type: 'notice', message: FIRST_RUN_FEEDBACK_LINE, holdPlace: true });
       return;
 
     // Held in place, like the feedback notice, and said once per workspace.

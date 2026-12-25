@@ -169,8 +169,10 @@ export interface OrchestratorObserver {
    * An automatic Merge all settled, at a gate or at the run's end; failures are
    * attention events for a supervisor, but for one `waitedOut`: it stopped on
    * the user's checkout alone, and Ordewell looks again by itself.
+   * `endFollows`: the merge closes a run whose end is told next; a run of tasks
+   * started on their own closes with none.
    */
-  onAutoMerge?(data: { trigger: AutoMergeTrigger; result: IsolationMergeResult; waitedOut?: true }): void;
+  onAutoMerge?(data: { trigger: AutoMergeTrigger; result: IsolationMergeResult; waitedOut?: true; endFollows?: true }): void;
   /**
    * A gate is ready and only work in the user's checkout holds its automatic
    * merge back (ADR-0020): `taskId` is the gated task, `holders` the tasks it
@@ -437,6 +439,8 @@ export class TaskOrchestrator {
   private reviewApproved = false;
   /** An automatic merge stopped, and no gate or close merges again until what stopped it clears; never for the rest of the run. */
   private autoMergeBlocked = false;
+  /** The run closing now is one whose end is told once it has closed. */
+  private endFollows = false;
   /** What the last automatic merge that stopped stopped on ({@link stopKey}), said once: the same stop again says nothing. */
   private mergeStopSaid: string | null = null;
   /** Each gate and holding task {@link sayMergeWaits} has said, so a tick that finds the same wait says nothing. */
@@ -1073,7 +1077,7 @@ export class TaskOrchestrator {
   private autoMergeEnded(trigger: AutoMergeTrigger, result: IsolationMergeResult, threw: unknown, headsBefore: Record<string, string> | null): void {
     if (result.outcome === 'merged') {
       this.forgetMergeStop();
-      this.emit('onAutoMerge', { trigger, result });
+      this.emit('onAutoMerge', { trigger, result, ...(this.endFollows ? { endFollows: true as const } : {}) });
       return;
     }
     const key = stopKey(result);
@@ -3554,8 +3558,8 @@ export class TaskOrchestrator {
       }
       if (this.store.isFinished()) this.transition({ type: 'end', outcome: 'finished' });
       this.emit('onTick');
-      if (this.settled) await this.closeRun();
-      this.emit('onExecutionComplete');
+      if (this.settled) await this.closeAndEnd();
+      else this.emit('onExecutionComplete');
       return;
     }
 
@@ -3583,7 +3587,17 @@ export class TaskOrchestrator {
     }
     this.emit('onTaskChanged');
     this.emit('onTick');
-    await this.closeRun();
+    await this.closeAndEnd();
+  }
+
+  /** {@link closeRun}, then tell the run's end. */
+  private async closeAndEnd(): Promise<void> {
+    this.endFollows = true;
+    try {
+      await this.closeRun();
+    } finally {
+      this.endFollows = false;
+    }
     this.emit('onExecutionComplete');
   }
 
