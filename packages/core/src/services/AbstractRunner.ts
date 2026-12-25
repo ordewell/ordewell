@@ -43,6 +43,7 @@ export abstract class AbstractRunnerSession implements IRunnerSession {
   abstract onTurnEnd(listener: (reason: StructuredTurnEnd) => void): void;
   abstract onEvent(listener: (event: StructuredEvent) => void): void;
   abstract sendMessage(text: string, from?: TaskMessageFrom): string;
+  remind(text: string, opts: { hold?: boolean } = {}): void { if (!opts.hold) this.sendMessage(text, 'ordewell'); }
   abstract forceSend(text: string): string;
   abstract forceSendQueued(id: string): boolean;
   abstract removeQueued(id: string): boolean;

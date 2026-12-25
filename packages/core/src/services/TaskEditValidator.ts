@@ -146,7 +146,14 @@ function scriptCheck(target: Task, changes: Partial<Task>): TaskEditCheck | null
  * D1): a prompt written beside it would read as an edit and change nothing.
  */
 function delegatedCheck(target: Task, changes: Partial<Task>): TaskEditCheck | null {
-  if (target.type !== 'delegated' || !presentForbiddenFields('delegated', changes).includes('prompt')) return null;
+  if (target.type !== 'delegated') return null;
+  // Carved into its child's mandate as it started: a change here would hold nobody to it, and read as though it did (ADR-0056 M4, M5).
+  const live = target.status === 'in_progress' || waitsMidAttempt(target);
+  const carved = live ? (['budget', 'protectedPaths'] as const).filter((field) => field in changes && JSON.stringify(changes[field]) !== JSON.stringify(target[field])) : [];
+  if (carved.length > 0) {
+    return { ok: false, error: `"${target.title}" has a child plan at work, which was given its ${carved.map((field) => `"${field}"`).join(' and ')} as it started: ${carved.includes('budget') ? 'raise its tokens with "raiseTokens" as you answer its question, or ' : ''}stop it, change this, and Continue it` };
+  }
+  if (!presentForbiddenFields('delegated', changes).includes('prompt')) return null;
   return { ok: false, error: `"${target.title}" ${notOnADelegatedMessage(['prompt'])}` };
 }
 

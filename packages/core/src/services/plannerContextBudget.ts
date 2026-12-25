@@ -134,6 +134,39 @@ export type PlannerContextStatus =
 export class TokenGauge {
   private readonly measured = new Map<string, number>();
   private last: number | undefined;
+  /** Windows a provider stated, per model, in refusing a call as too long: its own word on them. */
+  private readonly stated = new Map<string, ModelLimits>();
+  /** The smallest prompt, in characters, a provider refused per model: whatever its window says, it takes less. */
+  private readonly refusals = new Map<string, number>();
+
+  /** A call of `chars` was refused as too long, with the window the provider stated, if it did. Kept with the measurements, so a chat opened after a `/compact` knows it too. */
+  learnRefusal(model: string, chars: number, stated?: ModelLimits): void {
+    if (stated) this.stated.set(model, stated);
+    this.refusals.set(model, Math.min(this.refusals.get(model) ?? Infinity, chars));
+  }
+
+  refusedAt(model: string): number | undefined {
+    return this.refusals.get(model);
+  }
+
+  /** The catalog's limits, with the window a provider stated in their place: nothing guessed. */
+  known(model: string, catalog: ModelLimits | undefined): ModelLimits {
+    return { ...catalog, ...this.stated.get(model) };
+  }
+
+  /**
+   * The model's limits, with the window its provider stated in the catalog's
+   * place. `asked`: for a call the user asked to have condensed, where a
+   * window nobody states is taken as half of what was refused, so each try
+   * goes well below the last.
+   */
+  limits(model: string, catalog: ModelLimits | undefined, asked: boolean): ModelLimits | undefined {
+    if (!asked) return catalog;
+    const known = this.known(model, catalog);
+    const refused = this.refusals.get(model);
+    if (callBudget(known) !== undefined || refused === undefined) return known;
+    return { ...known, contextWindow: Math.floor(refused / this.charsPerToken(model) / 2) };
+  }
 
   record(model: string, chars: number, promptTokens: number | undefined): void {
     if (!promptTokens || promptTokens <= 0 || chars <= 0) return;

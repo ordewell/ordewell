@@ -37,10 +37,12 @@ describe('the tool list a runner is actually sent', () => {
     ['a task on a board', taskToolSet({ board: true }), 10_742],
     ['a read-only task on a board', taskToolSet({ readOnly: true, board: true }), 12_398],
     // Delegation's cost, past the flat list (ADR-0057 R11): what `submit_plan` adds to take a delegated task, `read`, `post`, and a raise on `answer_checkpoint` (ADR-0056 M5).
-    ['a delegating planner', plannerToolSet({ delegates: true }), 30_091],
+    // `retry_task`'s raise (ADR-0056 M5), 214 bytes and both delegating ceilings raised by exactly that: a child that ended for its budget could be given more only by starting over.
+    // `post`'s `replaces` (ADR-0057 R12), 96 bytes, the ceiling of each planner with a board raised by exactly that: a correction could only be pinned beside the pin it corrected.
+    ['a delegating planner', plannerToolSet({ delegates: true }), 30_401],
     // A subplanner's `task_complete` and `checkpoint`, with `promote` and `open`, and that its question parks it (ADR-0056 M8), and its board's `read` and `post`.
-    ['a subplanner', plannerToolSet({ subplanner: true }), 35_047],
-    ['a subplanner that may delegate', plannerToolSet({ delegates: true, subplanner: true }), 36_435],
+    ['a subplanner', plannerToolSet({ subplanner: true }), 35_143],
+    ['a subplanner that may delegate', plannerToolSet({ delegates: true, subplanner: true }), 36_745],
   ])('keeps %s under its ceiling, counting annotations', (_name, tools, ceiling) => {
     expect(sentSize(tools)).toBeLessThanOrEqual(ceiling);
   });

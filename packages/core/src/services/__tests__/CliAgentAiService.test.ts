@@ -808,7 +808,7 @@ describe('CliAgentAiService — Claude Code', () => {
     const reopen = (session: Partial<PlannerNativeSession> = {}) => request({
       initialMessage: 'Carry on',
       priorHistory: WHOLE,
-      resume: { session: { runner: 'claude-code', sessionId: 'sess-saved', cwd: '/repo', ...session }, since: SEEN },
+      resume: { session: { runner: 'claude-code', sessionId: 'sess-saved', cwd: '/repo', ...session }, since: SEEN, message: 'Carry on, as told' },
     });
     /** The user turn a Claude Code process was sent, the way the CLI reads it back. */
     const turnOf = (proc: FakeAgentProcess) => writes(proc).join('\n');
@@ -823,6 +823,7 @@ describe('CliAgentAiService — Claude Code', () => {
       expect(sent).toContain('A note from while it was away');
       expect(sent).toContain('Carry on');
       expect(sent).not.toContain('The plan so far');
+      expect(sent).toContain('Carry on, as told');
     });
 
     it('replays the transcript in a new session when the runner says the saved one is gone', async () => {
@@ -843,6 +844,7 @@ describe('CliAgentAiService — Claude Code', () => {
       const sent = turnOf(spawned.processes[1]);
       expect(sent).toContain('The plan so far');
       expect(sent).toContain('Carry on');
+      expect(sent).not.toContain('Carry on, as told');
     });
 
     it('replays where the runner answers a turn without ever naming the saved session', async () => {

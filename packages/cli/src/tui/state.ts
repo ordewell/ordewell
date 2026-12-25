@@ -89,6 +89,8 @@ export interface TaskView {
   waitsForApproval?: boolean;
   /** Why it is held out of the scheduler; absent when it is not held. */
   holdReason?: string;
+  /** What it is ready to start but for, in a tree of plans (ADR-0056 M5). */
+  roomWait?: 'budget' | 'place';
   /** A loop's check between rounds that nothing will run (ADR-0045 L5). */
   loopStranded?: boolean;
   /** An ops task (ADR-0020): it runs in the user's checkout, never a worktree. */

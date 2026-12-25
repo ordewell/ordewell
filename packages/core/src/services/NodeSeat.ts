@@ -10,7 +10,7 @@ import type { CommandOutcome, ExecutionCommand } from './ExecutionCommands';
 import type { Mandate } from './Mandate';
 import type { NodeFunding } from './NodeFunding';
 import { PlannerTurnDiscardedError, PlannerTurnStoppedError } from './PlannerConversation';
-import type { PlanTurnInput } from './PlanTurns';
+import { PERSON_SPOKE, type PlanTurnInput } from './PlanTurns';
 import { surfacePlan, type ChildControlOutcome, type ChildMessageOutcome, type ChildPlanView, type ChildTaskControl, type PlannerTurnReplay, type RunView, type SessionMessage, type SessionNotice } from './SessionMessage';
 import type { SlotPool } from './SlotPool';
 import { taskRefOf } from './TaskRefs';
@@ -24,8 +24,8 @@ import { taskRefOf } from './TaskRefs';
  * under its parent's delegated task.
  */
 export interface NodeSeat {
-  /** This node as its parent's attempt drives it, `pins` what it is told as it starts (ADR-0057 R10). */
-  asNode(task: Task, mandate: Mandate, pins: readonly string[]): ChildNode;
+  /** This node as its parent's attempt drives it. */
+  asNode(task: Task, mandate: Mandate): ChildNode;
 }
 
 /** Its planner's turns, as a seat reads them: the Session's `PlanTurns`, narrowed. */
@@ -47,7 +47,7 @@ export interface ChildSeatHost {
   readonly directory: Pick<ChildDirectory, 'seat'>;
   /** The root's, which knows how long the tree was held on a usage limit (ADR-0056 M3). */
   readonly pool: Pick<SlotPool, 'heldSince'>;
-  readonly funds: Pick<NodeFunding, 'turnRefusal' | 'stoppedFor' | 'closeOwn'>;
+  readonly funds: Pick<NodeFunding, 'turnRefusal' | 'stoppedFor' | 'workStoppedFor' | 'reportTokens' | 'closeOwn'>;
   sessionId(): string;
   goal(): string;
   plan(): LegacyPlanState | null;
@@ -89,21 +89,22 @@ export interface ChildSeatHost {
   /** Why nothing may start here, what is in flight finishing first (ADR-0056 M10). */
   withdrawn(): string | null;
   refusedStart(): string | null;
+  /** An attempt is live or work is merging: not what a retry or a limit's reset would start later. */
+  atWork(): boolean;
   runIsLive(): boolean;
   /** What landed is not merged into the delegated task's branch yet. */
   unmerged(): boolean;
   wakeOwed(): boolean;
   supervisorLevel(): SupervisorLevel;
   takeReport(report: TakenReport): HandoffCheck<TakenReport>;
+  /** What binds it from above that its planner has not read, told by the reading (ADR-0057 R12). */
+  unread(): string | null;
   notice(level: SessionNotice['level'], message: string): void;
   stopSubtree(): Promise<void>;
   /** Destroy the Session; resolves once everything under it has gone. */
   destroy(): Promise<void>;
   leaveAsItStands(): void;
 }
-
-/** Who the message of a turn came from, since a subplanner otherwise reads every message as the plan above's. */
-export const PERSON_SPOKE = 'A message in this turn comes from a person watching this child plan, not from the plan above. The plan above is told in one line that they wrote and what, and nothing of what you do about it: pass up what it needs in your own report or question.';
 
 const THEIRS_TO_ACT_ON = ' (their words to that plan, which acts on them: do not repeat or undo it).';
 
@@ -141,9 +142,8 @@ export class RootSeat implements NodeSeat {
 export class ChildSeat implements NodeSeat {
   constructor(private readonly host: ChildSeatHost) {}
 
-  asNode(task: Task, mandate: Mandate, pins: readonly string[]): ChildNode {
+  asNode(task: Task, mandate: Mandate): ChildNode {
     const { host } = this;
-    const told = (goal: string) => (pins.length > 0 ? `${goal}\n\n${pins.join('\n')}` : goal);
     let toldOfHeld = false;
     const asking = () => flattenTasks(host.tasks()).filter((held) => host.awaitsCheckpoint(held.id)).map((held) => held.id);
     const leave = host.directory.seat({
@@ -167,10 +167,15 @@ export class ChildSeat implements NodeSeat {
       protectedPaths: mandate.exclusions.protectedPaths,
       wallClockMs: mandate.limits.wallClockMs,
       heldSince: (since) => host.pool.heldSince(since),
-      startPlanning: (goal) => host.startPlanning(told(goal)),
+      startPlanning: (goal) => host.startPlanning(goal),
       continueConversation: (text) => host.continueConversation(text),
-      goOn: (text, goal) => this.goOn(text, goal, told),
-      hear: (line) => { void host.turns().enqueue({ source: 'supervisor', text: line, rides: true }).catch(() => undefined); },
+      goOn: (text, goal, sent = []) => this.goOn(text, goal, sent),
+      unread: () => host.unread(),
+      hear: (line) => {
+        const input: PlanTurnInput = { source: 'supervisor', text: line, rides: true };
+        // Before its opening has a plan to keep it on, it waits behind that.
+        void (host.plan() ? host.turns().enqueue(input) : host.follow(input)).catch(() => undefined);
+      },
       holdQuestions: (held) => host.holdQuestions(held),
       state: () => this.nodeState(),
       takeReport: (report) => host.takeReport(report),
@@ -326,18 +331,19 @@ export class ChildSeat implements NodeSeat {
    * own children, which go on under this same Continue, and then its subplanner
    * goes on. One whose plan never reached the disk plans its goal, and one with
    * nothing left to run goes straight to its turn: it may owe only its report.
-   * `told` adds the pins of now, posted since it opened or not (ADR-0057 R10);
-   * its children hear the message without them, and add their own.
+   * What changed above it since is in that turn's briefing (ADR-0057 R12).
    */
-  private async goOn(text: string, goal: string, told: (said: string) => string): Promise<unknown> {
+  private async goOn(text: string, goal: string, sent: readonly string[]): Promise<unknown> {
     const { host } = this;
-    if (host.tasks().length === 0) return host.startPlanning(told(goal));
+    // The first waits behind that opening, as a message sent during one does.
+    if (host.tasks().length === 0) return Promise.all([host.startPlanning(goal), ...sent.map((message) => host.continueConversation(message))]);
+    const said = [text, ...sent].join('\n\n');
     const left = flattenTasks(host.tasks()).some((task) => task.type !== 'user' && task.status !== 'completed' && task.status !== 'skipped');
-    if (!left) return host.continueConversation(told(text));
+    if (!left) return host.continueConversation(said);
     const held = host.owesChildren(text);
     const run = await host.execute({ command: 'run_plan' }, host.actor());
     if (!run.ok) throw new Error(run.message);
-    return host.continueConversation(told([text, ...held].join('\n\n')));
+    return host.continueConversation([said, ...held].join('\n\n'));
   }
 
   /** What its parent reads of it, afresh (ADR-0055 D6). */
@@ -362,10 +368,18 @@ export class ChildSeat implements NodeSeat {
       limitWaits: host.limitWaits(),
       wakeOwed: host.wakeOwed(),
       stoppedFor: this.stoppedFor(),
+      workStopped: this.workStopped(),
       withdrawn: host.withdrawn(),
       startRefused: host.refusedStart(),
       tasks: tasks.map((task) => ({ label: label(task), status: task.status })),
     };
+  }
+
+  /** Its tasks have spent all but its report's share (ADR-0056 M5). */
+  private workStopped(): NodeState['workStopped'] {
+    const { funds } = this.host;
+    const why = funds.workStoppedFor();
+    return why === null ? null : { why, tokens: funds.reportTokens(), working: this.host.atWork() };
   }
 
   /** Why this node stops now: a child has nobody else to wait for (ADR-0056 M5, M8). */

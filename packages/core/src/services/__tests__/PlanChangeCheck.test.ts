@@ -365,3 +365,22 @@ describe('a one-shot plan, checked against its request', () => {
     expect(landed.adjustments).toEqual(submitted.adjustments);
   });
 });
+
+describe('a goal that names what its child cannot read', () => {
+  const given = (goal: string) => raw('d', { type: 'delegated', prompt: undefined, goal, budget: { tokens: 5_000_000 }, protectedPaths: ['tests/'] });
+  const judge = raw('c', { order: 2, readOnly: true, dependencies: ['d'] });
+  const check = new PlanChangeCheck({
+    tasks: () => [], runners: () => ['claude-code'], catalog: () => ({ modelsByRunner: { 'claude-code': [model('sonnet')] }, perRunnerAllowlist: {} }),
+    node: () => ({ mandate: rootMandate({ level: 'act', autorun: true, autonomous: true, delegationTokens: 50_000_000, runners: ['claude-code'], models: {} }), level: 0, offered: true }),
+  });
+  const warned = async (goal: string) => passed(await check.check({ kind: 'plan', tasks: [given(goal), judge] }, 'submit')).warnings.join('\n');
+
+  it('is warned of, naming each path once', async () => {
+    const said = await warned('Follow /Users/me/notes/spec.md, ~/todo.md and .ordewell/prd.md. Then `/Users/me/notes/spec.md` again.');
+    expect(said).toContain('names /Users/me/notes/spec.md, ~/todo.md, .ordewell/prd.md, which its child plan cannot read');
+  });
+
+  it('is not for a route, a path of the repository, a URL or a committed skill', async () => {
+    expect(await warned('Serve /users and /api/v2/home from src/tmp/x.ts, as https://example.com/home/x says; use .ordewell/skills/tdd/SKILL.md')).toBe('');
+  });
+});

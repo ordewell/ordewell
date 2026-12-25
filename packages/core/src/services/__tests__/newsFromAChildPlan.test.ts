@@ -152,7 +152,10 @@ describe('a change a subplanner posts', () => {
     const mandate = rootMandate({ level: 'act', autorun: true, autonomous: true, delegationTokens: 1_000, runners: ['claude-code'], models: {} });
     const carved = tree.carve('root', mandate, { level: 0, tokens: 1_000 }, { sessionId: 'c', taskId: 'd' });
     if (!carved.ok) throw new Error('refused');
-    const log = { post: tree.post.bind(tree), board: tree.board.bind(tree), boardBelow: (node: string) => (tree.has(node) ? tree.board(node) : []) };
+    const log = {
+      post: tree.post.bind(tree), board: tree.board.bind(tree), boardBelow: (node: string) => (tree.has(node) ? tree.board(node) : []),
+      pinsTold: tree.pinsTold.bind(tree), tellPins: tree.tellPins.bind(tree), below: tree.below.bind(tree),
+    };
     const git = { branch: () => undefined, blob: async () => undefined };
     return { above: new NodeBoard({ log, node: 'root', git }), child: new NodeBoard({ log, node: 'root/1', git }) };
   };

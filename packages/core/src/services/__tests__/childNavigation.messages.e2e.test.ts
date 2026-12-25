@@ -214,7 +214,10 @@ describe('a person\'s controls on a child plan\'s tasks', () => {
     const { parent, sessions, release } = await running(['a'], { d: [SUBMIT([childTask('a', 1)]), REPLY, DONE] });
     const { child, answer } = await asks(parent, sessions.get('a')!, 1, 'a', 'May I drop the table?');
     const ledger = await parent.ledger();
-    ledger.nodeOf(child.entry().sessionId)!.spent({ source: 'claude-code', model: 'opus', inputTokens: 1_701_000, outputTokens: 0, aggregate: true } as never, { taskId: 'a', attempt: 1 });
+    const node = ledger.nodeOf(child.entry().sessionId)!;
+    // Its planner's own turns, the last calls small, so what is left still pays for the task at its question.
+    node.turnSpent({ source: 'claude-code', inputTokens: 1_590_000, aggregate: true });
+    for (let i = 0; i < 3; i += 1) node.turnSpent({ source: 'claude-code', inputTokens: 10_000 });
     expect(child.entry().refused).toMatch(/refused this turn/);
 
     const done = await child.control('a', { kind: 'checkpoint', answer: 'approve', question: 'May I drop the table?' });

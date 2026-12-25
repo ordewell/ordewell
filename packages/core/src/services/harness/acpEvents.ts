@@ -100,23 +100,28 @@ export interface AcpContextReading { used: number; size: number }
  */
 export const ACP_COMPACTION_FLOOR = 32_000;
 
-/** The share of the context a compaction leaves at most: a fall to this or less is a summary, not a pruned tool result. */
-export const ACP_COMPACTION_FALL = 0.5;
+/**
+ * The share of the context a compaction leaves at most. An agent that keeps its
+ * newest messages whole beside the summary leaves well over half, so the line is
+ * above that; a pruned tool result read as one costs a short reminder, and a
+ * compaction missed costs the task its limits.
+ */
+export const ACP_COMPACTION_FALL = 0.65;
 
 /**
  * The compaction an ACP agent made on its own between two readings of one
  * session's meter, or null. ACP has no word for one: a compacting agent's
- * meter just falls, so a fall of more than half from above
+ * meter just falls, so a fall of more than {@link ACP_COMPACTION_FALL} allows, from above
  * {@link ACP_COMPACTION_FLOOR}, or half the window where that is smaller, is
  * read as one. A changed window is another
  * model, whose context is not the one measured before, so no fall across it
  * counts.
  */
-export function compactionBetween(before: AcpContextReading | null, after: AcpContextReading): AgentEvent | null {
+export function compactionBetween(before: AcpContextReading | null, after: AcpContextReading, trigger: 'manual' | 'auto' = 'auto'): AgentEvent | null {
   // A window under twice the floor compacts before it would reach it, so half the window stands in.
   if (!before || before.size !== after.size || before.used < Math.min(ACP_COMPACTION_FLOOR, before.size / 2)) return null;
   if (after.used >= before.used * ACP_COMPACTION_FALL) return null;
-  return { type: 'compaction', trigger: 'auto', preTokens: before.used, postTokens: after.used };
+  return { type: 'compaction', trigger, preTokens: before.used, postTokens: after.used };
 }
 
 /**

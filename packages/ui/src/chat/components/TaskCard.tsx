@@ -57,7 +57,7 @@ export function RunnerOptionItem({ runner, assigned }: { runner: RunnerOption; a
  * streams — `task_started` reaches it before the plan refresh does — so the
  * card's editability reads it when present.
  */
-export type TaskCardRun = Pick<RunTask, 'idleSince' | 'completionReceived' | 'attaching' | 'runningLong' | 'awaitingApproval' | 'isolation' | 'mergeGate' | 'continuable' | 'waitsForApproval' | 'holdReason' | 'loopStranded' | 'handoff' | 'verdict' | 'loopRound' | 'attempted' | 'attemptUsage' | 'delegation'> & { status?: Task['status'] };
+export type TaskCardRun = Pick<RunTask, 'idleSince' | 'completionReceived' | 'attaching' | 'runningLong' | 'awaitingApproval' | 'isolation' | 'mergeGate' | 'continuable' | 'waitsForApproval' | 'holdReason' | 'roomWait' | 'loopStranded' | 'handoff' | 'verdict' | 'loopRound' | 'attempted' | 'attemptUsage' | 'delegation'> & { status?: Task['status'] };
 
 /** A signed-out agent's way in, as its pills word it, and the Log in that runs it where Ordewell can (ADR-0052). */
 export interface RunnerSignInView {
@@ -160,7 +160,7 @@ const STATUS_CLASS: Record<TaskStatusKind, string> = {
 };
 
 /** The status badge: the task redoing it, what an awaiting task waits on, a report received, a runner still connecting Ordewell's tools, a task running long, why it is held, the failure a blocked one waits on, or why one was skipped, outranks the generic word. */
-export function statusBadge(row: Pick<TaskRowView, 'status' | 'awaiting' | 'receipt' | 'attaching' | 'runningLong' | 'blockedBy' | 'skipReason' | 'holdReason'> & Partial<Pick<TaskRowView, 'redoneBy'>>): { label: string; cls: string } {
+export function statusBadge(row: Pick<TaskRowView, 'status' | 'awaiting' | 'receipt' | 'attaching' | 'runningLong' | 'blockedBy' | 'skipReason' | 'holdReason'> & Partial<Pick<TaskRowView, 'redoneBy' | 'roomWait'>>): { label: string; cls: string } {
   const badge = { label: taskStatusLabel(row.status), cls: STATUS_CLASS[row.status] };
   if (row.status === 'skipped') return { ...badge, label: skippedLabel(row.skipReason) };
   if (row.redoneBy) return { ...badge, label: redoneByLabel(row.redoneBy) };
@@ -169,6 +169,7 @@ export function statusBadge(row: Pick<TaskRowView, 'status' | 'awaiting' | 'rece
   if (row.attaching) return { ...badge, label: row.attaching };
   if (row.runningLong) return { ...badge, label: row.runningLong };
   if (row.holdReason) return { ...badge, label: holdLabel(row.holdReason) };
+  if (row.roomWait) return { ...badge, label: row.roomWait };
   return { ...badge, label: row.blockedBy ? blockedByLabel(row.blockedBy) : badge.label };
 }
 
@@ -459,6 +460,7 @@ export function cardRowView(task: Task, run: TaskCardRun | undefined, context: {
     isolation: run?.isolation ?? null,
     mergeGate: run?.mergeGate,
     holdReason: run?.holdReason,
+    roomWait: run?.roomWait,
     loopStranded: run?.loopStranded === true,
     continuable: run?.continuable === true,
     waitsForApproval: run?.waitsForApproval === true,

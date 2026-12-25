@@ -1988,10 +1988,13 @@ sibling reads it. *Avoid:* "API" for the entry; "broadcast": only what the plan
 above declared rises.
 
 **Pin** (a `pin` entry; ADR-0057 R10) — a planner's decision every descendant must
-know, and the one thing pushed down a tree: each new descendant is told it as it
-starts, nearest ancestor first, within 2,000 characters then a count. Only a planner
-posts one, and it never holds a check. It is told as data, with whose decision it
-is. *Avoid:* "instruction", "rule": a pin says what was decided; "pinned reference"
+hold to, and the one thing pushed down a tree: each new descendant is told it whole
+as it starts, nearest ancestor first, and a running planner with its next turn, once
+to a context, waking none (R12). A board's standing pins hold 2,000 characters; one
+past that is refused, and one may replace another (`replaces`). Only a planner posts
+one, and it never holds a check. Ordewell keeps the user's own constraints of the
+*Decision record* as pins too, marked `said`, which no planner can write or replace.
+It is told as data, with whose decision it is. *Avoid:* "instruction", "rule": a pin says what was decided; "pinned reference"
 is another thing, a *Handoff*'s citation.
 
 **Commit message** (`commit` on the *Completion call*; ADR-0047, ADR-0013) — the

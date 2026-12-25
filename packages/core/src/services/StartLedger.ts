@@ -6,9 +6,10 @@ import type { Continuation } from './attemptKind';
  * reopen — so starting the plan again or editing it keeps it, or a task the
  * user or supervisor stopped would run at the next Execute plan.
  * `failed-start`: a start that could not reach its runner, which a new run is
- * the "start it again" for.
+ * the "start it again" for. `out-of-budget`: its plan's budget paid for no more
+ * of it, so a raise releases it as a new run does (ADR-0056 M5).
  */
-export type HoldKind = 'chosen' | 'failed-start';
+export type HoldKind = 'chosen' | 'failed-start' | 'out-of-budget';
 
 /** The holds as the start rule reads them (`StartRuleInput.onHold`). */
 export interface HeldStarts {
@@ -231,6 +232,16 @@ export class StartLedger<Admission> {
   moved(taskId: string): void {
     this.release(taskId);
     this.resumes.delete(taskId);
+  }
+
+  /** Changed since a reopen was owed it: its next start is a new attempt. */
+  startAfresh(taskId: string): void {
+    this.reopens.delete(taskId);
+  }
+
+  /** Its plan's budget was raised: what only that held goes on. */
+  budgetRaised(): void {
+    for (const [id, { kind }] of this.held) if (kind === 'out-of-budget') this.held.delete(id);
   }
 
   /** Switched by the user to the mode its runner did start in, so the refusal it was held behind no longer stands (ADR-0018 B2). */

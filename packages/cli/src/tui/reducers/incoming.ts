@@ -115,6 +115,7 @@ function runTaskToView(t: RunTask, subtasks: TaskView[] | undefined): TaskView {
     awaitingApproval: t.awaitingApproval,
     ...(t.waitsForApproval === true ? { waitsForApproval: true } : {}),
     ...(typeof t.holdReason === 'string' && t.holdReason.trim() ? { holdReason: sanitize(t.holdReason) } : {}),
+    ...(t.roomWait === 'budget' || t.roomWait === 'place' ? { roomWait: t.roomWait } : {}),
     ...(t.loopStranded === true ? { loopStranded: true } : {}),
     ...(t.ops === true ? { ops: true } : {}),
     ...(t.research === true ? { research: true } : {}),

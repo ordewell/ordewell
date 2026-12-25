@@ -26,7 +26,7 @@ const SHAPES: Record<ExecutionCommandName, Record<string, Field>> = {
   run_task: { task },
   stop_task: { task },
   stop_run: {},
-  retry_task: { task, from: { kind: 'oneOf', values: ['fresh', 'session'], required: true }, message: { kind: 'string' } },
+  retry_task: { task, from: { kind: 'oneOf', values: ['fresh', 'session'], required: true }, message: { kind: 'string' }, raiseTokens: { kind: 'number' } },
   message_task: { task, text: { kind: 'text', required: true }, force: { kind: 'boolean' } },
   // `answer` is free text here: the seam refuses an `allow` with its reason, and that refusal is worth keeping.
   answer_approval: { task, approval: { kind: 'string' }, answer: { kind: 'string', required: true }, note: { kind: 'string' } },

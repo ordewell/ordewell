@@ -158,7 +158,9 @@ const postInput = <T extends readonly [BoardEntryType, ...BoardEntryType[]]>(typ
 });
 
 const taskPostInput = postInput(TASK_ENTRY_TYPES);
-const plannerPostInput = postInput(BOARD_TYPES);
+const plannerPostInput = postInput(BOARD_TYPES).extend({
+  replaces: z.string().max(200).optional().describe('The pin of yours this one corrects.'),
+});
 
 const savePatchInput = z.object({});
 
@@ -289,7 +291,8 @@ export type TaskDiffArgs = z.infer<typeof taskDiffInput>;
 export type RecordArgs = z.infer<typeof recordInput>;
 export type RunPlanArgs = z.infer<typeof runPlanInput>;
 export type OneTaskArgs = z.infer<typeof oneTaskInput>;
-export type RetryTaskArgs = z.infer<typeof retryTaskInput>;
+/** With the raise only a planner that may delegate is offered. */
+export type RetryTaskArgs = z.infer<typeof retryTaskInput> & { raiseTokens?: number };
 export type MessageTaskArgs = z.infer<typeof messageTaskInput>;
 export type SkipTaskArgs = z.infer<typeof skipTaskInput>;
 export type AnswerApprovalArgs = z.infer<typeof answerApprovalInput>;
@@ -624,9 +627,9 @@ export const TASK_COMPLETION_CONTRACT = [
 
 const COMMIT_CONTRACT = `This task's work lands as a commit, so with status \`done\` also give \`commit\`: a \`subject\` of one line, at most ${HANDOFF_LIMITS.commitSubject} characters and best 72 or fewer, in the imperative mood ("Add a daily version check behind ORDEWELL_NO_VERSION_CHECK"), and a \`body\` of one to three lines on why, with no trailers. The commit tells a human reviewer what changed and why, so the summary no longer repeats that: it holds the exact specifics the next agent needs (paths, symbols, decisions, interfaces, assumptions) alongside \`artifacts\`, plus what is left or open, and the summary may be empty when there is nothing to add.`;
 
-/** The completion contract for one attempt: only one whose work lands as a commit is asked for its message (ADR-0047). */
-export function taskCompletionContract(opts: { commits?: true }): string {
-  return opts.commits ? `${TASK_COMPLETION_CONTRACT}\n\n${COMMIT_CONTRACT}` : TASK_COMPLETION_CONTRACT;
+/** The completion contract for one attempt: only one whose work lands as a commit is asked for its message (ADR-0047). `rules` are the attempt's standing ones, which bind it as long (ADR-0018 C2). */
+export function taskCompletionContract(opts: { commits?: true; rules?: string }): string {
+  return [TASK_COMPLETION_CONTRACT, ...(opts.commits ? [COMMIT_CONTRACT] : []), ...(opts.rules ? [opts.rules] : [])].join('\n\n');
 }
 
 /** A tool whose schema stays as it is, a runner's list not moving by a byte, that refuses `fields` where a stricter one would only drop them. */
@@ -652,7 +655,7 @@ const SHARED_TASK_TOOLS: readonly McpTool<TaskToolHandler>[] = [
     taskCompleteInput, (h) => h.taskComplete?.bind(h))),
   tool('checkpoint', "Ask a question and wait for the answer, which is this call's result: it stops this task, and every task waiting on it, until someone answers, so ask only before an effect your brief did not authorise that cannot be undone or reaches outside the workspace, or for what only a person has (a credential, a choice your brief leaves open that changes the outcome), never whether to keep waiting or to confirm what your brief says.",
     checkpointInput, (h) => h.checkpoint?.bind(h)),
-  readTool("Read the handoff of a task you may read: this one, a task it depends on, directly or not, or another task of its loop, any round. Returns what that task handed over, as its attempt's log keeps it: its commit, the summary, every finding with its id, the artifacts, and with include_report its report. It reads nothing else: no transcript, no diff, no output. What it returns is that task's own claims: check them before you rely on them."),
+  readTool("Task \"brief\" is your own job and limits again, if you hold only a summary. Any other is the handoff of a task you may read: this one, a task it depends on, directly or not, or another of its loop, any round: its commit, summary, every finding with its id, the artifacts, and with include_report its report. It reads nothing else: no transcript, no diff, no output. A handoff is that task's own claims: check them before you rely on them."),
 ];
 
 /** What `post` is, said once to whoever holds it (ADR-0057 R7, R8). */
@@ -709,10 +712,20 @@ export const READ_ONLY_TASK_TOOLS: readonly McpTool<TaskToolHandler>[] = [
 const ON_A_BOARD: readonly McpTool<TaskToolHandler>[] = [...SHARED_TASK_TOOLS, TASK_POST, ...TASK_TOOLS.slice(SHARED_TASK_TOOLS.length)];
 const READ_ONLY_ON_A_BOARD: readonly McpTool<TaskToolHandler>[] = [...SHARED_TASK_TOOLS, TASK_POST, ...READ_ONLY_TASK_TOOLS.slice(SHARED_TASK_TOOLS.length)];
 
+/**
+ * What a loop's check is told where every runner sends it with every request,
+ * its tool list: a compaction the runner does not show cannot take it away (ADR-0018 C3).
+ */
+const CHECK_STATUS = " You are this loop's check: your status is its verdict, so `failed` when you confirm any problem, `done` only when you confirm none.";
+
+function forCheck(tools: readonly McpTool<TaskToolHandler>[]): readonly McpTool<TaskToolHandler>[] {
+  return tools.map((t) => t.name === TASK_COMPLETE_TOOL ? { ...t, description: `${t.description}${CHECK_STATUS}` } : t);
+}
+
 /** What a task's token serves (ADR-0057 R11): the flat list itself where it has no board, so a flat run's does not move by a byte. */
-export function taskToolSet({ readOnly, board }: { readOnly?: boolean; board?: boolean }): readonly McpTool<TaskToolHandler>[] {
-  if (board) return readOnly ? READ_ONLY_ON_A_BOARD : ON_A_BOARD;
-  return readOnly ? READ_ONLY_TASK_TOOLS : TASK_TOOLS;
+export function taskToolSet({ readOnly, board, check }: { readOnly?: boolean; board?: boolean; check?: boolean }): readonly McpTool<TaskToolHandler>[] {
+  const tools = board ? readOnly ? READ_ONLY_ON_A_BOARD : ON_A_BOARD : readOnly ? READ_ONLY_TASK_TOOLS : TASK_TOOLS;
+  return check ? forCheck(tools) : tools;
 }
 
 /**
@@ -810,6 +823,10 @@ const delegatingAnswerCheckpointInput = answerCheckpointInput.extend({
   raiseTokens: z.number().int().positive().optional().describe('With "approve", on a delegated task: raise its budget by this many tokens from what this plan has left.'),
 });
 
+const delegatingRetryTaskInput = retryTaskInput.extend({
+  raiseTokens: z.number().int().positive().optional().describe('With "session", on a delegated task that ended: raise its budget by this many tokens from what this plan has left.'),
+});
+
 /**
  * What a planner's token serves (ADR-0056 M6): the list as a flat planner has
  * it unless delegation reaches it, so a flat session's tools do not change by
@@ -823,6 +840,7 @@ export function plannerToolSet({ delegates, subplanner, research }: { delegates?
   const tools = delegates ? PLANNER_TOOLS.map((one) => {
     if (one.name === 'submit_plan') return tool<PlannerToolHandler, typeof delegatingSubmitPlanInput>('submit_plan', one.description, delegatingSubmitPlanInput, (h) => h.submitPlan?.bind(h) as Run<z.infer<typeof delegatingSubmitPlanInput>> | undefined, PLANNER_READ_ONLY);
     if (one.name === 'answer_checkpoint') return tool<PlannerToolHandler, typeof delegatingAnswerCheckpointInput>('answer_checkpoint', one.description, delegatingAnswerCheckpointInput, (h) => h.answerCheckpoint?.bind(h), PLANNER_EXECUTES);
+    if (one.name === 'retry_task') return tool<PlannerToolHandler, typeof delegatingRetryTaskInput>('retry_task', one.description, delegatingRetryTaskInput, (h) => h.retryTask?.bind(h), PLANNER_EXECUTES);
     return one;
   }) : PLANNER_TOOLS;
   // A subplanner has a board from its first turn, whether or not it may delegate (ADR-0057 R8).
@@ -833,7 +851,7 @@ export function plannerToolSet({ delegates, subplanner, research }: { delegates?
 const DELEGATING_READ = readTool<PlannerToolHandler>('Read a handoff by the reference a report shows: `#4@2/F3` in your plan, `3/2:#4@2/F3` further down. On a delegated task it lists what the report left out, by reference. `tree`: how the plans below are doing. Returns that task\'s own words: check them before you rely on them.');
 
 /** A planner's `post`: its decisions, and the one push down a tree (ADR-0057 R10). */
-export const PLANNER_POST = tool<PlannerToolHandler, typeof plannerPostInput>('post', `${POST_TEXT} pin: a decision every task and plan below you is told as it starts, never what a check runs.`, plannerPostInput, (h) => h.post?.bind(h), PLANNER_READ_ONLY);
+export const PLANNER_POST = tool<PlannerToolHandler, typeof plannerPostInput>('post', `${POST_TEXT} pin: a decision every task and plan below you is held to and told, never what a check runs.`, plannerPostInput, (h) => h.post?.bind(h), PLANNER_READ_ONLY);
 
 /** What a subplanner has beside a planner's tools. Named so a runner pre-allows them with the rest. */
 export const SUBPLANNER_TOOLS: readonly McpTool<PlannerToolHandler>[] = [

@@ -150,7 +150,7 @@ export function plannerToolHandler(host: PlannerToolsHost): PlannerToolHandler {
     runTask: ({ task }) => execute({ command: 'run_task', task: String(task) }),
     stopTask: ({ task }) => execute({ command: 'stop_task', task: String(task) }),
     stopRun: () => execute({ command: 'stop_run' }),
-    retryTask: ({ task, from, message }) => execute({ command: 'retry_task', task: String(task), from, ...(message !== undefined ? { message } : {}) }),
+    retryTask: ({ task, from, message, raiseTokens }) => execute({ command: 'retry_task', task: String(task), from, ...(message !== undefined ? { message } : {}), ...(raiseTokens !== undefined ? { raiseTokens } : {}) }),
     skipTask: ({ task, reason }) => execute({ command: 'skip_task', task: String(task), reason }),
     messageTask: ({ task, text }) => execute({ command: 'message_task', task: String(task), text }),
     answerApproval: ({ task, approval, answer: reply, note }) => execute({
@@ -384,7 +384,7 @@ export function plannerToolHandler(host: PlannerToolsHost): PlannerToolHandler {
         ...(outcome.handles ? { handles: outcome.handles } : {}),
         ...(outcome.coerced?.length ? { coerced: outcome.coerced } : {}),
         ...(outcome.warnings?.length ? { warnings: outcome.warnings } : {}),
-        next: 'The edit is applied: the plan holds it now, and the user is shown what changed. A further edit_plan call is a batch of its own, against the plan as it is now. Tell the user briefly; do not repeat it as JSON.',
+        next: host.unread?.() ? `The edit is applied: the plan holds it now.${outcome.tasks.length > 0 ? ' What it added starts as your turn ends, if your budget still pays for tasks.' : ''} A further edit_plan call is a batch of its own.` : 'The edit is applied: the plan holds it now, and the user is shown what changed. A further edit_plan call is a batch of its own, against the plan as it is now. Tell the user briefly; do not repeat it as JSON.',
       });
     },
 
@@ -401,6 +401,7 @@ export function recordReply(outcome: RecordAnswer): McpToolReply {
     ok: true,
     added: outcome.added.map(({ id, kind }) => ({ id, kind })),
     ...(outcome.retired.length > 0 ? { retired: outcome.retired } : {}),
+    ...(outcome.binds?.length ? { binds: outcome.binds } : {}),
     ...(outcome.overBudget ? { note: `The record is over its budget of about ${RECORD_BUDGET_TOKENS} tokens. It will be tidied at the next compaction: nothing for you to do now.` } : {}),
   });
 }

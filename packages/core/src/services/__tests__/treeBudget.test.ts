@@ -97,6 +97,21 @@ describe('a child\'s claim (ADR-0056 M5)', () => {
     await until(() => started(a).includes('a3'));
   });
 
+  it('shows what a ready task waits for beside it, until it starts', async () => {
+    const { child } = await tree(10 * R, ['a']);
+    const a = await child('a', 3 * R, [task('a1', 1), task('a2', 2), task('a3', 3)]);
+    const waitOf = (id: string) => a.session.runSnapshot().tasks.find((t) => t.id === id)?.roomWait;
+    await run(a);
+    await until(() => started(a).length === 2);
+    await settled();
+    expect(waitOf('a1')).toBeUndefined();
+    expect(waitOf('a3')).toBe('budget');
+
+    await pass(a, 'a1');
+    await until(() => started(a).includes('a3'));
+    expect(waitOf('a3')).toBeUndefined();
+  });
+
   it('answers an explicit start with the refusal', async () => {
     const { child } = await tree(10 * R, ['a']);
     const a = await child('a', 2 * R, [task('a1', 1), task('a2', 2, { approved: true } as Partial<Task>)]);
@@ -210,7 +225,7 @@ describe('spending (ADR-0056 M5)', () => {
     report(a, 'a1', used(3 * R));
     await settled();
 
-    expect(a.session.outOfBudget).toBe(`Level 1 is out of budget: it has spent ${3 * R} of its ${3 * R} tokens, and nothing it holds is left to spend.`);
+    expect(a.session.outOfBudget).toBe(`Level 1 is out of budget for its tasks: ${3 * R} of its ${3 * R} tokens are spent, and what is left is kept for its report.`);
     expect(a.notices.join('\n')).toContain('Level 1 is out of budget');
     expect(a.run.runner.stop.mock.calls.flat()).toEqual([a.run.of('a1').id, a.run.of('a2').id]);
     expect(started(a)).toEqual(['a1', 'a2']);
@@ -346,8 +361,8 @@ describe('a subplanner\'s turn (ADR-0056 M5)', () => {
     const a = await child('a', 2 * R, [task('a1', 1)]);
     await run(a);
     await until(() => started(a).includes('a1'));
-    // What a1 holds for its own calls is no turn's to spend, so one token short of that is too little.
-    report(a, 'a1', used(1));
+    // What a1 holds for its own calls is no turn's to spend, so one token short of its own share is too little.
+    a.budget.turnSpent(used(1));
     await settled();
     expect(a.session.outOfBudget).toBeNull();
 

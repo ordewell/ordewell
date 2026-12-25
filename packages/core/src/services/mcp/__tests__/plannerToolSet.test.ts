@@ -19,15 +19,15 @@ describe('the planner tool set', () => {
     expect(submitType(toolListing(PLANNER_TOOLS))).toEqual(['ai', 'user', 'script']);
   });
 
-  it('takes a delegated task in submit_plan and a raise in answer_checkpoint only where one may be written, adds `read` and `post`, and changes no other tool', () => {
+  it('takes a delegated task in submit_plan and a raise in answer_checkpoint and retry_task only where one may be written, adds `read` and `post`, and changes no other tool', () => {
     const on = listOf(true, false);
     expect(submitType(on)).toEqual(['ai', 'user', 'script', 'delegated']);
     const flat = toolListing(PLANNER_TOOLS);
     expect(on.map((t) => t.name)).toEqual([...flat.map((t) => t.name), 'read', 'post']);
-    const others = (tools: typeof flat) => tools.filter((t) => t.name !== 'submit_plan' && t.name !== 'answer_checkpoint' && t.name !== 'read' && t.name !== 'post');
+    const others = (tools: typeof flat) => tools.filter((t) => t.name !== 'submit_plan' && t.name !== 'answer_checkpoint' && t.name !== 'retry_task' && t.name !== 'read' && t.name !== 'post');
     expect(others(on)).toEqual(others(flat));
-    const raise = (tools: typeof flat) => JSON.stringify(tools.find((t) => t.name === 'answer_checkpoint')).includes('raiseTokens');
-    expect([raise(on), raise(flat)]).toEqual([true, false]);
+    const raise = (tools: typeof flat, name: string) => JSON.stringify(tools.find((t) => t.name === name)).includes('raiseTokens');
+    for (const name of ['answer_checkpoint', 'retry_task']) expect([raise(on, name), raise(flat, name)]).toEqual([true, false]);
   });
 
   it('gives a subplanner its board, task_complete and checkpoint, and no plan_complete or ask_parent', () => {

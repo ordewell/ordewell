@@ -179,7 +179,7 @@ record of who built what, rather than `git log`.
   descriptions and flags in more layouts read correctly (#755, #757).
 - **Fayaz Noor** ([@FayazNoor](https://github.com/FayazNoor)) — made a fetched
   web page keep the lines and indentation of its code examples (#767) and its
-  quotes, dashes and symbols (#770).
+  quotes, dashes and symbols (#770), and read pages in other text encodings (#766).
 
 Thank you. Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 

@@ -126,7 +126,7 @@ a subplanner's task as "ordewell plans" prints it, 1/2:#3):
   ordewell force-start <id>       Approve a task and start it now, or once its dependencies finish (asks past a merge gate)
   ordewell run-task <id>          Run only one task
   ordewell retry <id>             Re-run a failed task
-  ordewell continue <id> <msg>    Continue a finished task in its saved runner session, resume one paused on a usage limit, or land the kept work git refused
+  ordewell continue <id> <msg>    Continue a finished task in its saved runner session, resume one paused on a usage limit, or land the kept work git refused; --raise <tokens> gives a delegated task that ended more budget
   ordewell checkpoint <id> approve|reject [reason]  Answer the checkpoint a task waits at (a delegated task's approve takes --raise <tokens> and --answer <words>)
   ordewell cancel <id>            Kill a running task (a subplanner's delegated task asks first, --yes skips the question)
 

@@ -177,7 +177,7 @@ describe('AcpAdapter start', () => {
     const [init] = agent.requests('initialize');
     expect(init.params).toEqual({
       protocolVersion: 1,
-      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, session: { compaction: {} } },
       clientInfo: { name: 'ordewell', title: 'Ordewell', version: expect.any(String) },
     });
     const [opened] = agent.requests('session/new');
@@ -345,6 +345,18 @@ describe('AcpAdapter turn', () => {
     expect(first[0].text).toContain('This task\'s work lands as a commit');
     expect(first[0].text.endsWith('Do the task')).toBe(true);
     expect(second).toEqual([{ type: 'text', text: 'And then this' }]);
+  });
+
+  it('hands an agent with no lasting place for it the contract and rules again after a compaction, never ahead of a command', async () => {
+    const usage = (used: number) => ({ notify: 'session/update', params: update('usage_update', { used, size: 200_000 }) }) as const;
+    const prompt = (...within: FakeAcpStep[]): FakeAcpStep[] => [{ expect: 'session/prompt' }, ...within, { answer: { stopReason: 'end_turn' }, to: 'session/prompt' }];
+    const { agent, adapter } = setup([...handshake(), ...prompt(usage(150_000), usage(30_000)), ...prompt(), ...prompt(), ...prompt()]);
+    await adapter.start(taskStart('ask', { rules: 'RULES-OF-THE-TASK' }));
+    for (const text of ['Do the task', '/stats', 'Go on', 'And on']) await turn(adapter, text);
+
+    const texts = agent.requests('session/prompt').map((m) => (m.params as { prompt: Array<{ text: string }> }).prompt[0].text);
+    expect(texts.map((text) => text.includes('RULES-OF-THE-TASK') && text.includes('task_complete'))).toEqual([true, false, true, false]);
+    expect(texts[1]).toBe('/stats');
   });
 
   it('can hand the instructions over in the session\'s _meta instead, leaving the prompt alone', async () => {
@@ -3530,6 +3542,20 @@ describe('AcpAdapter compaction', () => {
     expect(compactions(await turn(adapter, 'go'))).toEqual([]);
   });
 
+  it('asks the agent to say when it compacts, takes its word once, and reads no second one from the meter', async () => {
+    const said = (status: string) => ({ notify: 'session/update', params: update('compaction_update', { compactionId: 'c-1', status }) }) as const;
+    const { agent, adapter } = setup([...handshake(), ...prompt(usage(150_000), said('in_progress'), said('completed'), said('completed'), usage(20_000))]);
+    await adapter.start(taskStart());
+    expect(compactions(await turn(adapter, 'go'))).toEqual([{ type: 'compaction', trigger: 'auto' }]);
+    expect(agent.requests('initialize')[0].params).toMatchObject({ clientCapabilities: { session: { compaction: {} } } });
+  });
+
+  it('reads a fall that leaves the newest messages whole as a compaction', async () => {
+    const { adapter } = setup([...handshake(), ...prompt(usage(150_000), usage(90_000))]);
+    await adapter.start(taskStart());
+    expect(compactions(await turn(adapter, 'go'))).toHaveLength(1);
+  });
+
   it('records none for a new session, whose first reading has nothing to fall from', async () => {
     const { adapter } = setup([
       { expect: 'initialize', reply: initializedWith({ loadSession: true }) },
@@ -3563,11 +3589,11 @@ describe('AcpAdapter compaction', () => {
     expect(compactions(events)).toEqual([]);
   });
 
-  it('records none for a fall in a turn the user spent on a command, such as /clear', async () => {
+  it('records a fall in a turn the user spent on a command, such as /clear, as asked for', async () => {
     const { adapter } = setup([...handshake(), ...prompt(usage(150_000)), ...prompt(usage(12_000)), ...prompt(usage(14_000))]);
     await adapter.start(taskStart());
     await turn(adapter, 'go');
-    expect(compactions(await turn(adapter, '/clear'))).toEqual([]);
+    expect(compactions(await turn(adapter, '/clear'))).toEqual([{ type: 'compaction', trigger: 'manual', preTokens: 150_000, postTokens: 12_000 }]);
     expect(compactions(await turn(adapter, 'go on'))).toEqual([]);
   });
 
@@ -3585,7 +3611,7 @@ describe('AcpAdapter compaction', () => {
     await turn(adapter, 'go');
     expect(compactions(await turn(adapter, '/fix the failing test'))).toHaveLength(1);
     await turn(adapter, 'go on');
-    expect(compactions(await turn(adapter, '/clear'))).toEqual([]);
+    expect(compactions(await turn(adapter, '/clear'))).toEqual([expect.objectContaining({ trigger: 'manual' })]);
   });
 
   it('records a compaction on a model whose window is smaller than the floor a larger one reads falls from', async () => {

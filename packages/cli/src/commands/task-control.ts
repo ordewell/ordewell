@@ -170,15 +170,17 @@ function makeHandler(action: Action, command: string = action) {
  * root the words go to the task's runner as a plain message.
  */
 export async function handleContinue(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
-  const usage = 'Usage: ordewell continue <task-id-or-order> <message> [--session-id <id>] [--workspace /path]';
-  const message = textAfter(subArgs, 1, TASK_OPTIONS);
-  if (!message) {
-    console.error(usage);
+  const usage = 'Usage: ordewell continue <task-id-or-order> <message> [--raise <tokens>] [--session-id <id>] [--workspace /path]';
+  const message = textAfter(subArgs, 1, [...TASK_OPTIONS, '--raise']);
+  const raiseText = flag(optionArgs(subArgs), '--raise');
+  const raiseTokens = raiseText === undefined ? undefined : parseCount(raiseText, 1);
+  if (!message || raiseTokens === null) {
+    console.error(raiseTokens === null ? `A raise is a whole number of tokens.\n${usage}` : usage);
     process.exit(1);
   }
   await withTaskRef(subArgs, usage, injectedApi, async (api, sessionId, ref) => {
     try {
-      const sent = await api.execute(sessionId, { command: 'retry_task', task: ref, from: 'session', message });
+      const sent = await api.execute(sessionId, { command: 'retry_task', task: ref, from: 'session', message, ...(raiseTokens !== undefined ? { raiseTokens } : {}) });
       console.log(sent.message);
     } catch (err) {
       console.error(`Failed to continue task: ${(err as Error).message}`);

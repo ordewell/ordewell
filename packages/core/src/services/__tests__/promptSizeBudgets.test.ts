@@ -1,3 +1,4 @@
+import { bindingOf, composeCompactionReminder } from '../compactionReminder';
 import { describe, it, expect } from 'vitest';
 import { createTask, type DiscoveredModel, type RunnerId, type TaskStatus } from '../../models/Task';
 import type { PromptPartKind } from '../../models/PromptPart';
@@ -7,7 +8,7 @@ import { taskCompletionContract, plannerToolSet, taskToolSet, toolListing, PLANN
 import { buildConversationSystemPrompt, buildPlanWithResults, buildResearchToolsPrompt, CORE_PLANNER_PROMPT, type ConversationVariant } from '../PlanPrompts';
 import { DEFAULT_PLANNER_MODES, type IsolatedExecution } from '../plannerModes';
 import { PlannerConversation } from '../PlannerConversation';
-import { composeCompactionNudge, composeContinuationPrompt, composePromptParts, type ComposeOptions } from '../promptAugment';
+import { composeContinuationPrompt, composePromptParts, type ComposeOptions } from '../promptAugment';
 import { PromptBlocks, type PlanView } from '../PromptBlocks';
 import { plannerToolDefinitions } from '../researchTools';
 import { SEALED_RUN_AGAIN, sealedRunHeader } from '../sandbox/plannerSandbox';
@@ -36,7 +37,7 @@ const ISOLATED: IsolatedExecution = { repos: ['.'], shared: [] };
 
 const HARNESS: ConversationVariant = { harness: true, runner: 'claude-code', isolatedExecution: ISOLATED, execution: true, autorun: false };
 const DELEGATION = { tokens: 1_000_000, depth: 2, delegatedTasks: 3, tasksPerPlan: 8, grantable: [] };
-const SUBPLANNER = { protectedPaths: [], readOnly: false, runner: 'claude-code' as const, tasksPerPlan: 8 };
+const SUBPLANNER = { protectedPaths: [], readOnly: false, runner: 'claude-code' as const, tasksPerPlan: 8, budgetTokens: 30_000_000, wallClockMs: 86_400_000 };
 
 const conversationPrompt = (variant: ConversationVariant): string => buildConversationSystemPrompt('A goal', '', MODELS, RUNNERS, undefined, variant);
 
@@ -61,7 +62,7 @@ function planTrailer({ running, tools, first = false }: { running: boolean; tool
   };
   const conversation = new PlannerConversation(host as unknown as ConstructorParameters<typeof PlannerConversation>[0]);
   const view = () => (conversation as unknown as { planView(): PlanView }).planView();
-  const blocks = new PromptBlocks({ catalog: () => null, plan: view, compactions: () => 0, record: () => [], seeded: () => heldOf([]) });
+  const blocks = new PromptBlocks({ catalog: () => null, plan: view, compactions: () => 0, record: () => [], seeded: () => heldOf([]), skills: () => ({ loaded: [], replayed: [], message: [], called: [] }) });
   blocks.next().heard();
   executing = running;
   if (!first) blocks.next().heard();
@@ -91,20 +92,22 @@ const sealedTask = (worktree: boolean) => sealedRunHeader('asked', { worktree })
 
 const SIZES: [text: string, render: () => string, budget: number][] = [
   ['planner prompt: flat', () => conversationPrompt(HARNESS), 32_310],
-  ['planner prompt: delegating', () => conversationPrompt({ ...HARNESS, delegation: DELEGATION }), 38_280],
-  ['planner prompt: subplanner', () => conversationPrompt({ ...HARNESS, subplanner: SUBPLANNER }), 31_100],
-  ['planner prompt: subplanner that may delegate', () => conversationPrompt({ ...HARNESS, subplanner: SUBPLANNER, delegation: DELEGATION }), 36_760],
+  // What an attempt and a review typically spend, what six investigations need, and how a child that ran out goes on: children were given too little and ended with no report.
+  // Beside it, what binds the plans below and how a pin reaches them (ADR-0057 R12); a subplanner's is measured with its budget line, as it is sent.
+  ['planner prompt: delegating', () => conversationPrompt({ ...HARNESS, delegation: DELEGATION }), 38_760],
+  ['planner prompt: subplanner', () => conversationPrompt({ ...HARNESS, subplanner: SUBPLANNER }), 31_800],
+  ['planner prompt: subplanner that may delegate', () => conversationPrompt({ ...HARNESS, subplanner: SUBPLANNER, delegation: DELEGATION }), 37_580],
   ['planner prompt: API, with its research tools', () => `${conversationPrompt({ isolatedExecution: ISOLATED, execution: true, autorun: false })}\n\n${buildResearchToolsPrompt()}`, 34_180],
   ['planner prompt: one-shot core', () => CORE_PLANNER_PROMPT, 9_050],
   ['planner prompt: one-shot, submit_plan', () => buildPlanWithResults('A goal', '', '', MODELS, RUNNERS, undefined, { ...DEFAULT_PLANNER_MODES, isolatedExecution: ISOLATED }, true), 12_000],
 
   ['planner tools: flat', () => listing(PLANNER_TOOLS), 26_710],
-  ['planner tools: delegating', () => listing(plannerToolSet({ delegates: true })), 30_250],
+  ['planner tools: delegating', () => listing(plannerToolSet({ delegates: true })), 30_400],
   ['planner tools: subplanner', () => listing(plannerToolSet({ subplanner: true })), 35_230],
-  ['planner tools: subplanner that may delegate', () => listing(plannerToolSet({ delegates: true, subplanner: true })), 36_620],
+  ['planner tools: subplanner that may delegate', () => listing(plannerToolSet({ delegates: true, subplanner: true })), 36_750],
   ['planner tools: with the research agent', () => listing(plannerToolSet({ research: true })), 27_810],
   ['planner tools: API', () => JSON.stringify(plannerToolDefinitions(true)), 22_800],
-  ['planner tools: API, with a board', () => JSON.stringify(plannerToolDefinitions(true, true)), 23_980],
+  ['planner tools: API, with a board', () => JSON.stringify(plannerToolDefinitions(true, true)), 24_100],
 
   ['turn trailer: plan unchanged, idle', () => planTrailer({ running: false, tools: true }), 160],
   ['turn trailer: plan unchanged, running', () => planTrailer({ running: true, tools: true }), 240],
@@ -133,7 +136,7 @@ const SIZES: [text: string, render: () => string, budget: number][] = [
   ['task message: loop check', () => part('loop check, next round', 'loopCheck'), 810],
   ['task message: completion contract', () => taskCompletionContract({}), 2_440],
   ['task message: completion contract, commits', () => taskCompletionContract({ commits: true }), 3_050],
-  ['task message: compaction nudge', () => composeCompactionNudge(BRIEF_TASK, { lands: true }), 360],
+  ['task message: compaction nudge', () => composeCompactionReminder(bindingOf(BRIEF_TASK, { job: { kind: 'brief' }, brief: BRIEF_TASK.prompt ?? '', lands: true, situation: [], rules: '', skills: [], priorTasks: [], pinned: false }), [], { withRules: false }), 480],
   ['task message: continue reminder', () => composeContinuationPrompt(BRIEF_TASK, 'Go on.'), 180],
 
   ['task tools: change task', () => listing(TASK_TOOLS), 9_600],

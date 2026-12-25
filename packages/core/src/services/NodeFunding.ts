@@ -33,6 +33,8 @@ export interface NodeFunding {
   carveFor(task: Task, reopening?: string): Promise<Carved>;
   /** A raise for the child in `taskId`. Null when it took; otherwise why not. */
   raise(taskId: string, tokens: number): Promise<string | null>;
+  /** The same for a task whose child has ended, which its Continue then carves. */
+  raiseEnded(task: Task, tokens: number): Promise<string | null>;
   /** The child `sessionId` is gone: what it did not spend comes back here. */
   closeChild(sessionId: string): Promise<void>;
   /** A delegated task's tokens as its row shows them, read afresh (ADR-0055 D20). */
@@ -43,6 +45,10 @@ export interface NodeFunding {
   stop(why: string): void;
   /** Why this node stopped for its budget, or null. */
   stoppedFor(): string | null;
+  /** Why its tasks may spend nothing more, with a turn still kept for its report, or null (ADR-0056 M5). */
+  workStoppedFor(): string | null;
+  /** What this node's subplanner may still spend on its report, once its tasks have stopped. */
+  reportTokens(): number;
   /** The child `sessionId` asked this node's planner: it pays first for the answer. */
   woken(sessionId: string): void;
   /** This node's planner turn ended. */
@@ -80,8 +86,18 @@ export interface ChildFundingHost extends FundingHost {
   budget: NodeBudget | undefined;
   /** Its budget stopped it, as a Stop does: nothing can recall what is in flight, so this is what bounds it. */
   stopped(why: string): void;
+  /** Its tasks spent all but what its report is kept: they stop, and its subplanner does not. */
+  workStopped(why: string): void;
+  /** Little is left for its tasks: told once, while there is still a choice to make. */
+  low(left: string): void;
   /** A raise took: it only moves numbers, so what starts again is the Session's to start. */
   raised(): void;
+}
+
+/** What a task's attempts have left of its time, or undefined where it states none. */
+function timeLeft({ budget, attemptUsage }: Task): number | undefined {
+  if (budget?.wallClockMs === undefined) return undefined;
+  return budget.wallClockMs - (attemptUsage ?? []).reduce((total, attempt) => total + attempt.wallTimeMs, 0);
 }
 
 abstract class Funding implements NodeFunding {
@@ -95,6 +111,8 @@ abstract class Funding implements NodeFunding {
   abstract turnRefusal(): string | null;
   abstract stop(why: string): void;
   abstract stoppedFor(): string | null;
+  abstract workStoppedFor(): string | null;
+  abstract reportTokens(): number;
   abstract woken(sessionId: string): void;
   abstract parked(): void;
   abstract closeOwn(): void;
@@ -146,16 +164,30 @@ abstract class Funding implements NodeFunding {
     const granted = (task.budget?.tokens ?? 0) + tree.raisedOn(this.path, task.id);
     const tokens = granted - tree.spentOn(this.path, task.id);
     if (tokens <= 0) throw new Error(`Task "${task.title}" has spent its budget of ${granted} tokens, so no child can start on it.`);
-    const clock = task.budget?.wallClockMs;
-    if (clock === undefined) return { tokens };
-    const wallClockMs = clock - (task.attemptUsage ?? []).reduce((total, attempt) => total + attempt.wallTimeMs, 0);
-    if (wallClockMs <= 0) throw new Error(`Task "${task.title}" has spent its time of ${clock} ms, so no child can start on it.`);
+    const wallClockMs = timeLeft(task);
+    if (wallClockMs === undefined) return { tokens };
+    const refused = this.timeRefusal(task);
+    if (refused) throw new Error(refused);
     return { tokens, wallClockMs };
+  }
+
+  private timeRefusal(task: Task): string | null {
+    const left = timeLeft(task);
+    return left !== undefined && left <= 0 ? `Task "${task.title}" has spent its time of ${task.budget?.wallClockMs} ms, so no child can start on it.` : null;
   }
 
   async raise(taskId: string, tokens: number): Promise<string | null> {
     const node = (await this.currentTree()).nodeOf(this.host.seats().childSession(taskId) ?? '');
     return node ? node.tree.raise(node.path, tokens) : 'That task has no child to raise.';
+  }
+
+  async raiseEnded(task: Task, tokens: number): Promise<string | null> {
+    const spentTime = this.timeRefusal(task);
+    if (spentTime) return spentTime;
+    const tree = await this.currentTree();
+    // What a crash left open is closed as its next carve would, or it would hold what this raise asks for.
+    tree.closeChildren(this.path, (taskId) => taskId === task.id);
+    return tree.grant(this.path, task.id, tokens, task.budget?.tokens ?? 0);
   }
 
   async closeChild(sessionId: string): Promise<void> {
@@ -244,6 +276,8 @@ export class RootFunding extends Funding {
   turnRefusal(): string | null { return null; }
   stop(): void {}
   stoppedFor(): string | null { return null; }
+  workStoppedFor(): string | null { return null; }
+  reportTokens(): number { return 0; }
   woken(): void {}
   parked(): void {}
   closeOwn(): void {}
@@ -257,6 +291,8 @@ export class ChildFunding extends Funding {
     super(host);
     this.budget = host.budget;
     this.budget?.onStop((why) => host.stopped(why));
+    this.budget?.onWorkStop((why) => host.workStopped(why));
+    this.budget?.onLow((left) => host.low(left));
     this.budget?.onRaised(() => host.raised());
   }
 
@@ -297,6 +333,14 @@ export class ChildFunding extends Funding {
 
   stoppedFor(): string | null {
     return this.budget?.stoppedFor() ?? null;
+  }
+
+  workStoppedFor(): string | null {
+    return this.budget?.workStoppedFor() ?? null;
+  }
+
+  reportTokens(): number {
+    return this.budget?.reportTokens() ?? 0;
   }
 
   woken(sessionId: string): void {
