@@ -542,6 +542,16 @@ export interface TypedCodeResponse {
   relay?: string;
 }
 
+/** A push credential, as the push endpoint gave it to the phone (`isPushCredential`). The computer keeps it with that phone alone. */
+export interface PushCredentialRequest {
+  credential: string;
+}
+
+/** Whether the computer holds a credential of the phone that asks: false also once the push endpoint refused it, and the phone then gets a new one. */
+export interface PushHeldResponse {
+  held: boolean;
+}
+
 export interface EndInviteResponse {
   /** False when there was no such invite left to end: a phone has just taken it, a newer one replaced it, or it expired. */
   ended: boolean;

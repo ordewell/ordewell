@@ -264,18 +264,21 @@ export class RelayConnection {
 }
 
 /** The wait a refusal asks for, in the whole seconds the relay gives it in. A date, or anything else, is none. */
-function askedWait(header: string | undefined): number | undefined {
+export function askedWait(header: string | null | undefined): number | undefined {
   return header && /^\d+$/.test(header) ? Math.min(Number(header) * 1000, LONGEST_ASKED_MS) : undefined;
+}
+
+/** A wait as a person reads it: `a minute`, `60 minutes`. */
+export function minutesWords(ms: number): string {
+  const minutes = Math.ceil(ms / 60_000);
+  return minutes <= 1 ? 'a minute' : `${minutes} minutes`;
 }
 
 /** Why the relay would not let this computer in, by the statuses ADR-0088 gives it. */
 function refusal(status: number, asked: number | undefined): string {
   if (status === 401) return 'The relay refused this computer\'s signature: check that its clock is right.';
-  if (status === 429) return 'The relay asked this computer to wait before it connects again.';
-  if (status === 503 && asked) {
-    const minutes = Math.ceil(asked / 60_000);
-    return `The relay is resting and asked this computer to wait ${minutes} minute${minutes === 1 ? '' : 's'}.`;
-  }
+  if (status === 429) return `The relay asked this computer to wait ${minutesWords(asked ?? RATE_LIMITED_MS)} before it connects again.`;
+  if (status === 503 && asked) return `The relay is resting and asked this computer to wait ${minutesWords(asked)}.`;
   return `The relay refused the connection (${status}).`;
 }
 
