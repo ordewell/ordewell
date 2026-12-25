@@ -1067,7 +1067,7 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
    */
   async function taskDiff(workspace: string, sessionId: string, taskId: string, options: Pick<TaskDiffRead, 'repo' | 'path'> & { names?: boolean; /** Set for a child plan's session, which is read under its root's. */ rootSessionId?: string }): Promise<TaskDiffResult> {
     if (options.path !== undefined) checked(options.path);
-    const { rootSessionId, names, ...asked } = options;
+    const { rootSessionId, ...asked } = options;
     const { plan, run } = rootSessionId === undefined ? savedRun(workspace, sessionId) : savedChildRun(workspace, rootSessionId, sessionId);
     const task = plan.tasks.find((t) => t.id === taskId);
     if (!task) gone(`No task "${taskId}" in session "${sessionId}".`);
@@ -1077,7 +1077,7 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
       : run?.tasks[taskId]
         ? await readTaskDiff(invoker, run, taskId, asked, sideAt)
         : await diffWithoutRecord(task, { runOpen: run !== undefined, merged: plan.mergedRun !== undefined }, (landings) => readLandedDiff(invoker, workspace, landings, asked, sideAt, rootSessionId !== undefined));
-    if (!names || !read.available) return read;
+    if (!asked.names || !read.available) return read;
     return { available: true, text: read.text.split('\0').filter((name) => name && userPath(name)).join('\0') };
   }
 

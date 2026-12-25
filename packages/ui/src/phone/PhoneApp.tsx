@@ -141,18 +141,23 @@ export function PhoneApp({ host, transport, navigation, onSettings, kept }: { ho
   // What a person writes and answers below is kept here, above the screens it is written on.
   const below = useMemo(() => host.port('below'), [host]);
   const [notice, setNotice] = useState<ChildNotice>(NO_CHILD_NOTICE);
-  const composer = useChildDrafts(below, setNotice);
+  // Words that went are in the chat they went to, so that is said in passing; any other news waits to be read.
+  const [sent, setSent] = useState<ChildNotice>(NO_CHILD_NOTICE);
+  const composer = useChildDrafts(below, useCallback((said: ChildNotice) => (said.childId ? setSent : setNotice)(said), []));
+  useEffect(() => {
+    if (!sent.message) return undefined;
+    const timer = setTimeout(() => setSent(NO_CHILD_NOTICE), 4_000);
+    return () => clearTimeout(timer);
+  }, [sent]);
   const answers = useChildAnswers(below, setNotice);
   useEffect(() => below.subscribe((msg) => { if (msg.type === 'childNotice') setNotice({ childId: msg.childId, message: msg.message }); }), [below]);
 
   const [land, setLand] = useState<{ childId: string; taskId: string }>();
-  const go = useCallback((to: Place) => { chosen.current = true; setNotice(NO_CHILD_NOTICE); setPlace(to); }, []);
+  const go = useCallback((to: Place) => { chosen.current = true; setPlace(to); }, []);
   const openTask = useCallback((taskId: string) => go({ taskId }), [go]);
   const openChild = useCallback((childId: string, taskId?: string) => {
-    if (taskId !== undefined) {
-      setLand({ childId, taskId });
-      setLook(childId, { view: 'plan' });
-    }
+    setLand(taskId === undefined ? undefined : { childId, taskId });
+    if (taskId !== undefined) setLook(childId, { view: 'plan' });
     go({ childId });
   }, [go, setLook]);
   const openChildTask = useCallback((childId: string, taskId: string) => go({ childId, taskId }), [go]);
@@ -170,7 +175,11 @@ export function PhoneApp({ host, transport, navigation, onSettings, kept }: { ho
   /** A question waiting below is on one of the plan's tasks: land on the first. */
   const openWaiting = (childId: string): void => openChild(childId, tree.find(({ sessionId }) => sessionId === childId)?.leftToPerson?.[0]);
 
-  const path = pathTo(place.childId, tree);
+  // A subplanner's own word on where it hangs, until the tree is told: a page made anew has nothing else to go up by.
+  const { childId: at } = place;
+  const own = at === undefined || !host.showing || tree.some(({ sessionId }) => sessionId === at) ? undefined : host.childPlan(at).getSnapshot().view?.child;
+  const known = own ? [...tree, own] : tree;
+  const path = pathTo(at, known);
   // Only what was gone through is drawn: one opened from afar has its plans above it still to be read.
   const gone = useRef<readonly string[]>([]);
   gone.current = path.filter((id) => id === place.childId || gone.current.includes(id));
@@ -179,23 +188,24 @@ export function PhoneApp({ host, transport, navigation, onSettings, kept }: { ho
   const connected = useConnected(transport);
   const [asked, setAsked] = useState(false);
   const failed = !host.showing && session.opening === undefined && Boolean(state.error);
-  const holds = place.childId === undefined ? tasks : host.childPlan(place.childId).getSnapshot().view?.plan?.tasks ?? [];
+  const holds = place.childId === undefined ? tasks : !host.showing ? [] : host.childPlan(place.childId).getSnapshot().view?.plan?.tasks ?? [];
   const inner = settings ? 'Settings'
     : place.taskId !== undefined ? barTitle(titledTaskRefOf(holds, place.taskId) ?? 'Task')
       : place.childId !== undefined ? barTitle(nameOf(place.childId)) : undefined;
   const back = useRef(() => undefined as void);
-  back.current = () => { if (settings) setSettings(false); else go(above(place, tree)); };
+  back.current = () => { if (settings) setSettings(false); else go(above(place, known)); };
   const leave = useCallback(() => back.current(), []);
   // The session is drawn under the one loading sign, so it is whole when the sign goes. A step behind the host, as each chat instance is.
   const drawn = host.showing && session.conversation === 'drawn';
   const [ready, setReady] = useState(drawn);
   useEffect(() => setReady(drawn), [drawn]);
   const lost = host.showing && session.conversation === 'lost';
-  useScreen(navigation, ready || failed || lost, ready ? inner : undefined, leave, ready ? keptText({ place, looks }, tree) : kept);
+  useScreen(navigation, ready || failed || lost, ready ? inner : undefined, leave, ready ? keptText({ place, looks }, known) : kept);
   // The name of what is on screen may come with its plan, a moment after it.
   const [, named] = useState(0);
-  const { childId: at } = place;
-  useEffect(() => (at === undefined ? undefined : host.childPlan(at).subscribe(() => named((n) => n + 1))), [host, at]);
+  // Not before the session itself is there: until then the host is on a blank one, whose subplanners go with it.
+  const { showing } = host;
+  useEffect(() => (at === undefined || !showing ? undefined : host.childPlan(at).subscribe(() => named((n) => n + 1))), [host, at, showing]);
 
   if (!host.showing) {
     return (
@@ -242,6 +252,8 @@ export function PhoneApp({ host, transport, navigation, onSettings, kept }: { ho
         {problem && !inChat && (
           <Said alert text={problem} onDone={() => setProblem('')} />
         )}
+        {/* Of a subplanner, and said wherever the person is by now: it may be what they wrote that did not go. */}
+        {notice.message && !settings && <Said text={notice.message} onDone={() => setNotice(NO_CHILD_NOTICE)} />}
         <Layer first shown={atMain && !settings}>
           <div className="phone-tabs" role="tablist" aria-label="Session">
             {tab('chat', 'Chat', undefined, 'Chat')}
@@ -271,8 +283,8 @@ export function PhoneApp({ host, transport, navigation, onSettings, kept }: { ho
         </Layer>
         {gone.current.map((childId) => (
           <Layer key={childId} shown={place.childId === childId && place.taskId === undefined && !settings}>
-            <Trail onMain={() => toMain('chat')} above={pathTo(childId, tree).slice(0, -1).map((id) => ({ id, title: nameOf(id), go: () => go({ childId: id }) }))} />
-            {notice.message && (!notice.childId || notice.childId === childId) && <Said text={notice.message} onDone={() => setNotice(NO_CHILD_NOTICE)} />}
+            <Trail onMain={() => toMain('chat')} above={pathTo(childId, known).slice(0, -1).map((id) => ({ id, title: nameOf(id), go: () => go({ childId: id }) }))} />
+            {sent.message && sent.childId === childId && <p className="phone-notice" role="status">{sent.message}</p>}
             <ChildScreen childId={childId} host={host} look={looks[childId] ?? {}} onLook={(look) => setLook(childId, look)} {...(land?.childId === childId ? { land } : {})}
               composer={composer} answers={answers} onOpenTask={(task) => openRow(childId, task)} onOpenChild={openChild} />
           </Layer>
@@ -284,7 +296,6 @@ export function PhoneApp({ host, transport, navigation, onSettings, kept }: { ho
             ) : (
               <>
                 <Trail onMain={() => toMain('chat')} above={path.map((id) => ({ id, title: nameOf(id), go: () => go({ childId: id }) }))} />
-                {notice.message && (!notice.childId || notice.childId === place.childId) && <Said text={notice.message} onDone={() => setNotice(NO_CHILD_NOTICE)} />}
                 <ChildTaskScreen childId={place.childId} taskId={place.taskId} host={host} transport={transport} onAnswer={() => openChild(place.childId!, place.taskId)} />
               </>
             )}
