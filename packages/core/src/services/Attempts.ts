@@ -11,7 +11,7 @@ import type { TaskShell, TaskShellSite } from '../interfaces/IFileSystem';
 import type { LiveTail, LiveTailOptions, TaskOutputSource } from '../interfaces/TaskOutputSource';
 import type { PreviousWork, TreeSnapshot } from '../interfaces/IWorktreeIsolation';
 import { countedSessionCost, resumedSessionWindow } from '../models/Usage';
-import { bindingOf, BRIEF_REF, composeBinding, composeCompactionReminder, situationOf, withoutStanding, type AttemptBinding } from './compactionReminder';
+import { bindingOf, BRIEF_REF, composeBinding, composeCompactionReminder, type Denial, situationOf, withoutStanding, type AttemptBinding } from './compactionReminder';
 import { flattenTasksWithParents } from '../models/Task';
 import { collectDirectDependencyOutputs, delegatedWorkNote, withFiles, landsBeside, LOOP_VERDICT_REMINDER, summarizeOutput, withBoardPins, type LandingBeside } from './promptAugment';
 import { endedByExit, reportedVerdict, VerdictEngine } from './VerdictEngine';
@@ -544,6 +544,8 @@ export class Attempts implements AttemptReads {
   private readonly live = new Map<string, TaskAttempt>();
   /** What each task's session has been told, its continues included, for the attempt that goes on in it. Not saved: after a restart a continue knows its own message and the brief. */
   private readonly toldBefore = new Map<string, string[]>();
+  /** Each task's refused requests with their reasons, kept as long as {@link toldBefore} is. */
+  private readonly denials = new Map<string, Denial[]>();
   /**
    * Attempts ended from under their spawn while it was in flight, until it
    * lets their workspace go: an end that comes later still decides what it
@@ -1340,7 +1342,16 @@ export class Attempts implements AttemptReads {
    */
   private afterCompaction(taskId: string, attempt: TaskAttempt, withRules: boolean): string | null {
     if (!attempt.binding || this.live.get(taskId) !== attempt || attempt.phase !== 'running' || attempt.decided || attempt.parking || attempt.receipt !== null) return null;
-    return composeCompactionReminder(attempt.binding, attempt.told, { withRules });
+    return composeCompactionReminder(attempt.binding, attempt.told, { withRules, denied: this.denials.get(taskId) });
+  }
+
+  /**
+   * A person or the planner refused a request of the task's and said why
+   * (ADR-0018 C3). A denial no one worded, as one for want of an answer in
+   * time, is not noted here.
+   */
+  noteDenial(taskId: string, refused: string, note: string): void {
+    this.denials.set(taskId, [...this.denials.get(taskId) ?? [], { refused, note }]);
   }
 
   private noteTold(taskId: string, attempt: TaskAttempt, text: string): void {
@@ -1579,6 +1590,7 @@ export class Attempts implements AttemptReads {
     // A continue goes on in a session that was told more than its own message: kept while Ordewell runs, as the session's is.
     const earlier = kind.kind === 'continuation' ? this.toldBefore.get(task.id) ?? [] : [];
     this.toldBefore.set(task.id, kind.kind === 'continuation' ? [...earlier, kind.message] : []);
+    if (kind.kind !== 'continuation') this.denials.delete(task.id);
     attempt.opening = prompt;
     attempt.binding = kind.kind === 'delegated' ? null : bindingOf(task, {
       job: kind.kind === 'continuation' ? { kind: 'continued', message: composed.prompt, earlier }
@@ -1639,7 +1651,7 @@ export class Attempts implements AttemptReads {
         return checkHandoff(completion, task.id, store.planTasks, { attempt: attempt.attempt, logs: handoffLogs(this.deps.taskLog), ...(this.deps.planNode ? { node: this.deps.planNode() } : {}), ...(below ? { below: below.below } : {}) });
       },
       readTask: async (args) => String(args.task).trim().toLowerCase() === BRIEF_REF && attempt.binding && !flattenTasksWithParents(store.planTasks).some(({ task: t }) => t.title.trim().toLowerCase() === BRIEF_REF)
-        ? { text: composeBinding(attempt.binding, attempt.told, { withRules: true }) }
+        ? { text: composeBinding(attempt.binding, attempt.told, { withRules: true, denied: this.denials.get(task.id) }) }
         : (board && isBoardRef(String(args.task)) ? board.read(String(args.task)) : readTask(args, task.id, store.planTasks, this.deps.taskLog, await this.reachOf(task.id))),
       ...(board ? { post: (args: PostArgs) => board.post(args, { task: taskRefOf(store.planTasks, task.id) ?? task.id, attempt: attempt.attempt }, this.blobsOf(attempt, cwd)) } : {}),
       ...(shell ? { savePatch: (signal: AbortSignal) => this.savePatch(task, attempt, signal) } : {}),

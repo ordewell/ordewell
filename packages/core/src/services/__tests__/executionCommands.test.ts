@@ -906,6 +906,26 @@ describe('the command seam: a supervisor at Act', () => {
     expect(env.latest('t1').answers).toEqual([{ id: 'p1', decision: { decision: 'deny', note: expect.stringContaining('git index operations') } }]);
   });
 
+  it.each([
+    ['the planner\'s own note, without the classifier\'s hint', { answer: 'deny', note: 'push without --force' }, ACT, 'push without --force'],
+    ['nothing of a denial the classifier alone words', { answer: 'escalate' }, ACT, null],
+    ['the user\'s note', { answer: 'deny', note: 'push without --force' }, { kind: 'user' }, 'push without --force'],
+    ['nothing of a bare denial', { answer: 'deny' }, { kind: 'user' }, null],
+  ] as const)('tells a compacted runner %s', async (_name, answer, actor, rule) => {
+    const env = await asking();
+    await env.run({ command: 'answer_approval', task: 't1', ...answer }, actor);
+
+    const reminder = env.spawned('t1')[0].afterCompaction?.() ?? '';
+
+    expect(reminder).toContain('Your context was just compacted');
+    if (rule === null) expect(reminder).not.toContain('were denied');
+    else {
+      expect(reminder).toContain('were denied');
+      expect(reminder).toContain(`- Refused \`Bash(git push --force)\`: ${rule}\n`);
+      expect(reminder).not.toContain('git index operations');
+    }
+  });
+
   it.each(['watch', 'off'] as const)('never allows at %s', async (level) => {
     const env = await asking();
 
@@ -1193,7 +1213,7 @@ describe('the command seam\'s extension points', () => {
       tasks: () => tasks, autonomous: () => true, userControls: () => SURFACE_CONTROLS.tui, mergesByThemselves: () => false, autorun: () => false,
       submittedStartWaits: () => false, maxParallel: () => 3, runBlocked: () => false, heldRefusal: () => null, waitingRequests: () => [],
       runPlan: vi.fn(), joinRun: vi.fn(async () => ''), startTask: vi.fn(), stopTask: vi.fn(async () => {}), stopRun: vi.fn(), stopAsked: vi.fn(), startAsked: vi.fn(),
-      requestShape: () => undefined, answerRequest: vi.fn(), mergeAll: vi.fn(), runMerged: () => false, record: vi.fn(), guardTripped: vi.fn(), turnHandle: () => undefined,
+      requestShape: () => undefined, answerRequest: vi.fn(), noteDenial: vi.fn(), mergeAll: vi.fn(), runMerged: () => false, record: vi.fn(), guardTripped: vi.fn(), turnHandle: () => undefined,
       draftScript: () => ({ ok: false, errors: ['not here'] }), addScript: vi.fn(), awaitEnd: vi.fn(async () => {}), owe: vi.fn(), reportTail: () => undefined,
       escalations: () => [], resolveConflict: vi.fn(), continueRun: vi.fn(), switchMode: async () => null, moveOpsChange: async () => null, checksDelegatedTask: () => false, raiseChild: async () => null, raiseEndedChild: async () => null, mergeHold: () => [], opsInCheckout: () => [], unaskedLandedConfig: () => [],
       ...over.host,

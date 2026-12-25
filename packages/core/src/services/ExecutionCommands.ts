@@ -269,6 +269,8 @@ export interface ExecutionHost {
   requestShape(requestId: string): RunnerRequestVerdict | undefined;
   /** Answer a runner's request, as its card does; false once it was answered or withdrawn. */
   answerRequest(requestId: string, decision: ApprovalDecision): boolean;
+  /** Keep the reason a person or the planner gave for refusing a task's request, to tell its runner again (ADR-0018 C3). */
+  noteDenial(taskId: string, refused: string, note: string): void;
   /** Merge all, through the queue it shares with landings; `besideOps` past the ops tasks running in the checkout. */
   mergeAll(besideOps: boolean): Promise<IsolationMergeResult>;
   /** The plan's last isolated run closed with everything it landed merged into the user's branch, and no run has decided since. */
@@ -1815,6 +1817,8 @@ export class ExecutionCommands {
       act: async () => {
         if (decision === 'escalate') return { message: `Left ${label}'s request (${request.subject}) for the user to answer. Tell them why in your reply.` };
         if (!this.host.answerRequest(request.id, decision)) throw new Error(`The request ${request.id} was answered meanwhile.`);
+        // Their own words only: the classifier's hint is about this one request.
+        if (decision.decision === 'deny' && note) this.host.noteDenial(located.task.id, request.subject, note);
         if (decision.decision !== 'deny') return { message: `Allowed ${label}'s request (${request.subject})${decision.decision === 'allowForTask' ? ' for the rest of the task' : ''}.` };
         const given = note ? ' The runner is given your note.' : decision.note ? ' The runner is given the classifier\'s hint.' : '';
         if (escalated) return { message: `Denied ${label}'s request (${request.subject}): at Act nobody is there to escalate to, so an escalate denies.${given}` };
