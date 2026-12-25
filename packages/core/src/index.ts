@@ -312,6 +312,7 @@ export type {
   ChildTaskControl,
   ChildControlOutcome,
 } from './services/SessionMessage';
+export type { TreeOverview, TreePlanRow, TreeTaskRow } from './models/TreeOverview';
 export { EMPTY_RUN, reduceRun } from './services/runView';
 export { CHILD_PLAN_ENDED, CHILD_PLAN_NOT_OPEN } from './services/childPlanText';
 export { ChildDirectory, type ChildFrame, type ChildPlanHandle } from './services/ChildDirectory';

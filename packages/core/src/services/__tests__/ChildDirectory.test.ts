@@ -26,6 +26,7 @@ describe('ChildDirectory', () => {
       rootSessionId: () => 'root',
       ledger: async () => tree,
       rootTask: () => undefined,
+      root: () => ({ goal: '', tasks: [], question: () => undefined }),
       saved: (sessionId) => (sessionId === 'above' ? { meta: { goal: 'above' }, plan: planOf([createTask({ id: 'p', order: 1, title: 'Holder', subtasks: [nested] })]) } : null),
       logLocation: (sessionId) => ({ baseDir: '/x', sessionId }),
     });

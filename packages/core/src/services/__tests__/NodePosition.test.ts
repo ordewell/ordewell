@@ -95,6 +95,8 @@ function link(over: Partial<SubplannerLink> = {}) {
     handoffs: () => '',
     readAbove: vi.fn(),
     listening: () => true,
+    alive: vi.fn(),
+    tell: vi.fn(),
     spoken: vi.fn(),
     ...over,
   };
@@ -175,7 +177,7 @@ function placementUnder(stateRoot: string, over: Partial<ChildPlacement> = {}): 
     held: () => null,
     isolation: new FakeWorktreeIsolation(),
     pool: new SlotPool(() => 4),
-    directory: new ChildDirectory({ rootSessionId: () => 'root-session', ledger: () => Promise.resolve(null), rootTask: () => undefined, saved: () => null, logLocation: (sessionId) => ({ baseDir: stateRoot, sessionId }) }),
+    directory: new ChildDirectory({ rootSessionId: () => 'root-session', ledger: () => Promise.resolve(null), rootTask: () => undefined, root: () => ({ goal: '', tasks: [], question: () => undefined }), saved: () => null, logLocation: (sessionId) => ({ baseDir: stateRoot, sessionId }) }),
     ...over,
   };
 }

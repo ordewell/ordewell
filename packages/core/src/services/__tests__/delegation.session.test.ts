@@ -31,7 +31,7 @@ const CHECK = { id: 'c', order: 2, title: 'Check it', description: 'c', type: 'a
 function placementOf(): ChildPlacement {
   return {
     sessionId: 'child', stateRoot: '/repo', rootSessionId: 'root', held: () => null, isolation: new FakeWorktreeIsolation(), pool: new SlotPool(() => 4),
-    directory: new ChildDirectory({ rootSessionId: () => 'root', ledger: () => Promise.resolve(null), rootTask: () => undefined, saved: () => null, logLocation: (sessionId) => ({ baseDir: '/repo', sessionId }) }),
+    directory: new ChildDirectory({ rootSessionId: () => 'root', ledger: () => Promise.resolve(null), rootTask: () => undefined, root: () => ({ goal: '', tasks: [], question: () => undefined }), saved: () => null, logLocation: (sessionId) => ({ baseDir: '/repo', sessionId }) }),
   };
 }
 

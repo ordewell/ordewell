@@ -11,6 +11,7 @@ import {
   type ChildControlOutcome,
   type ChildTaskControlResponse,
   type DaemonErrorCode,
+  type PlanTreeResponse,
   type TaskLogAttemptsResponse,
   type TaskLogResponse,
 } from '@ordewell/core';
@@ -41,6 +42,7 @@ export function childrenRoute(pool: OrchestratorPool) {
   const router = new Hono();
   router.use('/:id/children', sameWorkspace(pool, 'id'));
   router.use('/:id/children/*', sameWorkspace(pool, 'id'));
+  router.use('/:id/tree', sameWorkspace(pool, 'id'));
 
   // A handler that reads a body finds the child after it: while the body
   // arrived, the root's id may have come to name another workspace's session.
@@ -63,6 +65,19 @@ export function childrenRoute(pool: OrchestratorPool) {
       return c.json({ children: await pool.session(c.req.param('id'), callerWorkspace(c)).children.list() } satisfies ChildListResponse);
     } catch (err) {
       return failure(c, err, 'list child plans');
+    }
+  });
+
+  router.get('/:id/tree', async (c) => {
+    try {
+      const from = Number(c.req.query('from') ?? 1);
+      if (!Number.isInteger(from) || from < 1) return refuse(c, 400, 'from must be a positive integer');
+      const under = c.req.query('under');
+      const view = await pool.session(c.req.param('id'), callerWorkspace(c)).children.overview({ from, ...(under ? { under } : {}) });
+      if ('refused' in view) return refuse(c, 404, view.refused, 'child_not_found');
+      return c.json(view satisfies PlanTreeResponse);
+    } catch (err) {
+      return failure(c, err, 'read the plan tree');
     }
   });
 
@@ -119,6 +134,15 @@ export function childrenRoute(pool: OrchestratorPool) {
       return controlled(c, await child.control(c.req.param('taskId'), { kind: 'message', text: body.message }));
     } catch (err) {
       return failure(c, err, 'message child task');
+    }
+  });
+
+  router.post('/:id/children/:childId/tasks/:taskId/stop', async (c) => {
+    try {
+      const child = await childOf(c);
+      return controlled(c, await child.control(c.req.param('taskId'), { kind: 'stop' }));
+    } catch (err) {
+      return failure(c, err, 'stop child task');
     }
   });
 

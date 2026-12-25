@@ -65,6 +65,8 @@ function seated(over: Partial<ChildSeatHost> = {}) {
     handoffs: () => '',
     readAbove: vi.fn(),
     listening: () => state.listening,
+    alive: vi.fn(),
+    tell: vi.fn(),
     spoken: vi.fn((turn: () => Promise<unknown>) => { spoken.push(turn()); }),
   };
   let seat: SeatedChild | undefined;

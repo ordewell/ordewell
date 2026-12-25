@@ -393,6 +393,20 @@ export class TreeLedger {
     return entry;
   }
 
+  has(path: NodePath): boolean {
+    return this.tree.has(path);
+  }
+
+  /** The session `path` opened. */
+  sessionOf(path: NodePath): string {
+    return this.at(path).sessionId;
+  }
+
+  /** Every node the session at `path` has had, oldest first. */
+  openingsOf(path: NodePath): NodePath[] {
+    return (this.openings.get(this.sessionOf(path)) ?? []).map((node) => node.path);
+  }
+
   /** The pins `path`'s planner was told, in any opening of its child (ADR-0057 R12). */
   pinsTold(path: NodePath): ReadonlySet<string> {
     return new Set((this.openings.get(this.at(path).sessionId) ?? []).flatMap((node) => [...node.told ?? []]));

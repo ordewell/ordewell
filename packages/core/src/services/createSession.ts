@@ -492,6 +492,8 @@ export function createSession(deps: SessionDeps): Session {
     stopped: () => session.underStop || session.reported,
     passUp: (record) => position.passUsageUp(record),
     moved: () => events.rowsMoved(session.planState),
+    alive: () => position.alive(),
+    told: (line) => session.toldFromBelow(line),
   };
   const childPlans = new ChildPlanRunner(childHost);
   const taskLogs: TaskLogRecorder = new TaskLogRecorder({
@@ -816,7 +818,7 @@ export interface SessionParts {
   runnerConfig: () => TaskRunnerConfig | undefined;
   delegationOffered: boolean;
   onDelegationTold: (() => void) | undefined;
-  childPlans: Pick<ChildPlanRunner, 'stopEvery' | 'leaveEvery' | 'activeCount' | 'progressOf'>;
+  childPlans: Pick<ChildPlanRunner, 'stopEvery' | 'leaveEvery' | 'activeCount' | 'progressOf' | 'liveIn'>;
   childSession: (spec: ChildSpec) => Session;
 }
 
@@ -983,6 +985,7 @@ export class Session {
     taskLogAttempts: (taskId) => this.taskLogAttempts(taskId),
     taskLog: (taskId, attempt) => this.taskLog(taskId, attempt),
     readHandoff: (args) => this.reading.read(args),
+    checkpointQuestion: (taskId) => this.orchestrator.attemptReads.liveAttempt(taskId)?.facts.checkpoint,
     below: () => this.reading.subtree(),
     post: (args) => this.reading.post(args),
     taskDiff: (taskId, options) => {
@@ -1261,6 +1264,7 @@ export class Session {
       },
       runConcluded: (held) => this.events.runConcluded(held),
       landedPaths: (taskId) => this.runs.changedPaths(taskId),
+      nodes: () => this.funds.tree?.openingsOf(this.funds.path) ?? [this.funds.path],
       // Async so a failed save rejects, as a turn's failure does: the input already waits on the plan, and a Stop that took must not throw.
       deliver: async (digest, report, idle, tasks, asks) => this.turns.enqueue({ source: 'supervisor', text: digest, ...(report ? { report } : {}), ...(idle ? { idle } : {}), ...(tasks ? { tasks } : {}), ...(asks ? { asks } : {}) }),
       pump: () => this.turns.pump(),
@@ -1525,6 +1529,7 @@ export class Session {
       continueRun: (how) => (how === 'stash' ? this.continueWithStash() : this.continueWithoutIsolation()),
       switchMode: (taskId) => this.switchRefusedMode(taskId),
       moveOpsChange: (taskId) => this.moveOpsChange(taskId),
+      stopBelow: (written, by) => this.children.stopTask(written, this.funds.path, by),
     };
   }
 
@@ -2110,6 +2115,12 @@ export class Session {
     return this.funds.raise(taskId, tokens);
   }
 
+  /** What a quiet child still has running, for the flag that says it is quiet: a long call below reads as silence here. */
+  private liveBelow(taskId: string): string {
+    const live = this.childPlans.liveIn(taskId);
+    return live === undefined ? '' : live.length > 0 ? `; still running below it: ${live.slice(0, 3).join(', ')}${live.length > 3 ? ` and ${live.length - 3} more` : ''}` : '; nothing is running below it';
+  }
+
   /** A delegated task's row (ADR-0055 D20), read afresh each time a status goes out: nothing of it is kept. */
   delegatedRow(taskId: string): DelegatedRow | undefined {
     const task = this.store.get(taskId);
@@ -2169,6 +2180,11 @@ export class Session {
   /** Its report is what its verdict and landing go by (ADR-0055 D7). */
   get reported(): boolean {
     return this.position.reported;
+  }
+
+  /** A line from the plan below, on this planner's next turn: it opens none (ADR-0057 R4). */
+  toldFromBelow(line: string): void {
+    void this.turns.enqueue({ source: 'supervisor', text: line, rides: true }).catch(() => undefined);
   }
 
   /** {@link nodeRefusal}, and a report: a turn can still read a person's message, but no task may start from it. */
@@ -2290,7 +2306,7 @@ export class Session {
       },
       onModelSwitched: (switched) => { void this.followRunnerModel(switched); },
       onTaskIdle: ({ taskId, idleSince, longSilenceMs }) => {
-        this.supervision.observe({ kind: 'task_idle', taskId, detail: silenceDetail(idleSince, longSilenceMs) });
+        this.supervision.observe({ kind: 'task_idle', taskId, detail: `${silenceDetail(idleSince, longSilenceMs)}${this.liveBelow(taskId)}` });
       },
       // Advisory, as a quiet task's flag is (ADR-0018 W1): the supervisor weighs it, nothing stops.
       onTaskRunningLong: ({ taskId, runningLong }) => {

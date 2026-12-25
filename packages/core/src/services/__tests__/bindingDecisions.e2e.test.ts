@@ -299,3 +299,53 @@ describe('a person who speaks to a child plan itself (ADR-0055 D20)', () => {
     parent.destroy();
   }, patient(120_000));
 });
+
+describe('what goes down a tree and what comes up it, in one child plan (ADR-0057 R4, R12, ADR-0055 D20)', () => {
+  const PIN = 'Dates are stored in UTC.';
+  const CONTRACT = 'The users API returns a page.';
+
+  it('tells each side what it owes the other once, and starts no task a plan above stopped', async () => {
+    const said: string[] = [];
+    const posted: string[] = [];
+    const post = async (tools: Parameters<Turn>[0], entry: object) => { posted.push((await tools.post!(entry as never, quiet())).text); };
+    const d = scriptedPlanner([
+      async (tools, text) => {
+        await SUBMIT([childTask('a', 1), childTask('b', 2)])(tools, text);
+        await post(tools, { type: 'contract', key: 'users-api', title: CONTRACT });
+        await post(tools, { type: 'pin', title: PIN });
+      },
+      EDIT([{ op: 'add', task: childTask('n', 3) }]),
+      EDIT([{ op: 'remove', taskId: 'b' }]),
+      DONE,
+    ]);
+    // An added task has an id of Ordewell's, so every task writes.
+    const held = heldTasks(new Proxy({}, { get: () => ['a.txt'] }), ['a', 'b']);
+    const { parent, above } = threeLevels([record(WORDS, said), read('board:root/1:E1', said)], { d }, held.runner);
+    await parent.execute({ command: 'run_plan' }, { kind: 'user' });
+    await vi.waitFor(() => expect([...held.runner.spawned].sort()).toEqual(['a', 'b']), { timeout: 60_000 });
+    await vi.waitFor(() => expect(posted).toHaveLength(2), { timeout: 30_000 });
+    // A pin binds what is below its author, and is no news to the plan above; a contract is.
+    expect(posted[0]).toContain('The plan above reads its title');
+    expect(posted[1]).toContain('Each plan and task that starts below is told it.');
+
+    await parent.continueConversation(WORDS);
+    await parent.continueConversation('What did it promise?');
+    expect(times(above.asked, CONTRACT)).toBe(1);
+    expect(times(above.asked, PIN)).toBe(0);
+    expect(said[1]).toContain(CONTRACT);
+
+    expect(await parent.execute({ command: 'stop_task', task: '1:#2' }, { kind: 'supervisor', level: 'act' })).toMatchObject({ ok: true });
+    expect(d.asked).toHaveLength(1);
+    held.release('a');
+    await vi.waitFor(() => expect(statusOf(parent, 'c')).toBe('completed'), { timeout: 90_000 });
+
+    // Both ride on the turn the run opens by itself, and the start of what that turn adds leaves the stopped task alone.
+    expect(d.asked[1]).toContain('A plan above stopped #2 "Write b"');
+    expect(d.asked[1]).toContain(WORDS);
+    expect(times(d.asked, WORDS)).toBe(1);
+    expect(times(d.asked, 'A plan above stopped')).toBe(1);
+    expect(held.runner.spawned.filter((id) => id === 'b')).toHaveLength(1);
+    expect(held.runner.spawned).toHaveLength(4);
+    parent.destroy();
+  }, patient(120_000));
+});
