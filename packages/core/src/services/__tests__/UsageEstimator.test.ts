@@ -53,8 +53,12 @@ describe('the estimate for an agent that reports no tokens (ADR-0056 M5)', () =>
 
   it('charges the call an agent died in, which had been sent', () => {
     const died: StructuredEvent = { type: 'error', message: 'exited with code 1', died: true };
-    expect(run([turn(100_000), died, { type: 'turn_end', reason: 'failed' }])).toBe(START + 100_000);
-    expect(run([turn(0), says(1), result(100_000), died, { type: 'turn_end', reason: 'failed' }])).toBe(START + 1 + START + 1 + 100_000);
+    expect(run([turn(40_000), died, { type: 'turn_end', reason: 'failed' }])).toBe(START + 40_000);
+    expect(run([turn(0), says(1), result(40_000), died, { type: 'turn_end', reason: 'failed' }])).toBe(START + 1 + START + 1 + 40_000);
+  });
+
+  it('takes one huge tool result for no more than an agent lets its model read', () => {
+    expect(run([turn(0), says(1), result(3_000_000), says(1), END])).toBeLessThan(100_000);
   });
 
   it('takes a context said to be empty for no reading of it', () => {
@@ -116,8 +120,8 @@ describe('an agent that reports its tokens', () => {
     expect(run([{ type: 'turn_start', text: '/clear', command: { name: 'clear' } }, { type: 'command_output', text: 'ok' }, END], estimator(false))).toBe(0);
   });
 
-  it.each([{ inputTokens: 0, outputTokens: 0 }, { outputTokens: 40 }, { inputTokens: 1 }])('is topped up to the estimate, never charged below what it said, where that cannot be all of it: %o', (record) => {
-    expect(run([...works, used(record), END], estimator(false))).toBe(WORK - (record.outputTokens ?? 0) - (record.inputTokens ?? 0));
+  it.each([{ inputTokens: 0, outputTokens: 0 }, { outputTokens: 40 }])('is topped up to the estimate, never charged below what it said, where that cannot be all of it: %o', (record) => {
+    expect(run([...works, used(record), END], estimator(false))).toBe(WORK - (record.outputTokens ?? 0));
   });
 
   it('has a late report put in the place of the estimate, and the turn after it judged by itself', () => {
@@ -141,16 +145,41 @@ describe('an agent that reports its tokens', () => {
     expect(charged([on.observe(says(1))])).toBeGreaterThan(START);
   });
 
+  it('listed as silent, has a report of one call taken off the estimate, not put in its place', () => {
+    expect(run([...works, used({ inputTokens: 20_000 }), END], estimator(true))).toBe(WORK - 20_000);
+  });
+
+  it('is believed over an estimate many times as high, a tool having printed what no model read', () => {
+    expect(run([turn(0), says(1), result(3_000_000), says(1), used({ inputTokens: 60_000 }), END], estimator(false))).toBe(0);
+  });
+
+  it('has a report that comes as the next turn has opened put in the place of the last one\'s estimate', () => {
+    const on = estimator(false);
+    run([...works, END], on);
+    on.observe(turn(0));
+    expect(charged([on.observe(used({ inputTokens: 30_000 }))])).toBe(-WORK);
+    expect(charged([on.observe(says(10)), on.finish()])).toBeGreaterThan(START);
+  });
+
+  it('is charged nothing where its program died before it did anything, a key missing', () => {
+    expect(run([turn(0), { type: 'error', message: 'No API key found', died: true }, { type: 'turn_end', reason: 'failed' }], estimator(false))).toBe(0);
+  });
+
+  it('is charged nothing for a refused turn that never says it ended, nor for a command that was stopped', () => {
+    expect(run([turn(0), { type: 'assistant_text', runId: 'r', text: 'You have hit your limit.' }, { type: 'error', message: 'limit' }], estimator(false, 200_000))).toBe(0);
+    expect(run([{ type: 'turn_start', text: '/model x', command: { name: 'model' } }, says(3)], estimator(false, 200_000))).toBe(0);
+  });
+
   it('listed as silent and reporting after all, is charged its own count, and only that from then on', () => {
     const on = estimator(true);
-    expect(run([...works, used({ inputTokens: 30_000 }), END], on)).toBe(0);
+    expect(run([...works, used({ inputTokens: 30_000, aggregate: true }), END], on)).toBe(0);
     on.observe(turn(0));
     expect(on.observe(says(1))).toBeNull();
   });
 
   it('listed as silent, is still charged as it goes after a report too small to be of the work', () => {
     const on = estimator(true);
-    expect(run([turn(0), says(100), used({ inputTokens: 1 }), ...Array.from({ length: 5 }, () => [result(0), says(100)]).flat()], on)).toBeGreaterThan(5 * START);
+    expect(run([turn(0), says(100), used({ inputTokens: 1, aggregate: true }), ...Array.from({ length: 5 }, () => [result(0), says(100)]).flat()], on)).toBeGreaterThan(5 * START);
   });
 });
 

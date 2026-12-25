@@ -2,22 +2,24 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import type { HandoffArtifact, HandoffDigest, HandoffEvidence } from '../models/Handoff';
-import { cleanEnv } from './gitExec';
+import { augmentedPath } from '../utils/shellPath';
+import { cleanEnv, defaultExecFile, isAncestor, type GitInvoker } from './gitExec';
 
-const readGit = (repo: string, ...args: string[]) => spawnSync('git', ['--no-optional-locks', '--no-replace-objects', ...args], {
-  cwd: repo, encoding: 'utf8', timeout: 1000,
-  env: { ...cleanEnv(), GIT_NO_LAZY_FETCH: '1' }, windowsHide: true,
-});
+const INVOKER: GitInvoker = { exec: defaultExecFile, resolvePath: () => augmentedPath() };
 
 /**
  * The commits among `artifacts` that are work beside what the checkout at
  * `workspace` holds: one that is not there names nothing, and one its branch
  * already has was not done for this task (ADR-0055 D6).
  */
-export function commitsBeside(artifacts: readonly HandoffArtifact[], workspace: string): HandoffArtifact[] {
+export async function commitsBeside(artifacts: readonly HandoffArtifact[], workspace: string): Promise<HandoffArtifact[]> {
   const { artifacts: read = [] } = resolveHandoffReferences({ summary: '', findings: [], findingCount: 0, artifacts: [...artifacts] }, workspace);
-  return read.filter((ref) => ref.kind === 'commit' && ref.resolved === true
-    && readGit(path.resolve(workspace, ref.repo ?? '.'), 'merge-base', '--is-ancestor', ref.sha, 'HEAD').status === 1);
+  const beside: HandoffArtifact[] = [];
+  for (const ref of read) {
+    if (ref.kind !== 'commit' || ref.resolved !== true) continue;
+    if (await isAncestor(INVOKER, path.resolve(workspace, ref.repo ?? '.'), ref.sha, 'HEAD') === 'no') beside.push(ref);
+  }
+  return beside;
 }
 
 /** Resolve claims at the read, never on acceptance or in the saved handoff (ADR-0047). */
@@ -48,7 +50,10 @@ export function resolveHandoffReferences<H extends HandoffDigest>(handoff: H, wo
       const repo = contained(ref.repo ?? '.');
       // A group root is not a repository; do not let git discover an ancestor outside it.
       if (repo && fs.existsSync(path.join(repo, '.git'))) {
-        const result = readGit(repo, 'cat-file', '-t', ref.sha);
+        const result = spawnSync('git', ['--no-optional-locks', '--no-replace-objects', 'cat-file', '-t', ref.sha], {
+          cwd: repo, encoding: 'utf8', timeout: 1000,
+          env: { ...cleanEnv(), GIT_NO_LAZY_FETCH: '1' }, windowsHide: true,
+        });
         resolved = result.status === 0 && result.stdout.trim() === 'commit';
       }
     }

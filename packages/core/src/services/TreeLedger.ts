@@ -647,8 +647,7 @@ export class TreeLedger {
     // One model call, not a sum across several, so it can size its node's reserve.
     const oneCall = record.aggregate !== true;
     if (tokens < 0 && record.estimate) {
-      // The agent reported what was estimated: the estimate goes, and nothing it stopped starts by itself.
-      this.write({ kind: 'tokens_spent', node: this.nearestOpen(path), tokens, estimated: tokens });
+      this.refund(path, -tokens);
       return;
     }
     if (tokens <= 0) return;
@@ -660,6 +659,24 @@ export class TreeLedger {
     this.settle(node, turn === true);
     this.stopShortOfLimit(node, tokens, turn === true);
     this.sayLow(node);
+  }
+
+  /**
+   * An estimate taken back, from `path` and from each node its spending has
+   * passed on to since it closed, and from none more than it was charged of
+   * estimates. A stop of the tasks that only the estimate had called for ends.
+   */
+  private refund(path: NodePath, tokens: number): void {
+    const open = this.nearestOpen(path);
+    for (let node: NodePath | null = path; node !== null; node = node === open ? null : parentPath(node)) {
+      const back = Math.min(tokens, this.at(node).estimated ?? 0);
+      if (back > 0) this.write({ kind: 'tokens_spent', node, tokens: -back, estimated: -back });
+    }
+    if (this.workStopped.has(open) && !this.stopped.has(open) && this.workReach(this.at(open)) > this.reserve(open)) {
+      this.workStopped.delete(open);
+      this.toldLow.delete(open);
+      this.lastTurnKept.delete(open);
+    }
   }
 
   /**

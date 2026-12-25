@@ -248,7 +248,8 @@ Judgment stays the planner's.
     estimated once it ended, or was cut, with no input reported, but not a turn of words
     alone, which are its program's own notice. What the agent reports takes the
     estimate's place, late too, so the two never add up and nothing is charged under what
-    was reported. An estimate is kept apart in the log
+    was reported; from an agent listed as silent only a whole turn's total is taken so. A
+    stop of a node's tasks that only the estimate had called for ends with it. An estimate is kept apart in the log
     and in totals, never moves a context meter, and shows as `≈`. It errs high: replayed
     over recorded short sessions of agents that do report it came to 1.4 to 8 times what
     they reported, the start weighing most where a session is short, and to 1.05 and 1.5

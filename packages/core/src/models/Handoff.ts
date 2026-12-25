@@ -715,11 +715,17 @@ const PROMOTED_HEADING = 'Promoted (each in its author\'s words):';
 /** How many of the places a report names for work that is not on its branch are kept. */
 const ELSEWHERE_NAMED = 3;
 
-/** One sentence that says it of the branch: "unchanged on purpose" is also said of an API, and "the branch is not empty" of the opposite. */
-function saysEmptyOnPurpose(sentence: string): boolean {
-  return /\bbranch(?:es)?\b/i.test(sentence) && /\b(?:empty|unchanged)\b/i.test(sentence) && /\b(?:on purpose|purposely|intentional(?:ly)?|deliberate(?:ly)?)\b/i.test(sentence)
-    && !/(?:\b(?:not|never|no longer|cannot)|n't)\s+(?:\w+\s+){0,3}(?:empty|unchanged|on purpose|intentional|deliberate)/i.test(sentence);
-}
+const PURPOSE = '(?:on purpose|purposely|intentionally|deliberately)';
+const BARE = '(?:empty|unchanged)';
+/** Bare, with the purpose said right before it or right after. */
+const BARE_ON_PURPOSE = `(?:${PURPOSE}\\s+(?:left\\s+)?${BARE}|(?:left\\s+)?${BARE},?\\s+${PURPOSE})\\b`;
+
+/**
+ * A sentence that opens on the branch and says it is empty on purpose, or that
+ * its author left it so. Held to that shape: words found anywhere in a sentence
+ * also say it of an API, or that the branch is not empty.
+ */
+const SAYS_EMPTY_ON_PURPOSE = new RegExp(`^\\W*(?:(?:the|this|my|its|our)\\s+(?:[\\w'’]+\\s+){0,2}branch\\s+(?:is|was|stays|stayed|remains|remained)\\s+|(?:(?:I|we)\\s+)?(?:left|kept)\\s+(?:the|this|my|its|our)\\s+(?:[\\w'’]+\\s+){0,2}branch\\s+)${BARE_ON_PURPOSE}`, 'i');
 
 /**
  * Where a report says the work is that its unchanged branch does not hold, or
@@ -728,8 +734,8 @@ function saysEmptyOnPurpose(sentence: string): boolean {
  * a commit it names is there is the caller's to check first.
  */
 export function workElsewhere({ summary, report, commit, artifacts = [] }: Pick<Handoff, 'summary' | 'report' | 'commit' | 'artifacts'>): string[] | null {
-  const sentences = [summary, report, commit?.body].flatMap((text) => (text ?? '').split(/[.!?](?=\s|$)|\n\s*\n/));
-  if (!sentences.some(saysEmptyOnPurpose)) return null;
+  const sentences = [summary, report, commit?.body].flatMap((text) => (text ?? '').split(/[.!?;:](?=\s|$)|\n\s*(?:\n|[-*]\s)/));
+  if (!sentences.some((sentence) => SAYS_EMPTY_ON_PURPOSE.test(sentence))) return null;
   const named = artifacts.flatMap((ref) => (ref.kind === 'url' ? [ref.url] : ref.kind === 'commit' ? [`commit ${ref.sha}${ref.repo ? ` in ${ref.repo}` : ''}`] : []));
   return named.length > 0 ? named.slice(0, ELSEWHERE_NAMED) : null;
 }

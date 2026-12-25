@@ -137,6 +137,21 @@ describe('what no agent reported (ADR-0056 M5)', () => {
     }
   });
 
+  it('ends the stop its estimate had called for, and is taken back from a child that has closed too, never past what was estimated', async () => {
+    const ledger = await open(1000);
+    const budget = child(ledger, ROOT_NODE, 200);
+    budget.spent(guess(190), { taskId: 'w', attempt: 1 });
+    budget.hold();
+    budget.spent(guess(5), { taskId: 'w', attempt: 1 });
+    expect(budget.workStoppedFor()).not.toBeNull();
+    const back: UsageRecord = { source: 'cline', estimate: { tokens: -150, context: 1 } };
+    budget.spent(back, { taskId: 'w', attempt: 1 });
+    expect(budget.workStoppedFor()).toBeNull();
+    ledger.close(budget.path);
+    budget.spent(back, { taskId: 'w', attempt: 1 });
+    expect([ledger.taskSpent(budget.path), ledger.subtreeSpent(ROOT_NODE)]).toEqual([0, 0]);
+  });
+
   it('ends a node\'s work at its limit, saying which part is an estimate', async () => {
     const ledger = await open(1000);
     const budget = child(ledger, ROOT_NODE, 100);

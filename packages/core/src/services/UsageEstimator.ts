@@ -35,6 +35,11 @@ export interface UsageEstimatorOptions {
   context?: number;
 }
 
+/** The most one tool result, or one message, is thought to put in a context: agents cut longer ones before a model reads them. */
+const READ_CAP_TOKENS = 50_000;
+/** The most a context is thought to hold: no model an agent runs on reads more, and it compacts before. */
+const CONTEXT_CAP_TOKENS = 1_000_000;
+
 /** How many times what an agent reported an estimate may come to and still be of the same work: recorded short sessions reach eleven. */
 const SAME_WORK = 25;
 
@@ -46,8 +51,9 @@ const SAME_WORK = 25;
  * and what the agent wrote is the rest. Hidden reasoning cannot be seen.
  *
  * What the agent reports of a turn stands in the estimate's place, whenever it
- * comes, unless it is far too little to be of the same work. So the two never
- * add up, and the sum is never under what was reported.
+ * comes; one listed as reporting nothing is believed only for a whole turn's
+ * total, and not one far too small to be of the same work. So the two never add
+ * up, and the sum is never under what was reported.
  */
 export class UsageEstimator {
   private readonly contexts = new Map<string, Context>();
@@ -65,12 +71,18 @@ export class UsageEstimator {
   private worked = false;
   /** Its process ended in this turn. */
   private died = false;
+  /** The turn failed on a call that was refused. */
+  private failed = false;
+  /** The turn is a command of the agent's own. */
+  private command = false;
+  /** What the turn before was charged, while no report of it has come. */
+  private unreported = 0;
   /** The main context's calls sized without the agent having confirmed that size since. */
   private unconfirmed = 0;
   /** It reported a turn once: one without is an odd turn, not a silent agent. */
   private hasReported = false;
   /** What the agent reported of this turn, and whether that named what it read. */
-  private reported = { tokens: 0, input: false };
+  private reported = { tokens: 0, input: false, whole: false };
 
   constructor(private readonly options: UsageEstimatorOptions) {
     this.live = options.silent;
@@ -83,7 +95,10 @@ export class UsageEstimator {
       case 'turn_start':
         this.begin();
         // The agent's own command, a `/clear` say, may ask no model: one that does is counted by its first words.
-        if ('command' in event && event.command) this.main.begun = false;
+        if ('command' in event && event.command) {
+          this.command = true;
+          this.main.begun = false;
+        }
         else this.read('', event.text);
         return null;
       case 'message_delivered':
@@ -91,8 +106,12 @@ export class UsageEstimator {
         return null;
       case 'assistant_text_delta': return this.wrote('', 'text', event.text, true);
       case 'assistant_text': return this.wrote('', 'text', event.text, false);
-      case 'thinking_delta': return this.wrote(event.subagentId, 'thinking', event.text, true);
-      case 'thinking': return this.wrote(event.subagentId, 'thinking', event.text, false);
+      case 'thinking_delta':
+        this.worked = true;
+        return this.wrote(event.subagentId, 'thinking', event.text, true);
+      case 'thinking':
+        this.worked = true;
+        return this.wrote(event.subagentId, 'thinking', event.text, false);
       case 'tool_call':
         this.worked = true;
         return this.wrote(event.subagentId, 'text', `${event.name}${JSON.stringify(event.args)}`, null);
@@ -105,7 +124,10 @@ export class UsageEstimator {
       case 'error':
         // A call that failed was refused, unless the agent died waiting for it.
         if (event.died) this.died = true;
-        else this.main.unread = false;
+        else {
+          this.failed = true;
+          this.main.unread = false;
+        }
         return null;
       case 'turn_end': return this.settle('reason' in event ? event.reason === 'interrupted' : event.interrupted === true);
       default: return null;
@@ -143,19 +165,22 @@ export class UsageEstimator {
   }
 
   private begin(): void {
+    this.unreported = this.reported.input ? 0 : this.charged;
     this.open = true;
     this.estimate = 0;
     this.charged = 0;
     this.calls = 0;
     this.worked = false;
     this.died = false;
-    this.reported = { tokens: 0, input: false };
+    this.failed = false;
+    this.command = false;
+    this.reported = { tokens: 0, input: false, whole: false };
   }
 
   private read(id: string | undefined, text: string): void {
     if (!this.open) this.begin();
     const context = this.context(id);
-    context.tokens += textTokens(text);
+    context.tokens = Math.min(CONTEXT_CAP_TOKENS, context.tokens + Math.min(READ_CAP_TOKENS, textTokens(text)));
     context.unread = true;
   }
 
@@ -195,8 +220,16 @@ export class UsageEstimator {
   }
 
   private told(record: UsageRecord): UsageRecord | null {
+    const input = (record.inputTokens ?? 0) > 0;
+    // Late, of the turn before: this one has asked no model yet.
+    if (input && this.open && this.unreported > 0 && this.estimate === 0 && this.believes(record.aggregate === true, spentTokens(record), this.unreported)) {
+      const tokens = -this.unreported;
+      this.unreported = 0;
+      return { source: this.options.source, aggregate: true, estimate: { tokens, context: this.held } };
+    }
     this.reported.tokens += spentTokens(record);
-    if ((record.inputTokens ?? 0) > 0) this.reported.input = true;
+    if (input) this.reported.input = true;
+    if (input && record.aggregate) this.reported.whole = true;
     // A size of 0 is said as a session opens, before the agent has read its own: no context is empty.
     if (record.contextTokens && !record.subagentId) {
       const short = record.contextTokens - this.main.tokens;
@@ -212,9 +245,14 @@ export class UsageEstimator {
     return this.charged > 0 ? this.handOn(Math.ceil(this.due)) : null;
   }
 
-  /** The agent's own count of this turn is there, and large enough to be all of it. */
+  /** Whether a report is all of the work an estimate is of: always from an agent that does report, whose own count is the better. */
+  private believes(whole: boolean, tokens: number, estimate: number): boolean {
+    return !this.options.silent || (whole && tokens * SAME_WORK >= estimate);
+  }
+
+  /** The agent's own count of this turn is there. */
   private get covered(): boolean {
-    return this.reported.input && this.reported.tokens * SAME_WORK >= this.estimate;
+    return this.reported.input && this.believes(this.reported.whole, this.reported.tokens, this.estimate);
   }
 
   /** What the estimate still adds to what was reported. */
@@ -236,9 +274,9 @@ export class UsageEstimator {
       this.live = false;
       this.unconfirmed = 0;
     } else if (!this.live) {
-      const over = !cut && !this.died;
-      // An agent that does report left out a turn of words alone: its program wrote them, a limit's notice or a command's answer, and no model was asked.
-      if (over && !this.worked && this.reported.tokens === 0) {
+      const over = !this.died && (!cut || this.failed);
+      // An agent that does report left out a turn of words alone: its program wrote them, a limit's notice or a command's answer, and no model was asked. One that died so most often never started, a key missing.
+      if ((over || this.command || this.died) && !this.worked && this.reported.tokens === 0) {
         this.estimate = 0;
         this.unconfirmed = 0;
         return null;

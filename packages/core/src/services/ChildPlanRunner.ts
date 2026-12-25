@@ -526,14 +526,14 @@ export class ChildPlanSession extends AbstractRunnerSession {
     if (unread) return `Not done yet: this came from above and your context does not hold it, as it is new or a compaction took it out, and your report must hold with it. If your work already does, call task_complete again.\n\n${unread}`;
     if (state.completed === 0) return 'Not done: no task of the child plan completed, so it did no work. If there was nothing to do, call task_complete with status "blocked" and say so, for the plan above to decide.';
     if (this.setup.task.readOnly) return null;
-    if (this.namedElsewhere(report) || await this.branchChanged()) return null;
-    return 'Not done: the delegated task\'s branch is unchanged, so nothing would land. If the work is elsewhere, say in "summary" that the branch is empty on purpose and name it in "artifacts": a url, or a commit not on this branch. If nothing needed changing, end "blocked" and say so.';
+    if (await this.namedElsewhere(report) || await this.branchChanged()) return null;
+    return 'Not done: the branch is unchanged, so nothing would land. If the work is elsewhere, write "This branch is empty on purpose." in "summary" and name a url, or a commit not on this branch, in "artifacts". If nothing needed changing, end "blocked" and say so.';
   }
 
   /** Where the report says its work is, a commit counting only once git has it, off this branch. */
-  private namedElsewhere(report: TakenReport): string[] | null {
+  private async namedElsewhere(report: TakenReport): Promise<string[] | null> {
     const { artifacts = [] } = report;
-    return workElsewhere({ ...report, artifacts: [...artifacts.filter((ref) => ref.kind === 'url'), ...commitsBeside(artifacts, this.setup.cwd)] });
+    return workElsewhere({ ...report, artifacts: [...artifacts.filter((ref) => ref.kind === 'url'), ...await commitsBeside(artifacts, this.setup.cwd)] });
   }
 
   private async branchChanged(): Promise<boolean> {
@@ -542,7 +542,7 @@ export class ChildPlanSession extends AbstractRunnerSession {
 
   /** Where the work is, for a report whose branch holds none of it: the plan above is told, whatever the subplanner chose to say. */
   private async elsewhere(report: TakenReport): Promise<string[] | undefined> {
-    const named = this.setup.task.readOnly ? null : this.namedElsewhere(report);
+    const named = this.setup.task.readOnly ? null : await this.namedElsewhere(report);
     return named && !(await this.branchChanged()) ? named : undefined;
   }
 
