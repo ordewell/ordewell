@@ -306,6 +306,11 @@ export class Supervisor {
     return this.watching && this.policy.snapshot().attention.some((e) => e.kind === 'waiting_input' && e.taskId === taskId);
   }
 
+  /** Something that happened to the task is gathered and not yet delivered, so no turn under way was told of it. */
+  gathered(taskId: string): boolean {
+    return this.policy.snapshot().attention.some((e) => e.taskId === taskId || e.taskIds?.includes(taskId));
+  }
+
   /**
    * Whether a report the planner asked for may open a turn now: at every
    * level (ADR-0037, R2), until the turns opened without the user have failed

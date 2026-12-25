@@ -754,6 +754,19 @@ export class PlanTurns {
     return this.running?.startedAt === taken ? 'reading' : 'left';
   }
 
+  /**
+   * The wake-up turn under way was told of this task by name. False when it was
+   * told of the run as well, since an input then names no task, for a user's
+   * turn, which answers them, and once a later update waits that is or may be
+   * about the task: it failed again, and this turn was not told.
+   */
+  wokenFor(taskId: string): boolean {
+    const batch = this.running?.batch ?? [];
+    const later = (this.host.plan()?.pendingTurns ?? []).filter((t) => t.source === 'supervisor' && !this.running?.ids.has(t.id));
+    if (later.some((t) => !t.tasks || t.tasks.includes(taskId))) return false;
+    return batch.every((t) => t.source === 'supervisor' && t.report !== 'user') && batch.some((t) => !t.rides && t.tasks?.includes(taskId));
+  }
+
   /** The planner is paused on its context: no turn opens until a person clears it. */
   get heldOnContext(): boolean {
     return this.paused();

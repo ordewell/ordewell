@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useId } from 'react';
 import type { EscalationOption } from '@ordewell/core';
 import { truncateCheckpointSummary } from '@ordewell/core/plan-utils';
-import { type EscalationGuide, GuideAfterwards, GuideEffects, GuideRecommended, GuideWhy, RecommendedTag, isRecommended } from './EscalationGuideParts';
+import { Advice, type EscalationGuide, GuideDetails, isRecommended } from './EscalationGuideParts';
 
 interface CheckpointPanelProps {
   /** The paused task: a host that sends a person here finds the panel by it. */
@@ -61,9 +61,10 @@ export default function CheckpointPanel({ taskId, taskTitle, summary, pausedAt, 
     onDraft?.(next);
   };
   const [elapsed, setElapsed] = useState(0);
-  const [showFull, setShowFull] = useState(false);
+  // Whole until folded: what Approve would do may be the last thing it says.
+  const [showFull, setShowFull] = useState(true);
   const raiseTokens = raiseOf(raise);
-  const recommendedId = useId();
+  const adviceId = useId();
 
   useEffect(() => {
     const tick = () => setElapsed(Math.floor((Date.now() - pausedAt) / 60000));
@@ -104,8 +105,6 @@ export default function CheckpointPanel({ taskId, taskTitle, summary, pausedAt, 
         )}
       </div>
 
-      {guide && <GuideWhy guide={guide} />}
-
       {delegated && !showRejectInput && (
         <div className="checkpoint-delegated">
           <label>
@@ -126,32 +125,26 @@ export default function CheckpointPanel({ taskId, taskTitle, summary, pausedAt, 
         <>
           <div className="checkpoint-actions">
             <button
-              className="checkpoint-approve-btn"
-              aria-describedby={isRecommended(guide, 'approve') ? recommendedId : undefined}
+              // Filled where it is advised, or where nothing says it is not: a question only the person can judge has no button that looks the safe one.
+              className={guide && !isRecommended(guide, 'approve') ? 'checkpoint-reject-btn' : 'checkpoint-approve-btn'}
+              aria-describedby={isRecommended(guide, 'approve') ? adviceId : undefined}
               title={guide?.effects.approve}
               disabled={raiseTokens === null}
               onClick={() => (delegated ? onApprove(words.trim() || undefined, raiseTokens ?? undefined) : onApprove())}
             >
               Approve &amp; Continue
-              {isRecommended(guide, 'approve') && <RecommendedTag />}
             </button>
             <button
               className="checkpoint-reject-btn"
-              aria-describedby={isRecommended(guide, 'reject') ? recommendedId : undefined}
+              aria-describedby={isRecommended(guide, 'reject') ? adviceId : undefined}
               title={guide?.effects.reject}
               onClick={() => write({ rejecting: true })}
             >
               Reject
-              {isRecommended(guide, 'reject') && <RecommendedTag />}
             </button>
           </div>
-          {guide && (
-            <>
-              <GuideRecommended guide={guide} options={OPTIONS} id={recommendedId} />
-              <GuideEffects guide={guide} options={OPTIONS} />
-              <GuideAfterwards guide={guide} />
-            </>
-          )}
+          <Advice guide={guide} id={adviceId} />
+          <GuideDetails guide={guide} options={OPTIONS} />
         </>
       ) : (
         <div className="checkpoint-reject-form">

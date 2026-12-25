@@ -9,7 +9,8 @@ export { default as TaskHandoff } from './chat/components/TaskHandoff';
 export { default as TaskSummary, type TaskSummaryDensity } from './chat/components/TaskSummary';
 // A retried task's child plans told apart, for a host that opens one from a task drawn its own way.
 export { useFocusAfter } from './chat/focusAfter';
-export { escalationOrigin, escalationPlanTitle } from './chat/components/escalationAnswers';
+export { escalationOrigin, escalationPlanTitle, taskLabel } from './chat/components/escalationAnswers';
+export { Advice, GuideDetails, isRecommended, WITH_PLANNER } from './chat/components/EscalationGuideParts';
 export { childNames, type ChildOwner } from './chat/childAttempts';
 export { checkLabel, verdictSummary } from './chat/checkLabel';
 export { runActions, type RunAction } from './chat/runActions';

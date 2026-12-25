@@ -72,7 +72,8 @@ function sameFields({ fields, count }: BuiltStatus, task: Readonly<Task>): boole
   return seen === count;
 }
 
-const waitIds = (list: readonly Escalation[]): string => list.map((e) => e.id).join();
+/** Each wait and whose it is now: one the planner takes or leaves keeps its id. */
+const waitIds = (list: readonly Escalation[]): string => list.map((e) => (e.withPlanner ? `${e.id} planner` : e.id)).join();
 const landedIds = (view: RunMergeView | null | undefined): string => view?.landed.map((t) => t.taskId).join() ?? '';
 
 type StatusUpdate = Extract<SessionMessage, { type: 'status_update' }>;

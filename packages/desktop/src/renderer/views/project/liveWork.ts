@@ -1,3 +1,4 @@
+import { onPerson } from '@ordewell/core/plan-utils';
 import type { HostState } from '@ordewell/ui';
 import type { LiveWorkKind } from '../../../shared/bridge';
 import type { FrameApi, Unregister } from '../../frame/api';
@@ -8,7 +9,7 @@ import { isLive } from '../needsYou/attention';
 export function liveWorkKinds(state: HostState): LiveWorkKind[] {
   const kinds: LiveWorkKind[] = [];
   if (isLive(state)) kinds.push('run');
-  if ((state.run.escalations ?? []).length > 0) kinds.push('needsYou');
+  if (onPerson(state.run.escalations).length > 0) kinds.push('needsYou');
   if (state.checkpoint !== null) kinds.push('checkpoint');
   if (state.isResearchActive) kinds.push('planner');
   return kinds;

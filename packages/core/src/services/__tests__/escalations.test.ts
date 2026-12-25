@@ -131,7 +131,7 @@ describe('a manual task that failed', () => {
 
     expect(entry.kind).toBe('failed');
     expect(entry.options.map((o) => o.id)).toEqual(['skip', 'complete']);
-    expect(entry.guide?.why).toBe('#1 "Task t1" did not pass, so the tasks that need it cannot start. It waits for you to do it and mark it complete, or set it aside.');
+    expect(entry.guide?.why).toBe('It failed.');
     expect(entry.guide?.recommended).toEqual({ option: null, reason: 'Mark it complete only once you have done it yourself.' });
   });
 });
@@ -501,12 +501,13 @@ describe('what only a person can start', () => {
       kind: 'merge-all',
       reason: 'The run\'s landed work waits for Merge all: #1.',
       options: [{ id: 'merge-all', label: 'Merge all' }],
-      // The handoff noted no branch here: the guide names the one checked out, and the integration branch from the run's id.
+      // The handoff noted no branch here: the guide names the one checked out.
       guide: {
-        why: 'The run\'s work has landed on the run\'s integration branch ordewell/r1/integration, not yet in the branch you have checked out. It waits for you to merge it.',
-        recommended: { option: 'merge-all', reason: 'It brings the run\'s work into your branch. Look over the changes first.' },
-        effects: { 'merge-all': 'Lands the run\'s work on the branch you have checked out, not on the run\'s integration branch ordewell/r1/integration: all of it, or nothing if any part cannot merge.' },
-        afterwards: { byItself: false, text: 'Merging starts nothing new: once it is done, the run\'s work is in your branch.' },
+        brief: true,
+        why: 'The work of 1 task is not in the branch you have checked out yet.',
+        recommended: { option: 'merge-all', reason: 'Look over the changes first.' },
+        effects: { 'merge-all': 'Merges the run\'s work into the branch you have checked out: all of it, or none.' },
+        afterwards: { byItself: false, text: 'Merging starts nothing new.' },
       },
     }]);
   });
@@ -562,13 +563,14 @@ describe('an escalation\'s other fields', () => {
         { id: 'deny', label: 'Deny', note: 'optional' },
       ],
       guide: {
-        why: '#1 "Task t1" is paused: its runner wants to do something that needs your permission first. It waits for you to allow or deny it.',
-        recommended: { option: null, reason: 'Only you can tell whether what its runner asks is safe to do.' },
+        brief: true,
+        why: 'Its runner asks for your permission.',
+        recommended: { option: null, reason: 'Only you can tell whether it is safe.' },
         effects: {
-          allow: 'Lets its runner do this once, and the task goes on.',
-          deny: 'Refuses it, and the task goes on without it. A note tells the runner why.',
+          allow: 'Lets its runner do this once.',
+          deny: 'Refuses it, and the task goes on without it.',
         },
-        afterwards: { byItself: true, text: 'Once you answer, the run carries on by itself.' },
+        afterwards: { byItself: true, text: 'The run then carries on by itself.' },
       },
     });
   });
