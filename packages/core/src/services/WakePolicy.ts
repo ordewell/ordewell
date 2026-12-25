@@ -35,6 +35,7 @@ export type RunEventKind =
   | 'auto_merge_stopped'
   | 'auto_merge_held'
   | 'start_refused'
+  | 'budget_low'
   | 'run_finished'
   | 'run_held'
   | 'failure_standing'

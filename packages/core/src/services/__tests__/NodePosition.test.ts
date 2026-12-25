@@ -131,6 +131,8 @@ function nodeHost(workspace: string, over: Partial<NodeHost> & { tasks?: Task[];
     stopSubtree: vi.fn(() => Promise.resolve()),
     raised: vi.fn(),
     refusedStart: vi.fn(),
+    lowBudget: vi.fn(),
+    stopWork: vi.fn(async () => undefined),
     child: vi.fn(() => built ?? builtChild()),
     seat: unreachedSeat,
     reading: {

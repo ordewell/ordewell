@@ -191,6 +191,7 @@ function flagsOf(task: RunTask, row: TaskRowView): NodeFlag[] {
   if (row.mergeGate) flags.push({ kind: 'merge-gate', label: 'Merge gate', title: `Not merged into your branch yet: ${row.mergeGate.join(', ')}` });
   if (task.awaitingReason === 'usage-limit') flags.push({ kind: 'usage-limit', label: 'Usage limit', title: row.resumes ?? row.awaiting ?? 'Paused on a usage limit' });
   if (row.holdReason) flags.push({ kind: 'hold', label: 'On hold', title: holdLabel(row.holdReason) });
+  if (row.roomWait) flags.push({ kind: 'hold', label: row.roomWait, title: row.roomWait });
   return flags;
 }
 

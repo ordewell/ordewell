@@ -82,7 +82,7 @@ export interface SessionEventRelayDeps {
   /** Where isolation notices go, for a host whose notifications are not seen by the user. */
   onNotice?: (notice: SessionNotice) => void;
   store: Pick<PlanStore, 'allTasks' | 'planTasks' | 'snapshot' | 'statusMark'>;
-  orchestrator: Pick<TaskOrchestrator, 'judgingOnce' | 'getMergeGate' | 'holdReason' | 'loopStranded' | 'runMergeView' | 'activity' | 'isolationView'>;
+  orchestrator: Pick<TaskOrchestrator, 'judgingOnce' | 'getMergeGate' | 'holdReason' | 'roomWait' | 'loopStranded' | 'runMergeView' | 'activity' | 'isolationView'>;
   /** What each live attempt says of itself, which a status carries as it is. */
   attempts: Pick<AttemptReads, 'liveAttempt'>;
   /** Shared with the Session, which snapshots, restores and clears it. */
@@ -374,6 +374,7 @@ export class SessionEventRelay implements StatusGate {
         mergeGate: this.orchestrator.getMergeGate(t.id),
         waitsForApproval: this.waitsForApproval(t.id),
         holdReason: this.orchestrator.holdReason(t.id),
+        roomWait: this.orchestrator.roomWait(t.id),
         loopStranded: this.orchestrator.loopStranded(t.id),
         delegation: t.type === 'delegated' ? this.delegation(t.id) : undefined,
       };

@@ -47,7 +47,7 @@ import { betweenRounds, loopRoundOf, outOfRounds } from '../models/Loop';
 import { LOOP_CHECK_MARKED_COMPLETE, LOOP_CHECK_SKIPPED, LOOP_PASSED } from '../models/SkipOrigin';
 import { LEFT_UNDONE, LoopRounds } from './LoopRounds';
 import { consentsToConfig, decidesIsolation, handoffKept, mergeExcludes, type Continuation } from './attemptKind';
-import { AttemptEnder, CANCELLED_HOLD } from './attemptEnd';
+import { AttemptEnder, CANCELLED_HOLD, OUT_OF_BUDGET_HOLD } from './attemptEnd';
 import type { SkillLookup } from './taskSkills';
 import { SkillsService } from './SkillsService';
 import { capConflictFiles } from './conflictFiles';
@@ -73,6 +73,7 @@ import { LocalWorktreeLease } from './LocalWorktreeLease';
 import { MAX_WAITS_AT_ONCE, SlotPool, type PoolNode } from './SlotPool';
 import { StartLedger, type Offer, type QueuedStart } from './StartLedger';
 import type { NodeBudget } from './TreeLedger';
+import type { RoomWait } from '../taskRow/status';
 import type { ExecutionBackend, LeaseRequest, ReservedLease } from './executionLease';
 import type { SessionHeld } from './sessionLease';
 import type { RunningLongEvent } from './RunningLong';
@@ -1165,6 +1166,18 @@ export class TaskOrchestrator {
   /** Why a task is held out of auto-scheduling, as the surfaces show it; null when it is not held. */
   holdReason(taskId: string): string | null {
     return this.starts.holdReason(taskId);
+  }
+
+  /**
+   * What a task the scheduler would start now waits for: room in its plan's
+   * budget, or a place among its tree's sessions. Null for any other task, and
+   * in a flat run, whose own limit its surfaces show already.
+   */
+  roomWait(taskId: string): RoomWait | null {
+    const task = this.store.get(taskId);
+    if (!task || (!this.pool.shared && !this.deps.attempt.budget) || !this.startsOnTick || this.attempts.has(taskId) || this.startWaits(task).length > 0) return null;
+    if (task.type === 'ai' && this.deps.attempt.budget?.refusal()) return 'budget';
+    return this.pool.shared && this.leases.refusal(this.attemptRequest(task)) !== null ? 'place' : null;
   }
 
   /**
@@ -2303,6 +2316,48 @@ export class TaskOrchestrator {
       return this.tick();
     }
     await this.cancelAttempt(taskId, 'cancelled');
+  }
+
+  /**
+   * Its node's budget pays for no more of its tasks (ADR-0056 M5): each attempt
+   * that spends it ends as a Stop ends it, its session and worktree kept. Not a
+   * script, which spends nothing, nor a delegated task, whose child spends its
+   * own, nor an attempt that has already reported.
+   */
+  async stopSpending(): Promise<void> {
+    const spending = this.store.allTasks.filter((t) => t.type === 'ai' && this.attempts.has(t.id) && !this.completing.has(t.id) && !this.attempts.liveAttempt(t.id)?.facts.completionReceived);
+    const gone = spending.map(({ id }) => {
+      const { released } = this.ender.end(id, 'cancelled');
+      const task = this.store.get(id);
+      // A repair's conflict waits on its own answer instead.
+      if (task?.status === 'pending') {
+        this.starts.hold(id, OUT_OF_BUDGET_HOLD, 'out-of-budget');
+        const goesOn = continuability(task);
+        if (goesOn.ok) {
+          this.starts.oweReopen(id, { message: BUDGET_RAISED_MESSAGE, resumeSessionId: goesOn.sessionId });
+          this.cutForBudget.set(id, asBriefed(task));
+        }
+      }
+      return released;
+    });
+    this.emit('onTaskChanged');
+    await Promise.all(gone);
+    await this.tick();
+  }
+
+  /** What {@link stopSpending} cut with a session to go on in, and how each read then. */
+  private readonly cutForBudget = new Map<string, string>();
+
+  /** The budget that stopped them was raised: what {@link stopSpending} ended goes on. */
+  async budgetRaised(): Promise<void> {
+    for (const [id, briefed] of this.cutForBudget) {
+      const task = this.store.get(id);
+      // Edited since, it runs as it now reads: its session would go on with the old brief.
+      if (!task || asBriefed(task) !== briefed) this.starts.startAfresh(id);
+    }
+    this.cutForBudget.clear();
+    this.starts.budgetRaised();
+    if (this.isScheduling) await this.tick();
   }
 
   /**
@@ -3779,6 +3834,11 @@ const NO_CHILD_PLANS: IRunner = {
   stopAll: () => undefined,
   activeCount: 0,
 };
+
+/** What a runner works from, as the plan holds it: a change to any of it makes a saved session the wrong place to go on. */
+const asBriefed = ({ title, prompt, skills, assignedRunner, assignedModel, taskMode }: Readonly<Task>): string => JSON.stringify([title, prompt, skills, assignedRunner, assignedModel, taskMode]);
+
+const BUDGET_RAISED_MESSAGE = 'You were stopped before you finished, and your plan goes on now. Carry on with the task from where you stopped.';
 
 const LIMIT_RESET_MESSAGE = 'Your usage limit has reset. Carry on with the task from where you stopped.';
 

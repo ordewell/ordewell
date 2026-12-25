@@ -1082,6 +1082,7 @@ export class Session {
       tasks: () => this.store.planTasks,
       // Before plan approval, only research has start rules to explain (ADR-0037 R4).
       startWaits: (task) => (this.record.planApproved || task.research ? this.orchestrator.startWaits(task) : []),
+      roomWait: (taskId) => this.orchestrator.roomWait(taskId),
       liveOutput: (taskId, opts) => this.orchestrator.attemptReads.liveTail(taskId, opts),
       isExecuting: () => this.isExecuting,
       changeRefusal: () => this.position.changeRefusal(),
@@ -1213,6 +1214,7 @@ export class Session {
       userSettings: () => this.userRunSettings(),
       tasks: () => this.store.planTasks,
       startWaits: () => this.orchestrator.planStartWaits(),
+      workStopped: () => this.funds.workStoppedFor() !== null,
       plannerCache: () => ({ ttlMs: this.backend.current().promptCacheTtlMs?.(), requestAt: this.conversation.lastRequestAt }),
       checkpointQuestion: (taskId) => this.orchestrator.attemptReads.liveAttempt(taskId)?.facts.checkpoint,
       landedWork: () => (this.runMergeView() ? 'pending' : this.runs.mergedRun ? 'merged' : null),
@@ -1480,6 +1482,7 @@ export class Session {
         return task !== undefined && checksDelegatedTask(this.store.planTasks, task, { runnerModes: this.catalog.edit().runnerModes });
       },
       raiseChild: (taskId, tokens) => this.funds.raise(taskId, tokens),
+      raiseEndedChild: (task, tokens) => this.funds.raiseEnded(task, tokens),
       mergeHold: () => this.mergeHold(),
       requestShape: (requestId) => this.runnerApprovals.shapeOf(requestId),
       answerRequest: (requestId, decision) => this.resolveApproval(requestId, decision),
@@ -2014,9 +2017,17 @@ export class Session {
       stopSubtree: () => this.stopSubtree(),
       // A raise only moves numbers: what its room lets start is this run's to start (ADR-0056 M5).
       raised: () => {
-        if (this.orchestrator.isScheduling) void this.saves.control(() => this.orchestrator.tick()).catch((err: unknown) => this.notice('error', `The raise could not start work: ${err instanceof Error ? err.message : String(err)}`));
+        void this.saves.control(() => this.orchestrator.budgetRaised()).catch((err: unknown) => this.notice('error', `The raise could not start work: ${err instanceof Error ? err.message : String(err)}`));
       },
       refusedStart: (why) => this.supervision.observe({ kind: 'start_refused', detail: why.replace(/\.$/, '') }),
+      lowBudget: (left) => {
+        if (this.store.allTasks.some((t) => t.status !== 'completed' && t.status !== 'skipped')) this.supervision.observe({ kind: 'budget_low', detail: left });
+      },
+      stopWork: async () => {
+        // A turn under way does not know its tasks stopped, and one that hangs would hold the last turn for good; what waits behind it stays.
+        if (!this.position.reported) this.conversation.stopTurn();
+        await this.orchestrator.stopSpending();
+      },
       child: (spec) => {
         const child = this.childSession(spec);
         return {
@@ -2050,6 +2061,7 @@ export class Session {
         holdQuestions: (held) => this.orchestrator.holdQuestions(held),
         owesChildren: (text) => this.orchestrator.owesChildren(text),
         refusedStart: () => this.orchestrator.refusedStart,
+        atWork: () => this.orchestrator.hasLiveWork || this.orchestrator.isMerging,
         runIsLive: () => this.runIsLive,
         unmerged: () => this.runMergeView() !== null,
         wakeOwed: () => this.supervision.wakeOwed || this.plan?.plannerResend?.at !== undefined,

@@ -138,6 +138,7 @@ function qualifierOf(row: TaskRowView): string | null {
   if (row.redoneBy) return redoneByLabel(row.redoneBy);
   return row.awaiting ?? row.approvals ?? row.receipt ?? row.attaching ?? row.runningLong
     ?? (row.holdReason ? holdLabel(row.holdReason) : null)
+    ?? row.roomWait
     ?? (row.blockedBy ? blockedByLabel(row.blockedBy) : null);
 }
 

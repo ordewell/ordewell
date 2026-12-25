@@ -101,6 +101,11 @@ export function skippedLabel(reason: string | null): string {
  */
 export const WAITS_FOR_APPROVAL_LABEL = 'Waits for your approval';
 
+/** What a ready task in a tree of plans waits for, with nothing else holding it (ADR-0056 M5). */
+export const ROOM_WAIT_LABELS = { budget: 'Waits for budget', place: 'Waits for a free place' } as const;
+
+export type RoomWait = keyof typeof ROOM_WAIT_LABELS;
+
 const RECEIPT_LABELS: Record<NonNullable<Verdict['reported']>, string> = {
   done: 'Completion received',
   failed: 'Failure report received',

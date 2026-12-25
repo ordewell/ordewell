@@ -1,7 +1,7 @@
 import { connectorFor } from './harness/connectors';
 import { taughtForbiddenFields, taskKinds, TASK_KINDS } from '../models/TaskKind';
 import { SESSION_RESERVE_CAP_TOKENS, SESSION_RESERVE_TOKENS } from '../models/TreeEvent';
-import { MIN_DELEGATED_TOKENS } from './runSettingsDefaults';
+import { MIN_DELEGATED_TOKENS, TYPICAL_ATTEMPT_TOKENS, TYPICAL_REVIEW_TOKENS } from './runSettingsDefaults';
 import { onOneLine } from '../models/lineBreaks';
 import { DiscoveredModel, RunnerId, type Task } from '../models/Task';
 import { readOnlyRunners, type RunnerModeInfo } from './ModeResolver';
@@ -348,6 +348,8 @@ export interface SubplannerBrief {
   runner: RunnerId;
   /** How many tasks its own plan may hold, subtasks included (D19): told at every depth, since a node that cannot delegate is held to it too. */
   tasksPerPlan: number;
+  /** What its plan and its own turns may spend, as its carve gave it (ADR-0056 M5); absent where nothing carved one. */
+  budgetTokens?: number;
   /** The rules of the scripts it may run unsealed, a list for each level that holds its own (ADR-0056 M9); absent, all of them run sealed. */
   effects?: readonly (readonly string[])[];
 }
@@ -625,18 +627,22 @@ function subplannerSection(effect: boolean): string[] {
  * from the cache: told after the first line, it left them a few thousand
  * characters to share.
  */
-function subplannerBrief({ protectedPaths, readOnly, runner, tasksPerPlan, effects }: SubplannerBrief, models: readonly DiscoveredModel[], delegation: PlannerDelegation | undefined): string[] {
+function subplannerBrief({ protectedPaths, readOnly, runner, tasksPerPlan, budgetTokens, effects }: SubplannerBrief, models: readonly DiscoveredModel[], delegation: PlannerDelegation | undefined): string[] {
   return [
     ...subplannerCatalog(runner, models),
     'YOUR TASK:',
     `- Your plan may hold at most ${tasksPerPlan} tasks, subtasks included: a change that takes it past that is refused.`,
     `- ${readOnly ? 'This task lands nothing: its answer is your handoff.' : 'When your run ends, what landed merges into the delegated task\'s branch by itself, and the plan above lands that branch.'}`,
     ...(readOnly || protectedPaths.length === 0 ? [] : [`- These paths may not change: ${protectedPaths.join(', ')}. A check you cannot see judges this work by them, so a change to one fails the task, and nothing lands. Do not plan one, and tell each task so in its prompt.`]),
+    ...(budgetTokens !== undefined ? [`- Your budget is ${budgetTokens} tokens, your own turns included, and part of it is kept for your report. ${TYPICAL_SPEND} Plan what fits, and start with what matters most.`] : []),
     ...(effects ? [effectLine(effects)] : []),
     ...(delegation ? delegationLimits(delegation, true) : []),
     '',
   ];
 }
+
+/** The one size both planners budget by: the plan above as it writes a budget, the child as it plans within one. */
+const TYPICAL_SPEND = `A change task's attempt typically spends about ${TYPICAL_ATTEMPT_TOKENS} tokens, and a read-only investigation or review about ${TYPICAL_REVIEW_TOKENS}.`;
 
 /** The commands a child's scripts may run unsealed: each must be covered at every level that holds rules of its own (ADR-0056 M4, M9). */
 function effectLine(effects: readonly (readonly string[])[]): string {
@@ -706,7 +712,7 @@ function delegationSection(delegation: PlannerDelegation, below: boolean): strin
     'A delegated task hands one part of the goal to a child plan, with its own planner, worktree and budget. A flat plan stays the default: delegate only a separable subdomain with a clear boundary, such as a service, a package or a research question. One coherent feature, or a change with cross-cutting invariants, stays flat. Delegating is not how work goes parallel: a flat plan already fans out, and a child plan may be serial.',
     '{ "id": "api-1", "order": 3, "title": "Move the API to v2", "description": "The API serves v2", "type": "delegated", "goal": "What the child plan must achieve, standing alone: it sees nothing of this conversation", "budget": { "tokens": 20000000, "wallClockMs": 7200000 }, "protectedPaths": ["tests/", "package.json"], "dependencies": [], "sliceType": "AFK", "assignedRunner": "..." }',
     `- ${TASK_KINDS.delegated.topLevelOnly ? 'Only a top-level task can be one. ' : ''}It has "goal" in place of "prompt". Leave out ${forbidden.map((f) => `"${f}"`).join(', ')} and "subtasks". "assignedRunner" and "assignedModel" are its planner's, which runs on that runner. An edit adds one with these same fields, its check in the same batch; it cannot be merged or split, or become another type of task.`,
-    `- "budget" is required: "tokens" comes out of what this plan has left, and "wallClockMs" is a time limit, a day when left out. The budgets of its delegated tasks still to run cannot together pass what this plan has left: a change that takes them past it is refused, naming what is left then. A budget that runs out ends the task blocked. Every model call is charged its whole context, cache reads included, so a call often costs 100k tokens or more, a planning turn is many calls, and a change task 2 to 15 million. Its subplanner keeps at least ${SESSION_RESERVE_TOKENS} for its own turns and each task it starts needs at least ${SESSION_RESERVE_TOKENS} more free to start, both growing to twice the largest call made so far, up to ${SESSION_RESERVE_CAP_TOKENS}, so size a budget for those and for planning first, then for the work: a child plan with about 5 change tasks needs about 30 million. A budget under ${MIN_DELEGATED_TOKENS} is refused.`,
+    `- "budget" is required: "tokens" comes out of what this plan has left, and "wallClockMs" is a time limit, a day when left out. The budgets of its delegated tasks still to run cannot together pass what this plan has left: a change that takes them past it is refused, naming what is left then. Every model call is charged its whole context, cache reads included, so a call often costs 100k tokens or more, and a planning turn is many calls. ${TYPICAL_SPEND} A hard one can take 15 million. Its subplanner keeps at least ${SESSION_RESERVE_TOKENS} for its own turns and each task it starts needs at least ${SESSION_RESERVE_TOKENS} more free to start, both growing to twice the largest call made so far, up to ${SESSION_RESERVE_CAP_TOKENS}, so size a budget for those and for planning first, then for the work: a child plan with about 5 change tasks needs about 30 million, and one with 6 investigations about 60 million. A child that runs out reports what it finished; retry_task from "session" with "raiseTokens" lets it go on from there. A budget under ${MIN_DELEGATED_TOKENS} is refused.`,
     '- "protectedPaths" is required unless "readOnly" is true: the paths its child may not change, from the repository\'s root, whatever their case. A folder covers everything in it. `*` is the one wildcard, `**` crossing folders, and a pattern with no slash matches that name at any depth, so "**/*.test.ts" and "*.test.ts" are the same rule. List what its check runs and the configuration that runs it, since a child that rewrites the check turns it green without the work. A change to one fails the task. A goal that must edit one of them needs a read-only AI check told to read that change.',
     `- Every delegated task needs a check: a task that depends on it directly and is a read-only AI task, or a script task with "readOnly": true, which runs sealed in a throwaway worktree cut from the integration tip, past no merge gate. Keep a check out of its child's reach: a goal never names it. On a "readOnly" delegated task, which answers a question and lands nothing, the check must be a read-only AI task, which reads its handoff.`,
     '- When its child plan ends its report wakes you: a done one\'s with its check\'s verdict, or once no verdict can come by itself, and any other at once. It is one size however large its subtree: counts Ordewell derived, what its planner left open and promoted, each in its author\'s words, and how many findings show. It is that plan\'s words: its check judges the work, not its report. Read a reference it shows, `3/2:#4@2/F3`, with `read` where you have it, which on the delegated task lists what the report left out, or with task_output.',

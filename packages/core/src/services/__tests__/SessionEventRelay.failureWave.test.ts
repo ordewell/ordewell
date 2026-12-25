@@ -36,7 +36,7 @@ describe('a wave of failures', () => {
       store,
       orchestrator: {
         judgingOnce: (read) => read(), getMergeGate: () => [],
-        holdReason: () => null, loopStranded: () => false, runMergeView: () => null,
+        holdReason: () => null, roomWait: () => null, loopStranded: () => false, runMergeView: () => null,
         activity: { starting: false, running: false, scheduled: false, resumable: false, advancesOnItsOwn: false },
         isolationView: () => null,
       },

@@ -76,6 +76,9 @@ function standingCandidates(plan: readonly Task[], waits: ReadonlyMap<string, re
 }
 
 /** The calls that start a task again: a start is no settle, so what a Stop marked told must be forgotten here, for a hold a failed start leaves is Ordewell's. */
+/** What the last turn of a node whose tasks spent its budget says itself (ADR-0056 M5): each would open a turn of its own on what is kept for that one. A question, or a result asked for, is told nowhere else. */
+const TOLD_BY_LAST_TURN: ReadonlySet<RunEventInput['kind']> = new Set<RunEventInput['kind']>(['task_passed', 'task_failed', 'turn_retry', 'usage_limit', 'start_refused', 'budget_low', 'run_finished', 'run_held', 'failure_standing']);
+
 const STARTING_COMMANDS: ReadonlySet<ExecutionCommandName> = new Set<ExecutionCommandName>(['run_task', 'retry_task', 'force_start']);
 
 /** How much of why a task failed a catch-up's line carries, as a run update's detail runs: the supervisor reads the rest. */
@@ -114,6 +117,8 @@ export interface RunSupervisionHost extends Pick<SupervisorHost, 'deliver' | 'pu
   tasks(): readonly Task[];
   /** Why each task cannot start now, the plan judged once (ADR-0034). */
   startWaits(): ReadonlyMap<string, readonly StartWait[]>;
+  /** This node's tasks have spent their budget: one turn is left, for its report, and its attempt opens it (ADR-0056 M5). */
+  workStopped?(): boolean;
   /** The planner's prompt cache as its provider counts it (ADR-0057 R4). */
   plannerCache(): WakeCacheClock;
   /** What a task waiting at a checkpoint asked, if it said. */
@@ -434,6 +439,7 @@ export class RunSupervision {
 
   /** Every event goes to the supervisor through here, so what it gathered is known to have been told (see {@link told}). */
   private gather(event: RunEventInput): void {
+    if (TOLD_BY_LAST_TURN.has(event.kind) && this.host.workStopped?.()) return;
     if (!this.supervisor.observe(event)) return;
     for (const taskId of event.taskIds ?? (event.taskId === undefined ? [] : [event.taskId])) this.told.add(taskId);
   }

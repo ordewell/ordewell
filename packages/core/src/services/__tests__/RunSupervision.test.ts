@@ -14,7 +14,7 @@ const task = (id: string, order: number, over: Partial<Task> = {}): Task =>
 
 const SUPERVISOR_RETRY: ExecutionRecord = { command: 'retry_task', actor: 'supervisor', level: 'act', outcome: 'done', task: { id: 't1', ref: '#1', title: 'Task t1' }, at: '2026-10-13T00:00:00Z' };
 
-function harness(user: Partial<GlobalRunSettings> = {}, options: SupervisorOptions = {}, extra: Pick<RunSupervisionHost, 'landedPaths'> = {}) {
+function harness(user: Partial<GlobalRunSettings> = {}, options: SupervisorOptions = {}, extra: Pick<RunSupervisionHost, 'landedPaths' | 'workStopped'> = {}) {
   const tasks = [task('t1', 1)];
   const plan: { runSettings?: RunSettings; pendingTurns?: PendingPlanTurn[] } = {};
   const settings: GlobalRunSettings = { ...RUN_SETTINGS_DEFAULTS, ...user };
@@ -1170,5 +1170,19 @@ describe('a run idle behind a failure no wake was delivered about (ADR-0057 R4)'
     expect(supervision.pausedUntil).toBeDefined();
     expect(plan.runSettings!.supervisorLevel).toBe('act');
     expect(host.deliver).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a node whose tasks spent its budget (ADR-0056 M5)', () => {
+  it('still hears what a running child asks, and nothing its last turn will say itself', async () => {
+    vi.useFakeTimers();
+    const { supervision, plan, host } = harness({ supervisorLevel: 'act' }, undefined, { workStopped: () => true });
+    plan.runSettings = { supervisorLevel: 'act' } as RunSettings;
+    supervision.observe({ kind: 'task_failed', taskId: 'a', detail: 'it ran out' });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(host.deliver).not.toHaveBeenCalled();
+    supervision.observe({ kind: 'waiting_input', taskId: 'a', detail: 'Which schema?' });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(host.deliver.mock.calls.map(([said]) => said)).toEqual([expect.stringContaining('Which schema?')]);
   });
 });

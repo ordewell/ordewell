@@ -149,6 +149,20 @@ describe('StartLedger owed starts', () => {
     expect(ledger.claimed('a')).toBeNull();
   });
 
+  it('a raise releases what only the budget held, which goes on in its session unless it was changed since', () => {
+    const { ledger } = ledgerOf();
+    for (const id of ['a', 'b']) {
+      ledger.hold(id, 'out of budget', 'out-of-budget');
+      ledger.oweReopen(id, REOPEN);
+    }
+    ledger.hold('c', 'cancelled', 'chosen');
+    ledger.startAfresh('b');
+    ledger.budgetRaised();
+    expect(['a', 'b', 'c'].filter((id) => ledger.holds.has(id))).toEqual(['c']);
+    expect(ledger.claimed('a')).toEqual(REOPEN);
+    expect(ledger.claimed('b')).toBeNull();
+  });
+
   it('a child a Continue could not reopen is kept, and held as chosen', () => {
     const { ledger } = ledgerOf();
     ledger.keepBack('c', 'did not reopen');
