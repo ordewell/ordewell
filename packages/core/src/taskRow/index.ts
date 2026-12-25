@@ -1,4 +1,4 @@
-export { isTaskRunning, taskStatusKind, taskStatusLabel, STALLED_LABEL, awaitingLabel, approvalLabel, receiptLabel, attachingLabel, runningLongLabel, resumeLabel, resumeTime, blockedByLabel, redoneByLabel, holdLabel, repairWaitLabel, skippedLabel, NOT_STARTED, WAITS_FOR_APPROVAL_LABEL } from './status';
+export { isTaskRunning, taskStatusKind, taskStatusLabel, QUIET_LABEL, quietFor, awaitingLabel, approvalLabel, receiptLabel, attachingLabel, runningLongLabel, resumeLabel, resumeTime, blockedByLabel, redoneByLabel, holdLabel, repairWaitLabel, skippedLabel, NOT_STARTED, WAITS_FOR_APPROVAL_LABEL } from './status';
 export type { RoomWait, TaskStatusKind } from './status';
 export { countsAsDone, planProgressCount, withRunStatus } from './progress';
 export { needsYou, onPerson, waitWords } from './needsYou';
@@ -18,5 +18,7 @@ export { assignedRunnerOf, assignmentIssue, assignmentIssueText } from '../servi
 export type { AssignmentScope, AssignmentIssue } from '../services/AssignmentScope';
 export { loopCheckState, loopCheckLabel, loopBodyRound, loopBodyLabel } from './loop';
 export type { LoopCheckState, LoopCheckFacts } from './loop';
-export { delegatedRowView, subtreeView, STOPPING_LABEL } from './delegated';
+export { delegatedRowView, progressText, subtreeView, STOPPING_LABEL } from './delegated';
 export type { SubtreeItemView, SubtreeView, TaskRowDelegated } from './delegated';
+export { asksBelow, byStanding, filterPlanList, groupOf, isPlanListFilter, planList, planListFilters, planStanding, plansUnder, waitsForLabel, withRunFacts, PLAN_FILTER_EMPTY, PLAN_FILTER_LABELS, PLAN_GROUPS } from './planList';
+export type { AsksBelow, PlanGroupId, PlanList, PlanListFilter, PlanListGroup, PlanListInput, PlanListRow, PlanStanding, RunFacts } from './planList';

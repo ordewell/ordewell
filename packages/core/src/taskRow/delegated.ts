@@ -14,6 +14,10 @@ export interface TaskRowDelegated {
   tokens: string | null;
   /** "2 of 4 done, 1 running". */
   counts: string | null;
+  /** "2 of 4", as its plan's own header counts it. */
+  progress: string | null;
+  /** How many of its tasks failed. */
+  failed: number;
   /** That a Stop is still winding the subtree down. */
   stopping: string | null;
 }
@@ -24,6 +28,13 @@ function countsText({ completed, running, waiting, pending, failed, skipped }: C
   const total = completed + running + waiting + pending + failed + skipped;
   const said = [[running, 'running'], [waiting, 'waiting'], [failed, 'failed'], [skipped, 'skipped']] as const;
   return [`${completed} of ${total} done`, ...said.filter(([n]) => n > 0).map(([n, word]) => `${n} ${word}`)].join(', ');
+}
+
+/** "12 of 30": how far a plan is, a skipped task as behind it as a passed one. */
+export function progressText(tasks: ChildTaskCounts | undefined): string | null {
+  if (!tasks) return null;
+  const total = Object.values(tasks).reduce((sum: number, n: number) => sum + n, 0);
+  return total > 0 ? `${tasks.completed + tasks.skipped} of ${total}` : null;
 }
 
 /** A child that has ended is read from the report it left, which counts what ran. */
@@ -40,6 +51,8 @@ export function delegatedRowView(task: { type: string; goal?: string; delegation
     goal: task.goal?.trim() || null,
     tokens: delegation?.tokens ? `${formatTokenCount(delegation.tokens.left)} of ${formatTokenCount(delegation.tokens.budget)} tokens left` : null,
     counts: counts ? countsText(counts) : null,
+    progress: progressText(counts),
+    failed: counts?.failed ?? 0,
     stopping: delegation?.stopping ? STOPPING_LABEL : null,
   };
 }

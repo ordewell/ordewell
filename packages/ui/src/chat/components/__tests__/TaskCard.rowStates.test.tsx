@@ -43,11 +43,11 @@ describe('a task card, pinned before its rules move to core', () => {
     expect(badge()?.className).toBe(`task-status-badge ${cls}`);
   });
 
-  it('reads Stalled while running with no recent output', () => {
+  it('reads Quiet while running with no recent output', () => {
     render(<TaskCard task={makeTask({ status: 'in_progress' })} models={[]} isExecuting run={{ idleSince: '2026-01-01T00:00:00Z' }} />);
-    expect(badge()?.textContent).toBe('Stalled');
+    expect(badge()?.textContent).toBe('Quiet');
     expect(badge()?.className).toBe('task-status-badge status-stalled');
-    expect(document.querySelector('.task-check')?.getAttribute('title')).toBe('Stalled: no output recently');
+    expect(document.querySelector('.task-check')?.getAttribute('title')).toBe('Quiet: no output recently');
   });
 
   it('says a running task\'s report was received until the run takes it back, never Done (ADR-0018, L1)', () => {
