@@ -189,6 +189,17 @@ than cached or replayed.
     whose id it restates. Planners give every plan the same ids (`task-1`), so
     where no task it shares an id with keeps its title or its prompt, the plan
     is a new one and its tasks get new numbers. A task that ran stays beside them.
+  - *Nothing written is lost under a task that is over.* A rewrite leaves a
+    finished, skipped or running task as it stands. So where the plan edits the
+    old one and a task written with such an id differs from it in both title and
+    prompt, it is a new task too. One that differs only in case, articles,
+    plurals or punctuation is the old task, which does not run again;
+    one word more or other keeps both. The reply names each pair, either way,
+    since telling them apart is a guess. A loop's body goes the way of its
+    check, and a subtask that of its parent.
+  - *A task kept as it stands holds no link to one that left.* Its dependencies
+    and its loop's body lose what the rewrite left out, as at a removal, since
+    the planner wrote neither.
   - *Nor is an id given twice.* What a task did, handed over and was approved
     for is kept by its id, so a new task written with a used one lands under
     another (`task-1--2`), and takes over nothing of the old task. So does one
