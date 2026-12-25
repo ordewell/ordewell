@@ -26,7 +26,7 @@ describe('the welcome repositories and branches', () => {
   it('says it is checking while the launch read is on its way, and claims no repository yet', () => {
     const out = text(welcome());
 
-    expect(out).toContain('Repositories and branches');
+    expect(out).toMatch(/^Repositories(\s|$)/m);
     expect(out).toContain('Checking repositories…');
     expect(out).not.toContain('No Git repository');
   });
@@ -40,7 +40,7 @@ describe('the welcome repositories and branches', () => {
   it('names the repository, its branch and the commit, and that code tasks get isolated worktrees', () => {
     const out = text(welcome({ isolationPreview: preview('ready', [on('.', 'main')]) }));
 
-    expect(out).toContain('Repositories and branches');
+    expect(out).toMatch(/^Repositories(\s|$)/m);
     expect(out).toContain('This workspace · on main (a1b2c3d)');
     expect(out).toContain('Code tasks run in isolated git worktrees from the branches below.');
   });

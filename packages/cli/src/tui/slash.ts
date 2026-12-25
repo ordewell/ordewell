@@ -1,5 +1,4 @@
 import { ALL_PROVIDERS, PROVIDER_PRIORITY, SSH_OSES, findRunnerCommand, isPlannerBackend, taskRowActions, walkPlan, type RunnerCommand, type TaskType } from '@ordewell/core';
-import { runnerIdList } from '../runnerNames';
 
 export interface ParsedCommand {
   name: string;
@@ -56,54 +55,54 @@ export const listedNow = (command: SlashCommand, context: ListingContext): boole
 export const SLASH_COMMANDS: SlashCommand[] = [
   // Planning. There is deliberately no `/plan`: typing the goal *is* the way to
   // start planning, and an alias for it only shadowed `/planner` on completion.
-  { name: 'run', usage: '/run', description: 'Run the plan: a drafted one starts, and a running one takes in the tasks that wait for approval', category: 'planning' },
-  { name: 'decisions', usage: '/decisions [all]', description: "Read the planner's decision record: what it decided, your constraints, what it rejected and what is open (all: closed entries too)", category: 'planning' },
-  { name: 'stop', usage: '/stop', description: 'Stop the planner or the running execution, whichever is active; in a subplanner, asks whether to stop its plan or the whole run', category: 'planning' },
-  { name: 'resume-run', usage: '/resume-run', description: 'After a restart: land the work it owed, continue the tasks it cut off in their saved sessions, start the rest, and list what is left for you', category: 'planning' },
-  { name: 'resend', usage: '/resend cancel', description: "Keep what waits on the planner's usage limit from being sent at the reset: it goes with your next message", category: 'planning', listedWhen: 'resend-pending' },
-  { name: 'merge', usage: '/merge [review|discard|cleanup]', description: "Land an isolated run's branch: merge it into yours (asks first), or review it, discard it or clean it up", category: 'planning' },
+  { name: 'run', usage: '/run', description: 'Run the plan; approve waiting tasks', category: 'planning' },
+  { name: 'decisions', usage: '/decisions [all]', description: 'Decision record (all: closed too)', category: 'planning' },
+  { name: 'stop', usage: '/stop', description: 'Stop the planner or the run', category: 'planning' },
+  { name: 'resume-run', usage: '/resume-run', description: 'Finish a run that a restart cut off', category: 'planning' },
+  { name: 'resend', usage: '/resend cancel', description: "Send what waits on the planner's usage limit with your next message, not at the reset", category: 'planning', listedWhen: 'resend-pending' },
+  { name: 'merge', usage: '/merge [review|discard|cleanup]', description: "Merge the run's branch into yours", category: 'planning' },
 
   // Tasks
-  { name: 'add-task', usage: '/add-task <title>', description: 'Add a task to the current plan', category: 'tasks' },
-  { name: 'complete', usage: '/complete <id>', description: 'Mark a task complete (asks first)', category: 'tasks' },
-  { name: 'revert', usage: '/revert <id>', description: 'Take a task\'s landed work back off the integration branch (asks first)', category: 'tasks' },
-  { name: 'uncomplete', usage: '/uncomplete <id>', description: 'Mark a completed task not done (asks first)', category: 'tasks' },
+  { name: 'add-task', usage: '/add-task <title>', description: 'Add a task', category: 'tasks' },
+  { name: 'complete', usage: '/complete <id>', description: 'Mark a task complete', category: 'tasks' },
+  { name: 'revert', usage: '/revert <id>', description: 'Take a task\'s landed work back out', category: 'tasks' },
+  { name: 'uncomplete', usage: '/uncomplete <id>', description: 'Mark a task not done', category: 'tasks' },
   { name: 'skip', usage: '/skip <id>', description: 'Skip a task', category: 'tasks' },
   { name: 'retry', usage: '/retry <id>', description: 'Re-run a failed task', category: 'tasks' },
   { name: 'cancel', usage: '/cancel <id>', description: 'Kill a running task', category: 'tasks' },
-  { name: 'force-start', usage: '/force-start <id>', description: 'Approve a task and start it now, or once its dependencies finish', category: 'tasks' },
-  { name: 'continue', usage: '/continue <id> <message>', description: 'Continue a finished task in its saved runner session, with your message', category: 'tasks' },
-  { name: 'open', usage: '/open <id>', description: "Open a started task's chat: its view, and the keys that answer its checkpoint or tool request", category: 'tasks' },
-  { name: 'checkpoint', usage: '/checkpoint <id> approve|reject [reason]', description: 'Answer the checkpoint a task waits at: approve lets it go on, reject tells it why not', category: 'tasks' },
-  { name: 'inbox', usage: '/inbox', description: 'List everything waiting on you, and answer it or open its task', category: 'tasks' },
+  { name: 'force-start', usage: '/force-start <id>', description: 'Approve and start a task when ready', category: 'tasks' },
+  { name: 'continue', usage: '/continue <id> <message>', description: 'Continue a finished task', category: 'tasks' },
+  { name: 'open', usage: '/open <id>', description: "Open a started task's chat", category: 'tasks' },
+  { name: 'checkpoint', usage: '/checkpoint <id> approve|reject [reason]', description: "Answer a task's checkpoint", category: 'tasks' },
+  { name: 'inbox', usage: '/inbox', description: 'Answer everything waiting on you', category: 'tasks' },
 
   // Models & providers
-  { name: 'planner', usage: '/planner [<provider>]', description: 'Pick the planner: harness, model and effort in one go', category: 'models' },
-  { name: 'key-set', usage: '/key-set [<provider> [<key>]]', description: 'Set an API key for a provider, or for web search (brave, searxng)', category: 'models' },
-  { name: 'allowlist', usage: '/allowlist [set <runner> <ids> | clear <runner>]', description: 'Limit which models the planner may assign to a runner\'s tasks', category: 'models' },
-  { name: 'runners', usage: '/runners [<id> on|off]', description: `Enable or disable runners (${runnerIdList()}) in this session`, category: 'models' },
-  { name: 'accounts', usage: '/accounts', description: 'More sign-ins for one coding agent: add, sign in, rename or remove an account', category: 'models' },
-  { name: 'login', usage: '/login [<runner>]', description: 'Sign the active coding agent in, or the one named, in this terminal', category: 'models' },
-  { name: 'settings', usage: '/settings', description: 'Run settings: autonomy, supervisor, merging, autorun, parallel tasks and subplanners', category: 'models' },
-  { name: 'refresh', usage: '/refresh', description: 'Re-check runners and ask them for their models again', category: 'models' },
+  { name: 'planner', usage: '/planner [<provider>]', description: 'Pick the planner, model and effort', category: 'models' },
+  { name: 'key-set', usage: '/key-set [<provider> [<key>]]', description: 'Set API keys; search: brave, searxng', category: 'models' },
+  { name: 'allowlist', usage: '/allowlist [set <runner> <ids> | clear <runner>]', description: "Limit the planner's models per runner", category: 'models' },
+  { name: 'runners', usage: '/runners [<id> on|off]', description: 'Turn runners on or off', category: 'models' },
+  { name: 'accounts', usage: '/accounts', description: 'Extra agent sign-ins', category: 'models' },
+  { name: 'login', usage: '/login [<runner>]', description: 'Sign in the planner, or a named agent', category: 'models' },
+  { name: 'settings', usage: '/settings', description: 'Run settings and subplanners', category: 'models' },
+  { name: 'refresh', usage: '/refresh', description: 'Detect runners and models again', category: 'models' },
 
   // Sessions
-  { name: 'sessions', usage: '/sessions', description: 'Pick a saved session to load', category: 'session' },
-  { name: 'plans', usage: '/plans', description: 'List the plan of every subplanner, how each is doing and what it waits for, and open one', category: 'session', listedWhen: 'delegated-tasks' },
-  { name: 'fork', usage: '/fork', description: 'Continue in a copy of this conversation and its tasks; the original stays as it is', category: 'session' },
-  { name: 'compact', usage: '/compact [retry]', description: 'Condense what the planner is sent into a summary; the full conversation, the last two exchanges and all tasks are kept. retry: retry compaction of a planner paused on its context', category: 'session' },
-  { name: 'rewind', usage: '/rewind [<message>]', description: 'Fork the conversation from just before one of your messages, after a confirmation (the original is kept)', category: 'session' },
+  { name: 'sessions', usage: '/sessions', description: 'Open a saved session', category: 'session' },
+  { name: 'plans', usage: '/plans', description: "List every subplanner's plan and open one", category: 'session', listedWhen: 'delegated-tasks' },
+  { name: 'fork', usage: '/fork', description: 'Continue in a copy of this session', category: 'session' },
+  { name: 'compact', usage: '/compact [retry]', description: 'Summarize older exchanges for the planner; your conversation and tasks stay. retry: when it paused', category: 'session' },
+  { name: 'rewind', usage: '/rewind [<message>]', description: 'Fork from before one of your messages', category: 'session' },
   { name: 'new', usage: '/new', description: 'Start a new session', category: 'session' },
   { name: 'delete', usage: '/delete [id] [--discard-unmerged]', description: 'Delete a saved session', category: 'session' },
 
   // System
   { name: 'help', usage: '/help', description: 'Show available commands', category: 'system' },
-  { name: 'mouse', usage: '/mouse [on|off]', description: "Wheel scrolling and drag-select, per-pane in the body and full-width in the composer (on), or the terminal's own selection (off)", category: 'system' },
-  { name: 'remote', usage: '/remote [macos|linux|windows]', description: 'Control this session from another machine over SSH; while others are connected, list and disconnect them', category: 'system' },
-  { name: 'update', usage: '/update', description: 'Update Ordewell as it was installed, then exit; restart it (not during a run)', category: 'system' },
-  { name: 'feedback', usage: '/feedback', description: 'Tell us how it went: opens the feedback discussion on GitHub in your browser', category: 'system' },
-  { name: 'star', usage: '/star', description: "Star on GitHub: opens Ordewell's repository in your browser", category: 'system' },
-  { name: 'quit', usage: '/quit', description: 'Exit the TUI', category: 'system' },
+  { name: 'mouse', usage: '/mouse [on|off]', description: "on: wheel and drag-select, per pane in the body, full width in the composer; off: the terminal's own", category: 'system' },
+  { name: 'remote', usage: '/remote [macos|linux|windows]', description: 'Control this session over SSH', category: 'system' },
+  { name: 'update', usage: '/update', description: 'Update Ordewell and exit; restart it (not during a run)', category: 'system' },
+  { name: 'feedback', usage: '/feedback', description: 'Open the GitHub feedback discussion', category: 'system' },
+  { name: 'star', usage: '/star', description: 'Open Ordewell on GitHub', category: 'system' },
+  { name: 'quit', usage: '/quit', description: 'Exit', category: 'system' },
 ];
 
 /**
@@ -133,9 +132,9 @@ export interface CommandAlias {
 export const COMMAND_ALIASES: CommandAlias[] = [
   // Editors call reopening a saved session "resume"; here it must open the same
   // saved-session picker as /sessions, not restart a task or a runner.
-  { name: 'resume', target: 'sessions', description: 'Alias for /sessions: open a saved session, not restart a task' },
+  { name: 'resume', target: 'sessions', description: 'Alias for /sessions: a saved session' },
   // Other coding agents change their model with /model; here that changes the planner (one task's model is the plan pane's `o`).
-  { name: 'model', target: 'planner', description: 'Alias for /planner: pick the planner (harness, model and effort in one go)' },
+  { name: 'model', target: 'planner', description: 'Alias for /planner: planner model' },
   // The command that lands a run's work was /handoff until it took the verb the other surfaces use ("Merge all").
   { name: 'handoff', target: 'merge', description: 'Deprecated: use /merge', deprecated: true, hidden: true },
   // The key command was /key until it took the one word the other surfaces use; `/key set <provider>` still runs.
