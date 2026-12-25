@@ -74,8 +74,9 @@ their own repositories. The parts most worth your attention:
   none of the credentials in Ordewell's environment, and limits on processes,
   memory and time. A child plan's workspace is a task's worktree, so its sealed
   runs also read, and never write, your checkout's git directories and
-  installed packages, and nothing else of it: not its source, its `.env` files
-  or the saved sessions in `.ordewell/`. A way for one to change the workspace, read your home
+  installed packages, and nothing else of it: not its source files, its `.env`
+  files or the saved sessions in `.ordewell/`. A git directory holds every
+  branch, and what other tasks committed or staged. A way for one to change the workspace, read your home
   directory or another repository, reach the network or a local service, see
   a credential, or outlive its limits is in scope, as is a way to run a
   command sealed that a `!` allowlist exclusion names or that you denied. So

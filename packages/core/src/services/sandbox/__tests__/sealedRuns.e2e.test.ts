@@ -914,6 +914,17 @@ describe('sealed runs', async () => {
         expect(listed.output).not.toContain('.env');
       });
 
+      it("leaves no link that passes through the install to a file that is not there yet", async () => {
+        const { shell, worktree } = review(1);
+        const link = join(worktree, 'later');
+        symlinkSync(join(checkout, 'node_modules', 'adder', '..', '..', '.env.local'), link);
+        symlinkSync(join(checkout, 'node_modules', 'gone'), join(worktree, 'gone'));
+        await shell.run('true && for once in 1; do true; done');
+        expect(readdirSync(worktree)).not.toContain('later');
+        expect(readdirSync(worktree)).not.toContain('gone');
+        expect(lstatSync(join(worktree, 'node_modules', 'adder')).isSymbolicLink()).toBe(true);
+      });
+
       it("reads history in a subplanner's own sealed command too", async () => {
         const planner = new HostFileSystem(codeRoots[1], withNode, { stateRoot: checkout, repos: () => ['.'] });
         const result = await planner.bash('for n in 1 2; do git log --format=%s -1 HEAD; done');

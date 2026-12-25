@@ -468,7 +468,7 @@ export abstract class BaseFileSystem implements IFileSystem {
     }
 
     // Read at each run: an install may have been made, or a folder replaced by a link, since the last.
-    const beyond = this.delegatedFrom && delegatedReads(workspace, this.delegatedFrom);
+    const beyond = this.delegatedFrom && await delegatedReads(workspace, this.delegatedFrom);
     let shell: ShellLaunch;
     try {
       // The entries and the worktree roots are held still by the profile; the
@@ -496,7 +496,7 @@ export abstract class BaseFileSystem implements IFileSystem {
       // git; the walk below then covers every subdirectory.
       const planted = await removePlantedGit(writable, worktrees ?? [writable], before?.keep);
       // The links bootstrap made into the install stay, or the next run would have no packages; none has reason to lead into a git directory.
-      const sweep = await removeOutwardLinks(writable, [writable, workspace, ...(beyond?.installs ?? [])], before ?? { keep: new Set(), entries: [], worktrees: worktrees ?? [writable] });
+      const sweep = await removeOutwardLinks(writable, [writable, workspace], before ?? { keep: new Set(), entries: [], worktrees: worktrees ?? [writable] }, beyond?.installs);
       removedLinks = sweep.removedLinks;
       removedGit = [...(planted ? ['.git'] : []), ...sweep.removedGit];
       stuckGit = sweep.stuckGit;

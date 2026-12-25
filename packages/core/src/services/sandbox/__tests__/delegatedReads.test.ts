@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,42 +12,84 @@ describe('the reads of a child plan beyond its worktree', () => {
   let codeRoot: string;
   const dir = (...parts: string[]) => { mkdirSync(join(...parts), { recursive: true }); return join(...parts); };
   const link = (target: string, at: string) => symlinkSync(target, at, process.platform === 'win32' ? 'junction' : 'dir');
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'ignore' });
+  const init = (...parts: string[]) => git(dir(...parts), 'init', '-q');
   const reads = (repos: string[] = ['.']) => delegatedReads(codeRoot, { stateRoot: checkout, repos: () => repos });
 
   beforeEach(() => {
     base = realpathSync.native(mkdtempSync(join(tmpdir(), 'ordewell-delegated-reads-')));
     checkout = dir(base, 'checkout');
     codeRoot = dir(checkout, '.ordewell', 'worktrees', 'run', '1-part');
-    dir(checkout, '.git');
+    init(checkout);
   });
 
   afterEach(() => rmSync(base, { recursive: true, force: true }));
 
-  it("names the repository's git directory and its installs, a workspace package's included", () => {
+  it("names the repository's git directory and its installs, a workspace package's included", async () => {
     writeFileSync(join(checkout, 'package.json'), '{"workspaces":["packages/*"]}');
     for (const at of ['node_modules', 'packages/a/node_modules', '.venv', 'vendor']) dir(checkout, at);
     writeFileSync(join(checkout, '.env'), 'TOKEN=x\n');
-    expect(reads()).toEqual({
+    expect(await reads()).toEqual({
       git: [join(checkout, '.git')],
-      installs: [join(checkout, 'node_modules'), join(checkout, 'packages', 'a', 'node_modules'), join(checkout, '.venv'), join(checkout, 'vendor')],
+      installs: [join(checkout, 'node_modules'), join(checkout, '.venv'), join(checkout, 'vendor'), join(checkout, 'packages', 'a', 'node_modules')],
     });
   });
 
-  it("names each repository of a group, and the install at the group's root", () => {
-    for (const at of ['node_modules', 'api/.git', 'api/node_modules', 'web/.git', 'other/.git']) dir(checkout, at);
-    expect(reads(['api', 'web'])).toEqual({
-      git: [join(checkout, 'api', '.git'), join(checkout, 'web', '.git')],
-      installs: [join(checkout, 'node_modules'), join(checkout, 'api', 'node_modules')],
+  describe('in a repository group', () => {
+    beforeEach(() => {
+      rmSync(join(checkout, '.git'), { recursive: true });
+      for (const repo of ['api', 'web', 'vendor']) init(checkout, repo);
+      for (const at of ['node_modules', 'api/node_modules', 'web/node_modules']) dir(checkout, at);
+      dir(codeRoot, 'api');
+      dir(codeRoot, 'web');
+    });
+
+    it("names each repository's own, and the install at the group's root", async () => {
+      expect(await reads(['api', 'web'])).toEqual({
+        git: [join(checkout, 'api', '.git'), join(checkout, 'web', '.git')],
+        installs: [join(checkout, 'node_modules'), join(checkout, 'api', 'node_modules'), join(checkout, 'web', 'node_modules')],
+      });
+    });
+
+    it('names nothing of a repository the delegated task was given no worktree of, one called vendor included', async () => {
+      link(dir(base, 'snapshot'), join(codeRoot, 'vendor'));
+      expect(await reads(['api', 'vendor'])).toEqual({
+        git: [join(checkout, 'api', '.git')],
+        installs: [join(checkout, 'node_modules'), join(checkout, 'api', 'node_modules')],
+      });
     });
   });
 
-  it('leaves out a folder the repository tracks, which the worktree has of its own', () => {
-    dir(checkout, 'vendor');
-    dir(codeRoot, 'vendor');
-    expect(reads().installs).toEqual([]);
+  it('leaves out a folder that is a repository of its own', async () => {
+    init(checkout, 'vendor');
+    init(checkout, '.venv');
+    expect((await reads()).installs).toEqual([]);
   });
 
-  it('follows no link, whether the folder is one or a folder above it is', () => {
+  it('leaves out a folder the checkout tracks, whatever the worktree still holds of it', async () => {
+    // No vendor in the code root: a task of the child removed it there.
+    writeFileSync(join(checkout, 'package.json'), '{"workspaces":["src"]}');
+    for (const at of ['vendor/lib', 'src/node_modules/app', 'node_modules/dep']) writeFileSync(join(dir(checkout, at), 'index.js'), '');
+    git(checkout, 'add', '-f', 'vendor', 'src');
+    expect((await reads()).installs).toEqual([join(checkout, 'node_modules')]);
+  });
+
+  it('names no install where git cannot say what the checkout tracks', async () => {
+    dir(checkout, 'node_modules');
+    writeFileSync(join(checkout, '.git', 'index'), 'not an index');
+    expect((await reads()).installs).toEqual([]);
+  });
+
+  it("stops at a number of installs a sandbox starts promptly with, the repository's own first", async () => {
+    writeFileSync(join(checkout, 'package.json'), '{"workspaces":["packages/*"]}');
+    for (let i = 0; i < 200; i += 1) dir(checkout, 'packages', `p${i}`, 'node_modules');
+    dir(checkout, 'node_modules');
+    const { installs } = await reads();
+    expect(installs).toHaveLength(128);
+    expect(installs[0]).toBe(join(checkout, 'node_modules'));
+  });
+
+  it('follows no link, whether the folder is one or a folder above it is', async () => {
     const outside = dir(base, 'outside');
     for (const at of ['node_modules', '.git', 'pkg/node_modules']) dir(outside, at);
     writeFileSync(join(checkout, 'package.json'), '{"workspaces":["linked"]}');
@@ -54,23 +97,23 @@ describe('the reads of a child plan beyond its worktree', () => {
     link(outside, join(checkout, 'vendor'));
     link(join(outside, 'pkg'), join(checkout, 'linked'));
     link(outside, join(checkout, 'repo'));
-    expect(reads(['repo'])).toEqual({ git: [], installs: [] });
+    expect(await reads(['repo'])).toEqual({ git: [], installs: [] });
   });
 
-  it("names nothing under .ordewell, nor outside the checkout, whatever a manifest's globs say", () => {
+  it("names nothing under .ordewell, nor outside the checkout, whatever a manifest's globs say", async () => {
     dir(checkout, '.ordewell', 'sessions', 'node_modules');
     dir(base, 'sibling', 'node_modules');
     writeFileSync(join(checkout, 'package.json'), '{"workspaces":[".ordewell/sessions",".ORDEWELL/sessions","../sibling","packages/../../sibling"]}');
-    expect(reads(['.', '.ordewell/worktrees/run/1-part', '../sibling'])).toEqual({ git: [join(checkout, '.git')], installs: [] });
+    expect(await reads(['.', '.ordewell/worktrees/run/1-part', '../sibling'])).toEqual({ git: [join(checkout, '.git')], installs: [] });
   });
 
-  it("takes no word of a .git file for where the git directory is", () => {
+  it("takes no word of a .git file for where the git directory is", async () => {
     rmSync(join(checkout, '.git'), { recursive: true });
     writeFileSync(join(checkout, '.git'), `gitdir: ${dir(base, 'elsewhere')}\n`);
-    expect(reads().git).toEqual([]);
+    expect((await reads()).git).toEqual([]);
   });
 
-  it('names nothing once the checkout is gone', () => {
-    expect(delegatedReads(codeRoot, { stateRoot: join(base, 'gone'), repos: () => ['.'] })).toEqual({ git: [], installs: [] });
+  it('names nothing once the checkout is gone', async () => {
+    expect(await delegatedReads(codeRoot, { stateRoot: join(base, 'gone'), repos: () => ['.'] })).toEqual({ git: [], installs: [] });
   });
 });

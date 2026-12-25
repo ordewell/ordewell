@@ -84,14 +84,23 @@ below, and on Linux but for what `/etc/hosts` lists), so no path is asked about.
   workspace is its delegated task's worktree, whose git directory and installed
   packages stay in the user's checkout, so without them its reviews could read
   no history and run no test. They get, read-only and never under the overlay,
-  each repository's `.git` and the install folders a worktree holds links into
-  (`node_modules`, a workspace package's too, `.venv` and an untracked
-  `vendor`), as a flat plan's do through its workspace. Ordewell names them
-  from the tree's state root down. A link anywhere on the way, one that is the
+  the `.git` of each repository the delegated task has a worktree of, and that
+  repository's install folders (`node_modules`, a workspace package's too,
+  `.venv` and `vendor`), as a flat plan's do through its workspace; in a repo
+  group, also the `node_modules` at the group's root. Ordewell names them from
+  the tree's state root down. A link anywhere on the way, one that is the
   folder itself included, leaves it out, and so does a `.git` that is a file,
-  since a repository can commit the first and a task can write the second. The
+  since a repository can commit the first and a task can write the second. A
+  name does not make an install: a folder the checkout's own index tracks
+  anything under is left out, whatever a task did to it in its worktree, and
+  so is one that is a repository, since either holds somebody's work. Where git
+  cannot say, there is no install. At most 128 install folders are named, a
+  repository's own before its packages', since Seatbelt compiles the profile
+  for every command in a time that grows with the square of their number. The
   rest of the checkout stays closed: its source, a linked `.env`, and all of
-  `.ordewell/`, which holds saved sessions and other tasks' worktrees. A git
+  `.ordewell/`, which holds saved sessions and the files of other tasks'
+  worktrees. What those tasks committed or staged is in the git directory, and
+  so is readable, as every branch is. A git
   directory's `config` is read with the rest, since git reads nothing without
   it, so a token a user wrote into a remote's URL there is as readable as it
   is to a flat plan, in a run with no network. What that `config` names (a
@@ -527,6 +536,10 @@ shell.
 - **The whole checkout readable to a child plan.** Rejected: its `.ordewell/`
   holds every saved session, and a deny laid over it would have to be right
   about each file Ordewell ever keeps there.
+- **Every folder with an install's name that the worktree does not hold as a
+  folder of its own.** Built first, and rejected in review: in a repo group it
+  opened a whole repository called `vendor`, its `.env` included, and a task
+  that deleted a tracked `vendor/` opened the user's live copy of it.
 - **The targets of the worktree's own links.** Rejected: a repository can commit
   a link, and a task can make one, to anywhere on the disk.
 - **Bubblewrap's `--info-fd`, to tell the watcher its child's pid.** Rejected: it

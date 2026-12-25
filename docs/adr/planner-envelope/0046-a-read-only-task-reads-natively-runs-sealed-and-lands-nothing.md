@@ -141,9 +141,9 @@ The plan flag stays `readOnly`, and means a task that lands nothing.
   result; a `.git` it could not remove stops the task's shell too, and every
   later command of the task is refused.
 - **No link out of the worktree.** A sealed run may leave no link leading out
-  of its worktree and the workspace, but in a child plan for one into the
-  install folders its sealed runs may read (ADR-0036 S1): those are the links
-  its packages are reached by. The runner's native reads run as the
+  of its worktree and the workspace, but in a child plan for one to what is
+  there in the install folders its sealed runs may read (ADR-0036 S1): those
+  are the links its packages are reached by, and a dangling one goes. The runner's native reads run as the
   user, outside the sealed profile, and would follow it. On macOS the profile
   is `linkless` for the writable directory (`sealedShellProfile`, only on
   darwin), and Seatbelt denies creating a symlink there, or moving one in, by
