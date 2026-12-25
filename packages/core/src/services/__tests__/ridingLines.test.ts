@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { RunSettings } from '../../models/Execution';
-import { createTask, type PendingPlanTurn } from '../../models/Task';
+import { createTask, type PendingPlanTurn, type RunSettings } from '../../models/Task';
 import { RunSupervision, type RunSupervisionHost } from '../RunSupervision';
 import { RUN_SETTINGS_DEFAULTS } from '../SettingsService';
 
