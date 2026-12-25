@@ -1,6 +1,6 @@
 import type { ConnectedMachine, LastGoal } from '@ordewell/core';
 import type { AccountLimitSnapshot, AccountsResponse, AddAccountRequest } from '@ordewell/core';
-import type { AiProvider, ChildPlanEntry, ChildPlanView, ApprovalDecision, ApprovalRequestMessage, DaemonErrorCode, ExecutionSummary, IsolationPreview, PlannerTurnReplay, PlannerUsage, ResearchLogEntry, RunView, SerializedConversationMessage, SerializedPendingTurn, SessionMessage, SettingsResponse, SessionPlannerChoice, GlobalRunSettings, StreamStamp, TaskAction, TaskRevertPreview, TaskLogEvent, TaskStatus } from '@ordewell/core';
+import type { AiProvider, TreeOverview, TreePlanRow, ChildPlanEntry, ChildPlanView, ApprovalDecision, ApprovalRequestMessage, DaemonErrorCode, ExecutionSummary, IsolationPreview, PlannerTurnReplay, PlannerUsage, ResearchLogEntry, RunView, SerializedConversationMessage, SerializedPendingTurn, SessionMessage, SettingsResponse, SessionPlannerChoice, GlobalRunSettings, StreamStamp, TaskAction, TaskRevertPreview, TaskLogEvent, TaskStatus } from '@ordewell/core';
 import type { Key } from '../keys';
 import type { ComposerFile } from '../attachFiles';
 import type {
@@ -164,6 +164,10 @@ export type Effect =
   | { type: 'readChild'; rootId: string; childId: string }
   /** `open`: the delegated task whose child should open once the tree is known. */
   | { type: 'listChildren'; rootId: string; open?: ChildToOpen }
+  /** A page of every plan below the root, read for the list on screen. */
+  | { type: 'readTree'; rootId: string; from: number }
+  /** How the viewed plan is doing, read again as the tree moves; a daemon that cannot say changes nothing. */
+  | { type: 'readPlanRow'; rootId: string; childId: string; node: string }
   | { type: 'messageChild'; rootId: string; childId: string; text: string }
   | { type: 'messageChildTask'; rootId: string; childId: string; taskId: string; text: string }
   /** `question` is the whole of what the task waits on, as the daemon compares it. */
@@ -181,7 +185,10 @@ export type Effect =
   | { type: 'exit' };
 
 /** A delegated task, named by the plan that holds it: a task's id means nothing outside its plan. */
-export type ChildToOpen = { parent: string; taskId: string };
+export type ChildToOpen = { parent: string; taskId: string } | PlanToOpen;
+
+/** A plan below the root by its own id, however deep, and the task of it to land on. */
+export type PlanToOpen = { plan: string; taskId?: string };
 
 export type ChatRestored = { type: 'chatRestored'; history: SerializedConversationMessage[]; researchLog?: ResearchLogEntry[]; plannerUsage?: PlannerUsage; pendingTurns?: SerializedPendingTurn[]; sessionId?: string };
 
@@ -364,6 +371,9 @@ export type Action =
   | { type: 'childrenListed'; sessionId: string; children: ChildPlanEntry[]; open?: ChildToOpen }
   /** A child plan as the daemon holds it, on opening and on every read after. */
   | { type: 'childOpened'; sessionId: string; view: ChildPlanView }
+  | { type: 'treeRead'; sessionId: string; view: TreeOverview }
+  | { type: 'treeFailed'; sessionId: string; message: string }
+  | { type: 'planRow'; sessionId: string; row: TreePlanRow }
   /** The subplanner has the message: `queued`, it reads it when its turn ends. */
   | { type: 'childMessaged'; sessionId: string; status: 'woken' | 'queued' }
   /** A child route refused; `text` is what was being sent, to give back. */

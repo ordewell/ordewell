@@ -5,11 +5,8 @@ import { handleRun } from '../run';
 type Event = Parameters<Parameters<ApiClient['streamExecution']>[1]>[0];
 
 describe('ordewell run when a task asks a checkpoint', () => {
-  it('names the task, its question, and the command that answers it', async () => {
-    const script: Event[] = [
-      { type: 'checkpoint', taskId: 't1', taskTitle: 'Migrate the schema', summary: 'Drop the users table?\nIt holds 40k rows.' },
-      { type: 'execution_complete', summary: { total: 1, completed: 1, failed: 0, blocked: 0, skipped: 0 } },
-    ];
+  const said = async (...asked: Event[]): Promise<string> => {
+    const script: Event[] = [...asked, { type: 'execution_complete', summary: { total: 1, completed: 1, failed: 0, blocked: 0, skipped: 0 } }];
     const api = {
       getSession: vi.fn().mockResolvedValue({ meta: {}, plan: { pendingTasks: [] } }),
       streamExecution: vi.fn((_id: string, onEvent: (e: Event) => void, onReady?: (error?: Error) => void) => new Promise<void>((resolve) => {
@@ -29,8 +26,23 @@ describe('ordewell run when a task asks a checkpoint', () => {
       log.mockRestore();
     }
 
+    return written.join('');
+  };
+
+  it('names the task, its question, and the command that answers it', async () => {
     // A daemon that cannot say the level or the plan: the task's id stands in for its reference.
-    expect(written.join('')).toContain('· Checkpoint: t1 Migrate the schema: Drop the users table?: `ordewell checkpoint t1 approve|reject [reason]` answers it.\n');
+    expect(await said({ type: 'checkpoint', taskId: 't1', taskTitle: 'Migrate the schema', summary: 'Drop the users table?\nIt holds 40k rows.' })).toContain('· Checkpoint: t1 Migrate the schema: Drop the users table?: `ordewell checkpoint t1 approve|reject [reason]` answers it.\n');
+  });
+
+  it('says once a question a subplanner left to the person, by its place in the tree', async () => {
+    const wait = { type: 'status_update', tasks: [], escalations: [{
+      id: 'below:c2:t1:0:x', kind: 'checkpoint', task: { id: 't1', ref: '1/2:#3', title: 'Pick a table' }, plan: { sessionId: 'c2', node: '1/2', titles: ['Parser', 'Nested'] },
+      reason: 'Checkpoint: Old or new? Its subplanner read this and left it unanswered.', options: [],
+    }] } as Event;
+    const out = await said(wait, wait);
+
+    expect(out.match(/Pick a table/g)).toHaveLength(1);
+    expect(out).toContain('· 1/2:#3 Pick a table: Checkpoint: Old or new? Its subplanner read this and left it unanswered: `ordewell checkpoint 1/2:#3 approve|reject [reason]` answers it.\n');
   });
 });
 

@@ -198,7 +198,10 @@ export class ChatRouter {
         await port.children?.refresh();
         return;
       case 'openChild':
-        await port.children?.open(msg.childId);
+        await (msg.taskId === undefined ? port.children?.open(msg.childId) : port.children?.open(msg.childId, msg.taskId));
+        return;
+      case 'readTree':
+        await this.handler.readTree(msg);
         return;
       case 'closeChild':
         port.children?.close();

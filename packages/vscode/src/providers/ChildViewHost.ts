@@ -1,4 +1,4 @@
-import { CHILD_PLAN_ENDED, CHILD_PLAN_NOT_OPEN, type ChildDirectory, type ChildPlanEntry, type ChildPlanHandle } from '@ordewell/core';
+import { CHILD_PLAN_ENDED, CHILD_PLAN_NOT_OPEN, type ChildDirectory, type ChildPlanEntry, type ChildPlanHandle, type TreeOverview } from '@ordewell/core';
 import { ChildView, messageOf, type ChildPlanPort } from '@ordewell/ui/host';
 import type { ChildCheckpointAnswer, HostToWebview } from '@ordewell/ui/protocol';
 
@@ -19,7 +19,7 @@ export class ChildViewHost implements Omit<ChildPlanPort, 'openTaskLog'> {
   private root: string | undefined;
   private refreshSequence = 0;
 
-  constructor(private readonly directory: () => Pick<ChildDirectory, 'list' | 'find' | 'onChange'>, private readonly post: (message: HostToWebview) => void, private readonly rootId: () => string = () => 'root') {}
+  constructor(private readonly directory: () => Pick<ChildDirectory, 'list' | 'find' | 'onChange' | 'overview'>, private readonly post: (message: HostToWebview) => void, private readonly rootId: () => string = () => 'root') {}
 
   async refresh(): Promise<void> {
     const sequence = ++this.refreshSequence;
@@ -91,6 +91,12 @@ export class ChildViewHost implements Omit<ChildPlanPort, 'openTaskLog'> {
   }
 
   plans(): Promise<readonly ChildPlanEntry[]> { return this.directory().list(); }
+
+  async tree(query: { under?: string; from: number }): Promise<TreeOverview> {
+    const view = await this.directory().overview(query);
+    if ('refused' in view) throw new Error(view.refused);
+    return view;
+  }
 
   /** The plan that holds the task need not be the one open: a whole plan is stopped as a task of the one above. */
   async stop(childId: string, taskId: string): Promise<string> {

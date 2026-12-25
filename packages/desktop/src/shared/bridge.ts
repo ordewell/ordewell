@@ -226,12 +226,15 @@ export interface NotificationRequest {
   sessionId?: string;
   /** The task tab to open when the notification is clicked; absent opens the plan. */
   taskId?: string;
+  /** The child plan that holds the task, where it is not the session's own. */
+  childId?: string;
 }
 
 /** What a clicked notification asks the renderer to open. */
 export interface NotificationClick {
   sessionId?: string;
   taskId?: string;
+  childId?: string;
 }
 
 /**

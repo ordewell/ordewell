@@ -38,6 +38,7 @@ import type {
   ChildPlanResponse,
   ChildTaskControlResponse,
   ChildTreeFrame,
+  PlanTreeResponse,
   ContainerChange,
   ContainerChangeResponse,
   ContainerStatus,
@@ -1009,6 +1010,11 @@ export class ApiClient {
 
   getChild(rootId: string, childId: string): Promise<ChildPlanResponse> {
     return this.call('children.get', 'Could not read the child plan', { params: { id: rootId, childId } });
+  }
+
+  /** Every plan below the root, a page at a time from entry `from`; `under` looks into one of them. */
+  getPlanTree(rootId: string, { under, from }: { under?: string; from?: number } = {}): Promise<PlanTreeResponse> {
+    return this.call('children.tree', 'Could not read the plans of this session', { params: { id: rootId }, query: { ...(under ? { under } : {}), ...(from ? { from: String(from) } : {}) } });
   }
 
   getChildTaskLogAttempts(rootId: string, childId: string, taskId: string): Promise<TaskLogAttemptsResponse> {

@@ -517,10 +517,17 @@ subplanner, takes a message while the task runs and says why when it takes none.
 plan**, asks first and says how many plans stop with it. **Back** goes up one
 level, and the name of any plan above goes straight to it.
 
+A run with subplanners has a **Subplanners** line over its tasks, with how many
+there are. Unfold it for every plan in the tree, at any depth: its place, title,
+progress, spending and what it waits for, those that wait, failed or run first.
+Inside a subplanner the same line reads **Plans below**. A click or `Enter`
+opens a plan.
+
 ### Sessions
 
 The first activity on the left. **Needs you** is at its head, across every
-live session in this workspace, with each item's first answer one click away.
+live session in this workspace, with each item's first answer one click away. A
+question a subplanner left for you says which plan it comes from and opens there.
 Below it are this workspace's sessions, newest first, each with its goal and
 status, and a mark when another host holds it. **+** starts a new session.
 

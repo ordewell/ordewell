@@ -1,6 +1,8 @@
 import { ambiguousPath, childPath, isWithin, ROOT_NODE, parentPath, type NodePath } from '../models/TreeEvent';
 import { endNews, planCounts, planNews, refFromRoot, taskRows, TREE_LIMITS, treeWords, type TreeOverview, type TreeOverviewRefused, type TreePlanRow } from '../models/TreeOverview';
 import { flattenTasks, type LegacyPlanState, type Task } from '../models/Task';
+import { createHash } from 'crypto';
+import type { Escalation } from './escalations';
 import type { TaskLogLocation } from '../utils/taskLogStore';
 import type { TreeLedger, TreeNode } from './TreeLedger';
 import { CHILD_PLAN_ENDED } from './childPlanText';
@@ -39,6 +41,9 @@ export interface SeatedChild {
   question(taskId: string): string | undefined;
   /** Its tasks waiting at a checkpoint now, each one {@link ChildPlanHandle.control} can answer. */
   checkpoints(): string[];
+  /** Those its own planner read and left (ADR-0053). */
+  leftToPerson(): string[];
+  node(): NodePath;
   /** `by`: a person, unless a planner over it asks, which only stops. */
   control(taskId: string, control: ChildTaskControl, by?: 'person' | 'above'): Promise<ChildControlOutcome>;
 }
@@ -66,6 +71,14 @@ interface StandingPlan {
 
 /** The plans one plan's tasks lead to, by session. */
 type LedPlans = ReadonlyMap<string, Pick<StandingPlan, 'task' | 'tasks'>>;
+
+/** What starts the id of an escalation below the root, whose task is no task of the root's. */
+export const BELOW_WAIT = 'below:';
+
+/** One wait of one task: a later question, or the same one asked again, is another. */
+function waitId(sessionId: string, task: Readonly<Task>, question: string): string {
+  return `${BELOW_WAIT}${sessionId}:${task.id}:${task.waitsEnded ?? 0}:${createHash('sha256').update(question).digest('hex').slice(0, 12)}`;
+}
 
 /** How many plans hang below each, by session. */
 function plansBelow(plans: readonly StandingPlan[]): Map<string, number> {
@@ -134,7 +147,7 @@ export class ChildDirectory {
     this.telling = true;
     setImmediate(() => {
       this.telling = false;
-      const now = JSON.stringify([...this.seats.values()].map((child) => [child.sessionId, child.working(), child.refusal(), child.checkpoints()]));
+      const now = JSON.stringify([...this.seats.values()].map((child) => [child.sessionId, child.working(), child.refusal(), child.checkpoints(), child.leftToPerson()]));
       if (now === this.told) return;
       this.told = now;
       for (const listener of [...this.listeners]) listener();
@@ -145,6 +158,65 @@ export class ChildDirectory {
   onChange(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => { this.listeners.delete(listener); };
+  }
+
+  /**
+   * The questions below the root that only a person will answer now, for the
+   * root's one list (ADR-0053): each its subplanner read and left. One a
+   * subplanner took to the plan above in its own words waits there instead.
+   */
+  waitsOnPerson(): Escalation[] {
+    return [...this.seats.values()].flatMap((seat) => {
+      if (seat.refusal()?.code === 'view_only') return [];
+      const node = seat.node();
+      return this.leftIn(seat).flatMap((taskId): Escalation[] => {
+        const task = flattenTasks([...seat.tasks()]).find((one) => one.id === taskId);
+        const question = seat.question(taskId);
+        if (!task || question === undefined) return [];
+        const ref = refFromRoot(node, seat.tasks(), taskId);
+        const delegated = task.type === 'delegated';
+        return [{
+          id: waitId(seat.sessionId, task, question),
+          kind: 'checkpoint',
+          task: { id: taskId, ref, title: task.title },
+          plan: { sessionId: seat.sessionId, node: nodeText(node), titles: this.titlesTo(node) },
+          reason: `${delegated ? `The child plan of ${ref} asks` : 'Checkpoint'}: ${question} Its subplanner read this and left it unanswered.`,
+          // What a subplanner asked wants words, where a runner's yes takes none.
+          options: [{ id: 'approve', label: 'Approve', ...(delegated ? { note: 'optional' as const } : {}) }, { id: 'reject', label: 'Reject', note: 'required' }],
+        }];
+      });
+    });
+  }
+
+  /**
+   * A person's answer to one of {@link waitsOnPerson}, on the plan that holds
+   * it and under what its subplanner may do. Taken while the task still waits
+   * at that very question, on the list or not: a planner may have taken it up
+   * since the person read it, and they may still come first.
+   */
+  async answerWait(id: string, answer: string, reason?: string): Promise<{ ok: boolean; message: string }> {
+    if (answer !== 'approve' && answer !== 'reject') return { ok: false, message: `"${answer}" is not an answer to this: use "approve" or "reject". Nothing was changed.` };
+    for (const seat of this.seats.values()) {
+      for (const taskId of seat.checkpoints()) {
+        const task = flattenTasks([...seat.tasks()]).find((one) => one.id === taskId);
+        const question = seat.question(taskId);
+        if (!task || question === undefined || waitId(seat.sessionId, task, question) !== id) continue;
+        const { ok, message } = await seat.control(taskId, { kind: 'checkpoint', answer, question, ...(reason ? { reason } : {}) });
+        return { ok, message };
+      }
+    }
+    return { ok: false, message: 'That question is not waiting any more. Nothing was changed.' };
+  }
+
+  private leftIn(seat: SeatedChild): string[] {
+    const over = parentPath(seat.node());
+    const above = over === ROOT_NODE ? this.host.root() : [...this.seats.values()].find((one) => one.node() === over);
+    return above?.question(seat.taskId) === undefined ? seat.leftToPerson() : [];
+  }
+
+  private titlesTo(node: NodePath): string[] {
+    const seats = [...this.seats.values()];
+    return seats.filter((seat) => isWithin(node, seat.node())).sort((a, b) => a.node().length - b.node().length).map(({ title }) => title);
   }
 
   async list(): Promise<ChildPlanEntry[]> {
@@ -376,6 +448,7 @@ export class ChildDirectory {
       const over = refusal?.code === 'view_only';
       const refused = refusal && !over ? refusal.message : undefined;
       const checkpoints = over ? [] : seat?.checkpoints() ?? [];
+      const left = seat && !over ? this.leftIn(seat) : [];
       return {
         sessionId: node.sessionId,
         node: node.path,
@@ -386,6 +459,7 @@ export class ChildDirectory {
         state: !seat || over ? 'ended' : seat.working() ? 'working' : 'parked',
         ...(refused ? { refused } : {}),
         ...(checkpoints.length > 0 ? { checkpoints } : {}),
+        ...(left.length > 0 ? { leftToPerson: left } : {}),
       };
     });
   }

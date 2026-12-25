@@ -85,6 +85,8 @@ export interface NodeHost {
   delegationLimit(): number;
   notice(level: SessionNotice['level'], message: string): void;
   childrenStopped(): Promise<unknown>;
+  /** What a plan below leaves to a person may have moved, and the root's list holds it (ADR-0053). */
+  waitsBelowMoved(): void;
   stopSubtree(): Promise<void>;
   /** A raise took: what its room lets start is the run's to start (ADR-0056 M5). */
   raised(): void;
@@ -467,7 +469,8 @@ export class RootPosition extends NodePosition {
   get children(): ChildDirectory {
     const host = this.host;
     const rootSessionId = () => host.sessionId();
-    this.directory ??= new ChildDirectory({
+    if (this.directory) return this.directory;
+    this.directory = new ChildDirectory({
       rootSessionId,
       // A read opens no tree of its own: that would fix the root's limit before its run does.
       // The log answers for a tree whose every child was let go, so no task names one.
@@ -477,6 +480,7 @@ export class RootPosition extends NodePosition {
       saved: (sessionId) => loadChildSession({ baseDir: host.workspace(), rootSessionId: rootSessionId(), sessionId }),
       logLocation: (sessionId) => ({ baseDir: host.workspace(), sessionId, rootSessionId: rootSessionId() }),
     });
+    this.directory.onChange(() => host.waitsBelowMoved());
     return this.directory;
   }
 

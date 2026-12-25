@@ -1,10 +1,12 @@
-import { EMPTY_HOLD, aheadOfDraft, holdPrompt, parseCount, resumeLabel, unsendAll, unsendLatest, type ChildPlanEntry, type ChildPlanView, type DaemonErrorCode, type RunTask } from '@ordewell/core';
+import { EMPTY_HOLD, aheadOfDraft, holdPrompt, parseCount, resumeLabel, taskRowView, unsendAll, unsendLatest, type ChildPlanEntry, type ChildPlanView, type DaemonErrorCode, type RunTask } from '@ordewell/core';
 import { sanitize, truncate } from '../ansi';
 import type { Key } from '../keys';
 import { commit } from '../editor';
-import { initialState, livePlansBelow, plannerInFlight, questionAbove, refFor, rootFrame, selectedPlanRow, taskUnderWay, viewOnly, type ConfirmOption, type StopBelow, type TaskView, type TuiState } from '../state';
+import { andBelow, findTask, initialState, livePlansBelow, plannerInFlight, questionAbove, refFor, rootFrame, selectedPlanRow, taskUnderWay, viewOnly, type ConfirmOption, type StopBelow, type TaskView, type TuiState } from '../state';
 import { say } from '../transcript';
-import { scrollChat, scrollDelta, settlePanes } from './pointer';
+import { cursorOn, scrollChat, scrollDelta, settlePanes } from './pointer';
+import { openInbox, waitsOnPerson } from './inbox';
+import { openPlans, plansMoved } from './plans';
 import { answerCheckpoint, openTaskView } from './taskView';
 import { answerWords, reportError, stale, step, type Action, type Effect, type Step } from './shared';
 
@@ -19,7 +21,7 @@ const SHARED_FIELDS = [
   'maxParallel', 'configuredProviders', 'customEndpoint', 'allowlist', 'autonomous', 'runSettings', 'runSettingsKnown', 'settingsRead',
   'runSettingsRead', 'plannerKnown', 'runnersKnown', 'providersKnown', 'isolationPreview', 'isolationPreviewRead', 'lastGoal', 'lastGoalHeld',
   'versionCheckNotice', 'knownUpdate', 'mouseCapture', 'selection', 'workspace', 'overlay', 'overlaysBehind', 'pendingApprovals', 'toast', 'rows', 'cols',
-  'exiting', 'remoteHost', 'reachedAs', 'quitAsks', 'keepRunOnExit', 'spinnerFrame', 'now', 'childTree',
+  'exiting', 'remoteHost', 'reachedAs', 'quitAsks', 'delegationOffered', 'keepRunOnExit', 'spinnerFrame', 'now', 'childTree',
 ] as const satisfies ReadonlyArray<keyof TuiState>;
 
 type SharedState = Pick<TuiState, (typeof SHARED_FIELDS)[number]>;
@@ -32,7 +34,10 @@ const NO_ROUTE = 'That has no route to a plan below the root: go back with Esc a
 const RAISE_ABOVE = 'A raise is the plan above this one to give: answer without it here.';
 const QUESTION_MOVED = 'That question has moved on: reading the plan again.';
 const WORDS_KEPT = 'Your words are kept: Esc takes them to the composer of the plan above.';
+const GONE = 'That plan is no longer in this session.';
 const COMMANDS_HERE = new Set(['help', 'decisions', 'stop', 'quit']);
+/** Lists of the whole session, opened over whichever plan is on screen. */
+const SESSION_LISTS = new Set(['inbox', 'plans']);
 
 /** Whose stream a plan's frame came down: the root, whichever plan is viewed. */
 export const rootId = (state: TuiState): string => rootFrame(state).sessionId ?? '';
@@ -43,11 +48,48 @@ function chosen(children: readonly ChildPlanEntry[], parent: string, taskId: str
   return rows.filter((child) => child.state !== 'ended').at(-1) ?? rows.at(-1) ?? null;
 }
 
-function openChild(state: TuiState, entry: ChildPlanEntry): Step {
+function openChild(state: TuiState, entry: ChildPlanEntry, aim?: NonNullable<TuiState['child']>['aim']): Step {
   return step(
-    { ...initialState(), ...shared(state), sessionId: entry.sessionId, goal: entry.title, focus: 'chat', child: { entry, parent: state, reading: true, lost: false } },
+    { ...initialState(), ...shared(state), sessionId: entry.sessionId, goal: entry.title, focus: 'chat', child: { entry, parent: state, reading: true, lost: false, ...(aim ? { aim } : {}) } },
     [{ type: 'followChild', rootId: rootId(state), childId: entry.sessionId }],
   );
+}
+
+/** The plans from the first level down to `sessionId`, or null where the tree does not lead there. */
+function pathTo(state: TuiState, sessionId: string): ChildPlanEntry[] | null {
+  const path: ChildPlanEntry[] = [];
+  for (let at = sessionId; at !== state.sessionId;) {
+    const entry = state.childTree.find((child) => child.sessionId === at);
+    if (!entry || path.includes(entry)) return null;
+    path.unshift(entry);
+    at = entry.parent;
+  }
+  return path;
+}
+
+/**
+ * Any plan below the root, opened from the root: every level on the way is
+ * opened too, its cursor on the task that leads down, so Esc comes back up
+ * through them. `taskId` is the task of that plan to land on.
+ */
+export function openPlan(root: TuiState, sessionId: string, taskId?: string): Step {
+  const path = pathTo(root, sessionId);
+  if (!path) return step(root, [{ type: 'listChildren', rootId: rootId(root), open: { plan: sessionId, ...(taskId ? { taskId } : {}) } }]);
+  const [first] = path;
+  const from: TuiState = { ...(first?.taskId ? cursorOn(root, first.taskId) : root), taskView: null, focus: 'plan' };
+  return path.reduce<Step>((above, entry, i) => {
+    const next = path[i + 1]?.taskId;
+    const opened = openChild(above.state, entry, next ? { taskId: next } : taskId ? { taskId, open: true } : undefined);
+    return { state: opened.state, effects: [...above.effects, ...opened.effects] };
+  }, step(from));
+}
+
+/** A plan opened from elsewhere, once it is read: on the task it was opened for, with that task's log where it has one. */
+export function aimed(state: TuiState, aim: NonNullable<TuiState['child']>['aim']): Step {
+  if (!aim || !state.sessionId) return step(state);
+  const at = { ...cursorOn(state, aim.taskId), focus: 'plan' as const };
+  const task = findTask(state.tasks, aim.taskId);
+  return aim.open && task && taskRowView(task).chatAvailable ? openTaskView(at, state.sessionId, task.id) : step(at);
 }
 
 /** Enter on a delegated task: the tree names its child, and only a tree that does not is asked. */
@@ -74,13 +116,29 @@ function withTree(state: TuiState, children: ChildPlanEntry[]): TuiState {
   return { ...state, childTree: children, child: { ...state.child, entry, parent: withTree(state.child.parent, children) } };
 }
 
-export function childTreeArrived(state: TuiState, sessionId: string, children: ChildPlanEntry[]): TuiState {
+function childTreeArrived(state: TuiState, sessionId: string, children: ChildPlanEntry[]): TuiState {
   return rootId(state) === sessionId ? withTree(state, children) : state;
 }
+
+const same = (a: ChildPlanEntry, b: ChildPlanEntry): boolean => a.state === b.state && a.refused === b.refused && a.node === b.node && String(a.leftToPerson) === String(b.leftToPerson) && String(a.checkpoints) === String(b.checkpoints);
+
+/** The tree as it is now: what is on screen of it is read again where it moved. */
+export function treeMoved(state: TuiState, sessionId: string, children: ChildPlanEntry[]): Step {
+  const next = childTreeArrived(state, sessionId, children);
+  if (next === state) return step(state);
+  const moved = state.child?.row && next.child && !same(state.child.entry, next.child.entry);
+  return step(next, [...plansMoved(next, sessionId), ...(moved ? rowRead(next) : [])]);
+}
+
+const rowRead = (state: TuiState): Effect[] => (state.child ? [{ type: 'readPlanRow', rootId: rootId(state), childId: state.child.entry.sessionId, node: state.child.entry.node }] : []);
 
 export function childrenListed(state: TuiState, action: Extract<Action, { type: 'childrenListed' }>): Step {
   const known = childTreeArrived(state, action.sessionId, action.children);
   const { open } = action;
+  if (open && 'plan' in open) {
+    if (known.child) return step(known);
+    return pathTo(known, open.plan) ? openPlan(known, open.plan, open.taskId) : step(reportError(known, GONE));
+  }
   if (!open || known.sessionId !== open.parent) return step(known);
   const child = chosen(action.children, open.parent, open.taskId);
   return child ? openChild(known, child) : openTaskView(known, open.parent, open.taskId);
@@ -118,14 +176,18 @@ export function belongsAbove(state: TuiState, action: Action): boolean {
 }
 
 /** Runs a step on the plan above the viewed one. If that plan leaves the screen, so does this one. */
-export function onParent(state: TuiState, act: (parent: TuiState) => Step): Step {
+export function onParent(state: TuiState, act: (parent: TuiState) => Step, byKey = false): Step {
   if (!state.child || !state.sessionId) return step(state);
   const { parent } = state.child;
   const out = act({ ...parent, ...shared(state) });
-  if (out.state.sessionId !== parent.sessionId) {
+  // A task's log the person opened up there is to be seen, not left under this plan.
+  const opened = byKey && out.state.taskView !== null && out.state.taskView !== parent.taskView;
+  if (out.state.sessionId !== parent.sessionId || opened) {
     // Another session is another conversation; a plan going from under the person leaves their words theirs.
-    const left = rootId(out.state) === rootId(state) ? carried(out.state, ownWords(state)) : out.state;
-    return { state: left, effects: [...out.effects, { type: 'closeChild', childId: state.sessionId }] };
+    const words = rootId(out.state) === rootId(state) ? ownWords(state) : '';
+    const left = words ? { ...carried(out.state, words), movedUnasked: true } : out.state;
+    // Closed first: the plan opened instead can be this same one again.
+    return { state: left, effects: [{ type: 'closeChild', childId: state.sessionId }, ...out.effects] };
   }
   return { state: { ...state, ...shared(out.state), child: { ...state.child, parent: out.state } }, effects: out.effects };
 }
@@ -297,8 +359,6 @@ const named = (title: string, cols = ASKED_TITLE_COLS): string => `"${truncate(s
 
 const planNamed = ({ node, title }: ChildPlanEntry): string => `plan ${node.replace(/^root\//, '')} ${named(title)}`;
 
-const andBelow = (plans: number): string => (plans === 0 ? '' : ` and the ${plans === 1 ? 'plan' : `${plans} plans`} below it`);
-
 const KEEP: ConfirmOption = { label: 'Keep it running', confirms: false };
 
 /**
@@ -407,7 +467,15 @@ export function showWaiting(state: TuiState): TuiState {
 export function confirmMoved(state: TuiState, key: Key): Step | null {
   if (!state.movedUnasked || state.overlay || state.focus !== 'chat' || key.name !== 'enter') return null;
   const settled = { ...state, movedUnasked: false };
-  return state.editor.text.trim() ? step(say(settled, 'system', 'You are back on the plan above. Enter again sends your words here.')) : null;
+  return state.editor.text.trim() ? step(say(settled, 'system', 'These words were written to another plan. Enter again sends them to this one.')) : null;
+}
+
+/** The list opens on the root, whose it is; what it says instead of opening is said here. */
+function sessionList(state: TuiState, name: string): Step {
+  const root = rootFrame(state);
+  if (name === 'inbox' && !waitsOnPerson(root)) return openInbox(state);
+  const open = (at: TuiState): Step => (at.child ? onParent(at, open) : name === 'inbox' ? openInbox(at) : openPlans(at));
+  return open(state);
 }
 
 /** Whether a built-in command means anything on a plan below the root. */
@@ -415,6 +483,7 @@ export function commandInChild(state: TuiState, name: string): Step | null {
   if (!state.child || !state.sessionId) return null;
   // Not `stopPlanning`: a subplanner's turn is not this surface's to cancel, and the run's stop reaches it.
   if (name === 'stop') return askStopRun(state);
+  if (SESSION_LISTS.has(name)) return sessionList(state, name);
   return COMMANDS_HERE.has(name) ? null : step(reportError(state, `/${name} acts on a whole session: Esc goes back to the root to run it.`));
 }
 

@@ -1,4 +1,4 @@
-import type { Attachment, ChildPlanEntry, CommandOutcome, ExecutionCommand, RunnerCommand, RunnerId, SurfacePlan, Task, TaskLogEvent } from '@ordewell/core';
+import type { Attachment, ChildPlanEntry, CommandOutcome, ExecutionCommand, RunnerCommand, RunnerId, SurfacePlan, Task, TaskLogEvent, TreeOverview } from '@ordewell/core';
 // The browser-safe entry: the desktop renderer runs this too.
 import { CHILD_PLAN_ENDED, CHILD_PLAN_NOT_OPEN, checkpointCommand, checkpointNotWaiting, loopRemovalRefusal, newTaskFields, planEditChain, walkPlan } from '@ordewell/core/plan-utils';
 import type { ChildCheckpointAnswer, HostToWebview, SettingsChange, TaskEdit, WebviewToHost } from '../shared/protocol';
@@ -75,7 +75,8 @@ export interface WebviewSession {
  */
 export interface ChildPlanPort {
   refresh(): Promise<void>;
-  open(childId: string): Promise<void>;
+  /** `taskId` is the task of it to land on. */
+  open(childId: string, taskId?: string): Promise<void>;
   close(): void;
   /**
    * What a person says to the child on screen, and their answer on its own
@@ -87,6 +88,8 @@ export interface ChildPlanPort {
   answer(answer: ChildCheckpointAnswer): Promise<void>;
   /** Every plan below the root as the tree has them now: what a stop would take along. */
   plans(): Promise<readonly ChildPlanEntry[]>;
+  /** One page of the plans below the root, or below the one at `under`. A refusal is thrown. */
+  tree(query: { under?: string; from: number }): Promise<TreeOverview>;
   /** Stops one task of the child plan `childId`, which holds it, and answers in the seam's words. A refusal is thrown. */
   stop(childId: string, taskId: string): Promise<string>;
   /** Draws the child again as it is now, if it is still the one on screen. */
@@ -396,6 +399,16 @@ export class WebviewHandler {
     }
     this.port.post({ type: 'checkpointResult', answerId: answer.answerId, ...(error !== undefined ? { error } : {}) });
     await this.showChild(children, answer.childId, error === undefined);
+  }
+
+  async readTree({ requestId, under, from }: Message<'readTree'>): Promise<void> {
+    const { children } = this.port;
+    if (!children) return;
+    try {
+      this.port.post({ type: 'treePage', requestId, view: await children.tree({ ...(under === undefined ? {} : { under }), from }) });
+    } catch (error) {
+      this.port.post({ type: 'treePage', requestId, error: messageOf(error) });
+    }
   }
 
   /** One task of a child plan: at once, as the root's own is, but asked first where it is a plan's delegated task. */

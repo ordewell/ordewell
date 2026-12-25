@@ -1,5 +1,5 @@
 import type {
-  AccountLimitsFrame, ChildPlanEntry, ChildPlanView, ChildTreeFrame, RunSnapshotFrame, SessionMessage, SessionNotice, StreamStamp, SurfaceTask,
+  AccountLimitsFrame, ChildPlanEntry, ChildPlanView, ChildTreeFrame, RunSnapshotFrame, SessionMessage, SessionNotice, StreamStamp, SurfaceTask, TreeOverview,
 } from '@ordewell/core';
 import {
   beforeOpenTurn, CHILD_PLAN_ENDED, CHILD_PLAN_NOT_OPEN, DaemonRefusal, DaemonStream, ReconnectBackoff, titledTaskRefOf,
@@ -13,6 +13,7 @@ import { messageOf, type StreamEvent } from './daemonTransport';
 import type { ChildPlanPort } from './WebviewHandler';
 
 const NO_LOG = 'This screen does not show the log of a subplanner\'s task. Open the session on your computer to read it.';
+const NO_TREE = 'This daemon is older than this window and cannot list its subplanners.';
 const NO_STOP = 'This daemon is older than this window and cannot stop a subplanner\'s task.';
 const NO_SOCKET = 'This window cannot follow a child plan live: what shows is as it was when opened.';
 
@@ -53,6 +54,11 @@ function withoutPosition(read: ChildRead): ChildPlanView {
 /** What a surface says for a refusal: an ended child's own words offer a Continue a fresh retry may have taken away. */
 export function asSaid(error: unknown): unknown {
   return error instanceof DaemonRefusal && error.code === 'child_view_only' ? new Error(CHILD_PLAN_ENDED) : error;
+}
+
+/** A route an older daemon lacks is answered with no code of its own; one it has names what it did not find. */
+function lacksRoute(error: unknown): boolean {
+  return error instanceof DaemonRefusal && error.status === 404 && !error.code;
 }
 
 /** One child's socket, held while what it follows is read over REST (ADR-0017), as the root's is. */
@@ -198,10 +204,10 @@ export class DaemonChildHost implements ChildPlanPort {
     if (sequence === this.refreshes && root === this.ports.rootId()) this.ports.post({ type: 'children', children, rootId: root });
   }
 
-  async open(childId: string): Promise<void> {
+  async open(childId: string, taskId?: string): Promise<void> {
     const generation = ++this.generation;
     this.closeSelection();
-    this.ports.post({ type: 'childOpening', childId });
+    this.ports.post({ type: 'childOpening', childId, ...(taskId === undefined ? {} : { taskId }) });
     const selection = new Selection(childId, this, this.ports);
     this.selected = selection;
     if (!this.ports.subscribeChild) this.ports.post({ type: 'childNotice', childId, message: NO_SOCKET });
@@ -294,12 +300,20 @@ export class DaemonChildHost implements ChildPlanPort {
     return (await this.ports.call('children.list', { id: this.ports.rootId() })).children;
   }
 
+  async tree({ under, from }: { under?: string; from: number }): Promise<TreeOverview> {
+    try {
+      return await this.ports.call('children.tree', { id: this.ports.rootId(), from: String(from), ...(under === undefined ? {} : { under }) });
+    } catch (error) {
+      if (lacksRoute(error)) throw new Error(NO_TREE);
+      throw error;
+    }
+  }
+
   async stop(childId: string, taskId: string): Promise<string> {
     try {
       return (await this.ports.call('children.taskStop', { id: this.ports.rootId(), childId, taskId }, {})).message;
     } catch (error) {
-      // A route the daemon lacks is answered with no code of its own; one it has names what it did not find.
-      if (error instanceof DaemonRefusal && error.status === 404 && !error.code) throw new Error(NO_STOP);
+      if (lacksRoute(error)) throw new Error(NO_STOP);
       throw asSaid(error);
     }
   }

@@ -44,7 +44,7 @@ import type { EventStore } from './eventStore';
 import { jsonlEventStore, treeEventLogFile } from '../utils/treeEventLog';
 import { ensureStateDirIgnored } from '../utils/fsHelpers';
 import { PendingApprovals, type PendingApproval } from './PendingApprovals';
-import { RunnerApprovals } from './RunnerApprovals';
+import { ACT_DECISION_MS, RunnerApprovals } from './RunnerApprovals';
 import { approvalScopes, isRunnerApproval, toApprovalDecision, type ApprovalAnswer, type ApprovalRequest } from '../interfaces/IApproval';
 import { HttpWebFetcher, type WebTransport } from './HttpWebFetcher';
 import type { ResolveAll } from './egressGuard';
@@ -1317,13 +1317,15 @@ export class Session {
     if (!this.plan) return [];
     const { scheduled, resumable, advancesOnItsOwn } = this.orchestrator.activity;
     const carried = this.orchestrator.carriedTasks();
-    return escalations({
+    const answers = this.supervision.standing();
+    const own = escalations({
       tasks: this.store.planTasks,
       waits: this.orchestrator.planStartWaits(),
       approvals: this.approvals.outstanding(),
       attempt: (task) => this.orchestrator.attemptReads.latestAttempt(task),
       live: (taskId) => this.orchestrator.attemptReads.liveAttempt(taskId) !== undefined,
       checkpoint: (taskId) => this.orchestrator.attemptReads.liveAttempt(taskId)?.facts.checkpoint,
+      plannerAnswers: (taskId) => answers.running && answers.level === 'act' && this.questionWithPlanner(taskId),
       turnFailure: (taskId) => this.orchestrator.attemptReads.liveAttempt(taskId)?.turnFailure,
       waitsForApproval: (taskId) => this.record.waitsForApproval(taskId),
       startQueued: (taskId) => this.orchestrator.startQueuedFor(taskId),
@@ -1347,6 +1349,7 @@ export class Session {
         ...this.plannerWaits(),
       },
     });
+    return this.position.answersToParent ? own : [...own, ...this.children.waitsOnPerson()];
   }
 
   /**
@@ -1505,6 +1508,7 @@ export class Session {
       switchMode: (taskId) => this.switchRefusedMode(taskId),
       moveOpsChange: (taskId) => this.moveOpsChange(taskId),
       stopBelow: (written, by) => this.children.stopTask(written, this.funds.path, by),
+      answerBelow: (id, answer, reason) => this.children.answerWait(id, answer, reason),
     };
   }
 
@@ -2015,6 +2019,7 @@ export class Session {
       delegationLimit: () => this.userRunSettings().delegationTokens,
       notice: (level, message) => this.notice(level, message),
       childrenStopped: () => this.childPlans.stopEvery(),
+      waitsBelowMoved: () => this.events.waitsMayHaveChanged(this.plan),
       stopSubtree: () => this.stopSubtree(),
       // A raise only moves numbers: what its room lets start is this run's to start (ADR-0056 M5).
       raised: () => {
@@ -2030,6 +2035,7 @@ export class Session {
         };
       },
       seat: {
+        node: () => this.funds.path,
         sessionId: () => this.sessionId,
         goal: () => this.goal,
         plan: () => this.plan,
@@ -2051,6 +2057,7 @@ export class Session {
         actor: () => this.turnActor(),
         awaitsCheckpoint: (taskId) => this.awaitsCheckpoint(taskId),
         checkpointQuestion: (taskId) => this.orchestrator.attemptReads.liveAttempt(taskId)?.facts.checkpoint,
+        questionWithPlanner: (taskId) => this.questionWithPlanner(taskId),
         holdQuestions: (held) => this.orchestrator.holdQuestions(held),
         owesChildren: (text) => this.orchestrator.owesChildren(text),
         refusedStart: () => this.orchestrator.refusedStart,
@@ -3640,6 +3647,22 @@ export class Session {
   /** What this plan's planner has seen of a task's question; see {@link AttemptsDeps.questionRead}. */
   questionRead(taskId: string): number | 'unread' | undefined {
     return this.supervision.questionGathered(taskId) || this.turns.questionUnread(taskId) ? 'unread' : this.turns.questionTakenAt(taskId);
+  }
+
+  /**
+   * This plan's planner answers the task's question, or will. Read off the
+   * question and never off how busy the planner is: one a turn read and left
+   * stays a person's through its later turns, and one still unread is the
+   * planner's only if a turn will read it before its deadline.
+   */
+  private questionWithPlanner(taskId: string): boolean {
+    const stands = this.supervision.questionGathered(taskId) ? 'queued' : this.turns.questionStands(taskId);
+    if (stands === 'reading') return true;
+    if (stands === 'left' || this.turns.heldOnContext) return false;
+    const reset = this.plan?.plannerResend;
+    const opensAt = reset ? (reset.at === undefined ? Infinity : Date.parse(reset.at)) : this.supervision.retryAt;
+    if (opensAt !== undefined) return opensAt <= (this.orchestrator.attemptReads.checkpointDue(taskId) ?? Date.now() + ACT_DECISION_MS);
+    return this.turns.turnRunning || this.isPlannerBusy || this.supervision.mayWake();
   }
 
   /** Something will start without being asked again; see {@link TaskOrchestrator.startsPending}. */

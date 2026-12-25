@@ -419,6 +419,102 @@ body:is(.vscode-light, .vscode-high-contrast-light) .child-plan-view :is(.task-r
   padding: 0 var(--child-plan-gutter) var(--ow-space-1);
 }
 
+/* ---- The plans below (TreePlans.tsx) ----
+   Folded to a count. Open, a plan takes a line where there is room and two in
+   a narrow panel, cut rather than wrapped: the whole is on hover, and in the
+   button's name. */
+.tree-plans {
+  container: tree-plans / inline-size;
+  margin-top: var(--ow-space-2);
+  padding: 0 var(--ow-space-1);
+}
+
+.child-plan-scroll > .tree-plans { padding: 0 var(--child-plan-gutter); }
+
+.tree-plans > ul { list-style: none; }
+
+.tree-plans-head {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: var(--ow-space-2);
+  min-height: var(--ow-hit);
+  /* Its ring stands clear of the words, which stay in line with the rows. */
+  margin-left: calc(-1 * var(--ow-space-1));
+  padding: 0 var(--ow-space-2) 0 var(--ow-space-1);
+  border: 0;
+  border-radius: var(--ow-radius-sm);
+  background: none;
+  color: var(--ow-fg-secondary);
+  font: var(--ow-type-small);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tree-plans-head:hover { color: var(--ow-fg); }
+
+.tree-plans-count {
+  color: var(--ow-fg-secondary);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.tree-plans-head:focus-visible,
+.tree-plan:focus-visible {
+  outline: var(--ow-focus-width) solid var(--ow-focus-ring);
+  outline-offset: calc(-1 * var(--ow-focus-width));
+}
+
+.tree-plans-note {
+  font: var(--ow-type-small);
+  color: var(--ow-fg-secondary);
+}
+
+.tree-plan {
+  appearance: none;
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--ow-space-2);
+  width: 100%;
+  min-height: var(--ow-row);
+  padding: var(--ow-space-1);
+  border: 0;
+  border-radius: var(--ow-radius-sm);
+  background: none;
+  color: var(--ow-fg);
+  font: var(--ow-type-small);
+  text-align: left;
+  cursor: pointer;
+}
+
+.tree-plan:hover { background: var(--ow-bg-hover); }
+
+.tree-plan > span:first-child { display: flex; }
+
+.tree-plan-node {
+  color: var(--ow-fg-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.tree-plan-title,
+.tree-plan-facts {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tree-plan-facts {
+  grid-column: 3;
+  color: var(--ow-fg-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+@container tree-plans (min-width: 560px) {
+  .tree-plan { grid-template-columns: auto 3.5em minmax(0, 2fr) minmax(0, 3fr); }
+  .tree-plan-facts { grid-column: 4; }
+}
+
 /* The composer without its highlight layer: the box grows with its words where the browser can size it, and scrolls past the chat's own cap. */
 .child-plan-message .chat-input-inner textarea {
   field-sizing: content;
@@ -8402,6 +8498,11 @@ body.vscode-high-contrast-light .pending-message {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 600;
+}
+
+.escalation-entry-origin {
+  color: var(--ow-fg-secondary);
+  overflow-wrap: anywhere;
 }
 
 .escalation-entry-reason {

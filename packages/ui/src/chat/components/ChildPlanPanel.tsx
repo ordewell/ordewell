@@ -6,9 +6,11 @@ import { StatusIndicator } from '../../design/status';
 import { patchedBlocks, type PatchedView } from '../../shared/conversationPatch';
 import type { WebviewToHost } from '../../shared/protocol';
 import type { ChildAnswers, ChildComposer, Undelivered, UndeliveredPart, UndeliveredWords } from '../childDrafts';
+import { useTouch } from '../touch';
 import { childNames, type ChildOwner } from '../childAttempts';
 import { ConversationBlocks } from './ChatMessage';
 import ChildPlanTasks, { childTaskRows, findTask, StopPlanButton } from './ChildPlanTasks';
+import TreePlans from './TreePlans';
 import PlanHeader, { goalTitle } from './PlanHeader';
 
 /** The questions this plan draws a form for, as task id and question: a refused answer to any other has no form to return to. */
@@ -34,12 +36,12 @@ function WaitingQuestion({ onOpen, children }: { onOpen: () => void; children: R
 }
 
 /**
- * Where the tree is waiting on a person. A child's questions stay out of the
- * root inbox (ADR-0055 D20), and a depth-2 one has no row in the root's plan at
- * all, so this is how it is found without opening each child in turn.
+ * Where the tree waits on a person: a question its subplanner read and left,
+ * never one it is still on (ADR-0053). `listed` are the plans whose waits
+ * Needs you already lists on the same screen, which are not said twice.
  */
-export function ChildQuestions({ tree, current, onOpen }: { tree: readonly ChildPlanEntry[]; current?: string; onOpen: (childId: string) => void }) {
-  const waiting = tree.filter((entry) => entry.sessionId !== current && entry.checkpoints?.length);
+export function ChildQuestions({ tree, current, listed, onOpen }: { tree: readonly ChildPlanEntry[]; current?: string; listed?: ReadonlySet<string>; onOpen: (childId: string) => void }) {
+  const waiting = tree.filter((entry) => entry.sessionId !== current && !listed?.has(entry.sessionId) && entry.leftToPerson?.length);
   if (waiting.length === 0) return null;
   return <div className="child-questions" role="region" aria-label="Questions in subplanners">
     {waiting.map((entry) => <WaitingQuestion key={entry.sessionId} onOpen={() => onOpen(entry.sessionId)}>A question waits in {entry.title}</WaitingQuestion>)}
@@ -151,6 +153,9 @@ function ChildMessageBox({ composer, title }: { composer: ChildComposer; title: 
   </form>;
 }
 
+/** What to land on in a plan: the button of the child a person came back from, or a task they were sent to. */
+export interface PanelLanding { opens?: string; task?: string }
+
 interface ChildPlanPanelProps {
   view: ChildPlanView;
   tree: readonly ChildPlanEntry[];
@@ -163,8 +168,10 @@ interface ChildPlanPanelProps {
   post: (message: WebviewToHost) => void;
   /** The session's own goal: the name of the plan above a first-level child. */
   rootGoal?: string;
-  /** The child a person came back from: the button that opened it takes the focus. */
-  cameFrom?: string;
+  /** Where the focus goes once the plan is drawn; its heading, where nothing here says or it is not on screen. */
+  land?: PanelLanding;
+  /** The plans whose waits Needs you lists within reach of this panel. */
+  listed?: ReadonlySet<string>;
   /** `from` is the child under it that a person goes up from. */
   onOpen: (childId: string, from?: string) => void;
   onBack: () => void;
@@ -173,18 +180,19 @@ interface ChildPlanPanelProps {
 }
 
 /** One child plan. App keys it by session, so another child starts clean, and holds what is written or answered to it. */
-export default function ChildPlanPanel({ view, tree, conversation, notice, composer, answers, rootQuestion, rootGoal, cameFrom, post, onOpen, onBack, onRoot, onRootQuestion }: ChildPlanPanelProps) {
+export default function ChildPlanPanel({ view, tree, conversation, notice, composer, answers, rootQuestion, rootGoal, land, listed, post, onOpen, onBack, onRoot, onRootQuestion }: ChildPlanPanelProps) {
   const { child } = view;
   const childId = child.sessionId;
+  const touch = useTouch();
   const heading = useRef<HTMLHeadingElement>(null);
   const tasks = useRef<HTMLElement>(null);
   // Not child.refused: that is a message's refusal, and an answer opens no turn.
   const answerable = child.state !== 'ended';
 
   useEffect(() => {
-    const opener = [...tasks.current?.querySelectorAll<HTMLElement>('[data-opens]') ?? []].find((button) => button.dataset.opens === cameFrom);
-    (opener ?? heading.current)?.focus();
-  }, []);
+    const marked = [...tasks.current?.querySelectorAll<HTMLElement>('[data-opens], [data-child-task]') ?? []];
+    (marked.find(({ dataset }) => (land?.task === undefined ? land?.opens !== undefined && dataset.opens === land.opens : dataset.childTask === land.task)) ?? heading.current)?.focus();
+  }, [land]);
 
   // An ended child offers no form, so what was refused to it has none to return to.
   const offered = answerable ? offeredQuestions(view.plan, view.run.tasks) : new Set<string>();
@@ -192,6 +200,8 @@ export default function ChildPlanPanel({ view, tree, conversation, notice, compo
 
   const plan = (view.plan?.tasks ?? []) as Task[];
   const rows = useMemo(() => childTaskRows(plan, view.run.tasks), [view]);
+  // An older daemon sends no row, and has no view of the tree either.
+  const below = touch ? 0 : view.row?.below ?? 0;
   const progress = planProgressCount<Task | RunTask>(view.run.tasks.length > 0 ? view.run.tasks : plan);
   const { above, whole } = plansAbove(child, tree);
   const rootTitle = goalTitle(rootGoal);
@@ -217,7 +227,7 @@ export default function ChildPlanPanel({ view, tree, conversation, notice, compo
         </ol>}
       </nav>
       {rootQuestion && <div className="child-questions"><WaitingQuestion onOpen={onRootQuestion}>A question awaits: {rootQuestion}</WaitingQuestion></div>}
-      <ChildQuestions tree={tree} current={childId} onOpen={onOpen} />
+      <ChildQuestions tree={tree} current={childId} {...(listed ? { listed } : {})} onOpen={onOpen} />
       <header className="child-plan-head">
         <div className="child-plan-title">
           <h2 ref={heading} tabIndex={-1}>{child.title}</h2>
@@ -227,6 +237,7 @@ export default function ChildPlanPanel({ view, tree, conversation, notice, compo
         {rows.length > 0 && <PlanHeader looks={rows.map(({ look }) => look)} />}
         {view.row && <PlanFacts row={view.row} />}
       </header>
+      {below > 0 && <TreePlans heading="Plans below" count={below} under={view.row?.node ?? child.node} tree={tree} onOpen={onOpen} />}
       <section className="child-plan-tasks" ref={tasks} tabIndex={-1} aria-label="Tasks">
         <ChildPlanTasks view={view} rows={rows} tree={tree} answers={answers} post={post} onOpen={onOpen} />
         {rows.length === 0 && <p className="plan-list-empty">{child.state === 'working' ? 'The planner is drafting the plan.' : child.state === 'ended' ? 'It ended without a plan.' : 'No plan yet.'}</p>}

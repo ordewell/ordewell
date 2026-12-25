@@ -40,7 +40,7 @@ export type OrdewellApi = Pick<ApiClient,
   | 'getRunners' | 'setRunnerEnabled' | 'getModels'
   | 'listAccounts' | 'addAccount' | 'renameAccount' | 'removeAccount' | 'accountLogin'
   | 'respondToApproval' | 'followSession' | 'disconnectMachine'
-  | 'listChildren' | 'getChild' | 'getChildTaskLogAttempts' | 'getChildTaskLog' | 'messageChild' | 'messageChildTask' | 'answerChildCheckpoint' | 'stopChildTask' | 'followChild'
+  | 'listChildren' | 'getChild' | 'getPlanTree' | 'getChildTaskLogAttempts' | 'getChildTaskLog' | 'messageChild' | 'messageChildTask' | 'answerChildCheckpoint' | 'stopChildTask' | 'followChild'
 >;
 
 export interface EffectDeps {
@@ -608,6 +608,27 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
     case 'listChildren': {
       const { children } = await api.listChildren(effect.rootId);
       dispatch({ type: 'childrenListed', sessionId: effect.rootId, children, ...(effect.open ? { open: effect.open } : {}) });
+      return;
+    }
+    case 'readTree': {
+      const { rootId, from } = effect;
+      await latestOnly(api, 'tree', async () => {
+        try {
+          dispatch({ type: 'treeRead', sessionId: rootId, view: await api.getPlanTree(rootId, { from }) });
+        } catch (err) {
+          if (!(err instanceof DaemonRefusal)) throw err;
+          dispatch({ type: 'treeFailed', sessionId: rootId, message: err.status === 404 && !err.code ? NO_TREE : err.message });
+        }
+      });
+      return;
+    }
+    case 'readPlanRow': {
+      const { rootId, childId, node } = effect;
+      await latestOnly(api, childId, async () => {
+        // It only refreshes a line on screen, so any failure leaves the last one standing.
+        const row = (await api.getPlanTree(rootId, { under: node }).catch(() => undefined))?.at;
+        if (row) dispatch({ type: 'planRow', sessionId: childId, row });
+      });
       return;
     }
     case 'messageChild': {
@@ -1323,6 +1344,33 @@ function nextSettingsRead(api: object): number {
 /** One settings answer, numbered so an older read cannot replace a newer one. */
 function dispatchSettings(deps: EffectDeps, settings: Partial<SettingsAnswer>, sessionId?: string, read = nextSettingsRead(deps.api)): void {
   deps.dispatch({ type: 'settingsLoaded', settings, read, ...(sessionId ? { sessionId } : {}) });
+}
+
+const NO_TREE = 'The Ordewell server running here is an older version that cannot list every plan. Restart it to update it; Enter on a delegated task still opens its plan.';
+
+/** Per client and name, whether a read is out and the last one asked for meanwhile. */
+const reads = new WeakMap<object, Map<string, { next: (() => Promise<void>) | null }>>();
+
+/** One read of a kind at a time: a tree can move many times while one is out, and only the last asked for is owed then. */
+async function latestOnly(api: object, name: string, read: () => Promise<void>): Promise<void> {
+  const mine = reads.get(api) ?? new Map<string, { next: (() => Promise<void>) | null }>();
+  reads.set(api, mine);
+  const out = mine.get(name);
+  if (out) {
+    out.next = read;
+    return;
+  }
+  const slot: { next: (() => Promise<void>) | null } = { next: read };
+  mine.set(name, slot);
+  try {
+    while (slot.next) {
+      const now = slot.next;
+      slot.next = null;
+      await now();
+    }
+  } finally {
+    mine.delete(name);
+  }
 }
 
 const CANNOT_STOP_BELOW = 'The Ordewell server running here is an older version that cannot stop a task in a subplanner\'s plan. Restart it to update it, or stop the whole run.';

@@ -102,6 +102,13 @@ and answers it in place, with a count on the status row while anything waits; `/
 `ordewell supervisor reads` and `ordewell trailer` have no panel row. `/planner` has its own `ordewell planner`, and its model and effort
 steps are `ordewell model` and `ordewell planner-effort`.
 
+A delegated task is planned and run by a subplanner of its own. Enter on it opens that
+plan, where you can write to the subplanner, open a task's log, message or answer a task,
+and stop one task, that plan or the whole run; Esc goes back up. `/plans` lists every
+plan below yours and opens one. From a shell, `ordewell plans` prints them, `ordewell plans 1/2`
+prints one with its tasks, and `ordewell cancel`, `continue` and `checkpoint` take a
+task as it is printed there (`1/2:#3`).
+
 ```bash
 export AI_PROVIDER=claude-code      # plan with Claude Code, Codex or OpenCode
 

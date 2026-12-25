@@ -130,6 +130,7 @@ function nodeHost(workspace: string, over: Partial<NodeHost> & { tasks?: Task[];
     delegationLimit: () => 10 * R,
     notice: vi.fn(),
     childrenStopped: () => Promise.resolve(),
+    waitsBelowMoved: () => undefined,
     stopSubtree: vi.fn(() => Promise.resolve()),
     raised: vi.fn(),
     refusedStart: vi.fn(),

@@ -576,14 +576,18 @@ the child cannot reach follows it in the parent's plan.**
   the same limit as any turn (D18). It is words only, under the actor and grants that
   child already holds, so it raises no budget, widens no Mandate and approves no
   effect, and the verdict's protected-path and merge checks ask what they always did; a
-  message that asks for a raise or a force is refused aloud, never read as words. It
-  stays with the child: nothing tells the plan above unless the subplanner passes it up
-  itself. A failed turn is told only on that child's stream, and so is a message held
+  message that asks for a raise or a force is refused aloud, never read as words. The
+  plan above is told in one line on its next turn, which this does not open, that a person
+  spoke there and what they said, cut short, and the same of an answer, a message to one of
+  its tasks and a stop, so that the two do not work against each other; what the subplanner
+  makes of it is its own to pass up. A failed turn is told only on that child's stream, and so is a message held
   for a usage limit or a pause that a Stop ends before its subplanner read it, since
   nobody is left waiting on its answer. A person may also act on a
   task of an open child: message its runner, or answer the checkpoint it waits at, a
   subplanner's question included where that plan's delegated task holds it. The
-  checkpoints waiting are listed with the child, so a surface need not open it to know.
+  checkpoints waiting are listed with the child, and which of them its subplanner
+  left to a person (ADR-0053), so a surface need not open it to know. A child as a surface
+  opens it carries its row of the tree's view: its spend, what it waits for and its last news.
   Each is that plan's own command under its subplanner's actor and grants, kept on its
   record as a person's, so it can do nothing the subplanner could not, and carries no
   raise and no force, which are refused aloud. It names the plan's task by its exact id:
@@ -918,3 +922,4 @@ the child cannot reach follows it in the parent's plan.**
 - 2026-12-24: D19: the suggested tree budget is 200,000,000 and the warning is below 30,000,000, from what real tasks used; the surfaces take and show a tree's budget in millions of tokens, stored as before.
 - 2026-12-25 — D20: a stop of one task or one plan at any depth, for a person and for a planner over it, with the plan that holds the task told; and one bounded view of how a tree is doing, for a planner and for surfaces. `children.taskStop` and `children.tree` are new routes with no contract raise, as no client needs them yet: one that comes to raises it, or treats their absence as no view and no stop.
 - 2026-12-25: D18: Stop inside a child plan in the TUI is asked first, starting on the answer that keeps the run. It ended every plan of the run on one key, S or `/stop`.
+- 2026-12-25: D20: the plan above is told in one line when a person speaks, answers or stops in a child plan. It had heard of it only if the subplanner passed it up, and could work against what the user had asked for below.

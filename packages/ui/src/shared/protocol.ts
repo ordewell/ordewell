@@ -1,6 +1,6 @@
 import type { AccountLimitSnapshot, AttachedName, Attachment, AttachmentMime, GlobalRunSettings, IsolationPreview,
   AiProvider, RunnerAuth, RunnerCommand, RunnerReadiness, RunnerSignIn, DisplayBlock, DiscoveredModel, PromptHold, RunnerId, RunActivity, RunView, SurfacePlan,
-  TaskModelAssignment, ChildPlanEntry, ChildPlanView, CardEdit, IsolationMergeBlock,
+  TaskModelAssignment, ChildPlanEntry, ChildPlanView, CardEdit, IsolationMergeBlock, TreeOverview,
 } from '@ordewell/core';
 
 /*
@@ -151,7 +151,10 @@ export interface EscalationAnswer {
 
 export type WebviewToHost =
   | { type: 'refreshChildren' }
-  | { type: 'openChild'; childId: string }
+  /** `taskId`: the task of it to land on, such as the one whose question a person is sent to. */
+  | { type: 'openChild'; childId: string; taskId?: string }
+  /** One page of the plans below the root, or below the plan at `under`, answered by the `treePage` that names the request. */
+  | { type: 'readTree'; requestId: string; under?: string; from: number }
   | { type: 'closeChild' }
   | { type: 'messageChild'; childId: string; text: string }
   | ({ type: 'answerChildCheckpoint' } & ChildCheckpointAnswer)
@@ -291,7 +294,9 @@ export type HostToWebview =
    * follow are wanted, also by a chat that had left the last one. A host with
    * one chat need not send it.
    */
-  | { type: 'childOpening'; childId: string }
+  | { type: 'childOpening'; childId: string; taskId?: string }
+  | { type: 'treePage'; requestId: string; view: TreeOverview }
+  | { type: 'treePage'; requestId: string; view?: undefined; error: string }
   | { type: 'childView'; view: ChildPlanView }
   | { type: 'childClosed' }
   | { type: 'childConversation'; childId: string; message: ConversationPatch }

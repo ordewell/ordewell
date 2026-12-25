@@ -402,6 +402,31 @@ describe('walking a delegated tree over the real daemon', () => {
     expect(tui.state().child?.entry.taskId).toBe('d');
   });
 
+  it('lists every plan of the tree, opens the deepest one from it, and stops one task there', async () => {
+    const { tui, sessions } = await tree({
+      d: [SUBMIT([nested('n', 1), check(2, ['n'])]), REPLY, REPLY, DONE],
+      n: [SUBMIT([aiTask('a', 1)]), REPLY, REPLY, DONE],
+    });
+    await parked(tui, 'n');
+    focus(tui, 'chat');
+    for (const char of '/plans') press(tui, 'char', char);
+    press(tui, 'enter');
+    await seesOnScreen(tui, '2 plans below');
+    expect(screen(tui)).toMatch(/1\/1 Nested n/);
+
+    while (!/❯ 1\/1 Nested n/.test(screen(tui))) press(tui, 'down');
+    press(tui, 'enter');
+    await vi.waitFor(() => expect(taskIds(tui)).toEqual(['a']), WAIT);
+    expect(tui.state().child?.entry.taskId).toBe('n');
+
+    const answer = sessions.get('a')!.callCheckpoint(QUESTION);
+    focus(tui, 'plan');
+    press(tui, 'char', 'c');
+    await expect(answer).resolves.toMatchObject({ kind: 'withdrawn' });
+    await seesOnScreen(tui, 'Stopped task #1');
+    expect(tui.state().child?.entry.taskId).toBe('n');
+  });
+
   it('stops the whole run from below, and leaves the plan to read with its Continue named', async () => {
     const { tui, session, sessions } = await tree({ d: [SUBMIT([aiTask('a', 1)]), REPLY, DONE] });
     await parked(tui);

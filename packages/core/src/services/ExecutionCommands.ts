@@ -31,7 +31,7 @@ import { snapshotWrittenWords, undeclaredWritesWords } from './plannerModes';
 import { integrationGoneNotice } from './mergeResultNotice';
 import { checkpointNotWaiting } from './checkpointAnswer';
 import { parsePlanPath } from '../models/Handoff';
-import type { BelowStop } from './ChildDirectory';
+import { BELOW_WAIT, type BelowStop } from './ChildDirectory';
 import { COMMAND_GRANTS, SCRIPT_PAST_THE_RULES, allowsCommand, missingGrant, rootAuthority, type Grant, type Mandate, type NodeAuthority } from './Mandate';
 
 /** One call at the command seam, as every route words it (ADR-0029). Task references are resolved here. */
@@ -210,6 +210,8 @@ export type ApprovalReads = Pick<ApprovalRecord, 'planApproved' | 'isApproved' |
 export interface ExecutionHost {
   /** Stop a task of a plan below this one, `1/2:#3` as a view or a report shows it (ADR-0055 D20); absent where nothing is below. */
   stopBelow?(written: string, by: 'person' | 'above'): Promise<BelowStop | null>;
+  /** Answer a question a plan below holds, by the escalation that lists it (ADR-0053); absent where nothing is below. */
+  answerBelow?(id: string, answer: string, reason?: string): Promise<{ ok: boolean; message: string }>;
   /** The plan's task tree; null when there is no plan. */
   tasks(): readonly Task[] | null;
   /** Full autonomy: starts follow plan approval without a question. */
@@ -576,6 +578,12 @@ export class ExecutionCommands {
   async answerEscalation(id: string, option: string, note?: string, confirmed = false, raiseTokens?: number, from?: MachineLabel): Promise<CommandOutcome> {
     const user: UserActor = { kind: 'user', ...(from ? { from } : {}) };
     const refused = (message: string): CommandOutcome => ({ ok: false, outcome: 'refused', message });
+    // Its task is another plan's, so no command of this one may take the id.
+    if (id.startsWith(BELOW_WAIT) && this.host.answerBelow) {
+      if (raiseTokens !== undefined) return refused('A raise is the plan above that one to give. Nothing was changed.');
+      const below = await this.host.answerBelow(id, option, note?.trim() || undefined);
+      return below.ok ? { ok: true, message: below.message } : refused(below.message);
+    }
     const escalation = this.host.escalations().find((e) => e.id === id);
     if (!escalation) return refused(ESCALATION_GONE);
     const chosen = escalation.options.find((o) => o.id === option);

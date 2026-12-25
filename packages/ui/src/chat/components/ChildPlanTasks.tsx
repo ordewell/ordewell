@@ -138,7 +138,7 @@ export default function ChildPlanTasks({ view, rows, tree, answers, post, onOpen
     // A retried task keeps its ended child alongside the fresh one: both read.
     const descendants = task.type === 'delegated' ? tree.filter((entry) => entry.parent === childId && entry.taskId === task.id) : [];
     const names = childNames(descendants, live ?? task);
-    return <li className="child-task" key={task.id} tabIndex={-1}>
+    return <li className="child-task" key={task.id} data-child-task={task.id} tabIndex={-1}>
       <div className="task-with-controls-top task-row-item"><div className={`task-card task-${task.type} task-row-card`}>
         <TaskSummary task={task} row={row} density="row" idleSince={live?.idleSince} chatLabel={`Open chat of #${row.orderLabel} ${task.title}, in ${child.title}`}
           onOpenChat={() => post({ type: 'openChildTaskLog', childId, taskId: task.id })}>

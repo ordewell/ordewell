@@ -269,6 +269,8 @@ export type PickerAction =
   /** The escalation inbox: choosing a row opens that escalation's answers (ADR-0053). */
   | { kind: 'inbox' }
   | { kind: 'inbox-answer'; escalationId: string }
+  /** `/plans`: every plan below the root, the page that starts at `from`; choosing a row opens that plan. */
+  | { kind: 'plans'; from: number }
   /** `/remote` while machines are connected: choosing one asks before disconnecting it. */
   | { kind: 'connected' };
 
@@ -287,6 +289,8 @@ export interface PickerState {
   items: PickerItem[];
   filter: string;
   index: number;
+  /** Each row keeps to one line, its detail cut rather than wrapped, and none is numbered. */
+  oneLine?: true;
   /** Multi-select pickers toggle with space and confirm the whole set on enter. */
   multi: boolean;
   chosen: string[];
@@ -561,6 +565,8 @@ export interface ChildFrame {
   parent: TuiState;
   /** How it is doing, as the tree says it, as of the last read; an older daemon has none. */
   row?: TreePlanRow;
+  /** Where the cursor goes once the plan is read, for one opened from elsewhere: `open` opens that task too. */
+  aim?: { taskId: string; open?: true };
   /** Until the first read of the child lands, there is nothing to show of it yet. */
   reading: boolean;
   /** Its socket is down and the effects side is bringing it back; what is on screen may be behind. */
@@ -1007,9 +1013,12 @@ export function questionAbove(state: TuiState): { task: TaskView; question: stri
   return task && question ? { task, question } : null;
 }
 
-/** The plans below `taskId` of `plan` that wait at a checkpoint, however deep: the root's inbox does not hold them. */
-export function checkpointsBelow(tree: readonly ChildPlanEntry[], plan: string, taskId: string): number {
-  const of = (child: ChildPlanEntry): number => (child.checkpoints?.length ?? 0) + tree.filter((next) => next.parent === child.sessionId).reduce((sum, next) => sum + of(next), 0);
+/** Those plans as a question or an answer names them; nothing for none. */
+export const andBelow = (plans: number): string => (plans === 0 ? '' : ` and the ${plans === 1 ? 'plan' : `${plans} plans`} below it`);
+
+/** The questions below `taskId` of `plan` that wait on the person, however deep: one its subplanner is on is not among them. */
+export function leftToPersonBelow(tree: readonly ChildPlanEntry[], plan: string, taskId: string): number {
+  const of = (child: ChildPlanEntry): number => (child.leftToPerson?.length ?? 0) + tree.filter((next) => next.parent === child.sessionId).reduce((sum, next) => sum + of(next), 0);
   return tree.filter((child) => child.parent === plan && child.taskId === taskId).reduce((sum, child) => sum + of(child), 0);
 }
 

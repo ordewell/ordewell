@@ -725,6 +725,8 @@ export interface ChildPlanEntry {
   refused?: string;
   /** Its tasks waiting at a checkpoint now, so a surface can tell without opening it. */
   checkpoints?: string[];
+  /** Those of them its subplanner read and left, so a person answers or nobody does (ADR-0053). Absent from an older daemon. */
+  leftToPerson?: string[];
 }
 
 /**

@@ -73,6 +73,7 @@ function harness(answers: { waits?: boolean; outcome?: CommandOutcome | Error; l
         message: async (...given) => { await answer('child.message', ...given); return 'queued'; },
         answer: async (given) => { await answer('child.answer', given); },
         plans: async () => answers.plans ?? [],
+        tree: async (given) => { await answer('child.tree', given); return { plans: [], from: given.from, total: 0, states: { working: 0, parked: 0, ended: 0 } }; },
         stop: async (...given) => { await answer('child.stop', ...given); return 'Stopped #2 "Write the CSV".'; },
         show: async (childId) => {
           if (answers.unreadable) throw new Error('The plan cannot be read.');
@@ -587,6 +588,18 @@ describe('WebviewHandler: a child plan', () => {
     const refused = harness({ unreadable: true, outcome: new Error('Tree unavailable') });
     await refused.handler.messageChild(words);
     expect(refused.posts).toEqual([{ type: 'childMessageResult', childId: 'k1', error: 'Tree unavailable' }]);
+  });
+});
+
+describe('WebviewHandler: the whole tree', () => {
+  it('answers a page to the one that asked, and why there is none', async () => {
+    const h = harness();
+    await h.handler.readTree({ type: 'readTree', requestId: 'r1', under: 'root/1', from: 31 });
+    expect(h.calls).toEqual([['child.tree', { under: 'root/1', from: 31 }]]);
+    expect(h.posts).toEqual([{ type: 'treePage', requestId: 'r1', view: { plans: [], from: 31, total: 0, states: { working: 0, parked: 0, ended: 0 } } }]);
+    const refused = harness({ outcome: new Error('Tree unavailable') });
+    await refused.handler.readTree({ type: 'readTree', requestId: 'r2', from: 1 });
+    expect(refused.posts).toEqual([{ type: 'treePage', requestId: 'r2', error: 'Tree unavailable' }]);
   });
 });
 

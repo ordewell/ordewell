@@ -55,6 +55,8 @@ const RENDERER_ROUTES = [
   'children.checkpointReject',
   // A person's stop of one task of a child plan, which takes along the plans below it.
   'children.taskStop',
+  // Every plan below the root, a page at a time.
+  'children.tree',
 
   'plans.generate',
   'plans.execute',

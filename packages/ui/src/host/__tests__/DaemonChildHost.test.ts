@@ -298,3 +298,25 @@ describe('stopping below the root', () => {
     await expect(over.host.stop('child', 'n')).rejects.toThrow('This child plan has ended, so it only reads.');
   });
 });
+
+describe('the whole tree', () => {
+  const PAGE = { plans: [], from: 31, total: 40, states: { working: 0, parked: 0, ended: 0 } };
+
+  it('is read a page at a time, for the root or under one plan', async () => {
+    const t = setup({ 'children.tree': () => PAGE });
+    expect(await t.host.tree({ from: 1 })).toEqual(PAGE);
+    await t.host.tree({ under: 'root/1/2', from: 31 });
+    expect(t.called('children.tree')).toEqual([{ params: { id: ROOT, from: '1' }, body: undefined }, { params: { id: ROOT, from: '31', under: 'root/1/2' }, body: undefined }]);
+  });
+
+  it('says when the daemon is too old to have it', async () => {
+    const t = setup({ 'children.tree': () => { throw new DaemonRefusal('Not Found', 404); } });
+    await expect(t.host.tree({ from: 1 })).rejects.toThrow('This daemon is older than this window and cannot list its subplanners.');
+  });
+
+  it('carries the task to land on to the surface that draws the child', async () => {
+    const t = setup({ 'children.get': () => viewOf() });
+    await t.host.open('child', 'n');
+    expect(t.posted[0]).toEqual({ type: 'childOpening', childId: 'child', taskId: 'n' });
+  });
+});

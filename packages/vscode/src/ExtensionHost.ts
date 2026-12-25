@@ -423,6 +423,7 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
         message: (childId, text) => childViews.message(childId, text),
         answer: (answer) => childViews.answer(answer),
         plans: () => childViews.plans(),
+        tree: (query) => childViews.tree(query),
         stop: (childId, taskId) => childViews.stop(childId, taskId),
         show: (childId) => childViews.show(childId),
         openTaskLog: (childId, taskId) => childTaskLogs.open(childId, taskId).catch((error: unknown) => {

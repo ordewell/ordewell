@@ -286,6 +286,8 @@ export interface LiveAttempt {
 export interface AttemptReads {
   /** The task's live attempt; undefined when none is. */
   liveAttempt(taskId: string): LiveAttempt | undefined;
+  /** When the checkpoint the task waits at is next judged for its deadline; undefined while none runs. */
+  checkpointDue(taskId: string): number | undefined;
   /** The number of the task's latest attempt, live or ended; 0 before any ran. */
   latestAttempt(task: Readonly<Task>): number;
   /** Recent clean output of the task's latest attempt, running or ended; null if it never ran. */
@@ -565,6 +567,7 @@ export class Attempts implements AttemptReads {
   private readonly host: AttemptsHost;
   /** At Act, when each waiting checkpoint is rejected if nobody has answered it (ADR-0029); in memory only. */
   private readonly checkpointDeadlines = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly checkpointDues = new Map<string, number>();
   /** This plan's own planner waits on the plan above, so no checkpoint here is on a deadline: see {@link holdQuestions}. */
   private questionsHeld = false;
 
@@ -640,6 +643,8 @@ export class Attempts implements AttemptReads {
   excludingMergeAll(): string[] {
     return [...this.live.values()].filter((a) => mergeExcludes(a.kind)).map((a) => a.taskId);
   }
+
+  checkpointDue(taskId: string): number | undefined { return this.checkpointDues.get(taskId); }
 
   liveAttempt(taskId: string): LiveAttempt | undefined {
     const live = this.live.get(taskId);
@@ -977,8 +982,10 @@ export class Attempts implements AttemptReads {
   }
 
   private checkpointTimer(taskId: string, ms: number): ReturnType<typeof setTimeout> {
+    this.checkpointDues.set(taskId, Date.now() + ms);
     const timer = setTimeout(() => {
       this.checkpointDeadlines.delete(taskId);
+      this.checkpointDues.delete(taskId);
       // The user took the run back meanwhile: a person answers it.
       if (!this.deps.actsForUser?.()) return;
       // What happens while the supervisor is away waits for it, and the deadline runs from its return.
@@ -1006,6 +1013,7 @@ export class Attempts implements AttemptReads {
     const timer = this.checkpointDeadlines.get(taskId);
     if (timer) clearTimeout(timer);
     this.checkpointDeadlines.delete(taskId);
+    this.checkpointDues.delete(taskId);
   }
 
   /**

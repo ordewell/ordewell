@@ -51,7 +51,8 @@ function NeedsYouList({ host, onOpenTask }: { host: PhoneSessionHost; onOpenTask
   const escalations = state.run.escalations ?? [];
   if (readOnly) return <p className="phone-empty">Answer this on the computer, where the session is open.</p>;
   if (escalations.length === 0 && answers.refusals.length === 0) return <p className="phone-empty">Nothing needs you.</p>;
-  return <EscalationInbox escalations={escalations} answers={answers} open onToggle={() => undefined} onOpenTask={onOpenTask} />;
+  return <EscalationInbox escalations={escalations} answers={answers} open onToggle={() => undefined} onOpenTask={onOpenTask}
+    onOpenPlan={(childId, taskId) => { void host.handle({ type: 'openChild', childId, taskId }); }} />;
 }
 
 /** Run and Stop, over the plan they act on. Merging is the handoff card's, in the plan itself. */

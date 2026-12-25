@@ -5,7 +5,7 @@ import { cursorInLines, type CursorPosition } from './editor';
 import { assignmentFlagText, checkpointCardLines, conversationLength, conversationTail, subplannerCardLines, tokenLine } from './blocks';
 import { bodyMode, chatEditorRoomFor, chatPaneWidth, planPaneWidth, stackRows, type BodyMode, type PaneRect } from './geometry';
 import { listedNow, listingContext, slashCommandTable, type ListingContext, type SlashCategory } from './slash';
-import { checkpointsBelow, continuesTask, taskUnderWay, findTask, isTaskRunning, newestRemovable, sendNowTarget, planPaneOpen, planRows, plannerInFlight, questionAbove, queuedTarget, refFor, rootFrame, scriptTaskView, runnerSignInLine, selectedPlanRow, signedOutWithWayIn, viewOnly, waitingApproval, waitingCheckpoint, type ApprovalRequestView, type Focus, type ModelView, type PickerExplain, type PlanRow, type RunnerView, type TaskView, type TuiState, draftStarted, onStartScreen, startExamples } from './state';
+import { continuesTask, taskUnderWay, findTask, isTaskRunning, newestRemovable, sendNowTarget, planPaneOpen, planRows, plannerInFlight, questionAbove, queuedTarget, refFor, rootFrame, scriptTaskView, runnerSignInLine, selectedPlanRow, signedOutWithWayIn, viewOnly, waitingApproval, waitingCheckpoint, type ApprovalRequestView, type Focus, type ModelView, type PickerExplain, type PlanRow, type RunnerView, type TaskView, type TuiState, draftStarted, onStartScreen, startExamples, leftToPersonBelow } from './state';
 import { runnerRowChoice } from './runnerChoice';
 import { AGENT_DEFAULT_MODEL, AGENT_SIGN_IN_NOTE, agentInstallRoutes, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_COMMANDS, describeUnusedPlanningKey, isCliProvider, NO_PLANNER_MODEL, type DecisionRecordEntry, type DiscoveredModel, onMachine } from '@ordewell/core';
 import { closedTag, RECORD_EMPTY, recordView } from '../decisionRecordView';
@@ -479,7 +479,8 @@ function runHold(state: Pick<TuiState, 'status' | 'run' | 'runMerge' | 'child'>)
  */
 export function runHints(state: Pick<TuiState, 'status' | 'run' | 'runMerge' | 'child'>): string[] {
   const hold = runHold(state);
-  const waiting = needsYou(state.run.escalations)?.count ?? 0;
+  // A plan below the root has questions its subplanner answers: only those it left are the person's.
+  const waiting = state.child ? state.child.entry.leftToPerson?.length ?? 0 : needsYou(state.run.escalations)?.count ?? 0;
   if (hold.length > 0 || waiting === 0) return hold;
   return [`${waiting} ${waiting === 1 ? 'needs' : 'need'} you`, `${waiting} waiting`];
 }
@@ -489,7 +490,7 @@ export const runHint = (state: TuiState): string => runHold(state)[0] ?? '';
 
 /** The status row's count of what waits on the person (ADR-0053); nothing while the list is empty. */
 export function inboxHint(state: TuiState): string {
-  const waiting = needsYou(state.run.escalations)?.count ?? 0;
+  const waiting = needsYou(rootFrame(state).run.escalations)?.count ?? 0;
   return waiting > 0 ? `${waiting} waiting: /inbox` : '';
 }
 
@@ -816,12 +817,12 @@ function childStanding(state: TuiState, cols: number): string {
   if (!child?.row) return '';
   const tokens = childTokens(state);
   // The wait was read in one state: in another, it is over or not known yet.
-  const waits = child.row.waitsFor && child.row.state === child.entry.state ? `waits for ${sanitize(child.row.waitsFor).replace(/\s+/g, ' ').trim()}` : '';
+  const left = (child.entry.leftToPerson ?? []).flatMap((id) => findTask(state.tasks, id) ?? []).map((task) => refFor(state, task));
+  const waits = left.length > 0 ? `waits for you: ${left.join(', ')}` : child.row.waitsFor && child.row.state === child.entry.state ? `waits for ${sanitize(child.row.waitsFor).replace(/\s+/g, ' ').trim()}` : '';
   const said = (spend: string): string => [spend, waits].filter(Boolean).join(' · ');
   if (!tokens) return truncate(waits, cols);
-  const left = `${formatTokenCount(tokens.left)} tokens left`;
   const whole = said(`${formatTokenCount(tokens.spent)} tokens spent, ${formatTokenCount(tokens.left)} left`);
-  return width(whole) <= cols ? whole : truncate(said(left), cols);
+  return width(whole) <= cols ? whole : truncate(said(`${formatTokenCount(tokens.left)} tokens left`), cols);
 }
 
 /** A child's runner takes messages and an answer: its stop and queue keys have no route. */
@@ -1820,7 +1821,7 @@ function taskLines(state: PlanInputs, planRow: PlanRow, index: number, cols: num
   const skills = (task.skills ?? []).join(' · ');
   // A delegated task has no runner or model: its child's tasks and what is left of its budget take their place.
   const delegated = state.delegationOffered ? row.delegated : null;
-  const below = delegated && state.sessionId ? checkpointsBelow(state.childTree, state.sessionId, task.id) : 0;
+  const below = delegated && state.sessionId ? leftToPersonBelow(state.childTree, state.sessionId, task.id) : 0;
   const questions = below === 0 ? '' : `${below === 1 ? '1 question' : `${below} questions`} below: enter`;
   // A running row's tag says RUN, so the mark moves to the line beneath it.
   const meta = delegated

@@ -16,6 +16,7 @@ import { runnerPickRefusal } from '../runnerChoice';
 import { plannerStepper } from './plannerStepper';
 import { askStopDelegated } from './children';
 import { openInbox } from './inbox';
+import { openPlans } from './plans';
 import { openAccounts } from './accounts';
 import { openStepper } from './stepper';
 import { confirmMark, startPlan, taskActionEffect } from './planPane';
@@ -153,6 +154,8 @@ function dispatchCommand(state: TuiState, parsed: ParsedCommand): Step {
       return taskCommand(state, args[0], (sessionId, taskId) => openTaskView(state, sessionId, taskId));
     case 'inbox':
       return openInbox(state);
+    case 'plans':
+      return openPlans(state);
     case 'checkpoint':
       return taskCommand(state, args[0], (sessionId, taskId) => {
         const answer = args[1]?.toLowerCase();

@@ -95,7 +95,7 @@ describe('ordewell status on a delegated task', () => {
       '      1 of 3 done, 1 waiting · 1.3M of 2M tokens left',
       '      2. ? [c-round] Check rounding',
       '          Checkpoint: Round half up or to even?',
-      '          Its subplanner answers it. To answer it yourself: `ordewell tui`, then press Enter on task 1 and then on task 2.',
+      '          Its subplanner answers it. To answer it yourself: `ordewell checkpoint 1:#2 approve|reject [reason]`.',
       '      3. ⟳ [c-totals] [SUB] Totals',
       '          0 of 2 done, 1 running, 1 waiting · 400k of 500k tokens left',
       '          2. ? [g-header] Pick the header',
@@ -105,6 +105,17 @@ describe('ordewell status on a delegated task', () => {
     ].join('\n'));
     expect(out).not.toContain('Write the parser');
     expect(out).not.toContain('Sum the rows');
+  });
+
+  it('says which question a subplanner left to the person, and the command that answers it', async () => {
+    lastSession = { sessionId: 'session-9', goal: 'other' };
+    const view = tree['/api/sessions/session-1/children/child-a'];
+    const out = await status({
+      '/api/sessions/session-1': session({ status: 'in_progress', delegation }), ...tree,
+      '/api/sessions/session-1/children/child-a': { ...view, child: { ...view.child, leftToPerson: ['c-round'] } },
+    });
+
+    expect(out).toContain('Its subplanner left it to you: `ordewell checkpoint 1:#2 approve|reject [reason] --session-id session-1` answers it.');
   });
 
   it('says how to answer a checkpoint or a question of an ordinary task', async () => {

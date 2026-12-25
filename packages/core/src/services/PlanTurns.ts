@@ -717,6 +717,23 @@ export class PlanTurns {
     return this.questionsTaken.get(taskId);
   }
 
+  /**
+   * Where the task's question stands with this planner: waiting for a turn, in
+   * the one under way, or read by one that ended and left it. Undefined for one
+   * no wake-up has carried yet.
+   */
+  questionStands(taskId: string): 'queued' | 'reading' | 'left' | undefined {
+    if (this.host.plan()?.pendingTurns?.some((t) => t.asks?.includes(taskId) && !this.running?.ids.has(t.id))) return 'queued';
+    const taken = this.questionsTaken.get(taskId);
+    if (taken === undefined) return undefined;
+    return this.running?.startedAt === taken ? 'reading' : 'left';
+  }
+
+  /** The planner is paused on its context: no turn opens until a person clears it. */
+  get heldOnContext(): boolean {
+    return this.paused();
+  }
+
   /** A turn of these is under way, however many times it takes the conversation. */
   get turnRunning(): boolean {
     return this.running !== null;

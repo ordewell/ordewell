@@ -1522,10 +1522,14 @@ describe('a question left in a plan that ended', () => {
 });
 
 describe('what the plan above says of the plans below', () => {
-  it('counts the questions waiting below a delegated task, which the inbox does not hold', () => {
-    const state = tree(atRoot(), entry({ sessionId: 'c1', checkpoints: ['a', 'b'] }), entry({ sessionId: 'c2', parent: 'c1', taskId: 'x', depth: 2, checkpoints: ['z'] }));
+  it('counts the questions left to the person below a delegated task', () => {
+    const state = tree(atRoot(), entry({ sessionId: 'c1', checkpoints: ['a', 'b', 'c'], leftToPerson: ['a', 'b'] }), entry({ sessionId: 'c2', parent: 'c1', taskId: 'x', depth: 2, checkpoints: ['z'], leftToPerson: ['z'] }));
 
     expect(screen(state)).toContain('3 questions below: enter');
+  });
+
+  it('says nothing of a question the subplanner is on', () => {
+    expect(screen(tree(atRoot(), entry({ sessionId: 'c1', checkpoints: ['a'] })))).not.toContain('below: enter');
   });
 
   it('says nothing where none wait', () => {
