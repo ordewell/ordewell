@@ -55,6 +55,21 @@ describe('a file\'s two sides', () => {
     });
   });
 
+  it('ends the old side as the new one where no hunk reaches the last line, which has no newline', () => {
+    expect(diffSides(parsePatch(PATCH), 'one\nTWO\nthree\nfour\nfive').original).toBe('one\ntwo\nthree\nfour\nfive');
+    expect(diffSides(parsePatch(PATCH), 'one\nTWO\nthree\nfour\nfive\n').original).toBe('one\ntwo\nthree\nfour\nfive\n');
+  });
+
+  it('takes the old ending from a hunk that reaches the last line', () => {
+    const none = '\\ No newline at end of file';
+    const kept = `${PATCH}${none}\n`;
+    const added = PATCH.replace(' three\n', `-three\n${none}\n+three\n`);
+    const dropped = PATCH.replace(' three\n', `-three\n+three\n${none}\n`);
+    expect(diffSides(parsePatch(kept), 'one\nTWO\nthree').original).toBe('one\ntwo\nthree');
+    expect(diffSides(parsePatch(added), 'one\nTWO\nthree\n').original).toBe('one\ntwo\nthree');
+    expect(diffSides(parsePatch(dropped), 'one\nTWO\nthree').original).toBe('one\ntwo\nthree\n');
+  });
+
   it('draws the hunks alone when the file moved on, a shared separator between them', () => {
     const later = PATCH.replace('@@ -1,3 +1,3 @@', '@@ -10,3 +10,3 @@');
     const sides = diffSides(parsePatch(later), 'something else entirely\n');
