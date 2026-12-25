@@ -13,7 +13,7 @@ import type { SupervisorSnapshot } from '../services/Supervisor';
 import type { TaskLoop } from './Loop';
 import type { ModeRefusal } from '../services/modeRefusal';
 import type { RunnerSignIn } from '../services/signInHint';
-import { legacySkipOrigin, type SkipOrigin } from './SkipOrigin';
+import { legacySkipOrigin, LOOP_PASSED, type SkipOrigin } from './SkipOrigin';
 import type { HandoffDigest } from './Handoff';
 import type { DelegatedBudget, TaskScope } from './Delegation';
 import { executionStateOf } from './TaskExecution';
@@ -1814,8 +1814,8 @@ export function holdsSettledWork(task: Task): boolean {
  * so the status it writes is not evidence. A settled task is kept exactly as
  * it stands wherever the rewrite names it, and put back beside its old
  * neighbour where the rewrite leaves it out. Either way it holds no link to a
- * task that left: the planner did not write it, and could not mend it. Every other task keeps the status
- * it had; a task the rewrite adds starts pending. A failed task the rewrite
+ * task that left: the planner did not write it, and could not mend it. Every
+ * other task keeps the status it had; a task the rewrite adds starts pending. A failed task the rewrite
  * turns into a script task or out of one is kept as it was: what ran, and
  * where, is fixed once it has run (ADR-0020, ADR-0035).
  */
@@ -1823,6 +1823,14 @@ export function keepExecutionState(current: readonly Task[], rewrite: Task[]): T
   const existing = new Map(flattenTasks(current).map((t) => [t.id, t]));
   const written = new Map(flattenTasks(rewrite).map((t) => [t.id, t]));
   const asItStood: Task[] = [];
+  // What was written under a task kept as it stands does not land there, so a settled one of the plan is put back.
+  const landing = (tasks: readonly Task[]): string[] => tasks.flatMap((t) => {
+    const prior = existing.get(t.id);
+    return prior && standsAsItIs(prior, t) ? flattenTasks([prior]).map(({ id }) => id) : [t.id, ...landing(t.subtasks ?? [])];
+  });
+  const lands = new Set(landing(rewrite));
+  // A loop whose check passed is over, so a body task the rewrite adds to it is as little needed as those it had.
+  const unneeded = new Set(rewrite.flatMap((t) => (existing.get(t.id)?.status === 'completed' ? t.loop?.body ?? [] : [])));
 
   const overlay = (tasks: Task[], was: readonly Task[]): Task[] => {
     const result = tasks.map((t): Task => {
@@ -1835,6 +1843,7 @@ export function keepExecutionState(current: readonly Task[], rewrite: Task[]): T
         ...t,
         ...executionStateOf(prior),
         status: prior?.status ?? 'pending',
+        ...(!prior && unneeded.has(t.id) ? { status: 'skipped' as const, skipReason: LOOP_PASSED } : {}),
         // Where a task that has run ran is fixed, like its runner session (ADR-0020).
         ...(prior?.status === 'failed' ? { ops: prior.ops } : {}),
         // A link the rewrite does not state is kept: restating a plan is no word that the work is no longer redone (ADR-0053).
@@ -1843,7 +1852,7 @@ export function keepExecutionState(current: readonly Task[], rewrite: Task[]): T
       };
     });
     was.forEach((left, i) => {
-      if (written.has(left.id) || !holdsSettledWork(left)) return;
+      if (lands.has(left.id) || !holdsSettledWork(left)) return;
       const neighbour = was.slice(0, i).reverse().find((t) => result.some((r) => r.id === t.id));
       const at = neighbour ? result.findIndex((r) => r.id === neighbour.id) + 1 : 0;
       result.splice(at, 0, { ...left });

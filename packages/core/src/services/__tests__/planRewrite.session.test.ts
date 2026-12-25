@@ -80,6 +80,56 @@ describe('a new task written under a finished one\'s id', () => {
   });
 });
 
+describe('what a rewrite says that the plan does not take', () => {
+  const taken = 'Read as a task that is kept as it stands, so nothing written of it was taken: ';
+
+  it.each([
+    ['its own title over other work', spec('task-1', 'Run tests', { prompt: 'run the logout suite' }), '"Run tests" is "Run tests" (completed)'],
+    ['another title over a prompt all tasks share', spec('task-1', 'Add logout', { prompt: 'do Run tests' }), '"Add logout" is "Run tests" (completed)'],
+  ])('is named for a finished task: %s', async (_what, written, named) => {
+    const { submit } = await rewriting([ran('task-1', 1, 'Run tests'), ran('task-2', 2, 'Ship')]);
+    expect((await submit(written, spec('task-2', 'Ship'))).warnings).toEqual([`${taken}${named}. If one is other work, add it as a task of its own.`]);
+  });
+
+  it('is named for an open part of a finished task', async () => {
+    const { submit } = await rewriting([ran('task-1', 1, 'Add login', { subtasks: [task('s1', 1, { title: 'Write tests' })] })]);
+    const { warnings } = await submit(spec('task-1', 'Add login', { subtasks: [spec('s1', 'Add logout')] }));
+    expect(warnings).toEqual([expect.stringMatching(/^Read as a task that is kept.*"Add logout" is "Write tests" \((pending|approved)\)/)]);
+  });
+
+  it('is not where a finished task was written as part of another: it stays where it was', async () => {
+    const { submit, rows } = await rewriting([ran('a', 1, 'Build'), ran('b', 2, 'Test')]);
+    expect((await submit(spec('a', 'Build', { subtasks: [spec('b', 'Test')] }))).warnings).toEqual([]);
+    expect(rows()).toEqual(['#1 a Build: completed', '#2 b Test: completed']);
+  });
+
+  it('is not where a finished task is restated under a new one: it does not run again', async () => {
+    const { submit, find } = await rewriting([ran('task-1', 1, 'Add login'), ran('b', 2, 'Write tests'), ran('c', 3, 'Ship')]);
+    await submit(spec('task-1', 'Add logout', { subtasks: [spec('b', 'Write tests')] }), spec('c', 'Ship'));
+    expect(find('task-1--2').subtasks.map((t) => [t.id, t.status])).toEqual([['b', 'completed']]);
+  });
+
+  it('knows a finished task written again with an id that had been given again', async () => {
+    const { submit, rows } = await rewriting([ran('task-1', 1, 'Add login'), ran('task-1--2', 2, 'Add logout'), ran('task-1--3', 3, 'Add profile')]);
+    await submit(spec('task-1', 'Add login'), spec('task-1--2', 'Add profile'));
+    expect(rows()).toEqual(['#1 task-1 Add login: completed', '#2 task-1--2 Add logout: completed', '#3 task-1--3 Add profile: completed']);
+  });
+
+  it('lets a task redo the one whose id it was written with', async () => {
+    const { submit, find } = await rewriting([ran('task-1', 1, 'Deploy', { status: 'awaiting_user' }), ran('c', 2, 'Ship')]);
+    expect((await submit(spec('task-1', 'Publish by hand', { replaces: ['task-1'] }), spec('c', 'Ship'))).errors).toEqual([]);
+    expect(find('task-1--2').replaces).toEqual(['task-1']);
+  });
+
+  it('keeps a failed script that is written over as its own redo, and says so', async () => {
+    const { submit, rows } = await rewriting([ran('task-1', 1, 'Deploy', { status: 'failed', type: 'script', commands: [['npm', 'run', 'deploy']], prompt: undefined }), ran('c', 2, 'Ship')]);
+    const { errors, warnings } = await submit(spec('task-1', 'Publish by hand', { replaces: ['#1'] }), spec('c', 'Ship'));
+    expect(errors).toEqual([]);
+    expect(rows()).toEqual(['#1 task-1 Deploy: failed', '#2 c Ship: completed']);
+    expect(warnings.join()).toContain('"Publish by hand" is "Deploy" (failed)');
+  });
+});
+
 describe('a finished task restated in other words', () => {
   const prompt = 'Add a login page with email and password. Keep a session for 30 days.';
 
@@ -136,6 +186,15 @@ describe('a link the planner did not write', () => {
     expect(find('check').loop).toEqual({ body: ['mend'], maxRounds: 3 });
   });
 
+  it('starts no body task added to a loop whose check has passed', async () => {
+    const { submit, rows, find } = await rewriting([ran('check', 1, 'Check', { loop }), task('fix', 2, { title: 'Fix', status: 'skipped', dependencies: ['check'] })]);
+    const { errors, warnings } = await submit(spec('check', 'Check', { loop: { body: ['mend'] } }), spec('mend', 'Mend', { dependencies: ['check'] }));
+    expect(errors).toEqual([]);
+    expect(rows()).toEqual(['#1 check Check: completed', '#3 mend Mend: skipped']);
+    expect(find('check').loop!.body).toEqual(['mend']);
+    expect(warnings.join()).toContain('"Mend"');
+  });
+
   it('gives a new check a body of its own, though the old loop\'s body task is restated', async () => {
     const { submit, rows, find } = await rewriting([ran('t', 1, 'Build'), ran('check', 2, 'Check login', { loop }), task('fix', 3, { title: 'Fix', status: 'skipped', dependencies: ['check'] })]);
     const { errors } = await submit(spec('t', 'Build'), spec('check', 'Check logout', { loop }), spec('fix', 'Fix', { dependencies: ['check'] }));
@@ -147,7 +206,8 @@ describe('a link the planner did not write', () => {
 
   it('starts no body task of a loop that is over, however it is written', async () => {
     const { submit, rows, find } = await rewriting([ran('check', 1, 'Check', { loop }), task('fix', 2, { title: 'Fix', status: 'skipped', dependencies: ['check'] })]);
-    await submit(spec('check', 'Check', { loop }), spec('fix', 'Mend what it finds', { dependencies: ['check'] }));
+    const { warnings } = await submit(spec('check', 'Check', { loop }), spec('fix', 'Mend what it finds', { dependencies: ['check'] }));
+    expect(warnings.join()).toContain('Will not run, since the task was skipped before or its loop\'s check has passed: "Mend what it finds".');
     expect(rows()).toEqual(['#1 check Check: completed', '#2 fix Mend what it finds: skipped']);
     expect(find('check').loop).toEqual(loop);
   });

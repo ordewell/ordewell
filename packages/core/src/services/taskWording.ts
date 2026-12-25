@@ -28,7 +28,7 @@ function overlap(a: readonly string[], b: readonly string[]): number {
 }
 
 /** What a task is told to do, whatever its type keeps that in. */
-const workOf = (t: Task): string => t.prompt ?? t.goal ?? t.script ?? t.commands?.map((argv) => argv.join(' ')).join('\n') ?? t.userSteps?.map((s) => s.instruction).join('\n') ?? t.description;
+export const workOf = (t: Task): string => t.prompt ?? t.goal ?? t.script ?? t.commands?.map((argv) => argv.join(' ')).join('\n') ?? t.userSteps?.map((s) => s.instruction).join('\n') ?? t.description;
 
 /**
  * Whether `t` is `was` with its wording touched up. One word can be the whole

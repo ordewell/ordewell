@@ -2,7 +2,8 @@ import { isReadOnly } from './TaskEdit';
 import { namedFew } from '../models/Board';
 import { flattenTasks, flattenTasksWithParents, holdsSettledWork, isSettledTask, keepExecutionState, standsAsItIs, type RunnerId, type Task } from '../models/Task';
 import { checksOfBodies } from '../models/Loop';
-import { reworded } from './taskWording';
+import { resolveTaskRef } from './TaskRefs';
+import { reworded, workOf } from './taskWording';
 import { carryPlannedModes, type RunnerModeInfo } from './ModeResolver';
 import { validatePlanTasks, type PlanTasksResult } from './PlanValidator';
 import { checkPlanInvariants, newBreaches, type IntakeCatalog, type PlanTaskError } from './PlannedTask';
@@ -572,16 +573,17 @@ function writtenAnew(before: readonly Task[], written: readonly Task[]): Readonl
   const checkWritten = checksOfBodies(written);
   // A loop's body runs when its check says so, whatever state it stands in: it goes the way of its check.
   const inSameLoop = (id: string): boolean => checkWritten.has(id) && checkBefore.get(id)?.id === checkWritten.get(id)!.id;
-  const anew = new Set(shared.filter(({ t, was }) => (was.status === 'skipped' || standsAsItIs(was, t)) && !sameTask(t, was) && !inSameLoop(t.id)).map(({ t }) => t.id));
+  // A failed task that is not kept leaves the plan, so one written to redo it would have nothing to redo.
+  const redoesFailed = ({ t, was }: typeof shared[number]): boolean => was.status === 'failed' && (t.replaces ?? []).some((ref) => ref === was.id || resolveTaskRef(before, ref)?.id === was.id);
+  const anew = new Set(shared.filter((both) => !redoesFailed(both)).filter(({ t, was }) => (was.status === 'skipped' || standsAsItIs(was, t)) && !sameTask(t, was) && !inSameLoop(t.id)).map(({ t }) => t.id));
   const parentBefore = new Map(flattenTasksWithParents(before).map(({ task, parent }) => [task.id, parent?.id]));
   const parentWritten = new Map(flattenTasksWithParents(written).map(({ task, parent }) => [task.id, parent?.id]));
   const under = (parents: ReadonlyMap<string, string | undefined>, id: string, is: (parent: string) => boolean): boolean => {
     for (let parent = parents.get(id); parent !== undefined; parent = parents.get(parent)) if (is(parent)) return true;
     return false;
   };
-  // What is part of a new task is new with it, and so is what the old one, put back whole, still holds.
-  const goesAlong = (id: string): boolean => under(parentWritten, id, (parent) => anew.has(parent))
-    || under(parentBefore, id, (parent) => anew.has(parent) && holdsSettledWork(had.get(parent)!))
+  // What the old task, put back whole, still holds is new where it is written again, and so is a part of the old one written as a part of the new.
+  const goesAlong = (id: string): boolean => under(parentBefore, id, (parent) => anew.has(parent) && (holdsSettledWork(had.get(parent)!) || under(parentWritten, id, (now) => now === parent)))
     || anew.has(checkWritten.get(id)?.id ?? '');
   for (let size = -1; size !== anew.size;) {
     size = anew.size;
@@ -600,27 +602,32 @@ const quoted = (task: Task): string => `${JSON.stringify(task.title)} (${task.st
 /**
  * Where a rewrite landed as something else than it reads: a task that stands
  * beside a new one written with its id, one kept as it is though it was
- * written otherwise, and one that is nowhere, since what it was written under
- * is kept as it is. Whether two texts are one task is a guess, so the planner
- * is told of each, and can put a wrong one right.
+ * written otherwise, one that will not run, and one that is nowhere, since
+ * what it was written under is kept as it is. Whether two texts are one task
+ * is a guess, so the planner is told of each, and can put a wrong one right.
  */
 function notAsWritten(before: readonly Task[], written: readonly Task[], landed: readonly Task[], insteadOf: ReadonlyMap<string, string>): string[] {
   const had = new Map(flattenTasks(before).map((t) => [t.id, t]));
   const has = new Map(flattenTasks(landed).map((t) => [t.id, t]));
   const beside: string[] = [];
   const kept: string[] = [];
+  const skipped: string[] = [];
   const lost: string[] = [];
+  const differs = (a: Task, b: Task): boolean => a.type !== b.type || a.title !== b.title || workOf(a) !== workOf(b);
   for (const { task, parent } of flattenTasksWithParents(written)) {
     const title = JSON.stringify(task.title);
     const old = has.get(insteadOf.get(task.id) ?? '');
     const was = had.get(task.id);
-    if (!has.has(task.id)) lost.push(`${title}${parent ? ` under ${JSON.stringify(parent.title)}` : ''}`);
-    else if (old) beside.push(`${title} is a new task beside ${quoted(old)}`);
-    else if (was && standsAsItIs(was, task) && !restates(task, was)) kept.push(`${title} is ${quoted(was)}`);
+    const now = has.get(task.id);
+    if (!now) lost.push(`${title}${parent ? ` under ${JSON.stringify(parent.title)}` : ''}`);
+    else if (old && !sameTask(task, old)) beside.push(`${title} is a new task beside ${quoted(old)}`);
+    else if (differs(task, now)) kept.push(`${title} is ${quoted(now)}`);
+    else if (now.status === 'skipped' && (!was || differs(was, now))) skipped.push(title);
   }
   return [
     ...(beside.length > 0 ? [`An id was written for a task that does not read as the one that has it, so both are in the plan: ${beside.join(', ')}. If one is the same work, remove the new one.`] : []),
     ...(kept.length > 0 ? [`Read as a task that is kept as it stands, so nothing written of it was taken: ${kept.join(', ')}. If one is other work, add it as a task of its own.`] : []),
+    ...(skipped.length > 0 ? [`Will not run, since the task was skipped before or its loop's check has passed: ${skipped.join(', ')}. Re-arm one that is still to do.`] : []),
     ...(lost.length > 0 ? [`Not added, since the task it was written under is kept as it stands: ${lost.join(', ')}. Add it as a task of its own if it is still to do.`] : []),
   ];
 }
@@ -653,18 +660,21 @@ function withOwnIds(before: readonly Task[], written: readonly Task[], { gone }:
     return last;
   };
   const known = new Map<string, string>();
+  const read = new Set<string>();
   for (const [id, task] of wrote) {
     // One that merely ends so was written so: no task was given another id for it.
     if (!used.has(id) && !readsAsNumber(id)) continue;
     const given = [...had.keys()]
       .filter((other) => GIVEN_AGAIN.exec(other)?.[1] === id && !wrote.has(other))
       .sort((a, b) => latest([b], id) - latest([a], id));
-    const those = [...(had.has(id) ? [id] : []), ...given];
-    const read = those.find((other) => restates(task, had.get(other)!)) ?? those.find((other) => reworded(task, had.get(other)!)) ?? given[0];
-    if (read) known.set(id, read);
+    // An id that was itself given again gives its stem's next one, so what was written with it is among those.
+    const stem = GIVEN_AGAIN.exec(id)?.[1];
+    const alike = stem === undefined ? [] : [...had.keys()].filter((other) => GIVEN_AGAIN.exec(other)?.[1] === stem && !wrote.has(other));
+    const those = [...(had.has(id) ? [id] : []), ...given, ...alike].filter((other) => !read.has(other));
+    const own = those.find((other) => restates(task, had.get(other)!)) ?? those.find((other) => reworded(task, had.get(other)!)) ?? given.find((other) => !read.has(other));
+    if (own) { known.set(id, own); read.add(own); }
   }
-  const read = renamed(written, known);
-  const anew = writtenAnew(before, read);
+  const anew = writtenAnew(before, renamed(written, known));
   const landedAs = new Map<string, string>();
   const insteadOf = new Map<string, string>();
   for (const id of wrote.keys()) {
@@ -691,7 +701,8 @@ function renamed(tasks: readonly Task[], ids: ReadonlyMap<string, string>): Task
     id: named(t.id),
     dependencies: t.dependencies.map(named),
     ...(t.loop ? { loop: { ...t.loop, body: t.loop.body.map(named) } } : {}),
-    ...(t.replaces ? { replaces: t.replaces.map(named) } : {}),
+    // A task that redoes the one whose id it was written with names that one, not itself.
+    ...(t.replaces ? { replaces: t.replaces.map((id) => (id === t.id ? id : named(id))) } : {}),
     subtasks: renamed(t.subtasks ?? [], ids),
   }));
 }
