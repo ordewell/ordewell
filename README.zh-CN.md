@@ -25,7 +25,7 @@
 </p>
 
 <p align="center">
-  Ordewell 是一个开源工具：它把一个目标变成一份任务计划，由你的编程 Agent 并行执行，再交给你审查和合并。
+  Ordewell 是一个开源的 Agent 编排器（orchestrator）。交给它一个大目标：Planner 把它拆成一份计划，Claude Code、Codex 等编程 Agent 并行完成各个部分，最后由你审查和合并结果。
 </p>
 
 <p align="center">

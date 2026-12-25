@@ -22,8 +22,9 @@
 </p>
 
 <p align="center">
-  Ordewell is an open-source tool that turns one goal into a plan of tasks that
-  your coding agents run in parallel, for you to review and merge.
+  Ordewell is an open source agent orchestrator. Give it one big goal: a planner
+  splits it into a plan, and Claude Code, Codex and other coding agents work on
+  the parts in parallel. You review and merge the result.
 </p>
 
 <p align="center">
