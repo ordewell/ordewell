@@ -180,6 +180,33 @@ describe('startAttention', () => {
     expect(notify.show).toHaveBeenLastCalledWith(expect.objectContaining({ taskId: 't1', childId: 'nested', body: 'In plan 1/2: Reports › CSV writer. Checkpoint: Which separator?' }));
   });
 
+  it('leaves a failure the planner is on out of the count, and notifies of it once, when it is left to the person', async () => {
+    const daemon = fakeDaemon({ 'sessions.load': ok({ ok: true, plan: RUNNING_PLAN, goal: 'Add SSO login' }) });
+    const notify = attachNotify();
+    const store = new FrameStore({ workspace: WORKSPACE, platform: 'linux' });
+    const host = daemonHost(WORKSPACE);
+    offs.push(startAttention(store.api, host));
+    await host.open('s1');
+    let seq = 0;
+    const show = async (...escalations: Escalation[]): Promise<void> => {
+      daemon.push('s1', { type: 'run_snapshot', sessionId: 's1', view: { ...WAITING_RUN, escalations }, stream: 'd1', seq: seq++ });
+      await tick();
+    };
+    daemon.push('s1', { type: 'connected', sessionId: 's1' });
+    await show(EXISTING_WAIT, { ...NEW_WAIT, withPlanner: true });
+    expect(store.getSnapshot().needsYou).toBe(1);
+    expect(notify.show).not.toHaveBeenCalled();
+
+    await show(EXISTING_WAIT, NEW_WAIT);
+    expect(store.getSnapshot().needsYou).toBe(2);
+    expect(notify.show).toHaveBeenCalledTimes(1);
+
+    // Taken up and left again, it is the same wait.
+    await show(EXISTING_WAIT, { ...NEW_WAIT, withPlanner: true });
+    await show(EXISTING_WAIT, NEW_WAIT);
+    expect(notify.show).toHaveBeenCalledTimes(1);
+  });
+
   it('still notifies when a live run genuinely stops in the open session', async () => {
     const daemon = fakeDaemon({
       'sessions.load': ok({ ok: true, plan: surfacePlan(RUNNING_PLAN.tasks, 'approved'), goal: 'Add SSO login' }),

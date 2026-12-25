@@ -806,6 +806,11 @@ export class RunSupervision {
     return this.supervisor.questionGathered(taskId);
   }
 
+  /** See {@link Supervisor.gathered}. */
+  gathered(taskId: string): boolean {
+    return this.supervisor.gathered(taskId);
+  }
+
   /** Whether wake-ups alone may open a planner turn now. */
   mayWake(): boolean {
     return this.supervisor.mayWake();

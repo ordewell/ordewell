@@ -175,8 +175,8 @@ are HTTP, and each names its reason in `Ordewell-Relay-Refusal` (those of
 | 403 | `not-allowed`: the computer has a list and this phone is not on it, or the pairing it names is not open |
 | 404 | `not-found` (another path); `no-room`: the relay knows no list for this room, or a phone came to pair and the computer is away |
 | 426 | `no-upgrade` |
-| 429 | `address-limit`, `key-limit`, `socket-limit`, with `Retry-After: 60` |
-| 503 | `stopped` and `limit-reached` with `Retry-After: 3600`; `unavailable` with 60 |
+| 429 | `address-limit`, `key-limit`, `socket-limit`, with `Retry-After: 60`; `day-limit` (this address or this room has used up its day) and `day-full` (the relay has), with the seconds to midnight UTC, at most 3600 |
+| 503 | `stopped` with `Retry-After: 3600`; `limit-reached` with the seconds to midnight UTC, at most 3600; `unavailable` with 60 |
 
 Only `not-allowed` is a 403, because the app takes a 403 for its removal and
 never asks again. A limit, a stop or a forgotten room must not cost anybody
@@ -236,7 +236,10 @@ them. `relay/src/limits.ts` has each with its arithmetic.
 | Frames from a phone | 4,096 at once, 128 a second | A credit for each 128 KiB read is 2,048 for the computer's whole burst; the daemon takes 256 calls at once and 64 a second. |
 | Bytes from a phone | 64 MiB at once, 1 MiB a second | Request bodies are 32 MiB together. |
 | Everyone in a room together | 8,192 frames at once, 768 a second; 320 MiB at once, 5 MiB a second | The computer at full rate and a phone or two beside it. |
-| Frames from one address, over all its rooms | 51,200 at once, 5,120 a second; the first 512 of a connect are free | Ten computers behind one address, each at its busiest, are 4,800 a second. |
+| Frames from one address, over all its rooms | 51,200 at once, 5,120 a second; the first 128 of a connect are free | Ten computers behind one address, each at its busiest, are 4,800 a second. |
+| A room's day (UTC) | 500,000 frames, a connect being 60 | Two phones watching four streaming tasks for four hours are 488,000. |
+| An address's day, over all its rooms | 1,000,000 frames, a connect being 188 | Two rooms at their most. No one computer can use up what others behind the address have. |
+| Everyone's day | 1,400,000 frames or 60,000 requests to the Worker, and then nobody new is let in | It keeps the rest of the free plan's day for the website and for who is connected, but for an address that has used 500,000. The website shares the requests. `RELAY_DAY_REQUESTS` sets another day for a relay that pays. |
 | Phones added to a list | 8 for a new room, then one each five minutes, up to 16 | A room holds 8. Removing one is never refused. |
 | Phones added to lists from one address, over all its rooms | 60 at once, then one a minute | A roomful of people pairing in the same minute. The connect itself is let in. |
 | Typed codes left from one address | 10 at once, then 2 a minute | One for each pairing dialog or command. |
@@ -255,18 +258,20 @@ an honest side can have on its way, the room resets itself, which cuts every
 socket it has. The honest ones dial again.
 
 Rooms count these in themselves, and an address's in one more Durable Object for
-each, `AddressMeter`, asked once in 512 frames and when a phone is added.
+each, `AddressMeter`, asked at each connect, once in 2,048 frames and when a phone
+is added. An address pays for frames before it sends them, so a thousand sockets
+opened first and used at once get it no more than its day.
 Cloudflare's rate limit binding cannot hold a limit: it counts late and in each
 location, and let 200 connects at once by. It stays as a filter on connects. No
-object counts those by address, since asking one costs the request that refusing
-saves, and a refused connect is still a Worker request: only the zone's own rate
-limiting rule stops a flood of them (relay/README.md).
+object limits those by the minute, and a refused connect is still a Worker request:
+only the zone's own rate limiting rule stops a flood of them (relay/README.md).
 
 The limit on an address's frames is there because sockets stay open: one computer
 could gather thousands of rooms, each within its own limit, and Cloudflare's
 spending limit does not stop an open socket. A room therefore keeps each client's
 address prefix beside its socket while it is connected. It never stores it. The
-meter is named by it, and stores only how many phones were added, for an hour.
+meter is named by it, and stores only how many phones were added, for an hour, and
+how much of its day it used, until midnight UTC.
 
 ### What a room keeps
 
@@ -657,9 +662,10 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
 - **A proof of work, or an account, before a room opens.** Rejected for now: it
   makes rooms dearer for a stranger and also asks every honest phone and computer
   for it, and the limits already bound what one address can cost.
-- **One ceiling on connects for the whole relay.** Rejected: whoever reaches it
-  shuts everyone else out. The owner's spending limit and the switch do that on
-  purpose.
+- **No ceiling on the whole relay's day.** This was the choice until 2026-12-25,
+  since whoever reaches one shuts everyone else out. But the free plan has a ceiling
+  of its own, which stops the website too. The relay's comes first, and no one
+  address can reach it by frames alone.
 - **libsodium on both sides.** Rejected: `crypto_kx` gives no forward secrecy
   or authenticated handshake, a sealed box hides the sender from the phone, and
   sodium-native is a native addon the standalone binary
@@ -772,3 +778,5 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
   (*A typed code*), with vectors in `protocol/vectors/code.json`.
 - 2026-12-25: both ends wait as long as the relay asks, and the computer connects
   only while a phone is paired or an invite is open.
+- 2026-12-25: budgets for a day, of a room, an address and the whole relay
+  (*Limits*).

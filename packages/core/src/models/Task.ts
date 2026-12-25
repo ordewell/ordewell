@@ -13,7 +13,7 @@ import type { SupervisorSnapshot } from '../services/Supervisor';
 import type { TaskLoop } from './Loop';
 import type { ModeRefusal } from '../services/modeRefusal';
 import type { RunnerSignIn } from '../services/signInHint';
-import { legacySkipOrigin, type SkipOrigin } from './SkipOrigin';
+import { legacySkipOrigin, LOOP_PASSED, type SkipOrigin } from './SkipOrigin';
 import type { HandoffDigest } from './Handoff';
 import type { DelegatedBudget, TaskScope } from './Delegation';
 import { executionStateOf } from './TaskExecution';
@@ -1798,7 +1798,13 @@ export function isSettledTask(task: Pick<Task, 'status'>): boolean {
   return SETTLED_STATUSES.has(task.status);
 }
 
-function holdsSettledWork(task: Task): boolean {
+/** Whether a rewrite that restates `prior` as `written` leaves it as it stands and takes nothing from what was written. */
+export function standsAsItIs(prior: Task, written: Task): boolean {
+  return isSettledTask(prior) || (prior.status === 'failed' && (prior.type === 'script') !== (written.type === 'script'));
+}
+
+/** Whether a rewrite that leaves this task out puts it back: it, or a part of it, is settled. */
+export function holdsSettledWork(task: Task): boolean {
   return SETTLED_STATUSES.has(task.status) || (task.subtasks ?? []).some(holdsSettledWork);
 }
 
@@ -1807,25 +1813,37 @@ function holdsSettledWork(task: Task): boolean {
  * change execution state. A planner restates tasks; it never witnessed one run,
  * so the status it writes is not evidence. A settled task is kept exactly as
  * it stands wherever the rewrite names it, and put back beside its old
- * neighbour where the rewrite leaves it out, waiting for nothing that left. Every other task keeps the status
- * it had; a task the rewrite adds starts pending. A failed task the rewrite
+ * neighbour where the rewrite leaves it out. Either way it holds no link to a
+ * task that left: the planner did not write it, and could not mend it. Every
+ * other task keeps the status it had; a task the rewrite adds starts pending. A failed task the rewrite
  * turns into a script task or out of one is kept as it was: what ran, and
  * where, is fixed once it has run (ADR-0020, ADR-0035).
  */
 export function keepExecutionState(current: readonly Task[], rewrite: Task[]): Task[] {
   const existing = new Map(flattenTasks(current).map((t) => [t.id, t]));
-  const named = new Set(flattenTasks(rewrite).map((t) => t.id));
-  const putBack: Task[] = [];
+  const written = new Map(flattenTasks(rewrite).map((t) => [t.id, t]));
+  const asItStood: Task[] = [];
+  // What was written under a task kept as it stands does not land there, so a settled one of the plan is put back.
+  const landing = (tasks: readonly Task[]): string[] => tasks.flatMap((t) => {
+    const prior = existing.get(t.id);
+    return prior && standsAsItIs(prior, t) ? flattenTasks([prior]).map(({ id }) => id) : [t.id, ...landing(t.subtasks ?? [])];
+  });
+  const lands = new Set(landing(rewrite));
+  // A loop whose check passed is over, so a body task the rewrite adds to it is as little needed as those it had.
+  const unneeded = new Set(rewrite.flatMap((t) => (existing.get(t.id)?.status === 'completed' ? t.loop?.body ?? [] : [])));
 
   const overlay = (tasks: Task[], was: readonly Task[]): Task[] => {
     const result = tasks.map((t): Task => {
       const prior = existing.get(t.id);
-      if (prior && SETTLED_STATUSES.has(prior.status)) return { ...prior };
-      if (prior?.status === 'failed' && (prior.type === 'script') !== (t.type === 'script')) return { ...prior };
+      if (prior && standsAsItIs(prior, t)) {
+        asItStood.push(prior);
+        return { ...prior };
+      }
       return {
         ...t,
         ...executionStateOf(prior),
         status: prior?.status ?? 'pending',
+        ...(!prior && unneeded.has(t.id) ? { status: 'skipped' as const, skipReason: LOOP_PASSED } : {}),
         // Where a task that has run ran is fixed, like its runner session (ADR-0020).
         ...(prior?.status === 'failed' ? { ops: prior.ops } : {}),
         // A link the rewrite does not state is kept: restating a plan is no word that the work is no longer redone (ADR-0053).
@@ -1834,21 +1852,34 @@ export function keepExecutionState(current: readonly Task[], rewrite: Task[]): T
       };
     });
     was.forEach((left, i) => {
-      if (named.has(left.id) || !holdsSettledWork(left)) return;
+      if (lands.has(left.id) || !holdsSettledWork(left)) return;
       const neighbour = was.slice(0, i).reverse().find((t) => result.some((r) => r.id === t.id));
       const at = neighbour ? result.findIndex((r) => r.id === neighbour.id) + 1 : 0;
       result.splice(at, 0, { ...left });
-      putBack.push(left);
+      asItStood.push(left);
     });
     return result;
   };
 
   const kept = overlay(rewrite, current);
-  // As a removal does: what a task put back waited for may have left the plan.
-  const held = new Set([AFTER_ALL, ...flattenTasks(kept).map((t) => t.id)]);
-  return flattenTasks(putBack).reduce((tasks, { id, dependencies = [] }) => (
-    dependencies.every((d) => held.has(d)) ? tasks : updateTaskInPlan(tasks, id, { dependencies: dependencies.filter((d) => held.has(d)) })
-  ), kept);
+  // As a removal does (`PlanGraph.remove`): what such a task waited for, or ran in its loop, may have left the plan.
+  const stood = new Set(flattenTasks(asItStood).map((t) => t.id));
+  const held = new Map(flattenTasks(kept).map((t) => [t.id, t]));
+  const unlink = (tasks: readonly Task[]): Task[] => tasks.map((t) => {
+    const subtasks = unlink(t.subtasks ?? []);
+    if (!stood.has(t.id)) return { ...t, subtasks };
+    const unlinked: Task = { ...t, dependencies: (t.dependencies ?? []).filter((d) => d === AFTER_ALL || held.has(d)), subtasks };
+    if (!t.loop) return unlinked;
+    const runsFor = (id: string): boolean => held.get(id)?.dependencies.includes(t.id) === true;
+    if (t.loop.body.every(runsFor)) return unlinked;
+    // The body the rewrite gives the same check is the planner's word on what its loop runs now.
+    const body = (written.get(t.id)?.loop?.body ?? t.loop.body).filter(runsFor);
+    if (body.length > 0) return { ...unlinked, loop: { ...t.loop, body } };
+    delete unlinked.loop;
+    delete unlinked.loopRound;
+    return unlinked;
+  });
+  return unlink(kept);
 }
 
 /** The fields a task edit may set, the planner's and a user's alike. */

@@ -1,0 +1,137 @@
+name: iOS TestFlight
+
+# Builds the iOS app from main, signs it in Apple's cloud and uploads it to
+# TestFlight. Only by hand, from the Actions tab or with:
+#
+#   gh workflow run ios-testflight.yml --ref main
+#
+# The App Store Connect key is a secret of the environment `testflight`, which
+# must allow the branch main and nothing else (ios/README.md). That setting is
+# the lock: a branch can edit this file, but not what the environment lets in.
+# No pull request starts this, and a fork has none of the secrets.
+#
+# The npm packages run in `page`, which holds no secret. `testflight` runs
+# only this repository's code, Xcode and a pinned XcodeGen.
+#
+# Not part of CI: nothing waits on it. scripts/ios-testflight.sh does the work.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+# One at a time, so builds reach Apple in the order of their numbers.
+concurrency:
+  group: ios-testflight
+  cancel-in-progress: false
+
+jobs:
+  # Outside the environment on purpose: naming one that does not exist creates it, open to every branch.
+  guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # Reads the environment's branch rule.
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # Learns only whether a secret can be seen from outside the environment, never its value.
+      - name: Check the branch and the environment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IOS_APP_STORE_KEY_IN_REPOSITORY: ${{ secrets.IOS_APP_STORE_KEY != '' }}
+          IOS_APP_STORE_KEY_ID_IN_REPOSITORY: ${{ secrets.IOS_APP_STORE_KEY_ID != '' }}
+          IOS_APP_STORE_ISSUER_ID_IN_REPOSITORY: ${{ secrets.IOS_APP_STORE_ISSUER_ID != '' }}
+          IOS_TEAM_ID_IN_REPOSITORY: ${{ secrets.IOS_TEAM_ID != '' }}
+        run: scripts/ios-testflight.sh guard
+
+  page:
+    needs: guard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Use Node.js 22.x
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.x
+          package-manager-cache: false
+
+      - name: Build the session page
+        run: |
+          npm ci
+          npm run build:core
+          npm run build:phone
+
+      - name: Hand over the session page
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: session-page
+          path: ios/App/Web/
+          if-no-files-found: error
+          # Longer than an approval of the next job may take.
+          retention-days: 30
+
+  testflight:
+    needs: page
+    # The runner CI's ios job proves the app on.
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    environment: testflight
+    permissions:
+      contents: read
+    env:
+      # As in ci.yml's ios job.
+      XCODEGEN_VERSION: 2.49.1
+      XCODEGEN_SHA256: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Check the App Store Connect key
+        env:
+          IOS_APP_STORE_KEY: ${{ secrets.IOS_APP_STORE_KEY }}
+          IOS_APP_STORE_KEY_ID: ${{ secrets.IOS_APP_STORE_KEY_ID }}
+          IOS_APP_STORE_ISSUER_ID: ${{ secrets.IOS_APP_STORE_ISSUER_ID }}
+          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+        run: scripts/ios-testflight.sh check-keys
+
+      - name: Fetch the session page
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: session-page
+          path: ios/App/Web
+
+      - name: Download XcodeGen
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/xcodegen.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
+
+      # The team id alone: the key is not needed to build.
+      - name: Archive the app
+        env:
+          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+        run: XCODEGEN="$RUNNER_TEMP/xcodegen/xcodegen/bin/xcodegen" scripts/ios-testflight.sh archive "$RUNNER_TEMP/testflight"
+
+      - name: Sign the app and upload it to TestFlight
+        env:
+          IOS_APP_STORE_KEY: ${{ secrets.IOS_APP_STORE_KEY }}
+          IOS_APP_STORE_KEY_ID: ${{ secrets.IOS_APP_STORE_KEY_ID }}
+          IOS_APP_STORE_ISSUER_ID: ${{ secrets.IOS_APP_STORE_ISSUER_ID }}
+          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+        run: scripts/ios-testflight.sh upload "$RUNNER_TEMP/testflight"
+
+      # The upload removes it too; this is for a run cancelled midway.
+      - name: Remove the key from the runner
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/testflight/app-store-key"

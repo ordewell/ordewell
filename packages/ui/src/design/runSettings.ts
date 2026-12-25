@@ -24,4 +24,10 @@ export const AUTORUN_HINT = 'A plan the planner submits starts at once.';
 export const PLANNER_HINT = 'Who turns a goal into a plan. An agent plans with its own models.';
 export const RUNNERS_HINT = "Which runners this session's tasks may run on: the coding agents, and the built-in runner on each provider whose API key is set.";
 
+export const SUBPLANNERS_HINT = "A plan's task may be handed to a subplanner, which plans and runs a child plan of its own.";
+
+export const depthHint = (n: number, hard: number): string => `Child plans may open up to ${n} level${n === 1 ? '' : 's'} below your plan, at most ${hard}.`;
+export const delegatedTasksHint = (n: number, hard: number): string => `Any one plan may hand up to ${n} task${n === 1 ? '' : 's'} to subplanners, at most ${hard}.`;
+export const childTasksHint = (n: number, hard: number): string => `A child plan may hold up to ${n} task${n === 1 ? '' : 's'}, at most ${hard}. Your own plan has no such limit.`;
+
 export const retriesHint = (n: number): string => (n === 0 ? 'Never retry a task.' : `Retry one task up to ${n} time${n === 1 ? '' : 's'}.`);

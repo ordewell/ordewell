@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { Escalation } from '@ordewell/core';
 import EscalationInbox from '../EscalationInbox';
 import type { EscalationAnswers } from '../escalationAnswers';
@@ -40,33 +40,52 @@ describe('an escalation without a guide (an older daemon)', () => {
     const { container } = inbox([APPROVAL]);
     expect(screen.getByText('Its runner asks: npm i saml2-js')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Allow: #2 Add SAML callback route' }).textContent).toBe('Allow');
-    expect(container.querySelector('.escalation-guide-why')).toBeNull();
     expect(container.querySelector('details')).toBeNull();
-    expect(screen.queryByText('Recommended')).toBeNull();
-    expect(screen.queryByText('What each choice does')).toBeNull();
   });
 });
 
 describe('an escalation with a guide', () => {
   const guided = { ...APPROVAL, guide: GUIDE };
 
-  it('shows the why line and the run-continues line without opening anything', () => {
-    inbox([guided]);
-    expect(screen.getByText(GUIDE.why)).toBeTruthy();
-    expect(screen.getByText(GUIDE.afterwards.text)).toBeTruthy();
+  it('shows the request and the buttons by name, and nothing else until Details is opened', () => {
+    const { container } = inbox([guided]);
+    const details = container.querySelector('details') as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    expect(details.querySelector('summary')!.textContent).toBe('Details');
+    details.remove();
+    container.querySelector('[hidden]:not(.escalation-inbox-body)')!.remove();
+    // What would run is read before it is allowed, so it is never behind Details.
+    expect(container.querySelector('li')!.textContent).toBe('#2 Add SAML callback routeOpen taskIts runner asks: npm i saml2-jsAllowDeny');
   });
 
-  it('marks the recommended option on its button and says why, keeping every button\'s name', () => {
+  it('fills the advised button and describes it by the reason, keeping its name alone on it', () => {
     inbox([guided]);
     const deny = screen.getByRole('button', { name: 'Deny: #2 Add SAML callback route' });
     const allow = screen.getByRole('button', { name: 'Allow: #2 Add SAML callback route' });
-    expect(within(deny).getByText('Recommended')).toBeTruthy();
-    expect(within(allow).queryByText('Recommended')).toBeNull();
-    expect(screen.getByText(GUIDE.recommended.reason, { exact: false })).toBeTruthy();
-    // The reason is what the recommended button is described by.
-    const describedBy = deny.getAttribute('aria-describedby');
-    expect(describedBy).toBeTruthy();
-    expect(document.getElementById(describedBy!)!.textContent).toContain(GUIDE.recommended.reason);
+    expect(deny.textContent).toBe('Deny');
+    expect(deny.className).toContain('escalation-option-recommended');
+    expect(allow.className).not.toContain('escalation-option-recommended');
+    const advice = document.getElementById(deny.getAttribute('aria-describedby')!)!;
+    expect(advice.textContent).toBe(`Advised: ${GUIDE.recommended.reason} ${GUIDE.effects.deny}`);
+    // A browser reads nothing out of a closed disclosure.
+    expect(advice.closest('details')).toBeNull();
+    expect(allow.getAttribute('aria-describedby')).toBeNull();
+  });
+
+  it('says a failure in one line, with its output under Details', () => {
+    const { container } = inbox([{ ...guided, kind: 'failed', options: [{ id: 'retry', label: 'Retry' }], reason: 'It exited with code 1.\n\nThe end of its error output:\nboom', guide: { ...GUIDE, brief: true, why: 'It exited with code 1. 2 tasks wait on it.', recommended: { option: null, reason: 'Read it.' }, effects: { retry: 'Starts over.' } } }]);
+    expect(container.querySelector('.escalation-entry-reason')!.textContent).toBe('It exited with code 1. 2 tasks wait on it.');
+    expect(container.querySelector('details')!.textContent).toContain('The end of its error output:\nboom');
+    expect(container.querySelector('.escalation-option-recommended')).toBeNull();
+  });
+
+  it('asks for nothing while the planner is on a failure, and keeps its answers under Details', () => {
+    const { container } = inbox([{ ...guided, kind: 'failed', withPlanner: true }]);
+    expect(screen.getByText('The planner is on it.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'With the planner' })).toBeTruthy();
+    const buttons = [...container.querySelectorAll('.escalation-entry-actions button')];
+    expect(buttons.map((b) => b.textContent)).toEqual(['Allow', 'Deny']);
+    expect(buttons.every((b) => b.closest('details') !== null)).toBe(true);
   });
 
   it('gives each button its effect as a tooltip', () => {
@@ -75,23 +94,9 @@ describe('an escalation with a guide', () => {
     expect(screen.getByRole('button', { name: 'Deny: #2 Add SAML callback route' }).getAttribute('title')).toBe(GUIDE.effects.deny);
   });
 
-  it('lists each option\'s effect in a section that opens by keyboard-operable control', () => {
-    const { container } = inbox([guided]);
-    const details = container.querySelector('details') as HTMLDetailsElement;
-    expect(details.open).toBe(false);
-    expect(details.querySelector('summary')!.textContent).toBe('What each choice does');
-    const text = details.textContent!;
-    expect(text).toContain('Allow');
-    expect(text).toContain(GUIDE.effects.allow!);
-    expect(text).toContain('Deny');
-    expect(text).toContain(GUIDE.effects.deny!);
-  });
-
-  it('says so when no option is recommended, and tags no button', () => {
-    inbox([{ ...APPROVAL, guide: { ...GUIDE, recommended: { option: null, reason: 'Only you can tell whether this is safe.' } } }]);
-    expect(screen.getByText('Only you can tell whether this is safe.', { exact: false })).toBeTruthy();
-    expect(screen.getByText(/No recommendation/)).toBeTruthy();
-    expect(screen.queryByText('Recommended')).toBeNull();
+  it('lists each option\'s effect and what happens next under Details', () => {
+    const text = inbox([guided]).container.querySelector('details')!.textContent!;
+    for (const part of ['Allow', GUIDE.effects.allow!, 'Deny', GUIDE.effects.deny!, GUIDE.afterwards.text]) expect(text).toContain(part);
   });
 
   it('still answers through the same option when the recommended button is pressed', () => {
@@ -101,9 +106,9 @@ describe('an escalation with a guide', () => {
     expect(answer).toHaveBeenCalledWith(guided, guided.options[0], '', false);
   });
 
-  it('leaves out the guide\'s options and effects while an answer is in flight, keeping the why line', () => {
+  it('leaves out the guide\'s options and effects while an answer is in flight, keeping what it asks', () => {
     render(<EscalationInbox escalations={[guided]} answers={answers({ sending: new Map([[guided.id, 'Allow']]) })} open onToggle={() => {}} onOpenTask={() => {}} />);
-    expect(screen.getByText(GUIDE.why)).toBeTruthy();
-    expect(screen.queryByText('What each choice does')).toBeNull();
+    expect(screen.getByText(APPROVAL.reason)).toBeTruthy();
+    expect(screen.queryByText('Details')).toBeNull();
   });
 });

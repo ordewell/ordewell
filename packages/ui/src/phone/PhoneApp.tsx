@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { planProgressCount, walkPlan, withRunStatus } from '@ordewell/core/plan-utils';
+import { planProgressCount, titledTaskRefOf, withRunStatus } from '@ordewell/core/plan-utils';
 import ChatApp, { type ChatLayout } from '../chat/App';
 import EscalationInbox from '../chat/components/EscalationInbox';
 import { useEscalationAnswers } from '../chat/components/escalationAnswers';
@@ -10,7 +10,7 @@ import { ChatBridgeContext } from '../bridge';
 import { Button } from '../design/Button';
 import { LoadingState } from '../design/LoadingState';
 import { PHONE_COMMANDS, type PhoneSessionHost } from './phoneSessionHost';
-import { useScreen, type PhoneNavigation } from './navigation';
+import { barTitle, useScreen, type PhoneNavigation } from './navigation';
 import type { PhoneTransport } from './phoneTransport';
 import type { OnSettings } from './PhoneRoot';
 import { SettingsScreen, useConnected } from './SettingsScreen';
@@ -18,6 +18,9 @@ import { TaskScreen } from './TaskScreen';
 import { useSession } from './useSession';
 
 const TOUCH: TouchSurface = { commands: PHONE_COMMANDS };
+
+/** Behind the app's own sign the first time (navigation.ts): the same wait goes on until there is something to read. */
+const LOADING = 'Loading the session…';
 
 type View = 'chat' | 'plan' | 'needs';
 
@@ -109,10 +112,14 @@ export function PhoneApp({ host, transport, navigation, onSettings }: { host: Ph
   const connected = useConnected(transport);
   const [asked, setAsked] = useState(false);
   const failed = !host.showing && session.opening === undefined && Boolean(state.error);
-  const placed = taskId === null ? undefined : [...walkPlan(tasks)].find((p) => p.task.id === taskId);
-  const inner = settings ? 'Settings' : taskId !== null ? (placed ? `Task ${placed.label}` : 'Task') : undefined;
+  const inner = settings ? 'Settings' : taskId !== null ? barTitle(titledTaskRefOf(tasks, taskId) ?? 'Task') : undefined;
   const leave = useCallback(() => { if (settings) setSettings(false); else setTaskId(null); }, [settings]);
-  useScreen(navigation, host.showing || failed, host.showing ? inner : undefined, leave);
+  // The session is drawn under the one loading sign, so it is whole when the sign goes. A step behind the host, as each chat instance is.
+  const drawn = host.showing && session.conversation === 'drawn';
+  const [ready, setReady] = useState(drawn);
+  useEffect(() => setReady(drawn), [drawn]);
+  const lost = host.showing && session.conversation === 'lost';
+  useScreen(navigation, ready || failed || lost, ready ? inner : undefined, leave);
   // The session comes back from under the screen that left it, as the app's own screens do.
   const covered = useRef(false);
   const returns = covered.current && inner === undefined;
@@ -131,7 +138,7 @@ export function PhoneApp({ host, transport, navigation, onSettings }: { host: Ph
             </div>
           )
           // Behind the app's own wait the first time; after a failure the page is on screen, and says it itself.
-          : <LoadingState label="Loading the session…" />}
+          : <LoadingState label={LOADING} />}
       </main>
     );
   }
@@ -145,7 +152,18 @@ export function PhoneApp({ host, transport, navigation, onSettings }: { host: Ph
 
   return (
     <TouchContext.Provider value={TOUCH}>
-      <main className="phone">
+      <main className={ready ? 'phone' : 'phone phone-covered'}>
+        {!ready && (
+          <div className="phone-cover">
+            {lost ? (
+              <div className="phone-empty" role="alert">
+                <p>{session.disconnected !== null ? `${session.disconnected}.` : 'The conversation did not arrive.'}</p>
+                {!connected && <p>It is read again when the connection is back.</p>}
+                <Button size="lg" onClick={() => { void host.tryAgain(); }}>Try again</Button>
+              </div>
+            ) : <LoadingState label={LOADING} />}
+          </div>
+        )}
         {problem && !inChat && (
           <p className="phone-notice phone-problem" role="alert"><span>{problem}</span> <button type="button" className="phone-link" onClick={() => setProblem('')}>OK</button></p>
         )}

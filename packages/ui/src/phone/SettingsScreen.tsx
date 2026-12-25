@@ -13,22 +13,12 @@ import type { SettingsChange } from '../shared/protocol';
 import { ChoiceField, ModelFields, SelectField, StepField, SwitchField } from './fields';
 import type { PhoneSessionHost } from './phoneSessionHost';
 import type { PhoneTransport } from './phoneTransport';
-import { useSession } from './useSession';
+import { Subplanners } from './Subplanners';
+import { useSaving, useSession } from './useSession';
 
 /** Whether the computer can be asked now: a control pressed without it would only be refused. */
 export function useConnected(transport: PhoneTransport): boolean {
   return useSyncExternalStore(transport.onConnected, () => transport.connected);
-}
-
-/** One change at a time: what is on its way holds the controls, and the computer's answer is what they show next. */
-function useSaving(host: PhoneSessionHost): [boolean, (send: () => Promise<void>) => void] {
-  const [saving, setSaving] = useState(0);
-  const live = useRef(true);
-  useEffect(() => { live.current = true; return () => { live.current = false; }; }, [host]);
-  return [saving > 0, (send) => {
-    setSaving((n) => n + 1);
-    void send().finally(() => { if (live.current) setSaving((n) => n - 1); });
-  }];
 }
 
 let requests = 0;
@@ -67,6 +57,7 @@ export function SettingsScreen({ host, transport }: { host: PhoneSessionHost; tr
           ? <><Planner host={host} state={state} off={off} /><Runners host={host} state={state} off={off} /></>
           : <Waiting host={host} state={state} />}
         {host.started && <Run host={host} state={state} off={off} />}
+        {host.started && state.runSettings?.delegationOffered === true && <Subplanners host={host} settings={state.runSettings} off={off} />}
         <p className="phone-hint">Keys, accounts and everything else are set up on the computer.</p>
       </div>
     </div>

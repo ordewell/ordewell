@@ -54,6 +54,9 @@ core stack:
   chat webview in a browser with a mocked VS Code API, replay a full planning
   conversation, assert the sequential-timeline UI contract, and capture
   screenshots.
+- `webview-phone.mjs` + `webview-phone-session.mjs`: draw the iPhone app's session
+  page at iPhone sizes over a private daemon with a generated session, measure
+  it, and write a contact sheet (`ios/README.md`).
 - `webview-delegation.mjs` — draws the delegation views of the same bundle
   (a delegated task's card, its checkpoint, its handoff) and asserts them, with
   the host telling the page delegation is offered and not (ADR-0055 D21).

@@ -213,8 +213,8 @@ without says so (ADR-0055 D19), but the user confirms the budget, as typed or
 changed, before anything is saved, so no default stands in for it and cancelling
 saves nothing. Every surface warns of a budget under 30,000,000, and takes and shows it in millions of tokens. A tree's three shape limits (ADR-0055 D19) are kept
 the same way, and set wherever the switch is: the desktop's Settings beside it while
-it is on, the TUI's `/settings`, the chat's Run block in the desktop and VS Code, and
-`ordewell delegation depth|tasks|child-tasks <n>`. A value past its cap is refused
+it is on, the TUI's `/settings`, the chat's Run block in the desktop and VS Code, the
+phone's session settings, and `ordewell delegation depth|tasks|child-tasks <n>`. A value past its cap is refused
 when saved.
 The plan pane's `G`, `W` and `L` and VS
 Code's plan-card controls are removed: one route per setting. `L` had no job
@@ -708,3 +708,4 @@ the daemon reads it from there at generation.
 - 2026-12-24: a change of Subplanners reaches that session's open planner with the user's next message (ADR-0055 D21); every other open session keeps its own, as before, and each surface now says so.
 - 2026-12-24: a tree's budget is typed and shown in millions of tokens on every surface and stored as a count; the first one offered is 200,000,000, and each warns under 30,000,000 (ADR-0055 D19).
 - 2026-12-23 — unused sessions can be deleted whole (`sessionDeletionDays`), off by default, 30 to 3650 days counted from the choice at the earliest ([#658](https://github.com/ordewell/ordewell/issues/658)). Only the desktop's Settings > Advanced and `settings.json` set it, and the desktop asks first.
+- 2026-12-25: the phone's session settings hold Subplanners, its tree budget and the shape limits, and refuse a typed budget under the 3,000,000 tokens a delegated task needs at least (ADR-0055 D19).

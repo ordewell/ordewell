@@ -70,6 +70,7 @@ export class PhoneSessionHost extends DaemonSessionHost {
   /** The person asks for it again, after it did not load: now, or once there is a connection. */
   async tryAgain(): Promise<void> {
     this.lostBefore = this.phone.lostLoads;
+    if (this.showing) return this.readConversation();
     await this.show();
   }
 
