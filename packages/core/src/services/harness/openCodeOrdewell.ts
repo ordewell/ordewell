@@ -89,7 +89,7 @@ export const OPENCODE_READ_ONLY_PERMISSION: Record<string, OpenCodeSessionRule['
   bash: 'deny', shell: 'deny',
 };
 
-export function readOnlySessionRules(site: Pick<TaskStartOptions, 'cwd' | 'workspaceRoot' | 'attachments'>): OpenCodeSessionRule[] {
+export function readOnlySessionRules(site: Pick<TaskStartOptions, 'cwd' | 'workspaceRoot' | 'shared' | 'attachments'>): OpenCodeSessionRule[] {
   const rules = Object.entries(OPENCODE_READ_ONLY_PERMISSION).map(([action, effect]) => ({ action, resource: '*', effect }));
   // OpenCode asks external_directory for the original workspace when cwd is a task worktree, and for the
   // session's attachments, read in place, which a child plan's workspace does not hold. Edits stay denied.
@@ -98,6 +98,8 @@ export function readOnlySessionRules(site: Pick<TaskStartOptions, 'cwd' | 'works
     try { real = realpathSync.native(root); } catch { /* A missing root grants no additional real path. */ }
     for (const path of new Set([root, real])) rules.push({ action: 'external_directory', resource: `${path.replace(/[\\/]$/, '')}/*`, effect: 'allow' });
   }
+  // And for the folders a child plan's workspace shares live (ADR-0046). OpenCode asks by a file's folder, so a loose file is read by its path in the worktree, and so is a folder whose name its patterns would read as one.
+  for (const path of site.shared?.() ?? []) if (!/[*?]/.test(path)) rules.push({ action: 'external_directory', resource: `${path}/*`, effect: 'allow' });
   return rules;
 }
 

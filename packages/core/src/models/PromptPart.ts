@@ -11,6 +11,7 @@
  * - `skills`: the task's skills.
  * - `readOnly`: the notes a read-only task is given.
  * - `installs`: that the installed dependencies it can reach are the user's, shared by every task.
+ * - `snapshots`: which repositories of its workspace it only reads.
  * - `landingBeside`: where work landing beside a change is taken in from.
  * - `retryNote`: the planner's or supervisor's note for this attempt.
  * - `checkpoint`: how an attended task asks a person.
@@ -20,7 +21,7 @@
  */
 export type PromptPartKind =
   | 'unattended' | 'sinceLastRound' | 'priorOutputs' | 'previousAttempt' | 'carriedOver' | 'skills' | 'readOnly'
-  | 'installs' | 'landingBeside' | 'retryNote' | 'checkpoint' | 'loopCheck' | 'brief' | 'boardPins';
+  | 'installs' | 'snapshots' | 'landingBeside' | 'retryNote' | 'checkpoint' | 'loopCheck' | 'brief' | 'boardPins';
 
 export interface PromptPart {
   kind: PromptPartKind;

@@ -179,6 +179,8 @@ export interface ComposeOptions {
   actsForUser?: boolean;
   /** The installed dependencies the attempt can reach, which are the user's and every task's (ADR-0013). */
   installs?: InstallGuard;
+  /** The repositories of its workspace the attempt was given as read-only snapshots (ADR-0014), by path. */
+  snapshots?: readonly string[];
   /** The files a person sent that the task was handed, where the session keeps them: named under the brief. */
   files?: readonly TurnFile[];
   /** Those of them the session no longer holds (Remove attachments, a trim): named under the brief by name alone. */
@@ -270,6 +272,11 @@ export function renderLandingBeside(beside: LandingBeside): string {
     `When code you build or test calls code another task owns, and it is missing or still a stub here, look there first. If that work has landed, ${takeIn}; resolve any conflict so that both sides' intent survives. If you cannot, \`git merge --abort\` puts your worktree back as it was: go on without that work, and never reset your own work away. Take in what has landed once more before you finish, so that what you report was checked against it.`,
     'Never write a stand-in for another task\'s code, fill it in yourself, or build a scratch copy of the project with it filled in: none of that lands, and what you check against it says nothing of the code that will. If the work you need has not landed, never sleep or poll for it: call `wait_for` with the tasks whose work it is, and this attempt ends, its slot goes to other work, and Ordewell continues this session once that work lands. Where wait_for refuses, finish your own part, and once the checks left fail only because that work is missing, stop working on them. Name each such check, and the task whose work it needs, in a finding, and end as your brief\'s done criterion says.',
   ].join('\n');
+}
+
+/** A snapshot names no ref of the user's repository (`repoSnapshot`), so git in it answers as if there were no other branch. */
+function renderSnapshots(repos: readonly string[]): string {
+  return `${repos.map((repo) => `\`${repo}\``).join(', ')}: read-only here, ${repos.length === 1 ? 'a snapshot' : 'snapshots'} where git shows no local branches or other worktrees.`;
 }
 
 function renderSinceLastRound(task: Task, allTasks: readonly Task[], loop: NonNullable<ComposeOptions['loop']>): string {
@@ -456,6 +463,8 @@ export function composePromptParts(task: Task, allTasks: readonly Task[], opts?:
 
   const guard = opts?.installs ? renderInstallGuard(opts.installs, opts.readOnly === true) : null;
   if (guard) parts.push({ kind: 'installs', title: 'Installed dependencies', text: guard });
+
+  if (opts?.snapshots?.length) parts.push({ kind: 'snapshots', title: 'Repositories you only read', text: renderSnapshots(opts.snapshots) });
 
   if (opts?.beside) parts.push({ kind: 'landingBeside', title: 'Work landing beside yours', text: renderLandingBeside(opts.beside) });
 

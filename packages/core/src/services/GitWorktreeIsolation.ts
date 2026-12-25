@@ -862,6 +862,22 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     return shared;
   }
 
+  /**
+   * Where a task's link to a shared path leads. A child plan's workspace holds
+   * only a link to it, so the task is linked to the checkout under the state
+   * root, as its installs are (ADR-0055 D11): a sealed run sees no other plan's
+   * worktree, and could follow no link through one.
+   */
+  private sharedSource(run: IsolationRun, rel: string): string {
+    const source = path.join(run.workspaceRoot, rel);
+    const live = path.join(stateRootOf(run), rel);
+    try {
+      return fs.realpathSync.native(source) === path.join(fs.realpathSync.native(stateRootOf(run)), rel) ? live : source;
+    } catch {
+      return source;
+    }
+  }
+
   prepare(task: Task, run: IsolationRun, intent: PrepareIntent = 'fresh', opts: { readOnly?: boolean } = {}): Promise<PreparedTask> {
     // The turn first, for any intent: a group's integration tips are only a consistent set between landings. A fresh task branched mid-landing
     // would hold a merge that is rolled back a moment later, and land it through its own.
@@ -973,7 +989,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
         // so they are recorded like its bootstrapped artifacts and kept out of
         // its commit.
         for (const rel of run.shared) {
-          const source = path.join(run.workspaceRoot, rel);
+          const source = this.sharedSource(run, rel);
           const target = path.join(cwd, rel);
           // A shared path that vanished mid-run is left out rather than failing
           // the task: a group re-scans for every task, a lone repository's

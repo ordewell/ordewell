@@ -143,7 +143,8 @@ The plan flag stays `readOnly`, and means a task that lands nothing.
 - **No link out of the worktree.** A sealed run may leave no link leading out
   of its worktree and the workspace, but in a child plan for one to what is
   there in the install folders its sealed runs may read (ADR-0036 S1): those
-  are the links its packages are reached by, and a dangling one goes. The runner's native reads run as the
+  are the links its packages are reached by, and a dangling one goes. A link to
+  what a child plan's workspace shares live stays by the same rule. The runner's native reads run as the
   user, outside the sealed profile, and would follow it. On macOS the profile
   is `linkless` for the writable directory (`sealedShellProfile`, only on
   darwin), and Seatbelt denies creating a symlink there, or moving one in, by
@@ -156,6 +157,37 @@ The plan flag stays `readOnly`, and means a task that lands nothing.
   still crosses — is opened to the user, who owns it, and walked, not
   skipped. The task shell runs one command at a time, so no
   unsealed command runs alongside the first sealed one.
+- **What a repo group shares live is read, never written, in a child plan too.**
+  The loose folders and files of the user's workspace
+  ([ADR-0014](../isolation/0014-multi-repo-workspaces.md)) are links in every
+  worktree. In a flat plan they lead into the workspace; a child plan's
+  workspace is a worktree, so they led out of it, and its reviews lost the
+  `docs` their brief named. `sharedPaths` names them from the tree's state root
+  down: a loose entry of it, in no repository of its group, that the child's
+  worktree links at the same place. A read-only task's native reads, a
+  subplanner's own reads and every sealed run take them from there, by the
+  path in the worktree or in the user's workspace, and a native read is judged by
+  where its links lead. Sealed runs bind them read-only. What is in such a folder
+  is read as in a flat plan, an environment file included. Left out, so refused as before:
+  - an entry that is itself a link, wherever it leads. One out of the workspace
+    is refused in a flat plan too, by what it leads to: sharing it shares the
+    link, and a user who wants its files read puts them in the workspace;
+  - a loose environment file (`.env*`), and a folder that is, or holds up to
+    two folders down, a repository or an Ordewell workspace: its uncommitted
+    files and saved sessions are closed to a child plan as the rest of the
+    checkout is (ADR-0036 S1). Told by the `.git` or `.ordewell` there, so one
+    the settings leave out, or name in another case, is closed too. A folder
+    with more than 2000 folders that near the top is not searched, and closed;
+  - what is past 64 entries, folders first, for Seatbelt's sake (ADR-0036 S1);
+  - the repositories nested in a lone one.
+
+  OpenCode's static rules name the folders, but one with a `*` or `?` in its name, and follow no link in them, as
+  they follow none in the workspace.
+- **Prunable is explained, and pruning fails.** A sealed run cannot see a
+  worktree outside the workspace, so git calls a live one prunable. No setting
+  of git's turns that off, so a result that says it carries `PRUNABLE_NOTE`.
+  `git worktree prune` and `remove` are never read-only commands, so they run
+  sealed, where the git directory is read-only.
 - **Ten minutes.** A sealed command of a task has ten minutes
   (`TASK_SEALED_LIMITS`, the script task's default); the planner's own sealed
   runs keep one minute. A run ended at its limit says so, and does not blame
@@ -544,3 +576,4 @@ The plan flag stays `readOnly`, and means a task that lands nothing.
 - 2026-12-23 — the sealed header is said once in an attempt, and the failure note only where the output shows a sandbox denial.
 - 2026-12-23 — from review: the header is said again after the runner compacts or clears its context and in full to its subagents, and a refused connection or a silent curl's exit 6 or 7 is a sandbox denial.
 - 2026-12-25 — in a child plan, a worktree's links into the installed packages survive the sweep after a sealed run, which now reads them and the repository's history (ADR-0036 S1).
+- 2026-12-25 — a child plan's planner and read-only tasks read what its repo group shares live, before and after a sealed run and by either path; a sealed result that calls a worktree prunable says why.

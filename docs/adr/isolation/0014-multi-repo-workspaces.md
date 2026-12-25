@@ -132,6 +132,9 @@ manager run in a task never writes the user's.
   links for files. If a hard link is impossible (a different volume), it falls
   back to a copy, reported once per run naming the paths, because a copy is not
   live.
+- **Below the root, a link leads to the user's workspace**, not to the child
+  plan's own link to it (`sharedSource`), as its installs' do (ADR-0055 D11):
+  a sealed run can follow no link through another plan's worktree.
 - **The planner prompt lists the shared paths**, so it does not run parallel tasks
   that edit the same one. A shared path is the one place isolation does not
   protect against overlap, and the planner is the only thing that can.
@@ -434,3 +437,4 @@ Core, daemon, TUI, CLI and VS Code.
 - 2026-12-12 — the declaration is optional (D48), superseding the *required* `repos` of the 2026-12-11 entry: a change task that leaves `repos` out may write every repo of the group, as before tasks declared any (a worktree of each, no snapshot, every changed repo landed), and a declared list narrows it as above. An empty list says neither and is refused; a subtask that leaves it out takes its parent's list, or its absence, and a group of one accepts both forms. A run takes no snapshot at its start: each is taken, of the run's start, the first time a task that declares repos leaves that repo out. In a group of several repos the planner is told to declare by default, since a list too narrow costs one blocked run whose retry keeps the work, and to leave it out only for a task that must write every repo; a group of one is never told of `repos`.
 - 2026-12-12 — a task reads a sibling's landed work in a repo it only reads when it depends on that sibling, directly or not (D20). Seen: with a declared list, a dependent read the run's start of the repo its dependency had just landed in, so a chain such as "change api, then use it from web" handed the web task the old api. A repo it does not declare where a task it depends on landed is now a read-only snapshot of the integration tip as the task is cut, under `snapshots/<repo>@<commit>`, one per repo and tip and shared by the tasks cut at it; every other reading stays the run's start, which does not change during the run. It is checked, re-taken and removed as the start's is, and a write to it holds only the tasks given that snapshot. Its cost on disk is one checkout of the repo's tracked files and an index per tip a dependent is cut at, its objects read through alternates, until the run is discarded.
 - 2026-12-24 — a `node_modules` in the group's folder is mirrored, not linked whole: a task's `pnpm run` rewrote the user's through the link (#756, ADR-0013).
+- 2026-12-25 — a task given snapshots is told which repositories they are and that git there shows no local branches: a snapshot names no ref of the user's repo on purpose, and a task that listed its worktrees there took the empty answer for the user's.
