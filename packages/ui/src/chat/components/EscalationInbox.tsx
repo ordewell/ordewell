@@ -1,9 +1,9 @@
 import React, { useContext, useEffect, useId, useRef, useState } from 'react';
 import type { Escalation, EscalationOption } from '@ordewell/core';
+import { onPerson, waitWords } from '@ordewell/core/plan-utils';
 import { escalationOrigin, escalationPlanTitle, taskLabel, type EscalationAnswers } from './escalationAnswers';
-import { useTouch } from '../touch';
 import { MergeHeldContext, MergeRunningContext } from '../mergeHeld';
-import { GuideAfterwards, GuideEffects, GuideRecommended, GuideWhy, RecommendedTag, isRecommended } from './EscalationGuideParts';
+import { Advice, GuideDetails, WITH_PLANNER, isRecommended } from './EscalationGuideParts';
 
 interface EscalationInboxProps {
   escalations: readonly Escalation[];
@@ -37,7 +37,6 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
   const barRef = useRef<HTMLButtonElement>(null);
   const listId = useId();
   const { sending, refusals } = answers;
-  const touch = useTouch();
   const mergeHeld = useContext(MergeHeldContext);
   // While the host's own merge runs (Desktop's Stash and merge), a Merge all here would merge it again: it waits.
   const merging = useContext(MergeRunningContext);
@@ -78,7 +77,9 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
     send(escalation, option, '', false);
   };
 
-  const count = escalations.length > 0 ? `${escalations.length} waiting` : `${refusals.length} not done`;
+  const waiting = onPerson(escalations).length;
+  // Only failures the planner is on: there to look at, with nothing asked.
+  const count = waiting > 0 ? `${waiting} waiting` : refusals.length > 0 ? `${refusals.length} not done` : 'With the planner';
 
   return (
     <section className="escalation-inbox" aria-label="Waiting on you">
@@ -87,7 +88,7 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
         type="button"
         className="escalation-inbox-bar"
         // The visible words lead the name, so a voice command for the label still finds it.
-        aria-label={escalations.length > 0 ? `${count} on you` : count}
+        aria-label={waiting > 0 ? `${count} on you` : count}
         aria-expanded={open}
         aria-controls={listId}
         onClick={onToggle}
@@ -120,7 +121,30 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
             const writing = drafting?.escalationId === escalation.id ? drafting.option : null;
             const who = taskLabel(escalation);
             const guide = escalation.guide;
-            const recommendedId = `${listId}-recommended-${escalation.id}`;
+            const { line, more } = waitWords(escalation);
+            const adviceId = `${listId}-advice-${escalation.id}`;
+            const buttons = (
+              <span className="escalation-entry-actions">
+                {escalation.options.map((option) => {
+                  const recommended = isRecommended(guide, option.id);
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      className={`task-log-open-btn${recommended ? ' escalation-option-recommended' : ''}`}
+                      aria-label={`${option.label}: ${who}`}
+                      aria-describedby={recommended ? adviceId : undefined}
+                      title={guide?.effects[option.id]}
+                      disabled={waits(option)}
+                      onClick={() => choose(escalation, option)}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+                <Advice guide={guide} id={adviceId} />
+              </span>
+            );
             return (
               <li key={escalation.id} className="escalation-entry" aria-busy={busy !== undefined}>
                 <div className="escalation-entry-head">
@@ -143,8 +167,7 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
                   )}
                 </div>
                 {escalation.plan && <div className="escalation-entry-origin">{escalationOrigin(escalation)}</div>}
-                <div className="escalation-entry-reason">{escalation.reason}</div>
-                {guide && !touch && <GuideWhy guide={guide} />}
+                <div className="escalation-entry-reason">{line}</div>
                 {escalation.heldBy && busy === undefined && mergeHeld?.({ heldBy: escalation.heldBy, label: who })}
                 {busy !== undefined ? (
                   <div className="escalation-entry-sending" role="status">Sending: {busy}&hellip;</div>
@@ -179,39 +202,10 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
                   </form>
                 ) : (
                   <>
-                    <span className="escalation-entry-actions">
-                      {escalation.options.map((option) => {
-                        const recommended = isRecommended(guide, option.id);
-                        return (
-                          <button
-                            key={option.id}
-                            type="button"
-                            className={`task-log-open-btn${recommended ? ' escalation-option-recommended' : ''}`}
-                            aria-label={`${option.label}: ${who}`}
-                            aria-describedby={recommended ? recommendedId : undefined}
-                            title={guide?.effects[option.id]}
-                            disabled={waits(option)}
-                            onClick={() => choose(escalation, option)}
-                          >
-                            {option.label}
-                            {recommended && <RecommendedTag />}
-                          </button>
-                        );
-                      })}
-                    </span>
-                    {guide && touch && (
-                      <>
-                        {guide.recommended.option && <GuideRecommended guide={guide} options={escalation.options} id={recommendedId} />}
-                        <GuideEffects guide={guide} options={escalation.options} label="More about this" why />
-                      </>
-                    )}
-                    {guide && !touch && (
-                      <>
-                        <GuideRecommended guide={guide} options={escalation.options} id={recommendedId} />
-                        <GuideEffects guide={guide} options={escalation.options} />
-                        <GuideAfterwards guide={guide} />
-                      </>
-                    )}
+                    {escalation.withPlanner ? <p className="escalation-with-planner" role="status">{WITH_PLANNER}</p> : buttons}
+                    <GuideDetails guide={guide} options={escalation.options} more={more}>
+                      {escalation.withPlanner && buttons}
+                    </GuideDetails>
                   </>
                 )}
               </li>

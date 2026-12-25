@@ -89,7 +89,7 @@ describe('needsYouCount', () => {
   const ok = (escalations: unknown[]): DaemonCallResult => ({ ok: true, status: 200, data: { escalations } });
 
   it('adds the waiting escalations, and a session nobody holds adds nothing', () => {
-    expect(needsYouCount([ok([1, 2]), { ok: false, status: 404, error: 'not live' }, ok([3])])).toBe(3);
+    expect(needsYouCount([ok([{}, {}]), { ok: false, status: 404, error: 'not live' }, ok([{}, { withPlanner: true }])])).toBe(3);
     expect(needsYouCount([])).toBe(0);
   });
 

@@ -13,7 +13,8 @@
 /* A conflict or a gated task: a line naming it, a line saying why, a line of actions. Every line wraps or shrinks inside the row. */
 .changes-rows, .changes-files { margin: 0; padding: 0; list-style: none; }
 .changes-item { display: flex; flex-direction: column; gap: var(--ow-space-1); padding: var(--ow-space-2) var(--ow-space-3); border-top: 1px solid var(--ow-border); }
-.changes-item-line { display: flex; align-items: center; gap: var(--ow-space-2); min-width: 0; }
+/* The task's name takes a line of its own before it shortens beside the badge. */
+.changes-item-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ow-space-2); min-width: 0; }
 .changes-item-line > .ow-badge { flex: none; }
 .changes-item-text { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ow-fg-secondary); font: var(--ow-type-small); }
 .changes-item-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--ow-space-2); }

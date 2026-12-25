@@ -2,17 +2,21 @@ import type { Escalation, EscalationOption, EscalationOptionId, EscalationRun } 
 import { integrationBranchFor } from './isolationRecord';
 import { branchWords } from './mergeResultNotice';
 import { andList } from './modeRefusal';
+import { textHead } from '../utils/textCut';
 
 /**
- * An escalation said in plain words for someone new to Ordewell (#505): why it
- * stopped, what Ordewell recommends, what each offered option does, and
- * whether the run goes on by itself afterwards. Wording only: it changes no
- * option and no act, and a surface may leave it out.
+ * An escalation said in plain words for someone new to Ordewell (#505), and no
+ * more of them than a person needs to act: why it stopped in one line, which
+ * option is advised, what each one does and whether the run goes on by itself,
+ * each in one short sentence. A surface shows the first two and keeps the rest
+ * one click away. Wording only: it changes no option and no act.
  */
 export interface EscalationGuide {
-  /** Why it stopped and what it waits for. */
+  /** What happened, in one line. */
   why: string;
-  /** The offered option Ordewell recommends and why, or `null` and why none is safe to recommend. */
+  /** `why` stands for the reason at rest. Absent from an older daemon's guide, whose `why` was read after it. */
+  brief?: true;
+  /** The offered option Ordewell recommends and why, or `null` and why none is better than another. */
   recommended: { option: EscalationOptionId | null; reason: string };
   /** What each offered option does, by its id: one line each. */
   effects: Partial<Record<EscalationOptionId, string>>;
@@ -31,6 +35,8 @@ export interface GuideFacts {
   dependents: readonly string[];
   /** Those of `dependents` that also wait on another task not finished yet, so finishing or skipping this one does not start them. */
   heldElsewhere?: readonly string[];
+  /** How many tasks not started wait on it, however far behind it. */
+  waiting: number;
   /** The refs of what holds any start of it, a merge gate's unmerged work included. */
   waitsOn: readonly string[];
   /** The ref of the task out to resolve its conflict. */
@@ -39,8 +45,6 @@ export interface GuideFacts {
   carried: boolean;
   /** Why a task not started waits for your Start: added since you ran the plan, or carried on by its loop or by the delegated task it follows. */
   startHeld?: StartHeld;
-  /** What has to be fixed before its kept work can land: what git refused, or repos it wrote and did not declare. Absent when landing it again is all it takes. */
-  landingNeeds?: 'git' | 'undeclared-writes';
 }
 
 export type StartHeld = { by: 'added' } | { by: 'loop' } | { by: 'delegated'; delegated: string };
@@ -50,6 +54,7 @@ type Recommendation = EscalationGuide['recommended'];
 export function escalationGuide(escalation: Omit<Escalation, 'guide'>, facts: GuideFacts): EscalationGuide {
   return {
     why: whyOf(escalation, facts),
+    brief: true,
     recommended: recommend(escalation, facts),
     effects: Object.fromEntries(escalation.options.map((option) => [option.id, effectOf(option, escalation, facts)])),
     afterwards: afterwards(escalation, facts),
@@ -57,11 +62,6 @@ export function escalationGuide(escalation: Omit<Escalation, 'guide'>, facts: Gu
 }
 
 const offers = (escalation: Omit<Escalation, 'guide'>, id: EscalationOptionId): boolean => escalation.options.some((o) => o.id === id);
-
-function named(escalation: Omit<Escalation, 'guide'>, facts: GuideFacts): string {
-  const title = escalation.task ? `"${escalation.task.title}"` : 'This task';
-  return facts.ref ? `${facts.ref} ${title}` : title;
-}
 
 /** `#2 has` or `#2 and #3 have`. */
 function finished(refs: readonly string[]): string {
@@ -93,185 +93,169 @@ function integration(run: EscalationRun): string {
   return name ? `the run's integration branch ${name}` : "the run's integration branch";
 }
 
-function whyOf(escalation: Omit<Escalation, 'guide'>, facts: GuideFacts): string {
-  const who = named(escalation, facts);
-  const held = facts.waitsOn.length > 0 ? ` Nothing can start it again before ${finished(facts.waitsOn)}.` : '';
-  const ended = `${held} It waits for you to start it again or set it aside.`;
-  switch (escalation.kind) {
-    case 'approval':
-      return `${who} is paused: its runner wants to do something that needs your permission first. It waits for you to allow or deny it.`;
-    case 'checkpoint':
-      return offers(escalation, 'approve')
-        ? `${who} reached a checkpoint and asks you a question before it goes on. It waits for your answer.`
-        : `${who} stopped at a checkpoint, and its runner is gone, so nothing can hear an answer now.${ended}`;
-    case 'input':
-      if (offers(escalation, 'reply')) return `${who} needs something from you before it can go on. It waits for your reply.`;
-      if (offers(escalation, 'resume')) return `${who} stopped on an error outside the task, such as its provider, the network or a login. It waits for you to resume it.`;
-      return `${who} stopped before it finished, and its runner is not there to go on.${ended}`;
-    case 'conflict':
-      return offers(escalation, 'start-resolver')
-        ? `${who} finished, but its work clashes with work that landed before it. ${facts.resolver ?? 'A task'} was added to settle that, and nothing is starting it. It waits for you to start it.`
-        : `${who} finished, but its work clashes with work that landed before it on ${integration(facts.run)}, so it could not land.${held} It waits for you to settle the clash or set it aside.`;
-    case 'landing-failed':
-      return `${who} passed, but its work did not land on ${integration(facts.run)}.${held} It waits for you to land it again or set it aside.`;
-    case 'files-changed':
-      return `${who} changed files it was not asked to touch, so Ordewell stopped it.${held} It waits for you to decide what happens to that change.`;
-    case 'usage-limit':
-      return `${who} hit its runner's usage limit, and no resume is scheduled.${held} It waits for you to go on, once the limit allows.`;
-    case 'failed':
-      return `${who} did not pass, so the tasks that need it cannot start.${facts.byHand ? ' It waits for you to do it and mark it complete, or set it aside.' : ended}`;
-    case 'out-of-rounds':
-      return `${who} is a loop that used all its rounds without passing.${ended}`;
-    case 'merge-gate':
-      return `${who} cannot start yet: it needs the work of ${andList(facts.waitsOn)} in ${mergeTarget(facts.run)}, and that work is still on ${integration(facts.run)}. It waits for Merge all.`;
-    case 'unapproved': {
-      const held = facts.startHeld ?? { by: 'added' };
-      const because = held.by === 'added' ? 'it came after you ran the plan'
-        : held.by === 'loop' ? 'its loop is carried on with no run scheduling it'
-          : `${held.delegated}, the delegated task it follows, has ended with no run scheduling it`;
-      if (startsAtGate(escalation, facts)) return `${who} waits for your say, as ${because}, and it needs the work of ${andList(facts.waitsOn)} in ${mergeTarget(facts.run)} first. It waits for you to start it.`;
-      return held.by === 'added'
-        ? `${who} is ready, but ${because}, so Ordewell does not start it without your say. It waits for you to start it.`
-        : `${who} is ready${held.by === 'loop' ? ', and' : ':'} ${because}, so Ordewell does not start it without your say. It waits for you to start it.`;
-    }
-    case 'on-hold':
-      if (facts.byHand) return byHandWhy(who);
-      return facts.waitsOn.length > 0
-        ? `${who} is on hold, and it depends on ${andList(facts.waitsOn)}. It waits for you to start it.`
-        : `${who} is on hold, so nothing starts it. It waits for you to start it again.`;
-    case 'no-prompt':
-      return `${who} has nothing to run: it has no prompt or script. It waits for you to skip it, or to give it one in the plan.`;
-    case 'by-hand':
-      return byHandWhy(who);
-    case 'merge-all':
-      return `The run's work has landed on ${integration(facts.run)}, not yet in ${mergeTarget(facts.run)}. It waits for you to merge it.`;
-    case 'blocked-run':
-      return 'The run could not start: tracked files have changes that are not committed, and each task works in its own copy of the repository. It waits for you to choose what happens to those changes.';
-    case 'planner':
-      return 'The planner answered the latest run update with a question. It waits for your reply.';
-  }
+const tasksWord = (count: number): string => `${count} task${count === 1 ? '' : 's'}`;
+
+/** The most of one sentence of a runner's own words a card shows at rest. */
+const SENTENCE_CHARS = 140;
+
+/** How a reason opens: what comes after is output and where the output is, which the details hold whole. */
+function opening(reason: string, sentences = 1): string {
+  const [paragraph = ''] = reason.trim().split(/\n/);
+  const end = [...paragraph.matchAll(/[.!?](?=\s|$)/g)][sentences - 1];
+  const text = end ? paragraph.slice(0, end.index + 1) : paragraph;
+  const most = SENTENCE_CHARS * sentences;
+  return text.length > most ? `${textHead(text, most).trimEnd()}…` : text;
 }
 
-function byHandWhy(who: string): string {
-  return `${who} is a manual task: Ordewell cannot do it for you. It waits for you to do it and mark it complete.`;
+/** A runner's words need not end in a full stop, which a sentence after them needs. */
+const closed = (text: string, after: string): string => (after && !/[.!?…]$/.test(text) ? `${text}.${after}` : `${text}${after}`);
+
+function whyOf(escalation: Omit<Escalation, 'guide'>, facts: GuideFacts): string {
+  // Others wait only where some do, and nothing starts it again only where something holds it.
+  const others = facts.waiting > 0 ? ` ${tasksWord(facts.waiting)} ${facts.waiting === 1 ? 'waits' : 'wait'} on it.` : '';
+  const stopped = `${others}${facts.waitsOn.length > 0 ? ` It cannot start again before ${finished(facts.waitsOn)}.` : ''}`;
+  switch (escalation.kind) {
+    case 'approval':
+      return 'Its runner asks for your permission.';
+    case 'checkpoint':
+      return offers(escalation, 'approve') ? 'It asks you a question.' : `It stopped at a checkpoint, and its runner is gone.${stopped}`;
+    case 'input':
+      if (offers(escalation, 'reply')) return 'It waits for your reply.';
+      if (offers(escalation, 'resume')) return `It stopped on an error outside the task, such as its provider or a login.${others}`;
+      return closed(opening(escalation.reason), stopped);
+    case 'conflict':
+      return offers(escalation, 'start-resolver')
+        ? `Its work clashes with work that landed before it, and nothing is starting ${facts.resolver ?? 'the task'} that settles it.${others}`
+        : closed(opening(escalation.reason), stopped);
+    case 'landing-failed':
+      // The second says what to do before it can land.
+      return closed(opening(escalation.reason, 2), stopped);
+    case 'files-changed':
+      return `It changed files it was not asked to touch.${stopped}`;
+    case 'usage-limit':
+    case 'failed':
+    case 'out-of-rounds':
+      return closed(opening(escalation.reason), stopped);
+    case 'merge-gate':
+      return `It needs the work of ${andList(facts.waitsOn)}, not yet in ${mergeTarget(facts.run)}.`;
+    case 'unapproved':
+      return facts.startHeld && facts.startHeld.by !== 'added' ? 'It is ready, and waits for you to start it.' : 'It was added after you ran the plan.';
+    case 'on-hold':
+      if (facts.byHand) return `This task is yours to do.${others}`;
+      return opening(escalation.reason);
+    case 'no-prompt':
+      return closed(opening(escalation.reason), others);
+    case 'by-hand':
+      return `This task is yours to do.${others}`;
+    case 'merge-all':
+      return `The work of ${tasksWord(facts.run.merge?.landed.length ?? 0)} is not in ${mergeTarget(facts.run)} yet.`;
+    case 'blocked-run':
+      return 'You have uncommitted changes, so the run did not start.';
+    case 'planner':
+      return 'Reply to the planner in the chat.';
+  }
 }
 
 function recommend(escalation: Omit<Escalation, 'guide'>, facts: GuideFacts): Recommendation {
   const pick = (option: EscalationOptionId, reason: string): Recommendation | null => (offers(escalation, option) ? { option, reason } : null);
   const none = (reason: string): Recommendation => ({ option: null, reason });
   const held = (): Recommendation => none(facts.waitsOn.length > 0
-    ? `Nothing can start it again before ${finished(facts.waitsOn)}. Skip it or mark it complete only if you no longer need its work.`
-    : 'Skip it or mark it complete only if you no longer need its work.');
+    ? `Nothing can start it again before ${finished(facts.waitsOn)}.`
+    : 'Skip it only if you no longer need its work.');
   const startAgain = (): Recommendation =>
-    pick('continue', 'It keeps what it already did.') ?? pick('retry', 'Its runner is gone, so a fresh attempt starts it over.') ?? held();
+    pick('continue', 'It keeps what it already did.') ?? pick('retry', 'Its runner is gone, so it starts over.') ?? held();
   switch (escalation.kind) {
     case 'approval':
-      return none('Only you can tell whether what its runner asks is safe to do.');
+      return none('Only you can tell whether it is safe.');
     case 'checkpoint':
-      return offers(escalation, 'approve') ? none('Only you can judge the answer to its question.') : startAgain();
+      return offers(escalation, 'approve') ? none('Only you can judge the answer.') : startAgain();
     case 'input':
-      return pick('reply', 'It cannot go on without your answer.')
-        ?? pick('resume', 'The error was outside the task, so the same attempt can pick up where it stopped.')
-        ?? startAgain();
+      return pick('reply', 'It cannot go on without your answer.') ?? pick('resume', 'It picks up where it stopped.') ?? startAgain();
     case 'usage-limit':
       return pick('resume', 'It picks up where it stopped, once the limit allows.') ?? startAgain();
     case 'conflict':
-      return pick('start-resolver', 'That task is there to settle the clash.')
-        ?? pick('resolve-conflict', "A resolver task settles the clash and keeps this task's work.")
-        ?? pick('retry', 'A fresh attempt starts from what has landed, so it may not clash again.')
+      return pick('start-resolver', 'It settles the clash.')
+        ?? pick('resolve-conflict', "It keeps this task's work.")
+        ?? pick('retry', 'It starts from what has landed, so it may not clash again.')
         ?? held();
     case 'landing-failed':
-      return pick('land', facts.landingNeeds
-        ? `Its work passed and is kept, so once you have ${facts.landingNeeds === 'git' ? 'fixed what git said' : 'added what it wrote to its repos'}, landing it needs nothing to run again.`
-        : 'Its work passed and is kept, so nothing has to run again.')
+      return pick('land', 'Its work is kept, so nothing has to run again.')
         ?? pick('retry', 'The work it wrote is gone, so only a fresh attempt brings it back.')
         ?? held();
     case 'files-changed':
-      return pick('move-change', 'The change is kept as a task of its own, so this one can run as briefed.')
-        ?? none('Only you know whether that change should stay: look at it first.');
+      return pick('move-change', 'It keeps the change, as a task of its own.') ?? none('Only you know whether that change should stay.');
     case 'failed':
       if (facts.byHand) return none('Mark it complete only once you have done it yourself.');
-      return pick('switch-mode', 'Its runner cannot start in the mode asked, and this is a mode it can start in.')
+      // A retry alone is no advice: what failed usually fails again unchanged.
+      return pick('switch-mode', 'Its runner cannot start in the mode asked.')
         ?? pick('run', 'Its fix has landed, so its next round can run.')
-        ?? pick('retry', 'A fresh attempt is the usual next step, once you have read why it failed.')
-        ?? held();
+        ?? (offers(escalation, 'retry') ? none('Read why it failed first, since the same attempt may fail the same way.') : held());
     case 'out-of-rounds':
-      return none('It used all its rounds, so another try may fail the same way: read its last round first.');
+      return none('Read its last round first, since another try may fail the same way.');
     case 'merge-gate':
-      return pick('merge-all', 'It brings in the work this task needs, and then the task can start.') ?? held();
+      return pick('merge-all', 'It brings in the work this task needs.') ?? held();
     case 'unapproved':
-      if (startsAtGate(escalation, facts)) return pick('run', 'It is part of the plan now, and automatic merging brings in the work it needs before it starts.') ?? held();
-      if (facts.startHeld && facts.startHeld.by !== 'added') return pick('run', 'Nothing else holds it, so it waits only for your say.') ?? held();
-      return pick('run', 'It is part of the plan now and waits only for your say.') ?? held();
+      return pick('run', 'It waits only for your say.') ?? held();
     case 'on-hold':
       if (facts.byHand) return none('Mark it complete only once you have done it yourself.');
-      return pick('retry', 'It starts again in its usual order, after what it depends on.')
-        ?? none(`Force start goes ahead without ${andList(facts.waitsOn) || 'what it depends on'}: wait for that to finish if you can.`);
+      return pick('retry', 'It starts in its usual order, after what it depends on.')
+        ?? none(`Wait for ${andList(facts.waitsOn) || 'what it depends on'} to finish if you can.`);
     case 'no-prompt':
-      return pick('skip', 'There is nothing to run, so skipping it loses no work.') ?? held();
+      return pick('skip', 'There is nothing to run, so no work is lost.') ?? held();
     case 'by-hand':
       return none('Mark it complete only once you have done it yourself.');
     case 'merge-all':
-      return pick('merge-all', `It brings the run's work into ${branchWords(facts.run.inChildPlan)}. Look over the changes first.`) ?? none('Nothing can be merged now.');
+      return pick('merge-all', 'Look over the changes first.') ?? none('Nothing can be merged now.');
     case 'blocked-run':
-      return pick('stash', 'Your changes are kept in a stash, and each task still works in its own copy.') ?? none('Choose what happens to your changes.');
+      return pick('stash', 'Your changes are kept.') ?? none('Choose what happens to your changes.');
     case 'planner':
-      return none('There is no button for this: reply to the planner in the chat.');
+      return none('There is no button for this.');
   }
 }
 
 function effectOf(option: EscalationOption, escalation: Omit<Escalation, 'guide'>, facts: GuideFacts): string {
   const goesOn = carriesOn(escalation, facts);
   switch (option.id) {
-    case 'allow': return 'Lets its runner do this once, and the task goes on.';
-    case 'allow-for-task': return 'Lets its runner do this, and the same again, for the rest of this task without asking.';
-    case 'deny': return 'Refuses it, and the task goes on without it. A note tells the runner why.';
-    case 'approve': return 'Answers yes, and the task goes on from its checkpoint.';
-    case 'reject': return 'Answers no, and the task goes on in the same session, following your reason.';
-    case 'reply': return 'Sends your message to its runner, and the task goes on from there.';
-    case 'resume': return 'Goes on with the same attempt, where it stopped, with your note if you add one.';
-    case 'continue': return 'Starts it again in its saved session with your message, so it keeps what it already did.';
+    case 'allow': return 'Lets its runner do this once.';
+    case 'allow-for-task': return 'Lets its runner do this for the rest of the task, without asking again.';
+    case 'deny': return 'Refuses it, and the task goes on without it.';
+    case 'approve': return 'Answers yes, and the task goes on.';
+    case 'reject': return 'Answers no, and the task goes on, following your reason.';
+    case 'reply': return 'Sends your message, and the task goes on.';
+    case 'resume': return 'Goes on where it stopped.';
+    case 'continue': return 'Goes on from what it already did, with your message.';
     case 'land': return `Lands its kept work on ${integration(facts.run)}, without running it again.`;
-    case 'retry': return 'Starts a fresh attempt from the beginning, on top of the work that has landed so far.';
+    case 'retry': return 'Starts over, on top of the work that has landed so far.';
     case 'run':
-      if (startsAtGate(escalation, facts)) return `Approves it: it waits at its merge gate, and starts once automatic merging brings the work of ${andList(facts.waitsOn)} into ${mergeTarget(facts.run)}.`;
-      return escalation.kind === 'unapproved' ? 'Starts this task now.' : 'Runs its next round now, on the fix that landed.';
+      if (startsAtGate(escalation, facts)) return `Starts it once the work of ${andList(facts.waitsOn)} is merged into ${mergeTarget(facts.run)}.`;
+      return escalation.kind === 'unapproved' ? 'Starts it now.' : 'Runs its next round now, on the fix that landed.';
     case 'force-start':
       if (escalation.kind === 'merge-gate') return `Starts it now, without the work of ${andList(facts.waitsOn)} in ${mergeTarget(facts.run)}.`;
       return facts.waitsOn.length > 0 ? `Starts it now, without waiting for ${andList(facts.waitsOn)}.` : 'Starts it now, past what holds it.';
     case 'skip': {
-      const aside = 'Sets it aside unfinished, and nothing it did lands.';
-      if (facts.dependents.length === 0) return `${aside} No task waits on it.`;
-      if (!goesOn) return `${aside} ${andList(facts.dependents)} then can go ahead without its work.`;
-      const { free, held } = freed(facts);
-      return `${aside}${free.length > 0 ? ` ${andList(free)} then ${free.length === 1 ? 'goes' : 'go'} ahead without its work.` : ''}${held}`;
+      const ahead = goesOn ? freed(facts) : facts.dependents;
+      const rest = ahead.length === 0 ? '' : goesOn ? `, and ${andList(ahead)} ${ahead.length === 1 ? 'goes' : 'go'} ahead without it` : `, and ${andList(ahead)} can go ahead without it`;
+      return `Sets it aside: nothing it did lands${rest}.`;
     }
     case 'complete': {
-      const done = facts.byHand ? 'Records it as done' : 'Records it as done by hand, though its runner did not finish it';
-      if (facts.dependents.length === 0) return `${done}.`;
-      if (!goesOn) return `${done}, so ${andList(facts.dependents)}, waiting on it, can start once you run the plan.`;
-      const { free, held } = freed(facts);
-      return `${done}${free.length > 0 ? `, which starts ${andList(free)}, waiting on it` : ''}.${held}`;
+      const done = facts.byHand ? 'Records it as done' : 'Records it as done, though its runner did not finish it';
+      if (!goesOn) return `${done}${facts.dependents.length > 0 ? `, so ${andList(facts.dependents)} can start once you run the plan` : ''}.`;
+      const free = freed(facts);
+      return `${done}${free.length > 0 ? `, which starts ${andList(free)}` : ''}.`;
     }
-    case 'merge-all': return `Lands the run's work on ${mergeTarget(facts.run)}, not on ${integration(facts.run)}: all of it, or nothing if any part cannot merge.`;
-    case 'resolve-conflict': return "Adds a resolver task to the plan that settles the clash, so this task's work can land.";
-    case 'start-resolver': return `Starts ${facts.resolver ?? 'the resolver task'}, which was added to settle the clash.`;
-    case 'stash': return 'Puts your uncommitted changes in a git stash, then starts the run with each task in its own copy. Your changes wait in the stash until you get them back.';
-    case 'run-without-isolation': return 'Starts the run with every task working right in your checkout, beside your uncommitted changes, instead of each in its own copy.';
-    case 'switch-mode': return `Changes its mode in the plan to one its runner can start in${option.label.includes(' for all ') ? ', and the same for the tasks on hold with it,' : ''} then starts a fresh attempt.`;
-    case 'move-change': return 'Adds a change task holding the change it made, makes this task depend on it, and retries this task after it.';
+    case 'merge-all': return `Merges the run's work into ${mergeTarget(facts.run)}: all of it, or none.`;
+    case 'resolve-conflict': return 'Adds a task that settles the clash, so this work can land.';
+    case 'start-resolver': return `Starts ${facts.resolver ?? 'the resolver task'}, which settles the clash.`;
+    case 'stash': return 'Puts your changes in a git stash, for you to take back later, and starts the run.';
+    case 'run-without-isolation': return 'Runs every task in your checkout, beside your uncommitted changes.';
+    case 'switch-mode': return `Changes its mode${option.label.includes(' for all ') ? ', and that of the tasks on hold with it,' : ''} to one its runner can start in, then starts over.`;
+    case 'move-change': return 'Moves the change into a task of its own, then retries this one after it.';
   }
 }
 
-/** The dependents this task alone holds, and a sentence naming those another unfinished task holds too. */
-function freed(facts: GuideFacts): { free: readonly string[]; held: string } {
-  const elsewhere = facts.heldElsewhere ?? [];
-  const free = facts.dependents.filter((ref) => !elsewhere.includes(ref));
-  const held = facts.dependents.filter((ref) => elsewhere.includes(ref));
-  return {
-    free,
-    held: held.length > 0 ? ` ${andList(held)}, waiting on it, also ${held.length === 1 ? 'waits' : 'wait'} on other unfinished tasks.` : '',
-  };
+/** The dependents this task alone holds: one that waits on another unfinished task too does not start with it. */
+function freed(facts: GuideFacts): readonly string[] {
+  return facts.dependents.filter((ref) => !facts.heldElsewhere?.includes(ref));
 }
 
 /** A task's wait goes on with the run's scheduler, or a carried loop's, once it clears. */
@@ -287,16 +271,13 @@ function carriesOn(escalation: Omit<Escalation, 'guide'>, facts: GuideFacts): bo
 function afterwards(escalation: Omit<Escalation, 'guide'>, facts: GuideFacts): EscalationGuide['afterwards'] {
   const byItself = carriesOn(escalation, facts);
   switch (escalation.kind) {
-    case 'blocked-run': return { byItself, text: 'Once you choose, the run starts by itself.' };
-    case 'planner': return { byItself, text: 'Nothing moves until you reply. The planner then decides what comes next.' };
-    case 'merge-all': return { byItself, text: `Merging starts nothing new: once it is done, the run's work is in ${branchWords(facts.run.inChildPlan)}.` };
+    case 'blocked-run': return { byItself, text: 'The run then starts by itself.' };
+    case 'planner': return { byItself, text: 'Nothing moves until you reply.' };
+    case 'merge-all': return { byItself, text: 'Merging starts nothing new.' };
     default: break;
   }
   const into = branchWords(facts.run.inChildPlan);
-  const merges = facts.run.autoMerges
-    ? ` Ordewell merges each approved task's work into ${into} by itself.`
-    : facts.run.mergesAtClose ? ` When the run ends, it merges what landed into ${into} by itself.` : '';
-  return byItself
-    ? { byItself, text: `Once you answer, the run carries on by itself.${merges}` }
-    : { byItself, text: `Once you answer, nothing else starts by itself: Run plan to go on.${merges}` };
+  if (!byItself) return { byItself, text: `Nothing else starts until you run the plan${facts.run.autoMerges ? `, though finished work still merges into ${into} by itself` : ''}.` };
+  if (facts.run.autoMerges) return { byItself, text: `The run then carries on, and merges into ${into}, by itself.` };
+  return { byItself, text: `The run then carries on by itself${facts.run.mergesAtClose ? `, and merges into ${into} when it ends` : ''}.` };
 }

@@ -1,6 +1,6 @@
-import type { AiProvider } from '@ordewell/core';
+import type { AiProvider, Escalation } from '@ordewell/core';
 import {
-  describeSignInWays, RUNNER_INSTALL_DOCS, setsUpKey, signInAction, signInOfVerdict, type SignInSyntax,
+  describeSignInWays, onPerson, RUNNER_INSTALL_DOCS, setsUpKey, signInAction, signInOfVerdict, type SignInSyntax,
 } from '@ordewell/core/plan-utils';
 import type { StatusId } from '@ordewell/ui/design';
 import type { DaemonCallResult, RecentGit } from '../../shared/bridge';
@@ -111,7 +111,7 @@ export function needsYouCount(results: DaemonCallResult[]): number | undefined {
       return undefined;
     }
     if (!isRecord(result.data) || !Array.isArray(result.data.escalations)) return undefined;
-    count += result.data.escalations.length;
+    count += onPerson(result.data.escalations as Pick<Escalation, 'withPlanner'>[]).length;
   }
   return count;
 }

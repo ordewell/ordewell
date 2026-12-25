@@ -83,7 +83,8 @@ export class EscalationNotifier {
   changed(list: readonly Escalation[]): void {
     const { told } = this;
     if (!told) return;
-    const fresh = list.filter((escalation) => !told.has(escalation.id));
+    // A failure the planner is on is news only if that turn leaves it to a person.
+    const fresh = list.filter((escalation) => !escalation.withPlanner && !told.has(escalation.id));
     for (const escalation of fresh) {
       told.add(escalation.id);
       this.tell(escalation);
