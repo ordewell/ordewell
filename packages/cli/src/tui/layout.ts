@@ -2011,7 +2011,7 @@ function commandSheetBody(cols: number, listing: ListingContext): string[] {
     style.grey('  esc takes back the newest held message, then clears the draft, then goes back one plan'),
     style.grey('  while the subplanner answers, enter holds a message until its turn ends · ctrl-s sends everything held at once, without interrupting it'),
     style.grey('  the composer messages the subplanner, or the runner in a task chat · at a question, enter replies, ctrl-y approves, ctrl-g rejects (the text is its reason)'),
-    style.grey('  a plan that ended is read-only: continue or retry its task from the plan above · /stop stops the whole run: a plan below the root has no stop of its own'),
+    style.grey('  a plan that ended is read-only: continue or retry its task from the plan above · /stop asks, then stops the whole run'),
   );
   return body;
 }

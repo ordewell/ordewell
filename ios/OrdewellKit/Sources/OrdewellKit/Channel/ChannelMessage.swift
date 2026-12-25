@@ -8,6 +8,8 @@ public enum ChannelLimits {
     /// What one Noise frame carries (`NoiseSession.maxFrameBody`): a message never spans two.
     public static let maxMessageBytes = 65518
     public static let maxPieceBytes = 65518 - headerBytes
+    /// The most the computer puts in one piece: a relay that compresses it may still not pass iOS's limit.
+    public static let maxAnswerPieceBytes = 56 * 1024
     /// Bytes of one exchange a side may send before the other grants more.
     public static let windowBytes = 256 * 1024
     /// Calls and streams a phone may have open at once.
@@ -16,7 +18,7 @@ public enum ChannelLimits {
     public static let maxBodyBytes = 32 * 1024 * 1024
     /// One answer's body, or one frame of a stream.
     public static let maxAnswerBytes = 64 * 1024 * 1024
-    /// Stream frames waiting for credit; one more closes the stream as `behind`.
+    /// Stream frames waiting behind the one on its way; one more closes the stream as `behind`.
     public static let maxBacklogBytes = 1024 * 1024
     public static let maxPathBytes = 16384
     public static let maxDetailBytes = 512

@@ -363,18 +363,126 @@ describe('no root route takes a child\'s id', () => {
 });
 
 describe('stopping from below the root', () => {
-  it('/stop stops the whole run, and says that is what it did', () => {
-    const { state, effects } = reduce(typed(inChild(), '/stop'), key('enter'));
+  const bySlash = (state: TuiState): { state: TuiState; effects: Effect[] } => reduce(typed(state, '/stop'), key('enter'));
+  const byKey = (state: TuiState): { state: TuiState; effects: Effect[] } => reduce({ ...state, focus: 'plan' }, key('char', 'S'));
+  const deeper = (): TuiState => {
+    const at = { ...inChild(entry({ sessionId: 'c2', parent: 'c1', taskId: 'n', title: 'Nested', depth: 2 })), focus: 'plan' as const };
+    return step({ ...at, selectedTask: at.tasks.findIndex((task) => task.id === 'n') }, key('enter'));
+  };
 
-    expect(effects).toEqual([{ type: 'stopExecution', sessionId: 'root' }]);
-    expect(said(state)).toMatch(/whole run/);
+  it.each([['/stop', bySlash], ['S', byKey]])('%s asks before it stops the whole run, naming it, and stops nothing yet', (_name, stop) => {
+    const { state, effects } = stop(inChild());
+
+    expect(effects).toEqual([]);
+    expect(render(state).join('\n')).toMatch(/Stop the whole run\?/);
+    expect(render(state).join('\n')).toMatch(/not only "Delegated"/);
   });
 
-  it('/stop leaves the composer as the root\'s does, so a second Enter stops nothing', () => {
-    const { state } = reduce(typed(inChild(), '/stop'), key('enter'));
+  it.each([['/stop', bySlash], ['S', byKey]])('%s then Enter keeps the run: the answer it starts on stops nothing', (_name, stop) => {
+    const { state, effects } = reduce(stop(inChild()).state, key('enter'));
 
-    expect(state.editor.text).toBe('');
-    expect(effectsOf(state, key('enter'))).toEqual([]);
+    expect(effects).toEqual([]);
+    expect(state.overlay).toBeNull();
+    expect(state.sessionId).toBe('c1');
+  });
+
+  it('Esc keeps the run', () => {
+    expect(reduce(byKey(inChild()).state, key('escape'))).toMatchObject({ effects: [], state: { overlay: null, sessionId: 'c1' } });
+  });
+
+  it.each([['one level down', inChild], ['two levels down', deeper]])('the yes stops the root\'s run and leaves the person where they are: %s', (_name, at) => {
+    const asked = byKey(at());
+    const { state, effects } = reduce(asked.state, key('char', '2'));
+
+    expect(effects).toEqual([{ type: 'stopExecution', sessionId: 'root' }]);
+    expect(state.overlay).toBeNull();
+    expect(state.sessionId).toBe(asked.state.sessionId);
+  });
+
+  const approval: Action = { type: 'sessionMessage', sessionId: 'root', message: { type: 'approval_request', id: 'A1', kind: 'shell_command', subject: 'rm -rf build', scope: 'rm -rf build' } };
+
+  it('stays open when the planner asks for an approval: the Enter that keeps the run approves nothing, and the request comes next', () => {
+    const during = step(byKey(inChild()).state, approval);
+    expect(render(during).join('\n')).toMatch(/Stop the whole run\?/);
+
+    const { state, effects } = reduce(during, key('enter'));
+    expect(effects).toEqual([]);
+    expect(render(state).join('\n')).toContain('rm -rf build');
+  });
+
+  it('a wanted stop still goes when a request came meanwhile', () => {
+    const { state, effects } = reduce(step(byKey(inChild()).state, approval), key('char', '2'));
+
+    expect(effects).toEqual([{ type: 'stopExecution', sessionId: 'root' }]);
+    expect(render(state).join('\n')).toContain('rm -rf build');
+  });
+
+  const blocked: Action = { type: 'isolationBlocked', sessionId: 'root', message: 'dirty tree', repos: [] };
+
+  it.each([['the approval first', [approval, blocked]], ['the approval last', [blocked, approval]]])('shows everything that came up meanwhile, one after the other: %s', (_order, arrivals) => {
+    const during = (arrivals as Action[]).reduce(step, byKey(inChild()).state);
+
+    const first = step(during, key('enter'));
+    expect(first.overlay?.kind).toBe('picker');
+    const second = step(first, key('escape'));
+    expect(second.overlay?.kind).toBe('approval');
+    expect(second.pendingApprovals).toEqual([]);
+  });
+
+  it('asks nothing about starting a run that was just stopped', () => {
+    const { state, effects } = reduce(step(byKey(inChild()).state, blocked), key('char', '2'));
+
+    expect(effects).toEqual([{ type: 'stopExecution', sessionId: 'root' }]);
+    expect(state.overlay).toBeNull();
+  });
+
+  it('stays open when a run asks about uncommitted changes, which is asked next', () => {
+    const during = step(byKey(inChild()).state, { type: 'isolationBlocked', sessionId: 'root', message: 'dirty tree', repos: [] } as Action);
+    const { state, effects } = reduce(during, key('enter'));
+
+    expect(effects).toEqual([]);
+    expect(state.overlay?.kind).toBe('picker');
+  });
+
+  it.each([[12, 40], [10, 30]])('shows both answers on a small terminal, whatever the plan is called: %i rows, %i columns', (rows, cols) => {
+    const named = inChild();
+    const long = { ...named, rows, cols, child: { ...named.child!, entry: { ...named.child!.entry, title: `\u001b[2JA\nvery ${'long '.repeat(60)}title` } } };
+    const shown = render(byKey(long).state).join('\n');
+
+    expect(shown).toContain('1. Keep it running');
+    expect(shown).toContain('2. Stop the whole run');
+    expect(shown).not.toContain('\u001b[2J');
+  });
+
+  it('goes with the session it was asked in', () => {
+    const { state } = reduce(byKey(inChild()).state, { type: 'sessionLoaded', sessionId: 'other', goal: 'Another' } as Action);
+
+    expect(state.overlay).toBeNull();
+  });
+
+  it('a plan that goes from under the person leaves no key that stops the run', () => {
+    const gone = step({ ...inChild(), focus: 'plan' }, { type: 'childFailed', sessionId: 'c1', code: 'child_not_found', message: 'Not held.' });
+
+    expect(gone.sessionId).toBe('root');
+    expect(effectsOf(gone, key('char', 'S'))).toEqual([]);
+  });
+
+  it('words written to a plan that goes are not sent to the plan above by the Enter meant for it', () => {
+    const gone = step({ ...typed(inChild(), 'drop the retry'), focus: 'chat' }, { type: 'childFailed', sessionId: 'c1', code: 'child_not_found', message: 'Not held.' });
+
+    const { state, effects } = reduce(gone, key('enter'));
+    expect(effects).toEqual([]);
+    expect(state.editor.text).toBe('drop the retry');
+    expect(said(state)).toMatch(/Enter again sends/);
+    expect(effectsOf(state, key('enter'))).toMatchObject([{ type: 'sendMessage', sessionId: 'root', message: 'drop the retry' }]);
+  });
+
+  it('/stop leaves the composer as the root\'s does', () => {
+    expect(bySlash(inChild()).state.editor.text).toBe('');
+  });
+
+  it('at the root the key still stops the run at once', () => {
+    expect(byKey(atRoot()).effects).toEqual([{ type: 'stopExecution', sessionId: 'root' }]);
   });
 });
 
@@ -984,10 +1092,10 @@ describe('the keys a child plan offers', () => {
 
   it('offers the run\'s stop by what the root is doing', () => {
     const idle = step(inChild(), key('tab'));
-    expect(footerHints(step(idle, key('down')))).not.toContain('S stop');
+    expect(footerHints(step(idle, key('down')))).not.toContain('S stop whole run');
 
     const executing: TuiState = { ...idle, child: { ...idle.child!, parent: { ...idle.child!.parent, status: 'executing' } } };
-    expect(footerHints(step(executing, key('down')))).toContain('S stop');
+    expect(footerHints(step(executing, key('down')))).toContain('S stop whole run');
   });
 
   it('names a delegated task\'s subplanner and its log, and where a Continue is', () => {
@@ -1111,7 +1219,7 @@ describe('the help sheets', () => {
     expect(sheet).toContain('esc takes back the newest held message, then clears the draft, then goes back one plan');
     expect(sheet).toContain('while the subplanner answers, enter holds a message until its turn ends · ctrl-s sends everything held at once, without interrupting it');
     expect(sheet).toContain('ended');
-    expect(sheet).toContain('/stop stops the whole run');
+    expect(sheet).toContain('/stop asks, then stops the whole run');
   });
 
   it('list the delegated log key beside the plan pane\'s others', () => {

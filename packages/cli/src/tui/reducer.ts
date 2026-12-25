@@ -28,7 +28,7 @@ import {
   handleMouseSelect, isMouseSelect, isScrollKey, isWheel, scrollChat, scrollDelta, scrollPointed, settlePanes, settlePlan, toggleDetail,
 } from './reducers/pointer';
 import { clamp, clampSelection, clearNotice, exit, reportError, requestQuit, stale, staleFailure, step, type Action, type Effect, type RunMessage, type Step } from './reducers/shared';
-import { belongsAbove, childFailed, childGone, childKey, childLost, childMessaged, childTreeArrived, childrenListed, commandInChild, leaveChild, onParent, readLanded, routeChild, sendAllToChild, speakToChild, takeBackHeld } from './reducers/children';
+import { belongsAbove, childFailed, childGone, childKey, childLost, childMessaged, childTreeArrived, childrenListed, commandInChild, confirmMoved, holdStopQuestion, leaveChild, onParent, readLanded, routeChild, sendAllToChild, speakToChild, takeBackHeld } from './reducers/children';
 import { dropNewestFile, filesBack, filesTaken, overCap, pasteFiles } from './reducers/composerFiles';
 
 export { initialState } from './state';
@@ -100,7 +100,7 @@ function holdPlanInView(after: TuiState): TuiState {
 export function reduce(state: TuiState, action: Action): Step {
   if (belongsAbove(state, action)) return onParent(state, (parent) => reduce(parent, action));
   const routed = routeChild(state, action, heldInPlace(state, action, nextTip(state, namePlanEdited(state, reduceAction(state, action)))));
-  return forgetTree(state, nameRunnerSession(namePlannerSession(routed)));
+  return forgetTree(state, nameRunnerSession(namePlannerSession(holdStopQuestion(state, routed))));
 }
 
 /**
@@ -996,6 +996,8 @@ function handleKey(state: TuiState, key: Key): Step {
     if (stopped) return stopped;
   }
   if (state.overlay) return handleOverlayKey(state, state.overlay, key);
+  const moved = confirmMoved(state, key);
+  if (moved) return moved;
   // Below the root, Esc is the way back up from either pane: a held message
   // and then a draft go first, as queued ones do in a task view, and an open
   // row stays the pane's own.

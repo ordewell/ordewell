@@ -1,4 +1,5 @@
 import { EMPTY_HOLD, aheadOfDraft, holdPrompt, parseCount, unsendAll, unsendLatest, type ChildPlanEntry, type ChildPlanView, type DaemonErrorCode, type RunTask } from '@ordewell/core';
+import { sanitize, truncate } from '../ansi';
 import type { Key } from '../keys';
 import { commit } from '../editor';
 import { initialState, plannerInFlight, questionAbove, rootFrame, viewOnly, type TuiState } from '../state';
@@ -17,7 +18,7 @@ const SHARED_FIELDS = [
   'orchestratorModels', 'providerErrors', 'providerStale', 'runnerErrors', 'plannerErrors', 'orchestratorModel', 'plannerProvider', 'plannerEffort', 'plannerModels',
   'maxParallel', 'configuredProviders', 'customEndpoint', 'allowlist', 'autonomous', 'runSettings', 'runSettingsKnown', 'settingsRead',
   'runSettingsRead', 'plannerKnown', 'runnersKnown', 'providersKnown', 'isolationPreview', 'isolationPreviewRead',
-  'versionCheckNotice', 'knownUpdate', 'mouseCapture', 'selection', 'workspace', 'overlay', 'pendingApprovals', 'toast', 'rows', 'cols',
+  'versionCheckNotice', 'knownUpdate', 'mouseCapture', 'selection', 'workspace', 'overlay', 'overlaysBehind', 'pendingApprovals', 'toast', 'rows', 'cols',
   'exiting', 'remoteHost', 'reachedAs', 'quitAsks', 'keepRunOnExit', 'spinnerFrame', 'now', 'childTree',
 ] as const satisfies ReadonlyArray<keyof TuiState>;
 
@@ -31,7 +32,6 @@ const NO_ROUTE = 'That has no route to a plan below the root: go back with Esc a
 const RAISE_ABOVE = 'A raise is the plan above this one to give: answer without it here.';
 const QUESTION_MOVED = 'That question has moved on: reading the plan again.';
 const WORDS_KEPT = 'Your words are kept: Esc takes them to the composer of the plan above.';
-const STOPS_THE_RUN = 'Stopping the whole run: a plan below the root has no stop of its own. A message waiting on a pause goes with it.';
 const COMMANDS_HERE = new Set(['help', 'decisions', 'stop', 'quit']);
 
 /** Whose stream a plan's frame came down: the root, whichever plan is viewed. */
@@ -109,7 +109,8 @@ const SWITCHES = new Set<Action['type']>(['sessionStarted', 'sessionLoaded', 'se
  */
 export function belongsAbove(state: TuiState, action: Action): boolean {
   if (!state.child) return false;
-  if (action.type === 'key') return state.overlay !== null;
+  // The stop is asked on the plan being read, so its keys, the wheel's too, are that plan's.
+  if (action.type === 'key') return state.overlay !== null && !stopQuestion(state);
   if (SWITCHES.has(action.type)) return true;
   if (action.type === 'childTree' || action.type === 'childrenListed' || action.type === 'childFailed') return false;
   const { sessionId } = action as { sessionId?: unknown };
@@ -166,8 +167,6 @@ function routed(frame: TuiState, effect: Effect): Routed {
       const { taskId, answer, reason } = effect;
       return { effects: [{ type: 'answerChildCheckpoint', rootId: root, childId, taskId, answer, question, ...(reason ? { reason } : {}) }] };
     }
-    case 'stopExecution':
-      return { effects: [{ ...effect, sessionId: root }], note: STOPS_THE_RUN };
     case 'reconcileTurn':
       return { effects: [{ type: 'readChild', rootId: root, childId }] };
     case 'saveSettings':
@@ -220,7 +219,7 @@ function answerKey(state: TuiState, key: Key): Step | null {
   return answerAbove(raiseTokens === undefined ? state : emptied(state), 'approve', '', raiseTokens);
 }
 
-const PLAN_LETTERS = new Set(['?', 'S', 'l']);
+const PLAN_LETTERS = new Set(['?', 'l']);
 const NO_ROUTE_KEYS = new Set<Key['name']>(['ctrl-s', 'ctrl-x', 'ctrl-r', 'ctrl-t']);
 const ATTEMPT_KEYS = new Set<Key['name']>(['alt-left', 'alt-right']);
 
@@ -232,6 +231,7 @@ const ATTEMPT_KEYS = new Set<Key['name']>(['alt-left', 'alt-right']);
 export function childKey(state: TuiState, key: Key): Step | null {
   if (!state.child) return null;
   if (state.focus === 'plan') {
+    if (key.name === 'char' && key.char === 'S') return askStopRun(state);
     return key.name === 'char' && !PLAN_LETTERS.has(key.char ?? '') ? step(reportError(state, BELONGS_ABOVE)) : null;
   }
   if (!viewOnly(state)) {
@@ -288,11 +288,74 @@ export function takeBackHeld(state: TuiState): TuiState | null {
   return { ...state, queuedPrompts: newest.rest, editor };
 }
 
+/** The widest a plan's title gets in the question, so a long one never pushes the answers off a small terminal. */
+const ASKED_TITLE_COLS = 40;
+
+/**
+ * A stop below the root ends work the person is not looking at, so it is asked
+ * first, and starts on the answer that keeps the run: the same Enter that sent
+ * `/stop` must not also say yes.
+ */
+function askStopRun(state: TuiState): Step {
+  const title = truncate(sanitize(state.child?.entry.title ?? '').replace(/\s+/g, ' ').trim(), ASKED_TITLE_COLS);
+  return step({
+    ...state,
+    overlay: {
+      kind: 'confirm',
+      title: 'Stop the whole run?',
+      message: `Every plan and task of the run stops, not only "${title}".`,
+      action: { kind: 'stop-run', rootId: rootId(state) },
+      choice: { options: [{ label: 'Keep it running', confirms: false }, { label: 'Stop the whole run', confirms: true }], index: 0 },
+    },
+  });
+}
+
+const stopQuestion = ({ overlay }: TuiState) => (overlay?.kind === 'confirm' && overlay.action.kind === 'stop-run' ? { overlay, rootId: overlay.action.rootId } : null);
+
+/**
+ * The stop's question keeps the screen until it is answered: an Enter meant to
+ * keep the run must not approve a command, or stash the user's changes, that
+ * came up in its place. What did is shown next. It goes with its session.
+ */
+export function holdStopQuestion(before: TuiState, result: Step): Step {
+  const asked = stopQuestion(before);
+  if (!asked) return before.overlay && !result.state.overlay ? { ...result, state: showWaiting(result.state) } : result;
+  const { state } = result;
+  if (rootId(state) !== asked.rootId) return stopQuestion(state) ? { ...result, state: { ...state, overlay: null } } : result;
+  if (state.overlay === asked.overlay || stopQuestion(state)) return result;
+  if (state.overlay === null) {
+    // A start held on uncommitted changes went with the run.
+    const stopped = result.effects.some((effect) => effect.type === 'stopExecution');
+    const kept = stopped ? state.overlaysBehind.filter((one) => !(one.kind === 'picker' && one.picker.action.kind === 'isolation-blocked')) : state.overlaysBehind;
+    return { ...result, state: showWaiting({ ...state, overlaysBehind: kept }) };
+  }
+  if (state.overlay.kind === 'approval') {
+    return { ...result, state: { ...state, overlay: asked.overlay, pendingApprovals: [...state.pendingApprovals, state.overlay.request] } };
+  }
+  return { ...result, state: { ...state, overlay: asked.overlay, overlaysBehind: [...state.overlaysBehind, state.overlay] } };
+}
+
+/** The next of what waits behind the question, once nothing is open: the planner blocks on an approval, so none may be left unseen. */
+export function showWaiting(state: TuiState): TuiState {
+  if (state.overlay !== null) return state;
+  const [behind, ...overlaysBehind] = state.overlaysBehind;
+  if (behind) return { ...state, overlay: behind, overlaysBehind };
+  const [request, ...pendingApprovals] = state.pendingApprovals;
+  return request ? { ...state, overlay: { kind: 'approval', request }, pendingApprovals } : state;
+}
+
+/** Enter on words that came along from a plan that went: they were written to that plan, so sending them here is asked for again. */
+export function confirmMoved(state: TuiState, key: Key): Step | null {
+  if (!state.movedUnasked || state.overlay || state.focus !== 'chat' || key.name !== 'enter') return null;
+  const settled = { ...state, movedUnasked: false };
+  return state.editor.text.trim() ? step(say(settled, 'system', 'You are back on the plan above. Enter again sends your words here.')) : null;
+}
+
 /** Whether a built-in command means anything on a plan below the root. */
 export function commandInChild(state: TuiState, name: string): Step | null {
   if (!state.child || !state.sessionId) return null;
   // Not `stopPlanning`: a subplanner's turn is not this surface's to cancel, and the run's stop reaches it.
-  if (name === 'stop') return step(state, [{ type: 'stopExecution', sessionId: state.sessionId }]);
+  if (name === 'stop') return askStopRun(state);
   return COMMANDS_HERE.has(name) ? null : step(reportError(state, `/${name} acts on a whole session: Esc goes back to the root to run it.`));
 }
 
@@ -332,7 +395,9 @@ export function childLost(state: TuiState): TuiState {
 /** Leaves a plan the daemon no longer serves, saying so on the plan it lands on. A draft it held was not given up: `leaveChild` carries only an ended plan's. */
 export function childGone(state: TuiState, message: string, text?: string): Step {
   const left = leaveChild(state);
-  return { ...left, state: refused(viewOnly(state) ? left.state : givenBack(left.state, ownWords(state)), message, text) };
+  const landed = viewOnly(state) ? left.state : givenBack(left.state, ownWords(state));
+  // Not back on the plan's keys: the person did not choose to be here, and `S` stops the run at once at the root.
+  return { ...left, state: refused({ ...landed, focus: 'chat', taskView: null, movedUnasked: true }, message, text) };
 }
 
 /** What the person typed on this plan and has not sent: what it holds, in the order typed, then the draft. */

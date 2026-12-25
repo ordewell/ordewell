@@ -410,6 +410,7 @@ describe('walking a delegated tree over the real daemon', () => {
 
     focus(tui, 'plan');
     press(tui, 'char', 'S');
+    press(tui, 'char', '2');
 
     await expect(answer).resolves.toMatchObject({ kind: 'withdrawn' });
     await vi.waitFor(() => expect(tui.state().child?.entry.state).toBe('ended'), WAIT);
@@ -429,6 +430,7 @@ describe('walking a delegated tree over the real daemon', () => {
     const child = tui.state().sessionId;
     focus(tui, 'plan');
     press(tui, 'char', 'S');
+    press(tui, 'char', '2');
     await vi.waitFor(() => expect(tui.state().child?.entry.state).toBe('ended'), WAIT);
     focus(tui, 'chat');
     press(tui, 'escape');

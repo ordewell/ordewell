@@ -60,6 +60,7 @@ import {
 import { OrchestratorPool, scanWorkspaces } from '../pool/orchestratorPool';
 import { isPhoneOrigin } from '../security/phoneOrigin';
 import { failure, jsonObject, refuse } from './errors';
+import { answerPlan } from '../phone/lightCopy';
 import { callerWorkspace, sameWorkspace } from './liveSession';
 import { callerMachine, recordedMachine, userActor } from './machine';
 
@@ -564,7 +565,7 @@ export function plansRoute(pool: OrchestratorPool) {
         surface: clientSurface(surface), ...(from ? { from } : {}), ...(attachments.length > 0 ? { attachments } : {}),
         ...(planner ? { planner } : {}), ...(inheritedPlanner ? { inheritedPlanner } : {}), ...(list.list ? { enabledRunners: list.list } : {}),
       });
-      return c.json({ plan: surfacePlan(plan) } satisfies PlanResponse);
+      return answerPlan(c, { plan: surfacePlan(plan) } satisfies PlanResponse);
     } catch (err) {
       return failure(c, err, 'converse start', { message: 'Planning failed' });
     }
@@ -578,7 +579,7 @@ export function plansRoute(pool: OrchestratorPool) {
       const attachments = messageAttachments(c, pool, refs);
       if (!message && attachments.length === 0) return c.json({ error: 'message is required' }, 400);
       const plan = await pool.continuePlanning(c.req.param('sessionId'), message ?? '', callerWorkspace(c), clientSurface(surface), ...messageExtras(client, callerMachine(c, pool), undefined, attachments));
-      return c.json({ plan: surfacePlan(plan) } satisfies PlanResponse);
+      return answerPlan(c, { plan: surfacePlan(plan) } satisfies PlanResponse);
     } catch (err) {
       return failure(c, err, 'conversation message');
     }
@@ -593,7 +594,7 @@ export function plansRoute(pool: OrchestratorPool) {
       const attachments = messageAttachments(c, pool, refs);
       if (!message && queued !== true && attachments.length === 0) return c.json({ error: 'message is required' }, 400);
       const plan = await pool.forceSendPrompt(c.req.param('sessionId'), message ?? '', callerWorkspace(c), clientSurface(surface), ...messageExtras(client, callerMachine(c, pool), queued, attachments));
-      return c.json({ plan: surfacePlan(plan) } satisfies PlanResponse);
+      return answerPlan(c, { plan: surfacePlan(plan) } satisfies PlanResponse);
     } catch (err) {
       return failure(c, err, 'conversation message');
     }
@@ -689,7 +690,7 @@ export function plansRoute(pool: OrchestratorPool) {
   router.post('/:sessionId/conversation/compact/retry', async (c) => {
     try {
       const plan = await pool.retryPlannerCompaction(c.req.param('sessionId'), callerWorkspace(c));
-      return c.json({ plan: surfacePlan(plan) } satisfies PlanResponse);
+      return answerPlan(c, { plan: surfacePlan(plan) } satisfies PlanResponse);
     } catch (err) {
       return failure(c, err, 'retry compaction');
     }
