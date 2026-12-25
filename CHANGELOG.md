@@ -24,6 +24,11 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
   this work, are experimental and off by default (#812).
 - **The one-time note asking for feedback or a star now comes after your first
   merged work**, not only after a run where every task passed (#813).
+- **Fewer words on screen.** `ordewell --help` is now a short overview, with
+  each command's options on `ordewell <command> --help` (#816).
+- **A subplanner's agent that reports no tokens now counts against its budget**,
+  as an estimate marked `≈`. A delegated task whose work is in a pull request
+  can end done, and each planner sees what was spent below it (#820).
 - **Update the command line too if you pair phones.** With only the desktop app
   updated, an older `ordewell pair` cannot pair your first phone (#810).
 
