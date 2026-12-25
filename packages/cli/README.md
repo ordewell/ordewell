@@ -107,7 +107,8 @@ plan, where you can write to the subplanner, open a task's log, message or answe
 and stop one task, that plan or the whole run; Esc goes back up. `/plans` lists every
 plan below yours and opens one. From a shell, `ordewell plans` prints them, `ordewell plans 1/2`
 prints one with its tasks, and `ordewell cancel`, `continue` and `checkpoint` take a
-task as it is printed there (`1/2:#3`).
+task as it is printed there (`1/2:#3`); `checkpoint` shows the question before it approves one,
+and `--yes` skips that.
 
 ```bash
 export AI_PROVIDER=claude-code      # plan with Claude Code, Codex or OpenCode

@@ -170,9 +170,20 @@ describe('a task command below the root', () => {
     expect(out).toBe('In plan 1/2 "Nested": Sent to task #2 "Going".');
   });
 
+  it('checkpoint shows the question it would approve and asks first, so a newer one is not approved unseen', async () => {
+    const said = { 'POST /children/c2/tasks/q/checkpoint/approve': { body: { message: 'Approved.' } } };
+    const no = await run('handleCheckpoint', ['1/2:#3', 'approve'], said);
+    expect(no.confirm).toHaveBeenCalledWith('1/2:#3 "Pick a table" asks: Which table? Old or new?\nApprove it?');
+    expect(no).toMatchObject({ code: 1, sent: [], err: expect.stringMatching(/nothing was changed\. 1\/2:#3 asks: Which table\? Old or new\?[^]*--yes/) });
+
+    const yes = await run('handleCheckpoint', ['1/2:#3', 'approve'], said, vi.fn(async () => true));
+    expect(yes.sent).toEqual(['POST /children/c2/tasks/q/checkpoint/approve {"question":"Which table?\\nOld or new?"}']);
+    expect(yes.out).toBe('In plan 1/2 "Nested": Approved. It asked: Which table? Old or new?');
+  });
+
   it('checkpoint answers the question as it stands there', async () => {
     const said = { body: { message: 'Approved.' } };
-    const approved = await run('handleCheckpoint', ['1/2:#3', 'approve', '--answer', 'the old one'], { 'POST /children/c2/tasks/q/checkpoint/approve': said });
+    const approved = await run('handleCheckpoint', ['1/2:#3', 'approve', '--yes', '--answer', 'the old one'], { 'POST /children/c2/tasks/q/checkpoint/approve': said });
     expect(approved.sent).toEqual(['POST /children/c2/tasks/q/checkpoint/approve {"question":"Which table?\\nOld or new?","reason":"the old one"}']);
 
     const rejected = await run('handleCheckpoint', ['1/2:#3', 'reject', 'neither'], { 'POST /children/c2/tasks/q/checkpoint/reject': said });

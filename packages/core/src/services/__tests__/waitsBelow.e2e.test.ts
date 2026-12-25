@@ -49,6 +49,29 @@ describe('a question left to a person', () => {
     await parent.destroy();
   });
 
+  /** The turn that reads the question ends on its planner's usage limit, which says when it resets. */
+  const limited = (minutes: number): PlannerTurn => async () => ({ kind: 'message', text: 'You\'ve hit your usage limit', researchLog: [], failed: true, usageLimit: { resetsAt: new Date(Date.now() + minutes * 60_000).toISOString() } });
+
+  it('is on the list where its subplanner waits out a usage limit that resets after the question\'s deadline, and answered there', async () => {
+    const { parent, ask, waits, planners } = await asking([limited(5 * 60), REPLY, DONE]);
+    ask('a', 'Drop the table?');
+    await vi.waitFor(() => expect(waits()).toEqual(['1:#1']), WAIT);
+    expect(planners.d.asked).toHaveLength(2);
+    const [wait] = parent.escalations();
+    expect(await parent.answerEscalation(wait.id, 'approve')).toMatchObject({ ok: true });
+    expect(waits()).toEqual([]);
+    await parent.destroy();
+  });
+
+  it('stays its subplanner\'s where that limit resets before the deadline', async () => {
+    const { parent, ask, waits, planners } = await asking([limited(2), REPLY, DONE]);
+    ask('a', 'Drop the table?');
+    await vi.waitFor(() => expect(planners.d.asked).toHaveLength(2), WAIT);
+    await vi.waitFor(async () => expect((await parent.children.list())[0]).toMatchObject({ state: 'parked', checkpoints: ['a'] }), WAIT);
+    expect(waits()).toEqual([]);
+    await parent.destroy();
+  });
+
   it('is on the list at once where its subplanner is paused on its context, since no turn will read it', async () => {
     const { parent, ask, waits } = await asking();
     vi.spyOn(PlanTurns.prototype, 'heldOnContext', 'get').mockReturnValue(true);

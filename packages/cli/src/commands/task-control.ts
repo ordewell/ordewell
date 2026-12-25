@@ -1,6 +1,6 @@
 import { flag, hasFlag, optionArgs, positionals, readLastSession, resolveTaskId, textAfter, workspaceOf } from '../utils';
 import { askYesNo, fail } from './shared';
-import { andBelow, belowFailure, findBelow, parseBelow, planNamed, plansUnder, questionOf, type BelowTask } from './belowRoot';
+import { andBelow, belowFailure, findBelow, oneLine, parseBelow, planNamed, plansUnder, questionOf, type BelowTask } from './belowRoot';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient, type PlanBody } from '../apiClient';
 import { parseCount, pastGateConfirmation, taskActionCommand, titledTaskRef, type TaskAction } from '@ordewell/core';
@@ -193,12 +193,15 @@ export async function handleContinue(subArgs: string[], injectedApi?: ApiClient)
 /**
  * Answer the checkpoint a task waits at. Approving carries no note — what the
  * runner is told is only that it was approved — so one given is refused rather than
- * dropped; a rejection's reason is the rest of the line.
+ * dropped; a rejection's reason is the rest of the line. A question below the
+ * root is on no screen here and may have been replaced since it was read, so an
+ * approval shows it and asks first.
  */
-export async function handleCheckpoint(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
-  const usage = `Usage: ordewell checkpoint <task-id-or-order> approve|reject [reason] [--raise <tokens>] [--answer <words>] [--session-id <id>] [--workspace /path]`;
+export async function handleCheckpoint(subArgs: string[], injectedApi?: ApiClient, confirm: (question: string) => Promise<boolean> = askYesNo): Promise<void> {
+  const usage = `Usage: ordewell checkpoint <task-id-or-order> approve|reject [reason] [--yes] [--raise <tokens>] [--answer <words>] [--session-id <id>] [--workspace /path]`;
   const answer = positionals(subArgs)[1];
-  const reason = textAfter(subArgs, 2, [...TASK_OPTIONS, '--raise', '--answer']);
+  // A rejection asks nothing, so there the word is part of its reason.
+  const reason = textAfter(answer === 'approve' ? subArgs.filter((arg) => arg !== '--yes') : subArgs, 2, [...TASK_OPTIONS, '--raise', '--answer']);
   if (answer !== 'approve' && answer !== 'reject') {
     console.error(usage);
     process.exit(1);
@@ -228,8 +231,13 @@ export async function handleCheckpoint(subArgs: string[], injectedApi?: ApiClien
     if (raiseTokens !== undefined) throw new Error('A raise is the plan above\'s to give: answer without it here.');
     const question = questionOf(task);
     if (question === undefined) throw new Error(`${ref} "${task.title}" is not waiting at a checkpoint.`);
+    const asked = oneLine(question, Infinity);
+    if (answer === 'approve' && !hasFlag(optionArgs(subArgs), '--yes') && !(await confirm(`${ref} "${oneLine(task.title)}" asks: ${asked}\nApprove it?`))) {
+      fail(`Not answered: nothing was changed. ${ref} asks: ${asked}`, 'Pass --yes to approve it without a prompt.');
+    }
     const words = answer === 'approve' ? said : reason;
-    return api.answerChildCheckpoint(sessionId, plan.sessionId, task.id, { answer, question, ...(words ? { reason: words } : {}) });
+    const { message } = await api.answerChildCheckpoint(sessionId, plan.sessionId, task.id, { answer, question, ...(words ? { reason: words } : {}) });
+    return { message: `${message} It asked: ${asked}` };
   }));
 }
 
