@@ -124,7 +124,7 @@ export function parseEffectAllowlist(
   userEntries: readonly string[] = plannerEntries,
 ): EffectRules {
   const exclusionsOf = (list: readonly string[]) => parseAllowlist([...list, ...entries].filter((e) => e.trim().startsWith('!')));
-  const list: EffectRules = { rules: [], exclusions: exclusionsOf(plannerEntries), written: writtenExclusions([...userEntries, ...entries]), platform, ignored: [] };
+  const list: EffectRules = { rules: [], exclusions: exclusionsOf(plannerEntries), written: writtenExclusions([...userEntries, ...entries], platform), platform, ignored: [] };
   for (const raw of entries) {
     const text = raw.trim();
     if (!text || text.startsWith('!')) continue;
@@ -225,9 +225,10 @@ export function userExclusions({ written }: EffectRules): boolean {
  * The exclusions a child's script is held to, read wider than a rule is: `~`
  * as the home folder too, and in any case, since a disk may not tell two apart.
  */
-function writtenExclusions(entries: readonly string[]): PlannerAllowlist {
+function writtenExclusions(entries: readonly string[], platform: NodeJS.Platform): PlannerAllowlist {
+  const paths = platform === 'win32' ? path.win32 : path.posix;
   const own = entries.map((e) => e.trim()).filter((e) => e.startsWith('!') && !NOT_A_SCRIPTS.test(e));
-  const home = own.flatMap((e) => (/^!\s*~[\\/]/.test(e) ? [`!${path.join(os.homedir(), e.replace(/^!\s*~/, ''))}`] : []));
+  const home = own.flatMap((e) => (/^!\s*~[\\/]/.test(e) ? [`!${paths.join(os.homedir(), e.replace(/^!\s*~/, ''))}`] : []));
   const list = parseAllowlist([...own, ...home]);
   return { ...list, scopeExclusions: list.scopeExclusions.map((re) => new RegExp(re.source, 'i')) };
 }

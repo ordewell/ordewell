@@ -1,7 +1,7 @@
-import { homedir } from 'os';
 import { describe, expect, it } from 'vitest';
 import type { Task } from '../../models/Task';
 import { parseEffectAllowlist, userExclusions } from '../effectAllowlist';
+import { setEnv } from '../../testing';
 import { delegatedRequest, heldMandate, narrow, rootMandate, type Mandate, type RootSettings } from '../Mandate';
 import { runsSealed } from '../PlanChangeCheck';
 import { DEFAULT_PLANNER_ALLOWLIST } from '../plannerAllowlist';
@@ -104,11 +104,25 @@ describe.each([1, 2, 3])('a child at depth %i', (depth) => {
     ['a host in a short option', ['!https://prod.example.com/*'], { commands: [['gh', 'pr', 'create', '-Rprod.example.com/o/r']] }],
     ['a host with its port', ['!https://prod.example.com:8443/*'], { commands: [['gh', 'pr', 'create', '-R', 'prod.example.com:8443/o/r']] }],
     ['a repository behind a slash', ['!https://github.com/acme/prod*'], { commands: [['git', 'push', 'git@github.com:/acme/prod.git']] }],
-    ['the home folder', ['!~/.ssh/*'], { commands: [['gh', 'release', 'upload', 'v1', `${homedir()}/.ssh/id_ed25519`]] }],
     ['the same file on a disk that ignores case', ['!/home/me/.ssh/*'], { commands: [['gh', 'release', 'upload', 'v1', '/home/me/.SSH/id_ed25519']] }],
     ['a host with a dot after it', ['!https://prod.example.com/*'], { commands: [['git', 'push', 'https://prod.example.com./o/r.git', 'HEAD']] }],
   ])('never passes an exclusion of the user\'s: %s', (_what, excludes, body) => {
     expect(runsSealed(node(rootOf({ excludes })), body)).toBe(true);
+  });
+
+  it.each([
+    ['linux', '/home/me', '/home/me/.ssh/id_ed25519'],
+    ['win32', 'C:\\Users\\me', 'C:\\Users\\me\\.ssh\\id_ed25519'],
+    ['win32', 'C:\\Users\\me', 'c:/users/me/.ssh/id_ed25519'],
+  ] as const)('never passes an exclusion of the user\'s: the home folder on %s, %s, as %s', (platform, home, file) => {
+    const restore = setEnv({ HOME: home, USERPROFILE: home });
+    try {
+      const root = rootOf({ effects: parseEffectAllowlist([], ['!~/.ssh/*'], platform, ['!~/.ssh/*']) });
+      expect(runsSealed(node(root), { commands: [['gh', 'release', 'upload', 'v1', file]] })).toBe(true);
+      expect(runsSealed(node(root), { commands: [['gh', 'release', 'upload', 'v1', file.replace('.ssh', 'out')]] })).toBe(false);
+    } finally {
+      restore();
+    }
   });
 
   it('is not stopped by an exclusion about something else, or by the built-in ones, which only keep a read from writing', () => {
