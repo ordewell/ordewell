@@ -181,6 +181,20 @@ describe('a control from the daemon lands one execution_action line, worded by t
     expect(await json(none)).toMatchObject({ code: 'checkpoint_not_waiting' });
   });
 
+  it('answers a number whose task is gone with what became of it, never for a task whose id begins with it', async () => {
+    const h = start([task('t1', 1), task('t2', 2), task('2f', 3)]);
+    await h.session.removeTask('t2');
+    await h.session.execute({ command: 'run_plan' }, { kind: 'user' });
+    h.latest('2f').callCheckpoint('Drop the table?');
+    await vi.waitFor(() => expect(h.session.awaitsCheckpoint('2f')).toBe(true));
+
+    const res = await h.post('tasks/2/checkpoint/approve');
+
+    expect(res.status).toBe(400);
+    expect(await json(res)).toEqual({ error: '#2 was "Task t2", which was removed from the plan.', code: 'refused' });
+    expect(h.session.awaitsCheckpoint('2f')).toBe(true);
+  });
+
   it('refuses an answer to a question the task no longer asks, naming the one it asks now', async () => {
     const h = start([task('t1', 1)]);
     await h.session.execute({ command: 'run_plan' }, { kind: 'user' });

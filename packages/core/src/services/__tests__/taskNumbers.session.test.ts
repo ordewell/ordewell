@@ -4,11 +4,12 @@ import * as os from 'os';
 import * as path from 'path';
 import { migratePlanState, rejoinPlanTree, type LegacyPlanState, type Task } from '../../models/Task';
 import * as sessionStore from '../../utils/sessionStore';
-import { taskRefOf } from '../TaskRefs';
+import { resolveTaskRef, taskRefOf } from '../TaskRefs';
+import { parsePlanJson } from '../PlanValidator';
 import { surfacePlan, surfacePlanState } from '../SessionMessage';
 import { EMPTY_RUN, reduceRun } from '../runView';
 import { makeSession } from './sessionTestKit';
-import { ctx, heldPlanner, plan, task, until } from './supervisorTestKit';
+import { ctx, heldPlanner, plan, supervised, task, until } from './supervisorTestKit';
 
 const body = (reply: { text: string }) => JSON.parse(reply.text) as Record<string, unknown>;
 const listed = (tasks: readonly { order: number; title: string }[]) => tasks.map((t) => `#${t.order} ${t.title}`);
@@ -64,6 +65,77 @@ describe('a number through the session\'s life', () => {
     await submit([spec('task-1', 'Write docs'), spec('task-2', 'Publish docs', { dependencies: ['task-1'] })]);
     expect(listed(session.planTasks)).toEqual(['#3 Write docs', '#4 Publish docs']);
     expect(body(await planner.tools().taskQuery!({ tasks: ['#1'] }, ctx)).tasks).toEqual([{ ref: '#1', error: '#1 was "Task task-1", which was left out when the plan was rewritten.' }]);
+  });
+});
+
+describe('a plan that starts over', () => {
+  const startedOver = async () => {
+    const env = await editing(['1', '2', '3'].map((id) => task(id, Number(id), { title: `Old ${id}` })));
+    const written = ['1', '2', '3', '4', '5'].map((id) => spec(id, `New ${id}`, { dependencies: id === '5' ? ['4'] : [] }));
+    await env.submit(written);
+    return { ...env, written };
+  };
+
+  it('gives no task an id that reads as another\'s number', async () => {
+    const { session, planner } = await startedOver();
+    expect(listed(session.planTasks)).toEqual(['#4 New 1', '#5 New 2', '#6 New 3', '#7 New 4', '#8 New 5']);
+    const tasks = session.planTasks as Task[];
+    expect(resolveTaskRef(tasks, 5)!.title).toBe('New 2');
+    expect(tasks[4].dependencies).toEqual([tasks[3].id]);
+    expect(body(await planner.tools().taskQuery!({ tasks: ['2'] }, ctx)).tasks).toEqual([{ ref: '2', error: '#2 was "Old 2", which was left out when the plan was rewritten.' }]);
+    expect(await session.execute({ command: 'skip_task', task: '2', reason: 'x' }, { kind: 'user' })).toMatchObject({ ok: false, message: expect.stringContaining('#2 was "Old 2"') });
+  });
+
+  it('knows its tasks again when the planner writes the same ids a second time', async () => {
+    const { session, submit, written } = await startedOver();
+    await submit([...written.slice(1), spec('6', 'New 6', { dependencies: ['2'] })]);
+    expect(listed(session.planTasks)).toEqual(['#5 New 2', '#6 New 3', '#7 New 4', '#8 New 5', '#9 New 6']);
+    expect(session.planTasks[4].dependencies).toEqual([session.planTasks[0].id]);
+  });
+
+  it('starts each of its tasks as a new one, whatever became of the one that had its id', async () => {
+    const { session, submit } = await editing([
+      task('task-1', 1, { title: 'Run tests', type: 'script', commands: [['npm', 'test']], prompt: undefined, status: 'failed' }),
+      task('task-2', 2, { title: 'Old two', status: 'failed' }),
+    ]);
+    await submit([spec('task-1', 'Write docs'), spec('task-2', 'Publish docs')]);
+    expect(session.planTasks.map((t) => [t.order, t.title, t.type, t.status])).toEqual([[3, 'Write docs', 'ai', 'approved'], [4, 'Publish docs', 'ai', 'approved']]);
+  });
+
+  it('reads "#5" in a plan written as text as the number it was shown, not as an id like it', async () => {
+    const { session, planner, submit } = await editing(['task-1', 'task-2', 'task-3'].map((id, i) => task(id, i + 1, { title: `Old ${id}` })));
+    const written = ['task-1', 'task-2', 'task-3', 'task-4', 'task-5'].map((id) => spec(id, `New ${id}`));
+    await submit(written);
+    expect(listed(session.planTasks)[1]).toBe('#5 New task-2');
+    planner.calls[0].finish({ kind: 'message', text: 'Written.', researchLog: [] } as never);
+    const read = (deps: string[]) => parsePlanJson(JSON.stringify({ tasks: [...written, spec('task-6', 'Last', { dependencies: deps })] }), ['claude-code'], undefined, false, undefined, undefined, undefined, session.planTasks as Task[]);
+    expect(read(['#5']).at(-1)!.dependencies).toEqual(['task-2']);
+    expect(() => read(['#2'])).toThrow('Unknown dependency "#2"');
+  });
+});
+
+describe('a run under way', () => {
+  it('keeps a running subtask where it stands when an edit lands', async () => {
+    const env = await supervised([task('p', 1, { subtasks: [task('s1', 1), task('s2', 2)] }), task('q', 2, { dependencies: ['p'] })]);
+    await until(() => env.run.spawnedIds().length > 0);
+    const live = env.session.planTasks[0].subtasks.map((t) => [t.id, t.order, t.status]);
+    void env.session.continueConversation('go on').catch(() => {});
+    await until(() => env.planner.calls.length > 0);
+    await env.planner.tools().editPlan!({ ops: [{ op: 'add', task: { title: 'New', prompt: 'n' } }] } as never, ctx);
+    expect(listed(env.session.planTasks)).toEqual(['#1 Task p', '#2 Task q', '#3 New']);
+    expect(env.session.planTasks[0].subtasks.map((t) => [t.id, t.order, t.status])).toEqual(live);
+    expect(live.map((t) => t[2])).toContain('in_progress');
+  });
+
+  it('sends a finished task that was removed no longer', async () => {
+    const env = await supervised([task('a', 1), task('b', 2, { dependencies: ['a'] })]);
+    await until(() => env.run.spawnedIds().includes('a'));
+    env.run.of('a').emitExit(0);
+    await until(() => env.session.planTasks[0].status === 'failed');
+    env.session.stopExecution();
+    await env.session.removeTask('a');
+    const sent = env.session.currentPlanState!;
+    expect(listed([...(sent.phase === 'executing' ? sent.executionLog : []), ...sent.pendingTasks])).toEqual(['#2 Task b']);
   });
 });
 

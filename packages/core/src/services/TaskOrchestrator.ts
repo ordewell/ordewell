@@ -1,7 +1,7 @@
 import { actorAuthority } from '../models/Execution';
 import { baselineCopyFile } from './configBaselineCopy';
 import type { TaskNumbers } from './TaskNumbers';
-import { Task, TaskSnapshot, Verdict, RunnerId, DEFAULT_RUNNERS, flattenTasks, flattenTasksWithParents, pausedOnLimit, resumesOnItsOwn, waitsMidAttempt, waitsOnFailedTurn, type RetryNote, type RunSettings, type TurnAuthority } from '../models/Task';
+import { Task, TaskSnapshot, Verdict, RunnerId, DEFAULT_RUNNERS, flattenTasks, flattenTasksWithParents, pausedOnLimit, resumesOnItsOwn, updateTaskInPlan, waitsMidAttempt, waitsOnFailedTurn, type RetryNote, type RunSettings, type TurnAuthority } from '../models/Task';
 import { IConfig } from '../interfaces/IConfig';
 import { INotification } from '../interfaces/INotification';
 import type { IRunner } from '../interfaces/IRunner';
@@ -29,6 +29,7 @@ import type {
 import { createWorktreeIsolation } from './GitWorktreeIsolation';
 import { SELF_REPO } from './isolationRecord';
 import { taskRefOf, taskRefsOf } from './TaskRefs';
+import { taskPlacement } from './PlanTree';
 import { replacedReason } from './Replaces';
 import { andList, refusedAlike, refusedAlikeHold, refusedAlikeNotice, type ModeRefusal } from './modeRefusal';
 import { lostWaits, owedPark, parkPastUnrun, waitsOnTask } from './Parking';
@@ -1411,25 +1412,29 @@ export class TaskOrchestrator {
    */
   reconcilePlan(newTasks: readonly Task[], planRunners: RunnerId[] = [...DEFAULT_RUNNERS], numbers?: TaskNumbers): void {
     const before = this.store.planTasks;
-    const adopted = [...newTasks];
-    for (const taskId of this.attempts.taskIds()) {
-      const task = this.store.get(taskId);
-      if (!task) continue;
+    let adopted = [...newTasks];
+    let last = numbers?.last ?? this.store.numbers.last;
+    // Parents first: one put back brings its running subtasks with it.
+    for (const task of flattenTasks(before)) {
+      const taskId = task.id;
+      if (!this.attempts.has(taskId)) continue;
 
-      const at = adopted.findIndex((t) => t.id === taskId);
-      if (at < 0) {
-        adopted.push({ ...task });
+      const restated = taskPlacement(adopted, taskId)?.task;
+      if (!restated) {
+        // A subtask's number is its parent's to give, so one left without its parent takes the next of the plan's own.
+        adopted.push({ ...task, order: before.some((t) => t.id === taskId) ? task.order : ++last });
         continue;
       }
+      // Wherever it stands: a running subtask stays the one its parent holds.
       // The snapshot may predate waits this attempt has ended since (ADR-0053).
-      adopted[at] = { ...adopted[at], waitsEnded: task.waitsEnded };
+      adopted = updateTaskInPlan(adopted, taskId, { waitsEnded: task.waitsEnded });
       if (waitsMidAttempt(task)) {
         // The question the runner asked is still open: the snapshot's status
         // would hide it, and the supervisor already settled the task on it.
-        adopted[at] = { ...adopted[at], status: task.status, awaitingReason: task.awaitingReason };
-      } else if (adopted[at].status !== 'in_progress') {
-        console.warn(`[TaskOrchestrator] Running task "${task.title}" status changed to "${adopted[at].status}" in modified plan, using orchestrator truth`);
-        adopted[at] = { ...adopted[at], status: 'in_progress' };
+        adopted = updateTaskInPlan(adopted, taskId, { status: task.status, awaitingReason: task.awaitingReason });
+      } else if (restated.status !== 'in_progress') {
+        console.warn(`[TaskOrchestrator] Running task "${task.title}" status changed to "${restated.status}" in modified plan, using orchestrator truth`);
+        adopted = updateTaskInPlan(adopted, taskId, { status: 'in_progress' });
       }
     }
 

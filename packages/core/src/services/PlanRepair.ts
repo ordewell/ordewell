@@ -158,6 +158,8 @@ export function classifyPlannerReply(
     repos?: readonly string[];
     /** The files the conversation's messages were sent with, which a task's `attachments` names. */
     attachments?: readonly Attachment[];
+    /** The plan as it was shown, which a "#5" in the new one is read against. */
+    shown?: readonly Task[];
   },
 ): PlannerReplyClassification {
   if (textHasTaskOps(text)) {
@@ -195,7 +197,7 @@ export function classifyPlannerReply(
   if (text.includes(`"${PLAN_ENVELOPE_KEY}"`)) {
     try {
       const notes: string[] = [];
-      return { kind: 'plan', tasks: parsePlanJson(text, opts.runners, opts.runnerModes, opts.autonomousDefault, notes, opts.repos, opts.attachments), notes };
+      return { kind: 'plan', tasks: parsePlanJson(text, opts.runners, opts.runnerModes, opts.autonomousDefault, notes, opts.repos, opts.attachments, opts.shown), notes };
     } catch (err) {
       if (!(err instanceof PlanParseError)) throw err;
       if (looksLikePlanAttempt(text)) return { kind: 'broken_plan', error: err };

@@ -6,7 +6,7 @@ import { validatePlanTasks, type PlanTasksResult } from './PlanValidator';
 import { checkPlanInvariants, newBreaches, type IntakeCatalog, type PlanTaskError } from './PlannedTask';
 import { replacesRefusals, resolveReplaces } from './Replaces';
 import { applyTaskOps, opRefusalText, type ApplyTaskOpsResult, type OpRef, type TaskOp } from './TaskOps';
-import { numberTasks, NO_NUMBERS, type TaskNumbers } from './TaskNumbers';
+import { numberTasks, NO_NUMBERS, readsAsNumber, type TaskNumbers } from './TaskNumbers';
 import * as PlanGraph from './PlanGraph';
 import { resolveAssignments, type AssignmentAdjustment, type AssignmentCatalog } from './TaskAssignment';
 import { checkOpSkills, checkPlanSkills, unprovidedSkills, type SkillCheck, type SkillLookup } from './taskSkills';
@@ -134,6 +134,8 @@ export interface PlanIntake {
   repos?: readonly string[];
   /** The files a task's `attachments` may name. */
   attachments?: readonly Attachment[];
+  /** The plan as it was shown, which a "#5" in the new one is read against. */
+  shown?: readonly Task[];
 }
 
 const NO_SKILLS: SkillCheck = { errors: [], warnings: [] };
@@ -166,7 +168,7 @@ export class PlanChangeCheck {
   intake(): PlanIntake {
     const runners = this.scope.runners('plan');
     const { runnerModes, autonomousDefault } = this.scope.catalog(runners);
-    return { runners, ...(runnerModes ? { runnerModes } : {}), ...(autonomousDefault !== undefined ? { autonomousDefault } : {}), ...this.repoRules(), ...this.fileRules() };
+    return { runners, ...(runnerModes ? { runnerModes } : {}), ...(autonomousDefault !== undefined ? { autonomousDefault } : {}), ...this.repoRules(), ...this.fileRules(), shown: this.scope.tasks() };
   }
 
   /**
@@ -253,11 +255,15 @@ export class PlanChangeCheck {
     if (change.kind === 'ops') {
       return { ...base, kind: 'ops', applied: applyTaskOps(before, change.ops, runners, catalog, this.scope.handles?.(), this.intakeRules(), this.scope.numbers?.()) };
     }
-    const written = read?.ok ? read.tasks : [...landing(change)];
-    const resolved = resolveAssignments(written, before, catalog);
-    if (phase !== 'land') return { ...base, kind: 'plan', tasks: written, adjustments: resolved.adjustments };
+    const submitted = read?.ok ? read.tasks : [...landing(change)];
+    if (phase !== 'land') return { ...base, kind: 'plan', tasks: submitted, adjustments: resolveAssignments(submitted, before, catalog).adjustments };
+    const written = withoutNumberIds(before, submitted);
+    const anew = writtenAnew(before, written);
+    // A task of its own takes nothing from the one that had its id: not its status, its runner or its failure.
+    const kept = before.filter((t) => !anew.has(t.id)).map((t) => without(t, anew));
+    const resolved = resolveAssignments(written, kept, catalog);
     const modes = { runnerModes: catalog.runnerModes ?? {}, ...(catalog.autonomousDefault !== undefined ? { autonomousDefault: catalog.autonomousDefault } : {}) };
-    return { ...base, kind: 'plan', tasks: keepExecutionState(before, resolveReplaces(carryPlannedModes(before, resolved.tasks, modes), before)), adjustments: resolved.adjustments, anew: writtenAnew(before, written) };
+    return { ...base, kind: 'plan', tasks: keepExecutionState(kept, resolveReplaces(carryPlannedModes(kept, resolved.tasks, modes), before)), adjustments: resolved.adjustments, anew };
   }
 
   private rules<P extends CheckPhase>(change: PlannerChange<P>, phase: P, skills: SkillCheck, read: PlanTasksResult | undefined, normal: Normalized, canSeal?: boolean, lookup?: SkillLookup): CheckedChange {
@@ -545,12 +551,50 @@ export function requestScope(request: {
  * ids alike in every plan ("task-1"), so one that starts over would hand each
  * new task the number the old one was known by. It starts over when none of
  * the tasks it shares an id with keeps its title or its prompt. A task that
- * ran, or waits on someone, stays the task it is whatever a plan says of it
- * (`keepExecutionState`).
+ * ran, or waits on someone, stays the task it is whatever a plan says of it,
+ * and so does the one it is part of (`keepExecutionState`).
  */
 function writtenAnew(before: readonly Task[], written: readonly Task[]): ReadonlySet<string> {
   const had = new Map(flattenTasks(before).map((t) => [t.id, t]));
   const shared = flattenTasks(written).flatMap((t) => { const was = had.get(t.id); return was ? [{ t, was }] : []; });
   if (shared.some(({ t, was }) => t.title === was.title || (t.prompt !== undefined && t.prompt === was.prompt))) return new Set();
-  return new Set(shared.filter(({ was }) => !isSettledTask(was)).map(({ t }) => t.id));
+  return new Set(shared.filter(({ was }) => !flattenTasks([was]).some(isSettledTask)).map(({ t }) => t.id));
+}
+
+/** `task` without the subtasks `ids` names, at any depth. */
+function without(task: Task, ids: ReadonlySet<string>): Task {
+  if (ids.size === 0) return task;
+  return { ...task, subtasks: (task.subtasks ?? []).filter((t) => !ids.has(t.id)).map((t) => without(t, ids)) };
+}
+
+/**
+ * A plan's tasks with no id that reads as a number: a planner that numbers its
+ * ids "1", "2" would have "5" name one task by its id and another by its
+ * number. The id one takes follows from the one written, so a plan written
+ * again with the same ids is known to be the same tasks. A task of the plan
+ * that has such an id already keeps it.
+ */
+function withoutNumberIds(before: readonly Task[], written: readonly Task[]): Task[] {
+  const had = new Set(flattenTasks(before).map((t) => t.id));
+  const anew = writtenAnew(before, written);
+  const taken = new Set(flattenTasks(written).map((t) => t.id));
+  const given = new Map<string, string>();
+  for (const { id } of flattenTasks(written)) {
+    if (!readsAsNumber(id) || (had.has(id) && !anew.has(id))) continue;
+    let own = `id-${id.trim().replace(/^#/, '')}`;
+    while (taken.has(own)) own += '-2';
+    taken.add(own);
+    given.set(id, own);
+  }
+  if (given.size === 0) return [...written];
+  const named = (id: string): string => given.get(id) ?? id;
+  const renamed = (t: Task): Task => ({
+    ...t,
+    id: named(t.id),
+    dependencies: t.dependencies.map(named),
+    ...(t.loop ? { loop: { ...t.loop, body: t.loop.body.map(named) } } : {}),
+    ...(t.replaces ? { replaces: t.replaces.map(named) } : {}),
+    subtasks: (t.subtasks ?? []).map(renamed),
+  });
+  return written.map(renamed);
 }

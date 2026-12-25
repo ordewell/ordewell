@@ -14,6 +14,7 @@ export function parsePlanJson(
   notes?: string[],
   repos?: readonly string[],
   attachments?: readonly Attachment[],
+  shown?: readonly Task[],
 ): Task[] {
   const { matches, fallback, sawUnbalanced } = extractObjectsWithKey(raw, PLAN_ENVELOPE_KEY);
 
@@ -26,7 +27,7 @@ export function parsePlanJson(
   let lastError: PlanParseError | null = null;
   for (const json of candidates) {
     try {
-      return parsePlanObject(json, raw, runners, runnerModes, autonomousDefault, notes, { ...(repos ? { repos } : {}), ...(attachments ? { attachments } : {}) });
+      return parsePlanObject(json, raw, runners, runnerModes, autonomousDefault, notes, { ...(repos ? { repos } : {}), ...(attachments ? { attachments } : {}) }, shown);
     } catch (err) {
       if (!(err instanceof PlanParseError)) throw err;
       // Prefer surfacing the error from the most plan-like candidate: the
@@ -55,6 +56,7 @@ function parsePlanObject(
   autonomousDefault = false,
   notes?: string[],
   intake: Pick<IntakeCatalog, 'repos' | 'attachments'> = {},
+  shown?: readonly Task[],
 ): Task[] {
   const cleaned = stripTrailingCommas(escapeControlCharsInStrings(json));
 
@@ -67,7 +69,7 @@ function parsePlanObject(
   }
 
   // A one-shot reply is the model's last word: an id it spelled a little off is read as the task it means, so the run's spend is not lost to it.
-  const resolved = resolveDependencyIds(parsed);
+  const resolved = resolveDependencyIds(parsed, shown);
   const result = validatePlanTasks(parsed, runners, runnerModes, autonomousDefault, intake);
   if (result.ok) {
     notes?.push(...resolved);

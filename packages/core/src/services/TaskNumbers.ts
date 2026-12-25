@@ -32,7 +32,10 @@ export const NO_NUMBERS: TaskNumbers = { last: 0, gone: [] };
 type Numbered<T> = TreeTask<T>;
 
 const LABEL = /^\d+(\.\d+)*$/;
-const isNumber = (order: unknown): order is number => typeof order === 'number' && Number.isInteger(order) && order >= 0;
+/** Past this a number read off a file is damage, and counting on from it would soon give one twice. */
+const HIGHEST = 1_000_000_000;
+const isNumber = (order: unknown): order is number => typeof order === 'number' && Number.isInteger(order) && order >= 0 && order <= HIGHEST;
+const isLabel = (label: unknown): label is string => typeof label === 'string' && LABEL.test(label) && label.split('.').map(Number).every(isNumber);
 const labelOf = (prefix: string, order: number): string => (prefix ? `${prefix}.${order}` : String(order));
 
 export interface NumberingOf {
@@ -89,7 +92,7 @@ export function numbersAfter<T extends Numbered<T>>(before: readonly T[], after:
   const entries: GoneTask[] = [];
   for (const { task, parent, label } of walkPlan(before)) {
     const number = now.get(task.id);
-    if (number === label || !LABEL.test(label)) continue;
+    if (number === label || !isLabel(label)) continue;
     const results = became.get(task.id);
     let fate: Pick<GoneTask, 'how' | 'into'>;
     if (number && !anew.has(task.id)) fate = { how: 'moved', into: [number] };
@@ -115,6 +118,9 @@ const numberOf = (ref: string): string | undefined => {
   const label = ref.startsWith('#') ? ref.slice(1) : ref;
   return LABEL.test(label) ? label : undefined;
 };
+
+/** Whether a reference written so names a task by its number: "3", "#3" and "#2.1" do. */
+export const readsAsNumber = (ref: string): boolean => numberOf(ref.trim()) !== undefined;
 
 /** The task a reference names that is no longer under it: by its number, or by the id it had. The caller has found no task there. */
 export function goneTask(numbers: TaskNumbers | undefined, ref: string | number): GoneTask | undefined {
@@ -158,8 +164,8 @@ function savedNumbers(value: unknown): TaskNumbers | undefined {
   const hows: readonly unknown[] = ['removed', 'merged', 'split', 'moved', 'rewritten'];
   const kept = (Array.isArray(gone) ? gone as unknown[] : []).flatMap((entry): GoneTask[] => {
     const g = (typeof entry === 'object' && entry !== null ? entry : {}) as Partial<GoneTask>;
-    if (typeof g.number !== 'string' || !LABEL.test(g.number) || typeof g.id !== 'string' || typeof g.title !== 'string' || !hows.includes(g.how)) return [];
-    const into = Array.isArray(g.into) ? g.into.filter((n) => typeof n === 'string' && LABEL.test(n)) : [];
+    if (!isLabel(g.number) || typeof g.id !== 'string' || typeof g.title !== 'string' || !hows.includes(g.how)) return [];
+    const into = Array.isArray(g.into) ? g.into.filter(isLabel) : [];
     return [{ number: g.number, id: g.id, title: g.title, how: g.how!, ...(into.length > 0 ? { into } : {}) }];
   });
   return { last: isNumber(last) ? last : 0, gone: kept };

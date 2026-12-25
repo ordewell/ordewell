@@ -11,7 +11,10 @@
  * refuse and the repair loop to put back to the model. "*" names every other
  * task (ADR-0077), never one it resembles.
  */
+import type { Task } from '../models/Task';
 import { AFTER_ALL } from './AfterAll';
+import { readsAsNumber } from './TaskNumbers';
+import { resolveTaskRef } from './TaskRefs';
 
 type Json = Record<string, unknown>;
 
@@ -54,9 +57,11 @@ const KEY_OF_DEPENDENCY: ((s: string) => string)[] = [plainKey, numberedKey, tit
  * Rewrites, in place, each dependency that names no task but has exactly one
  * obvious reading, and returns a line per rewrite. The first normalisation
  * that matches anything decides: when it matches several tasks the dependency
- * stays as written.
+ * stays as written. `shown` is the plan this one is written over: a number is
+ * the task that was shown by it there (ADR-0012 T11), never an id that ends in
+ * it, and one that names none is left.
  */
-export function resolveDependencyIds(plan: unknown): string[] {
+export function resolveDependencyIds(plan: unknown, shown: readonly Task[] = []): string[] {
   const tasks = isRecord(plan) ? plan.tasks : undefined;
   const candidates: { id: string; title: string }[] = [];
   walk(tasks, (t) => {
@@ -75,7 +80,12 @@ export function resolveDependencyIds(plan: unknown): string[] {
       const written = typeof dep === 'string' ? dep : undefined;
       if (written === undefined || written === AFTER_ALL || known.has(written)) { next.push(dep); continue; }
       let target: { id: string; title: string } | undefined;
-      for (const [i, keyOf] of KEY_OF_DEPENDENCY.entries()) {
+      const byNumber = shown.length > 0 && readsAsNumber(written);
+      if (byNumber) {
+        const id = resolveTaskRef(shown, written)?.id;
+        target = candidates.find((c) => c.id === id);
+      }
+      for (const [i, keyOf] of byNumber ? [] : KEY_OF_DEPENDENCY.entries()) {
         const key = keyOf(written);
         if (!key) continue;
         const hits = candidates.filter((c) => KEYS[i](c) === key);

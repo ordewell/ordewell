@@ -2626,7 +2626,11 @@ export class Session {
    */
   get currentPlanState(): PlanState | null {
     if (!this.plan) return null;
-    const executionLog = this.store.getExecutionLog().map((s) => ({ ...s, ...this.store.get(s.id), position: this.store.placeOf(s.id) }));
+    // An entry whose task left the plan, or whose id another task has now, is no row of the list.
+    const executionLog = this.store.getExecutionLog().flatMap((s) => {
+      const task = this.store.get(s.id);
+      return task?.order === s.order ? [{ ...s, ...task, position: this.store.placeOf(s.id) }] : [];
+    });
     const logged = new Set(executionLog.map((s) => s.id));
     const placed = placedTasks(this.store.planTasks as readonly Task[]);
     const pendingTasks = placed.filter((t) => !logged.has(t.id));

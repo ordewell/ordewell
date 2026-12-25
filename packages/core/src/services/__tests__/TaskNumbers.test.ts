@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { applyTaskOps, type TaskOp } from '../TaskOps';
 import { PlanStore } from '../PlanStore';
 import { selectReadyTasks } from '../readiness';
-import { goneTaskText, NO_NUMBERS, type TaskNumbers } from '../TaskNumbers';
+import { goneTaskText, loadedNumbers, NO_NUMBERS, type TaskNumbers } from '../TaskNumbers';
 import { resolveTaskRef, taskRefOf } from '../TaskRefs';
 import { createTask, type Task } from '../../models/Task';
 
@@ -100,6 +100,12 @@ describe('PlanStore', () => {
     store.load([], ['claude-code'], NO_NUMBERS);
     expect(store.add({ title: 'First' }).order).toBe(1);
     expect(store.numbers).toEqual({ last: 1, gone: [] });
+  });
+
+  it('takes no number off a file that counting on from would give twice', () => {
+    const huge = Number.MAX_SAFE_INTEGER;
+    const { numbers } = loadedNumbers(plan(), { last: huge, gone: [{ number: String(huge), id: 'x', title: 'X', how: 'removed' }] });
+    expect(numbers).toEqual({ last: 4, gone: [] });
   });
 
   it('forgets no number when a run puts back a task an edit had dropped', () => {

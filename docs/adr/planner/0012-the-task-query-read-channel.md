@@ -188,7 +188,13 @@ than cached or replayed.
     logs and the handoffs above it name the old tasks. A rewrite keeps the task
     whose id it restates. Planners give every plan the same ids (`task-1`), so
     where no task it shares an id with keeps its title or its prompt, the plan
-    is a new one and its tasks get new numbers; a task that ran stays itself.
+    is a new one: its tasks get new numbers and take over nothing of the old
+    ones' state. A task that ran stays itself.
+  - *No new id reads as a number.* A plan that gives a task the id `5` has it
+    landed as `id-5`, the same each time that plan is written, so `5` names one
+    task whoever says it. A saved task that has such an id keeps it, and the id
+    is read first. In a plan written as text over another, `#5` is the number
+    that was shown, never the id `task-5`.
   - *Place is the list's.* The order of the saved `tasks` is what a reorder
     changes, what the scheduler starts first and what the surfaces draw. Where a
     list is sent in two parts, finished and not, each task carries its

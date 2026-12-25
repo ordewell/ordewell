@@ -194,7 +194,11 @@ export async function handleContinue(subArgs: string[], injectedApi?: ApiClient)
 async function rootQuestion(api: ApiClient, sessionId: string, ref: string): Promise<string | undefined> {
   const { run, plan } = await api.getSession(sessionId);
   const task = run && resolveUserTaskRef(run.tasks, ref, numbersOf(plan));
-  if (!task) return undefined;
+  if (!task) {
+    const gone = goneText(plan, ref);
+    if (gone) throw new Error(gone);
+    return undefined;
+  }
   const question = questionOf(task);
   if (question === undefined) throw new Error(`${ref} "${oneLine(task.title)}" is not waiting at a checkpoint.`);
   return question;
