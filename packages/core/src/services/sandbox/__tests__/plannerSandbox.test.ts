@@ -175,6 +175,38 @@ describe('resolvePlannerSandbox', () => {
     expect(calls).toHaveLength(2);
   });
 
+  describe("the tools behind macOS's /usr/bin shims", () => {
+    const xcode = '/Applications/Xcode.app/Contents/Developer';
+    const commandLineTools = '/Library/Developer/CommandLineTools';
+    /** The PATH a sealed command starts with on a Mac holding `present`, where each link leads to what `links` says. */
+    async function sealedPath(present: string[], links: Record<string, string>, PATH: string): Promise<string | undefined> {
+      const { exec } = recordingExec({ code: 0, output: '' });
+      const availability = await resolvePlannerSandbox({
+        platform: 'darwin', exists: () => true, exec, probeWorkspace: '/private/tmp',
+        stat: (p) => (p in links ? { canonical: links[p], directory: true } : present.includes(p) ? { canonical: p, directory: true } : null),
+      });
+      const sealed = sealedOf(availability);
+      if (!availability.available || !sealed.available) throw new Error('expected sealed runs');
+      return availability.backend.wrap({ shell: '/bin/sh', shellArgs: ['-c'], env: { PATH } }, sealed.profile({ workspace: '/w' })).env.PATH;
+    }
+    const withXcode = [xcode, `${xcode}/usr/bin/git`, commandLineTools];
+
+    it("come before the shims where Xcode is selected, and after the user's own", async () => {
+      const PATH = '/opt/homebrew/bin:/usr/bin:/bin';
+      const after = `/opt/homebrew/bin:${xcode}/usr/bin:/usr/bin:/bin`;
+      expect(await sealedPath(withXcode, { '/private/var/select/developer_dir': xcode }, PATH)).toBe(after);
+      expect(await sealedPath(withXcode, { '/private/var/db/xcode_select_link': xcode }, PATH)).toBe(after);
+      // With nothing selected the shims fall back to Xcode.
+      expect(await sealedPath(withXcode, {}, PATH)).toBe(after);
+    });
+
+    it('are left to the shims where the command-line tools are selected, or no tools are there', async () => {
+      const PATH = '/usr/bin:/bin';
+      expect(await sealedPath(withXcode, { '/private/var/select/developer_dir': commandLineTools }, PATH)).toBe(PATH);
+      expect(await sealedPath([], {}, PATH)).toBe(PATH);
+    });
+  });
+
   it('probes once per process: later callers share the first answer', () => {
     const first = resolvePlannerSandbox();
     expect(resolvePlannerSandbox()).toBe(first);

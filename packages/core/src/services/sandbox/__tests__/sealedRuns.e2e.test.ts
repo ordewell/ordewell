@@ -1,5 +1,5 @@
 import { execFile, spawn, spawnSync } from 'node:child_process';
-import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync, writeSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync, writeSync } from 'node:fs';
 import { once } from 'node:events';
 import { createServer, type Server } from 'node:net';
 import { createRequire } from 'node:module';
@@ -14,7 +14,7 @@ import { ApprovalPolicy } from '../../ApprovalPolicy';
 import { ranSealed } from '../../researchStepSummary';
 import type { ResearchShell, ShellLaunch } from '../../researchShell';
 import { MEMORY_LIMIT_SIGNAL, type SandboxLimits } from '../SandboxBackend';
-import type { ToolOutcome } from '../../../interfaces/IFileSystem';
+import type { DelegatedFrom, TaskShell, ToolOutcome } from '../../../interfaces/IFileSystem';
 import { patient } from '../../../testing';
 
 /**
@@ -46,8 +46,8 @@ function works(command: string, args: string[]): boolean {
 class HostFileSystem extends BaseFileSystem {
   runs = 0;
 
-  constructor(private readonly root: string, sandbox: PlannerShellSandbox) {
-    super(undefined, sandbox);
+  constructor(private readonly root: string, sandbox: PlannerShellSandbox, from?: DelegatedFrom) {
+    super(undefined, sandbox, from);
   }
 
   getWorkspaceRoot(): string { return this.root; }
@@ -777,6 +777,165 @@ describe('sealed runs', async () => {
             native.end();
           }
         });
+      });
+    });
+
+    describe('git and installed packages, in a flat plan and in child plans (ADR-0036 S1)', () => {
+      const git = (cwd: string, ...args: string[]) => spawnSync('git', args, { cwd, encoding: 'utf8' });
+      const commit = (cwd: string, message: string) => git(cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', 'commit', '-qam', message);
+      const hostPath = process.env.PATH;
+      let checkout: string;
+      let outside: string;
+      /** The code root of the plan at each depth: the user's checkout, a delegated task's worktree, and one under that. */
+      let codeRoots: string[];
+      let shells: TaskShell[];
+      let withNode: PlannerShellSandbox;
+
+      const review = (depth: number): { shell: TaskShell; worktree: string } => {
+        const from = depth === 0 ? undefined : { stateRoot: checkout, repos: () => ['.'] };
+        const worktree = join(checkout, '.ordewell', 'worktrees', `run${depth}`, '9-review');
+        if (!existsSync(worktree)) {
+          git(codeRoots[depth], 'worktree', 'add', '-q', '--detach', worktree);
+          mirrorDir(join(checkout, 'node_modules'), join(worktree, 'node_modules'), { platform: process.platform, from: checkout, to: worktree });
+        }
+        const shell = new HostFileSystem(codeRoots[depth], withNode, from).taskShell({ cwd: worktree, writable: worktree, worktrees: [worktree] });
+        shells.push(shell);
+        return { shell, worktree };
+      };
+
+      beforeAll(() => {
+        shells = [];
+        // CI keeps its Node where no sealed run reads: the one thing added to the profile here.
+        const node = realpathSync(process.execPath);
+        withNode = new PlannerShellSandbox(async () => {
+          if (!availability.available || !availability.sealed.available) return availability;
+          const { profile } = availability.sealed;
+          return { ...availability, sealed: { available: true, profile: (opts) => {
+            const built = profile(opts);
+            return { ...built, read: [...(built.read as readonly string[]), dirname(dirname(node))] };
+          } } };
+        });
+        checkout = realpathSync(mkdtempSync(join(tmpdir(), 'ordewell-sealed-tree-')));
+        outside = realpathSync(mkdtempSync(join(tmpdir(), 'ordewell-sealed-outside-')));
+        mkdirSync(join(outside, 'node_modules'));
+        writeFileSync(join(outside, 'node_modules', 'secret.txt'), 'outside-secret\n');
+        git(checkout, 'init', '-q');
+        // A repository names its workspaces, and commits links, as it likes.
+        writeFileSync(join(checkout, 'package.json'), '{"name":"tree","workspaces":["planted","held",".ordewell/sessions"]}\n');
+        writeFileSync(join(checkout, '.gitignore'), 'node_modules\n.ordewell\n.env\n');
+        symlinkSync(outside, join(checkout, 'planted'));
+        symlinkSync(join(outside, 'node_modules'), join(checkout, 'vendor'));
+        writeFileSync(join(checkout, 'sum.test.js'), "const { add } = require('adder');\nif (add(1, 1) !== 2) process.exit(1);\nconsole.log('1 passed');\n");
+        writeFileSync(join(checkout, 'a.md'), 'first\n');
+        git(checkout, 'add', '-A');
+        commit(checkout, 'first commit');
+        writeFileSync(join(checkout, 'a.md'), 'second\n');
+        commit(checkout, 'second commit');
+        mkdirSync(join(checkout, 'node_modules', 'adder'), { recursive: true });
+        writeFileSync(join(checkout, 'node_modules', 'adder', 'index.js'), 'exports.add = (a, b) => a + b;\n');
+        mkdirSync(join(checkout, 'node_modules', '.bin'));
+        writeFileSync(join(checkout, 'node_modules', '.bin', 'tiny-test'), '#!/bin/sh\nfor t in *.test.js; do "$NODE" "$t" || exit 1; done\n', { mode: 0o755 });
+        writeFileSync(join(checkout, '.env'), 'TOKEN=env-secret\n');
+        mkdirSync(join(checkout, '.ordewell', 'sessions', 'node_modules'), { recursive: true });
+        writeFileSync(join(checkout, '.ordewell', 'sessions', 's1.json'), 'session-secret\n');
+        writeFileSync(join(checkout, '.ordewell', 'sessions', 'node_modules', 's2.json'), 'session-secret\n');
+        codeRoots = [checkout];
+        for (const name of ['run/1-part', 'run/2-inner']) {
+          const at = join(checkout, '.ordewell', 'worktrees', ...name.split('/'));
+          git(codeRoots.at(-1)!, 'worktree', 'add', '-q', '--detach', at);
+          codeRoots.push(at);
+        }
+        const other = join(checkout, '.ordewell', 'worktrees', 'run', '3-other');
+        git(checkout, 'worktree', 'add', '-q', '--detach', other);
+        writeFileSync(join(other, 'a.md'), 'other-worktree-secret\n');
+        // The system's git alone: on a Mac that is Apple's shim, for Xcode's git where Xcode is selected.
+        process.env.PATH = '/usr/bin:/bin:/usr/sbin:/sbin';
+      });
+
+      afterAll(() => {
+        process.env.PATH = hostPath;
+        for (const shell of shells) shell.end();
+        withNode.end();
+        rmSync(checkout, { recursive: true, force: true });
+        rmSync(outside, { recursive: true, force: true });
+      });
+
+      it.each([0, 1, 2])('reads history, a commit, a search and a diff with git at depth %i, and records nothing', async (depth) => {
+        const { shell, worktree } = review(depth);
+        const out = async (command: string) => (await shell.run(`true && for once in 1; do ${command}; done`)).output;
+        expect(await out('git log --format=%s')).toContain('second commit\nfirst commit');
+        expect(await out('git show --format=%s HEAD')).toMatch(/second commit[\s\S]*-first\n\+second/);
+        expect(await out('git grep -n second')).toContain('a.md:1:second');
+        expect(await out('echo third > a.md; git diff')).toMatch(/-second\n\+third/);
+        expect(await out('git status --short')).toContain(' M a.md');
+        // Seen from outside the seal: nothing it did reached the repository.
+        const head = git(checkout, 'rev-parse', 'HEAD').stdout;
+        await out('git -c user.name=t -c user.email=t@t commit -qam sealed; git update-ref refs/heads/planted HEAD');
+        await out(`echo planted > '${join(checkout, '.git', 'planted')}'; echo '[core]' >> '${join(checkout, '.git', 'config')}'`);
+        expect(git(worktree, 'rev-parse', 'HEAD').stdout).toBe(head);
+        expect(git(checkout, 'branch', '--list', 'planted').stdout).toBe('');
+        expect(existsSync(join(checkout, '.git', 'planted'))).toBe(false);
+        expect(readFileSync(join(checkout, '.git', 'config'), 'utf8').match(/\[core\]/g)).toHaveLength(1);
+      });
+
+      it.each([0, 1, 2])('runs a test suite through the packages its worktree links to at depth %i, run after run', async (depth) => {
+        const { shell } = review(depth);
+        const suite = `NODE='${realpathSync(process.execPath)}' node_modules/.bin/tiny-test`;
+        for (const time of ['first', 'second']) {
+          const result = await shell.run(suite);
+          expect(result.output, time).toContain('1 passed');
+          expect(result.output).not.toContain('Removed');
+          expect(result.success).toBe(true);
+        }
+        await shell.run('echo written > node_modules/adder/written; rm -rf node_modules/adder/index.js');
+        expect(readdirSync(join(checkout, 'node_modules', 'adder'))).toEqual(['index.js']);
+      });
+
+      it.each([1, 2])("reads nothing else of the user's checkout at depth %i", async (depth) => {
+        const { shell } = review(depth);
+        const refused = [
+          join(checkout, '.ordewell', 'sessions', 's1.json'),
+          join(checkout, '.ordewell', 'sessions', 'node_modules', 's2.json'),
+          join(checkout, '.ordewell', 'worktrees', 'run', '3-other', 'a.md'),
+          join(checkout, '.env'),
+          join(checkout, 'a.md'),
+          join(checkout, 'planted', 'node_modules', 'secret.txt'),
+          join(checkout, 'vendor', 'secret.txt'),
+          join(outside, 'node_modules', 'secret.txt'),
+        ];
+        for (const file of refused) {
+          expect(readFileSync(file, 'utf8')).not.toBe('');
+          const read = await shell.run(`cat '${file}'`);
+          expect(read.success, file).toBe(false);
+          expect(read.output, file).not.toMatch(/-secret|^(first|second)$/m);
+        }
+        const listed = await shell.run(`ls -a '${checkout}' '${join(checkout, '.ordewell', 'sessions')}'`);
+        expect(listed.output).not.toContain('s1.json');
+        expect(listed.output).not.toContain('.env');
+      });
+
+      it("leaves no link that passes through the install to a file that is not there yet", async () => {
+        const { shell, worktree } = review(1);
+        const link = join(worktree, 'later');
+        symlinkSync(join(checkout, 'node_modules', 'adder', '..', '..', '.env.local'), link);
+        symlinkSync(join(checkout, 'node_modules', 'gone'), join(worktree, 'gone'));
+        await shell.run('true && for once in 1; do true; done');
+        expect(readdirSync(worktree)).not.toContain('later');
+        expect(readdirSync(worktree)).not.toContain('gone');
+        expect(lstatSync(join(worktree, 'node_modules', 'adder')).isSymbolicLink()).toBe(true);
+      });
+
+      it("reads history in a subplanner's own sealed command too", async () => {
+        const planner = new HostFileSystem(codeRoots[1], withNode, { stateRoot: checkout, repos: () => ['.'] });
+        const result = await planner.bash('for n in 1 2; do git log --format=%s -1 HEAD; done');
+        expect(ranSealed(result.output)).toBe(true);
+        expect(result.output).toContain('second commit\nsecond commit');
+      });
+
+      const commandLineTools = '/Library/Developer/CommandLineTools';
+      it.skipIf(process.platform !== 'darwin' || !existsSync(commandLineTools))("reads history through Apple's shim where the command-line tools are selected and no Xcode", async () => {
+        const launch = await sandbox.launchSealed(POSIX, { workspace: checkout });
+        expect(await run(launch, `DEVELOPER_DIR='${commandLineTools}' /usr/bin/git log -1 --format=%s`, checkout)).toMatchObject({ code: 0, out: 'second commit\n' });
       });
     });
 

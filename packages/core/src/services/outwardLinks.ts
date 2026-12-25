@@ -46,6 +46,16 @@ async function destination(link: string): Promise<string> {
   try { return path.resolve(path.dirname(link), await fs.readlink(link)); } catch { return link; }
 }
 
+/**
+ * Whether a link leads to something that is there under `roots`. A dangling one
+ * does not: what its text names can pass through another link, to a place that
+ * is filled in later.
+ */
+async function leadsInto(link: string, roots: readonly string[]): Promise<boolean> {
+  if (roots.length === 0) return false;
+  try { return within(await fs.realpath(link), roots); } catch { return false; }
+}
+
 /** Give the owner back full access to a directory the walk found, unless it no longer resolves to where it was found. */
 async function opened(dir: string): Promise<boolean> {
   try {
@@ -189,14 +199,15 @@ async function removeGitEntry(entry: string): Promise<boolean> {
 }
 
 /**
- * Remove every link under `dir` that leads outside `roots`, and, when `git`
+ * Remove every link under `dir` that leads outside `roots`, but one to what is
+ * there in `installs`, whose paths are canonical, and, when `git`
  * says what was there before, every `.git` the run planted after it. Returns
  * what was removed and what could not be. The walk never follows a link, a
  * directory the run left closed to its owner is opened to them, and a
  * directory that no longer resolves to where the walk found it is skipped
  * rather than removed from.
  */
-export async function removeOutwardLinks(dir: string, roots: readonly string[], git?: GitBefore): Promise<SealedSweep> {
+export async function removeOutwardLinks(dir: string, roots: readonly string[], git?: GitBefore, installs: readonly string[] = []): Promise<SealedSweep> {
   const top = await canonical(dir);
   const inside = await Promise.all(roots.map(canonical));
   const worktrees = new Set(await Promise.all((git?.worktrees ?? []).map(canonical)));
@@ -229,7 +240,7 @@ export async function removeOutwardLinks(dir: string, roots: readonly string[], 
         return;
       }
       if (entry.isDirectory()) return walk(full, checkGit);
-      if (!entry.isSymbolicLink() || within(await destination(full), inside)) return;
+      if (!entry.isSymbolicLink() || within(await destination(full), inside) || await leadsInto(full, installs)) return;
       if ((await canonical(at)) !== at) return;
       try {
         await fs.unlink(full);

@@ -9,12 +9,14 @@ import {
   GREP_DEFAULT_HEAD_LIMIT,
   type TaskShell,
   type TaskShellSite,
+  type DelegatedFrom,
 } from '../interfaces/IFileSystem';
 import { IApproval, DENY_ALL, withUnattendedNote } from '../interfaces/IApproval';
 import { decide, type GateSite, type GateWho, type Settled } from './commandGate';
 import { ParsedLine } from './parsedLine';
 import { resolveResearchShell, researchShellWarning, researchLineShell, type ResearchShell, type ShellLaunch } from './researchShell';
 import { PlannerShellSandbox, SEALED_FAILURE_NOTE, SEALED_SINGLE_FAILURE_NOTE, TASK_SEALED_FAILURE_NOTE, TASK_SEALED_LIMITS, sandboxedFailureNote, sealedDenial, sealedMemoryLimitNote, SEALED_RUN_AGAIN, sealedRunHeader, sealedTimeLimitNote, type SealedRunOptions } from './sandbox/plannerSandbox';
+import { delegatedReads } from './sandbox/delegatedReads';
 import { resolveWithin, grantScopeFor } from './pathScope';
 import { definitionPattern, referencePattern, languageForId, includeGlobFor } from './symbolPatterns';
 import { resolveAll, vetEgress, type ResolveAll } from './egressGuard';
@@ -88,6 +90,8 @@ export abstract class BaseFileSystem implements IFileSystem {
   constructor(
     private readonly resolveWebHost: ResolveAll = resolveAll,
     private readonly sandbox: PlannerShellSandbox = new PlannerShellSandbox(),
+    /** Set for a child plan's filesystem alone. */
+    private readonly delegatedFrom?: DelegatedFrom,
   ) {}
 
   /**
@@ -463,6 +467,8 @@ export abstract class BaseFileSystem implements IFileSystem {
       site.task.gitBefore = { ...(await snapshotGitEntries(writable)), worktrees: worktrees ?? [writable] };
     }
 
+    // Read at each run: an install may have been made, or a folder replaced by a link, since the last.
+    const beyond = this.delegatedFrom && await delegatedReads(workspace, this.delegatedFrom);
     let shell: ShellLaunch;
     try {
       // The entries and the worktree roots are held still by the profile; the
@@ -470,7 +476,7 @@ export abstract class BaseFileSystem implements IFileSystem {
       const sealed = site.task?.gitBefore
         ? { ...site.sealed, gitEntries: site.task.gitBefore.entries.map(({ path, directory }) => ({ path, directory })) }
         : site.sealed;
-      shell = await site.sandbox.launchSealed(this.researchShell, sealed);
+      shell = await site.sandbox.launchSealed(this.researchShell, beyond ? { ...sealed, reads: [...beyond.git, ...beyond.installs] } : sealed);
     } catch (err) {
       return { refused: refusal(`Command not run: its sealed sandbox could not be prepared (${err instanceof Error ? err.message : String(err)}).`) };
     }
@@ -489,7 +495,8 @@ export abstract class BaseFileSystem implements IFileSystem {
       // The workspace root goes first, where a group's runner starts its own
       // git; the walk below then covers every subdirectory.
       const planted = await removePlantedGit(writable, worktrees ?? [writable], before?.keep);
-      const sweep = await removeOutwardLinks(writable, [writable, workspace], before ?? { keep: new Set(), entries: [], worktrees: worktrees ?? [writable] });
+      // The links bootstrap made into the install stay, or the next run would have no packages; none has reason to lead into a git directory.
+      const sweep = await removeOutwardLinks(writable, [writable, workspace], before ?? { keep: new Set(), entries: [], worktrees: worktrees ?? [writable] }, beyond?.installs);
       removedLinks = sweep.removedLinks;
       removedGit = [...(planted ? ['.git'] : []), ...sweep.removedGit];
       stuckGit = sweep.stuckGit;
