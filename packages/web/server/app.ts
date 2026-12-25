@@ -36,6 +36,7 @@ import {
   type UserGit,
   type WorkspaceReader,
 } from '@ordewell/core';
+import { failure } from './routes/errors';
 import { serverVersion } from './utils/serverVersion';
 
 /**
@@ -116,6 +117,16 @@ export function createApp(
     // After the answer has left: the shutdown exits the process.
     setTimeout(stop, 100);
     return c.json({ ok: true } satisfies OkResponse);
+  });
+
+  // Somebody is at this computer: no phone is told what they can see for themselves (ADR-0088).
+  app.post('/api/server/active', (c) => {
+    try {
+      phones.noteActive();
+      return c.json({ ok: true } satisfies OkResponse);
+    } catch (err) {
+      return failure(c, err, 'note that somebody is here');
+    }
   });
 
   app.route('/api/sessions', sessionsRoute(pool));
