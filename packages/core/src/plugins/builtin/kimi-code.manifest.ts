@@ -15,7 +15,7 @@ export const KIMI_COMMUNITY_GUIDELINES = 'https://www.kimi.com/code/docs/en/kimi
  */
 export const KIMI_SUBSCRIPTION_NOTICE =
   'Kimi Code is using its own sign-in, not a key from Ordewell. If that is a subscription (`kimi login`), Moonshot\'s Community Guidelines say: '
-  + '"Kimi Code subscriptions are for personal interactive use only. Using it for non-interactive purposes […] goes beyond normal use." '
+  + '"Kimi Code subscriptions are for personal interactive use only. Using it for non-interactive purposes, such as scripted batch execution or data annotation pipelines, goes beyond normal use." '
   + `Moonshot can limit your account for use beyond them: ${KIMI_COMMUNITY_GUIDELINES}. `
   + 'A pay-as-you-go key saved with /key-set runs it without a subscription.';
 
