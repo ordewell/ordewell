@@ -49,7 +49,7 @@ import type { EventStore } from './eventStore';
 import { jsonlEventStore, treeEventLogFile } from '../utils/treeEventLog';
 import { ensureStateDirIgnored } from '../utils/fsHelpers';
 import { PendingApprovals, type PendingApproval } from './PendingApprovals';
-import { ACT_DECISION_MS, RunnerApprovals } from './RunnerApprovals';
+import { ACT_DECISION_MS, PLANNER_DECISION_MS, RunnerApprovals } from './RunnerApprovals';
 import { approvalScopes, isRunnerApproval, toApprovalDecision, type ApprovalAnswer, type ApprovalRequest } from '../interfaces/IApproval';
 import { HttpWebFetcher, type WebTransport } from './HttpWebFetcher';
 import type { ResolveAll } from './egressGuard';
@@ -1191,6 +1191,8 @@ export class Session {
       announce: () => {
         this.saves.after();
         this.announcePlan();
+        // A resend the user cancelled leaves its question to them, and no task moved to say so.
+        this.events.waitsMayHaveChanged(this.plan);
         this.supervision.settle();
       },
       queueChanged: () => { for (const listener of this.queueListeners) listener(); },
@@ -3717,15 +3719,19 @@ export class Session {
    * This plan's planner answers the task's question, or will. Read off the
    * question and never off how busy the planner is: one a turn read and left
    * stays a person's through its later turns, and one still unread is the
-   * planner's only if a turn will read it before its deadline.
+   * planner's only if a turn will read it before its deadline. Half-way there
+   * it is a person's too, whatever keeps the planner from it: a full tree, a
+   * long turn, a sign-in. None may end with nobody having seen it.
    */
   private questionWithPlanner(taskId: string): boolean {
     const stands = this.supervision.questionGathered(taskId) ? 'queued' : this.turns.questionStands(taskId);
+    const since = this.orchestrator.attemptReads.checkpointSince(taskId) ?? Date.now();
+    if (stands === 'left' || Date.now() - since >= PLANNER_DECISION_MS) return false;
     if (stands === 'reading') return true;
-    if (stands === 'left' || this.turns.heldOnContext) return false;
+    if (this.turns.heldOnContext) return false;
     const reset = this.plan?.plannerResend;
-    const opensAt = reset ? (reset.at === undefined ? Infinity : Date.parse(reset.at)) : this.supervision.retryAt;
-    if (opensAt !== undefined) return opensAt <= (this.orchestrator.attemptReads.checkpointDue(taskId) ?? Date.now() + ACT_DECISION_MS);
+    const opensAt = reset ? (reset.at === undefined ? Infinity : Date.parse(reset.at)) : this.supervisorAwayUntil;
+    if (opensAt !== undefined) return opensAt <= since + ACT_DECISION_MS;
     return this.turns.turnRunning || this.isPlannerBusy || this.supervision.mayWake();
   }
 

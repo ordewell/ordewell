@@ -41,7 +41,7 @@ export interface SeatedChild {
   question(taskId: string): string | undefined;
   /** Its tasks waiting at a checkpoint now, each one {@link ChildPlanHandle.control} can answer. */
   checkpoints(): string[];
-  /** Those its own planner read and left (ADR-0053). */
+  /** Those its own planner leaves to a person (ADR-0053). */
   leftToPerson(): string[];
   node(): NodePath;
   /** `by`: a person, unless a planner over it asks, which only stops. */
@@ -180,7 +180,7 @@ export class ChildDirectory {
           kind: 'checkpoint',
           task: { id: taskId, ref, title: task.title },
           plan: { sessionId: seat.sessionId, node: nodeText(node), titles: this.titlesTo(node) },
-          reason: `${delegated ? `The child plan of ${ref} asks` : 'Checkpoint'}: ${question} Its subplanner read this and left it unanswered.`,
+          reason: `${delegated ? `The child plan of ${ref} asks` : 'Checkpoint'}: ${question} Its subplanner has not answered it.`,
           // What a subplanner asked wants words, where a runner's yes takes none.
           options: [{ id: 'approve', label: 'Approve', ...(delegated ? { note: 'optional' as const } : {}) }, { id: 'reject', label: 'Reject', note: 'required' }],
         }];

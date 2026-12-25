@@ -95,7 +95,7 @@ describe('what waits on a person below the root', () => {
       kind: 'checkpoint',
       task: { id: 'a', ref: '1/1:#3', title: 'Write a' },
       plan: { sessionId: 'two', node: '1/1', titles: ['Hand over d', 'Hand over n'] },
-      reason: 'Checkpoint: Which port? Its subplanner read this and left it unanswered.',
+      reason: 'Checkpoint: Which port? Its subplanner has not answered it.',
       options: [{ id: 'approve', label: 'Approve' }, { id: 'reject', label: 'Reject', note: 'required' }],
     }]);
     expect((await directory.list()).map(({ sessionId, leftToPerson }) => [sessionId, leftToPerson])).toEqual([['one', undefined], ['two', ['a']]]);

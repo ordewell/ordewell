@@ -37,12 +37,12 @@ describe('ordewell run when a task asks a checkpoint', () => {
   it('says once a question a subplanner left to the person, by its place in the tree', async () => {
     const wait = { type: 'status_update', tasks: [], escalations: [{
       id: 'below:c2:t1:0:x', kind: 'checkpoint', task: { id: 't1', ref: '1/2:#3', title: 'Pick a table' }, plan: { sessionId: 'c2', node: '1/2', titles: ['Parser', 'Nested'] },
-      reason: 'Checkpoint: Old or new? Its subplanner read this and left it unanswered.', options: [],
+      reason: 'Checkpoint: Old or new? Its subplanner has not answered it.', options: [],
     }] } as Event;
     const out = await said(wait, wait);
 
     expect(out.match(/Pick a table/g)).toHaveLength(1);
-    expect(out).toContain('· 1/2:#3 Pick a table: Checkpoint: Old or new? Its subplanner read this and left it unanswered: `ordewell checkpoint 1/2:#3 approve|reject [reason]` answers it.\n');
+    expect(out).toContain('· 1/2:#3 Pick a table: Checkpoint: Old or new? Its subplanner has not answered it: `ordewell checkpoint 1/2:#3 approve|reject [reason]` answers it.\n');
   });
 });
 

@@ -250,8 +250,16 @@ export function routeChild(before: TuiState, action: Action, result: Step): Step
   const routes = result.effects.map((effect) => routed(before, effect));
   return {
     state: action.type === 'key' ? routes.reduce((state, { note, words }) => (note ? refused(state, note, words) : state), result.state) : result.state,
-    effects: routes.flatMap((route) => route.effects),
+    effects: [...routes.flatMap((route) => route.effects), ...(ownTasksMoved(before, result.state) ? rowRead(result.state) : [])],
   };
+}
+
+const statusesOf = (tasks: readonly RunTask[]): string => tasks.map((task) => `${task.status}${task.subtasks.length > 0 ? `(${statusesOf(task.subtasks)})` : ''}`).join();
+
+/** The viewed plan's own tasks moved: its line names those it waits for, and its entry in the tree may stay as it was. */
+function ownTasksMoved(before: TuiState, after: TuiState): boolean {
+  if (!before.child?.row || !after.child || after.sessionId !== before.sessionId || after.run === before.run) return false;
+  return statusesOf(after.run.tasks) !== statusesOf(before.run.tasks);
 }
 
 /**

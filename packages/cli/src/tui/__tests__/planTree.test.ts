@@ -34,7 +34,7 @@ const nested: ChildPlanEntry = { sessionId: 'c2', node: 'root/1/2', parent: 'c1'
 const question: Escalation = {
   id: 'below:c2:q:0:abc', kind: 'checkpoint', task: { id: 'q', ref: '1/2:#3', title: 'Pick a table' },
   plan: { sessionId: 'c2', node: '1/2', titles: ['Parser', 'Nested'] },
-  reason: 'Checkpoint: Which table? Its subplanner read this and left it unanswered.',
+  reason: 'Checkpoint: Which table? Its subplanner has not answered it.',
   options: [{ id: 'approve', label: 'Approve' }, { id: 'reject', label: 'Reject', note: 'required' }],
 };
 

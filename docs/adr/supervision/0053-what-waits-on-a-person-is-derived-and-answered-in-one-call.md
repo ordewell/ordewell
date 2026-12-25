@@ -71,8 +71,8 @@ the task ([ADR-0029](0029-the-supervisor.md)).
 | Kind | What it reads | Options | Dispatches to |
 |---|---|---|---|
 | `approval` | A pending runner approval of a task in the plan | Allow, Allow for this task where the runner proposed it, Deny | `answer_approval` |
-| `checkpoint` | `awaiting_user`, `checkpoint`, runner there; a delegated task's is its subplanner's question, its reason naming the child that asks (ADR-0056 M8), listed at Act only once the planner has read it and left it | Approve, Reject, Skip; Approve may carry a raise (ADR-0056 M5) | `answer_checkpoint`, `skip_task` |
-| `checkpoint` | One a task of a child plan waits at, at any depth, that its subplanner read and left: see [A wait below the root](#a-wait-below-the-root) | Approve, Reject with a reason | That plan's own `answer_checkpoint`, as a person's |
+| `checkpoint` | `awaiting_user`, `checkpoint`, runner there; a delegated task's is its subplanner's question, its reason naming the child that asks (ADR-0056 M8), listed at Act only once the planner has read it and left it, or half its ten minutes are over | Approve, Reject, Skip; Approve may carry a raise (ADR-0056 M5) | `answer_checkpoint`, `skip_task` |
+| `checkpoint` | One a task of a child plan waits at, at any depth, that its subplanner leaves to a person: see [A wait below the root](#a-wait-below-the-root) | Approve, Reject with a reason | That plan's own `answer_checkpoint`, as a person's |
 | `checkpoint` | The same as the first, no runner left to hear it | Retry, Skip, Mark complete | `retry_task`, `skip_task`, `mark_complete` |
 | `checkpoint` | `awaiting_user`, `question-lost`: a restart took a delegated task's parked question (ADR-0055 D17), which its reason quotes | Retry, Continue, Skip, Mark complete | `retry_task`, `skip_task`, `mark_complete` |
 | `input` | `awaiting_user`, `input` or no saved reason, runner there | Reply, Skip, Mark complete | `message_task`, `skip_task`, `mark_complete` |
@@ -165,9 +165,12 @@ and through that turn. Once that turn ended without an answer the question is a
 person's, and stays theirs through the subplanner's later turns; so is one no
 turn will read before its ten minutes at Act are over
 ([ADR-0056](0056-a-mandate-narrows-down-the-tree.md) M8): the subplanner is
-paused on its context, wakes for nothing, or waits out a usage limit that ends
-later. The root's list then holds it, once. It is read off the question, never
-off how busy its planner is.
+paused on its context, wakes for nothing, or waits out a usage limit or the
+wake-up guard that ends later. Half-way through those ten minutes it is a
+person's too, whatever keeps the planner from it: a full tree, a long turn, a
+planner that is signed out. No question ends with nobody having seen it. The
+root's list then holds it, once. It is read off the question, never off how
+busy its planner is.
 
 - One rule at every level: a delegated task's question at the root, with the
   supervisor at Act, is left out for as long. Its card and the child plan still
@@ -617,4 +620,4 @@ reader takes it (`workspaceEnv.test.ts`, `VsCodeConfig.test.ts`).
 - 2026-12-11 — with Ordewell merging at gates by itself, a gate is hidden only where that merge comes: a task added since the plan was approved and waiting at its gate is listed as `unapproved`, and Start approves it ([ADR-0029](0029-the-supervisor.md), "Merge at gates automatically"). Seen: such a task was listed nowhere, and Start was refused at its gate.
 - 2026-12-17 — a task the planner links to redo a failed one (`replaces`) takes that task out of the list only while it is running or ready to start right now, and closes it as replaced once it passes; waiting in any other way it leaves the task listed, its row saying it is being redone; a failure or skip of the replacement lists it again (#507).
 - 2026-12-22 — a planner reply is no wait once the run ended with everything passed and nothing left to decide, whichever run update it answered. Seen at Off while recording a demo: the last update there is a report the planner is owed, never the run's end, so its closing statement was listed as a question.
-- 2026-12-25: a question in a child plan that its subplanner read and left is listed at the root, with the plan it is in, and a subplanner's question at Act only once the planner above left it. Until then a wait two levels down reached nobody's list or notify command, and a surface showed as the user's what a planner was about to answer.
+- 2026-12-25: a question in a child plan that its subplanner read and left is listed at the root, with the plan it is in, and a subplanner's question at Act only once the planner above left it, or half its ten minutes are over. Until then a wait two levels down reached nobody's list or notify command, and a surface showed as the user's what a planner was about to answer.

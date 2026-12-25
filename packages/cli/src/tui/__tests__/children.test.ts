@@ -1212,6 +1212,13 @@ describe('what a child plan has spent and waits for', () => {
     expect(chatLayout(again, 30, 100).header[1]).toContain('waits for #4 to end');
   });
 
+  it('is read again as a task of its own ends, which its entry in the tree does not say', () => {
+    const update = (status: string): Action => ({ type: 'runMessage', sessionId: 'c1', message: { type: 'status_update', tasks: [{ id: 'r', status, verdict: null, attempted: true }] } } as Action);
+    const state = step(parked(), update('in_progress'));
+    expect(reduce(state, update('completed')).effects).toContainEqual({ type: 'readPlanRow', rootId: 'root', childId: 'c1', node: 'root/1' });
+    expect(reduce(state, update('in_progress')).effects).not.toContainEqual(expect.objectContaining({ type: 'readPlanRow' }));
+  });
+
   it('claims no wait once the plan is at work again', () => {
     expect(chatLayout(tree(parked(), entry({ sessionId: 'c1' })), 30, 100).header[1]).toBe('1.2M tokens spent, 2.8M left');
   });
