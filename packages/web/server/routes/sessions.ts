@@ -25,6 +25,7 @@ import {
   surfacePlanState,
   taskLogForSurface,
   type AdoptSessionResponse,
+  type LastGoalResponse,
   type LegacyPlanState,
   type OkResponse,
   type SessionListResponse,
@@ -78,6 +79,15 @@ export function sessionsRoute(pool: OrchestratorPool) {
       return c.json(sessions);
     } catch (err) {
       return failure(c, err, 'list sessions');
+    }
+  });
+
+  // Before `/:id` too. Read afresh each time: a start screen asks once, and the answer is a file or two away.
+  router.get('/last', async (c) => {
+    try {
+      return c.json({ last: await pool.lastGoal(workspaceOf(c)) } satisfies LastGoalResponse);
+    } catch (err) {
+      return failure(c, err, 'read the last session');
     }
   });
 

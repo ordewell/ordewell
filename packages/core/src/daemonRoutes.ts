@@ -59,6 +59,7 @@ import type {
   IsolationDiffResponse,
   IsolationMergeResponse,
   IsolationPreviewResponse,
+  LastGoalResponse,
   LeftoverDiscardResponse,
   LeftoverMergeResponse,
   LeftoversResponse,
@@ -243,6 +244,8 @@ export const DAEMON_ROUTES = {
   'workspaces.leftoverRemove': row<OkResponse, { path: string }>()({ method: 'POST', path: '/api/workspaces/leftovers/remove', query: WS, phone: 'in-project' }),
 
   'sessions.list': row<SessionListResponse>()({ method: 'GET', path: '/api/sessions', query: WS, phone: 'in-project' }),
+  // The session changed last, for a start screen: it opens a file or two, where the list reads every one.
+  'sessions.last': row<LastGoalResponse>()({ method: 'GET', path: '/api/sessions/last', query: WS, phone: 'computer-only' }),
   // The workspace's one pin list, every surface's: only these routes write it, and each change says `sessions_changed`.
   'sessions.pins': row<SessionPinsResponse>()({ method: 'GET', path: '/api/sessions/pins', query: WS, phone: 'in-project' }),
   'sessions.migratePins': row<MigratePinsResponse, MigratePinsRequest>()({ method: 'POST', path: '/api/sessions/pins/migrate', query: WS, phone: 'in-project' }),

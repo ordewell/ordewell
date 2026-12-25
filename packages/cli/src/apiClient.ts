@@ -22,6 +22,7 @@ import type {
   SessionOpenedResponse,
   SessionPinsResponse,
   SessionsChangedFrame,
+  LastGoalResponse,
   LeftoversResponse,
   LeftoversSweptFrame,
   UnqueueMessageResponse,
@@ -940,6 +941,11 @@ export class ApiClient {
    */
   getLeftovers(workspace?: string): Promise<LeftoversResponse> {
     return this.call('workspaces.leftovers', 'Failed to read leftovers', { query: { workspace: workspace || this.workspace } });
+  }
+
+  /** The session changed last, for the welcome; `last` is null where there is none. */
+  getLastGoal(workspace?: string): Promise<LastGoalResponse> {
+    return this.call('sessions.last', 'Failed to read the last session', { query: { workspace: workspace || undefined } });
   }
 
   getSessions(workspace?: string): Promise<SessionListResponse> {

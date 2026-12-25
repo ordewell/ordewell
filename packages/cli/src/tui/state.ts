@@ -1,5 +1,5 @@
-import type { ConnectedMachine, SessionPlannerActivity, SessionRunActivity } from '@ordewell/core';
-import { taskPlacement, typedRunnerModelId } from '@ordewell/core/plan-utils';
+import type { ConnectedMachine, LastGoal, SessionPlannerActivity, SessionRunActivity } from '@ordewell/core';
+import { exampleGoalsFor, taskPlacement, typedRunnerModelId } from '@ordewell/core/plan-utils';
 import { DEFAULT_DAEMON_PORT, DEFAULT_MAX_PARALLEL, EMPTY_CONVERSATION, TERMINAL_UI_SIGN_IN, describeRunnerSignIn, signInOfVerdict, type AccountsResponse, EMPTY_HOLD, EMPTY_RUN, NO_TURN, RUN_SETTINGS_DEFAULTS, isTaskRunning, logContinues, logResumes, taskRef, taskRefOf, titledTaskRef, titledTaskRefOf, type AccountLimitSnapshot, type GlobalRunSettings, type OverrideDirection, type TaskStatus, type AttemptUsage, type AiProvider, type ApprovalBlock, type AwaitingReason, type ChildPlanEntry, type ConversationView, type DecisionRecordEntry, type HandoffDigest, type IsolationHandoff, type IsolationLandedTask, type IsolationPreview, type PromptHold, type QueuedTaskMessage, type RunTask, type RunView, type SessionHolder, type SkipOrigin, type SupervisorLevel, type TaskIsolation, type TaskLogFollow, type TaskType, type TurnGate } from '@ordewell/core';
 import type { PlannerPulse } from './plannerPulse';
 import type { ComposerFile } from './attachFiles';
@@ -742,6 +742,15 @@ export interface TuiState {
    * has been produced, and only a run's own start check is authoritative.
    */
   isolationPreview: IsolationPreview | null | undefined;
+  /**
+   * The session changed last here, which the start screen names: `undefined`
+   * while that is not known, `null` where there is none.
+   */
+  lastGoal: LastGoal | null | undefined;
+  /** An answer that came while the user typed, held back so nothing moves under them: shown once the composer is empty; undefined for none. */
+  lastGoalHeld: LastGoal | null | undefined;
+  /** Enter opened the last goal and its session is on its way: a goal sent meanwhile would race it. */
+  openingLast: boolean;
   /** The newest preview read this surface started; an older answer is dropped. */
   isolationPreviewRead: number;
   /** The version check's one-time notice (ADR-0048), on the one start that shows it; empty on every other. */
@@ -1077,6 +1086,9 @@ export const STATE_SCOPE = {
   providersKnown: 'workspace',
   isolationPreview: 'workspace',
   isolationPreviewRead: 'workspace',
+  lastGoal: 'workspace',
+  lastGoalHeld: 'workspace',
+  openingLast: 'session',
   versionCheckNotice: 'screen',
   knownUpdate: 'screen',
   runAutoMerge: 'session',
@@ -1202,6 +1214,9 @@ export function initialState(overrides: Partial<TuiState> = {}): TuiState {
     providersKnown: false,
     isolationPreview: undefined,
     isolationPreviewRead: 0,
+    lastGoal: undefined,
+    lastGoalHeld: undefined,
+    openingLast: false,
     versionCheckNotice: '',
     knownUpdate: null,
     runAutoMerge: null,
@@ -1240,4 +1255,20 @@ export function initialState(overrides: Partial<TuiState> = {}): TuiState {
     ...overrides,
     run: seedRun(overrides),
   };
+}
+
+/** The welcome with nothing asked yet: no session, and none on its way. */
+export function onStartScreen(state: TuiState): boolean {
+  return state.sessionId === null && !state.child && !state.taskView && state.tasks.length === 0 && state.planner === 'idle';
+}
+
+/** The goals the start screen offers to try: none until something can plan them. */
+export function startExamples(state: TuiState): readonly string[] {
+  const canPlan = state.runnersKnown && (state.runners.length > 0 || state.configuredProviders.length > 0);
+  return canPlan && onStartScreen(state) ? exampleGoalsFor(state.isolationPreview) : [];
+}
+
+/** Whether the composer holds words or files of the user's own: an example filled in and left as it was is not theirs yet. */
+export function draftStarted(state: TuiState): boolean {
+  return state.composerFiles.length > 0 || (state.editor.text !== '' && !startExamples(state).includes(state.editor.text));
 }

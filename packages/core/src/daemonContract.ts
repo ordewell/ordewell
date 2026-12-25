@@ -915,6 +915,31 @@ export type SessionListEntry = SessionMeta & { run?: SessionRunActivity; planner
 
 export type SessionListResponse = SessionListEntry[];
 
+/** The session a workspace's user changed last, as a start screen names it (`sessions.last`). */
+export interface LastGoal {
+  sessionId: string;
+  /** On one line and cut short, control characters removed. */
+  goal: string;
+  /** Tasks and subtasks completed, of `total`. */
+  done: number;
+  total: number;
+  /** Every completed task has a passing verdict: none was marked complete by hand. */
+  passed?: true;
+  failed?: number;
+  /** Tasks waiting on the user. */
+  waiting?: number;
+  skipped?: number;
+  /** At work now, or cut off when its host went with a task at work. */
+  run?: 'running' | 'interrupted';
+  /** Whether the last run's work is in the user's branch; absent where there was none to merge. */
+  merge?: 'unmerged' | 'merged';
+}
+
+/** `last` is null where the workspace has no session this machine saved. */
+export interface LastGoalResponse {
+  last: LastGoal | null;
+}
+
 export interface SettingsResponse {
   orchestratorModel: string;
   /** Who plans (ADR-0009) — a vendor id, or a runner serving as a harness planner. */
