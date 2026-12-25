@@ -53,6 +53,8 @@ Judgment stays the planner's.
     exclusions: MandateExclusions;   // accumulate: protected paths
     effectRules: readonly EffectRules[]; // one per level, each with its own `!` rules (M4)
     ownEffectRules: readonly EffectRules[]; // the level this node added: what it keeps as the levels above are read afresh
+    unattended: boolean;             // its scripts run as the root planner's: the root is Full with autorun (M9)
+    own: { autonomy, unattended };   // what its own request left of those two, read against the levels above
   }
   ```
 
@@ -66,8 +68,8 @@ Judgment stays the planner's.
   only disagree with those: a level a failure lowered, or the user changed, reads so at the
   next check, and a continued run keeps its level. What holds at a node is its saved
   mandate narrowed by every ancestor's as it stands now, its grants against each
-  ancestor's `grantable` and its effect rules those levels as they stand with its own
-  beneath them, read at each check, so a change at the root reaches the subtree at once
+  ancestor's `grantable`, its effect rules those levels as they stand with its own
+  beneath them, and `autonomy` and `unattended` the lowest of its own and theirs, read at each check, so a change at the root reaches the subtree at once
   (M10), a narrowed allowlist and a widened one alike. That reading intersects and
   refuses nothing.
 - **Grants (M2).** Each grant is a set of things a node may do unasked:
@@ -124,7 +126,10 @@ Judgment stays the planner's.
   out, `[]` included, and a child without `research` is taught no research task.
   `effect` is grantable only by name: a child holds it only where its delegated
   task's `grants` names it, so a subtree reaches out only where its parent wrote
-  that down.
+  that down, or where the root is Full with autorun and no parent wrote a list that
+  leaves it out (M9). The list is read as the child is carved, so an edit of it is
+  refused while the child is at its question, as one of its budget or its protected
+  paths is: it holds once the child is stopped and continued.
 - **Limits (M3).**
 
   | limit | root | child |
@@ -166,6 +171,8 @@ Judgment stays the planner's.
   | exclusions | accumulate |
   | `effectRules` | append: a command must match at every level, so no rule is widened by a wildcard, a `!` rule holds below its level, and no rules are intersected as text |
   | `ownEffectRules` | the level the request adds, if any |
+  | `unattended` | the parent's, and not where the request writes `grants` without `effect`, asks for Guarded, or lands nothing and does not name `effect` |
+  | `own` | what the request leaves of `autonomy` and `unattended`, never read without the levels above |
 
   The table is a `Record` over `keyof Mandate` and, for `limits`, `keyof MandateLimits`,
   so a new field or limit fails to compile until it has a rule, and a property test
@@ -377,10 +384,17 @@ Judgment stays the planner's.
   - Whether a question concerns an outward effect stays judgment: a question is free
     text, so ADR-0029's rule that the supervisor never approves one on an irreversible
     or outward effect stays in the brief. What code holds is where an effect can run (M9).
-  - A subplanner never prompts. Anything that would ask a person is refused, as a
-    research subagent's is
-    ([ADR-0008](../planner-envelope/0008-planner-exploration-envelope.md) T6): its
-    approval mode is `allowlist`, so what would ask runs sealed
+  - A child works under its parent's approval settings. Each request of its planner and
+    of its read-only tasks is decided by the policy of the plan above as it stands at
+    that moment: its mode for that kind of request, the user's standing approvals and
+    exclusions, what the person declined in that conversation, and what they allowed there
+    of the web. A yes to a command is not carried down: it was to what it runs in the
+    checkout they work in, and a child writes the files its own commands run. So a web
+    read the parent's settings let through unasked passes at any depth, and one they
+    refuse is refused at every depth. What they would ask about is refused below, since
+    a subplanner never prompts, as a research subagent's is
+    ([ADR-0008](../planner-envelope/0008-planner-exploration-envelope.md) T6): a command
+    that would ask runs sealed
     ([ADR-0036](../planner-envelope/0036-the-planners-shell-sealed-runs-and-native-opt-in.md)
     S5), and is refused where nothing can seal. A runner's approval below the root is
     denied at once with a note and told in the next run update: nobody there may allow
@@ -414,6 +428,38 @@ Judgment stays the planner's.
   the user wrote rules for, and anything else goes up, where the root runs it as a
   script task under ADR-0035.
 
+  **While the root is Full with autorun** a child's scripts run as the root planner's do,
+  shell text included, at any depth: nobody is asked at the root there (ADR-0035), so a
+  seal below it answered no question and only stopped a child from pushing the branch it
+  was asked to push. `unattended` says so, derived at the root on each read, so leaving
+  Full or autorun seals the next script at once, and one that landed under it is refused
+  as it starts. Three things still narrow it. A `grants` list that leaves `effect` out, on
+  any level above, and a task that lands nothing and does not name it. The user's own `!`
+  entries, of either allowlist: once the user has written one that a script can be held to,
+  what runs unsealed is a `commands` body whose words no exclusion names, addresses with no
+  scheme among them, and whose every command is `git push`, `fetch` or `tag` with options
+  listed whole and a remote that is `origin`, `upstream` or on a host, since a push into a
+  folder runs its hooks here, or a listed gh or glab subcommand (`isDirect`), and what an effect rule of
+  the user's covers. Options are listed because git takes one by its first letters, and some
+  name a program to run or a file to write. Everything else runs sealed, since a launcher, a shell, an
+  interpreter or an alias spells an excluded command in more ways than a list could hold. At
+  the root an exclusion stops no script in that mode, since the planner speaks for the user
+  in front of it; a child has no such person, so it does not pass one. The words are read as
+  written: the same effect in other words, and what a hook, a link, a configuration file or a
+  remote's name leads to, are not seen, as nowhere an exclusion is read
+  ([ADR-0026](../planner-envelope/0026-one-envelope-for-every-planner.md)). The built-in
+  exclusions do not count: they keep a read from writing. And what was never a child's: ops
+  tasks (ADR-0055 D2).
+
+  What that accepts, plainly: such a script acts before the child's check has read the work,
+  as the main planner's does before the user has. Protected paths and the merge into the
+  delegated task's branch hold what Ordewell lands, not what a script pushes or writes
+  elsewhere. A change task's runner could do as much in Full already. The confirmation of
+  delegation says it, and a parent that wants none of it leaves `effect` out. Every script a child starts unsealed, in any mode, is in
+  the tree's log as `effect_started`, with its plan, its depth and its body, and what
+  `run_script` ran is in that plan's timeline as the subplanner's act at its depth, never as
+  the user's or the main planner's.
+
   The known limit, plainly: a change-task runner in a child keeps the network it has in
   a flat run, unless the `containers` setting runs it in a container
   ([ADR-0059](../isolation/0059-an-execution-lease-reserves-in-the-claim-and-opens-after-it.md)).
@@ -423,6 +469,29 @@ Judgment stays the planner's.
   an instruction injected into something a subplanner read can become a plan nobody read
   and run with that network. ADR-0029 and ADR-0030 accept that risk at the root under
   Act and autorun; turning delegation on accepts it below, and its confirmation says so, and that delegation starts no container of its own: containers are opt-in.
+- **What differs between a child and its parent (M11).** A child works under its parent's
+  approval settings, and each difference that is left answers a danger, or is dropped. A
+  planner that may delegate is told them as it writes a goal, and a subplanner as it starts.
+
+  | what | in a child | why |
+  |---|---|---|
+  | web reads and searches | the parent's mode, allowlists and standing answers (M8) | the same |
+  | what the parent would ask about | refused, or sealed for a command | nobody is there, and a prompt nobody sees is a hang |
+  | the network | the parent's: open to a change task, none in a sealed run | the same |
+  | scripts under Full with autorun | the parent's, but for the user's exclusions (M9) | a person writes the exclusions, and none is there to pass one |
+  | scripts otherwise | sealed, but for `effect` and a rule (M9) | the parent would ask |
+  | a runner's request that needs a person | denied at once (M8) | allowing one widens the mode the plan set (ADR-0001), and nobody is there |
+  | runner modes | the parent's autonomy, as it stands (M6) | the same |
+  | supervisor level and autorun, wake-up turns included | always Act with autorun, inside the mandate (M7) | nobody else would carry its run. It gives no more than the mandate, and turning delegation on is the consent to it |
+  | a command the person allowed above | sealed (M8) | it runs files the child has changed since |
+  | merges Ordewell makes | into the delegated task's branch only (ADR-0055 D12) | the user's branch is judged by the check above and landed there |
+  | ops and manual tasks | none (ADR-0055 D2) | they act from the user's checkout, or wait on a person |
+  | protected paths | held at every level, on what lands (M4) | a child that rewrites its check passes it |
+  | `delegate`, `research` | asked for by default (M2) | bounded by the budget and the depth |
+  | claude.ai connectors, for its tasks | the user's setting, once `taskRunnerConfig` is `user` | they come with the user's whole setup, in the next row |
+  | claude.ai connectors, for its planner | none | the main planner has them because the user may ask it to use one, and no user speaks here; its tools act on the user's accounts, in reach of what a page says ([ADR-0028](../planner-envelope/0028-planners-never-run-repository-config.md)) |
+  | the user's settings and MCP servers | not loaded unless the settings file says so ([ADR-0057](0057-information-moves-by-reference.md) R11) | not an approval: a subtree multiplies what each call carries |
+  | saved sessions and private files | closed, as to a flat task | the same |
 - **Retries and revocation (M10).** Retries multiply across levels: three at each of three
   levels is twenty-seven times the work. Budgets bound that, and each node keeps its own
   loop guards (ADR-0029), so a parent's retry of a delegated task, a Continue
@@ -493,6 +562,13 @@ Judgment stays the planner's.
   no room to pay with.
 - **Releasing a parked reserve into room as its turn starts.** Rejected: a carve, a raise or
   a claim in that turn could take it, and nothing would be left to keep as it parks.
+- **`effect` in a child's grants by default under Full with autorun.** Rejected for a
+  field of its own: a saved grant would have outlived the mode, and covered a rule the
+  user wrote for Guarded in a child nobody named `effect` for.
+- **Every script sealed as soon as the user has written an exclusion.** Rejected: one about
+  `kubectl` would have stopped every push.
+- **A list of the shells and spellings that could hide an excluded command.** Dropped: review
+  passed it by a launcher, a git alias, an interpreter and an address with no scheme.
 - **Excluding cache reads from spend.** Rejected: they are most of a long session's cost, and
   a budget that ignores them would let context grow unbounded.
 - **A raise that moves one node's limit alone.** Dropped: a Continue or a fresh retry
@@ -516,6 +592,13 @@ Judgment stays the planner's.
   call it counts, so a real run went past its grant by a call and could never have
   stopped in time. A stop at `limit` less the whole reserve was too early the other way,
   giving up work a node could pay for.
+- **Allowlist mode for every child.** Dropped: it was there so that what would ask ran
+  sealed, and it also refused every web search and page that a flat read-only task of
+  the same session read unasked, so three research children worked without the web. The
+  danger it answers is a prompt nobody would see, which refusing only what would ask
+  answers as well. A web page is data at every depth, and the outbound secret check, the
+  private-address guard, the exclusions and the count of web reads hold in a child as
+  they do above.
 - **Refusing a child's plan its budget would not carry.** Rejected: one attempt's spend
   varies several times over, so a refusal would turn away plans that fit.
 - **One reserve for a node's work and its report.** Dropped: only claims left it alone, so
@@ -583,4 +666,7 @@ Judgment stays the planner's.
 - 2026-12-23 — a subplanner's question has its ten minutes at Act from when the turn of the planner above that reads it runs (M8). Reproduced: with the only slot taken for 25 minutes, or that planner waiting out a usage limit, it was rejected before anyone could read it.
 - 2026-12-25: M8: a question its subplanner read and left reaches the user's list from any depth (ADR-0053).
 - 2026-12-25 — from the first real trial, where two of three children ended with no report after 24 and 26 million tokens: what the report needs is kept from the node's own tasks, its subplanner is told early and has one last turn, a child that ended for its budget is raised as it is continued, its plan is weighed against its budget as it is written, and a wait for budget or a place is shown (M5).
+- 2026-12-25 — a child's approvals are its parent's, where they were allowlist mode whatever the parent's were (M8).
+- 2026-12-25 — while the root is Full with autorun a child's scripts run as the root's do, but for the user's exclusions, and each is in the tree's log (M9); a running child's autonomy follows the root's as it changes, where a switch to Guarded had left it at Full (M1); and what still differs is one table (M11). From review: a list of excluded spellings became a list of what still runs, and a person's yes to a command stays in their own checkout (M8, M9).
 - 2026-12-25 — M7, from review: tasks a subplanner adds with `edit_plan` start as its turn ends, also in a turn a run update or a research report opened, where `submit_plan` stays refused. They were approved as they landed and nothing started them. What had failed stays failed.
+- 2026-12-25 — from joining M9 with what reaches a running child since: `grants` are not edited under a child parked at its question, where the edit read as though it sealed the child's scripts and held nobody (M2). A person's message, answer or stop inside a child, and a script it adds in a turn a run update opened, leave its scripts to the settings as they stand (M9).

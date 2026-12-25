@@ -28,6 +28,8 @@ function mandateOf(grants: readonly Grant[], over: Partial<Mandate> = {}): Manda
     exclusions: { protectedPaths: [] },
     effectRules: [],
     ownEffectRules: [],
+    unattended: false,
+    own: { autonomy: 'full', unattended: false },
     ...over,
   };
 }

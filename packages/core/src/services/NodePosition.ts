@@ -5,7 +5,6 @@ import type { INotification } from '../interfaces/INotification';
 import type { IConfig } from '../interfaces/IConfig';
 import type { IWorktreeIsolation } from '../interfaces/IWorktreeIsolation';
 import type { PlannerToolsOffer } from './AiService';
-import type { ApprovalModeSetting } from './ApprovalPolicy';
 import { ChildDirectory } from './ChildDirectory';
 import { ownedRunner, type ChildNode, type SubplannerLink } from './ChildPlanRunner';
 import type { ChildPlacement, SaveSession, SessionDeps, SessionRuntimeSettings, SessionSignIn } from './createSession';
@@ -19,6 +18,8 @@ import { ChildFunding, RootFunding, type FundingHost, type NodeFunding } from '.
 import { ChildReading, RootReading, type NodeReading, type ReadingHost } from './NodeReading';
 import { ChildSeat, RootSeat, type ChildSeatHost, type NodeSeat } from './NodeSeat';
 import { runsSealed, unsealedEffects } from './PlanChangeCheck';
+import { userExclusions } from './effectAllowlist';
+import { scriptBodyOf } from '../models/ScriptTask';
 import type { PlanStore } from './PlanStore';
 import type { SubplannerBrief } from './PlanPrompts';
 import type { PlannerToolHandler } from './mcp';
@@ -236,10 +237,19 @@ export abstract class NodePosition {
     return this.given?.mandate('off').exclusions.protectedPaths ?? [];
   }
 
-  /** Why a script of this node's may not land what it does unsealed, as the rules stand now: an effect withdrawn since it landed goes with them (ADR-0056 M9). Never at the root. */
-  unsealedRefusal(task: Readonly<Task>): string | null {
+  /**
+   * A script of this node's starts unsealed: why it may not, as the rules stand
+   * now, since an effect withdrawn since it landed goes with them, or null once
+   * the tree's log holds what it does and which plan asked (ADR-0056 M9). Never
+   * refused at the root, whose plan is the user's.
+   */
+  startUnsealed(task: Readonly<Task>): string | null {
     const given = this.given;
-    return given && runsSealed(given.mandate('off'), task) ? `Level ${given.depth} refused Task "${task.title}": ${SCRIPT_PAST_THE_RULES}.` : null;
+    if (!given) return null;
+    if (runsSealed(given.mandate('off'), task)) return `Level ${given.depth} refused Task "${task.title}": ${SCRIPT_PAST_THE_RULES}.`;
+    const body = scriptBodyOf(task);
+    if (body && this.budget) this.budget.tree.effectStarted(this.budget.path, { taskId: task.id, title: task.title, body });
+    return null;
   }
 
   /** At the root the user's setting is the consent, at any level (ADR-0029); `merge` is what a child's asks (ADR-0056 M6). */
@@ -414,7 +424,8 @@ export abstract class NodePosition {
     // A change at any level above reaches the subtree at its next check (ADR-0056 M1).
     const authority: NodeAuthority = { depth: host.depth + 1, mandate: () => heldMandate(mandate, [host.mandate()]) };
     const effects = unsealedEffects(mandate);
-    const brief: SubplannerBrief = { protectedPaths: mandate.exclusions.protectedPaths, readOnly: task.readOnly === true, runner: task.assignedRunner, tasksPerPlan: mandate.limits.tasksPerPlan, budgetTokens: mandate.limits.tokens, wallClockMs: mandate.limits.wallClockMs, ...(task.scope ? { scope: task.scope } : {}), ...(effects ? { effects } : {}) };
+    const outward = mandate.unattended ? { outward: mandate.effectRules.some(userExclusions) ? 'but-excluded' as const : 'as-root' as const } : {};
+    const brief: SubplannerBrief = { protectedPaths: mandate.exclusions.protectedPaths, readOnly: task.readOnly === true, runner: task.assignedRunner, tasksPerPlan: mandate.limits.tasksPerPlan, budgetTokens: mandate.limits.tokens, wallClockMs: mandate.limits.wallClockMs, ...(task.scope ? { scope: task.scope } : {}), ...(effects ? { effects } : {}), ...outward };
     const placement = this.hostChild(task.id);
     // Saved as it is seated: what a crash from here on leaves to reopen it by, or discard it (D17).
     host.store().setTaskRunnerSessionId(task.id, placement.sessionId, host.store().resolveTaskRunner(task));
@@ -660,19 +671,16 @@ const SILENT: INotification = { info() {}, warn() {}, error() {}, confirm: async
 
 /**
  * The planner a child runs is the runner its delegated task names (ADR-0055
- * D5): an API planner is none, and has no Ordewell token. Its approvals go by
- * the allowlist, so what would ask runs sealed: nobody is there (ADR-0056 M8).
+ * D5): an API planner is none, and has no Ordewell token. Its approvals are
+ * not set here: they are its parent's, handed down as `approvalAbove` (ADR-0056 M8).
  */
 function subplannerConfig(config: IConfig, task: Task): IConfig {
   const provider = providerForRunner(task.assignedRunner);
   if (!provider) throw new Error(`Task "${task.title}" names runner "${task.assignedRunner}", and a subplanner is a harness planner: no planner runs on it.`);
-  // `allowlist` is only the setting's spelling. A policy reads it as neither allow nor deny, and asks.
-  const approvalMode: ApprovalModeSetting = 'deny';
   return Object.create(config, {
     aiProvider: { value: provider, enumerable: true },
     orchestratorModel: { value: task.assignedModel?.modelId ?? '', enumerable: true },
     plannerThinkingEffort: { value: task.assignedModel?.thinkingEffort, enumerable: true },
-    approvalMode: { value: approvalMode, enumerable: true },
     notifyCommand: { value: [], enumerable: true },
   }) as IConfig;
 }
@@ -756,6 +764,7 @@ export function childSessionDeps(deps: SessionDeps, { task, cwd, placement, auth
     // A child's processes are the root session's work, so they name its planner as the root's do (ADR-0085).
     ...(deps.spawnEnv ? { spawnEnv: deps.spawnEnv } : {}),
     ...(signIn ? { signIn } : {}),
+    ...(deps.approvalAbove ? { approvalAbove: deps.approvalAbove } : {}),
     config: subplannerConfig(deps.config, task),
     notifications: SILENT,
     broadcast: (message) => {

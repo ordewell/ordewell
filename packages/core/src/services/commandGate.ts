@@ -136,9 +136,18 @@ interface SitePolicy {
   peek?(req: ApprovalRequest): StandingDecision;
 }
 
+/**
+ * Refused though no person said no: by the mode, or below the root since
+ * nobody is there to ask (ADR-0056 M8). What such a command would do runs
+ * sealed where it can (ADR-0036 S2).
+ */
+function refusedByNobody(standing: StandingDecision | undefined): boolean {
+  return standing?.decision === 'deny' && (standing.source === 'mode' || standing.source === 'no-channel');
+}
+
 /** The person's refusals, which stand at every site (ADR-0036 S3). */
 function refusalStands(standing: StandingDecision): boolean {
-  return standing.decision === 'deny' && standing.source !== 'mode';
+  return standing.decision === 'deny' && !refusedByNobody(standing);
 }
 
 function policyFor(who: GateWho, approval: IApproval): SitePolicy {
@@ -334,7 +343,7 @@ async function envelope(original: ParsedLine, site: GateSite, policy: SitePolicy
   // mode's refusal is recorded as it always was. A site that asks nobody reads
   // its standing answer, whose mode refuses whatever would ask (ADR-0046).
   const standing = policy.peek?.(request);
-  if (standing?.decision === 'deny' && standing.source === 'mode' && await site.canSeal()) {
+  if (refusedByNobody(standing) && await site.canSeal()) {
     return sealedUnlessDenied(policy, line, request, 'refused', request.kind === 'shell_command' && !task ? MODE_NOTE : undefined);
   }
   const denied = task

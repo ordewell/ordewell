@@ -94,9 +94,9 @@ const SIZES: [text: string, render: () => string, budget: number][] = [
   ['planner prompt: flat', () => conversationPrompt(HARNESS), 32_310],
   // What an attempt and a review typically spend, what six investigations need, and how a child that ran out goes on: children were given too little and ended with no report.
   // Beside it, what binds the plans below and how a pin reaches them (ADR-0057 R12); a subplanner's is measured with its budget line, as it is sent.
-  ['planner prompt: delegating', () => conversationPrompt({ ...HARNESS, delegation: DELEGATION }), 38_760],
-  ['planner prompt: subplanner', () => conversationPrompt({ ...HARNESS, subplanner: SUBPLANNER }), 31_800],
-  ['planner prompt: subplanner that may delegate', () => conversationPrompt({ ...HARNESS, subplanner: SUBPLANNER, delegation: DELEGATION }), 37_580],
+  ['planner prompt: delegating', () => conversationPrompt({ ...HARNESS, delegation: DELEGATION }), 39_400],
+  ['planner prompt: subplanner', () => conversationPrompt({ ...HARNESS, subplanner: SUBPLANNER }), 32_180],
+  ['planner prompt: subplanner that may delegate', () => conversationPrompt({ ...HARNESS, subplanner: SUBPLANNER, delegation: DELEGATION }), 38_620],
   ['planner prompt: API, with its research tools', () => `${conversationPrompt({ isolatedExecution: ISOLATED, execution: true, autorun: false })}\n\n${buildResearchToolsPrompt()}`, 34_180],
   ['planner prompt: one-shot core', () => CORE_PLANNER_PROMPT, 9_050],
   ['planner prompt: one-shot, submit_plan', () => buildPlanWithResults('A goal', '', '', MODELS, RUNNERS, undefined, { ...DEFAULT_PLANNER_MODES, isolatedExecution: ISOLATED }, true), 12_000],

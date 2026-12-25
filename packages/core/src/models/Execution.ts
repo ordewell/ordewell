@@ -86,6 +86,8 @@ export interface ExecutionRecord {
   actor: ExecutionActor['kind'];
   /** Present when the supervisor asked. */
   level?: SupervisorLevel;
+  /** How far below the root the subplanner that asked is, so its act never reads as the root's or the user's (ADR-0056 M9). */
+  depth?: number;
   /** A person pressed it on a child plan's task, under that plan's subplanner (ADR-0055 D20). */
   person?: true;
   /** A planner over this plan stopped it (ADR-0055 D20). */

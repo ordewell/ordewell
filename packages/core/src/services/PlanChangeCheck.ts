@@ -13,7 +13,7 @@ import { SCRIPT_PAST_THE_RULES, delegatedRequest, delegationStance, mandateRefus
 import { planSize, scopeOverlaps } from '../models/Delegation';
 import { MIN_DELEGATED_TOKENS, TYPICAL_ATTEMPT_TOKENS, TYPICAL_REVIEW_TOKENS } from './runSettingsDefaults';
 import { scriptBodyOf } from '../models/ScriptTask';
-import { effectRuleFor } from './effectAllowlist';
+import { effectRuleFor, userExcludes, userNames } from './effectAllowlist';
 import type { IsolatedExecution } from './plannerModes';
 import type { Attachment } from '../models/Attachment';
 
@@ -477,10 +477,14 @@ function broughtOverlaps(before: readonly Task[], after: readonly Task[]): strin
  * Whether a child's script runs sealed (ADR-0056 M9): capability is held at the
  * boundary, so all of them do but a body the rules of every level cover, in a
  * child that holds `effect`. A script body is covered by nothing (ADR-0035).
+ * While the root is Full with autorun a child's run as the root's do, but for
+ * one the user's own exclusions hold for at any level, which a rule of theirs
+ * can still cover: `unattended` stands for `effect` there.
  */
-export function runsSealed({ grants, effectRules }: Mandate, task: Pick<Task, 'commands' | 'script' | 'timeoutMs'>): boolean {
+export function runsSealed({ grants, effectRules, unattended }: Mandate, task: Pick<Task, 'commands' | 'script' | 'timeoutMs'>): boolean {
   const body = scriptBodyOf({ ...task, type: 'script' });
-  return !grants.has('effect') || !body || effectRules.length === 0 || !effectRules.every((rules) => effectRuleFor(rules, body));
+  if (body && unattended && effectRules.length > 0 && !effectRules.some((rules) => userExcludes(rules, body))) return false;
+  return !(unattended || grants.has('effect')) || !body || effectRules.length === 0 || !effectRules.every((rules) => effectRuleFor(rules, body) && !userNames(rules, body));
 }
 
 /**

@@ -1,6 +1,7 @@
 import { childPath, isWithin, parentPath, ROOT_NODE, SESSION_RESERVE_CAP_TOKENS, SESSION_RESERVE_TOKENS, type NodePath, type TreeFact } from '../models/TreeEvent';
 import { BOARD_LIMITS, type BoardDraft, type BoardEntry } from '../models/Board';
 import { spentTokens, type UsageRecord } from '../models/Usage';
+import type { ScriptBody } from '../models/ScriptTask';
 import type { EventStore } from './eventStore';
 import { narrow, type Mandate, type MandateRefusal, type MandateRequest } from './Mandate';
 
@@ -425,6 +426,11 @@ export class TreeLedger {
   /** One child's board, closed or not: a fresh retry is a new child with a board of its own (ADR-0055 D15). */
   boardOf(sessionId: string): readonly BoardEntry[] {
     return (this.openings.get(sessionId) ?? []).flatMap((node) => node.board ?? []);
+  }
+
+  /** Keep what a script of `path`'s plan was started to do outside the repository, and at which depth (ADR-0056 M9). */
+  effectStarted(path: NodePath, { taskId, title, body }: { taskId: string; title: string; body: ScriptBody }): void {
+    this.write({ kind: 'effect_started', node: path, taskId, title, depth: path.split('/').length - 1, body });
   }
 
   /** Put an entry on `path`'s board, or null where that board is full. */

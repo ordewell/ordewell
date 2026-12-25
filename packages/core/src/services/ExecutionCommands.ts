@@ -30,6 +30,7 @@ import { actsForUser, asksToApprove, startsUnattended } from './autonomy';
 import { snapshotWrittenWords, undeclaredWritesWords } from './plannerModes';
 import { integrationGoneNotice } from './mergeResultNotice';
 import { checkpointNotWaiting } from './checkpointAnswer';
+import { runsSealed } from './PlanChangeCheck';
 import { parsePlanPath } from '../models/Handoff';
 import { BELOW_WAIT, type BelowStop } from './ChildDirectory';
 import { COMMAND_GRANTS, SCRIPT_PAST_THE_RULES, allowsCommand, missingGrant, rootAuthority, type Grant, type Mandate, type NodeAuthority } from './Mandate';
@@ -865,7 +866,11 @@ export class ExecutionCommands {
       }
       case 'subplanner': {
         const held = this.grantConsent(actor, 'run_script');
-        return held.kind === 'allow' ? { kind: 'allow', how: covered() ?? { by: 'mandate' } } : held;
+        if (held.kind !== 'allow') return held;
+        const mandate = this.mandateOf(actor);
+        // As the root's would under the same settings, unless what it holds seals this body (ADR-0056 M9).
+        const asRoot = mandate.unattended && body !== null && !runsSealed(mandate, body);
+        return { kind: 'allow', how: covered() ?? { by: asRoot ? 'autorun' : 'mandate' } };
       }
       case 'planner-turn': {
         const how: ScriptConsent | undefined = covered() ?? (this.startsUnattended(actor) ? { by: 'autorun' } : undefined);
@@ -2070,6 +2075,7 @@ export class ExecutionCommands {
       command: command.command,
       actor: actor.kind,
       ...(actor.kind === 'supervisor' ? { level: actor.level } : {}),
+      ...(actor.kind === 'subplanner' ? { depth: actor.depth } : {}),
       ...(actor.kind === 'subplanner' && actor.person ? { person: true } : {}),
       ...(actor.kind === 'subplanner' && actor.above ? { above: true } : {}),
       ...(actor.kind === 'user' && actor.from ? { from: actor.from } : {}),
@@ -2390,6 +2396,11 @@ const WHO: Record<ExecutionActor['kind'], string> = {
   subplanner: 'The subplanner',
 };
 
+/** A title inside a line's quotes: on one line, and with no quote of its own, or a planner's title could end the quote and go on as Ordewell's words. */
+function titleInLine(title: string): string {
+  return title.replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ').replace(/["\u201c\u201d]/g, '\'').trim();
+}
+
 /** The timeline's line for one call: who asked, what, and how it ended. */
 function describeExecution(record: ExecutionRecord, command: ExecutionCommand, fromSession: FromSession = 'continue'): string {
   const line = executionLine(record, command, fromSession);
@@ -2401,7 +2412,7 @@ function describeExecution(record: ExecutionRecord, command: ExecutionCommand, f
 function executionLine(record: ExecutionRecord, command: ExecutionCommand, fromSession: FromSession): string {
   const who = record.person ? 'A person' : record.above ? 'A plan above' : WHO[record.actor];
   // A refusal for a task the plan does not have names it as the caller did.
-  const label = record.task ? `task ${record.task.ref} "${record.task.title}"` : 'task' in command ? `"${command.task}"` : '';
+  const label = record.task ? `task ${record.task.ref} "${titleInLine(record.task.title)}"` : 'task' in command ? `"${titleInLine(command.task)}"` : '';
   const continued = command.command === 'retry_task' && command.from === 'session' ? fromSession : null;
   if (record.ended) return `Script ${label}, which ${WHO[record.actor].toLowerCase()} ran, ${SCRIPT_ENDED[record.result ?? 'stopped']}`;
   if (record.outcome !== 'done') {
@@ -2426,7 +2437,7 @@ function executionLine(record: ExecutionRecord, command: ExecutionCommand, fromS
       answer_checkpoint: `answer the checkpoint of ${label}`,
       approve_review: 'run the plan',
       resume_run: 'resume the run',
-      run_script: record.task ? `run script ${label}` : `run a script task${command.command === 'run_script' ? ` "${command.title}"` : ''}`,
+      run_script: record.task ? `run script ${label}` : `run a script task${command.command === 'run_script' ? ` "${titleInLine(command.title)}"` : ''}`,
     }[record.command];
     return record.outcome === 'declined'
       ? `${who} asked to ${asked}; you declined.${record.command === 'run_script' ? ' It stays in the plan, not approved.' : ''}`
@@ -2472,17 +2483,17 @@ function doneWords(record: ExecutionRecord, command: ExecutionCommand, label: st
     case 'resume_run': return { action: 'resumed the run', tail: '.' };
     case 'answer_checkpoint': return command.answer === 'reject' ? { action: `rejected the checkpoint of ${label}`, tail: quoted } : { action: `approved the checkpoint of ${label}${command.raiseTokens === undefined ? '' : `, raising its budget by ${command.raiseTokens} tokens`}`, tail: '.' };
     case 'run_script': return record.result === 'gated'
-      ? { action: `added script ${label}, to run once its merge gate opens`, tail: `${consentWords(record.consent)}.` }
-      : { action: `ran script ${label}`, tail: `${consentWords(record.consent)}${SCRIPT_RESULT[record.result ?? 'running']}` };
+      ? { action: `added script ${label}, to run once its merge gate opens`, tail: `${consentWords(record)}.` }
+      : { action: `ran script ${label}`, tail: `${consentWords(record)}${SCRIPT_RESULT[record.result ?? 'running']}` };
   }
 }
 
 /** How a script was consented to, as the timeline says it (ADR-0035). */
-function consentWords(consent: ScriptConsent | undefined): string {
+function consentWords({ consent, depth }: ExecutionRecord): string {
   switch (consent?.by) {
     case 'card': return ', which you approved on the card';
     case 'allowlist': return `, which your effect allowlist rule "${consent.rule}" covers`;
-    case 'autorun': return ', under autorun in Full';
+    case 'autorun': return depth === undefined ? ', under autorun in Full' : `, ${depth} below the main plan, under your autorun in Full`;
     case 'act': return ', at Act';
     case 'mandate': return ', under its mandate';
     case undefined: return '';

@@ -159,7 +159,7 @@ terminal UI; the Run block of Settings in VS Code; or `ordewell connectors on`.
 It applies from the next task that starts, and to nothing but the connectors: a
 task still loads your skills, settings, plugins and MCP servers. A
 `taskRunnerConfig` of `minimal` in `settings.json` leaves the connectors out even
-when this is on.
+when this is on. A subplanner's tasks start `minimal` unless that is set to `user`.
 
 ## Tasks in a workspace of several repositories
 

@@ -356,8 +356,8 @@ export interface TaskOrchestratorOptions {
   /** Whether this node's mandate lets an automatic merge run; true unless set. */
   mayMergeUnasked?: () => boolean;
   taskShell?: (site: TaskShellSite) => TaskShell | undefined;
-  /** See {@link TaskOrchestratorDeps.unsealedRefusal}. */
-  unsealedRefusal?: (task: Readonly<Task>) => string | null;
+  /** See {@link TaskOrchestratorDeps.startUnsealed}. */
+  startUnsealed?: (task: Readonly<Task>) => string | null;
   taskWebFetcher?: (task: string) => IWebFetcher | undefined;
   keepPatch?: (taskId: string, attempt: number, patch: Buffer) => string;
   recordHandoff?: (sessionId: string | undefined, taskId: string, handoff: StoredHandoff) => void;
@@ -703,7 +703,7 @@ export class TaskOrchestrator {
           const id = options.sessionId?.();
           return id ? { baseDir: options.stateRoot ?? workspaceRoot(), sessionId: id } : undefined;
         },
-        ...(options.unsealedRefusal ? { unsealedRefusal: options.unsealedRefusal } : {}),
+        ...(options.startUnsealed ? { startUnsealed: options.startUnsealed } : {}),
         ...(options.taskWebFetcher ? { taskWebFetcher: options.taskWebFetcher } : {}),
         ...(options.keepPatch ? { keepPatch: options.keepPatch } : {}),
         ...(options.subtree ? { subtree: options.subtree } : {}),
@@ -1493,8 +1493,9 @@ export class TaskOrchestrator {
    * each delegated task with a child to reopen is claimed as a continue when
    * the scheduler reaches it, its dependencies and approval as for any task,
    * and one whose child cannot be reopened is held rather than started fresh.
-   * So is a script or an ops task a restart cut or left waiting, since running
-   * one again could repeat what it did outside its worktree (ADR-0081).
+   * So is a script or an ops task a restart cut or left waiting, and a script
+   * someone stopped, since running one again could repeat what it did outside
+   * its worktree (ADR-0081).
    * Answers what was held and why, for its subplanner to decide.
    */
   owesChildren(message: string): string[] {
@@ -1510,7 +1511,8 @@ export class TaskOrchestrator {
     }
     const { left, theirs } = resumePlan(this.store.planTasks, (id) => this.attempts.has(id));
     for (const { id, ref, title, kind, reason } of [...left, ...theirs]) {
-      if (kind !== 'script' && kind !== 'ops') continue;
+      const stoppedScript = kind === 'stopped' && this.store.get(id)?.type === 'script';
+      if (kind !== 'script' && kind !== 'ops' && !stoppedScript) continue;
       this.starts.keepBack(id, reason);
       held.push(`Task ${ref} "${title}" was not run again. ${reason}`);
     }

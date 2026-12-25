@@ -83,7 +83,11 @@ the child cannot reach follows it in the parent's plan.**
   while its depth allows (D19) and it holds `delegate` (ADR-0056 M2). `ops` and user
   tasks are refused in it at plan time: an ops task acts on the user's systems from
   their checkout, and a user task waits on a person, and neither exists below the
-  root.
+  root. That reason holds in every mode, Full with autorun included: a child's work is
+  on its own branch until its check passes, so an ops task of its own would act from a
+  checkout that does not hold what it acts on, and two children would share the one the
+  user works in. What a child must do outside the repository there it does by a script,
+  from its own checkout (ADR-0056 M9).
 
 ### Hosting
 
@@ -433,8 +437,8 @@ the child cannot reach follows it in the parent's plan.**
   start over: `TaskOrchestrator.owesChildren` marks it, and the scheduler claims it
   as a Continue with the same message when its dependencies allow, so a Continue
   reaches every level with nothing below it discarded. A script or an ops task of
-  that plan the restart cut or left waiting is held too, never run again by the
-  Continue, and its subplanner is told why (ADR-0081). One whose child cannot be
+  that plan the restart cut or left waiting is held too, and so is a script someone
+  stopped, never run again by the Continue, and its subplanner is told why (ADR-0081). One whose child cannot be
   reopened, its session on another runner say, is held with its child kept and its
   subplanner told why, which decides as for any task of its plan. A worktree that
   cannot open leaves the child for the next Continue, and a restore that falls back
@@ -926,4 +930,5 @@ the child cannot reach follows it in the parent's plan.**
 - 2026-12-25: D18: Stop inside a child plan in the TUI is asked first, starting on the answer that keeps the run. It ended every plan of the run on one key, S or `/stop`.
 - 2026-12-25: D20: the plan above is told in one line when a person speaks, answers or stops in a child plan. It had heard of it only if the subplanner passed it up, and could work against what the user had asked for below.
 - 2026-12-25 — D3, from review: a message sent while a child opens waits for it, and one to a child that has ended is refused, where both answered with an id and were dropped; a child parked at its question hears a message, its question still open. D4: a subplanner is told its scope, budget and time, and its goal once, in its prompt. D17: a Continue tells what the plan above changed of the goal.
+- 2026-12-25 — from review: D17: a Continue holds a script that was stopped in the child, as one a restart cut. It ran it again before its subplanner had a turn, a push a person had just stopped among them, which under Full with autorun runs unsealed (ADR-0056 M9).
 - 2026-12-25 — D20, from review: a stop that landed during a subplanner's turn was not named as its `done` was refused, so it could start the task again; the refusal names who stopped it, as an idle plan's wake now does, and a start of what a person stopped is refused until someone speaks to the subplanner.

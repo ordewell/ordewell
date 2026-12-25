@@ -165,6 +165,8 @@ function someMandate(r: Random): Mandate {
     exclusions: { protectedPaths: r.some(PATHS) },
     effectRules: r.some(EFFECTS),
     ownEffectRules: [],
+    unattended: r.chance(),
+    own: { autonomy: r.chance() ? 'full' : 'guarded', unattended: r.chance() },
   };
 }
 
@@ -216,6 +218,9 @@ const NOT_WIDER: { [K in keyof Mandate]: (child: Mandate, parent: Mandate) => bo
   exclusions: (c, p) => within(p.exclusions.protectedPaths, c.exclusions.protectedPaths),
   effectRules: (c, p) => p.effectRules.every((rules, level) => c.effectRules[level] === rules),
   ownEffectRules: (c) => c.ownEffectRules.every((rules) => c.effectRules.includes(rules)),
+  unattended: (c, p) => p.unattended || !c.unattended,
+  // Never read alone: what holds is it and every level above (M1), which the reading below proves.
+  own: (c, p) => { const held = heldMandate(c, [p]); return (p.unattended || !held.unattended) && (p.autonomy === 'full' || held.autonomy === 'guarded'); },
 };
 
 describe('narrow is one pure function that cannot widen (ADR-0056 M4)', () => {

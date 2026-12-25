@@ -146,9 +146,13 @@ export interface TreeOptions {
   seals?: boolean;
   /** Turns of the root's own planner, as a test talks to it with a child running. */
   rootTurns?: Turn[];
+  /** What the root's surfaces hear, as a test counts what asked the user. */
+  broadcast?: SessionDeps['broadcast'];
+  /** The web the whole tree reads. */
+  web?: SessionDeps['web'];
 }
 
-export function tree(turns: Turn[], { runner = writingRunner({ a: ['a.txt'], b: ['b.txt'] }), tasks = [delegated(), check()], settings = {}, below = {}, parallel = 3, config, scriptRunner, seals = false, rootTurns, folder }: TreeOptions = {}): Tree {
+export function tree(turns: Turn[], { runner = writingRunner({ a: ['a.txt'], b: ['b.txt'] }), tasks = [delegated(), check()], settings = {}, below = {}, parallel = 3, config, scriptRunner, seals = false, rootTurns, folder, broadcast, web }: TreeOptions = {}): Tree {
   const root = folder ? workspaceIn(repo(), folder) : repo();
   const rootConfig = config ?? fakeConfig({ maxParallelSessions: parallel });
   const planner = scriptedPlanner(turns);
@@ -156,6 +160,7 @@ export function tree(turns: Turn[], { runner = writingRunner({ a: ['a.txt'], b: 
   const isolation = createWorktreeIsolation({ resolvePath: async () => process.env.PATH ?? '', config: fakeConfig({ worktreeIsolation: true }) });
   const parent = makeSession({
     ...(rootTurns ? { aiService: { reset: vi.fn(), ...scriptedPlanner(rootTurns).service } as unknown as IAiService } : {}),
+    ...(broadcast ? { broadcast } : {}), ...(web ? { web } : {}),
     runner, scriptRunner, isolation, workspaceRoot: () => root, saveSession, openTaskLog, leaseHost: new LeaseHost(), sessionId: 'session-root',
     config: rootConfig,
     settings: () => ({ run: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'off', delegationTokens: 5_000_000 }, ...settings }),
@@ -180,3 +185,23 @@ export function nodeOfTask(root: string, taskId: string, rootSessionId = 'sessio
   if (!opened) throw new Error(`no node was opened for ${taskId}`);
   return opened.node;
 }
+
+/** Records what each script was started with, and passes at once. */
+export function scriptSpy() {
+  const spawned: Parameters<IRunner['spawn']>[0][] = [];
+  const runner: IRunner = {
+    spawn: async (opts) => {
+      spawned.push(opts);
+      const session = new FakeRunnerSession(`script-${opts.taskId}-${spawned.length}`, opts.taskId);
+      setTimeout(() => session.reportScriptExit({ outcome: 'passed' }), 5);
+      return session;
+    },
+    stop: async () => undefined, stopAll: () => undefined, activeCount: 0,
+  };
+  return { spawned, runner };
+}
+
+/** One script asked for with `run_script`, its answer kept in `replies`. */
+export const SCRIPT = (body: { commands?: string[][]; script?: string }, replies: { text: string; isError?: boolean }[] = []): Turn => async (tools) => {
+  replies.push(await tools.runScript!({ title: 'Push', ...body }, { signal: new AbortController().signal }));
+};
