@@ -176,6 +176,15 @@ export interface IRunnerSession {
    */
   sendMessage(text: string, from?: TaskMessageFrom): string;
   /**
+   * What binds the task, said again after its runner compacted (ADR-0018 C3).
+   * At most one waits: a newer one takes the place of one the runner does not
+   * have yet, and none goes to a runner that has reported its task ended. With
+   * `hold` it opens no turn and goes ahead of the next message, whoever sends it.
+   */
+  remind(text: string, opts?: { hold?: boolean }): void;
+  /** The runner's instructions hold the attempt's standing rules through a compaction, so a reminder leaves them out (ADR-0018 C2). */
+  readonly holdsRules?: boolean;
+  /**
    * Force send (ADR-0023, F1–F3): interrupt the running turn, as
    * {@link interrupt} does, and deliver this message as the turn that
    * replaces it, ahead of anything still queued. Everything the person
@@ -322,6 +331,16 @@ export interface IRunner {
     cancelled?: AbortSignal;
     /** The attempt's work lands as a commit (ADR-0047): its runner is told to write the message in `task_complete`. */
     commits?: true;
+    /**
+     * The attempt's rules that hold whatever it is asked, and `prompt` without
+     * them: a runner whose instructions last takes them there, any other in
+     * `prompt` as it is (ADR-0018 C2).
+     */
+    standing?: { rules: string; prompt: string };
+    /** The attempt is a loop's check: its `task_complete` tool says what its status means (ADR-0045 L2). */
+    check?: true;
+    /** What binds the attempt, for a runner that asks as it compacts (ADR-0018 C3); null once nothing should be said. */
+    afterCompaction?: () => string | null;
     /** What the runner loads of the user's own setup (the `taskRunnerConfig` setting); absent means all of it. Runners that cannot narrow it ignore it. */
     runnerConfig?: TaskRunnerConfig;
     /** A script task's body (ADR-0035): only the script runner reads it, and it runs nothing else. */

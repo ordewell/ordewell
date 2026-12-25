@@ -475,7 +475,7 @@ describe('compactionBetween', () => {
   it.each<[string, AcpContextReading | null, AcpContextReading]>([
     ['the first reading of a session', null, { used: 15_000, size: 128_000 }],
     ['growth', { used: 40_000, size: 128_000 }, { used: 90_000, size: 128_000 }],
-    ['a fall of half or less', { used: 100_000, size: 128_000 }, { used: 50_000, size: 128_000 }],
+    ['a fall of a third, as pruned tool results leave', { used: 90_000, size: 128_000 }, { used: 60_000, size: 128_000 }],
     ['a sharp fall from below the floor', { used: ACP_COMPACTION_FLOOR - 1, size: 128_000 }, { used: 1_000, size: 128_000 }],
     ['a fall across a change of window, which is another model', { used: 200_000, size: 272_000 }, { used: 20_000, size: 128_000 }],
   ])('records none for %s', (_, before, after) => {

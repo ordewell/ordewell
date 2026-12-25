@@ -113,6 +113,7 @@ type PiDialog = { id: string; kind: 'read' | 'confirm' };
  * dialog is dismissed, as Pi itself would at a timeout.
  */
 export class PiAdapter extends StdioAgentAdapter implements TaskModeAgentAdapter {
+  readonly holdsRules = true as const;
   readonly agentId = PI_MANIFEST.name;
   private started: AgentStartOptions & { mcp: McpClientConfig } | null = null;
   /** Whose token's tools the start is handed; decided once, so the tools a start offers and how far it is restricted cannot disagree. */
@@ -249,7 +250,7 @@ export class PiAdapter extends StdioAgentAdapter implements TaskModeAgentAdapter
         ].join(' '),
       ].join('\n\n');
     }
-    const contract = taskCompletionContract(started.commits ? { commits: true } : {});
+    const contract = taskCompletionContract(started);
     if (!this.restricted) return contract;
     return [
       // Ordewell's own `read` takes a task, not a path, and a small model reached for it in place of Pi's.

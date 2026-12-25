@@ -148,6 +148,7 @@ const updateSchemas = {
   available_commands_update: obj({ availableCommands: z.array(availableCommandSchema) }),
   current_mode_update: obj({ currentModeId: z.string() }),
   config_option_update: obj({ configOptions: z.array(configOptionSchema) }),
+  compaction_update: obj({ compactionId: z.string(), status: z.string() }),
   usage_update: obj({ used: z.number(), size: z.number(), cost: usageCostSchema.nullish() }),
 } as const;
 
@@ -195,6 +196,7 @@ export const initializeRequestSchema = obj({
   clientCapabilities: obj({
     fs: obj({ readTextFile: z.boolean().optional(), writeTextFile: z.boolean().optional() }).optional(),
     terminal: z.boolean().optional(),
+    session: obj({ compaction: obj({}).nullish() }).nullish(),
   }).optional(),
   clientInfo: obj({ name: z.string(), version: z.string(), title: z.string().nullish() }).nullish(),
 });
@@ -202,7 +204,7 @@ export const initializeRequestSchema = obj({
 /** What Ordewell says in `initialize`, shared by every client of an agent so discovery and a task introduce it alike. */
 export const ACP_INITIALIZE_PARAMS = {
   protocolVersion: ACP_PROTOCOL_VERSION,
-  clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+  clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, session: { compaction: {} } },
   clientInfo: { name: 'ordewell', title: 'Ordewell', version: '0.1.0' },
 };
 

@@ -162,11 +162,17 @@ and completion evidence.
   thread's `developerInstructions`, or
   OpenCode's `system` / instruction entry, or the built-in runner's system
   prompt ([ADR-0070](0070-the-built-in-ordewell-runner-runs-in-process.md)),
-  applied again on every resume. ACP
+  applied again on every resume. The attempt's standing rules go with it (that
+  nobody watches, what Act allows, read-only, the shared install, work landing
+  beside it, checkpoints, and a check's verdict rule in one line): they bind as
+  long, and are taken out of the first message, so a task pays for them once.
+  The built-in runner keeps them in its first message, and its reminder repeats
+  them (C3). ACP
   has no system-prompt field, so an ACP runner takes the contract through its
   own channel outside the worktree (an owner-only file it is pointed at, or a
   documented `session/new` field), or else as a preamble on the first prompt
-  of every new process, a resumed one included (ADR-0060 R6). Never as a file
+  of every new process, a resumed one included (ADR-0060 R6), and again on the
+  first prompt after each compaction, which takes a prompt's text away. Never as a file
   in the worktree. The first message is the task's prompt and its context
   only. The attempt's token is not part of any of it; it travels in the MCP
   connection.
@@ -177,20 +183,41 @@ and completion evidence.
   (C2) therefore says that once the brief's done criterion holds the runner
   commits, if its work lands as a commit, and calls `task_complete`, and that
   work beyond the brief belongs to other tasks and goes in the handoff as an
-  open question or a follow-up. And when a task's runner reports a compaction
-  of its own session it started itself (`trigger: 'auto'`; the user's
-  `/compact` is not one), Ordewell sends it one message through the queue
-  `message_task` uses (M1), marked `from: 'ordewell'` and logged as any queued
-  message is: the task's title and description, and that if what the brief asks
-  is done it should commit (a task that lands nothing is not asked to) and call
-  `task_complete` now, leaving work beyond the brief to other tasks. It is sent
-  once per compaction, so two give two. It is never sent to an attempt that has
-  ended or decided, or whose task waits on the user, whom a message would put
-  back to work. A harness that takes nothing mid-turn delivers it at its next
-  turn, as it does any queued message (ADR-0023 D4). It asks for no verdict: only
-  the `task_complete` call settles the task (W1). Nor does it hold one back: a
-  `task_complete` call made while it is still queued settles the task, as it
-  would without it (ADR-0023 D6).
+  open question or a follow-up. After a compaction it is told again, whole and
+  once, what binds it: its job in hand (the brief; a continue's own message, with
+  the brief for its limits; or a repair's merge, and that the task itself is not
+  to be done), its files' paths, the retry's note, what a person or the planner
+  sent it since (the newest whole messages, up to 6,000 characters), a loop's
+  check its verdict rule (ADR-0045 L2) in place of "complete once the brief is
+  done", the rules where its instructions do not hold them (C2), and where to
+  read its skills, earlier handoffs and the board again, never their bodies.
+  `compactionReminder.ts` words it, and nothing else does. It arrives at the
+  first moment each runner allows:
+  - **Claude Code** asks for it. Ordewell registers a `SessionStart` hook for
+    `compact` in the `initialize` call, with no file or shell, and the CLI's
+    `hook_callback` is answered with it, so the first request after the
+    compaction holds it. This is so for the user's `/compact` too, which opens
+    no turn, and with `disableAllHooks` set (checked on 2.1.358). The
+    `compaction` event then says `reminded`, and nothing is queued.
+  - **Codex and OpenCode 1.x** are sent it into the running turn (ADR-0023).
+  - **OpenCode 2.x, Pi, the built-in runner and an ACP agent** read it at their
+    next turn, as they take nothing sooner.
+
+  At most one waits: a newer one replaces one the runner does not have yet. A
+  `task_complete` call drops it, one already handed over does not void that call,
+  and none is sent after it, nor to an attempt that has ended or decided. After a
+  compaction the user asked for, or while the task waits for the user, it opens
+  no turn, which would put the runner back to work: it goes ahead of the next
+  message, but never of a command. It asks for no verdict: only the
+  `task_complete` call settles the task (W1).
+  Three places need no sign that the runner compacted, since not every agent
+  gives one: the instructions (C2); a check's `task_complete` description, which
+  says what its status means and is in every request's tool list; and `read` with
+  task `brief`, which answers with all of the above. Cline and Cursor have only
+  the last two: they take the contract as a prompt and say nothing when they
+  compact, so a limit their own summary loses is lost unless the model reads the
+  brief again. Sending every such task its rules on every message was rejected:
+  most run in one turn, where it would arrive too late, and all would pay for it.
 - **When a task compacts is one rule for every harness (C4).** A runner
   compacts its own context (Claude Code's auto-compact, Codex's
   auto-compaction, OpenCode's summarize-on-overflow, an ACP agent's own
@@ -232,10 +259,14 @@ and completion evidence.
     no start either.
   - **An ACP agent** exposes nothing to set, so a number is warned about, once,
     as one that cannot be honoured, and nothing is passed; `auto` and `off` are silent. Its
-    compactions are inferred from a fall of more than half in its reported
-    context from above 32,000 tokens, or half the window where that is less,
-    outside a turn that runs one of the agent's own commands (a listed name,
-    or before the agent lists any, a slash and a bare name, not a path).
+    compactions are its own `compaction_update`s, which ACP lets it send since
+    Ordewell advertises `session.compaction`; until it sends one they are
+    inferred from a fall of more than 35% in its reported context from above
+    32,000 tokens, or half the window where that is less. In a turn that runs
+    one of the agent's own commands (a listed name, or before the agent lists
+    any, a slash and a bare name, not a path) it counts as asked for. An agent
+    that reports its context once a turn and grows back within it is missed, and
+    Cline, Cursor and Grok report neither.
   - **The built-in runner** reads the setting itself: a number is clamped to
     what its guard allows (the window less its reserve), with a line in the
     task's log when it moves; `off` is not honoured, since without compaction
@@ -260,8 +291,8 @@ and completion evidence.
   An automatic compaction is reported on every harness as the same
   `compaction` event, and three things follow from it alike: the meter resets
   to the compacted size (a compaction that states no size leaves the context
-  unknown until the next call measures it), C3's reminder of the brief is
-  queued once, and the running-long clock counts it. Under a window in force
+  unknown until the next call measures it), C3's reminder is
+  given once, and the running-long clock counts it. Under a window in force
   below 200,000 tokens a compaction is routine and flags from the attempt's
   third, then the 6th, 12th and so on, since a task compacts a few times in
   ordinary work there; at 200,000 or more, or where Ordewell sets none and the
@@ -878,3 +909,4 @@ transport is retained for take-over.
 - 2026-12-22 — P1: the trim waits for the user's `logCleanupDays`, not a fixed 60 days, 0 turns it off, and unpinning a session starts its days again.
 - 2026-12-23 — W1: a long tool call pauses the running-long clock for at most an hour and is then flagged by name, and a script that waits by design is quiet after two hours, not ten minutes ([ADR-0057](../supervision/0057-information-moves-by-reference.md) R4).
 - 2026-12-23 — W1: from review: those pauses add up to an hour at most between two flags, over all calls.
+- 2026-12-25 — C2: an attempt's standing rules moved from its first message into its runner's instructions; an ACP agent told by prompt is told again after a compaction. C3: the reminder says everything that binds the attempt, names its job in hand and keeps a check's verdict rule, reaches Claude Code in the first request after a compaction, waits at most once and never after `task_complete`; `read` answers `brief`. C4: ACP's own compaction updates are read, and a fall of 35% infers one.

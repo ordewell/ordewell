@@ -1720,3 +1720,37 @@ describe('ClaudeCodeAdapter: the session it resumes', () => {
     adapter.dispose();
   });
 });
+
+/** The lines of a real automatic compaction on 2.1.358, trimmed to what is read: the hook's request comes before the boundary. */
+describe('what binds a task goes into the CLI\'s first request after a compaction (ADR-0018 C3)', () => {
+  const SESSION = 'compacted-session';
+  const lines = [
+    { type: 'system', subtype: 'init', session_id: SESSION, permissionMode: 'acceptEdits', model: 'claude-haiku-5-5' },
+    { type: 'control_request', request_id: 'hook-1', request: { subtype: 'hook_callback', callback_id: 'ordewell-compact', input: { hook_event_name: 'SessionStart', source: 'compact' } } },
+    { type: 'system', subtype: 'compact_boundary', session_id: SESSION, compact_metadata: { trigger: 'auto', pre_tokens: 68_745, post_tokens: 11_348 } },
+    { type: 'result', session_id: SESSION, subtype: 'success', is_error: false, result: 'ok', total_cost_usd: 0.01, usage: { input_tokens: 2, output_tokens: 3 }, modelUsage: {} },
+  ];
+  const run = async (afterCompaction: () => string | null) => {
+    const { spawned, processDeps } = deps([`${lines.map((line) => JSON.stringify(line)).join('\n')}\n`]);
+    const adapter = new ClaudeCodeAdapter(processDeps);
+    await adapter.start(taskStart({ afterCompaction }));
+    const events: AgentEvent[] = [];
+    await adapter.send('go', (e) => events.push(e));
+    adapter.dispose();
+    const written = spawned.processes[0].written.map((w) => JSON.parse(w) as { type: string; request?: unknown; response?: { request_id: string; response: unknown } });
+    return { events, initialize: written[0].request, answer: written.find((w) => w.response?.request_id === 'hook-1')?.response?.response };
+  };
+
+  it('registers the hook and answers it with the reminder, so none is sent after', async () => {
+    const { events, initialize, answer } = await run(() => 'Your job: parse.');
+    expect(initialize).toMatchObject({ hooks: { SessionStart: [{ matcher: 'compact', hookCallbackIds: ['ordewell-compact'] }] } });
+    expect(answer).toEqual({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'Your job: parse.' } });
+    expect(events.filter((e) => e.type === 'compaction')).toEqual([{ type: 'compaction', trigger: 'auto', preTokens: 68_745, postTokens: 11_348, reminded: true }]);
+  });
+
+  it('adds nothing for a task that has ended', async () => {
+    const { events, answer } = await run(() => null);
+    expect(answer).toEqual({});
+    expect(events.find((e) => e.type === 'compaction')).not.toHaveProperty('reminded');
+  });
+});

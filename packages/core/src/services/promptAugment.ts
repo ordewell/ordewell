@@ -1,7 +1,6 @@
 import type { RetryNote, Task, TaskOutputSummary, TaskSkillSnapshot } from '../models/Task';
 import { flattenTasksWithParents } from '../models/Task';
 import type { PreservedWork, PreviousWork } from '../interfaces/IWorktreeIsolation';
-import { TASK_COMPLETE_TOOL } from './mcp/tools';
 import { SELF_REPO } from './isolationRecord';
 import { renderTaskSkills } from './taskSkills';
 import { renderInstallGuard, type InstallGuard } from './sharedInstall';
@@ -179,7 +178,7 @@ export interface ComposeOptions {
  * write there, so it is told the folder is not its own. One since removed is
  * named with no path, which would only send the runner looking.
  */
-function withFiles(brief: string, files: readonly TurnFile[] | undefined, removed: readonly TurnFile[] | undefined): string {
+export function withFiles(brief: string, files: readonly TurnFile[] | undefined, removed: readonly TurnFile[] | undefined): string {
   const notes = [
     ...(files?.length ? [`${filesNote(files)}\nRead each where it is: the folder is read-only and outside your worktree. Copy one into the worktree only where the brief asks for the file there.`] : []),
     ...(removed?.length ? [removedFilesNote(removed)] : []),
@@ -476,23 +475,9 @@ function retryNoteTitle(note: RetryNote): string {
   return `The ${note.by === 'supervisor' ? 'supervisor' : 'planner'}'s note for this attempt`;
 }
 
-function renderRetryNote(note: RetryNote): string {
+export function renderRetryNote(note: RetryNote): string {
   const who = note.by === 'supervisor' ? 'supervisor' : 'planner';
   return `## ${retryNoteTitle(note)}\n\nThe last attempt at this task ended without passing, and the ${who} retried it with this note for this attempt. The task below is unchanged; read the note as a correction to how you go about it:\n\n${note.text}`;
-}
-
-/**
- * What a runner is told after it compacted its own context (ADR-0018, C3): its
- * summary may have dropped where the brief ended, so the brief is stated again,
- * with the way out. `lands` is whether its work lands as a commit.
- */
-export function composeCompactionNudge(task: Pick<Task, 'title' | 'prompt'>, opts: { lands: boolean }): string {
-  const brief = (task.prompt ?? '').trim();
-  return [
-    '(Ordewell) Your context was just compacted. Your task is:',
-    `${task.title}${brief ? `\n\n${brief}` : ''}`,
-    `If what the brief asks is done, ${opts.lands ? 'commit and call' : 'call'} \`${TASK_COMPLETE_TOOL}\` now. Work beyond the brief belongs to other tasks: leave it, and name it in your handoff. Leave content the brief does not name as it is; if you removed any, say so in your handoff.`,
-  ].join('\n\n');
 }
 
 /**

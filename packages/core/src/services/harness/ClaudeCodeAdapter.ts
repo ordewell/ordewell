@@ -387,6 +387,9 @@ interface ClaudeAskHandle {
  * that decides nothing. None of them can grant a tool: only `can_use_tool` can.
  * Left unanswered, the CLI waits on the reply and the turn waits with it.
  */
+/** Names Ordewell's `SessionStart` hook in the CLI's `hook_callback` requests. */
+const COMPACT_HOOK_ID = 'ordewell-compact';
+
 function unservedControlAnswer(request: NonNullable<ClaudeLine['request']> | undefined): { success: Record<string, unknown> } | { error: string } {
   const subtype = request?.subtype ?? 'unknown';
   switch (subtype) {
@@ -511,6 +514,8 @@ interface ClaudeLine {
     mcp_server?: { name?: string };
     /** `mcp_message`: the in-process MCP server the message is for. */
     server_name?: string;
+    /** On `hook_callback`: the id the hook was registered under. */
+    callback_id?: string;
   };
   /** `control_response`: the answer to a request Ordewell sent, such as an interrupt. */
   response?: ControlResponse;
@@ -661,6 +666,7 @@ function claudeContent(text: string, files: readonly TurnFile[] | undefined): Ar
 }
 
 export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgentAdapter {
+  readonly holdsRules = true as const;
   readonly agentId = 'claude-code';
 
   private controlCount = 0;
@@ -743,6 +749,10 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
   private readonly mainToolCalls = new Set<string>();
   /** The model stopped at a held `result`: a message written now opens the CLI's next turn. */
   private heldIdle = false;
+  /** What binds the task, asked for as the CLI compacts (ADR-0018 C3). */
+  private afterCompaction: (() => string | null) | null = null;
+  /** The compaction whose boundary is still to come was answered with it. */
+  private remindedAtCompaction = false;
   private steerWindowListener: ((open: boolean) => void) | null = null;
   private steerWindowOpen = false;
   /** The task's commands as the CLI last listed them, and what its `init` said of them (#66). */
@@ -903,6 +913,7 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
     const minimal = opts.runnerConfig === 'minimal';
     if (!readOnly) assertNoClaudeTaskCollision(opts.cwd);
     this.readOnlySite = readOnly ? opts : null;
+    this.afterCompaction = opts.afterCompaction ?? null;
     this.requestedMode = readOnly ? PLANNER_PERMISSION_MODE : opts.flags.permissionMode;
     this.followedModel = opts.model;
     const args = [
@@ -956,7 +967,11 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
     // Before the first turn, `initialize` is the one place the CLI lists its
     // commands with their descriptions and argument hints (checked on
     // 2.1.299); `init` names them only.
-    const initialized = (await this.control({ subtype: 'initialize' }, INITIALIZE_TIMEOUT_MS))?.response;
+    // The same call registers the one hook a task is answered at: what binds
+    // it goes into the first request after a compaction, whoever asked for it
+    // (checked on 2.1.358, with `disableAllHooks` set too).
+    const hooks = this.afterCompaction ? { hooks: { SessionStart: [{ matcher: 'compact', hookCallbackIds: [COMPACT_HOOK_ID] }] } } : {};
+    const initialized = (await this.control({ subtype: 'initialize', ...hooks }, INITIALIZE_TIMEOUT_MS))?.response;
     this.listedCommands = initialized?.commands ?? [];
     this.listedModels = initialized?.models ?? [];
   }
@@ -1190,6 +1205,16 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
     emit({ type: 'message_delivered', id });
   }
 
+  /** The hook runs before the boundary line, so the boundary is what says the runner was reminded. */
+  private answerCompactHook(requestId: string): void {
+    const text = this.afterCompaction?.() ?? null;
+    this.remindedAtCompaction = text !== null;
+    this.writeLine({
+      type: 'control_response',
+      response: { subtype: 'success', request_id: requestId, response: text === null ? {} : { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: text } } },
+    });
+  }
+
   /** Answers, in the tick it arrived, a control request Ordewell does not serve, and puts a notice in the task log. */
   private answerUnservedRequest(msg: ClaudeLine, emit: (event: AgentEvent) => void): void {
     const subtype = msg.request?.subtype ?? 'unknown';
@@ -1232,6 +1257,10 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
       // to answer (ADR-0018, A1), a planner's for its envelope (ADR-0026) —
       // and must be answered, because an unacknowledged request stalls the turn.
       case 'control_request': {
+        if (msg.request?.subtype === 'hook_callback' && msg.request.callback_id === COMPACT_HOOK_ID && msg.request_id) {
+          this.answerCompactHook(msg.request_id);
+          return;
+        }
         if (msg.request?.subtype !== 'can_use_tool') {
           this.answerUnservedRequest(msg, emit);
           return;
@@ -1361,7 +1390,9 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
             trigger: meta?.trigger === 'manual' ? 'manual' : 'auto',
             ...(typeof meta?.pre_tokens === 'number' ? { preTokens: meta.pre_tokens } : {}),
             ...(typeof meta?.post_tokens === 'number' ? { postTokens: meta.post_tokens } : {}),
+            ...(this.remindedAtCompaction ? { reminded: true } : {}),
           });
+          this.remindedAtCompaction = false;
           const model = this.sessionModel ?? (this.plannerModel !== '<synthetic>' ? this.plannerModel : undefined);
           emit({ type: 'usage', record: this.usage.compacted({ model, ...(typeof meta?.post_tokens === 'number' ? { contextTokens: meta.post_tokens } : {}) }) });
         }
