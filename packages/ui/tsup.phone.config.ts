@@ -27,6 +27,13 @@ export default defineConfig({
       build.onResolve({ filter: /^(node:)?path$/ }, () => ({ path: 'path', namespace: 'absent' }));
       build.onLoad({ filter: /.*/, namespace: 'absent' }, () => ({ contents: 'module.exports = {};' }));
     },
+  }, {
+    // The phone provides no Mermaid renderer, so the viewer and its sanitizer would be dead code.
+    name: 'no-mermaid',
+    setup(build) {
+      build.onResolve({ filter: /\/MermaidDiagram$/ }, () => ({ path: 'mermaid-diagram', namespace: 'no-mermaid' }));
+      build.onLoad({ filter: /.*/, namespace: 'no-mermaid' }, () => ({ contents: 'export default () => null;' }));
+    },
   }],
   esbuildOptions(options) {
     options.jsx = 'automatic';

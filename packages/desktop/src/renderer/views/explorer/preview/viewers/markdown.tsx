@@ -28,6 +28,9 @@ const IMAGE_CAP = 20 * 1024 * 1024;
 /** A code block's own text: once coloured, its text holds Monaco's no-break spaces. */
 const sources = new WeakMap<Element, string>();
 
+/** The slot that stands in for each Mermaid block, so the effect that makes them can run twice (StrictMode). */
+const mermaidSlotOf = new WeakMap<Element, MermaidSlot>();
+
 /**
  * Whether the app's theme is dark: the page's prefers-color-scheme follows the theme the user chose (frame/themePref.ts).
  * Monaco's colour classes index the theme's own colours, so a block is coloured again on a change, and a <picture> picks again.
@@ -203,18 +206,18 @@ export default function MarkdownViewer({ path, fileKey, file, readBytes, openFil
     if (!node) return;
     const gen = ++mermaidGen.current;
     const next: MermaidSlot[] = [];
-    for (const code of [...node.querySelectorAll<HTMLElement>('code[data-md-lang]')]) {
+    for (const code of [...node.querySelectorAll<HTMLElement>('.md-mermaid-slot, code[data-md-lang]')]) {
+      const known = mermaidSlotOf.get(code);
+      if (known) { next.push(known); continue; }
       if (!isMermaidLang(code.dataset.mdLang)) continue;
       const pre = code.parentElement;
       if (!pre || pre.localName !== 'pre' || pre.children.length !== 1) continue;
       const slot = node.ownerDocument.createElement('div');
       slot.className = 'md-mermaid-slot';
       pre.replaceWith(slot);
-      next.push({
-        key: `${gen}-${next.length}`,
-        element: slot,
-        source: (code.textContent ?? '').replace(/\n$/, ''),
-      });
+      const made = { key: `${gen}-${next.length}`, element: slot, source: (code.textContent ?? '').replace(/\n$/, '') };
+      mermaidSlotOf.set(slot, made);
+      next.push(made);
     }
     setMermaidSlots((prev) => (prev.length === 0 && next.length === 0 ? prev : next));
   }, [html]);

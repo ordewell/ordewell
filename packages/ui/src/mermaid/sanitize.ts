@@ -33,6 +33,12 @@ const FORBIDDEN_ELEMENTS = new Set([
   'discard',
   'handler',
   'listener',
+  'template',
+  'noscript',
+  'xmp',
+  'noembed',
+  'noframes',
+  'plaintext',
 ]);
 
 const URL_ATTRIBUTES = new Set([
@@ -61,15 +67,31 @@ function sanitizeCssUrls(value: string): string {
 
 function sanitizeStyleText(css: string): string {
   // Strip CSS comments first so obfuscations like `@im/*x*/port` or `u/*x*/rl(...)` cannot hide.
-  const withoutComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
-  return sanitizeCssUrls(
+  // Every removal leaves a space, so the text around it cannot join into a new token.
+  const withoutComments = decodeCssEscapes(css).replace(/\/\*[\s\S]*?\*\//g, ' ');
+  const cleaned = sanitizeCssUrls(
     withoutComments
-      .replace(/@import\b[^;]*(?:;|$)/gi, '')
+      .replace(/@import\b[^;]*(?:;|$)/gi, ' ')
       .replace(/expression\s*\([^)]*\)/gi, 'none')
-      .replace(/-moz-binding\s*:[^;]*(?:;|$)/gi, '')
-      .replace(/behavior\s*:[^;]*(?:;|$)/gi, ''),
+      .replace(/-moz-binding\s*:[^;]*(?:;|$)/gi, ' ')
+      .replace(/behavior\s*:[^;]*(?:;|$)/gi, ' '),
   );
+  return CSS_LOADS.test(cleaned) ? '' : cleaned;
 }
+
+/** Resolve CSS escapes so `u\72l(` is filtered as `url(`; a backslash left after one pass is dropped. */
+function decodeCssEscapes(css: string): string {
+  return css
+    .replace(/\\(?:([0-9a-f]{1,6})\s?|([\s\S]))/gi, (_match, hex: string | undefined, char: string | undefined) => {
+      if (hex === undefined) return char ?? '';
+      const code = parseInt(hex, 16);
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+    })
+    .replace(/\\/g, '');
+}
+
+/** Anything that could still load a resource once the known forms were filtered. */
+const CSS_LOADS = /@import|(?:image-set|image|src)\s*\(|url\s*\((?!#[A-Za-z0-9_.:-]+\))/i;
 
 function removeAttr(el: Element, attr: Attr): void {
   if (attr.namespaceURI) {
@@ -80,6 +102,14 @@ function removeAttr(el: Element, attr: Attr): void {
 
 function sanitizeElementTree(root: Element): void {
   const walk = (el: Element): void => {
+    // CDATA, comments and processing instructions parse differently as XML and as HTML.
+    for (const node of Array.from(el.childNodes)) {
+      if (node.nodeType === Node.CDATA_SECTION_NODE) {
+        node.replaceWith(el.ownerDocument.createTextNode(node.textContent ?? ''));
+      } else if (node.nodeType !== Node.ELEMENT_NODE && node.nodeType !== Node.TEXT_NODE) {
+        node.remove();
+      }
+    }
     for (const child of Array.from(el.children)) {
       const tag = child.localName.toLowerCase();
       if (FORBIDDEN_ELEMENTS.has(tag)) {
@@ -121,8 +151,8 @@ function sanitizeElementTree(root: Element): void {
         continue;
       }
 
-      if (/url\s*\(/i.test(value)) {
-        el.setAttribute(attr.name, sanitizeCssUrls(value));
+      if (/(?:url|image-set|image|src)\s*\(/i.test(decodeCssEscapes(value))) {
+        el.setAttribute(attr.name, sanitizeStyleText(value));
       }
     }
   };
@@ -130,19 +160,19 @@ function sanitizeElementTree(root: Element): void {
   walk(root);
 }
 
-function parseSvgRoot(svg: string): { root: Element; xml: boolean } | null {
+function parseSvgRoot(svg: string): Element | null {
   if (typeof DOMParser !== 'undefined') {
     const xmlDoc = new DOMParser().parseFromString(svg, 'image/svg+xml');
     const hasParseError = xmlDoc.querySelector('parsererror') !== null;
     if (!hasParseError && xmlDoc.documentElement.localName.toLowerCase() === 'svg') {
-      return { root: xmlDoc.documentElement, xml: true };
+      return xmlDoc.documentElement;
     }
   }
   if (typeof document !== 'undefined') {
     const template = document.createElement('template');
     template.innerHTML = svg;
     const svgEl = template.content.querySelector('svg');
-    if (svgEl) return { root: svgEl, xml: false };
+    if (svgEl) return svgEl;
   }
   return null;
 }
@@ -152,11 +182,20 @@ function parseSvgRoot(svg: string): { root: Element; xml: boolean } | null {
  * `<svg>...</svg>` string or `''` if the input is not a valid SVG document.
  */
 export function sanitizeMermaidSvg(svg: string): string {
-  const parsed = parseSvgRoot(svg);
-  if (!parsed) return '';
-  sanitizeElementTree(parsed.root);
-  if (parsed.xml && typeof XMLSerializer !== 'undefined') {
-    return new XMLSerializer().serializeToString(parsed.root);
-  }
-  return parsed.root.outerHTML;
+  const root = parseSvgRoot(svg);
+  if (!root) return '';
+  sanitizeElementTree(root);
+  const clean = new XMLSerializer().serializeToString(root);
+  // Read it back the way it will be injected: whatever the HTML parser sees must be clean too.
+  const injected = document.createElement('template');
+  injected.innerHTML = clean;
+  return isClean(injected.content) ? clean : '';
+}
+
+function isClean(fragment: DocumentFragment): boolean {
+  if (fragment.children.length !== 1) return false;
+  return Array.from(fragment.querySelectorAll('*')).every((el) => (
+    !FORBIDDEN_ELEMENTS.has(el.localName.toLowerCase())
+    && Array.from(el.attributes).every((attr) => !attr.name.toLowerCase().startsWith('on'))
+  ));
 }

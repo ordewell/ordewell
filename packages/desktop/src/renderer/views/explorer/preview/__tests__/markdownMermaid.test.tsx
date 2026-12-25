@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FileBytes } from '../../../../files/api';
@@ -170,5 +171,21 @@ describe('MarkdownViewer Mermaid diagrams', () => {
 
     await waitFor(() => expect(doc().querySelector('.mermaid-diagram')).toBeNull());
     expect(screen.getByRole('heading', { level: 1, name: 'Plain heading' })).toBeInTheDocument();
+  });
+
+  it('draws the diagram under StrictMode, which runs the slot effect twice', async () => {
+    render(
+      <StrictMode>
+        <MarkdownViewer
+          path="docs/strict.md"
+          file={{ kind: 'text', text: '```mermaid\nflowchart LR\n  A[Start] --> B[End]\n```\n' }}
+          readBytes={vi.fn(missing)}
+          onError={vi.fn()}
+          fallback={null}
+          openFile={vi.fn()}
+        />
+      </StrictMode>,
+    );
+    await waitFor(() => expect(doc().querySelectorAll('.mermaid-canvas svg')).toHaveLength(1));
   });
 });

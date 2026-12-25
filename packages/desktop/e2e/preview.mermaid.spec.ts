@@ -13,6 +13,17 @@ import { appEnv, closeApp, freePort, git, launchApp, makeSandbox, openFolder, re
 import { openPreview, PREVIEW_DIR } from './preview';
 
 const MERMAID_FIXTURE = 'mermaid-fixture.md';
+const TALL_MERMAID_FIXTURE = 'mermaid-tall.md';
+
+const TALL_MERMAID_FIXTURE_TEXT = [
+  '# Tall Mermaid flowchart',
+  '',
+  '```mermaid',
+  'flowchart TD',
+  ...Array.from({ length: 39 }, (_, i) => `  Step${i + 1}["Stage ${i + 1}"] --> Step${i + 2}["Stage ${i + 2}"]`),
+  '```',
+  '',
+].join('\n');
 
 const INVALID_MERMAID_SOURCE = [
   'flowchart LR',
@@ -294,6 +305,7 @@ test.beforeAll(async () => {
   const dir = path.join(sandbox.repo, PREVIEW_DIR);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, MERMAID_FIXTURE), MERMAID_FIXTURE_TEXT);
+  fs.writeFileSync(path.join(dir, TALL_MERMAID_FIXTURE), TALL_MERMAID_FIXTURE_TEXT);
   git(sandbox, 'add', PREVIEW_DIR);
   git(sandbox, 'commit', '-qm', 'Add Mermaid preview fixture');
 
@@ -370,6 +382,60 @@ test('Markdown preview renders Mermaid diagrams with zoom/pan, no overflow, clea
     await captureShot(doc, 'md-preview-dark.png');
 
     // Close preview tab so subsequent tests start cleanly.
+    await doc.focus();
+    await win.keyboard.press('ControlOrMeta+W');
+
+    expect(telemetry.consoleErrors).toEqual([]);
+    expect(telemetry.cspConsole).toEqual([]);
+    expect(telemetry.pageErrors).toEqual([]);
+    expect(await telemetry.readCspEvents()).toEqual([]);
+  } finally {
+    telemetry.detach();
+  }
+});
+
+test('Tall Mermaid diagram stays visible inside the stage when zoomed out to 25%', async () => {
+  const win = await workspace();
+  const telemetry = await attachTelemetry(win);
+  try {
+    await setTheme(win, 'light');
+
+    const viewer = await openPreview(win, TALL_MERMAID_FIXTURE, { view: 'preview' });
+    const doc = viewer.getByRole('document', { name: 'Markdown preview' });
+    await expect(doc).toBeVisible({ timeout: 30_000 });
+
+    const diagram = doc.locator('.mermaid-diagram');
+    await expect(diagram).toHaveCount(1, { timeout: 30_000 });
+    const stage = diagram.getByRole('group', { name: 'Mermaid diagram' });
+    const canvas = diagram.locator('.mermaid-canvas');
+    const svg = canvas.locator('> svg').first();
+    await expect(svg).toBeVisible({ timeout: 30_000 });
+
+    const toolbar = diagram.getByRole('toolbar', { name: 'Diagram zoom controls' });
+    const status = toolbar.getByRole('status', { name: 'Zoom' });
+    const zoomOut = toolbar.getByRole('button', { name: 'Zoom out' });
+
+    // Zoom out to 25% (100% -> 75% -> 50% -> 25%).
+    for (const expected of ['75%', '50%', '25%']) {
+      await zoomOut.click();
+      await expect(status).toHaveText(expected);
+    }
+    await expect.poll(async () => (await readTransform(canvas)).scale).toBeCloseTo(0.25, 2);
+
+    const stageBox = await stage.boundingBox();
+    const svgBox = await svg.boundingBox();
+    expect(stageBox).not.toBeNull();
+    expect(svgBox).not.toBeNull();
+    const overlapX = Math.min(svgBox!.x + svgBox!.width, stageBox!.x + stageBox!.width) - Math.max(svgBox!.x, stageBox!.x);
+    const overlapY = Math.min(svgBox!.y + svgBox!.height, stageBox!.y + stageBox!.height) - Math.max(svgBox!.y, stageBox!.y);
+    expect(overlapX).toBeGreaterThan(20);
+    expect(overlapY).toBeGreaterThan(20);
+
+    // Clicking the stage focuses it so keyboard zoom shortcuts work immediately.
+    await stage.click();
+    await win.keyboard.press('0');
+    await expect(status).toHaveText('100%');
+
     await doc.focus();
     await win.keyboard.press('ControlOrMeta+W');
 
