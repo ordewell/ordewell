@@ -42,6 +42,16 @@ describe('stopping below the first level', () => {
     parent.destroy();
   });
 
+  it('keeps a stop whose path names a planner\'s own child from a task further down with that number', async () => {
+    const { parent, statuses } = await deepRun();
+    const above = (await parent.children.list()).find((entry) => entry.depth === 1)!;
+
+    // What a subplanner at root/1 would once have stopped with the root's name for its own #1: the child's #1 in its place.
+    expect(await parent.children.stopTask('1:#1', above.node, 'above')).toMatchObject({ ok: false });
+    expect(await statuses()).toEqual({ a: 'in_progress', b: 'in_progress' });
+    parent.destroy();
+  });
+
   it('refuses a planner the level does not let stop, and stops nothing', async () => {
     const { parent, statuses } = await deepRun();
 

@@ -88,6 +88,8 @@ export interface ExecutionRecord {
   level?: SupervisorLevel;
   /** A person pressed it on a child plan's task, under that plan's subplanner (ADR-0055 D20). */
   person?: true;
+  /** A planner over this plan stopped it (ADR-0055 D20). */
+  above?: true;
   /** The machine the user acted on (ADR-0084 M9). */
   from?: MachineLabel;
   /** `ref` is how the plan numbers it: "#4", or "#4.1" for a subtask. */

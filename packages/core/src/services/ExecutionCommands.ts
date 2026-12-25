@@ -209,7 +209,7 @@ export type ApprovalReads = Pick<ApprovalRecord, 'planApproved' | 'isApproved' |
  */
 export interface ExecutionHost {
   /** Stop a task of a plan below this one, `1/2:#3` as a view or a report shows it (ADR-0055 D20); absent where nothing is below. */
-  stopBelow?(written: string, by: 'person' | 'above'): Promise<BelowStop>;
+  stopBelow?(written: string, by: 'person' | 'above'): Promise<BelowStop | null>;
   /** The plan's task tree; null when there is no plan. */
   tasks(): readonly Task[] | null;
   /** Full autonomy: starts follow plan approval without a question. */
@@ -521,7 +521,8 @@ export class ExecutionCommands {
       ? { command: 'retry_task', task: asked.task, from: 'session', message: asked.text }
       : asked;
     const consent = this.consent(actor, command.command);
-    if (command.command === 'stop_task' && !located && parsePlanPath(command.task)) return this.stopBelow(command, actor, consent);
+    const below = command.command === 'stop_task' && !located && parsePlanPath(command.task) ? await this.stopBelow(command, actor, consent) : null;
+    if (below) return below;
     if ('task' in command && !located) {
       if (actor.kind === 'user') return this.refuse(command, actor, undefined, `There is no task "${command.task}" in this plan.`);
       return this.refuse(command, actor, undefined, `No task matches "${command.task}" in the current plan. Name it by id, "#order" (a subtask "#order.sub"), exact title, or the handle an edit_plan call of this reply gave it.`);
@@ -551,11 +552,13 @@ export class ExecutionCommands {
    * A stop of a task further down (ADR-0055 D20), under this plan's own grant
    * and level, which hold everything below it: the plan that holds the task
    * carries it out and is told. Only a stop reaches past a plan's own tasks:
-   * what else a task down there needs is its subplanner's to give.
+   * what else a task down there needs is its subplanner's to give. Null where
+   * nothing is below, and the reference then names no task as it always did.
    */
-  private async stopBelow(command: Extract<ExecutionCommand, { command: 'stop_task' }>, actor: ExecutionActor, consent: Consent): Promise<CommandOutcome> {
+  private async stopBelow(command: Extract<ExecutionCommand, { command: 'stop_task' }>, actor: ExecutionActor, consent: Consent): Promise<CommandOutcome | null> {
     if (consent.kind === 'refuse') return this.refuse(command, actor, undefined, consent.reason);
-    const outcome = await this.host.stopBelow?.(command.task, actor.kind === 'user' ? 'person' : 'above') ?? { ok: false as const, message: `No task matches "${command.task}": no plan is below this one.` };
+    const outcome = await this.host.stopBelow?.(command.task, actor.kind === 'user' ? 'person' : 'above') ?? null;
+    if (!outcome) return null;
     if (!outcome.ok) return this.refuse(command, actor, undefined, outcome.message);
     // Named by its path, since a task of this plan may have the same id.
     this.keep(command, actor, { task: { ...outcome.task, id: outcome.ref }, ref: outcome.ref, paused: false, landsKept: false }, 'done');
@@ -2007,6 +2010,7 @@ export class ExecutionCommands {
       actor: actor.kind,
       ...(actor.kind === 'supervisor' ? { level: actor.level } : {}),
       ...(actor.kind === 'subplanner' && actor.person ? { person: true } : {}),
+      ...(actor.kind === 'subplanner' && actor.above ? { above: true } : {}),
       ...(actor.kind === 'user' && actor.from ? { from: actor.from } : {}),
       ...(located ? { task: { id: located.task.id, ref: located.ref, title: located.task.title } } : {}),
       outcome,
@@ -2334,7 +2338,7 @@ function describeExecution(record: ExecutionRecord, command: ExecutionCommand, f
 }
 
 function executionLine(record: ExecutionRecord, command: ExecutionCommand, fromSession: FromSession): string {
-  const who = record.person ? 'A person' : WHO[record.actor];
+  const who = record.person ? 'A person' : record.above ? 'A plan above' : WHO[record.actor];
   // A refusal for a task the plan does not have names it as the caller did.
   const label = record.task ? `task ${record.task.ref} "${record.task.title}"` : 'task' in command ? `"${command.task}"` : '';
   const continued = command.command === 'retry_task' && command.from === 'session' ? fromSession : null;
