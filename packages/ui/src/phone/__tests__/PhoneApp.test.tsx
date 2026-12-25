@@ -236,6 +236,8 @@ describe('the session screen on a phone', () => {
     expect(note().value).toBe('');
     fireEvent.click(screen.getByRole('button', { name: 'Reply: #1 Name the store' }));
     expect(note().value).toBe('Call it Shelf');
+    // New words go on from the old ones.
+    expect(note().selectionStart).toBe('Call it Shelf'.length);
     const kept = keep.mock.lastCall![0] as string;
     cleanup();
     open.host.release();
