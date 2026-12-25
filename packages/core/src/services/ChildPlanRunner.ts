@@ -514,7 +514,7 @@ export class ChildPlanSession extends AbstractRunnerSession {
     if (state.unfinished.length > 0) return `Not done yet: ${state.unfinished.join('; ')}.`;
     // The last moment it can still act on it: past its report nothing would.
     const unread = node.unread();
-    if (unread) return `Not done yet: this came from above since your turn began, and your report must hold with it. If your work already does, call task_complete again.\n\n${unread}`;
+    if (unread) return `Not done yet: this came from above and your context does not hold it, as it is new or a compaction took it out, and your report must hold with it. If your work already does, call task_complete again.\n\n${unread}`;
     if (state.completed === 0) return 'Not done: no task of the child plan completed, so it did no work. If there was nothing to do, call task_complete with status "blocked" and say so, for the plan above to decide.';
     if (this.setup.task.readOnly) return null;
     const changed = await this.setup.host.changedPaths(this.taskId);

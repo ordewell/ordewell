@@ -384,7 +384,7 @@ export function plannerToolHandler(host: PlannerToolsHost): PlannerToolHandler {
         ...(outcome.handles ? { handles: outcome.handles } : {}),
         ...(outcome.coerced?.length ? { coerced: outcome.coerced } : {}),
         ...(outcome.warnings?.length ? { warnings: outcome.warnings } : {}),
-        next: host.unread?.() ? `The edit is applied: the plan holds it now.${outcome.tasks.length > 0 ? ' What it added starts as your turn ends.' : ''} A further edit_plan call is a batch of its own.` : 'The edit is applied: the plan holds it now, and the user is shown what changed. A further edit_plan call is a batch of its own, against the plan as it is now. Tell the user briefly; do not repeat it as JSON.',
+        next: host.unread?.() ? `The edit is applied: the plan holds it now.${outcome.tasks.length > 0 ? ' What it added starts as your turn ends, if your budget still pays for tasks.' : ''} A further edit_plan call is a batch of its own.` : 'The edit is applied: the plan holds it now, and the user is shown what changed. A further edit_plan call is a batch of its own, against the plan as it is now. Tell the user briefly; do not repeat it as JSON.',
       });
     },
 

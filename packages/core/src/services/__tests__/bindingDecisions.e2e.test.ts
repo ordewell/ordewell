@@ -11,7 +11,7 @@ import { LeaseHost } from '../sessionLease';
 import { RUN_SETTINGS_DEFAULTS } from '../SettingsService';
 import type { IAiService } from '../AiService';
 import { createTask } from '../../models/Task';
-import { fakeConfig, patient, removeDir } from '../../testing';
+import { fakeConfig, FakeRunnerSession, patient, removeDir } from '../../testing';
 import { saveSession } from '../../utils/sessionStore';
 import { openTaskLog } from '../../utils/taskLogStore';
 import { closeSessions, fakeFs, makeSession, NOT_YET, scriptedPlanner, type PlannerTurn as Turn } from './sessionTestKit';
@@ -240,6 +240,29 @@ describe('what a subplanner plans in a turn a run update opened (ADR-0056 M7)', 
     expect(held.runner.spawned).toHaveLength(3);
     expect(d.asked).toHaveLength(3);
     expect(replies[0]).toContain('starts as your turn ends');
+    parent.destroy();
+  }, patient(120_000));
+
+  it('starts without what had failed, also in a turn no run update opened', async () => {
+    // The wake-up for the failure does nothing, so the next turn is the reminder's.
+    const d = scriptedPlanner([SUBMIT([childTask('a', 1)]), async () => undefined, EDIT([added])]);
+    const held = heldTasks(new Proxy({}, { get: () => ['b.txt'] }), []);
+    const failing: typeof held.runner = {
+      ...held.runner,
+      spawn: vi.fn(async (opts) => {
+        if (opts.taskId !== 'a') return held.runner.spawn(opts);
+        held.runner.spawned.push('a');
+        const session = new FakeRunnerSession(`s-a-${held.runner.spawned.length}`, 'a');
+        setTimeout(() => session.reportComplete({ status: 'failed', summary: 'No.', reason: 'No.' }), 5);
+        return session;
+      }),
+    };
+    const { parent } = threeLevels([], { d }, failing);
+    await parent.execute({ command: 'run_plan' }, { kind: 'user' });
+    await vi.waitFor(() => expect(d.asked.length).toBeGreaterThan(3), { timeout: 60_000 });
+    expect(d.asked[2]).toContain('no `task_complete` call');
+    expect(held.runner.spawned).toHaveLength(2);
+    expect(held.runner.spawned.filter((id) => id === 'a')).toHaveLength(1);
     parent.destroy();
   }, patient(120_000));
 

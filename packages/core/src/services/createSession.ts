@@ -1224,10 +1224,11 @@ export class Session {
           this.resendingUnattended = false;
         }
         const { landed, effects } = turn;
-        // A report turn for a task the user's turn started acts as their turns do, autorun included (ADR-0037, R3). Below the root a wake-up starts what it planned too: nobody else would.
-        if (!unattended && (prompt.source !== 'supervisor' || prompt.authority === 'user')) this.autorunSubmitted(effects);
-        // It left what failed as it stands, or retried it: a start of the rest is no word on that.
-        else if (this.position.answersToParent && !this.position.reported) this.autorunSubmitted(effects, new Set(this.failedTasks().keys()));
+        // Below the root every turn starts what it planned, a wake-up's too: nobody else would. It left what failed as it stands, or retried it: a start of the rest is no word on that, whatever opened the turn.
+        if (this.position.answersToParent) {
+          if (!this.position.reported) this.autorunSubmitted(effects, new Set(this.failedTasks().keys()));
+        // A report turn for a task the user's turn started acts as their turns do, autorun included (ADR-0037, R3).
+        } else if (!unattended && (prompt.source !== 'supervisor' || prompt.authority === 'user')) this.autorunSubmitted(effects);
         return landed;
       },
       notice: (message) => this.notice('error', message),

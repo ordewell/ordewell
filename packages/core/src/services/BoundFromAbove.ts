@@ -116,9 +116,9 @@ export class BoundFromAbove {
 
   /**
    * What a compaction in the middle of the open turn took out of its context
-   * (ADR-0002), as it stands now, for the note that says the rest again. An
-   * answer that turn read since the compaction is not said twice. Reading it
-   * changes nothing: `sent` is for a note that reached the planner, and `told`
+   * (ADR-0002), as it stands now, for the note that says the rest again. Where
+   * an agent compacted its own, an answer that turn read since is not said
+   * twice. Reading it changes nothing: `sent` is for a note that reached the planner, and `told`
    * for its turn once that lands.
    */
   restate(lost: LostContext): AboveNews & { sent(): void } {
