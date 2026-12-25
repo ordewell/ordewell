@@ -518,7 +518,7 @@ export interface AttemptsDeps {
   /** Where the run's first look at the checkout's configuration is kept on disk, so it outlives a restart; absent, in memory only. */
   configBaselineFile?: () => string | undefined;
   /** Why a script that would land its work may not run unsealed now; absent at a root, whose scripts ADR-0035 answers for. */
-  unsealedRefusal?: (task: Readonly<Task>) => string | null;
+  startUnsealed?: (task: Readonly<Task>) => string | null;
   host: AttemptsHost;
 }
 
@@ -1694,7 +1694,7 @@ export class Attempts implements AttemptReads {
     const body = scriptBodyOf(task);
     if (!body) throw new Error(`Task "${task.title}" has no script to run: give it "commands" or a "script".`);
     // The rules it landed under may be gone: read at the last point before it runs, whoever started it (ADR-0056 M9).
-    const refused = landsNothing(attempt.kind) ? null : this.deps.unsealedRefusal?.(task);
+    const refused = landsNothing(attempt.kind) ? null : this.deps.startUnsealed?.(task);
     if (refused) throw new UnsealedScriptError(refused);
     const placement = attempt.opened?.placement;
     // A container holds it in a seal's place, and the workspace's variables stay on this host (ADR-0059 L5).

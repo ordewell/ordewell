@@ -356,8 +356,8 @@ export interface TaskOrchestratorOptions {
   /** Whether this node's mandate lets an automatic merge run; true unless set. */
   mayMergeUnasked?: () => boolean;
   taskShell?: (site: TaskShellSite) => TaskShell | undefined;
-  /** See {@link TaskOrchestratorDeps.unsealedRefusal}. */
-  unsealedRefusal?: (task: Readonly<Task>) => string | null;
+  /** See {@link TaskOrchestratorDeps.startUnsealed}. */
+  startUnsealed?: (task: Readonly<Task>) => string | null;
   taskWebFetcher?: (task: string) => IWebFetcher | undefined;
   keepPatch?: (taskId: string, attempt: number, patch: Buffer) => string;
   recordHandoff?: (sessionId: string | undefined, taskId: string, handoff: StoredHandoff) => void;
@@ -700,7 +700,7 @@ export class TaskOrchestrator {
           const id = options.sessionId?.();
           return id ? { baseDir: options.stateRoot ?? workspaceRoot(), sessionId: id } : undefined;
         },
-        ...(options.unsealedRefusal ? { unsealedRefusal: options.unsealedRefusal } : {}),
+        ...(options.startUnsealed ? { startUnsealed: options.startUnsealed } : {}),
         ...(options.taskWebFetcher ? { taskWebFetcher: options.taskWebFetcher } : {}),
         ...(options.keepPatch ? { keepPatch: options.keepPatch } : {}),
         ...(options.subtree ? { subtree: options.subtree } : {}),

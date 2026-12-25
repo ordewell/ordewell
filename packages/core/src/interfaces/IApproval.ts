@@ -100,6 +100,8 @@ export function isRunnerApproval(request: ApprovalRequest): boolean {
 export type StandingDecision =
   | { decision: 'allow' | 'deny'; source: 'pre-approved' | 'remembered' | 'mode' }
   | { decision: 'deny'; source: 'excluded' }
+  /** Below the root, what the plan above would ask about: nobody is there to ask (ADR-0056 M8). */
+  | { decision: 'deny'; source: 'no-channel' }
   | { decision: 'ask'; source: 'no-channel' };
 
 export interface IApproval {

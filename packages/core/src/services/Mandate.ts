@@ -59,6 +59,14 @@ export interface Mandate {
   effectRules: readonly EffectRules[];
   /** The level of `effectRules` this node's own request added: all of it a node keeps, the levels above being read as they stand (M1). */
   ownEffectRules: readonly EffectRules[];
+  /**
+   * Its scripts run as the root planner's do (M9): true only while the root is
+   * Full with autorun, where nobody is asked, and no level's written `grants`
+   * left `effect` out. The user's own exclusions still seal one.
+   */
+  unattended: boolean;
+  /** What this node's own request left of `autonomy` and `unattended`, both read against the levels above as they stand (M1). */
+  own: { autonomy: Mandate['autonomy']; unattended: boolean };
 }
 
 /** What the root's mandate is read from, each where it lives today (M1). */
@@ -81,6 +89,8 @@ export interface RootSettings {
 export interface MandateRequest {
   /** The level of the node narrowing, the root being 0: the one a refusal names. */
   level: number;
+  /** Its task lands nothing, so it reaches out only where its `grants` name `effect` (M9). */
+  readOnly?: boolean;
   grants?: readonly Grant[];
   autonomy?: Mandate['autonomy'];
   /** A delegated task must carry one (M5). */
@@ -134,6 +144,9 @@ export function rootMandate(settings: RootSettings): Mandate {
   const effect = (settings.effects?.rules.length ?? 0) > 0;
   const delegation = settings.delegationTokens > 0;
   const effectRules = settings.effects ? [settings.effects] : [];
+  const autonomy = settings.autonomous ? 'full' as const : 'guarded' as const;
+  // Without the rules read, nobody could say what the user excluded.
+  const unattended = delegation && settings.autorun && settings.autonomous && settings.effects !== undefined;
   return {
     grants: new Set<Grant>([
       ...LEVEL_GRANTS[settings.level],
@@ -142,7 +155,7 @@ export function rootMandate(settings: RootSettings): Mandate {
       ...(delegation ? ['delegate' as const] : []),
     ]),
     grantable: new Set<Grant>(delegation ? [...DELEGATED_GRANTS, ...(effect ? ['effect' as const] : [])] : []),
-    autonomy: settings.autonomous ? 'full' : 'guarded',
+    autonomy,
     limits: {
       tokens: settings.delegationTokens,
       wallClockMs: null,
@@ -155,20 +168,28 @@ export function rootMandate(settings: RootSettings): Mandate {
     exclusions: { protectedPaths: [] },
     effectRules,
     ownEffectRules: effectRules,
+    unattended,
+    own: { autonomy, unattended },
   };
 }
 
 /**
  * What holds at a node now (M1): its saved mandate within every ancestor's
- * `grantable` as it stands, under every ancestor's effect rules as they stand,
- * so a change at the root reaches the subtree at the next check. This reading
- * intersects and refuses nothing: the floor binds {@link narrow}, which writes
- * a new child, not this.
+ * `grantable` as it stands, under every ancestor's effect rules, autonomy and
+ * `unattended` as they stand, so a change at the root reaches the subtree at
+ * the next check. This reading intersects and refuses nothing: the floor binds
+ * {@link narrow}, which writes a new child, not this.
  */
 export function heldMandate(saved: Mandate, ancestors: readonly Mandate[]): Mandate {
   const within = (grants: ReadonlySet<Grant>) => new Set([...grants].filter((grant) => ancestors.every((ancestor) => ancestor.grantable.has(grant))));
   const effectRules = [...ancestors.flatMap((ancestor) => ancestor.effectRules), ...saved.ownEffectRules];
-  return { ...saved, grants: within(saved.grants), grantable: within(saved.grantable), effectRules };
+  const full = saved.own.autonomy === 'full' && ancestors.every(({ autonomy }) => autonomy === 'full');
+  return {
+    ...saved,
+    grants: within(saved.grants), grantable: within(saved.grantable), effectRules,
+    autonomy: full ? 'full' : 'guarded',
+    unattended: full && saved.own.unattended && ancestors.length > 0 && ancestors.every(({ unattended }) => unattended),
+  };
 }
 
 type Ruled<T> = { value: T } | { refused: Omit<MandateRefusal, 'level'> };
@@ -247,6 +268,16 @@ function handedOn(parent: Mandate, request: MandateRequest): Ruled<ReadonlySet<G
   return { value: new Set([...asked].filter((grant) => (grant === 'delegate' ? delegates : parent.grantable.has(grant)))) };
 }
 
+/**
+ * What a request leaves of the levels above it, whatever they hold now: Full
+ * unless it asked for Guarded, and scripts as the root's unless the parent
+ * wrote a list without `effect`, or a task that lands nothing did not name it.
+ */
+const ownTerms = ({ autonomy, grants, readOnly }: MandateRequest): Mandate['own'] => ({
+  autonomy: autonomy ?? 'full',
+  unattended: autonomy !== 'guarded' && (grants ? grants.includes('effect') : !readOnly),
+});
+
 /** Each field's rule. Mapped over the keys, so a new field or limit fails to compile until it has one. */
 const MANDATE_RULES: Rules<Mandate, Mandate> = {
   grants: handedOn,
@@ -256,6 +287,8 @@ const MANDATE_RULES: Rules<Mandate, Mandate> = {
   exclusions: ({ exclusions }, { protectedPaths }) => ({ value: { protectedPaths: [...new Set([...exclusions.protectedPaths, ...(protectedPaths ?? [])])] } }),
   effectRules: ({ effectRules }, { effectRules: asked }) => ({ value: asked ? [...effectRules, asked] : effectRules }),
   ownEffectRules: (_parent, { effectRules: asked }) => ({ value: asked ? [asked] : [] }),
+  unattended: ({ unattended }, request) => ({ value: unattended && ownTerms(request).unattended }),
+  own: (_parent, request) => ({ value: ownTerms(request) }),
 };
 
 function applyRules<Of extends object, From>(rules: Rules<Of, From>, parent: From, request: MandateRequest): Ruled<Of> {
@@ -282,9 +315,10 @@ export function narrow(parent: Mandate, request: MandateRequest): Narrowed {
 }
 
 /** What a delegated task asks of the mandate it is given (M4), written the one way plan time and the carve both read. */
-export function delegatedRequest(task: Pick<Task, 'grants' | 'budget' | 'protectedPaths'>, level: number): MandateRequest {
+export function delegatedRequest(task: Pick<Task, 'grants' | 'budget' | 'protectedPaths' | 'readOnly'>, level: number): MandateRequest {
   return {
     level,
+    ...(task.readOnly ? { readOnly: true } : {}),
     ...(task.grants ? { grants: task.grants } : {}),
     ...(task.budget?.tokens !== undefined ? { tokens: task.budget.tokens } : {}),
     ...(task.budget?.wallClockMs !== undefined ? { wallClockMs: task.budget.wallClockMs } : {}),
@@ -384,7 +418,7 @@ function delegationRefusal(mandate: Mandate, offered: boolean, level: number): s
 }
 
 /** Why a child's script may not run as it stands (M9). */
-export const SCRIPT_PAST_THE_RULES = 'its body is not covered at every level of the effect rules, and it would run unsealed';
+export const SCRIPT_PAST_THE_RULES = 'its body is not covered at every level of the effect rules, or an exclusion of the user\'s holds for it, and it would run unsealed';
 
 /** A planner tool no grant reaches is a read, offered to every node. */
 const TOOL_GRANTS: readonly (readonly [string, Grant])[] = [

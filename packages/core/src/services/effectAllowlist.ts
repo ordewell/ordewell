@@ -1,7 +1,7 @@
 import * as os from 'os';
 import * as path from 'path';
 import type { ScriptBody } from '../models/ScriptTask';
-import { MUTATING_VERB, commandExcluded, parseAllowlist, ruleWord, scopeExcluded, type PlannerAllowlist, type RuleWord } from './plannerAllowlist';
+import { MUTATING_VERB, commandExcluded, commandExcludedBy, parseAllowlist, ruleWord, scopeExcluded, type PlannerAllowlist, type RuleWord } from './plannerAllowlist';
 
 /**
  * The effect allowlist (ADR-0035): the user's standing approval for named
@@ -40,6 +40,8 @@ interface EffectRule {
 export interface EffectRules {
   rules: EffectRule[];
   exclusions: PlannerAllowlist;
+  /** The exclusions the user wrote, without the built-in ones, which only keep a read from writing. */
+  written: PlannerAllowlist;
   platform: NodeJS.Platform;
   /** The entries that are no rule, each with the warning that says why it is ignored. */
   ignored: { rule: string; warning: string }[];
@@ -112,15 +114,17 @@ function effectWord(pattern: string, platform: NodeJS.Platform): RuleWord {
 /**
  * `entries` are the effect allowlist's; `plannerEntries` the planner allowlist
  * in force, whose `!` entries hold here too; `platform` the one the commands
- * run on, which decides how a flag is spelled and how a path resolves.
+ * run on, which decides how a flag is spelled and how a path resolves;
+ * `userEntries` those of `plannerEntries` the user wrote, all of them unless said.
  */
 export function parseEffectAllowlist(
   entries: readonly string[],
   plannerEntries: readonly string[] = [],
   platform: NodeJS.Platform = process.platform,
+  userEntries: readonly string[] = plannerEntries,
 ): EffectRules {
-  const exclusionEntries = [...plannerEntries, ...entries].filter((e) => e.trim().startsWith('!'));
-  const list: EffectRules = { rules: [], exclusions: parseAllowlist(exclusionEntries), platform, ignored: [] };
+  const exclusionsOf = (list: readonly string[]) => parseAllowlist([...list, ...entries].filter((e) => e.trim().startsWith('!')));
+  const list: EffectRules = { rules: [], exclusions: exclusionsOf(plannerEntries), written: exclusionsOf(userEntries), platform, ignored: [] };
   for (const raw of entries) {
     const text = raw.trim();
     if (!text || text.startsWith('!')) continue;
@@ -154,8 +158,39 @@ function targetSpellings(arg: string, platform: NodeJS.Platform): string[] {
   });
 }
 
-function scopeExclusionHolds(list: EffectRules, args: readonly string[]): boolean {
-  return args.some((arg) => targetSpellings(arg, list.platform).some((target) => scopeExcluded(list.exclusions, target)));
+function scopeExclusionHolds({ exclusions, platform }: Pick<EffectRules, 'exclusions' | 'platform'>, args: readonly string[]): boolean {
+  return args.some((arg) => targetSpellings(arg, platform).some((target) => scopeExcluded(exclusions, target)));
+}
+
+/** Programs that read their work as shell text, which no exclusion can be matched against. */
+const SHELL = /^(sh|bash|dash|ash|zsh|ksh|fish|csh|tcsh|cmd|powershell|pwsh)$/i;
+
+const bareName = (program: string): string => program.replace(/\.(exe|com|cmd|bat)$/i, '');
+
+/** Whether the user wrote an exclusion a script can be held to: one of a tool's name is about no script. */
+export function userExclusions({ written }: EffectRules): boolean {
+  return written.commandExclusions.length > 0 || written.scopeExclusions.length > 0;
+}
+
+/**
+ * Whether an exclusion the user wrote holds for a body that would otherwise
+ * run with nobody asked (ADR-0056 M9). Read wide, since over-excluding costs
+ * a sealed run and no more: at every word, and inside an argument that is
+ * itself a command line. With any exclusion written, shell text, a shell and a
+ * program named by its path are held to it too, as nothing says what they run.
+ * What a named program goes on to run by itself is not seen, as nowhere an
+ * exclusion is read (ADR-0026).
+ */
+export function userExcludes(list: EffectRules, body: ScriptBody): boolean {
+  if (!userExclusions(list)) return false;
+  if (!('commands' in body)) return true;
+  const { written, platform } = list;
+  return body.commands.some(([program = '', ...args]) => {
+    const name = bareName(program);
+    if (!name || isPath(name) || SHELL.test(name)) return true;
+    const inner = args.filter((arg) => /\s/.test(arg)).map((arg) => arg.split(/[\s;&|()<>`'"$]+/).filter(Boolean));
+    return [[name, ...args], ...inner].some((words) => commandExcludedBy(written, words.map(bareName)) !== undefined || scopeExclusionHolds({ exclusions: written, platform }, words));
+  });
 }
 
 function covers(rule: EffectRule, argv: readonly string[]): boolean {

@@ -30,6 +30,7 @@ import { actsForUser, asksToApprove, startsUnattended } from './autonomy';
 import { snapshotWrittenWords, undeclaredWritesWords } from './plannerModes';
 import { integrationGoneNotice } from './mergeResultNotice';
 import { checkpointNotWaiting } from './checkpointAnswer';
+import { runsSealed } from './PlanChangeCheck';
 import { COMMAND_GRANTS, SCRIPT_PAST_THE_RULES, allowsCommand, missingGrant, rootAuthority, type Grant, type Mandate, type NodeAuthority } from './Mandate';
 
 /** One call at the command seam, as every route words it (ADR-0029). Task references are resolved here. */
@@ -823,7 +824,11 @@ export class ExecutionCommands {
       }
       case 'subplanner': {
         const held = this.grantConsent(actor, 'run_script');
-        return held.kind === 'allow' ? { kind: 'allow', how: covered() ?? { by: 'mandate' } } : held;
+        if (held.kind !== 'allow') return held;
+        const mandate = this.mandateOf(actor);
+        // As the root's would under the same settings, unless what it holds seals this body (ADR-0056 M9).
+        const asRoot = mandate.unattended && body !== null && !runsSealed(mandate, body);
+        return { kind: 'allow', how: covered() ?? { by: asRoot ? 'autorun' : 'mandate' } };
       }
       case 'planner-turn': {
         const how: ScriptConsent | undefined = covered() ?? (this.startsUnattended(actor) ? { by: 'autorun' } : undefined);
@@ -1992,6 +1997,7 @@ export class ExecutionCommands {
       command: command.command,
       actor: actor.kind,
       ...(actor.kind === 'supervisor' ? { level: actor.level } : {}),
+      ...(actor.kind === 'subplanner' ? { depth: actor.depth } : {}),
       ...(actor.kind === 'subplanner' && actor.person ? { person: true } : {}),
       ...(actor.kind === 'user' && actor.from ? { from: actor.from } : {}),
       ...(located ? { task: { id: located.task.id, ref: located.ref, title: located.task.title } } : {}),
@@ -2393,17 +2399,17 @@ function doneWords(record: ExecutionRecord, command: ExecutionCommand, label: st
     case 'resume_run': return { action: 'resumed the run', tail: '.' };
     case 'answer_checkpoint': return command.answer === 'reject' ? { action: `rejected the checkpoint of ${label}`, tail: quoted } : { action: `approved the checkpoint of ${label}${command.raiseTokens === undefined ? '' : `, raising its budget by ${command.raiseTokens} tokens`}`, tail: '.' };
     case 'run_script': return record.result === 'gated'
-      ? { action: `added script ${label}, to run once its merge gate opens`, tail: `${consentWords(record.consent)}.` }
-      : { action: `ran script ${label}`, tail: `${consentWords(record.consent)}${SCRIPT_RESULT[record.result ?? 'running']}` };
+      ? { action: `added script ${label}, to run once its merge gate opens`, tail: `${consentWords(record)}.` }
+      : { action: `ran script ${label}`, tail: `${consentWords(record)}${SCRIPT_RESULT[record.result ?? 'running']}` };
   }
 }
 
 /** How a script was consented to, as the timeline says it (ADR-0035). */
-function consentWords(consent: ScriptConsent | undefined): string {
+function consentWords({ consent, depth }: ExecutionRecord): string {
   switch (consent?.by) {
     case 'card': return ', which you approved on the card';
     case 'allowlist': return `, which your effect allowlist rule "${consent.rule}" covers`;
-    case 'autorun': return ', under autorun in Full';
+    case 'autorun': return depth === undefined ? ', under autorun in Full' : `, ${depth} below the main plan, under your autorun in Full`;
     case 'act': return ', at Act';
     case 'mandate': return ', under its mandate';
     case undefined: return '';

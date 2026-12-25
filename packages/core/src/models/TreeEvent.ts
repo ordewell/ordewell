@@ -1,4 +1,5 @@
 import type { BoardEntry } from './Board';
+import type { ScriptBody } from './ScriptTask';
 
 /**
  * The floor of a live session's allowance for what it has in flight (ADR-0056
@@ -63,6 +64,8 @@ export type TreeFact = OfNode & (
   | { kind: 'reserve_kept'; tokens: number }
   /** The user set the root's limit, the tree's budget, to `limit`. */
   | { kind: 'limit_set'; limit: number }
+  /** A script of `node`'s plan started unsealed, so it may act outside the repository: what ran, and which plan at which depth asked, kept past the plan itself (ADR-0056 M9). */
+  | { kind: 'effect_started'; taskId: string; title: string; depth: number; body: ScriptBody }
   /** An entry on `node`'s board, whole: a board is a fold of these (ADR-0057 R8). */
   | { kind: 'board_posted'; entry: BoardEntry }
 );

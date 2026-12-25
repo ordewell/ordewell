@@ -510,7 +510,7 @@ describe('what a node may do and whom it answers to', () => {
     expect([position.autonomous(true), position.autonomous(false)]).toEqual([true, false]);
     expect(position.heldLimits()).toBeUndefined();
     expect(position.inheritedProtectedPaths()).toEqual([]);
-    expect(position.unsealedRefusal(push())).toBeNull();
+    expect(position.startUnsealed(push())).toBeNull();
     expect(position.mayMergeUnasked()).toBe(true);
     expect(position.mayAskAPerson).toBe(true);
     expect(position.plannerActor()).toBeUndefined();
@@ -552,7 +552,7 @@ describe('what a node may do and whom it answers to', () => {
   it('refuses a child\'s script that would run unsealed, naming its level', () => {
     const stateRoot = stateDir();
     const position = new ChildPosition({ placement: placementUnder(stateRoot), workspace: worktreeOf(stateRoot), authority: authorityAt(2, heldBelow()) });
-    expect(position.unsealedRefusal(push())).toBe(`Level 2 refused Task "Push": ${SCRIPT_PAST_THE_RULES}.`);
+    expect(position.startUnsealed(push())).toBe(`Level 2 refused Task "Push": ${SCRIPT_PAST_THE_RULES}.`);
   });
 
   it('offers a subplanner what its grants leave it, its token and a minimal setup unless one is asked', () => {

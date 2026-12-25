@@ -83,7 +83,11 @@ the child cannot reach follows it in the parent's plan.**
   while its depth allows (D19) and it holds `delegate` (ADR-0056 M2). `ops` and user
   tasks are refused in it at plan time: an ops task acts on the user's systems from
   their checkout, and a user task waits on a person, and neither exists below the
-  root.
+  root. That reason holds in every mode, Full with autorun included: a child's work is
+  on its own branch until its check passes, so an ops task of its own would act from a
+  checkout that does not hold what it acts on, and two children would share the one the
+  user works in. What a child must do outside the repository there it does by a script,
+  from its own checkout (ADR-0056 M9).
 
 ### Hosting
 

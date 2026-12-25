@@ -559,7 +559,7 @@ export function createSession(deps: SessionDeps): Session {
     startRefused: (why) => session.startRefused(why),
     autonomous: () => position.autonomous(deps.config.autonomousMode),
     inheritedProtectedPaths: () => position.inheritedProtectedPaths(),
-    unsealedRefusal: (task) => position.unsealedRefusal(task),
+    startUnsealed: (task) => position.startUnsealed(task),
     discardChild: (task) => session.discardChild(task),
     subtree: () => session.reading.subtree(),
     board: () => session.reading.board(),
@@ -1817,7 +1817,7 @@ export class Session {
   }
 
   private effectRules(): EffectRules {
-    return parseEffectAllowlist(this.config.effectAllowlist, plannerAllowlistOf(this.config));
+    return parseEffectAllowlist(this.config.effectAllowlist, plannerAllowlistOf(this.config), process.platform, this.config.approvalPreApproved);
   }
 
   /** Whether this node's tasks default to their runner's autonomous mode. */

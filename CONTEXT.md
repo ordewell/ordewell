@@ -2733,7 +2733,8 @@ one checkout.
 **Read-only script** (`readOnly` on a **Script task**, ADR-0055 D8) — a script task
 that runs sealed in a throwaway worktree cut from the integration tip, past no merge
 gate, and lands nothing: no ops task. A **Delegated task**'s check, and what a
-**Child plan**'s script task is unless it holds `effect`.
+**Child plan**'s script task is unless it holds `effect`, or the root is Full with
+autorun (ADR-0056 M9).
 
 **Script task** (`type: 'script'`, `models/ScriptTask.ts`; ADR-0035) — an ops
 task whose body is a literal script that Ordewell runs itself, with no runner,
