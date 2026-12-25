@@ -1,4 +1,5 @@
 import { EMPTY_HOLD, aheadOfDraft, holdPrompt, parseCount, unsendAll, unsendLatest, type ChildPlanEntry, type ChildPlanView, type DaemonErrorCode, type RunTask } from '@ordewell/core';
+import { sanitize, truncate } from '../ansi';
 import type { Key } from '../keys';
 import { commit } from '../editor';
 import { initialState, plannerInFlight, questionAbove, rootFrame, viewOnly, type TuiState } from '../state';
@@ -108,7 +109,8 @@ const SWITCHES = new Set<Action['type']>(['sessionStarted', 'sessionLoaded', 'se
  */
 export function belongsAbove(state: TuiState, action: Action): boolean {
   if (!state.child) return false;
-  if (action.type === 'key') return state.overlay !== null;
+  // The stop is asked on the plan being read, so its keys, the wheel's too, are that plan's.
+  if (action.type === 'key') return state.overlay !== null && !stopQuestion(state);
   if (SWITCHES.has(action.type)) return true;
   if (action.type === 'childTree' || action.type === 'childrenListed' || action.type === 'childFailed') return false;
   const { sessionId } = action as { sessionId?: unknown };
@@ -286,22 +288,51 @@ export function takeBackHeld(state: TuiState): TuiState | null {
   return { ...state, queuedPrompts: newest.rest, editor };
 }
 
+/** The widest a plan's title gets in the question, so a long one never pushes the answers off a small terminal. */
+const ASKED_TITLE_COLS = 40;
+
 /**
  * A stop below the root ends work the person is not looking at, so it is asked
  * first, and starts on the answer that keeps the run: the same Enter that sent
  * `/stop` must not also say yes.
  */
 function askStopRun(state: TuiState): Step {
+  const title = truncate(sanitize(state.child?.entry.title ?? '').replace(/\s+/g, ' ').trim(), ASKED_TITLE_COLS);
   return step({
     ...state,
     overlay: {
       kind: 'confirm',
       title: 'Stop the whole run?',
-      message: `This stops every task and every plan of the run, not only "${state.child?.entry.title ?? state.goal}". A message waiting on a pause goes with it.`,
+      message: `Every plan and task of the run stops, not only "${title}".`,
       action: { kind: 'stop-run', rootId: rootId(state) },
       choice: { options: [{ label: 'Keep it running', confirms: false }, { label: 'Stop the whole run', confirms: true }], index: 0 },
     },
   });
+}
+
+const stopQuestion = ({ overlay }: TuiState) => (overlay?.kind === 'confirm' && overlay.action.kind === 'stop-run' ? { overlay, rootId: overlay.action.rootId } : null);
+
+/**
+ * The stop's question keeps the screen until it is answered: an Enter meant to
+ * keep the run must not approve a command, or stash the user's changes, that
+ * came up in its place. What did is shown next. It goes with its session.
+ */
+export function holdStopQuestion(before: TuiState, result: Step): Step {
+  const asked = stopQuestion(before);
+  if (!asked) return result;
+  const { state } = result;
+  const { behind, ...question } = asked.overlay;
+  if (rootId(state) !== asked.rootId) return stopQuestion(state) ? { ...result, state: { ...state, overlay: null } } : result;
+  if (state.overlay === asked.overlay || stopQuestion(state)) return result;
+  if (state.overlay === null) {
+    const [next, ...pendingApprovals] = state.pendingApprovals;
+    if (behind) return { ...result, state: { ...state, overlay: behind } };
+    return next ? { ...result, state: { ...state, overlay: { kind: 'approval', request: next }, pendingApprovals } } : result;
+  }
+  if (state.overlay.kind === 'approval') {
+    return { ...result, state: { ...state, overlay: asked.overlay, pendingApprovals: [...state.pendingApprovals, state.overlay.request] } };
+  }
+  return { ...result, state: { ...state, overlay: { ...question, behind: state.overlay } } };
 }
 
 /** Whether a built-in command means anything on a plan below the root. */
@@ -348,7 +379,9 @@ export function childLost(state: TuiState): TuiState {
 /** Leaves a plan the daemon no longer serves, saying so on the plan it lands on. A draft it held was not given up: `leaveChild` carries only an ended plan's. */
 export function childGone(state: TuiState, message: string, text?: string): Step {
   const left = leaveChild(state);
-  return { ...left, state: refused(viewOnly(state) ? left.state : givenBack(left.state, ownWords(state)), message, text) };
+  const landed = viewOnly(state) ? left.state : givenBack(left.state, ownWords(state));
+  // Not back on the plan's keys: the person did not choose to be here, and `S` stops the run at once at the root.
+  return { ...left, state: refused({ ...landed, focus: 'chat' }, message, text) };
 }
 
 /** What the person typed on this plan and has not sent: what it holds, in the order typed, then the draft. */

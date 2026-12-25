@@ -379,6 +379,8 @@ export type Overlay =
       note?: string;
       /** Named answers in place of the bare enter/esc; absent, enter runs `action` and esc cancels. */
       choice?: ConfirmChoice;
+      /** What came up while a `stop-run` was being answered, shown once it is: see `holdStopQuestion`. */
+      behind?: Overlay;
     };
 
 export interface ConfirmOption {

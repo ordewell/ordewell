@@ -55,7 +55,7 @@ export const PLAN_KEYS = {
     hint: (task) => (task && taskRowView(task).waitsForApproval ? 'f approve' : 'f start'),
   },
   runPlan: { keys: 'E', meaning: 'run the whole plan', group: 'Run', hint: 'E run plan' },
-  stop: { keys: 'S', meaning: "stop the run; in a subplanner's plan it asks first, since every plan stops", group: 'Run', hint: 'S stop' },
+  stop: { keys: 'S', meaning: "stop the run; it asks first in a subplanner's plan", group: 'Run', hint: 'S stop' },
   cancel: {
     keys: 'c',
     meaning: "cancel the task's runner, withdraw a conflict repair waiting to start, or keep a task paused on a usage limit from resuming on its own",

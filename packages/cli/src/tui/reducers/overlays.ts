@@ -83,7 +83,7 @@ function runConfirm(
     const refusal = updateRefusal(state);
     return refusal ? fail(closed, refusal) : step(closed, [{ type: 'selfUpdate' }]);
   }
-  if (overlay.action.kind === 'stop-run') return step(closed, [{ type: 'stopExecution', sessionId: overlay.action.rootId }]);
+  if (overlay.action.kind === 'stop-run') return step(say(closed, 'system', 'Stopping the whole run.'), [{ type: 'stopExecution', sessionId: overlay.action.rootId }]);
   if (overlay.action.kind === 'remove-task') {
     if (!state.sessionId) return step(closed);
     return step(closed, [{ type: 'removeTask', sessionId: state.sessionId, taskId: overlay.action.taskId }]);

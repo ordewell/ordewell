@@ -399,6 +399,55 @@ describe('stopping from below the root', () => {
     expect(state.sessionId).toBe(asked.state.sessionId);
   });
 
+  const approval: Action = { type: 'sessionMessage', sessionId: 'root', message: { type: 'approval_request', id: 'A1', kind: 'shell_command', subject: 'rm -rf build', scope: 'rm -rf build' } };
+
+  it('stays open when the planner asks for an approval: the Enter that keeps the run approves nothing, and the request comes next', () => {
+    const during = step(byKey(inChild()).state, approval);
+    expect(render(during).join('\n')).toMatch(/Stop the whole run\?/);
+
+    const { state, effects } = reduce(during, key('enter'));
+    expect(effects).toEqual([]);
+    expect(render(state).join('\n')).toContain('rm -rf build');
+  });
+
+  it('a wanted stop still goes when a request came meanwhile', () => {
+    const { state, effects } = reduce(step(byKey(inChild()).state, approval), key('char', '2'));
+
+    expect(effects).toEqual([{ type: 'stopExecution', sessionId: 'root' }]);
+    expect(render(state).join('\n')).toContain('rm -rf build');
+  });
+
+  it('stays open when a run asks about uncommitted changes, which is asked next', () => {
+    const during = step(byKey(inChild()).state, { type: 'isolationBlocked', sessionId: 'root', message: 'dirty tree', repos: [] } as Action);
+    const { state, effects } = reduce(during, key('enter'));
+
+    expect(effects).toEqual([]);
+    expect(state.overlay?.kind).toBe('picker');
+  });
+
+  it('shows both answers on a small terminal, whatever the plan is called', () => {
+    const named = inChild();
+    const long = { ...named, rows: 12, cols: 40, child: { ...named.child!, entry: { ...named.child!.entry, title: `\u001b[2JA\nvery ${'long '.repeat(60)}title` } } };
+    const shown = render(byKey(long).state).join('\n');
+
+    expect(shown).toContain('1. Keep it running');
+    expect(shown).toContain('2. Stop the whole run');
+    expect(shown).not.toContain('\u001b[2J');
+  });
+
+  it('goes with the session it was asked in', () => {
+    const { state } = reduce(byKey(inChild()).state, { type: 'sessionLoaded', sessionId: 'other', goal: 'Another' } as Action);
+
+    expect(state.overlay).toBeNull();
+  });
+
+  it('a plan that goes from under the person leaves no key that stops the run', () => {
+    const gone = step({ ...inChild(), focus: 'plan' }, { type: 'childFailed', sessionId: 'c1', code: 'child_not_found', message: 'Not held.' });
+
+    expect(gone.sessionId).toBe('root');
+    expect(effectsOf(gone, key('char', 'S'))).toEqual([]);
+  });
+
   it('/stop leaves the composer as the root\'s does', () => {
     expect(bySlash(inChild()).state.editor.text).toBe('');
   });
@@ -1141,7 +1190,7 @@ describe('the help sheets', () => {
     expect(sheet).toContain('esc takes back the newest held message, then clears the draft, then goes back one plan');
     expect(sheet).toContain('while the subplanner answers, enter holds a message until its turn ends · ctrl-s sends everything held at once, without interrupting it');
     expect(sheet).toContain('ended');
-    expect(sheet).toContain('/stop stops the whole run');
+    expect(sheet).toContain('/stop asks, then stops the whole run');
   });
 
   it('list the delegated log key beside the plan pane\'s others', () => {
