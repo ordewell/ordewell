@@ -512,32 +512,29 @@ the child cannot reach follows it in the parent's plan.**
 
 ### Shape, surfaces and the setting
 
-- **Limits on shape (D19).** Mandate limits with hard caps in core, refused rather
-  than dropped, naming the level (ADR-0056 M3). Each is a run setting
-  ([ADR-0030](0030-global-run-settings.md)) whose default is the table's, and the
-  user may set it from 1 to its hard cap: a value past the cap is refused when it is
-  saved, and the root's mandate clamps what it reads to the same bounds, so a root
-  never passes a cap and a child, narrowed from its parent, never passes the root
-  (ADR-0056 M3). At least 1, so a tree turned on can always delegate a level. The
-  values hold while delegation is on and are kept while it is off, as its budget is:
+- **Limits on shape (D19).** Depth, the root plan being 0, is the one limit on a tree's
+  shape: a mandate limit refused rather than dropped, naming the level (ADR-0056 M3).
+  It is a run setting ([ADR-0030](0030-global-run-settings.md)), `delegationDepth`, 2 by
+  default and from 1 to a hard cap of 4: a value past the cap is refused when it is
+  saved, and the root's mandate clamps what it reads to the same bounds. At least 1, so a
+  tree turned on can always delegate a level. It holds while delegation is on and is kept
+  while it is off, as its budget is.
 
-  | limit | run setting | default | hard |
-  |---|---|---|---|
-  | depth, the root plan being 0 | `delegationDepth` | 2 | 4 |
-  | delegated tasks per plan | `delegatedTasksPerPlan` | 8 | 30 |
-  | tasks per child plan | `tasksPerChildPlan` | 30 | 100 |
+  How many tasks a plan holds over its life has no limit, at any depth: only what runs at
+  once does (D18). A count that kept finished tasks refused a long session its next
+  delegated task for good. What bounds a planner that keeps adding work is that every
+  change is a turn charged to its budget, no child is carved and no session of it starts
+  without room there (ADR-0056 M5), and nothing passes the tree's slots. A script spends no
+  tokens, but writing it does. An older client may still send the two settings that held
+  such limits, and they are ignored.
 
-  A root plan has no task limit, so a flat run does not change. A planner that may
-  delegate is told its limits as it starts: what it has left to budget, how many
-  levels may still open below it, how many delegated tasks its plan may hold, and how
-  many tasks a child plan may hold, and its own plan too below the root. A node with
+  A planner that may delegate is told its limits as it starts: what it has left to budget
+  and how many levels may still open below it. A node with
   no depth left is neither offered delegation nor taught it, and a delegated task it
   writes is refused by its depth (ADR-0056 M2). Nor is one whose conversation opens with
   less left than a delegated task takes, unless its plan already holds one; a raise that
   makes room is seen at its next opening, which only a change of the user's setting
-  brings forward (D21). Every subplanner is told how many
-  tasks its own plan may hold, one with no depth left included, since it is held to
-  that limit all the same. A delegated task's budget is at least 3,000,000 tokens,
+  brings forward (D21). A delegated task's budget is at least 3,000,000 tokens,
   refused below that as it is written, and one an edit leaves as it stood is not that
   edit's to answer for: every call is charged its whole context, so a
   subplanner's planning alone takes much of that, and a smaller budget ended blocked
@@ -645,7 +642,7 @@ the child cannot reach follows it in the parent's plan.**
 - **Off unless turned on (D21).** Delegation is a run setting, off by default
   ([ADR-0030](0030-global-run-settings.md)), and turning it on sets the tree's token
   budget (ADR-0056 M5): the user's budget is the switch, and a subplanner may
-  delegate again within the tree's shape (D19). Every build offers it:
+  delegate again within the tree's depth (D19). Every build offers it:
   `delegationOffered()` holds unless the kill switch `ORDEWELL_DELEGATION=0` is set,
   which takes it out of a build whatever a saved setting asks, and the daemon says
   which in its settings' `delegationOffered`, since a renderer or a webview cannot
@@ -932,3 +929,4 @@ the child cannot reach follows it in the parent's plan.**
 - 2026-12-25 — D3, from review: a message sent while a child opens waits for it, and one to a child that has ended is refused, where both answered with an id and were dropped; a child parked at its question hears a message, its question still open. D4: a subplanner is told its scope, budget and time, and its goal once, in its prompt. D17: a Continue tells what the plan above changed of the goal.
 - 2026-12-25 — from review: D17: a Continue holds a script that was stopped in the child, as one a restart cut. It ran it again before its subplanner had a turn, a push a person had just stopped among them, which under Full with autorun runs unsealed (ADR-0056 M9).
 - 2026-12-25 — D20, from review: a stop that landed during a subplanner's turn was not named as its `done` was refused, so it could start the task again; the refusal names who stopped it, as an idle plan's wake now does, and a start of what a person stopped is refused until someone speaks to the subplanner.
+- 2026-12-25 — D19: the limits on delegated tasks per plan and tasks per child plan are gone, with their settings. They counted finished tasks too, so a long session was refused its ninth delegated task for good; the budget and what runs at once bound a tree.

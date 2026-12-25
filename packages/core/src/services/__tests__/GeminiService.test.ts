@@ -432,7 +432,7 @@ describe('Gemini turn budgets', () => {
 describe('GeminiService delegation prompt (ADR-0055 D21)', () => {
   beforeEach(() => generateContentStream.mockReset());
 
-  const delegation = { tokens: 2_000_000, depth: 2, delegatedTasks: 4, tasksPerPlan: 8, grantable: ['research' as const, 'delegate' as const] };
+  const delegation = { tokens: 2_000_000, depth: 2, grantable: ['research' as const, 'delegate' as const] };
 
   async function systemPromptFor(extra: Partial<import('../AiService').ConversationRequest>): Promise<string> {
     generateContentStream.mockImplementation(async () => streamResult([{ candidates: [{ content: { parts: [{ text: 'ok' }] }, finishReason: 'STOP' }] }]));

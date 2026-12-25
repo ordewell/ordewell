@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DELEGATION_NETWORK_RISK, DELEGATION_RISK, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, TREE_BUDGET_SUGGESTION, delegationSummary, keptDelegationBudget, parseDelegation, treeBudgetHint, treeBudgetWarning, treeShapeSummary } from '../runSettingsText';
+import { DELEGATION_NETWORK_RISK, DELEGATION_RISK, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, TREE_BUDGET_SUGGESTION, delegationSummary, keptDelegationBudget, parseDelegation, treeBudgetHint, treeBudgetWarning, treeDepthSummary } from '../runSettingsText';
 import { RUN_SETTINGS_DEFAULTS, RunSettingsError, SettingsService, runSettingsOf } from '../SettingsService';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -161,9 +161,9 @@ describe('the delegation setting (ADR-0055 D21)', () => {
     expect(delegationSummary({ ...RUN_SETTINGS_DEFAULTS, delegationTokens: 1000 })).toBe('Delegation: on, 1,000 tokens for a tree');
   });
 
-  it('words the tree\'s shape, read only, as the user set it', () => {
-    expect(treeShapeSummary({ ...RUN_SETTINGS_DEFAULTS })).toBe('Tree shape: up to 2 levels below the root, 8 delegated tasks per plan, 30 tasks per child plan');
-    expect(treeShapeSummary({ ...RUN_SETTINGS_DEFAULTS, delegationDepth: 1, delegatedTasksPerPlan: 1, tasksPerChildPlan: 1 })).toBe('Tree shape: up to 1 level below the root, 1 delegated task per plan, 1 task per child plan');
+  it('words the tree\'s depth, read only, as the user set it', () => {
+    expect(treeDepthSummary({ ...RUN_SETTINGS_DEFAULTS })).toBe('Tree depth: up to 2 levels below the root');
+    expect(treeDepthSummary({ ...RUN_SETTINGS_DEFAULTS, delegationDepth: 1 })).toBe('Tree depth: up to 1 level below the root');
   });
 
   it('names the budget it keeps while off, and turns on at it only when there is one', () => {
@@ -245,13 +245,13 @@ describe('the root\'s mandate reads it where it lives (ADR-0030, ADR-0056 M1)', 
     session.destroy();
   });
 
-  it('takes the tree\'s shape the user set, and keeps it while delegation is off', () => {
+  it('takes the depth the user set, and keeps it while delegation is off', () => {
     const session = makeSession();
-    expect(session.mandate().limits).toMatchObject({ depth: 2, delegatedTasks: 8, tasksPerPlan: 30 });
-    session.applyRunSettings({ delegationTokens: 1000, delegationDepth: 3, delegatedTasksPerPlan: 1, tasksPerChildPlan: 5 });
-    expect(session.mandate().limits).toMatchObject({ depth: 3, delegatedTasks: 1, tasksPerPlan: 5 });
+    expect(session.mandate().limits).toMatchObject({ depth: 2 });
+    session.applyRunSettings({ delegationTokens: 1000, delegationDepth: 3 });
+    expect(session.mandate().limits).toMatchObject({ depth: 3 });
     session.applyRunSettings({ delegationTokens: 0 });
-    expect(session.runSettings()).toMatchObject({ delegationDepth: 3, delegatedTasksPerPlan: 1, tasksPerChildPlan: 5 });
+    expect(session.runSettings()).toMatchObject({ delegationDepth: 3 });
     session.destroy();
   });
 

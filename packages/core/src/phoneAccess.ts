@@ -1,6 +1,6 @@
 import { DAEMON_ROUTES, type PhoneAccess, type RouteSpec } from './daemonRoutes';
 import { ORDEWELL_SETTABLE_ENV } from './services/settingsEnvAllowlist';
-import type { GlobalRunSettings } from './services/runSettingsDefaults';
+import { RETIRED_RUN_SETTINGS, type GlobalRunSettings } from './services/runSettingsDefaults';
 import { WEB_SEARCH_SETTINGS_ENV } from './services/webSearchEnv';
 
 /**
@@ -58,8 +58,6 @@ const PHONE_RUN_SETTINGS: Readonly<Record<keyof GlobalRunSettings, boolean>> = {
   delegationTokens: true,
   delegationBudget: true,
   delegationDepth: true,
-  delegatedTasksPerPlan: true,
-  tasksPerChildPlan: true,
   tasksUseClaudeAiConnectors: false,
 };
 
@@ -88,7 +86,7 @@ export function phoneSettingsRefusal(body: Record<string, unknown>): string | un
   if (run !== undefined && !isObject(run)) return 'Refused: a phone\'s settings update must name its run settings as an object.';
   if (env !== undefined && !isObject(env)) return 'Refused: a phone\'s settings update must name its environment settings as an object.';
   const keys = isObject(env) ? Object.keys(env).filter((key) => !PHONE_SETTINGS_ENV.has(key)) : [];
-  const runKeys = isObject(run) ? Object.keys(run).filter((key) => !Object.hasOwn(PHONE_RUN_SETTINGS, key) || !PHONE_RUN_SETTINGS[key as keyof GlobalRunSettings]) : [];
+  const runKeys = isObject(run) ? Object.keys(run).filter((key) => !RETIRED_RUN_SETTINGS.includes(key) && (!Object.hasOwn(PHONE_RUN_SETTINGS, key) || !PHONE_RUN_SETTINGS[key as keyof GlobalRunSettings])) : [];
   const refused = [...fields, ...keys, ...runKeys];
   if (refused.length === 0) return undefined;
   return `Refused: ${refused.join(', ')} can be changed only from the computer, not from a phone. Run settings and the planner, model and effort picks can.`;

@@ -1508,7 +1508,7 @@ describe('the Settings view', () => {
   describe('Subplanners', () => {
     const toggle = (): HTMLElement => screen.getByRole('checkbox', { name: /Subplanners/ });
     const field = (name: RegExp): HTMLElement => screen.getByRole('textbox', { name });
-    const LIMITS = [/Tree budget/, /Maximum depth/, /Delegated tasks per plan/, /Tasks per child plan/];
+    const LIMITS = [/Tree budget/, /Maximum depth/];
     const kept = (over: Partial<SettingsResponse['run']> = {}): Partial<SettingsResponse> => ({ run: { ...RUN_SETTINGS_DEFAULTS, delegationBudget: 500000, ...over } });
     const lastRun = (w: World): unknown => (w.daemon.calls('settings.update').at(-1)?.[1] as { run?: unknown } | undefined)?.run;
     const type = (name: RegExp, value: string): void => {
@@ -1559,15 +1559,13 @@ describe('the Settings view', () => {
       expect(toggle().closest('label')).toHaveTextContent('Your budget of 0.5 million tokens is kept. Turning Subplanners on asks first.');
     });
 
-    it('shows the budget and the tree\'s shape while it is on, each as the daemon holds it', async () => {
-      await mount('dark', { advancedOpen: true, settings: kept({ delegationTokens: 500000, delegationDepth: 3, delegatedTasksPerPlan: 5, tasksPerChildPlan: 40 }) });
+    it('shows the budget and the tree\'s depth while it is on, each as the daemon holds it', async () => {
+      await mount('dark', { advancedOpen: true, settings: kept({ delegationTokens: 500000, delegationDepth: 3 }) });
       expect(await screen.findByRole('checkbox', { name: /Subplanners/ })).toBeChecked();
       expect(field(/Tree budget/)).toHaveValue('0.5');
       expect(field(/Maximum depth/)).toHaveValue('3');
-      expect(field(/Delegated tasks per plan/)).toHaveValue('5');
-      expect(field(/Tasks per child plan/)).toHaveValue('40');
+      expect(screen.queryByRole('textbox', { name: /tasks per/i })).toBeNull();
       expect(field(/Maximum depth/).closest('label')).toHaveTextContent('Child plans may open up to 3 levels below your plan, at most 4.');
-      expect(field(/Tasks per child plan/).closest('label')).toHaveTextContent('Your own plan has no such limit.');
     });
 
     it('turns off to flat plans, writing only the budget, and keeps every value for next time', async () => {
@@ -1624,7 +1622,7 @@ describe('the Settings view', () => {
       expect(field(/Tree budget/).closest('label')).toHaveTextContent(/Under 30 million tokens a tree/);
     });
 
-    it('commits each limit within its bounds: empty or below the minimum is 1, past the cap is the cap, and keeps the budget for text that is none', async () => {
+    it('commits the depth within its bounds: empty or below the minimum is 1, past the cap is the cap, and keeps the budget for text that is none', async () => {
       const { w } = await mount('dark', { advancedOpen: true, settings: kept({ delegationTokens: 500000 }) });
       await screen.findByRole('checkbox', { name: /Subplanners/ });
       type(/Maximum depth/, '');
@@ -1633,12 +1631,6 @@ describe('the Settings view', () => {
       type(/Maximum depth/, '9');
       await waitFor(() => expect(lastRun(w)).toEqual({ delegationDepth: 4 }));
       expect(field(/Maximum depth/)).toHaveValue('4');
-      type(/Delegated tasks per plan/, '0');
-      await waitFor(() => expect(lastRun(w)).toEqual({ delegatedTasksPerPlan: 1 }));
-      type(/Delegated tasks per plan/, '99');
-      await waitFor(() => expect(lastRun(w)).toEqual({ delegatedTasksPerPlan: 30 }));
-      type(/Tasks per child plan/, '500');
-      await waitFor(() => expect(lastRun(w)).toEqual({ tasksPerChildPlan: 100 }));
       const writes = w.daemon.calls('settings.update').length;
       for (const none of ['', '0', '1,500']) {
         type(/Tree budget/, none);

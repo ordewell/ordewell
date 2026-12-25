@@ -28,15 +28,18 @@ export const DEFAULT_PLANNER_READ_LIMIT = { calls: 10, kb: 60 } as const;
 export const DEFAULT_AUTONOMOUS_MODE = false;
 
 /**
- * The shape of a tree, by ADR-0055 D19: each a run setting's default and the
- * cap no node passes, refused past it rather than dropped. A setting is at
- * least 1, so a tree turned on can always delegate one level.
+ * How many levels a tree may open below the root (ADR-0055 D19): the run
+ * setting's default and the cap no node passes, refused past it rather than
+ * dropped. A setting is at least 1, so a tree turned on can always delegate.
  */
-export const SHAPE_LIMITS = {
-  depth: { default: 2, hard: 4 },
-  delegatedTasks: { default: 8, hard: 30 },
-  tasksPerPlan: { default: 30, hard: 100 },
-} as const;
+export const DEPTH_LIMIT = { default: 2, hard: 4 } as const;
+
+/**
+ * Run settings that were removed: the most delegated tasks in a plan and tasks
+ * in a child plan, limits over a plan's whole life (ADR-0055 D19). A saved one
+ * is dropped, and one an older client still sends is taken and ignored.
+ */
+export const RETIRED_RUN_SETTINGS: readonly string[] = ['delegatedTasksPerPlan', 'tasksPerChildPlan'];
 
 /**
  * The least budget a delegated task may ask (ADR-0055 D19): its subplanner's
@@ -70,13 +73,6 @@ export const MAX_SESSION_DELETION_DAYS = 3650;
 /** The days a surface offers as the user turns deletion on; the setting's own default is off. */
 export const SUGGESTED_SESSION_DELETION_DAYS = 90;
 
-/** What a root's shape limits are read from: depth below the root, delegated tasks in any one plan, tasks in a child plan. */
-export interface TreeShape {
-  depth: number;
-  delegatedTasks: number;
-  tasksPerPlan: number;
-}
-
 /** How a run is started, watched and merged: the user's, not a plan's (ADR-0030). */
 export interface GlobalRunSettings {
   supervisorLevel: SupervisorLevel;
@@ -108,10 +104,6 @@ export interface GlobalRunSettings {
   delegationBudget: number;
   /** How many levels a tree may open below the root plan (ADR-0055 D19). Kept, like the budget, while delegation is off. */
   delegationDepth: number;
-  /** How many delegated tasks any one plan in a tree may hold (D19). */
-  delegatedTasksPerPlan: number;
-  /** How many tasks a child plan may hold; a root plan has no such limit (D19). */
-  tasksPerChildPlan: number;
 }
 
 export const RUN_SETTINGS_DEFAULTS: Readonly<GlobalRunSettings> = {
@@ -126,7 +118,5 @@ export const RUN_SETTINGS_DEFAULTS: Readonly<GlobalRunSettings> = {
   wakeUpReadBudget: DEFAULT_WAKE_UP_READ_BUDGET,
   delegationTokens: 0,
   delegationBudget: 0,
-  delegationDepth: SHAPE_LIMITS.depth.default,
-  delegatedTasksPerPlan: SHAPE_LIMITS.delegatedTasks.default,
-  tasksPerChildPlan: SHAPE_LIMITS.tasksPerPlan.default,
+  delegationDepth: DEPTH_LIMIT.default,
 };

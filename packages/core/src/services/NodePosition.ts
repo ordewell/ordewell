@@ -425,7 +425,7 @@ export abstract class NodePosition {
     const authority: NodeAuthority = { depth: host.depth + 1, mandate: () => heldMandate(mandate, [host.mandate()]) };
     const effects = unsealedEffects(mandate);
     const outward = mandate.unattended ? { outward: mandate.effectRules.some(userExclusions) ? 'but-excluded' as const : 'as-root' as const } : {};
-    const brief: SubplannerBrief = { protectedPaths: mandate.exclusions.protectedPaths, readOnly: task.readOnly === true, runner: task.assignedRunner, tasksPerPlan: mandate.limits.tasksPerPlan, budgetTokens: mandate.limits.tokens, wallClockMs: mandate.limits.wallClockMs, ...(task.scope ? { scope: task.scope } : {}), ...(effects ? { effects } : {}), ...outward };
+    const brief: SubplannerBrief = { protectedPaths: mandate.exclusions.protectedPaths, readOnly: task.readOnly === true, runner: task.assignedRunner, budgetTokens: mandate.limits.tokens, wallClockMs: mandate.limits.wallClockMs, ...(task.scope ? { scope: task.scope } : {}), ...(effects ? { effects } : {}), ...outward };
     const placement = this.hostChild(task.id);
     // Saved as it is seated: what a crash from here on leaves to reopen it by, or discard it (D17).
     host.store().setTaskRunnerSessionId(task.id, placement.sessionId, host.store().resolveTaskRunner(task));

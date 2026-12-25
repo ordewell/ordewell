@@ -293,22 +293,24 @@ describe('who may write one (ADR-0056 M2, M4, ADR-0055 D2, D19)', () => {
     });
   });
 
-  it('holds a plan to the delegated tasks its mandate allows', () => {
-    const tasks = [...Array.from({ length: 9 }, (_, i) => delegated(`d${i}`)), ...Array.from({ length: 9 }, (_, i) => readOnlyCheck(`c${i}`, [`d${i}`]))];
-    expect(messages(submitted(scopeOf(root()), tasks))).toContain('Level 0 refused limits.delegatedTasks: asked 9, and there is 8.');
+  it('takes a ninth delegated task in a root plan with 8 finished ones, held only by the budget (D19)', () => {
+    const planned = checked(Array.from({ length: 8 }, (_, i) => [delegated(`d${i}`), readOnlyCheck(`c${i}`, [`d${i}`])]).flat());
+    if (!planned.ok) throw new Error('expected a plan');
+    const done = planned.tasks.map((task) => ({ ...task, status: 'completed' as const }));
+    const ninth = (tokens: number) => new PlanChangeCheck(scopeOf(root(), 0, done)).checkNow({ kind: 'ops', ops: [
+      { op: 'add', task: delegated('d8', { order: undefined, budget: { tokens } }), handle: 'd8' },
+      { op: 'add', task: spec('c8', { readOnly: true, order: undefined, dependencies: ['d8'] }) },
+    ] as TaskOp[] }, 'land');
+    expect(messages(ninth(5_000_000))).toEqual([]);
+    expect(messages(ninth(20_000_000))).toEqual(['Level 0 refused limits.tokens: asked 20000000, and there is 10000000.']);
   });
 
-  it('holds a plan to the delegated tasks the user set, not the default', () => {
-    const two = [delegated('d0'), delegated('d1'), readOnlyCheck('c0', ['d0']), readOnlyCheck('c1', ['d1'])];
-    expect(messages(submitted(scopeOf(root({ shape: { delegatedTasks: 1 } })), two))).toContain('Level 0 refused limits.delegatedTasks: asked 2, and there is 1.');
-    expect(submitted(scopeOf(root({ shape: { delegatedTasks: 2 } })), two).ok).toBe(true);
-  });
-
-  it('holds a child plan to its tasks, and leaves a root plan none', () => {
-    const child = { ...root(), limits: { ...root().limits, tasksPerPlan: 2, depth: 0 } };
-    const tasks = [spec('a'), spec('b'), spec('c')];
-    expect(messages(submitted(scopeOf(child, 1, [], true), tasks))).toContain('Level 1 refused limits.tasksPerPlan: asked 3, and there is 2.');
-    expect(submitted(scopeOf(root()), Array.from({ length: 200 }, (_, i) => spec(`t${i}`))).ok).toBe(true);
+  it('takes the 31st task of a child plan (D19)', () => {
+    const planned = checked(Array.from({ length: 30 }, (_, i) => spec(`t${i}`)));
+    if (!planned.ok) throw new Error('expected a plan');
+    const child = { ...root({ level: 'act' }), limits: { ...root().limits, depth: 0 } };
+    const more = new PlanChangeCheck(scopeOf(child, 1, planned.tasks, true)).checkNow({ kind: 'ops', ops: [{ op: 'add', task: spec('t30', { order: undefined }) }] as TaskOp[] }, 'land');
+    expect(messages(more)).toEqual([]);
   });
 
   it('refuses ops and user tasks in a child plan, which act on the user\'s systems or wait on a person (D2)', () => {

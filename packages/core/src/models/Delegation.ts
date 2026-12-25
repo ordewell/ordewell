@@ -1,6 +1,5 @@
 import type { Task } from './Task';
 import { GRANTS, type Grant } from '../services/Mandate';
-import { flattenTasks } from './Task';
 import { ONE_LINE, splitLines } from './lineBreaks';
 import { taggedReadOnlyMode, type RunnerModeInfo } from '../services/ModeResolver';
 import { afterAllReader } from '../services/AfterAll';
@@ -248,11 +247,6 @@ export function checkWords(tasks: readonly Task[]): CheckWord[] {
 export function checksDelegatedTask(tasks: readonly Task[], task: Task, rules: Pick<DelegationRules, 'runnerModes'> = {}): boolean {
   if (!readsOnly(task, rules.runnerModes) && !runnerUnread(task, rules.runnerModes) && !(task.type === 'script' && task.readOnly)) return false;
   return tasks.some((t) => t.type === 'delegated' && task.dependencies.includes(t.id));
-}
-
-/** The tasks a child's plan counts: its whole list, subtasks included. */
-export function planSize(tasks: readonly Task[]): number {
-  return flattenTasks(tasks).length;
 }
 
 /** A path's steps, as both ends of a comparison read them: separators and `.` steps say nothing. */

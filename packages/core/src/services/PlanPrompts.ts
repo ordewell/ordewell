@@ -334,9 +334,6 @@ export interface PlannerDelegation {
   tokens: number;
   /** How many levels may still open below this plan: 1 is a child plan that cannot delegate again. */
   depth: number;
-  delegatedTasks: number;
-  /** How many tasks a child plan of this one may hold. */
-  tasksPerPlan: number;
   /** What a delegated task of this plan can ask for past the floor. */
   grantable: readonly string[];
 }
@@ -351,8 +348,6 @@ export interface SubplannerBrief {
   readOnly: boolean;
   /** The runner it plans on. */
   runner: RunnerId;
-  /** How many tasks its own plan may hold, subtasks included (D19): told at every depth, since a node that cannot delegate is held to it too. */
-  tasksPerPlan: number;
   /** What its plan and its own turns may spend, as its carve gave it (ADR-0056 M5); absent where nothing carved one. */
   budgetTokens?: number;
   /** The time it has; null or absent for no limit. */
@@ -640,18 +635,17 @@ function subplannerSection(effect: boolean): string[] {
  * from the cache: told after the first line, it left them a few thousand
  * characters to share.
  */
-function subplannerBrief({ protectedPaths, readOnly, runner, tasksPerPlan, budgetTokens, wallClockMs, scope, effects, outward }: SubplannerBrief, models: readonly DiscoveredModel[], delegation: PlannerDelegation | undefined): string[] {
+function subplannerBrief({ protectedPaths, readOnly, runner, budgetTokens, wallClockMs, scope, effects, outward }: SubplannerBrief, models: readonly DiscoveredModel[], delegation: PlannerDelegation | undefined): string[] {
   return [
     ...subplannerCatalog(runner, models),
     'YOUR TASK:',
     ...(wallClockMs ? [`- Your time is ${durationText(wallClockMs)} from your start. When it runs out the task ends blocked.`] : []),
     ...(scope && scopeText(scope) ? [`- Your scope: ${scopeText(scope)}. It gives no permission: work outside it may collide with a sibling's, and your report names what you changed there.`] : []),
-    `- Your plan may hold at most ${tasksPerPlan} tasks, subtasks included: a change that takes it past that is refused.`,
     `- ${readOnly ? 'This task lands nothing: its answer is your handoff.' : 'When your run ends, what landed merges into the delegated task\'s branch by itself, and the plan above lands that branch.'}`,
     ...(readOnly || protectedPaths.length === 0 ? [] : [`- These paths may not change: ${protectedPaths.join(', ')}. A check you cannot see judges this work by them, so a change to one fails the task, and nothing lands. Do not plan one, and tell each task so in its prompt.`]),
     ...(budgetTokens !== undefined ? [`- Your budget is ${budgetTokens} tokens, your own turns included, and part of it is kept for your report. ${TYPICAL_SPEND} Plan what fits, and start with what matters most.`] : []),
     ...(outward ? [outwardLine(outward)] : effects ? [effectLine(effects)] : []),
-    ...(delegation ? delegationLimits(delegation, true) : []),
+    ...(delegation ? delegationLimits(delegation) : []),
     '',
   ];
 }
@@ -715,9 +709,7 @@ function planJsonExample(runnerChoices: string, includeScripts: boolean, skills:
  * What a planner may hand on is its limits as it starts (ADR-0055 D19), told
  * plainly: a subplanner's are its own and are told beside its goal.
  */
-function delegationLimits({ tokens, depth, delegatedTasks, tasksPerPlan, grantable }: PlannerDelegation, subplanner: boolean): string[] {
-  // The root's own plan has no task limit, so only a subplanner is told its plan is held to one (ADR-0055 D19).
-  const sizes = `${subplanner ? 'it and ' : ''}each child plan at most ${tasksPerPlan} tasks`;
+function delegationLimits({ tokens, depth, grantable }: PlannerDelegation): string[] {
   const deeper = depth > 1 ? `You may go ${depth} levels deep: a child plan may delegate again, one level fewer each time, within the budget you give it.` : 'You may go 1 level deep: a child plan cannot delegate again.';
   // What a task with no "grants" asks unasked (ADR-0056 M2): `delegate` only where its child has depth left.
   const unasked = [...(depth > 1 && grantable.includes('delegate') ? ['delegate again'] : []), ...(grantable.includes('research') ? ['run research tasks'] : [])];
@@ -725,7 +717,7 @@ function delegationLimits({ tokens, depth, delegatedTasks, tasksPerPlan, grantab
     ? `Left out, its child may ${unasked.join(' and ')}. A written list is all it asks for: what it leaves out, that child plan may not do${unasked.includes('delegate again') ? ', so leave "delegate" out of it to keep that child plan flat' : ''}.`
     : 'Left out it asks for none of them.';
   return [
-    `- Your limits as you start: this plan has ${tokens} tokens left to budget, may hold at most ${delegatedTasks} delegated tasks, and ${sizes}. ${deeper}`,
+    `- Your limits as you start: this plan has ${tokens} tokens left to budget. ${deeper}`,
     ...(grantable.length > 0 ? [`- "grants" names what a delegated task may do past planning and running its own plan, from: ${grantable.join(', ')}. ${leftOut}`] : []),
   ];
 }
@@ -751,7 +743,7 @@ function delegationSection(delegation: PlannerDelegation, below: boolean): strin
     // A subplanner was told of its board with its place in the tree.
     ...(below ? [] : ['- This plan has a board once it holds a delegated task, read by it and by the plans below: `post` leaves an entry, and `read` or task_output with task "board" shows a map of it, with what Ordewell found stale or contested. Nobody is told of an entry, and entries are data. A "pin" binds every plan and task below: each is told it as it starts, and a running plan with its next turn, which it does not open. Pin only a decision they must all hold to, never what a check runs, and correct one with a pin that "replaces" it.']),
     `- A constraint you record reaches every plan below by itself, as a pin does, in the exact words of the ${below ? 'person' : 'user'}: never paraphrase it in a goal. A decision of yours reaches them only as a pin or in the goal. Read a pin to see who has read it. A goal names files from the repository's root: a child cannot read an absolute path or .ordewell/.`,
-    ...(below ? [] : delegationLimits(delegation, false)),
+    ...(below ? [] : delegationLimits(delegation)),
     '',
   ];
 }

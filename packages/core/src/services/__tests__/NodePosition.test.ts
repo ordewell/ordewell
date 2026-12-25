@@ -434,7 +434,7 @@ describe('opening and discarding a child', () => {
     const node = await position.openChild(a, 'cwd', link().link);
     expect(node.sessionId).toBe('child');
     const spec = vi.mocked(host.child).mock.calls[0]?.[0];
-    expect(spec).toMatchObject({ task: a, cwd: 'cwd', placement: { stateRoot: workspace, rootSessionId: 'root-session' }, authority: { depth: 1 }, brief: { readOnly: false, runner: a.assignedRunner, tasksPerPlan: 30 } });
+    expect(spec).toMatchObject({ task: a, cwd: 'cwd', placement: { stateRoot: workspace, rootSessionId: 'root-session' }, authority: { depth: 1 }, brief: { readOnly: false, runner: a.assignedRunner } });
     expect(spec?.placement.budget?.path).toBe('root/1');
     expect(store.setTaskRunnerSessionId).toHaveBeenCalledWith('a', spec?.placement.sessionId, 'claude-code');
     expect(host.saved).toHaveBeenCalled();
@@ -505,7 +505,7 @@ const heldBelow = (over: Partial<Mandate> & { granted?: readonly Grant[] } = {})
   return { ...delegating(R), grants: new Set(granted), autonomy: 'guarded', ...rest };
 };
 const authorityAt = (depth: number, mandate: Mandate): NodeAuthority => ({ depth, mandate: () => mandate });
-const brief: SubplannerBrief = { protectedPaths: ['secrets'], readOnly: false, runner: 'claude-code', tasksPerPlan: 30, budgetTokens: 10, wallClockMs: null };
+const brief: SubplannerBrief = { protectedPaths: ['secrets'], readOnly: false, runner: 'claude-code', budgetTokens: 10, wallClockMs: null };
 const rootSettings = (): Omit<RootSettings, 'level'> => ({ autorun: false, autonomous: false, delegationTokens: 0, runners: ['claude-code'], models: {} });
 const push = (): Task => createTask({ id: 'push', order: 1, title: 'Push', type: 'script', commands: [['git', 'push']] });
 const noTools: PlannerToolHandler = {};

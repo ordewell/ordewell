@@ -1776,14 +1776,14 @@ export class Session {
   /**
    * The user's Subplanners setting as a planner is told it when its
    * conversation opens (ADR-0055 D21): the switch, and while it is on the
-   * budget and shape its prompt states. What the tree has spent is left out,
+   * budget and depth its prompt states. What the tree has spent is left out,
    * since that opens nothing again. A child's mandate was narrowed as it was
    * carved, so no change of the setting reaches its planner.
    */
   private delegationSetting(): string {
-    const { delegationTokens, delegationDepth, delegatedTasksPerPlan, tasksPerChildPlan } = this.userRunSettings();
+    const { delegationTokens, delegationDepth } = this.userRunSettings();
     if (!this.delegationOffered || this.authority.depth > 0 || delegationTokens === 0) return 'off';
-    return [delegationTokens, delegationDepth, delegatedTasksPerPlan, tasksPerChildPlan].join('/');
+    return [delegationTokens, delegationDepth].join('/');
   }
 
   /** Whether a change of the Subplanners setting waits for the user's next message to reach the open planner. */
@@ -1904,12 +1904,12 @@ export class Session {
 
   /** Each value where it lives today; the level is the caller's to name (ADR-0056 M1). */
   private rootSettings(): Omit<RootSettings, 'level'> {
-    const { autorun, delegationTokens, delegationDepth, delegatedTasksPerPlan, tasksPerChildPlan } = this.userRunSettings();
+    const { autorun, delegationTokens, delegationDepth } = this.userRunSettings();
     return {
       autorun,
       autonomous: this.config.autonomousMode,
       delegationTokens,
-      shape: { depth: delegationDepth, delegatedTasks: delegatedTasksPerPlan, tasksPerPlan: tasksPerChildPlan },
+      depth: delegationDepth,
       effects: this.effectRules(),
       runners: this.catalog.runnersFor('plan') ?? [],
       models: this.catalog.allowlist(),
@@ -3339,7 +3339,7 @@ export class Session {
   private delegationBrief(): PlannerDelegation {
     const { limits } = this.mandate();
     const { grantable } = this.stance;
-    return { tokens: this.tokensLeft(), depth: limits.depth, delegatedTasks: limits.delegatedTasks, tasksPerPlan: limits.tasksPerPlan, grantable };
+    return { tokens: this.tokensLeft(), depth: limits.depth, grantable };
   }
 
   private addsTasks(before: readonly Task[], after: readonly Task[]): boolean {

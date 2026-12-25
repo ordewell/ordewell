@@ -4290,15 +4290,14 @@ turning on asks the user for one, offering 200 million tokens for them to keep o
 is never saved until they confirm it, and cancelling saves nothing. A surface warns of
 a budget under 30,000,000, takes and shows it in millions of tokens, and a delegated task's own budget is at least 3,000,000. Turning on always asks for a confirmation that says a subplanner plans in Act
 with autorun and no person reads its plan, and that the budget is counted
-approximately. A tree's shape is three more run settings beside it (ADR-0055 D19):
-`delegationDepth`, the levels below the root, `delegatedTasksPerPlan` and
-`tasksPerChildPlan`, each at least 1 and at most its hard cap, and kept, like the
-budget, while delegation is off. The desktop's Settings puts **Subplanners** in
-Advanced's Experimental group, with the budget and the shape beside it while it is
+approximately. A tree's depth is one more run setting beside it (ADR-0055 D19):
+`delegationDepth`, the levels below the root, 1 to 4, and kept, like the
+budget, while delegation is off. Nothing limits how many tasks a plan holds, only what runs at once. The desktop's Settings puts **Subplanners** in
+Advanced's Experimental group, with the budget and the depth beside it while it is
 on, and says that a change applies to that session with the user's next message, which opens
 its planner's conversation again (`Session.delegationPending` while it waits), and to no
 other open session. The
-TUI's `/settings` and `ordewell delegation` (`depth`, `tasks`, `child-tasks`) set the
+TUI's `/settings` and `ordewell delegation` (`depth`) set the
 same fields, the chat's Run block in the desktop and in VS Code too. Every build offers
 it (`delegationOffered`, which a daemon's settings carry for its clients, and which each
 surface reads instead of a constant of its own) unless the kill switch

@@ -1,10 +1,10 @@
 import type { GlobalRunSettings, SupervisorLevel } from '@ordewell/core';
 import {
-  ACT_RISK, AUTORUN_RISK, DELEGATION_RISK, NOT_A_TREE_BUDGET, SHAPE_LIMITS, SUBPLANNER_ACCOUNTING, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, SUPERVISOR_LEVEL_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, TREE_BUDGET_SUGGESTION, TREE_BUDGET_UNIT,
+  ACT_RISK, AUTORUN_RISK, DELEGATION_RISK, NOT_A_TREE_BUDGET, DEPTH_LIMIT, SUBPLANNER_ACCOUNTING, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, SUPERVISOR_LEVEL_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, TREE_BUDGET_SUGGESTION, TREE_BUDGET_UNIT,
   autonomyLevelLabel, codexSandboxNotice, keptDelegationBudget, parallelScope, parseCount, parseTreeBudget, rememberDelegationBudget, treeBudgetField, treeBudgetWarning, treeTokens,
 } from '@ordewell/core';
 import type { ConfirmAction, PickerItem, TuiState } from '../state';
-import { countFor, openStepper, reopenStepper, type NumberFormat, type StepChoices, type StepDefinition, type StepperDefinition } from './stepper';
+import { countFor, openStepper, reopenStepper, type NumberFormat, type StepChoices, type StepperDefinition } from './stepper';
 import { step, type Effect, type Step } from './shared';
 
 /**
@@ -46,13 +46,6 @@ const IN_MILLIONS: NumberFormat = {
   takes: NOT_A_TREE_BUDGET,
   offer: { key: OFFER_KEY, number: SUGGESTED_TREE_BUDGET },
 };
-
-/** The tree's shape (ADR-0055 D19): each limit holds while Subplanners is on and is kept while it is off. */
-const SHAPE_STEPS = [
-  { id: 'depth', label: 'Depth', hint: 'How many levels of child plans may open below your plan', limit: 'depth', field: 'delegationDepth' },
-  { id: 'delegatedTasks', label: 'Delegated tasks', hint: 'How many tasks any one plan may hand to subplanners', limit: 'delegatedTasks', field: 'delegatedTasksPerPlan' },
-  { id: 'childTasks', label: 'Child plan tasks', hint: 'How many tasks a child plan may hold; your own plan has no such limit', limit: 'tasksPerPlan', field: 'tasksPerChildPlan' },
-] as const;
 
 export const SETTINGS: StepperDefinition = {
   title: 'Settings',
@@ -151,13 +144,13 @@ export const SETTINGS: StepperDefinition = {
       skip: subplannersOff,
       number: { min: 1, as: IN_MILLIONS, current: (state) => (state.runSettings.delegationTokens > 0 ? state.runSettings.delegationTokens : keptDelegationBudget(state.runSettings) ?? SUGGESTED_TREE_BUDGET) },
     },
-    ...SHAPE_STEPS.map(({ id, label, hint, limit, field }): StepDefinition => ({
-      id,
-      label,
-      hint: `${hint}, at most ${SHAPE_LIMITS[limit].hard}.`,
+    {
+      id: 'depth',
+      label: 'Depth',
+      hint: `How many levels of child plans may open below your plan, at most ${DEPTH_LIMIT.hard}.`,
       skip: subplannersOff,
-      number: { min: 1, max: SHAPE_LIMITS[limit].hard, current: (state) => state.runSettings[field] },
-    })),
+      number: { min: 1, max: DEPTH_LIMIT.hard, current: (state) => state.runSettings.delegationDepth },
+    },
   ],
   save: saveChoices,
 };
@@ -217,13 +210,11 @@ function saveChoices(state: TuiState, choices: StepChoices): Step {
       changed.push(tokens === 0 ? 'Subplanners off' : wasOn ? [`Tree budget ${treeTokens(tokens)}`, treeBudgetWarning(tokens)].filter(Boolean).join('. ') : `Subplanners on, ${treeTokens(tokens)}`);
     }
   }
-  // The shape steps only apply while Subplanners is on; a skipped one leaves its limit as it is.
-  for (const { id, label, limit, field } of SHAPE_STEPS) {
-    const n = countFor(choices[id], { min: 1, max: SHAPE_LIMITS[limit].hard, current: () => null });
-    if (n !== null && n !== state.runSettings[field]) {
-      run[field] = n;
-      changed.push(`${label} ${n}`);
-    }
+  // The depth step only applies while Subplanners is on; skipped, it leaves the depth as it is (ADR-0055 D19).
+  const depth = countFor(choices.depth, { min: 1, max: DEPTH_LIMIT.hard, current: () => null });
+  if (depth !== null && depth !== state.runSettings.delegationDepth) {
+    run.delegationDepth = depth;
+    changed.push(`Depth ${depth}`);
   }
 
   if (changed.length === 0) return step(state);

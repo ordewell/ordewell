@@ -35,9 +35,9 @@ export const parallelHint = (limit: number, subplanners: boolean): string =>
 export const delegationSummary = (run: GlobalRunSettings): string =>
   `Delegation: ${run.delegationTokens > 0 ? `on, ${treeTokens(run.delegationTokens)} for a tree` : run.delegationBudget > 0 ? `off, ${treeTokens(run.delegationBudget)} kept for a tree` : 'off'}`;
 
-/** The tree's shape limits (ADR-0055 D19), which hold while delegation is on and are kept while it is off. */
-export const treeShapeSummary = (run: GlobalRunSettings): string =>
-  `Tree shape: up to ${plural(run.delegationDepth, 'level', 'levels')} below the root, ${plural(run.delegatedTasksPerPlan, 'delegated task', 'delegated tasks')} per plan, ${plural(run.tasksPerChildPlan, 'task', 'tasks')} per child plan`;
+/** The tree's depth (ADR-0055 D19), which holds while delegation is on and is kept while it is off. */
+export const treeDepthSummary = (run: GlobalRunSettings): string =>
+  `Tree depth: up to ${plural(run.delegationDepth, 'level', 'levels')} below the root`;
 
 /** The budget turning delegation on again takes, or null where the user has entered none and must. */
 export const keptDelegationBudget = (run: GlobalRunSettings): number | null => (run.delegationBudget > 0 ? run.delegationBudget : null);
