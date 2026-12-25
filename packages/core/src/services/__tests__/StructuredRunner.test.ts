@@ -1336,7 +1336,7 @@ describe('a reminder after a compaction (ADR-0018 C3)', () => {
     } as unknown as OrdewellMcpServer;
     const session = await new StructuredRunner({ createAdapter, mcp: server }).spawn(options(overrides));
     await until(() => sent.length === 1);
-    return { session, sent, starts, emit: (e: AgentEvent) => emit(e), end: async () => { end(); await tick(); }, complete: () => handler!.taskComplete!({ status: 'done', summary: 'did it' }, { signal: new AbortController().signal }) };
+    return { session, sent, starts, ask: (question: string) => handler!.checkpoint!({ question }, { signal: new AbortController().signal }), emit: (e: AgentEvent) => emit(e), end: async () => { end(); await tick(); }, complete: () => handler!.taskComplete!({ status: 'done', summary: 'did it' }, { signal: new AbortController().signal }) };
   }
 
   it('keeps one waiting, the newest, however often the runner compacts', async () => {
@@ -1346,6 +1346,15 @@ describe('a reminder after a compaction (ADR-0018 C3)', () => {
     expect(h.session.queued().map((m) => m.text)).toEqual(['second']);
     await h.end();
     expect(h.sent).toEqual(['Do the task', 'second']);
+    h.session.kill();
+  });
+
+  it('hands on a checkpoint\'s answer as something the task was told', async () => {
+    const answers: string[] = [];
+    const h = await idleable({ onCheckpointAnswer: (text) => answers.push(text) });
+    h.session.onToolCheckpoint(async () => ({ kind: 'rejected', reason: 'use Postgres' }));
+    await h.ask('SQLite?');
+    expect(answers).toEqual(['(your checkpoint: SQLite?) rejected: the user said no — use Postgres']);
     h.session.kill();
   });
 

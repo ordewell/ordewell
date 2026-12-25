@@ -278,6 +278,7 @@ interface SessionLaunch {
   waitFor?: (args: WaitForArgs) => Promise<McpToolReply>;
   /** The first message without the rules, for an adapter whose runner's instructions hold them (ADR-0018 C2). */
   promptWithoutRules?: string;
+  onCheckpointAnswer?: (text: string) => void;
   onNotice?: (message: string) => void;
   onAttaching?: (spawn: 1 | 2) => void;
 }
@@ -459,7 +460,10 @@ export class StructuredSession extends AbstractRunnerSession {
           // Asked during the attach check, before the caller could answer.
           if (this.held) await this.held.settled;
           if (!this.checkpointHandler) return { text: 'checkpoint is not available in this session.', isError: true };
-          return checkpointReply(await this.checkpointHandler(question, signal));
+          const answer = await this.checkpointHandler(question, signal);
+          const reply = checkpointReply(answer);
+          if (answer.kind !== 'withdrawn') this.launch.onCheckpointAnswer?.(`(your checkpoint: ${question}) ${reply.text}`);
+          return reply;
         },
         ...(this.launch.readTask ? { readTask: async (args) => this.launch.readTask!(args) } : {}),
         ...(this.launch.post ? { post: async (args) => this.launch.post!(args) } : {}),
@@ -711,10 +715,11 @@ export class StructuredSession extends AbstractRunnerSession {
     const { promptWithoutRules } = this.launch;
     if (!message && text === this.prompt && promptWithoutRules !== undefined && this.holdsRules) return promptWithoutRules;
     const held = this.heldReminder;
-    if (held === null || message?.command) return text;
+    // A command typed as text is one only at the start of its message.
+    if (held === null || message?.command || /^\/\S/.test(text)) return text;
     this.heldReminder = null;
     this.messageCount += 1;
-    this.emitEvent({ type: 'message_delivered', messageId: `msg-${this.messageCount}`, text: held, from: 'ordewell' });
+    this.emitEvent({ type: 'message_delivered', messageId: `msg-${this.messageCount}`, text: held, from: 'ordewell', reminder: true });
     return message?.reminder ? text : `${held}\n\n---\n\n${text}`;
   }
 
@@ -1116,7 +1121,7 @@ export class StructuredSession extends AbstractRunnerSession {
       // (ADR-0023, D6), including a completion still waiting for its turn. A
       // reminder asks for nothing new, so the report stands.
       if (!message?.reminder) this.discardCompletion();
-      if (message) this.emitEvent({ type: 'message_delivered', messageId: message.id, text: message.text, ...(message.from ? { from: message.from } : {}) });
+      if (message) this.emitEvent({ type: 'message_delivered', messageId: message.id, text: message.text, ...(message.from ? { from: message.from } : {}), ...(message.reminder ? { reminder: true } : {}) });
     } else if (event.type === 'message_dropped') {
       const message = this.queue.find((m) => m.id === event.id);
       if (!message) return;
@@ -1361,6 +1366,7 @@ export class StructuredRunner extends AbstractRunner<StructuredSession> {
       ...(opts.post ? { post: opts.post } : {}),
       ...(opts.applyPatch ? { applyPatch: opts.applyPatch } : {}),
       ...(opts.waitFor ? { waitFor: opts.waitFor } : {}),
+      ...(opts.onCheckpointAnswer ? { onCheckpointAnswer: opts.onCheckpointAnswer } : {}),
       ...(opts.standing ? { promptWithoutRules: opts.standing.prompt } : {}),
       onNotice: opts.onNotice,
       onAttaching: opts.onAttaching,

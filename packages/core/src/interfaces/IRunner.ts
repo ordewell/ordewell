@@ -48,7 +48,8 @@ export type StructuredEvent =
   /** The runner accepted the message into its running turn; it can no longer be taken back (ADR-0023, D3). */
   | { type: 'message_handed_over'; messageId: string }
   /** The model read the message inside the running turn, at this point of it (ADR-0023, Q2). */
-  | { type: 'message_delivered'; messageId: string; text: string; from?: TaskMessageFrom }
+  /** `reminder`: what binds the task said again after a compaction, which voids no report (ADR-0018 C3). */
+  | { type: 'message_delivered'; messageId: string; text: string; from?: TaskMessageFrom; reminder?: true }
   /** An open `permission_request` was answered, by whoever answered it (ADR-0018, A1). */
   | { type: 'permission_decided'; id: string; decision: ApprovalDecision }
   /** An open `permission_request` can no longer be answered: the runner withdrew it, or its process is gone. */
@@ -341,6 +342,8 @@ export interface IRunner {
     check?: true;
     /** What binds the attempt, for a runner that asks as it compacts (ADR-0018 C3); null once nothing should be said. */
     afterCompaction?: () => string | null;
+    /** A checkpoint's question and the answer its runner read: an instruction like any message, though it comes as a call's result (ADR-0018 C3). */
+    onCheckpointAnswer?: (text: string) => void;
     /** What the runner loads of the user's own setup (the `taskRunnerConfig` setting); absent means all of it. Runners that cannot narrow it ignore it. */
     runnerConfig?: TaskRunnerConfig;
     /** A script task's body (ADR-0035): only the script runner reads it, and it runs nothing else. */

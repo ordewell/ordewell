@@ -134,7 +134,7 @@ const SIZES: [text: string, render: () => string, budget: number][] = [
   ['task message: loop check', () => part('loop check, next round', 'loopCheck'), 810],
   ['task message: completion contract', () => taskCompletionContract({}), 2_440],
   ['task message: completion contract, commits', () => taskCompletionContract({ commits: true }), 3_050],
-  ['task message: compaction nudge', () => composeCompactionReminder(bindingOf(BRIEF_TASK, { job: { kind: 'brief' }, brief: BRIEF_TASK.prompt ?? '', lands: true, rules: '', skills: [], priorTasks: [], pinned: false }), [], { withRules: false }), 480],
+  ['task message: compaction nudge', () => composeCompactionReminder(bindingOf(BRIEF_TASK, { job: { kind: 'brief' }, brief: BRIEF_TASK.prompt ?? '', lands: true, situation: [], rules: '', skills: [], priorTasks: [], pinned: false }), [], { withRules: false }), 480],
   ['task message: continue reminder', () => composeContinuationPrompt(BRIEF_TASK, 'Go on.'), 180],
 
   ['task tools: change task', () => listing(TASK_TOOLS), 9_600],

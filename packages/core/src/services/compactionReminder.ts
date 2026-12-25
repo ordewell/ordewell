@@ -1,5 +1,5 @@
 import type { RetryNote, Task, TaskSkillSnapshot } from '../models/Task';
-import type { PromptPart } from '../models/PromptPart';
+import { joinPromptParts, type PromptPart } from '../models/PromptPart';
 import { TASK_COMPLETE_TOOL } from './mcp/tools';
 import { LOOP_VERDICT_REMINDER, renderRetryNote } from './promptAugment';
 
@@ -12,7 +12,8 @@ const TOLD_MAX_CHARS = 6_000;
 /** The attempt's job in hand, which only a fresh attempt's is its brief. */
 export type JobInHand =
   | { readonly kind: 'brief' }
-  | { readonly kind: 'continued'; readonly message: string }
+  /** `message` is its whole first turn; `earlier` is what the session was told before it, which it may have forgotten with the rest. */
+  | { readonly kind: 'continued'; readonly message: string; readonly earlier: readonly string[] }
   | { readonly kind: 'repair'; readonly prompt: string };
 
 /** What binds an attempt, kept as it was told at its start (ADR-0018 C3). */
@@ -22,6 +23,8 @@ export interface AttemptBinding {
   /** The task's brief with the paths of its files; a repair, which does not do the task, is told none. */
   readonly brief: string;
   readonly retryNote?: RetryNote;
+  /** What its first message said of the attempts before it: an ops task's effects, work carried over, a check's round. */
+  readonly situation: readonly string[];
   /** Its status is its loop's verdict (ADR-0045 L2). */
   readonly check: boolean;
   /** Its work lands as a commit (ADR-0047). */
@@ -40,7 +43,7 @@ export function bindingOf(task: Task, opts: Omit<AttemptBinding, 'title' | 'retr
     ...opts,
     title: task.title,
     check: !repair && task.type === 'ai' && task.loop !== undefined,
-    ...(opts.job.kind === 'brief' && task.retryNote ? { retryNote: task.retryNote } : {}),
+    ...(!repair && task.retryNote ? { retryNote: task.retryNote } : {}),
   };
 }
 
@@ -49,14 +52,13 @@ function jobText({ title, job, brief }: AttemptBinding): string {
     case 'brief':
       return `## Your task: ${title}\n\n${brief}`;
     case 'continued':
-      return `## Your job now\n\nYou are continuing the task "${title}", and this is what you were asked:\n\n${job.message}\n\n### The task's brief, whose limits still hold\n\n${brief}`;
+      return `## Your job now\n\nYou are continuing the task "${title}", and this is what you were asked:\n\n${job.message}${job.earlier.length ? `\n\n### What you were told in this session before that, oldest first\n\n${newest(job.earlier)}` : ''}\n\n### The task's brief, whose limits still hold\n\n${brief}`;
     case 'repair':
       return `## Your job now\n\nYou are resolving a conflict in the work of the task "${title}", not doing that task:\n\n${job.prompt}`;
   }
 }
 
-function toldText(told: readonly string[]): string {
-  if (told.length === 0) return '';
+function newest(told: readonly string[]): string {
   const kept: string[] = [];
   let left = TOLD_MAX_CHARS;
   for (const message of [...told].reverse()) {
@@ -67,7 +69,11 @@ function toldText(told: readonly string[]): string {
   }
   const dropped = told.length - kept.length;
   const note = dropped > 0 ? `\n\n(${dropped} older ${dropped === 1 ? 'message is' : 'messages are'} not repeated here.)` : '';
-  return `## Messages you were sent since, oldest first; a later one outranks what is above\n\n${kept.map((message) => `- ${message.replace(/\n/g, '\n  ')}`).join('\n')}${note}`;
+  return `${kept.map((message) => `- ${message.replace(/\n/g, '\n  ')}`).join('\n')}${note}`;
+}
+
+function toldText(told: readonly string[]): string {
+  return told.length ? `## Messages you were sent since, oldest first; a later one outranks what is above\n\n${newest(told)}` : '';
 }
 
 /** Named with where each is read again, since a body or a handoff repeated here would fill the context just freed. */
@@ -96,6 +102,7 @@ function closing({ check, lands, job }: AttemptBinding): string {
 export function composeBinding(binding: AttemptBinding, told: readonly string[], opts: { withRules: boolean }): string {
   return [
     jobText(binding),
+    ...binding.situation,
     binding.retryNote ? renderRetryNote(binding.retryNote) : '',
     toldText(told),
     opts.withRules ? binding.rules : '',
@@ -111,6 +118,25 @@ export function composeCompactionReminder(binding: AttemptBinding, told: readonl
 
 /** The parts of a first message that hold for the whole attempt, whatever it is asked: its runner's instructions carry them where it takes any (C2). */
 const STANDING: ReadonlySet<PromptPart['kind']> = new Set<PromptPart['kind']>(['unattended', 'readOnly', 'installs', 'landingBeside', 'checkpoint']);
+
+/**
+ * What a first message said of the attempts before this one, for its
+ * {@link AttemptBinding.situation}: whole, but for a check's later round, whose
+ * instruction stands for the findings and fixes it was about, read again from `self`.
+ */
+export function situationOf(parts: readonly PromptPart[], self: string): string[] {
+  return parts.flatMap((part) => {
+    if (part.kind === 'previousAttempt' || part.kind === 'carriedOver') return [part.text];
+    if (part.kind !== 'sinceLastRound') return [];
+    return [`${part.text.slice(part.text.lastIndexOf('\n') + 1)} Your previous findings: \`read\` with task "#${self}".`];
+  });
+}
+
+/** The first message without its standing parts. A brief that opens with a slash would be run as a command once nothing stands before it. */
+export function withoutStanding(parts: readonly PromptPart[]): string {
+  const text = joinPromptParts(parts.filter((part) => !isStanding(part)));
+  return text.startsWith('/') ? `## Your task\n\n${text}` : text;
+}
 
 export function isStanding(part: PromptPart): boolean {
   return STANDING.has(part.kind);

@@ -1730,8 +1730,9 @@ describe('what binds a task goes into the CLI\'s first request after a compactio
     { type: 'system', subtype: 'compact_boundary', session_id: SESSION, compact_metadata: { trigger: 'auto', pre_tokens: 68_745, post_tokens: 11_348 } },
     { type: 'result', session_id: SESSION, subtype: 'success', is_error: false, result: 'ok', total_cost_usd: 0.01, usage: { input_tokens: 2, output_tokens: 3 }, modelUsage: {} },
   ];
-  const run = async (afterCompaction: () => string | null) => {
-    const { spawned, processDeps } = deps([`${lines.map((line) => JSON.stringify(line)).join('\n')}\n`]);
+  const run = async (afterCompaction: () => string | null, agentId?: string) => {
+    const sentLines = lines.map((line) => line.type === 'control_request' && agentId ? { ...line, request: { ...line.request, input: { ...line.request?.input, agent_id: agentId } } } : line);
+    const { spawned, processDeps } = deps([`${sentLines.map((line) => JSON.stringify(line)).join('\n')}\n`]);
     const adapter = new ClaudeCodeAdapter(processDeps);
     await adapter.start(taskStart({ afterCompaction }));
     const events: AgentEvent[] = [];
@@ -1746,6 +1747,12 @@ describe('what binds a task goes into the CLI\'s first request after a compactio
     expect(initialize).toMatchObject({ hooks: { SessionStart: [{ matcher: 'compact', hookCallbackIds: ['ordewell-compact'] }] } });
     expect(answer).toEqual({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'Your job: parse.' } });
     expect(events.filter((e) => e.type === 'compaction')).toEqual([{ type: 'compaction', trigger: 'auto', preTokens: 68_745, postTokens: 11_348, reminded: true }]);
+  });
+
+  it.each([['a reminder the CLI would cut to a preview', 'x'.repeat(10_001), undefined], ['a subagent\'s compaction', 'Your job: parse.', 'agent-1']])('leaves %s to be sent as a message', async (_, text, agentId) => {
+    const { events, answer } = await run(() => text, agentId);
+    expect(answer).toEqual({});
+    expect(events.find((e) => e.type === 'compaction')).not.toHaveProperty('reminded');
   });
 
   it('adds nothing for a task that has ended', async () => {

@@ -390,6 +390,9 @@ interface ClaudeAskHandle {
 /** Names Ordewell's `SessionStart` hook in the CLI's `hook_callback` requests. */
 const COMPACT_HOOK_ID = 'ordewell-compact';
 
+/** The longest `additionalContext` the CLI hands the model whole (its hooks reference; checked on 2.1.358). */
+const HOOK_CONTEXT_MAX_CHARS = 10_000;
+
 function unservedControlAnswer(request: NonNullable<ClaudeLine['request']> | undefined): { success: Record<string, unknown> } | { error: string } {
   const subtype = request?.subtype ?? 'unknown';
   switch (subtype) {
@@ -1205,10 +1208,16 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
     emit({ type: 'message_delivered', id });
   }
 
-  /** The hook runs before the boundary line, so the boundary is what says the runner was reminded. */
-  private answerCompactHook(requestId: string): void {
-    const text = this.afterCompaction?.() ?? null;
-    this.remindedAtCompaction = text !== null;
+  /**
+   * The hook runs before the boundary line, so the boundary is what says the
+   * runner was reminded. A subagent's compaction is not the task's. Text over
+   * the CLI's cap would reach the model as a preview and a file's name, so it
+   * is left to go as a message, whole.
+   */
+  private answerCompactHook(requestId: string, bySubagent: boolean): void {
+    const full = bySubagent ? null : this.afterCompaction?.() ?? null;
+    const text = full !== null && full.length <= HOOK_CONTEXT_MAX_CHARS ? full : null;
+    if (!bySubagent) this.remindedAtCompaction = text !== null;
     this.writeLine({
       type: 'control_response',
       response: { subtype: 'success', request_id: requestId, response: text === null ? {} : { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: text } } },
@@ -1258,7 +1267,7 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
       // and must be answered, because an unacknowledged request stalls the turn.
       case 'control_request': {
         if (msg.request?.subtype === 'hook_callback' && msg.request.callback_id === COMPACT_HOOK_ID && msg.request_id) {
-          this.answerCompactHook(msg.request_id);
+          this.answerCompactHook(msg.request_id, typeof msg.request.input?.agent_id === 'string');
           return;
         }
         if (msg.request?.subtype !== 'can_use_tool') {

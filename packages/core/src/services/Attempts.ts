@@ -11,8 +11,8 @@ import type { TaskShell, TaskShellSite } from '../interfaces/IFileSystem';
 import type { LiveTail, LiveTailOptions, TaskOutputSource } from '../interfaces/TaskOutputSource';
 import type { PreviousWork, TreeSnapshot } from '../interfaces/IWorktreeIsolation';
 import { countedSessionCost, resumedSessionWindow } from '../models/Usage';
-import { bindingOf, BRIEF_REF, composeBinding, composeCompactionReminder, isStanding, type AttemptBinding } from './compactionReminder';
-import { joinPromptParts } from '../models/PromptPart';
+import { bindingOf, BRIEF_REF, composeBinding, composeCompactionReminder, situationOf, withoutStanding, type AttemptBinding } from './compactionReminder';
+import { flattenTasksWithParents } from '../models/Task';
 import { collectDirectDependencyOutputs, delegatedWorkNote, withFiles, landsBeside, LOOP_VERDICT_REMINDER, summarizeOutput, withBoardPins, type LandingBeside } from './promptAugment';
 import { endedByExit, reportedVerdict, VerdictEngine } from './VerdictEngine';
 import type { ReachedVerdict, ReportedCompletion, VerdictOwes } from '../models/TaskLog';
@@ -154,8 +154,8 @@ interface TaskAttempt extends EndedAttempt {
   binding: AttemptBinding | null;
   /** What a person or the planner sent it since, as its runner read it. */
   readonly told: string[];
-  /** Its spawn's own turn has not started yet. */
-  opening: boolean;
+  /** The message it was spawned with, until its turn starts: its job, not something it was told since. */
+  opening: string | null;
   /** Why the running turn failed, as the runner reported it, if it did. */
   turnError: TurnFailure | null;
   /** The workspace's variables the runner started with: the account its sign-in failure is judged against (ADR-0016). */
@@ -542,6 +542,8 @@ export interface AttemptsDeps {
  */
 export class Attempts implements AttemptReads {
   private readonly live = new Map<string, TaskAttempt>();
+  /** What each task's session has been told, its continues included, for the attempt that goes on in it. Not saved: after a restart a continue knows its own message and the brief. */
+  private readonly toldBefore = new Map<string, string[]>();
   /**
    * Attempts ended from under their spawn while it was in flight, until it
    * lets their workspace go: an end that comes later still decides what it
@@ -734,7 +736,7 @@ export class Attempts implements AttemptReads {
       autoResumed: claim.autoResumed === true,
       binding: null,
       told: [],
-      opening: true,
+      opening: null,
       turnError: null,
       env: {},
       turnOutputFrom: 0,
@@ -1283,7 +1285,8 @@ export class Attempts implements AttemptReads {
     this.deps.output.attach(task.id, session);
     this.verifier.watch(task, session, { continues: attempt.kind.kind === 'continuation' });
     session.onEvent((event) => {
-      if (event.type === 'completion_received' || event.type === 'turn_start' || event.type === 'message_delivered') {
+      // A reminder voids no report (ADR-0018 C3), so the receipt stands too.
+      if (event.type === 'completion_received' || event.type === 'turn_start' || (event.type === 'message_delivered' && !event.reminder)) {
         this.noteReceipt(task.id, attempt, event.type === 'completion_received' ? event.status : null);
       }
       if (event.type === 'completion_received' && event.report) this.recordReported(task, attempt, event.report);
@@ -1304,11 +1307,10 @@ export class Attempts implements AttemptReads {
     });
     if (task.type === 'ai') session.onEvent((event) => {
       if (event.type === 'compaction' && !event.reminded) this.remindAfterCompaction(task.id, attempt, session, event.trigger);
-      // The turn the attempt was spawned with is its job, held already; every other one of a person's or the planner's adds to it.
       else if (event.type === 'turn_start') {
-        if (attempt.opening) attempt.opening = false;
-        else if (event.text && !event.from && !event.command) attempt.told.push(event.text);
-      } else if (event.type === 'message_delivered' && !event.from) attempt.told.push(event.text);
+        if (attempt.opening !== null && event.text === attempt.opening) attempt.opening = null;
+        else if (event.text && !event.from && !event.command) this.noteTold(task.id, attempt, event.text);
+      } else if (event.type === 'message_delivered' && !event.from) this.noteTold(task.id, attempt, event.text);
     });
     session.onTurnEnd((reason) => this.turnEnded(task.id, attempt, session, reason));
     // The runner names its session once it has begun, and no event says when.
@@ -1337,8 +1339,13 @@ export class Attempts implements AttemptReads {
    * is never told to go on.
    */
   private afterCompaction(taskId: string, attempt: TaskAttempt, withRules: boolean): string | null {
-    if (!attempt.binding || this.live.get(taskId) !== attempt || attempt.phase !== 'running' || attempt.decided || attempt.parking) return null;
+    if (!attempt.binding || this.live.get(taskId) !== attempt || attempt.phase !== 'running' || attempt.decided || attempt.parking || attempt.receipt !== null) return null;
     return composeCompactionReminder(attempt.binding, attempt.told, { withRules });
+  }
+
+  private noteTold(taskId: string, attempt: TaskAttempt, text: string): void {
+    attempt.told.push(text);
+    this.toldBefore.get(taskId)?.push(text);
   }
 
   /**
@@ -1569,10 +1576,15 @@ export class Attempts implements AttemptReads {
     // The one push down a tree, and only to an attempt its plan's prompt starts: a continuing one was told at its start (ADR-0057 R10).
     const { prompt, parts } = withBoardPins(composed, board && takesSkills(kind) ? board.pins() : []);
     const rules = standingRules(kind, { task, ...acts, ...beside, ...guard });
+    // A continue goes on in a session that was told more than its own message: kept while Ordewell runs, as the session's is.
+    const earlier = kind.kind === 'continuation' ? this.toldBefore.get(task.id) ?? [] : [];
+    this.toldBefore.set(task.id, kind.kind === 'continuation' ? [...earlier, kind.message] : []);
+    attempt.opening = prompt;
     attempt.binding = kind.kind === 'delegated' ? null : bindingOf(task, {
-      job: kind.kind === 'continuation' ? { kind: 'continued', message: kind.message }
+      job: kind.kind === 'continuation' ? { kind: 'continued', message: composed.prompt, earlier }
         : kind.kind === 'repair' ? { kind: 'repair', prompt: parts?.find((part) => part.kind === 'brief')?.text ?? '' }
           : { kind: 'brief' },
+      situation: situationOf(parts ?? [], flattenTasksWithParents(store.planTasks).find(({ task: t }) => t.id === task.id)?.label ?? String(task.order)),
       brief: withFiles(task.prompt ?? '', files, removedFiles),
       lands: writesCommit(kind),
       rules,
@@ -1617,15 +1629,16 @@ export class Attempts implements AttemptReads {
       ...(shell ? { shell } : {}),
       ...(attempt.opened?.placement ? { placement: attempt.opened.placement } : {}),
       ...(writesCommit(kind) ? { commits: true } : {}),
-      ...(rules ? { standing: { rules, prompt: parts ? joinPromptParts(parts.filter((part) => !isStanding(part))) : prompt } } : {}),
+      ...(rules ? { standing: { rules, prompt: parts ? withoutStanding(parts) : prompt } } : {}),
       ...(attempt.binding?.check ? { check: true } : {}),
       // Only a runner that asks as it compacts is answered here, and its instructions hold the rules.
       afterCompaction: () => this.afterCompaction(task.id, attempt, false),
+      onCheckpointAnswer: (text) => this.noteTold(task.id, attempt, text),
       checkHandoff: async (completion) => {
         const below = await this.reachOf(task.id);
         return checkHandoff(completion, task.id, store.planTasks, { attempt: attempt.attempt, logs: handoffLogs(this.deps.taskLog), ...(this.deps.planNode ? { node: this.deps.planNode() } : {}), ...(below ? { below: below.below } : {}) });
       },
-      readTask: async (args) => String(args.task).trim().toLowerCase() === BRIEF_REF && attempt.binding
+      readTask: async (args) => String(args.task).trim().toLowerCase() === BRIEF_REF && attempt.binding && !flattenTasksWithParents(store.planTasks).some(({ task: t }) => t.title.trim().toLowerCase() === BRIEF_REF)
         ? { text: composeBinding(attempt.binding, attempt.told, { withRules: true }) }
         : (board && isBoardRef(String(args.task)) ? board.read(String(args.task)) : readTask(args, task.id, store.planTasks, this.deps.taskLog, await this.reachOf(task.id))),
       ...(board ? { post: (args: PostArgs) => board.post(args, { task: taskRefOf(store.planTasks, task.id) ?? task.id, attempt: attempt.attempt }, this.blobsOf(attempt, cwd)) } : {}),

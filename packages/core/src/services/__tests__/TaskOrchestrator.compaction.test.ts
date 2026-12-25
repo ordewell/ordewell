@@ -94,7 +94,7 @@ describe('a runner that compacts its own context is told to finish its brief', (
     h.orchestrator.loadPlan([plan({ retryNote: { by: 'planner', text: 'Do not touch the lexer.' } } as Partial<Task>)]);
     await h.orchestrator.forceStartTask('t1');
     const session = h.sessions[0];
-    session.emitEvent({ type: 'turn_start', text: 'the first message' });
+    session.emitEvent({ type: 'turn_start', text: h.runner.spawn.mock.calls[0][0].prompt });
     session.emitEvent({ type: 'message_delivered', messageId: 'm1', text: 'Leave numbers for later.' });
     session.emitEvent({ type: 'message_delivered', messageId: 'm2', text: 'A line of Ordewell\'s own.', from: 'ordewell' });
 
@@ -102,15 +102,28 @@ describe('a runner that compacts its own context is told to finish its brief', (
     session.holdsRules = true;
     session.emitEvent({ type: 'compaction', trigger: 'auto' });
 
+    h.runner.spawn.mock.calls[0][0].onCheckpointAnswer?.('no, use Postgres');
+    session.emitEvent({ type: 'compaction', trigger: 'auto' });
+    expect(session.reminders.pop()?.text).toContain('- no, use Postgres');
     const [bare, held] = session.reminders.map((r) => r.text);
     for (const text of [bare, held]) {
       expect(text).toContain('Do not touch the lexer.');
       expect(text).toContain('Leave numbers for later.');
-      expect(text).not.toContain('the first message');
+      expect(text).toContain('Messages you were sent since, oldest first; a later one outranks what is above\n\n- Leave numbers for later.\n\n');
       expect(text).not.toContain('Ordewell\'s own');
     }
     expect(bare).toContain('Nobody is watching this task as it runs');
     expect(held).not.toContain('Nobody is watching this task as it runs');
+  });
+
+  it('says nothing to a runner that compacts after its task_complete, before the verdict', async () => {
+    const h = setup();
+    h.orchestrator.loadPlan([plan()]);
+    await h.orchestrator.forceStartTask('t1');
+
+    h.sessions[0].emitEvent({ type: 'completion_received', status: 'done' });
+
+    expect(h.runner.spawn.mock.calls[0][0].afterCompaction?.()).toBeNull();
   });
 
   it('hands the spawn its standing rules, the first message without them, and what to say as it compacts', async () => {

@@ -186,8 +186,10 @@ and completion evidence.
   open question or a follow-up. After a compaction it is told again, whole and
   once, what binds it: its job in hand (the brief; a continue's own message, with
   the brief for its limits; or a repair's merge, and that the task itself is not
-  to be done), its files' paths, the retry's note, what a person or the planner
-  sent it since (the newest whole messages, up to 6,000 characters), a loop's
+  to be done), its files' paths, the retry's note, what its first message
+  said of the attempts before it, what a person or the planner sent it or
+  answered at a checkpoint since (the newest whole messages, up to 6,000
+  characters; a continue's earlier ones only while Ordewell keeps running), a loop's
   check its verdict rule (ADR-0045 L2) in place of "complete once the brief is
   done", the rules where its instructions do not hold them (C2), and where to
   read its skills, earlier handoffs and the board again, never their bodies.
@@ -198,7 +200,9 @@ and completion evidence.
     `hook_callback` is answered with it, so the first request after the
     compaction holds it. This is so for the user's `/compact` too, which opens
     no turn, and with `disableAllHooks` set (checked on 2.1.358). The
-    `compaction` event then says `reminded`, and nothing is queued.
+    `compaction` event then says `reminded`, and nothing is queued. A subagent's
+    compaction is not answered. A reminder over the 10,000 characters the CLI
+    hands on whole goes as a message instead.
   - **Codex and OpenCode 1.x** are sent it into the running turn (ADR-0023).
   - **OpenCode 2.x, Pi, the built-in runner and an ACP agent** read it at their
     next turn, as they take nothing sooner.

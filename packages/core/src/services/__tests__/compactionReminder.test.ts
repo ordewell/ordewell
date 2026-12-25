@@ -1,17 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { createTask } from '../../models/Task';
-import { bindingOf, composeCompactionReminder, type AttemptBinding } from '../compactionReminder';
+import { bindingOf, composeCompactionReminder, situationOf, withoutStanding, type AttemptBinding } from '../compactionReminder';
 import { classifyAttempt, standingRules } from '../attemptKind';
 import { taskCompletionContract } from '../mcp';
 
 const task = createTask({ id: 'a', order: 1, title: 'Parse JSON', prompt: 'Parse arrays.' });
 const binding = (overrides: Partial<Omit<AttemptBinding, 'title' | 'check'>> = {}) =>
-  bindingOf(task, { job: { kind: 'brief' }, brief: 'Parse arrays.', lands: true, rules: 'RULES', skills: [], priorTasks: [], pinned: false, ...overrides });
+  bindingOf(task, { job: { kind: 'brief' }, brief: 'Parse arrays.', lands: true, situation: [], rules: 'RULES', skills: [], priorTasks: [], pinned: false, ...overrides });
 const reminder = (b: AttemptBinding, told: string[] = []) => composeCompactionReminder(b, told, { withRules: false });
 
 describe('what binds an attempt, said again after its runner compacted (ADR-0018 C3)', () => {
   it('names a continue\'s own message as the job, with the brief for its limits', () => {
-    const text = reminder(binding({ job: { kind: 'continued', message: 'Only fix the typo in the docs.' } }));
+    const text = reminder(binding({ job: { kind: 'continued', message: 'Only fix the typo in the docs.', earlier: ['Never touch the lexer.'] } }));
+    expect(text.indexOf('Never touch the lexer.')).toBeGreaterThan(text.indexOf('Only fix the typo in the docs.'));
     expect(text.indexOf('Only fix the typo in the docs.')).toBeLessThan(text.indexOf('Parse arrays.'));
     expect(text).toContain('this is what you were asked');
     expect(text).toContain('If the job above is done');
@@ -30,6 +31,24 @@ describe('what binds an attempt, said again after its runner compacted (ADR-0018
     expect(text).toContain('tdd (`/repo/skills/tdd/SKILL.md`)');
     expect(text).toContain('`read` with task "#1", "#2.1"');
     expect(text).toContain('`read` with task "board"');
+  });
+
+  it('keeps what the first message said of earlier attempts, and points a check\'s later round at its findings', () => {
+    const parts = [
+      { kind: 'previousAttempt' as const, title: '', text: 'This task ran before: do not repeat a step.' },
+      { kind: 'sinceLastRound' as const, title: '', text: '## Since your last round\n\nF1 is long\n\nYou are the check, round 2 of 3. Answer each previous finding by its F number.' },
+      { kind: 'priorOutputs' as const, title: '', text: 'a long handoff' },
+    ];
+    const text = reminder(binding({ situation: situationOf(parts, '4') }));
+    expect(text).toContain('do not repeat a step.');
+    expect(text).toContain('round 2 of 3. Answer each previous finding by its F number. Your previous findings: `read` with task "#4".');
+    expect(text).not.toContain('F1 is long');
+    expect(text).not.toContain('a long handoff');
+  });
+
+  it('never lets a brief that opens with a slash become a command', () => {
+    const parts = [{ kind: 'unattended' as const, title: '', text: 'Nobody is watching.' }, { kind: 'brief' as const, title: '', text: '/health returns 500; fix it.' }];
+    expect(withoutStanding(parts)).toBe('## Your task\n\n/health returns 500; fix it.');
   });
 
   it('keeps the newest of many later messages and counts those it leaves out', () => {
