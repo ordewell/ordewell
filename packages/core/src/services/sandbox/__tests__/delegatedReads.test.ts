@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -13,7 +13,13 @@ describe('the reads of a child plan beyond its worktree', () => {
   const dir = (...parts: string[]) => { mkdirSync(join(...parts), { recursive: true }); return join(...parts); };
   const link = (target: string, at: string) => symlinkSync(target, at, process.platform === 'win32' ? 'junction' : 'dir');
   const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'ignore' });
-  const init = (...parts: string[]) => git(dir(...parts), 'init', '-q');
+  /** A repository that ignores its installs, as one with any does. */
+  const init = (...parts: string[]) => {
+    const at = dir(...parts);
+    git(at, 'init', '-q');
+    writeFileSync(join(at, '.gitignore'), 'node_modules\n.venv\nvendor\n');
+    git(at, 'add', '.gitignore');
+  };
   const reads = (repos: string[] = ['.']) => delegatedReads(codeRoot, { stateRoot: checkout, repos: () => repos });
 
   beforeEach(() => {
@@ -72,6 +78,61 @@ describe('the reads of a child plan beyond its worktree', () => {
     for (const at of ['vendor/lib', 'src/node_modules/app', 'node_modules/dep']) writeFileSync(join(dir(checkout, at), 'index.js'), '');
     git(checkout, 'add', '-f', 'vendor', 'src');
     expect((await reads()).installs).toEqual([join(checkout, 'node_modules')]);
+  });
+
+  it.each([
+    // What APFS folds and git does not; a file system that keeps them apart has two folders, and the install is not the tracked one.
+    ['an accent written as two characters', 'cafe\u0301', 'caf\u00e9'],
+    ['a letter whose case only the file system folds', '\u017frc', 'src'],
+    ['another case', 'Src', 'src'],
+  ])('leaves out a folder the checkout tracks under %s', async (_, spelling, folder) => {
+    writeFileSync(join(checkout, 'package.json'), JSON.stringify({ workspaces: [folder, spelling] }));
+    writeFileSync(join(dir(checkout, folder, 'node_modules', 'app'), 'index.js'), 'live');
+    const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: checkout, input: 'committed', encoding: 'utf8' }).trim();
+    git(checkout, '-c', 'core.precomposeunicode=false', '-c', 'core.ignorecase=false', 'update-index', '--add', '--cacheinfo', `100644,${blob},${spelling}/node_modules/app/index.js`);
+    const apart = !existsSync(join(checkout, spelling));
+    expect((await reads()).installs).toEqual(apart && spelling !== 'Src' ? [join(checkout, folder, 'node_modules')] : []);
+  });
+
+  it.skipIf(process.platform === 'win32')('leaves out a folder whose name holds a backslash, which Windows cannot hold', async () => {
+    writeFileSync(join(checkout, 'package.json'), '{"workspaces":["src?"]}');
+    writeFileSync(join(dir(checkout, 'src', 'node_modules', 'app'), 'index.js'), '');
+    git(checkout, 'add', '-f', 'src');
+    symlinkSync('src', join(checkout, 'src\\'));
+    expect((await reads()).installs).toEqual([]);
+  });
+
+  it('leaves out a folder in a repository inside the checkout, and one with a clone in it', async () => {
+    writeFileSync(join(checkout, 'package.json'), '{"workspaces":["mine/src"]}');
+    init(checkout, 'mine');
+    dir(checkout, 'mine', 'src', 'node_modules');
+    init(checkout, 'vendor', 'acme', 'lib');
+    dir(checkout, '.venv', 'src', '.ordewell', 'sessions');
+    expect((await reads()).installs).toEqual([]);
+  });
+
+  it('leaves out a folder git does not ignore, which may be new source, and keeps an environment that ignores itself', async () => {
+    writeFileSync(join(checkout, '.gitignore'), 'node_modules\n');
+    dir(checkout, 'vendor');
+    writeFileSync(join(dir(checkout, '.venv'), '.gitignore'), '*\n');
+    expect((await reads()).installs).toEqual([join(checkout, '.venv')]);
+  });
+
+  it("starts nothing the repository's config names, and takes no answer from an index it cannot read whole", async () => {
+    // A sparse index whose tree is missing: expanding it fetches from the remote, by a program its config names.
+    const ran = join(base, 'ran');
+    for (const at of ['vendor/lib', 'kept']) writeFileSync(join(dir(checkout, at), 'a.txt'), at);
+    git(checkout, 'add', '-f', 'vendor', 'kept');
+    git(checkout, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'one');
+    git(checkout, 'sparse-checkout', 'set', '--cone', '--sparse-index', 'kept');
+    writeFileSync(join(dir(checkout, 'vendor'), '.env'), 'TOKEN=x');
+    const tree = execFileSync('git', ['rev-parse', 'HEAD:vendor'], { cwd: checkout, encoding: 'utf8' }).trim();
+    rmSync(join(checkout, '.git', 'objects', tree.slice(0, 2), tree.slice(2)), { force: true });
+    for (const [key, value] of [['remote.origin.url', base], ['remote.origin.promisor', 'true'], ['remote.origin.uploadpack', `touch '${ran.split('\\').join('/')}';`], ['core.fsmonitor', `touch '${ran.split('\\').join('/')}';`]]) {
+      git(checkout, 'config', key, value);
+    }
+    expect((await reads()).installs).toEqual([]);
+    expect(existsSync(ran)).toBe(false);
   });
 
   it('names no install where git cannot say what the checkout tracks', async () => {
