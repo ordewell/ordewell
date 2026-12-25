@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
-import { ChatApp, ChatBridgeContext, OpenLinkContext, type ChatLayout } from '@ordewell/ui';
+import { ChatApp, ChatBridgeContext, MermaidContext, OpenLinkContext, type ChatLayout } from '@ordewell/ui';
+import { renderMermaid } from '@ordewell/ui/mermaid';
 import type { DaemonHost, SessionSnapshotView } from './DaemonHost';
 import { useTaskSelection } from './selection';
 
@@ -23,7 +24,9 @@ export function ChatSurface({ host, layout }: { host: DaemonHost; layout: Exclud
   return (
     <ChatBridgeContext.Provider value={bridge}>
       <OpenLinkContext.Provider value={openLink}>
-        <ChatApp layout={layout} selection={layout === 'plan' ? selection : undefined} goal={layout === 'plan' ? goal : undefined} />
+        <MermaidContext.Provider value={renderMermaid}>
+          <ChatApp layout={layout} selection={layout === 'plan' ? selection : undefined} goal={layout === 'plan' ? goal : undefined} />
+        </MermaidContext.Provider>
       </OpenLinkContext.Provider>
     </ChatBridgeContext.Provider>
   );

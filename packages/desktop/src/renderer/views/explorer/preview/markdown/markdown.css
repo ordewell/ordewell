@@ -109,6 +109,12 @@
 }
 .md-body pre code { padding: 0; background: none; font-size: 13px; }
 
+/* Mermaid diagrams share the block rhythm of .md-body without overflowing the column. */
+.md-body .md-mermaid-slot { max-width: 100%; margin: 0 0 1em; }
+.md-body .md-mermaid-slot .mermaid-diagram,
+.md-body .md-mermaid-slot .mermaid-fallback { margin: 0; }
+.md-body .md-mermaid-slot .mermaid-stage { box-sizing: border-box; }
+
 /* A wide table scrolls sideways in its own box, as on GitHub, and the column keeps its width. */
 .md-body table { display: block; width: max-content; max-width: 100%; overflow: auto; border-collapse: collapse; }
 .md-body :is(th, td) { padding: 0.4em 0.8em; border: 1px solid var(--ow-border); vertical-align: top; }

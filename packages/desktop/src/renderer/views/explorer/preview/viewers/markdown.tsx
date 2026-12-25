@@ -1,5 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { createPortal } from 'react-dom';
+import { MermaidDiagram } from '@ordewell/ui';
 import { Button } from '@ordewell/ui/design';
+import { renderMermaid } from '@ordewell/ui/mermaid';
 import { loadMonaco, type MonacoApi } from '../../../../monaco';
 import { useChangesOnDisk } from '../live';
 import { chosenSource, leaveAsText, showImage } from '../markdown/images';
@@ -77,6 +80,16 @@ interface Images { urls: Map<string, Promise<string | undefined>>; remote: Map<s
 /** A file the preview renders as a document: a link to one opens its preview, not its source. */
 const MARKDOWN = /\.(md|markdown)$/i;
 
+interface MermaidSlot {
+  key: string;
+  element: HTMLElement;
+  source: string;
+}
+
+function isMermaidLang(lang: string | undefined): boolean {
+  return (lang ?? '').toLowerCase() === 'mermaid';
+}
+
 export default function MarkdownViewer({ path, fileKey, file, readBytes, openFile, openPreview, anchor }: ViewerProps): JSX.Element {
   const [text, setText] = useState(() => textOf(file));
   useEffect(() => { setText(textOf(file)); }, [file]);
@@ -89,6 +102,8 @@ export default function MarkdownViewer({ path, fileKey, file, readBytes, openFil
   const [remoteOn, setRemoteOn] = useState(() => remoteImagesAllowed(remoteKey));
   // Whether the drawing holds a remote picture the user has not asked for: the line that offers them.
   const [remoteWaiting, setRemoteWaiting] = useState(false);
+  const [mermaidSlots, setMermaidSlots] = useState<MermaidSlot[]>([]);
+  const mermaidGen = useRef(0);
 
   // The file on disk changes while the preview is open: drawn anew when the window comes back, as the source is (live.ts).
   // Only when what is shown is the file on disk; an unsaved buffer stays as it is, and the source says the file changed.
@@ -182,9 +197,32 @@ export default function MarkdownViewer({ path, fileKey, file, readBytes, openFil
     root.current?.focus();
   };
 
+  // Replace fenced Mermaid blocks with dedicated portal hosts before Monaco runs or paints.
+  useLayoutEffect(() => {
+    const node = root.current;
+    if (!node) return;
+    const gen = ++mermaidGen.current;
+    const next: MermaidSlot[] = [];
+    for (const code of [...node.querySelectorAll<HTMLElement>('code[data-md-lang]')]) {
+      if (!isMermaidLang(code.dataset.mdLang)) continue;
+      const pre = code.parentElement;
+      if (!pre || pre.localName !== 'pre' || pre.children.length !== 1) continue;
+      const slot = node.ownerDocument.createElement('div');
+      slot.className = 'md-mermaid-slot';
+      pre.replaceWith(slot);
+      next.push({
+        key: `${gen}-${next.length}`,
+        element: slot,
+        source: (code.textContent ?? '').replace(/\n$/, ''),
+      });
+    }
+    setMermaidSlots((prev) => (prev.length === 0 && next.length === 0 ? prev : next));
+  }, [html]);
+
   // Code blocks in Monaco's colours, once Monaco is loaded; plain until then, or if it never is.
   useEffect(() => {
-    const blocks = [...(root.current?.querySelectorAll<HTMLElement>('code[data-md-lang]') ?? [])];
+    const blocks = [...(root.current?.querySelectorAll<HTMLElement>('code[data-md-lang]') ?? [])]
+      .filter((block) => !isMermaidLang(block.dataset.mdLang));
     if (blocks.length === 0) return undefined;
     let live = true;
     void (async () => {
@@ -228,7 +266,9 @@ export default function MarkdownViewer({ path, fileKey, file, readBytes, openFil
 
   // Every link in the document comes here, and none is left to the page: main refuses navigation anyway.
   const onClick = (event: MouseEvent<HTMLDivElement>): void => {
-    const link = (event.target as Element).closest('a');
+    const target = event.target as Element;
+    if (target.closest('.md-mermaid-slot')) return;
+    const link = target.closest('a');
     if (!link || !event.currentTarget.contains(link)) return;
     event.preventDefault();
     const href = link.getAttribute('href') ?? '';
@@ -273,6 +313,11 @@ export default function MarkdownViewer({ path, fileKey, file, readBytes, openFil
           // Sanitized in one pass, the file's own HTML with it, before the preview's attributes go on (markdown/render.ts).
           : <article className="md-body preview-foreign" dangerouslySetInnerHTML={{ __html: html }} />}
       </div>
+      {mermaidSlots.map((slot) => createPortal(
+        <MermaidDiagram source={slot.source} renderer={renderMermaid} dark={dark} />,
+        slot.element,
+        slot.key,
+      ))}
     </>
   );
 }
