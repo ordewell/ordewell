@@ -2,6 +2,68 @@
 
 ## [Unreleased]
 
+## [0.18.9] - 2026-12-25
+
+### Added
+
+- **An empty conversation offers three example goals.** A click only fills the
+  message box, and nothing starts until you send it (#781).
+
+### Changed
+
+- **Subplanners: you can open any of them, see how it is doing and steer it, and
+  they keep you and the planner above better informed.** Subplanners are
+  experimental and off by default.
+  - **Go in and steer.** Open a subplanner's plan to see what it has spent, what
+    it has left and what it waits for. From there you can write to it, answer it,
+    open a task's log and message its agent, or stop one task or that plan. A
+    stop that would end more than that asks first. The planner above is told what
+    you said or stopped there (#794).
+  - **See every plan at once.** Open **Subplanners** over the task list (#794).
+  - **A question from any depth reaches Needs you once**, with the plan it comes
+    from, when its planner has left it or may not get to it in time (#794).
+  - **What you tell the main planner reaches every plan below it**, in your own
+    words, whether that plan is running or starts later. So do the decisions a
+    planner pins (#782).
+  - **They follow the approval settings of the plan above.** Before, every web
+    read by a subplanner's tasks was refused. A setting you change now also
+    reaches a plan that is already running. With autonomy on Full and autorun on,
+    a subplanner's scripts can now push a branch or open a pull request without
+    asking, as the main planner's can; what you excluded still holds. What the
+    main planner would ask you about is refused there, or runs without the
+    network (#795).
+  - **They always report.** A subplanner whose tasks used up its budget could end
+    without saying what they had found. It now keeps enough for a last report,
+    and you or the planner above can give it more tokens and let it go on with
+    its finished work (#783).
+  - **The planner above gets the whole story:** long questions are no longer cut
+    short, and a report names each task that failed or was skipped, and why
+    (#785).
+  - **What you stop stays stopped.** A subplanner is told that a person stopped
+    the task, and cannot start it again until you or the plan above write to it
+    or continue it (#796).
+  - **Their read-only tasks can read the git history and run the project's
+    tests** (#786).
+- **Large runs stay more responsive.** Ordewell does less repeated work when tasks
+  finish and while many of them run at once (#791).
+
+### Fixed
+
+- **A task whose coding agent compacts its own context is told again what binds
+  it**: the job it is on, its limits, what you or the planner told it since, and
+  why you or the planner denied a request of its. A review in a loop is told again
+  that open problems mean it failed. Cline and Cursor do not say when they
+  compact, so there the agent has to look these up itself (#780, #793).
+- **A planner's answer now counts only for a question it was shown in full.**
+  When a task asked something new while the planner was still answering its last
+  question, the approval could land on the new one, unread. Your own answer to a
+  question in VS Code is now checked in the same way (#798).
+- **A task keeps its number when a dependency is added to the plan**, so "#12" in
+  the chat or in a task's brief goes on meaning the same task. Numbers can still
+  change when tasks are removed, merged, split or reordered (#797).
+- **On a Mac with Xcode selected, read-only tasks can use git again.** Every git
+  command in one failed there (#786).
+
 ## [0.18.8] - 2026-12-25
 
 ### Fixed
