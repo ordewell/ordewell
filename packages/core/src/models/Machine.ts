@@ -46,8 +46,8 @@ export function machineHeaders({ id, name }: MachineIdentity): Record<string, st
  */
 export function machineFromHeaders(headers: Readonly<Record<string, string | string[] | undefined>>): MachineIdentity | undefined {
   const encoded = headers[NAME_HEADER];
-  const id = headers[ID_HEADER];
-  if (typeof encoded !== 'string' || typeof id !== 'string' || !/^[\w.:-]{1,128}$/.test(id)) return undefined;
+  const id = machineIdFromHeaders(headers);
+  if (typeof encoded !== 'string' || id === undefined) return undefined;
   let decoded: string;
   try {
     decoded = decodeURIComponent(encoded);
@@ -56,6 +56,12 @@ export function machineFromHeaders(headers: Readonly<Record<string, string | str
   }
   const name = decoded.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '').trim().slice(0, NAME_MAX);
   return name ? { id, name } : undefined;
+}
+
+/** The id alone, for who asks which phone it is: a phone may have a name nothing is left of once it is cleaned. */
+export function machineIdFromHeaders(headers: Readonly<Record<string, string | string[] | undefined>>): string | undefined {
+  const id = headers[ID_HEADER];
+  return typeof id === 'string' && /^[\w.:-]{1,128}$/.test(id) ? id : undefined;
 }
 
 export function labelFrom(client: MachineIdentity, host: MachineIdentity): MachineLabel {

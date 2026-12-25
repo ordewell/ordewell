@@ -21,7 +21,7 @@ export {
 } from './records';
 export type { ComputerIdentity, KeyPair, PairedPhone, PairedPhones, PendingPairing } from './records';
 export {
-  OFFICIAL_PUSH_URL, PUSH_KINDS, PUSH_NOTICE_BUCKET, decodePushMessage, decodePushNotice, encodePushMessage, encodePushNotice,
+  OFFICIAL_PUSH_URL, PUSH_KINDS, PUSH_NOTICE_BYTES, decodePushMessage, decodePushNotice, encodePushMessage, encodePushNotice,
   isPushCredential,
 } from './push';
 export type { PushKind, PushMessage, PushNotice } from './push';

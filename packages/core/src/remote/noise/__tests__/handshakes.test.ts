@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { homeEnv, removeDir, setEnv } from '../../../testEnv';
-import { PUSH_NOTICE_BUCKET, RELAY_LIMITS, encodePushNotice, fromBase64url, toBase64url } from '../../relay';
+import { RELAY_LIMITS, encodePushNotice, fromBase64url, toBase64url } from '../../relay';
 import { NoiseError, generateX25519 } from '../crypto';
 import { acceptConnect, acceptPairing, openPush, sealPush, startConnect, startPairing } from '../handshakes';
 import { E2eStore } from '../store';
@@ -355,16 +355,16 @@ describe('push (Noise_K)', () => {
   it('opens on the phone it was sealed for, from the computer it names', () => {
     const computer = generateX25519();
     const phone = { noise: generateX25519(), relay: randomBytes(32) };
-    const notice = Buffer.from(`${JSON.stringify({ v: 1, id: 'x' })}`.padEnd(256, ' '));
+    const notice = Buffer.from(`${JSON.stringify({ v: 1, id: 'x' })}`.padEnd(1792, ' '));
     const sealed = sealPush({ computerNoise: computer.privateKey, phoneNoise: phone.noise.publicKey, room, phoneRelay: phone.relay, notice });
-    expect(sealed).toHaveLength(256 + 48);
+    expect(sealed).toHaveLength(1792 + 48);
     expect(openPush({ phoneNoise: phone.noise.privateKey, computerNoise: computer.publicKey, room, phoneRelay: phone.relay, message: sealed }).equals(notice)).toBe(true);
   });
 
   it('refuses a push from another computer, or for another phone or room', () => {
     const computer = generateX25519();
     const phone = { noise: generateX25519(), relay: randomBytes(32) };
-    const sealed = sealPush({ computerNoise: computer.privateKey, phoneNoise: phone.noise.publicKey, room, phoneRelay: phone.relay, notice: Buffer.alloc(PUSH_NOTICE_BUCKET, 0x20) });
+    const sealed = sealPush({ computerNoise: computer.privateKey, phoneNoise: phone.noise.publicKey, room, phoneRelay: phone.relay, notice: Buffer.alloc(1792, 0x20) });
     const open = (overrides: Partial<Parameters<typeof openPush>[0]>) => refusal(() => openPush({
       phoneNoise: phone.noise.privateKey, computerNoise: computer.publicKey, room, phoneRelay: phone.relay, message: sealed, ...overrides,
     }));
@@ -379,18 +379,18 @@ describe('push (Noise_K)', () => {
     const phone = generateX25519();
     const seal = (notice: Buffer) => sealPush({ computerNoise: computer.privateKey, phoneNoise: phone.publicKey, room, phoneRelay: room, notice });
     expect(seal(Buffer.alloc(RELAY_LIMITS.maxPushNoticeBytes, 0x20))).toHaveLength(RELAY_LIMITS.maxPushNoticeBytes + 48);
-    expect(refusal(() => seal(Buffer.alloc(RELAY_LIMITS.maxPushNoticeBytes + PUSH_NOTICE_BUCKET, 0x20)))).toBe('too-large');
+    expect(refusal(() => seal(Buffer.alloc(RELAY_LIMITS.maxPushNoticeBytes + 256, 0x20)))).toBe('too-large');
     expect(refusal(() => seal(Buffer.alloc(RELAY_LIMITS.maxPushNoticeBytes + 8, 0x20)))).toBe('too-large');
     expect(refusal(() => seal(Buffer.alloc(2001)))).toBe('too-large');
   });
 
-  it('refuses a notice not padded to the bucket, whose length would show', () => {
+  it('refuses a notice of any other length, which would tell the kinds apart', () => {
     const computer = generateX25519();
     const phone = generateX25519();
     const seal = (notice: Buffer) => sealPush({ computerNoise: computer.privateKey, phoneNoise: phone.publicKey, room, phoneRelay: room, notice });
     expect(refusal(() => seal(Buffer.alloc(5)))).toBe('unpadded');
     expect(refusal(() => seal(Buffer.alloc(0)))).toBe('unpadded');
-    expect(refusal(() => seal(Buffer.alloc(PUSH_NOTICE_BUCKET + 1)))).toBe('unpadded');
+    expect(refusal(() => seal(Buffer.alloc(256)))).toBe('unpadded');
   });
 
   it('seals what encodePushNotice makes', () => {
