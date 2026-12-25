@@ -29,7 +29,7 @@ export const taskConnectorsSummary = (run: GlobalRunSettings): string => `${TASK
  * subplanner (ADR-0056 M9).
  */
 export const parallelScope = (subplanners: boolean): string =>
-  `${subplanners ? 'The tasks of its subplanners and their planning turns count too. ' : ''}Scripts that only wait outside the checkout don't count. Each open run has its own limit.`;
+  `${subplanners ? 'Its subplanners\' tasks count, their planning doesn\'t. ' : ''}Scripts that only wait outside the checkout don't count. Each open run has its own limit.`;
 export const parallelHint = (limit: number, subplanners: boolean): string =>
   `Up to ${limit} task${limit === 1 ? '' : 's'} at once in a run. ${parallelScope(subplanners)}`;
 export const delegationSummary = (run: GlobalRunSettings): string =>

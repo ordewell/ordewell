@@ -189,9 +189,9 @@ unreadable means off.
 | `ordewell parallel [<n>]` | tasks that run at once |
 
 Parallel is the exception to the one store: the TUI keeps it in `.env` and
-VS Code in `ordewell.maxParallelSessions`, not in `settings.json`. It counts a
-session's attempts, and across a tree every attempt and subplanner turn against
-the root's limit ([ADR-0055](0055-a-delegated-task-is-a-child-plan-behind-the-runner-seam.md) D18).
+VS Code in `ordewell.maxParallelSessions`, not in `settings.json`. It counts
+working tasks, a tree's against the root's limit, and no planner's turn
+([ADR-0055](0055-a-delegated-task-is-a-child-plan-behind-the-runner-seam.md) D18).
 A script marked `outsideCheckout` only waits, so it does not count
 ([ADR-0059](../isolation/0059-an-execution-lease-reserves-in-the-claim-and-opens-after-it.md) L1).
 Every surface says so in the same words (`parallelScope`), and that each open run
@@ -708,3 +708,4 @@ the daemon reads it from there at generation.
 - 2026-12-23 — unused sessions can be deleted whole (`sessionDeletionDays`), off by default, 30 to 3650 days counted from the choice at the earliest ([#658](https://github.com/ordewell/ordewell/issues/658)). Only the desktop's Settings > Advanced and `settings.json` set it, and the desktop asks first.
 - 2026-12-25: the phone's session settings hold Subplanners, its tree budget and depth, and refuse a typed budget under the 3,000,000 tokens a delegated task needs at least (ADR-0055 D19).
 - 2026-12-25 — `delegatedTasksPerPlan` and `tasksPerChildPlan` are removed (ADR-0055 D19): a saved one is dropped, one an older client sends is ignored, and their two `ordewell delegation` words say the limit is gone.
+- 2026-12-25 — Parallel counts working tasks alone: subplanners' turns no longer take a place (ADR-0055 D18).

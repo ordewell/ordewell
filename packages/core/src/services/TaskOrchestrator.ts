@@ -600,8 +600,6 @@ export class TaskOrchestrator {
     });
 
     this.store.onMutate = () => this.emit('onTaskChanged');
-    // What an attempt waits on decides whether a planner turn may pass the limit (ADR-0055 D18).
-    this.subscribe({ onTaskSettled: () => this.pool.waitsChanged() });
   }
 
   /**
@@ -662,7 +660,7 @@ export class TaskOrchestrator {
     const node: PoolNode = {
       tick: () => orchestrator.offered(),
       openTurn: () => options.openTurn?.(),
-      waitsOnPlanner: (taskId) => orchestrator.waitsOnPlanner(taskId),
+      asked: () => orchestrator.plannerAsked(),
       limitFound: (runner, at) => orchestrator.limitFoundElsewhere(runner, at),
     };
     const orchestrator = new TaskOrchestrator({
@@ -2183,8 +2181,8 @@ export class TaskOrchestrator {
   }
 
   /** What this Session's own attempts take of the limit, for {@link selectReadyTasks}. */
-  private slotCount(): Pick<ReadinessInput, 'active' | 'activeWaits' | 'maxParallel'> {
-    return { active: this.attempts.slotsHeld, activeWaits: this.attempts.waits, maxParallel: this.config.maxParallelSessions };
+  private slotCount(): Pick<ReadinessInput, 'active' | 'activeWaits' | 'maxParallel' | 'opensPlan'> {
+    return { active: this.attempts.slotsHeld, activeWaits: this.attempts.waits, maxParallel: this.config.maxParallelSessions, opensPlan: (task) => this.startsChildPlan(task) };
   }
 
   private mergesAutomatically(): boolean {
@@ -3192,10 +3190,9 @@ export class TaskOrchestrator {
     await this.tick().catch((err: unknown) => this.tell('error', `Could not start what waited for a slot: ${err instanceof Error ? err.message : String(err)}`));
   }
 
-  /** The task's live attempt waits on this Session's planner: what lets a turn pass the limit (ADR-0055 D18). */
-  waitsOnPlanner(taskId: string): boolean {
-    const task = this.store.get(taskId);
-    return !!task && waitsMidAttempt(task) && this.attempts.has(taskId);
+  /** A live attempt waits on this Session's planner, a child plan's question among them: its turn goes ahead of openings (ADR-0055 D18). */
+  plannerAsked(): boolean {
+    return this.store.allTasks.some((task) => waitsMidAttempt(task) && this.attempts.has(task.id));
   }
 
   /** A subplanner's turn found its runner's limit, the account's and so the tree's (ADR-0055 D18). */
@@ -3208,7 +3205,7 @@ export class TaskOrchestrator {
     this.emit('onTaskChanged');
   }
 
-  /** A planner turn's lease (ADR-0059 L1): a subplanner's waits its turn for a slot, and a root's is never held (ADR-0055 D18). */
+  /** A planner turn's lease (ADR-0059 L1), which holds no slot: a subplanner's may wait for a place among the tree's turns, and a root's is never held (ADR-0055 D18). */
   reserveTurn(): { lease: ReservedLease } | { refused: string } {
     return this.leases.reserve(this.leaseRequest('planner'));
   }
@@ -3255,9 +3252,8 @@ export class TaskOrchestrator {
     return { node: { sessionId: this.sessionId(), ...(taskId !== undefined ? { taskId } : {}) }, role };
   }
 
-  /** What a start of `task` reserves: a delegated task takes a node and no slot, or a parent at its limit deadlocks on the children that need them (ADR-0055 D18). */
-  /** Whether a start of `task` is its child plan's: a delegated task's repair is a plain runner's, which holds a slot and spends tokens (ADR-0055 D14). */
-  private startsChildPlan(task: Readonly<Task>): boolean {
+  /** Whether a start of `task` is its child plan's, which takes no slot: a delegated task's repair is a plain runner's, which holds one and spends tokens (ADR-0055 D14, D18). */
+  startsChildPlan(task: Readonly<Task>): boolean {
     return task.type === 'delegated' && this.landing.nextRepair(task.id) === null;
   }
 
@@ -3727,7 +3723,7 @@ export class TaskOrchestrator {
     const task = this.store.get(id);
     if (!task || this.attempts.has(id)) return false;
     const { active, activeWaits, maxParallel } = this.slotCount();
-    if (takesNoSlot(task, this.store) ? activeWaits >= MAX_WAITS_AT_ONCE : active >= maxParallel) return false;
+    if (takesNoSlot(task, this.store) ? activeWaits >= MAX_WAITS_AT_ONCE : !this.startsChildPlan(task) && active >= maxParallel) return false;
     return this.startWaits(task).length === 0;
   }
 

@@ -202,7 +202,7 @@ export interface WaitingRequest {
 export type RunReads = Pick<TaskOrchestrator,
   | 'isScheduling' | 'startsHeld' | 'hasLiveWork' | 'runHeld' | 'scheduledRun' | 'startsPending' | 'loopCarried' | 'awaitsResume' | 'advancesOnItsOwn'
   | 'repairWait' | 'loopRunsOn' | 'startWaits' | 'revertScope'
-  | 'admitStart' | 'readyFailed' | 'startAtGate' | 'parkedNow' | 'freshStartOf' | 'gatesMergeByThemselves' | 'holdStopped' | 'startQueued'>;
+  | 'admitStart' | 'readyFailed' | 'startAtGate' | 'parkedNow' | 'freshStartOf' | 'startsChildPlan' | 'gatesMergeByThemselves' | 'holdStopped' | 'startQueued'>;
 
 /** Who approved what to run (ADR-0029, ADR-0035); a start the seam consented to approves before it acts. */
 export type ApprovalReads = Pick<ApprovalRecord, 'planApproved' | 'isApproved' | 'waitsForApproval' | 'approve' | 'approvePlan'>;
@@ -836,13 +836,14 @@ export class ExecutionCommands {
     return this.slotRefusal(task);
   }
 
-  /** Why a start of `task` has no slot in this session, or null. A script that only waits outside the checkout takes none and has a bound of its own (ADR-0059 L1). */
+  /** Why a start of `task` has no slot in this session, or null. A script that only waits outside the checkout takes none and has a bound of its own (ADR-0059 L1), and a child plan's opening takes none (ADR-0055 D18). */
   private slotRefusal(task: Readonly<Task>, tasks?: readonly Task[]): string | null {
     const running = this.all(tasks).flatMap(({ task: t }) => {
       const attempt = this.attempts.liveAttempt(t.id);
       return attempt ? [{ task: t, holdsSlot: attempt.holdsSlot }] : [];
     });
     if (worksOutsideCheckout(task)) return waitsRefusal(running.filter((r) => worksOutsideCheckout(r.task)).length);
+    if (this.orchestrator.startsChildPlan(task)) return null;
     const live = running.filter((r) => r.holdsSlot).length;
     return live >= this.host.maxParallel() ? `${live} tasks are already running, the most this session runs at once. Wait for one to finish, or stop one first.` : null;
   }

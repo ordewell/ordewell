@@ -527,7 +527,7 @@ describe('what a node may do and whom it answers to', () => {
     expect(position.offeredTools(noTools)).toBe(noTools);
     expect(position.answersToParent).toBe(false);
     expect(position.mergeTarget()).toBe('the user\'s branch');
-    expect(position.turnsTakeTreeSlots).toBe(false);
+    expect(position.turnsPlaced).toBe(false);
     expect(position.brief).toBeUndefined();
     expect(() => { position.changed(); position.passUsageUp(used(5)); }).not.toThrow();
   });
@@ -546,7 +546,7 @@ describe('what a node may do and whom it answers to', () => {
     expect(position.mayAskAPerson).toBe(false);
     expect(position.plannerActor()).toEqual({ kind: 'subplanner', depth: 2 });
     expect(position.brief).toBe(brief);
-    expect(position.turnsTakeTreeSlots).toBe(true);
+    expect(position.turnsPlaced).toBe(true);
   });
 
   it('reads autonomy and merge from a child\'s grants as they stand', () => {
@@ -595,7 +595,7 @@ describe('what a node may do and whom it answers to', () => {
   it('seats a child with neither link nor authority as answering to nobody, though its turns take its tree\'s slots', () => {
     const stateRoot = stateDir();
     const position = new ChildPosition({ placement: placementUnder(stateRoot), workspace: worktreeOf(stateRoot) });
-    expect([position.answersToParent, position.mayAskAPerson, position.turnsTakeTreeSlots]).toEqual([false, true, true]);
+    expect([position.answersToParent, position.mayAskAPerson, position.turnsPlaced]).toEqual([false, true, true]);
     expect(position.plannerTools(undefined)).toEqual({});
     expect(position.offeredTools(noTools)).toBe(noTools);
   });
@@ -603,7 +603,7 @@ describe('what a node may do and whom it answers to', () => {
   it('holds a root a test gave an authority to that mandate, with no parent to answer', () => {
     const mandate = heldBelow();
     const position = new RootPosition({ eventLog: () => new FakeEventStore(), authority: authorityAt(1, mandate) });
-    expect([position.mayAskAPerson, position.answersToParent, position.turnsTakeTreeSlots]).toEqual([false, false, false]);
+    expect([position.mayAskAPerson, position.answersToParent, position.turnsPlaced]).toEqual([false, false, false]);
     expect(position.plannerActor()).toEqual({ kind: 'subplanner', depth: 1 });
     expect(position.plannerTools(undefined)).toEqual({ withheld: withheldPlannerTools(mandate), noSubagents: true });
   });

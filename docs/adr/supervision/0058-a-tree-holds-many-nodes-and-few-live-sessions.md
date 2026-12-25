@@ -43,8 +43,8 @@ This is a design target and no promise to a user, and nothing here is a performa
 
 - **The scale goal (S1).** A parked node, between its turns or waiting on its children, holds no process
   (ADR-0055 D18) and costs a few rows. So node count is bounded by money and shape, and live sessions by the
-  root's Parallel limit, which the user sets knowing their machine and account, with two planner turns past it
-  at most: the root's own, and the one D18 lets in for what the slots wait on. Anthropic's page says its Pro,
+  root's Parallel limit, which the user sets knowing their machine and account, and by D18's ceiling on
+  subplanners' turns, beside the root's own. Anthropic's page says its Pro,
   Max and Ultra limits "assume ordinary, individual usage"
   ([legal and compliance](https://code.claude.com/docs/en/legal-and-compliance), read 2026-10-31), so a large
   tree belongs on an API key or a cloud provider, and Ordewell says so where delegation is turned on.
@@ -143,3 +143,4 @@ stays possible behind the port or the lease.
 - 2026-10-31 — S3 implemented in `EventStore` and `jsonlEventStore`, opened by a tree's first carve: a batch is one line, the store numbers events, so `append` takes facts, and an event carries its node's path.
 - 2026-11-01 — board entries join the log (ADR-0057 R8), whole.
 - 2026-11-02 — `bench/scale/target.mjs` makes the target one repeatable run, with a before and after and no threshold.
+- 2026-12-25 — S1: planners' turns are bounded by a ceiling of their own, not by the Parallel limit (ADR-0055 D18).

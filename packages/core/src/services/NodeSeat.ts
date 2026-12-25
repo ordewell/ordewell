@@ -221,12 +221,11 @@ export class ChildSeat implements NodeSeat {
     };
   }
 
-  /** What it waits for, read off its own plan and planner; nothing while its planner is in a turn. */
+  /** What it waits for, read off its own plan and planner; nothing while its planner is in a turn or about to open one. */
   private waitsFor(): string | undefined {
     const { host } = this;
     if (host.limitWaits()) return 'its planner\'s usage limit to reset';
-    if (host.turnUnderWay()) return undefined;
-    if (host.working()) return 'a free slot for its planner\'s turn';
+    if (host.working()) return undefined;
     const tasks = flattenTasks(host.tasks());
     const named = (held: readonly Task[]) => `${held.slice(0, WAITS_NAMED).map((task) => taskRefOf(host.tasks(), task.id) ?? task.id).join(', ')}${held.length > WAITS_NAMED ? ` and ${held.length - WAITS_NAMED} more` : ''}`;
     const running = tasks.filter((task) => task.status === 'in_progress');

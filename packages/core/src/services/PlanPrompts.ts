@@ -108,7 +108,7 @@ function researchTasksGuide(tools: boolean, below: boolean): string[] {
   return [
     `Add "research": true to a read-only top-level AI task whose report should come back to you, as WHO EXPLORES says. Its report is its task_complete summary, which wakes you when the task ends (passes, fails or is blocked), at every supervisor level, while you keep talking with the user. Never on a subtask, ${below ? '' : 'an ops task '}or a loop's body.`,
     'Brief a research task as WHO EXPLORES says, asking a report of the evidence for and against, with file:line references and what it ran and what happened.',
-    `You add a research task with the plan, or ${tools ? 'with edit_plan' : 'in a task-ops reply'} later, and it starts at once without asking. Start one research task for each independent question; the run's Parallel limit bounds what runs at once. In a report turn, start another only when the report opens a genuinely new question.`,
+    `You add a research task with the plan, or ${tools ? 'with edit_plan' : 'in a task-ops reply'} later, and it starts at once without asking. Start one research task for each independent question; the Parallel limit caps how many run. In a report turn, start another only when the report opens a genuinely new question.`,
   ];
 }
 

@@ -166,7 +166,7 @@ Planner, models and runners:
   ordewell delegation [on|off|<tokens>]  (headless) Subplanners on or off, and a tree's token budget; /settings covers it
                                   <tokens> is a count, or millions with an M: 200M, 7.5M
   ordewell parallel [<n>]         (headless) How many tasks run at once in a run, a live one included; /settings covers it
-                                  Subplanners' tasks and planning turns count; scripts that only wait
+                                  Subplanners' tasks count; their planning and scripts that only wait
                                   outside the checkout don't. Each open run has its own limit
 ${containersOffered() ? "  ordewell containers [status|check|on|off|image <name>|login ...]  (experimental) Run tasks in containers; on needs a local Docker\n" : ''}  ordewell refresh                Re-check runners and ask them for their models again
   ordewell models [--set <id>]    List every provider's catalog (works without a server); --set hands over to ordewell model set

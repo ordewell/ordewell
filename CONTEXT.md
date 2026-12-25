@@ -308,15 +308,15 @@ one replaced only by a new sign-in, and it has no default.
 *Avoid:* "login" for an API key held here, except as the setting names it.
 
 **Slot pool** (`services/SlotPool.ts`, ADR-0055 D18) — the Parallel limit across a
-tree, the root's and shared by every Session under it. It counts every attempt and
-every running subplanner turn, and the root's planner turn once the tree has a
-child, which it never holds. A delegated task, a merge and a script that
+tree, the root's and shared by every Session under it. It counts every working
+task and no planner's turn. A delegated task, a merge and a script that
 works outside the checkout hold no slot; a tree runs at most 16 such scripts at
 once (`MAX_WAITS_AT_ONCE`). A flat run
 has a pool of its own with one node, which is the Parallel limit over attempts
-alone. Refused, a Session is kept and ticked when a slot frees in another, and a
-subplanner's turn goes ahead of attempts; if everything that holds a slot waits on
-a planner, the oldest turn one of them waits on passes the limit, one at a time.
+alone. Refused, a Session is kept and ticked when a slot frees in another. Apart
+from the slots it runs at most 8 subplanners' turns at once (`MAX_TURNS_AT_ONCE`),
+a planner that was asked something first, and 4 of the commands they run
+themselves (`MAX_COMMANDS_AT_ONCE`).
 *Avoid:* "semaphore", "queue" (readiness stays each Session's own, and a task the
 pool refused stays ready).
 

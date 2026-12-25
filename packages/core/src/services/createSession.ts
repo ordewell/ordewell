@@ -19,6 +19,7 @@ import { sharedMcpServer, type McpCaller, type OrdewellMcpServer, type PlannerTo
 import { ConversationBusyError, ConversationEditError, PlannerContextPausedError, PlannerConversation, PlannerTurnDiscardedError, PlannerTurnStoppedError, PlannerUsageLimitError, type ConversationCompaction, type ConversationOpening, type PlannerConversationHost, type RewindTarget, type WakeUpTurn } from './PlannerConversation';
 import { forkPlanState, type ForkedDialogue } from './conversationFork';
 import { PlanTurns, type PlanTurnInput } from './PlanTurns';
+import { STOPPED_TOOL_RESULT } from './executeTool';
 import { TurnGate } from './TurnGate';
 import { recordedRunSettings, RunSupervision, runOrigin } from './RunSupervision';
 import { Planner } from './Planner';
@@ -944,7 +945,7 @@ export class Session {
   private readonly skillsService: Pick<SkillsService, 'findSkill' | 'listSkills' | 'searchedDirs' | 'forRoot'>;
   private readonly conversation: PlannerConversation;
   private readonly turns: PlanTurns;
-  /** Planner-turn admission: the probe's wait, a child's wait for a slot, and the turn's lease. */
+  /** Planner-turn admission: the probe's wait, a child's wait for a place, and the turn's lease. */
   private readonly gate: TurnGate;
   /** Destroyed: a turn that waited for the planner to be found must not open on it. */
   private closed = false;
@@ -1158,7 +1159,7 @@ export class Session {
       usageLimit: (said, answered) => {
         const limit = this.turns.usageLimit(said, answered);
         const runner = runnerForProvider(this.config.aiProvider);
-        if (this.position.turnsTakeTreeSlots && limit.resendAt && runner) this.orchestrator.plannerLimited(runner, limit.resendAt);
+        if (this.position.turnsPlaced && limit.resendAt && runner) this.orchestrator.plannerLimited(runner, limit.resendAt);
         return limit;
       },
       contextPaused: (details, committed) => this.turns.contextPaused(details, committed),
@@ -1166,7 +1167,7 @@ export class Session {
 
     this.gate = new TurnGate({
       reserve: () => this.orchestrator.reserveTurn(),
-      placed: () => this.position.turnsTakeTreeSlots,
+      placed: () => this.position.turnsPlaced,
       plannerAnswered: installedPlannerAnswered,
       plannerDetected: installedPlannerDetected,
       detecting: (waiting) => this.broadcast({ type: 'planner_detection', waiting }),
@@ -1177,7 +1178,7 @@ export class Session {
       queuedTurnRunning: () => this.turns.turnRunning,
       conversationBusy: () => this.conversation.isTurnInFlight,
       parked: () => {
-        if (this.position.turnsTakeTreeSlots) this.backend.current().restart?.();
+        if (this.position.turnsPlaced) this.backend.current().restart?.();
         this.funds.parked();
       },
       pump: () => this.turns.pump(),
@@ -2096,7 +2097,7 @@ export class Session {
     return this.position.rootSessionId(this.currentSessionId);
   }
 
-  /** The pool has a slot for the turn it refused: the opening waiting for one, or else the next of the queue. */
+  /** The pool has a place for the turn it refused: the opening waiting for one, or else the next of the queue. */
   turnRoomFreed(): void {
     this.gate.freed();
   }
@@ -2617,7 +2618,7 @@ export class Session {
     this.escalationNotifier.baseline([]);
   }
 
-  /** The fresh plan of a goal its gate let in, which keeps the slot that gate took (ADR-0055 D18). */
+  /** The fresh plan of a goal its gate let in, which keeps the lease that gate took (ADR-0055 D18). */
   private beginFreshPlanForTurn(): void {
     this.gate.carry(() => this.beginFreshPlan({ keepGrants: true }));
   }
@@ -3358,14 +3359,21 @@ export class Session {
    * runs uncounted, still decided by the envelope (ADR-0068 R2, ADR-0008).
    */
   private async ownCommand(command: string, signal?: AbortSignal, opts?: BashOptions, caller?: McpCaller): Promise<ToolOutcome> {
-    if (!this.readLimit.owns(caller)) return this.fsAdapter.bash(command, signal, { ...opts, reader: {} });
+    if (!this.readLimit.owns(caller)) return this.runOwn(command, signal, { ...opts, reader: {} });
     const admission = this.readLimit.admit();
     if (!admission.allowed) return { success: false, output: admission.reason, truncated: false };
-    const outcome = await this.fsAdapter.bash(command, signal, opts);
+    const outcome = await this.runOwn(command, signal, opts);
     // A refused command read nothing, so it costs no call (ADR-0068 R1).
     if (outcome.refused) this.readLimit.refund();
     else this.readLimit.charge(Buffer.byteLength(outcome.output));
     return outcome;
+  }
+
+  /** A subplanner's commands take no slot, so the tree runs only so many at once (ADR-0055 D18). */
+  private runOwn(command: string, signal: AbortSignal | undefined, opts: BashOptions | undefined): Promise<ToolOutcome> {
+    const run = () => this.fsAdapter.bash(command, signal, opts);
+    if (!this.position.turnsPlaced) return run();
+    return this.orchestrator.slotPool.command(signal, run, () => ({ success: false, output: STOPPED_TOOL_RESULT, truncated: false }));
   }
 
   /** What the prompt says of this node's limits, as it stands when the planner starts (ADR-0055 D19). */
