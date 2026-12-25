@@ -1,4 +1,5 @@
-import { ChatApp, ChatBridgeContext, type ChatBridge } from '@ordewell/ui';
+import { ChatApp, ChatBridgeContext, MermaidContext, type ChatBridge } from '@ordewell/ui';
+import { renderMermaid } from '@ordewell/ui/mermaid';
 import { vscodeBridge } from '../vscodeBridge';
 
 // Module-level so every render hands the chat the same bridge: its listeners
@@ -8,8 +9,10 @@ const bridge: ChatBridge = vscodeBridge();
 /** The chat as the VS Code webview draws it. */
 export default function App() {
   return (
-    <ChatBridgeContext.Provider value={bridge}>
-      <ChatApp />
-    </ChatBridgeContext.Provider>
+    <MermaidContext.Provider value={renderMermaid}>
+      <ChatBridgeContext.Provider value={bridge}>
+        <ChatApp />
+      </ChatBridgeContext.Provider>
+    </MermaidContext.Provider>
   );
 }
