@@ -947,6 +947,7 @@ const OVERFLOW_WORDS: Record<RunEventKind, string> = {
   auto_merge_stopped: 'with a merge stopped',
   auto_merge_held: 'with a merge waiting',
   start_refused: 'refused a start',
+  budget_low: 'low on budget',
   run_finished: 'ended',
   run_held: 'holding the run',
   failure_standing: 'still holding work back',
@@ -1066,6 +1067,7 @@ function attentionLine(event: RunEvent, describe: (taskId: string) => string, bl
       return `automatic Merge all at the merge gate of ${task} waits for ${andList(holders.map((id) => `task ${describe(id)}`))}, which ${one ? 'runs' : 'run'} in the user's checkout; it merges when ${one ? 'that ends' : 'those end'}, and until then only the user may Merge all`;
     }
     case 'start_refused': return `work could not start${colon}. Ask the plan above for more with checkpoint, or end this with task_complete`;
+    case 'budget_low': return `your budget is low${colon}, beside what is kept for your report. What runs goes on. Choose now: skip or stop what matters least, or ask the plan above for more with checkpoint, saying how many tokens. Once those are spent your tasks are stopped, and you have one turn for the report`;
     case 'run_finished': return `the run finished${colon}`;
     // Each hold whole, with what it holds back and who put it there: what the supervisor decides on (ADR-0057 R4).
     case 'run_held': return event.detail ?? 'the run is idle: nothing is running and nothing can start';

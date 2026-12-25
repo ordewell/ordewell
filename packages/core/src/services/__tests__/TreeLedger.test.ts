@@ -247,14 +247,14 @@ describe('spending (ADR-0056 M5)', () => {
     const ledger = await open(100);
     const budget = child(ledger, ROOT_NODE, 25);
     const out = vi.fn();
-    budget.onStop(out);
+    budget.onWorkStop(out);
     budget.spent(used(24), { taskId: 't', attempt: 1 });
     await flushMicrotasks();
     expect(out).not.toHaveBeenCalled();
     budget.spent(used(1), { taskId: 't', attempt: 1 });
     budget.spent(used(1), { taskId: 't', attempt: 1 });
     await flushMicrotasks();
-    expect(out.mock.calls).toEqual([['Level 1 is out of budget: it has spent 25 of its 25 tokens, and nothing it holds is left to spend.']]);
+    expect(out.mock.calls).toEqual([['Level 1 is out of budget for its tasks: 25 of its 25 tokens are spent, and what is left is kept for its report.']]);
   });
 
   describe('stopping before the limit, since a call\'s usage arrives with the next already sent', () => {
@@ -263,7 +263,7 @@ describe('spending (ADR-0056 M5)', () => {
       const ledger = await TreeLedger.open(new FakeEventStore(), { sessionId: 'root-session', limit: 800_000 }, { sessionReserve: 200_000 });
       const budget = child(ledger, ROOT_NODE, 750_000);
       const out = vi.fn();
-      budget.onStop(out);
+      budget.onWorkStop(out);
       budget.turnSpent(used(63_393));
       budget.hold();
       for (const [i, call] of calls.entries()) {
@@ -277,28 +277,28 @@ describe('spending (ADR-0056 M5)', () => {
       return { spent: ledger.numbers(budget.path).spent, out };
     }
 
-    it('stops while what it holds still pays for the call on its way, so nothing passes the grant', async () => {
+    it('stops its tasks while what it holds still pays for the call on its way, so nothing they spend reaches what its report is kept', async () => {
       const { spent, out } = await realRun([22_996, 67_824, 90_124, 110_200, 113_809, 117_674, 118_000, 118_500, 119_000]);
       expect(out).toHaveBeenCalledOnce();
-      expect(spent).toBeLessThanOrEqual(750_000);
-      expect(out.mock.calls[0][0]).toMatch(/^Level 1 is out of budget: it has spent \d+ of its 750000 tokens, and what it holds would not pay for its next model calls\.$/);
+      expect(spent).toBeLessThanOrEqual(750_000 - 200_000);
+      expect(out.mock.calls[0][0]).toMatch(/^Level 1 is out of budget for its tasks: \d+ of its 750000 tokens are spent, and what is left is kept for its report\.$/);
     });
 
-    it('holds at small calls, stopping no sooner than two of them from the end', async () => {
+    it('holds at small calls, stopping no sooner than two of them from what its report is kept', async () => {
       const { spent, out } = await realRun(Array.from({ length: 30 }, () => 30_000));
       expect(out).toHaveBeenCalledOnce();
-      expect(spent).toBe(63_393 + 22 * 30_000);
+      expect(spent).toBe(63_393 + 16 * 30_000);
     });
 
     it('stops before its limit at calls past the 200,000 floor: a p90 call is 281,000 tokens', async () => {
       // 2,000,000 granted, 63,393 for the turn, then calls of 280,000. Each call's
-      // next is already sent, so the node must stop with two calls' room left:
-      // after the fifth, 536,607 remain, less than 560,000. A 200,000 reserve
-      // waited for the seventh, which had already passed the limit.
+      // next is already sent, so its tasks must stop with two calls' room left beside
+      // the 400,000 its report is kept: after the fourth, 416,607 remain, less than
+      // 560,000. A 200,000 reserve waited until they had passed it.
       const ledger = await TreeLedger.open(new FakeEventStore(), { sessionId: 'root-session', limit: 2_100_000 }, { sessionReserve: 200_000 });
       const budget = child(ledger, ROOT_NODE, 2_000_000);
       const out = vi.fn();
-      budget.onStop(out);
+      budget.onWorkStop(out);
       budget.turnSpent(used(63_393));
       budget.hold();
       let calls = 0;
@@ -307,10 +307,10 @@ describe('spending (ADR-0056 M5)', () => {
         calls += 1;
         await flushMicrotasks();
       }
-      expect(calls).toBe(5);
+      expect(calls).toBe(4);
       budget.spent(used(280_000), { taskId: 't', attempt: 1 });
-      expect(ledger.numbers(budget.path).spent).toBe(63_393 + 6 * 280_000);
-      expect(ledger.numbers(budget.path).spent).toBeLessThanOrEqual(2_000_000);
+      expect(ledger.numbers(budget.path).spent).toBe(63_393 + 5 * 280_000);
+      expect(ledger.numbers(budget.path).spent).toBeLessThanOrEqual(2_000_000 - 400_000);
     });
 
     it('asks nothing of what a runner reports winding down, with no session live: no call follows it', async () => {
@@ -339,12 +339,12 @@ describe('spending (ADR-0056 M5)', () => {
     const ledger = await open(100);
     const budget = child(ledger, ROOT_NODE, 25);
     const out = vi.fn();
-    budget.onStop(out);
+    budget.onWorkStop(out);
     budget.spent(used(25), { taskId: 't', attempt: 1 });
     await flushMicrotasks();
-    expect(budget.stoppedFor()).not.toBeNull();
+    expect(budget.workStoppedFor()).not.toBeNull();
     expect(ledger.raise(budget.path, 5)).toBeNull();
-    expect(budget.stoppedFor()).toBeNull();
+    expect(budget.workStoppedFor()).toBeNull();
     budget.spent(used(5), { taskId: 't', attempt: 1 });
     await flushMicrotasks();
     expect(out).toHaveBeenCalledTimes(2);
@@ -378,13 +378,13 @@ describe('spending (ADR-0056 M5)', () => {
     expect(ledger.numbers(kid.path)).toEqual(numbers(55, 0, 0, 10));
   });
 
-  it('never takes a child\'s reserve or what it has spent, and stops the node when nothing is left to take', async () => {
+  it('never takes a child\'s reserve or what it has spent, and stops its tasks when nothing is left to take', async () => {
     const ledger = await open(100);
     const parent = child(ledger, ROOT_NODE, 100);
     const kid = child(ledger, parent.path, 60);
     kid.spent(used(20), { taskId: 't', attempt: 1 });
     const out = vi.fn();
-    parent.onStop(out);
+    parent.onWorkStop(out);
     parent.spent(used(200), { taskId: 't', attempt: 1 });
     await flushMicrotasks();
     // The child's room was 30: 60 less 20 spent less 10 kept. Its limit falls to what it holds.
@@ -708,10 +708,10 @@ describe('a subplanner\'s own turns (ADR-0056 M5)', () => {
       const ledger = await open(200);
       const budget = child(ledger, ROOT_NODE, 100);
       budget.hold();
-      budget.spent(used(80, { aggregate: true }), { taskId: 't', attempt: 1 });
-      expect(budget.stoppedFor()).toBeNull();
+      budget.spent(used(70, { aggregate: true }), { taskId: 't', attempt: 1 });
+      expect(budget.workStoppedFor()).toBeNull();
       budget.spent(used(10, { aggregate: true }), { taskId: 't', attempt: 1 });
-      expect(budget.stoppedFor()).toContain('it has spent 90 of its 100 tokens');
+      expect(budget.workStoppedFor()).toContain('80 of its 100 tokens are spent');
     });
 
     it('sizes a parent by nothing a closed child\'s runner reports winding down', async () => {

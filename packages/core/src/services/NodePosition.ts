@@ -90,6 +90,10 @@ export interface NodeHost {
   raised(): void;
   /** Its subplanner is told, once, that nothing ready can start (ADR-0056 M5). */
   refusedStart(why: string): void;
+  /** Its subplanner is told, once, that little is left for its tasks (ADR-0056 M5). */
+  lowBudget(left: string): void;
+  /** What spends tokens here stops, its subplanner excepted (ADR-0056 M5). */
+  stopWork(): Promise<void>;
   /** A child Session from `createSession`, the only place one is built (ADR-0055 D3, D12). */
   child(spec: ChildSpec): BuiltChild;
   readonly seat: SeatHost;
@@ -337,7 +341,8 @@ export abstract class NodePosition {
       this.funds.stop(why);
       return;
     }
-    if (this.toldStartRefused) return;
+    // Its last turn says why, and is owed whatever is still ready.
+    if (this.toldStartRefused || this.funds.workStoppedFor()) return;
     this.toldStartRefused = true;
     this.host.refusedStart(why);
   }
@@ -385,7 +390,7 @@ export abstract class NodePosition {
     // A change at any level above reaches the subtree at its next check (ADR-0056 M1).
     const authority: NodeAuthority = { depth: host.depth + 1, mandate: () => heldMandate(mandate, [host.mandate()]) };
     const effects = unsealedEffects(mandate);
-    const brief: SubplannerBrief = { protectedPaths: mandate.exclusions.protectedPaths, readOnly: task.readOnly === true, runner: task.assignedRunner, tasksPerPlan: mandate.limits.tasksPerPlan, ...(effects ? { effects } : {}) };
+    const brief: SubplannerBrief = { protectedPaths: mandate.exclusions.protectedPaths, readOnly: task.readOnly === true, runner: task.assignedRunner, tasksPerPlan: mandate.limits.tasksPerPlan, budgetTokens: mandate.limits.tokens, ...(effects ? { effects } : {}) };
     const placement = this.hostChild(task.id);
     // Saved as it is seated: what a crash from here on leaves to reopen it by, or discard it (D17).
     host.store().setTaskRunnerSessionId(task.id, placement.sessionId, host.store().resolveTaskRunner(task));
@@ -553,6 +558,15 @@ export class ChildPosition extends NodePosition {
         host.notice('warn', why);
         void host.stopSubtree();
       },
+      workStopped: (why) => {
+        if (host.closed()) return;
+        // With no subplanner there is no report to keep a turn for.
+        if (!this.link) { this.funds.stop(why); return; }
+        host.notice('warn', why);
+        void host.stopWork().catch((err: unknown) => host.notice('error', `Its tasks could not be stopped: ${err instanceof Error ? err.message : String(err)}`));
+        this.link.changed();
+      },
+      low: (left) => { if (!host.closed() && this.link) host.lowBudget(left); },
       raised: () => this.raised(),
     });
   }

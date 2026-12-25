@@ -114,6 +114,8 @@ export interface RunSupervisionHost extends Pick<SupervisorHost, 'deliver' | 'pu
   tasks(): readonly Task[];
   /** Why each task cannot start now, the plan judged once (ADR-0034). */
   startWaits(): ReadonlyMap<string, readonly StartWait[]>;
+  /** This node's tasks have spent their budget: one turn is left, for its report, and its attempt opens it (ADR-0056 M5). */
+  workStopped?(): boolean;
   /** The planner's prompt cache as its provider counts it (ADR-0057 R4). */
   plannerCache(): WakeCacheClock;
   /** What a task waiting at a checkpoint asked, if it said. */
@@ -434,6 +436,8 @@ export class RunSupervision {
 
   /** Every event goes to the supervisor through here, so what it gathered is known to have been told (see {@link told}). */
   private gather(event: RunEventInput): void {
+    // Each would open a turn of its own on what is kept for the last one, which says it all; a result asked for is told nowhere else.
+    if (event.kind !== 'task_report' && this.host.workStopped?.()) return;
     if (!this.supervisor.observe(event)) return;
     for (const taskId of event.taskIds ?? (event.taskId === undefined ? [] : [event.taskId])) this.told.add(taskId);
   }

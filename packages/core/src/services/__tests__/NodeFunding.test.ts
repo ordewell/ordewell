@@ -65,6 +65,8 @@ function child(budget: NodeBudget | undefined, mandate: Mandate = delegating(0),
     planHas: (taskId) => run.held.has(taskId),
     budget,
     stopped: vi.fn(),
+    workStopped: vi.fn(),
+    low: vi.fn(),
     raised: vi.fn(),
     ...over,
   };

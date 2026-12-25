@@ -1395,15 +1395,16 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
     ]);
   });
 
-  // Measured over real attempts: a call is 100k+ tokens, a change task 2-15M; a child sized from a 2M example ended blocked.
+  // Measured over real attempts: a call is 100k+ tokens, a change task 3M at the median and up to 15M, a review 8M; children sized from a 2M example, and six investigations on 25M, ended blocked.
   it('sizes a budget from what calls really cost: an example well past the reserve, and the least a child takes', () => {
     const section = prompt({ delegation });
     const example = JSON.parse(section.split('\n').find((line) => line.includes('"type": "delegated"'))!);
     expect(example.budget.tokens).toBeGreaterThanOrEqual(10 * SESSION_RESERVE_TOKENS);
     expect(example.budget.tokens).toBe(20_000_000);
     expect(section).toMatch(/a call often costs 100k tokens or more/);
-    expect(section).toMatch(/a change task 2 to 15 million/);
-    expect(section).toMatch(/a child plan with about 5 change tasks needs about 30 million/);
+    expect(section).toMatch(/change task's attempt typically spends about 3000000 tokens, and a read-only investigation or review about 8000000\. A hard one can take 15 million/);
+    expect(section).toMatch(/a child plan with about 5 change tasks needs about 30 million, and one with 6 investigations about 60 million/);
+    expect(section).toMatch(/retry_task from "session" with "raiseTokens"/);
     expect(section).toMatch(/A budget under 3000000 is refused/);
     expect(section).not.toMatch(/tens of thousands of tokens/);
   });

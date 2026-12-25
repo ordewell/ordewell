@@ -43,7 +43,7 @@ export interface ChildSeatHost {
   readonly directory: Pick<ChildDirectory, 'seat'>;
   /** The root's, which knows how long the tree was held on a usage limit (ADR-0056 M3). */
   readonly pool: Pick<SlotPool, 'heldSince'>;
-  readonly funds: Pick<NodeFunding, 'turnRefusal' | 'stoppedFor' | 'closeOwn'>;
+  readonly funds: Pick<NodeFunding, 'turnRefusal' | 'stoppedFor' | 'workStoppedFor' | 'reportTokens' | 'closeOwn'>;
   sessionId(): string;
   goal(): string;
   plan(): LegacyPlanState | null;
@@ -285,10 +285,18 @@ export class ChildSeat implements NodeSeat {
       limitWaits: host.limitWaits(),
       wakeOwed: host.wakeOwed(),
       stoppedFor: this.stoppedFor(),
+      workStopped: this.workStopped(),
       withdrawn: host.withdrawn(),
       startRefused: host.refusedStart(),
       tasks: tasks.map((task) => ({ label: label(task), status: task.status })),
     };
+  }
+
+  /** Its tasks have spent all but its report's share (ADR-0056 M5). */
+  private workStopped(): NodeState['workStopped'] {
+    const { funds } = this.host;
+    const why = funds.workStoppedFor();
+    return why === null ? null : { why, tokens: funds.reportTokens() };
   }
 
   /** Why this node stops now: a child has nobody else to wait for (ADR-0056 M5, M8). */

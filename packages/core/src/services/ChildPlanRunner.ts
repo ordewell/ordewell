@@ -34,6 +34,8 @@ export interface NodeState {
   wakeOwed: boolean;
   /** Why this node stops now, or null: what ends it with no call of its own. */
   stoppedFor: NodeEnd | null;
+  /** Why its tasks may spend nothing more, and what its subplanner still has for its report; null while they may (ADR-0056 M5). */
+  workStopped: { why: string; tokens: number } | null;
   /** Why nothing may start here though what is in flight may finish, or null (ADR-0056 M10). */
   withdrawn: string | null;
   /** Why what is ready cannot start, with nothing live to free room: its subplanner is told first, and it ends `blocked` if nothing comes of that (ADR-0056 M5). */
@@ -115,8 +117,14 @@ const LONGEST_TIMER_MS = 2 ** 31 - 1;
 /** Once per attempt: a subplanner told this has no second turn to end without the call (ADR-0055 D6). */
 const COMPLETION_REMINDER = 'Your turn ended with nothing running and no `task_complete` call. If your child plan reached the goal, call `task_complete` with status `done`; if it cannot, call it with status `blocked` or `failed` and the reason. If work is left, start it now. A second turn that ends like this fails the delegated task.';
 
+/** Once per stop of its tasks: what is kept for the report pays for this turn and not for another (ADR-0056 M5). */
+const lastTurnText = ({ why, tokens }: { why: string; tokens: number }) => `${why} Your tasks were stopped and nothing more starts. This is your last turn: about ${tokens} tokens are kept for it, and every call is charged your whole context. Read what finished with \`read\`, all in one step, and call \`task_complete\`: status \`done\` if your plan reached the goal, else \`blocked\`, with what was found in \`findings\` and \`promote\`, and in the reason what is left and about how many tokens it needs. If a raise would let you finish, you may ask for it with \`checkpoint\` instead. End this turn without either, and the plan above gets only a list of your tasks.`;
+
 /** A subplanner parks on its question: a call that blocked would hold a process and a slot for as long as a person takes (ADR-0056 M8). */
 const QUESTION_ASKED = 'Asked. End your turn now: the answer opens your next turn. A question nobody answers may be closed unanswered, which opens it too, or end with your time limit.';
+
+/** How the plan above gives more to a child that ended for its budget: said where it reads of the end (ADR-0056 M5). */
+const RAISE_ENDED = ' That is retry_task from "session" with a message and "raiseTokens", or `ordewell continue <task> "<message>" --raise <tokens>`; "fresh" would discard its finished work.';
 
 /** One at a time, as a runner's are (ADR-0022 V5). */
 const QUESTION_WAITS = 'Your last question has no answer yet: end your turn, and its answer opens your next one.';
@@ -173,6 +181,8 @@ export class ChildPlanSession extends AbstractRunnerSession {
   /** Turns a person's message opened and has not seen end. */
   private heard = 0;
   private reminded = false;
+  /** The turn kept for the report was opened, for the stop of its tasks that stands. */
+  private lastTurn = false;
   /** The accepted call, until it is published. */
   private accepted: { report: TaskCompleteArgs; refuted?: VerificationCheck } | null = null;
   /** The last read of the branch is under way: the grace and a check can both reach it. */
@@ -261,7 +271,7 @@ export class ChildPlanSession extends AbstractRunnerSession {
         // A turn this ended itself is no failure of its planner, nor is one refused at the gate, whose end the check owes, and a limit's resend opens the next.
         if (this.tombstone || this.halting) return;
         const state = this.node?.state();
-        if (state?.stoppedFor || state?.withdrawn || state?.wakeOwed) return;
+        if (state?.stoppedFor || state?.workStopped || state?.withdrawn || state?.wakeOwed) return;
         this.end('failed', `Its planner could not go on: ${err instanceof Error ? err.message : String(err)}`);
       },
     );
@@ -323,6 +333,16 @@ export class ChildPlanSession extends AbstractRunnerSession {
       if (!state.live && !state.plannerBusy) this.end('blocked', this.derived(state.withdrawn, state));
       return;
     }
+    if (!state.workStopped) this.lastTurn = false;
+    else if (!this.asking) {
+      if (state.live || state.plannerBusy || this.opening > 0 || this.heard > 0) return;
+      if (this.lastTurn) this.haltFor(state.workStopped.why);
+      else {
+        this.lastTurn = true;
+        this.opened(node.continueConversation(lastTurnText(state.workStopped)));
+      }
+      return;
+    }
     if (state.live || state.plannerBusy || state.wakeOwed || this.opening > 0 || this.heard > 0 || this.asking) return;
     if (state.startRefused) {
       this.haltFor(state.startRefused);
@@ -347,8 +367,8 @@ export class ChildPlanSession extends AbstractRunnerSession {
   private derived(why: string, state: NodeState): string {
     const tasks = state.tasks.map((t) => `${t.label}: ${t.status}`).join('; ');
     const owed = state.completed > 0 && state.unfinished.length === 0
-      ? ' Everything it ran finished and only its report is missing: give it room and Continue it, since a fresh attempt starts its child over and discards that work.'
-      : '';
+      ? ` Everything it ran finished and only its report is missing: give it room and Continue it, since a fresh attempt starts its child over and discards that work.${RAISE_ENDED}`
+      : state.workStopped || state.startRefused || state.stoppedFor?.ends === 'blocked' ? ` To let it go on with what it finished, raise it and Continue it.${RAISE_ENDED}` : '';
     return `The child plan ended without a report: ${why.replace(/\.$/, '')}.${tasks ? ` Its tasks: ${tasks}.` : ' It holds no tasks.'}${owed}`;
   }
 

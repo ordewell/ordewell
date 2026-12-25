@@ -91,17 +91,18 @@ const sealedTask = (worktree: boolean) => sealedRunHeader('asked', { worktree })
 
 const SIZES: [text: string, render: () => string, budget: number][] = [
   ['planner prompt: flat', () => conversationPrompt(HARNESS), 32_310],
-  ['planner prompt: delegating', () => conversationPrompt({ ...HARNESS, delegation: DELEGATION }), 38_280],
+  // What an attempt and a review typically spend, what six investigations need, and how a child that ran out goes on: children were given too little and ended with no report.
+  ['planner prompt: delegating', () => conversationPrompt({ ...HARNESS, delegation: DELEGATION }), 38_330],
   ['planner prompt: subplanner', () => conversationPrompt({ ...HARNESS, subplanner: SUBPLANNER }), 31_100],
-  ['planner prompt: subplanner that may delegate', () => conversationPrompt({ ...HARNESS, subplanner: SUBPLANNER, delegation: DELEGATION }), 36_760],
+  ['planner prompt: subplanner that may delegate', () => conversationPrompt({ ...HARNESS, subplanner: SUBPLANNER, delegation: DELEGATION }), 36_820],
   ['planner prompt: API, with its research tools', () => `${conversationPrompt({ isolatedExecution: ISOLATED, execution: true, autorun: false })}\n\n${buildResearchToolsPrompt()}`, 34_180],
   ['planner prompt: one-shot core', () => CORE_PLANNER_PROMPT, 9_050],
   ['planner prompt: one-shot, submit_plan', () => buildPlanWithResults('A goal', '', '', MODELS, RUNNERS, undefined, { ...DEFAULT_PLANNER_MODES, isolatedExecution: ISOLATED }, true), 12_000],
 
   ['planner tools: flat', () => listing(PLANNER_TOOLS), 26_710],
-  ['planner tools: delegating', () => listing(plannerToolSet({ delegates: true })), 30_250],
+  ['planner tools: delegating', () => listing(plannerToolSet({ delegates: true })), 30_310],
   ['planner tools: subplanner', () => listing(plannerToolSet({ subplanner: true })), 35_230],
-  ['planner tools: subplanner that may delegate', () => listing(plannerToolSet({ delegates: true, subplanner: true })), 36_620],
+  ['planner tools: subplanner that may delegate', () => listing(plannerToolSet({ delegates: true, subplanner: true })), 36_650],
   ['planner tools: with the research agent', () => listing(plannerToolSet({ research: true })), 27_810],
   ['planner tools: API', () => JSON.stringify(plannerToolDefinitions(true)), 22_800],
   ['planner tools: API, with a board', () => JSON.stringify(plannerToolDefinitions(true, true)), 23_980],

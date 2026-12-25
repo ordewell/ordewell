@@ -73,6 +73,8 @@ function seated(over: Partial<ChildSeatHost> = {}) {
     funds: {
       turnRefusal: () => state.turnRefusal,
       stoppedFor: () => state.stoppedFor,
+      workStoppedFor: () => null,
+      reportTokens: () => 0,
       closeOwn: vi.fn(() => { order.push('closeOwn'); }),
     },
     sessionId: () => 'child-session',
@@ -320,6 +322,7 @@ describe('ChildSeat', () => {
         limitWaits: false,
         wakeOwed: true,
         stoppedFor: null,
+        workStopped: null,
         withdrawn: null,
         startRefused: null,
         tasks: [{ label: '#1 "Task a"', status: 'completed' }, { label: '#2 "Task b"', status: 'in_progress' }],

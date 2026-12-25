@@ -1,4 +1,5 @@
 import type { MachineLabel } from '../models/Machine';
+import type { RoomWait } from '../taskRow/status';
 import type { Attachment } from '../models/Attachment';
 import { v4 as uuidv4 } from 'uuid';
 import type { RunnerSignIn } from './signInHint';
@@ -403,6 +404,7 @@ export interface PlannerConversationHost {
    * none once nothing holds it back, or while the plan is not yet approved.
    */
   startWaits(task: Readonly<Task>): readonly StartWait[];
+  roomWait?(taskId: string): RoomWait | null;
   /**
    * The orchestrator's live capture for a task's latest attempt, backing the
    * `output` field of a read. Injected the same way as the catalog so the
@@ -2339,7 +2341,7 @@ export class PlannerConversation {
     const named = (row: (typeof rows)[number]): UnlistedRow => ({ id: row.task.id, ref: row.ref, title: row.task.title, status: row.task.status, fields: fieldsOf(row) });
     const listed = (row: (typeof rows)[number]): PlanRow => {
       const task = named(row);
-      return { ...task, line: `${task.fields}${waitNote(this.host.startWaits(row.task), refs)}` };
+      return { ...task, line: `${task.fields}${waitNote(this.host.startWaits(row.task), refs) || roomNote(this.host.roomWait?.(row.task.id))}` };
     };
     return {
       rows: rows.filter((row) => shown.has(row.task.id)).map(listed),
@@ -2362,6 +2364,9 @@ function scriptPlanField(t: Task): string {
 
 /** Said already by a task's line — its status, its type — or by the note that execution is running. */
 const SAID_ON_THE_LINE: ReadonlySet<StartWaitKind> = new Set<StartWaitKind>(['started', 'by-hand', 'start-hold']);
+
+/** What a ready task waits for in its tree: its own planner decides over it, so its line says so. */
+const roomNote = (wait: RoomWait | null | undefined): string => (wait ? ` waits:${wait === 'budget' ? 'budget' : 'a-free-place'}` : '');
 
 /** The first reason the start rule gives that the task's line does not already say, as a short field. */
 function waitNote(waits: readonly StartWait[], refs: (ids: readonly string[]) => string): string {

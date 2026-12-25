@@ -46,6 +46,15 @@ export const SHAPE_LIMITS = {
  */
 export const MIN_DELEGATED_TOKENS = 3_000_000;
 
+/**
+ * What one attempt typically spends, cache reads included, to judge a child's
+ * plan against its budget as it is written: over this repository's own
+ * sessions the median was 2.3 to 3.8 million by runner, and an investigation or
+ * a review, which reads far more, came to about 8 million.
+ */
+export const TYPICAL_ATTEMPT_TOKENS = 3_000_000;
+export const TYPICAL_REVIEW_TOKENS = 8_000_000;
+
 /** The shortest log cleanup interval: a week. */
 export const MIN_LOG_CLEANUP_DAYS = 7;
 

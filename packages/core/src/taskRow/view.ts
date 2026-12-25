@@ -13,7 +13,7 @@ import type { SkipOrigin } from '../models/SkipOrigin';
 import { replacements } from '../services/Replaces';
 import { checksOfBodies, loopRoundOf, type LoopSubject } from '../models/Loop';
 import { assignedRunnerOf, assignmentConsequence, assignmentIssue, assignmentIssueText, type AssignmentScope } from '../services/AssignmentScope';
-import { approvalLabel, attachingLabel, awaitingLabel, isTaskRunning, NOT_STARTED, receiptLabel, repairWaitLabel, resumeLabel, runningLongLabel, taskStatusKind, WAITS_FOR_APPROVAL_LABEL, type TaskStatusKind } from './status';
+import { approvalLabel, attachingLabel, awaitingLabel, isTaskRunning, NOT_STARTED, receiptLabel, repairWaitLabel, resumeLabel, runningLongLabel, taskStatusKind, ROOM_WAIT_LABELS, WAITS_FOR_APPROVAL_LABEL, type RoomWait, type TaskStatusKind } from './status';
 import { markAction, opsEditable, taskRowActions, type TaskRowAction, type TaskRowPlacement } from './actions';
 import { delegatedRowView, type TaskRowDelegated } from './delegated';
 import type { DelegatedRow } from '../models/Delegation';
@@ -50,6 +50,8 @@ export interface TaskRowSubject {
   waitsForApproval?: boolean;
   /** Why it is held out of the scheduler; absent when it is not held. */
   holdReason?: string | null;
+  /** What it is ready to start but for, in a tree of plans (ADR-0056 M5). */
+  roomWait?: RoomWait | null;
   /** A read-only task whose report is addressed to the planner (ADR-0037). */
   research?: boolean;
   isolation?: TaskRowIsolation | null;
@@ -217,6 +219,8 @@ export interface TaskRowView {
   waitsForApproval: string | null;
   /** Why it is held out of the scheduler, in sentence case; null when it is not held. */
   holdReason: string | null;
+  /** That it waits for its plan's budget or for a place in the tree, in sentence case; null once it started, or when it waits for neither. */
+  roomWait: string | null;
   /** The runner an AI task is assigned; null for any other task, which has none. */
   runner: string | null;
   /** Why the task's runner or model is one the user has since moved away from, in sentence case; null when it is not. The task still runs. */
@@ -464,6 +468,7 @@ export function taskRowView(task: TaskRowSubject, context: TaskRowContext = {}):
     runningLong: runningLongLabel(task),
     waitsForApproval: task.waitsForApproval && NOT_STARTED.has(task.status) ? WAITS_FOR_APPROVAL_LABEL : null,
     holdReason: task.holdReason?.trim() || null,
+    roomWait: task.roomWait && NOT_STARTED.has(task.status) ? ROOM_WAIT_LABELS[task.roomWait] : null,
     research: task.type === 'ai' && task.research === true,
     runner: assignedRunnerOf(task) ?? null,
     ...flagOf(task, context.runnerScope),

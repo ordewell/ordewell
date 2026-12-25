@@ -193,6 +193,22 @@ describe('who may write one (ADR-0056 M2, M4, ADR-0055 D2, D19)', () => {
     expect(messages(submitted(scopeOf(undefined), pair))[0]).toMatch(/delegation is not available/);
   });
 
+  // On 2026-12-25 six investigations at about 8 million each were planned on 25 million: three ran, and nothing said so at the start.
+  it('says as a child submits its plan that its budget would not carry it, and refuses nothing', () => {
+    const child = narrow(root({ delegationTokens: 100_000_000 }), { level: 0, tokens: 25_000_000 });
+    if (!child.ok) throw new Error('no child');
+    const investigations = (n: number) => Array.from({ length: n }, (_, i) => spec(`i${i}`, { readOnly: true }));
+    const said = (tasks: Record<string, unknown>[], level = 1) => {
+      const outcome = submitted(scopeOf(child.mandate, level), tasks);
+      if (!outcome.ok) throw new Error(messages(outcome).join('; '));
+      return outcome.warnings.filter((w) => w.includes('may not fit its budget'));
+    };
+    expect(said(investigations(6))).toEqual([expect.stringMatching(/6 tasks still to run .* about 48 million tokens .* 25 million are left/)]);
+    expect(said(investigations(3))).toEqual([]);
+    // The root's own tasks are charged nothing.
+    expect(said(investigations(6), 0)).toEqual([]);
+  });
+
   // A subplanner's own planning is a few million tokens: a smaller budget is spent before its first task starts.
   it('refuses a budget too small to plan with, naming the least it takes', () => {
     const rich = root({ delegationTokens: 100_000_000 });
