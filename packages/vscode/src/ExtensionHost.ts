@@ -24,7 +24,7 @@ import { SecretStore } from './adapters/SecretStore';
 import { vendorsChangedBy, type VsCodeConfig } from './adapters/VsCodeConfig';
 import type { VsCodeFileSystem } from './adapters/VsCodeFileSystem';
 import type { VsCodeNotification } from './adapters/VsCodeNotification';
-import type { CodexSandboxAvailability, ExecutionSummary, IRunner, RunnerInstallation, RunnerRegistry, ModelResolver, PlannerModelMemory } from '@ordewell/core';
+import type { CodexSandboxAvailability, IRunner, RunnerInstallation, RunnerRegistry, ModelResolver, PlannerModelMemory } from '@ordewell/core';
 import { plannerSettingProblem } from './plannerSetting';
 import { workspaceFileTarget } from './workspaceFile';
 import { offerResumeRun, resumeRunContext } from './commands/resumeRun';
@@ -76,7 +76,7 @@ export interface ExtensionServices {
   /** Reads the workspace's repositories and branches for the startup view (ADR-0013); absent, the view shows none. */
   isolationPreview?: IIsolationPreview;
   /** The first-run feedback notice at a run's passed end (ADR-0075); absent, as in a test, it never shows. */
-  firstRunFeedback?: (summary: ExecutionSummary) => void;
+  firstRunFeedback?: () => void;
 }
 
 export interface ExtensionHost {

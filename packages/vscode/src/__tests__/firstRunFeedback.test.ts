@@ -19,7 +19,6 @@ vi.mock('vscode', () => ({
 }));
 
 const MESSAGE = 'How did it go? Feedback from a first run is what Ordewell needs most.';
-const PASSED: ExecutionSummary = { total: 2, completed: 2, failed: 0, blocked: 0, skipped: 0 };
 
 /** VS Code's notification API, answering with the button the person picks, or none for the close button. */
 function fakeHost(choose?: string) {
@@ -47,8 +46,8 @@ describe('the first-run feedback notice in VS Code (ADR-0075)', () => {
     fs.rmSync(stateDir, { recursive: true, force: true });
   });
 
-  const show = (fake: ReturnType<typeof fakeHost>, summary = PASSED, interactive = true): Promise<void> =>
-    showFirstRunFeedback(fake.host, summary, { interactive, env: {}, stateDir });
+  const show = (fake: ReturnType<typeof fakeHost>, interactive = true): Promise<void> =>
+    showFirstRunFeedback(fake.host, { interactive, env: {}, stateDir });
 
   it('is an information message with its two actions; VS Code\'s own close is the dismiss', async () => {
     const fake = fakeHost();
@@ -74,10 +73,9 @@ describe('the first-run feedback notice in VS Code (ADR-0075)', () => {
     expect(fs.existsSync(path.join(stateDir, 'first-run-feedback.json'))).toBe(true);
   });
 
-  it('is not shown after a failed run, nor in an extension host under test', async () => {
+  it('is not shown in an extension host under test', async () => {
     const fake = fakeHost();
-    await show(fake, { total: 2, completed: 1, failed: 1, blocked: 0, skipped: 0 });
-    await show(fake, PASSED, false);
+    await show(fake, false);
     expect(fake.showInformationMessage).not.toHaveBeenCalled();
     expect(fs.readdirSync(stateDir)).toEqual([]);
   });
@@ -99,14 +97,27 @@ describe('the first-run feedback notice in VS Code (ADR-0075)', () => {
       return { deps, firstRunFeedback };
     }
 
-    it('asks once the run\'s end stands with every task passed, not at its first end', () => {
+    const SKIPPED: ExecutionSummary = { total: 2, completed: 1, failed: 0, blocked: 0, skipped: 1 };
+
+    it('asks once the end of a run with a skipped task and merged work stands, not at its first end', () => {
       const { deps, firstRunFeedback } = host();
-      handleSessionMessage({ type: 'execution_complete', summary: PASSED }, deps);
+      handleSessionMessage({ type: 'execution_complete', summary: SKIPPED }, deps);
+      handleSessionMessage({ type: 'isolation_merge', result: { outcome: 'merged' } }, deps);
       expect(firstRunFeedback).not.toHaveBeenCalled();
-      handleSessionMessage({ type: 'run_concluded', summary: { total: 2, completed: 1, failed: 0, blocked: 0, skipped: 1 } }, deps);
+      handleSessionMessage({ type: 'run_concluded', summary: SKIPPED, feedbackDue: true }, deps);
+      expect(firstRunFeedback).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not ask at the end of a run with an open failure', () => {
+      const { deps, firstRunFeedback } = host();
+      handleSessionMessage({ type: 'run_concluded', summary: { total: 2, completed: 1, failed: 1, blocked: 0, skipped: 0 }, feedbackDue: false }, deps);
       expect(firstRunFeedback).not.toHaveBeenCalled();
-      handleSessionMessage({ type: 'run_concluded', summary: PASSED }, deps);
-      expect(firstRunFeedback).toHaveBeenCalledWith(PASSED);
+    });
+
+    it('asks at the merge the person makes after the run ended', () => {
+      const { deps, firstRunFeedback } = host();
+      handleSessionMessage({ type: 'isolation_merge', result: { outcome: 'merged' }, feedbackDue: true }, deps);
+      expect(firstRunFeedback).toHaveBeenCalledTimes(1);
     });
   });
 });

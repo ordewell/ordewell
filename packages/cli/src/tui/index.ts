@@ -322,7 +322,7 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
         hasLiveRun: async () => owned && daemonHasLiveRun(port),
         // A TUI has a person at its keyboard, or it would not have started;
         // piped output is still no place for the notice (ADR-0075).
-        claimFirstRunFeedback: (summary) => claimFirstRunFeedback(summary, { interactive: process.stdin.isTTY === true && process.stdout.isTTY === true }),
+        claimFirstRunFeedback: () => claimFirstRunFeedback({ interactive: process.stdin.isTTY === true && process.stdout.isTTY === true }),
         claimShareHint: (workspace) => claimShareHint({ workspace, interactive: process.stdin.isTTY === true && process.stdout.isTTY === true }),
         openLink: (url) => openLink(url),
         ...(sessionList ? { followSessionList: () => sessionList.ensure() } : {}),

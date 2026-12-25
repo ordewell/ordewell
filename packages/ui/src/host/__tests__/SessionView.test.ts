@@ -107,10 +107,17 @@ describe('SessionView', () => {
 
     // The first-run feedback notice waits for the end to stand (ADR-0075): a
     // closing turn after `execution_complete` may still continue the run.
-    it('says a run passed once its end stands with every task completed, and only then', () => {
+    it('says the notice is due where the Session says so, at the run\'s end or a merge after it', () => {
+      const skipped = { total: 2, completed: 1, failed: 0, blocked: 0, skipped: 1 };
+      expect(session.receive({ type: 'run_concluded', summary: skipped, feedbackDue: true })).toEqual({ type: 'feedbackDue' });
+      expect(session.receive({ type: 'run_concluded', summary: skipped, feedbackDue: false })).toBeNull();
+      expect(session.receive({ type: 'isolation_merge', result: { outcome: 'merged' } })).toEqual({ type: 'merged' });
+      expect(session.receive({ type: 'isolation_merge', result: { outcome: 'merged' }, feedbackDue: true })).toEqual({ type: 'merged', feedbackDue: true });
+    });
+
+    it('judges an older daemon\'s end, which says neither, by every task having passed', () => {
       const passed = { total: 2, completed: 2, failed: 0, blocked: 0, skipped: 0 };
-      expect(session.receive({ type: 'run_concluded', summary: passed })).toEqual({ type: 'passed', summary: passed });
-      expect(session.receive({ type: 'run_concluded', summary: { total: 2, completed: 1, failed: 1, blocked: 0, skipped: 0 } })).toBeNull();
+      expect(session.receive({ type: 'run_concluded', summary: passed })).toEqual({ type: 'feedbackDue' });
       expect(session.receive({ type: 'run_concluded', summary: { total: 2, completed: 1, failed: 0, blocked: 0, skipped: 1 } })).toBeNull();
     });
 
