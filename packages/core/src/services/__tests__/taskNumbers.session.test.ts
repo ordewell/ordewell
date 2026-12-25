@@ -125,6 +125,12 @@ describe('a plan that starts over', () => {
     expect(session.planTasks.map((t) => [t.order, t.title]).sort()).toEqual([[1, 'Old parent'], [2, 'New parent, in short'], [3, 'New two']]);
   });
 
+  it('keeps a finished task whose dependency leaves the plan', async () => {
+    const { session, submit } = await editing([task('task-1', 1, { title: 'Old one', status: 'skipped' }), task('task-2', 2, { title: 'Old two', status: 'completed', dependencies: ['task-1'] })]);
+    expect((await submit([spec('task-1', 'New one'), spec('task-2', 'New two', { dependencies: ['task-1'] })])).isError).toBeFalsy();
+    expect(session.planTasks.map((t) => [t.order, t.title, t.dependencies]).sort()).toEqual([[2, 'Old two', []], [3, 'New one', []], [4, 'New two', ['task-1--2']]]);
+  });
+
   it('takes an id the planner ended in "--2" itself for no other', async () => {
     const { session, submit } = await editing([task('build--2', 1, { title: 'Build for Windows', status: 'failed' }), task('t', 2, { title: 'T' })]);
     await submit([spec('build', 'Build docs'), spec('t', 'T')]);

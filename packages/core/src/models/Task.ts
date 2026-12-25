@@ -21,6 +21,7 @@ import type { Grant } from '../services/Mandate';
 import { SKILL_NAME_PATTERN } from '../conversation/skillTokens';
 import { walkPlan } from '../services/PlanTree';
 import { remove } from '../services/PlanGraph';
+import { AFTER_ALL } from '../services/AfterAll';
 import { loadedNumbers, numberTasks, NO_NUMBERS, type TaskNumbers } from '../services/TaskNumbers';
 import { migratePlanStateIsolation } from '../services/isolationRecord';
 import { interruptedVerdict } from '../services/VerdictEngine';
@@ -1806,7 +1807,7 @@ function holdsSettledWork(task: Task): boolean {
  * change execution state. A planner restates tasks; it never witnessed one run,
  * so the status it writes is not evidence. A settled task is kept exactly as
  * it stands wherever the rewrite names it, and put back beside its old
- * neighbour where the rewrite leaves it out. Every other task keeps the status
+ * neighbour where the rewrite leaves it out, waiting for nothing that left. Every other task keeps the status
  * it had; a task the rewrite adds starts pending. A failed task the rewrite
  * turns into a script task or out of one is kept as it was: what ran, and
  * where, is fixed once it has run (ADR-0020, ADR-0035).
@@ -1814,6 +1815,7 @@ function holdsSettledWork(task: Task): boolean {
 export function keepExecutionState(current: readonly Task[], rewrite: Task[]): Task[] {
   const existing = new Map(flattenTasks(current).map((t) => [t.id, t]));
   const named = new Set(flattenTasks(rewrite).map((t) => t.id));
+  const putBack: Task[] = [];
 
   const overlay = (tasks: Task[], was: readonly Task[]): Task[] => {
     const result = tasks.map((t): Task => {
@@ -1836,11 +1838,17 @@ export function keepExecutionState(current: readonly Task[], rewrite: Task[]): T
       const neighbour = was.slice(0, i).reverse().find((t) => result.some((r) => r.id === t.id));
       const at = neighbour ? result.findIndex((r) => r.id === neighbour.id) + 1 : 0;
       result.splice(at, 0, { ...left });
+      putBack.push(left);
     });
     return result;
   };
 
-  return overlay(rewrite, current);
+  const kept = overlay(rewrite, current);
+  // As a removal does: what a task put back waited for may have left the plan.
+  const held = new Set([AFTER_ALL, ...flattenTasks(kept).map((t) => t.id)]);
+  return flattenTasks(putBack).reduce((tasks, { id, dependencies = [] }) => (
+    dependencies.every((d) => held.has(d)) ? tasks : updateTaskInPlan(tasks, id, { dependencies: dependencies.filter((d) => held.has(d)) })
+  ), kept);
 }
 
 /** The fields a task edit may set, the planner's and a user's alike. */
