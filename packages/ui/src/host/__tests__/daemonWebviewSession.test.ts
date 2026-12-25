@@ -15,10 +15,10 @@ describe('daemonWebviewSession', () => {
   it('sends each checkpoint answer to its own route', async () => {
     const { session, calls } = over(ok);
     expect(await session.execute({ command: 'answer_checkpoint', task: 't1', answer: 'approve', reason: 'Half up.', raiseTokens: 5 })).toEqual({ ok: true, message: 'Done.' });
-    await session.execute({ command: 'answer_checkpoint', task: 't1', answer: 'reject' });
+    await session.execute({ command: 'answer_checkpoint', task: 't1', answer: 'reject', question: 'Drop it?' });
     expect(calls).toEqual([
       ['plans.checkpointApprove', { sessionId: 's1', taskId: 't1' }, { reason: 'Half up.', raiseTokens: 5 }],
-      ['plans.checkpointReject', { sessionId: 's1', taskId: 't1' }, {}],
+      ['plans.checkpointReject', { sessionId: 's1', taskId: 't1' }, { question: 'Drop it?' }],
     ]);
   });
 

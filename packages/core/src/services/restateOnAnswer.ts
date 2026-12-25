@@ -20,7 +20,7 @@ const SHORT_ANSWER_CHARS = 2_000;
  * A call this soon after the note was made beside the one that carried it: no
  * model reads an answer and asks for the next tool in less.
  */
-const SAME_ROUND_MS = 500;
+export const SAME_ROUND_MS = 500;
 const SAME_ROUND = 'Not run, and nothing was changed: another call of this round was answered with a note on the compaction of your context. Read it, then make this call again if it still stands.';
 
 const NOT_RUN = 'Not run, and nothing was changed: your context was compacted since you last read the plan and the decision record. Read them below, then make this call again if it still stands.';

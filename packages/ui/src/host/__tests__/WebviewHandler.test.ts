@@ -105,6 +105,7 @@ describe('WebviewHandler: a checkpoint answer', () => {
     ['an approval', {}, { answer: 'approve' }],
     ['an approval with words and a raise', { reason: 'Round half up.', raiseTokens: 700_000 }, { answer: 'approve', reason: 'Round half up.', raiseTokens: 700_000 }],
     ['a rejection with its reason', { approved: false, reason: 'wrong approach' }, { answer: 'reject', reason: 'wrong approach' }],
+    ['the question the person was shown', { question: 'Drop it?' }, { answer: 'approve', question: 'Drop it?' }],
     ['a rejection with no words', { approved: false, reason: '' }, { answer: 'reject' }],
   ])('sends %s as one command, and says it landed', async (_what, fields, sent) => {
     const h = harness();

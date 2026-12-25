@@ -223,7 +223,8 @@ interface PlannerMessageRequest { message: string; surface?: ClientSurface; clie
 interface SendNowRequest extends PlannerMessageRequest { queued?: boolean }
 interface StopPlanningRequest { client?: string }
 interface ChildCheckpointRequest { question: string; reason?: string }
-interface CheckpointRequest { reason?: string; raiseTokens?: number }
+/** `question` is the one the person was shown: given, the answer lands on no other. */
+interface CheckpointRequest { reason?: string; raiseTokens?: number; question?: string }
 /** A runner request's whole answer (ADR-0018 A1), or the planner prompt's yes or no. */
 type ApprovalDecideRequest = ApprovalDecision | { granted: boolean };
 /** Any setting by name, with the run settings under `run` (ADR-0030) and where the change was made. */

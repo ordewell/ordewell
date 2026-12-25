@@ -89,9 +89,10 @@ export type ExecutionCommand =
   /**
    * The answer to the checkpoint a task waits at: it goes on, or is told `reason`
    * to act on, which anyone but the user must give. The user's, or the
-   * supervisor's at Act (ADR-0029).
+   * supervisor's at Act (ADR-0029). `question` is the one a person was shown:
+   * given, the answer lands on no other.
    */
-  | { command: 'answer_checkpoint'; task: string; answer: 'approve' | 'reject'; reason?: string; raiseTokens?: number }
+  | { command: 'answer_checkpoint'; task: string; answer: 'approve' | 'reject'; reason?: string; raiseTokens?: number; question?: string }
   /** The user signs off the plan's review: every task in it is approved, as executing it approves them, and it runs. */
   | { command: 'approve_review' }
   /**
@@ -139,7 +140,8 @@ export type CommandPayload =
  */
 export type CommandOutcome =
   | { ok: true; message: string; payload?: CommandPayload }
-  | { ok: false; outcome: 'refused' | 'declined'; message: string; payload?: CommandPayload };
+  /** `shows`: the waits whose words the message says whole, read by the planner it goes back to. */
+  | { ok: false; outcome: 'refused' | 'declined'; message: string; payload?: CommandPayload; shows?: readonly string[] };
 
 /** What the seam does with a valid command: run it, ask the user first, or refuse with a note the caller can act on. */
 export type Consent = { kind: 'allow' } | { kind: 'ask' } | { kind: 'refuse'; reason: string };
@@ -187,6 +189,8 @@ export type LoopGuard = (actor: ExecutionActor, command: ExecutionCommand, targe
 export interface WaitingRequest {
   id: string;
   subject: string;
+  /** All it asks for, where `subject` names a command by its first line. */
+  words: string;
 }
 
 /**
@@ -231,6 +235,10 @@ export interface ExecutionHost {
   heldRefusal(): string | null;
   /** The runner requests waiting on a task for an answer. */
   waitingRequests(taskId: string): readonly WaitingRequest[];
+  /** The one wait a task is in now, by its id, and the words it waits with; undefined while it waits on nobody. */
+  waitAsked(taskId: string): { asked: string; words: string } | undefined;
+  /** Whether this planner has not been shown that wait's or request's words whole (ADR-0029). */
+  unread(asked: string, actor: ExecutionActor): boolean;
   /**
    * A start is told who asked: whether a run it opens continues the last one
    * depends on it (ADR-0029). `keep` is what the run leaves as it is, failed or
@@ -451,7 +459,8 @@ interface Acted {
  * admitted, for a start that goes on after an await of its own.
  */
 type Prepared =
-  | { refusal: string }
+  /** `kept` is the reason as the timeline keeps it, where the refusal's own words are the caller's alone. */
+  | { refusal: string; kept?: string; shows?: readonly string[] }
   /** A question for the user rather than a refusal: nothing is wrong, and it is not kept in the timeline as one. */
   | { confirm: string; payload: CommandPayload }
   /** Nothing to do and nothing to keep: answered ok, recorded nowhere. */
@@ -537,7 +546,7 @@ export class ExecutionCommands {
     if (consent.kind === 'refuse') return this.refuse(command, actor, located, consent.reason);
 
     const first = this.prepare(command, actor, located);
-    if ('refusal' in first) return this.refuse(command, actor, located, first.refusal);
+    if ('refusal' in first) return { ...this.refuse(command, actor, located, first.kept ?? first.refusal), message: first.refusal, ...(first.shows ? { shows: first.shows } : {}) };
     if ('confirm' in first) return { ok: false, outcome: 'refused', message: first.confirm, payload: first.payload };
     if ('nothing' in first) return { ok: true, message: first.nothing };
     // After the call's own refusals, which name the task an override is landing.
@@ -1564,6 +1573,10 @@ export class ExecutionCommands {
     if (!this.attempts.liveAttempt(located.task.id)?.awaitsCheckpoint) {
       return { refusal: checkpointNotWaiting(capitalize(label)) };
     }
+    const waits = this.host.waitAsked(located.task.id);
+    if (command.question !== undefined && waits && command.question.trim() !== waits.words) return { refusal: `${capitalize(label)} no longer asks what you answered, so nothing was done. It now asks: ${waits.words}` };
+    const unread = waits && this.unread(label, waits, actor);
+    if (unread) return unread;
     const approve = command.answer === 'approve';
     const reason = command.reason?.trim() || undefined;
     if (!approve && !reason && actor.kind !== 'user') return { refusal: 'A rejection needs a reason: the runner is told it, and acts on it. Say what it should do instead.' };
@@ -1575,6 +1588,7 @@ export class ExecutionCommands {
         // Carved at the call: one the parent cannot pay for leaves the question waiting, and says so.
         const refused = raise === undefined ? null : await this.host.raiseChild(located.task.id, raise);
         if (refused) throw new Error(refused);
+        if (raise !== undefined && this.host.waitAsked(located.task.id)?.asked !== waits?.asked) throw new Error(`The budget was raised, but ${label} no longer asks what you answered, so nothing was approved.`);
         // A child's question wants an answer, not a yes: only a rejection carries words to a runner.
         const said = located.task.type === 'delegated' ? reason : undefined;
         const note = [said, raise === undefined ? undefined : `Your budget was raised by ${raise} tokens.`].filter(Boolean).join(' ') || undefined;
@@ -1585,6 +1599,22 @@ export class ExecutionCommands {
         const told = actor.kind === 'user' ? 'your reason' : 'the reason';
         return { message: approve ? `Approved the checkpoint of ${label}: it goes on${raise === undefined ? '' : `, with ${raise} more tokens`}.` : `Rejected the checkpoint of ${label}: the runner is told${reason ? ` ${told}` : ''}.` };
       },
+    };
+  }
+
+  /**
+   * Why a planner's answer to what a task waits with is not given: it was not
+   * shown those words whole, and is here (ADR-0029). The words are what it
+   * answers, whoever decided the question before them. A person's own answer is
+   * held to the words they sent with it.
+   */
+  private unread(label: string, { asked, words }: { asked: string; words: string }, actor: ExecutionActor): Extract<Prepared, { refusal: string }> | null {
+    if (actor.kind === 'user' || actor.kind === 'autorun' || (actor.kind === 'subplanner' && actor.person)) return null;
+    if (!this.host.unread(asked, actor)) return null;
+    return {
+      refusal: `Your answer was not given: ${label} waits with something you had not been shown whole. Read it, then answer again if you still would. ${words ? `It says: ${words}` : 'It said nothing with it.'}`,
+      kept: `it had not been shown whole what ${label} asks now, and was told it.`,
+      shows: [asked],
     };
   }
 
@@ -1739,6 +1769,10 @@ export class ExecutionCommands {
     if (asks && located.task.type !== 'delegated') {
       return { refusal: `${capitalize(label)} is at a checkpoint${actor.kind === 'user' ? ':' : ', which a message does not answer:'} ${this.voiceOf(actor).atCheckpoint}` };
     }
+    // Its next turn reads the message as the answer to what it stopped on.
+    const waits = !asks && located.task.awaitingReason === 'input' ? this.host.waitAsked(located.task.id) : undefined;
+    const unread = waits && this.unread(label, waits, actor);
+    if (unread) return unread;
     // A session's queue starts with its attempt, so a message sent just after a retry would be lost: the note is how to reach that attempt.
     const { status } = located.task;
     if (actor.kind !== 'user' && located.task.attempted && (status === 'pending' || status === 'approved') && !this.running(located.task.id)) {
@@ -1808,7 +1842,7 @@ export class ExecutionCommands {
       else return { refusal: `"${command.answer}" is not an answer: use "deny" or "escalate".` };
     }
     const waiting = this.host.waitingRequests(located.task.id);
-    const listed = waiting.map((r) => `${r.id} (${r.subject})`).join('; ');
+    const listed = waiting.map((r) => `${r.id} (${r.words})`).join('; ');
     if (waiting.length === 0) return { refusal: `${capitalize(label)} has no request waiting for an answer.` };
     const request = command.approval === undefined && waiting.length === 1 ? waiting[0] : waiting.find((r) => r.id === command.approval);
     if (!request) {
@@ -1816,8 +1850,11 @@ export class ExecutionCommands {
         refusal: command.approval === undefined
           ? `${capitalize(label)} has ${waiting.length} requests waiting: ${listed}. Name one with "approval".`
           : `No request "${command.approval}" waits on ${label}. Its requests: ${listed}.`,
+        shows: waiting.map((r) => r.id),
       };
     }
+    const unread = this.unread(label, { asked: request.id, words: `${request.id} (${request.words})` }, actor);
+    if (unread) return unread;
     if (acts && decision !== 'escalate') {
       const shape = this.host.requestShape(request.id);
       if (decision.decision === 'allow' && shape?.verdict !== 'allow') return { refusal: classifierRefused(shape?.hint ?? 'it is no longer waiting') };

@@ -6,12 +6,13 @@ export type CheckpointCommand = Extract<ExecutionCommand, { command: 'answer_che
 export function checkpointCommand(
   task: string,
   answer: CheckpointCommand['answer'],
-  { reason, raiseTokens }: Pick<CheckpointCommand, 'reason' | 'raiseTokens'> = {},
+  { reason, raiseTokens, question }: Pick<CheckpointCommand, 'reason' | 'raiseTokens' | 'question'> = {},
 ): CheckpointCommand {
   return {
     command: 'answer_checkpoint', task, answer,
     ...(reason ? { reason } : {}),
     ...(raiseTokens !== undefined ? { raiseTokens } : {}),
+    ...(question ? { question } : {}),
   };
 }
 

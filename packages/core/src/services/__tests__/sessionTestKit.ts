@@ -196,6 +196,11 @@ export async function closeSessions(): Promise<void> {
 }
 
 /** A Session over fully faked deps, built through the real composition root. */
+/** What the turn a planner's call comes from has shown it of what waits (ADR-0029), for a test that makes the call with no turn behind it. */
+export function showsWaits(session: Session): void {
+  session['turns'].shown.sent(session['waitsNow']());
+}
+
 export function makeSession(overrides: SessionOverrides = {}): Session {
   const runner = overrides.runner ?? {
     spawn: vi.fn(async ({ taskId }: Parameters<IRunner['spawn']>[0]) => new FakeRunnerSession('s1', taskId)),

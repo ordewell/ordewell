@@ -133,6 +133,8 @@ export interface RunSupervisionHost extends Pick<SupervisorHost, 'deliver' | 'pu
   plannerCache(): WakeCacheClock;
   /** What a task waiting at a checkpoint asked, if it said. */
   checkpointQuestion(taskId: string): string | undefined;
+  /** The id of the one wait the task is in now; undefined while it waits on nobody. */
+  waitAsked?(taskId: string): string | undefined;
   /**
    * Where the work the run landed stands: merged into the user's branch with
    * the run cleared up, waiting to be merged, or null: the run did not
@@ -237,10 +239,10 @@ export class RunSupervision {
         const settings = this.settings();
         return settings ? { level: settings.supervisorLevel ?? 'off', ...(settings.unsupervised ? { unsupervised: settings.unsupervised } : {}) } : null;
       },
-      deliver: (digest, report, idle, tasks, asks) => {
+      deliver: (digest, report, idle, tasks, asks, shows) => {
         // A turn on the run as it stands idle has seen its holds, whatever woke it.
         if (!idle) this.holdsSeen = this.idleHolds()?.key ?? this.holdsSeen;
-        return host.deliver(digest, report, idle, tasks, ...(asks ? [asks] : []));
+        return host.deliver(digest, report, idle, tasks, ...(shows ? [asks, shows] : asks ? [asks] : []));
       },
       pump: () => host.pump(),
       saveState: () => host.save(),
@@ -1075,6 +1077,12 @@ export class RunSupervision {
 
   /** The event a task settling on its own is for the supervisor; null for one it hears of another way. */
   private settledEvent(task: Readonly<Task>): RunEventInput | null {
+    const event = this.settledKind(task);
+    const asked = event?.kind === 'waiting_input' ? this.host.waitAsked?.(task.id) : undefined;
+    return event && asked !== undefined ? { ...event, asked } : event;
+  }
+
+  private settledKind(task: Readonly<Task>): RunEventInput | null {
     const taskId = task.id;
     if (task.status === 'completed') return { kind: 'task_passed', taskId };
     if (task.status === 'failed') {

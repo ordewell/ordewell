@@ -145,7 +145,7 @@ export type Effect =
    * `below`: given from a plan below the one that holds the task, so a refusal
    * has to find that person, and their words, rather than the plan it was sent to.
    */
-  | { type: 'answerTaskCheckpoint'; sessionId: string; taskId: string; answer: 'approve' | 'reject'; reason?: string; raiseTokens?: number; below?: true }
+  | { type: 'answerTaskCheckpoint'; sessionId: string; taskId: string; answer: 'approve' | 'reject'; reason?: string; raiseTokens?: number; question?: string; below?: true }
   /** Startup refreshes silently; only a typed `/refresh` sets `announce`. */
   /** `recheck`: the runners whose sign-in the user asked to look at again, by an explicit /refresh (ADR-0052). */
   | { type: 'refresh'; announce?: boolean; sessionId?: string; recheck?: string[] }
