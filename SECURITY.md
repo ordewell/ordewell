@@ -432,8 +432,8 @@ Not a vulnerability:
 
 A phone will reach your computer's sessions through a relay
 ([ADR-0088](docs/adr/surfaces/0088-phones-reach-a-computer-through-an-end-to-end-encrypted-relay.md)).
-It is not in a release yet, and no relay is run for everyone: until
-`ORDEWELL_RELAY_URL` names one, the daemon connects to nothing. The ADR's threat model says
+It needs a relay you set yourself, and there is no public app yet: until
+`ORDEWELL_RELAY_URL` names a relay, the daemon connects to nothing. The ADR's threat model says
 what the relay's operator, Cloudflare, Apple, a lost phone, a photographed
 pairing code and another user on your computer can and cannot do. In short:
 

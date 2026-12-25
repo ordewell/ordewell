@@ -116,6 +116,7 @@ describe('pairing', () => {
     relay.dishonest = true;
     const phone = new TestPhone();
     const { relay: url, room, pairing } = phone.scan(computer.phones.pair().uri);
+    await until(() => relay.told.some((message) => message.type === 'pairing.open'), 'the invite');
     phone.socket = await PhoneSocket.open(url, room, phone, pairing);
     const session = await phone.greetForPairing();
 
@@ -145,6 +146,7 @@ describe('pairing', () => {
   it('lists nothing for a first transport message that names no phone', async () => {
     const phone = new TestPhone();
     const { relay: url, room, pairing } = phone.scan(computer.phones.pair().uri);
+    await until(() => relay.told.some((message) => message.type === 'pairing.open'), 'the invite');
     phone.socket = await PhoneSocket.open(url, room, phone, pairing);
     const session = await phone.greetForPairing();
     for (const frame of session.send(Buffer.from('{"v":1,"name":"two\\nlines"}'))) phone.socket.send(frame);
@@ -631,6 +633,7 @@ describe('a relay that lies', () => {
   });
 
   it('is dropped for a frame outside the protocol, and dialled again', async () => {
+    await computer.pairedPhone();
     for (const [i, lie] of ['text', Buffer.from([9, 9]), Buffer.concat([Buffer.from([2]), Buffer.from('{"type":"allow"}')])].entries()) {
       relay.toComputer(lie);
       await until(() => relay.computers.length === i + 2, 'another connection', 20_000);
@@ -657,6 +660,7 @@ describe('a relay that lies', () => {
     ['pongs nobody asked for', (from) => from.computer?.pong()],
   ])('and floods the computer with %s', (_what, send) => {
     it('is hung up on, and not dialled again for a minute', async () => {
+      await computer.pairedPhone();
       const connected = relay.computers.length;
       const flooded = relay.computer;
       /** The computer read everything so far, or reads no more. */
@@ -694,14 +698,15 @@ describe('a relay that lies', () => {
     const frame = (bytes: number) => encodeRelayFrame({ kind: 'data', peer: toBase64url(randomBytes(32)), payload: randomBytes(bytes) });
 
     it('is heard when they are what a proxy could make of the largest one', async () => {
-      const connected = relay.computers.length;
       const phone = await computer.pairedPhone();
+      const connected = relay.computers.length;
       for (let i = 0; i < 20; i += 1) cut(frame(65_535), 4_096);
       expect((await phone.call('GET', '/api/server')).status).toBe(200);
       expect(relay.computers).toHaveLength(connected);
     });
 
     it('is hung up on for a minute when they are far more', async () => {
+      await computer.pairedPhone();
       const connected = relay.computers.length;
       cut(frame(128), 1_024, 200);
       await until(() => computer.phones.list().link === 'connecting', 'the link to be dropped');
@@ -736,6 +741,7 @@ describe('a relay that lies', () => {
 
 describe('what the link says', () => {
   it('shows why the relay would not let it in, in words of its own', async () => {
+    await computer.pairedPhone();
     relay.refuseWith = 401;
     relay.computer?.terminate();
     await until(() => computer.phones.list().problem?.includes('clock') === true, 'the reason');

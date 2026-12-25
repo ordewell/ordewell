@@ -84,23 +84,26 @@ async function remove(api: ApiClient, subArgs: string[], named: string): Promise
 }
 
 async function pair(api: ApiClient, subArgs: string[], { sleep, now, terminal, stopped }: Required<PairDeps>): Promise<void> {
-  const before = await reachRelay(api, subArgs, sleep, now);
+  const before = await phonesOfRelay(api, subArgs);
   const known = new Set(before.phones.map((phone) => phone.id));
   const stop = stopped();
   let stopping = false;
   void stop.asked.then(() => { stopping = true; });
   try {
     const invite = await api.pairPhone();
+    const next = async (): Promise<boolean> => {
+      await Promise.race([sleep(LOOK_MS), stop.asked]);
+      return !stopping;
+    };
+    // Only now: a computer with no phone connects once there is a code to use (ADR-0088).
+    if (!await reachRelay(api, invite.id, now, next)) return await putAway(api, invite, known, sleep, now);
     const screen = terminal();
     const tall = showScan(invite.uri, screen);
     // Stopping does not wait for the relay either.
     const typed = await Promise.race([typedLines(api, invite.id), stop.asked.then(() => [])]);
     for (const line of typed) console.log(line);
     showTerms(invite.expires, screen, tall && tall + typed.length);
-    const paired = await watch(api, known, invite.expires, now, async () => {
-      await Promise.race([sleep(LOOK_MS), stop.asked]);
-      return !stopping;
-    }).catch(async (error: unknown) => {
+    const paired = await watch(api, known, invite.expires, now, next).catch(async (error: unknown) => {
       // No longer watching, whatever the reason.
       await api.endInvite(invite.id).catch(() => undefined);
       throw error;
@@ -160,23 +163,34 @@ function welcome({ id, name }: PairedPhoneEntry): void {
   console.log(`Not your phone? Remove it now: ordewell pair remove ${id}`);
 }
 
-/** The phones paired so far, once this computer is connected to its relay; a code shown before that is one no phone can use. */
-async function reachRelay(api: ApiClient, subArgs: string[], sleep: (ms: number) => Promise<void>, now: () => number): Promise<PhonesResponse> {
+/** The phones paired so far, on a computer that has a relay. */
+async function phonesOfRelay(api: ApiClient, subArgs: string[]): Promise<PhonesResponse> {
+  const phones = await api.listPhones();
+  if (phones.relay === null) {
+    const port = resolvePort(subArgs);
+    const restart = `ordewell stop --server${port === DEFAULT_PORT ? '' : ` --port ${port}`}`;
+    fail(
+      phones.problem ?? 'No relay is set, and a phone reaches this computer through one. How to run your own: ' + GUIDE,
+      `Put ORDEWELL_RELAY_URL=wss://<your relay> in ${globalEnvFile()}, then run \`${restart}\` and \`ordewell pair\` again.`,
+    );
+  }
+  return phones;
+}
+
+/** True once this computer is connected to its relay, before which no phone can use the code `id`; false when `next` says to stop. */
+async function reachRelay(api: ApiClient, id: string, now: () => number, next: () => Promise<boolean>): Promise<boolean> {
   const until = now() + RELAY_WAIT_MS;
-  for (let said = false; ; said = true) {
-    const phones = await api.listPhones();
-    if (phones.relay === null) {
-      const port = resolvePort(subArgs);
-      const restart = `ordewell stop --server${port === DEFAULT_PORT ? '' : ` --port ${port}`}`;
-      fail(
-        phones.problem ?? 'No relay is set, and a phone reaches this computer through one. How to run your own: ' + GUIDE,
-        `Put ORDEWELL_RELAY_URL=wss://<your relay> in ${globalEnvFile()}, then run \`${restart}\` and \`ordewell pair\` again.`,
-      );
+  try {
+    for (let said = false; ; said = true) {
+      const phones = await api.listPhones();
+      if (phones.link === 'connected') return true;
+      if (now() >= until) fail(`This computer cannot reach its relay, ${phones.relay}, so no phone could use a code. ${phones.problem ?? 'It did not answer.'}`);
+      if (!said) console.log('Connecting to the relay...');
+      if (!await next()) return false;
     }
-    if (phones.link === 'connected') return phones;
-    if (now() >= until) fail(`This computer cannot reach its relay, ${phones.relay}, so no phone could use a code. ${phones.problem ?? 'It did not answer.'}`);
-    if (!said) console.log('Connecting to the relay...');
-    await sleep(LOOK_MS);
+  } catch (error) {
+    await api.endInvite(id).catch(() => undefined);
+    throw error;
   }
 }
 

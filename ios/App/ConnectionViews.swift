@@ -8,6 +8,8 @@ enum Connection: Equatable {
     case offline
     /// The relay, or the way to it, is in the way. Tries again by itself.
     case unreachable
+    /// The relay asked to be left alone until then.
+    case resting(until: Date)
     case removed
     case updateApp
     case updateComputer
@@ -22,6 +24,7 @@ enum Connection: Equatable {
             case .connected: self = channel == .open ? .open : .connecting
             case .idle, .connecting: self = .connecting
             case .computerOffline: self = .offline
+            case .retrying(.resting(let until)): self = .resting(until: until)
             case .notAnswering, .retrying: self = .unreachable
             case .removed: self = .removed
             }
@@ -61,6 +64,7 @@ struct ConnectionBanner: View {
         case .connecting: return "Connecting"
         case .offline: return "Computer offline\(last)"
         case .unreachable: return "No connection\(last)"
+        case .resting(let until): return "Relay resting. Tries again at \(until.formatted(date: .omitted, time: .shortened))"
         }
     }
 }
@@ -79,6 +83,10 @@ struct ConnectionView: View {
             Notice("\(computer.name) is offline", symbol: "laptopcomputer.slash", text: "It is asleep, offline or not running Ordewell. This phone connects when it is back.")
         case .unreachable:
             Notice("No connection", symbol: "wifi.slash", text: "Check this phone’s internet connection. It keeps trying.") {
+                Button("Try now") { links.retry(computer) }.otherAction()
+            }
+        case .resting(let until):
+            Notice("The relay is resting", symbol: "wifi.slash", text: "This phone tries again at \(until.formatted(date: .omitted, time: .shortened)).") {
                 Button("Try now") { links.retry(computer) }.otherAction()
             }
         case .removed:
