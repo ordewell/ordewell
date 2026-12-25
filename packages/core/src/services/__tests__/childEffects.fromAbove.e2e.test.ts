@@ -149,6 +149,41 @@ it('a script a person stopped from the root runs again only as the settings stan
   parent.destroy();
 });
 
+describe('a push stopped in a child, under Full with autorun, whose delegated task is continued', () => {
+  it.each([
+    ['a person stopped it', { command: 'stop_task', task: '1:#2' }],
+    ['the whole child was stopped', { command: 'stop_task', task: 'd' }],
+  ] as const)('does not run again by itself where %s, and its subplanner is told and may retry it', async (_who, stop) => {
+    const spawned: boolean[] = [];
+    const holding: IRunner = {
+      spawn: async (opts) => { spawned.push(opts.sealed === undefined); return new FakeRunnerSession(`script-${spawned.length}`, opts.taskId); },
+      stop: vi.fn(async () => undefined), stopAll: vi.fn(), activeCount: 0,
+    };
+    const continued: { told: string; ran: number; retry?: string }[] = [];
+    const RETRIES: PlannerTurn = async (tools, text) => {
+      // The end of the stopped child can leave it a turn before this one.
+      if (!text.includes('Go on.')) return;
+      const turn: typeof continued[number] = { told: text, ran: spawned.length };
+      continued.push(turn);
+      turn.retry = (await tools.retryTask!({ task: '#2', from: 'fresh' } as never, quiet)).text;
+    };
+    const { parent, planner, run } = under(true, [SUBMIT([childTask('a', 1), { ...push, id: 'push', order: 2 }]), stop.task === 'd' ? RETRIES : STOP, RETRIES, REPLY], { scriptRunner: holding });
+    await run();
+    await vi.waitFor(() => expect(spawned).toHaveLength(1), WAIT);
+    expect(await parent.execute(stop, { kind: 'user' })).toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(taskOf(parent, 'd')?.status).not.toBe('in_progress'), WAIT);
+    // A child that reopens opens a conversation of its own, with its own tools.
+    const before = planner.requests.length;
+    planner.service.hasActiveConversation = () => planner.requests.length > before;
+
+    await vi.waitFor(async () => expect(await parent.execute({ command: 'retry_task', task: 'd', from: 'session', message: 'Go on.' }, { kind: 'user' })).toMatchObject({ ok: true }), WAIT);
+    await vi.waitFor(() => expect(continued).toHaveLength(1), WAIT);
+    expect(continued[0]).toMatchObject({ ran: 1, told: expect.stringContaining('Task #2 "Push" was not run again.') });
+    await vi.waitFor(() => expect(spawned, continued[0].retry).toEqual([true, true]), WAIT);
+    parent.destroy();
+  });
+});
+
 describe('a parent that takes `effect` away from a child parked at its question', () => {
   const narrows = (replies: string[]): PlannerTurn => async (tools) => {
     replies.push((await tools.editPlan!({ ops: [{ op: 'update', taskId: 'd', changes: { grants: [] } }] } as never, quiet)).text);
