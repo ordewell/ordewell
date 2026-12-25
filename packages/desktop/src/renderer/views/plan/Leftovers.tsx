@@ -116,7 +116,7 @@ export function Leftovers({ host }: { host: DaemonHost }): JSX.Element {
   );
   if (left === undefined) return <>{notes}</>;
   if (typeof left === 'string') return <>{notes}<p className="frame-empty error">{left}</p></>;
-  if (left.unmerged.length === 0 && left.unreadable.length === 0) return <>{notes}<p className="frame-empty">Nothing from earlier runs.</p></>;
+  if (left.unmerged.length === 0 && left.unreadable.length === 0) return <>{notes}<p className="frame-empty">Nothing left over needs you.</p></>;
   const disabled = !connected || busy !== null;
   return (
     <div className="leftovers">

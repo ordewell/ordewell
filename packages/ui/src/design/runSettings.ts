@@ -21,7 +21,7 @@ export const SUPERVISOR_HINT: Record<SupervisorLevel, string> = {
 export const MERGE_AT_GATES_LABEL = 'Merge at gates automatically';
 export const MERGE_AT_GATES_HINT = 'Merge at merge gates and at the end of a run without asking.';
 export const AUTORUN_HINT = 'A plan the planner submits starts at once.';
-export const PLANNER_HINT = 'Writes the plan. A coding agent uses its own subscription.';
+export const PLANNER_HINT = 'Writes the plan. Most coding agents use their own subscription; some need an API key.';
 export const RUNNERS_HINT = 'The planner assigns tasks only to the ones switched on.';
 
 export const SUBPLANNERS_HINT = "A plan's task may be handed to a subplanner, which plans and runs a child plan of its own.";

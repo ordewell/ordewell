@@ -115,7 +115,7 @@ describe('Left over', () => {
   it('says what the daemon\'s sweep freed, and reads the list again when it says so', async () => {
     let left: typeof LEFT = { unmerged: [], unreadable: [] };
     const daemon = await open({ 'workspaces.leftovers': () => ok(left) });
-    expect(await screen.findByText('Nothing from earlier runs.')).toBeInTheDocument();
+    expect(await screen.findByText('Nothing left over needs you.')).toBeInTheDocument();
 
     left = LEFT;
     await act(async () => {
@@ -139,7 +139,7 @@ describe('Left over', () => {
 
   it('says how many unused sessions the sweep deleted, and still says so after a sweep that deleted none', async () => {
     const daemon = await open({ 'workspaces.leftovers': () => ok({ unmerged: [], unreadable: [] }) });
-    expect(await screen.findByText('Nothing from earlier runs.')).toBeInTheDocument();
+    expect(await screen.findByText('Nothing left over needs you.')).toBeInTheDocument();
     expect(screen.queryByText(/^Deleted/)).toBeNull();
     const swept = { type: 'leftovers_swept', workspace: '/work/acme', freed: { bytes: 0, runs: 0 }, unmerged: 0, unreadable: 0 };
 
