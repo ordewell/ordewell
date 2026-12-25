@@ -62,6 +62,12 @@ it('waits no longer than that, whatever a relay asks', async () => {
   expect(await refused(503, '999999999999')).toBe(HOUR);
 });
 
+// The relay's `day-limit` and `day-full`.
+it('waits an hour for a 429 that asks for one', async () => {
+  vi.spyOn(Math, 'random').mockReturnValue(0);
+  expect(await refused(429, '3600')).toBe(HOUR);
+});
+
 it.each(['soon', '-5', '', '1e9'])('takes %j for no wait', async (retryAfter) => {
   expect(await refused(503, retryAfter)).toBeLessThan(60_000);
 });
