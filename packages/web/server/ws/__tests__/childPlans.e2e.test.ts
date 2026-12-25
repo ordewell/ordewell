@@ -400,7 +400,7 @@ describe('a child\'s socket', () => {
 });
 
 describe('a person\'s message over the daemon', () => {
-  it('wakes a parked subplanner, queues under a full tree, and reads no more than the words', async () => {
+  it('wakes a parked subplanner though a task holds the only slot, and reads no more than the words', async () => {
     const { session, spawned, running, parked, message, planners, release } = await daemon({ d: [SUBMIT([aiTask('a', 1)]), REPLY, DONE] }, { parallel: 1 });
     await session.execute({ command: 'run_plan' }, { kind: 'user' });
     await vi.waitFor(() => expect(spawned).toContain('a'), WAIT);
@@ -418,10 +418,10 @@ describe('a person\'s message over the daemon', () => {
     const answer = await message(child.sessionId, { message: 'use the blue one', grants: ['effect'], approve: true });
 
     expect(answer.status).toBe(200);
-    expect(await answer.json()).toEqual({ status: 'queued' });
+    expect(await answer.json()).toEqual({ status: 'woken' });
     expect(session.planTasks[0].budget?.tokens).toBe(limit);
-    release('a');
     await vi.waitFor(() => expect(planners.d.asked.join('\n')).toContain('use the blue one'), WAIT);
+    release('a');
     await vi.waitFor(() => expect(session.planTasks[0].status).toBe('completed'), WAIT);
   });
 
@@ -837,8 +837,8 @@ describe('the boundary of a tree', () => {
   });
 });
 
-describe('two children and one slot', () => {
-  it('keeps each message to its own child, and every turn under the limit', async () => {
+describe('two children whose tasks hold every slot', () => {
+  it('keeps each message to its own child, and both read theirs while the tasks run', async () => {
     const { session, spawned, running, parked, message, planners, release } = await daemon({
       x: [SUBMIT([aiTask('p', 1)]), REPLY, DONE],
       y: [SUBMIT([aiTask('q', 1)]), REPLY, DONE],
@@ -853,14 +853,14 @@ describe('two children and one slot', () => {
       message(idOf('x'), { message: 'to x' }),
       message(idOf('y'), { message: 'to y' }),
     ]);
-    expect(await toX.json()).toEqual({ status: 'queued' });
-    expect(await toY.json()).toEqual({ status: 'queued' });
+    expect(await toX.json()).toEqual({ status: 'woken' });
+    expect(await toY.json()).toEqual({ status: 'woken' });
 
-    release('p');
     await vi.waitFor(() => expect(planners.x.asked.join('\n')).toContain('to x'), WAIT);
-    expect(planners.y.asked.join('\n')).not.toContain('to x');
-    release('q');
     await vi.waitFor(() => expect(planners.y.asked.join('\n')).toContain('to y'), WAIT);
+    release('p');
+    release('q');
+    expect(planners.y.asked.join('\n')).not.toContain('to x');
     expect(planners.x.asked.join('\n')).not.toContain('to y');
     await vi.waitFor(() => expect(session.planTasks.map((task) => task.status)).toEqual(['completed', 'completed']), WAIT);
   });
