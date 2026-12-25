@@ -5,6 +5,7 @@ import '../styles.css';
 import '../design.css';
 import './phone.css';
 import { PhoneNavigation } from './navigation';
+import { keepFieldInSight } from './keyboard';
 import { phoneBridge, type PhoneEvents, type PostToApp } from './bridge';
 import { PhoneRoot } from './PhoneRoot';
 import { PhoneTransport } from './phoneTransport';
@@ -65,6 +66,7 @@ async function begin(): Promise<void> {
   const start = await bridge.ready();
   scale(start.scale);
   window.addEventListener('resize', fit);
+  keepFieldInSight();
   const transport = new PhoneTransport(bridge, start);
   events = transport.events;
   navigation = new PhoneNavigation(bridge);

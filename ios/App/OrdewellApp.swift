@@ -60,6 +60,7 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var path: [Route] = []
     @StateObject private var kept = ScreenKeeper<Route>()
+    @StateObject private var drafts = SessionDrafts()
 
     var body: some View {
         ZStack {
@@ -85,6 +86,7 @@ struct RootView: View {
         // Started over from the lock screen: nothing of a forgotten computer stays open.
         .onChange(of: computers.computers) {
             if let gone = path.firstIndex(where: { route in route.room.map { paired($0) == nil } ?? false }) { path.removeSubrange(gone...) }
+            drafts.keep(only: computers.computers.map(\.room))
         }
         .onChange(of: lock.isLocked) { connect() }
         .onChange(of: lock.isEnabled) { connect() }
@@ -112,10 +114,10 @@ struct RootView: View {
                     case .computerDetails(let room): ComputerView(room: room, path: $path)
                     case .session(let room, let session, let title):
                         if let computer = paired(room) {
-                            SessionScreen(computer: computer, session: session, title: title, channel: links.channel(to: computer), route: route, kept: kept, path: $path).id(session)
+                            SessionScreen(computer: computer, session: session, title: title, channel: links.channel(to: computer), route: route, kept: kept, drafts: drafts, path: $path).id(session)
                         }
                     case .newSession(let room):
-                        if let computer = paired(room) { NewSessionScreen(computer: computer, channel: links.channel(to: computer), kept: kept, path: $path) }
+                        if let computer = paired(room) { NewSessionScreen(computer: computer, channel: links.channel(to: computer), kept: kept, drafts: drafts, path: $path) }
                     case .scan: ScannerView(path: $path)
                     case .typeCode: TypeCodeView(path: $path)
                     // A second link is a new question, not the first one's answer.

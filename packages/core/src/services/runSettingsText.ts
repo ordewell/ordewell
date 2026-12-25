@@ -111,7 +111,9 @@ export const AUTORUN_RISK = 'Plans start without review, ops tasks included, whi
 /** What turning delegation on accepts below the root, as Act and autorun accept it at the root (ADR-0056 M9). A container is not named as a remedy: only its own setting runs one, a child's tasks included (ADR-0059). */
 /** What a subplanner's tasks may reach (ADR-0056 M9), apart from the containers sentence, for a surface that offers no containers setting. */
 export const DELEGATION_NETWORK_RISK = 'A subplanner\'s change tasks keep the network they have in a flat run, so an instruction injected into something a subplanner read can become a plan nobody read, and run with that network. In Full with autorun its scripts run as your planner\'s do: they may push, open a pull request and act on real systems, before any check has read the work, and nobody is asked.';
-export const DELEGATION_RISK = `A subplanner approves and runs its own plan, and no person reads it. ${DELEGATION_NETWORK_RISK} Delegation starts no container of its own: containers are opt-in, and only that setting runs a child's tasks in one.`;
+/** What delegation does not do about it. */
+export const DELEGATION_NO_CONTAINER = 'Delegation starts no container of its own: containers are opt-in, and only that setting runs a child\'s tasks in one.';
+export const DELEGATION_RISK = `A subplanner approves and runs its own plan, and no person reads it. ${DELEGATION_NETWORK_RISK} ${DELEGATION_NO_CONTAINER}`;
 
 /**
  * `changes` with the budget it turns delegation on at also kept as the user's

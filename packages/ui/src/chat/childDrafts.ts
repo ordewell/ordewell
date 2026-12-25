@@ -3,6 +3,7 @@ import type { ChildPlanEntry } from '@ordewell/core';
 import type { HostToWebview } from '../shared/protocol';
 import type { ChatBridge } from '../bridge';
 import type { ChildNotice } from './components/ChildPlanPanel';
+import type { KeptDraft } from './touch';
 
 interface ChildDraft {
   text: string;
@@ -22,9 +23,9 @@ export interface ChildComposer {
 
 /** A person may have typed on while the words were out: those stay. */
 function settled(drafts: ChildDrafts, childId: string, words: string, landed: boolean): ChildDrafts {
-  const { [childId]: draft, ...others } = drafts;
+  const draft = drafts[childId];
   if (!draft) return drafts;
-  return landed && draft.text === words ? others : { ...others, [childId]: { text: draft.text } };
+  return { ...drafts, [childId]: { text: landed && draft.text === words ? '' : draft.text } };
 }
 
 /**
@@ -32,10 +33,23 @@ function settled(drafts: ChildDrafts, childId: string, words: string, landed: bo
  * session, so a nested open unmounts it, and a result can come back to a panel
  * that has gone. Words leave only when they land, so a refusal finds them.
  */
-export function useChildDrafts(bridge: ChatBridge, notify: (notice: ChildNotice) => void, landed?: (about: string) => void): (child: ChildPlanEntry) => ChildComposer {
+export function useChildDrafts(
+  bridge: ChatBridge, notify: (notice: ChildNotice) => void, landed?: (about: string) => void,
+  /** Where the words to one child outlive this page. */
+  keptFor?: (childId: string) => KeptDraft,
+): (child: ChildPlanEntry) => ChildComposer {
   const [drafts, setDrafts] = useState<ChildDrafts>({});
   const latest = useRef(drafts);
   latest.current = drafts;
+
+  const written = useRef(drafts);
+  useEffect(() => {
+    const before = written.current;
+    written.current = drafts;
+    for (const childId of new Set([...Object.keys(before), ...Object.keys(drafts)])) {
+      if (before[childId]?.text !== drafts[childId]?.text) keptFor?.(childId).write(drafts[childId]?.text ?? '');
+    }
+  }, [drafts, keptFor]);
 
   useEffect(() => {
     const handler = (msg: HostToWebview) => {
@@ -56,15 +70,16 @@ export function useChildDrafts(bridge: ChatBridge, notify: (notice: ChildNotice)
   return (child) => {
     const childId = child.sessionId;
     const draft = drafts[childId];
+    const text = draft?.text ?? keptFor?.(childId).read() ?? '';
     return {
-      text: draft?.text ?? '',
+      text,
       sending: draft?.sent !== undefined,
       write: (text) => setDrafts((current) => ({ ...current, [childId]: { ...current[childId], text } })),
       send: () => {
-        const { text, sent } = latest.current[childId] ?? { text: '' };
-        if (!text.trim() || sent) return;
-        setDrafts((current) => ({ ...current, [childId]: { text, sent: { words: text, title: child.title } } }));
-        bridge.post({ type: 'messageChild', childId, text });
+        const { text: words, sent } = latest.current[childId] ?? { text };
+        if (!words.trim() || sent) return;
+        setDrafts((current) => ({ ...current, [childId]: { text: words, sent: { words, title: child.title } } }));
+        bridge.post({ type: 'messageChild', childId, text: words });
       },
     };
   };
@@ -263,6 +278,19 @@ function land(kept: KeptAnswer, id: string): KeptAnswer | undefined {
   return deliveries.length === 0 && blank(draft) ? undefined : { ...kept, draft, deliveries };
 }
 
+/** What is typed into the forms, for a page after this one: what was sent is the host's to say. */
+const formsOf = (answers: Answers): string => {
+  const forms = Object.values(answers).filter(({ draft }) => !blank(draft)).map(({ childId, taskId, question, title, draft }) => ({ childId, taskId, question, title, draft }));
+  return forms.length === 0 ? '' : JSON.stringify(forms);
+};
+
+function readForms(kept: KeptDraft | undefined): Answers {
+  const text = kept?.read();
+  // Only formsOf writes it.
+  const forms = text ? JSON.parse(text) as Omit<KeptAnswer, 'deliveries'>[] : [];
+  return Object.fromEntries(forms.map((form) => [answerKey(form.childId, form.taskId, form.question), { ...form, deliveries: [] }]));
+}
+
 /**
  * A person's answers, kept above the panels for the reason their messages are:
  * a refusal can come back to a panel that has gone, and to a question that has
@@ -270,14 +298,19 @@ function land(kept: KeptAnswer, id: string): KeptAnswer | undefined {
  * is sent again and lands; what is typed into its form is kept as they type,
  * and told apart from what was sent.
  */
-export function useChildAnswers(bridge: ChatBridge, notify: (notice: ChildNotice) => void, landed?: (about: string) => void): KeptAnswers {
-  const [answers, setAnswers] = useState<Answers>({});
+export function useChildAnswers(
+  bridge: ChatBridge, notify: (notice: ChildNotice) => void, landed?: (about: string) => void,
+  /** Where what is typed outlives this page. */
+  kept?: KeptDraft,
+): KeptAnswers {
+  const [answers, setAnswers] = useState(() => readForms(kept));
   // Written at once, not on render: a result can come before the render of the answer it names, and another result right after it.
   const latest = useRef(answers);
   const change = useCallback((next: (current: Answers) => Answers) => {
     latest.current = next(latest.current);
     setAnswers(latest.current);
-  }, []);
+    kept?.write(formsOf(latest.current));
+  }, [kept]);
   // Prefixed per page, as an escalation's request is: a result on its way to the old page must not match a new count.
   const page = useRef(Math.random().toString(36).slice(2));
   const nextAnswer = useRef(0);
