@@ -8,6 +8,33 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.18.8] - 2026-12-25
+
+### Fixed
+
+- **A planner is told the plan again as soon as its context is compacted.** When
+  that happened in the middle of a turn, it worked on without the current plan,
+  the decisions you had made and its settings until your next message. A coding
+  agent as planner now reads them again before it changes the plan or starts
+  work (#779).
+- **With a planner on an API key, a compaction that failed is no longer tried and
+  paid for again before every later step of the turn.** **Retry compaction** and
+  `/compact` now also work with a model whose context window is not known (#779).
+- **A task that runs on an API key keeps every message you or the planner sent
+  it**, word for word, however often its context is compacted. It also no longer
+  fails when the summary of its earlier work cannot be written (#778).
+- **Web pages that are not in UTF-8 can be read**, such as a Japanese page in
+  Shift_JIS or a Russian one in windows-1251. Before, their letters arrived as
+  `�` (#766; thanks @FayazNoor).
+
+### Changed
+
+- **With subplanners, the main planner can now see how every plan below it is
+  doing, and stop a single task or plan at any depth.** Ask it in the chat.
+  Before, it could list the tasks of only one child plan at a time and stop only
+  what stood directly below it. Subplanners are experimental and off by default
+  (#777).
+
 ## [0.18.7] - 2026-12-25
 
 ### Fixed
