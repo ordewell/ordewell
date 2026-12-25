@@ -1060,10 +1060,9 @@ describe('sealed runs', async () => {
 
       it('says what git means by prunable where the sandbox hides a live worktree, and prunes none', async () => {
         const { shell, task } = review(1, '9-review');
-        for (const list of ['git worktree list', 'git worktree list --porcelain', 'git worktree list -v']) {
+        for (const list of ['git worktree list', 'git worktree list --porcelain', 'git worktree list -v', 'git worktree prune -n']) {
           const result = await shell.run(loop(`cd '${join(task, 'api')}' && ${list}`));
-          expect(result.output).toContain(join(live, 'wt'));
-          expect(result.output).toMatch(/prunable/);
+          expect(result.output).toMatch(list.endsWith('-n') ? /Removing worktrees/ : new RegExp(`${join(live, 'wt')}[\\s\\S]*prunable`));
           expect(result.output).toContain(PRUNABLE_NOTE);
         }
         expect((await shell.run('echo done')).output).not.toContain(PRUNABLE_NOTE);

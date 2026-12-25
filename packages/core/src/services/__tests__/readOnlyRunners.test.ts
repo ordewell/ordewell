@@ -144,7 +144,7 @@ describe('read-only runner profiles (ADR-0046)', () => {
   });
 
   it('names what a child plan\'s workspace shares live among OpenCode\'s external directories, and leaves its edits denied (ADR-0046)', () => {
-    const site = { cwd: '/ws/.ordewell/worktrees/c/t', workspaceRoot: '/ws/.ordewell/worktrees/p/child', shared: () => ['/ws/docs'] };
+    const site = { cwd: '/ws/.ordewell/worktrees/c/t', workspaceRoot: '/ws/.ordewell/worktrees/p/child', shared: () => ['/ws/docs', '/ws/*'] };
     const config = JSON.parse(OPENCODE_ORDEWELL.configContent(undefined, null, 'readOnlyTask', {}, site)!) as { permission: Record<string, unknown> };
     expect(config.permission.external_directory).toEqual({ '*': 'deny', [`${site.cwd}/*`]: 'allow', [`${site.workspaceRoot}/*`]: 'allow', '/ws/docs/*': 'allow' });
     expect(config.permission).toMatchObject({ edit: 'deny', write: 'deny', bash: 'deny' });

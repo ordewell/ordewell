@@ -68,6 +68,27 @@ describe('the folders a child plan\'s workspace shares live', () => {
     expect(shared()).toEqual([join(checkout, '.vscode'), join(checkout, 'docs')]);
   });
 
+  it.each([
+    ['a repository the settings leave out', 'unlisted', ['.git']],
+    ['a clone below it', 'work/clone', ['.git']],
+    ['a clone two folders down', 'work/owner/clone', ['.git']],
+    ['a bare repository', 'lib.git', ['HEAD', 'objects', 'refs']],
+    ['an Ordewell workspace below it', 'work/project', ['.ordewell']],
+    ['one spelled in another case', 'work/project', ['.Ordewell']],
+  ])('leaves out a loose folder that is or holds %s, for its uncommitted files', (_, at, entries) => {
+    for (const entry of entries) dir(checkout, at, entry);
+    const [top] = at.split('/');
+    link(join(checkout, top), join(codeRoot, top));
+    expect(shared()).toEqual([join(checkout, '.vscode'), join(checkout, 'docs')]);
+  });
+
+  it('leaves out a repository of the group its settings name in another case, with a link put at its place', () => {
+    dir(checkout, 'api', '.git');
+    rmSync(join(codeRoot, 'api'), { recursive: true });
+    link(join(checkout, 'api'), join(codeRoot, 'api'));
+    expect(shared(['API', 'web'])).toEqual([join(checkout, '.vscode'), join(checkout, 'docs')]);
+  });
+
   it('names nothing where the state root is one repository, or its repositories are not known', () => {
     expect(shared(['.'])).toEqual([]);
     expect(sharedPaths(codeRoot, { stateRoot: checkout, repos: () => ['api'] })).toEqual([]);

@@ -98,8 +98,8 @@ export function readOnlySessionRules(site: Pick<TaskStartOptions, 'cwd' | 'works
     try { real = realpathSync.native(root); } catch { /* A missing root grants no additional real path. */ }
     for (const path of new Set([root, real])) rules.push({ action: 'external_directory', resource: `${path.replace(/[\\/]$/, '')}/*`, effect: 'allow' });
   }
-  // And for the folders a child plan's workspace shares live (ADR-0046). OpenCode asks by a file's folder, so a loose file is read by its path in the worktree.
-  for (const path of site.shared?.() ?? []) rules.push({ action: 'external_directory', resource: `${path}/*`, effect: 'allow' });
+  // And for the folders a child plan's workspace shares live (ADR-0046). OpenCode asks by a file's folder, so a loose file is read by its path in the worktree, and so is a folder whose name its patterns would read as one.
+  for (const path of site.shared?.() ?? []) if (!/[*?]/.test(path)) rules.push({ action: 'external_directory', resource: `${path}/*`, effect: 'allow' });
   return rules;
 }
 

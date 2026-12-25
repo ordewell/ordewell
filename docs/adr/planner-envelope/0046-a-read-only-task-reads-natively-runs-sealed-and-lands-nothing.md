@@ -166,19 +166,21 @@ The plan flag stays `readOnly`, and means a task that lands nothing.
   down: a loose entry of it, in no repository of its group, that the child's
   worktree links at the same place. A read-only task's native reads, a
   subplanner's own reads and every sealed run take them from there, by the
-  path in the worktree or in the user's workspace, and each is judged by where
-  its links lead. Sealed runs bind them read-only. Left out, so refused as before:
+  path in the worktree or in the user's workspace, and a native read is judged by
+  where its links lead. Sealed runs bind them read-only. What is in such a folder
+  is read as in a flat plan, an environment file included. Left out, so refused as before:
   - an entry that is itself a link, wherever it leads. One out of the workspace
     is refused in a flat plan too, by what it leads to: sharing it shares the
     link, and a user who wants its files read puts them in the workspace;
-  - an environment file (`.env*`), closed to a child plan as a repository's is
-    (ADR-0036 S1), and a folder that is an Ordewell workspace, for its saved
-    sessions;
+  - a loose environment file (`.env*`), and a folder that is, or holds up to
+    two folders down, a repository or an Ordewell workspace: its uncommitted
+    files and saved sessions are closed to a child plan as the rest of the
+    checkout is (ADR-0036 S1). Told by the `.git` or `.ordewell` there, so one
+    the settings leave out, or name in another case, is closed too;
   - what is past 64 entries, folders first, for Seatbelt's sake (ADR-0036 S1);
-  - a repository of the group that could not be isolated, and the repositories
-    nested in a lone one.
+  - the repositories nested in a lone one.
 
-  OpenCode's static rules name the folders, and follow no link in them, as
+  OpenCode's static rules name the folders, but one with a `*` or `?` in its name, and follow no link in them, as
   they follow none in the workspace.
 - **Prunable is explained, and pruning fails.** A sealed run cannot see a
   worktree outside the workspace, so git calls a live one prunable. No setting

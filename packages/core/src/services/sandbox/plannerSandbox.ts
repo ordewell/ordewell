@@ -756,8 +756,8 @@ export const TASK_SEALED_FAILURE_NOTE = "A sealed run cannot reach the network, 
 /** Said wherever a sealed run's output calls a worktree prunable: git does so of any it cannot see, and the seal hides those outside the workspace. */
 export const PRUNABLE_NOTE = 'A sealed run cannot see a worktree outside the workspace, so git calls it prunable even while a task works in it. Never prune or remove one for that.';
 
-/** `git worktree list` in each of its forms: the mark at a line's end, `-v`'s line under it, and `--porcelain`'s. */
-const PRUNABLE = /[\])] prunable$|^\s*prunable:? gitdir file /m;
+/** `git worktree list`'s mark at a line's end, and git's reason for it, which `-v`, `--porcelain` and a trial `prune -n` give. */
+const PRUNABLE = /[\])] prunable$|gitdir file points to non-existent location/m;
 
 export function prunableNote(output: string): string {
   return PRUNABLE.test(output) ? `\n\n[${PRUNABLE_NOTE}]` : '';

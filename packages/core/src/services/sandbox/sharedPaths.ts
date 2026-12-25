@@ -7,6 +7,9 @@ import { SELF_REPO } from '../repoPath';
 /** Seatbelt compiles its profile for every command, in a time that grows with the square of the paths named (`delegatedReads`). */
 const MAX_SHARED = 64;
 
+/** How far below a loose folder a repository is looked for: before every read, so not so far that a large folder is felt. */
+const WORK_DEPTH = 2;
+
 /**
  * What a child plan may read of the folders and files its workspace shares
  * live with every task (ADR-0014), canonical (ADR-0046). They lie in the
@@ -17,9 +20,12 @@ const MAX_SHARED = 64;
  * repository can commit a link and a task can make one: a loose entry of the
  * state root, in no repository of its group, that the child's worktree links
  * at the same place. One that is itself a link is left out, wherever it
- * leads, and so are an environment file, whose values a child plan's sealed
- * runs never read (ADR-0036 S1), and an Ordewell workspace, which holds saved
- * sessions. Empty where the state root is one repository.
+ * leads, and so are a loose environment file and a folder that is, or holds
+ * near its top, a repository or an Ordewell workspace: somebody's work and
+ * saved sessions, closed to a child plan as the rest of the checkout is
+ * (ADR-0036 S1). Found by what is there, so one the settings leave out, or
+ * name in another case, is closed too. Empty where the state root is one
+ * repository.
  */
 export function sharedPaths(codeRoot: string, { stateRoot, workspaceRepos }: DelegatedFrom): string[] {
   const repos = workspaceRepos?.() ?? [SELF_REPO];
@@ -40,7 +46,7 @@ export function sharedPaths(codeRoot: string, { stateRoot, workspaceRepos }: Del
       const at = path.join(root, child);
       if (!(entry.isDirectory() || entry.isFile()) || real(at) !== at || real(path.join(codeRoot, child)) !== at) continue;
       if (entry.isFile()) files.push(at);
-      else if (!fs.existsSync(path.join(at, STATE_DIR))) folders.push(at);
+      else if (!holdsWork(at, WORK_DEPTH)) folders.push(at);
     }
   };
   walk('');
@@ -61,6 +67,15 @@ export function readsShared(target: string, shared: readonly string[]): boolean 
     missing.unshift(path.basename(at));
     at = path.dirname(at);
   }
+}
+
+/** Whether `dir`, or a folder up to `depth` below it, is a repository, a bare one too, or an Ordewell workspace. One that cannot be listed may be. */
+function holdsWork(dir: string, depth: number): boolean {
+  let entries: fs.Dirent[];
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return true; }
+  const names = new Set(entries.map((entry) => entry.name.toLowerCase()));
+  if (names.has('.git') || names.has(STATE_DIR) || ['head', 'objects', 'refs'].every((name) => names.has(name))) return true;
+  return depth > 0 && entries.some((entry) => entry.isDirectory() && entry.name !== 'node_modules' && holdsWork(path.join(dir, entry.name), depth - 1));
 }
 
 function real(p: string): string | undefined {
