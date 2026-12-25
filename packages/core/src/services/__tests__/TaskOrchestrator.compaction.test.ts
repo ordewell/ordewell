@@ -3,12 +3,16 @@ import { TaskOrchestrator } from '../TaskOrchestrator';
 import { createTask, type Task } from '../../models/Task';
 import { BufferedTaskOutputSource } from '../BufferedTaskOutputSource';
 import { RunnerRegistry } from '../../plugins/RunnerRegistry';
-import { fakeConfig, FakeRunnerSession } from '../../testing';
+import { FakeEventStore, fakeConfig, FakeRunnerSession } from '../../testing';
+import { ROOT_NODE } from '../../models/TreeEvent';
+import { NodeBoard } from '../Board';
+import { rootMandate } from '../Mandate';
+import { TreeLedger } from '../TreeLedger';
 import { fakeNotification } from './sessionTestKit';
 import type { IRunner, IRunnerSession } from '../../interfaces/IRunner';
 import type { RunnerSpawnOptions } from '../AbstractRunner';
 
-function setup() {
+function setup(board?: NodeBoard) {
   const sessions: FakeRunnerSession[] = [];
   const runner = {
     spawn: vi.fn(async (o: RunnerSpawnOptions): Promise<IRunnerSession> => {
@@ -27,6 +31,7 @@ function setup() {
     output: new BufferedTaskOutputSource(),
     registry: new RunnerRegistry(),
     workspaceRoot: () => '/repo',
+    ...(board ? { board: async () => board } : {}),
     workspaceEnv: async () => ({ env: {}, blockedEnvrc: null, refused: [], trackedEnvFile: null }),
   });
   return { orchestrator, sessions, runner, task: (id: string) => orchestrator.storeInstance.get(id)! };
@@ -144,6 +149,29 @@ describe('a runner that compacts its own context is told to finish its brief', (
     expect(text).toContain('(2 older ones are not repeated here.)');
     expect(text).not.toContain('x'.repeat(600));
     expect(text).not.toContain('c'.repeat(200));
+  });
+
+  it('says a later message, a denial\'s reason and where the words from above are read once each, in a child plan', async () => {
+    const ledger = await TreeLedger.open(new FakeEventStore(), { sessionId: 'root-session', limit: 1_000 }, { sessionReserve: 10 });
+    const mandate = rootMandate({ level: 'act', autorun: true, autonomous: true, delegationTokens: 1_000, runners: ['claude-code'], models: {} });
+    const carved = ledger.carve(ROOT_NODE, mandate, { level: 0, tokens: 300 }, { sessionId: 'child', taskId: 'd' });
+    if (!carved.ok) throw new Error(JSON.stringify(carved.refusal));
+    const boardOf = (node: string) => new NodeBoard({ log: ledger, node, git: { branch: () => undefined, blob: async () => undefined } });
+    boardOf(ROOT_NODE).holdUserWords([{ id: 'C1', kind: 'constraint', text: 'Never touch the billing API.', at: 0, timestamp: '2026-11-01T00:00:00.000Z' }]);
+    const h = setup(boardOf(carved.budget.path));
+    h.orchestrator.loadPlan([plan()]);
+    await h.orchestrator.forceStartTask('t1');
+    const { prompt, afterCompaction, readTask } = h.runner.spawn.mock.calls[0][0];
+    h.sessions[0].emitEvent({ type: 'turn_start', text: prompt });
+    h.sessions[0].emitEvent({ type: 'message_delivered', messageId: 'm1', text: 'Leave numbers for later.' });
+    h.orchestrator.noteDenial('t1', 'Bash: rm -rf a*', 'Delete nothing through a pattern.');
+    const times = (text: string, words: string) => text.split(words).length - 1;
+
+    expect(times(prompt, 'Never touch the billing API.')).toBe(1);
+    for (const text of [afterCompaction?.() ?? '', (await readTask!({ task: 'brief' })).text]) {
+      for (const said of ['Every test passes.', 'Leave numbers for later.', 'Delete nothing through a pattern.', '- the board\'s pins: `read` with task "board"']) expect(times(text, said)).toBe(1);
+    }
+    expect((await readTask!({ task: 'board' })).text).toContain('Never touch the billing API.');
   });
 
   it('takes no rule from a denial on the session alone, as one for want of an answer in time is', async () => {
