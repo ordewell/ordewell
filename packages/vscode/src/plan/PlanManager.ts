@@ -3,7 +3,7 @@ import {
   Session, LegacyPlanState, Task, flattenTasks, RunnerId, DiscoveredModel,
   saveState, clearState, ModelResolver, RunnerRegistry, plannerNotReadyFor, describePlannerNotReady, CHAT_COMMANDS,
   createEmptyPlan, installedPlannerAnswered, PlannerNotReadyError, PlannerTurnDiscardedError, PlannerTurnStoppedError, type INotification, type IRunner, type SettingsService,
-  type ExecutionCommand, type ExecutionSummary, type OverrideDirection,
+  type ExecutionCommand, type OverrideDirection,
   recordedRunnerAuth, RunnerSignedOutError, type Attachment,
 } from '@ordewell/core';
 import type { ComposerFile } from '@ordewell/ui/protocol';
@@ -47,7 +47,7 @@ export interface PlanManagerDeps {
   /** Draw the runners this window's session has on, after it was loaded or replaced (ADR-0086). */
   sendRunners: () => void;
   /** A run's end stood with every task passed: the first-run feedback notice, if the machine still owes it (ADR-0075). */
-  firstRunFeedback?: (summary: ExecutionSummary) => void;
+  firstRunFeedback?: () => void;
   log: (msg: string) => void;
 }
 
@@ -570,11 +570,12 @@ function applySessionCue(cue: SessionCue, deps: PlanManagerDeps): void {
         chatProvider.postMessage({ type: 'taskCommands', taskId: cue.taskId, commands });
       });
       return;
-    case 'passed':
-      deps.firstRunFeedback?.(cue.summary);
+    case 'feedbackDue':
+      deps.firstRunFeedback?.();
       return;
     // The hint to `ordewell report` is the terminal UI's and the desktop app's.
     case 'merged':
+      if (cue.feedbackDue) deps.firstRunFeedback?.();
       return;
     default: {
       const exhaustive: never = cue;

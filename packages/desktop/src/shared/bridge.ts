@@ -5,7 +5,6 @@
  * call `ipcRenderer` channels with anything once it is compromised.
  */
 
-import type { ExecutionSummary } from '@ordewell/core';
 import type { RouteId, RouteParams } from './routes';
 import type { TerminalScope } from './terminalScope';
 
@@ -516,11 +515,11 @@ export interface OrdewellBridge {
   };
   /**
    * The first-run feedback notice (ADR-0075). Main holds the machine's record,
-   * shared with the TUI and VS Code; the window only asks, at a run's end.
+   * shared with the TUI and VS Code; the window only asks, when a Session says it is due.
    */
   feedback: {
-    /** Whether this window shows the notice for a run that ended so; true once per machine, ever. */
-    claim(summary: ExecutionSummary): Promise<boolean>;
+    /** Whether this window shows the notice now; true once per machine, ever. */
+    claim(): Promise<boolean>;
     /** Whether this window says the one-time hint to `ordewell report` for `workspace` now, after a merge there; true once per workspace, ever. */
     claimShareHint(workspace: string): Promise<boolean>;
   };

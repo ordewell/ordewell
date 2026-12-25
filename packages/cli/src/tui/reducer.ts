@@ -387,8 +387,7 @@ function reduceAction(state: TuiState, action: Action): Step {
     // only what is its own (below).
     case 'runMessage':
       if (stale(state, action.sessionId)) return step(state);
-      // A landed merge moves the commit the welcome says runs fork from.
-      return step(runMessage(state, action.message), action.message.type === 'isolation_merge' && action.message.result.outcome === 'merged' ? [{ type: 'loadIsolationPreview' }, { type: 'shareHint' }] : []);
+      return step(runMessage(state, action.message), mergeEffects(action.message));
 
     case 'taskCheckpoint':
       if (stale(state, action.sessionId)) return step(state);
@@ -730,8 +729,9 @@ function reduceAction(state: TuiState, action: Action): Step {
     // task of a run still going. Whether this machine still owes the notice is
     // the runtime's to ask, since it reads a file.
     case 'runConcluded':
-      if (stale(state, action.sessionId) || state.child || !everyTaskPassed(action.summary)) return step(state);
-      return step(state, [{ type: 'firstRunFeedback', summary: action.summary }]);
+      // An older daemon says nothing of it: then as before, when every task passed.
+      if (stale(state, action.sessionId) || state.child || !(action.feedbackDue ?? everyTaskPassed(action.summary))) return step(state);
+      return step(state, [{ type: 'firstRunFeedback' }]);
 
     case 'childTree':
       return treeMoved(state, action.sessionId, action.children);
@@ -799,6 +799,16 @@ function isOwnMerge({ command, actor, outcome }: ExecutionRecord): boolean {
  */
 function withoutHandoffOverlay(state: TuiState): TuiState {
   return state.handoff || state.overlay?.kind !== 'handoff' ? state : { ...state, overlay: null };
+}
+
+/**
+ * What a landed merge asks of the runtime. It moves the commit the welcome
+ * says runs fork from; the hint is asked for ahead of the notice, so that one
+ * merge never brings both (ADR-0075).
+ */
+function mergeEffects(message: RunMessage): Effect[] {
+  if (message.type !== 'isolation_merge' || message.result.outcome !== 'merged') return [];
+  return [{ type: 'loadIsolationPreview' }, { type: 'shareHint' }, ...(message.feedbackDue ? [{ type: 'firstRunFeedback' as const }] : [])];
 }
 
 /**

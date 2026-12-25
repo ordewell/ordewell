@@ -1,4 +1,4 @@
-import type { ApprovalRequestMessage, ExecutionSummary, RunView, SessionMessage } from '@ordewell/core';
+import type { ApprovalRequestMessage, RunView, SessionMessage } from '@ordewell/core';
 import { everyTaskPassed, runNotice } from '@ordewell/core/plan-utils';
 import type { HostToWebview } from '../shared/protocol';
 import { ConversationViewHost, type SavedConversation } from './ConversationViewHost';
@@ -24,12 +24,16 @@ export type SessionCue =
   /** A runner loaded the commands a task's composer offers; the host reads them off the task's latest log. */
   | { type: 'commands'; taskId: string }
   /**
-   * The run's end stands with every task passed: a host that shows the
+   * The run's end stands, and is one to ask about: a host that shows the
    * first-run feedback notice asks whether this machine still owes it (ADR-0075).
    */
-  | { type: 'passed'; summary: ExecutionSummary }
-  /** A run's work was merged: a host that says the one-time hint to `ordewell report` asks whether this workspace still owes it. */
-  | { type: 'merged' };
+  | { type: 'feedbackDue' }
+  /**
+   * A run's work was merged: a host that says the one-time hint to
+   * `ordewell report` asks whether this workspace still owes it, and then, at
+   * a merge after the run ended that is one to ask about, the notice.
+   */
+  | { type: 'merged'; feedbackDue?: true };
 
 /** What a session holds now, for a view that joins it or rejoins it: the stream goes on from here. */
 export interface SessionSnapshot {
@@ -103,12 +107,13 @@ export class SessionView {
         return msg.events.some((event) => event.type === 'runner_loaded') ? { type: 'commands', taskId: msg.taskId } : null;
       // After `execution_complete`, once no closing turn can continue the run.
       case 'run_concluded':
-        return everyTaskPassed(msg.summary) ? { type: 'passed', summary: msg.summary } : null;
+        // An older daemon says nothing of it: then as before, when every task passed.
+        return (msg.feedbackDue ?? everyTaskPassed(msg.summary)) ? { type: 'feedbackDue' } : null;
       // Drawn by the conversation or the run view above, or not by a chat at
       // all. Named so a new variant fails to compile until someone decides
       // what it means here.
       case 'isolation_merge':
-        return msg.result.outcome === 'merged' ? { type: 'merged' } : null;
+        return msg.result.outcome === 'merged' ? { type: 'merged', ...(msg.feedbackDue ? { feedbackDue: true as const } : {}) } : null;
       case 'checkpoint':
       case 'isolation_handoff':
       case 'run_closed':

@@ -281,6 +281,11 @@ export class RunSupervision {
     return this.supervisor.level;
   }
 
+  /** A run ended and its end does not stand yet: a closing turn may still continue it (ADR-0029). */
+  get endUnsettled(): boolean {
+    return this.endOwed;
+  }
+
   /** When the pause the wake-up rate guard began ends; undefined while none is under way. */
   get pausedUntil(): number | undefined {
     return this.supervisor.pausedUntil;

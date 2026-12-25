@@ -2051,8 +2051,10 @@ the desktop's main process), never in the daemon, and never holds up a start.
 
 **First-run feedback notice** (`claimFirstRunFeedback`, `FIRST_RUN_FEEDBACK`;
 ADR-0075) — the one notice that asks how Ordewell went, shown once per machine
-at the end of the first run whose every task passed (`everyTaskPassed` on the
-summary `run_concluded` carries), on the surface the person is at: a line in the
+when the first run has ended with nothing waiting for the person and either
+changes of it were merged into their branch or every task passed
+(`feedbackDue`, which the Session says on `run_concluded` and on an
+`isolation_merge` after the end), on the surface the person is at: a line in the
 TUI's conversation with `/feedback` and `/star`, a banner in the desktop app, an
 information message in VS Code. `first-run-feedback.json` in `globalDataDir()`
 is its record, created before it shows, so no surface on the machine shows it

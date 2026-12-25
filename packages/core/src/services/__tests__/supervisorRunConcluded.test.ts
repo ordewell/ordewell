@@ -4,6 +4,7 @@ import type { SessionMessage } from '../SessionMessage';
 import { WAKE_UP_RATE } from '../LoopGuards';
 import { CLOSING_TURN_BOUND_MS, WAKE_DEBOUNCE_MS } from '../Supervisor';
 import { PlannerContextExhaustedError } from '../plannerContextBudget';
+import { FakeWorktreeIsolation } from '../../testing';
 import { START_HOLD_TIMEOUT_MS } from '../PlanTurns';
 import { changeSettings, ctx, LIMIT, NOW, plan, prose, RESUME_AT, settled, supervised, task, until, waitForInput, type Env } from './supervisorTestKit';
 
@@ -611,5 +612,42 @@ describe('a run whose supervisor stopped on failed wake-up turns (ADR-0029, ADR-
     await settled();
 
     expect(ends(env)).toEqual(before);
+  });
+});
+
+/** The first-run feedback notice at Act (ADR-0075): the end that stands is the moment, and only one with nothing waiting. */
+describe('whether the end at Act is one to ask about', () => {
+  async function passedRun(options: Parameters<typeof supervised>[1] = {}): Promise<Env> {
+    const env = await supervised([task('t1', 1)], { ...options, settings: { supervisorLevel: 'act' } });
+    env.run.of('t1').reportComplete({ status: 'done', summary: '' });
+    await until(() => env.planner.calls.length === 1);
+    return env;
+  }
+
+  it('is, once the closing turn is over', async () => {
+    const env = await passedRun({ config: { aiProvider: 'claude-code' } });
+    env.planner.calls[0].finish(prose('All done.'));
+    await until(() => concluded(env).length > 0);
+
+    expect(concluded(env)[0].feedbackDue).toBe(true);
+  });
+
+  it('is not while the planner is held, waiting for its usage limit', async () => {
+    const env = await passedRun({ config: { aiProvider: 'claude-code' } });
+    env.planner.calls[0].finish({ kind: 'message', text: LIMIT, researchLog: [], failed: true });
+    await until(() => concluded(env).length > 0);
+
+    expect(concluded(env)[0]).toMatchObject({ feedbackDue: false, supervisorHeld: expect.stringMatching(/usage limit/) });
+  });
+
+  it('is said by the end, not by a merge made while the closing turn still runs', async () => {
+    const env = await passedRun({ isolation: new FakeWorktreeIsolation(), config: { worktreeIsolation: true, aiProvider: 'claude-code' } });
+    await env.session.execute({ command: 'merge_all' }, { kind: 'user' });
+    const merge = env.messages.find((m) => m.type === 'isolation_merge');
+    expect(merge).toEqual({ type: 'isolation_merge', result: { outcome: 'merged' } });
+
+    env.planner.calls[0].finish(prose('All done.'));
+    await until(() => concluded(env).length > 0);
+    expect(concluded(env)[0].feedbackDue).toBe(true);
   });
 });

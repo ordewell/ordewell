@@ -450,7 +450,8 @@ describe('Merge all at the end of the run', () => {
     iso.mergeResult = { outcome: 'merged' };
     await vi.advanceTimersByTimeAsync(60_000);
 
-    await vi.waitFor(() => expect(messages).toContainEqual({ type: 'isolation_merge', result: { outcome: 'merged' }, trigger: { kind: 'run_end' } }));
+    // The run had ended long before, so this merge is also the one to ask about (ADR-0075).
+    await vi.waitFor(() => expect(messages).toContainEqual({ type: 'isolation_merge', result: { outcome: 'merged' }, trigger: { kind: 'run_end' }, feedbackDue: true }));
     expect(merged(iso)).toHaveLength(2);
     await vi.waitFor(() => expect(session.isolationView()).toBeNull());
   });

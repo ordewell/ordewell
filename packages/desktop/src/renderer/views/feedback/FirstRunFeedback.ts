@@ -5,8 +5,8 @@ import { daemonHost } from '../../session/DaemonHost';
 const ID = 'feedback.firstRun';
 
 /**
- * The first-run feedback notice (ADR-0075): once per machine, when a run's
- * end stands with every task passed, a banner asks how it went. A banner
+ * The first-run feedback notice (ADR-0075): once per machine, when the first
+ * run has ended and been useful, a banner asks how it went. A banner
  * takes no focus and holds nothing up, and its title is said once by the
  * window's polite live region. Main decides whether this machine still owes
  * it, and records it before the banner shows, so neither this window nor any
@@ -24,9 +24,9 @@ export function register(api: FrameApi): Unregister {
     await window.ordewell.shell.openExternal(url);
   };
 
-  const offPassed = host.onRunPassed((summary) => {
+  const offDue = host.onFeedbackDue(() => {
     // A test's bridge, or an older preload, has no feedback channel.
-    void window.ordewell.feedback?.claim(summary).then((shown) => {
+    void window.ordewell.feedback?.claim().then((shown) => {
       if (!shown) return;
       hide = api.showBanner({
         id: ID,
@@ -42,7 +42,7 @@ export function register(api: FrameApi): Unregister {
   });
 
   return () => {
-    offPassed();
+    offDue();
     close();
   };
 }

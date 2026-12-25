@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { claimShareHint } from '@ordewell/core';
+import { claimFirstRunFeedback, claimShareHint } from '@ordewell/core';
 import type { WsEvent } from '../../apiClient';
 import { runEffect, type EffectDeps, type OrdewellApi } from '../effects';
 import { createInbound } from '../inbound';
@@ -70,6 +70,8 @@ describe('the one-time hint to `ordewell report` after a merge, in the terminal 
 
   beforeEach(() => {
     stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-tui-share-hint-'));
+    // A machine that has been asked for feedback: until then the hint waits (ADR-0075).
+    claimFirstRunFeedback({ interactive: true, env: {}, stateDir });
   });
 
   afterEach(() => {
@@ -123,6 +125,6 @@ describe('the one-time hint to `ordewell report` after a merge, in the terminal 
 
   it('is never claimed by a headless command: it has no person at it', () => {
     expect(claimShareHint({ workspace: '/ws', interactive: false, env: {}, stateDir })).toBe(false);
-    expect(fs.readdirSync(stateDir)).toEqual([]);
+    expect(fs.readdirSync(stateDir)).toEqual(['first-run-feedback.json']);
   });
 });

@@ -99,7 +99,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       isolationPreview: createIsolationPreview({ config }),
       sessionFactory: createSession,
       // An extension host under test has no one at it (ADR-0075).
-      firstRunFeedback: (summary) => { void showFirstRunFeedback(vscode, summary, { interactive: context.extensionMode !== vscode.ExtensionMode.Test }); },
+      firstRunFeedback: () => { void showFirstRunFeedback(vscode, { interactive: context.extensionMode !== vscode.ExtensionMode.Test }); },
       // Each read under the planner's workspace, whose environment picks the account (ADR-0051).
       accountLimits: new AccountLimitMonitor({
         collectors: runnerAccountLimitCollectors({
