@@ -58,7 +58,7 @@ export function taskOpsProtocol(executionNote = '', tools = false): string[] {
     `    {"op":"rearm","taskId":"<id or #order>","changes"?:{${updateChanges},"replaces"?:["<id or #order>"]}}`,
     '  ]}',
     tools ? '- For sweeping changes, you may instead call submit_plan with the full plan.' : '- For sweeping changes, you may instead emit a full {"tasks":[...]} plan JSON.',
-    'A task keeps its "#N" for good, and no other task is ever given it; a subtask is named by its dotted label ("#2.1").',
+    'A task keeps its "#N" (a subtask, "#2.1") for good and no other is ever given it, so in a prompt name a task you are adding by its title.',
     'Give "add", "merge", or "split" a "handle" (any name you choose, unused elsewhere in this batch) to let a LATER op in the same batch reference the task it produces — for "split", the handle names its last part. A handle used before its defining op is rejected.',
     `When creating or changing tasks, set "assignedRunner" and "assignedModel" ({"modelId","modelLabel","thinkingEffort"?}) using only the runners and models ${tools ? 'list_runners and list_models return' : 'listed in <available_models>'}.`,
     'Set "readOnly": true on a task that must land nothing: it runs tests, scripts and builds sealed through Ordewell run_command (no network), and may try changes in its throwaway worktree, which is thrown away when it ends. Never on an ops task, and "readOnly": false to lift it; you never set "taskMode". A task you move, split or edit keeps being read-only or not unless you say otherwise, and so do the subtasks of a read-only task you add.',

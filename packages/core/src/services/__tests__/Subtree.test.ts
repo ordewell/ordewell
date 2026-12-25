@@ -182,3 +182,18 @@ describe('the listing a read of a report gives (ADR-0057 R2)', () => {
     });
   });
 });
+
+describe('a number whose task left a plan below (ADR-0012 T11)', () => {
+  it('is answered with that task and what became of it', () => {
+    const own = ownPlan(delegated('d', 1, 'in_progress', 'child'));
+    const subtree = new Subtree({
+      here: own.node,
+      tasks: () => own.tasks,
+      nodes: () => [{ path: 'root/1/2', sessionId: 'child', taskId: 'd' }],
+      plan: () => [task('kept', 4, 'pending')],
+      numbers: () => ({ last: 4, gone: [{ number: '3', id: 'x', title: 'Deploy', how: 'merged', into: ['4'] }] }),
+      logs: () => noLogs,
+    });
+    expect(readTask({ task: '2:#3@1/F1' }, undefined, own.tasks, noLogs, subtree)).toEqual({ isError: true, text: '#3 was "Deploy", which was merged into #4 "kept".' });
+  });
+});
