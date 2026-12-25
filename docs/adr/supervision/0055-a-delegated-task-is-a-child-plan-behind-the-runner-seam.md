@@ -522,11 +522,13 @@ the child cannot reach follows it in the parent's plan.**
 
   How many tasks a plan holds over its life has no limit, at any depth: only what runs at
   once does (D18). A count that kept finished tasks refused a long session its next
-  delegated task for good. What bounds a planner that keeps adding work is that every
-  change is a turn charged to its budget, no child is carved and no session of it starts
-  without room there (ADR-0056 M5), and nothing passes the tree's slots. A script spends no
-  tokens, but writing it does. An older client may still send the two settings that held
-  such limits, and they are ignored.
+  delegated task for good. What bounds a subplanner that keeps adding work is its budget,
+  charged for each of its turns and asked before each AI task and child starts (ADR-0056 M5),
+  its time, and the tree's slots. A runner that reports no tokens is charged nothing, so a
+  child plan also holds at most 500 tasks not finished yet: a bound on a runaway plan, not a
+  setting, which real work never meets. The root's own turns are charged nothing, so what
+  bounds its delegating is what its children spend. An older client may still send the two
+  settings that held limits over a plan's life, and they are ignored.
 
   A planner that may delegate is told its limits as it starts: what it has left to budget
   and how many levels may still open below it. A node with
@@ -929,4 +931,4 @@ the child cannot reach follows it in the parent's plan.**
 - 2026-12-25 — D3, from review: a message sent while a child opens waits for it, and one to a child that has ended is refused, where both answered with an id and were dropped; a child parked at its question hears a message, its question still open. D4: a subplanner is told its scope, budget and time, and its goal once, in its prompt. D17: a Continue tells what the plan above changed of the goal.
 - 2026-12-25 — from review: D17: a Continue holds a script that was stopped in the child, as one a restart cut. It ran it again before its subplanner had a turn, a push a person had just stopped among them, which under Full with autorun runs unsealed (ADR-0056 M9).
 - 2026-12-25 — D20, from review: a stop that landed during a subplanner's turn was not named as its `done` was refused, so it could start the task again; the refusal names who stopped it, as an idle plan's wake now does, and a start of what a person stopped is refused until someone speaks to the subplanner.
-- 2026-12-25 — D19: the limits on delegated tasks per plan and tasks per child plan are gone, with their settings. They counted finished tasks too, so a long session was refused its ninth delegated task for good; the budget and what runs at once bound a tree.
+- 2026-12-25 — D19: the limits on delegated tasks per plan and tasks per child plan are gone, with their settings. They counted finished tasks too, so a long session was refused its ninth delegated task for good. A child plan holds at most 500 unfinished tasks instead, since from review a runner that reports no tokens is never stopped by its budget.

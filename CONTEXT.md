@@ -4292,7 +4292,7 @@ a budget under 30,000,000, takes and shows it in millions of tokens, and a deleg
 with autorun and no person reads its plan, and that the budget is counted
 approximately. A tree's depth is one more run setting beside it (ADR-0055 D19):
 `delegationDepth`, the levels below the root, 1 to 4, and kept, like the
-budget, while delegation is off. Nothing limits how many tasks a plan holds, only what runs at once. The desktop's Settings puts **Subplanners** in
+budget, while delegation is off. Nothing limits how many tasks a plan holds over its life, only what runs at once. The desktop's Settings puts **Subplanners** in
 Advanced's Experimental group, with the budget and the depth beside it while it is
 on, and says that a change applies to that session with the user's next message, which opens
 its planner's conversation again (`Session.delegationPending` while it waits), and to no

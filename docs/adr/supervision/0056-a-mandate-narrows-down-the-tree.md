@@ -145,8 +145,8 @@ Judgment stays the planner's.
   from a running child and never hand one back; one set back to the empty list that
   allows any stays the list the child was carved with. A delegated task's fields ask
   for grants, tokens, wall-clock time and protected paths and nothing else, so a child
-  holds these limits at its parent's values until a field asks for fewer. No limit counts
-  a plan's tasks (ADR-0055 D19).
+  holds these limits at its parent's values until a field asks for fewer. None counts the
+  tasks a plan holds over its life (ADR-0055 D19).
 
   Wall-clock time stops while the tree is held on a usage limit, a task's or a
   subplanner's own, up to that limit's reset: a resume waiting on a slot past it

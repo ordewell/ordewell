@@ -343,8 +343,8 @@ export class PlanChangeCheck {
    * to the kinds of task a child plan may have. Only what this change wrote or made bigger: what
    * stands in the plan is not this edit's to answer for, so a plan past its room
    * can still come down. Whatever passes here, the carve is what decides: spending
-   * moves the room after a plan is accepted. How many tasks a plan holds is no
-   * limit: each change costs its planner tokens, and only what runs at once is held.
+   * moves the room after a plan is accepted. How many tasks a plan holds over its
+   * life is no limit; a child's unfinished ones meet {@link MAX_UNFINISHED_CHILD_TASKS}.
    */
   private pastMandate(before: readonly Task[], after: readonly Task[]): PlanChangeError[] {
     const node = this.scope.node?.();
@@ -366,11 +366,14 @@ export class PlanChangeCheck {
       const narrowed = narrow(mandate, delegatedRequest(task, level));
       if (!narrowed.ok) errors.push({ taskId: task.id, field: 'budget', message: mandateRefusalText(narrowed.refusal) });
     }
-    const finished = new Set(before.filter(({ status }) => status === 'completed' || status === 'skipped').map(({ id }) => id));
+    const finished = new Set(flattenTasks(before).filter(({ status }) => status === 'completed' || status === 'skipped').map(({ id }) => id));
     const stillAsked = (tasks: readonly Task[]) => tasks.reduce((sum, task) => sum + (task.type !== 'delegated' || finished.has(task.id) ? 0 : funds.stillAsks(task)), 0);
     const asked = stillAsked(after);
     if (errors.length === 0 && asked > funds.left && asked > stillAsked(before)) errors.push({ field: 'tasks', message: mandateRefusalText({ level, field: 'limits.tokens', asked: String(asked), there: String(funds.left) }) });
     if (level === 0) return errors;
+    const unfinished = (tasks: readonly Task[]) => flattenTasks(tasks).filter(({ id }) => !finished.has(id)).length;
+    const open = unfinished(after);
+    if (open > MAX_UNFINISHED_CHILD_TASKS && open > unfinished(before)) errors.push({ field: 'tasks', message: `Level ${level} refused this change: its plan would hold ${open} tasks not finished yet, and the most is ${MAX_UNFINISHED_CHILD_TASKS}. Let some finish first.` });
     for (const task of written) {
       const refused = task.ops ? 'an ops task acts on the user\'s systems from their checkout, so none runs below the root'
         : task.type === 'user' ? 'a manual task waits on a person, and none is below the root'
@@ -385,6 +388,14 @@ export class PlanChangeCheck {
     return { ok: false, errors, runners: this.scope.runners(change.kind) };
   }
 }
+
+/**
+ * The most tasks a child plan holds that are not finished yet, subtasks
+ * included: a bound on a runaway plan, not a setting (ADR-0055 D19). A runner
+ * that reports no tokens is charged none, so the budget never stops its
+ * subplanner from piling tasks up. High enough that real work never meets it.
+ */
+const MAX_UNFINISHED_CHILD_TASKS = 500;
 
 function statedBudget({ budget }: Pick<Task, 'budget'>): number {
   return budget?.tokens ?? 0;

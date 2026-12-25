@@ -313,6 +313,18 @@ describe('who may write one (ADR-0056 M2, M4, ADR-0055 D2, D19)', () => {
     expect(messages(more)).toEqual([]);
   });
 
+  // A runner that reports no tokens is charged nothing, so no budget stops its subplanner from piling tasks up.
+  it('holds a child plan to 500 tasks not finished yet, however many it has finished, and a root to none', () => {
+    const child = { ...root({ level: 'act' }), limits: { ...root().limits, depth: 0 } };
+    const planned = checked(Array.from({ length: 500 }, (_, i) => spec(`t${i}`)));
+    if (!planned.ok) throw new Error('expected a plan');
+    const adding = (before: Task[], level = 1) => messages(new PlanChangeCheck(scopeOf(child, level, before, level > 0)).checkNow({ kind: 'ops', ops: [{ op: 'add', task: spec('more', { order: undefined }) }] as TaskOp[] }, 'land'));
+    expect(adding(planned.tasks)).toEqual(['Level 1 refused this change: its plan would hold 501 tasks not finished yet, and the most is 500. Let some finish first.']);
+    expect(adding(planned.tasks.map((task, i) => (i === 0 ? { ...task, status: 'completed' as const } : task)))).toEqual([]);
+    expect(adding(planned.tasks.map((task) => ({ ...task, status: 'completed' as const })))).toEqual([]);
+    expect(adding(planned.tasks, 0)).toEqual([]);
+  });
+
   it('refuses ops and user tasks in a child plan, which act on the user\'s systems or wait on a person (D2)', () => {
     const child = root();
     expect(messages(submitted(scopeOf(child, 1, [], true), [spec('a', { ops: true })]))).toContain('Level 1 refused Task "Task a": an ops task acts on the user\'s systems from their checkout, so none runs below the root.');
