@@ -91,11 +91,12 @@ public enum PushKind: String, Sendable, CaseIterable {
     case finished
 }
 
-/// What a computer seals to a phone. The phone drops one whose id it has seen
-/// or whose ts is a week old.
+/// What a computer seals to a phone. One whose id the phone has seen, or whose
+/// ts is two days old or an hour ahead, is shown as a fixed text: iOS lets no
+/// app hide it unasked.
 public struct PushNotice: Equatable, Sendable {
-    /// A notice is padded with spaces to a multiple of this before it is sealed.
-    public static let bucket = 256
+    /// Every notice is padded with spaces to this before it is sealed.
+    public static let bytes = RelayLimits.maxPushNoticeBytes
 
     public var id: String
     public var ts: Int
@@ -134,11 +135,10 @@ public struct PushNotice: Equatable, Sendable {
         }
     }
 
-    /// The plaintext, padded with spaces to the bucket; JSON allows them.
+    /// The plaintext, padded with spaces; JSON allows them.
     public func encoded() throws -> String {
         let json = jsonValue.jsonText
-        let length = json.utf8.count
-        let padded = json + String(repeating: " ", count: (Self.bucket - length % Self.bucket) % Self.bucket)
+        let padded = json + String(repeating: " ", count: max(0, Self.bytes - json.utf8.count))
         _ = try Self.decode(padded).get()
         return padded
     }

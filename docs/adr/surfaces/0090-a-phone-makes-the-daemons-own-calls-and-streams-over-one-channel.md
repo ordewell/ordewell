@@ -326,7 +326,10 @@ stream at once.
 
 - Pairing's surfaces, their own task.
 - Which of several daemons holds the relay link (ADR-0088).
-- Push, which is sealed on its own and needs no channel.
+- Push, which is sealed on its own and needs no channel (ADR-0088, "Push"). Only the
+  phone's credential goes through one, by three calls the app makes and its web view
+  cannot: `phones.push`, `phones.setPush` and `phones.dropPush`. The link names the phone
+  in the headers it adds, so the calls name none.
 - Compressing bodies. A length that follows a secret beside chosen text leaks,
   and the relay sees lengths.
 

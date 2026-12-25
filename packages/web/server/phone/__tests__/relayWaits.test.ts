@@ -77,6 +77,11 @@ it('says how long the relay asked it to wait', async () => {
   expect(computer.phones.list()).toMatchObject({ link: 'connecting', problem: 'The relay is resting and asked this computer to wait 60 minutes.' });
 });
 
+it.each([['3600', '60 minutes'], ['61', '2 minutes'], ['60', 'a minute'], [undefined, 'a minute']])('says how long a 429 makes it wait: %s seconds', async (retryAfter, words) => {
+  await refused(429, retryAfter);
+  expect(computer.phones.list().problem).toBe(`The relay asked this computer to wait ${words} before it connects again.`);
+});
+
 it('tries once at once when a person asks for a new code, and then waits again', async () => {
   await refused(503, '3600');
   computer.phones.pair();

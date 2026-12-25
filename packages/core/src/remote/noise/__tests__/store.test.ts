@@ -113,6 +113,31 @@ describe('the paired phones', () => {
     expect(new E2eStore().removePhone(phone(1).id)).toBe(false);
   });
 
+  it('keeps a phone\'s push credential with that phone alone, and forgets it with the phone', () => {
+    const store = new E2eStore();
+    const [one, two] = ['pc1_YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3', 'pc1_gGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3'];
+    store.addPhone(phone(1));
+    store.addPhone(phone(2));
+    expect(store.setPush(phone(1).id, one)).toBe(true);
+    expect(new E2eStore().phones()).toEqual([{ ...phone(1), push: one }, phone(2)]);
+    expect(store.setPush(phone(3).id, one)).toBe(false);
+    expect(() => store.setPush(phone(2).id, 'short')).toThrow(/bad-field/);
+
+    // The endpoint refused the first one as the phone handed over the second.
+    store.setPush(phone(1).id, two);
+    expect(store.dropPush(phone(1).id, one)).toBe(true);
+    expect(store.phones()).toEqual([{ ...phone(1), push: two }, phone(2)]);
+    expect(store.dropPush(phone(1).id, two)).toBe(true);
+    expect(store.dropPush(phone(1).id)).toBe(true);
+    expect(store.phones()).toEqual([phone(1), phone(2)]);
+    expect(store.dropPush(phone(3).id)).toBe(false);
+
+    store.setPush(phone(1).id, one);
+    store.removePhone(phone(1).id);
+    store.addPhone({ ...phone(1), id: phone(4).id });
+    expect(store.phones()).toEqual([phone(2), { ...phone(1), id: phone(4).id }]);
+  });
+
   it('refuses every phone when devices.json is damaged, rather than reading it as empty', () => {
     const store = new E2eStore();
     store.addPhone(phone(1));
