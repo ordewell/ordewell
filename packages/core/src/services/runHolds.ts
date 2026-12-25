@@ -2,6 +2,7 @@ import { flattenTasks, resumesOnItsOwn, type AwaitingReason, type ConversationMe
 import type { ExecutionCommandName, ExecutionRecord } from '../models/Execution';
 import { repeatingChecks } from './blocking';
 import { afterAllReader } from './AfterAll';
+import { STARTS_A_TASK } from './LoopGuards';
 import type { StartWait } from './readiness';
 import { isCheckoutConfigHold, isChildPlanConfigHold, isConfigHold, isFolderConfigHold } from './taskStartConfig';
 import { snapshotWrittenWords, undeclaredWritesWords } from './plannerModes';
@@ -187,13 +188,36 @@ const ACTOR_NAMES: Record<ExecutionRecord['actor'], string> = {
   subplanner: 'the subplanner',
 };
 
-/** Who last put a task on hold, by the plan's record of calls; Ordewell when no call did (a start that could not reach its runner). */
-export function heldBy(history: readonly ConversationMessage[] | undefined, taskId: string): string {
+/** The call that last put a task on hold, by the plan's record of calls; undefined once a start of it went through. */
+function lastHold(history: readonly ConversationMessage[] | undefined, taskId: string): ExecutionRecord | undefined {
   for (let i = (history?.length ?? 0) - 1; i >= 0; i--) {
     const record = history![i].execution;
-    if (record && heldByCall(record) === taskId) return ACTOR_NAMES[record.actor];
+    if (record?.outcome !== 'done' || record.task?.id !== taskId) continue;
+    if (STARTS_A_TASK.has(record.command)) return undefined;
+    if (heldByCall(record)) return record;
   }
-  return 'Ordewell';
+  return undefined;
+}
+
+/** Who stopped a child plan's task from above it, which its record keeps under its subplanner (ADR-0055 D20). */
+const fromAbove = (record: ExecutionRecord): string | undefined => (record.person ? 'a person' : record.above ? 'a plan above' : undefined);
+
+/** Who last put a task on hold; Ordewell when no call did (a start that could not reach its runner). */
+export function heldBy(history: readonly ConversationMessage[] | undefined, taskId: string): string {
+  const record = lastHold(history, taskId);
+  return record ? fromAbove(record) ?? ACTOR_NAMES[record.actor] : 'Ordewell';
+}
+
+/** Who stopped this task from above its plan and left it so; undefined for a task that is not held, or that its own plan holds. */
+export function stoppedFromAbove(history: readonly ConversationMessage[] | undefined, task: Readonly<Task>): string | undefined {
+  const record = task.status === 'pending' ? lastHold(history, task.id) : undefined;
+  return record && fromAbove(record);
+}
+
+/** Whether a person stopped this child plan's task and nobody has spoken to its subplanner since `askedAt` (ADR-0055 D20). */
+export function personHolds(history: readonly ConversationMessage[] | undefined, taskId: string, askedAt: number): boolean {
+  const record = lastHold(history, taskId);
+  return record?.person === true && Date.parse(record.at) > askedAt;
 }
 
 const WAITING_WORDS: Record<AwaitingReason, string> = {

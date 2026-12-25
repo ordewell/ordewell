@@ -3,6 +3,7 @@ import type { HandoffDigest, HandoffFinding, Handoff, SubtreeReport } from '../.
 import { createTask, type Task } from '../../models/Task';
 import { FakeEventStore, FakeRunnerSession } from '../../testing';
 import { NodeBoard } from '../Board';
+import { PLANNER_POST } from '../mcp/tools';
 import { rootMandate } from '../Mandate';
 import { TreeLedger } from '../TreeLedger';
 import { landedBlockers } from '../LandedBlockers';
@@ -172,6 +173,8 @@ describe('a change a subplanner posts', () => {
     expect(boundedWakeUps([told[0], 'x'.repeat(WAKE_MAX_CHARS)])[0]).toContain('board:root/1:E1');
     expect((await above.read('board:root/1:E1')).text).toContain('Table users.');
     expect((await above.read('board')).text).not.toContain('schema');
+    // What a subplanner is told of `post` does not deny it.
+    expect(PLANNER_POST.description).not.toContain('Nobody is told');
   });
 });
 

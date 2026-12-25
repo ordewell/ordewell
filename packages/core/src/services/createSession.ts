@@ -1240,6 +1240,7 @@ export class Session {
       plan: () => this.plan,
       wakeUpsParked: () => this.turns.parked,
       subplanner: () => this.position.answersToParent,
+      askedAt: () => this.position.askedAt,
       userSettings: () => this.userRunSettings(),
       tasks: () => this.store.planTasks,
       startWaits: () => this.orchestrator.planStartWaits(),

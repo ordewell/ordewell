@@ -563,6 +563,13 @@ describe('read over HTTP: a task pulls a handoff it may read (ADR-0047)', () => 
     expect(text(whole)).not.toContain('left out here');
   });
 
+  it('says Ordewell wrote the handoff the plan keeps of a child plan that ended without a report', async () => {
+    const ended = task('t1', 1, { status: 'failed', handoff: { byOrdewell: true, summary: 'Its time ran out.', findings: [], findingCount: 0 } });
+    const { read } = await reading([ended, task('t2', 2, { dependencies: ['t1'] })], 't2', {});
+
+    expect(text(await read({ task: '#1' }))).toContain('From Ordewell, as #1 Task t1 ended without a report:\nIts time ran out.');
+  });
+
   it('reads a dependency of a dependency, and refuses a sibling it was never given, naming what it may read', async () => {
     const handed = (summary: string): StoredHandoff => ({ summary, findings: [], findingCount: 0 });
     const plan = [

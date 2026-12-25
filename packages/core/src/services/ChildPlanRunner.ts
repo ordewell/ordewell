@@ -101,6 +101,8 @@ export interface SubplannerLink {
   alive(): void;
   /** A line for the plan above's next turn, which it does not open. */
   tell(line: string): void;
+  /** When a person or the plan above last spoke to it, its start included: what a person stopped after that, it does not start on its own. */
+  askedAt(): number;
   /** A turn a person's message opens: the attempt waits for it, and owes it nothing. */
   spoken(turn: () => Promise<unknown>): void;
 }
@@ -204,6 +206,8 @@ export class ChildPlanSession extends AbstractRunnerSession {
   /** Turns a person's message opened and has not seen end. */
   private heard = 0;
   private reminded = false;
+  /** See {@link SubplannerLink.askedAt}. */
+  private askedAt = Date.now();
   /** The turn kept for the report was opened, for the stop of its tasks that stands. */
   private lastTurn = false;
   /** The accepted call, until it is published. */
@@ -270,6 +274,7 @@ export class ChildPlanSession extends AbstractRunnerSession {
         handoffs: () => host.handoffsFor(task.id),
         readAbove: (args) => host.readFor(task.id, args),
         listening: () => !this.ended && !this.accepted && !this.tombstone && !this.halting,
+        askedAt: () => this.askedAt,
         spoken: (turn) => this.spoken(turn),
       }, resume?.sessionId);
     } catch (err) {
@@ -329,6 +334,7 @@ export class ChildPlanSession extends AbstractRunnerSession {
    */
   private spoken(turn: () => Promise<unknown>): void {
     this.heard += 1;
+    this.askedAt = Date.now();
     const settled = () => {
       this.heard -= 1;
       this.reminded = false;
@@ -477,6 +483,7 @@ export class ChildPlanSession extends AbstractRunnerSession {
       this.asking = false;
       if (answer.kind === 'withdrawn' || !this.node || this.ended || this.tombstone) this.queueCheck();
       else {
+        if (!(answer.kind === 'rejected' && answer.unanswered)) this.askedAt = Date.now();
         const turn = this.node.continueConversation(answerText(answer));
         this.heeding = 'turn';
         const over = () => { this.heeding = this.node?.state().limitWaits ? 'limit' : null; };
@@ -650,7 +657,10 @@ export class ChildPlanSession extends AbstractRunnerSession {
       if (from !== 'ordewell') throw new Error('Its child plan has ended, so nobody would read the message.');
     } else if (!this.node) this.early.push({ text, ...(from ? { from } : {}) });
     else if (from === 'ordewell') this.node.hear(text);
-    else this.opened(this.node.continueConversation(text));
+    else {
+      this.askedAt = Date.now();
+      this.opened(this.node.continueConversation(text));
+    }
     return `${this.id}-message`;
   }
 

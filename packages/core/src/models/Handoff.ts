@@ -661,6 +661,11 @@ export function endedUnreported(whose: string): string {
   return `From Ordewell, as ${whose} ended without a report:`;
 }
 
+/** How a handoff is introduced to its reader: as its author's words, or as Ordewell's where it wrote it. */
+export function handoffFrom(handoff: HandoffDigest, whose: string): string {
+  return handoff.byOrdewell ? endedUnreported(whose) : wordsFrom('Handoff', whose);
+}
+
 /** Each pushed handoff's text ceiling, excluding artifacts (ADR-0047). */
 export const HANDOFF_PUSH_CHARS = 4_000;
 

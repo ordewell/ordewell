@@ -10,14 +10,14 @@ import type { WakeUpTurn } from './PlannerConversation';
 import { namedFirst, Supervisor, WAKE_DEBOUNCE_MS, type DigestReader, type RunEventInput, type SupervisorHost, type SupervisorOptions } from './Supervisor';
 import { cut, endsUnaided, planWakeFacts, type WakeCacheClock } from './WakePolicy';
 import type { StartWait } from './readiness';
-import { SupervisionMemory, type GuardTarget, type GuardTrip } from './LoopGuards';
+import { STARTS_A_TASK, stoppedByPerson, SupervisionMemory, type GuardTarget, type GuardTrip } from './LoopGuards';
 import { SUPERVISOR_LEVEL_LABEL } from './runSettingsText';
 import { executionSummary } from './SessionMessage';
 import { blockingFailures, repeatingChecks } from './blocking';
 import { betweenRounds, loopRoundOf, outOfRounds } from '../models/Loop';
 import { reportEnded, researchReport, runUpdateReport } from './taskReport';
 import { researchReportTo } from './ResearchTasks';
-import { heldBy, heldByCall, runHeldDetail, runHolds, runHoldsKey, standingBlock, standingDetail, standingKey, untoldDetail } from './runHolds';
+import { heldBy, heldByCall, personHolds, runHeldDetail, runHolds, runHoldsKey, standingBlock, standingDetail, standingKey, untoldDetail } from './runHolds';
 import { taskRefOf } from './TaskRefs';
 import { landedBlockers } from './LandedBlockers';
 import { FAN_OUT_ROLE_WORDS, notedRole } from './PlanFanOut';
@@ -119,6 +119,8 @@ export interface RunSupervisionHost extends Pick<SupervisorHost, 'deliver' | 'pu
   wakeUpsParked(): boolean;
   /** This plan is a child's, with no user above it (ADR-0055 D4). */
   subplanner(): boolean;
+  /** When a person or the plan above last spoke to it, for a child's. */
+  askedAt?(): number;
   /** The user's run settings as they stand now (ADR-0030). */
   userSettings(): GlobalRunSettings;
   /** The plan's task tree, as the guards and the run updates read it. */
@@ -821,9 +823,12 @@ export class RunSupervision {
     return landed;
   }
 
-  /** The command seam's loop guard: a supervisor's call checked against what this run remembers. */
+  /** The command seam's loop guard: a supervisor's call checked against what this run remembers, and a subplanner's start against a person's stop. */
   readonly guard: LoopGuard = (actor, command: ExecutionCommand, target: GuardTarget | undefined) =>
-    (actor.kind === 'supervisor' ? this.guards.check(command, target, [...this.host.tasks()], this.retryLimit()) : null);
+    (actor.kind === 'supervisor' ? this.guards.check(command, target, [...this.host.tasks()], this.retryLimit())
+      : actor.kind === 'subplanner' && target && STARTS_A_TASK.has(command.command) && personHolds(this.host.plan()?.conversationHistory, target.task.id, this.host.askedAt?.() ?? 0)
+        ? stoppedByPerson({ id: target.task.id, ref: target.ref, title: target.task.title })
+        : null);
 
   /** A call went through the seam: a supervisor's retry is counted, and a hold it left is told. */
   executed(record: ExecutionRecord): void {

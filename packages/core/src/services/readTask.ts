@@ -1,7 +1,7 @@
 import { flattenTasks, type Task } from '../models/Task';
 import type { TaskLogEvent } from '../models/TaskLog';
 import { voidsReport } from '../models/settleFromLog';
-import { endedUnreported, handoffLines, nodeText, parseListingPage, parsePlanPath, readableTaskIds, removedAttempt, resolveWrittenRef, wordsFrom, type HandoffDigest, type HandoffLogs, type HandoffTaskName, type StoredHandoff } from '../models/Handoff';
+import { handoffFrom, handoffLines, nodeText, parseListingPage, parsePlanPath, readableTaskIds, removedAttempt, resolveWrittenRef, wordsFrom, type HandoffDigest, type HandoffLogs, type HandoffTaskName, type StoredHandoff } from '../models/Handoff';
 import type { McpToolReply, ReadTaskArgs } from './mcp/tools';
 import { listed } from './harness/ordewellBinding';
 import { subtreeListing, type NodePlan, type Subtree } from './Subtree';
@@ -102,7 +102,7 @@ function readIn(args: ReadTaskArgs, scope: ReadScope): McpToolReply {
   if (earlier) return earlier(args);
   // What the plan keeps is one attempt's, so it stands in for no other.
   if (attempt !== latest && !digested) return { text: `${name} has no handoff from ${of}: it ended without a task_complete call, or ran before handoffs.` };
-  if (target.handoff && (asked === undefined || digested)) return { text: [`${name}: no saved log of this session holds its handoff, so this is what the plan keeps of it.`, '', wordsFrom('Handoff', name), ...digestLines(target.handoff, taskName)].join('\n') };
+  if (target.handoff && (asked === undefined || digested)) return { text: [`${name}: no saved log of this session holds its handoff, so this is what the plan keeps of it.`, '', handoffFrom(target.handoff, name), ...digestLines(target.handoff, taskName)].join('\n') };
   return { text: noHandoff(target, name, attempt === undefined ? undefined : of) };
 }
 
@@ -146,13 +146,13 @@ function namesIn({ plan, path }: ReadScope): HandoffTaskName {
 /** A logged handoff as a read gives it, what a report left out after it. `at` is the attempt as this reader names it, which is how it asks for more. */
 function wholeHandoff(handoff: StoredHandoff, of: string, at: string, args: ReadTaskArgs, scope: ReadScope): McpToolReply {
   const lines = storedLines(handoff, args.include_report === true, namesIn(scope));
-  return { text: [handoff.byOrdewell ? endedUnreported(of) : wordsFrom('Handoff', of), '', ...lines, ...(handoff.subtree ? subtreeListing(handoff.subtree, scope.subtree, at, 1) : [])].join('\n') };
+  return { text: [handoffFrom(handoff, of), '', ...lines, ...(handoff.subtree ? subtreeListing(handoff.subtree, scope.subtree, at, 1) : [])].join('\n') };
 }
 
 /** A page of what a report left out, and no more: the handoff has been read already (ADR-0057 R2). */
 function listingPage(handoff: StoredHandoff | undefined, of: string, at: string, from: number, { subtree }: ReadScope): McpToolReply {
   if (!handoff?.subtree) return { isError: true, text: `${of}: no report of a subtree here to list.` };
-  return { text: [wordsFrom('Handoff', of), ...subtreeListing(handoff.subtree, subtree, at, from)].join('\n') };
+  return { text: [handoffFrom(handoff, of), ...subtreeListing(handoff.subtree, subtree, at, from)].join('\n') };
 }
 
 /**

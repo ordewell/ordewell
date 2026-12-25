@@ -102,7 +102,7 @@ export interface SupervisionMemorySnapshot {
 }
 
 /** What starts one task: a task the user stopped is theirs to start, as a run they stopped is (ADR-0029). */
-const STARTS_A_TASK: ReadonlySet<ExecutionCommandName> = new Set<ExecutionCommandName>(['run_task', 'retry_task', 'force_start']);
+export const STARTS_A_TASK: ReadonlySet<ExecutionCommandName> = new Set<ExecutionCommandName>(['run_task', 'retry_task', 'force_start']);
 
 /**
  * Past `limit` retries of one task this run, a retry is refused and the task
@@ -213,6 +213,15 @@ export function stoppedByUser(task: GuardedTask): GuardTrip {
     key: `user-stopped:${task.id}`,
     refusal: `Refused: the user stopped ${named(task)}, so it is theirs to start again; nothing was changed. Tell them if you think it should run.`,
     escalation: `Loop guard: I tried to start ${named(task)} after you stopped it, and was refused. Retry it yourself if it should run again.`,
+  };
+}
+
+/** The same below the root, where a person's stop holds until a person or the plan above speaks to the subplanner again (ADR-0055 D20). */
+export function stoppedByPerson(task: GuardedTask): GuardTrip {
+  return {
+    key: `person-stopped:${task.id}`,
+    refusal: `Refused: a person stopped ${named(task)}, so it does not start again unless you are asked to start it; nothing was changed. Go on without it, or say in your report or a question what is missing.`,
+    escalation: `Loop guard: I tried to start ${named(task)} after a person stopped it, and was refused. Message me if it should run again.`,
   };
 }
 

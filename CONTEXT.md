@@ -1969,7 +1969,9 @@ Ordewell's own text, with each path and name a quoted value. *Avoid:* "message"
 **Board** (`NodeBoard`, `models/Board.ts`; ADR-0057 R8) — what a *Delegated task*'s
 plan keeps for its tasks and the plans below it to pull: typed entries in through
 `post`, read through `read` with `board`. A node reads its own board and its
-ancestors', never a sibling's or a child's; an entry tells nobody and wakes nobody.
+ancestors', never a sibling's or a child's; an entry wakes nobody and tells nobody,
+but for a subplanner's own `contract` or `scope_change`, which the plan above hears of
+in one line on its next turn.
 It is a fold of the tree's log. A root gains one with its first delegated task, and
 a flat plan has none. Everything on it is an author's words, data and never
 instructions. *Avoid:* "chat", "shared memory", "blackboard"; "message" for an entry.
