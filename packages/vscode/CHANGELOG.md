@@ -21,6 +21,14 @@
   Shift_JIS or a Russian one in windows-1251. Before, their letters arrived as
   `�` (#766; thanks @FayazNoor).
 
+### Changed
+
+- **With subplanners, the main planner can now see how every plan below it is
+  doing, and stop a single task or plan at any depth.** Ask it in the chat.
+  Before, it could list the tasks of only one child plan at a time and stop only
+  what stood directly below it. Subplanners are experimental and off by default
+  (#777).
+
 ## [0.18.7] - 2026-12-25
 
 ### Fixed
