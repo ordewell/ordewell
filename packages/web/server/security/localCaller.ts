@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { readFileSync, readdirSync, readlinkSync } from 'node:fs';
 import type { Socket } from 'node:net';
-import { RUNNER_MARKER_VARIABLE, callerAncestry, callerInRunnerGroup, liveRunnerGroups, processAlive, watchedRunnerGroups } from '@ordewell/core';
+import { RUNNER_MARKER_VARIABLE, callerAncestry, callerInRunnerGroup, liveRunnerGroups, watchedRunnerGroups } from '@ordewell/core';
 
 /** The two ports of the connection a request came over. */
 interface Caller { from: number; to: number }
@@ -26,7 +26,9 @@ export type Asker = 'person' | 'runner' | 'unknown';
  * that started a runner since its last heartbeat, is not among those: its
  * runners are known by the watch it keeps beside each, and by the marker each
  * was started with. The marker alone is not enough: macOS shows nobody the
- * environment of its own programs, and a script task may run nothing else.
+ * environment of its own programs, and a script task may run nothing else. Nor
+ * is a chain in which nothing shows its environment a person's: so looks the
+ * system's curl once the agent that started it is over.
  *
  * A caller that waits for its answer is found, and is still there afterwards,
  * so one that is not is `unknown` and no person's. On Windows, which makes no
@@ -44,31 +46,45 @@ export async function whoAsked(request: Request, workspaces: () => Iterable<stri
   const groups = [...liveRunnerGroups(workspaces()), ...(watched ?? [])];
   if (chains.some((chain) => callerInRunnerGroup(chain, groups))) return 'runner';
   if (!watched || chains.length === 0 || chains.some((chain) => chain.length === 0)) return 'unknown';
-  const marked = await anyMarked([...new Set(chains.flat().map(({ pid }) => pid))]);
-  if (marked === undefined) return 'unknown';
+  const pidsAbove = [...new Set(chains.flat().map(({ pid }) => pid))];
+  const marked = await anyMarked(pidsAbove);
   if (marked) return 'runner';
   // A runner that ended since its chain was read took its group, its watch and its marker with it, so finding none of them says nothing.
-  return chains.flat().every(({ pid }) => processAlive(pid)) ? 'person' : 'unknown';
+  return marked === false && await allRunning(pidsAbove) ? 'person' : 'unknown';
 }
 
-/** Whether one of `pids` was started with the runner marker; undefined when the system does not say. One whose environment is not ours to read, as another user's, has none. */
+/** What `ps` prints of `pids`, a line each; undefined when it does not answer. */
+function psOf(pids: number[], ...options: string[]): Promise<string | undefined> {
+  return new Promise((resolve) => {
+    execFile('ps', [...options, '-p', pids.join(',')], { timeout: 5_000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => resolve(err ? undefined : stdout));
+  });
+}
+
+/** Whether every one of `pids` still runs: one that ended and was not collected yet has a pid, and nothing else left to know it by. */
+async function allRunning(pids: number[]): Promise<boolean> {
+  const states = (await psOf(pids, '-o', 'stat='))?.split('\n').map((line) => line.trim()).filter(Boolean);
+  return states?.length === pids.length && !states.some((state) => state.startsWith('Z'));
+}
+
+/** Whether one of `pids` was started with the runner marker; undefined when none of them shows its environment, or the system does not answer. */
 async function anyMarked(pids: number[]): Promise<boolean | undefined> {
   const mark = `${RUNNER_MARKER_VARIABLE}=`;
   if (process.platform === 'linux') {
-    return pids.some((pid) => {
+    const shown = pids.flatMap((pid) => {
       try {
-        return readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').some((entry) => entry.startsWith(mark));
+        return [readFileSync(`/proc/${pid}/environ`, 'utf8')];
       } catch {
-        return false;
+        // Another user's, or gone.
+        return [];
       }
     });
+    return shown.length === 0 ? undefined : shown.some((environment) => environment.split('\0').some((entry) => entry.startsWith(mark)));
   }
-  return new Promise((resolve) => {
-    // Each line is a command, its arguments and then its environment.
-    execFile('ps', ['-E', '-ww', '-o', 'command=', '-p', pids.join(',')], { timeout: 5_000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
-      resolve(err ? undefined : stdout.split(/\s/).some((word) => word.startsWith(mark)));
-    });
-  });
+  // Each line is a command and its arguments, and with -E then its environment, where that is shown.
+  const [bare, full] = await Promise.all([psOf(pids, '-ww', '-o', 'command='), psOf(pids, '-E', '-ww', '-o', 'command=')]);
+  if (bare === undefined || full === undefined) return undefined;
+  if (full.split(/\s/).some((word) => word.startsWith(mark))) return true;
+  return full.length > bare.length ? false : undefined;
 }
 
 function lsofHolders({ from, to }: Caller): Promise<number[]> {

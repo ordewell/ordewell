@@ -518,8 +518,11 @@ leave open, it settles so:
   on macOS, which hides the environment of its own programs, the system's shell and `curl`
   among them. A process it cannot find is refused as well, another user's included: one that hung up
   before the lookup, or any while `lsof` or `ps` does not answer. So is one that ended, or
-  lost a process above it, during the lookup: a runner that ends takes its group, its watch
-  and its marker with it, so finding none of them would pass its request for a person's. It
+  lost a process above it, while it was looked up: a runner that ends takes its group, its
+  watch and its marker with it. And so is one where neither it nor any process above it shows
+  its environment, as the system's `curl` that an agent's shell left behind on macOS. A
+  person's own `curl` in Apple's Terminal looks the same and is refused too; the desktop app
+  and `ordewell pair` show theirs. It
   goes by the token alone on Windows, and for a process that cut itself
   loose from its runner. Such a process runs as you and can write the file itself (last
   row of *Threat model*).
