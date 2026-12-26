@@ -302,9 +302,9 @@ const ROOT_OWNERS = [
   // ios/: the iOS app (#376), an XcodeGen project and a SwiftPM package. Not a
   // workspace and no TypeScript: the ios job, on macOS, builds and tests it, but for one file.
   [/^ios\/README\.md$/, owes()],
-  // What its web view may ask of a computer: written from ui's src/phone/routes.ts,
-  // whose test holds the two equal.
-  [/^ios\/OrdewellKit\/Sources\/OrdewellKit\/Resources\/session-routes\.json$/, () => ({ suites: allFull(['packages/ui']), checks: ['ios'] })],
+  // What its web view may ask of a computer, and the demo with what its player answers: written
+  // from ui's src/phone (routes.ts, demo/), whose tests hold them equal.
+  [/^ios\/OrdewellKit\/(Sources\/OrdewellKit\/Resources\/(session-routes|demo-recording)|Tests\/demo-trace)\.json$/, () => ({ suites: allFull(['packages/ui']), checks: ['ios'] })],
   // The two that could bring in other cryptography than iOS's: scripts/ios-testflight.test.mjs
   // holds them to the encryption declaration.
   [/^ios\/(project\.yml|OrdewellKit\/Package\.swift)$/, owes('ios', 'bench')],

@@ -67,6 +67,13 @@ public final class SessionMemory: ObservableObject {
         order = []
     }
 
+    /// Lets go of what is of one computer.
+    public func forget(room: String) {
+        emptied += 1
+        held = held.filter { $0.key.room != room }
+        order.removeAll { $0.room == room }
+    }
+
     /// Lets go of what is of every other computer.
     public func keep(only rooms: some Sequence<String>) {
         let rooms = Set(rooms)

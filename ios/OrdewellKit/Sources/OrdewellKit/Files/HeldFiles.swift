@@ -24,5 +24,7 @@ final class HeldFiles {
 
     func keep(only ids: Set<String>, in place: SessionDrafts.Place) { held[place] = held[place]?.filter { ids.contains($0.key) } }
 
+    func forget(room: String) { held = held.filter { $0.key.room != room } }
+
     func keep(only rooms: Set<String>) { held = held.filter { rooms.contains($0.key.room) } }
 }

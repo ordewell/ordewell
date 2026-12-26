@@ -30,6 +30,7 @@ public final class ComputerLinks: ObservableObject {
         didSet { if identity?.relayKey.publicKey != oldValue?.relayKey.publicKey { push?.identityChanged(identity) } }
     }
     private var push: PushNotifications?
+    private var demoing: DemoComputer?
     private var active = false
     private var authentication: DeviceAuthentication?
     private var loading: Task<Void, Never>?
@@ -55,7 +56,20 @@ public final class ComputerLinks: ObservableObject {
         if let identity { push.identityChanged(identity) }
     }
 
+    /// The demo's computer, begun the first time it is asked for: it looks connected to every screen, and has no link.
+    public var demo: DemoComputer? {
+        if demoing == nil { demoing = (try? DemoRecording.bundled()).map { DemoComputer($0) } }
+        return demoing
+    }
+
+    /// Ends the demo, with everything done in it. The next one starts from the beginning.
+    public func endDemo() {
+        demoing?.end()
+        demoing = nil
+    }
+
     public func state(of computer: PairedComputer) -> ComputerLink.State {
+        if computer.room == DemoComputer.room { return .connected }
         if computer.removedAt != nil { return .removed }
         return states[computer.room] ?? .idle
     }
@@ -64,6 +78,7 @@ public final class ComputerLinks: ObservableObject {
 
     /// The computer's calls and streams (ADR-0090), opened with its link from the first time a screen asks.
     public func channel(to computer: PairedComputer) -> ComputerChannel {
+        if computer.room == DemoComputer.room, let demo { return demo.channel }
         if let channel = channels[computer.room] { return channel }
         let channel = ComputerChannel(sleep: sleep)
         channels[computer.room] = channel

@@ -32,11 +32,14 @@ struct SessionsView: View {
                 .onGround()
             }
         }
-        .navigationTitle(computer.name)
-        .navigationBarTitleDisplayMode(.inline)
+        .barTitle(computer.name, on: computer)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button { path.append(.computerDetails(room: computer.room)) } label: { Label("About this computer", systemImage: "info.circle") }
+                if computer.isDemo {
+                    Button { path.append(.demoSettings) } label: { Label("Settings", systemImage: "gearshape") }
+                } else {
+                    Button { path.append(.computerDetails(room: computer.room)) } label: { Label("About this computer", systemImage: "info.circle") }
+                }
             }
         }
         .safeAreaInset(edge: .bottom) {
