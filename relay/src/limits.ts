@@ -189,6 +189,51 @@ export const ADDRESS_CODES_TAKEN: Rate = { burst: 10, perSecond: 1 };
  */
 export const CODES_TAKEN: Rate = { burst: 200, perSecond: 20 };
 
+/** Sends with one credential: a run that waits on several things at once, and then one a minute. */
+export const CREDENTIAL_SENDS: Rate = { burst: 10, perSecond: 1 / 60 };
+export const CREDENTIAL_SENDS_A_DAY = 200;
+
+/**
+ * Until Apple has taken a notice for a credential it has one send with Apple at
+ * a time: anyone can register a device token that does not exist, and Apple
+ * slows down whoever asks for many. A send that its Worker did not finish holds
+ * the credential for this long, which is longer than one waits for Apple.
+ */
+export const UNPROVED_SEND_MS = 15_000;
+
+/**
+ * Notices and registrations of everyone in a day (UTC). 5,000 sends are a
+ * twentieth of the free plan's requests, and with 2,000 registrations far below
+ * the 60,000 at which the relay takes nothing new (`DAY`). In rows, of 100,000:
+ * a send writes three, a registration some ten, and a credential's first notice one more.
+ */
+export const PUSHES_A_DAY = { sends: 5000, registrations: 2000 } as const;
+
+/** The same from one address, so that no one place can use up everyone's. */
+export const ADDRESS_PUSHES_A_DAY = { sends: 1000, registrations: 100 } as const;
+
+/** Registrations from one address: a phone registers once for each of its computers. */
+export const ADDRESS_REGISTRATIONS: Rate = { burst: 20, perSecond: 1 / 60 };
+
+/** Credentials one phone's key holds: one for each computer. One more takes the place of the one unused the longest. */
+export const MAX_CREDENTIALS = 32;
+
+/** A phone registers anew after 60 days, so one unused for this long is of nobody any more. */
+export const CREDENTIAL_UNUSED_MS = 90 * 24 * 60 * 60 * 1000;
+
+/** How long after midnight UTC the desk forgets what is over: yesterday's last nonces, too, are over by then. */
+export const SWEEP_PUSHES_AFTER_MS = 5 * 60 * 1000;
+
+/** Apple takes a token for an hour, and a new one no sooner than after twenty minutes. */
+export const APPLE_TOKEN_MS = 40 * 60 * 1000;
+export const APPLE_TOKEN_SOONEST_MS = 20 * 60 * 1000;
+
+/** How long the relay waits for Apple; the computer waits twenty seconds for the relay. */
+export const APPLE_ANSWER_MS = 10_000;
+
+/** How long Apple keeps a notice for a phone that is off. */
+export const NOTICE_LASTS_SECONDS = 24 * 60 * 60;
+
 /** Seconds a refused client is asked to wait. */
 export const RETRY_AFTER = {
   /** A rate limit counts by the minute. */

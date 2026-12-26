@@ -2,7 +2,7 @@
 status: accepted
 implemented: partial
 amends: ["0063", "0084"]
-note: "Built: the wire format's codec (packages/core/src/remote/relay) and its shared vectors (protocol/vectors/wire.json); the relay Worker (relay/, #375) without its push endpoint; the Noise layer and the e2e files (packages/core/src/remote/noise) and their vectors (protocol/vectors/noise); the iOS app's foundation (ios/, #376): the phone's codec, Noise and relay client held to both vector files, demo mode, pairing, the computers list and staying connected, and following and controlling a session; the routes' phone marks and the daemon's refusal by them (packages/core/src/daemonRoutes.ts, packages/web/server/security/phoneGate.ts, #534); the daemon's relay link and its phones API (packages/web/server/phone, packages/web/server/routes/phones.ts); `ordewell pair` and Desktop's Phones, with a code to type for a phone with no camera at hand (protocol/vectors/code.json); of push, its vectors (protocol/vectors/push.json) and the route by which a phone hands over its credential, and the computer's sender (packages/web/server/phone/phoneNotices.ts). Not built: the push endpoint, Open at login, and the iOS app's push."
+note: "Built: the wire format's codec (packages/core/src/remote/relay) and its shared vectors (protocol/vectors/wire.json); the relay Worker (relay/, #375) with its push endpoint, off until it has Apple's key; the Noise layer and the e2e files (packages/core/src/remote/noise) and their vectors (protocol/vectors/noise); the iOS app's foundation (ios/, #376): the phone's codec, Noise and relay client held to both vector files, demo mode, pairing, the computers list and staying connected, and following and controlling a session; the routes' phone marks and the daemon's refusal by them (packages/core/src/daemonRoutes.ts, packages/web/server/security/phoneGate.ts, #534); the daemon's relay link and its phones API (packages/web/server/phone, packages/web/server/routes/phones.ts); `ordewell pair` and Desktop's Phones, with a code to type for a phone with no camera at hand (protocol/vectors/code.json); of push, its vectors (protocol/vectors/push.json), the route by which a phone hands over its credential, the relay's endpoint (relay/src/push.ts, relay/src/pushDesk.ts), the computer's sender (packages/web/server/phone/phoneNotices.ts) and the iPhone's part (ios/Push, ios/OrdewellKit's Push). Not built: Open at login. Not yet tried: a push with a real Apple key."
 ---
 
 # 0088 — Phones reach a computer's sessions through an end-to-end encrypted relay
@@ -582,6 +582,9 @@ Under `~/.ordewell/e2e/`, a 0700 directory, each file 0600 and written whole:
   connected, written once a minute while it is, by the daemon that holds the link.
   Only the lists of phones read it. It is not in `devices.json`, which says who may
   come in and is rewritten only when that changes.
+- `notices.json`: `{ v: 1, phones: { <id>: { trouble?, at?, until?, missed? } } }`, why a
+  phone could not be told lately (*Push*), with times in milliseconds. Written by the
+  daemon that sends, read for the lists of phones alone.
 - `active.json`: `{ v: 1, at: <ISO time> }`, when a person last used Ordewell on this
   computer (*Push*).
 - `link.json`: `{ v: 1, host, pid, relay, link, problem?, heartbeatAt }`, the
@@ -612,7 +615,7 @@ computer read it as opaque. Refusals name their reason in
 |---|---|---|
 | 404 | `not-found` | Another path or method. |
 | 503 | `stopped` | `RELAY_STOP`, with `Retry-After: 3600`. |
-| 503 | `push-off` | To register or send, while the Worker has no Apple key at all. `Retry-After: 3600`. |
+| 503 | `push-off` | To register or send, while the Worker has no Apple key at all, or while `RELAY_PUSH_STOP` is set. `Retry-After: 3600`. |
 | 429 | `address-limit` | The filter on an address's requests. `Retry-After: 60`. |
 | 400 | `bad-header` | No header, one that does not decode, or one for another action than the route's. |
 | 401 | `stale` | Signed more than 60 seconds from the relay's clock. |
@@ -622,10 +625,10 @@ computer read it as opaque. Refusals name their reason in
 | 400, 413 | `bad-body`, `too-large` | A body that does not decode or is another route's; ciphertext over 2048 bytes. |
 | 410 | `no-credential` | A send with a credential the endpoint does not hold, or that is another computer's. The two are told alike. |
 | 401 | `replayed` | A nonce this phone registered with, or that came with this credential, and whose signature could still be good. |
-| 503 | `push-off` | No Apple key for the environment that a registration names, or that the credential was registered for. |
+| 503 | `push-off` | No Apple key for the environment that a registration names, or that the credential was registered for, or while `RELAY_PUSH_STOP` is set. |
 | 429 | `push-limit`, `address-limit`, `day-full` | A limit of the table below, with the seconds until one more fits, at most 3600. The last thing asked before Apple. |
 | 410 | `no-credential` | Apple says the device token is dead: 410, or 400 with `BadDeviceToken` or `DeviceTokenNotForTopic`. The credential is forgotten. |
-| 429 | `push-limit` | Apple's own 429. `Retry-After: 60`. |
+| 429 | `push-limit` | Apple's own 429. `TooManyProviderTokenUpdates` is one too, though the fault is the relay's: the computer waits the same minute either way, and the relay's counts keep the two apart. `Retry-After: 60`. |
 | 503 | `apple`, `limit-reached`, `unavailable` | Apple refused for any other reason or did not answer; Cloudflare's limit; a fault. `Retry-After` as on a connect, and 60 for `apple`. |
 
 None is a 403, which the app would take for its removal.
@@ -645,18 +648,28 @@ credential: its SHA-256 and never itself, the device token and environment, the
 phone's relay key, the computer's once it has sent, what is left of the
 credential's limits, the day it was last used, and the nonces it was used with.
 Those of registrations are kept apart, or one replayed after the phone took its
-credential back would be answered. A nonce is kept until 61 seconds after its
-`ts`. A send writes its row once, **before** Apple is asked: owner, nonce and
+credential back would be answered. A registration refused by a limit or for want
+of a key keeps no nonce. Whoever sees inside TLS, which is the relay's operator,
+can send it again within its 60 seconds and be given a credential the phone does
+not know of. It gives them nothing they do not have: such a notice does not open.
+It goes as any other does, or when the device token is registered under another
+key. A nonce is refused until 61 seconds after its `ts`, when its signature is
+stale. It is deleted at the next send with that credential, or for a
+registration at the next one by anybody, and at the latest shortly after midnight
+UTC, so it may be stored for some 24 hours. A send writes its row once, **before** Apple is asked: owner, nonce and
 counts stay whatever Apple says, so that no second computer gets in between and
 no limit or replay is forgotten in the object's sleep. The row is read, checked
 and written in one step, with no wait in it, after the last other wait: asking
 an `AddressMeter` or signing Apple's token before it lets others in too. After
-Apple's answer a row may only be deleted, never written, or a credential taken
-back meanwhile would return. A phone's key holds at most 32: one more takes the
+Apple's answer a row may only be deleted, or marked by an `UPDATE` that finds it
+only while it is there (`proved`: Apple took a notice for it), or a credential
+taken back meanwhile would return. A phone's key holds at most 32: one more takes the
 place of the one unused the longest. A row goes when the phone unregisters it,
 when the same device token is registered for the same environment under another
 phone's key, which is the same phone after *Start over*, whose old notices it
 can no longer open, when Apple says its token is dead, or after 90 days unused.
+`RELAY_PUSH_STOP`, a setting of the Worker, turns push off with the keys in
+place. A phone can still take a credential back.
 Beside them are the day's counts of everyone, until midnight UTC, and for each
 key the token Apple knows the relay by, made again every 40 minutes, or when
 Apple says it has expired and it is over 20 minutes old, since Apple takes a new
@@ -667,8 +680,8 @@ with `APNS_SANDBOX_KEY_ID`.
 
 | What | Limit |
 |---|---|
-| Sends with one credential | 10 at once, then one a minute; 200 a day (UTC) |
-| Sends from one address | 1,000 a day, so that no one place can use up everyone's |
+| Sends with one credential | 10 at once, then one a minute; 200 a day (UTC). One at a time until Apple has taken a notice for it, since anyone can register a device token that does not exist |
+| Sends from one address | 1,000 a day, so that no one place can use up everyone's. A send is counted before the credential's own limit is looked at for the last time, so of many made at the same moment the refused ones count too: 300 at once with one credential gave 10 notices and cost 300. |
 | Sends by everyone | 5,000 a day, a twentieth of the free plan's requests |
 | Registrations from one address | 20 at once, then one a minute; 100 a day |
 | Registrations by everyone | 2,000 a day |
@@ -693,7 +706,9 @@ It does not say which computer sent it: the phone tries each it is paired with.
 `id` 16 random bytes, `kind` one of `needs-you`, `failed`, `blocked` and
 `finished`, `title` 1 to 120 UTF-8 bytes, `body` 1 to 400, `session` 1 to 128
 printable ASCII characters, and `workspace` the session's folder, one line of at
-most 512 bytes, left out when it or the whole does not fit. Every notice is
+most 512 bytes, left out when it or the whole does not fit. A `session` that does
+not fit is left out too, with its folder, so that one odd id holds up no other
+session's notice. Every notice is
 padded with spaces to 1792 bytes before it is sealed with `Noise_K`, which adds
 48, so its size tells nothing: by steps of 256 the end of a run was a step
 shorter than a question. One whose escapes take it past that is refused
@@ -703,7 +718,8 @@ The phone's notification extension puts the notice's title and body in place of
 the fixed text. For one that does not open, whose `id` it has seen, or whose
 `ts` is two days old or more than an hour ahead, it writes the fixed text itself
 and clears the rest: what arrived with it is the relay's word, which could be
-anything. A tap opens what the app itself reads from the ciphertext, and nothing
+anything. While the app asks for Face ID to open (*Require Face ID*), it writes the
+fixed text for every notice, and still notes what it saw. A tap opens what the app itself reads from the ciphertext, and nothing
 beside it; there an `id` seen before is no reason to refuse, since the extension
 has just seen it. An `id` is remembered for as long as its `ts` would do. **It
 cannot hide one**: Apple allows that only with an entitlement it grants on
@@ -784,19 +800,34 @@ setting's nor the link holder's (`Phones.reach`), sends nothing.
 **After an answer.** A wait is told to a phone once its answer is 202, and until
 then it is looked at again for as long as it stands. A run's end is for an hour
 or until the next run starts, and not at all when it came while somebody was
-active, or somebody was before the phone could be told. There is no other queue.
+active, or somebody was before the phone could be told. One that a wait outlasted
+is said in the log and beside the phone, for a day. There is no other queue.
 
 | Answer | The computer |
 |---|---|
 | 410 | Forgets the credential if it is still that one (`E2eStore.dropPush(id, credential)`), and tells what still waits once it has another. |
 | 429, 503 | Sends nothing to that phone for as long as `Retry-After` says: at most an hour, and a minute when it says nothing. |
-| None within 20 seconds, or any other | The same, for a minute, doubled each time up to an hour, until a 202. It is said once in the log, without the credential. |
+| None within 20 seconds, or any other | The same, for a minute, doubled each time up to an hour, until a 202. |
 
 Every wait is made up to a quarter longer at random, or all would return
 together at midnight. Each try is a notice of its own, with a new `id`, `ts` and
 nonce: the phone may have the one whose answer was lost, and `collapse` replaces
 it. A try after one with no answer has that one's `collapse`, whatever it is about
 by then.
+
+**That notices do not arrive is said**, at both ends, and nothing is while they
+do. The computer writes each reason to its log once until a 202, and every lost
+credential, with the endpoint's word for the refusal where it is one of those
+above, and never the phone or the credential. It keeps the reason in
+`notices.json`, so that whichever daemon is asked says beside the phone, in
+Desktop and in `ordewell pair list`, "Notices are not reaching this phone: the
+relay takes no more today." It tells the phone too, which asks when it connects and when its settings
+are opened (`wait`). It says so until a 202, or until the wait is over and
+nothing was tried again; of a lost credential until the phone hands over another
+or turns its notifications off. The app says under its switch which computers
+cannot notify it yet, or when it asks the endpoint again, or that its own clock is
+wrong (`PushNotifications.problem`). While the official relay is resting for the phone, a
+phone that is set up says that notifications may not arrive: it cannot know.
 
 **How a computer gets a credential.** The phone registers once for each computer
 it is paired with, so it can take one back and keep the others, and hands the
@@ -805,7 +836,7 @@ credential over end to end with three calls of its own (ADR-0090), at
 
 | Call | Body | Answer |
 |---|---|---|
-| `phones.push`, GET | | 200 `{ held }`: whether this computer holds a credential of this phone |
+| `phones.push`, GET | | 200 `{ held, wait? }`: whether this computer holds a credential of this phone, and after a refusal, for how many more seconds no notice is to be expected: the wait, and a minute for the next try |
 | `phones.setPush`, PUT | `{ credential }` | 200 `{ ok: true }`; 400 `refused` for what is no credential, and the last one stays |
 | `phones.dropPush`, DELETE | | 200 `{ ok: true }`, also when none was held |
 
@@ -826,19 +857,24 @@ here and at the endpoint, when notifications are turned off, and at the endpoint
 when it forgets a computer or a computer removed it. What is still to be taken
 back stays on a list until the endpoint has answered 204. *Start over* takes all
 of them back before it deletes the keys, where it still can. After a refusal the
-app waits as the computer does.
+app waits as the computer does, but a minute each time for a clock of its own that is wrong, or
+until it next comes to the front. One its computer says it has lost is taken back
+first: nobody holds it. A build that cannot be notified tells its computers to
+forget theirs and asks the endpoint nothing, which may not be the one it was made
+for; what is left there goes after 90 days, or when a build that can is installed.
 
 ## Threat model
 
 | Who | Can | Cannot |
 |---|---|---|
-| The relay's operator (the official one, or a self-hoster) | See which room keys and phone relay keys connect, when, from which IP, and the size and timing of frames. Drop, delay or reorder frames, or refuse service. Admit a phone key the computer did not allow, or keep a removed phone's socket open. Replay a phone's first handshake message. On the official relay, see device tokens, which computer pushes to which phone and when, and that two notices are about one thing (`collapse`). Hold or drop a notice, or send a phone one of its own: the extension then shows the fixed text, unless the relay asks iOS not to run it (no `mutable-content`), when the phone shows whatever words the relay wrote. | Read or change a session: DATA is Noise ciphertext, and a changed frame fails its AEAD check and ends the session. Pair a phone or impersonate a side: that needs a Noise private key, which never reaches it, or the invite's secret, which reaches it only sealed under the typed code, to be guessed within five minutes (*How hard a code is to guess*: 1 in 90 million with 10,000 graphics cards). Make the computer act on a replayed handshake, or on a removed phone's frames. Link a room to its Noise keys. Read a notice, write one a phone opens, or tell from `collapse` which session or task it is about. |
+| The relay's operator (the official one, or a self-hoster) | See which room keys and phone relay keys connect, when, from which IP, and the size and timing of frames. Drop, delay or reorder frames, or refuse service. Admit a phone key the computer did not allow, or keep a removed phone's socket open. Replay a phone's first handshake message. On the official relay, see device tokens, which computer pushes to which phone and when, and that two notices are about one thing (`collapse`). Hold or drop a notice, or send an old one again, which puts the fixed text in its place, or send a phone one of its own: the extension then shows the fixed text, unless the relay asks iOS not to run it (no `mutable-content`), when the phone shows whatever words the relay wrote. | Read or change a session: DATA is Noise ciphertext, and a changed frame fails its AEAD check and ends the session. Pair a phone or impersonate a side: that needs a Noise private key, which never reaches it, or the invite's secret, which reaches it only sealed under the typed code, to be guessed within five minutes (*How hard a code is to guess*: 1 in 90 million with 10,000 graphics cards). Make the computer act on a replayed handshake, or on a removed phone's frames. Link a room to its Noise keys. Read a notice, write one a phone opens, or tell from `collapse` which session or task it is about. |
 | Cloudflare | What the operator can, for the official relay and for self-hosters on Cloudflare. | The same as the operator. |
 | Apple (APNs) | See that some computer pushed to a device, when, and which notices replace each other. Show the phone words of its own, as for any app. | Read a notice: it is sealed to the phone's Noise key before it leaves the computer. |
-| A stranger with many keys and addresses | Open rooms of their own and send into them up to the limits, which costs the relay's owner money on a paid plan. On Cloudflare's free plan, use up the day's allowance, after which nobody connects until 00:00 UTC (relay/README.md, "What an attacker can cost"), or from five addresses the day's pushes, and from twenty its registrations. Behind one address with others, as on a mobile network, use up what that address may register. With a room's key, which only its phones and its QR codes hold, tell from the refusals whether its computer is connected. | Enter a room that has not allowed their key, make the relay store anything for a room without a phone, or cost a phone its pairing. |
+| A stranger with many keys and addresses | Open rooms of their own and send into them up to the limits, which costs the relay's owner money on a paid plan. On Cloudflare's free plan, use up the day's allowance, after which nobody connects until 00:00 UTC (relay/README.md, "What an attacker can cost"), or from five addresses the day's pushes, and from twenty its registrations. Behind one address with others, as on a mobile network, use up what that address may register and send that day. Register device tokens that do not exist and have the relay ask Apple with them, once for each, at most 100 a day from one address and 2,000 from all, for which Apple may slow or close the relay's connection. With a room's key, which only its phones and its QR codes hold, tell from the refusals whether its computer is connected. | Enter a room that has not allowed their key, make the relay store anything for a room without a phone, or cost a phone its pairing. |
 | A stranger who guesses typed codes | Ask the relay, up to its limits, with a chance of 1 in 9 million in a year. With some ten addresses, use up everyone's typed codes for as long as they keep at it: people then scan. | Tell a wrong code from an expired one, learn whether anyone is pairing, aim at one computer, or get a sealed invite to work on without its code. |
 | Whoever has a stolen push credential | Before its computer first uses it: own it, and make the phone show the fixed text up to its limits, until the app is next open and connected to that computer, which replaces it. | Use it once its computer has; learn from the endpoint whether it is good; write a notice the phone opens; take it back, or have the phone's other credentials. |
-| A removed phone | Take back its own credential, and show what was sent before *Remove*, which Apple may bring up to a day later. | Get another notice: its entry and its credential are gone before the next send. Hand over a credential, or be listed again by a call under way. |
+| Whoever knows a phone's device token (Apple, the relay, the phone itself) | Register it under a key of their own. That ends the phone's credentials for that environment, so its computers' notices stop until the app is next open and connected, and lets them make the phone show the fixed text, up to the limits. They can do it again. | Read a notice, write one the phone opens, or keep the token once the phone has registered again. |
+| A removed phone | Take back its own credential, and show what was sent before *Remove*, which Apple may bring up to a day later. Be listed again, with its old credential, by a backup of `~/.ordewell/e2e/` from before *Remove*: look at the list after restoring one. Its notices stay off if its app has taken the credential back since. | Get another notice: its entry and its credential are gone before the next send. Hand over a credential, or be listed again by a call under way. |
 | Someone on the network | See that a computer and a phone talk to the relay, over TLS. | More than the operator. |
 | A lost or stolen phone | While unlocked, drive every session on every computer it is paired with, as the owner can. That includes starting a run in Full or Guarded and answering its approvals: the run's agent runs as you and can do what the last row says, read the keys or add another phone to `devices.json` included. | Ask the daemon itself to add or remove keys or runner accounts, pair phones, stop the daemon or install updates: those requests are refused from a phone, but what a run it started does is not. Keep access once *Remove* is pressed on the computer: the computer drops its live sessions and refuses its handshakes, whatever the relay does. After *Remove*, check the list for phones you did not pair and rotate keys a run could have read. |
 | A photographed QR code, or a typed code read over a shoulder | Pair a phone of its own, if it is used before the owner's phone and within five minutes. The computer then shows the notice and lists that phone with *Remove*. | Pair after the five minutes, once the dialog or command that showed the code is closed, after any phone has used the code, or once another pairing has replaced it: the computer checks each against its own clock and files, whatever the relay admits. Learn anything from the code once used. |
@@ -1022,3 +1058,10 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
   `PushDesk` keeps, what Apple is sent, what is told and when, with vectors in
   `protocol/vectors/push.json`. The daemon takes a phone's credential. Corrected: the
   phone's extension cannot hide an old or repeated notice.
+- 2026-12-26: the iPhone's part of push built (*Push*): the switch, the credentials, the
+  extension and the tap. New: with *Require Face ID* on, every notice shows the fixed text.
+  A tap checks a notice's `ts` against the time it arrived, since one may be tapped days later.
+- 2026-12-26: the relay's push endpoint built (`PushDesk`, migration v4), off until the owner
+  sets Apple's key; `RELAY_PUSH_STOP` turns it off again. A security review of the four parts
+  together: notices that do not arrive are said at both ends, and an id that does not fit
+  leaves out the session.

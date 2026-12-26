@@ -10,7 +10,7 @@ import { fakeNotification } from './sessionTestKit';
 /** L4: today's code behind the seam, against the controller and the fake git, with nothing but the seam between them. */
 
 const noListener = { changed: vi.fn(), blocked: vi.fn(), handoff: vi.fn(), closed: vi.fn(), ended: vi.fn(), notice: vi.fn(), resolversEnded: vi.fn() };
-const node: PoolNode = { tick: async () => undefined, openTurn: () => undefined, waitsOnPlanner: () => false, limitFound: () => undefined };
+const node: PoolNode = { tick: async () => undefined, openTurn: () => undefined, asked: () => false, limitFound: () => undefined };
 const t1 = createTask({ id: 't1', order: 1, title: 'One', prompt: 'do it' });
 const attemptOf = (taskId = 't1'): LeaseRequest => ({ node: { sessionId: 's', taskId }, role: 'task' });
 

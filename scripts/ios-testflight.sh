@@ -59,8 +59,34 @@ check_keys() {
 
 value() { plutil -extract "$2" raw -o - "$1"; }
 
+# Signs one bundle of the archive ad hoc with its own entitlements, $2, their build settings filled in.
+# The export takes the entitlements from the archive's signature: with none, the keychain groups would be lost.
+sign() {
+  local bundle=$1 source=$2 entitlements=$3 id
+  id=$(value "$bundle/Info.plist" CFBundleIdentifier)
+  sed -e "s/\$(AppIdentifierPrefix)/$IOS_TEAM_ID./g" -e "s/\$(PRODUCT_BUNDLE_IDENTIFIER)/$id/g" -e "s/\$(ORDEWELL_BUNDLE_ID)/${id%.push}/g" "$source" > "$entitlements"
+  # shellcheck disable=SC2016 # the literal text of a build setting
+  if grep -qF '$(' "$entitlements"; then fail 'an entitlement names a build setting scripts/ios-testflight.sh does not fill in.'; fi
+  /usr/libexec/PlistBuddy -c "Add :application-identifier string $IOS_TEAM_ID.$id" \
+    -c "Add :com.apple.developer.team-identifier string $IOS_TEAM_ID" "$entitlements"
+  # TestFlight's and the App Store's Apple is the production one.
+  if value "$entitlements" aps-environment > /dev/null 2>&1; then
+    /usr/libexec/PlistBuddy -c 'Set :aps-environment production' "$entitlements"
+  fi
+  codesign --force --sign - --entitlements "$entitlements" --generate-entitlement-der "$bundle"
+}
+
+# What an app holds that is signed on its own: nothing but the notification extension.
+nested() {
+  local app=$1 held=''
+  if [ -e "$app/PlugIns" ]; then held=$(ls -A "$app/PlugIns"); fi
+  if [ "$held" != OrdewellPush.appex ] || [ -e "$app/Frameworks" ]; then
+    fail 'the app must hold the notification extension and nothing else that is signed on its own: sign each in scripts/ios-testflight.sh first, with its own entitlements.'
+  fi
+}
+
 archive() {
-  local out=$1 ios="$root/ios" version build now app bundle entitlements web
+  local out=$1 ios="$root/ios" version build now app web
   [[ "${IOS_TEAM_ID:-}" =~ ^[A-Z0-9]{10}$ ]] || fail 'IOS_TEAM_ID is not set, or is not ten capital letters and digits.'
   web=$(ls -A "$ios/App/Web")
   [ "$web" = $'session.css\nsession.js' ] || fail "ios/App/Web must hold the session page's two files and nothing else (npm run build:phone)."
@@ -83,22 +109,13 @@ archive() {
   xcodebuild archive -project "$ios/Ordewell.xcodeproj" -scheme Ordewell -destination 'generic/platform=iOS' \
     -derivedDataPath "$out/DerivedData" -archivePath "$out/Ordewell.xcarchive" -quiet \
     CODE_SIGNING_ALLOWED=NO MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$build" \
-    DEVELOPMENT_TEAM="$IOS_TEAM_ID" AppIdentifierPrefix="$IOS_TEAM_ID."
+    DEVELOPMENT_TEAM="$IOS_TEAM_ID" AppIdentifierPrefix="$IOS_TEAM_ID." ORDEWELL_PUSH=YES
 
   app="$out/Ordewell.xcarchive/Products/Applications/Ordewell.app"
-  # Each needs a signature and entitlements of its own, which the one below does not give it.
-  if [ -e "$app/PlugIns" ] || [ -e "$app/Frameworks" ]; then
-    fail 'the app now holds an extension or a framework: sign each in scripts/ios-testflight.sh first, with its own entitlements.'
-  fi
-  # The export takes the entitlements from the archive's signature: with none, the app would lose its keychain groups.
-  bundle=$(value "$app/Info.plist" CFBundleIdentifier)
-  entitlements="$out/Ordewell.entitlements"
-  sed -e "s/\$(AppIdentifierPrefix)/$IOS_TEAM_ID./g" -e "s/\$(PRODUCT_BUNDLE_IDENTIFIER)/$bundle/g" "$ios/App/Ordewell.entitlements" > "$entitlements"
-  # shellcheck disable=SC2016 # the literal text of a build setting
-  if grep -qF '$(' "$entitlements"; then fail 'an entitlement names a build setting scripts/ios-testflight.sh does not fill in.'; fi
-  /usr/libexec/PlistBuddy -c "Add :application-identifier string $IOS_TEAM_ID.$bundle" \
-    -c "Add :com.apple.developer.team-identifier string $IOS_TEAM_ID" "$entitlements"
-  codesign --force --sign - --entitlements "$entitlements" --generate-entitlement-der "$app"
+  nested "$app"
+  # The innermost first: the app's own signature covers it.
+  sign "$app/PlugIns/OrdewellPush.appex" "$ios/Push/Push.entitlements" "$out/OrdewellPush.entitlements"
+  sign "$app" "$ios/App/Ordewell-push.entitlements" "$out/Ordewell.entitlements"
 
   echo "Archived Ordewell $version ($build)"
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
@@ -106,14 +123,24 @@ archive() {
   fi
 }
 
+# The ad hoc signature `archive` made has every entitlement too, so this asks who signed.
+signed_by_us() {
+  local signer
+  signer=$(codesign -dvv "$1" 2>&1)
+  grep -qE '^Authority=(Apple|iPhone) Distribution' <<< "$signer" || fail "$3 is not signed with a distribution certificate."
+  grep -qxF "TeamIdentifier=$IOS_TEAM_ID" <<< "$signer" || fail "$3 is signed by another team."
+  [ "$(value "$2" get-task-allow 2>/dev/null || true)" != true ] || fail "$3 is signed for debugging."
+}
+
 # What a wrong signature or a missing page would break only on a phone, after the upload.
 check() {
-  local ipa=$1 scratch app info bundle prefix signed signer file
+  local ipa=$1 scratch app info bundle prefix signed file extension
   scratch=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/ipa.XXXXXX")
   ditto -x -k "$ipa" "$scratch"
   app="$scratch/Payload/Ordewell.app"
   info="$app/Info.plist"
   signed="$scratch/signed.plist"
+  nested "$app"
   codesign --verify --strict "$app" || fail "the app's signature does not hold."
   codesign -d --entitlements - --xml "$app" > "$signed" 2>/dev/null
   bundle=$(value "$info" CFBundleIdentifier)
@@ -122,16 +149,28 @@ check() {
   [ "$(value "$signed" keychain-access-groups.0)" = "$prefix" ] || fail "the signed app's first keychain group is not its own."
   [ "$(value "$signed" keychain-access-groups.1)" = "$prefix.shared" ] || fail "the signed app's second keychain group is not the shared one."
   [ "$(value "$info" OrdewellSharedKeychainGroup)" = "$prefix.shared" ] || fail 'the app looks for its shared keychain group under another name.'
+  [ "$(value "$signed" aps-environment)" = production ] || fail "the signed app has not got Apple's production push permission."
+  [ "$(value "$info" OrdewellPush)" = YES ] || fail 'the app does not know that it can notify.'
+  [ "$(value "$info" OrdewellPushURL)" = https://relay.ordewell.ai ] || fail 'the app registers for notifications somewhere else.'
   [ "$(value "$info" ITSAppUsesNonExemptEncryption)" = false ] || fail 'the encryption declaration is missing.'
   for file in session.js session.css; do
     cmp -s "$app/Web/$file" "$root/ios/App/Web/$file" || fail "the $file in the app is not the one that was built."
   done
-  # The ad hoc signature `archive` made passes all of the above, so ask who signed.
-  signer=$(codesign -dvv "$app" 2>&1)
-  grep -qE '^Authority=(Apple|iPhone) Distribution' <<< "$signer" || fail 'the app is not signed with a distribution certificate.'
-  grep -qxF "TeamIdentifier=$IOS_TEAM_ID" <<< "$signer" || fail 'the app is signed by another team.'
-  [ "$(value "$signed" get-task-allow 2>/dev/null || true)" != true ] || fail 'the app is signed for debugging.'
-  echo "The app is signed for its keychain groups and holds the session page: $(value "$info" CFBundleShortVersionString) ($(value "$info" CFBundleVersion))"
+  signed_by_us "$app" "$signed" 'the app'
+
+  # The extension opens a notice with the key in the shared group, and holds nothing else of the app's.
+  extension="$app/PlugIns/OrdewellPush.appex"
+  info="$extension/Info.plist"
+  signed="$scratch/signed-extension.plist"
+  codesign --verify --strict "$extension" || fail "the extension's signature does not hold."
+  codesign -d --entitlements - --xml "$extension" > "$signed" 2>/dev/null
+  [ "$(value "$signed" application-identifier)" = "$prefix.push" ] || fail 'the signed extension is not for this team and bundle id.'
+  [ "$(value "$signed" keychain-access-groups.0)" = "$prefix.shared" ] || fail "the signed extension's keychain group is not the shared one."
+  [ "$(value "$signed" keychain-access-groups)" = 1 ] || fail 'the signed extension has another keychain group beside the shared one.'
+  [ "$(value "$info" OrdewellSharedKeychainGroup)" = "$prefix.shared" ] || fail 'the extension looks for its shared keychain group under another name.'
+  [ "$(value "$info" CFBundleVersion)" = "$(value "$app/Info.plist" CFBundleVersion)" ] || fail 'the extension has another build number than the app.'
+  signed_by_us "$extension" "$signed" 'the extension'
+  echo "The app is signed for its keychain groups and notifications, and holds the session page: $(value "$app/Info.plist" CFBundleShortVersionString) ($(value "$app/Info.plist" CFBundleVersion))"
 }
 
 # One export of the archive, signed in Apple's cloud: `export` leaves the .ipa in $2, `upload` sends it.

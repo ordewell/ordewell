@@ -18,6 +18,7 @@ let hosts: DaemonHost[] = [];
 afterEach(() => {
   for (const host of hosts) host.dispose();
   hosts = [];
+  vi.useRealTimers();
   if (typeof window !== 'undefined' && window.navigator?.userAgent.includes('Electron')) window.localStorage.clear();
 });
 
@@ -155,20 +156,27 @@ describe('DaemonHost', () => {
       'settings.get': ok({ aiProvider: 'codex' }),
       'models.list': () => answer,
     });
+    // Bug: on the real clock the time could run out between finding "Loading models…" and looking at it.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
     const host = hostWith(undefined, 100);
     const first = render(<ChatSurface host={host} layout="conversation" />);
-    expect(await screen.findByText('Loading models…')).toBeInTheDocument();
+    await pass(99);
+    expect(screen.getByText('Loading models…')).toBeInTheDocument();
     expect(screen.queryByText(/No models discovered/)).toBeNull();
-    await screen.findByText(/Couldn't load models/);
+    await pass(1);
+    expect(screen.getByText(/Couldn't load models/)).toBeInTheDocument();
     expect(host.getSnapshot().state.modelDiscovery?.state).toBe('failed');
     expect(host.getSnapshot().state.detectionError).toBeNull();
     // A later mounted pane gets the failure too, rather than returning to an empty picker.
     first.unmount();
     render(<ChatSurface host={host} layout="conversation" />);
-    expect(await screen.findByText(/Couldn't load models/)).toBeInTheDocument();
+    await pass(0);
+    expect(screen.getByText(/Couldn't load models/)).toBeInTheDocument();
     answer = ok({ models: [], modelsByRunner: { codex: [{ modelId: 'gpt-5', modelLabel: 'GPT-5', variants: [] }] }, modesByRunner: {}, orchestratorModel: '', providers: [], orchestratorModels: [] });
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(host.getSnapshot().state.modelDiscovery?.state).toBe('ready'));
+    await pass(0);
+    expect(host.getSnapshot().state.modelDiscovery?.state).toBe('ready');
     expect(screen.queryByText(/Couldn't load models|No models discovered/)).toBeNull();
     expect(daemon.calls('models.list')).toHaveLength(2);
   });

@@ -138,6 +138,16 @@ public struct RelayAuth: Equatable, Sendable {
         return try auth.encoded()
     }
 
+    /// The header of a phone's request to the push endpoint, over the `body` it sends.
+    static func signedPush(_ action: RelayAction, signer: RelayKey, body: Data, host: String, now: Int, nonce: Data) throws -> String {
+        var auth = RelayAuth(
+            action: action, role: .phone, room: nil, key: signer.publicKey, ts: now, nonce: Base64URL.encode(nonce),
+            pairing: nil, body: Base64URL.encode(Data(SHA256.hash(data: body))), sig: ""
+        )
+        auth.sig = Base64URL.encode(try signer.sign(Data(auth.signingString(host: host).utf8)))
+        return try auth.encoded()
+    }
+
     /// The fields as the vectors write them.
     public var jsonValue: JSONValue {
         var members: [String: JSONValue] = [

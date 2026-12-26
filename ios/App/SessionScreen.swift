@@ -5,14 +5,19 @@ import WebKit
 /// One session, in the shared view that ships inside the app: one the computer has, or one still to be started there.
 struct SessionScreen: View {
     let computer: PairedComputer
+    private let session: SessionRef
+    private let route: Route
     @Binding var path: [Route]
     @EnvironmentObject private var links: ComputerLinks
+    @EnvironmentObject private var system: SystemPush
     @Environment(\.openURL) private var openURL
     @ObservedObject private var channel: ComputerChannel
     @StateObject private var page: PageHolder
 
     init(computer: PairedComputer, session: SessionRef, title: String, projects: [String]? = nil, channel: ComputerChannel, route: Route, kept: ScreenKeeper<Route>, drafts: SessionDrafts, memory: SessionMemory, path: Binding<[Route]>) {
         self.computer = computer
+        self.session = session
+        self.route = route
         _path = path
         _channel = ObservedObject(wrappedValue: channel)
         _page = StateObject(wrappedValue: kept.held(for: route) { PageHolder(session: session, room: computer.room, title: title, projects: projects, channel: channel, drafts: drafts, memory: memory) })
@@ -56,9 +61,26 @@ struct SessionScreen: View {
         // The action alone: this view holds the page, and the page would hold it, long after both have left the screen.
         .onAppear {
             page.web?.openLink = { [openURL] in openURL($0) }
-            page.web?.goTo = { [path = $path, room = computer.room] screen in
-                path.wrappedValue = [.computer(room: room)] + (screen == .newSession ? [.newSession(room: room)] : [])
+            page.web?.goTo = { [path = $path, room = computer.room, route] screen in
+                let new = Route.newSession(room: room)
+                guard screen == .newSession else { return path.wrappedValue = [.computer(room: room)] }
+                guard route == new else { return path.wrappedValue = [.computer(room: room), new] }
+                // This session was begun on that very screen: it has to go before there can be another.
+                path.wrappedValue = [.computer(room: room)]
+                Task {
+                    try? await Task.sleep(for: .milliseconds(600))
+                    if path.wrappedValue == [.computer(room: room)] { path.wrappedValue.append(new) }
+                }
             }
+        }
+        // A notice about this session was tapped, whether it was open or is only now.
+        .onChange(of: system.waiting, initial: true) { _, target in
+            guard let target, system.isOpen(target, on: route) else { return }
+            system.waiting = nil
+            page.web?.showWaiting()
+        }
+        .onChange(of: page.isStarting, initial: true) { _, isStarting in
+            if case .newSession(let room) = route, !isStarting { system.begun[room] = session.id }
         }
         .alert(page.question?.message ?? "", isPresented: $page.asks, presenting: page.question) { question in
             ForEach(question.choices, id: \.id) { choice in Button(choice.label) { page.answer(choice.id) } }

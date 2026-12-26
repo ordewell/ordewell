@@ -8,6 +8,8 @@ export interface ExecResult {
   stderr: string;
   /** Null when the program could not be started (not installed). */
   code: number | null;
+  /** The program was killed at the time limit, rather than exiting on its own. */
+  timedOut: boolean;
 }
 
 const SEARCH_TIMEOUT_MS = 30_000;
@@ -17,19 +19,20 @@ const MAX_SEARCH_BYTES = 32 * 1024 * 1024;
 export function runSearch(
   file: string,
   args: string[],
-  opts: { cwd: string; env: NodeJS.ProcessEnv; signal: AbortSignal },
+  opts: { cwd: string; env: NodeJS.ProcessEnv; signal: AbortSignal; timeout?: number },
 ): Promise<ExecResult> {
   return new Promise((resolve) => {
     // Node throws some spawn errnos (a cwd that is a file) instead of calling back; one tool call must not take the loop down.
     try {
-      execFile(file, args, { cwd: opts.cwd, env: opts.env, timeout: SEARCH_TIMEOUT_MS, maxBuffer: MAX_SEARCH_BYTES, encoding: 'utf8', signal: opts.signal, windowsHide: true }, (err, stdout, stderr) => {
+      execFile(file, args, { cwd: opts.cwd, env: opts.env, timeout: opts.timeout ?? SEARCH_TIMEOUT_MS, maxBuffer: MAX_SEARCH_BYTES, encoding: 'utf8', signal: opts.signal, windowsHide: true }, (err, stdout, stderr) => {
         const errno = err as (NodeJS.ErrnoException & { code?: unknown }) | null;
-        if (errno && (errno.code === 'ENOENT' || errno.code === 'EACCES')) return resolve({ stdout: '', stderr: errno.message, code: null });
+        if (errno && (errno.code === 'ENOENT' || errno.code === 'EACCES')) return resolve({ stdout: '', stderr: errno.message, code: null, timedOut: false });
         const code = errno ? (typeof errno.code === 'number' ? errno.code : 1) : 0;
-        resolve({ stdout: stdout ?? '', stderr: stderr ?? '', code });
+        // Only Node's own timeout sets `killed`; an abort and a stdout overflow do not.
+        resolve({ stdout: stdout ?? '', stderr: stderr ?? '', code, timedOut: err?.killed === true });
       });
     } catch (err) {
-      resolve({ stdout: '', stderr: err instanceof Error ? err.message : String(err), code: null });
+      resolve({ stdout: '', stderr: err instanceof Error ? err.message : String(err), code: null, timedOut: false });
     }
   });
 }

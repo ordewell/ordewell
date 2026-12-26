@@ -136,7 +136,7 @@ describe('a correction closes the constraint of a turn that threw', () => {
       const { session } = await planning([recordsThen('Write no YAML.', () => { throw new Error('401 no'); }), closes(change)]);
 
       await expect(session.continueConversation('Write no YAML.')).rejects.toThrow('401 no');
-      await session.continueConversation('I said "Write no YAML." Changed my mind, write YAML as well.');
+      await session.continueConversation('I said "Write no YAML." Changed my mind. write YAML as well.');
 
       expect(accepted).toEqual([true, true]);
     }

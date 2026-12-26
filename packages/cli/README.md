@@ -76,7 +76,7 @@ whether they get isolated worktrees.
 
 `/settings` walks autonomy, supervisor, merge automatically, autorun and parallel
 in one panel and saves only what you changed. Parallel is how many tasks run at once in a run:
-research tasks, the tasks of its subplanners and their planning turns count too, scripts that only wait
+research tasks and its subplanners' tasks count, their planning and scripts that only wait
 outside the checkout don't, and each open run has its own limit. `/planner` walks harness, model and
 effort in one flow, so there is no separate model or effort command. Press `?` in
 the plan pane for the full key sheet; the footer shows only the keys that apply

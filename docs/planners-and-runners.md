@@ -803,7 +803,7 @@ allowlist stay the same for every session. VS Code keeps one planner per window,
 settings.
 
 The parallel limit is how many tasks run at once in a run, 5 unless you change it.
-The tasks of its subplanners and their planning turns count too. Scripts that only wait
+Its subplanners' tasks count, their planning doesn't. Scripts that only wait
 outside the checkout, such as one that watches CI, don't count. Each open run has its own
 limit, so two runs can have twice as many tasks going between them.
 

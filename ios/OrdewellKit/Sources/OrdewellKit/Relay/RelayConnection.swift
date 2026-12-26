@@ -56,7 +56,7 @@ public struct RelayEndpoint: Equatable, Sendable {
         return request
     }
 
-    static func freshNonce() -> Data {
+    public static func freshNonce() -> Data {
         Data((0..<16).map { _ in UInt8.random(in: .min ... .max) })
     }
 }

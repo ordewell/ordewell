@@ -2,5 +2,10 @@
 // to run on your own iPhone, set both in Local.xcconfig (README.md).
 DEVELOPMENT_TEAM =
 ORDEWELL_BUNDLE_ID = ai.ordewell.app
+// YES signs the app with Apple's push permission, which a free team does not
+// have; the switch in its settings says so without it (README.md).
+ORDEWELL_PUSH = NO
+// Where the app registers for notifications. $() keeps // from starting a comment.
+ORDEWELL_PUSH_URL = https:/$()/relay.ordewell.ai
 
 #include? "Local.xcconfig"

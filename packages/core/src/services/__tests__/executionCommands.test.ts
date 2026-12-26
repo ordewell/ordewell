@@ -639,7 +639,7 @@ describe('the command seam: a task paused on a usage limit', () => {
       .toBe('Task #1 "Task t1" is paused on its runner\'s usage limit. Resume it in its saved session with retry_task from "session".');
   });
 
-  it('lets a supervisor at Act resume it unchanged after an earlier failure, counting each resume against the retry limit', async () => {
+  it('lets a supervisor at Act resume it unchanged after an earlier failure, and pauses it once two resumes in a row hit the limit at once', async () => {
     const env = await running({ autonomous: false });
     env.latest('t1').reportComplete({ status: 'failed', summary: '', reason: 'broke' });
     await vi.waitFor(() => expect(taskOf(env.session, 't1')!.status).toBe('failed'));
@@ -655,7 +655,7 @@ describe('the command seam: a task paused on a usage limit', () => {
     hitLimit(env.latest('t1'));
     await vi.waitFor(() => expect(taskOf(env.session, 't1')!.awaitingReason).toBe('usage-limit'));
 
-    expect(await env.run({ command: 'message_task', task: 't1', text: 'go on' }, ACT)).toMatchObject({ ok: false, message: expect.stringMatching(/^Refused by the retry limit/) });
+    expect(await env.run({ command: 'message_task', task: 't1', text: 'go on' }, ACT)).toMatchObject({ ok: false, message: expect.stringMatching(/hit its usage limit again right after each of its last 2 resumes/) });
     expect(env.spawned('t1')).toHaveLength(4);
   });
 });
@@ -1220,7 +1220,7 @@ describe('the command seam\'s extension points', () => {
     const tasks = [task('t1', 1)];
     const host: ExecutionHost = {
       tasks: () => tasks, autonomous: () => true, userControls: () => SURFACE_CONTROLS.tui, mergesByThemselves: () => false, autorun: () => false,
-      submittedStartWaits: () => false, maxParallel: () => 3, runBlocked: () => false, heldRefusal: () => null, waitingRequests: () => [], waitAsked: () => undefined, unread: () => false,
+      submittedStartWaits: () => false, maxParallel: () => 3, runBlocked: () => false, wakeUp: () => false, heldRefusal: () => null, waitingRequests: () => [], waitAsked: () => undefined, unread: () => false,
       runPlan: vi.fn(), joinRun: vi.fn(async () => ''), startTask: vi.fn(), stopTask: vi.fn(async () => {}), stopRun: vi.fn(), stopAsked: vi.fn(), startAsked: vi.fn(),
       requestShape: () => undefined, answerRequest: vi.fn(), noteDenial: vi.fn(), mergeAll: vi.fn(), runMerged: () => false, record: vi.fn(), guardTripped: vi.fn(), turnHandle: () => undefined,
       draftScript: () => ({ ok: false, errors: ['not here'] }), addScript: vi.fn(), awaitEnd: vi.fn(async () => {}), owe: vi.fn(), reportTail: () => undefined,
@@ -1230,7 +1230,7 @@ describe('the command seam\'s extension points', () => {
     const orchestrator: RunReads = {
       isScheduling: false, startsHeld: false, hasLiveWork: true, runHeld: false, scheduledRun: false, startsPending: false, loopCarried: false, awaitsResume: false, advancesOnItsOwn: false,
       repairWait: () => null, loopRunsOn: () => false, startWaits: () => [], revertScope: () => ({ taskIds: [] }),
-      admitStart: () => ({ current: () => true, release: vi.fn() }), readyFailed: vi.fn(), startAtGate: vi.fn(), parkedNow: () => false, freshStartOf: () => null, gatesMergeByThemselves: false, holdStopped: vi.fn(), startQueued: () => false, startedByRun: () => [], holdGuarded: vi.fn(),
+      admitStart: () => ({ current: () => true, release: vi.fn() }), readyFailed: vi.fn(), startAtGate: vi.fn(), parkedNow: () => false, freshStartOf: () => null, startsChildPlan: () => false, gatesMergeByThemselves: false, holdStopped: vi.fn(), startQueued: () => false, startedByRun: () => [], holdGuarded: vi.fn(),
       ...over.orchestrator,
     };
     const controls: RunControls = {

@@ -198,7 +198,7 @@ export interface OpenLease {
  */
 export interface ReservedLease {
   readonly id: string;
-  /** Whether this lease holds a slot: a delegated task's, a merge's and a waiting script's do not. */
+  /** Whether this lease holds a slot: only a task's and a script's do, and a script's that only waits does not. */
   readonly holdsSlot: boolean;
   /** Runs after the claim, where the workspace is made. Rejects without making one once `signal` has aborted. */
   open(spec: LeaseSpec, signal: AbortSignal): Promise<OpenLease>;

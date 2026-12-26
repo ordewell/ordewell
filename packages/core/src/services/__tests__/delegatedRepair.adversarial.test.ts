@@ -101,7 +101,7 @@ function setup() {
   };
   const leases = new LocalWorktreeLease({
     pool: new SlotPool(() => Infinity),
-    node: { tick: async () => undefined, openTurn: () => undefined, waitsOnPlanner: () => false, limitFound: () => undefined },
+    node: { tick: async () => undefined, openTurn: () => undefined, asked: () => false, limitFound: () => undefined },
     runs: runs as never,
     workspaceRoot: () => '/repo',
   });

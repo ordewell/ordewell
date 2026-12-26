@@ -76,8 +76,8 @@ export function phonesRoute(phones: Phones) {
     try {
       const phone = phoneOf(c);
       if (phone === undefined) return notAPhone(c);
-      const held = phones.holdsPush(phone);
-      return held === undefined ? noSuchPhone(c) : c.json({ held } satisfies PushHeldResponse);
+      const push = phones.push(phone);
+      return push === undefined ? noSuchPhone(c) : c.json(push satisfies PushHeldResponse);
     } catch (err) {
       return failure(c, err, 'look for a push credential');
     }

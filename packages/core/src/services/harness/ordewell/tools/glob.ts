@@ -3,7 +3,7 @@ import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { SEARCH_EXCLUSIONS } from '../../../../interfaces/IFileSystem';
 import { NO_HOOKS, NO_REPO_COMMANDS } from '../../../gitExec';
-import { applyHeadLimit, buildGlobArgs, globMatcher } from '../../../ripgrepArgs';
+import { applyHeadLimit, buildGlobArgs, globMatcher, printedRows, SEARCH_TIMED_OUT } from '../../../ripgrepArgs';
 import { resolveResearchShell } from '../../../researchShell';
 import { display, PathRefusal, resolveReadable } from './paths';
 import { hasRipgrep, runSearch, searchTarget } from './search';
@@ -69,12 +69,14 @@ export const globTool: OrdewellTool = {
     const env = buildToolEnv(context.env, resolveResearchShell());
 
     let files: string[];
+    let timedOut = false;
     let engine = 'ripgrep';
     if (await hasRipgrep(env, target.anchor)) {
       // --hidden/--no-require-git for the reasons grep gives; rg already sorts newest first.
       const result = await runSearch('rg', ['--hidden', '--no-require-git', ...buildGlobArgs(pattern, target.root)], { cwd: target.anchor, env, signal: context.signal });
       if (result.code !== 0 && result.code !== 1 && !result.stdout) return { text: `Glob failed: ${result.stderr.trim() || 'ripgrep error'}`, isError: true };
-      files = result.stdout.split('\n').filter(Boolean).map((p) => path.relative(target.root, p));
+      timedOut = result.timedOut;
+      files = printedRows(result).split('\n').filter(Boolean).map((p) => path.relative(target.root, p));
     } else {
       engine = 'git ls-files, or a directory walk (ripgrep is not installed)';
       const listed = await gitFiles(target.root, env, context.signal);
@@ -83,11 +85,15 @@ export const globTool: OrdewellTool = {
       files = await byNewest(target.root, candidates.filter((p) => wanted(p) && !p.split('/').some((seg) => SEARCH_EXCLUSIONS.includes(seg))));
     }
 
-    const capped = applyHeadLimit(files.join('\n'), MAX_FILES);
+    const capped = applyHeadLimit(files.join('\n'), MAX_FILES, timedOut);
+    if (capped.rows.length === 0 && capped.timedOut) return { text: `${SEARCH_TIMED_OUT} Narrow the pattern or path.`, isError: true };
     if (capped.rows.length === 0) return { text: 'No files matched.', isError: false, details: { files: 0, engine } };
     // Relative to the worktree, not to the folder searched, so the path can go straight back to read.
     const shown = capped.rows.map((p) => display(context, path.join(target.root, p)).split(path.sep).join('/'));
-    const note = capped.truncated ? `\n(Showing the first ${MAX_FILES} of ${capped.total} files. Narrow the pattern or path.)` : '';
+    const count = capped.timedOut
+      ? `${capped.rows.length} of the ${capped.total} files found before the search was stopped at its time limit; there may be more`
+      : `the first ${MAX_FILES} of ${capped.total} files`;
+    const note = capped.truncated ? `\n(Showing ${count}. Narrow the pattern or path.)` : '';
     return { text: shown.join('\n') + note, isError: false, details: { files: capped.total, engine } };
   },
 };
