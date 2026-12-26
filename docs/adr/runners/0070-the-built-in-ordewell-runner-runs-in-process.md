@@ -243,7 +243,8 @@ is one runner per API provider, under the provider's own id and name.**
     `write` calls changed, read from the calls and carried from one compaction to
     the next, whatever the summary says. The shell runs no command past its call,
     so none is still running but one the model put in the background itself, which
-    the summary is asked to name with its pid.
+    the summary is asked to name with its pid. What stays in the background ends
+    with the attempt.
   - **When a summary fails** (an error, or an empty reply), the prompt still fits,
     so the request goes as it is and the next try waits until the context has
     grown. A second failure, or one while the provider refuses the request, is

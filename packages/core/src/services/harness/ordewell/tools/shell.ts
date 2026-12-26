@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { resolveResearchShell } from '../../../researchShell';
-import { killTree, spawnInOwnGroup } from '../../../../utils/processTree';
+import { groupAlive, killTree, spawnInOwnGroup } from '../../../../utils/processTree';
 import { CLOSE_GRACE_MS, releasePipes } from '../../runnerProcess';
 import { buildToolEnv } from './shellEnv';
 import type { OrdewellTool } from './types';
@@ -80,6 +80,7 @@ export const shellTool: OrdewellTool = {
     });
     clearTimeout(timer);
     context.signal.removeEventListener('abort', onAbort);
+    if (child.pid !== undefined && groupAlive(child.pid)) context.leftRunning?.add(child);
 
     // runTool turns an abort into a rethrow; there is no result worth returning.
     if (aborted) context.signal.throwIfAborted();

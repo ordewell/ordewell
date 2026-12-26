@@ -1,3 +1,4 @@
+import type { ChildProcess } from 'child_process';
 import { randomUUID } from 'crypto';
 import * as path from 'path';
 import type { AgentEvent, AgentProcessDeps, AgentStartOptions, TaskModeAgentAdapter } from '../AgentAdapter';
@@ -20,6 +21,7 @@ import { taskToolsOf } from './taskTools';
 import { FileTranscriptStore, ordewellSessionsRoot, type LoadedTranscript, type TranscriptStore } from './transcript';
 import { OrdewellLoop, retryNote, stepFailure, type RequestAssembler, type StepBoundary, type StepBoundaryHook, type StepPlan } from './loop';
 import { SettingsService } from '../../SettingsService';
+import { killTree } from '../../../utils/processTree';
 import type { GateDecision, ToolGate } from './tools';
 
 /** The longest a cooperative stop waits for the step in flight before the stream and tools are aborted. */
@@ -92,6 +94,8 @@ export class OrdewellAdapter implements TaskModeAgentAdapter {
     this.ended = resolve;
   });
   private guard: GuardedShell | null = null;
+  /** Shell commands with processes still in the background: a dev server stays up between turns and ends with the attempt. */
+  private readonly leftRunning = new Set<ChildProcess>();
   private readonly held: HeldSecrets;
   /** Said once each, as the attempt's first log lines: no events reach anyone before its first turn. */
   private startNotices: string[] = [];
@@ -208,6 +212,7 @@ export class OrdewellAdapter implements TaskModeAgentAdapter {
         // The tools filter keys out of the shell's env themselves (Full: no key reaches a child).
         env,
         outputDir: path.join(store.dir, 'tool-output'),
+        leftRunning: this.leftRunning,
         ...(opts.workspaceRoot && path.resolve(opts.workspaceRoot) !== path.resolve(opts.cwd) ? { extraReadRoots: [opts.workspaceRoot] } : {}),
         // Only a task whose work lands as a commit: what it would wait for is a sibling's work, never its own deploy.
         ...(opts.commits === true ? { waits: { refused: true as const, ...(taskTools.has('wait_for') ? { parks: true } : {}) } } : {}),
@@ -345,6 +350,7 @@ export class OrdewellAdapter implements TaskModeAgentAdapter {
     this.disposed = true;
     this.guard?.cancelOpen();
     this.turn?.hard.abort();
+    for (const child of this.leftRunning) killTree(child);
     this.ended();
     for (const listener of this.exitListeners.splice(0)) listener(0);
   }
