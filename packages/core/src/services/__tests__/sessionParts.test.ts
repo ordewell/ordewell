@@ -109,6 +109,12 @@ describe('a newer part of the conversation joined to the one a screen holds', ()
     expect(joined.conversationHistory!.map(({ content }) => content)).toEqual(['one', 'long', 'six']);
   });
 
+  it('has the summary of a condensed transcript once, and first', () => {
+    const summary = { ...said(0, 'In short', 'assistant'), kind: 'compaction' } as SerializedConversationMessage;
+    const joined = joinConversation({ conversationHistory: [summary, said(1, 'one'), said(2, 'two')] }, { conversationHistory: [summary, said(2, 'two'), said(3, 'three')] }, said(2, '').timestamp);
+    expect(joined.conversationHistory!.map(({ content }) => content)).toEqual(['In short', 'one', 'two', 'three']);
+  });
+
   it('takes what is no list from the part', () => {
     const joined = joinConversation({ conversationHistory: [], pendingTurns: [{ text: 'old' }] as never }, { conversationHistory: [], pendingTurns: [{ text: 'new' }] as never }, 'x');
     expect(joined.pendingTurns).toEqual([{ text: 'new' }]);

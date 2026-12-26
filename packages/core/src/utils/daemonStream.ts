@@ -93,6 +93,11 @@ export abstract class DaemonStream<L> {
     }
   }
 
+  /** What of the stream the view accounts for, everything before it included; undefined while a read is owed or out. */
+  get position(): StreamStamp | undefined {
+    return this.whole ? this.order.position : undefined;
+  }
+
   close(): void {
     this.closed = true;
     this.held = [];

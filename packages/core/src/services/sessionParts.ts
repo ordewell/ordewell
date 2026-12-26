@@ -122,13 +122,17 @@ export function entryStart(entry: SerializedConversationMessage): string {
  * The conversation a client holds with a newer part of it: of what it holds,
  * all that began before `joins` stays, and the part, which has everything from
  * then on, takes the place of the rest. By time and not by counting, since an
- * input that landed late is written in among what was there.
+ * input that landed late is written in among what was there. A transcript
+ * condensed into its first entry has that entry in every part.
  */
 export function joinConversation(held: ConversationPart, part: ConversationPart, joins: string): ConversationPart {
   const older = (entry: ResearchLogEntry): boolean => entry.timestamp < joins;
+  const newer = part.conversationHistory ?? [];
+  const summary = newer[0]?.kind === 'compaction' && entryStart(newer[0]) < joins ? [newer[0]] : [];
+  const kept = (held.conversationHistory ?? []).filter((entry, i) => entryStart(entry) < joins && !(i === 0 && summary.length > 0 && entry.kind === 'compaction'));
   return {
     ...part,
-    conversationHistory: [...(held.conversationHistory ?? []).filter((entry) => entryStart(entry) < joins), ...(part.conversationHistory ?? [])],
+    conversationHistory: [...summary, ...kept, ...newer.slice(summary.length)],
     researchLog: [...(held.researchLog ?? []).filter(older), ...(part.researchLog ?? [])],
   };
 }

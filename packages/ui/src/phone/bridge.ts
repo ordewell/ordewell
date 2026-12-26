@@ -37,6 +37,12 @@ export interface PhoneSessionStart {
   /** What was typed in this session and not sent when its last page ended, in the page's own words (`drafts`). */
   drafts?: string;
   /**
+   * The session as its last page left it in this sitting, in the page's own
+   * words (`remember`): shown at once, and then read. In the app's memory
+   * alone, and gone with its lock.
+   */
+  memory?: string;
+  /**
    * Set while the session is still to be started, under the id the app made
    * for it: the computer's projects, the last used first, and whether a start
    * was already sent, by a page iOS ended since.
@@ -56,6 +62,12 @@ export interface PhoneEvents {
   /** The app's own way back out of a screen inside the session. */
   back(): void;
   frame(stream: number, text: string): void;
+  /**
+   * The page is about to go: what it shows of the session, for the next one
+   * (`memory`), and what that will ask `sessions.load` first, which the app
+   * asks ahead of it. Null while there is nothing whole to keep.
+   */
+  remember(): { text: string; ask: Record<string, string> } | null;
   closed(stream: number, code: number, reason: string): void;
 }
 
