@@ -61,7 +61,10 @@ export class ApprovalRecord {
 
   approvePlan(): void {
     const plan = this.deps.plan();
-    if (plan) plan.approved = true;
+    if (!plan) return;
+    plan.approved = true;
+    // An approved plan saved without its list is read as an older build's, with every task approved.
+    plan.approvedTasks ??= [];
   }
 
   /** A task the scheduler leaves for the user to approve; see {@link waitsForApproval}. */

@@ -258,6 +258,19 @@ describe('a plan edit that writes a script holding an excluded command', () => {
     expect(env.scripts.spawnedIds()).toEqual([]);
   });
 
+  it('still waits once the session is opened again, when autorun approved nothing else', async () => {
+    const env = await supervised([task('s1', 1, { type: 'script', prompt: undefined, taskMode: undefined, commands: PUSH })], { ...FULL, plan: { status: 'draft' }, execute: false });
+    await env.session.execute({ command: 'run_plan' }, { kind: 'autorun', leavesFailed: new Set() });
+    await settled();
+    expect(env.session.isApproved('s1')).toBe(false);
+
+    const saved = JSON.parse(JSON.stringify(env.session.planState)) as NonNullable<typeof env.session.planState>;
+    const again = await supervised(saved.tasks, { ...FULL, plan: saved, execute: false });
+
+    expect(again.session.isApproved('s1')).toBe(false);
+    expect(again.session.waitsForApproval('s1')).toBe(true);
+  });
+
   it('runs once the user executes the plan', async () => {
     const env = await added([ADD_PUSH]);
     env.planner.calls[0].finish(prose('Added.'));
