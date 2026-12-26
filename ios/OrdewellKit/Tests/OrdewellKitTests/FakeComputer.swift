@@ -431,7 +431,7 @@ final class MockKeychain: KeychainBackend, @unchecked Sendable {
 
     func read(_ item: KeychainItem, authentication: DeviceAuthentication?) throws -> Data? {
         lock.withLock {
-            if authentication?.context?.interactionNotAllowed == true { silently = true }
+            if authentication?.isSilent == true { silently = true }
             guard let found = stored[item.account], found.item.accessGroup == item.accessGroup else { return nil }
             return found.data
         }

@@ -10,16 +10,23 @@ import LocalAuthentication
 /// Keychain gives a gated key without asking again.
 public struct DeviceAuthentication: @unchecked Sendable {
     let context: LAContext?
+    /// Reading with it shows the person nothing.
+    let isSilent: Bool
 
     public init(context: LAContext?) {
+        self.init(context: context, isSilent: false)
+    }
+
+    private init(context: LAContext?, isSilent: Bool) {
         self.context = context
+        self.isSilent = isSilent
     }
 
     /// None, and none is to be asked for: a gated key is then as good as not there.
     static var silent: DeviceAuthentication {
         let context = LAContext()
         context.interactionNotAllowed = true
-        return DeviceAuthentication(context: context)
+        return DeviceAuthentication(context: context, isSilent: true)
     }
 }
 
