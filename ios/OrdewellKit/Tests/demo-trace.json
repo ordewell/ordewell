@@ -100,7 +100,7 @@
   },
   {
    "call": "GET /api/sessions/demo-recipes/children/demo-shopping-list?workspace=%2Fdemo%2Frecipe-box",
-   "answer": "200 8b668f2243aedf53"
+   "answer": "200 5e6e57e9f6c4e029"
   },
   {
    "call": "GET /api/sessions/demo-recipes/children/demo-shopping-list/tasks/s2/log/1",

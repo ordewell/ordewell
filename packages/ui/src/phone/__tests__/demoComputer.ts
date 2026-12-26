@@ -126,7 +126,7 @@ export class DemoComputer {
     if (asked === 'GET ') {
       const socket = this.socket(live, childId);
       return ok({
-        child: child.entry, goal: child.entry.title, row: this.treeRow(live, childId), run: { ...data.run, tasks: child.tasks, runMerge: null, handoff: null, mergeResult: null, escalations: [] },
+        child: child.entry, goal: this.taskOf(live, child.entry.taskId ?? '')?.goal, row: this.treeRow(live, childId), run: { ...data.run, tasks: child.tasks, runMerge: null, handoff: null, mergeResult: null, escalations: [] },
         plan: { ...data.plan, tasks: child.tasks, conversationHistory: child.said }, ...turnOf(socket), position: this.position(live, childId),
       });
     }

@@ -171,6 +171,9 @@ describe('the demo the app ships', () => {
     page.back();
     await tap(within(plan()).getByRole('button', { name: /Rework the shopping list/ }));
     expect(page.bridge.screen.mock.lastCall?.[0]).toContain('Rework the shopping list');
+    // A subplanner's chat opens with what it was asked, once.
+    expect(screen.getAllByText('Let the shopping list add up what several recipes need.', { selector: '.phone-session:not([hidden]) .chat-msg *' })).toHaveLength(1);
+    expect(document.querySelector('.phone-session:not([hidden]) .chat-msg')?.textContent).toContain('Let the shopping list add up');
     expect(page.refused).toEqual([]);
   });
 
@@ -232,7 +235,7 @@ describe('the demo the app ships', () => {
 
   it('never says what it must not', () => {
     const said = JSON.stringify(recording).toLowerCase();
-    for (const word of ['simulated', 'sample', 'mock', 'scripted', 'real run', '—']) expect(said, word).not.toContain(word);
+    for (const word of ['simulated', 'sample', 'mock', 'scripted', 'real run', '\u2014']) expect(said, word).not.toContain(word);
     expect(said).not.toMatch(/https?:/);
   });
 });

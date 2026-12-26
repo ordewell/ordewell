@@ -226,9 +226,9 @@ public final class DemoComputer {
         guard let plan = session.plans[child] else { return missing("This subplanner is not part of the demo.") }
         if method == "GET", below.isEmpty {
             let run = session.run.with(["tasks": .array(plan.tasks), "runMerge": .null, "handoff": .null, "mergeResult": .null, "escalations": []])
-            let title = plan.entry["title"] ?? .null
+            let goal = session.task(plan.entry["taskId"]?.string ?? "")?["goal"] ?? .null
             return Answer(body: JSONValue.object([
-                "child": plan.entry, "goal": title, "row": treeRow(session, child), "run": run,
+                "child": plan.entry, "goal": goal, "row": treeRow(session, child), "run": run,
                 "plan": session.facts.with(["tasks": .array(plan.tasks), "conversationHistory": .array(plan.said)]), "position": position(session, child),
             ]).with(turnOf(session.socket(child))))
         }
