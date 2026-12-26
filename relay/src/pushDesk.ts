@@ -17,9 +17,9 @@ import { bucket, secondsUntilOne, take } from './allowance';
 import { appleKey, signAppleToken } from './apple';
 import { LIMITS, toBase64url, type PushEnvironment } from './codec';
 import type { Refused } from './counts';
-import { dayOf, midnightAfter, untilTomorrow } from './day';
+import { budgets, dayOf, midnightAfter, untilTomorrow } from './day';
 import {
-  APPLE_TOKEN_MS, APPLE_TOKEN_SOONEST_MS, CREDENTIAL_SENDS, CREDENTIAL_SENDS_A_DAY, CREDENTIAL_UNUSED_MS, MAX_CREDENTIALS, PUSHES_A_DAY,
+  APPLE_TOKEN_MS, APPLE_TOKEN_SOONEST_MS, CREDENTIAL_SENDS, CREDENTIAL_SENDS_A_DAY, CREDENTIAL_UNUSED_MS, MAX_CREDENTIALS, REGISTRATIONS_A_DAY,
   SWEEP_PUSHES_AFTER_MS, UNPROVED_SEND_MS,
 } from './limits';
 
@@ -202,7 +202,7 @@ export class PushDesk extends DurableObject<Env> {
     if (now >= staleAt(ts)) return { refused: 'stale' };
     if (this.sql.exec('SELECT 1 FROM registrations WHERE phone = ? AND nonce = ?', key, nonce).toArray().length > 0) return { refused: 'replayed' };
     if (!appleKey(this.env, environment)) return { refused: 'push-off' };
-    return this.today(now).registrations >= PUSHES_A_DAY.registrations ? { refused: 'day-full' } : undefined;
+    return this.today(now).registrations >= REGISTRATIONS_A_DAY ? { refused: 'day-full' } : undefined;
   }
 
   /** The credential's row while `signed` may send with it now. Changes nothing. */
@@ -219,7 +219,7 @@ export class PushDesk extends DurableObject<Env> {
     const left = bucket(row.left, row.at);
     if (!take(left, CREDENTIAL_SENDS, 1, now)) return { refused: 'push-limit', retryAfter: secondsUntilOne(left, CREDENTIAL_SENDS) };
     if (!row.proved && row.asking > now) return { refused: 'push-limit', retryAfter: Math.ceil((row.asking - now) / 1000) };
-    return this.today(now).sends >= PUSHES_A_DAY.sends ? { refused: 'day-full' } : row;
+    return this.today(now).sends >= budgets(this.env).everyone.notices ? { refused: 'day-full' } : row;
   }
 
   private today(now: number): Today {

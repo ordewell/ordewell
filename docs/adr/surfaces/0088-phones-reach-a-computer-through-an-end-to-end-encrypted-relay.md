@@ -237,9 +237,9 @@ them. `relay/src/limits.ts` has each with its arithmetic.
 | Bytes from a phone | 64 MiB at once, 1 MiB a second | Request bodies are 32 MiB together. |
 | Everyone in a room together | 8,192 frames at once, 768 a second; 320 MiB at once, 5 MiB a second | The computer at full rate and a phone or two beside it. |
 | Frames from one address, over all its rooms | 51,200 at once, 5,120 a second; the first 128 of a connect are free | Ten computers behind one address, each at its busiest, are 4,800 a second. |
-| A room's day (UTC) | 500,000 frames, a connect being 60 | Two phones watching four streaming tasks for four hours are 488,000. |
-| An address's day, over all its rooms | 1,000,000 frames, a connect being 188 | Two rooms at their most. No one computer can use up what others behind the address have. |
-| Everyone's day | 1,400,000 frames or 60,000 requests to the Worker, and then nobody new is let in | It keeps the rest of the free plan's day for the website and for who is connected, but for an address that has used 500,000. The website shares the requests. `RELAY_DAY_REQUESTS` sets another day for a relay that pays. |
+| A room's day (UTC) | 500,000 frames, a connect being 60; 750,000 of a day of 500,000 requests | Two phones watching four streaming tasks for four hours are 488,000; a tablet for eight hours, a phone for two and another for one, with 200 connects, are 683,000. |
+| An address's day, over all its rooms | 1,000,000 frames, a connect being 188; 1,500,000 of a day of 500,000 requests | Two rooms at their most. In ordinary use no one computer uses up what others behind the address have. |
+| Everyone's day | 1,400,000 frames or 60,000 requests to the Worker, and then nobody new is let in | It keeps the rest of the free plan's day for the website and for who is connected, but for an address that has used as much as one room may. The website shares the requests. `RELAY_DAY_REQUESTS` sets another day for a relay that pays: everyone's grows with it, a room's to 7.5 in 100 of it and an address's to 15. |
 | Phones added to a list | 8 for a new room, then one each five minutes, up to 16 | A room holds 8. Removing one is never refused. |
 | Phones added to lists from one address, over all its rooms | 60 at once, then one a minute | A roomful of people pairing in the same minute. The connect itself is let in. |
 | Typed codes left from one address | 10 at once, then 2 a minute | One for each pairing dialog or command. |
@@ -261,6 +261,13 @@ Rooms count these in themselves, and an address's in one more Durable Object for
 each, `AddressMeter`, asked at each connect, once in 2,048 frames and when a phone
 is added. An address pays for frames before it sends them, so a thousand sockets
 opened first and used at once get it no more than its day.
+
+The parts of a room and an address are smaller of a larger day, where the same
+person needs less of it. At a quarter and a half, as of the free plan's, two addresses would end
+a day of any size for everyone by their frames; at 7.5 and 15 in 100 it takes five. At 5 and 10
+it would take seven, but the heavy user above would be locked out. Refused requests, which only
+the zone's rule holds back, are not bounded by this.
+
 Cloudflare's rate limit binding cannot hold a limit: it counts late and in each
 location, and let 200 connects at once by. It stays as a filter on connects. No
 object limits those by the minute, and a refused connect is still a Worker request:
@@ -725,7 +732,7 @@ with `APNS_SANDBOX_KEY_ID`.
 |---|---|
 | Sends with one credential | 10 at once, then one a minute; 200 a day (UTC). One at a time until Apple has taken a notice for it, since anyone can register a device token that does not exist |
 | Sends from one address | 1,000 a day, so that no one place can use up everyone's. A send is counted before the credential's own limit is looked at for the last time, so of many made at the same moment the refused ones count too: 300 at once with one credential gave 10 notices and cost 300. |
-| Sends by everyone | 5,000 a day, a twentieth of the free plan's requests |
+| Sends by everyone | A twentieth of the day's requests (*Limits*): 5,000 of the free plan's, 25,000 of a day of 500,000 |
 | Registrations from one address | 20 at once, then one a minute; 100 a day |
 | Registrations by everyone | 2,000 a day |
 
@@ -913,7 +920,7 @@ for; what is left there goes after 90 days, or when a build that can is installe
 | The relay's operator (the official one, or a self-hoster) | See which room keys and phone relay keys connect, when, from which IP, and the size and timing of frames. Drop, delay or reorder frames, or refuse service. Admit a phone key the computer did not allow, or keep a removed phone's socket open. Replay a phone's first handshake message. On the official relay, see device tokens, which computer pushes to which phone and when, and that two notices are about one thing (`collapse`). Hold or drop a notice, or send an old one again, which puts the fixed text in its place, or send a phone one of its own: the extension then shows the fixed text, unless the relay asks iOS not to run it (no `mutable-content`), when the phone shows whatever words the relay wrote. | Read or change a session: DATA is Noise ciphertext, and a changed frame fails its AEAD check and ends the session. Pair a phone or impersonate a side: that needs a Noise private key, which never reaches it, or the invite's secret, which reaches it only sealed under the typed code, to be guessed within five minutes (*How hard a code is to guess*: 1 in 90 million with 10,000 graphics cards). Make the computer act on a replayed handshake, or on a removed phone's frames. Link a room to its Noise keys. Read a notice, write one a phone opens, or tell from `collapse` which session or task it is about. |
 | Cloudflare | What the operator can, for the official relay and for self-hosters on Cloudflare. | The same as the operator. |
 | Apple (APNs) | See that some computer pushed to a device, when, and which notices replace each other. Show the phone words of its own, as for any app. | Read a notice: it is sealed to the phone's Noise key before it leaves the computer. |
-| A stranger with many keys and addresses | Open rooms of their own and send into them up to the limits, which costs the relay's owner money on a paid plan. On Cloudflare's free plan, use up the day's allowance, after which nobody connects until 00:00 UTC (relay/README.md, "What an attacker can cost"), or from five addresses the day's pushes, and from twenty its registrations. Behind one address with others, as on a mobile network, use up what that address may register and send that day. Register device tokens that do not exist and have the relay ask Apple with them, once for each, at most 100 a day from one address and 2,000 from all, for which Apple may slow or close the relay's connection. With a room's key, which only its phones and its QR codes hold, tell from the refusals whether its computer is connected. | Enter a room that has not allowed their key, make the relay store anything for a room without a phone, or cost a phone its pairing. |
+| A stranger with many keys and addresses | Open rooms of their own and send into them up to the limits, which costs the relay's owner money on a paid plan. On Cloudflare's free plan, use up the day's allowance, after which nobody connects until 00:00 UTC (relay/README.md, "What an attacker can cost"), or from five addresses the day's pushes, and from twenty its registrations. Of a day of 500,000 requests the first takes five addresses by frames, or two that send requests all day, and the pushes 25. Behind one address with others, as on a mobile network, use up what that address may register and send that day. Register device tokens that do not exist and have the relay ask Apple with them, once for each, at most 100 a day from one address and 2,000 from all, for which Apple may slow or close the relay's connection. With a room's key, which only its phones and its QR codes hold, tell from the refusals whether its computer is connected. | Enter a room that has not allowed their key, make the relay store anything for a room without a phone, or cost a phone its pairing. |
 | A stranger who guesses typed codes | Ask the relay, up to its limits, with a chance of 1 in 9 million in a year. With some ten addresses, use up everyone's typed codes for as long as they keep at it: people then scan. | Tell a wrong code from an expired one, learn whether anyone is pairing, aim at one computer, or get a sealed invite to work on without its code. |
 | Whoever has a stolen push credential | Before its computer first uses it: own it, and make the phone show the fixed text up to its limits, until the app is next open and connected to that computer, which replaces it. | Use it once its computer has; learn from the endpoint whether it is good; write a notice the phone opens; take it back, or have the phone's other credentials. |
 | Whoever knows a phone's device token (Apple, the relay, the phone itself) | Register it under a key of their own. That ends the phone's credentials for that environment, so its computers' notices stop until the app is next open and connected, and lets them make the phone show the fixed text, up to the limits. They can do it again. | Read a notice, write one the phone opens, or keep the token once the phone has registered again. |
@@ -1120,3 +1127,5 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
   Its security review: a runner is also known by its marker, a caller that cannot be found is
   refused, a window on another machine only shows the switch, and a named relay takes the link
   from a daemon that holds it by the switch.
+- 2026-12-26: of a day larger than the free plan's a room and an address have smaller parts, and
+  everyone's notices follow the day (*Limits*, *Push*).

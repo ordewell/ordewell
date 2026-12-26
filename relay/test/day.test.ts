@@ -20,6 +20,12 @@ const clock = { mockReturnValue: (now: number) => vi.setSystemTime(now) };
 /** Sets the clock to so many milliseconds into the test's day. */
 const at = (ms: number) => void clock.mockReturnValue(midnight + ms);
 
+/** The same chances each time: what is counted by chance is then as near to what was used in every run. */
+const sameChances = () => {
+  let seed = 7;
+  vi.spyOn(Math, 'random').mockImplementation(() => (seed = (seed * 48271) % 2147483647) / 2147483647);
+};
+
 beforeEach(() => {
   midnight = (Math.floor(Date.now() / DAY) + 10 * ++days) * DAY;
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -156,10 +162,9 @@ describe('one address\'s day', () => {
     expect(await stored(from)).toEqual([]);
   });
 
-  it('is written once in 15,625 frames on average, and what is written is what was used on average', async () => {
+  it('is written once in 3,906 frames on average, and what is written is what was used on average', async () => {
     // Asked every half minute, as one person's is: Cloudflare forgets its memory each time.
-    let seed = 7;
-    vi.spyOn(Math, 'random').mockImplementation(() => (seed = (seed * 48271) % 2147483647) / 2147483647);
+    sameChances();
     const from = freshAddress();
     let writes = 0;
     let before = 0;
@@ -171,11 +176,11 @@ describe('one address\'s day', () => {
       if (used !== before) writes += 1;
       before = used;
     }
-    // 819,200 frames: 52 writes on average.
-    expect(writes).toBeGreaterThan(35);
-    expect(writes).toBeLessThan(70);
-    expect(before).toBeGreaterThan(819_200 * 0.7);
-    expect(before).toBeLessThan(819_200 * 1.3);
+    // 819,200 frames: 210 writes on average.
+    expect(writes).toBeGreaterThan(175);
+    expect(writes).toBeLessThan(245);
+    expect(before).toBeGreaterThan(819_200 * 0.85);
+    expect(before).toBeLessThan(819_200 * 1.15);
   });
 });
 
@@ -299,7 +304,7 @@ describe('the relay\'s day', () => {
 
   it('is not used up by connects that send little, but by the requests they are', async () => {
     // At this chance a lot is told of for 100 frames or more, and for the 60 a connect is billed as not.
-    vi.spyOn(Math, 'random').mockReturnValue(1 - 100 / 15_625);
+    vi.spyOn(Math, 'random').mockReturnValue(1 - 100 / 3906.25);
     const told = () => runInDurableObject(meterOf('everyone'), (_: AddressMeter, state) => state.storage.kv.get('frames'));
     const before = await told();
     for (let i = 0; i < 10; i++) expect(await stranger()).toBe('let in');
@@ -334,7 +339,7 @@ describe('the relay\'s day', () => {
     const room = await computer();
     await speak(room, 'daemon', 100);
     // At this chance a lot is told of for 100 frames or more.
-    vi.spyOn(Math, 'random').mockReturnValue(1 - 99.5 / 15_625);
+    vi.spyOn(Math, 'random').mockReturnValue(1 - 99.5 / 3906.25);
     const told = () => runInDurableObject(meterOf('everyone'), (_: AddressMeter, state) => state.storage.kv.get<{ day: number; used: number }>('frames'));
     const before = usedToday(await told(), Date.now()).used;
     await runInDurableObject(room.stub, async (instance: RelayRoom, state) => {
@@ -344,7 +349,7 @@ describe('the relay\'s day', () => {
       await instance.webSocketError(ws);
     });
     await new Promise((resume) => setTimeout(resume, 50));
-    expect(usedToday(await told(), Date.now()).used).toBe(before + 15_625);
+    expect(usedToday(await told(), Date.now()).used).toBe(before + 3906.25);
   });
 
   it('ends at 60,000 requests, refused ones too, long before the website would have none', async () => {
@@ -392,7 +397,127 @@ describe('the relay\'s day', () => {
   });
 
   it('may be set as a number, as wrangler.jsonc can', () => {
-    expect(budgets({ ...env, RELAY_DAY_REQUESTS: 5_000_000 as unknown as string }).room).toBe(25_000_000);
+    expect(budgets({ ...env, RELAY_DAY_REQUESTS: 5_000_000 as unknown as string }).room).toBe(7_500_000);
+  });
+
+  it.each([
+    // Day, a room's frames, an address's, and how many a stored count of it goes up by: a 256th. Then everyone's frames, requests and notices.
+    ['10000', 50_000, 100_000, 390.625, 140_000, 6000, 500, 5],
+    ['100000', 500_000, 1_000_000, 3906.25, 1_400_000, 60_000, 5000, 50],
+    ['200000', 500_000, 1_000_000, 3906.25, 2_800_000, 120_000, 10_000, 100],
+    ['300000', 500_000, 1_000_000, 3906.25, 4_200_000, 180_000, 15_000, 150],
+    ['500000', 750_000, 1_500_000, 5859.375, 7_000_000, 300_000, 25_000, 250],
+    ['1000000', 1_500_000, 3_000_000, 11_718.75, 14_000_000, 600_000, 50_000, 500],
+  ])('of %s requests gives a room %i frames and an address %i: a smaller part of a larger day, and never less than of the free plan\'s', (RELAY_DAY_REQUESTS, room, address, lot, frames, requests, notices, requestLot) => {
+    expect(budgets({ ...env, RELAY_DAY_REQUESTS })).toEqual({ room, address, lot, everyone: { frames, requests, notices }, requestLot });
+  });
+
+  it('of 500,000 requests is counted in lots of its own, by an address and by a socket that leaves, and what is left goes to who used less than a room may', async () => {
+    const larger = (instance: AddressMeter | RelayRoom) => {
+      const held = instance as unknown as { env: Env };
+      held.env = { ...held.env, RELAY_DAY_REQUESTS: '500000' };
+    };
+    const [heavy, light] = [freshAddress(), freshAddress()];
+    const room = await computer();
+    for (const name of ['everyone', heavy, light]) await runInDurableObject(meterOf(name), larger);
+    await runInDurableObject(room.stub, larger);
+    const told = () => runInDurableObject(meterOf('everyone'), (_: AddressMeter, state) => usedToday(state.storage.kv.get<{ day: number; used: number }>('frames'), Date.now()).used);
+    // At this chance whatever is used stands for one lot.
+    const chance = vi.spyOn(Math, 'random').mockReturnValue(0.9999);
+    await meterOf(light).takeFrames(2048);
+    expect(await stored(light)).toMatchObject([['today', { used: 5859.375 }]]);
+    await vi.waitFor(async () => expect(await told()).toBe(5859.375));
+    await speak(room, 'daemon', 100);
+    await runInDurableObject(room.stub, async (instance: RelayRoom, state) => {
+      const [ws] = state.getWebSockets('daemon');
+      ws.close(1000);
+      await instance.webSocketClose(ws, 1000, '');
+    });
+    await vi.waitFor(async () => expect(await told()).toBe(2 * 5859.375));
+    chance.mockRestore();
+
+    at(13 * HOUR);
+    expect(await spend(heavy, 760_000)).toBe(true);
+    expect(await spend(light, 600_000)).toBe(true);
+    await meterOf('everyone').spent('frames', 7_000_000);
+    await spend(heavy, 50_000);
+    await spend(light, 50_000);
+    await new Promise((resume) => setTimeout(resume, 50));
+    expect(await spend(heavy, 2048)).toBe(false);
+    expect(await spend(light, 2048)).toBe(true);
+  });
+
+  it('of 500,000 requests is not over for others though four addresses let their counts sleep to get more', async () => {
+    sameChances();
+    const larger = { RELAY_DAY_REQUESTS: '500000' };
+    const held = (instance: AddressMeter) => {
+      const meter = instance as unknown as { env: Env; today: unknown };
+      meter.env = { ...meter.env, ...larger };
+      return meter;
+    };
+    await runInDurableObject(meterOf('everyone'), held);
+    for (let i = 0; i < 4; i++) {
+      const from = freshAddress();
+      at(HOUR);
+      await runInDurableObject(meterOf(from), async (instance: AddressMeter, state) => {
+        const meter = held(instance);
+        for (let more = true; more;) {
+          // What a sleep leaves: the stored count alone. A real one for each lot would take minutes.
+          meter.today = state.storage.kv.get('today');
+          more = instance.enter(2048);
+        }
+      });
+    }
+    await new Promise((resume) => setTimeout(resume, 50));
+    at(13 * HOUR);
+    expect(await stranger(undefined, larger)).toBe('let in');
+  });
+
+  it('of 500,000 requests is enough for one person with a tablet all day and two phones beside it, and for others behind the address', async () => {
+    sameChances();
+    const larger = { RELAY_DAY_REQUESTS: '500000' };
+    const from = freshAddress();
+    const room = await computer(from);
+    await withPhone(room, from);
+    // 8, 2 and 1 hours of four streaming tasks, 1,017 frames a minute each, and 200 connects: 60 of the room's frames and 188 of the address's.
+    await runInDurableObject(room.stub, (instance: RelayRoom) => {
+      const held = instance as unknown as { env: Env; today: { used: number } };
+      held.env = { ...held.env, ...larger };
+      held.today.used += 683_220;
+    });
+    await runInDurableObject(meterOf(from), (instance: AddressMeter) => {
+      const held = instance as unknown as { env: Env };
+      held.env = { ...held.env, ...larger };
+    });
+    at(HOUR);
+    expect(await spend(from, 708_820)).toBe(true);
+    expect(await speak(room, 'daemon', 1000)).toBe(1000);
+    expect(await stranger(from, larger)).toBe('let in');
+    // Ten more hours of a phone, of whoever else is there.
+    expect(await spend(from, 610_200)).toBe(true);
+  });
+
+  it('of 500,000 requests is not over for others when four addresses have used up theirs, but when a fifth has', async () => {
+    sameChances();
+    const larger = { RELAY_DAY_REQUESTS: '500000' };
+    const meter = (name: string) => runInDurableObject(meterOf(name), (instance: AddressMeter) => {
+      const held = instance as unknown as { env: Env };
+      held.env = { ...held.env, ...larger };
+    });
+    await meter('everyone');
+    const usesUpItsDay = async () => {
+      const from = freshAddress();
+      await meter(from);
+      at(HOUR);
+      const most = await spend(from, 1_450_000);
+      return most && !(await spend(from, 50_001));
+    };
+    for (let i = 0; i < 4; i++) expect(await usesUpItsDay()).toBe(true);
+    at(13 * HOUR);
+    expect(await stranger(undefined, larger)).toBe('let in');
+    await usesUpItsDay();
+    at(14 * HOUR);
+    expect(await stranger(undefined, larger)).toEqual([429, 'day-full', '3600']);
   });
 
   it('is as long as the owner says', async () => {
