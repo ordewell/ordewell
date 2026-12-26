@@ -392,8 +392,8 @@ export class PlanChangeCheck {
 /**
  * The most tasks a child plan holds that are not finished yet, subtasks
  * included: a bound on a runaway plan, not a setting (ADR-0055 D19). A runner
- * that reports no tokens is charged none, so the budget never stops its
- * subplanner from piling tasks up. High enough that real work never meets it.
+ * that reports no tokens is charged an estimate, which sees only what it
+ * shows, so the budget may be late to stop its subplanner. High enough that real work never meets it.
  */
 const MAX_UNFINISHED_CHILD_TASKS = 500;
 

@@ -210,7 +210,7 @@ export function Welcome({ status }: { status: DaemonStatus | undefined }): JSX.E
             ) : entries && entries.length === 0 ? (
               <div className="welcome-card welcome-empty">
                 <LogoMark size={40} />
-                <p>Open a folder to start. A workspace is a folder, usually a git repository or a folder of them.</p>
+                <p>Open any folder, usually a git repository or a folder of them.</p>
               </div>
             ) : (
               <>
@@ -244,7 +244,6 @@ export function Welcome({ status }: { status: DaemonStatus | undefined }): JSX.E
 
           {info && (
             <p className="welcome-hints">
-              <span><Kbd>{mod}O</Kbd> Open folder</span>
               <span><Kbd>Enter</Kbd> Open project</span>
               {quit && <span><Kbd>{quit}</Kbd> Quit</span>}
             </p>

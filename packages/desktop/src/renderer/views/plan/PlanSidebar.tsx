@@ -136,7 +136,7 @@ export function Sessions({ host, remote = false, pins: pinsKey = host.workspace 
   if (!connected && !Array.isArray(sessions)) return <p className="frame-empty">{awayWords(daemon)}</p>;
   if (sessions === undefined) return <LoadingState label="Loading sessions…" />;
   if (typeof sessions === 'string') return <p className="frame-empty error">{sessions}</p>;
-  if (sessions.length === 0) return <p className="frame-empty">No sessions yet. Describe a goal to the planner.</p>;
+  if (sessions.length === 0) return <p className="frame-empty">No sessions yet.</p>;
   const pinnedIds = new Set(pins);
   const openRow = (id: string): void => {
     void host.open(id);

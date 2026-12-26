@@ -30,7 +30,7 @@ export interface DelegatedRow {
   /** The child's tasks by where they stand; absent with no child session open. */
   tasks?: ChildTaskCounts;
   /** The task's token budget, and what the tree has not yet spent of it, across every child it has had (ADR-0056 M10). */
-  tokens?: { budget: number; left: number };
+  tokens?: { budget: number; left: number; estimated?: true };
   /** A Stop is still winding the subtree down, though the task already reads as not started (D16). */
   stopping?: true;
 }

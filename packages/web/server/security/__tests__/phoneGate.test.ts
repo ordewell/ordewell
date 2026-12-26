@@ -39,7 +39,7 @@ const follow = (workspace: string) => decidePhoneSocket('/ws/session/s1', [works
  * folder the route works in, and that its place in this list says so.
  */
 const PHONE_ROUTES = {
-  'no-folder': ['server.info', 'workspaces.list', 'workspaces.projects'],
+  'no-folder': ['server.info', 'workspaces.list', 'workspaces.projects', 'phones.push', 'phones.setPush', 'phones.dropPush'],
   'in-project': [
     'workspaces.isolationPreview', 'workspaces.leftovers', 'workspaces.leftoverMerge', 'workspaces.leftoverDiscard', 'workspaces.leftoverRemove',
     'sessions.list', 'sessions.pins', 'sessions.migratePins', 'sessions.pin', 'sessions.unpin', 'sessions.open', 'sessions.get', 'sessions.load', 'sessions.close',

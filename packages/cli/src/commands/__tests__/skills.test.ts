@@ -5,7 +5,7 @@ import { createHash } from 'crypto';
 import { join, sep } from 'path';
 import { handleSkills } from '../skills';
 import { COMMANDS } from '../registry';
-import { printHelp } from '../../help';
+import { printCommandHelp, printHelp } from '../../help';
 
 /** A path as the listing shows it, which is with `/` on Windows too (`abbreviateHome`). */
 const shown = (file: string) => file.split(sep).join('/');
@@ -191,6 +191,7 @@ describe('ordewell skills', () => {
     expect(COMMANDS.skills).toBe(handleSkills);
     printHelp();
     expect(logs[0]).toContain('ordewell skills');
-    expect(logs[0]).toContain('Skills options:');
+    printCommandHelp('skills');
+    expect(logs[1]).toMatch(/^Usage: ordewell skills[^]*\nOptions:\n {2}--json /);
   });
 });

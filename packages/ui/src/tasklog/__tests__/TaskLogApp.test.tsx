@@ -219,7 +219,7 @@ describe('the task log tab (ADR-0018, V1)', () => {
     init({ planStatus: 'awaiting_user', awaitingReason: 'checkpoint', working: true });
 
     expect(document.querySelector('.task-log-state')?.textContent).toBe('Checkpoint');
-    expect(screen.getByRole('note').textContent).toMatch(/waiting at a checkpoint/i);
+    expect(screen.getByRole('note').textContent).toMatch(/This task waits until you approve or reject it/);
     const action = screen.getByRole('button', { name: 'Approve or reject…' });
     // The banner's own button, not the header's muted detail style it once borrowed.
     expect(action.className).toBe('task-log-checkpoint-action');
@@ -231,7 +231,7 @@ describe('the task log tab (ADR-0018, V1)', () => {
     render(<TaskLogApp />);
     init({ planStatus: 'awaiting_user', awaitingReason: 'checkpoint' });
 
-    expect(screen.getByRole('note').textContent).toMatch(/approve or reject it in the plan\. The plan asks one checkpoint at a time, so another task's may come first\./);
+    expect(screen.getByRole('note').textContent).toMatch(/This task waits until you approve or reject it in the plan\. Another task's checkpoint may come first\./);
     expect(screen.queryByRole('button', { name: 'Approve or reject…' })).toBeNull();
   });
 

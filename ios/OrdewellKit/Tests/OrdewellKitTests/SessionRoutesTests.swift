@@ -17,7 +17,7 @@ struct SessionRoutesTests {
         #expect(try path("sessions.load", ["id": "s 1", "workspace": "/etc"]) == "/api/sessions/s%201/load?workspace=%2FUsers%2Fa%20b%2Frepo")
     }
 
-    @Test(arguments: ["sessions.list", "sessions.remove", "settings.write", "phones.pair", "accounts.list", "settings.updateContainers", "workspaces.projects", "", "../sessions.load"])
+    @Test(arguments: ["sessions.list", "sessions.remove", "settings.write", "phones.pair", "phones.setPush", "phones.dropPush", "accounts.list", "settings.updateContainers", "workspaces.projects", "", "../sessions.load"])
     func aRouteThatIsNotTheScreensIsRefused(id: String) {
         #expect(throws: SessionRoutes.Refusal.unknownRoute) { try path(id, ["id": "s 1"]) }
     }

@@ -417,7 +417,7 @@ export async function settleTurn(turn: TurnLatch, how: TurnSettlement, onEvent: 
   }
   if (signal?.aborted) return false;
   if (!turn.done) {
-    onEvent({ type: 'error', message: how.exitMessage() });
+    onEvent({ type: 'error', message: how.exitMessage(), died: true });
     return true;
   }
   await how.drain?.();

@@ -85,6 +85,7 @@ import { TaskLogRecorder } from './TaskLogRecorder';
 import { ScriptRunner, type ScriptRunnerDeps } from './ScriptRunner';
 import { rewrittenScripts } from '../models/ScriptTask';
 import { taskRefOf } from './TaskRefs';
+import type { SpendReading } from './SpendNews';
 import { heldBehindRefusal } from './modeRefusal';
 import { standingBlock, standingWords } from './runHolds';
 import { SessionWindows, withContextWindows } from './ContextWindowFill';
@@ -1261,6 +1262,7 @@ export class Session {
       tasks: () => this.store.planTasks,
       startWaits: () => this.orchestrator.planStartWaits(),
       workStopped: () => this.funds.workStoppedFor() !== null,
+      spending: () => this.spending(),
       plannerCache: () => ({ ttlMs: this.backend.current().promptCacheTtlMs?.(), requestAt: this.conversation.lastRequestAt }),
       checkpointQuestion: (taskId) => this.orchestrator.attemptReads.liveAttempt(taskId)?.facts.checkpoint,
       waitAsked: (taskId) => this.waitAsked(taskId)?.asked,
@@ -2231,6 +2233,16 @@ export class Session {
   private liveBelow(taskId: string): string {
     const live = this.childPlans.liveIn(taskId);
     return live === undefined ? '' : live.length > 0 ? `; still running below it: ${live.slice(0, 3).join(', ')}${live.length > 3 ? ` and ${live.length - 3} more` : ''}` : '; nothing is running below it';
+  }
+
+  /** This plan's own budget, where a plan above gave it one, and each delegated task's (ADR-0056 M5). */
+  private spending(): SpendReading[] {
+    const own = this.position.answersToParent ? this.funds.ownSpend() : undefined;
+    const children = this.store.allTasks.flatMap((task): SpendReading[] => {
+      const spend = task.type === 'delegated' ? this.funds.childSpend(task) : undefined;
+      return spend ? [{ id: task.id, name: taskRefOf(this.store.planTasks, task.id) ?? task.id, ...spend }] : [];
+    });
+    return [...(own ? [{ id: '', name: 'yours', ...own }] : []), ...children];
   }
 
   /** A delegated task's row (ADR-0055 D20), read afresh each time a status goes out: nothing of it is kept. */

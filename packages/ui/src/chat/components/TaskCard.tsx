@@ -228,10 +228,10 @@ export function TaskMarkControl({ taskId, row, runActive, hint, onMarkComplete, 
   if (!handler || row.status === 'running' || row.status === 'quiet') return null;
   const stopFirst = runActive && row.kind !== 'user';
   const label = row.mark === 'uncomplete' ? 'Mark not done' : 'Mark complete';
-  const why = stopFirst ? 'Stop the run first: the run could still move this task on' : hint;
+  const why = stopFirst ? 'Stop the run first: it could still move this task on' : hint;
   return (
     <div className="task-mark-control">
-      <button type="button" className="task-mark-btn" disabled={!!why} title={why ?? label}
+      <button type="button" className="task-mark-btn" disabled={!!why} title={why}
         onClick={(e) => { e.stopPropagation(); handler(taskId); }}>
         {label}
       </button>
@@ -718,7 +718,7 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
             )}
 
             {row.opsChangedFiles && (
-              <div className="task-ops-note warn">This ops task changed tracked files in your checkout, and nothing was committed. Check the changes, then mark it complete or retry it.</div>
+              <div className="task-ops-note warn">This task changed tracked files in your checkout; nothing was committed. Check them, then mark it complete or retry it.</div>
             )}
             {row.forcedPastGate && (
               <div className="task-ops-note">Force-started before the work of {row.forcedPastGate.join(', ')} was merged into your branch.</div>
@@ -870,9 +870,9 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
             )}
 
             {canEdit && onOpsChange && row.opsEditable && (
-              <label className="task-ops-toggle" title="An ops task changes no repository files: it acts on outside systems or on your branch's refs, from your checkout, once the work it depends on is merged.">
+              <label className="task-ops-toggle" title="Changes no repository files, only outside systems or your branch's refs. Starts once its dependencies are merged.">
                 <input type="checkbox" checked={!!task.ops} onChange={(e) => onOpsChange(task.id, e.target.checked)} />
-                Ops task: runs in your checkout, not a worktree
+                Ops task: runs in your checkout
               </label>
             )}
 

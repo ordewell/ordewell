@@ -250,8 +250,8 @@ hash -r
 
 ## Merge all refused: not on the base branch
 
-Ordewell shows **Merged nothing, so every tree is as it was: … is on `<branch>`;
-this run started on `<base>`**, and the handoff stays.
+Ordewell shows **Merged nothing: … is on `<branch>`; this run started on
+`<base>`**, and the handoff stays.
 
 ### Cause
 

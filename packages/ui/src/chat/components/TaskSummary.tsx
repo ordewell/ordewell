@@ -196,7 +196,7 @@ function KindBadges({ task, row, ai = true }: { task: Task; row: Pick<TaskRowVie
         <span className="task-type-badge research" title="A research task: read-only, it lands nothing. Its report comes back to the planner and wakes it when the task ends.">Research</span>
       )}
       {row.kind === 'ops' && (
-        <span className="task-type-badge ops" title="An ops task: it changes no repository files and runs in your checkout, once the work it depends on is merged">Ops</span>
+        <span className="task-type-badge ops" title="Changes no repository files. Runs in your checkout once its dependencies are merged.">Ops</span>
       )}
     </>
   );

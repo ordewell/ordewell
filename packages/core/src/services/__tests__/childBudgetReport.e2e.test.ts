@@ -77,6 +77,64 @@ describe('a child whose task spends everything', () => {
   });
 });
 
+/** A runner whose sessions work in steps and never say what they used, as Cline and Cursor do. */
+function silentRunner(steps: number) {
+  const stopped: string[] = [];
+  const sessions = new Map<string, FakeRunnerSession>();
+  const runner: IRunner = {
+    spawn: vi.fn(async (opts) => {
+      const session = new FakeRunnerSession(`s-${opts.taskId}`, opts.taskId);
+      sessions.set(session.id, session);
+      setTimeout(() => void (async () => {
+        session.emitEvent({ type: 'turn_start', text: opts.prompt });
+        for (let step = 0; step < steps && !stopped.includes(session.id); step += 1) {
+          session.emitEvent({ type: 'tool_call', id: `c${step}`, name: 'read', args: { path: 'a' } });
+          // 30k bytes: about 10k tokens more in every later call.
+          session.emitEvent({ type: 'tool_result', id: `c${step}`, name: 'read', output: 'abc'.repeat(10_000), success: true });
+          await new Promise(setImmediate);
+        }
+        if (steps < 10) session.reportComplete({ status: 'done', summary: 'Done.' });
+      })(), 5);
+      return session;
+    }),
+    stop: vi.fn(async (id: string) => { stopped.push(id); sessions.get(id)?.emitExit(0); }),
+    stopAll: vi.fn(),
+    activeCount: 0,
+  };
+  return { runner, stopped };
+}
+
+describe('a child whose task reports no tokens', () => {
+  const byCline = (id: string, order: number) => ({ ...reading(id, order), assignedRunner: 'cline' });
+  const withCline = { tasks: readOnlyTree(), runners: ['claude-code', 'cline'], config: { enabledRunners: ['claude-code', 'cline'] } };
+
+  it('is stopped at its budget all the same, within one endless turn, and the spend is called an estimate', async () => {
+    const { runner, stopped } = silentRunner(100);
+    const { parent } = tree([SUBMIT([byCline('a', 1)]), REPORT], { runner, ...withCline });
+    await parent.execute({ command: 'run_plan' }, { kind: 'user' });
+    await vi.waitFor(() => expect(statusOf(parent, 'd')).toBe('failed'), soon);
+    expect(stopped).toContain('s-a');
+    const { subtree } = parent.planTasks.find((t) => t.id === 'd')!.handoff!;
+    expect(subtree!.counts.tokens).toBe(subtree!.counts.estimatedTokens);
+    // Its budget is 2M, and one call more is on its way as it stops.
+    expect(subtree!.counts.tokens).toBeLessThan(2_300_000);
+    expect(parent.delegatedRow('d')?.tokens).toMatchObject({ estimated: true });
+    parent.destroy();
+  });
+
+  it('is charged for what it did when it passes', async () => {
+    const { runner } = silentRunner(3);
+    const { parent } = tree([SUBMIT([byCline('a', 1)]), REPORT], { runner, ...withCline });
+    await parent.execute({ command: 'run_plan' }, { kind: 'user' });
+    await vi.waitFor(() => expect(statusOf(parent, 'd')).toBe('failed'), soon);
+    // Four calls, of 20k, 30k, 40k and 50k tokens, and the prompt in each.
+    const { tokens } = parent.planTasks.find((t) => t.id === 'd')!.handoff!.subtree!.counts;
+    expect(tokens).toBeGreaterThan(140_000);
+    expect(tokens).toBeLessThan(155_000);
+    parent.destroy();
+  });
+});
+
 describe('a child whose last turn says nothing', () => {
   it('ends blocked, and the plan above is told how to raise it and keep its work', async () => {
     const { runner } = spendingRunner({ b: [{ record: { inputTokens: 1_900_000 } }] });
@@ -106,6 +164,19 @@ describe('a child whose last turn says nothing', () => {
     await vi.waitFor(() => expect(statusOf(parent, 'd')).toBe('completed'), soon);
     expect(spawned.filter((id) => id === 'a')).toHaveLength(1);
     expect(spawned.filter((id) => id === 'b')).toHaveLength(2);
+    parent.destroy();
+  });
+});
+
+describe('what a plan is told of its spending', () => {
+  it('tells a subplanner what its plan has spent and has left once, as it hears of its tasks', async () => {
+    const { runner } = spendingRunner({ a: [{ record: { inputTokens: 600_000, aggregate: true }, passes: true }] });
+    const { parent, planner } = tree([SUBMIT([reading('a', 1)]), DONE], { runner, tasks: readOnlyTree() });
+    await parent.execute({ command: 'run_plan' }, { kind: 'user' });
+    await vi.waitFor(() => expect(statusOf(parent, 'd')).toBe('completed'), soon);
+    const told = planner.asked.filter((text) => text.includes('Tokens spent:'));
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain('Tokens spent: yours 600k of 2M, 1.4M left');
     parent.destroy();
   });
 });
