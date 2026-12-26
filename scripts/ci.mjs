@@ -146,8 +146,11 @@ export const requiredTools = (step) => String(step.env?.ORDEWELL_REQUIRE_TOOLS ?
 const pinsShellcheck = platformKey() !== undefined;
 // A sealed run reads /bin and /usr, not the user's PATH, so sealedRuns.e2e.test.ts starts a shell only from where it looks.
 const SEALED_SHELLS = { zsh: ['/bin/zsh', '/usr/bin/zsh'], fish: ['/usr/bin/fish'] };
-export const toolOnHost = ({ exists = existsSync, path = onPath } = {}) => (tool) => {
+// pytest is a module of the Python the bench test runs, with or without a command on PATH.
+const hasPytest = () => spawnSync(process.env.ORDEWELL_PYTEST_PYTHON ?? 'python3', ['-c', 'import pytest'], { stdio: 'ignore' }).status === 0;
+export const toolOnHost = ({ exists = existsSync, path = onPath, pytest = hasPytest } = {}) => (tool) => {
   if (tool === 'shellcheck') return pinsShellcheck || resolveShellcheck() !== undefined;
+  if (tool === 'pytest') return pytest();
   return tool in SEALED_SHELLS ? SEALED_SHELLS[tool].some(exists) : path(tool);
 };
 export const hostHasTool = toolOnHost();
@@ -245,6 +248,7 @@ export const STEPS = {
   'Bench harness tests (offline, against the built core)': benchStep,
   'Build (ui, vscode, cli, web & desktop)': () => npm('run', 'build', '-w', 'packages/ui', '-w', 'packages/vscode', '-w', 'packages/cli', '-w', 'packages/web', '-w', 'packages/desktop', '--if-present'),
   'Noise vectors under Electron': () => sh('node', ['scripts/noise-vectors.mjs', '--electron']),
+  'Desktop terminal tests — real zsh': (step) => runNpm(['run', 'test:shells', '-w', 'packages/desktop'], toolsEnv(step)),
   'VS Code integration test (synthetic runner — no API key)': integrationTest,
   'Desktop app — offline e2e (mock planner, fake runner)': () => withDisplay('the desktop e2e', ['run', 'test:desktop-e2e']),
   // ci.yml splits the tour into legs by TOUR_LEG; with none set, this one walk shoots every leg's share.
@@ -274,7 +278,7 @@ const CI_ONLY = {
   'Test OrdewellKit on a simulator': 'needs macOS with Xcode: `swift test` in ios/OrdewellKit (ios/README.md)',
   'Build the app for the simulator': 'needs macOS with Xcode: ios/README.md',
   'Install dependencies': 'the first step checks node_modules against the lockfile: run `npm ci` yourself when it does not match',
-  'Install bubblewrap, zsh and ripgrep if the image lacks them': 'the sandbox step installs them itself where sudo does not prompt',
+  'Install bubblewrap, zsh, ripgrep and pytest if the image lacks them': 'the sandbox step installs the first three itself where sudo does not prompt; pytest is named as unverified where it is missing',
   'Install dependencies and build every package': 'the first job’s two build steps build the same packages',
   'Build the Windows suite dependencies': 'the first job’s builds already supply core, ui, cli and web; Windows tests remain unsharded here',
   'Build the Windows harness dependencies': 'the first job’s builds already supply core, ui and the VS Code extension bundle',
