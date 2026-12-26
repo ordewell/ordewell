@@ -4,6 +4,7 @@ import { FakeWorktreeIsolation, flushMicrotasks } from '../../testing';
 import { createTask, type LegacyPlanState, type Task } from '../../models/Task';
 import { startAttemptUsage } from '../../models/Usage';
 import type { IRunner } from '../../interfaces/IRunner';
+import type { StructuredEvent } from '../../interfaces/IRunner';
 import type { SessionMessage } from '../SessionMessage';
 import { EMPTY_RUN, reduceRun } from '../runView';
 import { openTaskLog } from '../../utils/taskLogStore';
@@ -78,6 +79,24 @@ describe('what a waiting runner asks', () => {
     said('Which port?');
     await waits(env);
     expect(env.session.escalations()[0].question).toEqual({ ask: 'Which port?' });
+  });
+
+  it('is asked once though a reminder had it asked again, holds no split key, and is over once the person spoke inside a turn', async () => {
+    const env = setup(undefined, openTaskLog);
+    env.load([task('t1', 1)]);
+    await env.start();
+    const log = (...events: StructuredEvent[]) => { for (const event of events) env.latest('t1').emitEvent(event); };
+    const says = (text: string): StructuredEvent => ({ type: 'assistant_text', runId: 'r', text });
+    const end: StructuredEvent = { type: 'turn_end', reason: 'completed' };
+    const key = `sk-ant-api03-${'A1b2C3d4E5'.repeat(9)}`;
+    const asks = `May I use ${key.slice(0, 60)}\u200b${key.slice(60)}?`;
+    log(says(asks), end, { type: 'turn_start', text: 'Call task_complete.', from: 'ordewell' }, says(asks), end);
+    env.latest('t1').waitForInput();
+    await waits(env);
+    expect(env.session.escalations()[0].question?.ask).toMatch(/^May I use \[REDACTED api key: 103 chars\]\?$/);
+
+    log({ type: 'turn_start', text: 'Call task_complete.', from: 'ordewell' }, { type: 'message_delivered', messageId: 'm1', text: 'Yes.' }, says('May I drop the table?'), end);
+    expect(env.session.escalations()[0].question).toEqual({ ask: 'May I drop the table?' });
   });
 });
 

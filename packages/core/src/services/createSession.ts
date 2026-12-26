@@ -129,6 +129,7 @@ import { PlanEditError } from './PlanEditError';
 import type { RunnerRegistry } from '../plugins/RunnerRegistry';
 import { ExecutionCommands, mergeStopped, type CommandOutcome, type ExecutionCommand, type ExecutionHost } from './ExecutionCommands';
 import { escalations, type Escalation } from './escalations';
+import { questionOf, type EscalationQuestion } from './escalationQuestion';
 import { EscalationNotifier, runNotifyCommand, type NotifyRun } from './escalationNotifier';
 import type { TaskRevertPreview } from './taskRevert';
 import { REPORT_TAIL_LINES, reportEnded } from './taskReport';
@@ -1377,7 +1378,7 @@ export class Session {
       plannerAnswers: (taskId) => answers.running && answers.level === 'act' && this.questionWithPlanner(taskId),
       withPlanner: (taskId) => this.supervisorActs && this.turns.wokenFor(taskId) && !this.supervision.gathered(taskId),
       turnFailure: (taskId) => this.orchestrator.attemptReads.liveAttempt(taskId)?.turnFailure,
-      lastMessage: (taskId) => this.lastMessageNow(taskId),
+      question: (taskId) => this.questionNow(taskId),
       waitsForApproval: (taskId) => this.record.waitsForApproval(taskId),
       startQueued: (taskId) => this.orchestrator.startQueuedFor(taskId),
       resolvable: (taskId) => this.orchestrator.canResolveConflict(taskId),
@@ -1623,29 +1624,40 @@ export class Session {
    * reminder is not always asked again after it.
    */
   private lastMessage(taskId: string, attempt: number): string | undefined {
-    let endings: string[] = [''];
-    for (const event of this.taskLog(taskId, attempt)) {
-      if (event.type === 'turn_start') endings = event.from ? [...endings, ''] : [''];
-      else if (event.type === 'text') endings[endings.length - 1] = event.text.trim();
-    }
-    const said = endings.filter(Boolean).join('\n\n');
+    const said = this.endings(taskId, attempt).join('\n\n');
     return said ? redactAgentText(said) : undefined;
   }
 
-  private readonly lastMessages = new Map<string, { at: string; said: string | undefined }>();
+  /** The endings {@link lastMessage} joins, as they were written. */
+  private endings(taskId: string, attempt: number): string[] {
+    let endings: string[] = [''];
+    for (const event of this.taskLog(taskId, attempt)) {
+      if (event.type === 'turn_start') endings = event.from ? [...endings, ''] : [''];
+      // Spoken to inside a turn, it has its answer: what it asked before is over.
+      else if (event.type === 'message_delivered' && event.from !== 'ordewell') endings = [''];
+      else if (event.type === 'text') endings[endings.length - 1] = event.text.trim();
+    }
+    return endings.filter(Boolean);
+  }
 
-  /** {@link lastMessage} of the task's latest attempt, its log read again only once it grew: the list that asks is derived on every status update. */
-  private lastMessageNow(taskId: string): string | undefined {
+  private readonly questions = new Map<string, { at: string; question: EscalationQuestion | undefined }>();
+
+  /**
+   * What the task's latest attempt asks in what it said last. Its log is read
+   * again only once it grew: the list that asks is derived on every status update.
+   */
+  private questionNow(taskId: string): EscalationQuestion | undefined {
     const task = this.store.get(taskId);
     if (!task) return undefined;
     const attempt = this.orchestrator.attemptReads.latestAttempt(task);
     const location = this.taskLogLocation;
     const at = `${location.sessionId}:${attempt}:${taskLogSize(location, taskId, attempt)}`;
-    const held = this.lastMessages.get(taskId);
-    if (held?.at === at) return held.said;
-    const said = this.lastMessage(taskId, attempt);
-    this.lastMessages.set(taskId, { at, said });
-    return said;
+    const held = this.questions.get(taskId);
+    if (held?.at === at) return held.question;
+    // As it was written, not redacted yet: `questionOf` cleans it first. One asked again after a reminder is asked once.
+    const question = questionOf([...new Set(this.endings(taskId, attempt))].join('\n\n'));
+    this.questions.set(taskId, { at, question });
+    return question;
   }
 
   /** The change task an ops task's put-back change moves into, as the user's own add; see {@link opsChangeTask}. */

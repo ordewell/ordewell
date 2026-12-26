@@ -21,7 +21,7 @@ import { hiddenTargets } from './Replaces';
 import { snapshotWrittenWords, undeclaredWritesWords } from './plannerModes';
 import { checkpointCommand } from './checkpointAnswer';
 import { escalationGuide, type EscalationGuide, type StartHeld } from './escalationGuide';
-import { firstStepOf, questionOf, type EscalationQuestion } from './escalationQuestion';
+import { firstStepOf, type EscalationQuestion } from './escalationQuestion';
 import { textHead } from '../utils/textCut';
 
 /**
@@ -213,8 +213,8 @@ export interface EscalationInput {
   withPlanner?: (taskId: string) => boolean;
   /** Why the task's live attempt's last turn failed, in its runner's words: what a wait for input follows from (ADR-0018 E1). */
   turnFailure: (taskId: string) => string | undefined;
-  /** What the task's live attempt said last, whole: what a wait for input asks. */
-  lastMessage?: (taskId: string) => string | undefined;
+  /** What the task's live attempt asks in what it said last: see `questionOf`. */
+  question?: (taskId: string) => EscalationQuestion | undefined;
   /** Added since the user approved the plan, and left for them (ADR-0035). */
   waitsForApproval: (taskId: string) => boolean;
   /** Queued to start with no scheduler, once what holds it clears. */
@@ -437,7 +437,7 @@ const TURN_FAILURE_CLIP = 300;
 /** A failed turn is what its wait is about, not what its runner said before it. */
 function inputWords(taskId: string, input: EscalationInput): Pick<Wait, 'reason' | 'question'> {
   const failure = input.turnFailure(taskId);
-  return { reason: inputReason(failure), ...(failure?.trim() ? {} : asking(questionOf(input.lastMessage?.(taskId)))) };
+  return { reason: inputReason(failure), ...(failure?.trim() ? {} : asking(input.question?.(taskId))) };
 }
 
 const asking = (question: EscalationQuestion | undefined): Pick<Wait, 'question'> => (question ? { question } : {});

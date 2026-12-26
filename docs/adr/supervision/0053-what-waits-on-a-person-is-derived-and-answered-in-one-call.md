@@ -133,12 +133,12 @@ what a task asks at a checkpoint are always shown whole (`waitWords`).
 
 A runner that waits for a reply asks in its last message: every adapter refuses a
 runner's structured question, so there is no other source. `Escalation.question`
-holds it (`escalationQuestion.ts`): `ask`, the question itself in at most four
-lines, and `whole`, the message up to a bound, where `ask` is not all of it. A
+holds it (`escalationQuestion.ts`): `ask`, the last question and those asked just
+before it in at most four lines, and `whole`, the message up to a bound, where `ask` is not all of it. A
 person's own task has its first step still to do there. A surface shows `ask` in
-place of the sentence, and `whole` under Details. It is another's text: redacted
-whole before it is cut, without control characters or direction overrides, and
-drawn as text, so no markup, link or image in it loads. `reason` and the guide
+place of the sentence, and `whole` under Details. It is another's text: cleaned of
+control characters and direction overrides, then redacted with every invisible
+character out of the way, then cut, and drawn as text, so no markup, link or image in it loads. `reason` and the guide
 stay as they were, for a surface that does not know the field, and a list
 without it reads as before. A turn that failed has none, since the failure is
 what its wait is about. No notification reads it, `ORDEWELL_ESCALATION_REASON`

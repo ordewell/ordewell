@@ -18,105 +18,114 @@ export interface EscalationQuestion {
 const ASK_LINES = 4;
 const ASK_CHARS = 240;
 const WHOLE_CHARS = 4_000;
-/** What is read of a message: far more than is kept, and no way to hold up the list, which is derived on every status update. */
-const READ_CHARS = 100_000;
+/** What is read of a text: far more than is kept, and no way to hold up the list. */
+const READ_CHARS = 32_000;
+/** How much may stand between two questions asked together, such as the options of the first. */
+const BETWEEN_CHARS = 120;
 
-/** A question mark that ends something: not one in a link or an operator. */
-const ASKS = /[?؟](?=["'”’»)\]*_`]*(?:\s|$))|？/;
+/** A question mark that ends something, not one in a link; Greek asks with a semicolon. */
+const ASKS = /[?؟](?![\p{L}\p{N}=&%./#_-])|？|\u037e|(?<=\p{Script=Greek});/gu;
+/** Where a sentence ends, but for a list's number and a common abbreviation. */
+const ENDS = /(?<!\b(?:\d{1,3}|e\.g|i\.e|etc|vs|cf|approx))[.!](?=\s)|[?؟](?=\s)|[。！？]|\n/giu;
 // eslint-disable-next-line no-control-regex
 const TERMINAL_ESCAPE = /\u001b\[[0-9;?]{0,32}[A-Za-z]/g;
 /** Controls, and format characters but the joiners and direction marks that Arabic, Hebrew, Persian and emoji are written with. */
 const UNSEEN = /(?![\n\u200c-\u200f\u061c])[\p{Cc}\p{Cf}]/gu;
+/** Every character a reader does not see, those too. */
+const INVISIBLE = /(?!\n)[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
 
-/** Cleaned before it is redacted, so a key split by a character nobody sees is still found. */
+/**
+ * Cleaned before it is redacted, so a key split by a character nobody sees, or
+ * by bold, is still found. Where one is, the joiners go with it.
+ */
 function plain(text: string): string {
-  const seen = textTail(text, READ_CHARS).replace(TERMINAL_ESCAPE, '').replace(/\r\n?|[\u2028\u2029]/g, '\n').replace(/\t/g, ' ').replace(UNSEEN, '');
-  return redactAgentText(seen).trim();
+  const seen = text.replace(TERMINAL_ESCAPE, '').replace(/\r\n?|[\u2028\u2029]/g, '\n').replace(/\t/g, ' ').replace(UNSEEN, '')
+    // `**bold**` as the words it marks; a glob's stars stay.
+    .replace(/\*\*(?=[\p{L}\p{N}"'(])([^*\n]{1,240})\*\*/gu, '$1');
+  const bare = seen.replace(INVISIBLE, '');
+  const redacted = redactAgentText(bare);
+  return (redacted === bare ? redactAgentText(seen) : redacted).trim();
 }
 
-/** `**bold**` and `# heading` as the words they mark; a glob's stars stay. */
-const unmarked = (text: string): string => text.replace(/^#{1,6} +/gm, '').replace(/\*\*(?=[\p{L}\p{N}"'(])([^*\n]{1,240})\*\*/gu, '$1');
+/** The end of a long text, from a whole word on: a key cut in two would match no rule. */
+function ending(text: string): string {
+  return text.length > READ_CHARS ? textTail(text, READ_CHARS).replace(/^\S*/, '') : text;
+}
 
-interface Block { text: string; asks: boolean; code: boolean }
-
-/** Paragraphs, a fenced block being one whatever it holds. */
-function blocksOf(text: string): Block[] {
-  const blocks: Block[] = [];
-  let lines: string[] = [];
+/** `text` with its code as long and with nothing in it to read, so a mark in it asks nothing. */
+function withoutCode(text: string): string {
   let fenced = false;
-  const end = (code: boolean): void => {
-    const block = lines.join('\n').trim();
-    if (block) blocks.push({ text: block, code, asks: !code && ASKS.test(block) });
-    lines = [];
-  };
-  for (const line of text.split('\n')) {
-    if (/^\s{0,3}(?:```|~~~)/.test(line)) {
-      if (!fenced) end(false);
-      lines.push(line);
-      if (fenced) end(true);
-      fenced = !fenced;
-    } else if (!fenced && !line.trim()) end(false);
-    else lines.push(line);
-  }
-  end(fenced);
-  return blocks;
+  return text.split('\n').map((line) => {
+    const fence = /^\s*(?:```|~~~)/.test(line);
+    const code = fence || fenced;
+    if (fence) fenced = !fenced;
+    return code ? '`'.repeat(line.length) : line.replace(/`[^`]*`/g, (inline) => '`'.repeat(inline.length));
+  }).join('\n');
 }
 
-/** Where the question starts: the paragraphs that ask, the last run of them, or without one what was said last. */
+/** What was said last that is no code, for a message that asks with no question mark. */
+function lastParagraph(text: string, read: string): string {
+  const starts = [0, ...[...read.matchAll(/\n[ ]*\n/g)].map((gap) => gap.index + gap[0].length)];
+  const start = starts.reverse().find((at) => /[^`\s]/.test(read.slice(at).split(/\n[ ]*\n/, 1)[0])) ?? 0;
+  return text.slice(start);
+}
+
+/** From where the question starts: the last one, with those asked just before it. */
 function fromTheQuestion(text: string): string {
-  const blocks = blocksOf(text);
-  let start = blocks.length - 1;
-  while (start >= 0 && !blocks[start].asks) start--;
-  if (start < 0) {
-    start = blocks.length - 1;
-    while (start > 0 && blocks[start].code) start--;
-  }
-  while (start > 0 && blocks[start].asks && blocks[start - 1].asks) start--;
-  const asked = blocks.slice(start).map((block) => block.text).join('\n\n');
-  const mark = ASKS.exec(asked);
-  if (!mark || fits(asked.slice(0, mark.index + 1))) return asked;
-  // What leads up to it is too long to show: the sentence that asks, or its end.
-  const before = asked.slice(0, mark.index);
-  const sentence = Math.max(before.lastIndexOf('\n'), ...['. ', '! ', '。'].map((stop) => before.lastIndexOf(stop)));
-  const from = asked.slice(sentence + 1).trimStart();
-  return mark.index - sentence <= ASK_CHARS ? from : lastWords(before, asked.slice(mark.index));
+  const read = withoutCode(text);
+  const marks = [...read.matchAll(ASKS)].map((mark) => mark.index);
+  const last = marks.at(-1);
+  if (last === undefined) return lastParagraph(text, read);
+  const ends = [...read.matchAll(ENDS)].map((end) => end.index);
+  let end = ends.length - 1;
+  const sentence = (mark: number): number => {
+    while (end >= 0 && ends[end] >= mark) end--;
+    return end < 0 ? 0 : ends[end] + 1;
+  };
+  let start = sentence(last);
+  for (let i = marks.length - 2; i >= 0 && start - marks[i] <= BETWEEN_CHARS; i--) start = Math.min(start, sentence(marks[i]));
+  // With what leads up to it in its own paragraph, where there is room.
+  const paragraph = text.lastIndexOf('\n\n', start) + 1;
+  if (fits(text.slice(paragraph, last + 1))) start = paragraph;
+  const first = marks.find((mark) => mark >= start) ?? last;
+  return first - start < ASK_CHARS ? text.slice(start).trimStart() : lastWords(text.slice(start, first), text.slice(first));
 }
 
-/** The last words before a question mark with no sentence short enough around it. */
+/** The last words before a question mark whose sentence is too long to show. */
 function lastWords(before: string, rest: string): string {
   const end = textTail(before, ASK_CHARS - 2);
-  const word = end.indexOf(' ');
-  return word >= 0 ? `…${end.slice(word + 1)}${rest}` : `…${end}${rest}`;
+  return `…${end.slice(end.indexOf(' ') + 1)}${rest}`;
 }
 
-const fits = (text: string): boolean => text.length <= ASK_CHARS && text.split('\n').filter((line) => line.trim()).length <= ASK_LINES;
+const linesOf = (text: string): string[] => text.split('\n').filter((line) => line.trim()).map((line) => line.trimEnd());
+const fits = (text: string): boolean => text.length <= ASK_CHARS && linesOf(text).length <= ASK_LINES;
 
-/** `text` in a few lines, blank ones left out. */
+/** `text` in a few lines, blank ones left out, and a heading as its words. */
 function cut(text: string): string {
-  const lines = text.split('\n').filter((line) => line.trim()).map((line) => line.trimEnd());
+  const lines = linesOf(text).map((line) => line.replace(/^#{1,6} +/, ''));
   const few = lines.slice(0, ASK_LINES).join('\n');
   if (few.length > ASK_CHARS) return `${textHead(few, ASK_CHARS).trimEnd()}…`;
   return lines.length > ASK_LINES ? `${few}…` : few;
 }
 
 /** The question a runner's last message asks; undefined when it said nothing. */
-export function questionOf(said: string | undefined): EscalationQuestion | undefined {
-  const text = said === undefined ? '' : plain(said);
+export function questionOf(said: string): EscalationQuestion | undefined {
+  const text = plain(ending(said));
   if (!text) return undefined;
-  if (fits(text)) return { ask: cut(unmarked(text)) };
+  if (fits(text)) return { ask: cut(text) };
   // A question is at the end of what was said, so a bound takes the start.
-  return { ask: cut(unmarked(fromTheQuestion(text))), whole: text.length > WHOLE_CHARS ? `…${textTail(text, WHOLE_CHARS)}` : text };
+  return { ask: cut(fromTheQuestion(text)), whole: text.length > WHOLE_CHARS ? `…${textTail(text, WHOLE_CHARS)}` : text };
 }
 
 /** The first thing to do of a task that is the person's own. */
 export function firstStepOf({ userSteps, description, prompt }: Pick<Task, 'userSteps' | 'description' | 'prompt'>): EscalationQuestion | undefined {
   const steps = [...userSteps ?? []].filter((step) => step.instruction.trim()).sort((a, b) => a.order - b.order);
   const next = steps.find((step) => !step.completed) ?? steps[0];
-  const text = plain(next?.instruction ?? (description.trim() || prompt || ''));
+  // Read from the first on, so theirs is the end a bound takes.
+  const read = (words: string): string => plain(textHead(words, READ_CHARS));
+  const text = read(next?.instruction ?? (description.trim() || prompt || ''));
   if (!text) return undefined;
-  const whole = steps.length > 1 ? plain(steps.map((step, i) => `${i + 1}. ${step.instruction.trim()}`).join('\n')) : text;
-  // Steps are read from the first, so theirs is the end a bound takes.
-  const kept = whole.length > WHOLE_CHARS ? `${textHead(whole, WHOLE_CHARS)}…` : whole;
-  const ask = cut(unmarked(text));
-  return steps.length > 1 || !fits(text) ? { ask, whole: kept } : { ask };
+  if (steps.length <= 1 && fits(text)) return { ask: cut(text) };
+  const whole = steps.length > 1 ? read(steps.map((step, i) => `${i + 1}. ${step.instruction.trim()}`).join('\n')) : text;
+  return { ask: cut(text), whole: whole.length > WHOLE_CHARS ? `${textHead(whole, WHOLE_CHARS)}…` : whole };
 }
