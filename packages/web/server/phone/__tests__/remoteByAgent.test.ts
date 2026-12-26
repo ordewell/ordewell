@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -25,6 +26,19 @@ const SHELL = `
 const LEAVE = `
   require('node:child_process').spawn(process.execPath, [...process.argv.slice(2), String(process.pid)], { detached: true, stdio: ['ignore', 'inherit', 'inherit'] }).unref();
 `;
+/** Another host of this computer, in a process of its own: it runs one script task and says what the task's curl was answered. */
+const HOST = `
+  const { readFileSync } = require('node:fs');
+  const [core, cwd, script, parent] = process.argv.slice(2);
+  const { ScriptRunner } = require(core);
+  const run = () => new ScriptRunner().spawn({ taskId: 't1', title: 'task', cwd, script: JSON.parse(script) }).then((session) => session.onScriptExit(() => {
+    const status = Number(readFileSync(cwd + '/headers', 'utf8').split(' ')[1]);
+    console.log(JSON.stringify({ status, body: JSON.parse(readFileSync(cwd + '/answer', 'utf8')) }));
+    process.exit(0);
+  }));
+  const alone = () => (Number(parent) === process.ppid ? setTimeout(alone, 20) : run());
+  alone();
+`;
 
 describe('turning remote access on or off with the daemon token', () => {
   let dir: string;
@@ -36,6 +50,7 @@ describe('turning remote access on or off with the daemon token', () => {
     writeFileSync(join(dir, 'ask.cjs'), ASK);
     writeFileSync(join(dir, 'shell.cjs'), SHELL);
     writeFileSync(join(dir, 'leave.cjs'), LEAVE);
+    writeFileSync(join(dir, 'host.cjs'), HOST);
     daemon = await startDaemon();
     Object.assign(daemon.pool, { workspacesHeld: () => [] });
     daemon.listen(new Phones({ relay: undefined, store }));
@@ -92,6 +107,21 @@ describe('turning remote access on or off with the daemon token', () => {
       detached: true, stdio: ['ignore', 'pipe', 'inherit'], env: { ...childEnv(purpose, { host: process.env }), ...more },
     });
     expect(await answerOf(agent)).toMatchObject({ status: 403, body: { code: 'refused' } });
+    expect(isOn()).toBe(false);
+  });
+
+  // macOS shows nobody the environment of its own programs, so nothing in this chain shows the marker: curl, the system's shell, the host.
+  it.skipIf(process.platform === 'win32').each([
+    ['a script', (curl: string[]) => ({ script: curl.map((word) => `'${word}'`).join(' ') })],
+    ['a command', (curl: string[]) => ({ commands: [curl] })],
+    ['a command in the system shell', (curl: string[]) => ({ commands: [['/bin/sh', '-c', '"$@"; exit $?', 'sh', ...curl]] })],
+  ])("refuses it to a script task of a host it knows nothing of, whose body is %s that runs the system's curl", async (_what, body) => {
+    const curl = ['/usr/bin/curl', '-s', '-X', 'PUT', '-H', `Authorization: Bearer ${daemon.token}`, '-H', 'Content-Type: application/json', '-d', '{"on":true}',
+      '-D', join(dir, 'headers'), '-o', join(dir, 'answer'), `http://127.0.0.1:${daemon.port}/api/phones/remote`];
+    const host = spawn(process.execPath, [join(dir, 'leave.cjs'), join(dir, 'host.cjs'), createRequire(__filename).resolve('@ordewell/core'), dir, JSON.stringify({ ...body(curl), timeoutMs: 20_000 })], {
+      stdio: ['ignore', 'pipe', 'inherit'], env: childEnv('daemon', { host: process.env }),
+    });
+    expect(await answerOf(host)).toMatchObject({ status: 403, body: { code: 'refused' } });
     expect(isOn()).toBe(false);
   });
 

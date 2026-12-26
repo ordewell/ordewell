@@ -512,8 +512,11 @@ leave open, it settles so:
   from a live runner or planner, as `start_plan` does by the chain its caller sends
   (ADR-0083 S4): a planner's wake-up turn is its process's too. A runner of a host whose
   session lease it does not find, in a folder it does not list or before that host's next
-  heartbeat, it knows by `ORDEWELL_RUNNER` in the environment of the process or of one above
-  it. A process it cannot find is refused as well, another user's included: one that hung up
+  heartbeat, it knows by the watch every host keeps beside each runner's process group
+  (ADR-0049 L3), whose command line names the group, and by `ORDEWELL_RUNNER` in the
+  environment of the process or of one above it. The variable alone would miss a script task
+  on macOS, which hides the environment of its own programs, the system's shell and `curl`
+  among them. A process it cannot find is refused as well, another user's included: one that hung up
   before the lookup, or any while `lsof` or `ps` does not answer. It
   goes by the token alone on Windows, and for a process that cut itself
   loose from its runner. Such a process runs as you and can write the file itself (last

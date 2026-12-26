@@ -99,6 +99,9 @@ export function spawnInOwnGroup(spawn: (detached: boolean) => ChildProcess, plat
   return proc;
 }
 
+/** How a watch's script opens, up to the group it watches: {@link watchedRunnerGroups} knows it by these words, so a host of another version does too. */
+const WATCH_OPENS = 'read _ || kill -s TERM -- -';
+
 /**
  * Stop `pgid` when this host is gone, however it went. SIGKILL and a crash run
  * none of its code, so nothing in it can do this, and a runner in a group of
@@ -112,7 +115,7 @@ export function spawnInOwnGroup(spawn: (detached: boolean) => ChildProcess, plat
 function watchForHostDeath(pgid: number): void {
   const group = `-- -${pgid}`;
   const seconds = HARD_KILL_DELAY_MS / 1000;
-  const stop = `read _ || kill -s TERM ${group} 2>/dev/null; i=0; while [ "$i" -lt ${seconds} ] && kill -s 0 ${group} 2>/dev/null; do sleep 1; i=$((i + 1)); done; kill -s 0 ${group} 2>/dev/null && kill -s KILL ${group} 2>/dev/null`;
+  const stop = `${WATCH_OPENS}${pgid} 2>/dev/null; i=0; while [ "$i" -lt ${seconds} ] && kill -s 0 ${group} 2>/dev/null; do sleep 1; i=$((i + 1)); done; kill -s 0 ${group} 2>/dev/null && kill -s KILL ${group} 2>/dev/null`;
   const watch = spawnProcess('/bin/sh', ['-c', stop], { detached: true, cwd: '/', stdio: ['pipe', 'ignore', 'ignore'] });
   // No shell to watch with leaves the runner as it was; the lease still names it.
   watch.on('error', () => { hostWatches.delete(pgid); });
@@ -139,6 +142,33 @@ export function runnerGroups(): number[] {
     if (hasExited(proc) && !groupHasMembers(pgid)) forgetGroup(proc, pgid);
   }
   return [...ownGroups.keys()];
+}
+
+/** Every process of this computer as `uid args` lines. */
+function psArguments(): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile('ps', ['-A', '-ww', '-o', 'uid=,args='], { timeout: 5_000, maxBuffer: 32 * 1024 * 1024 }, (err, stdout) => (err ? reject(err) : resolve(stdout)));
+  });
+}
+
+/**
+ * The runner groups of every host this user runs here, whatever folder each
+ * works in: a host keeps a watch beside each group ({@link watchForHostDeath}),
+ * and its command line names the group. Undefined when `ps` does not answer;
+ * empty on Windows, which has no groups.
+ */
+export async function watchedRunnerGroups(ps: () => Promise<string> = psArguments, platform: NodeJS.Platform = process.platform): Promise<Set<number> | undefined> {
+  if (platform === 'win32') return new Set();
+  let table: string;
+  try {
+    table = await ps();
+  } catch {
+    return undefined;
+  }
+  // Another user's watch says nothing of this one's runners.
+  const opens = `${process.getuid?.()} /bin/sh -c ${WATCH_OPENS}`;
+  return new Set(table.split('\n').map((line) => line.trimStart()).filter((line) => line.startsWith(opens))
+    .map((line) => Number.parseInt(line.slice(opens.length), 10)).filter((pgid) => pgid > 1));
 }
 
 /** Hear of each runner group {@link spawnInOwnGroup} starts; the returned function stops it. */

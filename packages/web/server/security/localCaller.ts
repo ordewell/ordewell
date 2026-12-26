@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { readFileSync, readdirSync, readlinkSync } from 'node:fs';
 import type { Socket } from 'node:net';
-import { RUNNER_MARKER_VARIABLE, callerAncestry, callerInRunnerGroup, liveRunnerGroups } from '@ordewell/core';
+import { RUNNER_MARKER_VARIABLE, callerAncestry, callerInRunnerGroup, liveRunnerGroups, watchedRunnerGroups } from '@ordewell/core';
 
 /** The two ports of the connection a request came over. */
 interface Caller { from: number; to: number }
@@ -24,7 +24,9 @@ export type Asker = 'person' | 'runner' | 'unknown';
  * connection, and that one and its ancestors are looked for among the runners
  * the live hosts of `workspaces` record (ADR-0083 S4). A host elsewhere, or one
  * that started a runner since its last heartbeat, is not among those: its
- * runners are known by the marker each was started with.
+ * runners are known by the watch it keeps beside each, and by the marker each
+ * was started with. The marker alone is not enough: macOS shows nobody the
+ * environment of its own programs, and a script task may run nothing else.
  *
  * A caller that waits for its answer is found, so one that is not is `unknown`
  * and no person's. On Windows, which makes no process groups, everybody is
@@ -37,9 +39,10 @@ export async function whoAsked(request: Request, workspaces: () => Iterable<stri
   const caller = callers.get(request);
   const pids = caller ? await (process.platform === 'linux' ? linuxHolders(caller) : lsofHolders(caller)) : [];
   const chains = await Promise.all(pids.map((pid) => callerAncestry({ pid })));
-  const groups = liveRunnerGroups(workspaces());
+  const watched = await watchedRunnerGroups();
+  const groups = [...liveRunnerGroups(workspaces()), ...(watched ?? [])];
   if (chains.some((chain) => callerInRunnerGroup(chain, groups))) return 'runner';
-  if (chains.length === 0 || chains.some((chain) => chain.length === 0)) return 'unknown';
+  if (!watched || chains.length === 0 || chains.some((chain) => chain.length === 0)) return 'unknown';
   const marked = await anyMarked([...new Set(chains.flat().map(({ pid }) => pid))]);
   if (marked === undefined) return 'unknown';
   return marked ? 'runner' : 'person';
