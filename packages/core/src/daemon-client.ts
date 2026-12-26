@@ -21,7 +21,6 @@ export {
   stopDaemonAt,
 } from './utils/daemonProcess';
 export type { DaemonHttpResponse, DaemonIdentity, DaemonProbe, DaemonStopOutcome } from './utils/daemonProcess';
-export { ACTIVE_EVERY_MS, activityTeller } from './utils/activityTeller';
 // The terminal host's word link makes a temp directory of its own.
 export { scratchDir } from './utils/privateTempDir';
 export {
@@ -32,6 +31,7 @@ export {
   DAEMON_SUBPROTOCOL,
 } from './utils/daemonToken';
 export { thisMachine } from './utils/machine';
+export { ACTIVE_EVERY_MS, activityTeller } from './utils/activityTeller';
 export { machineHeaders, type MachineIdentity } from './models/Machine';
 export { augmentedPath, withPath } from './utils/shellPath';
 export { globalDataDir } from './utils/globalDataDir';
