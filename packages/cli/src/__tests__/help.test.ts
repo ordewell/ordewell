@@ -111,7 +111,7 @@ describe('what moved out of the global help', () => {
     ['runners', ['--session-id']],
     ['accounts', ['--id <id>', '--home <folder>', 'login claude-code:work']],
     ['delegation', ['200M', '7.5M']],
-    ['parallel', ['planning turns count', 'own limit']],
+    ['parallel', ['their planning', 'own limit']],
     ['setup', [
       '--force', '--model', 'AI_PROVIDER', 'ORCHESTRATOR_MODEL', 'ORDEWELL_APPROVAL_MODE', 'File writes are', 'always refused',
       'ORDEWELL_APPROVAL_ALLOW', 'web_search:<provider>', '!web_search:*', '!https://*', '!http://*', 'ORDEWELL_WEB_READ_BUDGET=0',

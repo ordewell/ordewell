@@ -604,9 +604,9 @@ tasks, merge at gates), and this app's own preferences — theme, the program fi
 open with, desktop notifications, and keeping the app in the tray. The run rules are the shared
 ones; the app's preferences stay on this machine.
 
-Parallel tasks is how many tasks run at once in a run. The tasks of its
-subplanners and their planning turns count too. Scripts that only wait outside
-the checkout don't count. Each open run has its own limit.
+Parallel tasks is how many tasks run at once in a run. Its subplanners'
+tasks count, their planning doesn't. Scripts that only wait outside the
+checkout don't count. Each open run has its own limit.
 
 The app starts dark. The Theme control sits under Appearance at the top of
 Settings (Dark, Light, System); System follows your computer's light or dark

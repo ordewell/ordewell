@@ -32,6 +32,7 @@ export interface ReplayTask {
   /** A script task runs no model: it has no running-long clock. */
   script?: boolean;
   outsideCheckout?: boolean;
+  timeoutMs?: number;
   dependencies?: string[];
 }
 
@@ -128,7 +129,7 @@ async function replay(scenario: ReplayScenario, { level = 'watch', cacheTtlMs }:
     dependencies: t.dependencies ?? [],
     assignedRunner: 'claude-code',
     ...(t.script
-      ? { type: 'script' as const, commands: [['sleep', '1']], ...(t.outsideCheckout ? { outsideCheckout: true as const } : {}) }
+      ? { type: 'script' as const, commands: [['sleep', '1']], ...(t.outsideCheckout ? { outsideCheckout: true as const } : {}), ...(t.timeoutMs ? { timeoutMs: t.timeoutMs } : {}) }
       : { prompt: `do ${t.id}` }),
   })), ['claude-code']);
 

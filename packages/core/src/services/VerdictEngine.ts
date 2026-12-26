@@ -12,7 +12,7 @@ export type CheckpointListener = (taskId: string, summary: string) => void;
 export type CheckpointWithdrawnListener = (taskId: string) => void;
 /**
  * Fires on every idleSince transition (null→timestamp on silence, timestamp→null on resume/teardown).
- * `longSilenceMs` is how long a script that waits by design ({@link SCRIPT_SILENCE_MS}) has printed nothing.
+ * `longSilenceMs` is how long a script allowed a longer silence ({@link SCRIPT_SILENCE_MS}) has printed nothing.
  */
 export type IdleListener = (taskId: string, idleSince: string | null, longSilenceMs?: number) => void;
 /** A running AI attempt ran long or compacted on its own (ADR-0018 W1): advisory, it settles nothing. */
@@ -33,17 +33,23 @@ export interface VerdictEngineOptions {
 export const IDLE_TIMEOUT_MS = 10 * 60_000;
 
 /**
- * The silence that marks a script idle when it waits by design (ADR-0057 R4).
- * A script has no tool call to say that it waits, so ten quiet minutes of one
- * that sleeps on CI woke the supervisor for nothing, over and over. A hung one
- * still surfaces after two hours, a judgement of how long such a wait may say
- * nothing; where its own `timeoutMs` is shorter, that ends it first.
+ * The silence that marks a script idle when its `timeoutMs` lets it outlast
+ * the ordinary watch (ADR-0057 R4): it has no tool call to say that it waits.
+ * A hung one still surfaces after two hours, a judgement of how long such a
+ * script may say nothing; where its own limit is shorter, that ends it first.
  */
 export const SCRIPT_SILENCE_MS = 2 * 60 * 60_000;
 
-/** A script whose silence is expected: it works outside the checkout, or its limit lets it outlast the ordinary watch. */
-function waitsByDesign(task: Task): boolean {
-  return task.type === 'script' && (task.outsideCheckout === true || (task.timeoutMs ?? DEFAULT_SCRIPT_TIMEOUT_MS) > IDLE_TIMEOUT_MS);
+/**
+ * How long a task may print nothing before it is quiet. Never, for a script
+ * outside the checkout: such a watcher waits on something else for hours,
+ * holds no slot, and woke the supervisor for nothing, over and over. Its own
+ * time limit ends one that hangs.
+ */
+function silenceAllowed(task: Task): number {
+  if (task.type !== 'script') return IDLE_TIMEOUT_MS;
+  if (task.outsideCheckout === true) return Infinity;
+  return (task.timeoutMs ?? DEFAULT_SCRIPT_TIMEOUT_MS) > IDLE_TIMEOUT_MS ? SCRIPT_SILENCE_MS : IDLE_TIMEOUT_MS;
 }
 
 /** What a quiet task's notice says of its silence. */
@@ -103,8 +109,8 @@ export class VerdictEngine {
    * was flagged again after every line, and each flag woke the planner.
    */
   private idleFlags = new Map<string, number>();
-  /** The running attempts of scripts that wait by design, which have {@link SCRIPT_SILENCE_MS} of silence. */
-  private waitingScripts = new Set<string>();
+  /** The running scripts that may print nothing for longer than {@link IDLE_TIMEOUT_MS}, and for how long. */
+  private longSilences = new Map<string, number>();
   /** The running time of each AI task's current attempt (ADR-0018 W1). */
   private clocks = new Map<string, RunningLongClock>();
   /** The running time an attempt's clock stopped at, until the task's next attempt starts. */
@@ -196,14 +202,15 @@ export class VerdictEngine {
       this.idleSince.set(taskId, null);
       for (const l of this.idleListeners) l(taskId, null);
     }
-    const waits = this.waitingScripts.has(taskId);
-    const silenceMs = (waits ? SCRIPT_SILENCE_MS : IDLE_TIMEOUT_MS) * 2 ** (this.idleFlags.get(taskId) ?? 0);
+    const allowed = this.longSilences.get(taskId);
+    if (allowed === Infinity) return;
+    const silenceMs = (allowed ?? IDLE_TIMEOUT_MS) * 2 ** (this.idleFlags.get(taskId) ?? 0);
     this.idleTimers.set(taskId, setTimeout(() => {
       if (this.generations.get(taskId) !== gen) return;
       const now = new Date().toISOString();
       this.idleFlags.set(taskId, (this.idleFlags.get(taskId) ?? 0) + 1);
       this.idleSince.set(taskId, now);
-      for (const l of this.idleListeners) l(taskId, now, waits ? silenceMs : undefined);
+      for (const l of this.idleListeners) l(taskId, now, allowed === undefined ? undefined : silenceMs);
     }, silenceMs));
   }
 
@@ -257,8 +264,8 @@ export class VerdictEngine {
     this.openApprovals.delete(taskId);
     this.openCalls.delete(taskId);
     this.idleFlags.delete(taskId);
-    // Until its script runs, even one that waits by design has nothing to wait for.
-    this.waitingScripts.delete(taskId);
+    // Until its script runs, even one that may be silent for long has nothing to wait for.
+    this.longSilences.delete(taskId);
     this.touchIdle(taskId, gen);
   }
 
@@ -283,8 +290,9 @@ export class VerdictEngine {
     this.openApprovals.delete(task.id);
     this.openCalls.delete(task.id);
     this.idleFlags.delete(task.id);
-    if (waitsByDesign(task)) this.waitingScripts.add(task.id);
-    else this.waitingScripts.delete(task.id);
+    const allowed = silenceAllowed(task);
+    if (allowed !== IDLE_TIMEOUT_MS) this.longSilences.set(task.id, allowed);
+    else this.longSilences.delete(task.id);
     this.touchIdle(task.id, gen);
     this.stopClock(task.id);
     this.ran.delete(task.id);
@@ -474,7 +482,7 @@ export class VerdictEngine {
     this.openApprovals.delete(taskId);
     this.openCalls.delete(taskId);
     this.idleFlags.delete(taskId);
-    this.waitingScripts.delete(taskId);
+    this.longSilences.delete(taskId);
     this.stopClock(taskId);
     this.clearIdle(taskId);
   }
@@ -521,7 +529,7 @@ export class VerdictEngine {
     this.openApprovals.clear();
     this.openCalls.clear();
     this.idleFlags.clear();
-    this.waitingScripts.clear();
+    this.longSilences.clear();
     for (const clock of this.clocks.values()) clock.stop();
     this.clocks.clear();
     this.ran.clear();

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ENDLESS_POLL, ENDLESS_RERUNS, FAILURES_AND_PASSES, HUNG_CALL, HUNG_SCRIPT, SILENT_TASK, SLEEPING_SCRIPTS, WAITING_ON_CI } from './fixtures/wakeScenarios';
+import { ENDLESS_POLL, ENDLESS_RERUNS, FAILURES_AND_PASSES, HUNG_CALL, HUNG_SCRIPT, HUNG_WATCHER, SILENT_TASK, SLEEPING_SCRIPTS, WAITING_ON_CI } from './fixtures/wakeScenarios';
 import { replayCounts, replayWakes, type ReplayCounts, type ReplayScenario } from './wakeReplayKit';
 
 /**
@@ -7,7 +7,7 @@ import { replayCounts, replayWakes, type ReplayCounts, type ReplayScenario } fro
  * is woken moves these: update them with it, so its effect is stated.
  */
 const TODAY: [name: string, scenario: ReplayScenario, counts: ReplayCounts][] = [
-  ['scripts that sleep for hours', SLEEPING_SCRIPTS, { wakes: 2, advisoryOnly: 1, byKind: { task_idle: 1, run_finished: 1 } }],
+  ['scripts that sleep for hours', SLEEPING_SCRIPTS, { wakes: 1, advisoryOnly: 0, byKind: { run_finished: 1 } }],
   ['AI tasks waiting on CI', WAITING_ON_CI, { wakes: 2, advisoryOnly: 1, byKind: { running_long: 1, run_finished: 1 } }],
   ['failures and passes', FAILURES_AND_PASSES, {
     wakes: 7,
@@ -33,6 +33,9 @@ describe('what wakes the planner over a long run', () => {
 const STUCK: [name: string, scenario: ReplayScenario, wakes: [atMin: number, says: string][]][] = [
   ['a script that hangs without a line, at the long-silence ceiling', HUNG_SCRIPT, [
     [124, '"Task wait" has gone quiet (no output for 2h 00m)'],
+    [300, '"Task wait" failed: timed out'],
+  ]],
+  ['a script outside the checkout that hangs, once its own time limit ends it', HUNG_WATCHER, [
     [300, '"Task wait" failed: timed out'],
   ]],
   ['an AI task in one call that never returns, at the open-call ceiling, and again as it runs on', HUNG_CALL, [
