@@ -5,6 +5,8 @@
  * work, so there are deliberately no tools for them.
  */
 
+import type { ChildProcess } from 'node:child_process';
+
 /** A JSON Schema object for a tool's arguments, the shape every provider's tool format takes. */
 export interface ToolSchema {
   type: 'object';
@@ -39,6 +41,8 @@ export interface ToolContext {
    * a deploy is its work. `parks` when the task's tools hold `wait_for`.
    */
   waits?: { refused: true; parks?: boolean };
+  /** Where `shell` puts a command that left processes in the background, for the runner to stop as the attempt ends. */
+  leftRunning?: Set<ChildProcess>;
 }
 
 export interface ToolResult {

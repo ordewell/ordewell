@@ -25,7 +25,7 @@ const STDERR_LIMITS = { keepChars: 16_000, showChars: 4000 };
  * anyway. Long enough for a dead CLI's buffered output to drain; short enough
  * that a descendant still holding its stdout or stderr does not hang the turn.
  */
-const CLOSE_GRACE_MS = 2000;
+export const CLOSE_GRACE_MS = 2000;
 
 /**
  * Let go of the pipes of a runner that has exited, for a descendant that still
@@ -36,7 +36,7 @@ const CLOSE_GRACE_MS = 2000;
  * still drained, so a full pipe never blocks it either. The pipes close, and
  * their handles go, when the holder lets go of them.
  */
-function releasePipes(child: ChildProcess): void {
+export function releasePipes(child: ChildProcess): void {
   for (const stream of [child.stdin, child.stdout, child.stderr]) {
     if (stream instanceof Socket) stream.unref();
   }

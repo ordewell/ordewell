@@ -1,6 +1,8 @@
-import { realpathSync } from 'node:fs';
+import { realpathSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { patient } from '../../../../../testEnv';
+import { processAlive } from '../../../../../utils/processTree';
 import { runTool } from '../run';
 import { shellTool } from '../shell';
 import { scratch } from './helpers';
@@ -55,6 +57,34 @@ describe('shell', () => {
     expect(result.text).toContain('timed out');
     expect(result.details).toMatchObject({ timedOut: true });
     expect(Date.now() - started).toBeLessThan(patient(20_000));
+  });
+
+  it('returns once the command is done, though a process it left in the background still holds its output', async () => {
+    const s = scratch();
+    writeFileSync(path.join(s.worktree, 'server.js'), 'console.log("listening " + process.pid); require("fs").writeFileSync("up", ""); setTimeout(() => {}, 60000);');
+    const result = await runTool(shellTool, { command: 'node server.js & until [ -f up ]; do sleep 0.1; done; echo ready', timeout: patient(8_000) }, s.context);
+    const pid = Number(/listening (\d+)/.exec(result.text)?.[1]);
+    try {
+      expect(result).toMatchObject({ isError: false, details: { exitCode: 0, timedOut: false } });
+      expect(result.text).toContain('ready');
+      expect(result.text).toContain('still running');
+      expect(processAlive(pid)).toBe(true);
+    } finally {
+      process.kill(pid);
+    }
+  });
+
+  // A session of its own is POSIX-only: `taskkill /T` walks the whole tree on Windows.
+  it.skipIf(process.platform === 'win32')('returns at its timeout when a process outside its group holds its output', async () => {
+    const s = scratch();
+    writeFileSync(path.join(s.worktree, 'daemon.js'), "require('child_process').spawn(process.execPath, ['-e', 'console.log(process.pid); setTimeout(() => {}, 60000)'], { detached: true, stdio: 'inherit' }); setTimeout(() => {}, 60000);");
+    const result = await runTool(shellTool, { command: 'node daemon.js', timeout: 1_000 }, s.context);
+    try {
+      expect(result.text).toContain('timed out');
+      expect(result.details).toMatchObject({ timedOut: true });
+    } finally {
+      process.kill(Number(result.text.split('\n')[0]));
+    }
   });
 
   it('keeps the tail of long output and saves the full text', async () => {

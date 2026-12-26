@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync } from 'node:fs';
+import { mkdtempSync, readdirSync, realpathSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -8,7 +8,8 @@ import { SessionNotResumable } from '../../ordewellBinding';
 import { PROVIDER_PRIORITY, VENDORS } from '../../../apiProviders';
 import { PROVIDER_RUNNER_IDS } from '../../../providerRunners';
 import { HeldSecrets } from '../../../HeldSecrets';
-import { removeDir, setEnv } from '../../../../testEnv';
+import { patient, removeDir, setEnv } from '../../../../testEnv';
+import { processAlive } from '../../../../utils/processTree';
 import { ModelError } from '../../../model';
 import type { ModelClient, ModelEvent } from '../../../model';
 import { CONNECTORS } from '../../connectors';
@@ -383,6 +384,21 @@ describe('OrdewellAdapter', () => {
     expect(exits).toEqual([0]);
     expect(adapter.exited).toBe(true);
     await expect(adapter.send('Go.', () => {})).rejects.toThrow(/not started/);
+  });
+
+  // On Windows `killTree` can't walk the tree of a shell that has exited.
+  it.skipIf(process.platform === 'win32')('stops what a shell command left in the background as the attempt ends, not as the turn does', async () => {
+    const cwd = tempDir();
+    await writeFile(path.join(cwd, 'server.js'), "require('fs').writeFileSync('pid-' + process.pid, ''); setTimeout(() => {}, 60000);");
+    const command = 'node server.js & node server.js > log 2>&1 & until [ "$(ls | grep -c pid-)" = 2 ]; do sleep 0.1; done';
+    const { adapter } = adapterWith([[call('s', 'shell', { command, timeout: patient(10_000) }), STOP], [STOP]]);
+    await adapter.start(taskOptions({ cwd }));
+    await adapter.send('Go.', () => {});
+    const pids = readdirSync(cwd).filter((name) => name.startsWith('pid-')).map((name) => Number(name.slice(4)));
+    expect(pids.map(processAlive)).toEqual([true, true]);
+
+    adapter.dispose();
+    await vi.waitFor(() => expect(pids.map(processAlive)).toEqual([false, false]), { timeout: patient(4_000) });
   });
 });
 

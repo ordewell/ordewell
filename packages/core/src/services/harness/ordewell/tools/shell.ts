@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { resolveResearchShell } from '../../../researchShell';
-import { killTree, spawnInOwnGroup } from '../../../../utils/processTree';
+import { groupAlive, killTree, spawnInOwnGroup } from '../../../../utils/processTree';
+import { CLOSE_GRACE_MS, releasePipes } from '../../runnerProcess';
 import { buildToolEnv } from './shellEnv';
 import type { OrdewellTool } from './types';
 import { waitRefusal } from './waitGuard';
@@ -61,20 +62,33 @@ export const shellTool: OrdewellTool = {
     context.signal.addEventListener('abort', onAbort, { once: true });
     if (context.signal.aborted) onAbort();
 
-    const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null; spawnError?: Error }>((resolve) => {
+    const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null; leftRunning?: boolean; spawnError?: Error }>((resolve) => {
       child.once('error', (spawnError) => resolve({ code: null, signal: null, spawnError }));
       // 'close', not 'exit': the output is complete only once the pipes have ended.
       child.once('close', (code, signal) => resolve({ code, signal }));
+      // A server the command left in the background (`npm run dev &`) holds the pipes for as long as it runs.
+      child.once('exit', (code, signal) => {
+        clearTimeout(timer);
+        const grace = setTimeout(() => {
+          child.stdout?.removeListener('data', collect);
+          child.stderr?.removeListener('data', collect);
+          releasePipes(child);
+          resolve({ code, signal, leftRunning: true });
+        }, CLOSE_GRACE_MS);
+        child.once('close', () => clearTimeout(grace));
+      });
     });
     clearTimeout(timer);
     context.signal.removeEventListener('abort', onAbort);
+    if (child.pid !== undefined && groupAlive(child.pid)) context.leftRunning?.add(child);
 
     // runTool turns an abort into a rethrow; there is no result worth returning.
     if (aborted) context.signal.throwIfAborted();
     if (exit.spawnError) return { text: `Could not start the shell: ${exit.spawnError.message}`, isError: true, details: { exitCode: null } };
 
     const output = (dropped ? '[earlier output dropped]\n' : '') + Buffer.concat(chunks).toString('utf8');
-    const body = output === '' || output.endsWith('\n') ? output : `${output}\n`;
+    const left = exit.leftRunning ? '[a process this command started is still running; its output from here on is not shown]\n' : '';
+    const body = (output === '' || output.endsWith('\n') ? output : `${output}\n`) + left;
     const status = timedOut
       ? `[timed out after ${timeoutMs} ms and was killed]`
       : exit.signal
