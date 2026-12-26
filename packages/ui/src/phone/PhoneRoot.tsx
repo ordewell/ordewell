@@ -9,16 +9,16 @@ import type { PhoneTransport } from './phoneTransport';
 import { StartScreen } from './StartScreen';
 import { useSession } from './useSession';
 
-/** The app's button for the settings, as a page hears it; returns the undo. */
-export type OnSettings = (listener: () => void) => () => void;
+/** Something the app says with no more to it, as a page hears it: its button for the settings, or a tapped notice. Returns the undo. */
+export type OnAppSays = (listener: () => void) => () => void;
 
 /**
  * The page: one session, or the one still to be started that it then becomes.
  * Until then its project may change, each with a host of its own, since
  * what plans and runs there is that folder's.
  */
-export function PhoneRoot({ start, bridge, transport, navigation, onSettings, onHost }: {
-  start: PhoneSessionStart; bridge: PhoneBridge; transport: PhoneTransport; navigation: PhoneNavigation; onSettings?: OnSettings;
+export function PhoneRoot({ start, bridge, transport, navigation, onSettings, onWaiting, onHost }: {
+  start: PhoneSessionStart; bridge: PhoneBridge; transport: PhoneTransport; navigation: PhoneNavigation; onSettings?: OnAppSays; onWaiting?: OnAppSays;
   /** The host the page draws, each time it is another. */
   onHost?: (host: PhoneSessionHost) => void;
 }): JSX.Element {
@@ -67,5 +67,5 @@ export function PhoneRoot({ start, bridge, transport, navigation, onSettings, on
       // A goal on its way is not offered again to someone who leaves meanwhile; one that did not start is.
       onSent={(gone) => drafts.of(GOAL).write(gone ? '' : goal)} />;
   }
-  return <PhoneApp host={host} transport={transport} navigation={navigation} onSettings={onSettings} kept={start.place} drafts={drafts} files={files} />;
+  return <PhoneApp host={host} transport={transport} navigation={navigation} onSettings={onSettings} onWaiting={onWaiting} kept={start.place} drafts={drafts} files={files} />;
 }

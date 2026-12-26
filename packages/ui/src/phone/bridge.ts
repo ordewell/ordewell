@@ -73,6 +73,8 @@ export interface PhoneEvents {
   scale(scale: number): void;
   /** The app's own button for the session's settings. */
   settings(): void;
+  /** A notice of the session was tapped: what waits on the person is shown, whatever was. */
+  waiting(): void;
   /** The app's own way back out of a screen inside the session. */
   back(): void;
   frame(stream: number, text: string): void;

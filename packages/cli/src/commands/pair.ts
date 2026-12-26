@@ -67,7 +67,10 @@ function list({ phones }: PhonesResponse): void {
     return;
   }
   console.log('\nPhones paired with this computer\n');
-  for (const phone of phones) console.log(`  ${phone.id}  ${phone.name} · ${lastSeenWords(phone)} · Paired ${new Date(phone.pairedAt).toLocaleDateString()}`);
+  for (const phone of phones) {
+    console.log(`  ${phone.id}  ${phone.name} · ${lastSeenWords(phone)} · Paired ${new Date(phone.pairedAt).toLocaleDateString()}`);
+    if (phone.notices) console.log(`  ${' '.repeat(phone.id.length)}  ${phone.notices}`);
+  }
   console.log('\n  Remove one with `ordewell pair remove <id>`.');
 }
 

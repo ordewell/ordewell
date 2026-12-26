@@ -2,7 +2,9 @@ import {
   OFFICIAL_PUSH_URL, onPerson, type E2eStore, type Escalation, type EscalationKind, type PairedPhone, type Session, type SessionMessage,
 } from '@ordewell/core';
 import { isTold, noticeOf, type News } from './noticeWords';
+import { NoticeTroubles, type NoticeTrouble } from './noticeTroubles';
 import type { Phones } from './phones';
+import { minutesWords } from './relayConnection';
 import { sendNotice, type NoticeAnswer, type NoticeToSend } from './sendNotice';
 
 /** What is answered within this is told to no phone. */
@@ -49,6 +51,16 @@ interface Following {
   told: Map<string, Set<string>>;
 }
 
+/** A phone that could not be told: until it is, `until` says when to try next. */
+interface Rest {
+  until: number;
+  /** In a row without an answer that says how long to wait. */
+  failures: number;
+  /** What the endpoint did last, and all of it that is in the log already. */
+  why: string;
+  logged: ReadonlySet<string>;
+}
+
 interface Item {
   id: string;
   sessionId: string;
@@ -77,8 +89,8 @@ export interface PhoneNoticesDeps {
  */
 export class PhoneNotices {
   private readonly following = new Map<string, Following>();
-  /** Until when each phone is left alone, and how often in a row it could not be told. */
-  private readonly rests = new Map<string, { until: number; failures: number }>();
+  private readonly rests = new Map<string, Rest>();
+  private readonly troubles: NoticeTroubles;
   /** What a notice that may have arrived was about, by the phone it was for: the next one takes its place. */
   private readonly unanswered = new Map<string, NoticeToSend['about']>();
   private readonly sending = new Set<string>();
@@ -96,6 +108,7 @@ export class PhoneNotices {
   constructor({ phones, store, endpoint = OFFICIAL_PUSH_URL, send = sendNotice, log = (line) => console.error(`[web] ${line}`), random = Math.random }: PhoneNoticesDeps) {
     this.phones = phones;
     this.store = store;
+    this.troubles = new NoticeTroubles(store.dir);
     this.endpoint = endpoint;
     this.send = send;
     this.log = log;
@@ -184,10 +197,23 @@ export class PhoneNotices {
     ended.merge = list.some(({ kind }) => kind === 'merge-all');
     if (now - ended.at < STOOD_MS) return;
     // Somebody came back meanwhile and has seen it, or the session is about something else by now.
-    if (now - ended.at > END_NEWS_MS || !this.quiet(now) || of.session.currentGoal !== ended.goal) of.ended = undefined;
-    else if (!ended.settled && !(of.session.plannerAtWork && now - ended.at < PLANNER_MS)) {
+    if (!this.quiet(now) || of.session.currentGoal !== ended.goal) of.ended = undefined;
+    else if (now - ended.at > END_NEWS_MS) {
+      of.ended = undefined;
+      this.missed(of, ended.id);
+    } else if (!ended.settled && !(of.session.plannerAtWork && now - ended.at < PLANNER_MS)) {
       if (list.some(({ kind }) => isTold(kind))) of.ended = undefined;
       else ended.settled = true;
+    }
+  }
+
+  /** The end of a run is no longer news, and those that were left alone meanwhile never heard of it. */
+  private missed(of: Following, id: string): void {
+    for (const phone of this.store.phones()) {
+      const why = phone.push === undefined ? (this.troubles.lost(phone.id) ? 'the relay no longer knows it' : undefined) : this.rests.get(phone.id)?.why;
+      if (why === undefined || of.told.get(phone.id)?.has(id)) continue;
+      this.log(`a phone was not told that a run ended: ${why}.`);
+      this.troubles.missed(phone.id);
     }
   }
 
@@ -247,7 +273,7 @@ export class PhoneNotices {
       });
     } catch {
       // Not the error's words: they may be those of the notice.
-      answer = { kind: 'failed', why: 'the notice could not be made' };
+      answer = { kind: 'failed', trouble: 'not-made', why: 'the notice could not be made' };
     } finally {
       this.sending.delete(phone.id);
     }
@@ -262,23 +288,39 @@ export class PhoneNotices {
       case 'told':
         this.rests.delete(phone.id);
         for (const { id, of } of items) of.told.set(phone.id, (of.told.get(phone.id) ?? new Set()).add(id));
+        this.troubles.over(phone.id);
         return;
       case 'gone':
+        // Turned off, or handed over anew, while this one was under way: nothing was lost.
+        if (!this.listening().some(({ id, push }) => id === phone.id && push === phone.push)) {
+          this.rests.delete(phone.id);
+          return;
+        }
         // First, for a list that cannot be written: the same one would be tried at every look.
-        this.leaveAlone(phone, backoff(failures), failures + 1);
+        this.leaveAlone(phone, backoff(failures), failures + 1, answer.why, `a phone lost its notices: ${answer.why}. They go on once Ordewell is opened on it.`);
         this.store.dropPush(phone.id, phone.push);
         this.rests.delete(phone.id);
+        this.troubles.note(phone.id, answer.trouble);
         return;
       case 'wait':
-        return this.leaveAlone(phone, answer.ms, failures);
+        return this.wait(phone, answer.ms, failures, answer);
       case 'failed':
-        if (failures === 0) this.log(`a phone could not be sent a notice: ${answer.why}. Trying again later.`);
-        return this.leaveAlone(phone, backoff(failures), failures + 1);
+        return this.wait(phone, backoff(failures), failures + 1, answer);
     }
   }
 
-  private leaveAlone(phone: PhoneThatAsked, ms: number, failures: number): void {
-    this.rests.set(phone.id, { until: Date.now() + ms * (1 + SPREAD * this.random()), failures });
+  private wait(phone: PhoneThatAsked, ms: number, failures: number, { trouble, why }: { trouble: NoticeTrouble; why: string }): void {
+    const spread = this.leaveAlone(phone, ms, failures, why, `a phone could not be sent a notice: ${why}. Trying again in ${minutesWords(ms)}.`);
+    this.troubles.note(phone.id, trouble, spread);
+  }
+
+  /** `line` goes to the log unless it says what this phone's last lines did. For how long it is. */
+  private leaveAlone(phone: PhoneThatAsked, ms: number, failures: number, why: string, line: string): number {
+    const spread = ms * (1 + SPREAD * this.random());
+    const logged = this.rests.get(phone.id)?.logged ?? new Set<string>();
+    this.rests.set(phone.id, { until: Date.now() + spread, failures, why, logged: new Set([...logged, why]) });
+    if (!logged.has(why)) this.log(line);
+    return spread;
   }
 
   /** Whether this phone is to be left alone now. No rest is longer than the longest there is, whatever the clock did. */
