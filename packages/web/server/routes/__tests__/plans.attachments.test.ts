@@ -102,6 +102,28 @@ describe('a planner message sent with attachments', () => {
     expect(pool.startPlanning).toHaveBeenCalledWith('s1', 'fix this screen', undefined, workspace, undefined, expect.objectContaining({ attachments: [image] }));
   });
 
+  it('sends a running task its message with the files the session holds, and nothing when it holds one of them not', async () => {
+    const execute = vi.fn(async () => ({ ok: true, message: 'Sent to #1.' }));
+    Object.assign(session, { execute, withFiles: (text: string, refs: unknown) => `${text}+${attachedFiles({ baseDir: workspace, sessionId: 's1' }, refs).map((a) => a.name).join()}` });
+
+    const res = await send('/api/plans/s1/tasks/t1/message', { message: 'like this', attachments: [image] });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, message: 'Sent to #1.' });
+    expect(execute.mock.calls).toEqual([[{ command: 'message_task', task: 't1', text: 'like this+shot.png' }, { kind: 'user' }]]);
+
+    const missing = await send('/api/plans/s1/tasks/t1/message', { message: 'x', attachments: [{ ...image, sha256: 'f'.repeat(64) }] });
+    expect(missing.status).toBe(400);
+    expect((await missing.json() as ErrorBody).code).toBe('attachment_missing');
+    for (const body of [{ message: '' }, { message: '', attachments: [] }, { attachments: [image] }]) expect((await send('/api/plans/s1/tasks/t1/message', body)).status).toBe(400);
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('says why a task takes no message now', async () => {
+    Object.assign(session, { execute: async () => ({ ok: false, outcome: 'refused', message: 'Task 1 is not running.' }), withFiles: (text: string) => text });
+    const res = await send('/api/plans/s1/tasks/t1/message', { message: 'hi', attachments: [image] });
+    expect([res.status, await res.json()]).toEqual([400, { error: 'Task 1 is not running.', code: 'refused' }]);
+  });
+
   it('removes a session\'s attachments, answering the plan its transcript now reads', async () => {
     const res = await send('/api/sessions/s1/attachments', undefined, 'DELETE');
 

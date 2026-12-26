@@ -23,7 +23,6 @@ import {
   readTaskLog,
   surfacePlan,
   surfacePlanState,
-  taskLogForSurface,
   type AdoptSessionResponse,
   type LastGoalResponse,
   type LegacyPlanState,
@@ -38,6 +37,7 @@ import { failure, InvalidBodyError, jsonObject, refuse } from './errors';
 import { callerWorkspace, sameWorkspace } from './liveSession';
 import { answerPlan } from '../phone/lightCopy';
 import { SessionParts } from '../phone/sessionParts';
+import { taskLogAnswer } from '../phone/taskLogParts';
 import { METERED_HEADER } from '../ws/metered';
 
 /**
@@ -247,8 +247,8 @@ export function sessionsRoute(pool: OrchestratorPool) {
       const id = c.req.param('id');
       const plan = pool.adoptSavedSession(id, ws);
       const part = c.req.query('part');
-      if (part === 'chat' || part === 'plan') {
-        const query = { since: c.req.query('since'), after: c.req.query('after'), metered: c.req.header(METERED_HEADER) !== undefined };
+      if (part === 'chat' || part === 'plan' || part === 'task') {
+        const query = { since: c.req.query('since'), after: c.req.query('after'), before: c.req.query('before'), light: c.req.query('light') === '1', task: c.req.query('task'), metered: c.req.header(METERED_HEADER) !== undefined };
         return c.json(parts[part](id, ws, plan, query));
       }
       const run = pool.runSnapshot(id);
@@ -294,7 +294,7 @@ export function sessionsRoute(pool: OrchestratorPool) {
       const ws = c.req.query('workspace') || process.cwd();
       const attempt = Number(c.req.param('attempt'));
       if (!Number.isInteger(attempt) || attempt < 1) return refuse(c, 400, 'attempt must be a positive integer');
-      return c.json({ attempt, events: taskLogForSurface(readTaskLog({ baseDir: ws, sessionId: c.req.param('id') }, c.req.param('taskId'), attempt)), ...position(c.req.param('id'), ws) } satisfies TaskLogResponse);
+      return c.json({ ...taskLogAnswer(c, attempt, readTaskLog({ baseDir: ws, sessionId: c.req.param('id') }, c.req.param('taskId'), attempt)), ...position(c.req.param('id'), ws) } satisfies TaskLogResponse);
     } catch (err) {
       return failure(c, err, 'read task log');
     }

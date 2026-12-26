@@ -3,7 +3,6 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import {
   listTaskLogAttempts,
   readTaskLog,
-  taskLogForSurface,
   type ChildListResponse,
   type ChildMessageResponse,
   type ChildPlanHandle,
@@ -15,6 +14,7 @@ import {
   type TaskLogAttemptsResponse,
   type TaskLogResponse,
 } from '@ordewell/core';
+import { taskLogAnswer } from '../phone/taskLogParts';
 import type { OrchestratorPool } from '../pool/orchestratorPool';
 import { ChildNotFoundError, failure, jsonObject, refuse } from './errors';
 import { callerWorkspace, sameWorkspace } from './liveSession';
@@ -104,7 +104,7 @@ export function childrenRoute(pool: OrchestratorPool) {
       const child = await childOf(c);
       const attempt = Number(c.req.param('attempt'));
       if (!Number.isInteger(attempt) || attempt < 1) return refuse(c, 400, 'attempt must be a positive integer');
-      return c.json({ attempt, events: taskLogForSurface(readTaskLog(child.logLocation(), c.req.param('taskId'), attempt)), position: position(c) } satisfies TaskLogResponse);
+      return c.json({ ...taskLogAnswer(c, attempt, readTaskLog(child.logLocation(), c.req.param('taskId'), attempt)), position: position(c) } satisfies TaskLogResponse);
     } catch (err) {
       return failure(c, err, 'read child task log');
     }
