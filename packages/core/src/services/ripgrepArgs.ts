@@ -298,7 +298,7 @@ function buildGlob(parts: GlobPart[], next: number, states: GlobState[]): number
  * backtracked for seconds on repeated `**\/`, and the grep fallback runs this on every line it prints.
  */
 export function globMatcher(pattern: string): (path: string) => boolean {
-  const source = pattern.includes('/') ? pattern.replace(/^\.?\//, '') : `**/${pattern}`;
+  const source = pattern.includes('/') ? pattern.replace(/^(?:\/|(?:\.\/)+)/, '') : `**/${pattern}`;
   const close = new Map<number, number>();
   const open: number[] = [];
   for (let i = 0; i < source.length; i++) {
