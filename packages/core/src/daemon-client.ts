@@ -21,6 +21,7 @@ export {
   stopDaemonAt,
 } from './utils/daemonProcess';
 export type { DaemonHttpResponse, DaemonIdentity, DaemonProbe, DaemonStopOutcome } from './utils/daemonProcess';
+export { ACTIVE_EVERY_MS, activityTeller } from './utils/activityTeller';
 export {
   daemonTokenPath,
   readDaemonToken,

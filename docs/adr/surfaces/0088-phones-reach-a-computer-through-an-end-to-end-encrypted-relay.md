@@ -2,7 +2,7 @@
 status: accepted
 implemented: partial
 amends: ["0063", "0084"]
-note: "Built: the wire format's codec (packages/core/src/remote/relay) and its shared vectors (protocol/vectors/wire.json); the relay Worker (relay/, #375) without its push endpoint; the Noise layer and the e2e files (packages/core/src/remote/noise) and their vectors (protocol/vectors/noise); the iOS app's foundation (ios/, #376): the phone's codec, Noise and relay client held to both vector files, demo mode, pairing, the computers list and staying connected, and following and controlling a session; the routes' phone marks and the daemon's refusal by them (packages/core/src/daemonRoutes.ts, packages/web/server/security/phoneGate.ts, #534); the daemon's relay link and its phones API (packages/web/server/phone, packages/web/server/routes/phones.ts); `ordewell pair` and Desktop's Phones, with a code to type for a phone with no camera at hand (protocol/vectors/code.json); of push, its vectors (protocol/vectors/push.json) the route by which a phone hands over its credential, and the iPhone's part (ios/Push, ios/OrdewellKit's Push). Not built: the push endpoint, the computer's sender and Open at login."
+note: "Built: the wire format's codec (packages/core/src/remote/relay) and its shared vectors (protocol/vectors/wire.json); the relay Worker (relay/, #375) with its push endpoint, off until it has Apple's key; the Noise layer and the e2e files (packages/core/src/remote/noise) and their vectors (protocol/vectors/noise); the iOS app's foundation (ios/, #376): the phone's codec, Noise and relay client held to both vector files, demo mode, pairing, the computers list and staying connected, and following and controlling a session; the routes' phone marks and the daemon's refusal by them (packages/core/src/daemonRoutes.ts, packages/web/server/security/phoneGate.ts, #534); the daemon's relay link and its phones API (packages/web/server/phone, packages/web/server/routes/phones.ts); `ordewell pair` and Desktop's Phones, with a code to type for a phone with no camera at hand (protocol/vectors/code.json); of push, its vectors (protocol/vectors/push.json), the route by which a phone hands over its credential, the relay's endpoint (relay/src/push.ts, relay/src/pushDesk.ts), the computer's sender (packages/web/server/phone/phoneNotices.ts) and the iPhone's part (ios/Push, ios/OrdewellKit's Push). Not built: Open at login. Not yet tried: a push with a real Apple key."
 ---
 
 # 0088 — Phones reach a computer's sessions through an end-to-end encrypted relay
@@ -583,7 +583,7 @@ Under `~/.ordewell/e2e/`, a 0700 directory, each file 0600 and written whole:
   Only the lists of phones read it. It is not in `devices.json`, which says who may
   come in and is rewritten only when that changes.
 - `active.json`: `{ v: 1, at: <ISO time> }`, when a person last used Ordewell on this
-  computer (*Push*). Not built yet.
+  computer (*Push*).
 - `link.json`: `{ v: 1, host, pid, relay, link, problem?, heartbeatAt }`, the
   daemon that holds the relay link. It holds no secret.
 
@@ -740,7 +740,8 @@ nothing more goes to a removed phone.
 | `finished` | A run ended by itself and nothing above waits. |
 
 Never: progress, a task that passed, a message, what waits where the person put
-it (`on-hold`, `unapproved`, `no-prompt`), Merge all (`merge-all`), which the
+it (`on-hold`, `unapproved`, `no-prompt`), what the planner itself asks leave
+for in its own turn, which its person is there for, Merge all (`merge-all`), which the
 end of the run says, a run a person stopped, or what already waited when a
 session was opened. The title is the session's goal, cut to fit; the body names
 the task and says its guide's line (`Escalation.guide.why`), "Its runner asks
@@ -748,8 +749,28 @@ for your permission." It is never `reason` or `waitWords`, which hold the
 command a runner asks to run and the text of a question: a locked screen may
 show it. For `failed` and `out-of-rounds` the guide's line opens with the
 runner's own words too, so the notice says only "It failed." and "Its loop ran
-out of rounds.". A body too long is cut as the title is, and a session with no
+out of rounds."; for `landing-failed` and `merge-gate` that line can name a
+folder, so it says "Its work could not land." and "It needs work that is not
+merged yet.". What looks like a secret in a goal or a task's title is taken out,
+as from a runner's text. A body too long is cut as the title is, and a session with no
 goal is called "Ordewell".
+
+What a phone is due at one look is **one notice**, so that a burst rings once. Of
+one session it counts and names the tasks: "2 things wait for you: #2 Build the
+endpoint, #3 Test it". Of several it is titled "2 sessions", has a line for each
+and carries no `session`, so a tap opens the computer's list. Its `kind` is the
+first of the table's that is in it, and its `collapse` that of the first thing
+in it.
+
+**At Act the planner comes first.** A runner's request is told once half the
+planner's ten minutes for it are over, as a question is. A failure, a conflict,
+a change that could not land or was not asked for, and a wait for input are held
+while the planner is at work or about to be, for at most ten minutes.
+
+The end of a run waits, for at most ten minutes, while the planner answers or is
+about to: what it says may be a question, which is then told in its place. It is
+looked at once: where something waits at that moment, the end is not told later
+either.
 
 **Silence while you are here.** A wait is sent once it has stood for five
 seconds and nobody was active on the computer for two minutes; until then it is
@@ -757,14 +778,14 @@ looked at again, and forgotten if it was answered. Active is a Desktop window in
 front with the keyboard or mouse used, or a key pressed in the TUI. Each says so
 at most every 30 seconds, with `POST /api/server/active` (`server.active`,
 computer-only, no body, answers `{ ok: true }`), and the daemon writes
-`active.json`, which every daemon reads. A time in it that is still to come
+`active.json`, which every daemon reads, once it has a phone. A time in it that is still to come
 counts as not active. A computer whose phones have no relay, neither its own
 setting's nor the link holder's (`Phones.reach`), sends nothing.
 
 **After an answer.** A wait is told to a phone once its answer is 202, and until
 then it is looked at again for as long as it stands. A run's end is for an hour
 or until the next run starts, and not at all when it came while somebody was
-active. There is no other queue.
+active, or somebody was before the phone could be told. There is no other queue.
 
 | Answer | The computer |
 |---|---|
@@ -775,7 +796,8 @@ active. There is no other queue.
 Every wait is made up to a quarter longer at random, or all would return
 together at midnight. Each try is a notice of its own, with a new `id`, `ts` and
 nonce: the phone may have the one whose answer was lost, and `collapse` replaces
-it.
+it. A try after one with no answer has that one's `collapse`, whatever it is about
+by then.
 
 **How a computer gets a credential.** The phone registers once for each computer
 it is paired with, so it can take one back and keep the others, and hands the
