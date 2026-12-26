@@ -84,6 +84,8 @@ export class FileDraft {
   private readonly listeners = new Set<() => void>();
   /** The send under way, replaced or emptied to end it. */
   private run: { wake?: () => void } | undefined;
+  /** For each file being made ready, how to stop waiting for it. */
+  private readonly reading = new Map<string, () => void>();
 
   constructor(private readonly port: FilePort, private readonly retryAfterMs = 1000) {
     this.view = { ...EMPTY, files: port.read() };
@@ -137,6 +139,7 @@ export class FileDraft {
   remove(id: string): void {
     if (this.view.files.find((f) => f.id === id)?.sent !== undefined) this.port.stop(id);
     this.port.drop(id);
+    this.reading.get(id)?.();
     this.files(this.view.files.filter((f) => f.id !== id));
   }
 
@@ -222,13 +225,17 @@ export class FileDraft {
     for (const file of picked) {
       if (!this.view.files.some((f) => f.id === file.id)) continue;
       try {
-        const ready = await this.port.take(file);
-        this.files(this.view.files.map((f) => (f.id === file.id ? ready : f)));
+        // A file the phone has yet to fetch may never be read: taken off, it is not waited for.
+        const removed = new Promise<undefined>((resolve) => { this.reading.set(file.id, () => resolve(undefined)); });
+        const ready = await Promise.race([this.port.take(file), removed]);
+        if (ready) this.files(this.view.files.map((f) => (f.id === file.id ? ready : f)));
       } catch (error) {
         const there = this.view.files.some((f) => f.id === file.id);
         this.files(this.view.files.filter((f) => f.id !== file.id));
         // Removed while it was read, it says nothing now.
         if (there) this.problem(file.name, error);
+      } finally {
+        this.reading.delete(file.id);
       }
     }
   }

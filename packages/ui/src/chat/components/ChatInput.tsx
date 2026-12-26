@@ -10,7 +10,7 @@ import { CommandList, rowOf } from './CommandList';
 import { QUEUE_TITLE, SendKeyHint, isSendNowKey } from './PendingMessages';
 import { withoutSent } from '../fileDraft';
 import { useDraftText, useTouch } from '../touch';
-import { AddFiles, DraftFiles, useFileDraft } from './FileDraftParts';
+import { AddFiles, DraftFiles, tooManyToSend, useFileDraft } from './FileDraftParts';
 
 export { activeToken, slashTokens, type SkillEntry, type SlashToken } from '../slashSuggestions';
 
@@ -635,7 +635,7 @@ export default function ChatInput({
           {held && <DraftFiles draft={held} view={heldFiles} note={readsImages === true ? undefined : MAY_NOT_BE_READABLE} />}
           {(refusals.length > 0 || overCap > 0) && (
             <div className="chat-input-attachment-refused" role="status">
-              {[...refusals, ...(overCap > 0 ? [`A message takes at most ${MAX_ATTACHMENTS_PER_MESSAGE} files: remove ${overCap} to send.`] : [])].join(' ')}
+              {[...refusals, ...(overCap > 0 ? [tooManyToSend(overCap)] : [])].join(' ')}
             </div>
           )}
           <div className="chat-input-row">

@@ -82,6 +82,8 @@ export interface TaskLogViewPort {
   execute(command: ExecutionCommand): Promise<void>;
   /** A message with files the session keeps; absent where the surface attaches none to a task. */
   messageWithFiles?(text: string, attachments: readonly Attachment[]): Promise<unknown>;
+  /** Asks, then deletes the session's files; false when the person said no. */
+  removeAttachments?(): Promise<boolean>;
   /** Runs one of the runner's own commands (ADR-0018, R1). */
   invokeTaskCommand(name: string, args: string): unknown;
   /** Open a workspace-relative file the handoff saved, such as its patch (ADR-0050). */
@@ -242,6 +244,9 @@ export class TaskLogViewHost {
             return this.port.messageWithFiles(text, attachments);
           }, { draft: text, attachments });
         } else this.control(() => this.port.execute(taskMessageCommand(this.taskId, msg)), { draft: msg.text });
+        return;
+      case 'removeAttachments':
+        this.control(async () => { if (await this.port.removeAttachments?.()) this.emit({ type: 'attachmentsRemoved' }); });
         return;
       case 'removeQueuedTaskMessage':
         this.control(() => this.port.execute(taskMessageCommand(this.taskId, msg)), { takeBack: msg.id });

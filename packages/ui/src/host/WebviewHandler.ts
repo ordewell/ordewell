@@ -293,12 +293,13 @@ export class WebviewHandler {
     if (action !== 'reviewDiff') port.planMoved();
   }
 
-  /** Remove attachments, once asked: the files go, and the transcript names what each message was sent with. */
-  async removeAttachments(): Promise<void> {
+  /** Remove attachments, once asked: the files go, and the transcript names what each message was sent with. False when the answer was no. */
+  async removeAttachments(): Promise<boolean> {
     const { session } = this.port;
-    if (await this.surface.ask(removeAttachmentsConfirmation()) !== 'remove') return;
+    if (await this.surface.ask(removeAttachmentsConfirmation()) !== 'remove') return false;
     const saved = await session.removeAttachments();
     if (this.shown(session)) this.port.redraw(saved);
+    return true;
   }
 
   /**
