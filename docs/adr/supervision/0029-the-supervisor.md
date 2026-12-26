@@ -585,7 +585,13 @@ Checked at the seam, where the action executes:
 - **Retries per task**: a global setting, 2 unless changed in `/settings`
   (`ordewell supervisor retries <n>` headless)
   ([ADR-0030](0030-global-run-settings.md)). Past it,
-  `retry_task` is refused.
+  `retry_task` is refused, and so is an edit that puts a task that was tried
+  and did not pass back to run, which a run under way starts by itself, a
+  loop's check between rounds included, since that starts its rounds over. A
+  retry is counted once for the attempt it asks for, however many calls ask
+  before that attempt starts. A pass clears the task's retries and skips: the
+  trouble they counted is over, so a task armed again on purpose, an hourly
+  watch, does not carry them for days.
 - **No identical retry**: a retry after a failure with the same prompt and
   model as the failed attempt, and no new note, is refused. Something has to
   change: a fresh `retry_task` with a `message` is a change in one call,
@@ -618,7 +624,15 @@ Checked at the seam, where the action executes:
   (ADR-0045 L7).
 
 A start of a task that failed is a retry however it is asked for — `run_task`,
-or a supervisor's `run_plan`, which starts every failed task again. What the guards
+a re-arm by `edit_plan`, or a supervisor's `run_plan`. The guards look only at
+what that `run_plan` would really start: in a run it joins, tasks not started
+yet, since the run leaves a failure failed; in a new run, every failed task
+too. A task already running is neither refused nor counted. A retry a guard
+refuses is left as it is, a failed task failed and one waiting to start on
+hold until it is retried or the user runs the plan, and the answer names it,
+while everything else starts; a `run_plan` with nothing else to start is
+refused. A re-arm that has the task wait for new work is a change, as a new
+prompt is. What the guards
 remember lasts from the user's start of a run to their next: a run the
 supervisor restarts itself, or a usage-limit reset resumes, continues the one
 before, its level as lowered included, or each restart would wipe the count.
@@ -1056,3 +1070,4 @@ approval card.
 - 2026-12-11 — a stopped automatic merge no longer stops automatic merging for the run: below Act too, a block the user's checkout clears is waited out, and a conflict, partial landing or git error is tried again once the user's checked-out HEAD moves where it stopped, each stop said once. Seen: one refused merge (a dirty overlap on 2 Dec, a repo on the wrong branch on 24-25 Nov) left whole runs unmerged.
 - 2026-12-22 — a checkpoint's ten minutes at Act wait while the planner that must answer it waits on the plan above, and end with the attempt that asked: a retry inherited what was left of its last attempt's ([ADR-0056](0056-a-mandate-narrows-down-the-tree.md) M8).
 - 2026-12-25 — a planner's answer to a checkpoint, a request or a task waiting for input counts only for what it was shown whole, and a person's checkpoint answer only for the question they were shown. Seen: a person rejected a question, the runner asked "May I drop the users table?", and the approval meant for the first landed on it.
+- 2026-12-26: a supervisor's `run_plan` counts and checks only the retries it would really start, leaves the ones a guard refuses and starts the rest; a re-arming edit counts as the retry it is; a pass clears a task's retries, skips and reverted-edit memory, and what the user was told of them. Seen in a run days long: a watcher that had failed, was fixed and was running made each `run_plan` one more retry of it, until nothing else could start.

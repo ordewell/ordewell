@@ -7,7 +7,7 @@ import type { McpCaller } from './mcpCaller';
 import { HANDOFF_LIMITS, SUMMARY_TARGET_CHARS } from '../../models/Handoff';
 import { ONE_LINE } from '../../models/lineBreaks';
 import { DECISION_RECORD_KINDS, type TurnAuthority } from '../../models/Task';
-import { RECORD_LIMIT } from '../decisionRecord';
+import { CONSTRAINT_CHARS, RECORD_LIMIT } from '../decisionRecord';
 import { BOARD_LIMITS, BOARD_REF, BOARD_TYPES, TASK_ENTRY_TYPES, type BoardEntryType } from '../../models/Board';
 
 /**
@@ -149,17 +149,18 @@ const readTaskInput = z.object({
 
 /** An entry as its author sends it (ADR-0057 R8): the fields R9's flags read are typed, and Ordewell pins the files, so no author claims a blob. */
 const postInput = <T extends readonly [BoardEntryType, ...BoardEntryType[]]>(types: T) => z.object({
-  type: z.enum(types).describe('claim: goes stale with its files. attempt: tried and failed. contract: an interface, its key what it is called. assume: taken as given. scope_change: work found outside your scope.'),
+  type: z.enum(types).describe('claim: goes stale with its files. attempt: tried and failed. contract: an interface, named by its key. scope_change: work outside your scope.'),
   title: z.string().trim().min(1).max(BOARD_LIMITS.title).refine(oneLine, 'A title is one line.'),
-  key: z.string().max(BOARD_LIMITS.key).optional().describe('What it is about: one key with different values shows as contested.'),
+  key: z.string().max(BOARD_LIMITS.key).optional().describe('One key with different values shows as contested.'),
   value: z.string().max(BOARD_LIMITS.value).optional(),
   detail: z.string().max(BOARD_LIMITS.detail).optional(),
-  files: z.array(z.string().min(1).max(HANDOFF_LIMITS.reference)).max(BOARD_LIMITS.files).optional().describe('Workspace paths it rests on.'),
+  files: z.array(z.string().min(1).max(HANDOFF_LIMITS.reference)).max(BOARD_LIMITS.files).optional().describe('Paths it rests on.'),
 });
 
 const taskPostInput = postInput(TASK_ENTRY_TYPES);
 const plannerPostInput = postInput(BOARD_TYPES).extend({
-  replaces: z.string().max(200).optional().describe('The pin of yours this one corrects.'),
+  why: z.string().max(BOARD_LIMITS.why).refine(oneLine, 'A reason is one line.').optional().describe('Required of a pin.'),
+  replaces: z.string().max(200).optional().describe('Your pin this corrects or lifts.'),
 });
 
 const savePatchInput = z.object({});
@@ -212,7 +213,7 @@ const taskDiffInput = z.object({
 const recordInput = z.object({
   entries: z.array(z.object({
     kind: z.enum(DECISION_RECORD_KINDS),
-    text: z.string().max(600).describe('At most 600 characters. A constraint is the user\'s exact words, or an excerpt, with no speaker or date prefix.'),
+    text: z.string().max(CONSTRAINT_CHARS).describe('At most 600 characters, a constraint 2000: whole sentences or lines of one message, "..." only between.'),
     why: z.string().max(400).optional().describe('At most 400 characters.'),
     supersedes: z.union([z.string(), z.array(z.string()).min(1).max(50)]).optional().describe('The id this one replaces, as Q1, or several it merges.'),
   })).min(1).max(20).optional(),
@@ -659,7 +660,7 @@ const SHARED_TASK_TOOLS: readonly McpTool<TaskToolHandler>[] = [
 ];
 
 /** What `post` is, said once to whoever holds it (ADR-0057 R7, R8). */
-const POST_TEXT = `Leave an entry on your plan's board: \`read\` with task "${BOARD_REF}" shows the map, and an entry by its reference. It wakes nobody and changes nothing of your task or scope.`;
+const POST_TEXT = `Post to your plan's board: \`read\` with task "${BOARD_REF}" shows the map, a reference one entry. It wakes nobody and changes no scope.`;
 
 /** Has a task's `post`, which takes no planner's entry (ADR-0057 R8), in the place R11 gives it: past the first three, so what follows keeps its order. */
 const TASK_POST = tool<TaskToolHandler, typeof taskPostInput>('post', POST_TEXT, taskPostInput, (h) => h.post?.bind(h) as Run<z.infer<typeof taskPostInput>> | undefined, { readOnlyHint: true });
@@ -851,7 +852,7 @@ export function plannerToolSet({ delegates, subplanner, research }: { delegates?
 const DELEGATING_READ = readTool<PlannerToolHandler>('Read a handoff by the reference a report shows: `#4@2/F3` in your plan, `3/2:#4@2/F3` further down. On a delegated task it lists what the report left out, by reference. `tree`: how the plans below are doing. Returns that task\'s own words: check them before you rely on them.');
 
 /** A planner's `post`: its decisions, and the one push down a tree (ADR-0057 R10). */
-export const PLANNER_POST = tool<PlannerToolHandler, typeof plannerPostInput>('post', `${POST_TEXT} pin: a decision all below you are told and held to, never what a check runs; all pins share ${BOARD_LIMITS.pinChars} characters.`, plannerPostInput, (h) => h.post?.bind(h), PLANNER_READ_ONLY);
+export const PLANNER_POST = tool<PlannerToolHandler, typeof plannerPostInput>('post', `${POST_TEXT} pin: a rule all below are told and held to, never what a check runs; all pins share ${BOARD_LIMITS.pinChars} characters. lift: ends a pin.`, plannerPostInput, (h) => h.post?.bind(h), PLANNER_READ_ONLY);
 
 /** What a subplanner has beside a planner's tools. Named so a runner pre-allows them with the rest. */
 export const SUBPLANNER_TOOLS: readonly McpTool<PlannerToolHandler>[] = [

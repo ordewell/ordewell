@@ -43,6 +43,15 @@ function cloneTasks(tasks: ReadonlyArray<Readonly<Task>>): Task[] {
 }
 
 /**
+ * Whether a new run readies the task: not one that is done or skipped, nor a
+ * manual one, and a check between rounds runs again once its body lands, not
+ * now (ADR-0045 L5).
+ */
+export function readiedByRun(t: Readonly<Task>): boolean {
+  return t.type !== 'user' && t.status !== 'completed' && t.status !== 'skipped' && !betweenRounds(t);
+}
+
+/**
  * The deep module owning all plan-shaped state. Holds `planTasks` (the ordered
  * tree the user edits), the flattened `allTasks` view and the `taskMap` index.
  * The orchestrator calls `markCompleted`/`markFailed`/`markInProgress`/`retry`
@@ -247,9 +256,7 @@ export class PlanStore {
       if (t.type === 'user') continue;
       if (opts.edited && (t.status === 'failed' || t.status === 'awaiting_user')) continue;
       if (opts.keepFailed?.has(t.id)) continue;
-      if (preserveCompleted && (t.status === 'completed' || t.status === 'skipped')) continue;
-      // A check between rounds runs again once its body lands, not now (ADR-0045 L5).
-      if (preserveCompleted && betweenRounds(t)) continue;
+      if (preserveCompleted && !readiedByRun(t)) continue;
       // A failed check runs again as a retry would run it: its rounds start over (ADR-0045 L7).
       if (!preserveCompleted || t.status === 'failed') delete t.loopRound;
       // Only a run that readies the task to run is the user's word that it does: an adopted edit, or a revert's hold the load puts back, leaves the planner's link.
