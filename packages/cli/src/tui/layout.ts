@@ -174,6 +174,7 @@ export function footerHints(state: TuiState): string[] {
     if (state.taskEditor) {
       return ['type to edit prompt', 'pgup/pgdn scroll', 'alt-enter newline', 'enter save', 'esc cancel'];
     }
+    if (state.cursorLost) return [...(escHint ? [escHint] : []), 'up/down pick a task', PLAN_KEYS.filter.hint, PLAN_KEYS.keys.hint, PLAN_KEYS.chat.hint];
     if (state.child) return [...(planPaneOpen(state) ? [] : ['esc back']), ...planFooterHints(selected, rootFrame(state).status === 'executing', viewOnly(state) ? 'ended' : 'live', on)];
     return [...(escHint ? [escHint] : []), ...planFooterHints(selected, state.status === 'executing', undefined, on)];
   }
@@ -1434,7 +1435,7 @@ export const SPINNER = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', 
 
 const STATUS_PAINT: Record<TaskStatusKind, (text: string) => string> = {
   done: style.green,
-  running: style.yellow,
+  running: style.cyan,
   quiet: style.brand,
   failed: style.red,
   blocked: style.red,
@@ -1502,7 +1503,7 @@ export interface PlanLayout {
  * frame: add it here and it joins the key.
  */
 const PLAN_INPUTS = [
-  ...PLAN_VIEW_INPUTS, 'taskDetail', 'selectedTask', 'focus', 'spinnerFrame', 'taskEditor', 'runners', 'allowlist', 'models',
+  ...PLAN_VIEW_INPUTS, 'taskDetail', 'selectedTask', 'cursorLost', 'focus', 'spinnerFrame', 'taskEditor', 'runners', 'allowlist', 'models',
   'modesByRunner', 'sessionId', 'status', 'runMerge',
 ] as const;
 type PlanInputs = Pick<TuiState, (typeof PLAN_INPUTS)[number]>;
@@ -1598,7 +1599,8 @@ function layPlanBody(state: PlanInputs, cols: number, minute: number): PlanBody 
   const unmerged = state.runMerge?.handoff.landed.length ?? 0;
   const view = planView(state);
   const count = `${done}/${total}${view.grouped ? ` · ${filterLabel(filterOf(state), view.list.counts)}` : ''}`;
-  const hints = runHints(state);
+  // The heading of what needs the person has its number.
+  const hints = view.grouped ? runHold(state) : runHints(state);
   const hint = hints.find((h) => width(`Plan ${count} · ${h}`) <= cols) ?? hints.at(-1);
   const lines = [
     paneTitle(`${count}${hint ? ` · ${hint}` : ''}`, view.grouped ? PLAN_KEYS.filter.hint : '', cols),
@@ -1669,7 +1671,7 @@ function cachedTaskLines(state: PlanInputs, planRow: TaskPlanRow, index: number,
   const { task, parent, entry, fold } = planRow;
   const { grouped, widest } = pane;
   const context = [state.modesByRunner, state.runners, state.allowlist, state.models, state.childTree, state.sessionId, widest];
-  const selected = state.focus === 'plan' && index === state.selectedTask;
+  const selected = state.focus === 'plan' && !state.cursorLost && index === state.selectedTask;
   const open = state.expandedTaskId === task.id;
   const detail = open && state.taskDetail;
   const editor = open ? state.taskEditor : undefined;
@@ -1847,7 +1849,7 @@ const FOLD_MARK: Readonly<Record<Fold, string>> = { none: ' ', closed: '▸', op
 
 /** A row that is no task's: the fold of what is over, a wait of the run, or a subplanner inside another. */
 function otherLine(state: PlanInputs, row: Exclude<PlanRow, { kind: 'task' }>, index: number, cols: number): string {
-  const selected = state.focus === 'plan' && index === state.selectedTask;
+  const selected = state.focus === 'plan' && !state.cursorLost && index === state.selectedTask;
   const caret = caretOf(selected);
   if (row.kind === 'fold') return truncate(`${caret} ${style.bold(`${FOLD_MARK[row.open ? 'open' : 'closed']} ${row.label}`)}`, cols);
   if (row.kind === 'wait') {
@@ -1883,12 +1885,12 @@ function taskLines(state: PlanInputs, planRow: TaskPlanRow, index: number, cols:
   // A parent that is itself a subtask lends its whole path, so the row reads "2.1.1".
   const labelled = parent && { ...parent, label: taskPlacement(state.tasks, parent.id)?.label };
   const row = taskRowView(task, { parent: labelled, tasks: state.tasks, modes: modesForTask(state.modesByRunner, task), runnerScope });
-  const selected = state.focus === 'plan' && index === state.selectedTask;
+  const selected = state.focus === 'plan' && !state.cursorLost && index === state.selectedTask;
   const expanded = state.expandedTaskId === task.id && state.taskDetail;
   const rawIcon = row.status === 'running' ? SPINNER[state.spinnerFrame % SPINNER.length] : STATUS_ICON[row.status];
   const spins = row.status === 'running';
   const icon = STATUS_PAINT[row.status](rawIcon);
-  const kind = row.running ? style.yellow('RUN') : kindTag(row);
+  const kind = row.running ? style.cyan('RUN') : kindTag(row);
   const caret = caretOf(selected);
 
   // A subtask row names itself by its dotted order ("2.1") and steps in under

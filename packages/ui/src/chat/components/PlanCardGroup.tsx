@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import TaskCard from './TaskCard';
 import PlanHeader from './PlanHeader';
-import { planLookOf } from '../planFilter';
+import { planLookOf, usePlanFilter } from '../planFilter';
 import GroupedRows from './GroupedRows';
 import { BranchProvider } from './PlanBranch';
 import NewTaskCard from './NewTaskCard';
@@ -72,12 +72,10 @@ interface PlanCardGroupProps {
   onExpandedTaskChange?: (taskId: string | null) => void;
   /**
    * Draw the plan for a tall, narrow panel (docs/desktop/design.md, W4): a
-   * header with the goal and progress, tasks grouped by stage, compact rows
+   * header with its progress, tasks grouped by stage, compact rows
    * that open into the full card when selected.
    */
   rows?: boolean;
-  /** The goal the header names; drawn only with `rows`. */
-  goal?: string;
   /** Every plan of the tree, for the rows of the tasks it was given; absent where delegation is not offered. */
   tree?: readonly ChildPlanEntry[];
   /** Open a plan of the tree, at any depth. */
@@ -215,7 +213,6 @@ export default function PlanCardGroup({
   expandedTaskId: expandedTaskIdProp,
   onExpandedTaskChange,
   rows = false,
-  goal,
   runControls = true,
   tree,
   onOpenPlan,
@@ -259,6 +256,7 @@ export default function PlanCardGroup({
   });
   const showExecute = runControls && !finished && !isStarting && !isExecuting && !runActive && !!onExecutePlan;
   const showApproveAll = !!onApproveAll && anyWaitsForApproval && !isStarting;
+  const filter = usePlanFilter();
   const list = useMemo(() => planList<Task>({ tasks, run, plans: tree }), [tasks, run, tree]);
   const looks = list.groups.flatMap((group) => group.rows.map(planLookOf));
   const planOf = useMemo(() => {
@@ -349,7 +347,7 @@ export default function PlanCardGroup({
   return (
     <div className="plan-card-group">
       {totalUsage && <div className="plan-usage">{totalUsage}</div>}
-      {rows && <PlanHeader goal={goal} looks={looks} />}
+      {rows && <PlanHeader looks={looks} />}
       {(showExecute || stopNow || (runControls && isStarting) || showApproveAll) && (
         <div className="plan-action-bar">
           {runControls && isStarting && (
@@ -374,7 +372,7 @@ export default function PlanCardGroup({
       <BranchProvider tree={tree} onOpen={openBelow}>
         <GroupedRows list={list} rows={rows} stages={byStage} open={expandedTaskId} onLeaveOpen={() => setExpandedTaskId(null)} onKeyDown={keys} draw={draw} />
       </BranchProvider>
-      {!isExecuting && onAddTask && (
+      {!isExecuting && onAddTask && !(list.started && filter) && (
         <NewTaskCard tasks={sorted} runners={runners} models={models}
           modelsByRunner={modelsByRunner} modesByRunner={modesByRunner}
           onAdd={onAddTask} />

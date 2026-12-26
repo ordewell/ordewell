@@ -1,6 +1,6 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Escalation, PlanGroupId, PlanList, PlanListRow } from '@ordewell/core';
-import { doneNote, filterPlanList, PLAN_FILTER_EMPTY, PLAN_FILTER_LABELS } from '@ordewell/core/plan-utils';
+import { doneNote, filterPlanList, runningNote, PLAN_FILTER_EMPTY, PLAN_FILTER_LABELS } from '@ordewell/core/plan-utils';
 import { StatusIndicator } from '../../design/status';
 import { OpenNeedsYouContext, usePlanFilter } from '../planFilter';
 import { taskLabel } from './escalationAnswers';
@@ -89,7 +89,7 @@ export default function GroupedRows<T extends { id: string }>({ list, as = 'div'
     const folds = id === 'done' && !narrowed && filter === undefined && !whole;
     if (!narrowed) {
       order.push(`:${id}`);
-      const note = id === 'done' && filter === undefined ? doneNote(list) : null;
+      const note = id === 'running' ? runningNote({ groups: shown }) : id === 'done' && filter === undefined ? doneNote(list) : null;
       const label = <>{PLAN_FILTER_LABELS[id]} <span className="plan-group-count">{counts.get(id) ?? 0}{note && ` · ${note}`}</span></>;
       drawn.push(<Item key={`:${id}`} className="plan-group-head" data-group={id}>
         <h3>{folds
@@ -114,8 +114,10 @@ export default function GroupedRows<T extends { id: string }>({ list, as = 'div'
   // Being read as it left the filter: it stays until it is closed.
   if (open !== null && !order.includes(open)) put(groups.flatMap(({ rows }) => rows.filter(({ task }) => task.id === open)));
 
+  const empty = useRef<HTMLParagraphElement>(null);
   return <>
-    <SteadyList as={as} root={root} order={order.join('\n')} now={now} open={open} className={`task-list${asRows ? ' task-list-rows' : ''}${list.started ? ' task-list-grouped' : ''}`} onKeyDown={onKeyDown}>{drawn}</SteadyList>
-    {drawn.length === 0 && filter !== undefined && <p className="plan-list-empty" role="status">{PLAN_FILTER_EMPTY[filter]}</p>}
+    {/* Before the list, so it is there to take the focus as the last row goes. */}
+    {drawn.length === 0 && filter !== undefined && <p className="plan-list-empty" role="status" tabIndex={-1} ref={empty}>{PLAN_FILTER_EMPTY[filter]}</p>}
+    <SteadyList as={as} root={root} order={order.join('\n')} now={now} empty={empty} open={open} className={`task-list${asRows ? ' task-list-rows' : ''}${list.started ? ' task-list-grouped' : ''}`} onKeyDown={onKeyDown}>{drawn}</SteadyList>
   </>;
 }

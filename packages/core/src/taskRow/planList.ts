@@ -13,7 +13,7 @@ import type { Escalation, EscalationKind } from '../services/escalations';
  * How a plan's list reads on every surface: four groups, a person's turn
  * first, then what works, what comes next and what is over. A task, or the
  * subplanner of a delegated one, stands in exactly one of them, with its
- * subtasks. What needs the person is the run's own list of it (ADR-0053) and
+ * subtasks; one that runs there still counts as running. What needs the person is the run's own list of it (ADR-0053) and
  * nothing else, so every number for it on a screen is the same one.
  */
 export type PlanGroupId = 'needs-you' | 'running' | 'next' | 'done';
@@ -82,7 +82,9 @@ export interface PlanListRow<T> {
   asks?: AsksBelow;
   /** It stands here for one of its subtasks and not for itself. */
   forSubtask: boolean;
-  /** Its unfinished subtasks that belong to this group too, at any depth: a surface shows them under the row. */
+  /** How many run here: the task itself and its subtasks, also where the row stands under what needs the person. */
+  runs: number;
+  /** Its unfinished subtasks that belong to this group too or run, at any depth: a surface shows them under the row. */
   within: readonly string[];
   /** How many below it failed: in its subplanner's plan, or of its subtasks. */
   failedInside: number;
@@ -101,7 +103,8 @@ export interface PlanList<T> {
   waits: readonly Escalation[];
   /**
    * What each heading and filter says. `needs-you` is how much waits, so a row
-   * with two questions is two; `running` counts the subtasks shown running;
+   * with two questions is two; `running` is every task and subtask that runs,
+   * wherever its row stands;
    * `all` is every task and subtask, as the plan's "n of m" is
    * ({@link planProgressCount}); `subplanners` those of every level.
    */
@@ -313,7 +316,6 @@ export function planList<T extends PlanListTask<T>>({ tasks, run, plans: tree, c
   // A child's work lands in its parent's by itself (ADR-0055), so that merge is not the person's to make.
   const merges = !child && (!!run.handoff || (run.runMerge?.landed.length ?? 0) > 0);
   const ready = new Set<string>();
-  let running = 0;
 
   const rows = plan.map((task, i): PlanListRow<T> => {
     const own = read(task);
@@ -326,14 +328,15 @@ export function planList<T extends PlanListTask<T>>({ tasks, run, plans: tree, c
     const left = guessed ? { asks: guessed, kinds: Array<EscalationKind>(guessed.count).fill('checkpoint') } : below.get(task.id);
     const standing = left ? 'asks' : urgent;
     const group = groupOf(standing);
-    const here = subs.filter(({ standing: of }) => of !== 'over' && groupOf(of) === group);
+    const works = (of: PlanStanding): boolean => groupOf(of) === 'running';
+    const here = subs.filter(({ standing: of }) => of !== 'over' && (groupOf(of) === group || works(of)));
     const kinds = [...own.kinds, ...subs.flatMap((sub) => sub.kinds), ...(left?.kinds ?? [])];
     const waitsFor = row.status === 'todo' && mine !== 'over' ? unfinishedDeps(task) : [];
-    if (group === 'running') running += Number(groupOf(mine) === 'running') + here.length;
     if (mine === 'over' ? here.some((sub) => startable(sub.task, sub.row, unfinishedDeps(sub.task))) : startable(task, row, waitsFor)) ready.add(task.id);
     return {
       task: tasks[i]!, row, standing, group, subplanner, since: lastMoved(task), waitsFor,
       unmerged: merges && row.status === 'done' && task.isolation?.state === 'integrated',
+      runs: [mine, ...subs.map(({ standing: of }) => of)].filter(works).length,
       waits: kinds.length, waitsText: waitsText(kinds),
       failedInside: row.delegated ? row.delegated.failed ?? 0 : subs.filter(({ row: of }) => of.status === 'failed').length,
       forSubtask: standing !== mine && !left, within: here.map(({ task: sub }) => sub.id),
@@ -352,13 +355,23 @@ export function planList<T extends PlanListTask<T>>({ tasks, run, plans: tree, c
     counts: {
       all: planProgressCount<T>(plan).total,
       'needs-you': waits,
-      running, next: countOf('next'), done: countOf('done'),
+      running: runsIn(rows), next: countOf('next'), done: countOf('done'),
       subplanners: rows.filter(({ subplanner }) => subplanner).length + rows.reduce((sum, { task, subplanner }) => {
         const at = subplanner ? hanging.get(task.id) : undefined;
         return at ? sum + allUnder(at.sessionId, plans).length : sum;
       }, 0),
     },
   };
+}
+
+const runsIn = (rows: readonly Pick<PlanListRow<unknown>, 'runs'>[]): number => rows.reduce((sum, { runs }) => sum + runs, 0);
+
+/** What stands beside the heading of what runs: how much of it is drawn above, with the family that needs the person. */
+export function runningNote(list: Pick<PlanList<unknown>, 'groups'>): string | null {
+  const above = runsIn(list.groups.find(({ id }) => id === 'needs-you')?.rows ?? []);
+  if (above === 0) return null;
+  const all = runsIn(list.groups.flatMap(({ rows }) => rows)) === above;
+  return `${all ? '' : `${above} `}under ${PLAN_FILTER_LABELS['needs-you']}`;
 }
 
 /** What stands beside the heading of what is over: the work that waits for merge, and what went wrong or never ran in it; null while there is none. */
@@ -375,16 +388,22 @@ export function doneNote(list: Pick<PlanList<unknown>, 'groups'>): string | null
   ].filter(Boolean).join(', ') || null;
 }
 
-/** What a filter leaves, by group, each with the number its heading says; with none, all of them. A group with neither a row nor a wait of its own is left out. */
+/**
+ * What a filter leaves, by group, each with the number its heading says; with
+ * none, all of them. Running also keeps a row that needs the person while
+ * something of it runs. A group with nothing to say is left out.
+ */
 export function filterPlanList<T>(list: PlanList<T>, filter: PlanListFilter | undefined): (PlanListGroup<T> & { count: number })[] {
   return list.groups
     .filter(({ id }) => filter === undefined || filter === 'subplanners' || filter === id)
     .map(({ id, rows }) => {
+      if (filter === 'running') return { id, rows: list.groups.flatMap(({ rows: all }) => all.filter(({ runs }) => runs > 0)), count: list.counts.running };
       if (filter !== 'subplanners') return { id, rows, count: list.counts[id] };
       const left = rows.filter(({ subplanner }) => subplanner);
+      if (id === 'running') return { id, rows: left, count: runsIn(list.groups.flatMap(({ rows: all }) => all.filter(({ subplanner }) => subplanner))) };
       return { id, rows: left, count: id === 'needs-you' ? left.reduce((sum, { waits }) => sum + waits, 0) : left.length };
     })
-    .filter(({ id, rows }) => rows.length > 0 || (id === 'needs-you' && filter !== 'subplanners' && list.waits.length > 0));
+    .filter(({ id, rows, count }) => rows.length > 0 || (id === 'running' && count > 0) || (id === 'needs-you' && filter !== 'subplanners' && list.waits.length > 0));
 }
 
 /** The filters a surface offers: always the same four, so none moves as work goes on, and subplanners where there are any. */

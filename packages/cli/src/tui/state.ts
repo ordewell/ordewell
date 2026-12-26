@@ -631,11 +631,13 @@ export interface TuiState {
   focus: Focus;
   /** Index into `planRows` (`planView.ts`) for the plan pane's cursor. */
   selectedTask: number;
+  /** The row the cursor was on is gone, so it is on none until the person moves it: `selectedTask` is only where it stood. */
+  cursorLost: boolean;
   /** What the plan pane is narrowed to; null shows all of it. */
   planFilter: PlanListFilter | null;
   /** Whether what is over is unfolded; null until the person says, and then it is once nothing else is left. */
   doneOpen: boolean | null;
-  /** The task the cursor stands on where the list would not draw it: folded away or filtered out while the cursor was there. */
+  /** The task or subtask the cursor stands on where the list would not draw it: folded away or filtered out while the cursor was there. */
   heldTask: string | null;
   /** The person has used the plan pane: until then its cursor stays on the first row, whatever comes to stand there. */
   planUsed: boolean;
@@ -1054,6 +1056,7 @@ export const STATE_SCOPE = {
   decisionRecord: 'session',
   focus: 'screen',
   selectedTask: 'session',
+  cursorLost: 'session',
   planFilter: 'session',
   doneOpen: 'session',
   heldTask: 'session',
@@ -1195,6 +1198,7 @@ export function initialState(overrides: Partial<TuiState> = {}): TuiState {
     decisionRecord: [],
     focus: 'chat',
     selectedTask: 0,
+    cursorLost: false,
     planFilter: null,
     doneOpen: null,
     heldTask: null,

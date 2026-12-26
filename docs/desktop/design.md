@@ -658,9 +658,11 @@ wireframes are drawn at about a 1512 px window. The sizes are the ones in
   - *The plan panel:* the tasks in four groups, in this order on every surface:
     **Needs you**, **Running**, **Next**, and **Done**, which is folded to its
     count until opened. Core's `planList` decides the group, the order and the
-    numbers. A plan that has not started keeps its stages.
+    numbers. *Running* counts every task and subtask that runs, also one whose
+    family needs you: it is drawn under that row, and the heading says so. A
+    plan that has not started keeps its stages.
   - *The filter* in the header narrows the list to one group or to
-    **Subplanners**. VS Code's dock is short and has none.
+    **Subplanners**, and hides *Add task*. VS Code's dock is short and has none.
   - *A row that asks* has **Answer**, which opens approve, reject and a note
     under it; one that failed has **Retry**.
   - *Needs you* heads the Sessions sidebar, and the Sessions activity shows its

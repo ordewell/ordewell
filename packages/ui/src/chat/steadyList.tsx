@@ -107,6 +107,8 @@ interface SteadyProps extends Pick<HTMLAttributes<HTMLElement>, 'className' | 'o
   now: string;
   /** The row whose card is open. */
   open: string | null;
+  /** The line that stands for the rows once there are none: it takes the focus the last of them had. */
+  empty: RefObject<HTMLElement>;
   children: ReactNode;
 }
 
@@ -151,7 +153,7 @@ export class SteadyList extends Component<SteadyProps> {
     if (!focused || document.activeElement === focused) return;
     // A moved node lets go of the focus; a button that has done its work leaves it on its row, and a row folded away on the fold that took it.
     if (focused.isConnected) focused.focus({ preventScroll: true });
-    else if (document.activeElement === null || document.activeElement === document.body) (at?.isConnected ? at.querySelector<HTMLElement>('.task-heading') : this.props.root.current?.querySelector<HTMLElement>('.plan-group-fold, .task-heading'))?.focus({ preventScroll: true });
+    else if (document.activeElement === null || document.activeElement === document.body) (at?.isConnected ? at.querySelector<HTMLElement>('.task-heading') : this.props.root.current?.querySelector<HTMLElement>('.plan-group-fold, .task-heading') ?? this.props.empty.current)?.focus({ preventScroll: true });
   }
 
   override render(): ReactNode {

@@ -103,7 +103,7 @@ export function openDelegated(state: TuiState, sessionId: string, taskId: string
  */
 export function leaveChild(state: TuiState): Step {
   if (!state.child || !state.sessionId) return step(state);
-  const above = { ...state.child.parent, ...shared(state) };
+  const above = keepCursor(state.child.parent, { ...state.child.parent, ...shared(state) });
   return step(settlePanes(viewOnly(state) ? givenBack(above, state.editor.text) : above), [{ type: 'closeChild', childId: state.sessionId }]);
 }
 
@@ -268,7 +268,7 @@ function ownTasksMoved(before: TuiState, after: TuiState): boolean {
 function answerAbove(state: TuiState, answer: 'approve' | 'reject', reason: string, raiseTokens?: number): Step {
   const asked = questionAbove(state);
   if (!state.child || !asked) return step(state);
-  const above = { ...state.child.parent, ...shared(state) };
+  const above = keepCursor(state.child.parent, { ...state.child.parent, ...shared(state) });
   const asking: Action = { type: 'key', key: { name: 'enter' } };
   const { effects } = answerCheckpoint(above, above.sessionId ?? '', asked.task.id, answer, reason, raiseTokens);
   // Routed as the plan that holds the task, and a refusal said on the plan the person is reading.

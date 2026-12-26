@@ -23,7 +23,7 @@ const waitsOf = (tasks: readonly Task[], tree: readonly ChildPlanEntry[]): Escal
   ...tree.flatMap((one) => (one.leftToPerson ?? []).map((id) => wait(id, 'checkpoint', { plan: { sessionId: one.sessionId, node: '1', titles: [one.title] } }))),
 ];
 
-interface PlanProps { filter?: PlanListFilter; tasks?: Task[]; tree?: ChildPlanEntry[]; waits?: Escalation[]; run?: Partial<RunView>; rows?: boolean; post?: ChatBridge['post']; answers?: RowAnswers; onNeedsYou?: () => void; onOpenPlan?: (id: string, taskId?: string) => void; onRetry?: (id: string) => void; onOpenLog?: (id: string) => void; onSendMessage?: () => void }
+interface PlanProps { filter?: PlanListFilter; tasks?: Task[]; tree?: ChildPlanEntry[]; waits?: Escalation[]; run?: Partial<RunView>; rows?: boolean; post?: ChatBridge['post']; answers?: RowAnswers; onNeedsYou?: () => void; onOpenPlan?: (id: string, taskId?: string) => void; onRetry?: (id: string) => void; onOpenLog?: (id: string) => void; onAddTask?: () => void; onSendMessage?: () => void }
 function Plan({ filter, tasks = TASKS, tree = TREE, waits = waitsOf(tasks, tree), run, rows = true, post, answers, onNeedsYou, ...on }: PlanProps) {
   const listeners = React.useMemo(() => new Set<(message: never) => void>(), []);
   const bridge = React.useMemo(() => ({ post: (message: never) => { post?.(message); }, subscribe: (listener: (message: never) => void) => { listeners.add(listener); return () => listeners.delete(listener); } }) as unknown as ChatBridge, [post, listeners]);
@@ -40,14 +40,14 @@ describe('one list under four headings', () => {
 
   it('draws each task once, a subplanner in its own group, and nothing of what is done until asked', () => {
     render(<Plan />);
-    expect(heads()).toEqual(['Needs you 2', 'Running 2', 'Next 2', 'Done 2']);
+    expect(heads()).toEqual(['Needs you 2', 'Running 3 · 1 under Needs you', 'Next 2', 'Done 2']);
     expect(drawn()).toEqual(['sub-asks', 'fails', 'sub-works', 'works', 'later', 'sub-later']);
     fireEvent.click(screen.getByRole('button', { name: /Done 2/ }));
     expect(drawn().slice(-2)).toEqual(['sub-done', 'done']);
   });
 
   it.each([
-    ['needs-you', ['sub-asks', 'fails']], ['running', ['sub-works', 'works']], ['next', ['later', 'sub-later']], ['done', ['sub-done', 'done']], ['subplanners', ['sub-asks', 'sub-works', 'sub-later', 'sub-done']],
+    ['needs-you', ['sub-asks', 'fails']], ['running', ['sub-asks', 'sub-works', 'works']], ['next', ['later', 'sub-later']], ['done', ['sub-done', 'done']], ['subplanners', ['sub-asks', 'sub-works', 'sub-later', 'sub-done']],
   ] as const)('narrows to %s, subplanners with the rest', (filter, ids) => {
     render(<Plan filter={filter} />);
     expect(drawn()).toEqual(ids);
@@ -56,6 +56,39 @@ describe('one list under four headings', () => {
   it('says in a few words that a choice is empty', () => {
     render(<Plan filter="done" tasks={[task('works', 1, { status: 'in_progress' })]} />);
     expect(screen.getByRole('status').textContent).toBe('Nothing is done yet.');
+  });
+
+  it('shows what runs in a family that needs the person, under its row and under Running', () => {
+    const family = [task('p', 1, { status: 'in_progress', subtasks: [task('q', 1, { status: 'awaiting_user', awaitingReason: 'checkpoint' }), task('w', 2, { status: 'in_progress' })] })];
+    const { rerender } = render(<Plan tasks={family} tree={[]} />);
+    const subs = () => [...document.querySelectorAll<HTMLElement>('[data-subtask-id]')].map((row) => row.dataset.subtaskId);
+    expect(heads()).toEqual(['Needs you 1', 'Running 2 · under Needs you']);
+    expect(subs()).toEqual(['q', 'w']);
+    rerender(<Plan tasks={family} tree={[]} filter="running" />);
+    expect([drawn(), subs()]).toEqual([['p'], ['q', 'w']]);
+  });
+
+  it('leaves the focus on the line that says a choice is empty, once its last row has gone', () => {
+    const { rerender } = render(<Plan filter="running" tasks={[task('works', 1, { status: 'in_progress' })]} />);
+    document.querySelector<HTMLElement>('.task-heading')!.focus();
+    vi.useFakeTimers();
+    act(() => { vi.advanceTimersByTime(2_000); });
+    rerender(<Plan filter="running" tasks={[task('works', 1, { status: 'completed' })]} />);
+    expect(document.activeElement).toBe(screen.getByRole('status'));
+  });
+
+  it('offers no new task under a filter', () => {
+    const { rerender } = render(<Plan onAddTask={() => undefined} />);
+    expect(screen.queryByText('+ Add task')).not.toBeNull();
+    rerender(<Plan filter="done" onAddTask={() => undefined} />);
+    expect(screen.queryByText('+ Add task')).toBeNull();
+  });
+
+  it('marks a card that asks, itself or in a plan below, and no other', () => {
+    render(<Plan rows={false} tasks={[sub('sub-asks', 1), task('ask', 2, { status: 'awaiting_user', awaitingReason: 'checkpoint' }), task('works', 3, { status: 'in_progress' })]} />);
+    const mark = (id: string) => document.querySelector(`[data-task-id="${id}"] .task-check`)!;
+    expect(['sub-asks', 'ask', 'works'].map((id) => mark(id).classList.contains('asks'))).toEqual([true, true, false]);
+    expect(mark('ask').getAttribute('aria-label')).toBe('Needs you');
   });
 
   it('unfolds the plans below a subplanner, and goes to the question one of them left', () => {
@@ -202,7 +235,7 @@ describe('what a row and its group say', () => {
   it('says how many questions one row holds, and counts each in the heading', () => {
     const tree = [entry('sub-asks', { leftToPerson: ['q', 'r'] })];
     render(<Plan tasks={[sub('sub-asks', 1)]} tree={tree} />);
-    expect(heads()).toEqual(['Needs you 2']);
+    expect(heads()).toEqual(['Needs you 2', 'Running 1 · under Needs you']);
     expect(words('sub-asks')).toBe('2 questions');
   });
 

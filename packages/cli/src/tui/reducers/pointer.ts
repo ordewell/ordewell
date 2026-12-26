@@ -152,14 +152,16 @@ export function scrollPlan(state: TuiState, delta: number, paged: boolean): Step
 
   const back = delta > 0;
   if (!paged) {
-    return step(leaving(scrolled, rowNearestView(layout, to, state.selectedTask)));
+    return step(leaving(scrolled, rowNearestView(layout, to, state.selectedTask), false));
   }
-  if (to === from) return step(leaving(scrolled, back ? 0 : layout.rowSpans.length - 1));
-  return step(leaving(scrolled, back ? bottomRowInView(layout, to) : topRowInView(layout, to)));
+  if (to === from) return step(leaving(scrolled, back ? 0 : layout.rowSpans.length - 1, true));
+  return step(leaving(scrolled, back ? bottomRowInView(layout, to) : topRowInView(layout, to), true));
 }
 
 /** The cursor moved by a scroll: a row that was drawn for the cursor alone goes as it leaves, and the offset with it. */
-function leaving(state: TuiState, index: number): TuiState {
+function leaving(state: TuiState, index: number, paged: boolean): TuiState {
+  // A wheel is no choice of a row: a cursor that is on none only stays where the reader looks.
+  if (state.cursorLost && !paged) return { ...state, selectedTask: index };
   const next = cursorAt(state, index);
   return next.heldTask === state.heldTask ? next : settlePlan(next);
 }

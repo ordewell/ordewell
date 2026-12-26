@@ -713,9 +713,12 @@ describe('plan pane run hints', () => {
     taskView: { taskId: 'a', view: EMPTY_TASK_LOG, attempts: [1], attempt: 1, pending: [], loaded: true, followLatest: true, queuedIndex: 0 },
   };
 
-  it('carries how much needs the user in its title, in either chat', () => {
-    expect(text({ tasks, run: waits('failed', 'planner') })).toContain('Plan 1/3 · All · 2 need you');
-    expect(text({ tasks, run: waits('failed', 'planner'), ...taskChat })).toContain('Plan 1/3 · All · 2 need you');
+  it('says how much needs the user once in the pane, on its heading, in either chat', () => {
+    for (const chat of [{}, taskChat]) {
+      const out = text({ tasks, run: waits('failed', 'planner'), ...chat });
+      expect(out).toContain('NEEDS YOU 2');
+      expect(out).not.toMatch(/2 needs? you/);
+    }
   });
 
   it('says a start is starting in the plan title and the status row', () => {
@@ -729,10 +732,10 @@ describe('plan pane run hints', () => {
     expect(text({ cols: 140, tasks, status: 'executing', runMerge: mergePaused, ...taskChat })).toContain('paused for Merge all: /merge');
   });
 
-  it('says the Merge all pause while only a merge waits, and the count once anything else does', () => {
+  it('says the Merge all pause while only a merge waits', () => {
     const paused = (run: RunView) => text({ cols: 140, tasks, status: 'executing', run, runMerge: mergePaused });
     expect(paused(waits('merge-gate', 'merge-all'))).toContain('paused for Merge all: /merge');
-    expect(paused(waits('merge-gate', 'input'))).toContain('Plan 1/3 · All · 2 need you');
+    expect(paused(waits('merge-gate', 'input'))).not.toContain('paused for Merge all');
   });
 
   it('counts the plan as core does: subtasks included, and a skipped task as done', () => {
@@ -745,9 +748,7 @@ describe('plan pane run hints', () => {
   });
 
   it('carries the hint in the stacked plan\'s title where a narrow terminal puts the plan under the chat', () => {
-    const out = text({ cols: 60, tasks, run: waits('input') });
-    expect(out).toContain('Plan 1/3 · All · 1 needs you');
-    expect(out.match(/1 needs you/g)).toHaveLength(1);
+    expect(text({ cols: 60, tasks, status: 'starting' })).toContain('Plan 1/3 · All · starting');
   });
 });
 

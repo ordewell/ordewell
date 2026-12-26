@@ -5,7 +5,7 @@ import { planRows, selectedTaskRow } from '../planView';
 export function onRow(state: TuiState, taskId: string): TuiState {
   const selectedTask = planRows(state).findIndex(({ key }) => key === taskId);
   if (selectedTask < 0) throw new Error(`no row for ${taskId}`);
-  return { ...state, selectedTask };
+  return { ...state, selectedTask, cursorLost: false };
 }
 
 /** The task under the plan pane's cursor. */

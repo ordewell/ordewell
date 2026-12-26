@@ -168,7 +168,9 @@ describe('/plans', () => {
     expect(state).toMatchObject({ focus: 'plan', planFilter: 'subplanners', overlay: null });
     expect(effects).toEqual([{ type: 'readTree', rootId: 'root', from: 1 }]);
     expect(screen(state)).toMatch(/Subplanners 2/);
-    expect(screen(state)).toMatch(/❯ ◆ ▾ #2 ⑂ Parser.*in Nested/);
+    // Nothing is chosen by the jump itself.
+    expect(taskAt(state)).toBeUndefined();
+    expect(screen(step(state, key('down')))).toMatch(/❯ ◆ ▾ #2 ⑂ Parser.*in Nested/);
     expect(screen(listed())).toMatch(/└ Nested.*8 of 8 needs you/);
   });
 
@@ -179,7 +181,7 @@ describe('/plans', () => {
   });
 
   it('Enter opens the plan under the cursor, however deep, and Esc comes back up a level at a time', () => {
-    const { state, effects } = reduce(step(listed(), key('down')), key('enter'));
+    const { state, effects } = reduce(step(step(listed(), key('down')), key('down')), key('enter'));
     expect(state.sessionId).toBe('c2');
     expect(effects).toEqual(OPENED);
     const up = step(state, key('escape'));
@@ -200,7 +202,7 @@ describe('/plans', () => {
   it('is of the plan on screen, below the root as well', () => {
     const { state } = command(inParser(), '/plans');
     expect(state).toMatchObject({ sessionId: 'c1', planFilter: 'subplanners' });
-    expect(taskAt(state)).toBe('n');
+    expect(taskAt(step(state, key('down')))).toBe('n');
   });
 
   it('says in plain words when there is none', () => {

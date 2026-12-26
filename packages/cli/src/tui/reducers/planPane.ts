@@ -1,7 +1,7 @@
 import { manualOverrideConfirmation, manualOverrideStopFirst, markAction, overrideNeedsConfirmation, resumeLabel, taskRowActions, type OverrideDirection, type TaskStatus } from '@ordewell/core';
 import { applyKey, emptyEditor, type EditorState } from '../editor';
 import { taskEditorRoom } from '../geometry';
-import { cursorAt, keepCursor, selectedPlanRow, type PlanRow } from '../planView';
+import { closeRow, cursorBy, keepCursor, selectedPlanRow, type PlanRow } from '../planView';
 import { findTask, refFor, titledRefFor, type TaskView, type TuiState } from '../state';
 import type { Key } from '../keys';
 import { scrollDelta, scrollPlan, settlePlan } from './pointer';
@@ -114,10 +114,10 @@ function planKey(state: TuiState, key: Key): Step {
   // parent stays open so its rows do not vanish under the step. The viewport
   // only follows once the cursor would leave it.
   if (key.name === 'up') {
-    return step(settlePlan(cursorAt(state, state.selectedTask - 1)));
+    return step(settlePlan(cursorBy(state, -1)));
   }
   if (key.name === 'down') {
-    return step(settlePlan(cursorAt(state, state.selectedTask + 1)));
+    return step(settlePlan(cursorBy(state, 1)));
   }
 
   // pageup/pagedown only — a wheel notch is routed by the pointer well above
@@ -133,7 +133,7 @@ function planKey(state: TuiState, key: Key): Step {
   if (key.name === 'char' && key.char === 'v') return nextFilter(state);
 
   const row = selectedPlanRow(state);
-  if (!row) return step(state);
+  if (!row) return (state.sessionId && key.name === 'char' ? runKey(state, state.sessionId, key) : null) ?? step(state);
   if (row.kind !== 'task') return rowKey(state, row, key);
   const task = row.task;
   if (key.name === 'enter' && state.sessionId) {
@@ -151,14 +151,9 @@ function planKey(state: TuiState, key: Key): Step {
     // filter shows them all already.
     if (row.fold !== 'none' && state.expandedTaskId !== task.id && !(task.type === 'delegated' && row.fold === 'open')) return unfolded(state, task.id);
     // A script's body and a delegated task's goal are the planner's to write: the row opens to show it, and nothing in it edits.
-    if (task.type === 'script' || task.type === 'delegated' || state.child) return step(settlePlan({ ...state, expandedTaskId: task.id, taskDetail: true, taskEditor: null }));
+    if (task.type === 'script' || task.type === 'delegated' || state.child) return step(opened(state, { expandedTaskId: task.id, taskDetail: true, taskEditor: null }));
     const text = task.prompt ?? task.description ?? task.title;
-    return step(settlePlan({
-      ...state,
-      expandedTaskId: task.id,
-      taskDetail: true,
-      taskEditor: { ...emptyEditor(), text, cursor: text.length },
-    }));
+    return step(opened(state, { expandedTaskId: task.id, taskDetail: true, taskEditor: { ...emptyEditor(), text, cursor: text.length } }));
   }
   if (!state.sessionId || key.name !== 'char') return step(state);
   const ofRun = runKey(state, state.sessionId, key);
@@ -202,14 +197,16 @@ function runKey(state: TuiState, sessionId: string, key: Key): Step | null {
   return key.char === 'S' ? step(state, [{ type: 'stopExecution', sessionId }]) : null;
 }
 
+/** One row open, which closes any other: the cursor stays on its own as the rows above it go. */
+const opened = (state: TuiState, open: Pick<TuiState, 'expandedTaskId' | 'taskDetail' | 'taskEditor'>): TuiState => settlePlan(keepCursor(state, { ...state, ...open }));
+
 /** The rows inside one, shown under it; what is read of the plans among them is asked for as they come up. */
 function unfolded(state: TuiState, id: string): Step {
-  const open = settlePlan({ ...state, expandedTaskId: id, taskDetail: false, taskEditor: null });
+  const open = opened(state, { expandedTaskId: id, taskDetail: false, taskEditor: null });
   return step(open, treeReads(open));
 }
 
-/** What is open closed again; a cursor inside it goes to the row it was opened from. */
-const folded = (state: TuiState): TuiState => settlePlan(keepCursor(state, { ...state, expandedTaskId: null, taskEditor: null }));
+const folded = (state: TuiState): TuiState => settlePlan(closeRow(state, { ...state, expandedTaskId: null, taskEditor: null }));
 
 /** A key on a row that is no task's: it opens, and no task's shortcut means anything there. */
 function rowKey(state: TuiState, row: Exclude<PlanRow, { kind: 'task' }>, key: Key): Step {

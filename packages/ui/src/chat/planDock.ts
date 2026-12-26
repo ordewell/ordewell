@@ -1,5 +1,5 @@
 import type { SurfaceTask } from '@ordewell/core';
-import { isTaskRunning, planProgressCount, walkPlan } from '@ordewell/core/plan-utils';
+import { planProgressCount } from '@ordewell/core/plan-utils';
 
 /**
  * The plan dock: the plan is a live, editable artifact, not a chat message, so
@@ -64,20 +64,16 @@ export function nextDock(expanded: boolean, event: DockEvent): boolean {
   }
 }
 
-/** Core's progress count, and how many of the same tasks run now. */
-export function planCounts(tasks: SurfaceTask[]): { done: number; total: number; running: number } {
-  return { ...planProgressCount(tasks), running: [...walkPlan(tasks)].filter(({ task }) => isTaskRunning(task)).length };
-}
-
 /**
  * The one-line view of the plan the collapsed dock shows. Progress is part of
  * it, not just the task count — collapsed is the dock's normal state while the
  * user is chatting, and during a run it is the only thing on screen that says
  * how far along the plan is.
  */
-export function planSummaryLabel(tasks: SurfaceTask[]): string {
+/** `running` is the plan list's own number, so the dock and the heading in it never disagree. */
+export function planSummaryLabel(tasks: SurfaceTask[], running: number): string {
   if (tasks.length === 0) return '';
-  const { done, total, running } = planCounts(tasks);
+  const { done, total } = planProgressCount(tasks);
   const segments = [`${total} task${total === 1 ? '' : 's'}`];
   if (done > 0) segments.push(`${done} done`);
   if (running > 0) segments.push(`${running} running`);

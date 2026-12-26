@@ -649,7 +649,7 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
           // A subplanner's row opens its plan; the log of what its tasks became is a step further, on the open card.
           onOpenChat={onOpenLog && !answersInChat && !(asRow && openSubplanner && !expanded) ? () => onOpenLog(task.id) : undefined}
           chatWord={openSubplanner ? 'Chat' : undefined} badges={asRow} progress={place?.progress} branch={asRow && delegated && plan && <BranchToggle plan={plan} words />}
-          density={asRow ? 'row' : undefined} idleSince={idleSince} status={look} line={look && place && planRowLine(place, look, idleSince)}>
+          asks={place && planRowLook(place).id === 'needs-you'} density={asRow ? 'row' : undefined} idleSince={idleSince} status={look} line={look && place && planRowLine(place, look, idleSince)}>
           {asRow && askButtons}
           {asRow && openSubplanner}
           {asRow ? delegated?.stopping && <span className="task-delegated-stopping">{delegated.stopping}</span> : <DelegatedMeta delegated={delegated} />}

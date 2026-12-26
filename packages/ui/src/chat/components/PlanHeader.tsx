@@ -12,19 +12,18 @@ export function goalTitle(goal: string | undefined): string | undefined {
 }
 
 /**
- * The head of a tall, narrow plan list (docs/desktop/design.md, W4): the goal,
- * and one bar segment per status sized by its count. The counts in words are
- * the filter's and the headings' below it, and the bar's own name.
+ * The head of a tall, narrow plan list (docs/desktop/design.md, W4):
+ * one bar segment per status sized by its count. The counts in words are
+ * the filter's and the headings' below it, and the bar's own name; the goal is
+ * the session's name, which the host shows.
  */
-export default function PlanHeader({ goal, looks }: { goal?: string; looks: readonly StatusLook[] }) {
+export default function PlanHeader({ looks }: { looks: readonly StatusLook[] }) {
   const counts = new Map<StatusId, number>();
   for (const look of looks) counts.set(look.id, (counts.get(look.id) ?? 0) + 1);
   const words = (id: StatusId): string => `${counts.get(id)} ${STATUSES[id].label.toLowerCase()}`;
   const total = looks.length;
-  const title = goalTitle(goal);
   return (
     <div className="plan-head">
-      {title && <p className="plan-head-goal" title={goal}>{title}</p>}
       {total > 0 && (
         <div className="plan-head-bar" role="img"
           aria-label={`${total} task${total === 1 ? '' : 's'}: ${BAR_ORDER.filter((id) => counts.has(id)).map(words).join(', ')}`}>

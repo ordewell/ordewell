@@ -4885,7 +4885,8 @@ word for the list, not the label).
 **Plan list** (`planList`, core's `taskRow`): how every surface shows a plan
 under way: four groups, *Needs you*, *Running*, *Next*, *Done*, each task in
 exactly one, a **Subplanner**'s row among them. *Needs you* is read off the
-run's *escalations*. Before anything has started a plan keeps its own order.
+run's *escalations*; *Running* counts every task and subtask that runs, also
+under a row that needs the person. Before anything has started a plan keeps its own order.
 *Avoid:* a surface's own ranking, "attention list".
 
 **View scope** (ADR-0064 R2) — which tree a host's file and git reads look at,

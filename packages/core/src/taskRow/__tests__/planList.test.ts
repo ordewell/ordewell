@@ -4,7 +4,7 @@ import type { ChildPlanEntry, RunTask, RunView } from '../../services/SessionMes
 import type { Escalation } from '../../services/escalations';
 import { EMPTY_RUN } from '../../services/runView';
 import {
-  asksBelow, byStanding, doneNote, filterPlanList, groupOf, isPlanListFilter, planList, planListFilters, planStanding, plansUnder, waitsForLabel,
+  asksBelow, byStanding, doneNote, filterPlanList, groupOf, isPlanListFilter, planList, planListFilters, planStanding, plansUnder, runningNote, waitsForLabel,
   type PlanGroupId, type PlanListInput,
 } from '../planList';
 import { progressText } from '../delegated';
@@ -321,7 +321,7 @@ describe('the filter', () => {
   const left = (filter?: Parameters<typeof filterPlanList>[1]) => filterPlanList(view, filter).flatMap(({ rows }) => rows.map((row) => row.task.id));
 
   it.each([
-    ['needs-you', ['asks', 'sub-asks']], ['running', ['sub', 'works']], ['next', ['next', 'sub-next']], ['done', ['done', 'sub-done']], ['subplanners', ['sub-asks', 'sub', 'sub-next', 'sub-done']],
+    ['needs-you', ['asks', 'sub-asks']], ['running', ['sub-asks', 'sub', 'works']], ['next', ['next', 'sub-next']], ['done', ['done', 'sub-done']], ['subplanners', ['sub-asks', 'sub', 'sub-next', 'sub-done']],
   ] as const)('%s leaves its tasks and its subplanners, as many as it counts', (filter, ids) => {
     expect(left(filter)).toEqual(ids);
     expect(view.counts[filter]).toBe(ids.length);
@@ -361,5 +361,78 @@ describe('a row\'s few words', () => {
     expect(quietFor(at(12), now)).toBe('quiet for 1 min');
     expect(quietFor(at(0), now + 2 * 3_600_000)).toBe('quiet for 2 h');
     expect([quietFor(null, now), quietFor(at(30), now), quietFor('never', now)]).toEqual(['', '', '']);
+  });
+});
+
+describe('what runs beside what needs the person', () => {
+  const inFilter = (view: ReturnType<typeof list>, id: Parameters<typeof filterPlanList>[1]) => filterPlanList(view, id).flatMap(({ rows }) => rows.map((row) => row.task.id));
+
+  it('counts a running task whose subtask asks, and keeps it under the Running filter', () => {
+    const view = list([task('p', 1, { status: 'in_progress', subtasks: [asking('q', 1), task('works', 2, { status: 'in_progress' }), task('later', 3)] }), task('other', 2, { status: 'in_progress' })]);
+    expect(view.counts).toMatchObject({ 'needs-you': 1, running: 3 });
+    expect(rowOf(view, 'p')).toMatchObject({ group: 'needs-you', runs: 2, within: ['q', 'works'] });
+    expect(inFilter(view, 'running')).toEqual(['p', 'other']);
+    expect(filterPlanList(view, 'running')[0]!.count).toBe(3);
+    expect(runningNote(view)).toBe('2 under Needs you');
+  });
+
+  it('counts a running subtask whose parent failed, and says where it is when Running has no row of its own', () => {
+    const view = list([task('p', 1, { status: 'failed', subtasks: [task('works', 1, { status: 'in_progress' })] })]);
+    expect(view.counts).toMatchObject({ 'needs-you': 1, running: 1 });
+    expect(rowOf(view, 'p').within).toEqual(['works']);
+    expect(runningNote(view)).toBe('under Needs you');
+    expect(filterPlanList(view, undefined).map(({ id, rows, count }) => [id, rows.length, count])).toEqual([['needs-you', 1, 1], ['running', 0, 1]]);
+    expect(inFilter(view, 'running')).toEqual(['p']);
+  });
+
+  it('counts a subplanner at work that asks inside, and not a task that itself waits for an answer', () => {
+    const tasks = [delegated('sub', 1), task('approval', 2, { status: 'in_progress', awaitingApproval: 1 })];
+    const view = list(tasks, { plans: [entry('sub', { leftToPerson: ['q'] })], run: { escalations: [...listed(tasks), wait('q', { plan: { sessionId: 'sub', node: '1', titles: [] } })] } });
+    expect(view.counts).toMatchObject({ 'needs-you': 2, running: 1 });
+    expect(inFilter(view, 'running')).toEqual(['sub']);
+    expect(filterPlanList(view, 'subplanners').map(({ id, count }) => [id, count])).toEqual([['needs-you', 1], ['running', 1]]);
+  });
+
+  it('holds for 5000 plans made at random: nothing that runs is missing, and nothing is counted that is not shown', () => {
+    let seed = 7;
+    const roll = (n: number): number => { seed = (seed * 48271) % 2147483647; return seed % n; };
+    const pick = <V,>(of: readonly V[]): V => of[roll(of.length)]!;
+    for (let round = 0; round < 5000; round++) {
+      let n = 0;
+      const make = (order: number, depth: number): Task => {
+        const type = depth === 0 && roll(6) === 0 ? 'delegated' : 'ai';
+        const status = pick(['pending', 'pending', 'in_progress', 'in_progress', 'completed', 'failed', 'skipped', 'awaiting_user'] as const);
+        return task(`t${++n}`, order, {
+          type, status, attempted: status !== 'pending', ...(type === 'delegated' ? { goal: 'g' } : {}),
+          ...(status === 'awaiting_user' ? { awaitingReason: pick(['checkpoint', 'conflict', 'usage-limit'] as const) } : {}),
+          ...(status === 'in_progress' ? { idleSince: roll(4) === 0 ? at(0) : null, awaitingApproval: roll(5) === 0 ? 1 + roll(2) : 0 } : {}),
+          subtasks: type === 'delegated' || depth > 1 ? [] : Array.from({ length: Math.max(0, roll(6) - 2) }, (_, i) => make(i + 1, depth + 1)),
+        } as Over);
+      };
+      const tasks = Array.from({ length: 1 + roll(7) }, (_, i) => make(i + 1, 0));
+      const plans = tasks.filter(({ type }) => type === 'delegated').map(({ id }) => entry(id));
+      const waits = [
+        ...listed(tasks), ...(roll(4) === 0 ? [wait('', { kind: 'merge-all', task: undefined })] : []),
+        ...plans.filter(({ taskId }) => tasks.find(({ id }) => id === taskId)!.status === 'in_progress' && roll(2) === 0).map(({ sessionId }) => wait('below', { id: `b:${sessionId}`, plan: { sessionId, node: '1', titles: [] } })),
+      ];
+      const view = list(tasks, { plans, run: { escalations: waits } });
+      const all = view.groups.flatMap(({ rows }) => rows);
+      const asked = new Set(waits.flatMap(({ task: of, plan }) => (of && !plan ? [of.id] : [])));
+      const works = deep(tasks).filter(({ id, status }) => status === 'in_progress' && !asked.has(id)).map(({ id }) => id).sort();
+
+      expect(all.map((row) => row.task.id).sort()).toEqual(tasks.map(({ id }) => id).sort());
+      expect(view.counts.running).toBe(works.length);
+      expect(view.counts['needs-you']).toBe(waits.length);
+      expect(all.reduce((sum, { waits: own }) => sum + own, view.waits.length)).toBe(waits.length);
+      const shownRunning = (rows: typeof all): string[] => rows.flatMap((row) => [row.task.id, ...row.within]).filter((id) => works.includes(id)).sort();
+      for (const filter of [undefined, 'running'] as const) {
+        const groups = filterPlanList(view, filter);
+        expect(shownRunning(groups.flatMap(({ rows }) => rows))).toEqual(works);
+        expect(groups.find(({ id }) => id === 'running')?.count ?? 0).toBe(works.length);
+      }
+      // The filter keeps no row without anything running in it.
+      for (const row of filterPlanList(view, 'running').flatMap(({ rows }) => rows)) expect(shownRunning([row])).not.toEqual([]);
+      for (const id of ['needs-you', 'next', 'done'] as const) expect(filterPlanList(view, id)[0]?.count ?? 0).toBe(view.counts[id]);
+    }
   });
 });

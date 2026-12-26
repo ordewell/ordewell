@@ -25,9 +25,10 @@ export function treeReads(state: TuiState): Effect[] {
 }
 
 function narrowed(state: TuiState, planFilter: PlanListFilter | null): Step {
-  const next = keepCursor(state, { ...state, planFilter, heldTask: null, expandedTaskId: null, taskEditor: null, planScroll: null });
-  // What the choice leaves out is not held on to: only a task that moves away under the cursor is.
-  const at = next.heldTask === null ? next : { ...next, heldTask: null, selectedTask: 0 };
+  const to = { ...state, planFilter, heldTask: null, expandedTaskId: null, taskEditor: null, planScroll: null };
+  const next = keepCursor(state, to);
+  // What the choice leaves out is not held on to, and the cursor is on none of what it shows until it is moved there.
+  const at = next.heldTask === null && !next.cursorLost ? next : { ...to, cursorLost: true, selectedTask: 0 };
   return step(settlePlan(at), treeReads(at));
 }
 

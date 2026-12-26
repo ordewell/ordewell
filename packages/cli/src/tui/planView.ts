@@ -1,5 +1,5 @@
 import {
-  doneNote, filterPlanList, planList, plansUnder, taskPlacement, PLAN_FILTER_LABELS,
+  doneNote, filterPlanList, planList, plansUnder, runningNote, taskPlacement, PLAN_FILTER_LABELS,
   type ChildPlanEntry, type Escalation, type PlanGroupId, type PlanList, type PlanListFilter, type PlanListRow, type TreePlanRow,
 } from '@ordewell/core';
 import type { TaskView, TuiState } from './state';
@@ -85,6 +85,9 @@ const foldOf = (inside: boolean, open: boolean): Fold => (inside ? (open ? 'open
 /** What the pane's header says of the choice: "All", or "Running 5". */
 export const filterLabel = (filter: PlanListFilter | null, counts: PlanList<TaskView>['counts']): string => (filter === null ? 'All' : `${PLAN_FILTER_LABELS[filter]} ${counts[filter]}`);
 
+/** Whether a task is this one or holds it, at any depth. */
+const holds = (task: TaskView, id: string): boolean => task.id === id || (task.subtasks ?? []).some((sub) => holds(sub, id));
+
 const heading = (id: PlanGroupId, count: number): string => `${PLAN_FILTER_LABELS[id].toUpperCase()} ${count}`;
 
 /** The plan a delegated task's row stands for. */
@@ -122,8 +125,10 @@ function layRows(state: PlanViewInputs): PlanView {
     const subsOpen = (task.subtasks?.length ?? 0) > 0 && open(task);
     const own: PlanRow = { kind: 'task', key: task.id, fold: foldOf(hasPlans || (task.subtasks?.length ?? 0) > 0, plans.length > 0 || subsOpen), task, parent, ...(entry ? { entry } : {}) };
     if (task.subtasks?.length && subsOpen) return [own, ...plans, ...task.subtasks.flatMap((sub) => taskRows(sub, task))];
-    // The ones its group is about are shown under it, folded as it is.
-    const within = (entry?.within ?? []).flatMap((id): PlanRow[] => {
+    // The ones its group is about are shown under it, folded as it is, and the one the cursor is on.
+    const shown = entry?.within ?? [];
+    const held = state.heldTask !== null && !shown.includes(state.heldTask) && holds(task, state.heldTask) && task.id !== state.heldTask ? [state.heldTask] : [];
+    const within = (entry ? [...shown, ...held] : []).flatMap((id): PlanRow[] => {
       const at = taskPlacement(task.subtasks ?? [], id);
       return at ? [{ kind: 'task', key: id, fold: foldOf((at.task.subtasks?.length ?? 0) > 0, false), task: at.task, parent: at.parent ?? task }] : [];
     });
@@ -135,17 +140,19 @@ function layRows(state: PlanViewInputs): PlanView {
 
   const every = list.groups.flatMap(({ rows }) => rows);
   // The cursor's own task is drawn wherever it moved, since the next key acts on it, and so is what is open: it is being read.
-  const kept = every.filter(({ task }) => task.id === state.heldTask || open(task));
+  const kept = every.filter(({ task }) => (state.heldTask !== null && holds(task, state.heldTask)) || open(task));
   const drawn = new Set<string>();
   const put = (rows: readonly PlanListRow<TaskView>[]): PlanRow[] => rows.flatMap((entry) => { drawn.add(entry.task.id); return taskRows(entry.task, null, entry); });
   const waits = list.waits.map((wait): PlanRow => ({ kind: 'wait', key: `wait:${wait.id}`, wait }));
   // A plan that is all over has nothing but that to show.
   const doneOpen = state.doneOpen ?? !(list.counts['needs-you'] || list.counts.running || list.counts.next);
 
-  const sections = filterPlanList(list, filter ?? undefined).map(({ id, rows, count }): PlanSection => {
+  const left = filterPlanList(list, filter ?? undefined);
+  const above = runningNote({ groups: left });
+  const sections = left.map(({ id, rows, count }): PlanSection => {
     const loose = id === 'needs-you' && filter !== 'subplanners' ? waits : [];
-    if (filter !== null) return { heading: null, rows: [...put(rows), ...loose] };
-    if (id !== 'done') return { heading: heading(id, count), rows: [...put(rows), ...loose] };
+    if (filter !== null && filter !== 'subplanners') return { heading: null, rows: [...put(rows), ...loose] };
+    if (id !== 'done' || filter !== null) return { heading: `${heading(id, count)}${id === 'running' && above ? ` · ${above}` : ''}`, rows: [...put(rows), ...loose] };
     const note = doneNote(list);
     const fold: PlanRow = { kind: 'fold', key: 'group:done', open: doneOpen, label: `${heading(id, count)}${note ? ` · ${note}` : ''}` };
     return { heading: null, rows: [fold, ...put(doneOpen ? rows : kept.filter((entry) => rows.includes(entry)))] };
@@ -157,9 +164,11 @@ function layRows(state: PlanViewInputs): PlanView {
 
 export const planRows = (state: PlanViewInputs): readonly PlanRow[] => planView(state).rows;
 
-/** The row the plan pane's cursor points at, or null for an empty plan. */
-export function selectedPlanRow(state: PlanViewInputs & Pick<TuiState, 'selectedTask'>): PlanRow | null {
-  return planRows(state)[state.selectedTask] ?? null;
+type Cursor = PlanViewInputs & Pick<TuiState, 'selectedTask' | 'cursorLost'>;
+
+/** The row the plan pane's cursor is on: none in an empty plan, or once the row it was on is gone. */
+export function selectedPlanRow(state: Cursor): PlanRow | null {
+  return state.cursorLost ? null : planRows(state)[state.selectedTask] ?? null;
 }
 
 /** Where a cursor that has not been anywhere starts: on the first task, not on a heading over open rows. */
@@ -169,7 +178,7 @@ export function firstRow(state: PlanViewInputs): number {
 }
 
 /** The task under the cursor; none on a heading, a wait of the run or a plan further down. */
-export function selectedTaskRow(state: PlanViewInputs & Pick<TuiState, 'selectedTask'>): TaskPlanRow | null {
+export function selectedTaskRow(state: Cursor): TaskPlanRow | null {
   const row = selectedPlanRow(state);
   return row?.kind === 'task' ? row : null;
 }
@@ -184,51 +193,62 @@ function topTaskOf(rows: readonly PlanRow[], index: number): string | null {
   return null;
 }
 
-/** The cursor on one row. A task that was only drawn because the cursor stood on it goes where it belongs as the cursor leaves. */
-export function cursorAt(state: TuiState, index: number): TuiState {
-  const rows = planRows(state);
-  const at = Math.max(0, Math.min(index, rows.length - 1));
-  const key = rows[at]?.key;
-  if (state.heldTask === null || key === undefined || topTaskOf(rows, at) === state.heldTask) return { ...state, selectedTask: at };
-  const left = { ...state, heldTask: null };
-  const now = planRows(left).findIndex((row) => row.key === key);
-  return { ...left, selectedTask: Math.max(0, now) };
-}
-
-/** The cursor on a task, wherever it stands: one that is folded away or filtered out is drawn for it. */
-export function cursorOnTask(state: TuiState, taskId: string): TuiState | null {
-  const top = topLevel(state.tasks, taskId);
-  if (!top) return null;
-  for (const tried of [{ ...state, heldTask: null }, { ...state, heldTask: top.id }]) {
-    const index = planRows(tried).findIndex((row) => row.key === taskId);
+/** The cursor on the row of this key, drawn for it where the list by itself would not; `top` is the task it stands under. */
+function cursorOnKey(state: TuiState, key: string, top: string | null): TuiState | null {
+  const task = state.tasks.some((one) => holds(one, key)) ? key : top;
+  for (const heldTask of task === null ? [null] : [null, task]) {
+    const tried = { ...state, heldTask, cursorLost: false };
+    const index = planRows(tried).findIndex((row) => row.key === key);
     if (index >= 0) return { ...tried, selectedTask: index };
   }
   return null;
 }
 
-function topLevel(tasks: readonly TaskView[], id: string): TaskView | undefined {
-  const holds = (task: TaskView): boolean => task.id === id || (task.subtasks ?? []).some(holds);
-  return tasks.find(holds);
+/** The cursor on none: the row that took its place is not the one the person chose, so no key acts on it. */
+const cursorOnNone = (state: TuiState, index: number): TuiState => {
+  const loose = { ...state, heldTask: null, cursorLost: true };
+  return { ...loose, selectedTask: Math.max(0, Math.min(index, planRows(loose).length - 1)) };
+};
+
+/** The cursor on one row. A task that was only drawn because the cursor stood on it goes where it belongs as the cursor leaves. */
+export function cursorAt(state: TuiState, index: number): TuiState {
+  const rows = planRows(state);
+  const at = Math.max(0, Math.min(index, rows.length - 1));
+  const key = rows[at]?.key;
+  return (key === undefined ? null : cursorOnKey(state, key, topTaskOf(rows, at))) ?? { ...state, selectedTask: at };
+}
+
+/** One row up or down: from none, to the row on that side of where the cursor stood. */
+export const cursorBy = (state: TuiState, by: 1 | -1): TuiState => cursorAt(state, state.selectedTask + (state.cursorLost && by > 0 ? 0 : by));
+
+/** The cursor on a task, wherever it stands: one that is folded away or filtered out is drawn for it. */
+export function cursorOnTask(state: TuiState, taskId: string): TuiState | null {
+  return state.tasks.some((task) => holds(task, taskId)) ? cursorOnKey(state, taskId, null) : null;
 }
 
 /**
- * Where the cursor goes when the rows under it change: with its task, whatever
+ * Where the cursor goes when the rows under it change: with its row, whatever
  * group that moved to, since the pane's keys act on whatever the cursor is on.
- * One that is gone leaves it on the nearest row.
+ * Once its row is gone it is on none, for a key that stops, skips or removes
+ * must never reach a task the person did not put it on.
  */
 export function keepCursor(before: TuiState, after: TuiState): TuiState {
   const was = planRows(before);
   const now = planRows(after);
   if (now === was) return after;
-  const key = was[before.selectedTask]?.key;
+  const row = before.cursorLost ? undefined : was[before.selectedTask];
   const unused = !before.planUsed && before.focus !== 'plan' && before.selectedTask === firstRow(before);
-  if (key === undefined || unused) return after.selectedTask === before.selectedTask && (unused || before.selectedTask === 0) ? { ...after, selectedTask: firstRow(after) } : after;
-  const same = now.findIndex((row) => row.key === key);
-  // Nothing is held that stands in the list by itself.
-  if (same >= 0 && after.heldTask === null) return same === after.selectedTask ? after : { ...after, selectedTask: same };
-  const top = topTaskOf(was, before.selectedTask);
-  const kept = cursorOnTask(after, key) ?? (same >= 0 ? { ...after, selectedTask: same } : top !== null ? cursorOnTask(after, top) : null);
-  if (kept) return kept;
-  const loose = { ...after, heldTask: null };
-  return { ...loose, selectedTask: Math.max(0, Math.min(before.selectedTask, planRows(loose).length - 1)) };
+  if (unused || (row === undefined && !before.planUsed)) return after.selectedTask === before.selectedTask && (unused || before.selectedTask === 0) ? { ...after, selectedTask: firstRow(after) } : after;
+  if (row === undefined) return cursorOnNone(after, before.selectedTask);
+  return cursorOnKey(after, row.key, topTaskOf(was, before.selectedTask)) ?? cursorOnNone(after, before.selectedTask);
+}
+
+/** What was open closed by the person: a cursor inside it goes to the row it was opened from. */
+export function closeRow(before: TuiState, after: TuiState): TuiState {
+  const rows = planRows(before);
+  const key = selectedPlanRow(before)?.key;
+  if (key === undefined) return keepCursor(before, after);
+  const index = planRows({ ...after, heldTask: null }).findIndex((row) => row.key === key);
+  const top = topTaskOf(rows, before.selectedTask);
+  return index >= 0 || top === null ? keepCursor(before, after) : cursorOnTask(after, top) ?? keepCursor(before, after);
 }

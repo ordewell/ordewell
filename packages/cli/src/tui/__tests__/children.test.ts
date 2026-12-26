@@ -1235,7 +1235,7 @@ describe('what a child plan has spent and waits for', () => {
   });
 
   it('leaves a task\'s log its rows, and says nothing to an older daemon\'s view', () => {
-    const list = step(parked(), key('tab'));
+    const list = step(step(parked(), key('tab')), key('down'));
     expect(chatLayout(step(list, key('enter')), 30, 100).header).toHaveLength(3);
     expect(chatLayout(inChild(), 30, 100).header).toHaveLength(1);
   });

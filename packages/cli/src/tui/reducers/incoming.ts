@@ -261,7 +261,7 @@ export function foldRun(state: TuiState, input: RunInput): TuiState {
 }
 
 export function applySettings(state: TuiState, settings: Partial<SettingsResponse>, applyRun = true): TuiState {
-  return {
+  return keepCursor(state, {
     ...state,
     orchestratorModel:
       typeof settings.orchestratorModel === 'string' ? settings.orchestratorModel : state.orchestratorModel,
@@ -284,7 +284,7 @@ export function applySettings(state: TuiState, settings: Partial<SettingsRespons
     delegationPending: applyRun && settings.run ? settings.delegationPending === true : state.delegationPending,
     // An answer without the field is a daemon older than it, which offered nothing outside a checkout.
     delegationOffered: settings.delegationOffered ?? (settings.run !== undefined ? false : state.delegationOffered),
-  };
+  });
 }
 
 /**

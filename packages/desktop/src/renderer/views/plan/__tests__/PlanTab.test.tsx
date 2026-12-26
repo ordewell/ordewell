@@ -192,7 +192,7 @@ describe('planProgress', () => {
     expect(container.querySelector('[data-task-id="parent"] [data-status="running"]')).not.toBeNull();
   });
 
-  it('stands a task under Needs you for a failed subtask, whatever else of it runs', async () => {
+  it('stands a task under Needs you for a failed subtask, and still counts and shows what of it runs', async () => {
     const host = await openedHost([
       surfaceTask({ id: 'p', order: 1, title: 'Parent', status: 'in_progress', subtasks: [
         surfaceTask({ id: 'c1', order: 1, title: 'Running child', status: 'in_progress' }),
@@ -201,8 +201,8 @@ describe('planProgress', () => {
       ] }),
     ]);
     const { container } = render(filtered(host));
-    expect(planProgress(host)?.counts).toMatchObject({ all: 4, 'needs-you': 1, running: 0 });
-    expect([...container.querySelectorAll<HTMLElement>('[data-subtask-id]')].map(({ dataset }) => dataset.subtaskId)).toEqual(['c2']);
+    expect(planProgress(host)?.counts).toMatchObject({ all: 4, 'needs-you': 1, running: 2 });
+    expect([...container.querySelectorAll<HTMLElement>('[data-subtask-id]')].map(({ dataset }) => dataset.subtaskId)).toEqual(['c1', 'c2']);
   });
 
   it('has nothing to say before there is a plan', () => {

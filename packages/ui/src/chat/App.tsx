@@ -31,12 +31,12 @@ import RunSettingsBlock from './components/RunSettingsBlock';
 import type { RunnerSignInView } from './components/TaskCard';
 import type { TaskDraft } from './components/NewTaskCard';
 import type { ChildPlanEntry, ChildPlanView, CompactionBlock, DisplayBlock, GlobalRunSettings, MessageBlock, RunSettings, Task, TaskModelAssignment, RunnerId, RunnerAuth, SurfaceTask } from '@ordewell/core';
-import { accountLimitsOf, AGENT_DEFAULT_MODEL, attachedNames, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRunnerSignIn, describeUnusedPlanningKey, exampleGoalsFor, isAccountRunnerId, needsYou, noModelListMessage, NO_PLANNER_MODEL, keyTipContext, orderByChoice, planList, typedPlannerModelId, runnerHasNoModelList, setsUpKey, signInAction, vendorHasNoModelList, withRunStatus, signInOfVerdict, SUBPLANNER_PENDING, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
+import { accountLimitsOf, AGENT_DEFAULT_MODEL, attachedNames, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRunnerSignIn, describeUnusedPlanningKey, exampleGoalsFor, isAccountRunnerId, needsYou, noModelListMessage, NO_PLANNER_MODEL, keyTipContext, orderByChoice, planList, planProgressCount, typedPlannerModelId, runnerHasNoModelList, setsUpKey, signInAction, vendorHasNoModelList, withRunStatus, signInOfVerdict, SUBPLANNER_PENDING, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
 import { plannerModelsOf, READY_CHOICE, runnerChoicesOf, taskRunnerOptionsOf } from './plannerView';
 import RunnerChoiceNote, { type RunnerRecoveryView } from './components/RunnerChoiceNote';
 import { DelegationOfferedContext, useDelegationOffered } from './delegationOffered';
 import { useShortWindow } from './shortWindow';
-import { planCounts, planSummaryLabel, nextDock } from './planDock';
+import { planSummaryLabel, nextDock } from './planDock';
 import { OpenPatchContext } from './openPatch';
 import { useTouch } from './touch';
 import { useFollowOutput } from './followOutput';
@@ -128,11 +128,9 @@ export interface TaskSelection {
   onOpen?(taskId: string, view: 'chat', options?: { preview?: boolean }): void;
 }
 
-export default function App({ layout = 'chat', selection, goal }: {
+export default function App({ layout = 'chat', selection }: {
   layout?: ChatLayout;
   selection?: TaskSelection;
-  /** The session's goal, named at the head of the `plan` layout. */
-  goal?: string;
 } = {}) {
   const bridge = useChatBridge();
   const touch = useTouch();
@@ -1169,13 +1167,14 @@ export default function App({ layout = 'chat', selection, goal }: {
   const listedPlans = useMemo(() => new Set((run.escalations ?? []).flatMap(({ plan: below }) => (below ? [below.sessionId] : []))), [run.escalations]);
 
   // An older daemon sends no list: then it is what the plan's own heading counts.
-  const waiting = useMemo(() => (run.escalations || !plan ? needsYou(run.escalations)?.count ?? 0 : planList<SurfaceTask>({ tasks: plan.tasks, run, plans: delegationOffered ? childTree.children : undefined }).counts['needs-you']), [plan, run, delegationOffered, childTree.children]);
+  const listed = useMemo(() => (plan ? planList<SurfaceTask>({ tasks: plan.tasks, run, plans: delegationOffered ? childTree.children : undefined }).counts : undefined), [plan, run, delegationOffered, childTree.children]);
+  const waiting = run.escalations || !listed ? needsYou(run.escalations)?.count ?? 0 : listed['needs-you'];
   // The desktop and the phone have a place for it; here it is the list over the composer.
   const hostOpensNeedsYou = useContext(OpenNeedsYouContext);
   const openInbox = useCallback(() => updateInboxView({ open: true }), [updateInboxView]);
   const liveTasks = useMemo(() => (plan ? withRunStatus(plan.tasks, run.tasks) : []), [plan, run.tasks]);
 
-  const counts = useMemo(() => planCounts(liveTasks), [liveTasks]);
+  const counts = useMemo(() => ({ ...planProgressCount(liveTasks), running: listed?.running ?? 0 }), [liveTasks, listed]);
 
   /** The one usage block, drawn pinned below the conversation rather than scrolling in it. */
   const usageBlock = useMemo(() => blocks.find((b) => b.type === 'usage'), [blocks]);
@@ -1248,7 +1247,6 @@ export default function App({ layout = 'chat', selection, goal }: {
         onOpenChild={chooseChild}
         // The tall panel beside the conversation: the title bar holds Run and Stop, and the header its progress.
         rows={layout === 'plan'}
-        goal={goal}
         runControls={layout !== 'plan'}
         tree={delegationOffered ? childTree.children : undefined}
         onOpenPlan={(childId, task) => openChild(childId, task === undefined ? {} : { task })}
@@ -1318,7 +1316,7 @@ export default function App({ layout = 'chat', selection, goal }: {
             </svg>
           </span>
           <span className="plan-dock-title">Plan</span>
-          <span className="plan-dock-summary">{planSummaryLabel(liveTasks)}</span>
+          <span className="plan-dock-summary">{planSummaryLabel(liveTasks, counts.running)}</span>
           {runSettingsSummary(host.runSettings, plan.runSettings, isExecuting, delegationOffered)}
           {/* A collapse is always honoured, including mid-run — so the bar has to
               say when a task is blocked on the user, or the approval would sit
@@ -1429,7 +1427,7 @@ export default function App({ layout = 'chat', selection, goal }: {
       // Beside a list of what needs the person, the strip would only say it again.
       rootQuestion={layout === 'conversation' && (run.escalations ?? []).some((e) => !e.plan && e.task?.id === checkpoint?.taskId) ? undefined : checkpoint?.taskTitle}
       post={bridge.post}
-      rootGoal={goal ?? blocks.find((block): block is MessageBlock => block.type === 'message' && block.role === 'user')?.text}
+      rootGoal={blocks.find((block): block is MessageBlock => block.type === 'message' && block.role === 'user')?.text}
       {...(land ? { land } : {})}
       {...(layout === 'conversation' ? { listed: listedPlans } : {})}
       onOpen={(childId, from) => openChild(childId, from === undefined ? {} : { opens: from })}

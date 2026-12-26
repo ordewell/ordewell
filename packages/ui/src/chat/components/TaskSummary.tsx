@@ -48,6 +48,8 @@ export interface TaskSummaryProps {
   className?: string;
   /** A row's status, when the host knows more than core: a done task whose work is not merged yet waits for merge. */
   status?: StatusLook;
+  /** Whether a card's mark says it asks, where its list knows more than the task: who asks below it, or that nobody is asked. */
+  asks?: boolean;
   /** A row's words on its state, where its list says more than the task alone: what it waits for, or who asks below it. */
   line?: string;
   /** "2 of 4": how far a row's subtasks are, or its subplanner's plan. */
@@ -83,7 +85,7 @@ function headerClick(onToggle: (() => void) | undefined): React.MouseEventHandle
 export default function TaskSummary(props: TaskSummaryProps) {
   const nameOf = useRunnerName();
   if (props.density === 'row') return <TaskSummaryRow {...props} />;
-  const { task, row, density = 'comfortable', expanded, ariaExpanded, onToggle, onOpenChat, chatLabel = 'Open chat', chatWord = 'Open', badges = true, children, className } = props;
+  const { task, row, density = 'comfortable', expanded, ariaExpanded, onToggle, onOpenChat, chatLabel = 'Open chat', chatWord = 'Open', badges = true, children, className, asks } = props;
   const compact = density === 'compact';
   const expandedForAria = ariaExpanded ?? expanded;
   const openChat = onOpenChat && row.chatAvailable ? onOpenChat : undefined;
@@ -91,7 +93,7 @@ export default function TaskSummary(props: TaskSummaryProps) {
   return (
     <div className={classes} onClick={headerClick(onToggle)} title={compact ? assignmentLabel(task, nameOf) || undefined : undefined}>
       <span className="task-card-lead">
-        <TaskCheck row={row} />
+        <TaskCheck row={row} asks={asks} />
         <span className="task-order">{row.orderLabel}</span>
         <KindBadges task={task} row={row} />
       </span>
@@ -305,7 +307,8 @@ const CHECK_STATE: Record<TaskStatusKind, 'done' | 'running' | 'stalled' | 'fail
 /** Minimal to-do / done indicator: empty ring → sweeping ring → filled check.
  *  It only reports the task's status. Completion is changed deliberately, from
  *  Mark complete / Mark not done at the bottom of the expanded details. */
-export function TaskCheck({ row }: { row: Pick<TaskRowView, 'status'> }) {
+export function TaskCheck({ row, asks = row.status === 'awaiting' || !!row.approvals }: { row: Pick<TaskRowView, 'status'> & Partial<Pick<TaskRowView, 'approvals'>>; asks?: boolean }) {
+  if (asks) return <span className="task-check asks" role="img" aria-label={taskStatusLabel('awaiting')} title={taskStatusLabel('awaiting')}><span aria-hidden="true"><StatusIndicator status="needs-you" size={14} /></span></span>;
   const state = CHECK_STATE[row.status];
   const why = state === 'stalled' ? ': no output recently' : state === 'skipped' ? ': nothing of it landed' : '';
   const title = `${taskStatusLabel(row.status)}${why}`;

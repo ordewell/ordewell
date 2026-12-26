@@ -129,6 +129,14 @@ describe('the filter', () => {
 });
 
 describe('the cursor', () => {
+  /** No key that acts on a task does anything, and none is marked as chosen. */
+  const expectNoTask = (state: TuiState): void => {
+    expect(taskAt(state)).toBeUndefined();
+    for (const char of ['c', 's', 'f', 'm', 'd', 'r', 'x', 'O']) expect(reduce(state, key('char', char))).toMatchObject({ effects: [], state: { overlay: null } });
+    expect(reduce(state, key('enter')).effects).toEqual([]);
+    expect(text(state)).not.toContain('❯');
+  };
+
   it('stays on its task as that changes group, so the next key means the same task', () => {
     const moved = status(onRow(pane(), 't6'), 't6', 'in_progress');
     expect(outline(moved)).toEqual(['NEEDS YOU 2', '#3', '#5', 'RUNNING 2', '#4', '#6', 'NEXT 1', '#2', 'DONE 1']);
@@ -152,8 +160,90 @@ describe('the cursor', () => {
     expect(effectsOf(over, 'char', 'c')).toMatchObject([{ taskId: 't4' }]);
   });
 
-  it('goes to the first row when the filter leaves its task out', () => {
-    expect(taskAt(press(onRow(pane(), 't6'), 'char', 'v'))).toBe('t3');
+  it('is on no task when the filter leaves its own out, until it is moved', () => {
+    const narrowed = press(onRow(pane(), 't6'), 'char', 'v');
+    expect(outline(narrowed)).toEqual(['#3', '#5']);
+    expectNoTask(narrowed);
+    expect(taskAt(press(narrowed, 'down'))).toBe('t3');
+  });
+
+  it('is on no task when one comes into an empty choice', () => {
+    const idle = [task(1, 'One', { status: 'completed', attempted: true }), task(2, 'Two')];
+    const none = press(press(onRow(pane(idle), 't2'), 'char', 'v'), 'char', 'v');
+    expect(text(none)).toContain('Nothing is running.');
+    const came = status(none, 't2', 'in_progress');
+    expect(outline(came)).toEqual(['#2']);
+    expectNoTask(came);
+  });
+
+  const family = (over: Partial<TaskView> = {}): TaskView[] => [
+    task(1, 'Move it', { status: 'in_progress', attempted: true, subtasks: [task(1, 'Copy', { id: 'a', status: 'in_progress', attempted: true, ...over }), task(2, 'Switch', { id: 'b' })] }),
+    task(2, 'Other', { status: 'in_progress', attempted: true }),
+  ];
+  const ran = (state: TuiState, tasks: TaskView[], escalations: Escalation[] = []): TuiState =>
+    reduce(state, { type: 'runMessage', sessionId: 's1', message: { type: 'status_update', tasks: all(tasks).map(({ id, status: to }) => ({ id, status: to, verdict: null, attempted: true })), escalations } } as Action).state;
+  const all = (tasks: readonly TaskView[]): TaskView[] => tasks.flatMap((one) => [one, ...all(one.subtasks ?? [])]);
+
+  it('stays on a subtask that would no longer be drawn, and never goes to its parent or the next task', () => {
+    const on = onRow(pane(family()), 'a');
+    const over = ran(on, family({ status: 'completed' }));
+    expect(taskAt(over)).toBe('a');
+    expect(outline(over)).toEqual(['RUNNING 2', '#1', '#1.1', '#2']);
+    expect(effectsOf(over, 'char', 's')).toMatchObject([{ action: 'skip', taskId: 'a' }]);
+    // Left, it goes where it belongs.
+    expect(outline(press(over, 'down'))).toEqual(['RUNNING 2', '#1', '#2']);
+    expect(taskAt(press(over, 'down'))).toBe('t2');
+  });
+
+  it('is on no task once a wait that is no task\'s is answered, or the run is merged', () => {
+    const waits = [{ id: 'merge', kind: 'merge-all', reason: '', options: [] }] as unknown as Escalation[];
+    const waiting = ran(pane(family()), family(), waits);
+    const at = planRows(waiting).findIndex(({ kind }) => kind === 'wait');
+    const merged = ran({ ...waiting, selectedTask: at }, family());
+    expect(planRows(merged)[merged.selectedTask]?.kind).toBe('task');
+    expectNoTask(merged);
+    expect(footerHints(merged)).toContain('up/down pick a task');
+    expect(taskAt(press(merged, 'down'))).toBe('t1');
+    expect(taskAt(press(merged, 'up'))).toBe('t1');
+  });
+
+  it('stays on its row when another above it closes for it', () => {
+    const tasks = [...family(), task(3, 'Last', { status: 'in_progress', attempted: true, subtasks: [task(1, 'Deep', { id: 'deep' })] })];
+    const opened = press(onRow(pane(tasks), 't1'), 'right');
+    const next = press(onRow(opened, 't3'), 'right');
+    expect(taskAt(next)).toBe('t3');
+    expect(outline(next)).toEqual(['RUNNING 4', '#1', '#1.1', '#2', '#3', '#3.1']);
+  });
+
+  it('never comes to a task by itself, whatever changes under it', () => {
+    let seed = 11;
+    const roll = (n: number): number => { seed = (seed * 48271) % 2147483647; return seed % n; };
+    const statuses = ['pending', 'in_progress', 'completed', 'failed', 'awaiting_user', 'skipped'];
+    const some = (order: number, id: string, deep = 0): TaskView => task(order, id, { id, attempted: true, status: statuses[roll(6)]!, subtasks: deep < 2 ? Array.from({ length: Math.max(0, roll(5) - 2) }, (_, i) => some(i + 1, `${id}.${i}`, deep + 1)) : [] });
+    const again = (one: TaskView): TaskView => ({ ...one, status: roll(3) === 0 ? statuses[roll(6)]! : one.status, subtasks: (one.subtasks ?? []).map(again) });
+    let lost = 0;
+    for (let round = 0; round < 300; round++) {
+      let tasks = Array.from({ length: 2 + roll(6) }, (_, i) => some(i + 1, `r${i}`));
+      let state: TuiState = { ...pane(tasks), planUsed: true };
+      for (let turn = 0; turn < 12; turn++) {
+        const was = state.cursorLost ? undefined : planRows(state)[state.selectedTask]?.key;
+        const by = roll(8);
+        if (by < 3) { state = press(state, by === 0 ? 'up' : 'down'); continue; }
+        if (by === 3) state = press(state, 'char', 'v');
+        else if (by === 4) state = press(state, 'right');
+        else {
+          tasks = tasks.map(again);
+          const waits = all(tasks).filter((one) => one.status === 'failed' || one.status === 'awaiting_user').map(({ id }) => ({ id: `w${id}`, kind: 'checkpoint', task: { id, ref: '#', title: '' }, reason: '', options: [] }));
+          state = ran(state, tasks, [...waits, ...(roll(2) ? [{ id: 'merge', kind: 'merge-all', reason: '', options: [] }] : [])] as unknown as Escalation[]);
+        }
+        const now = taskAt(state);
+        if (now === undefined) lost += 1;
+        else expect(now).toBe(was);
+        for (const char of ['c', 's', 'f']) for (const effect of effectsOf(state, 'char', char)) if (!state.taskEditor && 'taskId' in effect) expect(effect.taskId).toBe(was);
+        if (state.taskEditor) state = press(state, 'escape');
+      }
+    }
+    expect(lost).toBeGreaterThan(100);
   });
 
   it('comes back to a task that is folded away when its chat closes', () => {
@@ -203,6 +293,16 @@ describe('a subplanner', () => {
     expect(lines(all)[0]).toContain('Subplanners 3');
     expect(text(all)).toMatch(/Checkout[\s\S]*Card form[\s\S]*Its checks/);
     expect(text(all)).not.toContain('Docs');
+    // Its rows stand under the same headings, so what asks is told from what runs.
+    expect(outline(all)[0]).toMatch(/^(NEEDS YOU|RUNNING) 1$/);
+  });
+
+  it('has another colour for what runs than for what needs the person', () => {
+    style.enabled = true;
+    try {
+      const paint = (title: string) => planLayout(pane(), 60, 80).lines.find((line) => line.includes(title))!.match(/\u001b\[\d+m/)![0];
+      expect(paint('Handle the webhooks')).not.toBe(paint('Delete the old records'));
+    } finally { style.enabled = false; }
   });
 });
 

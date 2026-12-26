@@ -137,7 +137,7 @@ describe('subplanners on a phone', () => {
   it('filters the plan of any level, and finds the filter as it was left', async () => {
     await show();
     await tap(tab(/^Plan/));
-    expect(within(shown(screen.getAllByRole('group', { name: 'Show tasks' }))).getAllByRole('button').map((one) => one.getAttribute('aria-label'))).toEqual(['All, 3', 'Needs you, 1', 'Running, 1', 'Next, 1', 'Done, 0', 'Subplanners, 2']);
+    expect(within(shown(screen.getAllByRole('group', { name: 'Show tasks' }))).getAllByRole('button').map((one) => one.getAttribute('aria-label'))).toEqual(['All, 3', 'Needs you, 1', 'Running, 2', 'Next, 1', 'Done, 0', 'Subplanners, 2']);
     await tap(chip('Subplanners, 2'));
     expect(document.querySelector('#view-plan .phone-scroll')?.getAttribute('data-filter')).toBe('subplanners');
     await tap(row(/Rework the import/));
