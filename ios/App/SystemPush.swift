@@ -11,10 +11,15 @@ final class SystemPush: NSObject, ObservableObject, PushSystem {
     @Published var tapped: PushTarget?
     /// The session whose screen is to show what waits, until it does.
     @Published var waiting: PushTarget?
-    /// The session on screen: a notice of it would only repeat what is seen there.
-    var front: (room: String, session: SessionRef)?
+    /// The screen in front: a notice of its session would only repeat what is seen there.
+    var front: Route?
 
     private let center = UNUserNotificationCenter.current()
+    /// iOS gave another token than the last, unasked: late, or because it changed.
+    var tokenCame: (() -> Void)?
+    /// The session that began on each computer's New session screen, which stays that screen while it is open.
+    var begun: [String: String] = [:]
+    private var lastToken: Data?
     private var tokens: [CheckedContinuation<Data, Error>] = []
     private var deadline: Task<Void, Never>?
 
@@ -47,10 +52,24 @@ final class SystemPush: NSObject, ObservableObject, PushSystem {
         deadline = nil
         let waiting = tokens
         tokens = []
+        if case .success(let data) = token {
+            let isNew = data != lastToken
+            lastToken = data
+            if waiting.isEmpty, isNew { tokenCame?() }
+        }
         for one in waiting { one.resume(with: token) }
     }
 
     func forgetDevice() { UIApplication.shared.unregisterForRemoteNotifications() }
+
+    /// Whether a screen is of the session a notice is about.
+    func isOpen(_ target: PushTarget, on route: Route) -> Bool {
+        switch route {
+        case .session(let room, let session, _): return room == target.room && session == target.session
+        case .newSession(let room): return room == target.room && target.session != nil && begun[room] == target.session?.id
+        default: return false
+        }
+    }
 
     /// Those already shown say what they are about.
     func removeShown() { center.removeAllDeliveredNotifications() }
@@ -76,8 +95,8 @@ extension SystemPush: @preconcurrency UNUserNotificationCenterDelegate {
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        let about = target(of: notification)
-        let isSeen = front.map { $0.room == about?.room && $0.session == about?.session } ?? false
+        var isSeen = false
+        if let front, let about = target(of: notification) { isSeen = isOpen(about, on: front) }
         completionHandler(isSeen ? [] : [.banner, .list, .sound])
     }
 }

@@ -184,16 +184,32 @@ public final class PushNotifications: ObservableObject {
         era += 1
         system.forgetDevice()
         token = nil
-        guard let signer, let all = kept ?? (try? store.credentials()) else { return }
-        let endpoint = endpoint, sleep = sleep
-        let values = all.retiring + all.computers.values.flatMap { [$0.held, $0.next].compactMap { $0?.value } }
-        let work = Task { for value in values { guard (try? await endpoint.unregister(value, signer: signer)) != nil else { return } } }
-        let timer = Task {
-            try await sleep(Self.lastWordSeconds)
-            work.cancel()
+        guard let signer else { return }
+        let lastWord = Task {
+            // What the worker is in the middle of ends first, and takes back itself what it was just given.
+            await worker?.value
+            guard let all = kept ?? (try? store.credentials()) else { return }
+            for value in all.retiring + all.computers.values.flatMap({ [$0.held, $0.next].compactMap { $0?.value } }) {
+                guard !Task.isCancelled, (try? await endpoint.unregister(value, signer: signer)) != nil else { return }
+            }
         }
-        await work.value
-        timer.cancel()
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            var waiting: CheckedContinuation<Void, Never>? = done
+            func finish() {
+                waiting?.resume()
+                waiting = nil
+            }
+            let timer = Task {
+                try await sleep(Self.lastWordSeconds)
+                lastWord.cancel()
+                finish()
+            }
+            Task {
+                await lastWord.value
+                timer.cancel()
+                finish()
+            }
+        }
     }
 
     /// The phone's keys are gone, and with them what all this was for.
@@ -259,30 +275,35 @@ public final class PushNotifications: ObservableObject {
     /// Goes through all there is to do once, and stops short when something changed meanwhile: it is then called again.
     private func work() async {
         guard isKnown, let identity else { return }
+        let current = era
+        /// What was waited for may have outlived what it was for.
+        var isOver: Bool { isStale || current != era }
         if kept == nil { kept = try? store.credentials() }
         guard kept != nil else { return }
         settle()
         openChannels()
         for room in kept!.forgetting.sorted() where isOpen(room) {
-            await tellToForget(room)
-            if isStale { return }
+            await tellToForget(room, current)
+            if isOver { return }
         }
         if setting == .on, let token, let environment {
             for room in paired.map(\.room) where isOpen(room) && !seenTo.contains(room) {
-                await see(to: room, identity, token, environment)
-                if isStale { return }
+                await see(to: room, identity, token, environment, current)
+                if isOver { return }
             }
         }
         while let value = kept?.retiring.first, mayAsk() {
             do {
                 try await endpoint.unregister(value, signer: identity.relayKey)
+                guard current == era else { return }
                 failures = 0
                 kept?.retiring.removeAll { $0 == value }
                 save()
             } catch {
+                guard current == era else { return }
                 rest(after: error)
             }
-            if isStale { return }
+            if isOver { return }
         }
     }
 
@@ -301,17 +322,17 @@ public final class PushNotifications: ObservableObject {
         save()
     }
 
-    private func tellToForget(_ room: String) async {
-        // A refusal is an answer too: it holds none, or never could.
-        guard case .answer(let status, _) = await call("phones.dropPush", room), status < 500 else { return }
+    private func tellToForget(_ room: String, _ current: Int) async {
+        // 403 and 404 are answers too: it holds none, or never could. Any other may be of one that never read it.
+        guard case .answer(let status, _) = await call("phones.dropPush", room), [200, 403, 404].contains(status), current == era else { return }
         kept?.forgetting.remove(room)
         save()
     }
 
     /// Asks a computer that has just connected whether it holds a credential, and sees that it has a good one.
-    private func see(to room: String, _ identity: PhoneIdentity, _ token: String, _ environment: PushEnvironment) async {
+    private func see(to room: String, _ identity: PhoneIdentity, _ token: String, _ environment: PushEnvironment, _ current: Int) async {
         let answer = await call("phones.push", room)
-        if isStale { return }
+        if isStale || current != era { return }
         guard case .answer(let status, let body) = answer, status == 200, let holds = Self.held(body) else {
             if case .answer(403, _) = answer { tooOld.insert(room) }
             // Asked again when it next connects.
@@ -336,28 +357,32 @@ public final class PushNotifications: ObservableObject {
                 return
             }
             guard mayAsk() else { return }
-            let current = era
             do {
                 let madeAt = now()
                 let value = try await endpoint.register(token: token, environment: environment, signer: identity.relayKey)
                 failures = 0
-                guard current == era else { return }
+                guard current == era else {
+                    try? await endpoint.unregister(value, signer: identity.relayKey)
+                    return
+                }
                 kept?.computers[room, default: .init()].next = PushCredential(
                     value: value, token: token, environment: environment.rawValue, madeAt: madeAt, unopened: unopened
                 )
-                // One that is not kept could never be taken back, so it is not handed over either.
-                guard save() else { return rest(after: PushEndpoint.Failure.failed) }
+                save()
             } catch {
-                return rest(after: error)
+                return current == era ? rest(after: error) : ()
             }
             if isStale { return }
         }
-        await handOver(to: room)
+        await handOver(to: room, current)
     }
 
-    private func handOver(to room: String) async {
+    private func handOver(to room: String, _ current: Int) async {
         guard let next = kept?.computers[room]?.next else { return }
+        // One the Keychain does not keep could never be taken back, so no computer gets it before it is.
+        guard save() else { return mayAsk() ? rest(after: PushEndpoint.Failure.failed) : () }
         let outcome = await call("phones.setPush", room, body: Data(JSONValue.object(["credential": .string(next.value)]).jsonText.utf8))
+        guard current == era else { return }
         seenTo.insert(room)
         guard case .answer(let status, _) = outcome, status == 200 || status == 400, kept?.computers[room]?.next == next else { return }
         if status == 200 {

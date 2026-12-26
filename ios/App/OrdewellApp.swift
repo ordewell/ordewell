@@ -24,6 +24,7 @@ struct OrdewellApp: App {
             hides: { lock.isEnabled }
         )
         links.attach(push)
+        SystemPush.shared.tokenCame = { Task { await push.refresh() } }
         _computers = StateObject(wrappedValue: store)
         _links = StateObject(wrappedValue: links)
         _lock = StateObject(wrappedValue: lock)
@@ -134,7 +135,7 @@ struct RootView: View {
         guard paired(target.room) != nil else { return }
         guard let session = target.session else { return path = [.computer(room: target.room)] }
         // One already open stays as it is, with what was typed in it.
-        if let at = path.lastIndex(where: { if case .session(target.room, session, _) = $0 { true } else { false } }) {
+        if let at = path.lastIndex(where: { system.isOpen(target, on: $0) }) {
             path.removeSubrange((at + 1)...)
         } else {
             path = [.computer(room: target.room), .session(room: target.room, session, title: target.title)]
@@ -143,7 +144,8 @@ struct RootView: View {
     }
 
     private func noteFront() {
-        if !lock.isLocked, case .session(let room, let session, _) = path.last { system.front = (room, session) } else { system.front = nil }
+        system.front = lock.isLocked ? nil : path.last
+        system.begun = system.begun.filter { room, _ in path.contains(.newSession(room: room)) }
     }
 
     private func paired(_ room: String) -> PairedComputer? {

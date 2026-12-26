@@ -37,6 +37,7 @@ private final class FakeEndpoint: @unchecked Sendable {
     private var log: [String] = []
     private var refusals: [(status: Int, retryAfter: String?)] = []
     private var isDown = false
+    private var held: [CheckedContinuation<Void, Never>]?
 
     /// The device token each live credential is for.
     var live: [String: String] { lock.withLock { made } }
@@ -47,8 +48,26 @@ private final class FakeEndpoint: @unchecked Sendable {
         set { lock.withLock { isDown = newValue } }
     }
 
+    /// Requests are made and wait for their answer until `release`.
+    func hold() { lock.withLock { held = held ?? [] } }
+    var holding: Int { lock.withLock { held?.count ?? 0 } }
+    func release() {
+        let waiting = lock.withLock {
+            defer { held = nil }
+            return held ?? []
+        }
+        for one in waiting { one.resume() }
+    }
+
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        try lock.withLock {
+        await withCheckedContinuation { go in
+            let waits = lock.withLock { () -> Bool in
+                held?.append(go)
+                return held != nil
+            }
+            if !waits { go.resume() }
+        }
+        return try lock.withLock {
             log.append(request.url!.lastPathComponent)
             if isDown { throw URLError(.notConnectedToInternet) }
             func answer(_ status: Int, _ body: String = "", _ headers: [String: String] = [:]) -> (Data, HTTPURLResponse) {
@@ -138,6 +157,7 @@ private final class Clock: @unchecked Sendable {
 @MainActor
 private final class Running {
     var links: [ComputerLinks] = []
+    var hides = false
 }
 
 @MainActor
@@ -176,7 +196,7 @@ struct PushNotificationsTests {
         let push = PushNotifications(
             environment: environment, system: system, store: pushStore, computers: store,
             endpoint: PushEndpoint(now: { clock.now }, send: { try await endpoint.send($0) }),
-            defaults: defaults, hides: { hides }, sleep: { try await clock.sleep($0) }, now: { clock.now }, spread: { $0 }
+            defaults: defaults, hides: { [running] in hides || running.hides }, sleep: { try await clock.sleep($0) }, now: { clock.now }, spread: { $0 }
         )
         let links = ComputerLinks(store: store, keys: keys, sockets: relay, sleep: { try await sleeps.sleep($0, $1) })
         running.links.append(links)
@@ -256,7 +276,8 @@ struct PushNotificationsTests {
         try await pair(links)
         await push.turn(on: true)
         #expect(await waitUntil { push.setting == .impossible })
-        #expect(endpoint.requests.isEmpty)
+        await push.refresh()
+        #expect(push.setting == .impossible && system.tokens == 1 && endpoint.requests.isEmpty)
     }
 
     @Test func aNoToApplesQuestionIsShownAndUndoneInIOSSettings() async throws {
@@ -361,15 +382,17 @@ struct PushNotificationsTests {
 
     /// A computer that never answers holds up neither another nor what is to be taken back.
     @Test func aCallThatGetsNoAnswerIsGivenUp() async throws {
+        let (links, push, _, _) = try await notified()
+        let asked = asksOfTheComputer
         holder.fail("GET", nil)
-        let (links, push) = await start()
-        try await pair(links)
-        await push.turn(on: true)
-        #expect(await waitUntil { asksOfTheComputer == 1 && clock.asked == [20] })
-        clock.pass(20)
-        holder.recover()
         reconnect(links)
-        #expect(await waitUntil { holder.held != nil })
+        #expect(await waitUntil { asksOfTheComputer == asked + 1 })
+        await push.turn(on: false)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(endpoint.live.count == 1)
+        clock.pass(20)
+        // On the same connection still.
+        #expect(await waitUntil { endpoint.live.isEmpty && holder.held == nil && idle })
     }
 
     // MARK: - Waiting as asked
@@ -433,6 +456,46 @@ struct PushNotificationsTests {
         #expect(next.setting == .off)
     }
 
+    @Test func turnedOffWhileOneIsBeingMadeNoComputerIsHandedIt() async throws {
+        let (links, push) = await start()
+        try await pair(links)
+        endpoint.hold()
+        await push.turn(on: true)
+        #expect(await waitUntil { endpoint.holding == 1 })
+        await push.turn(on: false)
+        endpoint.release()
+        #expect(await waitUntil { endpoint.requests == ["register", "unregister"] && idle })
+        #expect(endpoint.live.isEmpty && !daemon.calls.contains { $0.method == .put })
+    }
+
+    /// The computer turns a call away unread while it is busy.
+    @Test func aBusyComputerIsToldAgain() async throws {
+        let (links, push, _, _) = try await notified()
+        holder.fail("DELETE", (429, "{}"))
+        await push.turn(on: false)
+        #expect(await waitUntil { endpoint.live.isEmpty && daemon.calls.last?.method == .delete })
+        #expect(try pushStore.credentials().forgetting == [computer.room])
+        holder.recover()
+        reconnect(links)
+        #expect(await waitUntil { holder.held == nil && idle })
+    }
+
+    /// One that is not kept could never be taken back.
+    @Test func oneThatCannotBeKeptIsNotHandedOver() async throws {
+        let (links, push) = await start()
+        try await pair(links)
+        keychain.refuseWrites(of: ["push-credentials"])
+        await push.turn(on: true)
+        #expect(await waitUntil { endpoint.requests == ["register"] && clock.asked.contains(60) })
+        await push.refresh()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(holder.held == nil)
+        keychain.refuseWrites(of: [])
+        clock.pass(60)
+        #expect(await waitUntil { holder.held != nil && idle })
+        #expect(endpoint.requests == ["register"])
+    }
+
     @Test func aForgottenComputersIsTakenBackAndItsKeysGoWithIt() async throws {
         let (links, _, paired, credential) = try await notified()
         #expect(try pushStore.keys()?.computers == [.init(room: paired.room, noise: paired.noise)])
@@ -476,6 +539,33 @@ struct PushNotificationsTests {
         #expect(await waitUntil { holder.held.map { endpoint.live[$0] != nil } ?? false })
     }
 
+    @Test func startingOverTakesBackOneThatIsStillBeingMade() async throws {
+        let (links, push) = await start()
+        try await pair(links)
+        endpoint.hold()
+        await push.turn(on: true)
+        #expect(await waitUntil { endpoint.holding == 1 })
+        let lock = AppLock(defaults: defaults) { _, _ in }
+        let over = Task { try await links.startOver(lock: lock) }
+        try await Task.sleep(for: .milliseconds(20))
+        endpoint.release()
+        try await over.value
+        #expect(endpoint.requests == ["register", "unregister"] && endpoint.live.isEmpty)
+        #expect(holder.held == nil && keychain.items.isEmpty)
+    }
+
+    @Test func startingOverDoesNotWaitForAnEndpointThatSaysNothing() async throws {
+        let (links, _, _, _) = try await notified()
+        endpoint.hold()
+        let lock = AppLock(defaults: defaults) { _, _ in }
+        let over = Task { try await links.startOver(lock: lock) }
+        #expect(await waitUntil { endpoint.holding == 1 && clock.asked.last == 5 })
+        clock.pass(5)
+        try await over.value
+        #expect(keychain.items.isEmpty)
+        endpoint.release()
+    }
+
     @Test func startingOverDoesNotWaitForAnEndpointThatIsAway() async throws {
         let (links, _, _, _) = try await notified()
         endpoint.down = true
@@ -491,6 +581,7 @@ struct PushNotificationsTests {
         try store.remove(room: paired.room)
         defaults.removeObject(forKey: PushNotifications.key)
         let (_, push) = await start()
+        #expect(await waitUntil { keychain.askedSilently })
         #expect(await waitUntil { endpoint.live.isEmpty && idle })
         #expect(push.setting == .off)
     }
@@ -514,11 +605,16 @@ struct PushNotificationsTests {
     }
 
     @Test func theLockAndWhatNoticesSayChangeTogether() async throws {
-        let (_, _, _, _) = try await notified()
+        let (_, push, _, _) = try await notified()
         try keys.setConnectionKeyGated(true, notices: pushStore)
         #expect(try pushStore.keys()?.hides == true)
         try keys.setConnectionKeyGated(false, notices: pushStore)
         #expect(try pushStore.keys()?.hides == false)
+        running.hides = true
+        push.lockChanged()
+        #expect(try pushStore.keys()?.hides == true)
+        running.hides = false
+        push.lockChanged()
         // A lock that did not come on leaves the notices as they were.
         keychain.refuseGatedWrites()
         #expect(throws: (any Error).self) { try keys.setConnectionKeyGated(true, notices: pushStore) }

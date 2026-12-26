@@ -52,7 +52,7 @@ private struct NotificationsSection: View {
 
     private var explanation: String {
         switch push.setting {
-        case .impossible: return "This build of Ordewell cannot notify you: it was signed without Apple’s push permission."
+        case .impossible: return "This build of Ordewell cannot notify you: see ios/README.md."
         case .refused: return "iOS does not let Ordewell notify you. Allow it in iOS Settings."
         case .off: return "When something needs you, fails or finishes."
         case .on:

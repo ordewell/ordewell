@@ -184,7 +184,8 @@ public final class ComputerLinks: ObservableObject {
             return
         }
         guard loading == nil else { return }
-        let keys = keys, authentication = authentication
+        // Face ID is not asked for what a deleted app left behind: the next pairing reads the keys anyway.
+        let keys = keys, authentication = authentication ?? (store.computers.isEmpty ? .silent : nil)
         loading = Task {
             // Off the main thread: the Keychain may wait for Face ID.
             let read = await Task.detached { Result { try keys.identity(authentication: authentication) } }.value

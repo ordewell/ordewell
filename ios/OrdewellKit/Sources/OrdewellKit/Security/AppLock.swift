@@ -14,6 +14,13 @@ public struct DeviceAuthentication: @unchecked Sendable {
     public init(context: LAContext?) {
         self.context = context
     }
+
+    /// None, and none is to be asked for: a gated key is then as good as not there.
+    static var silent: DeviceAuthentication {
+        let context = LAContext()
+        context.interactionNotAllowed = true
+        return DeviceAuthentication(context: context)
+    }
 }
 
 public protocol DeviceAuthenticator: Sendable {

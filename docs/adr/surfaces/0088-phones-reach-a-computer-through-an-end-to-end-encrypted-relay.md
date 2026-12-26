@@ -2,7 +2,7 @@
 status: accepted
 implemented: partial
 amends: ["0063", "0084"]
-note: "Built: the wire format's codec (packages/core/src/remote/relay) and its shared vectors (protocol/vectors/wire.json); the relay Worker (relay/, #375) without its push endpoint; the Noise layer and the e2e files (packages/core/src/remote/noise) and their vectors (protocol/vectors/noise); the iOS app's foundation (ios/, #376): the phone's codec, Noise and relay client held to both vector files, demo mode, pairing, the computers list and staying connected, and following and controlling a session; the routes' phone marks and the daemon's refusal by them (packages/core/src/daemonRoutes.ts, packages/web/server/security/phoneGate.ts, #534); the daemon's relay link and its phones API (packages/web/server/phone, packages/web/server/routes/phones.ts); `ordewell pair` and Desktop's Phones, with a code to type for a phone with no camera at hand (protocol/vectors/code.json); of push, its vectors (protocol/vectors/push.json) and the route by which a phone hands over its credential. Not built: the push endpoint, the computer's sender, Open at login, and the iOS app's push."
+note: "Built: the wire format's codec (packages/core/src/remote/relay) and its shared vectors (protocol/vectors/wire.json); the relay Worker (relay/, #375) without its push endpoint; the Noise layer and the e2e files (packages/core/src/remote/noise) and their vectors (protocol/vectors/noise); the iOS app's foundation (ios/, #376): the phone's codec, Noise and relay client held to both vector files, demo mode, pairing, the computers list and staying connected, and following and controlling a session; the routes' phone marks and the daemon's refusal by them (packages/core/src/daemonRoutes.ts, packages/web/server/security/phoneGate.ts, #534); the daemon's relay link and its phones API (packages/web/server/phone, packages/web/server/routes/phones.ts); `ordewell pair` and Desktop's Phones, with a code to type for a phone with no camera at hand (protocol/vectors/code.json); of push, its vectors (protocol/vectors/push.json) the route by which a phone hands over its credential, and the iPhone's part (ios/Push, ios/OrdewellKit's Push). Not built: the push endpoint, the computer's sender and Open at login."
 ---
 
 # 0088 — Phones reach a computer's sessions through an end-to-end encrypted relay
@@ -703,7 +703,8 @@ The phone's notification extension puts the notice's title and body in place of
 the fixed text. For one that does not open, whose `id` it has seen, or whose
 `ts` is two days old or more than an hour ahead, it writes the fixed text itself
 and clears the rest: what arrived with it is the relay's word, which could be
-anything. A tap opens what the app itself reads from the ciphertext, and nothing
+anything. While the app asks for Face ID to open (*Require Face ID*), it writes the
+fixed text for every notice, and still notes what it saw. A tap opens what the app itself reads from the ciphertext, and nothing
 beside it; there an `id` seen before is no reason to refuse, since the extension
 has just seen it. An `id` is remembered for as long as its `ts` would do. **It
 cannot hide one**: Apple allows that only with an entitlement it grants on
@@ -1000,3 +1001,6 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
   `PushDesk` keeps, what Apple is sent, what is told and when, with vectors in
   `protocol/vectors/push.json`. The daemon takes a phone's credential. Corrected: the
   phone's extension cannot hide an old or repeated notice.
+- 2026-12-26: the iPhone's part of push built (*Push*): the switch, the credentials, the
+  extension and the tap. New: with *Require Face ID* on, every notice shows the fixed text.
+  A tap checks a notice's `ts` against the time it arrived, since one may be tapped days later.
