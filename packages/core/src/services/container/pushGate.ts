@@ -1,8 +1,8 @@
-import { accessSync, constants, mkdtempSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
+import { accessSync, constants, rmSync } from 'fs';
 import { isAbsolute, join, relative, resolve, sep } from 'path';
 import { git, isAncestor, NO_HOOKS, tryGit, type GitInvoker } from '../gitExec';
 import { realPathOf } from '../../utils/realPath';
+import { scratchDir } from '../../utils/privateTempDir';
 
 /** Git's own checks on what it takes from a stranger: a tree that writes into `.git`, a malformed object. */
 const FSCK = ['-c', 'transfer.fsckObjects=true', '-c', 'fetch.fsckObjects=true'];
@@ -97,7 +97,7 @@ function realOf(path: string): string {
  * things on every git, and only what could land.
  */
 async function checkObjects(invoker: GitInvoker, repo: string, snapshot: string, base: string): Promise<void> {
-  const scratch = mkdtempSync(join(tmpdir(), 'ordewell-gate-'));
+  const scratch = scratchDir('gate');
   try {
     const prefix = join(scratch, 'taken');
     const packed = await tryGit(invoker, repo, ['pack-objects', '--revs', '-q', prefix], `${snapshot}\n^${base}\n`);

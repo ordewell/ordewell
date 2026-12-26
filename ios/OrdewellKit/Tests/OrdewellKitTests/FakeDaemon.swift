@@ -100,7 +100,7 @@ struct PairedPhone {
         computer.daemon = daemon
         relay = FakeRelay(computer: computer)
         let keys = PhoneKeyStore(backend: MockKeychain(), sharedAccessGroup: nil)
-        let store = ComputerStore(file: FileManager.default.temporaryDirectory.appendingPathComponent("phone-\(UUID().uuidString)/computers.json"))
+        let store = ComputerStore(file: scratchFile("phone-\(UUID().uuidString)/computers.json"))
         let sleeps = sleeps
         links = ComputerLinks(store: store, keys: keys, sockets: relay, sleep: { try await sleeps.sleep($0, $1) })
         links.setActive(true)

@@ -1,7 +1,6 @@
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
-import { augmentedPath, ExecutableNotFoundError, isExecutableResolved, planDirectLaunch, windowsCommandLine, type LaunchDeps } from '@ordewell/core';
+import { augmentedPath, ExecutableNotFoundError, isExecutableResolved, planDirectLaunch, scratchDir, windowsCommandLine, type LaunchDeps } from '@ordewell/core';
 
 /**
  * How a VS Code login terminal is opened so a failed login's output survives.
@@ -199,8 +198,7 @@ function windowsOptions(launch: LoginLaunch, ctx: LoginTerminalContext, statusDi
 
 /** Build the terminal options and allocate the status file one login attempt needs. */
 export function buildLoginTerminal(launch: LoginLaunch, ctx: LoginTerminalContext): LoginTerminal {
-  const tempRoot = ctx.tempRoot?.() ?? os.tmpdir();
-  const statusDir = fs.mkdtempSync(path.join(tempRoot, 'ordewell-login-'));
+  const statusDir = scratchDir('login', ctx.tempRoot?.());
   const statusFile = path.join(statusDir, 'status');
   const env: Record<string, string> = {
     ...ctx.env,
