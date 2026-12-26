@@ -9,10 +9,10 @@ import { addressKeys, passes } from './address';
 import { askApple, pushIsOff } from './apple';
 import { verifySignature } from './auth';
 import { bodyOf } from './body';
-import { AUTH_HEADER, LIMITS, checkAuthTime, decodeAuth, decodePushRequest, toBase64url, type Action } from './codec';
+import { AUTH_HEADER, LIMITS, checkAuthTime, decodeAuth, decodePushRequest, toBase64url, type Action, type PushRequest } from './codec';
 import { count, type Refused } from './counts';
 import { PRICE, dayOver } from './day';
-import { pushDeskOf } from './pushDesk';
+import { pushDeskOf, type Signed } from './pushDesk';
 import { stopped } from './stop';
 
 export const PUSH_ROUTES: Record<string, Exclude<Action, 'connect'> | undefined> = {
@@ -23,7 +23,7 @@ export const PUSH_ROUTES: Record<string, Exclude<Action, 'connect'> | undefined>
 
 const sha256 = async (bytes: Uint8Array): Promise<string> => toBase64url(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
 
-export async function push(request: Request, env: Env, action: Exclude<Action, 'connect'>): Promise<Response | Refused> {
+export async function push(request: Request, env: Env, ctx: ExecutionContext, action: Exclude<Action, 'connect'>): Promise<Response | Refused> {
   if (stopped(env)) return { refused: 'stopped' };
   if (action !== 'push.unregister' && pushIsOff(env)) return { refused: 'push-off' };
   const address = addressKeys(request.headers.get('CF-Connecting-IP'));
@@ -65,15 +65,26 @@ export async function push(request: Request, env: Env, action: Exclude<Action, '
     return new Response(null, { status: 204 });
   }
 
+  // To its end though the client hangs up, which else ends this Worker: a stranger
+  // could have Apple asked and never let the desk hear what it said.
+  const sent = send(env, signed, hash, message);
+  ctx.waitUntil(sent.catch(() => undefined));
+  return sent;
+}
+
+async function send(env: Env, signed: Signed, hash: string, message: PushRequest & { type: 'push.send' }): Promise<Response | Refused> {
+  const desk = pushDeskOf(env);
   const to = await desk.send(signed, hash);
   if ('refused' in to) return to;
   const { status, reason } = await askApple({ ...message, token: to.token, environment: to.environment }, to.appleToken);
   count(env, 'apple', reason);
-  if (status === 200) return new Response(null, { status: 202 });
   if (status === 410 || (status === 400 && (reason === 'BadDeviceToken' || reason === 'DeviceTokenNotForTopic'))) {
     await desk.forget(hash);
     return { refused: 'no-credential' };
   }
+  // A notice that Apple took is taken, whatever becomes of the mark: unmarked, the credential is free again in seconds.
+  if (to.asking !== undefined) await desk.answered(hash, to.asking, status === 200).catch(() => undefined);
+  if (status === 200) return new Response(null, { status: 202 });
   if (status === 429) return { refused: 'push-limit' };
   if (reason === 'ExpiredProviderToken') await desk.expired(to.environment, to.appleToken);
   return { refused: 'apple' };

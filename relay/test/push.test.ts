@@ -34,7 +34,7 @@ afterEach(async () => {
 const pass = (ms: number) => void vi.setSystemTime(Date.now() + ms);
 
 type Action = 'push.register' | 'push.send' | 'push.unregister';
-interface Options { from?: string; ts?: number; nonce?: string; env?: Partial<Env> }
+interface Options { from?: string; ts?: number; nonce?: string; env?: Partial<Env>; ctx?: ExecutionContext }
 interface Signed { path: string; header: string; body: string }
 
 async function signed(who: Identity, body: { type: Action } & Record<string, unknown>, { ts = nowSeconds(), nonce = freshNonce() }: Options = {}): Promise<Signed> {
@@ -48,8 +48,8 @@ async function signed(who: Identity, body: { type: Action } & Record<string, unk
     body: json,
   };
 }
-const post = ({ path, header, body }: Signed, { from, env: bindings }: Options = {}) =>
-  request({ method: 'POST', upgrade: false, path, header, body, from, env: { ...unfiltered, ...bindings } });
+const post = ({ path, header, body }: Signed, { from, env: bindings, ctx }: Options = {}) =>
+  request({ method: 'POST', upgrade: false, path, header, body, from, ctx, env: { ...unfiltered, ...bindings } });
 
 const CIPHERTEXT = vectors.apple.requests[0].send.ciphertext;
 const deviceToken = () => [...crypto.getRandomValues(new Uint8Array(32))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -229,13 +229,28 @@ describe('what the computer is told of Apple\'s answer', () => {
   });
 });
 
+/** What `first` got from Apple, which answers it only once each of `others` was answered. */
+async function whileAsked(first: () => Promise<Response>, others: () => Promise<Response>[]): Promise<{ first: string; others: string[] }> {
+  let meanwhile: string[] = [];
+  apple.meanwhile = async () => {
+    apple.meanwhile = async () => undefined;
+    meanwhile = (await Promise.all(others())).map(answer);
+  };
+  return { first: answer(await first()), others: meanwhile };
+}
+
 describe('two at once', () => {
   it('own a credential once: a thief and its computer that send together are told apart', async () => {
     const [phone, computer, thief] = [await identity(), await identity(), await identity()];
     const credential = await credentialOf(phone);
-    const answers = (await Promise.all([send(computer, credential), send(thief, credential), send(computer, credential), send(thief, credential)])).map(answer);
-    expect(answers.sort()).toEqual(['202', '202', '410 no-credential', '410 no-credential']);
-    expect(apple.asked).toHaveLength(2);
+    const both = [computer, thief, computer, thief];
+    const answers = (await Promise.all(both.map((who) => send(who, credential)))).map(answer);
+    // The owner's other one may come while Apple is asked for the first.
+    const owner = answers.indexOf('202') % 2;
+    expect(answers.filter((_, i) => i % 2 !== owner)).toEqual(['410 no-credential', '410 no-credential']);
+    expect(answers.filter((_, i) => i % 2 === owner)).not.toContain('410 no-credential');
+    expect(apple.asked).toHaveLength(answers.filter((one) => one === '202').length);
+    expect([answer(await send(computer, credential)), answer(await send(thief, credential))].sort()).toEqual(['202', '410 no-credential']);
   });
 
   it('are taken once when they are the same request', async () => {
@@ -250,9 +265,10 @@ describe('two at once', () => {
   it('get no more than the credential has, however many come together', async () => {
     const [phone, computer] = [await identity(), await identity()];
     const credential = await credentialOf(phone);
+    expect(answer(await send(computer, credential))).toBe('202');
     const answers = (await Promise.all(Array.from({ length: 25 }, () => send(computer, credential)))).map(answer);
-    expect(answers.filter((one) => one === '202')).toHaveLength(10);
-    expect(answers.filter((one) => one === '429 push-limit')).toHaveLength(15);
+    expect(answers.filter((one) => one === '202')).toHaveLength(9);
+    expect(answers.filter((one) => one === '429 push-limit')).toHaveLength(16);
     expect(apple.asked).toHaveLength(10);
   });
 
@@ -272,6 +288,72 @@ describe('two at once', () => {
     const [one, two] = [await credentialOf(phone), await credentialOf(phone, undefined, { environment: 'sandbox' })];
     await Promise.all([send(computer, one), send(computer, one), send(computer, two), send(computer, two)]);
     expect(new Set(apple.asked.map(({ jwt }) => jwt)).size).toBe(2);
+  });
+});
+
+describe('a credential for which Apple never took a notice', () => {
+  it('has one send with Apple at a time, so a made-up device token has it asked once', async () => {
+    const [phone, computer] = [await identity(), await identity()];
+    const credential = await credentialOf(phone);
+    apple.says = { status: 400, reason: 'BadDeviceToken' };
+    const got = await whileAsked(() => send(computer, credential), () => Array.from({ length: 9 }, () => send(computer, credential)));
+    expect(got).toEqual({ first: '410 no-credential', others: Array(9).fill('429 push-limit') });
+    expect(apple.asked).toHaveLength(1);
+  });
+
+  it('may send again as soon as Apple has answered, whatever that was, and many at once when it took one', async () => {
+    const [phone, computer] = [await identity(), await identity()];
+    const credential = await credentialOf(phone);
+    const two = () => whileAsked(() => send(computer, credential), () => [send(computer, credential)]);
+    for (const [status, reason, told] of [[503, 'ServiceUnavailable', '503 apple'], [429, 'TooManyRequests', '429 push-limit'], [403, 'InvalidProviderToken', '503 apple']] as const) {
+      apple.says = { status, reason };
+      expect(await two()).toEqual({ first: told, others: ['429 push-limit'] });
+    }
+    expect(apple.asked).toHaveLength(3);
+    apple.says = { status: 200 };
+    expect(await two()).toEqual({ first: '202', others: ['429 push-limit'] });
+    await evictDurableObject(pushDeskOf(env));
+    expect(await two()).toEqual({ first: '202', others: ['202'] });
+  });
+
+  it('is held for 15 seconds by a send that nobody finished, which frees no later one when it ends after all', async () => {
+    const [phone, computer] = [await identity(), await identity()];
+    const credential = await credentialOf(phone);
+    const hash = toBase64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(credential))));
+    const desk = pushDeskOf(env);
+    const one = () => desk.send({ key: computer.key, ts: nowSeconds(), nonce: freshNonce(), from: freshAddress() }, hash);
+    const first = await one() as { asking: number };
+    pass(14_001);
+    const refused = await send(computer, credential);
+    expect([answer(refused), wait(refused)]).toEqual(['429 push-limit', 1]);
+    pass(999);
+    expect(await one()).toMatchObject({ asking: Date.now() + 15_000 });
+    await desk.answered(hash, first.asking, false);
+    expect(answer(await send(computer, credential))).toBe('429 push-limit');
+  });
+
+  it('is not made anew by the mark, when its phone took it back while Apple thought', async () => {
+    const [phone, computer] = [await identity(), await identity()];
+    const credential = await credentialOf(phone);
+    apple.meanwhile = () => unregister(phone, credential);
+    expect(answer(await send(computer, credential))).toBe('202');
+    expect(await held()).toBe(0);
+  });
+
+  it('hears what Apple said though the client hung up: the Worker is held to the end before Apple is asked', async () => {
+    const [phone, computer] = [await identity(), await identity()];
+    const credential = await credentialOf(phone);
+    const kept: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (work: Promise<unknown>) => void kept.push(work) } as unknown as ExecutionContext;
+    let keptWhenAsked = 0;
+    apple.says = { status: 400, reason: 'BadDeviceToken' };
+    apple.meanwhile = async () => { keptWhenAsked = kept.length; };
+    const response = send(computer, credential, { ctx });
+    await vi.waitFor(() => expect(kept).toHaveLength(1));
+    await kept[0];
+    expect(await held()).toBe(0);
+    expect(keptWhenAsked).toBe(1);
+    await response;
   });
 });
 

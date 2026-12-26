@@ -177,7 +177,7 @@ const leaveCode = (from, address = random(32)) => code({ type: 'code.leave', add
 
 /** Stands in for Apple: checks who asks as Apple does, takes the notice, and remembers for which device it was. */
 const appleKey = generateKeyPairSync('ec', { namedCurve: 'P-256' });
-const apple = { taken: [], gone: 0, refused: 0, dead: new Set() };
+const apple = { taken: [], gone: 0, refused: 0, dead: new Set(), real: undefined, unknown: 0, slow: 0 };
 const appleServer = http.createServer((request, response) => {
   let body = '';
   request.on('data', (data) => { body += data; });
@@ -189,6 +189,10 @@ const appleServer = http.createServer((request, response) => {
     if (!known || !device || request.headers['apns-topic'] !== 'ai.ordewell.app' || body.length > 4096) {
       apple.refused += 1;
       say(403, 'InvalidProviderToken');
+    } else if (apple.real && !apple.real.has(device)) {
+      // Counted when it is asked: whoever asked may be gone by the time it answers.
+      apple.unknown += 1;
+      setTimeout(() => say(400, 'BadDeviceToken'), apple.slow);
     } else if (apple.dead.has(device)) {
       apple.gone += 1;
       say(410, 'Unregistered');
@@ -554,7 +558,8 @@ const pushes = {
     const thief = identity();
     const all = await Promise.all(Array.from({ length: 8 }, async (_, i) => ({ i, ...(await pushed(sending(i % 2 ? thief : computer, credential))) })));
     const owners = new Set(all.filter(({ status }) => status === 202).map(({ i }) => i % 2));
-    return [owners.size === 1 && takenFor(device) === 4, { owners: owners.size, notices: takenFor(device) }];
+    // The owner's others may come while Apple is asked for its first.
+    return [owners.size === 1 && takenFor(device) >= 1 && takenFor(device) <= 4, { owners: owners.size, notices: takenFor(device) }];
   },
   'a request that is sent again, alone or fifty at once, is taken once': async () => {
     const { phone, computer, device, credential } = await notified();
@@ -587,11 +592,12 @@ const pushes = {
     return [seen['410 no-credential'] === 10 && takenFor(device) === 1 && apple.gone === 1, { ...seen, asked: apple.gone }];
   },
   'a flood with one credential, from many addresses at once, brings the phone 10 notices, and then one a minute': async () => {
-    const { computer, device, credential } = await notified({ unused: true });
+    const { computer, device, credential } = await notified();
     const start = Date.now();
     const seen = await together(300, 50, () => pushed(sending(computer, credential)));
-    const most = 11 + (Date.now() - start) / 60_000;
-    return [seen['202'] >= 10 && seen['202'] <= most && seen['202'] + seen['429 push-limit'] === 300 && takenFor(device) === seen['202'], seen];
+    // One of the ten went before.
+    const most = 10 + (Date.now() - start) / 60_000;
+    return [seen['202'] >= 9 && seen['202'] <= most && seen['202'] + seen['429 push-limit'] === 300 && takenFor(device) === seen['202'] + 1, seen];
   },
   'one address registers 20 phones at once, and then one a minute': async () => {
     const from = freshAddress();
@@ -606,16 +612,50 @@ const pushes = {
 const pushDay = {
   'one address sends 1,000 notices in a day, and everyone 5,000, and connects go on': async () => {
     const all = [];
+    const before = apple.taken.length;
+    // Each has sent one, for until Apple took that it has one at a time.
     await together(520, 20, async () => {
-      all.push(await notified({ unused: true }));
+      all.push(await notified());
       return { status: 200 };
     });
     const from = freshAddress();
     const send = (i, address) => pushed(sending(all[i % all.length].computer, all[i % all.length].credential), address);
     const one = await together(1100, 50, (i) => send(i, from));
-    const everyone = await together(4100, 50, (i) => send(i + 1100));
+    const everyone = await together(3600, 50, (i) => send(i + 1100));
     const { status } = await connect();
-    return [one['202'] === 1000 && one['429 address-limit'] === 100 && everyone['429 day-full'] > 0 && apple.taken.length === 5000 && apple.refused === 0 && status === 101, { one, everyone, notices: apple.taken.length, connect: status }];
+    const notices = apple.taken.length - before;
+    return [one['202'] === 1000 && one['429 address-limit'] === 100 && everyone['429 day-full'] > 0 && notices === 5000 && apple.refused === 0 && status === 101, { one, everyone, notices, connect: status }];
+  },
+};
+
+/** Alone on its relay too. While it runs Apple knows only the devices in `apple.real`. */
+const pushMadeUp = {
+  'device tokens that are made up have Apple asked once for each, however many sends come together': async () => {
+    apple.real = new Set();
+    apple.slow = 50;
+    const [computer, device] = [identity(), hex()];
+    apple.real.add(device);
+    const { credential } = await pushed(registering(identity(), device));
+    // Five IPv6 sites. Each registers what it may at once, and sends ten together with every credential.
+    const seen = {};
+    let registered = 0;
+    await Promise.all(Array.from({ length: 5 }, async (_, site) => {
+      const from = `2001:db8:${(0xf0 + site).toString(16)}::1`;
+      for (let i = 0; i < 20; i++) {
+        const { credential: made } = await pushed(registering(identity()), from);
+        if (!made) continue;
+        registered += 1;
+        const who = identity();
+        for (const { status, why } of await Promise.all(Array.from({ length: 10 }, () => pushed(sending(who, made), from)))) {
+          const answer = why ? `${status} ${why}` : String(status);
+          seen[answer] = (seen[answer] ?? 0) + 1;
+        }
+      }
+    }));
+    const asked = apple.unknown;
+    const honest = await pushed(sending(computer, credential));
+    apple.real = undefined;
+    return [registered === 100 && asked === registered && honest.status === 202 && takenFor(device) === 1, { registered, asked, ...seen, honest: honest.status }];
   },
 };
 
@@ -666,6 +706,7 @@ const parts = {
   stopped: [stopped, '--var', 'RELAY_STOP:1'],
   push: [pushes, '--config', withPush],
   'push-day': [pushDay, '--config', withPush],
+  'push-made-up': [pushMadeUp, '--config', withPush],
   'push-requests': [pushRequestsAlone, '--config', withPush, '--var', 'RELAY_DAY_REQUESTS:1000'],
   'push-no-key': [pushOff],
   'push-off': [pushOff, '--config', withPush, '--var', 'RELAY_PUSH_STOP:on'],

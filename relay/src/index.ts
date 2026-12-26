@@ -72,7 +72,7 @@ function refuse(env: Env, why: Refusal, detail?: string, wait?: number): Respons
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     try {
       await countRequest(env);
       const { pathname } = new URL(request.url);
@@ -80,7 +80,7 @@ export default {
       if (pathname === '/v1/code' && request.method === 'POST') return await typedCode(request, env);
       const action = request.method === 'POST' ? PUSH_ROUTES[pathname] : undefined;
       if (action) {
-        const answer: Response | Refused = await push(request, env, action);
+        const answer: Response | Refused = await push(request, env, ctx, action);
         return 'refused' in answer ? refuse(env, answer.refused, answer.detail, answer.retryAfter) : answer;
       }
       return refuse(env, 'not-found');

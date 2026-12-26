@@ -194,10 +194,18 @@ export const CREDENTIAL_SENDS: Rate = { burst: 10, perSecond: 1 / 60 };
 export const CREDENTIAL_SENDS_A_DAY = 200;
 
 /**
+ * Until Apple has taken a notice for a credential it has one send with Apple at
+ * a time: anyone can register a device token that does not exist, and Apple
+ * slows down whoever asks for many. A send that its Worker did not finish holds
+ * the credential for this long, which is longer than one waits for Apple.
+ */
+export const UNPROVED_SEND_MS = 15_000;
+
+/**
  * Notices and registrations of everyone in a day (UTC). 5,000 sends are a
  * twentieth of the free plan's requests, and with 2,000 registrations far below
  * the 60,000 at which the relay takes nothing new (`DAY`). In rows, of 100,000:
- * a send writes three, a registration some ten.
+ * a send writes three, a registration some ten, and a credential's first notice one more.
  */
 export const PUSHES_A_DAY = { sends: 5000, registrations: 2000 } as const;
 

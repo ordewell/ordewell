@@ -9,8 +9,8 @@
  * This object runs other requests whenever it waits. So a row is read, checked
  * and written with no `await` between, after the last one, and before Apple is
  * asked. What is looked at sooner only spares the waits. After Apple's answer a
- * row is deleted or left alone: written then, one that its phone took back
- * meanwhile would return.
+ * row is deleted, or marked by an UPDATE that finds it only while it is there:
+ * written whole then, one that its phone took back meanwhile would return.
  */
 import { DurableObject } from 'cloudflare:workers';
 import { bucket, secondsUntilOne, take } from './allowance';
@@ -20,7 +20,7 @@ import type { Refused } from './counts';
 import { dayOf, midnightAfter, untilTomorrow } from './day';
 import {
   APPLE_TOKEN_MS, APPLE_TOKEN_SOONEST_MS, CREDENTIAL_SENDS, CREDENTIAL_SENDS_A_DAY, CREDENTIAL_UNUSED_MS, MAX_CREDENTIALS, PUSHES_A_DAY,
-  SWEEP_PUSHES_AFTER_MS,
+  SWEEP_PUSHES_AFTER_MS, UNPROVED_SEND_MS,
 } from './limits';
 
 const TODAY = 'today';
@@ -46,6 +46,10 @@ type Row = {
   at: number;
   /** The nonces it was used with, each with when it can be forgotten: `[nonce, until][]`, as JSON. */
   nonces: string;
+  /** 1 once Apple took a notice for it, so that its device is a real one. */
+  proved: number;
+  /** While it is not proved: until when the one send it may have with Apple holds it, or 0. */
+  asking: number;
 };
 
 /** What everyone did today. */
@@ -67,6 +71,8 @@ export interface Destination {
   token: string;
   environment: PushEnvironment;
   appleToken: string;
+  /** Set while the credential is not proved: what {@link PushDesk.answered} is to be given with Apple's answer. */
+  asking?: number;
 }
 
 export const pushDeskOf = (env: Env): DurableObjectStub<PushDesk> => env.PUSH_DESK.getByName('pushes');
@@ -86,7 +92,8 @@ export class PushDesk extends DurableObject<Env> {
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS credentials (
         hash TEXT PRIMARY KEY, token TEXT NOT NULL, environment TEXT NOT NULL, phone TEXT NOT NULL, computer TEXT,
-        left REAL NOT NULL, today INTEGER NOT NULL, at INTEGER NOT NULL, nonces TEXT NOT NULL
+        left REAL NOT NULL, today INTEGER NOT NULL, at INTEGER NOT NULL, nonces TEXT NOT NULL,
+        proved INTEGER NOT NULL DEFAULT 0, asking INTEGER NOT NULL DEFAULT 0
       ) WITHOUT ROWID;
       CREATE INDEX IF NOT EXISTS credentials_phone ON credentials (phone);
       CREATE INDEX IF NOT EXISTS credentials_token ON credentials (token);
@@ -140,12 +147,20 @@ export class PushDesk extends DurableObject<Env> {
     const left = bucket(row.left, row.at);
     take(left, CREDENTIAL_SENDS, 1, now);
     const nonces = [...noncesOf(row).filter(([, until]) => until > now), [signed.nonce, staleAt(signed.ts)]];
+    const asking = row.proved ? 0 : now + UNPROVED_SEND_MS;
     this.sql.exec(
-      'UPDATE credentials SET computer = ?, left = ?, today = ?, at = ?, nonces = ? WHERE hash = ?',
-      signed.key, left.left, sentToday(row, now) + 1, now, JSON.stringify(nonces), hash,
+      'UPDATE credentials SET computer = ?, left = ?, today = ?, at = ?, nonces = ?, asking = ? WHERE hash = ?',
+      signed.key, left.left, sentToday(row, now) + 1, now, JSON.stringify(nonces), asking, hash,
     );
     this.countToday('sends', now);
-    return { token: row.token, environment: row.environment, appleToken };
+    return { token: row.token, environment: row.environment, appleToken, ...(asking ? { asking } : {}) };
+  }
+
+  /** Apple answered a send of a credential that was not proved, and its device token is not dead. */
+  answered(hash: string, asking: number, taken: boolean): void {
+    if (taken) this.sql.exec('UPDATE credentials SET proved = 1, asking = 0 WHERE hash = ?', hash);
+    // Only its own hold: a later send may have one by now.
+    else this.sql.exec('UPDATE credentials SET asking = 0 WHERE hash = ? AND asking = ?', hash, asking);
   }
 
   /** Says nothing of whether there was one, or whose it is. */
@@ -194,7 +209,7 @@ export class PushDesk extends DurableObject<Env> {
   private maySend({ key, ts, nonce }: Signed, hash: string, now: number): Refused | Row {
     if (now >= staleAt(ts)) return { refused: 'stale' };
     const [row] = this.sql.exec<Row>(
-      'SELECT token, environment, computer, left, today, at, nonces FROM credentials WHERE hash = ? AND at > ?', hash, now - CREDENTIAL_UNUSED_MS,
+      'SELECT token, environment, computer, left, today, at, nonces, proved, asking FROM credentials WHERE hash = ? AND at > ?', hash, now - CREDENTIAL_UNUSED_MS,
     ).toArray();
     // Another computer's is told as one that is not there: whoever stole it learns nothing.
     if (!row || (row.computer !== null && row.computer !== key)) return { refused: 'no-credential' };
@@ -203,6 +218,7 @@ export class PushDesk extends DurableObject<Env> {
     if (sentToday(row, now) >= CREDENTIAL_SENDS_A_DAY) return { refused: 'push-limit', retryAfter: untilTomorrow(now) };
     const left = bucket(row.left, row.at);
     if (!take(left, CREDENTIAL_SENDS, 1, now)) return { refused: 'push-limit', retryAfter: secondsUntilOne(left, CREDENTIAL_SENDS) };
+    if (!row.proved && row.asking > now) return { refused: 'push-limit', retryAfter: Math.ceil((row.asking - now) / 1000) };
     return this.today(now).sends >= PUSHES_A_DAY.sends ? { refused: 'day-full' } : row;
   }
 

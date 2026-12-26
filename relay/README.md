@@ -55,7 +55,8 @@ installing Ordewell does not install wrangler.
   with it owns it. One `PushDesk` Durable Object holds a row for each, and the hourly
   token Apple knows the relay by. The front Worker asks Apple and waits up to ten
   seconds. A credential sends 10 at once, then one a minute and 200 a day; an
-  address 1,000 a day and everyone 5,000. Without Apple's key, as on every
+  address 1,000 a day and everyone 5,000. Until Apple has taken a notice for it, a
+  credential has one send with Apple at a time. Without Apple's key, as on every
   self-hosted relay, the first two answer 503 `push-off`.
 - **One `AddressMeter` Durable Object per client address** counts what no room can
   see: the frames, and the phones added to lists, of one address over all its
@@ -295,15 +296,16 @@ customers' Workers is not known.
 1. Pair a phone with a computer, allow notifications, and let one question wait: the
    phone shows it with its own words, not "News from one of your computers."
 2. Let some 20 notices go in an hour, a few at a time: 10 fit at once, then one a minute.
-3. A few minutes later run `npm run counts -- 1` and read the `apple` rows.
+3. A few minutes later run `npm run counts -- 1` and read the `apple` rows, and `unavailable` among the `refused` ones.
 
 | Apple said | It means |
 |---|---|
 | `Taken` alone | It works. |
+| Nothing, and each notice is refused as `unavailable` | The key is damaged: what was set is not the whole `.p8` file. Set it again. |
 | `InvalidProviderToken`, each time | The key, its id or the team's id is wrong. |
 | `BadEnvironmentKeyInToken`, `BadEnvironmentKeyIdInToken` or `TopicDisallowed`, each time | The key is for the other environment, or for another app. |
 | `InvalidProviderToken`, `UnrelatedKeyIdInToken` or another 403 **now and then**, between `Taken` | A shared connection. Switch push off and send through a forwarder of our own (ADR-0088, "Considered options"). |
-| `BadDeviceToken` or `DeviceTokenNotForTopic` | A phone of the other environment, or another app's. The credential is forgotten. |
+| `BadDeviceToken` or `DeviceTokenNotForTopic` | A phone of the other environment, or another app's. The credential is forgotten. Many of them are a stranger who registers device tokens that do not exist: switch push off if they go on. |
 | `TooManyProviderTokenUpdates` | The relay's token is made anew too often: a fault here. |
 | `NoAnswer` | Apple could not be reached, or not in ten seconds. |
 | `Other` | A word the relay does not know (`REASONS` in `src/apple.ts`). |
@@ -358,7 +360,7 @@ the account's, shared with every other Worker in it, **the website's included**.
 | 100,000 Worker requests, refused ones too | 1.2 requests a second. With the rate limiting rule, one address at one Cloudflare location needs 14 hours and ten need 84 minutes; without it, one address needs minutes, and nothing in the Worker stops it. The relay takes no new connects after 60,000, which one address reaches in 8 hours; what is refused after that still counts. |
 | 100,000 Durable Object requests: a connect that reaches its room, a question to an `AddressMeter`, an alarm, or 20 frames | No one address or room: their budgets end at a half and a quarter of it. An address reaches its own in 3 minutes at its limit of 5,120 frames a second, a room in 11 at 768. Two addresses close the relay to new connects. |
 | 13,000 GB-s of Durable Objects at work | 28 hours of one object that never pauses, or one hour of 28. A room that waits for the next frame may sleep and is not counted. |
-| 100,000 rows written | Typed codes at their limit for everyone, 20 a minute: at most some 35,000 a day. Connects into rooms that keep a list, a row each: 14 hours at the rule's 120 a minute. One address that adds and removes phones at its limit writes some 6,000 a day. Push at its limits for everyone: some 35,000 a day, three for a notice and ten for a registration. |
+| 100,000 rows written | Typed codes at their limit for everyone, 20 a minute: at most some 35,000 a day. Connects into rooms that keep a list, a row each: 14 hours at the rule's 120 a minute. One address that adds and removes phones at its limit writes some 6,000 a day. Push at its limits for everyone: some 37,000 a day, three for a notice, ten for a registration and one more for a credential's first notice. |
 
 Ten addresses that leave typed codes, or twenty that guess them, at their limits keep
 everyone else from using one, and people scan instead. Connects do not go by those
@@ -367,7 +369,9 @@ limits.
 Push is bounded by its own limits, far below the day: 5,000 notices and 2,000
 registrations are 7,000 requests. What is refused is a request too, and counts to the
 60,000 after which push is refused with everything else. Five addresses can use up a day's
-notices, and twenty its registrations; the sessions go on. Of what one address may
+notices, and twenty its registrations; the sessions go on. Apple slows down whoever asks it
+for devices that do not exist, and anyone can register one: Apple is asked once for each,
+so at most 100 times a day for one address and 2,000 for everyone. Of what one address may
 send, it also pays for notices that it sends with one credential at the same moment and
 that are then refused.
 
@@ -441,7 +445,7 @@ For the privacy page. The relay itself writes no log line.
 |---|---|---|
 | A room's storage | The relay keys of the phones a computer allowed; the nonces of the last two minutes' connects, and how many each key made; how much of its day the room used. Never a message, an address or a name. | Until the computer removes the phone, or 30 to 60 days after the computer was last there. Cloudflare can restore a Durable Object's storage to any point of the last 30 days, so what was deleted exists that much longer. |
 | The `CodeDesk`'s storage | Pairing invites sealed under typed codes, which it cannot read, each under an address derived from its code; and what each client address (an IPv6 one as its /48) that left one may still leave. | Up to six minutes, and then recoverable for 30 days as above. A code found by then pairs nothing: it shows the computer's name and public keys. |
-| The `PushDesk`'s storage | For each computer that a phone gave a credential: the credential's SHA-256, never itself; Apple's device token for the phone; the phone's relay key, and the computer's once it has sent; when it last sent, how many that day, and the nonces it last sent with. The nonces a phone registered with, with its key. How many notices and registrations there were today. The token Apple knows the relay by, good for an hour. Never a notice, an address or a name. | Until the phone takes it back or registers with another key, until Apple says the phone is gone, or 90 days after it was last used. Nonces and the day's numbers, some 24 hours at most: until shortly after midnight UTC. Then recoverable for 30 days as above. |
+| The `PushDesk`'s storage | For each computer that a phone gave a credential: the credential's SHA-256, never itself; Apple's device token for the phone; the phone's relay key, and the computer's once it has sent; when it last sent, how many that day, whether Apple ever took one, and the nonces it last sent with. The nonces a phone registered with, with its key. How many notices and registrations there were today. The token Apple knows the relay by, good for an hour. Never a notice, an address or a name. | Until the phone takes it back or registers with another key, until Apple says the phone is gone, or 90 days after it was last used. Nonces and the day's numbers, some 24 hours at most: until shortly after midnight UTC. Then recoverable for 30 days as above. |
 | A room's sockets | The connected keys, each client's address (an IPv6 one as its /48), the open pairing's id, what each may still send. In memory, never in storage. | While they are connected. |
 | The filter on connects | The client's address (an IPv6 one as its /64 and /48), and the signing key with its room. | A counter for a minute. |
 | An `AddressMeter`, named by a client's address (an IPv6 one as its /48) | How many frames it sent, in memory. How much of its day it used, one number, in storage once it is some 16,000 frames. Once its computers add a phone to a list, how many they added, in storage. How many notices and registrations for push came from it today, in storage. | Ten seconds after the last frames; until midnight UTC; an hour or less after the last phone; until midnight UTC, or 20 minutes after the last registration. What was stored is then recoverable for 30 days as above. |
