@@ -10,7 +10,7 @@ import { initialState, reduce, type Action, type Effect } from '../reducer';
 import type { TuiState } from '../state';
 import { messagesOf } from './chat';
 
-const NOTICE = 'How did it go? Ordewell is open source and built in the open, and feedback from a first run is what it needs most. '
+const NOTICE = 'How did it go? Feedback from a first run is what Ordewell needs most. '
   + 'Tell us how it went: /feedback · Star on GitHub: /star · Share this run: ordewell report';
 
 const PASSED: ExecutionSummary = { total: 2, completed: 2, failed: 0, blocked: 0, skipped: 0 };

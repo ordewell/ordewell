@@ -101,7 +101,7 @@ describe('machine B, changeCounts: a done task, wherever the terminal UI shows i
   it('shows its files and lines in the list before the merge', () => {
     const list = screen(atHandoff);
 
-    expect(list).toContain('Landed on it');
+    expect(list).toContain('Landed:');
     expect(list).toMatch(THIS_CHANGE);
   });
 

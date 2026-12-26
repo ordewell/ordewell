@@ -1160,7 +1160,7 @@ describe("the Settings panel's Run block", () => {
     h.chat.messages.fire({ type: 'changeSettings', change: { run } });
 
     await vi.waitFor(() => expect(h.chat.provider.setRunSettings).toHaveBeenCalled());
-    expect(JSON.stringify(warning.mock.calls[0])).toMatch(/a plan nobody read/);
+    expect(JSON.stringify(warning.mock.calls[0])).toMatch(/no person reads it/);
     expect(h.settings.updateRunSettings).not.toHaveBeenCalled();
 
     warning.mockReset().mockImplementation(async (...args: unknown[]) => args.at(-1));
@@ -2566,7 +2566,7 @@ describe('Resume run after a window reload (ADR-0081)', () => {
 
     const after = await window_(folder);
 
-    expect(after.offered('Resume run')).toEqual(['Work was left owed when it stopped: Resume run lands it, picks up what was cut off and lists what is left for you.']);
+    expect(after.offered('Resume run')).toEqual(['Work was left when the run stopped. Resume run lands or continues it, and lists what is left for you.']);
     expect(after.tasks()[0]).toMatchObject({ status: 'failed', runnerSessionId: 'native-t1' });
     expect(after.spawns).toHaveLength(0);
     // Left unanswered, it is offered again after the next reload.

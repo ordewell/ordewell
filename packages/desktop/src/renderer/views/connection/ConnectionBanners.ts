@@ -224,7 +224,7 @@ export function register(api: FrameApi): Unregister {
           id: 'held',
           tone: 'warning',
           title: 'This session is open in a VS Code window',
-          body: `(extension host pid ${held.holder.pid}, since ${clock(held.holder.since)}). VS Code runs it inside its own window, so the app can't join it.${checkedWords}`,
+          body: `Since ${clock(held.holder.since)} (extension host pid ${held.holder.pid}). The app can't join it there.${checkedWords}`,
           actions: [
             { label: 'Start a new session here', run: () => host.startHere() },
             { ...watch, label: 'Watch read-only' },

@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, it, expect } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
-import CheckpointPanel from '../CheckpointPanel';
+import CheckpointPanel, { type CheckpointDraft } from '../CheckpointPanel';
 
 const props = {
   taskTitle: 'Add rate limiting',
@@ -88,6 +88,34 @@ describe('a delegated task\'s question (ADR-0056 M5, M8)', () => {
     fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'Floor.' } });
     fireEvent.click(screen.getByText('Approve & Continue'));
     expect(approved).toEqual([['Floor.', undefined]]);
+  });
+});
+
+describe('a rejection half written', () => {
+  const draft = { words: '', reason: 'Not on a Friday', rejecting: true };
+  const reason = () => screen.getByPlaceholderText<HTMLTextAreaElement>('Why are you rejecting this checkpoint?');
+  const Kept = ({ from }: { from: typeof draft }) => {
+    const [held, setHeld] = React.useState<CheckpointDraft>(from);
+    return <CheckpointPanel {...props} summary="ready for review" draft={held} onDraft={setHeld} />;
+  };
+
+  it('takes no focus when its form is found open, and takes it when it is asked for', () => {
+    render(<Kept from={draft} />);
+    expect(document.activeElement).not.toBe(reason());
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+    expect(document.activeElement).toBe(reason());
+  });
+
+  it('goes on from its end', () => {
+    render(<Kept from={{ ...draft, rejecting: false }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+    expect(reason().selectionStart).toBe('Not on a Friday'.length);
+    // Only as it opens: a window that comes back leaves the caret where the person had it.
+    reason().setSelectionRange(3, 3);
+    reason().blur();
+    reason().focus();
+    expect(reason().selectionStart).toBe(3);
   });
 });
 

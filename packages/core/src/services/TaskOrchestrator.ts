@@ -1740,7 +1740,7 @@ export class TaskOrchestrator {
       case 'files-changed':
         // Nothing is committed, and nothing fails.
         this.store.markAwaitingUser(ended.task.id, 'files-changed');
-        this.tell('warn', `Ops task "${ended.task.title}" finished, but changed tracked files in your checkout: ${capConflictFiles(ended.files)}. An ops task must not change repository files, so nothing was committed${ended.patch ? `, and putting them back did not succeed whole; their diff is kept in ${ended.patch}` : ''}: look at the changes, then mark it complete or retry it.`);
+        this.tell('warn', `Ops task "${ended.task.title}" finished, but changed tracked files in your checkout: ${capConflictFiles(ended.files)}. An ops task must not change repository files, so nothing was committed${ended.patch ? `, and the files could not all be put back; their diff is kept in ${ended.patch}` : ''}: look at the changes, then mark it complete or retry it.`);
         this.logAndArchive(ended.task, ended.verdict);
         break;
       case 'files-reverted': {
