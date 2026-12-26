@@ -6,13 +6,23 @@ import { useChatBridge } from '../../bridge';
 /** A refusal is kept apart from the list: a stale entry has left it by the time the host says so. */
 export interface Refusal {
   key: number;
+  /** What was answered, and how: its card says so while it is still listed. */
+  escalationId: string;
+  option: EscalationOption;
   title: string;
   message: string;
   /** A Merge all it stopped was held by the user's checkout. */
   heldBy?: IsolationMergeBlock[];
 }
 
-export const taskLabel = (e: Escalation): string => (e.task ? `${e.task.ref} ${e.task.title}` : 'This run');
+/** What a wait of the run itself is listed under; a task names itself. */
+const RUN_TITLES: Partial<Record<Escalation['kind'], string>> = {
+  'merge-all': 'The run is waiting to be merged',
+  'blocked-run': 'The run could not start',
+  planner: 'The planner is waiting on you',
+};
+
+export const taskLabel = (e: Escalation): string => (e.task ? `${e.task.ref} ${e.task.title}` : RUN_TITLES[e.kind] ?? 'This run');
 
 /** Where a wait below the root is, `In plan 1/2: Reports › CSV writer`; none for the root's own. */
 export const escalationOrigin = (e: Pick<Escalation, 'plan'>): string | undefined => (e.plan ? `In plan ${e.plan.node}: ${e.plan.titles.join(' › ')}` : undefined);
@@ -57,6 +67,8 @@ export function useEscalationAnswers(send: (answer: EscalationAnswer) => void): 
       if (msg.ok) return;
       setRefusals((prev) => [...prev, {
         key: nextRefusal.current++,
+        escalationId: request.escalation.id,
+        option: request.option,
         title: `${request.option.label}: ${taskLabel(request.escalation)}`,
         message: msg.message,
         ...(msg.heldBy ? { heldBy: msg.heldBy } : {}),
@@ -69,6 +81,8 @@ export function useEscalationAnswers(send: (answer: EscalationAnswer) => void): 
     const requestId = `${prefix.current}-${nextRequest.current++}`;
     requests.current.set(requestId, { escalation, option });
     setSending((prev) => new Map(prev).set(escalation.id, option.label));
+    // This answer's own result is the word on it now.
+    setRefusals((prev) => prev.filter((r) => r.escalationId !== escalation.id));
     send({ requestId, id: escalation.id, option: option.id, ...(text.trim() ? { note: text.trim() } : {}), ...(confirmed ? { confirmed: true } : {}) });
   }, [send]);
 

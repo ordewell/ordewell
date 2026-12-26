@@ -409,7 +409,7 @@ describe('research tasks (ADR-0037)', () => {
 
   it.each([false, true])('says the planner decides how many, bounded by Parallel (harness: %s)', (harness) => {
     const p = prompt(harness);
-    expect(section(p, 'READ-ONLY TASKS:')).toMatch(/Start one research task for each independent question; the run's Parallel limit bounds what runs at once/);
+    expect(section(p, 'READ-ONLY TASKS:')).toMatch(/Start one research task for each independent question; the Parallel limit caps how many run/);
     expect(section(p, 'READ-ONLY TASKS:')).toMatch(/In a report turn, start another only when the report opens a genuinely new question/);
     expect(section(p, 'DEFAULTS:')).not.toMatch(/Parallel limit/);
   });
@@ -1283,8 +1283,8 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
   const modes = { 'claude-code': [{ id: 'plan', label: 'Plan', description: '', readOnly: true }, { id: 'build', label: 'Build', description: '' }] };
   const base = { harness: true, runner: 'claude-code', execution: true, autorun: true, isolatedExecution: { repos: ['.'], shared: [] } };
   const prompt = (variant: Parameters<typeof buildConversationSystemPrompt>[5] = {}) => buildConversationSystemPrompt('The goal', 'context', {}, ['claude-code'], modes, { ...base, ...variant });
-  const delegation = { tokens: 3_000_000, depth: 2, delegatedTasks: 8, tasksPerPlan: 30, grantable: ['research', 'delegate'] };
-  const brief = { protectedPaths: ['tests/', 'package.json'], readOnly: false, runner: 'claude-code' as const, tasksPerPlan: 12, budgetTokens: 30_000_000, wallClockMs: 7_200_000 };
+  const delegation = { tokens: 3_000_000, depth: 2, grantable: ['research', 'delegate'] };
+  const brief = { protectedPaths: ['tests/', 'package.json'], readOnly: false, runner: 'claude-code' as const, budgetTokens: 30_000_000, wallClockMs: 7_200_000 };
 
   it('says nothing of delegation when it is off, and adds one section when it is on: nothing else moves', () => {
     const off = prompt();
@@ -1340,10 +1340,8 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
     expect(text).not.toMatch(/plan_complete|ask_parent/);
   });
 
-  it('tells a subplanner how many tasks its plan may hold, whether or not it may delegate (ADR-0055 D19)', () => {
-    const limit = '- Your plan may hold at most 12 tasks, subtasks included: a change that takes it past that is refused.';
-    expect(prompt({ subplanner: brief }).split('\n')).toContain(limit);
-    expect(prompt({ subplanner: brief, delegation: { ...delegation, tasksPerPlan: 12 } }).split('\n')).toContain(limit);
+  it('states no limit on how many tasks a plan may hold, at any depth (ADR-0055 D19)', () => {
+    for (const text of [prompt({ delegation }), prompt({ subplanner: brief }), prompt({ subplanner: brief, delegation })]) expect(text).not.toMatch(/at most \d+ (delegated )?tasks/);
   });
 
   it('tells a subplanner its scope, its budget and its time, and not a scope it was not given (ADR-0057 R12)', () => {
@@ -1356,7 +1354,7 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
   });
 
   it('asks a read-only subplanner for no change and names no paths', () => {
-    const text = prompt({ subplanner: { protectedPaths: [], readOnly: true, runner: 'claude-code', tasksPerPlan: 30, budgetTokens: 30_000_000, wallClockMs: 7_200_000 } });
+    const text = prompt({ subplanner: { protectedPaths: [], readOnly: true, runner: 'claude-code', budgetTokens: 30_000_000, wallClockMs: 7_200_000 } });
     expect(text).toMatch(/This task lands nothing/);
     expect(text).not.toMatch(/These paths may not change/);
   });
@@ -1392,14 +1390,14 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
     expect(text).toMatch(/outline/);
   });
 
-  it('tells a planner its limits plainly: its budget, how deep it may still go, and how many tasks it and a child plan may write', () => {
+  it('tells a planner its limits plainly: its budget and how deep it may still go', () => {
     const limits = (text: string) => text.split('\n').filter((line) => line.startsWith('- Your limits') || line.includes('"grants" names'));
     expect(limits(prompt({ delegation }))).toEqual([
-      '- Your limits as you start: this plan has 3000000 tokens left to budget, may hold at most 8 delegated tasks, and each child plan at most 30 tasks. You may go 2 levels deep: a child plan may delegate again, one level fewer each time, within the budget you give it.',
+      '- Your limits as you start: this plan has 3000000 tokens left to budget. You may go 2 levels deep: a child plan may delegate again, one level fewer each time, within the budget you give it.',
       '- "grants" names what a delegated task may do past planning and running its own plan, from: research, delegate. Left out, its child may delegate again and run research tasks. A written list is all it asks for: what it leaves out, that child plan may not do, so leave "delegate" out of it to keep that child plan flat.',
     ]);
-    expect(limits(prompt({ subplanner: brief, delegation: { tokens: 400_000, depth: 1, delegatedTasks: 3, tasksPerPlan: 12, grantable: ['research'] } }))).toEqual([
-      '- Your limits as you start: this plan has 400000 tokens left to budget, may hold at most 3 delegated tasks, and it and each child plan at most 12 tasks. You may go 1 level deep: a child plan cannot delegate again.',
+    expect(limits(prompt({ subplanner: brief, delegation: { tokens: 400_000, depth: 1, grantable: ['research'] } }))).toEqual([
+      '- Your limits as you start: this plan has 400000 tokens left to budget. You may go 1 level deep: a child plan cannot delegate again.',
       '- "grants" names what a delegated task may do past planning and running its own plan, from: research. Left out, its child may run research tasks. A written list is all it asks for: what it leaves out, that child plan may not do.',
     ]);
   });
@@ -1431,7 +1429,7 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
     const next = text.slice(at + header.length + 2).search(/\n\n[A-Z][A-Z &'-]+:\n/);
     return text.slice(at + 1, next === -1 ? undefined : at + header.length + 2 + next);
   };
-  const childDelegation = { tokens: 20_000_000, depth: 1, delegatedTasks: 3, tasksPerPlan: 12, grantable: ['research'] };
+  const childDelegation = { tokens: 20_000_000, depth: 1, grantable: ['research'] };
   const child = (delegates: boolean, researches: boolean) => prompt({ subplanner: brief, ...(delegates ? { delegation: childDelegation } : {}), ...(researches ? {} : { subagents: false }) });
   const shapes = [[false, true], [true, true], [false, false], [true, false]] as const;
 
@@ -1510,11 +1508,11 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
 
   it('keeps what differs between sibling children at the end, so their prompts share a cacheable prefix', () => {
     const models = { 'claude-code': [{ modelId: 'sonnet', modelLabel: 'Sonnet', variants: [{ id: 'medium', label: 'Medium' }] }] };
-    const sibling = (goal: string, protectedPaths: string[], tasksPerPlan: number, tokens: number) => buildConversationSystemPrompt(goal, 'context', models, ['claude-code'], modes, {
-      ...base, subplanner: { protectedPaths, readOnly: false, runner: 'claude-code', tasksPerPlan, budgetTokens: tokens, wallClockMs: tokens }, delegation: { ...childDelegation, tokens, tasksPerPlan },
+    const sibling = (goal: string, protectedPaths: string[], tokens: number) => buildConversationSystemPrompt(goal, 'context', models, ['claude-code'], modes, {
+      ...base, subplanner: { protectedPaths, readOnly: false, runner: 'claude-code', budgetTokens: tokens, wallClockMs: tokens }, delegation: { ...childDelegation, tokens },
     });
-    const a = sibling('Move the API to v2', ['tests/', 'package.json'], 12, 20_000_000);
-    const b = sibling('Port the CLI to the new config loader', ['packages/cli/test/'], 8, 35_000_000);
+    const a = sibling('Move the API to v2', ['tests/', 'package.json'], 20_000_000);
+    const b = sibling('Port the CLI to the new config loader', ['packages/cli/test/'], 35_000_000);
     let shared = 0;
     while (shared < a.length && a[shared] === b[shared]) shared++;
     expect(shared).toBeGreaterThanOrEqual(0.9 * Math.max(a.length, b.length));

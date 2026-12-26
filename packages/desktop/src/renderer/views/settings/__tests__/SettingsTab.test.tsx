@@ -438,8 +438,9 @@ describe('the Settings view', () => {
     expect(codex).toHaveTextContent('Signed out');
     const qwenCheckbox = screen.getByRole('checkbox', { name: /Qwen Code/ });
     expect(qwenCheckbox).toBeDisabled();
-    expect(qwenCheckbox.closest('li')).toHaveTextContent('not available');
-    expect(qwenCheckbox.closest('li')).toHaveTextContent('Install Qwen Code, then Refresh.');
+    expect(qwenCheckbox.closest('li')).toHaveTextContent('Not installed');
+    // One line under the heading says what to do for every such row.
+    expect(screen.getAllByText(/Not installed\? Install the agent, then Refresh\./)).toHaveLength(1);
   });
 
   it('shows a runner\'s own model error in its allowlist, not "lists no models"', async () => {
@@ -570,7 +571,7 @@ describe('the Settings view', () => {
 
     const parallel = screen.getByRole('textbox', { name: /Parallel tasks/ });
     fireEvent.change(parallel, { target: { value: '4' } });
-    expect(screen.getByText(/^Up to 4 tasks at once in a run\. .*Scripts that only wait outside the checkout don't count\. Each open run has its own limit\.$/)).toBeInTheDocument();
+    expect(screen.getByText(/^Up to 4 tasks at once in each run\. .*scripts that only wait outside the checkout don't\.$/)).toBeInTheDocument();
     fireEvent.blur(parallel);
     await waitFor(() => expect(w.daemon.calls('settings.update').at(-1)?.[1]).toMatchObject({ env: { ORDEWELL_MAX_PARALLEL: '4' } }));
 
@@ -864,8 +865,8 @@ describe('the Settings view', () => {
       await screen.findByRole('checkbox', { name: /Gemini CLI/ });
 
       expect(screen.queryByText(/Every surface shares them/)).toBeNull();
-      expect(screen.getByText(/The planner, the runners and the run rules are the open session's/)).toBeInTheDocument();
-      expect(screen.getByText(/Which runners this session's tasks may run on/)).toHaveTextContent(/The models each may offer apply to every session\./);
+      expect(screen.getByText(/The planner, runners and run rules apply to this session and new ones\./)).toHaveTextContent(/runner models apply to every session on this computer\./);
+      expect(screen.getByText(/The planner assigns tasks only to the ones switched on\. A provider's runner needs its API key\./)).toBeInTheDocument();
     });
 
     it('shows the open session\'s list, and again after a switch', async () => {
@@ -1392,7 +1393,7 @@ describe('the Settings view', () => {
       const { w } = await mount('dark', { advancedOpen: true });
       const lets = await screen.findByRole('checkbox', { name: /Let tasks use my claude\.ai connectors/ });
       expect(lets).not.toBeChecked();
-      expect(lets.closest('label')).toHaveTextContent('Your planner has them either way.');
+      expect(lets.closest('label')).toHaveTextContent('Your planner always does.');
 
       fireEvent.click(lets);
       await waitFor(() => expect(w.daemon.calls('settings.update').at(-1)?.[1]).toMatchObject({ run: { tasksUseClaudeAiConnectors: true } }));
@@ -1508,7 +1509,7 @@ describe('the Settings view', () => {
   describe('Subplanners', () => {
     const toggle = (): HTMLElement => screen.getByRole('checkbox', { name: /Subplanners/ });
     const field = (name: RegExp): HTMLElement => screen.getByRole('textbox', { name });
-    const LIMITS = [/Tree budget/, /Maximum depth/, /Delegated tasks per plan/, /Tasks per child plan/];
+    const LIMITS = [/Tree budget/, /Maximum depth/];
     const kept = (over: Partial<SettingsResponse['run']> = {}): Partial<SettingsResponse> => ({ run: { ...RUN_SETTINGS_DEFAULTS, delegationBudget: 500000, ...over } });
     const lastRun = (w: World): unknown => (w.daemon.calls('settings.update').at(-1)?.[1] as { run?: unknown } | undefined)?.run;
     const type = (name: RegExp, value: string): void => {
@@ -1542,7 +1543,7 @@ describe('the Settings view', () => {
     it('says that a change reaches this session with the next message, and no other open one', async () => {
       await mount('dark', { advancedOpen: true });
       await screen.findByRole('checkbox', { name: /Subplanners/ });
-      expect(toggle().closest('label')).toHaveTextContent('A change of Subplanners applies to this session with your next message and is the default for new ones; other open sessions keep their own.');
+      expect(toggle().closest('label')).toHaveTextContent('Changes to Subplanners reach this session with your next message, and new sessions; other open ones keep theirs.');
       expect(toggle().closest('label')).not.toHaveTextContent('Your change applies with your next message.');
     });
 
@@ -1559,15 +1560,13 @@ describe('the Settings view', () => {
       expect(toggle().closest('label')).toHaveTextContent('Your budget of 0.5 million tokens is kept. Turning Subplanners on asks first.');
     });
 
-    it('shows the budget and the tree\'s shape while it is on, each as the daemon holds it', async () => {
-      await mount('dark', { advancedOpen: true, settings: kept({ delegationTokens: 500000, delegationDepth: 3, delegatedTasksPerPlan: 5, tasksPerChildPlan: 40 }) });
+    it('shows the budget and the tree\'s depth while it is on, each as the daemon holds it', async () => {
+      await mount('dark', { advancedOpen: true, settings: kept({ delegationTokens: 500000, delegationDepth: 3 }) });
       expect(await screen.findByRole('checkbox', { name: /Subplanners/ })).toBeChecked();
       expect(field(/Tree budget/)).toHaveValue('0.5');
       expect(field(/Maximum depth/)).toHaveValue('3');
-      expect(field(/Delegated tasks per plan/)).toHaveValue('5');
-      expect(field(/Tasks per child plan/)).toHaveValue('40');
+      expect(screen.queryByRole('textbox', { name: /tasks per/i })).toBeNull();
       expect(field(/Maximum depth/).closest('label')).toHaveTextContent('Child plans may open up to 3 levels below your plan, at most 4.');
-      expect(field(/Tasks per child plan/).closest('label')).toHaveTextContent('Your own plan has no such limit.');
     });
 
     it('turns off to flat plans, writing only the budget, and keeps every value for next time', async () => {
@@ -1593,7 +1592,7 @@ describe('the Settings view', () => {
       const ask = screen.getByRole('group', { name: 'Turn Subplanners on' });
       expect(ask).toHaveTextContent('Turn Subplanners on?');
       expect(ask).toHaveTextContent(/no person reads it/);
-      expect(ask).toHaveTextContent(/keep the network they have in a flat run/);
+      expect(ask).toHaveTextContent(/keep their usual network access/);
       expect(ask).toHaveTextContent(/counted approximately/);
       expect(ask.textContent).not.toMatch(/container/i);
       fireEvent.click(within(ask).getByRole('button', { name: 'Cancel' }));
@@ -1624,7 +1623,7 @@ describe('the Settings view', () => {
       expect(field(/Tree budget/).closest('label')).toHaveTextContent(/Under 30 million tokens a tree/);
     });
 
-    it('commits each limit within its bounds: empty or below the minimum is 1, past the cap is the cap, and keeps the budget for text that is none', async () => {
+    it('commits the depth within its bounds: empty or below the minimum is 1, past the cap is the cap, and keeps the budget for text that is none', async () => {
       const { w } = await mount('dark', { advancedOpen: true, settings: kept({ delegationTokens: 500000 }) });
       await screen.findByRole('checkbox', { name: /Subplanners/ });
       type(/Maximum depth/, '');
@@ -1633,12 +1632,6 @@ describe('the Settings view', () => {
       type(/Maximum depth/, '9');
       await waitFor(() => expect(lastRun(w)).toEqual({ delegationDepth: 4 }));
       expect(field(/Maximum depth/)).toHaveValue('4');
-      type(/Delegated tasks per plan/, '0');
-      await waitFor(() => expect(lastRun(w)).toEqual({ delegatedTasksPerPlan: 1 }));
-      type(/Delegated tasks per plan/, '99');
-      await waitFor(() => expect(lastRun(w)).toEqual({ delegatedTasksPerPlan: 30 }));
-      type(/Tasks per child plan/, '500');
-      await waitFor(() => expect(lastRun(w)).toEqual({ tasksPerChildPlan: 100 }));
       const writes = w.daemon.calls('settings.update').length;
       for (const none of ['', '0', '1,500']) {
         type(/Tree budget/, none);

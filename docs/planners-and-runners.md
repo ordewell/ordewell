@@ -524,7 +524,7 @@ discoveries left such folders there, named after an `ordewell-acp-models-`
 scratch folder; Ordewell does not remove them, and you can. That route has not been
 checked end to end. `XAI_API_KEY` alone does not sign Grok in under Ordewell. The first
 time a task starts on your grok.com sign-in, Ordewell says once that xAI's
-documentation presents use from other apps over ACP, that xAI's Acceptable Use
+documentation presents headless and ACP use from other apps, that xAI's Acceptable Use
 Policy bars "unauthorized automated or non-human means", and that whether this
 use is authorized is xAI's to decide; a breach may suspend your account.
 
@@ -803,7 +803,7 @@ allowlist stay the same for every session. VS Code keeps one planner per window,
 settings.
 
 The parallel limit is how many tasks run at once in a run, 5 unless you change it.
-The tasks of its subplanners and their planning turns count too. Scripts that only wait
+Its subplanners' tasks count, their planning doesn't. Scripts that only wait
 outside the checkout, such as one that watches CI, don't count. Each open run has its own
 limit, so two runs can have twice as many tasks going between them.
 

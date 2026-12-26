@@ -1,14 +1,13 @@
-import React, { useState, useEffect, useId } from 'react';
+import React, { useState, useId } from 'react';
 import type { EscalationOption } from '@ordewell/core';
 import { truncateCheckpointSummary } from '@ordewell/core/plan-utils';
-import { type EscalationGuide, GuideAfterwards, GuideEffects, GuideRecommended, GuideWhy, RecommendedTag, isRecommended } from './EscalationGuideParts';
+import { caretAtEnd } from '../caret';
+import { Advice, type EscalationGuide, GuideDetails, isRecommended } from './EscalationGuideParts';
 
 interface CheckpointPanelProps {
   /** The paused task: a host that sends a person here finds the panel by it. */
   taskId?: string;
-  taskTitle: string;
   summary: string;
-  pausedAt: number;
   /** A delegated task's question: its approval can carry the answer's words and a raise of its budget (ADR-0056 M5, M8). */
   delegated?: boolean;
   /** Off for a person answering inside a child plan: no raise reaches a child's control (ADR-0055 D20). */
@@ -44,15 +43,14 @@ function raiseOf(text: string): number | undefined | null {
   return Number.isSafeInteger(tokens) && tokens >= 1 ? tokens : null;
 }
 
-const TIMEOUT_MINUTES = 3;
-
 /** The two answers the panel offers, as the escalation's options name them. */
 const OPTIONS: readonly EscalationOption[] = [
   { id: 'approve', label: 'Approve & Continue' },
   { id: 'reject', label: 'Reject' },
 ];
 
-export default function CheckpointPanel({ taskId, taskTitle, summary, pausedAt, delegated = false, raisable = true, draft, onDraft, guide, onApprove, onReject }: CheckpointPanelProps) {
+/** What a task asks and the ways to answer it: whose question it is, the row around it says. */
+export default function CheckpointPanel({ taskId, summary, delegated = false, raisable = true, draft, onDraft, guide, onApprove, onReject }: CheckpointPanelProps) {
   const [own, setOwn] = useState<CheckpointDraft>({ words: '', reason: '', rejecting: false });
   const { words, reason, rejecting: showRejectInput, raise = '' } = draft ?? own;
   const write = (patch: Partial<CheckpointDraft>) => {
@@ -60,34 +58,19 @@ export default function CheckpointPanel({ taskId, taskTitle, summary, pausedAt, 
     setOwn(next);
     onDraft?.(next);
   };
-  const [elapsed, setElapsed] = useState(0);
-  const [showFull, setShowFull] = useState(false);
+  // A rejection found open was not asked for just now, so it takes no focus, and brings no keyboard up.
+  const [asked, setAsked] = useState(false);
+  // Whole until folded: what Approve would do may be the last thing it says.
+  const [showFull, setShowFull] = useState(true);
   const raiseTokens = raiseOf(raise);
-  const recommendedId = useId();
+  const adviceId = useId();
 
-  useEffect(() => {
-    const tick = () => setElapsed(Math.floor((Date.now() - pausedAt) / 60000));
-    tick();
-    const interval = setInterval(tick, 10000);
-    return () => clearInterval(interval);
-  }, [pausedAt]);
-
-  const isTimeout = elapsed >= TIMEOUT_MINUTES;
   const fullSummary = summary.trim();
   const preview = truncateCheckpointSummary(summary);
   const truncated = preview !== fullSummary;
 
   return (
-    <div className={`checkpoint-panel ${isTimeout ? 'checkpoint-timeout' : ''}`} data-checkpoint-task={taskId}>
-      <div className="checkpoint-header">
-        <span className="checkpoint-icon">&#9878;</span>
-        <span className="checkpoint-title">HITL Checkpoint</span>
-        <span className="checkpoint-elapsed">
-          Paused {elapsed}m
-          {isTimeout && <span className="checkpoint-timeout-badge">AWAITING INPUT</span>}
-        </span>
-      </div>
-      <div className="checkpoint-task">Task: {taskTitle}</div>
+    <div className="checkpoint-panel" data-checkpoint-task={taskId}>
       <div className="checkpoint-summary-block">
         <div className="checkpoint-summary" title={summary}>
           {showFull ? fullSummary : preview}
@@ -103,8 +86,6 @@ export default function CheckpointPanel({ taskId, taskTitle, summary, pausedAt, 
           </button>
         )}
       </div>
-
-      {guide && <GuideWhy guide={guide} />}
 
       {delegated && !showRejectInput && (
         <div className="checkpoint-delegated">
@@ -126,32 +107,26 @@ export default function CheckpointPanel({ taskId, taskTitle, summary, pausedAt, 
         <>
           <div className="checkpoint-actions">
             <button
-              className="checkpoint-approve-btn"
-              aria-describedby={isRecommended(guide, 'approve') ? recommendedId : undefined}
+              // Filled where it is advised, or where nothing says it is not: a question only the person can judge has no button that looks the safe one.
+              className={guide && !isRecommended(guide, 'approve') ? 'checkpoint-reject-btn' : 'checkpoint-approve-btn'}
+              aria-describedby={isRecommended(guide, 'approve') ? adviceId : undefined}
               title={guide?.effects.approve}
               disabled={raiseTokens === null}
               onClick={() => (delegated ? onApprove(words.trim() || undefined, raiseTokens ?? undefined) : onApprove())}
             >
               Approve &amp; Continue
-              {isRecommended(guide, 'approve') && <RecommendedTag />}
             </button>
             <button
               className="checkpoint-reject-btn"
-              aria-describedby={isRecommended(guide, 'reject') ? recommendedId : undefined}
+              aria-describedby={isRecommended(guide, 'reject') ? adviceId : undefined}
               title={guide?.effects.reject}
-              onClick={() => write({ rejecting: true })}
+              onClick={() => { setAsked(true); write({ rejecting: true }); }}
             >
               Reject
-              {isRecommended(guide, 'reject') && <RecommendedTag />}
             </button>
           </div>
-          {guide && (
-            <>
-              <GuideRecommended guide={guide} options={OPTIONS} id={recommendedId} />
-              <GuideEffects guide={guide} options={OPTIONS} />
-              <GuideAfterwards guide={guide} />
-            </>
-          )}
+          <Advice guide={guide} id={adviceId} />
+          <GuideDetails guide={guide} options={OPTIONS} />
         </>
       ) : (
         <div className="checkpoint-reject-form">
@@ -160,10 +135,11 @@ export default function CheckpointPanel({ taskId, taskTitle, summary, pausedAt, 
             onChange={(e) => write({ reason: e.target.value })}
             placeholder="Why are you rejecting this checkpoint?"
             rows={2}
-            autoFocus
+            autoFocus={asked}
+            onFocus={caretAtEnd}
           />
           <div className="checkpoint-reject-actions">
-            <button onClick={() => onReject(reason)} disabled={!reason.trim()}>
+            <button onClick={() => { setAsked(false); onReject(reason); }} disabled={!reason.trim()}>
               Send Rejection
             </button>
             <button className="cancel-btn" onClick={() => write({ rejecting: false })}>

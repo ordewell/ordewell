@@ -67,6 +67,7 @@ export default function TaskHandoff({ handoff, taskName, onReadFull }: {
           <div className="task-handoff-subtree">
             <div className="task-handoff-heading">Subtree</div>
             <div className="task-handoff-summary">{view.summary}</div>
+            {view.elsewhere && <div className="task-handoff-patch-flag">{view.elsewhere}</div>}
             {view.outsideScope && <div className="task-handoff-patch-flag">{view.outsideScope}</div>}
             <SubtreeItems title="Open, for you to decide" items={view.open} />
             <SubtreeItems title="Passed up by its subplanner" items={view.promoted} />

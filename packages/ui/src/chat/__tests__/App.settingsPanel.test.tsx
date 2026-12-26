@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { render, screen, within, fireEvent, cleanup } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { RUN_SETTINGS_DEFAULTS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, TREE_BUDGET_SUGGESTION, type GlobalRunSettings } from '@ordewell/core';
+import { RUN_SETTINGS_DEFAULTS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, TASK_CONNECTORS_HINT, TREE_BUDGET_SUGGESTION, type GlobalRunSettings } from '@ordewell/core';
 
 import App from '../../test/ChatApp';
 import { api, post as send } from './webview';
@@ -109,7 +109,7 @@ describe('run settings in the Settings panel', () => {
 
   it('has Task connectors Off by default, saying what it lets tasks use', () => {
     expect(row('Task connectors').getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('region', { name: 'Run' })).toHaveTextContent('Let tasks use my claude.ai connectors');
+    expect(screen.getByRole('region', { name: 'Run' })).toHaveTextContent(TASK_CONNECTORS_HINT);
   });
 
   it('has no Task connectors row for a host that does not know the setting', () => {
@@ -120,7 +120,10 @@ describe('run settings in the Settings panel', () => {
   it('says which Run choices follow this session and which are machine-wide', () => {
     const block = screen.getByRole('region', { name: 'Run' });
 
-    expect(block).toHaveTextContent(/apply to this session; your last change is the default for new ones\./);
+    expect(block).toHaveTextContent(/Supervisor, automerge and autorun apply to this session and new ones\./);
+    expect(block).toHaveTextContent(/Autonomy, Parallel tasks and Task connectors apply to every session\./);
+
+    settings({ tasksUseClaudeAiConnectors: undefined as unknown as boolean });
     expect(block).toHaveTextContent(/Autonomy and Parallel tasks apply to every session\./);
   });
 
@@ -133,7 +136,7 @@ describe('run settings in the Settings panel', () => {
       expect(screen.queryByRole('textbox', { name: 'Tree budget' })).toBeNull();
       const block = screen.getByRole('region', { name: 'Run' });
       expect(block).toHaveTextContent(SUBPLANNER_SCOPE);
-      expect(block).toHaveTextContent(SUBPLANNER_CHILD);
+      expect(block).toHaveTextContent(`${SUBPLANNER_CHILD} Turning it on asks you to confirm.`);
       expect(block).not.toHaveTextContent(SUBPLANNER_ACCOUNTING);
     });
 
@@ -227,42 +230,34 @@ describe('run settings in the Settings panel', () => {
 
     it('says a change reaches this session with the next message, and no other open one', () => {
       const block = screen.getByRole('region', { name: 'Run' });
-      expect(block).toHaveTextContent('A change of Subplanners applies to this session with your next message and is the default for new ones; other open sessions keep their own.');
+      expect(block).toHaveTextContent('Changes to Subplanners reach this session with your next message, and new sessions; other open ones keep theirs.');
       expect(block).toHaveTextContent('Supervisor, automerge and autorun apply to this session');
     });
 
-    it('shows the tree\'s shape beside the budget while on, each with its hard cap, and sends one change at a time', () => {
+    it('shows the tree\'s depth beside the budget while on, with its hard cap, and no limit on a plan\'s tasks', () => {
       expect(screen.queryByRole('spinbutton', { name: 'Depth' })).toBeNull();
-      settings({ delegationTokens: 100, delegationBudget: 100, delegationDepth: 2, delegatedTasksPerPlan: 8, tasksPerChildPlan: 30 });
+      settings({ delegationTokens: 100, delegationBudget: 100, delegationDepth: 2 });
       const block = screen.getByRole('region', { name: 'Run' });
       expect(screen.getByRole('spinbutton', { name: 'Depth' })).toHaveValue(2);
-      expect(screen.getByRole('spinbutton', { name: 'Delegated tasks per plan' })).toHaveValue(8);
-      expect(screen.getByRole('spinbutton', { name: 'Tasks per child plan' })).toHaveValue(30);
+      expect(screen.queryByRole('spinbutton', { name: /tasks per/i })).toBeNull();
       expect(block).toHaveTextContent('at most 4');
-      expect(block).toHaveTextContent('at most 30');
-      expect(block).toHaveTextContent('at most 100');
 
       fireEvent.change(screen.getByRole('spinbutton', { name: 'Depth' }), { target: { value: '4' } });
       fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'Depth' }), { key: 'Enter' });
       expect(api.post).toHaveBeenLastCalledWith({ type: 'changeSettings', change: { run: { delegationDepth: 4 } } });
-      fireEvent.change(screen.getByRole('spinbutton', { name: 'Tasks per child plan' }), { target: { value: '100' } });
-      fireEvent.blur(screen.getByRole('spinbutton', { name: 'Tasks per child plan' }));
-      expect(api.post).toHaveBeenLastCalledWith({ type: 'changeSettings', change: { run: { tasksPerChildPlan: 100 } } });
     });
 
     it('sends nothing past a hard cap', () => {
       settings({ delegationTokens: 100, delegationBudget: 100 });
-      for (const [name, over] of [['Depth', '5'], ['Delegated tasks per plan', '31'], ['Tasks per child plan', '101']] as const) {
-        const box = screen.getByRole('spinbutton', { name });
-        fireEvent.change(box, { target: { value: over } });
-        fireEvent.keyDown(box, { key: 'Enter' });
-        fireEvent.blur(box);
-        expect(box).toHaveAttribute('aria-invalid', 'true');
-      }
+      const box = screen.getByRole('spinbutton', { name: 'Depth' });
+      fireEvent.change(box, { target: { value: '5' } });
+      fireEvent.keyDown(box, { key: 'Enter' });
+      fireEvent.blur(box);
+      expect(box).toHaveAttribute('aria-invalid', 'true');
       expect(api.post).not.toHaveBeenCalled();
     });
 
-    it('shows no shape while Subplanners is off, the limits being kept', () => {
+    it('shows no depth while Subplanners is off, it being kept', () => {
       settings({ delegationTokens: 0, delegationBudget: 100, delegationDepth: 3 });
       expect(screen.queryByRole('spinbutton', { name: 'Depth' })).toBeNull();
     });
@@ -275,7 +270,7 @@ describe('run settings in the Settings panel', () => {
   });
 
   it('says what the Parallel limit counts', () => {
-    expect(screen.getByText("Up to 5 tasks at once in a run. The tasks of its subplanners and their planning turns count too. Scripts that only wait outside the checkout don't count. Each open run has its own limit.")).toBeInTheDocument();
+    expect(screen.getByText("Up to 5 tasks at once in each run. Its subplanners' tasks count too; their planning and scripts that only wait outside the checkout don't.")).toBeInTheDocument();
   });
 
   it('a number commits on Enter, any whole number at or above its floor', () => {

@@ -109,6 +109,7 @@ export function runDaemon(args: string[]): void {
     }
     const admission = { port, token, tokenFile };
     relay = startRelayLink(server, admission, (folder) => pool.isProject(folder));
+    pool.followSessions(relay.notices);
     const app = createApp(pool, admission, undefined, undefined, shutdown, relay.phones);
     app.get('/', (c) => c.json({ message: 'Ordewell API', docs: '/api/workspaces' }));
     server.on('request', createRequestListener(app, admission));
@@ -144,6 +145,7 @@ export function runDaemon(args: string[]): void {
     if (ownsPidFile && pidFile) {
       try { unlinkSync(pidFile); } catch { /* already gone */ }
     }
+    relay?.notices.stop();
     pool.destroyAll();
     server.close();
     // Without a link, at once: with one, the phones are told and another daemon may take it.

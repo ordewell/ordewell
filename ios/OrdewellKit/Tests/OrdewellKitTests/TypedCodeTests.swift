@@ -22,7 +22,7 @@ private let vectors = try! Fixtures.load(CodeVectors.self, "protocol/vectors/cod
 
 /// A relay that answers each request as the test says, and keeps what it was asked.
 private final class FakeCodeRelay: @unchecked Sendable {
-    struct Answer { var status: Int; var reason: String?; var body = "" }
+    struct Answer { var status: Int; var reason: String?; var body = ""; var retryAfter: String? }
     private(set) var asked: [URLRequest] = []
     private let answer: @Sendable (String) throws -> Answer
 
@@ -32,7 +32,7 @@ private final class FakeCodeRelay: @unchecked Sendable {
         asked.append(request)
         let body = try JSONDecoder().decode([String: String].self, from: request.httpBody ?? Data())
         let answer = try answer(body["address"] ?? "")
-        let headers = answer.reason.map { ["Ordewell-Relay-Refusal": $0] }
+        let headers = ["Ordewell-Relay-Refusal": answer.reason, "Retry-After": answer.retryAfter].compactMapValues { $0 }
         return (Data(answer.body.utf8), HTTPURLResponse(url: request.url!, statusCode: answer.status, httpVersion: nil, headerFields: headers)!)
     }
 }
@@ -109,7 +109,6 @@ struct TypedCodeLookupTests {
 
     @Test(arguments: [
         (404, "no-code", TypedCodeError.unknown),
-        (429, "address-limit", .tooManyTries), (429, "code-limit", .tooManyTries),
         (503, "stopped", .relayAway), (502, nil, .relayAway),
         // A relay from before typed codes, one whose zone lets only connects by, and no relay at all.
         (404, "not-found", .notOffered), (403, nil, .notOffered), (404, nil, .notOffered), (200, nil, .notOffered), (307, nil, .notOffered),
@@ -117,6 +116,15 @@ struct TypedCodeLookupTests {
     func itSaysWhyThereIsNoInvite(status: Int, reason: String?, expected: TypedCodeError) async {
         let relay = FakeCodeRelay { _ in .init(status: status, reason: reason, body: "<html>") }
         await #expect(throws: expected) { try await code.invite(from: PairingInvite.officialRelay, now: noon, send: relay.send) }
+    }
+
+    /// The relay's day may be used up as well as a minute's tries, so its own word on the wait counts: at most an hour of it.
+    @Test(arguments: [("60", 60.0), ("1800", 1800), ("86400", 3600), (nil, 60), ("soon", 60)] as [(String?, Double)])
+    func itSaysWhenToTryAgain(asked: String?, wait: Double) async {
+        let relay = FakeCodeRelay { _ in .init(status: 429, reason: "day-limit", body: "", retryAfter: asked) }
+        await #expect(throws: TypedCodeError.tooManyTries(until: noon.addingTimeInterval(wait))) {
+            try await code.invite(from: PairingInvite.officialRelay, now: noon, send: relay.send)
+        }
     }
 
     @Test func itSaysThatThePhoneIsOffline() async {

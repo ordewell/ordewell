@@ -1,7 +1,9 @@
 import { realpathSync } from 'fs';
 import { withUnattendedNote, type ApprovalDecision, type IApproval } from '../../interfaces/IApproval';
 import type { IWebFetcher } from '../../interfaces/IWebFetcher';
+import { refusedByPerson } from '../commandGate';
 import { grantScopeFor, resolveWithin } from '../pathScope';
+import { readsShared } from '../sandbox/sharedPaths';
 import type { AgentStartOptions, PlannerAsk, TaskStartOptions } from './AgentAdapter';
 import { NOT_APPROVED_HINT } from '../effectRoute';
 
@@ -17,6 +19,8 @@ export interface PlannerPermissionGate {
   fetcher?: IWebFetcher;
   workspaceRoot: string;
   savedOutput?: (abs: string) => boolean;
+  /** What a child plan's workspace shares live from the user's checkout, read as the workspace is (`IFileSystem.sharedReads`). */
+  shared?: () => readonly string[];
 }
 
 // `other` is not always a write: a read the envelope has no rule for lands here
@@ -60,12 +64,13 @@ export function readOnlyTask(opts: AgentStartOptions | null | undefined): boolea
  * which is refused like any other, and a link a sealed run left there is
  * judged where it leads.
  */
-export function decideReadOnlyTaskPermission(ask: PlannerAsk | undefined, site: Pick<TaskStartOptions, 'cwd' | 'workspaceRoot' | 'sealedScratch' | 'attachments'>): ApprovalDecision {
+export function decideReadOnlyTaskPermission(ask: PlannerAsk | undefined, site: Pick<TaskStartOptions, 'cwd' | 'workspaceRoot' | 'sealedScratch' | 'shared' | 'attachments'>): ApprovalDecision {
   if (ask?.kind === 'path') {
     const target = resolveWithin(site.cwd, ask.path).abs;
     // The session's attachments too, where the files the brief names are read in place: a child plan's workspace does not hold them.
     const roots = ask.confined ? [site.cwd] : [site.cwd, site.workspaceRoot, site.sealedScratch?.(), site.attachments];
     if (roots.some((root) => root !== undefined && readTarget(root, target).inside)) return ALLOW;
+    if (!ask.confined && site.shared && readsShared(target, site.shared())) return ALLOW;
     return deny('This read is outside the task worktree and workspace. Nobody can approve it here.');
   }
   return deny('This native tool is unavailable on a read-only task. Use Ordewell run_command for commands, and Ordewell fetch and web_search for the web; nobody can approve native tools here.');
@@ -133,12 +138,14 @@ async function decideRead(ask: Extract<PlannerAsk, { kind: 'path' }>, gate: Plan
   if (inside) return ALLOW;
   if (ask.confined) return deny(`Access denied: "${abs}" is outside the workspace (${gate.workspaceRoot}), and this tool reads only inside it.`);
   if (gate.savedOutput?.(abs)) return ALLOW;
-  if (!gate.approval) return deny(NOBODY_TO_ASK);
-  const granted = await gate.approval.request({
-    kind: 'external_path',
+  const request = {
+    kind: 'external_path' as const,
     subject: abs,
     scope: grantScopeFor(abs, ask.directory ? 'directory' : 'file'),
     detail: `Planner research wants to read ${abs}, outside the workspace (${gate.workspaceRoot}).`,
-  }, { signal });
+  };
+  if (gate.shared && !(gate.approval && refusedByPerson(gate.approval, request)) && readsShared(abs, gate.shared())) return ALLOW;
+  if (!gate.approval) return deny(NOBODY_TO_ASK);
+  const granted = await gate.approval.request(request, { signal });
   return granted ? ALLOW : deny(withUnattendedNote(`Access denied: "${abs}" is outside the workspace and was not approved.`, gate.approval));
 }

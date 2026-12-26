@@ -17,7 +17,6 @@ export function ChatSurface({ host, layout }: { host: DaemonHost; layout: Exclud
   const bridge = useMemo(() => host.port(layout), [host, layout]);
   // Only the plan's list shares its open card; the planner's chat has none to share.
   const selection = useTaskSelection(host);
-  const goal = useSyncExternalStore(host.subscribe, () => host.getSnapshot().goal);
   // Desktop blocks in-page navigation on its own (#444), unlike VS Code's webview
   // shell, so only Desktop needs a rendered chat link routed through its bridge.
   const openLink = useCallback((url: string) => { bridge.post({ type: 'openLink', url }); }, [bridge]);
@@ -25,7 +24,7 @@ export function ChatSurface({ host, layout }: { host: DaemonHost; layout: Exclud
     <ChatBridgeContext.Provider value={bridge}>
       <OpenLinkContext.Provider value={openLink}>
         <MermaidContext.Provider value={renderMermaid}>
-          <ChatApp layout={layout} selection={layout === 'plan' ? selection : undefined} goal={layout === 'plan' ? goal : undefined} />
+          <ChatApp layout={layout} selection={layout === 'plan' ? selection : undefined} />
         </MermaidContext.Provider>
       </OpenLinkContext.Provider>
     </ChatBridgeContext.Provider>

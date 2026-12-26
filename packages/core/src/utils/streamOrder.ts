@@ -65,6 +65,11 @@ export class StreamOrder {
     return { keep: true, jump };
   }
 
+  /** The newest broadcast placed so far; undefined before the first. */
+  get position(): StreamStamp | undefined {
+    return this.stream === null ? undefined : { stream: this.stream, seq: this.highest };
+  }
+
   /** What a load said it accounts for. */
   cover(position: StreamStamp): void {
     this.follow(position.stream);

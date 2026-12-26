@@ -13,7 +13,8 @@ import {
   type GrepRegex,
   filterFallbackByAnchoredInclude,
   applyHeadLimit,
-  formatSearchOutput,
+  printedRows,
+  searchOutcome,
   headLines,
   researchToolsPath,
   withPath,
@@ -216,12 +217,8 @@ export class VsCodeFileSystem extends BaseFileSystem {
       if (result.code !== 0 && result.code !== 1 && !result.stdout) {
         return { success: false, output: `Glob failed: ${result.stderr.trim() || 'ripgrep error'}`, truncated: false };
       }
-      const capped = applyHeadLimit(result.stdout, headLimit);
-      return {
-        success: true,
-        output: formatSearchOutput(capped, anchor, { emptyMessage: 'No files matched.' }),
-        truncated: capped.truncated,
-      };
+      const capped = applyHeadLimit(printedRows(result), headLimit, result.timedOut);
+      return searchOutcome(capped, anchor, { emptyMessage: 'No files matched.' });
     }
 
     try {
@@ -280,18 +277,18 @@ export class VsCodeFileSystem extends BaseFileSystem {
       return { success: false, output: `Search failed: ${result.stderr.trim() || 'search error'}`, truncated: false };
     }
 
+    const printed = printedRows(result);
     const filteredStdout = anchoredInclude
-      ? filterFallbackByAnchoredInclude(result.stdout, anchoredInclude, anchor, opts.outputMode)
-      : result.stdout;
-    const capped = applyHeadLimit(filteredStdout, headLimit);
-    const hint = opts.outputMode === 'content'
-      ? 'Re-run with output_mode="files" to see the full breadth, or narrow with include/path.'
-      : 'Narrow with include/path.';
-    return {
-      success: true,
-      output: formatSearchOutput(capped, anchor, { emptyMessage: 'No matches found.', hint }),
-      truncated: capped.truncated,
-    };
+      ? filterFallbackByAnchoredInclude(printed, anchoredInclude, anchor, opts.outputMode)
+      : printed;
+    const capped = applyHeadLimit(filteredStdout, headLimit, result.timedOut);
+    // find_symbol passes a stopped search's message on, and takes a path but no include or output_mode.
+    const hint = result.timedOut
+      ? 'Narrow with path.'
+      : opts.outputMode === 'content'
+        ? 'Re-run with output_mode="files" to see the full breadth, or narrow with include/path.'
+        : 'Narrow with include/path.';
+    return searchOutcome(capped, anchor, { emptyMessage: 'No matches found.', hint });
   }
 
   protected async listDirImpl(absPath: string, depth: number): Promise<ToolOutcome> {

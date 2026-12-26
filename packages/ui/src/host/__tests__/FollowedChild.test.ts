@@ -150,3 +150,46 @@ describe('a task of a child plan in a tab', () => {
     await vi.waitFor(() => expect(t.connected()).toBe(false));
   });
 });
+
+describe('a child plan followed whole, as a phone shows it', () => {
+  const said = (text: string) => ({ type: 'planner_message', stream: 's', seq: 2, content: text, timestamp: '2026-01-01T00:00:00.000Z' });
+
+  it('holds the conversation beside the view, and tells it apart from the plan', async () => {
+    const child = setup();
+    const moved = vi.fn();
+    child.followed.conversation.subscribe(moved);
+    await child.tab();
+    child.push(said('Two tasks are left.'));
+    await vi.waitFor(() => expect(JSON.stringify(child.followed.conversation.getSnapshot())).toContain('Two tasks are left.'));
+    expect(moved).toHaveBeenCalled();
+  });
+
+  it('sends a person\'s words and their answer on the child\'s own routes', async () => {
+    const child = setup();
+    child.answers['children.message'] = () => ({ status: 'queued' });
+    child.answers['children.checkpointApprove'] = () => ({ message: 'Approved.' });
+    await child.tab();
+    expect(await child.followed.message('Leave the tests')).toBe('queued');
+    await child.followed.answer({ childId: 'child', taskId: 'n', question: 'May I?', answer: 'approve', reason: 'Yes, once' });
+    expect(child.calls.filter(([route]) => /message|checkpoint/.test(route))).toEqual([
+      ['children.message', { id: 'root', childId: 'child' }, { message: 'Leave the tests' }],
+      ['children.checkpointApprove', { id: 'root', childId: 'child', taskId: 'n' }, { question: 'May I?', reason: 'Yes, once' }],
+    ]);
+  });
+
+  it('keeps what was said on screen while the session above lets go of its socket, and reads it anew after', async () => {
+    const child = setup();
+    await child.tab();
+    child.push(said('Before the tunnel.'));
+    const words = () => JSON.stringify(child.followed.conversation.getSnapshot());
+    await vi.waitFor(() => expect(words()).toContain('Before the tunnel.'));
+    child.followed.pause();
+    expect(words()).toContain('Before the tunnel.');
+    expect(child.followed.getSnapshot().view).toBeDefined();
+    const read = child.answers['children.get']!;
+    child.answers['children.get'] = (params) => { const view = read(params) as { plan: object }; return { ...view, plan: { ...view.plan, conversationHistory: [{ role: 'assistant', content: 'As it stands now.', timestamp: '2026-01-01T00:00:00.000Z' }] } }; };
+    child.followed.refresh([entry()]);
+    await vi.waitFor(() => expect(words()).toContain('As it stands now.'));
+    await vi.waitFor(() => expect(words()).not.toContain('Before the tunnel.'));
+  });
+});

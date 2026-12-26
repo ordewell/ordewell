@@ -632,7 +632,7 @@ function renderHandoff(
       style.grey(`Forked from ${handoffBaseLine(handoff, 12)}`),
       '',
       ...perRepo,
-      'Landed on it, in plan order:',
+      'Landed:',
       ...landed,
       '',
       ...actions,
@@ -681,7 +681,7 @@ function renderPicker(picker: PickerState, rows: number, cols: number): string[]
   ]);
   // '? explains' says less, '? why', where saying it all wraps the keys onto another line.
   const footer = picker.explain && wrap(keys('explains'), inner).length > wrap(keys('why'), inner).length ? keys('why') : keys('explains');
-  const listed = { index: picker.index, numbered: !picker.filterable && !picker.oneLine, chosen: picker.multi ? picker.chosen : undefined, oneLine: picker.oneLine };
+  const listed = { index: picker.index, numbered: !picker.filterable, chosen: picker.multi ? picker.chosen : undefined };
   // The keys as the frame wraps them, under the title.
   const tail = wrap(footer, inner).length;
   const filter = picker.filterable ? [`${style.grey('filter:')} ${picker.filter}${style.grey('▏')}`] : [];
@@ -772,7 +772,6 @@ interface PickerRowList {
   numbered: boolean;
   /** The ticked ids of a multi-select; absent, the list marks its current item instead. */
   chosen?: string[];
-  oneLine?: true;
 }
 
 /**
@@ -822,7 +821,7 @@ function pickerRows(list: PickerRowList, room: number, inner: number): string[] 
     const label = `${painted}${tick}${' '.repeat(Math.max(0, labelWidth - width(name) - (current ? 2 : 0)))}`;
     // The bar is one colour: grey detail on it would read as a hole in it.
     const paint = (line: string): string => (active ? line : style.grey(line));
-    const detail = !item.detail ? [] : list.oneLine ? [truncate(item.detail, detailWidth)] : wrap(item.detail, detailWidth);
+    const detail = !item.detail ? [] : wrap(item.detail, detailWidth);
     const lines = [
       `${active ? '❯' : ' '} ${number}${mark}${detail.length > 0 ? `${label}${' '.repeat(DETAIL_GAP)}${paint(detail[0])}` : label}`,
       ...detail.slice(1).map((line) => `${detailIndent}${paint(line)}`),

@@ -175,7 +175,7 @@ export type Effect =
   /** Stops one task from below the root: on the root's own command where the root holds it, on the child's route further down. */
   | ({ type: 'stopTaskBelow' } & StopBelow)
   /** A run's end stood with every task passed: show the first-run feedback notice if this machine still owes it (ADR-0075). */
-  | { type: 'firstRunFeedback'; summary: ExecutionSummary }
+  | { type: 'firstRunFeedback' }
   /** A run's work was merged: say the hint to `ordewell report` if this workspace has not heard it. */
   | { type: 'shareHint' }
   /** Opens a page in the browser: only ever because the person typed the command that names it. */
@@ -355,7 +355,7 @@ export type Action =
   /** The planner of `sessionId` could not be read as it opened (ADR-0085). */
   | { type: 'plannerUnread'; sessionId: string; reason: string }
   /** The run's end stands (`run_concluded`): no turn of the supervisor's can continue it. */
-  | { type: 'runConcluded'; summary: ExecutionSummary; sessionId: string }
+  | { type: 'runConcluded'; summary: ExecutionSummary; sessionId: string; feedbackDue?: boolean }
   /** What `/update` would run, or why it runs nothing (`status` non-zero when that is a failure). */
   /** The version check named a newer version; `line` is its full sentence, as the transcript shows it. */
   | { type: 'updateKnown'; latest: string; line: string }
@@ -372,7 +372,6 @@ export type Action =
   /** A child plan as the daemon holds it, on opening and on every read after. */
   | { type: 'childOpened'; sessionId: string; view: ChildPlanView }
   | { type: 'treeRead'; sessionId: string; view: TreeOverview }
-  | { type: 'treeFailed'; sessionId: string; message: string }
   | { type: 'planRow'; sessionId: string; row: TreePlanRow }
   /** The subplanner has the message: `queued`, it reads it when its turn ends. */
   | { type: 'childMessaged'; sessionId: string; status: 'woken' | 'queued' }

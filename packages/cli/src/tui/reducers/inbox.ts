@@ -1,4 +1,5 @@
 import type { Escalation, EscalationOption } from '@ordewell/core';
+import { waitWords } from '@ordewell/core';
 import { sanitize, truncate } from '../ansi';
 import type { PickerExplain, PickerItem, PickerState, PromptAction, TuiState } from '../state';
 import { say } from '../transcript';
@@ -42,9 +43,14 @@ export const waitsOnPerson = (root: TuiState): boolean => listOf(root).length > 
 /** A guide's words are the daemon's and a task's title is a model's: sanitized, and one paragraph, where they are drawn. */
 const clean = (text: string): string => sanitize(text).replace(/\s+/g, ' ').trim();
 
-/** What a row says of an escalation: its reason, and the guide's why line when the daemon sent one (#505). */
-const detailOf = (state: TuiState, e: Escalation): string =>
-  e.guide ? truncate(clean(`${whereOf(e)}${e.reason} ${e.guide.why}`), Math.max(1, 3 * state.cols)) : oneLine(state, `${whereOf(e, 24)}${e.reason}`);
+/** Said after the line of a failure the planner is on: its answers are there for whoever opens it, and none is asked for. */
+const withPlanner = (e: Escalation): string => (e.withPlanner ? ' The planner is on it.' : '');
+
+/** What a row says of an escalation: its one line. What `?` holds is not repeated here. */
+const detailOf = (state: TuiState, e: Escalation): string => {
+  const text = `${whereOf(e, e.guide ? 40 : 24)}${waitWords(e).line}${withPlanner(e)}`;
+  return e.guide ? truncate(clean(text), Math.max(1, 3 * state.cols)) : oneLine(state, text);
+};
 
 export function inboxItems(state: TuiState): PickerItem[] {
   return listOf(state).map((e) => ({ id: e.id, label: labelOf(state, e), detail: detailOf(state, e) }));
@@ -57,25 +63,16 @@ function optionDetail(option: EscalationOption): string | undefined {
   return undefined;
 }
 
-/**
- * The recommended option's row says so, with the guide's reason for it. A
- * terminal too short for every option keeps only the word: `?` reads the reason.
- */
+/** The advised option's row says so in a word, where a screen fills its button: `?` reads the reason. */
 function optionRow(e: Escalation, o: EscalationOption): PickerItem {
-  const join = (parts: (string | undefined)[]): string => parts.filter((d): d is string => d !== undefined).join(' · ');
-  const recommended = e.guide?.recommended.option === o.id;
-  const detail = join([recommended ? `recommended: ${clean(e.guide!.recommended.reason)}` : undefined, optionDetail(o)]);
-  return {
-    id: o.id, label: o.label,
-    ...(detail ? { detail } : {}),
-    ...(recommended ? { shortDetail: join(['recommended', optionDetail(o)]) } : {}),
-  };
+  const detail = [e.guide?.recommended.option === o.id ? 'advised' : undefined, optionDetail(o)].filter((d) => d !== undefined).join(' · ');
+  return { id: o.id, label: o.label, ...(detail ? { detail } : {}) };
 }
 
 function answerItems(state: TuiState, e: Escalation): PickerItem[] {
   const options = e.options.map((o) => optionRow(e, o));
   if (e.plan) return [...options, { id: OPEN_TASK, label: 'Open in its plan', detail: oneLine(state, `plan ${[e.plan.node, ...e.plan.titles].join(' › ')}`) }];
-  return e.task ? [...options, { id: OPEN_TASK, label: 'Open the task', detail: oneLine(state, `${e.task.ref} ${e.task.title}`) }] : options;
+  return e.task ? [...options, { id: OPEN_TASK, label: 'Open the task' }] : options;
 }
 
 function inboxPicker(state: TuiState, index = 0): PickerState {
@@ -84,28 +81,25 @@ function inboxPicker(state: TuiState, index = 0): PickerState {
   };
 }
 
-/** Under the title: the reason, then the guide's why, and when no option is safe to recommend, that and why. */
+/** Under the title: the same one line, and a question or a request whole. The picker cuts it short only where the terminal has no room. */
 function hintOf(state: TuiState, e: Escalation): string {
-  if (!e.guide) return e.plan ? clean(`${whereOf(e)}${e.reason}`) : oneLine(state, e.reason);
-  const { why, recommended } = e.guide;
-  // Whole, not cut to a line before the why: the picker cuts the hint short where the terminal has no room.
-  return [clean(`${whereOf(e)}${e.reason}`), clean(why), ...(recommended.option === null ? [`No option is recommended: ${clean(recommended.reason)}`] : [])].join(' ');
+  if (!e.guide && !e.plan) return oneLine(state, e.reason);
+  return clean(`${whereOf(e)}${waitWords(e).line}${withPlanner(e)}`);
 }
 
-/** What `?` reads: why it stopped, what is recommended, what each offered option does, and what happens after. */
+/** What `?` reads, the Details of a card: the reason whole, since this takes the place of the line above it, what each offered option does, and what happens after. */
 function explanationOf(e: Escalation, open: boolean, scroll?: number): PickerExplain | undefined {
   const guide = e.guide;
   if (!guide) return undefined;
-  const label = (id: string | null): string => e.options.find((o) => o.id === id)?.label ?? String(id);
-  const effects = e.options.flatMap((o) => (guide.effects[o.id] ? [{ lead: `${sanitize(o.label)}:`, text: clean(guide.effects[o.id] ?? '') }] : []));
+  const { line, more } = waitWords(e);
+  const advised = (id: string): string => (guide.recommended.option === id ? ` Advised: ${clean(guide.recommended.reason)}` : '');
+  const effects = e.options.flatMap((o) => (guide.effects[o.id] ? [{ lead: `${sanitize(o.label)}:`, text: `${clean(guide.effects[o.id] ?? '')}${advised(o.id)}` }] : []));
   return {
     open,
     ...(scroll ? { scroll } : {}),
     lines: [
-      { text: clean(guide.why) },
-      { text: guide.recommended.option === null
-        ? `No option is recommended: ${clean(guide.recommended.reason)}`
-        : `Recommended: ${sanitize(label(guide.recommended.option))}. ${clean(guide.recommended.reason)}` },
+      // A question's whole text opens with, or holds, the line that stands for it.
+      ...(e.question && more ? more : `${line}\n${more ?? ''}`).split(/\n+/).map(clean).filter(Boolean).map((text) => ({ text })),
       ...(effects.length > 0 ? [{ text: 'What each choice does:' }, ...effects] : []),
       { text: clean(guide.afterwards.text) },
     ],
@@ -150,7 +144,7 @@ export function chooseAnswer(state: TuiState, escalationId: string, itemId: stri
       ...state,
       overlay: {
         kind: 'prompt',
-        title: `${option.label}: ${oneLine(state, e.reason)}`,
+        title: `${option.label}: ${oneLine(state, e.question ? waitWords(e).line : e.reason)}`,
         hint: option.note === 'required' ? 'A note is required. Enter sends it, esc cancels.' : 'A note is optional: enter alone sends none, esc cancels.',
         value: '',
         action: { kind: 'escalation-note', escalationId, option: option.id, required: option.note === 'required', ...(option.confirm ? { confirm: option.confirm } : {}) },

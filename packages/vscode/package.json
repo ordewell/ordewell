@@ -2,7 +2,7 @@
   "name": "ordewell",
   "displayName": "Ordewell",
   "description": "Open source agent orchestrator: turn one goal into an editable plan that runs on Claude Code, Codex, OpenCode and more, each task on its own git branch.",
-  "version": "0.18.9",
+  "version": "0.18.10",
   "private": true,
   "publisher": "ordewell",
   "license": "Apache-2.0",
@@ -322,7 +322,7 @@
           "type": "integer",
           "default": 5,
           "minimum": 1,
-          "description": "How many tasks run at once in a run (1 or more). The tasks of its subplanners and their planning turns count too. Scripts that only wait outside the checkout don't count. Each open run has its own limit. A change applies to a run already going."
+          "description": "How many tasks run at once in a run (1 or more). Its subplanners' tasks count too; their planning and scripts that only wait outside the checkout don't. Each open run has its own limit. A change applies to a run already going."
         },
         "ordewell.plannerApprovals": {
           "scope": "application",
@@ -342,7 +342,7 @@
           "type": "array",
           "items": { "type": "string" },
           "default": [],
-          "description": "Extra planner allowlist entries. A command rule such as \"gh issue list\" or \"gcloud * * list\" covers commands whose leading words match it; \"mcp:find-*\" covers MCP tools by name; \"https://docs.example.com/*\" or \"/opt/data/*\" covers fetches and outside reads; \"web_search:<provider>\" covers searches sent to one provider: anthropic (Claude Code), openai (Codex), opencode (OpenCode) or duckduckgo (Ordewell's own search). A leading \"!\" excludes, and an exclusion wins in every mode: \"!web_search:*\" turns every search off. To turn all web reads off, add \"!web_search:*\", \"!https://*\" and \"!http://*\", or set the web-read budget to 0. \"mcp-server:<name>@<hash>\" starts one exact MCP server a repository declares for the planner (the approval shows the entry); \"!mcp-server:*\" starts none."
+          "description": "Extra planner allowlist entries. A command rule such as \"gh issue list\" or \"gcloud * * list\" covers commands whose leading words match it; \"mcp:find-*\" covers MCP tools by name; \"https://docs.example.com/*\" or \"/opt/data/*\" covers fetches and outside reads; \"web_search:<provider>\" covers searches sent to one provider: anthropic (Claude Code), openai (Codex), opencode (OpenCode) or duckduckgo (Ordewell's own search). A leading \"!\" excludes, and an exclusion wins in every mode: \"!web_search:*\" turns every search off. A script of the planner's that an exclusion names, or cannot be checked against, asks you before it runs. To turn all web reads off, add \"!web_search:*\", \"!https://*\" and \"!http://*\", or set the web-read budget to 0. \"mcp-server:<name>@<hash>\" starts one exact MCP server a repository declares for the planner (the approval shows the entry); \"!mcp-server:*\" starts none."
         },
         "ordewell.effectAllowlist": {
           "scope": "application",
@@ -411,8 +411,8 @@
     }
   },
   "dependencies": {
-    "@ordewell/core": "0.18.9",
-    "@ordewell/ui": "0.18.9"
+    "@ordewell/core": "0.18.10",
+    "@ordewell/ui": "0.18.10"
   },
   "devDependencies": {
     "@testing-library/dom": "^10.4.1",

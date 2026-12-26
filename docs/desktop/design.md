@@ -391,7 +391,7 @@ wireframes are drawn at about a 1512 px window. The sizes are the ones in
 │   └────────────────────────────┘  └────────────────────────────┘                           │
 │   ▸ More agents (9)                                                                        │
 │                                                                                            │
-│              ⌘O Open folder     ⌘K Command palette     ⌘, Settings     ⌘Q Quit             │
+│                      ⌘K Command palette     ⌘, Settings     ⌘Q Quit                        │
 ├────────────────────────────────────────────────────────────────────────────────────────────┤
 │ Ordewell 0.13.0                                          ● daemon :3742 · owned · 0.13.0   │
 └────────────────────────────────────────────────────────────────────────────────────────────┘
@@ -441,7 +441,7 @@ wireframes are drawn at about a 1512 px window. The sizes are the ones in
     on a neutral badge, reading *Key set* and "The built-in runner, on your
     OpenRouter key." It has no Log in and nothing to do. A provider with no
     key has no card (ADR-0070), so under the cards one line, "An API key adds
-    the built-in runner on that provider.", carries *Set API key…*, which
+    a built-in runner on most providers.", carries *Set API key…*, which
     opens the key entry with every provider to choose from.
 
     A runner that is off in Settings says "Off in Settings", with a link to
@@ -492,9 +492,9 @@ wireframes are drawn at about a 1512 px window. The sizes are the ones in
   - *Footer* reads "daemon: starting …" or "daemon: connecting …".
 - **Empty.**
   - *Recent projects:* no workspaces opened yet. In place of the grid is one
-    wide card with a dashed `--ow-border-control` border, reading "Open a
-    folder to start. A workspace is a folder, usually a git repository or a
-    folder of them." It is itself a drop target.
+    wide card with a dashed `--ow-border-control` border, reading "Open any
+    folder, usually a git repository or a folder of them." It is itself a drop
+    target.
   - *Runners:* none enabled. "No runners are on. Turn one on in Settings."
 - **Error.**
   - *A recent folder that is missing:* its card is drawn at `--ow-fg-muted`
@@ -655,25 +655,29 @@ wireframes are drawn at about a 1512 px window. The sizes are the ones in
 ```
 
 - **Shows.**
-  - *The plan panel:* one [`TaskSummary` row](#task-row-card-and-header-contents)
-    per task. The header gives a run summary ("2 running · 1 passed"), and the
-    selected row has a `--ow-accent` bar on its left edge.
-  - *A row with a waiting approval or checkpoint* grows a third line with its
-    options, so the commonest answer is one click from the plan.
+  - *The plan panel:* the tasks in four groups, in this order on every surface:
+    **Needs you**, **Running**, **Next**, and **Done**, which is folded to its
+    count until opened. Core's `planList` decides the group, the order and the
+    numbers. *Running* counts every task and subtask that runs, also one whose
+    family needs you: it is drawn under that row, and the heading says so. A
+    plan that has not started keeps its stages.
+  - *The filter* in the header narrows the list to one group or to
+    **Subplanners**, and hides *Add task*. The iPhone has it as one menu beside the plan's bar. VS
+    Code's dock is short and has none.
+  - *A row that asks* has **Answer**, which opens approve, reject and a note
+    under it; one that failed has **Retry**.
   - *Needs you* heads the Sessions sidebar, and the Sessions activity shows its
     count. A wait below the root says its plan, `In plan 1/2: Reports › CSV
     writer`, and opens that plan at its task.
-  - *Subplanners*, over the rows and only where the run has any, is folded to a
-    count. Open, it is one line per plan of the tree, thirty at a time.
+  - *A subplanner* is a row in its group with "n of m", and unfolds to the ones
+    inside it. One that has a question for the person is always drawn.
 - **Actions.**
   - *Open subplanner* on a delegated task's row opens its child plan in the
     planner tab, brought to the front, beside the plan it belongs to. It reads
     as the main plan does: the plans above it by name, its title, progress and
     count, what it spent and has left and what it waits for, its tasks as the
-    same rows by stage, then its conversation and a message box. Past eight
-    tasks the rows are those that wait, failed or run first, eight at the most, then
-    the next to start up to four, and *Show all N tasks* draws the whole by stage, so the conversation
-    stays in reach. *Stop* is on each task that runs or waits, and *Stop this
+    same groups, then its conversation and a message box.
+    *Stop* is on each task that runs or waits, and *Stop this
     plan* in the header; a stop that ends a plan asks first, naming it and how
     many plans go with it. A task that resumes by itself has no
     stop there and says so. *Open chat* opens the task's log in a tab of its
@@ -901,7 +905,10 @@ wireframes are drawn at about a 1512 px window. The sizes are the ones in
     daemon the app can reach: its own, or a joined one. The list comes from one
     `GET escalations` per live session. There is one card per escalation, with
     its reason, its task and the options it offers (ADR-0053), grouped under
-    the session's goal when more than one session has items.
+    the session's goal when more than one session has items. A task that waits
+    for a reply shows its question in place of the reason, and a task that is
+    the person's own its first step, each in at most four lines, as plain text,
+    with the rest under Details.
   - *The title bar button* counts the cards and turns `--ow-status-attention`
     when any wait.
   - *The Sessions sidebar* shows the same list at its head, as a collapsible
@@ -1508,8 +1515,8 @@ The holder has gone
 A VS Code holder
 │ ┌───────────────────────────────────────────────────────────────────────┐ │
 │ │ ⊡ This session is open in a VS Code window                             │ │
-│ │   (extension host pid 51234, since 10:02).                            │ │
-│ │   VS Code runs it inside its own window, so the app can't join it.    │ │
+│ │   Since 10:02 (extension host pid 51234).                             │ │
+│ │   The app can't join it there.                                        │ │
 │ │                                                                       │ │
 │ │          [Start a new session here]    [Watch read-only]              │ │
 │ └───────────────────────────────────────────────────────────────────────┘ │
@@ -1662,8 +1669,7 @@ A VS Code holder
     goal.
   - Cmd/Ctrl+K finds a session by its goal.
 - **Loading.** Rows as skeletons, at their final height.
-- **Empty.** "No sessions yet. Describe a goal to the planner." The planner
-  tab is already a new session.
+- **Empty.** "No sessions yet." The planner tab is already a new session.
 - **Error.** The shared banner, over the list.
 
 ## Task row, card and header contents
@@ -1684,8 +1690,8 @@ The layout of each variant:
     Script, Manual, Delegated), and the title with an ellipsis.
   - *Line 2:* the runner badge, model and effort, or for a script its command
     in `type.code-small`.
-  - *Line 3, when it applies:* the status word with its reason, and the
-    elapsed time; or a waiting approval's options.
+  - *Line 3, when it applies:* what the group's heading and the mark have not
+    said: what it waits for, how long it has been quiet, or its question.
   - A row is 44 px with two lines and 64 px with three. A subtask row is
     indented 16 px under its parent, which folds.
 - **Card,** in the graph. Every card of a density has the same height
@@ -1750,7 +1756,7 @@ Compact card) carries the word in its accessible name and its tooltip.
 |---|---|---|---|
 | Not started | ○ hollow circle | `--ow-status-idle` | `todo` |
 | Planning | ○ hollow circle, pulsing, never turning | `--ow-status-running` | not a task status: a row in the Sessions sidebar while the planner works on it, read from the open session's own socket or from the list's `planner` entry |
-| Running | ◐ half-filled circle, turning | `--ow-status-running` | `running`; `quiet` adds "quiet for 4m" (core's *Stalled*) |
+| Running | ◐ half-filled circle, turning | `--ow-status-running` | `running`; `quiet` stays in Running and adds "quiet for 4 min" |
 | Needs you | ◆ the *Needs you* glyph | `--ow-status-attention` | `awaiting`, or any task with an escalation |
 | Passed | ✓ filled circle with check | `--ow-status-passed` | `done` with its verdict |
 | Failed | ✕ filled circle with cross | `--ow-status-failed` | `failed` |
@@ -2311,12 +2317,11 @@ This app, then Advanced. Every field in a card takes the `inset` surface.
   0; under the field, a budget below 30 million is warned of, with a button that
   fills in the suggestion, there for a low kept budget too. Cancel saves
   nothing. Turning off writes only the budget's 0, so the daemon
-  keeps the budget and the shape for next time. While it is on, four fields
+  keeps the budget and the depth for next time. While it is on, two fields
   sit indented under it, each with a hint that names its value: Tree budget
   (millions of tokens, decimals taken, a full count read as tokens, text that is
-  none put back to the saved budget, with the same warning and button), Maximum depth
-  (1 to 4), Delegated tasks per plan (1 to 30) and Tasks per child plan (1 to 100); the ceilings are core's
-  `SHAPE_LIMITS`.
+  none put back to the saved budget, with the same warning and button) and Maximum depth
+  (1 to 4, core's `DEPTH_LIMIT`).
   The whole group shows only where the daemon says it offers delegation
   (`delegationOffered`, every daemon but one under `ORDEWELL_DELEGATION=0`). Under
   the hint, a second line says a change applies to this session with the
@@ -2500,7 +2505,7 @@ strokes converging on a teal dot. They are drawn on a 24 px grid, with a
 | ⌘⇧⏎ / Ctrl+Shift+Enter | The primary action, always through its confirm |
 | ⌘O / Ctrl+O | Open folder (Welcome, and the File menu) |
 | G (plan panel focused) | Open the plan graph tab |
-| ↑ ↓ (plan panel) | Previous, next task; → and ← expand and fold subtasks |
+| ↑ ↓ (plan panel) | Previous, next task, across the groups; → and ← unfold and fold what is inside one |
 | ← → (graph) | To a dependency, to a dependent (a menu when there are several) |
 | ↑ ↓ (graph) | Previous, next task in the stage |
 | Home / End (graph) | First, last stage |

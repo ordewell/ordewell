@@ -5,9 +5,12 @@ import type { ModelClient, ModelMessage, ModelRequest, ModelUsage, SystemPart, T
 import { statedLimits } from '../../modelPlannerChat';
 import type { ModelInfo } from './models';
 import type { CompactionEntry, LoadedTranscript, TranscriptStore } from './transcript';
+import { CUT_MIN_TOKENS, PromptCutDetector } from '../../promptCut';
 import { clampTaskCompactAt, type TaskCompactAt } from '../../taskCompactWindow';
 import { textHead, textTail } from '../../../utils/textCut';
-import { CHARS_PER_TOKEN, estimateTokens } from '../../../utils/tokenEstimate';
+import { CHARS_PER_TOKEN, estimateTokens, formatTokens } from '../../../utils/tokenEstimate';
+
+export { formatTokens };
 
 /**
  * Context compaction for the built-in runner (ADR-0070): spend fewer tokens
@@ -57,12 +60,6 @@ const SUMMARY_TRIES = 2;
 /** Under this many replaced tokens a compaction before a request frees less than its summary costs. */
 const WORTH_REPLACING_TOKENS = 2_000;
 
-/** Below this a provider's low count of a prompt says nothing: a short prompt's estimate is mostly error. */
-const CUT_MIN_TOKENS = 4_000;
-
-/** A count this much above the highest is a prompt read further, not the noise of a server that cuts by whole messages. */
-const PEAK_MARGIN = 1.05;
-
 /** The changed files a summary names, the latest: a task that changed more has them in its working tree. */
 const FILES_NAMED = 100;
 
@@ -107,14 +104,6 @@ export function compactionStart(window: number, at: TaskCompactAt, runner: strin
   }
   if (typeof at !== 'number') return guard;
   return clampTaskCompactAt(at, { min: Math.min(COMPACT_AT_MIN_TOKENS, guard), max: guard }, runner, log);
-}
-
-/** `376k`, `1.05M`: a size as the model reads it, rounded, since the figures behind it are estimates past the last count. */
-export function formatTokens(tokens: number): string {
-  // From 999,500 the thousands round to 1000k, which is 1M.
-  if (tokens >= 999_500) return `${Number((tokens / 1_000_000).toFixed(2))}M`;
-  if (tokens >= 1_000) return `${Math.round(tokens / 1_000)}k`;
-  return String(tokens);
 }
 
 /**
@@ -594,16 +583,16 @@ export class Compactor {
   private effectiveWindow: number;
   /** What the shrinks of a refused step are shares of: the window in force, or the prompt refused where that was smaller. */
   private refusedSize: number;
-  /** The most prompt tokens the provider has counted since the prompt last shrank, and the estimate of the request it did so on. */
-  private peak = { read: 0, sent: 0 };
-  private lastSent = 0;
-  /** The length the provider was seen to cut prompts at, and the window it took the place of. */
-  private cut: { at: number; before: number } | undefined;
+  /** Whether the provider cuts prompts without a word, from its counts. */
+  private readonly cuts = new PromptCutDetector();
+  /** The window the length it cuts at took the place of. */
+  private beforeCut: number;
   /** A count left out much of its request, so the prompt is estimated whole from then on. */
   private countsShort = false;
 
   constructor(private readonly options: CompactorOptions) {
     this.effectiveWindow = options.model.contextWindow;
+    this.beforeCut = options.model.contextWindow;
     this.refusedSize = options.model.contextWindow;
   }
 
@@ -695,36 +684,26 @@ export class Compactor {
   }
 
   /**
-   * Reads the provider's count of a request it answered. Some servers cut a
-   * prompt past their context length without a word (Ollama's `num_ctx`), and
-   * what goes first is the brief. Between two compactions the prompt only grows,
-   * so a count that stands still while the estimate grows by half of it is that
-   * length, and becomes the window. A count no larger than what was just added
-   * leaves out what a cache served: it says nothing of a window, only that the
-   * counts are no measure. A later count above the length taken undoes it.
+   * Reads the provider's count of a request it answered. A length it is seen
+   * to cut prompts at ({@link PromptCutDetector}) becomes the window, until a
+   * later count above that length undoes it. A count that leaves out much of
+   * the request, as one of what a cache did not serve does, says nothing of a
+   * window, only that the counts are no measure.
    */
   counted(request: ModelRequest, inputTokens: number | undefined): void {
     if (inputTokens === undefined) return;
     const sent = estimateFixedTokens(request.system, request.tools) + sumTokens(request.messages.map(shownPart));
-    const added = sent - this.lastSent;
-    this.lastSent = sent;
-    if (this.cut && inputTokens > this.cut.at * PEAK_MARGIN) {
-      if (this.effectiveWindow === this.cut.at) this.effectiveWindow = this.cut.before;
-      this.cut = undefined;
-    }
+    const undone = this.cuts.undone(inputTokens);
+    if (undone && this.effectiveWindow === undone.at) this.effectiveWindow = this.beforeCut;
     if (sent >= CUT_MIN_TOKENS && inputTokens * 2 < sent) this.countsShort = true;
-    if (added < 0 || inputTokens > this.peak.read * PEAK_MARGIN) {
-      this.peak = { read: inputTokens, sent };
-      return;
-    }
-    const standsStill = sent - this.peak.sent >= Math.max(CUT_MIN_TOKENS / 2, this.peak.read / 2) && inputTokens >= this.peak.read * 0.75;
-    if (!standsStill || inputTokens < CUT_MIN_TOKENS / 4 || inputTokens <= added * 1.5 || this.peak.read >= this.effectiveWindow) return;
-    this.cut = { at: this.peak.read, before: this.effectiveWindow };
-    this.effectiveWindow = this.peak.read;
+    const cut = this.cuts.counted(sent, inputTokens, this.effectiveWindow);
+    if (!cut) return;
+    this.beforeCut = this.effectiveWindow;
+    this.effectiveWindow = cut.at;
     this.countsShort = true;
     this.options.emit({
       type: 'command_output',
-      text: `[Ordewell] The provider reads only about ${formatTokens(this.peak.read)} tokens of a prompt estimated at ${formatTokens(sent)}, so it cuts the rest without an error. The task's context is now kept under that. A longer context length on the server (Ollama's num_ctx) gives the task more room.`,
+      text: `[Ordewell] The provider reads only about ${formatTokens(cut.at)} tokens of a prompt estimated at ${formatTokens(cut.sent)}, so it cuts the rest without an error. The task's context is now kept under that. A longer context length on the server (Ollama's num_ctx) gives the task more room.`,
     });
   }
 

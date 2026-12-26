@@ -26,8 +26,10 @@ import {
   CLOSE, LIMITS, decodeFrame, encodeFrame, type ControlMessage, type RelayFrame, type Role,
 } from './codec';
 import { REFUSAL_HEADER, count, type Cut, type Refusal } from './counts';
+import { budgets, everyoneOf, lotsFor, usedToday, type Used } from './day';
 import {
-  COMPUTER_FLOW, CONNECTS, FRAMES_PER_LOT, LOOK_EVERY_MS, MAX_FRAMES_AFTER_CLOSE, MAX_SOCKETS, NEW_PHONES, PHONE_FLOW, ROOM_FLOW,
+  COMPUTER_FLOW, CONNECTS, CONNECT_FRAMES, FIRST_FRAMES, FRAMES_PER_LOT, LOOK_EVERY_MS, MAX_FRAMES_AFTER_CLOSE, MAX_SOCKETS, MAX_UNPAID_FRAMES,
+  NEW_PHONES, PHONE_FLOW, ROOM_FLOW,
 } from './limits';
 import { stopped } from './stop';
 
@@ -66,9 +68,13 @@ interface Attachment {
   /** What this socket may still send, and what the room could when this socket last sent. */
   own: FlowBuckets;
   all: FlowBuckets;
-  /** What its address is counted under, and the frames read since that count was last asked. */
+  /** What the room had used of its day when this socket last sent. Not of a socket from before 2026-12-25. */
+  today?: Used;
+  /** What its address is counted under, and the frames read of the lot its address has paid for. */
   from: string;
   uncounted: number;
+  /** It is still in the lot its connect paid for, of which everyone's day has not been told. */
+  first?: boolean;
   /** Frames read after the relay closed it. */
   late?: number;
   /** The pairing a phone was admitted under, until the computer allows it. */
@@ -88,6 +94,8 @@ interface RoomRecord {
   newPhones: Bucket;
   /** What is left of each key's connects. Not in a record of before 2026-12-24. */
   connects?: [key: string, left: Bucket][];
+  /** What the room had used of its day when this was written. */
+  today?: Used;
   /** The computer was away at the last look. */
   unused?: boolean;
 }
@@ -107,6 +115,7 @@ export class RelayRoom extends DurableObject<Env> {
   /** What is left of each key's connects. A room without a record forgets it as it sleeps, where a connect costs nothing but its request. */
   private readonly connects: Map<string, Bucket>;
   private all: FlowBuckets;
+  private today: Used;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -114,11 +123,13 @@ export class RelayRoom extends DurableObject<Env> {
     this.nonces = new Map(this.record?.nonces);
     this.connects = new Map(this.record?.connects);
     this.all = flowBuckets(ROOM_FLOW, Date.now());
+    this.today = usedToday(this.record?.today, Date.now());
     let latest = 0;
     for (const ws of ctx.getWebSockets()) {
       const who = attachmentOf(ws);
       if (!who) continue;
       this.nonces.set(who.nonce, who.until);
+      if (who.today?.day === this.today.day && who.today.used > this.today.used) this.today = who.today;
       // Not of one still closing: what it had open may have been closed since.
       if (ws.readyState === OPEN) this.pairing ??= who.open;
       if (who.all.frames.at <= latest) continue;
@@ -146,6 +157,7 @@ export class RelayRoom extends DurableObject<Env> {
       pairing = this.admitUnderPairing(who, now);
       if (pairing === undefined) return this.mayRefuse(who) ? refused('not-allowed', 403) : refused('no-room', 404);
     }
+    if (this.dayOver()) return refused('day-limit', 429);
     // Before anything is written, and only of keys that would be let in, which are few.
     const wholeAt = Date.now() - (CONNECTS.burst / CONNECTS.perSecond) * 1000;
     for (const [key, { at }] of this.connects) if (at < wholeAt) this.connects.delete(key);
@@ -158,6 +170,7 @@ export class RelayRoom extends DurableObject<Env> {
     }
     const until = who.ts + LIMITS.authWindowSeconds + 1;
     this.nonces.set(who.nonce, until);
+    this.use(CONNECT_FRAMES);
     if (this.record) {
       if (who.role === 'computer') delete this.record.unused;
       this.save();
@@ -170,7 +183,8 @@ export class RelayRoom extends DurableObject<Env> {
     const computer = who.role === 'computer';
     server.serializeAttachment({
       role: who.role, key: who.key, room: who.room, nonce: who.nonce, until,
-      own: flowBuckets(computer ? COMPUTER_FLOW : PHONE_FLOW, Date.now()), all: this.all, from: who.from, uncounted: 0,
+      own: flowBuckets(computer ? COMPUTER_FLOW : PHONE_FLOW, Date.now()), all: this.all, today: this.today, from: who.from,
+      uncounted: FRAMES_PER_LOT - FIRST_FRAMES, first: true,
       ...(pairing === undefined ? {} : { pairing }),
       ...(computer && this.pairing ? { open: this.pairing } : {}),
     } satisfies Attachment);
@@ -222,26 +236,65 @@ export class RelayRoom extends DurableObject<Env> {
     if (typeof message === 'string') return this.cut(ws, 'bad-frame', CLOSE.badFrame, 'text frames are not part of the protocol');
     if (message.byteLength > LIMITS.maxFrameBytes) return this.cut(ws, 'too-big', CLOSE.tooBig, 'frame too big');
     const spent = this.spend(who, message.byteLength);
-    who.uncounted += 1;
-    const lot = who.uncounted >= FRAMES_PER_LOT;
-    if (lot) who.uncounted = 0;
+    const lot = this.countFrame(who);
     ws.serializeAttachment(who);
+    try {
+      await this.read(ws, who, new Uint8Array(message), spent);
+    } finally {
+      // Whatever came of the frame, or a bad one in this place would leave all that follow unpaid. Last, and
+      // after the frame went on: a wait before it would let the next one pass it.
+      if (lot) await this.payLot(ws, who.from);
+    }
+  }
+
+  /** Passes one frame on or acts on it, or closes a socket that may not send it. */
+  private async read(ws: WebSocket, who: Attachment, message: Uint8Array, spent: 'frames' | 'bytes' | undefined): Promise<void> {
+    if (this.dayOver()) return this.endDay();
     if (spent) return this.cut(ws, spent, CLOSE.rateLimited, `too many ${spent}`);
 
-    const frame = decodeFrame(new Uint8Array(message), who.role);
+    const frame = decodeFrame(message, who.role);
     if (!frame.ok) return this.cut(ws, 'bad-frame', CLOSE.badFrame, frame.error);
 
     if (frame.value.kind === 'control') await this.control(ws, frame.value.message);
     else if (who.role === 'phone') this.fromPhone(ws, who, frame.value);
     else this.fromComputer(ws, frame.value);
-    // Last, and after the frame went on: a wait before it would let the next one pass it.
-    if (lot) await this.countLot(ws, who.from);
   }
 
-  /** Counts a lot of frames against the address, over all its rooms, and closes the socket that took it past its limit. */
-  private async countLot(ws: WebSocket, from: string): Promise<void> {
-    if (await this.addressMay(from, (meter) => meter.takeFrames(FRAMES_PER_LOT))) return;
+  /** Counts a frame, in the room's day and in the lot its address has paid for. True when that was the lot's last. */
+  private countFrame(who: Attachment): boolean {
+    this.use(1);
+    who.today = this.today;
+    who.uncounted += 1;
+    if (who.uncounted < FRAMES_PER_LOT) return false;
+    who.uncounted = 0;
+    return true;
+  }
+
+  /** Has the address pay for the socket's next lot, and closes the socket when it has nothing left. */
+  private async payLot(ws: WebSocket, from: string): Promise<void> {
+    const told = FRAMES_PER_LOT + (attachmentOf(ws)?.first ? FIRST_FRAMES : 0);
+    amend(ws, { first: undefined });
+    // The room reads nothing meanwhile, or a flood would send another lot unpaid while this is asked.
+    if (await this.ctx.blockConcurrencyWhile(() => this.addressMay(from, (meter) => meter.takeFrames(FRAMES_PER_LOT, told)))) return;
+    const who = attachmentOf(ws);
+    const unpaid = MAX_FRAMES_AFTER_CLOSE - MAX_UNPAID_FRAMES;
+    if (who && (who.late ?? 0) < unpaid) ws.serializeAttachment({ ...who, late: unpaid } satisfies Attachment);
     if (ws.readyState === OPEN) this.cut(ws, 'address-frames', CLOSE.rateLimited, 'too many frames from this address');
+  }
+
+  private use(frames: number): void {
+    const { day, used } = usedToday(this.today, Date.now());
+    this.today = { day, used: used + frames };
+  }
+
+  private dayOver(): boolean {
+    return usedToday(this.today, Date.now()).used >= budgets(this.env).room;
+  }
+
+  /** Closes everyone, and writes down why, so that none of them is let in again today. */
+  private endDay(): void {
+    this.save();
+    for (const ws of this.ctx.getWebSockets()) if (ws.readyState === OPEN) this.cut(ws, 'day', CLOSE.rateLimited, 'this computer has used up its day');
   }
 
   /** Asks the address's meter. One that cannot answer says no, or flooding it would be the way around it. */
@@ -267,13 +320,18 @@ export class RelayRoom extends DurableObject<Env> {
     ws.close(code, reason);
   }
 
-  private afterClose(ws: WebSocket, who: Attachment | undefined): void {
+  private async afterClose(ws: WebSocket, who: Attachment | undefined): Promise<void> {
     const late = (who?.late ?? 0) + 1;
+    const lot = who !== undefined && this.countFrame(who);
     if (who) ws.serializeAttachment({ ...who, late } satisfies Attachment);
     // A frame before the reset, which loses what is counted as it happens.
     if (late === MAX_FRAMES_AFTER_CLOSE) count(this.env, 'cut', 'ignored-close');
-    if (late <= MAX_FRAMES_AFTER_CLOSE) return;
+    if (late <= MAX_FRAMES_AFTER_CLOSE) return lot ? this.payLot(ws, who.from) : undefined;
     // There is no way to drop one socket. Those the room still serves dial again.
+    // The reset takes the sockets, and with them what the room has used of its day.
+    for (const socket of this.ctx.getWebSockets()) this.tellFirst(socket);
+    this.save();
+    await this.ctx.storage.sync();
     this.ctx.abort('a closed socket went on sending');
   }
 
@@ -388,6 +446,7 @@ export class RelayRoom extends DurableObject<Env> {
     if (!this.record) return;
     this.record.nonces = [...this.nonces];
     this.record.connects = [...this.connects];
+    this.record.today = this.today;
     this.ctx.storage.kv.put(RECORD, this.record);
   }
 
@@ -442,6 +501,8 @@ export class RelayRoom extends DurableObject<Env> {
   private left(ws: WebSocket): void {
     const who = attachmentOf(ws);
     if (!who) return;
+    this.keepToday();
+    this.tellFirst(ws);
     if (who.role === 'computer') {
       if (this.live(DAEMON).length > 0) return;
       for (const phone of this.phones()) send(phone, presence(who.room, false));
@@ -449,6 +510,25 @@ export class RelayRoom extends DurableObject<Env> {
       if (this.live(phoneTag(who.key)).length > 0) return;
       for (const computer of this.live(DAEMON)) send(computer, presence(who.key, false));
     }
+  }
+
+  /** Tells everyone's day of the frames that came of those a connect paid for: by chance, so that few of them ask. */
+  private tellFirst(ws: WebSocket): void {
+    const who = attachmentOf(ws);
+    if (!who?.first) return;
+    amend(ws, { first: undefined });
+    const { lot } = budgets(this.env);
+    const lots = lotsFor(who.uncounted - (FRAMES_PER_LOT - FIRST_FRAMES), lot);
+    if (lots > 0) this.ctx.waitUntil(everyoneOf(this.env).spent('frames', lots * lot).then(() => undefined, () => undefined));
+  }
+
+  /** What the room used of its day was with the socket that left: another takes it, or it is written if that is worth a row. */
+  private keepToday(): void {
+    const other = this.ctx.getWebSockets().find((ws) => ws.readyState === OPEN);
+    if (other) return amend(other, { today: this.today });
+    if (!this.record) return;
+    const written = usedToday(this.record.today, Date.now()).used;
+    if (usedToday(this.today, Date.now()).used - written >= budgets(this.env).lot) this.save();
   }
 
   // ---- what the room knows --------------------------------------------------

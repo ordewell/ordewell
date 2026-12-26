@@ -512,7 +512,7 @@ describe('VerdictEngine', () => {
     });
   });
 
-  describe('a script that waits by design (ADR-0057 R4)', () => {
+  describe('a script that may be silent for long (ADR-0057 R4)', () => {
     const HOUR = 60 * 60_000;
     const script = (extra: Partial<Task>): Task => buildTask({ type: 'script', commands: [['gh', 'pr', 'checks', '--watch']], ...extra });
     const quiet = (task: Task) => {
@@ -532,11 +532,20 @@ describe('VerdictEngine', () => {
     });
 
     it.each([
-      ['works outside the checkout', { outsideCheckout: true, timeoutMs: 6 * HOUR }],
-      ['works outside the checkout and names no limit', { outsideCheckout: true }],
-      ['may run longer than the ten-minute watch', { timeoutMs: 6 * HOUR }],
-    ])('that %s is flagged once it has printed nothing for two hours, once, saying how long', (_why, extra) => {
-      const { engine, flags } = quiet(script(extra));
+      ['a long limit', { outsideCheckout: true, timeoutMs: 6 * HOUR }],
+      ['no limit named', { outsideCheckout: true }],
+    ])('that works outside the checkout is never flagged, with %s: its own time limit ends it', (_why, extra) => {
+      const { engine, session, flags } = quiet(script(extra));
+
+      vi.advanceTimersByTime(20 * HOUR);
+      session.emitOutput('still pending\n');
+      vi.advanceTimersByTime(20 * HOUR);
+      expect(flags).toEqual([]);
+      expect(engine.getIdleSince('t1')).toBeFalsy();
+    });
+
+    it('is flagged once it has printed nothing for two hours, once, saying how long', () => {
+      const { engine, flags } = quiet(script({ timeoutMs: 6 * HOUR }));
 
       vi.advanceTimersByTime(2 * HOUR - 1);
       expect(flags).toEqual([]);
@@ -549,7 +558,7 @@ describe('VerdictEngine', () => {
     });
 
     it('counts its silence from the last line it printed, and is watched again after a flag, for twice as long', () => {
-      const { session, flags } = quiet(script({ outsideCheckout: true }));
+      const { session, flags } = quiet(script({ timeoutMs: 24 * HOUR }));
 
       vi.advanceTimersByTime(HOUR);
       session.emitOutput('still pending\n');

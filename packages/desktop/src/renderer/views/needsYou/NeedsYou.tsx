@@ -1,6 +1,7 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Escalation, EscalationOption, IsolationMergeBlock } from '@ordewell/core';
-import { escalationOrigin } from '@ordewell/ui';
+import { onPerson, waitWords } from '@ordewell/core/plan-utils';
+import { Advice, escalationOrigin, GuideDetails, isRecommended, taskLabel, WITH_PLANNER } from '@ordewell/ui';
 import type { HostToWebview } from '@ordewell/ui/protocol';
 import type { FrameApi, Unregister } from '../../frame/api';
 import { PLANNER_TAB } from '../../frame/layout';
@@ -12,15 +13,7 @@ import { useStashMerging } from '../changes/mergeAll';
 import { all } from '../Stub';
 import { startAttention } from './attention';
 import { showEscalation } from './escalationView';
-import { GuideAfterwards, GuideEffects, GuideRecommended, GuideWhy, RecommendedTag, isRecommended } from './EscalationGuide';
 import './needsYou.css';
-
-/** The words a run-level item is listed under; a task names itself. */
-const RUN_TITLES: Readonly<Record<string, string>> = {
-  'merge-all': 'The run is waiting to be merged',
-  'blocked-run': 'The run could not start',
-  planner: 'The planner is waiting on you',
-};
 
 const KIND_WORDS: Readonly<Record<Escalation['kind'], string>> = {
   approval: 'approval',
@@ -66,11 +59,6 @@ export function kindTone(kind: Escalation['kind']): KindTone {
   }
 }
 
-function itemTitle(escalation: Escalation): string {
-  if (escalation.task) return `${escalation.task.ref} ${escalation.task.title}`;
-  return RUN_TITLES[escalation.kind] ?? 'This run';
-}
-
 interface Draft {
   escalationId: string;
   option: EscalationOption;
@@ -78,10 +66,34 @@ interface Draft {
 
 interface Refusal {
   key: number;
+  escalationId: string;
+  /** The answer that was refused, as its button names it. */
+  option: string;
   title: string;
   message: string;
   /** A Merge all it stopped was held by the user's checkout. */
   heldBy?: IsolationMergeBlock[];
+}
+
+/** Where a refusal is drawn: on the card it is about, or above the list once that has gone. */
+type Place = 'card' | 'list';
+
+/** Said and brought into sight where it is first drawn, as the planner's inbox does; one whose card goes later moves without a word. */
+function Refused({ refusal, place, told, onDismiss, children }: { refusal: Refusal; place: Place; told: Map<number, Place>; onDismiss: () => void; children?: ReactNode }): JSX.Element {
+  const ref = useRef<HTMLDivElement>(null);
+  const first = (told.get(refusal.key) ?? place) === place;
+  useEffect(() => {
+    if (told.has(refusal.key)) return;
+    told.set(refusal.key, place);
+    ref.current?.scrollIntoView({ block: 'nearest' });
+  }, [told, refusal.key, place]);
+  return (
+    <div ref={ref} className="needs-refusal" role={first ? 'alert' : undefined}>
+      <span><strong>Not done — {place === 'card' ? refusal.option : refusal.title}.</strong> {refusal.message}</span>
+      <button type="button" onClick={onDismiss}>Dismiss</button>
+      {children}
+    </div>
+  );
 }
 
 /**
@@ -107,6 +119,7 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
   const prefix = useRef(Math.random().toString(36).slice(2));
   const nextRequest = useRef(0);
   const nextRefusal = useRef(0);
+  const told = useRef(new Map<number, Place>()).current;
   const bridge = useMemo(() => host.port('needs-you'), [host]);
   const idBase = useId();
 
@@ -124,7 +137,9 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
       if (msg.ok) return;
       setRefusals((prev) => [...prev, {
         key: nextRefusal.current++,
-        title: `${request.option.label}: ${itemTitle(request.escalation)}`,
+        escalationId: request.escalation.id,
+        option: request.option.label,
+        title: `${request.option.label}: ${taskLabel(request.escalation)}`,
         message: msg.message,
         ...(msg.heldBy ? { heldBy: msg.heldBy } : {}),
       }]);
@@ -169,44 +184,72 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
     send(escalation, option, '');
   };
 
+  const drawRefusal = (refusal: Refusal, place: Place) => {
+    const dismiss = () => setRefusals((prev) => prev.filter((r) => r.key !== refusal.key));
+    return (
+      <Refused key={refusal.key} refusal={refusal} place={place} told={told} onDismiss={dismiss}>
+        {refusal.heldBy && <StashAndMerge api={api} host={host} heldBy={refusal.heldBy} listFiles onDone={dismiss} />}
+      </Refused>
+    );
+  };
+
   if (escalations.length === 0 && refusals.length === 0) {
     return <p className="frame-empty needs-empty">{heldElsewhere ? 'Another host holds this session, so its waits are not shown here.' : held ? 'Another host holds this session.' : 'Nothing needs you.'}</p>;
   }
 
+  const waiting = onPerson(escalations).length;
   return (
     <div className="needs-list" aria-label="Waiting on you">
-      <p className="needs-count" role="status">{escalations.length} {escalations.length === 1 ? 'item' : 'items'} waiting</p>
+      {waiting > 0 && <p className="needs-count" role="status">{waiting} {waiting === 1 ? 'item' : 'items'} waiting</p>}
       {heldElsewhere && <p className="needs-hint">This session is open in another host: answer it there, or take it over from the banner.</p>}
-      {refusals.map((refusal) => (
-        <div key={refusal.key} className="needs-refusal" role="alert">
-          <span><strong>Not done — {refusal.title}.</strong> {refusal.message}</span>
-          <button type="button" onClick={() => setRefusals((prev) => prev.filter((r) => r.key !== refusal.key))}>Dismiss</button>
-          {refusal.heldBy && (
-            <StashAndMerge api={api} host={host} heldBy={refusal.heldBy} listFiles
-              onDone={() => setRefusals((prev) => prev.filter((r) => r.key !== refusal.key))} />
-          )}
-        </div>
-      ))}
+      {refusals.filter((r) => !escalations.some((e) => e.id === r.escalationId)).map((refusal) => drawRefusal(refusal, 'list'))}
       <ul className="needs-items">
-        {escalations.map((escalation) => {
+        {escalations.map((wait) => {
+          const refused = refusals.filter((r) => r.escalationId === wait.id);
+          // A refusal held by the user's checkout brings the offer to clear it, so the card makes none of its own.
+          const escalation = refused.some((r) => r.heldBy) ? { ...wait, heldBy: undefined } : wait;
           const busy = sending.get(escalation.id);
           const writing = draft?.escalationId === escalation.id ? draft.option : null;
           const guide = escalation.guide;
-          const recommendedId = `${idBase}-recommended-${escalation.id}`;
+          const { line, more } = waitWords(escalation);
+          const adviceId = `${idBase}-advice-${escalation.id}`;
+          const buttons = (
+            <span className="needs-actions">
+              {escalation.options.map((option) => {
+                const recommended = isRecommended(guide, option.id);
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    className={recommended ? 'needs-primary' : undefined}
+                    aria-label={`${option.label}: ${taskLabel(escalation)}`}
+                    aria-describedby={recommended ? adviceId : undefined}
+                    title={guide?.effects[option.id]}
+                    disabled={readOnly || waits(option)}
+                    onClick={() => choose(escalation, option)}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+              <Advice guide={guide} id={adviceId} />
+            </span>
+          );
           return (
             <li key={escalation.id} className="needs-item" aria-busy={busy !== undefined}>
               <div className="needs-item-head">
-                <span className="needs-item-title" title={itemTitle(escalation)}>{itemTitle(escalation)}</span>
-                <button type="button" className="needs-open" aria-label={`Open ${itemTitle(escalation)}`} onClick={() => open(escalation)}>Open</button>
+                <span className="needs-item-title" title={taskLabel(escalation)}>{taskLabel(escalation)}</span>
+                <button type="button" className="needs-open" aria-label={`Open ${taskLabel(escalation)}`} onClick={() => open(escalation)}>Open</button>
               </div>
+              {refused.map((refusal) => drawRefusal(refusal, 'card'))}
               {escalation.plan && <p className="needs-origin">{escalationOrigin(escalation)}</p>}
               <p className="needs-reason">
                 <span className="needs-kind" data-tone={kindTone(escalation.kind)}>{KIND_WORDS[escalation.kind]}</span>
-                {escalation.reason}
+                {!escalation.question && line}
               </p>
-              {guide && <GuideWhy guide={guide} />}
+              {escalation.question && <p className="needs-reason escalation-question" dir="auto">{line}</p>}
               {escalation.heldBy && busy === undefined && (
-                <StashAndMerge api={api} host={host} heldBy={escalation.heldBy} label={itemTitle(escalation)} />
+                <StashAndMerge api={api} host={host} heldBy={escalation.heldBy} label={taskLabel(escalation)} />
               )}
               {busy !== undefined ? (
                 <p className="needs-sending" role="status">Sending: {busy}…</p>
@@ -234,36 +277,12 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
                     <button type="button" onClick={() => setDraft(null)}>Cancel</button>
                   </span>
                 </form>
-              ) : (
-                <>
-                  <span className="needs-actions">
-                    {escalation.options.map((option) => {
-                      const recommended = isRecommended(guide, option.id);
-                      return (
-                        <button
-                          key={option.id}
-                          type="button"
-                          aria-label={`${option.label}: ${itemTitle(escalation)}`}
-                          aria-describedby={recommended ? recommendedId : undefined}
-                          title={guide?.effects[option.id]}
-                          data-recommended={recommended || undefined}
-                          disabled={readOnly || waits(option)}
-                          onClick={() => choose(escalation, option)}
-                        >
-                          {recommended ? <span className="needs-guide-label">{option.label}</span> : option.label}
-                          {recommended && <RecommendedTag />}
-                        </button>
-                      );
-                    })}
-                  </span>
-                  {guide && (
-                    <>
-                      <GuideRecommended guide={guide} options={escalation.options} id={recommendedId} />
-                      <GuideEffects guide={guide} options={escalation.options} />
-                      <GuideAfterwards guide={guide} />
-                    </>
-                  )}
-                </>
+              ) : escalation.withPlanner ? <p className="needs-with-planner" role="status">{WITH_PLANNER}</p> : buttons}
+              {/* Beside an open form too where a question has more to it: it is read while its answer is written. */}
+              {busy === undefined && (!writing || (escalation.question && more)) && (
+                <GuideDetails guide={guide} options={escalation.options} more={more}>
+                  {escalation.withPlanner && !writing && buttons}
+                </GuideDetails>
               )}
             </li>
           );
@@ -282,7 +301,11 @@ export function register(api: FrameApi): Unregister {
       title: 'Needs you',
       order: 0,
       collapsible: true,
-      count: () => (host.getSnapshot().state.run.escalations ?? []).length,
+      // No number with only the planner's to show: a 0 would fold the section over it, and over an answer being written.
+      count: () => {
+        const waits = host.getSnapshot().state.run.escalations ?? [];
+        return onPerson(waits).length || (waits.length > 0 ? undefined : 0);
+      },
       render: () => <NeedsYouList api={api} host={host} /> }),
     api.registerSlot({ slot: 'popover.needsYou', id: 'needs-you', render: () => <NeedsYouList api={api} host={host} /> }),
     startAttention(api, host),

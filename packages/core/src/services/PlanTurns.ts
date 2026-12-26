@@ -120,7 +120,7 @@ export interface PlanTurnsHost {
    * turn may open now — {@link PlannerNotReadyError} when the planner in use
    * cannot plan, or the refusal of a session another host holds (ADR-0049 L5);
    * otherwise the planner is still being found or its signed-out agent asked
-   * again, the tree has no slot (the pool calls {@link PlanTurns.pump} when
+   * again, the tree has no place for it (the pool calls {@link PlanTurns.pump} when
    * one frees, ADR-0055 D18), or the turn is admitted and holds the lease its
    * end gives back. `request` names what the user asked the turn to answer,
    * the same while it waits: the gate asks a signed-out planner once for each
@@ -238,8 +238,8 @@ export class PlanTurns {
   private readonly questionsTaken = new Map<string, number>();
   /** A turn is due but waits at the gate: for the planner to be found, or its signed-out agent to be asked again. */
   private detecting = false;
-  /** A turn is due but waits for a slot of the tree; the pool pumps when one frees. */
-  private awaitingSlot = false;
+  /** A turn is due but waits for a place among the tree's turns; the pool pumps when one frees. */
+  private awaitingPlace = false;
   /** The refusal last told to the user, so an input that keeps arriving is not refused aloud again and again. */
   private refusalTold: string | null = null;
   /** The user stopped the turn wake-ups waited behind: they wait for the next input to open one, not for the stop's release. */
@@ -389,7 +389,7 @@ export class PlanTurns {
       if (this.running || this.host.conversationBusy()) throw new ConversationBusyError('retry compaction');
       admission = this.host.tryAdmit(request);
     }
-    // Not queued for a slot as the pump's turns are: a retry the user asked for is answered now.
+    // Not queued for a place as the pump's turns are: a retry the user asked for is answered now.
     if (admission.kind === 'full') throw new Error(admission.why);
     const kept = new Set(pause.inputs);
     const batch = (plan.pendingTurns ?? []).filter((t) => kept.has(t.id));
@@ -610,7 +610,7 @@ export class PlanTurns {
     const copy = this.restored && !forced ? this.restoredCopy(plan, input) : undefined;
     // Behind a turn it is waiting, which every client is shown; one with no sender has no other client to show it to.
     const waits = !forced && input.source === 'user' && input.sender !== undefined
-      && (this.running !== null || this.detecting || this.awaitingSlot || this.host.conversationBusy());
+      && (this.running !== null || this.detecting || this.awaitingPlace || this.host.conversationBusy());
     const entry: PendingPlanTurn = copy ?? { ...this.pending(input, forced), ...(waits ? { queued: true as const } : {}) };
     this.restored = false;
     this.quiet = false;
@@ -690,7 +690,7 @@ export class PlanTurns {
     try {
       admission = this.host.tryAdmit(userRequest(batch));
     } catch (err) {
-      this.awaitingSlot = false;
+      this.awaitingPlace = false;
       this.refuse(plan, err);
       return;
     }
@@ -703,8 +703,8 @@ export class PlanTurns {
       return;
     }
     this.refusalTold = null;
-    this.awaitingSlot = admission.kind === 'full';
-    if (this.awaitingSlot) return;
+    this.awaitingPlace = admission.kind === 'full';
+    if (this.awaitingPlace) return;
     void this.run(plan, batch);
   }
 
@@ -719,7 +719,7 @@ export class PlanTurns {
 
   /**
    * Whether the task's question waits here for a turn that comes by itself: a
-   * slot of the tree, the planner's probe, a usage limit's reset or the end of
+   * place in the tree, the planner's probe, a usage limit's reset or the end of
    * the turn under way holds it. False for one no turn is coming for — the
    * planner cannot plan, is paused, or waits for the user — so that its
    * deadline still ends it.
@@ -729,7 +729,7 @@ export class PlanTurns {
     if (!plan || this.quiet || this.restored || this.paused()) return false;
     if (!plan.pendingTurns?.some((t) => t.asks?.includes(taskId) && !this.running?.ids.has(t.id))) return false;
     if (this.running) return Date.now() - this.running.startedAt < QUESTION_BEHIND_TURN_MS;
-    return this.resend.holds() ? plan.plannerResend?.at !== undefined : this.awaitingSlot || this.detecting;
+    return this.resend.holds() ? plan.plannerResend?.at !== undefined : this.awaitingPlace || this.detecting;
   }
 
   /** The run updates the turn under way is sent: one left out for room showed the planner nothing. */
@@ -752,6 +752,19 @@ export class PlanTurns {
     const taken = this.questionsTaken.get(taskId);
     if (taken === undefined) return undefined;
     return this.running?.startedAt === taken ? 'reading' : 'left';
+  }
+
+  /**
+   * The wake-up turn under way was told of this task by name. False when it was
+   * told of the run as well, since an input then names no task, for a user's
+   * turn, which answers them, and once a later update waits that is or may be
+   * about the task: it failed again, and this turn was not told.
+   */
+  wokenFor(taskId: string): boolean {
+    const batch = this.running?.batch ?? [];
+    const later = (this.host.plan()?.pendingTurns ?? []).filter((t) => t.source === 'supervisor' && !this.running?.ids.has(t.id));
+    if (later.some((t) => !t.tasks || t.tasks.includes(taskId))) return false;
+    return batch.every((t) => t.source === 'supervisor' && t.report !== 'user') && batch.some((t) => !t.rides && t.tasks?.includes(taskId));
   }
 
   /** The planner is paused on its context: no turn opens until a person clears it. */
@@ -799,7 +812,7 @@ export class PlanTurns {
    * answered: they stay undelivered, as a reload keeps them (ADR-0029), and go
    * with the next turn something else opens — the user's next message or the
    * supervisor's next wake-up — never off the release of the turn the user
-   * stopped. A turn waiting for a slot of the tree stands where one at the
+   * stopped. A turn waiting for a place in the tree stands where one at the
    * gate does (ADR-0055 D18). A force send never comes here: it keeps the queue (ADR-0023).
    * Only the stopping client's own messages are dropped; another client's stay
    * queued, behind whatever turn comes next (ADR-0084 M8).
@@ -809,7 +822,7 @@ export class PlanTurns {
     const plan = this.host.plan();
     // Paused, nothing but a Retry (`running`) carries the turn on: a /compact the user runs meanwhile is stopped with it, and the pause ends.
     if (plan && this.paused() && !this.running) return this.dropPause(plan, by);
-    const atGate = this.detecting || this.awaitingSlot;
+    const atGate = this.detecting || this.awaitingPlace;
     if (!plan || (!atGate && !this.running && !this.host.conversationBusy())) return false;
     const live = this.running?.ids;
     const waiting = this.queued(plan).filter((t) => !live?.has(t.id));

@@ -2932,7 +2932,7 @@ describe('worktree isolation', () => {
   });
 
   it.each([
-    ['conflict', /conflicted, so it was aborted: your tree is as it was/],
+    ['conflict', /conflicted, so nothing changed/],
     ['failed', /merge already in progress/],
   ] as const)('a %s merge is reported as a failure that changed nothing', async (outcome, pattern) => {
     const h = harness({ mergeRun: vi.fn().mockResolvedValue({ outcome, repo: '.' }) } as Partial<OrdewellApi>);

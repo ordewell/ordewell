@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Attachment } from '@ordewell/core';
 import { ChevronRight } from 'lucide-react';
+import { AddFiles, DraftFiles, useFileDraft } from '../chat/components/FileDraftParts';
+import type { FilePort } from '../chat/fileDraft';
+import { useCommandList } from '../chat/components/CommandList';
+import { fromKeyboard } from '../chat/slashSuggestions';
 import { Button } from '../design/Button';
+import { isBuiltinSlashCommand } from '../shared/slashCommands';
+import { answerTo, GOAL_COMMANDS, phoneCommand } from './commands';
 import { SelectField } from './fields';
 import type { PhoneSessionHost } from './phoneSessionHost';
 import { useScreen, type PhoneNavigation } from './navigation';
@@ -19,7 +26,7 @@ export function projectNames(projects: readonly string[]): string[] {
  * A new session: what, where, start. What it is planned and run with is the
  * last session's, said in one line that opens onto the choice.
  */
-export function StartScreen({ host, transport, navigation, projects, onProject, goal, onGoal }: {
+export function StartScreen({ host, transport, navigation, projects, onProject, goal, onGoal, onSent, files: port }: {
   host: PhoneSessionHost;
   transport: PhoneTransport;
   navigation: PhoneNavigation;
@@ -28,13 +35,21 @@ export function StartScreen({ host, transport, navigation, projects, onProject, 
   onProject: (workspace: string) => Promise<boolean>;
   goal: string;
   onGoal: (goal: string) => void;
+  /** The goal went to the computer, or, with false, started nothing it told of. */
+  onSent: (gone: boolean) => void;
+  files?: FilePort;
 }): JSX.Element {
   const { state } = useSession(host);
   const connected = useConnected(transport);
+  const { draft: files, view: fileView } = useFileDraft(port);
+  const sending = fileView.sending !== undefined;
   const [choosing, setChoosing] = useState(false);
   const [starting, setStarting] = useState(false);
   const [problem, setProblem] = useState('');
   const line = useRef<HTMLButtonElement>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const choosePlanner = (): void => { onGoal(''); setProblem(''); setChoosing(true); };
+  const { list, follow } = useCommandList({ text: goal, write: onGoal, field, commands: GOAL_COMMANDS, skills: state.skills, onCommand: choosePlanner });
   const leave = useCallback(() => { setChoosing(false); setTimeout(() => line.current?.focus(), 0); }, []);
   useScreen(navigation, true, choosing ? 'Planner and runners' : undefined, leave);
 
@@ -57,11 +72,31 @@ export function StartScreen({ host, transport, navigation, projects, onProject, 
 
   const known = settingsKnown(state);
   const canPlan = state.configuredProviders.length > 0 || state.planner.backends.some((b) => b.usable);
+  const begin = (kept: Attachment[]): void => {
+    setStarting(true);
+    onSent(true);
+    port?.write([]);
+    // Left mounted when it started: the session takes this screen's place.
+    void host.begin(goal.trim(), kept).then((started) => {
+      if (started) return files?.clear();
+      setStarting(false);
+      onSent(false);
+      port?.write(files?.getSnapshot().files ?? []);
+      return undefined;
+    });
+  };
   const start = (): void => {
     setProblem('');
-    setStarting(true);
-    // Left mounted when it started: the session takes this screen's place.
-    void host.begin(goal.trim()).then((started) => { if (!started) setStarting(false); });
+    const typed = fromKeyboard(goal);
+    if (isBuiltinSlashCommand(typed)) {
+      const command = phoneCommand(typed);
+      if (GOAL_COMMANDS.some(({ label }) => phoneCommand(label) === command)) choosePlanner();
+      else setProblem(answerTo(typed, 'once the session has started'));
+      return;
+    }
+    // They stay until it has started: a start that is refused is tried again with them, and none is uploaded twice.
+    if (files) void files.send(begin, { keep: true });
+    else begin([]);
   };
 
   if (choosing) {
@@ -78,10 +113,11 @@ export function StartScreen({ host, transport, navigation, projects, onProject, 
       <div className="phone-scroll phone-details">
         <label className="phone-goal">
           <span className="visually-hidden">Goal</span>
-          <textarea className="ow-input" rows={4} value={goal} disabled={starting} placeholder="What do you want done?" onChange={(event) => onGoal(event.target.value)} />
+          <textarea ref={field} className="ow-input" rows={4} value={goal} disabled={starting} readOnly={sending} placeholder="What do you want done?" onChange={(event) => { onGoal(event.target.value); follow(event.target); }} onSelect={(event) => follow(event.currentTarget)} />
         </label>
+        {files && <div className="phone-goal-files"><DraftFiles draft={files} view={fileView} /><AddFiles draft={files} view={fileView} disabled={starting} /></div>}
         <section aria-label="Where and with what">
-          <SelectField label="Project" value={host.workspace} disabled={starting} onPick={(workspace) => {
+          <SelectField label="Project" value={host.workspace} disabled={starting || sending} onPick={(workspace) => {
             setProblem('');
             void onProject(workspace).then((moved) => { if (!moved) setProblem('This session may have started already. Look for it in the list of sessions before you start one in another project.'); });
           }}>
@@ -89,18 +125,19 @@ export function StartScreen({ host, transport, navigation, projects, onProject, 
           </SelectField>
           {!known ? <Waiting host={host} state={state} />
             : canPlan ? (
-              <button ref={line} type="button" className="phone-field phone-row" disabled={starting} aria-label={`Planner and runners: ${plannerLine(state)}. Change`} onClick={() => { setProblem(''); setChoosing(true); }}>
+              <button ref={line} type="button" className="phone-field phone-row" disabled={starting || sending} aria-label={`Planner and runners: ${plannerLine(state)}. Change`} onClick={() => { setProblem(''); setChoosing(true); }}>
                 <span className="phone-field-label">Planner</span><span className="phone-row-value">{plannerLine(state)}</span><ChevronRight size={16} aria-hidden="true" />
               </button>
             ) : <p className="phone-hint" role="note">Nothing on the computer can plan yet. Set up a coding agent or an API key there first.</p>}
         </section>
         {problem && <p className="phone-start-problem" role="alert">{problem}</p>}
       </div>
+      {!starting && !sending && list}
       <div className="phone-start-bar">
         {starting && !connected && <p className="phone-hint" role="status">Waiting for the computer, to see whether the session started.</p>}
-        <Button size="lg" variant="primary" aria-busy={starting} disabled={starting || !connected || !known || !canPlan || goal.trim() === ''} onClick={start}>
+        {sending ? <Button size="lg" onClick={() => files?.cancel()}>Cancel</Button> : <Button size="lg" variant="primary" aria-busy={starting} disabled={starting || !(files?.ready ?? true) || !connected || !known || !canPlan || goal.trim() === ''} onClick={start}>
           {starting && goal ? 'Starting…' : 'Start'}
-        </Button>
+        </Button>}
       </div>
     </main>
   );

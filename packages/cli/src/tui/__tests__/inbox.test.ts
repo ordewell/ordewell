@@ -308,12 +308,13 @@ describe('runner-controlled text and a narrow terminal', () => {
   });
 });
 
-/** What part 1's `escalations()` adds: the plain-words guide, as the daemon sends it. */
+/** What `escalations()` adds: the plain-words guide, as the daemon sends it. */
 const guideOf = (e: Escalation): Escalation => ({
   ...e,
   guide: {
-    why: '#1 "Build the thing" did not pass, so the tasks that need it cannot start. It waits for you to start it again or set it aside.',
-    recommended: { option: 'retry', reason: 'A fresh attempt is the usual next step, once you have read why it failed.' },
+    why: 'The build failed. 2 tasks wait on it.',
+    brief: true,
+    recommended: { option: 'retry', reason: 'Its fix has landed.' },
     effects: {
       retry: 'Runs the task again from the start, in a fresh copy of the repository.',
       skip: 'Sets the task aside, and the tasks that need it stay blocked.',
@@ -330,25 +331,39 @@ const hintOf = (state: TuiState): string => (state.overlay?.kind === 'picker' ? 
 const question = (state: TuiState) => reduce(state, { type: 'key', key: { name: 'char', char: '?' } } as Extract<Action, { type: 'key' }>);
 
 describe('/inbox: the plain-words guide', () => {
-  it('shows the why line beside each entry in the list', () => {
+  it('says one line beside each entry, and the same one under its title', () => {
     const listed = type(waiting([guided]), '/inbox').state;
-    expect(rowsOf(listed)[0].detail).toContain('did not pass, so the tasks that need it cannot start');
-    expect(rowsOf(listed)[0].detail).toContain('The build failed.');
+    expect(rowsOf(listed)[0].detail).toBe('The build failed. 2 tasks wait on it.');
+    expect(hintOf(digit(listed, 1).state)).toBe('The build failed. 2 tasks wait on it.');
   });
 
-  it('shows the why under the entry\'s title, and marks the recommended option with its reason', () => {
-    const opened = digit(type(waiting([guided]), '/inbox').state, 1).state;
-    expect(hintOf(opened)).toContain('did not pass, so the tasks that need it cannot start');
-    const [retry, skip] = rowsOf(opened);
-    expect(retry.detail).toBe('recommended: A fresh attempt is the usual next step, once you have read why it failed.');
-    expect(skip.detail).toBeUndefined();
-    expect(rowsOf(opened)[2].detail).toBe('asks first');
+  it('marks the advised option in a word, and none where no option is better than another', () => {
+    const rows = rowsOf(digit(type(waiting([guided]), '/inbox').state, 1).state);
+    expect(rows.map((r) => r.detail)).toEqual(['advised', undefined, 'asks first', undefined]);
+    const none = rowsOf(digit(type(waiting([gateGuided]), '/inbox').state, 1).state);
+    expect(none.every((i) => !(i.detail ?? '').includes('advised'))).toBe(true);
   });
 
-  it('says in the hint that nothing is recommended, and why, when no option is safe to', () => {
-    const opened = digit(type(waiting([gateGuided]), '/inbox').state, 1).state;
-    expect(hintOf(opened)).toContain('No option is recommended: Look over the changes first.');
-    expect(rowsOf(opened).every((i) => !(i.detail ?? '').includes('recommended'))).toBe(true);
+  it('says a failure is with the planner, and counts it for nobody', () => {
+    const state = waiting([{ ...guided, withPlanner: true }]);
+    expect(plain(state)).not.toContain('1 waiting');
+    const listed = type(state, '/inbox').state;
+    expect(rowsOf(listed)[0].detail).toBe('The build failed. 2 tasks wait on it. The planner is on it.');
+    expect(rowsOf(digit(listed, 1).state).map((r) => r.id)).toContain('retry');
+  });
+
+  it('says what a runner asks in place of the sentence that it waits, whole on ?, and over the reply being written', () => {
+    const asks: Escalation = { ...guideOf(failed), id: 'input:task-a:1', kind: 'input', reason: 'Waiting for your input.', question: { ask: 'Postgres\u001b[2J or SQLite?', whole: 'I read it all.\n\nPostgres or SQLite?' }, options: [{ id: 'reply', label: 'Reply', note: 'required' }] };
+    const listed = type(waiting([asks]), '/inbox').state;
+    expect(rowsOf(listed)[0].detail).toBe('Postgres or SQLite?');
+    const opened = digit(listed, 1).state;
+    expect(hintOf(opened)).toBe('Postgres or SQLite?');
+    const lines = question(opened).state.overlay;
+    expect(lines?.kind === 'picker' ? lines.picker.explain?.lines.slice(0, 2).map((l) => l.text) : []).toEqual(['I read it all.', 'Postgres or SQLite?']);
+    const replying = digit(opened, 1).state.overlay;
+    expect(replying?.kind === 'prompt' ? replying.title : '').toBe('Reply: Postgres or SQLite?');
+    const older = type(waiting([{ ...asks, question: undefined }]), '/inbox').state;
+    expect(rowsOf(older)[0].detail).toBe('Waiting for your input.');
   });
 
   it('draws nothing of a guide that an older daemon did not send', () => {
@@ -367,7 +382,7 @@ describe('/inbox: the plain-words guide', () => {
     expect(text).toContain('Retry: Runs the task again from the start');
     expect(text).toContain('Skip: Sets the task aside');
     expect(text).toContain('Mark complete: Marks the task passed without a passing check');
-    expect(text).toContain('Recommended: Retry');
+    expect(text.replace(/\s+/g, ' ')).toContain('Advised: Its fix has landed.');
     expect(text).toContain('The run goes on by itself once this is answered.');
     expect(text).not.toContain('Open the task');
 
@@ -402,7 +417,6 @@ describe('/inbox: the plain-words guide', () => {
         afterwards: { byItself: true, text: 'Once you answer, the run carries on by itself.' },
       },
     };
-    // `guided` carries core's own recommended reason for a failed task, the longest detail a row of it wears.
     for (const withGuide of [guided, asked]) {
       const bare: Escalation = { ...withGuide, guide: undefined };
       for (const [cols, rows] of [[40, 14], [60, 16], [80, 14]] as const) {
@@ -423,12 +437,11 @@ describe('/inbox: the plain-words guide', () => {
         expect(render(opened), at).toHaveLength(rows);
       }
     }
-    // The reason and the why stay whole behind ? however short the terminal.
+    // The line stays whole behind ? however short the terminal.
     const short = question(digit(type(waiting([guided], { cols: 40, rows: 14 }), '/inbox').state, 1).state).state;
-    expect(plain(short).replace(/\s+/g, ' ')).toContain('A fresh attempt is the usual next step');
+    expect(plain(short).replace(/\s+/g, ' ')).toContain('The build failed. 2 tasks wait on it.');
     const tall = plain(digit(type(waiting([asked], { cols: 80, rows: 40 }), '/inbox').state, 1).state).replace(/\s+/g, ' ');
     expect(tall).toContain('in packages/cli, which writes the lockfile. Allow it?');
-    expect(tall).toContain('No option is recommended: Only you can tell whether what its runner asks is safe to do.');
   });
 
   it('strips terminal escapes from a guide, and keeps each row within the terminal', () => {

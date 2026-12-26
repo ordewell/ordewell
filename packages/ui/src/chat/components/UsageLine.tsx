@@ -1,7 +1,9 @@
 import React, { type ReactNode } from 'react';
 import { contextMeterText, contextMeterTitle, costText, hasAccountLimits, modelCostTitle, subagentCostTitle } from '@ordewell/core/plan-utils';
 import type { AccountLimitSnapshot, UsageBlock } from '@ordewell/core';
+import { useTouch } from '../touch';
 import AccountLimitRows from './AccountLimitRows';
+import TouchUsage from './TouchUsage';
 
 /*
  * The planner's usage line (#53): the main model's context and the cost its
@@ -19,11 +21,20 @@ import AccountLimitRows from './AccountLimitRows';
  */
 
 export default function UsageLine({ block, limits, inbox }: { block?: UsageBlock; limits: readonly AccountLimitSnapshot[]; inbox?: ReactNode }) {
+  const touch = useTouch();
   const meter = contextMeterText(block?.contextFill);
   const cost = block && costText(block.totals);
   const agents = Object.entries(block?.bySubagent ?? {});
   const shownLimits = limits.filter(hasAccountLimits);
   if (!meter && !cost && agents.length === 0 && shownLimits.length === 0 && !inbox) return null;
+
+  if (touch) {
+    return <TouchUsage context={block?.contextFill} limits={shownLimits} cost={cost} details={[
+      { heading: 'Planner', text: meter, more: block?.contextFill && contextMeterTitle(block.contextFill) },
+      { heading: 'Cost', text: cost, more: block?.byModel && modelCostTitle(block.byModel) },
+      { heading: 'Subagents', more: agents.length > 0 ? subagentCostTitle(block?.bySubagent ?? {}) : undefined },
+    ]} />;
+  }
 
   // Context, live limits, then cost, as the TUI draws them. The limits are not
   // a live region, so each measure either side of them is its own.

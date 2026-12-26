@@ -2,13 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LegacyPlanState, Task } from '../../models/Task';
 import type { ChildPlacement, Session, SessionDeps } from '../createSession';
 import { RUN_SETTINGS_DEFAULTS, type GlobalRunSettings } from '../SettingsService';
+import type { IAiService } from '../AiService';
 import { WAKE_DEBOUNCE_MS } from '../Supervisor';
 import { FakeRunnerSession, FakeWorktreeIsolation } from '../../testing';
-import { SlotPool, type PoolNode } from '../SlotPool';
+import { MAX_COMMANDS_AT_ONCE, MAX_TURNS_AT_ONCE, SlotPool, type PoolNode } from '../SlotPool';
 import { TaskOrchestrator } from '../TaskOrchestrator';
 import { BufferedTaskOutputSource } from '../BufferedTaskOutputSource';
 import { RunnerRegistry } from '../../plugins/RunnerRegistry';
-import { fakeConfig, fakeNotification, makeSession, memoryTaskLogs, taskOf } from './sessionTestKit';
+import { fakeConfig, fakeFs, fakeNotification, makeSession, memoryTaskLogs, scriptedPlanner, taskOf } from './sessionTestKit';
 import { heldPlanner, hitLimit, NOW, plan, prose, RESUME_AT, recordingRunner, settled, task, until } from './supervisorTestKit';
 
 /**
@@ -146,77 +147,38 @@ describe('two children on one Parallel limit (ADR-0055 D18)', () => {
 });
 
 describe('a subplanner\'s turn (ADR-0055 D18)', () => {
-  /** Every slot taken by attempts of `node` waiting on a checkpoint. */
-  const atCheckpoints = async (node: Node, tasks: readonly string[]) => {
-    await run(node);
-    await until(() => started(node).length === tasks.length);
-    for (const id of tasks) void node.run.of(id).callCheckpoint('Which way?').catch(() => undefined);
-    await settled();
-  };
-
-  it('still runs when every slot is an attempt waiting on it: a limit that stopped the answer would stop the tree', async () => {
-    const { child } = await tree(2);
-    const a = child('a', [task('a1', 1), task('a2', 2)]);
-    await atCheckpoints(a, ['a1', 'a2']);
-
-    void a.session.continueConversation('Answer them').catch(() => undefined);
-
-    await until(() => a.planner.calls.length === 1);
-  });
-
-  it('is the most let past the limit: one, and the next waits for it to end', async () => {
+  it('opens while a task holds the only slot, and leaves that slot to tasks', async () => {
     const { child } = await tree(1);
     const a = child('a', [task('a1', 1)]);
     const b = child('b', [task('b1', 1)]);
-    await atCheckpoints(a, ['a1']);
-    void a.session.continueConversation('Answer it').catch(() => undefined);
-    await until(() => a.planner.calls.length === 1);
-
     void b.session.continueConversation('Go on').catch(() => undefined);
-    await settled();
+    await until(() => b.planner.calls.length === 1);
 
-    expect(b.planner.calls).toHaveLength(0);
-  });
-
-  it('waits for a slot with nothing waiting on it, then opens ahead of an attempt kept for one', async () => {
-    const { child } = await tree(1);
-    const a = child('a', [task('a1', 1)]);
-    const b = child('b', [task('b1', 1)]);
-    const c = child('c', [task('c1', 1)]);
     await run(a);
     await until(() => started(a).includes('a1'));
-    await run(c);
-    await settled();
 
-    void b.session.continueConversation('Go on').catch(() => undefined);
-    await settled();
-    expect(b.planner.calls).toHaveLength(0);
-
-    await pass(a, 'a1');
-
-    await until(() => b.planner.calls.length === 1);
-    expect(started(c)).toEqual([]);
-
-    b.planner.calls[0].finish(prose('Done.'));
-    await until(() => started(c).includes('c1'));
+    const c = child('c', []);
+    void c.session.continueConversation('Go on').catch(() => undefined);
+    await until(() => c.planner.calls.length === 1);
   });
 
-  it('holds its slot for its turn, and a task of the tree starts once it ends', async () => {
-    const { child } = await tree(1);
-    const a = child('a', []);
-    const b = child('b', [task('b1', 1)]);
-    void a.session.continueConversation('Think').catch(() => undefined);
-    await until(() => a.planner.calls.length === 1);
-
-    await run(b);
+  it('all open when every slot is a task waiting on its planner: no answer waits for the slot it would free', async () => {
+    const { child } = await tree(2);
+    const nodes = [child('a', [task('a1', 1)]), child('b', [task('b1', 1)])];
+    for (const [i, node] of nodes.entries()) {
+      const id = ['a1', 'b1'][i];
+      await run(node);
+      await until(() => started(node).includes(id));
+      void node.run.of(id).callCheckpoint('Which way?').catch(() => undefined);
+    }
     await settled();
-    expect(started(b)).toEqual([]);
 
-    a.planner.calls[0].finish(prose('Thought.'));
-    await until(() => started(b).includes('b1'));
+    for (const node of nodes) void node.session.continueConversation('Answer it').catch(() => undefined);
+
+    await until(() => nodes.every((node) => node.planner.calls.length === 1));
   });
 
-  it('is parked between turns: its process goes as the turn ends, and only then its slot', async () => {
+  it('is parked between turns: its process goes as the turn ends', async () => {
     const { child } = await tree(1);
     const a = child('a', []);
     void a.session.continueConversation('Think').catch(() => undefined);
@@ -244,37 +206,60 @@ describe('a subplanner\'s turn (ADR-0055 D18)', () => {
     expect(a.planner.aiService.continueConversation).toHaveBeenCalledTimes(1);
   });
 
-  it('an opening waits for a slot as a later turn does', async () => {
-    const { child } = await tree(1);
-    const a = child('a', [task('a1', 1)]);
-    const b = child('b', []);
-    await run(a);
-    await until(() => started(a).includes('a1'));
+  /** Every place for a turn taken by siblings, each still in its own. */
+  const crowd = async (child: Awaited<ReturnType<typeof tree>>['child']) => {
+    const taken = Array.from({ length: MAX_TURNS_AT_ONCE }, (_, i) => child(`full${i}`, []));
+    for (const node of taken) void node.session.continueConversation('Think').catch(() => undefined);
+    await until(() => taken.every((node) => node.planner.calls.length === 1));
+    return { endOne: () => taken[0].planner.calls[0].finish(prose('Thought.')) };
+  };
 
+  it('waits for a place past the most at once, an opening as a later turn does', async () => {
+    const { child } = await tree(1);
+    const { endOne } = await crowd(child);
+    const b = child('b', []);
     const opening = b.session.startPlanning('Plan a subtree').catch(() => undefined);
     await settled();
     expect(b.planner.calls).toHaveLength(0);
 
-    await pass(a, 'a1');
+    endOne();
 
     await until(() => b.planner.calls.length === 1);
     b.planner.calls[0].finish(prose('A plan.'));
     await opening;
   });
 
-  it('two turns waiting for one slot both hear when it frees: a compaction behind an opening does not strand it', async () => {
+  it('reaches a planner with a question before new openings', async () => {
     const { child } = await tree(1);
-    const a = child('a', [task('a1', 1)]);
+    const asked = child('asked', [task('q1', 1)]);
+    await run(asked);
+    await until(() => started(asked).includes('q1'));
+    const { endOne } = await crowd(child);
+    const opening = child('opening', []);
+    void opening.session.startPlanning('Plan a subtree').catch(() => undefined);
+    await settled();
+    void asked.run.of('q1').callCheckpoint('Which way?').catch(() => undefined);
+    await settled();
+    void asked.session.continueConversation('Answer it').catch(() => undefined);
+    await settled();
+
+    endOne();
+
+    await until(() => asked.planner.calls.length === 1);
+    expect(opening.planner.calls).toHaveLength(0);
+  });
+
+  it('two turns waiting for one place both hear when it frees: a compaction behind an opening does not strand it', async () => {
+    const { child } = await tree(1);
+    const { endOne } = await crowd(child);
     const b = child('b', [task('b1', 1)]);
-    await run(a);
-    await until(() => started(a).includes('a1'));
 
     const opening = b.session.startPlanning('Plan a subtree').catch((err: unknown) => err);
     const compaction = b.session.compactConversation().catch((err: unknown) => err);
     await settled();
     expect(b.planner.calls).toHaveLength(0);
 
-    await pass(a, 'a1');
+    endOne();
 
     // The opening takes the conversation; the compaction admitted beside it meets the conversation's refusal.
     expect(await compaction).toBeInstanceOf(Error);
@@ -284,12 +269,10 @@ describe('a subplanner\'s turn (ADR-0055 D18)', () => {
     await until(() => !b.session.isPlannerBusy);
   });
 
-  it('an opening stopped while it waits never opens, and leaves no slot taken', async () => {
+  it('an opening stopped while it waits never opens', async () => {
     const { child } = await tree(1);
-    const a = child('a', [task('a1', 1)]);
+    const { endOne } = await crowd(child);
     const b = child('b', []);
-    await run(a);
-    await until(() => started(a).includes('a1'));
     const stop = new AbortController();
 
     const opening = b.session.startPlanning('Plan a subtree', undefined, { signal: stop.signal });
@@ -297,27 +280,47 @@ describe('a subplanner\'s turn (ADR-0055 D18)', () => {
     stop.abort();
 
     await expect(opening).rejects.toThrow();
-    await pass(a, 'a1');
+    endOne();
+    await settled();
     expect(b.planner.calls).toHaveLength(0);
   });
 
-  it('a Stop reaches a turn waiting for a slot, as it reaches one at the gate: what was stopped does not open when one frees', async () => {
+  it('a Stop reaches a turn waiting for a place, as it reaches one at the gate: what was stopped does not open when one frees', async () => {
     const { child } = await tree(1);
-    const a = child('a', [task('a1', 1)]);
+    const { endOne } = await crowd(child);
     const b = child('b', []);
-    await run(a);
-    await until(() => started(a).includes('a1'));
     const message = b.session.continueConversation('Go on');
     await settled();
 
     expect(b.session.abortPlannerTurn()).toBe(true);
 
     await expect(message).rejects.toThrow();
-    await pass(a, 'a1');
+    endOne();
+    await settled();
     expect(b.planner.calls).toHaveLength(0);
   });
 
-  it('the root\'s turn is counted once the tree has a child, and is never held', async () => {
+  it('runs only so many of its own commands at once, whatever it asks for, and the slots stay with the tasks', async () => {
+    const { child } = await tree(1);
+    const ends: (() => void)[] = [];
+    const bash = vi.fn(() => new Promise<{ success: boolean; output: string; truncated: boolean }>((resolve) => { ends.push(() => resolve({ success: true, output: 'ok', truncated: false })); }));
+    const planner = scriptedPlanner([async (tools) => {
+      await Promise.all(Array.from({ length: MAX_COMMANDS_AT_ONCE + 2 }, (_, i) => tools.runCommand!({ command: `git log -${i + 1}` }, { signal: new AbortController().signal })));
+    }]);
+    const a = child('a', [], { aiService: { reset: vi.fn(), ...planner.service } as unknown as IAiService, fsAdapter: { ...fakeFs(), bash } });
+    const b = child('b', [task('b1', 1)]);
+    void a.session.continueConversation('Look').catch(() => undefined);
+    await until(() => bash.mock.calls.length === MAX_COMMANDS_AT_ONCE);
+    await settled();
+    expect(bash).toHaveBeenCalledTimes(MAX_COMMANDS_AT_ONCE);
+    await run(b);
+    await until(() => started(b).includes('b1'));
+
+    ends[0]();
+    await until(() => bash.mock.calls.length === MAX_COMMANDS_AT_ONCE + 1);
+  });
+
+  it('the root\'s turn is never held', async () => {
     const { root, rootPlanner, child } = await tree(1);
     const a = child('a', [task('a1', 1)]);
     await run(a);
@@ -331,17 +334,16 @@ describe('a subplanner\'s turn (ADR-0055 D18)', () => {
 
 describe('a resume at a limit\'s reset the pool refuses (ADR-0055 D18)', () => {
   it('starts when a slot frees, in a run still held', async () => {
-    const { child } = await tree(1);
+    const { child, seat } = await tree(1);
     const a = child('a', [task('a1', 1)]);
-    const b = child('b', []);
     await run(a);
     await until(() => started(a).includes('a1'));
     hitLimit(a.run.of('a1'));
     await until(() => taskOf(a.session, 'a1')!.resumeAt === RESUME_AT);
 
-    // No attempt can hold the slot, the runner being on its limit: a subplanner's turn does.
-    void b.session.continueConversation('Think').catch(() => undefined);
-    await until(() => b.planner.calls.length === 1);
+    // No attempt can hold the slot, the runner being on its limit, so a sibling's is taken by hand.
+    const slot = seat.pool.take({ tick: async () => undefined, openTurn: () => undefined, asked: () => false, limitFound: () => undefined }, { role: 'task', taskId: 'theirs' });
+    if ('refused' in slot) throw new Error(slot.refused);
 
     await vi.advanceTimersByTimeAsync(Date.parse(RESUME_AT) - Date.now());
     await settled();
@@ -351,7 +353,7 @@ describe('a resume at a limit\'s reset the pool refuses (ADR-0055 D18)', () => {
     expect(a.notices.join('\n')).not.toContain('did not resume');
     expect(a.run.runner.spawn).toHaveBeenCalledTimes(1);
 
-    b.planner.calls[0].finish(prose('Thought.'));
+    slot.free();
 
     await until(() => a.run.runner.spawn.mock.calls.length === 2);
     expect(a.run.runner.spawn.mock.calls[1][0].taskId).toBe('a1');
@@ -408,7 +410,7 @@ describe('what waits for a slot another Session holds is a wait, not a failure (
   /** One Session on a pool it shares with a sibling, whose slots the test takes and frees by hand. */
   function shared(limit: { value: number }, isolation = new FakeWorktreeIsolation()) {
     const pool = new SlotPool(() => limit.value);
-    const sibling: PoolNode = { tick: async () => undefined, openTurn: () => undefined, waitsOnPlanner: () => false, limitFound: () => undefined };
+    const sibling: PoolNode = { tick: async () => undefined, openTurn: () => undefined, asked: () => false, limitFound: () => undefined };
     pool.join(sibling);
     const run = recordingRunner();
     const childPlans = recordingRunner();
@@ -485,6 +487,52 @@ describe('what waits for a slot another Session holds is a wait, not a failure (
     await settled();
 
     expect(env.childPlans.spawnedIds()).toEqual(['d']);
+  });
+
+  describe('a delegated task whose work conflicts', () => {
+    /** `d` landed on a conflict its repair is owed for. */
+    async function conflicted(limit: number) {
+      const isolation = new FakeWorktreeIsolation();
+      isolation.outcomes.set('d', 'conflict');
+      const env = shared({ value: limit }, isolation);
+      const children: FakeRunnerSession[] = [];
+      env.childPlans.runner.spawn.mockImplementation(async ({ taskId }) => {
+        const session = new FakeRunnerSession(`child-${children.length}`, taskId, 'child-session');
+        children.push(session);
+        return session;
+      });
+      env.orchestrator.loadPlan([task('d', 1, { type: 'delegated', goal: 'do d', budget: { tokens: 3_000_000 }, protectedPaths: ['tests/'] })]);
+      // It opens with the only slot taken.
+      const slot = env.held();
+      await env.orchestrator.approveReview();
+      await until(() => children.length === 1);
+      return { ...env, children, slot, lands: () => children[0].reportComplete({ status: 'done', summary: 'Done.' }) };
+    }
+
+    it('has its repair, a runner\'s work, wait for a slot and hold it', async () => {
+      const { run, slot, lands, held } = await conflicted(1);
+      lands();
+      await settled();
+      expect(run.spawnedIds()).toEqual([]);
+      slot.free();
+      await until(() => run.spawnedIds().includes('d'));
+      expect(held).toThrow('already running');
+    });
+
+    it('goes on in its child plan when continued, on no slot, a repair left or not', async () => {
+      const { orchestrator, children, slot, lands, held } = await conflicted(1);
+      const release = orchestrator.holdStarts();
+      lands();
+      await settled();
+
+      await orchestrator.continueTask('d', 'Go on.');
+      release();
+      await settled();
+
+      expect(children).toHaveLength(2);
+      slot.free();
+      expect(held().holdsSlot).toBe(true);
+    });
   });
 
   it('a repair owed stays owed, and starts when the sibling\'s slot frees', async () => {

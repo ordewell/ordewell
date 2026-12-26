@@ -170,8 +170,8 @@ describe('the supervisor at Watch: what wakes it', () => {
     await until(() => taskOf(env.session, 't1')!.status === 'completed');
   });
 
-  it('leaves a script that waits by design alone until it has been silent for two hours, then says how long (ADR-0057 R4)', async () => {
-    const env = await supervised([task('t1', 1, { type: 'script', prompt: '', commands: [['gh', 'pr', 'checks', '--watch']], outsideCheckout: true, timeoutMs: 6 * 60 * 60_000 })]);
+  it('leaves a script with a long time limit alone until it has been silent for two hours, then says how long (ADR-0057 R4)', async () => {
+    const env = await supervised([task('t1', 1, { type: 'script', prompt: '', commands: [['npm', 'run', 'soak']], timeoutMs: 6 * 60 * 60_000 })]);
     await until(() => env.scripts.of('t1') !== undefined);
 
     await vi.advanceTimersByTimeAsync(SCRIPT_SILENCE_MS - 1);

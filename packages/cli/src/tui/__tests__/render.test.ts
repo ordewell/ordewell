@@ -221,9 +221,9 @@ describe('welcome mark', () => {
     for (const row of ['Setup', 'Planner', 'Runners', 'Autonomy', 'Run ']) {
       expect(lines.some((l) => l.trimStart().startsWith(row))).toBe(true);
     }
-    const helpLine = lines.findIndex((l) => l.includes('/help'));
-    expect(helpLine).toBeGreaterThanOrEqual(0);
-    expect(lines[helpLine + 1]).toContain('ordewell-tui');
+    // The footer's, the last line: the welcome does not say it a second time.
+    expect(lines.at(-1)).toContain('/help');
+    expect(lines.some((l) => l.includes('ordewell-tui'))).toBe(true);
   });
 
   it('still renders in a terminal narrower than the mark', () => {
@@ -578,9 +578,9 @@ describe('transcript', () => {
 
 describe('plan pane', () => {
   it('lists the tasks with their numbers', () => {
-    const out = text({ tasks });
-    expect(out).toContain('Add the login route');
-    expect(out).toContain('Write the tests');
+    const out = text({ tasks, doneOpen: true });
+    expect(out).toMatch(/#1 Add the log/);
+    expect(out).toMatch(/#2 Write/);
   });
 
   it('distinguishes a manual task from an AI one', () => {
@@ -713,14 +713,17 @@ describe('plan pane run hints', () => {
     taskView: { taskId: 'a', view: EMPTY_TASK_LOG, attempts: [1], attempt: 1, pending: [], loaded: true, followLatest: true, queuedIndex: 0 },
   };
 
-  it('carries how much needs the user in its title, in either chat', () => {
-    expect(text({ tasks, run: waits('failed', 'planner') })).toContain('Plan 1/3 · 2 need you');
-    expect(text({ tasks, run: waits('failed', 'planner'), ...taskChat })).toContain('Plan 1/3 · 2 need you');
+  it('says how much needs the user once in the pane, on its heading, in either chat', () => {
+    for (const chat of [{}, taskChat]) {
+      const out = text({ tasks, run: waits('failed', 'planner'), ...chat });
+      expect(out).toContain('NEEDS YOU 2');
+      expect(out).not.toMatch(/2 needs? you/);
+    }
   });
 
   it('says a start is starting in the plan title and the status row', () => {
     const out = text({ tasks, status: 'starting' });
-    expect(out).toContain('Plan 1/3 · starting…');
+    expect(out).toContain('Plan 1/3 · All · starting…');
     expect(out).toContain('Starting the plan…');
   });
 
@@ -729,10 +732,10 @@ describe('plan pane run hints', () => {
     expect(text({ cols: 140, tasks, status: 'executing', runMerge: mergePaused, ...taskChat })).toContain('paused for Merge all: /merge');
   });
 
-  it('says the Merge all pause while only a merge waits, and the count once anything else does', () => {
+  it('says the Merge all pause while only a merge waits', () => {
     const paused = (run: RunView) => text({ cols: 140, tasks, status: 'executing', run, runMerge: mergePaused });
     expect(paused(waits('merge-gate', 'merge-all'))).toContain('paused for Merge all: /merge');
-    expect(paused(waits('merge-gate', 'input'))).toContain('Plan 1/3 · 2 need you');
+    expect(paused(waits('merge-gate', 'input'))).not.toContain('paused for Merge all');
   });
 
   it('counts the plan as core does: subtasks included, and a skipped task as done', () => {
@@ -741,13 +744,11 @@ describe('plan pane run hints', () => {
   });
 
   it('shortens the Merge all pause to what the pane is wide enough for, keeping the command', () => {
-    expect(text({ tasks, status: 'executing', runMerge: mergePaused })).toContain('Plan 1/3 · paused · /merge');
+    expect(text({ cols: 50, tasks, planFilter: 'needs-you', status: 'executing', runMerge: mergePaused })).toMatch(/Plan 1\/3 · Needs you \d · paused · \/merge/);
   });
 
   it('carries the hint in the stacked plan\'s title where a narrow terminal puts the plan under the chat', () => {
-    const out = text({ cols: 60, tasks, run: waits('input') });
-    expect(out).toContain('Plan 1/3 · 1 needs you');
-    expect(out.match(/1 needs you/g)).toHaveLength(1);
+    expect(text({ cols: 60, tasks, status: 'starting' })).toContain('Plan 1/3 · All · starting');
   });
 });
 
@@ -1044,7 +1045,7 @@ describe('footer', () => {
   });
 
   it('does not offer a start on a task that has already finished', () => {
-    const out = text({ tasks, focus: 'plan', cols: 140 });
+    const out = text({ tasks, focus: 'plan', cols: 140, planFilter: 'done' });
     expect(out).toMatch(/m undone/);
     expect(out).not.toMatch(/f start/);
   });
@@ -1276,8 +1277,8 @@ describe('plan pane — runner and mode', () => {
   it('lists the runner and mode keys in the plan pane key sheet', () => {
     const out = render(initialState({ focus: 'plan', tasks: [task], rows: 40, cols: 200, overlay: { kind: 'help', sheet: 'keys' } })).join('\n');
 
-    expect(out).toMatch(/R +pick the task's runner/);
-    expect(out).toMatch(/M +pick the task's mode/);
+    expect(out).toMatch(/R +runner/);
+    expect(out).toMatch(/M +mode/);
   });
 
   it('lists runner and mode in the expanded task key hints', () => {

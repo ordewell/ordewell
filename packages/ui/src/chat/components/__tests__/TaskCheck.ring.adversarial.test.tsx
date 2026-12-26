@@ -36,7 +36,7 @@ describe('the ring a task state draws', () => {
 
     expect(check().classList.contains('stalled')).toBe(true);
     expect(check().classList.contains('running')).toBe(false);
-    expect(check().getAttribute('title')).toBe('Stalled: no output recently');
+    expect(check().getAttribute('title')).toBe('Quiet: no output recently');
   });
 
   it('swaps stalled back to running when output resumes (same element, new run view)', () => {

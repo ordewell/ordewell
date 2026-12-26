@@ -2,7 +2,7 @@ import { execSync } from 'child_process';
 import {
   clipboardCopyCommand, getProviderMeta, isApiProvider, isCliProvider, isUserMessage, plannerKeyNeeded, runnerForProvider, describeRefusedPlannerModel, mergeOutcome, confirmedOverride, newTaskFields, taskActionCommand, TERMINAL_UI_COMMANDS, type HasBinFn, type SerializedConversationMessage, type SurfacePlan,
   type PlannerModelRecall,
-  type Attachment, type ModelsResponse, type RunnersResponse, type ExecutionSummary, type SettingsUpdateResponse, type AccountsResponse,
+  type Attachment, type ModelsResponse, type RunnersResponse, type SettingsUpdateResponse, type AccountsResponse,
 } from '@ordewell/core';
 import { describeConnectionRefused, isConnectionRefused } from '../daemon';
 import { RequestTimeoutError, UnreadableResponseError, deliveryOf, type ApiClient } from '../apiClient';
@@ -102,7 +102,7 @@ export interface EffectDeps {
    * Whether this machine still owes the first-run feedback notice, claiming it
    * if so (core's `claimFirstRunFeedback`, ADR-0075). Absent, it never shows.
    */
-  claimFirstRunFeedback?(summary: ExecutionSummary): boolean;
+  claimFirstRunFeedback?(): boolean;
   /** Whether `workspace` still owes the hint to `ordewell report` after a merge, claiming it if so (core's `claimShareHint`). Absent, it never shows. */
   claimShareHint?(workspace: string): boolean;
   /** Opens `url` in the person's browser, resolving to whether one could be started. Absent, none can. */
@@ -613,12 +613,9 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
     case 'readTree': {
       const { rootId, from } = effect;
       await latestOnly(api, 'tree', async () => {
-        try {
-          dispatch({ type: 'treeRead', sessionId: rootId, view: await api.getPlanTree(rootId, { from }) });
-        } catch (err) {
-          if (!(err instanceof DaemonRefusal)) throw err;
-          dispatch({ type: 'treeFailed', sessionId: rootId, message: err.status === 404 && !err.code ? NO_TREE : err.message });
-        }
+        // It only adds to rows whose names and states are on screen already, so any failure leaves them as they are.
+        const view = await api.getPlanTree(rootId, { from }).catch(() => undefined);
+        if (view) dispatch({ type: 'treeRead', sessionId: rootId, view });
       });
       return;
     }
@@ -1245,7 +1242,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
 
     // Held in place: a notice must not move the conversation someone is reading.
     case 'firstRunFeedback':
-      if (deps.claimFirstRunFeedback?.(effect.summary)) dispatch({ type: 'notice', message: FIRST_RUN_FEEDBACK_LINE, holdPlace: true });
+      if (deps.claimFirstRunFeedback?.()) dispatch({ type: 'notice', message: FIRST_RUN_FEEDBACK_LINE, holdPlace: true });
       return;
 
     // Held in place, like the feedback notice, and said once per workspace.
@@ -1345,8 +1342,6 @@ function nextSettingsRead(api: object): number {
 function dispatchSettings(deps: EffectDeps, settings: Partial<SettingsAnswer>, sessionId?: string, read = nextSettingsRead(deps.api)): void {
   deps.dispatch({ type: 'settingsLoaded', settings, read, ...(sessionId ? { sessionId } : {}) });
 }
-
-const NO_TREE = 'The Ordewell server running here is an older version that cannot list every plan. Restart it to update it; Enter on a delegated task still opens its plan.';
 
 /** Per client and name, whether a read is out and the last one asked for meanwhile. */
 const reads = new WeakMap<object, Map<string, { next: (() => Promise<void>) | null }>>();

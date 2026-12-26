@@ -39,13 +39,13 @@ const follow = (workspace: string) => decidePhoneSocket('/ws/session/s1', [works
  * folder the route works in, and that its place in this list says so.
  */
 const PHONE_ROUTES = {
-  'no-folder': ['server.info', 'workspaces.list', 'workspaces.projects'],
+  'no-folder': ['server.info', 'workspaces.list', 'workspaces.projects', 'phones.push', 'phones.setPush', 'phones.dropPush'],
   'in-project': [
     'workspaces.isolationPreview', 'workspaces.leftovers', 'workspaces.leftoverMerge', 'workspaces.leftoverDiscard', 'workspaces.leftoverRemove',
     'sessions.list', 'sessions.pins', 'sessions.migratePins', 'sessions.pin', 'sessions.unpin', 'sessions.open', 'sessions.get', 'sessions.load', 'sessions.close',
     'sessions.delete', 'sessions.taskLog', 'sessions.taskLogAttempt', 'sessions.disconnect', 'sessions.uploadAttachment', 'sessions.removeAttachments',
-    'children.list', 'children.get', 'children.taskLog', 'children.taskLogAttempt', 'children.message', 'children.taskMessage', 'children.checkpointApprove', 'children.checkpointReject', 'children.taskStop', 'children.tree',
-    'plans.execute', 'plans.stop', 'plans.stopPlanning', 'plans.executeCommand', 'plans.resumeRun', 'plans.escalations', 'plans.answerEscalation', 'plans.taskCommands',
+    'children.list', 'children.get', 'children.taskLog', 'children.taskLogAttempt', 'children.taskDiff', 'children.message', 'children.taskMessage', 'children.checkpointApprove', 'children.checkpointReject', 'children.taskStop', 'children.tree',
+    'plans.execute', 'plans.stop', 'plans.stopPlanning', 'plans.executeCommand', 'plans.resumeRun', 'plans.escalations', 'plans.answerEscalation', 'plans.taskCommands', 'plans.taskMessage',
     'plans.mergeGate', 'plans.revertPreview', 'plans.isolationDiff', 'plans.taskDiff', 'plans.mergePreflight', 'plans.isolationMerge', 'plans.isolationDiscard',
     'plans.isolationCleanup', 'plans.isolationStash', 'plans.isolationRunWithout', 'plans.checkpointApprove', 'plans.checkpointReject', 'plans.resolveConflict',
     'plans.addTask', 'plans.cardEdit', 'plans.updateTask', 'plans.deleteTask', 'plans.approveReview', 'plans.converseMessage', 'plans.converseMessageNow',

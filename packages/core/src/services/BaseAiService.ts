@@ -151,8 +151,8 @@ export interface ResearchTurn {
   promptTokens?: number;
   /** The segment `text` streamed under, where the provider streams it. */
   segmentId?: string;
-  /** One line for each time the call was sent again after its reply broke off part way, for the research log. */
-  resends?: string[];
+  /** What Ordewell has to say of the call, for the research log: each time it was sent again after its reply broke off part way, and a prompt its server cut. */
+  logLines?: string[];
 }
 
 export interface ResearchChat {
@@ -603,7 +603,7 @@ export abstract class BaseAiService {
     const call = async (send: () => Promise<ResearchTurn>): Promise<ResearchTurn> => {
       const startedAt = new Date().toISOString();
       const next = await send();
-      for (const line of next.resends ?? []) researchLog.push(systemEntry(line));
+      for (const line of next.logLines ?? []) researchLog.push(systemEntry(line));
       if (last) narration.push({ ...last, narration: true });
       last = next.text.trim() ? { segmentId: next.segmentId ?? uuidv4(), text: next.text, startedAt } : undefined;
       return next;
@@ -799,7 +799,7 @@ export abstract class BaseAiService {
 
     const send = async (call: () => Promise<ResearchTurn>): Promise<ResearchTurn> => {
       const next = await call();
-      for (const line of next.resends ?? []) researchLog.push(systemEntry(line));
+      for (const line of next.logLines ?? []) researchLog.push(systemEntry(line));
       return next;
     };
     let turn = await send(() => chat.sendMessage(firstMessage, signal));

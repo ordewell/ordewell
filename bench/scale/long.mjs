@@ -24,6 +24,7 @@
  * under a throwaway home.
  */
 import { spawnSync } from 'node:child_process';
+import { useRunTemp } from '../../scripts/test-temp.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -162,6 +163,8 @@ const mb = (bytes) => r2(bytes / 1048576);
 
 /** A home of its own and the daemon's settings by environment, before core is loaded: nothing of the user's is read or written. */
 function sealProcess(live) {
+  // Before the home is made, which is before lib.mjs would take the folder.
+  useRunTemp();
   const home = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'ordewell-long-home-'));
   Object.assign(process.env, {
     HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local', 'share'),

@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useContext, useEffect, useRef } from 'react';
+import { LiftPlanFilterContext } from '@ordewell/ui';
 import type { DaemonHost } from '../../session/DaemonHost';
 import { settleReveal, useRevealRequest } from '../../session/selection';
 import { ChatSurface } from '../../session/useSession';
@@ -10,15 +11,17 @@ const REVEAL_FRAMES = 30;
  * The plan as a list (W3): the chat's own cards, drawn without its
  * conversation, so every row action is the one the extension offers and
  * answers the same way. A task revealed from elsewhere (the graph, Needs you,
- * Changes) is scrolled to once its card has opened; a task's checkpoint
- * question, which is drawn above the cards, is scrolled to itself, or to the
- * question drawn ahead of it.
+ * Changes) is scrolled to once its card has opened, or to the question in it
+ * where that is what was asked for.
  */
 export function PlanList({ host }: { host: DaemonHost }): JSX.Element {
   const root = useRef<HTMLDivElement>(null);
   const reveal = useRevealRequest(host);
+  const lift = useContext(LiftPlanFilterContext);
   useEffect(() => {
     if (!reveal) return undefined;
+    // Asked for by name from elsewhere: it is shown in its place, whatever the list was narrowed to.
+    lift();
     let frame = 0;
     let tries = 0;
     let gone = false;
@@ -29,12 +32,10 @@ export function PlanList({ host }: { host: DaemonHost }): JSX.Element {
       settleReveal(host, reveal.serial);
     };
     const seek = (): void => {
-      // A checkpoint's question sits above the cards, not in its task's card: scroll to it once drawn.
-      // The plan asks one checkpoint at a time, so with another task's question drawn first, that one
-      // is the one to answer before this task's can be: its card has no Approve or Reject.
+      // A checkpoint's question is in its task's card once that is open: scroll to it, not to the card's top.
       const questions = reveal.checkpointOf === undefined ? []
         : [...root.current?.querySelectorAll<HTMLElement>('.checkpoint-panel[data-checkpoint-task]') ?? []];
-      const question = questions.find((el) => el.dataset.checkpointTask === reveal.checkpointOf) ?? questions[0];
+      const question = questions.find((el) => el.dataset.checkpointTask === reveal.checkpointOf);
       if (question) { land(question); return; }
       const card = [...root.current?.querySelectorAll<HTMLElement>('[data-task-id]') ?? []]
         .find((el) => el.dataset.taskId === reveal.taskId);
@@ -53,7 +54,7 @@ export function PlanList({ host }: { host: DaemonHost }): JSX.Element {
     };
     seek();
     return () => { gone = true; cancelAnimationFrame(frame); };
-  }, [host, reveal]);
+  }, [host, reveal, lift]);
   return (
     // Drawn as if absent, so the chat keeps its place in the panel's column.
     <div ref={root} className="plan-list-host" style={{ display: 'contents' }}>

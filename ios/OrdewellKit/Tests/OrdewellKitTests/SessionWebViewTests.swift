@@ -45,7 +45,8 @@ struct SessionWebViewTests {
     private static let script = """
     globalThis.heard = [];
     globalThis.post = (message) => webkit.messageHandlers.ordewell.postMessage(message);
-    globalThis.ordewellPhone = Object.fromEntries(['status', 'frame', 'closed', 'scale', 'settings', 'back'].map((name) => [name, (...values) => { heard.push([name, ...values]); }]));
+    globalThis.ordewellPhone = Object.fromEntries(['status', 'frame', 'closed', 'scale', 'settings', 'waiting', 'back', 'uploaded'].map((name) => [name, (...values) => { heard.push([name, ...values]); }]));
+    globalThis.ordewellPhone.remember = () => globalThis.memory ?? null;
     post({ type: 'ready' }).then((start) => { globalThis.start = start; });
     """
 
@@ -58,10 +59,10 @@ struct SessionWebViewTests {
     }
 
     /// The page of session s1 in /work, ready; `projects` for one still to be started.
-    private static func page(on phone: PairedPhone, projects: [String]? = nil) async throws -> SessionWebView {
+    private static func page(on phone: PairedPhone, session: String = "s1", room: String = "home", drafts: SessionDrafts? = nil, memory: SessionMemory? = nil, projects: [String]? = nil) async throws -> SessionWebView {
         let web = SessionWebView(
-            page: SessionPage(script: script, style: Data("body { color: green }".utf8)), session: SessionRef(id: "s1", workspace: "/work"),
-            channel: phone.channel, projects: projects
+            page: SessionPage(script: script, style: Data("body { color: green }".utf8)), session: SessionRef(id: session, workspace: "/work"),
+            room: room, channel: phone.channel, drafts: drafts ?? SessionDrafts(), memory: memory ?? SessionMemory(), projects: projects
         )
         let channel = phone.channel
         #expect(await waitUntil { channel.state == .open })
@@ -99,7 +100,7 @@ struct SessionWebViewTests {
     /// The same content in a web view with no walls does reach the site, so the silence above means something.
     @Test func theSameContentReachesTheSiteWithoutTheWalls() async throws {
         let site = try await Site()
-        let open = WKWebView(frame: .zero)
+        let open = BareWebView(port: site.port)
         open.loadHTMLString("<div id='root'></div>", baseURL: URL(string: "http://127.0.0.1:\(site.port)/"))
         #expect(await waitUntil { (try? await open.evaluateJavaScript("document.getElementById('root') !== null")) as? Bool == true })
         // Its image by itself first: once a link is tapped, the page may leave before it asks for one.
@@ -153,6 +154,10 @@ struct SessionWebViewTests {
         // Only a page whose session is still to be started may start one, or say so.
         "{ type: 'project', workspace: '/work' }", "{ type: 'started', goal: 'x' }",
         "{ type: 'call', route: 'plans.converseStart', params: { sessionId: 's1' }, body: '{}' }",
+        // Nothing the person did not pick can be read or sent.
+        "{ type: 'takeFile', file: '/etc/hosts' }", "{ type: 'uploadFile', file: '../../secret' }", "{ type: 'uploadFile', file: 7 }", "{ type: 'pickFiles', most: 0, beside: {} }",
+        "{ type: 'pickFiles', most: 11, beside: {} }", "{ type: 'pasteFile', name: 'a.png' }", "{ type: 'keepFiles', files: 'all' }",
+        "{ type: 'goTo' }", "{ type: 'goTo', screen: 'settings' }", "{ type: 'goTo', screen: 'scan' }",
         "{ type: 'keys' }", "'ready'", "null", "[]",
     ])
     func aMessageThatIsNotOneOfItsOwnIsRefused(message: String) async throws {
@@ -169,9 +174,18 @@ struct SessionWebViewTests {
         #expect(opened == [URL(string: "https://example.com/a?b=c")!])
     }
 
+    @Test func aCommandLeavesForTheListOrANewSessionAndAsksTheComputerNothing() async throws {
+        var left: [SessionWebView.Exit] = []
+        web.goTo = { left.append($0) }
+        #expect(try await post("{ type: 'goTo', screen: 'sessions' }") == "null")
+        #expect(try await post("{ type: 'goTo', screen: 'newSession' }") == "null")
+        #expect(left == [.sessions, .newSession])
+        #expect(phone.daemon.calls.isEmpty)
+    }
+
     @Test func aFrameArrivesAsTextWhateverItHolds() async throws {
         #expect(try await post("{ type: 'follow', stream: 7 }") == "null")
-        #expect(await waitUntil { phone.daemon.streams == ["/ws/session/s1?workspace=%2Fwork"] })
+        #expect(await waitUntil { phone.daemon.streams == ["/ws/session/s1?workspace=%2Fwork&parts=1"] })
         let frame = #"{"text":"'); post({ type: 'keys' }); (' </script>"}"#
         try phone.say(phone.daemon.frame(frame))
         let web = web
@@ -249,6 +263,123 @@ struct SessionWebViewTests {
         #expect(await waitUntil { (try? await Self.run("return heard.map((h) => h[0]).join()", in: web)) == "settings" })
     }
 
+    /// A tap on a notice: the page goes there, and one iOS has to make anew is not sent back to where the last one was.
+    @Test func aTappedNoticeShowsWhatWaits() async throws {
+        _ = try await post("{ type: 'screen', title: 'Task 1', place: 'the first task' }")
+        web.showWaiting()
+        let web = web
+        #expect(await waitUntil { (try? await Self.run("return heard.map((h) => h[0]).join()", in: web)) == "waiting" })
+        #expect(try await Self.run("return String((await post({ type: 'ready' })).place)", in: web) == "undefined")
+    }
+
+    // MARK: - Photos and PDFs
+
+    /// Picks `files` in the app and makes each ready, as the page does; answers their ids.
+    private func added(_ files: [String: Data], in web: SessionWebView? = nil) async throws -> [String] {
+        let web = web ?? self.web
+        web.pickFiles = { most, _ in files.sorted { $0.key < $1.key }.prefix(most).map { name, data in PickedFile(name: name) { data } } }
+        let ids = try #require(try await Self.run("""
+        const picked = await post({ type: 'pickFiles', most: 10, beside: { x: 0, y: 0.5, width: 0.1, height: 0.1 } });
+        const taken = []; for (const { id } of picked) taken.push(await post({ type: 'takeFile', file: id }));
+        return JSON.stringify([picked.map((p) => p.id), taken.map((t) => t.refused ?? t.name)])
+        """, in: web))
+        let both = try JSONDecoder().decode([[String]].self, from: Data(ids.utf8))
+        #expect(both[0].count == files.count)
+        return both[0]
+    }
+
+    private struct Upload: Decodable { var name: String, mime: String, data: Data }
+    private func uploads() throws -> [Upload] {
+        try phone.daemon.calls.filter { $0.path == "/api/sessions/s1/attachments?workspace=%2Fwork" }.map { try JSONDecoder().decode(Upload.self, from: Data($0.body.utf8)) }
+    }
+
+    @Test func aPhotoAndAPDFReachTheComputerWholeAndWithNoPlaceInThem() async throws {
+        phone.daemon.answers = { _ in (200, #"{"id":"att-1"}"#) }
+        let pdf = Pictures.pdf + Data(repeating: 0x20, count: 700_000)
+        let ids = try await added(["IMG_1.HEIC": Pictures.heic, "spec.pdf": pdf])
+        #expect(phone.daemon.calls.isEmpty)
+        for id in ids { #expect(try await post("{ type: 'uploadFile', file: '\(id)' }")?.contains("att-1") == true) }
+        let sent = try uploads()
+        #expect(sent.map(\.name) == ["IMG_1.jpg", "spec.pdf"] && sent.map(\.mime) == ["image/jpeg", "application/pdf"])
+        #expect(sent[1].data == pdf)
+        #expect(Pictures.said(sent[0].data).type == "public.jpeg")
+        #expect(!String(decoding: sent[0].data, as: UTF8.self).contains("Invented"))
+        // The page heard how much had gone, up to all of it.
+        let told = try #require(try await Self.run("return heard.filter((h) => h[0] === 'uploaded' && h[1] === id).map((h) => h[2]).join()", ["id": ids[1]], in: web)).split(separator: ",").compactMap { Double($0) }
+        #expect(told.count > 3 && told == told.sorted() && told.last == 1)
+    }
+
+    @Test func aFileThatCannotBeSentIsRefusedBeforeAnythingLeavesThePhone() async throws {
+        web.pickFiles = { _, _ in [PickedFile(name: "clip.gif") { Pictures.made(.gif, 4, 4) }, PickedFile(name: "film.pdf") { throw FileRefusal.tooLarge("film.pdf") }] }
+        let said = try await Self.run("""
+        const said = []; for (const { id } of await post({ type: 'pickFiles', most: 10, beside: {} })) said.push((await post({ type: 'takeFile', file: id })).refused); return said.join(' ')
+        """, in: web)
+        #expect(said == "clip.gif cannot be sent. Photos (JPEG, PNG, WebP, HEIC) and PDFs can. film.pdf is over 20 MB.")
+        #expect(phone.daemon.calls.isEmpty)
+    }
+
+    @Test func anUploadTheConnectionCutOffCanBeMadeAgainAndOneStoppedToo() async throws {
+        let id = try await added(["spec.pdf": Pictures.pdf])[0]
+        phone.daemon.answers = { _ in nil }
+        async let cut = post("{ type: 'uploadFile', file: '\(id)' }")
+        #expect(await waitUntil { phone.daemon.calls.count == 1 })
+        phone.relay.setComputerOnline(false)
+        #expect(try await cut?.contains("unanswered") == true)
+        #expect(try await post("{ type: 'uploadFile', file: '\(id)' }")?.contains("not-made") == true)
+        phone.relay.setComputerOnline(true)
+        let channel = phone.channel
+        #expect(await waitUntil { channel.state == .open })
+
+        async let stopped = post("{ type: 'uploadFile', file: '\(id)' }")
+        #expect(await waitUntil { phone.daemon.calls.count == 2 })
+        #expect(try await post("{ type: 'stopFile', file: '\(id)' }") == "null")
+        phone.daemon.answers = { _ in (200, #"{"id":"att-1"}"#) }
+        #expect(try await post("{ type: 'uploadFile', file: '\(id)' }")?.contains("att-1") == true)
+        #expect(try await stopped?.contains("unanswered") == true)
+        #expect(try uploads().map(\.data) == [Pictures.pdf, Pictures.pdf, Pictures.pdf])
+    }
+
+    /// iOS may end the page while the app is away, and the screen may be left: the files wait with the words, for this session alone.
+    @Test func filesOutliveThePageUntilTheyAreDropped() async throws {
+        phone.daemon.answers = { _ in (200, #"{"id":"att-1"}"#) }
+        let drafts = SessionDrafts()
+        let first = try await Self.page(on: phone, drafts: drafts)
+        let ids = try await added(["a.pdf": Pictures.pdf, "b.pdf": Pictures.pdf, "c.pdf": Pictures.pdf], in: first)
+        first.close()
+        let other = try await Self.page(on: phone, session: "s2", drafts: drafts)
+        #expect(try await post("{ type: 'uploadFile', file: '\(ids[0])' }", in: other) == "refused")
+        let next = try await Self.page(on: phone, drafts: drafts)
+        #expect(try await post("{ type: 'keepFiles', files: ['\(ids[0])', '\(ids[1])'] }", in: next) == "null")
+        #expect(try await post("{ type: 'uploadFile', file: '\(ids[0])' }", in: next)?.contains("att-1") == true)
+        #expect(try await post("{ type: 'dropFile', file: '\(ids[1])' }", in: next) == "null")
+        for gone in ids[1...] { #expect(try await post("{ type: 'uploadFile', file: '\(gone)' }", in: next) == "refused") }
+        drafts.keep(only: ["work"])
+        #expect(try await post("{ type: 'uploadFile', file: '\(ids[0])' }", in: next) == "refused")
+    }
+
+    @Test func aPastedPictureIsTakenAsAPickedOneIs() async throws {
+        phone.daemon.answers = { _ in (200, #"{"id":"att-1"}"#) }
+        let said = try await Self.run("""
+        const { id } = await post({ type: 'pasteFile', name: 'image.heic', data }); const taken = await post({ type: 'takeFile', file: id });
+        await post({ type: 'uploadFile', file: id }); return taken.name + taken.kind
+        """, ["data": Pictures.heic.base64EncodedString()], in: web)
+        #expect(said == "image.jpgimage")
+        #expect(try uploads().allSatisfy { !String(decoding: $0.data, as: UTF8.self).contains("Invented") })
+    }
+
+    /// The page may load no image, and draws a file's own small picture all the same.
+    @Test func aPictureOfAFileCanBeDrawnOnThePage() async throws {
+        web.pickFiles = { _, _ in [PickedFile(name: "IMG_1.HEIC") { Pictures.heic }] }
+        let drawn = try await Self.run("""
+        const [{ id }] = await post({ type: 'pickFiles', most: 1, beside: {} }); const { preview } = await post({ type: 'takeFile', file: id });
+        const canvas = document.createElement('canvas'); canvas.width = canvas.height = 64;
+        const to = canvas.getContext('2d'); to.putImageData(new ImageData(Uint8ClampedArray.from(atob(preview), (c) => c.charCodeAt(0)), 64, 64), 0, 0);
+        // A page made anew asks for it again.
+        return [to.getImageData(5, 5, 1, 1).data[3], (await post({ type: 'takeFile', file: id })).preview === preview].join();
+        """, in: web)
+        #expect(drawn == "255,true")
+    }
+
     // MARK: - Coming and going
 
     @Test func aConnectionThatGoesEndsTheStreamAndIsTold() async throws {
@@ -274,6 +405,136 @@ struct SessionWebViewTests {
         web.goBack()
         let web = web
         #expect(await waitUntil { (try? await Self.run("return heard.map((h) => h[0]).join()", in: web)) == "back" })
+    }
+
+    /// iOS may end the page while the phone is locked: the next one is told where it was, in the page's own words.
+    @Test func aPageMadeAnewIsToldWhereTheLastOneWas() async throws {
+        let isTold = "return String((await post({ type: 'ready' })).place)"
+        #expect(try await Self.run(isTold, in: web) == "undefined")
+        _ = try await post("{ type: 'screen', title: 'Task 1', place: 'the first task' }")
+        #expect(try await post("{ type: 'screen', place: 7 }") == "refused")
+        #expect(try await post("{ type: 'screen', place: 'x'.repeat(2049) }") == "refused")
+        #expect(try await Self.run(isTold, in: web) == "the first task")
+        _ = try await post("{ type: 'screen' }")
+        #expect(try await Self.run(isTold, in: web) == "undefined")
+    }
+
+    private func typed(_ web: SessionWebView) async throws -> String? { try await Self.run("return String((await post({ type: 'ready' })).drafts)", in: web) }
+
+    /// Back to the list closes the page: the session's next one is given the words, and no other session's is.
+    @Test func whatWasTypedAndNotSentIsThereWhenTheSessionIsOpenedAgain() async throws {
+        let drafts = SessionDrafts()
+        let first = try await Self.page(on: phone, drafts: drafts)
+        #expect(try await typed(first) == "undefined")
+        #expect(try await post("{ type: 'drafts', text: 'half a thought' }", in: first) == "null")
+        for wrong in ["7", "undefined", "'x'.repeat(1048577)"] { #expect(try await post("{ type: 'drafts', text: \(wrong) }", in: first) == "refused") }
+        first.close()
+        #expect(try await typed(Self.page(on: phone, drafts: drafts)) == "half a thought")
+        #expect(try await typed(Self.page(on: phone, session: "s2", drafts: drafts)) == "undefined")
+        #expect(try await typed(Self.page(on: phone, room: "work", drafts: drafts)) == "undefined")
+        #expect(try await typed(Self.page(on: phone, drafts: drafts, projects: ["/work"])) == "undefined")
+
+        drafts.keep(only: ["work"])
+        #expect(try await typed(Self.page(on: phone, drafts: drafts)) == "undefined")
+    }
+
+    /// A goal is no session's until it is started, and the words after that are the session's own.
+    @Test func aGoalIsKeptForTheNextNewSessionUntilOneStarts() async throws {
+        let drafts = SessionDrafts()
+        let first = try await Self.page(on: phone, drafts: drafts, projects: ["/work"])
+        _ = try await post("{ type: 'drafts', text: 'a goal' }", in: first)
+        first.close()
+        let second = try await Self.page(on: phone, session: "s2", drafts: drafts, projects: ["/work"])
+        #expect(try await typed(second) == "a goal")
+        _ = try await post("{ type: 'drafts', text: '' }", in: second)
+        _ = try await post("{ type: 'started', goal: 'a goal' }", in: second)
+        _ = try await post("{ type: 'drafts', text: 'and then' }", in: second)
+        #expect(try await typed(Self.page(on: phone, session: "s3", drafts: drafts, projects: ["/work"])) == "undefined")
+        #expect(try await typed(Self.page(on: phone, session: "s2", drafts: drafts)) == "and then")
+    }
+
+    // MARK: - Asked ahead of the page, and remembered after it
+
+    private static let chat = "{ type: 'call', route: 'sessions.load', params: { id: 's1', workspace: '/work', part: 'chat' } }"
+    private static let chatPath = "/api/sessions/s1/load?workspace=%2Fwork&part=chat"
+
+    /// The chat and the stream are on their way while the page still starts, and each is asked for once.
+    @Test func theChatIsAskedForBeforeThePageIsThereAndAnswersIt() async throws {
+        phone.daemon.answers = { _ in (200, "the chat") }
+        let page = try await Self.page(on: phone)
+        #expect(await waitUntil { phone.daemon.calls.map(\.path) == [Self.chatPath] && phone.daemon.streams.count == 1 })
+        try phone.say(phone.daemon.frame("said before the page was there"))
+        #expect(try await post(Self.chat, in: page)?.contains("the chat") == true)
+        _ = try await post("{ type: 'follow', stream: 3 }", in: page)
+        try phone.say(phone.daemon.frame("and after"))
+        #expect(await waitUntil { (try? await Self.run("return heard.map((h) => h[2]).join()", in: page)) == "said before the page was there,and after" })
+        #expect(phone.daemon.calls.count == 1)
+        #expect(phone.daemon.streams.count == 1)
+        // A second time it is a question of its own, and another question always was.
+        _ = try await post(Self.chat, in: page)
+        #expect(phone.daemon.calls.count == 2)
+        page.close()
+        #expect(await waitUntil { phone.daemon.letGo == 1 })
+    }
+
+    @Test func aPageThatGoesBeforeItAskedLetsGoOfWhatWasAskedForIt() async throws {
+        phone.daemon.answers = { _ in nil }
+        let page = try await Self.page(on: phone)
+        #expect(await waitUntil { phone.daemon.calls.count == 1 && phone.daemon.streams.count == 1 })
+        page.close()
+        #expect(await waitUntil { phone.daemon.letGo == 2 })
+    }
+
+    @Test func nothingIsAskedAheadForASessionStillToBeStarted() async throws {
+        let page = try await Self.page(on: phone, projects: ["/work"])
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(phone.daemon.calls.isEmpty && phone.daemon.streams.isEmpty)
+        page.close()
+    }
+
+    private func remembered(_ page: SessionWebView) async throws -> String? { try await Self.run("return String(start.memory)", in: page) }
+
+    /// Going back to a session shows what its last page left, and asks as that page said; no other session is given it.
+    @Test func whatAPageShowedIsThereForTheNextOneOfItsSession() async throws {
+        let memory = SessionMemory()
+        let first = try await Self.page(on: phone, memory: memory)
+        #expect(try await remembered(first) == "undefined")
+        _ = try await Self.run("globalThis.memory = { text: 'how it looked', ask: { part: 'chat', since: 'd1.7' } }; return ''", in: first)
+        first.close()
+        let place = SessionMemory.Place(room: "home", session: "s1")
+        #expect(await waitUntil { memory[place] != nil })
+
+        let before = phone.daemon.calls.count
+        let second = try await Self.page(on: phone, memory: memory)
+        #expect(try await remembered(second) == "how it looked")
+        #expect(await waitUntil { phone.daemon.calls.count == before + 1 })
+        #expect(phone.daemon.calls.last?.path == Self.chatPath + "&since=d1.7")
+        #expect(try await remembered(Self.page(on: phone, session: "s2", memory: memory)) == "undefined")
+        #expect(try await remembered(Self.page(on: phone, room: "work", memory: memory)) == "undefined")
+    }
+
+    /// What a page says it will ask is as little trusted as anything else it says.
+    @Test(arguments: ["{ id: 's2' }", "{ workspace: '/etc' }", "{ part: 'chat', other: 'x' }", "{ part: 7 }", "7"])
+    func aMemoryAsksOnlyOfItsOwnSession(ask: String) async throws {
+        let memory = SessionMemory()
+        let first = try await Self.page(on: phone, memory: memory)
+        _ = try await Self.run("globalThis.memory = { text: 'x', ask: \(ask) }; return ''", in: first)
+        first.close()
+        try await Task.sleep(for: .milliseconds(200))
+        _ = try await Self.page(on: phone, memory: memory)
+        #expect(await waitUntil { phone.daemon.calls.count == 2 || phone.daemon.calls.count == 1 && phone.daemon.streams.count == 1 })
+        #expect(phone.daemon.calls.allSatisfy { $0.path.hasPrefix("/api/sessions/s1/load?workspace=%2Fwork") && !$0.path.contains("other") })
+    }
+
+    /// The app locks while the page is being asked: what it answers then is not kept.
+    @Test func aPageThatAnswersAfterTheAppLockedIsNotRemembered() async throws {
+        let memory = SessionMemory()
+        let page = try await Self.page(on: phone, memory: memory)
+        _ = try await Self.run("globalThis.memory = { text: 'x', ask: {} }; return ''", in: page)
+        page.close()
+        memory.empty()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(memory[.init(room: "home", session: "s1")] == nil)
     }
 
     /// iOS ends the page's process while the app is away: the page comes back, and asks nothing by itself.
@@ -306,6 +567,26 @@ struct SessionWebViewTests {
         let web = web
         #expect(await waitUntil { (try? await Self.run("return String(globalThis.old)", in: web)) == "undefined" })
         #expect(phone.daemon.calls.isEmpty)
+    }
+}
+
+/// A web view with none of the app's walls that still goes nowhere but the test's site: WebKit hands an
+/// address it cannot load itself to the system, which on a Mac puts a window in front of whoever runs the tests.
+private final class BareWebView: WKWebView, WKNavigationDelegate {
+    private let port: Int
+
+    init(port: UInt16) {
+        self.port = Int(port)
+        super.init(frame: .zero, configuration: WKWebViewConfiguration())
+        // Its own delegate, so there is no moment when the view is there and nothing stands in the way.
+        navigationDelegate = self
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+        let url = action.request.url
+        return url?.scheme == "http" && url?.host == "127.0.0.1" && url?.port == port ? .allow : .cancel
     }
 }
 

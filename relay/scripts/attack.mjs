@@ -4,14 +4,15 @@
  * Cloudflare holds without its rate limit binding. Beside them, honest traffic
  * at its busiest, which must get through.
  *
- *   npm run attack      # a minute or so; exits 1 when a limit did not hold
+ *   npm run attack                    # four minutes or so; exits 1 when a limit did not hold
+ *   npm run attack -- push push-day   # these parts alone (`parts`, below)
  *
  * It starts relays of its own with `wrangler dev` and attacks nothing else. It
  * says which address it comes from, which `wrangler dev` believes and Cloudflare
- * does not.
+ * does not. Apple is never asked: a server here stands in for it.
  */
 import { spawn } from 'node:child_process';
-import { generateKeyPairSync, randomBytes, sign } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes, sign, verify } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { createServer } from 'node:net';
@@ -171,6 +172,87 @@ async function code(body, from = freshAddress()) {
 const random = (size) => randomBytes(size).toString('base64url');
 const guess = (from) => code({ type: 'code.take', address: random(32) }, from);
 const leaveCode = (from, address = random(32)) => code({ type: 'code.leave', address, sealed: random(1040) }, from);
+
+// ---- push ------------------------------------------------------------------
+
+/** Stands in for Apple: checks who asks as Apple does, takes the notice, and remembers for which device it was. */
+const appleKey = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+const apple = { taken: [], gone: 0, refused: 0, dead: new Set(), real: undefined, unknown: 0, slow: 0 };
+const appleServer = http.createServer((request, response) => {
+  let body = '';
+  request.on('data', (data) => { body += data; });
+  request.on('end', () => {
+    const [head = '', claims = '', signature = ''] = (request.headers.authorization ?? '').replace(/^bearer /, '').split('.');
+    const known = verify('sha256', Buffer.from(`${head}.${claims}`), { key: appleKey.publicKey, dsaEncoding: 'ieee-p1363' }, Buffer.from(signature, 'base64url'));
+    const device = /^\/3\/device\/([0-9a-f]{64})$/.exec(request.url)?.[1];
+    const say = (status, reason) => response.writeHead(status, { 'Content-Type': 'application/json' }).end(reason && JSON.stringify({ reason }));
+    if (!known || !device || request.headers['apns-topic'] !== 'ai.ordewell.app' || body.length > 4096) {
+      apple.refused += 1;
+      say(403, 'InvalidProviderToken');
+    } else if (apple.real && !apple.real.has(device)) {
+      // Counted when it is asked: whoever asked may be gone by the time it answers.
+      apple.unknown += 1;
+      setTimeout(() => say(400, 'BadDeviceToken'), apple.slow);
+    } else if (apple.dead.has(device)) {
+      apple.gone += 1;
+      say(410, 'Unregistered');
+    } else {
+      apple.taken.push(device);
+      say(200);
+    }
+  });
+});
+
+/** A signed request to one of the push routes, which can be sent more than once. */
+function pushRequest(who, message) {
+  const body = JSON.stringify(message);
+  const fields = {
+    action: message.type, role: message.type === 'push.send' ? 'computer' : 'phone', key: who.key, ts: Math.floor(Date.now() / 1000),
+    nonce: randomBytes(16).toString('base64url'), body: createHash('sha256').update(body).digest('base64url'),
+  };
+  const signed = ['ordewell-relay-auth/1', relay.host, fields.action, fields.role, '-', fields.key, fields.ts, fields.nonce, '-', fields.body].join('\n');
+  return { path: `/v1/${message.type.replace('.', '/')}`, body, auth: ['v=1', ...Object.entries(fields).map(([name, value]) => `${name}=${value}`), `sig=${who.sign(signed)}`].join('; ') };
+}
+async function pushed({ path, body, auth }, from = freshAddress()) {
+  const response = await fetch(new URL(path, relay), { method: 'POST', headers: { 'CF-Connecting-IP': from, 'Ordewell-Relay-Auth': auth }, body });
+  const said = await response.text();
+  return {
+    status: response.status, why: response.headers.get('ordewell-relay-refusal') ?? undefined, retryAfter: response.headers.get('retry-after'),
+    credential: response.status === 200 ? JSON.parse(said).credential : undefined,
+  };
+}
+const hex = () => randomBytes(32).toString('hex');
+const registering = (phone, token = hex()) => pushRequest(phone, { type: 'push.register', token, environment: 'production' });
+const sending = (computer, credential) => pushRequest(computer, { type: 'push.send', credential, ciphertext: random(1840) });
+const takingBack = (phone, credential) => pushRequest(phone, { type: 'push.unregister', credential });
+
+/** A phone that gave its computer a credential, which the computer used once unless it is `unused`. */
+async function notified({ unused = false } = {}) {
+  const [phone, computer, device] = [identity(), identity(), hex()];
+  const asked = registering(phone, device);
+  const { status, why, credential } = await pushed(asked);
+  if (!credential) throw new Error(`the phone could not register: ${status} ${why}`);
+  if (!unused) {
+    const first = await pushed(sending(computer, credential));
+    if (first.status !== 202) throw new Error(`the computer could not send: ${first.status} ${first.why}`);
+  }
+  return { phone, computer, device, credential, asked };
+}
+const takenFor = (device) => apple.taken.filter((one) => one === device).length;
+
+/** The same as `tally`, `width` at a time. */
+async function together(total, width, one) {
+  const seen = {};
+  let next = 0;
+  await Promise.all(Array.from({ length: width }, async () => {
+    while (next < total) {
+      const { status, why } = await one(next++);
+      const answer = why ? `${status} ${why}` : String(status);
+      seen[answer] = (seen[answer] ?? 0) + 1;
+    }
+  }));
+  return seen;
+}
 
 /** How many of `total` connects made one after another got each answer. */
 async function tally(total, one) {
@@ -365,9 +447,93 @@ const unfiltered = {
     }));
     const taken = sockets.reduce((sum, { line }) => sum + line.frames, 0);
     const closed = sockets.filter(({ line }) => line.code === 4008).length;
-    // Of each socket up to two lots are not counted yet, or were on their way.
-    const most = 51_200 + 5120 * ((Date.now() - start) / 1000) + 100 * 1024;
+    // Of each socket its connect's own frames are not counted by the second.
+    const most = 51_200 + 5120 * ((Date.now() - start) / 1000) + 100 * 128;
     return [closed > 0 && taken <= most, { rooms: 100, closed, taken, most: Math.round(most) }];
+  },
+};
+
+/**
+ * Against relays whose day is a 25th of the free plan's, so that it can be used up
+ * in seconds: a room has 20,000 frames of it, an address 40,000 and everyone 56,000.
+ */
+const SHORT_DAY = 4000;
+
+/** Sends from one socket until it has taken `most` or is closed. */
+async function flood({ line, room }, most) {
+  for (let i = 0; i < most && line.code === undefined && !line.cut; i++) {
+    await line.data(room, 1);
+    if (i % 128 === 0) await wait(0);
+  }
+  await line.until(() => line.code !== undefined || line.cut || line.frames >= most, 10_000);
+}
+/** Whether a refusal says to come back after midnight UTC, or in an hour when that is sooner. */
+const untilMidnight = ({ retryAfter }) => {
+  const left = Math.min(3600, Math.ceil((86_400_000 - (Date.now() % 86_400_000)) / 1000));
+  return Math.abs(Number(retryAfter) - left) <= 2;
+};
+
+const oneRoomThenEveryone = {
+  'one room uses up its part of the day, whoever is in it, and is refused until midnight': async () => {
+    const who = identity();
+    // One that lists a phone, and so keeps a record. Another is a stranger's, whose address alone is held to its day.
+    const first = await connect({ who });
+    await first.line.control({ type: 'allowlist', phones: [identity().key] });
+    await wait(200);
+    first.line.socket.destroy();
+    let taken = 0;
+    let last;
+    for (let i = 0; i < 40; i++) {
+      // A new address each time, so that only the room can count them together.
+      last = await connect({ who });
+      if (last.status !== 101) break;
+      await flood(last, 4000);
+      taken += last.line.frames;
+      last.line.socket.destroy();
+      await wait(3000);
+    }
+    const other = await connect();
+    other.line?.socket.destroy();
+    return [last.why === 'day-limit' && untilMidnight(last) && taken <= 20_000 && taken > 15_000 && other.status === 101, { taken, status: last.status, why: last.why, retryAfter: last.retryAfter, another: other.status }];
+  },
+  'when everyone\'s day is used up nobody new is let in, and who is connected stays': async () => {
+    const honest = await pair();
+    let last;
+    for (let i = 0; i < 60; i++) {
+      last = await connect();
+      if (last.status !== 101) break;
+      await flood(last, 3500);
+      last.line.socket.destroy();
+    }
+    // A front Worker goes by what it was told for some minutes, or until it counts a request again.
+    for (let i = 0; i < 20 && last.status === 101; i++) last = await connect();
+    const typed = await guess();
+    const before = honest.there.line.frames;
+    for (let i = 0; i < 100; i++) await honest.computer.line.data(honest.phone.key, 300);
+    const stays = await honest.there.line.until((line) => line.frames >= before + 100);
+    return [last.why === 'day-full' && untilMidnight(last) && typed.why === 'day-full' && stays, { status: last.status, why: last.why, retryAfter: last.retryAfter, typed: typed.why, stays }];
+  },
+};
+
+const oneAddress = {
+  'one address that opens its sockets first and then floods from all of them gets its part of the day and no more': async () => {
+    const from = freshAddress();
+    const sockets = [];
+    for (let i = 0; i < 100; i++) sockets.push(await connect({ from }));
+    await Promise.all(sockets.map((socket) => flood(socket, 4000)));
+    const taken = sockets.reduce((sum, { line }) => sum + (line?.frames ?? 0), 0);
+    const last = await connect({ from });
+    // A neighbour behind the same address waits with it; anybody else does not.
+    const other = await connect();
+    return [taken <= 40_000 && last.why === 'day-limit' && untilMidnight(last) && other.status === 101, { taken, status: last.status, why: last.why, retryAfter: last.retryAfter, another: other.status }];
+  },
+};
+
+const requestsAlone = {
+  'a flood of refused requests from many addresses stops the relay at 60 in 100 of the day, before the website\'s are gone': async () => {
+    const seen = await tally(1000, () => connect({ auth: 'nonsense' }));
+    const last = await connect();
+    return [last.why === 'day-full' && untilMidnight(last), { ...seen, last: last.why }];
   },
 };
 
@@ -378,13 +544,179 @@ const stopped = {
   },
 };
 
+const pushes = {
+  'a stranger with a credential, made up or stolen from a computer that used it, sends nothing and is not told which': async () => {
+    const { phone, computer, device, credential } = await notified();
+    const seen = await together(100, 20, (i) => pushed(sending(identity(), i % 2 ? credential : `pc1_${random(32)}`)));
+    // Nor can another phone take it back.
+    await pushed(takingBack(identity(), credential));
+    const still = await pushed(sending(computer, credential));
+    return [seen['410 no-credential'] === 100 && still.status === 202 && takenFor(device) === 2 && phone.key !== computer.key, { ...seen, owner: still.status, notices: takenFor(device) }];
+  },
+  'a thief and the computer that send first at the same moment: one of them owns the credential': async () => {
+    const { computer, device, credential } = await notified({ unused: true });
+    const thief = identity();
+    const all = await Promise.all(Array.from({ length: 8 }, async (_, i) => ({ i, ...(await pushed(sending(i % 2 ? thief : computer, credential))) })));
+    const owners = new Set(all.filter(({ status }) => status === 202).map(({ i }) => i % 2));
+    // The owner's others may come while Apple is asked for its first.
+    return [owners.size === 1 && takenFor(device) >= 1 && takenFor(device) <= 4, { owners: owners.size, notices: takenFor(device) }];
+  },
+  'a request that is sent again, alone or fifty at once, is taken once': async () => {
+    const { phone, computer, device, credential } = await notified();
+    const registers = registering(phone);
+    const sends = sending(computer, credential);
+    const seen = [await together(50, 50, () => pushed(registers)), await together(50, 50, () => pushed(sends))];
+    return [seen[0]['200'] === 1 && seen[0]['401 replayed'] === 49 && seen[1]['202'] === 1 && seen[1]['401 replayed'] === 49 && takenFor(device) === 2, seen];
+  },
+  'a request that was changed, or is for another route, is refused': async () => {
+    const { computer, device, credential } = await notified();
+    const good = sending(computer, credential);
+    const seen = [
+      await pushed({ ...good, body: good.body.replace('push.send', 'push.sent') }), await pushed({ ...good, path: '/v1/push/register' }),
+      await pushed({ ...good, body: good.body + ' '.repeat(5000) }), await pushed({ ...good, auth: 'nonsense' }),
+    ].map(({ status, why }) => `${status} ${why}`);
+    return [seen.join() === '401 bad-signature,400 bad-header,413 too-large,400 bad-header' && takenFor(device) === 1, seen];
+  },
+  'a phone that took its credential back gets nothing more, and its old requests bring nothing back': async () => {
+    const { phone, computer, device, credential, asked } = await notified();
+    const other = await notified();
+    await pushed(takingBack(phone, credential));
+    const seen = [await pushed(sending(computer, credential)), await pushed(asked), await pushed(takingBack(phone, other.credential)), await pushed(sending(other.computer, other.credential))]
+      .map(({ status, why }) => why ? `${status} ${why}` : String(status));
+    return [seen.join() === '410 no-credential,401 replayed,204,202' && takenFor(device) === 1, seen];
+  },
+  'a phone that Apple says is gone is asked for once': async () => {
+    const { computer, device, credential } = await notified();
+    apple.dead.add(device);
+    const seen = await tally(10, () => pushed(sending(computer, credential)));
+    return [seen['410 no-credential'] === 10 && takenFor(device) === 1 && apple.gone === 1, { ...seen, asked: apple.gone }];
+  },
+  'a flood with one credential, from many addresses at once, brings the phone 10 notices, and then one a minute': async () => {
+    const { computer, device, credential } = await notified();
+    const start = Date.now();
+    const seen = await together(300, 50, () => pushed(sending(computer, credential)));
+    // One of the ten went before.
+    const most = 10 + (Date.now() - start) / 60_000;
+    return [seen['202'] >= 9 && seen['202'] <= most && seen['202'] + seen['429 push-limit'] === 300 && takenFor(device) === seen['202'] + 1, seen];
+  },
+  'one address registers 20 phones at once, and then one a minute': async () => {
+    const from = freshAddress();
+    const start = Date.now();
+    const seen = await together(200, 20, () => pushed(registering(identity()), from));
+    const most = 21 + (Date.now() - start) / 60_000;
+    return [seen['200'] >= 20 && seen['200'] <= most && seen['200'] + seen['429 address-limit'] === 200, seen];
+  },
+};
+
+/** Alone on its relay, since it uses up everyone's day. */
+const pushDay = {
+  'one address sends 1,000 notices in a day, and everyone 5,000, and connects go on': async () => {
+    const all = [];
+    const before = apple.taken.length;
+    // Each has sent one, for until Apple took that it has one at a time.
+    await together(520, 20, async () => {
+      all.push(await notified());
+      return { status: 200 };
+    });
+    const from = freshAddress();
+    const send = (i, address) => pushed(sending(all[i % all.length].computer, all[i % all.length].credential), address);
+    const one = await together(1100, 50, (i) => send(i, from));
+    const everyone = await together(3600, 50, (i) => send(i + 1100));
+    const { status } = await connect();
+    const notices = apple.taken.length - before;
+    return [one['202'] === 1000 && one['429 address-limit'] === 100 && everyone['429 day-full'] > 0 && notices === 5000 && apple.refused === 0 && status === 101, { one, everyone, notices, connect: status }];
+  },
+};
+
+/** Alone on its relay too. While it runs Apple knows only the devices in `apple.real`. */
+const pushMadeUp = {
+  'device tokens that are made up have Apple asked once for each, however many sends come together': async () => {
+    apple.real = new Set();
+    apple.slow = 50;
+    const [computer, device] = [identity(), hex()];
+    apple.real.add(device);
+    const { credential } = await pushed(registering(identity(), device));
+    // Five IPv6 sites. Each registers what it may at once, and sends ten together with every credential.
+    const seen = {};
+    let registered = 0;
+    await Promise.all(Array.from({ length: 5 }, async (_, site) => {
+      const from = `2001:db8:${(0xf0 + site).toString(16)}::1`;
+      for (let i = 0; i < 20; i++) {
+        const { credential: made } = await pushed(registering(identity()), from);
+        if (!made) continue;
+        registered += 1;
+        const who = identity();
+        for (const { status, why } of await Promise.all(Array.from({ length: 10 }, () => pushed(sending(who, made), from)))) {
+          const answer = why ? `${status} ${why}` : String(status);
+          seen[answer] = (seen[answer] ?? 0) + 1;
+        }
+      }
+    }));
+    const asked = apple.unknown;
+    const honest = await pushed(sending(computer, credential));
+    apple.real = undefined;
+    return [registered === 100 && asked === registered && honest.status === 202 && takenFor(device) === 1, { registered, asked, ...seen, honest: honest.status }];
+  },
+};
+
+const pushRequestsAlone = {
+  'a flood about push stops at 60 in 100 of the day, before the website\'s requests are gone, and Apple hears of none of it': async () => {
+    const { computer, credential } = await notified();
+    const before = apple.taken.length;
+    const seen = await tally(1000, () => pushed({ ...sending(identity(), credential), auth: 'nonsense' }));
+    const last = await pushed(sending(computer, credential));
+    return [last.why === 'day-full' && untilMidnight(last) && apple.taken.length === before, { ...seen, last: last.why }];
+  },
+};
+
+const pushOff = {
+  'push that is off says so to who registers or sends, and stops nothing else': async () => {
+    const seen = [await pushed(registering(identity())), await pushed(sending(identity(), `pc1_${random(32)}`)), await pushed(takingBack(identity(), `pc1_${random(32)}`)), await connect()]
+      .map(({ status, why }) => why ? `${status} ${why}` : String(status));
+    return [seen.join() === '503 push-off,503 push-off,204,101', seen];
+  },
+};
+
 // Each attack comes from addresses and keys of its own, so none spends another's limits.
 const folder = fileURLToPath(new URL('..', import.meta.url));
 const scratch = mkdtempSync(join(tmpdir(), 'relay-attack-'));
 const open = join(scratch, 'wrangler.jsonc');
 writeFileSync(open, readFileSync(join(folder, 'wrangler.jsonc'), 'utf8')
   .replace('"src/index.ts"', JSON.stringify(join(folder, 'src/index.ts'))).replace(/"limit": \d+/g, '"limit": 1000000000'));
-const failed = (await against(attacks)) + (await against(unfiltered, '--config', open)) + (await against(stopped, '--var', 'RELAY_STOP:1'));
+// The same relay with a key for push. Its Apple is the server above, which only this wrapper sends it to.
+await new Promise((resume) => { appleServer.listen(0, '127.0.0.1', resume); });
+writeFileSync(join(scratch, 'pushes.mjs'), `
+import relay from ${JSON.stringify(join(folder, 'src/index.ts'))};
+export * from ${JSON.stringify(join(folder, 'src/index.ts'))};
+export default relay;
+const real = globalThis.fetch;
+globalThis.fetch = (url, init) => real(String(url).replace(/^https:\\/\\/api(\\.sandbox)?\\.push\\.apple\\.com(?=\\/)/, 'http://127.0.0.1:${appleServer.address().port}'), init);
+`);
+const withPush = join(scratch, 'pushes.jsonc');
+const appleVars = { APNS_KEY: appleKey.privateKey.export({ format: 'pem', type: 'pkcs8' }), APNS_KEY_ID: 'ATTACK0001', APNS_TEAM_ID: 'TEAM000001' };
+writeFileSync(withPush, readFileSync(open, 'utf8')
+  .replace(/"main": .*,/, () => `"main": ${JSON.stringify(join(scratch, 'pushes.mjs'))},\n  "vars": ${JSON.stringify(appleVars)},`));
+const short = ['--config', open, '--var', `RELAY_DAY_REQUESTS:${SHORT_DAY}`];
+const parts = {
+  filtered: [attacks],
+  unfiltered: [unfiltered, '--config', open],
+  room: [oneRoomThenEveryone, ...short],
+  address: [oneAddress, ...short],
+  requests: [requestsAlone, '--config', open, '--var', 'RELAY_DAY_REQUESTS:1000'],
+  stopped: [stopped, '--var', 'RELAY_STOP:1'],
+  push: [pushes, '--config', withPush],
+  'push-day': [pushDay, '--config', withPush],
+  'push-made-up': [pushMadeUp, '--config', withPush],
+  'push-requests': [pushRequestsAlone, '--config', withPush, '--var', 'RELAY_DAY_REQUESTS:1000'],
+  'push-no-key': [pushOff],
+  'push-off': [pushOff, '--config', withPush, '--var', 'RELAY_PUSH_STOP:on'],
+};
+const chosen = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(parts);
+const unknown = chosen.find((name) => !Object.hasOwn(parts, name));
+let failed = unknown ? 1 : 0;
+if (unknown) console.error(`no part ${unknown}: ${Object.keys(parts).join(' ')}`);
+else for (const name of chosen) failed += await against(...parts[name]);
+appleServer.close();
 rmSync(scratch, { recursive: true, force: true });
 console.log(failed ? `${failed} FAILED` : 'all held');
 process.exit(failed ? 1 : 0);

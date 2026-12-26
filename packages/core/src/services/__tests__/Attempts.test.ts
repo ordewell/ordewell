@@ -77,6 +77,7 @@ function setup(opts: { tasks?: Task[]; runners?: string[]; spawn?: Spawn; repair
     openWorktreesOf: () => [],
     declaredWorktreesOf: () => undefined,
     undeclaredWritesOf: () => undefined,
+    snapshotsOf: () => [],
     taskRepos: () => [],
     workspaceOf: () => undefined,
     repoRoots: [],
@@ -98,7 +99,7 @@ function setup(opts: { tasks?: Task[]; runners?: string[]; spawn?: Spawn; repair
     takeInMessage: (task) => `Merge: ${task.title} (take in landed work)`,
   };
   const notifications = fakeNotification();
-  const leases = new LocalWorktreeLease({ pool: new SlotPool(() => Infinity), node: { tick: async () => undefined, openTurn: () => undefined, waitsOnPlanner: () => false, limitFound: () => undefined }, runs, workspaceRoot: () => '/repo' });
+  const leases = new LocalWorktreeLease({ pool: new SlotPool(() => Infinity), node: { tick: async () => undefined, openTurn: () => undefined, asked: () => false, limitFound: () => undefined }, runs, workspaceRoot: () => '/repo' });
   const leaseOf = (role: LeaseRequest['role'] = 'task') => {
     const reserved = leases.reserve({ node: { sessionId: 's' }, role });
     if ('refused' in reserved) throw new Error(reserved.refused);
@@ -195,6 +196,17 @@ describe('Attempts: the shared install a first message guards (ADR-0013)', () =>
     expect(await given(linking(['node_modules']))).toEqual({ pnpm_config_verify_deps_before_run: 'false' });
     expect(await given(linking(['.env']))).toEqual({});
     expect(await given(linking(['node_modules'], { pnpm_config_verify_deps_before_run: 'error' }))).toEqual({ pnpm_config_verify_deps_before_run: 'error' });
+  });
+
+  it('tells an attempt which repositories its workspace holds as snapshots, in its first message and its standing rules (ADR-0014)', async () => {
+    const env = setup();
+    env.runs.snapshotsOf = () => ['web'];
+
+    await env.start();
+
+    const spawned = env.runner.spawn.mock.calls.at(-1)?.[0];
+    expect(spawned?.promptParts?.find((p) => p.kind === 'snapshots')?.text).toMatch(/^`web`: read-only here/);
+    expect(spawned?.standing?.rules).toContain('`web`: read-only here');
   });
 
   it('starts the attempt without the guard when what it reads cannot be read', async () => {

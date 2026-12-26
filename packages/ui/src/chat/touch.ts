@@ -1,4 +1,13 @@
-import { createContext, useContext } from 'react';
+import type { SlashCommandSpec } from '../shared/slashCommands';
+import type { FilePort } from './fileDraft';
+import type { SkillEntry } from './slashSuggestions';
+import { createContext, useContext, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+
+/** What was typed in one place and not sent, kept by whoever outlives the surface. */
+export interface KeptDraft {
+  read: () => string;
+  write: (text: string) => void;
+}
 
 /**
  * A surface used with fingers and an on-screen keyboard (the phone). Return
@@ -8,8 +17,19 @@ import { createContext, useContext } from 'react';
  * disclosure, and a plan being written is not shown as the JSON it is.
  */
 export interface TouchSurface {
-  /** The built-in slash commands it has, without the slash. */
-  commands: ReadonlySet<string>;
+  /** The built-in slash commands its chat has, each with what it does there. */
+  commands: readonly SlashCommandSpec[];
+  /**
+   * The project's skills a subplanner may load, for its message box. A person's
+   * words load none there (ADR-0055 D20): it reads the name, and loads it itself.
+   */
+  childSkills?: readonly SkillEntry[];
+  /** What answers a built-in typed to a subplanner, whose chat has none. */
+  answerInChild?: (command: string) => string;
+  /** The composer's words, where leaving the screen ends the page they are typed in. */
+  draft?: KeptDraft;
+  /** Photos and PDFs for the composer, where the surface picks and holds them itself. */
+  files?: FilePort;
 }
 
 /** Null on every surface with a keyboard and a pointer. */
@@ -17,4 +37,18 @@ export const TouchContext = createContext<TouchSurface | null>(null);
 
 export function useTouch(): TouchSurface | null {
   return useContext(TouchContext);
+}
+
+/** A composer's text: what the surface kept of it at first, and given back to it as it changes. */
+export function useDraftText(): [string, Dispatch<SetStateAction<string>>] {
+  const draft = useTouch()?.draft;
+  const [text, setText] = useState(() => draft?.read() ?? '');
+  // Only a change is written: a composer drawn before its session opens is empty, and would clear what is kept.
+  const written = useRef(text);
+  useEffect(() => {
+    if (text === written.current) return;
+    written.current = text;
+    draft?.write(text);
+  }, [text, draft]);
+  return [text, setText];
 }

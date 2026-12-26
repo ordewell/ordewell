@@ -2,7 +2,7 @@ import type { GlobalRunSettings } from '@ordewell/core';
 import type { ApiClient } from '../apiClient';
 import { positionals } from '../utils';
 import {
-  ACT_RISK, AUTORUN_RISK, DELEGATION_RISK, SUBPLANNER_ACCOUNTING, SHAPE_LIMITS, SUBPLANNER_SCOPE, SUPERVISOR_LEVEL_LABEL, PLANNED_WITH_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, taskConnectorsSummary, SUGGESTED_TREE_BUDGET, TREE_BUDGET_SUGGESTION, treeBudgetField, automergeSummary, autorunSummary, delegationSummary, keptDelegationBudget, parseCount, parseDelegation, parseSwitch, supervisorSummary, trailerSummary, treeBudgetWarning, treeShapeSummary,
+  ACT_RISK, AUTORUN_RISK, DELEGATION_RISK, SUBPLANNER_ACCOUNTING, DEPTH_LIMIT, SUBPLANNER_SCOPE, SUPERVISOR_LEVEL_LABEL, PLANNED_WITH_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, taskConnectorsSummary, SUGGESTED_TREE_BUDGET, TREE_BUDGET_SUGGESTION, treeBudgetField, automergeSummary, autorunSummary, delegationSummary, keptDelegationBudget, parseCount, parseDelegation, parseSwitch, supervisorSummary, trailerSummary, treeBudgetWarning, treeDepthSummary,
 } from '@ordewell/core';
 import { connect, fail } from './shared';
 
@@ -20,14 +20,9 @@ const CONNECTORS_USAGE = 'Usage: ordewell connectors [on|off]';
 const DELEGATION_USAGE = 'Usage: ordewell delegation [on|off|<tokens>]';
 /** A plain number stays a count, since scripts pass one: only the M makes it millions. */
 const TOKENS_FORM = '<tokens> is a count of tokens, or millions with an M: 200M, 7.5M.';
-/** The tree's shape limits (ADR-0055 D19) and the word each is set by, with the cap the daemon refuses past. */
-const SHAPE_WORDS = {
-  depth: { limit: 'depth', field: 'delegationDepth', what: 'levels below your plan' },
-  tasks: { limit: 'delegatedTasks', field: 'delegatedTasksPerPlan', what: 'delegated tasks in one plan' },
-  'child-tasks': { limit: 'tasksPerPlan', field: 'tasksPerChildPlan', what: 'tasks in a child plan' },
-} as const;
-const shapeUsage = (): string => Object.entries(SHAPE_WORDS)
-  .map(([word, { limit, what }]) => `  ordewell delegation ${word} <n> (1 to ${SHAPE_LIMITS[limit].hard})  The most ${what}`).join('\n');
+const DEPTH_USAGE = `  ordewell delegation depth <n> (1 to ${DEPTH_LIMIT.hard})  The most levels below your plan`;
+/** The words that set a limit over a plan's whole life, answered since scripts may still say them (ADR-0055 D19). */
+const RETIRED_WORDS = ['tasks', 'child-tasks'];
 
 async function save(api: ApiClient, changes: Partial<GlobalRunSettings>): Promise<void> {
   await api.updateRunSettings(changes);
@@ -126,23 +121,26 @@ const OPEN_SESSIONS_KEEP = 'Sessions already open keep their own setting: change
 
 export async function handleDelegation(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
   const [arg, value] = positionals(subArgs);
-  const shape = arg !== undefined && Object.hasOwn(SHAPE_WORDS, arg) ? SHAPE_WORDS[arg as keyof typeof SHAPE_WORDS] : null;
-  const limit = shape && parseCount(value, 1);
-  // A shape limit past its cap is refused here as the daemon would, before anything is sent.
-  const count = shape && limit !== null && limit !== undefined && limit <= SHAPE_LIMITS[shape.limit].hard ? limit : null;
-  if (shape && count === null) fail(`${DELEGATION_USAGE.replace('[on|off|<tokens>]', `${arg} <n>`)}: a whole number from 1 to ${SHAPE_LIMITS[shape.limit].hard}.`);
+  if (arg !== undefined && RETIRED_WORDS.includes(arg)) {
+    console.log('This limit no longer exists: a plan may hold as many tasks as its goal needs, and Parallel limits what runs at once.');
+    return;
+  }
+  const setsDepth = arg === 'depth';
+  const depth = setsDepth ? parseCount(value, 1) : null;
+  // A depth past its cap is refused here as the daemon would, before anything is sent.
+  if (setsDepth && (depth === null || depth > DEPTH_LIMIT.hard)) fail(`Usage: ordewell delegation depth <n>: a whole number from 1 to ${DEPTH_LIMIT.hard}.`);
   const turnOn = arg === 'on';
-  let tokens = shape || arg === undefined || turnOn ? null : parseDelegation(arg);
-  if (arg !== undefined && !shape && !turnOn && tokens === null) fail(`${DELEGATION_USAGE}. ${TOKENS_FORM}`);
+  let tokens = setsDepth || arg === undefined || turnOn ? null : parseDelegation(arg);
+  if (arg !== undefined && !setsDepth && !turnOn && tokens === null) fail(`${DELEGATION_USAGE}. ${TOKENS_FORM}`);
 
   const api = await connect(subArgs, injectedApi);
   const settings = await api.getSettings();
   // Only the daemon's own word offers it (ADR-0055 D21): one older than the field says nothing, and never delegates.
   if (settings.delegationOffered === false) fail('Subplanners are switched off here (ORDEWELL_DELEGATION=0).');
   if (settings.delegationOffered !== true) fail('This daemon does not offer subplanners: update Ordewell and restart it.');
-  if (shape && count !== null) {
-    await save(api, { [shape.field]: count });
-    console.log(`${treeShapeSummary((await api.getSettings()).run)}, for new sessions.`);
+  if (depth !== null) {
+    await save(api, { delegationDepth: depth });
+    console.log(`${treeDepthSummary((await api.getSettings()).run)}, for new sessions.`);
     return;
   }
   if (turnOn) {
@@ -152,11 +150,11 @@ export async function handleDelegation(subArgs: string[], injectedApi?: ApiClien
   }
   if (tokens === null) {
     console.log(delegationSummary(settings.run));
-    // The limits hold while it is on and are kept while it is off (ADR-0055 D19).
-    console.log(treeShapeSummary(settings.run));
+    // It holds while delegation is on and is kept while it is off (ADR-0055 D19).
+    console.log(treeDepthSummary(settings.run));
     console.log(`  ${DELEGATION_USAGE}`);
     console.log(`  ${TOKENS_FORM} ${TREE_BUDGET_SUGGESTION}`);
-    console.log(shapeUsage());
+    console.log(DEPTH_USAGE);
     console.log(`  A change applies to new sessions. ${OPEN_SESSIONS_KEEP}`);
     return;
   }

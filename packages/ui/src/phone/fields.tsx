@@ -26,12 +26,12 @@ export function SelectField({ label, value, disabled, hint, onPick, children }: 
 /** Safari draws a checkbox with it as the system's switch; anywhere else it stays a checkbox. */
 const AS_SWITCH = { switch: '' };
 
-export function SwitchField({ label, checked, disabled, hint, onChange }: { label: string; checked: boolean; disabled?: boolean; hint?: string; onChange: (checked: boolean) => void }): JSX.Element {
+export function SwitchField({ label, mark, checked, disabled, hint, onChange }: { label: string; mark?: React.ReactNode; checked: boolean; disabled?: boolean; hint?: string; onChange: (checked: boolean) => void }): JSX.Element {
   const hintId = useId();
   return (
     <div className="phone-field">
       <label className="phone-switch">
-        <span>{label}</span>
+        <span>{label}{mark && <> {mark}</>}</span>
         <input type="checkbox" role="switch" checked={checked} disabled={disabled} aria-describedby={hint ? hintId : undefined} onChange={(event) => onChange(event.target.checked)} {...AS_SWITCH} />
       </label>
       {hint && <p className="phone-hint" id={hintId}>{hint}</p>}
@@ -40,7 +40,7 @@ export function SwitchField({ label, checked, disabled, hint, onChange }: { labe
 }
 
 /** A small whole number, one step at a time: no keyboard over the page for it. */
-export function StepField({ label, value, min, disabled, hint, onChange }: { label: string; value: number; min: number; disabled?: boolean; hint?: string; onChange: (value: number) => void }): JSX.Element {
+export function StepField({ label, value, min, max = Infinity, disabled, hint, onChange }: { label: string; value: number; min: number; max?: number; disabled?: boolean; hint?: string; onChange: (value: number) => void }): JSX.Element {
   return (
     <div className="phone-field">
       <div className="phone-switch" role="group" aria-label={label}>
@@ -48,10 +48,41 @@ export function StepField({ label, value, min, disabled, hint, onChange }: { lab
         <span className="phone-step">
           <Button aria-label={`${label}: one fewer`} disabled={disabled || value <= min} onClick={() => onChange(value - 1)}>−</Button>
           <output aria-live="polite">{value}</output>
-          <Button aria-label={`${label}: one more`} disabled={disabled} onClick={() => onChange(value + 1)}>+</Button>
+          <Button aria-label={`${label}: one more`} disabled={disabled || value >= max} onClick={() => onChange(value + 1)}>+</Button>
         </span>
       </div>
       {hint && <p className="phone-hint">{hint}</p>}
+    </div>
+  );
+}
+
+/**
+ * A number typed on the system's number keyboard. That has no Return, so the
+ * number is done with when the box is left, by the keyboard's Done or a tap
+ * elsewhere. What is wrong with it is said beside it.
+ */
+export function NumberField({ label, unit, decimal, text, disabled, error, hint, onText, onDone }: {
+  label: string; unit?: string; decimal?: boolean; text: string; disabled?: boolean; error: string | null; hint?: string; onText: (text: string) => void; onDone?: () => void;
+}): JSX.Element {
+  const id = useId();
+  return (
+    <div className="phone-field">
+      <div className="phone-switch">
+        <label htmlFor={id}>{label}</label>
+        <span className="phone-number">
+          <input
+            id={id} type="text" inputMode={decimal ? 'decimal' : 'numeric'} autoComplete="off" spellCheck={false}
+            value={text} disabled={disabled} aria-invalid={error !== null} aria-describedby={`${id}-error ${id}-hint`}
+            onChange={(event) => onText(event.target.value)}
+            onBlur={onDone}
+            onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+          />
+          {unit && <span aria-hidden="true">{unit}</span>}
+        </span>
+      </div>
+      {/* Read out when it can be: it changes with each key, and an alert would cut the typing off. */}
+      <p className="phone-number-error" id={`${id}-error`} aria-live="polite">{error}</p>
+      {hint && <p className="phone-hint" id={`${id}-hint`}>{hint}</p>}
     </div>
   );
 }

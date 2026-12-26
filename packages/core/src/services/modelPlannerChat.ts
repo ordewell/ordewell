@@ -562,6 +562,8 @@ export class ModelPlannerChat extends BudgetedChat<PlannerMessage> {
     this.recordUsage(model, reply.usage);
     const promptTokens = reply.usage?.inputTokens;
     this.opts.budget?.gauge.record(model, sentChars, promptTokens);
+    // Provider state is left out: its size says little of the tokens it is counted as.
+    const cutLines = this.counted(model, this.toolsChars + messages.reduce((n, m) => n + messageChars(m), 0), promptTokens, input.kind === 'message' && messages.some((m) => m.providerState !== undefined));
 
     const calls = reply.calls.filter((c) => c.name);
     this.history.append(...input.messages, assistantMessage(reply, calls));
@@ -575,7 +577,7 @@ export class ModelPlannerChat extends BudgetedChat<PlannerMessage> {
       finishReason: finishReasonOf(reply.finish),
       promptTokens,
       segmentId,
-      ...(resends.length > 0 ? { resends } : {}),
+      ...(resends.length + cutLines.length > 0 ? { logLines: [...resends, ...cutLines] } : {}),
     };
   }
 

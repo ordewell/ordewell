@@ -42,6 +42,8 @@ export function renderMermaid(source: string, options: RenderMermaidOptions): Pr
     mermaid.initialize({
       startOnLoad: false,
       securityLevel: 'strict',
+      maxEdges: 500,
+      limits: { maxNodes: 1000, maxOutputLength: 500_000 },
       suppressErrorRendering: true,
       theme: options.dark ? 'dark' : 'default',
     });

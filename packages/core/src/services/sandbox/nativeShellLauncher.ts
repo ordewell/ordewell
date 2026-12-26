@@ -1,8 +1,8 @@
 import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import type { PlannerShellSandbox } from './plannerSandbox';
 import type { SandboxLaunch } from './SandboxBackend';
+import { scratchDir } from '../../utils/privateTempDir';
 
 /**
  * The launcher a harness's own shell runs through (ADR-0036 N2).
@@ -98,7 +98,7 @@ export async function createNativeShellLauncher(opts: {
   env?: NodeJS.ProcessEnv;
 }): Promise<NativeShellLauncher> {
   const invocation = nativeShellInvocation(opts.platform ?? process.platform, opts.env);
-  const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'ordewell-native-shell-')));
+  const root = realpathSync(scratchDir('native-shell'));
   let shortTmp: string | null = null;
   try {
     shortTmp = realpathSync(mkdtempSync(path.join('/tmp', 'ow-')));

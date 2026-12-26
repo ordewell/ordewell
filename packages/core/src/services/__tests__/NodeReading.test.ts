@@ -146,7 +146,7 @@ describe('a root\'s reading (ADR-0057 R8, ADR-0058 S3)', () => {
     await expect(reading.board()).resolves.toBeNull();
     await expect(reading.subtree()).resolves.toBeNull();
     expect(reading.landed(host.tasks()[0])).toBeUndefined();
-    await expect(reading.post({ type: 'pin', title: 'Use tabs' })).resolves.toMatchObject({ isError: true, text: expect.stringContaining('no board') });
+    await expect(reading.post({ type: 'pin', title: 'Use tabs', why: 'So.' })).resolves.toMatchObject({ isError: true, text: expect.stringContaining('no board') });
     expect(openLog).not.toHaveBeenCalled();
     expect(host.addressed).not.toHaveBeenCalled();
   });
@@ -163,7 +163,7 @@ describe('a root\'s reading (ADR-0057 R8, ADR-0058 S3)', () => {
     const { reading } = root([delegated('a')]);
     const board = await reading.board();
     expect(board).not.toBeNull();
-    await expect(reading.post({ type: 'pin', title: 'Use tabs' })).resolves.toMatchObject({ text: expect.stringContaining(`board:${ROOT_NODE}:E1`) });
+    await expect(reading.post({ type: 'pin', title: 'Use tabs', why: 'So.' })).resolves.toMatchObject({ text: expect.stringContaining(`board:${ROOT_NODE}:E1`) });
     expect((await reading.read({ task: 'board' })).text).toContain('Use tabs');
     expect((await reading.board())?.pins().join('\n')).toContain('Use tabs');
   });
@@ -219,15 +219,15 @@ describe('a root\'s reading (ADR-0057 R8, ADR-0058 S3)', () => {
     vi.spyOn(funds, 'ledger').mockRejectedValue(new Error('log locked'));
     await expect(reading.board()).resolves.toBeNull();
     await expect(reading.subtree()).resolves.toBeNull();
-    await expect(reading.post({ type: 'pin', title: 'Use tabs' })).resolves.toMatchObject({ isError: true });
+    await expect(reading.post({ type: 'pin', title: 'Use tabs', why: 'So.' })).resolves.toMatchObject({ isError: true });
   });
 });
 
 describe('a child\'s reading (ADR-0057 R8, R10)', () => {
   it('holds a board at its own path with nothing delegated, and reads its root\'s pins on it', async () => {
     const { reading, budget, parent } = await child([task('c1')]);
-    await parent.reading.post({ type: 'pin', title: 'Use tabs' });
-    await expect(reading.post({ type: 'pin', title: 'Mine' })).resolves.toMatchObject({ text: expect.stringContaining(`board:${budget.path}:E1`) });
+    await parent.reading.post({ type: 'pin', title: 'Use tabs', why: 'So.' });
+    await expect(reading.post({ type: 'pin', title: 'Mine', why: 'So.' })).resolves.toMatchObject({ text: expect.stringContaining(`board:${budget.path}:E1`) });
     const pins = (await reading.board())?.pins().join('\n') ?? '';
     expect(pins).toContain('Use tabs');
     expect(pins).toContain('Mine');

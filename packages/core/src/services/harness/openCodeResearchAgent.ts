@@ -1,6 +1,6 @@
 import { randomBytes } from 'crypto';
 import { promises as fsp, rmSync } from 'fs';
-import { homedir as osHomedir, tmpdir } from 'os';
+import { homedir as osHomedir } from 'os';
 import { join } from 'path';
 import { v4 as uuidv4 } from 'uuid';
 import { CONFINED_RESEARCH_TOOLS, SUBAGENT_LIMITS, confinedRead, describeCall, partialDigest } from '../ResearchSubagents';
@@ -12,12 +12,14 @@ import type { IFileSystem } from '../../interfaces/IFileSystem';
 import type { McpCredential, McpToolContext, McpToolReply, OrdewellMcpServer, SpawnResearchAgentArgs } from '../mcp';
 import { onHostTeardown } from '../../utils/processTree';
 import { openCodeCall, openEventStream, withDeadline, REQUEST_TIMEOUT_MS, v2ErrorText, type EventStream, type OpenCodeTokens, type V2Error } from './openCodeTransport';
-import { NO_TURN_OPEN, semaphore } from './harnessResearchAgent';
+import { semaphore } from '../../utils/semaphore';
+import { NO_TURN_OPEN } from './harnessResearchAgent';
 import { RunnerProcess } from './runnerProcess';
 import { UsageRecordBuilder } from './usageBuilder';
 import type { AgentProcessDeps } from './AgentAdapter';
 import { SERVER_USERNAME } from './OpenCodeAdapter';
 import { textHead } from '../../utils/textCut';
+import { scratchDir } from '../../utils/privateTempDir';
 
 /*
  * The research agent an OpenCode 2.x planner gets by default (ADR-0066): it
@@ -134,7 +136,7 @@ type Json = <T>(method: string, path: string, body?: unknown, signal?: AbortSign
  * stops the serve and throws why.
  */
 export async function startResearchServe(opts: StartResearchServeOptions): Promise<ResearchServe> {
-  const scratch = await fsp.mkdtemp(join(tmpdir(), 'ordewell-research-'));
+  const scratch = scratchDir('research');
   await Promise.all(['home', 'config', 'state', 'opencode-config'].map((dir) => fsp.mkdir(join(scratch, dir), { recursive: true })));
   const password = randomBytes(24).toString('base64url');
   const proc = new RunnerProcess(opts.launch);

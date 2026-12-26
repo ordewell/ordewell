@@ -20,6 +20,11 @@ describe('renderMermaid', () => {
     expect(svg).toContain('End');
   });
 
+  it('rejects a compact flowchart that expands past the edge budget', async () => {
+    const names = (prefix: string) => Array.from({ length: 23 }, (_, i) => prefix + i).join(' & ');
+    await expect(renderMermaid(`flowchart TD\n${names('a')} --> ${names('b')}`, { dark: false })).rejects.toThrow();
+  });
+
   it('switches themes cleanly even when light and dark renders run concurrently', async () => {
     const source = 'flowchart TD\n  A[Alpha] --> B[Beta]';
     const [light, dark] = await Promise.all([
@@ -81,7 +86,7 @@ describe('sanitizeMermaidSvg', () => {
     expect(clean).not.toContain('<set');
     // Internal SVG references stay intact.
     expect(clean).toContain('url(#arrow)');
-    expect(clean).toContain('url(#grad1)');
+    expect(clean).not.toContain('<style');
     expect(clean).toContain('href="#arrow"');
     expect(clean).toContain('stroke: red');
   });

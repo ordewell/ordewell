@@ -202,7 +202,7 @@ function Gates({ host, gated, tasks }: { host: DaemonHost; gated: Array<{ task: 
               <Badge tone="merge" icon={GitPullRequestArrow}>Merge gate</Badge>
               <button type="button" className="changes-link" title="Show the task in the plan" onClick={() => host.revealTask(task.id)}>#{label} {task.title}</button>
             </div>
-            <p className="changes-item-text">waits for {titledRefs(task.mergeGate ?? [], tasks).join(', ')} to be merged</p>
+            <p className="changes-item-text">waits for {titledRefs(task.mergeGate ?? [], tasks).join(', ')}</p>
             <div className="changes-item-actions">
               <Button size="sm" variant="secondary" onClick={() => { void host.handle({ type: 'sendSystemCommand', command: 'forceStart', taskId: task.id }); }}>
                 Start anyway…

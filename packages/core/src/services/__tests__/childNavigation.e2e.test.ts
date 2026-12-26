@@ -16,7 +16,7 @@ import { createTask, flattenTasks } from '../../models/Task';
 import { removeDir } from '../../testing';
 import { loadSession, saveSession } from '../../utils/sessionStore';
 import { openTaskLog } from '../../utils/taskLogStore';
-import { closeSessions, makeSession, type PlannerTurn as Turn } from './sessionTestKit';
+import { closeSessions, makeSession, takeEveryTurn, type PlannerTurn as Turn } from './sessionTestKit';
 import { roots, heldTasks, isolation, planOf, delegated, deepTasks, childTask, nestedTask, nestedCheck, SUBMIT, DONE, REPLY, tree, WAIT, deferred, type TreeOptions } from './childNavigationKit';
 
 afterEach(async () => {
@@ -295,24 +295,26 @@ describe('speaking to a child plan', () => {
     parent.destroy();
   });
 
-  it('queues while the tree has no slot, and wakes when one frees', async () => {
+  it('queues while every place for a turn is taken, and wakes when one frees', async () => {
     const { parent, planners, release } = await parkedOn(['a'], { d: [SUBMIT([childTask('a', 1)]), REPLY, DONE] }, { parallel: 1 });
     const [entry] = await parent.children.list();
     const child = await parent.children.find(entry.sessionId);
     await vi.waitFor(() => expect(child!.entry().state).toBe('parked'), WAIT);
     const turnsBefore = planners.d.asked.length;
+    const others = takeEveryTurn(parent);
 
     expect(child!.message('use the blue one')).toEqual({ ok: true, status: 'queued' });
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(planners.d.asked).toHaveLength(turnsBefore);
 
-    release('a');
+    others.freeAll();
     await vi.waitFor(() => expect(planners.d.asked.join('\n')).toContain('use the blue one'), WAIT);
+    release('a');
     await vi.waitFor(() => expect(parent.planTasks[0].status).toBe('completed'), WAIT);
     parent.destroy();
   });
 
-  it('takes messages to two children one slot at a time, each in its own turn', async () => {
+  it('takes messages to two children, each in its own turn', async () => {
     const twoTasks = [delegated({ id: 'x', order: 1, goal: 'Write x' }), delegated({ id: 'y', order: 2, goal: 'Write y' })];
     const { parent, planners, release } = await parkedOn(['p', 'q'], {
       x: [SUBMIT([childTask('p', 1)]), REPLY, DONE],

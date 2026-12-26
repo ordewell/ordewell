@@ -14,7 +14,7 @@ import { modelsRoute } from './routes/models';
 import { workspacesRoute } from './routes/workspaces';
 import { approvalsRoute } from './routes/approvals';
 import { settingsRoute } from './routes/settings';
-import { filesRoute, gitRoute, taskDiffRoute } from './routes/workspaceRead';
+import { filesRoute, gitRoute, taskDiffRoute, childTaskDiffRoute } from './routes/workspaceRead';
 import { fileWriteRoute, gitWriteRoute, mergePreflightRoute } from './routes/workspaceWrite';
 import { WebConfig } from './adapters/WebConfig';
 import { createWsHandler } from './ws/stream';
@@ -36,6 +36,7 @@ import {
   type UserGit,
   type WorkspaceReader,
 } from '@ordewell/core';
+import { failure } from './routes/errors';
 import { serverVersion } from './utils/serverVersion';
 
 /**
@@ -118,8 +119,19 @@ export function createApp(
     return c.json({ ok: true } satisfies OkResponse);
   });
 
+  // Somebody is at this computer: no phone is told what they can see for themselves (ADR-0088).
+  app.post('/api/server/active', (c) => {
+    try {
+      phones.noteActive();
+      return c.json({ ok: true } satisfies OkResponse);
+    } catch (err) {
+      return failure(c, err, 'note that somebody is here');
+    }
+  });
+
   app.route('/api/sessions', sessionsRoute(pool));
   app.route('/api/sessions', childrenRoute(pool));
+  app.route('/api/sessions', childTaskDiffRoute(pool, reader));
   app.route('/api/sessions', attachmentsRoute(pool));
   // A run's reads come first: they read the named workspace's saved run, never
   // the pool (ADR-0064 R2), and Hono runs handlers in the order they were

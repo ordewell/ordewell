@@ -74,6 +74,8 @@ import type {
   PairPhoneResponse,
   TypedCodeResponse,
   PhonesResponse,
+  PushCredentialRequest,
+  PushHeldResponse,
   PlanEditResponse,
   QueueMessageResponse,
   PlanResponse,
@@ -219,6 +221,8 @@ interface MessageRequest { message: string }
  * `attachments`: the files sent with it, as the upload route answered them; with any, `message` may be empty.
  */
 interface PlannerMessageRequest { message: string; surface?: ClientSurface; client?: string; attachments?: Attachment[] }
+/** `attachments`: as the upload route answered them; `message` may then be empty. */
+interface TaskFilesRequest { message: string; attachments: Attachment[] }
 /** `queued`: everything in the planner queue goes along, ahead of `message`, which may then be empty. */
 interface SendNowRequest extends PlannerMessageRequest { queued?: boolean }
 interface StopPlanningRequest { client?: string }
@@ -235,6 +239,8 @@ export const DAEMON_ROUTES = {
   'server.info': row<ServerInfoResponse>()({ method: 'GET', path: '/api/server', phone: 'no-folder' }),
   // What a stop the OS refused a signal falls back to: a daemon started elevated may still end itself.
   'server.shutdown': row<OkResponse>()({ method: 'POST', path: '/api/server/shutdown', phone: 'computer-only' }),
+  // Somebody is using Ordewell at the computer, said at most every 30 seconds: its phones are not told meanwhile (ADR-0088).
+  'server.active': row<OkResponse>()({ method: 'POST', path: '/api/server/active', phone: 'computer-only' }),
 
   'workspaces.list': row<WorkspacesResponse>()({ method: 'GET', path: '/api/workspaces', phone: 'no-folder' }),
   // The folders a phone may start a session in (`new-session`), the last used first.
@@ -257,11 +263,12 @@ export const DAEMON_ROUTES = {
   // The user opened it: the one thing that moves its `lastOpenedAt`. A load does not, since a surface loads for other reasons.
   'sessions.open': row<SessionOpenedResponse>()({ method: 'POST', path: '/api/sessions/:id/open', query: WS, phone: 'in-project' }),
   'sessions.get': row<SessionResponse>()({ method: 'GET', path: '/api/sessions/:id', query: WS, live: 'id', phone: 'in-project' }),
-  'sessions.load': row<AdoptSessionResponse>()({ method: 'POST', path: '/api/sessions/:id/load', query: WS, phone: 'in-project' }),
+  // The rest of the query asks for the session in parts (ADR-0090): `SessionChatPart`, `SessionPlanPart` or `SessionTaskPart` is the answer then, from a daemon that knows them.
+  'sessions.load': row<AdoptSessionResponse>()({ method: 'POST', path: '/api/sessions/:id/load', query: [...WS, 'part', 'since', 'after', 'before', 'light', 'task'], phone: 'in-project' }),
   'sessions.close': row<OkResponse>()({ method: 'POST', path: '/api/sessions/:id/close', query: WS, phone: 'in-project' }),
   'sessions.delete': row<OkResponse>()({ method: 'DELETE', path: '/api/sessions/:id', query: [...WS, 'discardUnmerged'], phone: 'in-project' }),
   'sessions.taskLog': row<TaskLogAttemptsResponse>()({ method: 'GET', path: '/api/sessions/:id/tasks/:taskId/log', query: WS, live: 'id', phone: 'in-project' }),
-  'sessions.taskLogAttempt': row<TaskLogResponse>()({ method: 'GET', path: '/api/sessions/:id/tasks/:taskId/log/:attempt', query: WS, live: 'id', phone: 'in-project' }),
+  'sessions.taskLogAttempt': row<TaskLogResponse>()({ method: 'GET', path: '/api/sessions/:id/tasks/:taskId/log/:attempt', query: [...WS, 'blocks', 'before'], live: 'id', phone: 'in-project' }),
   // Under a session, so it reaches the daemon that holds it; it closes that machine's sockets on every session there.
   'sessions.disconnect': row<DisconnectResponse, DisconnectRequest>()({ method: 'POST', path: '/api/sessions/:id/presence/disconnect', query: WS, live: 'id', phone: 'in-project' }),
   // One attachment, kept in the session's attachments by its content; a message refers to it by the id this answers.
@@ -272,7 +279,9 @@ export const DAEMON_ROUTES = {
   'children.list': row<ChildListResponse>()({ method: 'GET', path: '/api/sessions/:id/children', query: WS, live: 'id', phone: 'in-project' }),
   'children.get': row<ChildPlanResponse>()({ method: 'GET', path: '/api/sessions/:id/children/:childId', query: WS, live: 'id', phone: 'in-project' }),
   'children.taskLog': row<TaskLogAttemptsResponse>()({ method: 'GET', path: '/api/sessions/:id/children/:childId/tasks/:taskId/log', query: WS, live: 'id', phone: 'in-project' }),
-  'children.taskLogAttempt': row<TaskLogResponse>()({ method: 'GET', path: '/api/sessions/:id/children/:childId/tasks/:taskId/log/:attempt', query: WS, live: 'id', phone: 'in-project' }),
+  'children.taskLogAttempt': row<TaskLogResponse>()({ method: 'GET', path: '/api/sessions/:id/children/:childId/tasks/:taskId/log/:attempt', query: [...WS, 'blocks', 'before'], live: 'id', phone: 'in-project' }),
+  // What one task of a child plan changed, as `plans.taskDiff` reads the root's own.
+  'children.taskDiff': row<TaskDiffResponse>()({ method: 'GET', path: '/api/sessions/:id/children/:childId/tasks/:taskId/diff', query: [...WS, 'repo', 'path', 'names'], live: 'id', phone: 'in-project' }),
   'children.message': row<ChildMessageResponse, MessageRequest>()({ method: 'POST', path: '/api/sessions/:id/children/:childId/message', query: WS, live: 'id', phone: 'in-project' }),
   'children.taskMessage': row<ChildTaskControlResponse, MessageRequest>()({ method: 'POST', path: '/api/sessions/:id/children/:childId/tasks/:taskId/message', query: WS, live: 'id', phone: 'in-project' }),
   'children.checkpointApprove': row<ChildTaskControlResponse, ChildCheckpointRequest>()({ method: 'POST', path: '/api/sessions/:id/children/:childId/tasks/:taskId/checkpoint/approve', query: WS, live: 'id', phone: 'in-project' }),
@@ -294,6 +303,8 @@ export const DAEMON_ROUTES = {
   'plans.escalations': row<EscalationsResponse>()({ method: 'GET', path: '/api/plans/:sessionId/escalations', query: WS, live: 'sessionId', phone: 'in-project' }),
   'plans.answerEscalation': row<ExecuteCommandResponse, AnswerEscalationRequest>()({ method: 'POST', path: '/api/plans/:sessionId/escalations/answer', query: WS, live: 'sessionId', phone: 'in-project' }),
   'plans.taskCommands': row<TaskMessageResponse, { name: string; args?: string }>()({ method: 'POST', path: '/api/plans/:sessionId/tasks/:taskId/commands', query: WS, live: 'sessionId', phone: 'in-project' }),
+  // A running task's message with files. A route of its own: `plans.executeCommand` on an older daemon drops a field it does not know, and the message would go without them.
+  'plans.taskMessage': row<ExecuteCommandResponse, TaskFilesRequest>()({ method: 'POST', path: '/api/plans/:sessionId/tasks/:taskId/message', query: WS, live: 'sessionId', phone: 'in-project' }),
   'plans.mergeGate': row<MergeGateResponse>()({ method: 'GET', path: '/api/plans/:sessionId/tasks/:taskId/merge-gate', query: WS, live: 'sessionId', phone: 'in-project' }),
   'plans.revertPreview': row<TaskRevertPreviewResponse>()({ method: 'GET', path: '/api/plans/:sessionId/tasks/:taskId/revert-preview', query: WS, live: 'sessionId', phone: 'in-project' }),
   'plans.isolationDiff': row<IsolationDiffResponse>()({ method: 'GET', path: '/api/plans/:sessionId/isolation/diff', query: WS, live: 'sessionId', phone: 'in-project' }),
@@ -355,7 +366,7 @@ export const DAEMON_ROUTES = {
   'accounts.remove': row<AccountChangeResponse>()({ method: 'DELETE', path: '/api/accounts/:id', query: WS, phone: 'computer-only' }),
   'accounts.login': row<AccountLoginResponse>()({ method: 'POST', path: '/api/accounts/:id/login', query: WS, phone: 'computer-only' }),
 
-  // Phones (ADR-0088): the computer's own user alone, so no phone invites, lists or removes another. The relay itself is no route: only the computer's environment names it.
+  // Phones (ADR-0088): but for the last three the computer's own user alone, so no phone invites, lists or removes another. The relay itself is no route: only the computer's environment names it.
   'phones.list': row<PhonesResponse>()({ method: 'GET', path: '/api/phones', phone: 'computer-only' }),
   // Answers the pairing code, which is a secret: to be shown, never kept or logged.
   'phones.pair': row<PairPhoneResponse>()({ method: 'POST', path: '/api/phones/pair', phone: 'computer-only' }),
@@ -364,6 +375,11 @@ export const DAEMON_ROUTES = {
   // Whoever showed the code puts it away once nobody watches for the phone that takes it.
   'phones.endInvite': row<EndInviteResponse>()({ method: 'DELETE', path: '/api/phones/pair/:id', phone: 'computer-only' }),
   'phones.remove': row<OkResponse>()({ method: 'DELETE', path: '/api/phones/:id', phone: 'computer-only' }),
+  // A phone's own push credential, and for a phone alone: its path names no phone, so none can name another's. An older daemon
+  // answers 403, as for any route it lacks, which tells the app that this computer sends no notices yet.
+  'phones.push': row<PushHeldResponse>()({ method: 'GET', path: '/api/phones/self/push', phone: 'no-folder' }),
+  'phones.setPush': row<OkResponse, PushCredentialRequest>()({ method: 'PUT', path: '/api/phones/self/push', phone: 'no-folder' }),
+  'phones.dropPush': row<OkResponse>()({ method: 'DELETE', path: '/api/phones/self/push', phone: 'no-folder' }),
 
   'files.tree': row<FileTreeResponse>()({ method: 'GET', path: '/api/files/tree', query: [...AT, 'dir'], phone: 'project-files' }),
   // `encoding=base64` asks for the bytes, for a preview: added without a contract raise (ADR-0063 H3), since an

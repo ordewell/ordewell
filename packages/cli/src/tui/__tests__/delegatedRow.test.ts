@@ -37,7 +37,9 @@ describe('a delegated task in the plan pane', () => {
   });
 
   it('says where its child stands and what is left of its budget, beside the title', () => {
-    const text = lines(update(loaded(), { delegation }));
+    const running = update(loaded(), { delegation });
+    expect(lines(running)).toMatch(/#1 ⑂ Import ledger +2 of 4/);
+    const text = lines({ ...running, expandedTaskId: 'd' });
     expect(text).toContain('2 of 4 done, 1 running');
     expect(text).toContain('1.3M of 2M tokens left');
   });

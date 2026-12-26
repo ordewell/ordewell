@@ -1,12 +1,14 @@
-import React, { useState, useMemo } from 'react';
-import TaskCard, { cardRowView } from './TaskCard';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import TaskCard from './TaskCard';
 import PlanHeader from './PlanHeader';
-import { statusOf } from '../../design/status';
+import { planLookOf, usePlanFilter } from '../planFilter';
+import GroupedRows from './GroupedRows';
+import { BranchProvider } from './PlanBranch';
 import NewTaskCard from './NewTaskCard';
 import type { TaskDraft } from './NewTaskCard';
 import type { RunnerMode, RunnerOption, RunnerSignInView } from './TaskCard';
-import type { Task, DiscoveredModel, TaskModelAssignment, RunTask, RunView, AssignmentScope } from '@ordewell/core';
-import { tasksTotalText } from '@ordewell/core/plan-utils';
+import type { ChildPlanEntry, PlanListRow, Task, DiscoveredModel, TaskModelAssignment, RunTask, RunView, AssignmentScope } from '@ordewell/core';
+import { planList, plansUnder, tasksTotalText } from '@ordewell/core/plan-utils';
 
 /** What each level allows, in the picker's tooltip: Act's risk is said where it is chosen (ADR-0029). */
 interface PlanCardGroupProps {
@@ -70,14 +72,14 @@ interface PlanCardGroupProps {
   onExpandedTaskChange?: (taskId: string | null) => void;
   /**
    * Draw the plan for a tall, narrow panel (docs/desktop/design.md, W4): a
-   * header with the goal and progress, tasks grouped by stage, compact rows
+   * header with its progress, tasks grouped by stage, compact rows
    * that open into the full card when selected.
    */
   rows?: boolean;
-  /** The goal the header names; drawn only with `rows`. */
-  goal?: string;
-  /** The tree below the plan, folded over its tasks; absent where nothing is below. */
-  subplanners?: React.ReactNode;
+  /** Every plan of the tree, for the rows of the tasks it was given; absent where delegation is not offered. */
+  tree?: readonly ChildPlanEntry[];
+  /** Open a plan of the tree, at any depth. */
+  onOpenPlan?: (planId: string, taskId?: string) => void;
   /** Execute and Stop, where the host has no run controls of its own (the desktop's title bar has them). */
   runControls?: boolean;
 }
@@ -115,35 +117,51 @@ export function stagesOf(tasks: readonly Task[]): Map<string, number> {
   return stages;
 }
 
-const ROW_HEADING = '.task-row-item > .task-row-card > .task-summary-row .task-heading';
+/** Every stop of the arrow keys, in the order they are drawn: a row, a subtask shown under it, the fold of what is over, and a plan under a row. */
+const STOPS = '.task-row-item > .task-row-card > .task-summary-row .task-heading, .task-row-subtask > .task-summary-row .task-heading, .plan-group-fold, .plan-branch-open';
 
 /**
  * The plan panel's keys on a row heading (design.md, Keyboard): ↑ ↓ move to
- * the row above or below; → opens a row that holds subtasks, and ← folds
- * them away again, from the row or from one of its subtasks.
+ * the row above or below; → opens a row that holds subtasks or unfolds the
+ * plans below a subplanner's, and ← folds them away again, from the row or
+ * from one of those under it.
  */
-function rowKeys(e: React.KeyboardEvent<HTMLElement>, tasks: readonly Task[], fold: (taskId: string, open: boolean) => void): void {
+export function rowKeys(e: React.KeyboardEvent<HTMLElement>, tasks: readonly Task[], fold: (taskId: string, open: boolean) => void): void {
   const target = e.target as HTMLElement;
-  if (!target.classList.contains('task-heading')) return;
-  const row = target.closest<HTMLElement>('[data-task-id]');
-  const task = tasks.find((t) => t.id === row?.dataset.taskId);
-  if (!row || !task) return;
+  if (!target.matches('.task-heading, .plan-group-fold, .plan-branch-open')) return;
   if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-    if (task.subtasks.length === 0) return;
-    const own = row.querySelector<HTMLElement>(ROW_HEADING) ?? undefined;
     const open = e.key === 'ArrowRight';
+    const row = target.closest<HTMLElement>('[data-task-id], [data-child-task]');
+    const item = target.closest<HTMLElement>('.plan-branch-row') ?? row;
+    const own = item?.querySelector<HTMLElement>('.plan-branch-open, .task-heading');
+    const toggle = own === target ? item?.querySelector<HTMLElement>('[data-branch-toggle]') : null;
+    // The row's own toggle stands before any of those under it.
+    if (toggle && toggle.closest('.plan-branch-row') === target.closest('.plan-branch-row') && (toggle.getAttribute('aria-expanded') === 'true') !== open) {
+      e.preventDefault();
+      toggle.click();
+      return;
+    }
+    if (target.matches('.plan-branch-open')) {
+      if (open) return;
+      e.preventDefault();
+      const above = target.closest('.plan-branch')?.parentElement;
+      above?.querySelector<HTMLElement>('.plan-branch-open, .task-heading')?.focus();
+      return;
+    }
+    const task = tasks.find((t) => t.id === row?.dataset.taskId);
+    if (!task || !row || task.subtasks.length === 0) return;
+    const heading = row.querySelector<HTMLElement>('.task-heading');
     // From a subtask, → has nothing more to open.
-    if (open && target !== own) return;
+    if (open && target !== heading) return;
     e.preventDefault();
     fold(task.id, open);
-    if (!open) own?.focus();
+    if (!open) heading?.focus();
     return;
   }
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-  const headings = [...e.currentTarget.querySelectorAll<HTMLElement>(ROW_HEADING)];
-  const at = headings.indexOf(target);
-  if (at < 0) return;
-  const next = headings[at + (e.key === 'ArrowDown' ? 1 : -1)];
+  const stops = [...e.currentTarget.querySelectorAll<HTMLElement>(STOPS)];
+  const at = stops.indexOf(target);
+  const next = at < 0 ? undefined : stops[at + (e.key === 'ArrowDown' ? 1 : -1)];
   if (!next) return;
   e.preventDefault();
   next.focus();
@@ -195,9 +213,9 @@ export default function PlanCardGroup({
   expandedTaskId: expandedTaskIdProp,
   onExpandedTaskChange,
   rows = false,
-  goal,
   runControls = true,
-  subplanners,
+  tree,
+  onOpenPlan,
 }: PlanCardGroupProps) {
   // Accordion: at most one top-level task open at a time.
   const [internalExpandedTaskId, setInternalExpandedTaskId] = useState<string | null>(null);
@@ -238,9 +256,16 @@ export default function PlanCardGroup({
   });
   const showExecute = runControls && !finished && !isStarting && !isExecuting && !runActive && !!onExecutePlan;
   const showApproveAll = !!onApproveAll && anyWaitsForApproval && !isStarting;
-  const looks = rows ? rowTasks.map((task) => statusOf(cardRowView(task, runByTask.get(task.id), { tasks: rowTasks }).status, {
-    unmerged: runByTask.get(task.id)?.isolation?.state === 'integrated' && (!!run.handoff || (run.runMerge?.landed.length ?? 0) > 0),
-  })) : [];
+  const filter = usePlanFilter();
+  const list = useMemo(() => planList<Task>({ tasks, run, plans: tree }), [tasks, run, tree]);
+  const looks = list.groups.flatMap((group) => group.rows.map(planLookOf));
+  const planOf = useMemo(() => {
+    const top = tree?.find(({ depth }) => depth === 1)?.parent;
+    return new Map(tree && top !== undefined ? plansUnder(top, tree).map((entry) => [entry.taskId, entry]) : []);
+  }, [tree]);
+  const openPlan = useRef(onOpenPlan);
+  openPlan.current = onOpenPlan;
+  const openBelow = useCallback((planId: string, taskId?: string) => openPlan.current?.(planId, taskId), []);
 
   const dependentCountMap = useMemo(() => {
     const m = new Map<string, number>();
@@ -252,10 +277,77 @@ export default function PlanCardGroup({
     return m;
   }, [tasks]);
 
+  const draw = (place: PlanListRow<Task>): React.ReactNode => {
+    const { task } = place;
+    // Only what this task's runner can run: another's models would be refused at its start.
+    const runner = task.assignedRunner;
+    return (
+      <div key={task.id} className="task-card-with-actions" data-task-id={task.id}>
+        <TaskCard
+          task={withLoopState(task)}
+          run={runByTask.get(task.id)}
+          runsByTask={runByTask}
+          models={runner ? modelsByRunner?.[runner] ?? [] : models}
+          modes={runner ? modesByRunner?.[runner] ?? [] : []}
+          modelsByRunner={modelsByRunner}
+          modesByRunner={modesByRunner}
+          runners={runners}
+          runnerScope={runnerScope}
+          effectiveRunner={runner}
+          isExecuting={isExecuting}
+          runActive={runActive}
+          dependentCount={dependentCountMap.get(task.id) ?? 0}
+          output={taskOutput?.[task.id]}
+          onResolveConflict={onResolveConflict}
+          siblings={rowTasks}
+          onDependenciesChange={onDependenciesChange}
+          onRunnerChange={onRunnerChange}
+          onModelChange={onModelChange}
+          onModelsRefreshNeeded={onModelsRefreshNeeded}
+          onModeChange={onModeChange}
+          onOpsChange={onOpsChange}
+          taskSkills={taskSkills}
+          onSkillsChange={onSkillsChange}
+          onRemoveTask={onRemoveTask}
+          onPromptChange={onPromptChange}
+          onRetry={onRetry}
+          runnerSignIn={runnerSignIn}
+          onSkip={onSkip}
+          onCancel={onCancel}
+          onCancelResume={onCancelResume}
+          onResumeNow={onResumeNow}
+          onForceStart={onForceStart}
+          onMarkComplete={onMarkComplete}
+          onMarkIncomplete={onMarkIncomplete}
+          onRevert={onRevert}
+          onRunTask={onRunTask}
+          onSendMessage={onSendMessage}
+          onSendMessageNow={onSendMessageNow}
+          onOpenLog={onOpenLog}
+          onOpenChild={onOpenChild}
+          expanded={expandedTaskId === task.id}
+          // Selecting a row only opens its card: its Open chat button is what opens a tab.
+          onExpandedChange={(next) => setExpandedTaskId(next ? task.id : null)}
+          variant={rows ? 'row' : 'card'}
+          place={list.started ? place : undefined}
+          plan={planOf.get(task.id)}
+        />
+      </div>
+    );
+  };
+  const keys = rows ? (e: React.KeyboardEvent<HTMLElement>): void => rowKeys(e, tasks, (id, open) => setExpandedTaskId(open ? id : null)) : undefined;
+  // A plan nothing of has started says what will happen: its order, and on the panel its stages.
+  const byStage = useMemo(() => {
+    const places = new Map(list.groups.flatMap((group) => group.rows.map((place) => [place.task.id, place] as const)));
+    const rowsOf = (of: readonly Task[]): PlanListRow<Task>[] => of.map(({ id }) => places.get(id)!);
+    if (!stages) return [{ rows: rowsOf(tasks) }];
+    return [...new Set(stages.values())].sort((a, b) => a - b).map((stage) => ({ stage, rows: rowsOf(tasks.filter(({ id }) => stages.get(id) === stage)) }));
+  }, [list, stages, tasks]);
+
   return (
     <div className="plan-card-group">
       {totalUsage && <div className="plan-usage">{totalUsage}</div>}
-      {rows && <PlanHeader goal={goal} looks={looks} />}
+      {rows && <PlanHeader looks={looks} />}
       {(showExecute || stopNow || (runControls && isStarting) || showApproveAll) && (
         <div className="plan-action-bar">
           {runControls && isStarting && (
@@ -277,77 +369,10 @@ export default function PlanCardGroup({
           )}
         </div>
       )}
-      {subplanners}
-      <div className={`task-list${rows ? ' task-list-rows' : ''}`} onKeyDown={rows ? (e) => rowKeys(e, sorted, (id, open) => setExpandedTaskId(open ? id : null)) : undefined}>
-        {sorted.map((task, index) => {
-          const effectiveRunner = task.assignedRunner;
-          // Only what this task's runner can run: another's models would be refused at its start.
-          const taskModels = effectiveRunner ? modelsByRunner?.[effectiveRunner] ?? [] : models;
-          const taskModes = effectiveRunner ? (modesByRunner?.[effectiveRunner] ?? []) : [];
-
-          const stage = stages?.get(task.id);
-          const previous = index > 0 ? stages?.get(sorted[index - 1]!.id) : undefined;
-          // Selecting a row only opens its card: its Open chat button is what opens a tab.
-          const select = (next: boolean): void => setExpandedTaskId(next ? task.id : null);
-          return (
-            <React.Fragment key={task.id}>
-            {stage !== undefined && stage !== previous && (
-              <h3 className="plan-stage-head">Stage {stage}</h3>
-            )}
-            <div className="task-card-with-actions" data-task-id={task.id}>
-              <TaskCard
-                task={task}
-                run={runByTask.get(task.id)}
-                runsByTask={runByTask}
-                models={taskModels}
-                modes={taskModes}
-                modelsByRunner={modelsByRunner}
-                modesByRunner={modesByRunner}
-                runners={runners}
-                runnerScope={runnerScope}
-                effectiveRunner={effectiveRunner}
-                isExecuting={isExecuting}
-                runActive={runActive}
-                dependentCount={dependentCountMap.get(task.id) ?? 0}
-                output={taskOutput?.[task.id]}
-                onResolveConflict={onResolveConflict}
-                siblings={rowTasks}
-                onDependenciesChange={onDependenciesChange}
-                onRunnerChange={onRunnerChange}
-                onModelChange={onModelChange}
-                onModelsRefreshNeeded={onModelsRefreshNeeded}
-                onModeChange={onModeChange}
-                onOpsChange={onOpsChange}
-                taskSkills={taskSkills}
-                onSkillsChange={onSkillsChange}
-                onRemoveTask={onRemoveTask}
-                onPromptChange={onPromptChange}
-                onRetry={onRetry}
-                runnerSignIn={runnerSignIn}
-                onSkip={onSkip}
-                onCancel={onCancel}
-                onCancelResume={onCancelResume}
-                onResumeNow={onResumeNow}
-                onForceStart={onForceStart}
-                onMarkComplete={onMarkComplete}
-                onMarkIncomplete={onMarkIncomplete}
-                onRevert={onRevert}
-                onRunTask={onRunTask}
-                onSendMessage={onSendMessage}
-                onSendMessageNow={onSendMessageNow}
-                onOpenLog={onOpenLog}
-                onOpenChild={onOpenChild}
-                expanded={expandedTaskId === task.id}
-                onExpandedChange={select}
-                variant={rows ? 'row' : 'card'}
-                status={rows ? looks[index] : undefined}
-              />
-            </div>
-            </React.Fragment>
-          );
-        })}
-      </div>
-      {!isExecuting && onAddTask && (
+      <BranchProvider tree={tree} onOpen={openBelow}>
+        <GroupedRows list={list} rows={rows} stages={byStage} open={expandedTaskId} onLeaveOpen={() => setExpandedTaskId(null)} onKeyDown={keys} draw={draw} />
+      </BranchProvider>
+      {!isExecuting && onAddTask && !(list.started && filter) && (
         <NewTaskCard tasks={sorted} runners={runners} models={models}
           modelsByRunner={modelsByRunner} modesByRunner={modesByRunner}
           onAdd={onAddTask} />

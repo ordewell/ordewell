@@ -12,8 +12,8 @@ import { DAEMON_ROUTES, type DaemonRouteId, type RouteSpec } from '@ordewell/cor
 export const PHONE_CONTRACT = 13;
 export const OLDEST_DAEMON_CONTRACT = 13;
 
-/** The native sessions list, and where a new session may start. */
-const LIST_ROUTES = ['workspaces.list', 'workspaces.projects', 'sessions.list'] as const satisfies readonly DaemonRouteId[];
+/** The app's own calls, which its web view cannot make: the sessions list, where a new session may start, and the phone's push credential. */
+const LIST_ROUTES = ['workspaces.list', 'workspaces.projects', 'sessions.list', 'phones.push', 'phones.setPush', 'phones.dropPush'] as const satisfies readonly DaemonRouteId[];
 
 /**
  * The session screen: starting one session, reading it, acting in it and
@@ -22,10 +22,10 @@ const LIST_ROUTES = ['workspaces.list', 'workspaces.projects', 'sessions.list'] 
  * to do.
  */
 const SESSION_ROUTES = [
-  'sessions.get', 'sessions.load', 'sessions.open', 'sessions.taskLog', 'sessions.taskLogAttempt', 'sessions.uploadAttachment',
+  'sessions.get', 'sessions.load', 'sessions.open', 'sessions.taskLog', 'sessions.taskLogAttempt', 'sessions.uploadAttachment', 'sessions.removeAttachments',
   'children.list', 'children.get', 'children.taskLog', 'children.taskLogAttempt', 'children.message', 'children.taskMessage',
-  'children.checkpointApprove', 'children.checkpointReject',
-  'plans.converseStart', 'plans.cardEdit', 'plans.execute', 'plans.stopPlanning', 'plans.executeCommand', 'plans.answerEscalation', 'plans.taskCommands',
+  'children.checkpointApprove', 'children.checkpointReject', 'children.tree', 'children.taskStop', 'children.taskDiff',
+  'plans.converseStart', 'plans.cardEdit', 'plans.execute', 'plans.stopPlanning', 'plans.executeCommand', 'plans.answerEscalation', 'plans.taskCommands', 'plans.taskMessage',
   'plans.mergeGate', 'plans.revertPreview', 'plans.taskDiff',
   'plans.isolationMerge', 'plans.isolationDiscard', 'plans.isolationCleanup', 'plans.isolationStash', 'plans.isolationRunWithout',
   'plans.checkpointApprove', 'plans.checkpointReject', 'plans.resolveConflict',

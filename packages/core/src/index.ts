@@ -97,7 +97,7 @@ export { PendingApprovals } from './services/PendingApprovals';
 export type { AskOptions, PendingApproval, PendingApprovalsOptions } from './services/PendingApprovals';
 export { RunnerApprovals } from './services/RunnerApprovals';
 export { SYMBOL_LANGUAGES, definitionPattern, referencePattern, languageForId, includeGlobFor } from './services/symbolPatterns';
-export { buildGrepArgs, buildGlobArgs, buildFallbackGrepArgs, GREP_PCRE_PROBE_ARGS, grepRegexFromProbe, filterFallbackByAnchoredInclude, applyHeadLimit, formatSearchOutput } from './services/ripgrepArgs';
+export { buildGrepArgs, buildGlobArgs, buildFallbackGrepArgs, GREP_PCRE_PROBE_ARGS, grepRegexFromProbe, filterFallbackByAnchoredInclude, applyHeadLimit, printedRows, formatSearchOutput, searchOutcome } from './services/ripgrepArgs';
 export type { GrepInvocation, CappedRows, GrepRegex } from './services/ripgrepArgs';
 export * from './interfaces/IConfig';
 export { BaseConfig, isAgentPick, isVendorModelFor, normalizeGeminiModel } from './interfaces/BaseConfig';
@@ -224,7 +224,7 @@ export { planRevision } from './services/planRevision';
 export type { PlanEditRevision } from './services/PlanEditor';
 export type { PlanSender } from './models/Task';
 export {
-  controlledFrom, DISCONNECT_NOTE, DISCONNECTED_CLOSE_CODE, labelFrom, machineFromHeaders, machineHeaders, mergeLabels, shownMachine,
+  controlledFrom, DISCONNECT_NOTE, DISCONNECTED_CLOSE_CODE, labelFrom, machineFromHeaders, machineHeaders, machineIdFromHeaders, mergeLabels, shownMachine,
   type ConnectedMachine, type MachineIdentity, type MachineLabel,
 } from './models/Machine';
 export { thisMachine } from './utils/machine';
@@ -255,7 +255,7 @@ export { ExecutionCommands } from './services/ExecutionCommands';
 export { checkpointCommand, checkpointNotWaiting, type CheckpointCommand } from './services/checkpointAnswer';
 export { approvalCommand, APPROVAL_NOT_OUTSTANDING, type ApprovalCommand } from './services/approvalAnswer';
 export type { ExecutionCommand, CommandOutcome, CommandPayload, Consent, LoopGuard, ExecutionHost } from './services/ExecutionCommands';
-export { FLOOR_GRANTS, GRANTS, SHAPE_LIMITS, heldMandate, mandateRefusalText, narrow, rootAuthority, rootMandate, type Grant, type Mandate, type MandateExclusions, type MandateLimits, type MandateRefusal, type MandateRequest, type Narrowed, type NodeAuthority, type RootSettings } from './services/Mandate';
+export { FLOOR_GRANTS, GRANTS, DEPTH_LIMIT, heldMandate, mandateRefusalText, narrow, rootAuthority, rootMandate, type Grant, type Mandate, type MandateExclusions, type MandateLimits, type MandateRefusal, type MandateRequest, type Narrowed, type NodeAuthority, type RootSettings } from './services/Mandate';
 export { parseExecutionCommand, type ParsedCommand } from './services/executionCommandShape';
 export { DEFAULT_AUTONOMOUS_MODE, DEFAULT_SUPERVISOR_RETRY_LIMIT, DEFAULT_WAKE_UP_READ_BUDGET } from './services/runSettingsDefaults';
 export type { GuardTrip, GuardTarget } from './services/LoopGuards';
@@ -319,10 +319,12 @@ export type {
 } from './services/SessionMessage';
 export type { TreeOverview, TreePlanRow, TreeTaskRow } from './models/TreeOverview';
 export { EMPTY_RUN, reduceRun } from './services/runView';
+// A session read in parts, put together by a client as the daemon took it apart.
+export { conversationWithin, entryMoments, entryStart, fillTask, joinConversation, outlineTask, planRows, readPlanPart, researchMoments, type PlanReading } from './services/sessionParts';
 export { CHILD_PLAN_ENDED, CHILD_PLAN_NOT_OPEN } from './services/childPlanText';
 export { ChildDirectory, type ChildFrame, type ChildPlanHandle } from './services/ChildDirectory';
 export { IDLE_ACTIVITY } from './services/SessionMessage';
-export { beforeOpenTurn, serializeTask, serializeTaskStatus, serializePlan, surfacePlan, surfacePlanState, executionSummary, everyTaskPassed, truncateCheckpointSummary, CHECKPOINT_TRUNCATE_LENGTH, type ExecutionSummary } from './services/SessionMessage';
+export { beforeOpenTurn, serializeTask, serializeTaskStatus, serializePlan, surfacePlan, surfacePlanState, surfaceTask, executionSummary, everyTaskPassed, truncateCheckpointSummary, CHECKPOINT_TRUNCATE_LENGTH, type ExecutionSummary } from './services/SessionMessage';
 export { blockingFailures, repeatingChecks, planBlocks, type BlockingSubject, type PlanBlocks } from './services/blocking';
 export { AFTER_ALL, AFTER_ALL_TEXT, afterAllReader, resolveAfterAll, waitsOnAll, type AfterAllSubject } from './services/AfterAll';
 export { notifyCommandOf } from './services/escalationNotifier';
@@ -402,6 +404,7 @@ export {
 } from './utils/daemonProcess';
 export type { DaemonHttpResponse, DaemonIdentity, DaemonProbe, DaemonStopOutcome } from './utils/daemonProcess';
 export { killTree, processAlive } from './utils/processTree';
+export { scratchDir } from './utils/privateTempDir';
 export { leaseFile, listLiveHolders, readLeaseRecord, readLiveHolder } from './utils/leaseRecord';
 export type { KillTreeDeps } from './utils/processTree';
 export { augmentedPath, clearAugmentedPathCache, withPath, wellKnownBinDirs } from './utils/shellPath';
@@ -444,11 +447,11 @@ export * from './utils/attachmentStore';
 export { mintSessionId } from './utils/sessionId';
 export { extractPrdBlock, savePrdMarkdown, sanitizeSlug } from './utils/prdStore';
 export type { PrdBlock } from './utils/prdStore';
-export { ACT_RISK, AUTORUN_RISK, delegationOffered, containersOffered, DELEGATION_NETWORK_RISK, DELEGATION_RISK, PLANNED_WITH_LABEL, parallelHint, parallelScope, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, taskConnectorsSummary, SUPERVISOR_LEVEL_LABEL, supervisorPausedLine, automergeSummary, autorunSummary, delegationSummary, keptDelegationBudget, rememberDelegationBudget, SUBPLANNER_ACCOUNTING, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, NOT_A_TREE_BUDGET, TREE_BUDGET_BUYS, TREE_BUDGET_SUGGESTION, TREE_BUDGET_UNIT, USE_SUGGESTED_BUDGET, parseTreeBudget, treeBudgetField, treeTokens, parseCount, parseDelegation, parseSwitch, supervisorSummary, trailerSummary, treeBudgetWarning, treeShapeSummary } from './services/runSettingsText';
+export { ACT_RISK, AUTORUN_RISK, delegationOffered, containersOffered, DELEGATION_NETWORK_RISK, DELEGATION_RISK, PLANNED_WITH_LABEL, parallelHint, parallelScope, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, taskConnectorsSummary, SUPERVISOR_LEVEL_LABEL, supervisorPausedLine, automergeSummary, autorunSummary, delegationSummary, keptDelegationBudget, rememberDelegationBudget, SUBPLANNER_ACCOUNTING, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, NOT_A_TREE_BUDGET, TREE_BUDGET_BUYS, TREE_BUDGET_SUGGESTION, TREE_BUDGET_UNIT, USE_SUGGESTED_BUDGET, parseTreeBudget, treeBudgetField, treeTokens, parseCount, parseDelegation, parseSwitch, supervisorSummary, trailerSummary, treeBudgetWarning, treeDepthSummary } from './services/runSettingsText';
 export { CLOSING_TURN_BOUND_MS, WAKE_DEBOUNCE_MS } from './services/Supervisor';
 export { CLIENT_SURFACES, SURFACE_CONTROLS, clientSurface, type ClientSurface, type Surface } from './services/surfaceControls';
 export { SettingsService, getSettingsPath, runSettingsOf, RunSettingsError, type UserSettings } from './services/SettingsService';
-export { MAX_LOG_CLEANUP_DAYS, MAX_SESSION_DELETION_DAYS, MIN_LOG_CLEANUP_DAYS, MIN_SESSION_DELETION_DAYS, RUN_SETTINGS_DEFAULTS, SUGGESTED_SESSION_DELETION_DAYS, type GlobalRunSettings, type TreeShape } from './services/runSettingsDefaults';
+export { MAX_LOG_CLEANUP_DAYS, MAX_SESSION_DELETION_DAYS, MIN_LOG_CLEANUP_DAYS, MIN_SESSION_DELETION_DAYS, RUN_SETTINGS_DEFAULTS, SUGGESTED_SESSION_DELETION_DAYS, type GlobalRunSettings } from './services/runSettingsDefaults';
 export {
   PlannerModelMemory,
   type PlannerModelChoice,
@@ -482,3 +485,4 @@ export type { TreeTask, TaskPlacement } from './services/PlanTree';
 export { confinedRead } from './services/ResearchSubagents';
 export { loginResearchAgent, startResearchServe, lazyServe, openCodeResearchAgent, researchToolNames } from './services/harness/openCodeResearchAgent';
 export * from './remote';
+export { activityTeller } from './utils/activityTeller';

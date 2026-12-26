@@ -14,7 +14,8 @@ const dirtied = (): TuiState => {
   const state = initialState();
   const dirty: Record<string, unknown> = {};
   for (const key of Object.keys(STATE_SCOPE)) dirty[key] = `${DIRTY}${key}`;
-  return { ...state, ...(dirty as Partial<TuiState>), overlay: null };
+  // Dirtied with a list, since the plan's rows are read from it.
+  return { ...state, ...(dirty as Partial<TuiState>), childTree: [{ sessionId: DIRTY, node: DIRTY, parent: DIRTY, title: DIRTY, depth: 1, state: 'ended' }], overlay: null };
 };
 
 describe('leaveSession', () => {

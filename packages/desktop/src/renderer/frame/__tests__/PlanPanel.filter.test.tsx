@@ -1,12 +1,12 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { usePlanFilterActive } from '@ordewell/ui';
+import { usePlanFilter } from '@ordewell/ui';
 import { PlanPanel } from '../PlanPanel';
 import { FrameProvider, FrameStore, useFrameState } from '../store';
 
-/** Stands in for a plan card: does the frame tell it a status filter is on? */
+/** Stands in for the plan's list: what does the frame tell it to narrow itself to? */
 function Probe() {
-  return <span data-testid="filter-active">{usePlanFilterActive() ? 'active' : 'inactive'}</span>;
+  return <span data-testid="filter">{usePlanFilter() ?? 'all'}</span>;
 }
 
 /** Mimics Frame: PlanPanel is a drawer exactly while layout.drawer is 'plan'. */
@@ -28,30 +28,27 @@ function mount(viewport: { width: number; height: number }) {
 const NARROW = { width: 900, height: 800 };
 const WIDE = { width: 1512, height: 982 };
 
-/**
- * The CSS filter (data-filter) and the disclosure state reach the cards from
- * the same rail choice. This proves PlanPanel actually provides the context
- * that keeps a revealed row's aria-expanded honest — a filtered drawer only,
- * never an unfiltered or docked panel.
- */
-describe('PlanPanel — filter context for disclosure state', () => {
-  it('reports an active filter to the cards only while a filtered drawer is open', () => {
-    const store = mount(NARROW);
-    const probe = () => screen.getByTestId('filter-active');
-    expect(probe()).toHaveTextContent('inactive');
+const PROGRESS = { done: 0, total: 1, started: true, counts: { all: 1, 'needs-you': 0, running: 1, next: 0, done: 0, subplanners: 0 } };
 
-    act(() => store.dispatch({ type: 'drawer', drawer: 'plan', filter: 'running' }));
-    expect(probe()).toHaveTextContent('active');
-    expect(screen.getByRole('complementary', { name: 'Plan' })).toHaveAttribute('data-filter', 'running');
-
-    act(() => store.dispatch({ type: 'closeDrawer' }));
-    expect(probe()).toHaveTextContent('inactive');
+/** One filter for the list, docked or a drawer, and none while there is nothing to tell apart. */
+describe('PlanPanel — the filter its list is told', () => {
+  it.each([['a drawer', NARROW], ['docked', WIDE]])('reaches the list in %s, and goes when it is chosen again', (_name, viewport) => {
+    const store = mount(viewport);
+    const told = () => screen.getByTestId('filter').textContent;
+    act(() => { store.api.setPlanProgress(PROGRESS); store.dispatch({ type: 'drawer', drawer: 'plan' }); });
+    expect(told()).toBe('all');
+    const running = screen.getByRole('button', { name: 'Running, 1' });
+    fireEvent.click(running);
+    expect(told()).toBe('running');
+    expect(running).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(running);
+    expect(told()).toBe('all');
   });
 
-  it('never reports a filter in the docked panel, even with a filter value set', () => {
+  it('narrows nothing before the plan has started', () => {
     const store = mount(WIDE);
-    // A wide window docks the plan, so no drawer and no filter context.
-    act(() => store.dispatch({ type: 'drawer', drawer: 'plan', filter: 'running' }));
-    expect(screen.getByTestId('filter-active')).toHaveTextContent('inactive');
+    act(() => { store.api.setPlanProgress({ ...PROGRESS, started: false }); store.dispatch({ type: 'planFilter', filter: 'running' }); });
+    expect(screen.getByTestId('filter')).toHaveTextContent('all');
+    expect(screen.queryByRole('group', { name: 'Show tasks' })).toBeNull();
   });
 });

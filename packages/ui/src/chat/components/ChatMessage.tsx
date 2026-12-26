@@ -3,7 +3,7 @@ import MarkdownContent from './MarkdownContent';
 import ErrorSignIn from './ErrorSignIn';
 import TaskHandoff from './TaskHandoff';
 import ReportBody from './ReportBody';
-import SentWith from './SentWith';
+import SentWith, { RemoveAttachments } from './SentWith';
 import type {
   CommandBlock, CompactionBlock, RunnerLoadedBlock,
   ApprovalBlock, ApprovalDecision, DisplayBlock, MessageBlock, MessageSectionGroup, PlanBlock, SkillLoadBlock, SubagentBlock, SubagentStatus,
@@ -13,7 +13,7 @@ import { activitySummary, conversationItems } from '../activity';
 import { SpeakerLabelsContext } from '../speakerLabels';
 import { useTouch } from '../touch';
 import { withoutPlanJson } from '../planJson';
-import { approvalKindText, approvalStatusText, compactionText, diffRows, diffSummary, loadedSkillTokens, markdownHtml, outputLines, outputPreview, planMarkerParts, wakeUpItems } from '@ordewell/core/plan-utils';
+import { ATTACHED_FILES_HEADING, approvalKindText, approvalStatusText, compactionText, diffRows, diffSummary, loadedSkillTokens, markdownHtml, outputLines, outputPreview, planMarkerParts, wakeUpItems } from '@ordewell/core/plan-utils';
 
 /*
  * The planner conversation (#51 display blocks) as the webview draws it, and
@@ -93,6 +93,8 @@ export default function ChatMessage({ block }: { block: MessageBlock }) {
           {block.from && <span className="chat-msg-machine">from {block.from}</span>}
           {(block.text !== '' || !block.attachments?.length) && <FoldedUserText text={block.text}>{block.skills ? <SkillMarkedText text={block.text} skills={block.skills} /> : block.text}</FoldedUserText>}
           {block.attachments && block.attachments.length > 0 && <SentWith attachments={block.attachments} />}
+          {/* A task's log holds its files as paths under the words, not as names beside them. */}
+          {block.text.includes(`${ATTACHED_FILES_HEADING}\n- `) && <div className="chat-msg-attachments-row"><RemoveAttachments /></div>}
         </div>
       </div>
     );

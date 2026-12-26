@@ -2,7 +2,6 @@ import { changeNames, landedFiles, readLandedDiff, readTaskDiff, type TaskDiffRe
 import { randomBytes } from 'crypto';
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import type { IConfig } from '../interfaces/IConfig';
 import type {
@@ -65,6 +64,7 @@ import { childDirs, groupPaths, hasGitEntry, workspaceRepoGroup } from './repoGr
 import { runnerConfigFromTop } from './repositoryRunnerConfig';
 import { declaredWrites, snapshotWritesError, undeclaredWritesError } from './plannerModes';
 import { dropSnapshot, isSnapshotsEntry, removeSnapshots, snapshotAtOf, snapshotOf, snapshotsDirOf, snapshotWritten, takeSnapshot } from './repoSnapshot';
+import { scratchDir } from '../utils/privateTempDir';
 
 export type { GitExecFn } from './gitExec';
 
@@ -862,6 +862,22 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     return shared;
   }
 
+  /**
+   * Where a task's link to a shared path leads. A child plan's workspace holds
+   * only a link to it, so the task is linked to the checkout under the state
+   * root, as its installs are (ADR-0055 D11): a sealed run sees no other plan's
+   * worktree, and could follow no link through one.
+   */
+  private sharedSource(run: IsolationRun, rel: string): string {
+    const source = path.join(run.workspaceRoot, rel);
+    const live = path.join(stateRootOf(run), rel);
+    try {
+      return fs.realpathSync.native(source) === path.join(fs.realpathSync.native(stateRootOf(run)), rel) ? live : source;
+    } catch {
+      return source;
+    }
+  }
+
   prepare(task: Task, run: IsolationRun, intent: PrepareIntent = 'fresh', opts: { readOnly?: boolean } = {}): Promise<PreparedTask> {
     // The turn first, for any intent: a group's integration tips are only a consistent set between landings. A fresh task branched mid-landing
     // would hold a merge that is rolled back a moment later, and land it through its own.
@@ -973,7 +989,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
         // so they are recorded like its bootstrapped artifacts and kept out of
         // its commit.
         for (const rel of run.shared) {
-          const source = path.join(run.workspaceRoot, rel);
+          const source = this.sharedSource(run, rel);
           const target = path.join(cwd, rel);
           // A shared path that vanished mid-run is left out rather than failing
           // the task: a group re-scans for every task, a lone repository's
@@ -1796,7 +1812,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
    * the user's own is never touched. Null when git cannot build it.
    */
   private async snapshotTreeOf(root: string, before: Record<string, string>, files: readonly string[]): Promise<string | null> {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-snapshot-index-'));
+    const dir = scratchDir('snapshot-index');
     try {
       const env = { ...withPath(cleanEnv(), await this.resolvePath()), GIT_INDEX_FILE: path.join(dir, 'index') };
       const run = async (args: string[], input?: string): Promise<string | null> => {

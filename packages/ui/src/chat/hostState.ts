@@ -111,7 +111,7 @@ export interface HostState {
   runnerDiscoveryErrors: Record<string, string>;
   /** Why a runner's planner has no model to choose, where {@link runnerDiscoveryErrors} does not say it. */
   plannerDiscoveryErrors: Record<string, string>;
-  skills: { name: string; description: string; appliesTo?: 'planner' | 'task' }[];
+  skills: { name: string; description: string; appliesTo?: 'planner' | 'task'; userOnly?: true }[];
   taskSkills: { name: string; description: string }[];
   checkpoint: OpenCheckpoint | null;
   /**

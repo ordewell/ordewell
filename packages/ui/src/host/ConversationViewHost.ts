@@ -26,8 +26,8 @@ const unsentPrompt = (text: string, attachments: readonly Attachment[] = []): Ho
   type: 'promptUnsent', text, ...(attachments.length > 0 ? { attachments: [...attachments] } : {}),
 });
 
-/** What a reopened session is drawn from; `trimmedAt`, its `SessionMeta`'s, when the sweep removed its raw logs. */
-export type SavedConversation = (Pick<SurfacePlan, 'conversationHistory' | 'researchLog' | 'plannerUsage' | 'pendingTurns'> | Pick<LegacyPlanState, 'conversationHistory' | 'researchLog' | 'plannerUsage' | 'pendingTurns'>) & { trimmedAt?: string };
+/** What a reopened session is drawn from; `trimmedAt`, its `SessionMeta`'s, when the sweep removed its raw logs; `older`, what is drawn already of the messages before these. */
+export type SavedConversation = (Pick<SurfacePlan, 'conversationHistory' | 'researchLog' | 'plannerUsage' | 'pendingTurns'> | Pick<LegacyPlanState, 'conversationHistory' | 'researchLog' | 'plannerUsage' | 'pendingTurns'>) & { trimmedAt?: string; older?: readonly DisplayBlock[] };
 
 /**
  * The planner conversation the chat webview draws (#53), held on the host:
@@ -51,6 +51,8 @@ export class ConversationViewHost {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private gate: TurnGate = NO_TURN;
   private held: PromptHold = EMPTY_HOLD;
+  /** The newest message drawn as the user's, with the files themselves, which its line only names. */
+  private noted: { text: string; attachments: readonly Attachment[] } | undefined;
   /** The queue the session's clients share, as last told; empty where the host holds prompts alone. */
   private shared: readonly QueuedPrompt[] = [];
   /** The queue as it stood before a Send now took from it, until the session says how it stands. */
@@ -92,6 +94,7 @@ export class ConversationViewHost {
 
   /** `attachments`: a user's prompt's files, named under it. */
   note(role: LocalEntry['role'], text: string, attachments: readonly Attachment[] = []): void {
+    if (role === 'user') this.noted = { text, attachments };
     this.fold({ type: 'local_entry', role, text, ...(attachments.length > 0 ? { attachments: attachedNames(attachments) } : {}) });
   }
 
@@ -243,9 +246,14 @@ export class ConversationViewHost {
    * Try Again: `text`, drawn already as the newest message, is sent again. The
    * failed turn that answered it lets the line go, with the skill loads drawn
    * under it, so the turn answering it now takes that line over instead of
-   * drawing it a second time.
+   * drawing it a second time. Answers the files it was sent with.
    */
-  resend(text: string): void {
+  resend(text: string): readonly Attachment[] {
+    this.redraw(text);
+    return this.noted?.text === text ? this.noted.attachments : [];
+  }
+
+  private redraw(text: string): void {
     const { blocks } = this.view;
     let at = blocks.length - 1;
     while (at >= 0 && !isUserMessage(blocks[at])) at--;
@@ -284,9 +292,27 @@ export class ConversationViewHost {
 
   /** The view a saved session reopens with, built from its records alone (#51). */
   reload(saved: SavedConversation): void {
-    this.replace(fromTranscript(saved.conversationHistory, saved.researchLog, saved.plannerUsage, saved.pendingTurns));
+    const view = fromTranscript(saved.conversationHistory, saved.researchLog, saved.plannerUsage, saved.pendingTurns);
+    this.replace(saved.older?.length ? { ...view, blocks: [...saved.older, ...view.blocks] } : view);
     // A task's log opened from here finds nothing: the session says why before anyone looks.
     if (saved.trimmedAt !== undefined) this.note('system', TRIMMED_LOGS_NOTE);
+  }
+
+  /** Older messages, before all that is drawn: at once, so whoever is told they are there finds them. */
+  prepend(older: readonly DisplayBlock[]): void {
+    if (older.length === 0) return;
+    this.show({ ...this.view, blocks: [...older, ...this.view.blocks] });
+    this.flush();
+  }
+
+  /** The view as it stands, for a host that shows it again later; `open` when a turn still runs in it, `stopped` when one was stopped here whose end the session has not told. */
+  get kept(): { view: ConversationView; open: boolean; stopped: boolean } {
+    return { view: this.view, open: this.gate.open !== null, stopped: this.gate.stopped !== null };
+  }
+
+  /** A view {@link kept} earlier: what it looked like, with nothing of the turn that may have run in it. */
+  restore(view: ConversationView): void {
+    this.replace(view);
   }
 
   /**

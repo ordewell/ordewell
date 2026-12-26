@@ -5,6 +5,7 @@
 
 const FORBIDDEN_ELEMENTS = new Set([
   'script',
+  'style', // An inline SVG stylesheet can target the host document.
   'iframe',
   'object',
   'embed',
@@ -118,10 +119,6 @@ function sanitizeElementTree(root: Element): void {
         continue;
       }
       walk(child);
-    }
-
-    if (el.localName.toLowerCase() === 'style') {
-      el.textContent = sanitizeStyleText(el.textContent ?? '');
     }
 
     for (const attr of Array.from(el.attributes)) {

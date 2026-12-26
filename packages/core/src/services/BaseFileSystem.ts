@@ -12,11 +12,12 @@ import {
   type DelegatedFrom,
 } from '../interfaces/IFileSystem';
 import { IApproval, DENY_ALL, withUnattendedNote } from '../interfaces/IApproval';
-import { decide, type GateSite, type GateWho, type Settled } from './commandGate';
+import { decide, refusedByPerson, type GateSite, type GateWho, type Settled } from './commandGate';
 import { ParsedLine } from './parsedLine';
 import { resolveResearchShell, researchShellWarning, researchLineShell, type ResearchShell, type ShellLaunch } from './researchShell';
-import { PlannerShellSandbox, SEALED_FAILURE_NOTE, SEALED_SINGLE_FAILURE_NOTE, TASK_SEALED_FAILURE_NOTE, TASK_SEALED_LIMITS, sandboxedFailureNote, sealedDenial, sealedMemoryLimitNote, SEALED_RUN_AGAIN, sealedRunHeader, sealedTimeLimitNote, type SealedRunOptions } from './sandbox/plannerSandbox';
+import { PlannerShellSandbox, SEALED_FAILURE_NOTE, SEALED_SINGLE_FAILURE_NOTE, TASK_SEALED_FAILURE_NOTE, TASK_SEALED_LIMITS, sandboxedFailureNote, sealedDenial, sealedMemoryLimitNote, SEALED_RUN_AGAIN, prunableNote, sealedRunHeader, sealedTimeLimitNote, type SealedRunOptions } from './sandbox/plannerSandbox';
 import { delegatedReads } from './sandbox/delegatedReads';
+import { readsShared, sharedPaths } from './sandbox/sharedPaths';
 import { resolveWithin, grantScopeFor } from './pathScope';
 import { definitionPattern, referencePattern, languageForId, includeGlobFor } from './symbolPatterns';
 import { resolveAll, vetEgress, type ResolveAll } from './egressGuard';
@@ -130,6 +131,10 @@ export abstract class BaseFileSystem implements IFileSystem {
 
   abstract getWorkspaceRoot(): string;
 
+  sharedReads(): readonly string[] {
+    return this.delegatedFrom ? sharedPaths(this.getWorkspaceRoot(), this.delegatedFrom) : [];
+  }
+
   protected abstract readFileImpl(absPath: string, opts?: ReadFileOpts): Promise<ToolOutcome>;
   protected abstract globImpl(pattern: string, absRoot: string, headLimit: number): Promise<ToolOutcome>;
   protected abstract grepImpl(pattern: string, absRoot: string, opts: GrepOptions): Promise<ToolOutcome>;
@@ -154,12 +159,14 @@ export abstract class BaseFileSystem implements IFileSystem {
     const { abs, inside } = resolveWithin(root, p);
     if (inside) return { ok: true, abs };
 
-    const granted = await this.approval.request({
-      kind: 'external_path',
+    const request = {
+      kind: 'external_path' as const,
       subject: abs,
       scope: grantScopeFor(abs, kind),
       detail: `Planner research wants to read ${abs}, outside the workspace (${root}).`,
-    });
+    };
+    if (!refusedByPerson(this.approval, request) && readsShared(abs, this.sharedReads())) return { ok: true, abs };
+    const granted = await this.approval.request(request);
     if (granted) return { ok: true, abs };
 
     return {
@@ -251,13 +258,15 @@ export abstract class BaseFileSystem implements IFileSystem {
       this.grepImpl(referencePattern(name), auth.abs, { include, outputMode: 'count', headLimit: 40 }),
     ]);
 
+    // What a failed search says goes in its section: "none matched" would be an answer it does not have.
+    if (!defs.success && !refs.success) return defs;
     const sections: string[] = [];
-    const foundDefs = defs.success && defs.output.trim() && !/^No matches/i.test(defs.output.trim());
-    sections.push(foundDefs
+    const foundDefs = defs.output.trim() && !/^No matches/i.test(defs.output.trim());
+    sections.push(foundDefs || !defs.success
       ? `=== Definitions of "${name}" ===\n${defs.output.trim()}`
       : `=== Definitions of "${name}" ===\nNone matched the definition patterns. The symbol may be generated, re-exported, or defined in a language find_symbol does not cover — fall back to grep.`);
 
-    if (refs.success && refs.output.trim() && !/^No matches/i.test(refs.output.trim())) {
+    if (refs.output.trim() && !/^No matches/i.test(refs.output.trim())) {
       sections.push(`=== References by file (match count) ===\n${refs.output.trim()}`);
     }
 
@@ -370,6 +379,7 @@ export abstract class BaseFileSystem implements IFileSystem {
         run: (script, at) => this.runOwn(site, roots, script, at, signal),
       })),
       scratch: () => sandbox.sealedScratch(),
+      shared: () => this.sharedReads(),
       end: () => sandbox.end(),
     };
   }
@@ -434,7 +444,7 @@ export abstract class BaseFileSystem implements IFileSystem {
     // Why it ran sealed matters once the sandbox stops it (ADR-0036 S4): the rule it met is what to act on.
     const failure = failed ? `\n\n[${note ? `${note} ` : ''}${failed}]` : '';
     const header = site.hearSealed() ? SEALED_RUN_AGAIN : sealedRunHeader(why, site.task);
-    const output = `${header}\n${outcome.output}${failure}${swept}`;
+    const output = `${header}\n${outcome.output}${prunableNote(outcome.output)}${failure}${swept}`;
     return { ...outcome, output };
   }
 
@@ -469,6 +479,7 @@ export abstract class BaseFileSystem implements IFileSystem {
 
     // Read at each run: an install may have been made, or a folder replaced by a link, since the last.
     const beyond = this.delegatedFrom && await delegatedReads(workspace, this.delegatedFrom);
+    const shared = this.sharedReads();
     let shell: ShellLaunch;
     try {
       // The entries and the worktree roots are held still by the profile; the
@@ -476,7 +487,7 @@ export abstract class BaseFileSystem implements IFileSystem {
       const sealed = site.task?.gitBefore
         ? { ...site.sealed, gitEntries: site.task.gitBefore.entries.map(({ path, directory }) => ({ path, directory })) }
         : site.sealed;
-      shell = await site.sandbox.launchSealed(this.researchShell, beyond ? { ...sealed, reads: [...beyond.git, ...beyond.installs] } : sealed);
+      shell = await site.sandbox.launchSealed(this.researchShell, beyond ? { ...sealed, reads: [...beyond.git, ...beyond.installs, ...shared] } : sealed);
     } catch (err) {
       return { refused: refusal(`Command not run: its sealed sandbox could not be prepared (${err instanceof Error ? err.message : String(err)}).`) };
     }
@@ -495,8 +506,8 @@ export abstract class BaseFileSystem implements IFileSystem {
       // The workspace root goes first, where a group's runner starts its own
       // git; the walk below then covers every subdirectory.
       const planted = await removePlantedGit(writable, worktrees ?? [writable], before?.keep);
-      // The links bootstrap made into the install stay, or the next run would have no packages; none has reason to lead into a git directory.
-      const sweep = await removeOutwardLinks(writable, [writable, workspace], before ?? { keep: new Set(), entries: [], worktrees: worktrees ?? [writable] }, beyond?.installs);
+      // The links bootstrap made into the install and to the shared folders stay, or the next run would have neither; none has reason to lead into a git directory.
+      const sweep = await removeOutwardLinks(writable, [writable, workspace], before ?? { keep: new Set(), entries: [], worktrees: worktrees ?? [writable] }, [...beyond?.installs ?? [], ...shared]);
       removedLinks = sweep.removedLinks;
       removedGit = [...(planted ? ['.git'] : []), ...sweep.removedGit];
       stuckGit = sweep.stuckGit;

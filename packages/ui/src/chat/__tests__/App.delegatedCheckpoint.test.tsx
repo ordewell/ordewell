@@ -18,7 +18,9 @@ const task = (over: Record<string, unknown> = {}) => ({
 const view = (t: Record<string, unknown>) => ({ type: 'runView' as const, view: { tasks: [t], runMerge: null, handoff: null, mergeResult: null } });
 const plan = { tasks: [{ id: 'd1', order: 1, title: 'Import ledger', description: '', type: 'ai', status: 'pending', dependencies: [], subtasks: [], assignedRunner: 'claude-code', taskMode: 'build' }], generatedAt: new Date().toISOString(), status: 'draft' as const, runners: ['claude-code'], lastUpdated: new Date().toISOString() };
 
-describe('the checkpoint card of a delegated task', () => {
+const openForm = () => fireEvent.click(screen.getByRole('button', { name: 'Answer Import ledger' }));
+
+describe('the question of a delegated task', () => {
   beforeEach(() => {
     render(<App />);
     hostOffersDelegation();
@@ -27,6 +29,7 @@ describe('the checkpoint card of a delegated task', () => {
 
   it('posts the answer\'s words and a raise with the approval, and goes', () => {
     send(view(task()) as never);
+    openForm();
     api.post.mockClear();
 
     fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'Half up.' } });
@@ -39,6 +42,7 @@ describe('the checkpoint card of a delegated task', () => {
 
   it('posts a plain approval when nothing is typed', () => {
     send(view(task()) as never);
+    openForm();
     api.post.mockClear();
     fireEvent.click(document.querySelector('.checkpoint-approve-btn')!);
     expect(api.post).toHaveBeenCalledWith({ type: 'answerCheckpoint', answerId: expect.any(String), taskId: 'd1', question: 'Round half up or to even?', approved: true });
@@ -46,12 +50,14 @@ describe('the checkpoint card of a delegated task', () => {
 
   it('is the plain card for a task that is not delegated', () => {
     send(view(task({ type: 'ai' })) as never);
+    openForm();
     expect(screen.queryByLabelText('Your answer')).toBeNull();
   });
 
   it('is the plain card where delegation is not offered', () => {
     send({ type: 'setRunSettings', autonomous: false, run: RUN_SETTINGS_DEFAULTS, maxParallel: 1, delegationOffered: false });
     send(view(task()) as never);
+    openForm();
     expect(document.querySelector('.checkpoint-panel')).not.toBeNull();
     expect(screen.queryByLabelText('Your answer')).toBeNull();
     expect(screen.queryByLabelText('Raise its budget by (tokens)')).toBeNull();

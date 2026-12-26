@@ -27,10 +27,14 @@ export class TestRelay {
   dishonest = false;
   /** Answers every connect with this status instead of letting it in. */
   refuseWith: number | undefined;
+  /** The `Retry-After` such an answer carries. */
+  retryAfter: string | undefined;
+  /** Every upgrade asked of it, let in or not. */
+  asked = 0;
   /** The sealed invites it holds, by address. Undefined for a relay from before typed codes, which knows no such path. */
   codes: Map<string, string> | undefined;
-  /** Answers every request about a typed code with this status, and this reason if it gives one. */
-  refuseCodeWith: [status: number, reason?: string] | undefined;
+  /** Answers every request about a typed code with this status, and this reason and `Retry-After` if it gives them. */
+  refuseCodeWith: [status: number, reason?: string, retryAfter?: string] | undefined;
   computer: WebSocket | undefined;
   readonly phones = new Map<string, WebSocket>();
   private allowed = new Set<string>();
@@ -45,10 +49,14 @@ export class TestRelay {
     server.on('request', (request, response) => { void relay.answer(request, response); });
     const wss = new WebSocketServer({ noServer: true });
     server.on('upgrade', (request, socket, head) => {
+      // One it refuses may hang up with a reset, which is no fault of the test's.
+      socket.on('error', () => undefined);
+      relay.asked += 1;
       const auth = decodeRelayAuth(String(request.headers[RELAY_AUTH_HEADER.toLowerCase()]));
       const status = relay.refuseWith ?? (auth.ok ? relay.judge(auth.value, String(request.headers.host)) : 400);
       if (status !== 101 || !auth.ok) {
-        socket.end(`HTTP/1.1 ${status} Refused\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+        const wait = relay.retryAfter === undefined ? '' : `Retry-After: ${relay.retryAfter}\r\n`;
+        socket.end(`HTTP/1.1 ${status} Refused\r\n${wait}Connection: close\r\nContent-Length: 0\r\n\r\n`);
         return;
       }
       wss.handleUpgrade(request, socket, head, (ws) => relay.enter(ws, auth.value));
@@ -69,7 +77,9 @@ export class TestRelay {
   private async answer(request: IncomingMessage, response: ServerResponse): Promise<void> {
     let body = '';
     for await (const chunk of request) body += String(chunk);
-    const refuse = (status: number, reason?: string): void => { response.writeHead(status, reason ? { 'ordewell-relay-refusal': reason } : {}).end(); };
+    const refuse = (status: number, reason?: string, retryAfter?: string): void => {
+      response.writeHead(status, { ...(reason ? { 'ordewell-relay-refusal': reason } : {}), ...(retryAfter ? { 'retry-after': retryAfter } : {}) }).end();
+    };
     if (this.refuseCodeWith) return refuse(...this.refuseCodeWith);
     if (!this.codes || request.method !== 'POST' || request.url !== '/v1/code') return refuse(404, 'not-found');
     const { type, address, sealed } = JSON.parse(body) as { type: string; address: string; sealed: string };

@@ -534,7 +534,7 @@ describe('OpenAiService execution tools (ADR-0029)', () => {
   });
 
   it('declares `post` to a planner delegation reaches, and answers it through the offered handler (ADR-0057 R11)', async () => {
-    const postCall = { type: 'pin', title: 'Use v2' };
+    const postCall = { type: 'pin', title: 'Use v2', why: 'So.' };
     createSpy
       .mockReturnValueOnce(streamOf([{ choices: [{ delta: { tool_calls: [{ index: 0, id: 'call-1', function: { name: 'post', arguments: JSON.stringify(postCall) } }] }, finish_reason: 'tool_calls' }] }]))
       .mockReturnValueOnce(streamOf([{ choices: [{ delta: { content: 'Pinned.' }, finish_reason: 'stop' }] }]));
@@ -620,7 +620,7 @@ describe('OpenAiService: what a wake leaves in the prefix', () => {
 describe('OpenAiService delegation prompt (ADR-0055 D21)', () => {
   beforeEach(() => createSpy.mockReset());
 
-  const delegation = { tokens: 2_000_000, depth: 2, delegatedTasks: 4, tasksPerPlan: 8, grantable: ['research' as const, 'delegate' as const] };
+  const delegation = { tokens: 2_000_000, depth: 2, grantable: ['research' as const, 'delegate' as const] };
 
   async function systemPromptFor(extra: Partial<ConversationRequest>): Promise<string> {
     createSpy.mockImplementation(() => streamOf([{ choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] }]));

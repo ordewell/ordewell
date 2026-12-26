@@ -1,6 +1,5 @@
 import { createHash, randomBytes } from 'crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
+import { readFileSync, rmSync } from 'fs';
 import { basename, join, posix, relative, sep } from 'path';
 import { augmentedPath } from '../../utils/shellPath';
 import { CHECKOUT_BRANCH, KeptWorkError, refuseUnproven, type ExecutionBackend, type GuaranteeReport, type LeaseExit, type LeaseRecord, type LeaseRepo, type LeaseRequest, type LeaseSpec, type OpenLease, type PlacedLaunch, type ReservedLease, type RunnerLaunch } from '../executionLease';
@@ -21,6 +20,7 @@ import { MODEL_APIS } from './modelGateway';
 import { reclaimTree, TREE_LABEL, treePins } from './reclaim';
 import { hooksLandingWouldRun, PushRefused, restoreSnapshot, takeThroughGate } from './pushGate';
 import { EXPORT_SCRIPT, exportRef, HOME_DIR, MIRROR_ROOT, mirrorDir, pinRefs, pushToMirror, repoDir, SEED_SCRIPT, TASK_ROOT, WORK_ROOT } from './taskWorkspace';
+import { scratchDir } from '../../utils/privateTempDir';
 
 /** A runner told to stop is bounded by its own interrupt grace; this bounds one that never said it ended. */
 const RUNNER_GRACE_MS = 30_000;
@@ -619,7 +619,7 @@ export class DockerExecutionBackend implements ExecutionBackend {
    */
   private bringBack(box: Box): Promise<void> {
     box.bringing ??= (async () => {
-      const dir = mkdtempSync(join(tmpdir(), 'ordewell-export-'));
+      const dir = scratchDir('export');
       try {
         const taken: { repo: LeaseRepo; snapshot: string }[] = [];
         for (const repo of box.repos) taken.push({ repo, snapshot: await this.take(box, repo, join(dir, `${taken.length}.bundle`)) });

@@ -107,6 +107,10 @@ export class OpenAiService extends BaseAiService implements IAiService {
     return condenseConversation(this.conversation?.ctx.chat, request, () => this.summarizer());
   }
 
+  measureContextAgain(): boolean {
+    return this.gauge.measureCutsAgain();
+  }
+
   async cleanRecord(cleanup: RecordCleanup, onProgress: (progress: ResearchProgress) => void, signal?: AbortSignal): Promise<void> {
     this.ensureInit();
     const { model, limits, clean } = this.summarizer();
@@ -117,7 +121,7 @@ export class OpenAiService extends BaseAiService implements IAiService {
   plannerContextStatus(): PlannerContextStatus {
     if (!this.autoCompaction()) return { auto: 'off' };
     const model = stripModelPrefix((this.config.orchestratorModel ?? '').trim(), this.config.aiProvider);
-    const budget = model ? callBudget(this.limitsOf(model)) : undefined;
+    const budget = model ? callBudget(this.gauge.limits(model, this.limitsOf(model), false)) : undefined;
     return budget
       ? { auto: 'on', model, contextWindow: budget.contextWindow, maxOutputTokens: budget.maxOutputTokens }
       : { auto: 'unknown_window', model };
@@ -219,6 +223,8 @@ export class OpenAiService extends BaseAiService implements IAiService {
 
   async startConversation(req: ConversationRequest): Promise<ConversationTurn> {
     this.ensureInit();
+    // A new conversation, not one replayed: its server may have been given a longer context since the last.
+    if (!req.priorHistory?.length) this.gauge.forgetCuts();
 
     const contextStr = await BaseAiService.collectResearchContext(req.fs, req.runners);
     const systemPrompt = buildConversationSystemPrompt(
@@ -297,6 +303,7 @@ export class OpenAiService extends BaseAiService implements IAiService {
     signal?: AbortSignal,
   ): Promise<{ tasks: Task[]; researchLog: ResearchLogEntry[]; researchResults: string }> {
     this.ensureInit();
+    this.gauge.forgetCuts();
     const { autonomousDefault } = modes;
 
     const contextStr = await BaseAiService.collectResearchContext(fs, runners);

@@ -149,7 +149,7 @@ export function composeCompactionReminder(binding: AttemptBinding, told: readonl
 }
 
 /** The parts of a first message that hold for the whole attempt, whatever it is asked: its runner's instructions carry them where it takes any (C2). */
-const STANDING: ReadonlySet<PromptPart['kind']> = new Set<PromptPart['kind']>(['unattended', 'readOnly', 'installs', 'landingBeside', 'checkpoint']);
+const STANDING: ReadonlySet<PromptPart['kind']> = new Set<PromptPart['kind']>(['unattended', 'readOnly', 'installs', 'snapshots', 'landingBeside', 'checkpoint']);
 
 /**
  * What a first message said of the attempts before this one, for its

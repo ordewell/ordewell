@@ -8,13 +8,14 @@ import type { DiscoveredModel } from './models/Task';
 import type { PlannerNotReady } from './services/plannerReadiness';
 import type { SessionHeld } from './services/sessionLease';
 import type { PendingApproval } from './services/PendingApprovals';
-import type { AccountLimitsMessage, ChildMessageOutcome, ChildPlanEntry, ChildPlanView, PlannerTurnReplay, QueuedPlannerMessage, RunView, SessionMessage, SessionNotice, SurfacePlan, SurfacePlanState } from './services/SessionMessage';
+import type { AccountLimitsMessage, ChildMessageOutcome, ChildPlanEntry, ChildPlanView, PlannerTurnReplay, QueuedPlannerMessage, RunTask, RunView, SessionMessage, SessionNotice, SurfacePlan, SurfacePlanState, SurfaceTask } from './services/SessionMessage';
 import type { ConversationCompaction, RewindTarget } from './services/PlannerConversation';
 import type { PlannerModelRecall } from './services/PlannerModelMemory';
 import type { OrchestratorOption } from './services/ProviderRouting';
 import type { RunnerModeInfo } from './services/ModeResolver';
 import type { GlobalRunSettings, UserSettings } from './services/SettingsService';
 import type { TaskLogEvent } from './models/TaskLog';
+import type { TaskLogPage, TaskLogTail } from './conversation/taskLogPages';
 import type { TreeOverview } from './models/TreeOverview';
 import type { CommandPayload } from './services/ExecutionCommands';
 import type { ResumeRunResult } from './services/resumeRun';
@@ -497,7 +498,7 @@ export interface AddAccountRequest {
 
 /** Where the computer's connection to the relay stands (ADR-0088), whichever daemon holds it. */
 export type RelayLinkState =
-  /** No relay is set, or no daemon holds the link yet. */
+  /** No relay is set, no daemon holds the link yet, or nobody needs it: no phone is paired and no code is open. */
   | 'off'
   | 'connecting'
   | 'connected';
@@ -510,6 +511,8 @@ export interface PairedPhoneEntry {
   pairedAt: string;
   /** ISO time it was last connected, to about a minute; absent for one that has not connected since it was paired. */
   lastSeen?: string;
+  /** That its notices do not arrive and why, as a sentence to show; absent while nothing is known to be wrong. */
+  notices?: string;
 }
 
 export interface PhonesResponse {
@@ -540,6 +543,18 @@ export interface TypedCodeResponse {
   code: string;
   /** The relay's address, to type beside the code. Absent for the relay the app asks by itself. */
   relay?: string;
+}
+
+/** A push credential, as the push endpoint gave it to the phone (`isPushCredential`). The computer keeps it with that phone alone. */
+export interface PushCredentialRequest {
+  credential: string;
+}
+
+/** Whether the computer holds a credential of the phone that asks: false also once the push endpoint refused it, and the phone then gets a new one. */
+export interface PushHeldResponse {
+  held: boolean;
+  /** For how many more seconds this phone is to expect no notice, because its last one was refused; absent while nothing is known to be wrong. */
+  wait?: number;
 }
 
 export interface EndInviteResponse {
@@ -718,6 +733,8 @@ export interface SkillEntry {
   description: string;
   appliesTo: 'planner' | 'task';
   userInvocable: boolean;
+  /** Only a person may load it: a planner that reads its name cannot. Absent otherwise, and from an older daemon. */
+  userOnly?: true;
 }
 
 export interface SkillsResponse {
@@ -811,6 +828,111 @@ export interface AdoptSessionResponse extends OkResponse {
   trimmedAt?: string;
 }
 
+/** A conversation as a surface redraws it, whole or the newest part of one. */
+export type ConversationPart = Pick<SurfacePlan, 'conversationHistory' | 'researchLog' | 'plannerUsage' | 'pendingTurns'>;
+
+/**
+ * What a client that draws the chat before the plan is answered by
+ * `sessions.load?part=chat` (ADR-0090, "Opening a session"): small whatever
+ * the session's size, and all that is needed to read the chat, to see what
+ * waits for the person and to follow the socket from `position`. A daemon
+ * older than the parts answers {@link AdoptSessionResponse}, which has no
+ * `part`: the whole session, which says as much.
+ */
+export interface SessionChatPart extends OkResponse {
+  part: 'chat';
+  goal: string;
+  /** What of the session's socket this answer accounts for. */
+  position: StreamStamp;
+  /** Nothing was told since the `since` that was asked with: what the client holds is how it stands, and the rest is left out. */
+  unchanged?: true;
+  conversation?: ConversationPart;
+  /**
+   * The moment (ISO) this part goes back to, when it follows on from what the
+   * client said it holds (`after`): everything from then on is here, and what
+   * is older stays as the client has it. Absent when the part stands alone.
+   */
+  joins?: string;
+  /**
+   * The moment (ISO) the oldest of this part began, when anything older was
+   * left out: nothing of that moment is, so what is still to be read is
+   * everything strictly before it, asked for with it as `before`.
+   */
+  earlier?: string;
+  /**
+   * Set on an older page: the `before` it was asked with. It has the newest of
+   * what is older than that and nothing else of the session. A daemon older
+   * than the pages answers the newest part again, without this.
+   */
+  before?: string;
+  plannerTurnId?: string;
+  plannerCompaction?: PlannerCompactionMessage;
+  plannerTurn?: PlannerTurnReplay;
+  /** The planner's approval requests still waiting at `position`. */
+  approvals?: ApprovalRequestMessage[];
+  /** What waits for the person and whether anything runs, ahead of the tasks themselves. */
+  run?: Pick<RunView, 'activity' | 'escalations'>;
+  /** The plan's progress, as a surface counts it. */
+  progress?: { done: number; total: number };
+  trimmedAt?: string;
+}
+
+/**
+ * One task of the plan and of its run, told once (`planRows`): `run` is only
+ * what the run says of it that the task itself does not, and `gone` names what
+ * the task says and the run does not.
+ */
+export interface PlanRow extends RunRow {
+  task: SurfaceTask;
+  /**
+   * The task is as a list draws it (`outlineTask`), and this names its long
+   * fields as they are now: a {@link SessionTaskPart} with the same word has
+   * them. Absent on a task that is whole.
+   */
+  long?: string;
+}
+export interface RunRow {
+  run?: Record<string, unknown>;
+  gone?: string[];
+  /** The same of its subtasks, in their order; absent when none of them differs. */
+  subtasks?: RunRow[];
+}
+
+/**
+ * What `sessions.load?part=plan` answers: the plan and its run at `position`.
+ * With `since` it is the difference from the reading so named, which the
+ * client holds: only the tasks that changed. With `light` each task is as a
+ * list draws it, and is read whole when it is opened ({@link SessionTaskPart}).
+ */
+export interface SessionPlanPart extends OkResponse {
+  part: 'plan';
+  position: StreamStamp;
+  /** Names this reading, for the next to be asked as its difference. */
+  reading: string;
+  since?: string;
+  /** The ids of the plan's tasks in its order; absent when it is that of `since`. */
+  order?: string[];
+  rows: PlanRow[];
+  /** The plan without its tasks, and the run without its own; each absent when it is as it was in `since`. */
+  plan?: Omit<SurfacePlan, 'tasks' | keyof ConversationPart>;
+  run?: Omit<RunView, 'tasks'>;
+  /** The run's tasks whole, when they are not the plan's one for one; `rows` then tell the plan's alone. */
+  runTasks?: RunTask[];
+}
+
+/**
+ * What `sessions.load?part=task&task=` answers, for a task a list was sent
+ * without its long fields: it whole, and the word its row names those by.
+ * Asked for a subtask, it is the plan's own task that holds it. Without `task`
+ * when it left the plan.
+ */
+export interface SessionTaskPart extends OkResponse {
+  part: 'task';
+  position: StreamStamp;
+  task?: SurfaceTask;
+  long?: string;
+}
+
 export interface TaskLogAttemptsResponse {
   /** Captured with the synchronous listing, including an empty listing. */
   position?: StreamStamp;
@@ -821,7 +943,12 @@ export interface TaskLogResponse {
   /** Captured with the synchronous log read; live batches after it are not in events. */
   position?: StreamStamp;
   attempt: number;
+  /** Empty beside `tail` or `page`. */
   events: TaskLogEvent[];
+  /** The log's end, for a client that asked with `blocks=1`. A daemon older than that answers every event. */
+  tail?: TaskLogTail;
+  /** What came before the block it was asked `before`. */
+  page?: TaskLogPage;
 }
 
 /**

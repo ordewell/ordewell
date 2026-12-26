@@ -2,12 +2,14 @@ import { createTask, reduceRun, serializePlan, type ChildPlanEntry, type ChildPl
 import { describe, expect, it } from 'vitest';
 import { reduce, initialState, type Action, type Effect } from '../reducer';
 import type { TuiState } from '../state';
-import { stripAnsi, style, width } from '../ansi';
+import { style, width } from '../ansi';
 import type { Key } from '../keys';
 import { chatLayout, inboxHint, runHints } from '../layout';
 import { composerCompletions, listingContext, slashTokens } from '../slash';
 import { render } from '../render';
 import { messagesOf } from './chat';
+import { selectedPlanRow } from '../planView';
+import { onRow, taskAt } from './onRow';
 
 style.enabled = false;
 
@@ -48,7 +50,7 @@ function root(over: Partial<TuiState> = {}): TuiState {
   const waiting = { ...opened, run: { ...opened.run, escalations: [question] } };
   return step(waiting, { type: 'childTree', sessionId: 'root', children: [parser, nested] });
 }
-const inParser = (): TuiState => step(step({ ...root(), focus: 'plan', selectedTask: 1 }, key('enter')), { type: 'childOpened', sessionId: 'c1', view: view(parser, parserPlan) });
+const inParser = (): TuiState => step(step(onRow({ ...root(), focus: 'plan' }, 'd'), key('enter')), { type: 'childOpened', sessionId: 'c1', view: view(parser, parserPlan) });
 const read = (state: TuiState): TuiState => step(step(state, { type: 'childOpened', sessionId: 'c1', view: view(parser, parserPlan) }), { type: 'childOpened', sessionId: 'c2', view: view(nested, nestedPlan) });
 
 const OPENED: Effect[] = [{ type: 'followChild', rootId: 'root', childId: 'c1' }, { type: 'followChild', rootId: 'root', childId: 'c2' }];
@@ -82,13 +84,13 @@ describe('a wait below the root, in Needs you', () => {
     expect(log).toEqual([{ type: 'openTaskLog', sessionId: 'c2', taskId: 'q', rootId: 'root' }]);
 
     const onPlan = step(shown, key('escape'));
-    expect(onPlan.tasks[onPlan.selectedTask]?.id).toBe('q');
+    expect(taskAt(onPlan)).toBe('q');
     const up = step(onPlan, key('escape'));
     expect(up.sessionId).toBe('c1');
-    expect(up.tasks[up.selectedTask]?.id).toBe('n');
+    expect(taskAt(up)).toBe('n');
     const top = step(up, key('escape'));
     expect(top.sessionId).toBe('root');
-    expect(top.tasks[top.selectedTask]?.id).toBe('d');
+    expect(taskAt(top)).toBe('d');
   });
 
   it('asks for the tree when it does not name the plan yet, and says so when it is gone', () => {
@@ -135,7 +137,7 @@ describe('a wait below the root, in Needs you', () => {
   it('counts what is left to a person, wherever the person is, and not what a subplanner is on', () => {
     expect(inboxHint(inParser())).toBe('1 waiting: /inbox');
     expect(runHints(inParser())).toEqual([]);
-    const inNested = read(step(inParser(), key('tab')).selectedTask === 1 ? step(step(inParser(), key('tab')), key('enter')) : inParser());
+    const inNested = read(step(step(inParser(), key('tab')), key('enter')));
     expect(inNested.sessionId).toBe('c2');
     expect(runHints(inNested)[0]).toBe('1 needs you');
   });
@@ -154,81 +156,66 @@ const row = (over: Partial<TreePlanRow>): TreePlanRow => ({
 });
 const page = (plans: TreePlanRow[], over: Partial<TreeOverview> = {}): TreeOverview => ({ plans, from: 1, total: plans.length, states: { working: 1, parked: 1, ended: 1 }, ...over });
 
-describe('every plan of the tree', () => {
+describe('/plans', () => {
   const rows = [
-    row({ sessionId: 'done', node: 'root/2', title: 'Finished' }),
     row({ sessionId: 'c1', state: 'parked', status: 'in_progress', waitsFor: '#3 to end', tasks: { completed: 2, running: 1, waiting: 0, pending: 5, failed: 1, skipped: 0 } }),
     row({ sessionId: 'c2', node: 'root/1/2', parent: 'c1', depth: 2, taskId: 'n', title: 'Nested', state: 'parked', status: 'in_progress', waitsFor: 'an answer or a retry of #3' }),
   ];
   const arrived = (state: TuiState, view: TreeOverview): TuiState => step(state, { type: 'treeRead', sessionId: 'root', view });
   const listed = (over: Partial<TuiState> = {}): TuiState => arrived(command(root(over), '/plans').state, page(rows));
 
-  it('is read when it is asked for', () => {
+  it('jumps to the plan pane on its subplanners, every level drawn, and reads how they are', () => {
     const { state, effects } = command(root(), '/plans');
+    expect(state).toMatchObject({ focus: 'plan', planFilter: 'subplanners', overlay: null });
     expect(effects).toEqual([{ type: 'readTree', rootId: 'root', from: 1 }]);
-    expect(screen(state)).toMatch(/Reading the plans/);
-  });
-
-  it('lists each on one line, what waits for the person first and what is over last', () => {
-    const lines = stripAnsi(screen(listed())).split('\n').filter((line) => /^ *❯? +\d(\/\d)? [A-Z]/.test(line));
-    expect(lines).toHaveLength(3);
-    expect(lines[0]).toMatch(/❯ 1\/2 Nested +waits for you/);
-    expect(lines[1]).toMatch(/^ +1 Parser +2\/9 done, 1 running, 1 failed · 1\.2M spent, 2\.8M left · waits for #3 to end/);
-    expect(lines[2]).toMatch(/^ +2 Finished +done · 8 tasks · 1\.2M spent/);
+    expect(screen(state)).toMatch(/Subplanners 2/);
+    // Nothing is chosen by the jump itself.
+    expect(taskAt(state)).toBeUndefined();
+    expect(screen(step(state, key('down')))).toMatch(/❯ ◆ ▾ #2 ⑂ Parser.*in Nested/);
+    expect(screen(listed())).toMatch(/└ Nested.*8 of 8 needs you/);
   });
 
   it.each([[80, 24], [60, 20]])('keeps one line each at %i columns', (cols, rowsHigh) => {
     const lines = render(listed({ cols, rows: rowsHigh }), { tip: false });
-    expect(lines.filter((line) => /(Nested|Parser|Finished) /.test(line))).toHaveLength(3);
+    expect(lines.filter((line) => /(⑂ Parser|└ Nested) /.test(line))).toHaveLength(2);
     for (const line of lines) expect(width(line)).toBeLessThanOrEqual(cols);
   });
 
-  it('Enter opens the plan, however deep, and Esc comes back up', () => {
-    const { state, effects } = reduce(listed(), key('enter'));
-    expect(state).toMatchObject({ sessionId: 'c2', overlay: null });
-    expect(effects).toEqual(OPENED);
-    expect(step(state, key('escape')).sessionId).toBe('c1');
-  });
-
-  it('goes through its pages', () => {
-    const first = arrived(command(root(), '/plans').state, page(rows, { total: 64, next: 31 }));
-    expect(screen(first)).toMatch(/Next page +plans 31 to 60 of 64/);
-
-    const { state, effects } = reduce(step(step(step(first, key('down')), key('down')), key('down')), key('enter'));
-    expect(effects).toEqual([{ type: 'readTree', rootId: 'root', from: 31 }]);
-    const second = arrived(state, page([rows[0]!], { from: 31, total: 64, next: 61 }));
-    expect(screen(second)).toMatch(/Next page +plans 61 to 64 of 64/);
-    expect(screen(second)).toMatch(/Previous page +plans 1 to 30 of 64/);
-  });
-
-  it('follows the tree while it is open, the highlight on the same plan, and only then', () => {
-    const on = step(listed(), key('down'));
-    const { state, effects } = reduce(on, { type: 'childTree', sessionId: 'root', children: [parser, nested] });
-    expect(effects).toEqual([{ type: 'readTree', rootId: 'root', from: 1 }]);
-
-    const again = arrived(state, page([rows[1]!, rows[0]!]));
-    expect(screen(again)).toMatch(/❯ 1 Parser/);
-
-    const closed = step(on, key('escape'));
-    expect(reduce(closed, { type: 'childTree', sessionId: 'root', children: [parser] }).effects).toEqual([]);
-    expect(arrived(closed, page(rows)).overlay).toBeNull();
-  });
-
-  it('opens from inside a subplanner as well', () => {
-    const list = arrived(command(inParser(), '/plans').state, page(rows));
-    const { state, effects } = reduce(list, key('enter'));
+  it('Enter opens the plan under the cursor, however deep, and Esc comes back up a level at a time', () => {
+    const { state, effects } = reduce(step(step(listed(), key('down')), key('down')), key('enter'));
     expect(state.sessionId).toBe('c2');
-    expect(effects).toEqual([{ type: 'closeChild', childId: 'c1' }, ...OPENED]);
+    expect(effects).toEqual(OPENED);
+    const up = step(state, key('escape'));
+    expect(up.sessionId).toBe('c1');
+    expect(step(up, key('escape'))).toMatchObject({ sessionId: 'root', planFilter: 'subplanners' });
   });
 
-  it('says in plain words why there is none', () => {
-    const open = command(root(), '/plans').state;
-    const older = step(open, { type: 'treeFailed', sessionId: 'root', message: 'The Ordewell server running here is an older version.' });
-    expect(older.overlay).toBeNull();
-    expect(said(older)).toMatch(/older version/);
+  it('reads on through the pages, and again as the tree moves, only while a subplanner of another is drawn', () => {
+    const asked = command(root(), '/plans').state;
+    const first = reduce(asked, { type: 'treeRead', sessionId: 'root', view: page(rows, { total: 64, next: 31 }) });
+    expect(first.effects).toEqual([{ type: 'readTree', rootId: 'root', from: 31 }]);
 
-    const none = arrived(open, page([]));
-    expect(none.overlay).toBeNull();
+    const moved: Action = { type: 'childTree', sessionId: 'root', children: [parser, nested] };
+    expect(reduce(first.state, moved).effects).toEqual([{ type: 'readTree', rootId: 'root', from: 1 }]);
+    expect(reduce(step(first.state, key('char', 'v')), moved).effects).toEqual([]);
+  });
+
+  it('comes back to the row it was opened from, not to the task above it', () => {
+    const inside = read(reduce(step(step(listed(), key('down')), key('down')), key('enter')).state);
+    const up = step(step(inside, key('escape')), key('escape'));
+    expect(up.sessionId).toBe('root');
+    expect(selectedPlanRow(up)?.key).toBe('plan:c2');
+  });
+
+  it('is of the plan on screen, below the root as well', () => {
+    const { state } = command(inParser(), '/plans');
+    expect(state).toMatchObject({ sessionId: 'c1', planFilter: 'subplanners' });
+    expect(taskAt(step(state, key('down')))).toBe('n');
+  });
+
+  it('says in plain words when there is none', () => {
+    const none = command(step(initialState({ sessionId: 'root' }), { type: 'planUpdated', sessionId: 'root', plan: plan({ id: 'a', title: 'Plain' }) }), '/plans').state;
+    expect(none.planFilter).toBeNull();
     expect(said(none)).toMatch(/No subplanner has started/);
   });
 
@@ -240,22 +227,38 @@ describe('every plan of the tree', () => {
   });
 
   it('strips what a title carries', () => {
-    const text = screen(arrived(command(root(), '/plans').state, page([row({ title: 'Bad\u001b[2J\ntitle' })])));
-    expect(text).not.toContain('\u001b[2J');
-    expect(text).toMatch(/1 Bad title/);
+    const opened = step(listed(), { type: 'childTree', sessionId: 'root', children: [parser, { ...nested, title: 'Bad\u001b[2J\ntitle' }] });
+    expect(screen(opened)).not.toContain('\u001b[2J');
+    expect(screen(opened)).toMatch(/└ Bad title/);
   });
 });
 
 describe('a delegated task inside a child plan', () => {
   it('says how its own plan is doing and what waits there, as one of the main plan does', () => {
     const inside = step({ ...inParser(), focus: 'plan' }, { type: 'runMessage', sessionId: 'c1', message: { type: 'status_update', tasks: [{ id: 'n', status: 'in_progress', verdict: null, attempted: true, delegation: { tasks: { completed: 1, running: 1, waiting: 1, pending: 1, failed: 0, skipped: 0 } } }] } } as Action);
-    expect(screen(inside)).toMatch(/1 question below: enter · 1 of 4 done/);
+    expect(screen(inside)).toMatch(/#2 ⑂ Nested.*1 of 4 a question/);
   });
 
   it('opens with what runs at the top of a long plan, what follows it in view', () => {
     const tasks = Array.from({ length: 200 }, (_, i): Row => ({ id: `t${i + 1}`, title: `Step ${i + 1}`, status: i < 149 ? 'completed' : i < 152 ? 'in_progress' : 'pending' }));
-    const opened = step(step({ ...root(), focus: 'plan', selectedTask: 1 }, key('enter')), { type: 'childOpened', sessionId: 'c1', view: view(parser, plan(...tasks)) });
+    const opened = step(step(onRow({ ...root(), focus: 'plan' }, 'd'), key('enter')), { type: 'childOpened', sessionId: 'c1', view: view(parser, plan(...tasks)) });
     expect(screen(opened)).toMatch(/Step 150[\s\S]*Step 151[\s\S]*Step 152[\s\S]*Step 153/);
+  });
+});
+
+describe('the cursor in a child plan', () => {
+  const tasks = plan({ id: 'x', title: 'One', status: 'in_progress' }, { id: 'y', title: 'Two', status: 'failed' }, { id: 'z', title: 'Three', status: 'in_progress' });
+  const onZ = (): TuiState => onRow({ ...step(inParser(), { type: 'childOpened', sessionId: 'c1', view: view(parser, tasks) }), focus: 'plan' }, 'z');
+
+  it('stays on its task when the plan is read again with something new left to the person', () => {
+    expect(taskAt(step(onZ(), { type: 'childOpened', sessionId: 'c1', view: view({ ...parser, leftToPerson: ['z'] }, tasks) }))).toBe('z');
+    expect(taskAt(step(onZ(), { type: 'childOpened', sessionId: 'c1', view: view({ ...parser, leftToPerson: ['y'] }, tasks) }))).toBe('z');
+  });
+
+  it('stays on it when the plan turns out to have ended', () => {
+    const ended = step(onZ(), { type: 'childFailed', sessionId: 'c1', code: 'child_view_only', message: 'It has ended.' } as Action);
+    expect(ended.child?.entry.state).toBe('ended');
+    expect(taskAt(ended)).toBe('z');
   });
 });
 

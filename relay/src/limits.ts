@@ -62,10 +62,48 @@ export const ROOM_FLOW: Flow = {
 export const ADDRESS_FRAMES: Rate = { burst: 51_200, perSecond: 5120 };
 
 /**
- * How many frames of a socket go by before its address is asked about: billed
- * as 26 requests, so that the asking is one more. A connect has this many free.
+ * How many frames of a socket its address pays for at a time, before they come:
+ * billed as 102 requests, so that the asking is one more.
  */
-export const FRAMES_PER_LOT = 512;
+export const FRAMES_PER_LOT = 2048;
+
+/**
+ * The frames a connect pays for itself. A phone that only looks sends fewer, and
+ * so asks nothing more. A side that is dropped each time it gets in, twice a
+ * minute, uses some half of its address's day.
+ */
+export const FIRST_FRAMES = 128;
+
+/** What a connect is billed for, in frames: the requests to its room, to its address's meter and, at times, to everyone's. */
+export const CONNECT_FRAMES = 60;
+
+/**
+ * The day (UTC). `requests` is what Cloudflare's free plan gives an account, of
+ * Worker requests and again of Durable Object requests; the setting
+ * RELAY_DAY_REQUESTS puts another number in its place. The rest are parts of it.
+ *
+ * One phone that watches four streaming tasks costs 1,017 frames a minute.
+ * - A room, 500,000 frames: that for eight hours, or two such phones for four.
+ * - An address, 1,000,000: two rooms at their most, or four people who each watch
+ *   so for four hours. No one computer can use up what others behind the address
+ *   have. Two addresses at their most end everyone's day; one alone cannot.
+ * - Everyone, 1,400,000 frames: what is left is for those already connected,
+ *   but for an address that has used as much as a room may.
+ * - Everyone, 60,000 requests to the Worker. The website shares these, and a
+ *   refused request is one too, so 40,000 are left for it and for refusals.
+ * A count is written, and told to everyone's, once in 1/128 of the day's frames
+ * (15,625) on average; of requests, once in 1/2,000 (50).
+ */
+export const DAY = {
+  requests: 100_000, framesPerRequest: 20, room: 0.25, address: 0.5, everyoneFrames: 0.7, everyoneRequests: 0.6, lots: 128, requestLots: 2000,
+} as const;
+
+/**
+ * How long a front Worker goes by what it was told of a day, everyone's or an
+ * address's that is used up. No longer, or an answer from an object whose clock
+ * is still before midnight would refuse people for all of the next day.
+ */
+export const REMEMBER_DAY_MS = 10 * 60 * 1000;
 
 /**
  * Connects of one key that its room lets in. A phone or a computer that is
@@ -103,6 +141,9 @@ export const MAX_SOCKETS = { room: 128, key: 32 } as const;
  * the close, and each frame would still wake the room and be billed.
  */
 export const MAX_FRAMES_AFTER_CLOSE = 1024;
+
+/** The same once the socket's address may send nothing more: these frames nobody has paid for. */
+export const MAX_UNPAID_FRAMES = 64;
 
 /**
  * How often a room that keeps a list wakes to see whether it is still used. It
@@ -147,6 +188,51 @@ export const ADDRESS_CODES_TAKEN: Rate = { burst: 10, perSecond: 1 };
  * Both are whole again after ten seconds, so they are counted in memory.
  */
 export const CODES_TAKEN: Rate = { burst: 200, perSecond: 20 };
+
+/** Sends with one credential: a run that waits on several things at once, and then one a minute. */
+export const CREDENTIAL_SENDS: Rate = { burst: 10, perSecond: 1 / 60 };
+export const CREDENTIAL_SENDS_A_DAY = 200;
+
+/**
+ * Until Apple has taken a notice for a credential it has one send with Apple at
+ * a time: anyone can register a device token that does not exist, and Apple
+ * slows down whoever asks for many. A send that its Worker did not finish holds
+ * the credential for this long, which is longer than one waits for Apple.
+ */
+export const UNPROVED_SEND_MS = 15_000;
+
+/**
+ * Notices and registrations of everyone in a day (UTC). 5,000 sends are a
+ * twentieth of the free plan's requests, and with 2,000 registrations far below
+ * the 60,000 at which the relay takes nothing new (`DAY`). In rows, of 100,000:
+ * a send writes three, a registration some ten, and a credential's first notice one more.
+ */
+export const PUSHES_A_DAY = { sends: 5000, registrations: 2000 } as const;
+
+/** The same from one address, so that no one place can use up everyone's. */
+export const ADDRESS_PUSHES_A_DAY = { sends: 1000, registrations: 100 } as const;
+
+/** Registrations from one address: a phone registers once for each of its computers. */
+export const ADDRESS_REGISTRATIONS: Rate = { burst: 20, perSecond: 1 / 60 };
+
+/** Credentials one phone's key holds: one for each computer. One more takes the place of the one unused the longest. */
+export const MAX_CREDENTIALS = 32;
+
+/** A phone registers anew after 60 days, so one unused for this long is of nobody any more. */
+export const CREDENTIAL_UNUSED_MS = 90 * 24 * 60 * 60 * 1000;
+
+/** How long after midnight UTC the desk forgets what is over: yesterday's last nonces, too, are over by then. */
+export const SWEEP_PUSHES_AFTER_MS = 5 * 60 * 1000;
+
+/** Apple takes a token for an hour, and a new one no sooner than after twenty minutes. */
+export const APPLE_TOKEN_MS = 40 * 60 * 1000;
+export const APPLE_TOKEN_SOONEST_MS = 20 * 60 * 1000;
+
+/** How long the relay waits for Apple; the computer waits twenty seconds for the relay. */
+export const APPLE_ANSWER_MS = 10_000;
+
+/** How long Apple keeps a notice for a phone that is off. */
+export const NOTICE_LASTS_SECONDS = 24 * 60 * 60;
 
 /** Seconds a refused client is asked to wait. */
 export const RETRY_AFTER = {

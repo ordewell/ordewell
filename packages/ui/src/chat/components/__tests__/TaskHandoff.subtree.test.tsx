@@ -43,6 +43,11 @@ describe('a delegated task\'s handoff', () => {
     expect(screen.getByText('F1 · Minor · A flaky timer')).toBeTruthy();
   });
 
+  it('says that nothing landed, and where its author says the work is', () => {
+    render(<TaskHandoff handoff={{ ...handoff, subtree: { ...subtree, elsewhere: ['https://example.test/pull/1'] } }} />);
+    expect(screen.getByText('Its branch is unchanged. Its author names the work at: https://example.test/pull/1')).toBeTruthy();
+  });
+
   it('leaves an empty list unsaid', () => {
     render(<TaskHandoff handoff={{ ...handoff, subtree: { ...subtree, open: [], promoted: [], outsideScope: undefined } }} />);
     expect(document.querySelector('.task-handoff-subtree')).not.toBeNull();

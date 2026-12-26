@@ -60,6 +60,9 @@ describe.skipIf(!hasGit)('WorktreeIsolation over a repo group: undeclared repos 
 
     // Not a worktree of the task's branch: a checkout of the run's start, on no branch.
     expect(git(web, 'branch', '--show-current')).toBe('');
+    // And what its task is told of it (`renderSnapshots`): no branch, and no worktree but itself.
+    expect(git(web, 'for-each-ref')).toBe('');
+    expect(git(web, 'worktree', 'list').split('\n')).toHaveLength(1);
     expect(git(web, 'rev-parse', 'HEAD')).toBe(tipAtStart);
     expect(git(web, 'log', '--format=%s', '-1')).toBe('initial');
     expect(git(web, 'show', 'HEAD:index.html')).toBe('<p>web</p>');

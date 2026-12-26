@@ -4,70 +4,61 @@ import type { Escalation, EscalationOption, EscalationOptionId } from '@ordewell
 /** The guide as an escalation carries it; core keeps the shape, and this package follows it. */
 export type EscalationGuide = NonNullable<Escalation['guide']>;
 
-/**
- * The plain-words guide an escalation may carry (#505), drawn in pieces so a
- * surface puts each where its own layout wants it: the why line first, the
- * options with the recommended one tagged, then what each choice does and
- * whether the run goes on by itself. An older daemon sends no guide, and a
- * surface then draws none of these.
- */
-
-/** The small tag on the recommended option's button. */
-export function RecommendedTag(): React.ReactElement {
-  return <span className="escalation-guide-tag">Recommended</span>;
-}
-
-/** Whether the guide recommends this option. */
+/** Whether the guide advises this option: its button is the filled one, and is described by {@link Advice}. */
 export function isRecommended(guide: EscalationGuide | undefined, option: EscalationOptionId): boolean {
   return guide?.recommended.option === option;
 }
 
-/** Why it stopped and what it waits for. */
-export function GuideWhy({ guide }: { guide: EscalationGuide }): React.ReactElement {
-  return <p className="escalation-guide-why">{guide.why}</p>;
+/**
+ * What the advised button is described by, so a screen reader hears that it is
+ * advised, why, and what it does. Never drawn, and beside the buttons rather
+ * than under Details: a browser reads nothing out of a closed disclosure.
+ */
+export function Advice({ guide, id }: { guide: EscalationGuide | undefined; id: string }): React.ReactElement | null {
+  const option = guide?.recommended.option;
+  if (!guide || !option) return null;
+  return <span id={id} hidden>Advised: {guide.recommended.reason} {guide.effects[option]}</span>;
+}
+
+/** What a failure says in place of its buttons while the planner is on it. */
+export const WITH_PLANNER = 'The planner is on it.';
+
+interface GuideDetailsProps {
+  /** Absent from an older daemon, whose items have nothing more to say. */
+  guide: EscalationGuide | undefined;
+  options: readonly EscalationOption[];
+  /** The whole reason, where the line at rest is not it: error output, and where the rest of it is. */
+  more?: string;
+  /** The answers themselves, for a wait that asks for none now. */
+  children?: React.ReactNode;
 }
 
 /**
- * The recommendation and its reason, or why none is made. The recommended
- * button is described by this line, so a screen reader hears the reason with it.
+ * All that a person need not read to act (#505), behind one native disclosure:
+ * keyboard-operable with no script.
  */
-export function GuideRecommended({ guide, options, id }: { guide: EscalationGuide; options: readonly EscalationOption[]; id: string }): React.ReactElement {
-  const picked = options.find((o) => o.id === guide.recommended.option);
-  return (
-    <p id={id} className="escalation-guide-recommended">
-      {picked
-        ? <><strong>Recommended: {picked.label}.</strong> {guide.recommended.reason}</>
-        : <><strong>No recommendation.</strong> {guide.recommended.reason}</>}
-    </p>
-  );
-}
-
-/**
- * What each offered option does, behind a native disclosure: keyboard-operable
- * with no script. With `why` it holds the rest of the guide too, for a screen
- * with room for the question and its answers alone.
- */
-export function GuideEffects({ guide, options, label = 'What each choice does', why = false }: { guide: EscalationGuide; options: readonly EscalationOption[]; label?: string; why?: boolean }): React.ReactElement | null {
-  const described = options.filter((o) => guide.effects[o.id]);
-  if (described.length === 0 && !why) return null;
+export function GuideDetails({ guide, options, more, children }: GuideDetailsProps): React.ReactElement | null {
+  const described = options.filter((o) => guide?.effects[o.id]);
+  if (!guide) return null;
   return (
     <details className="escalation-guide-effects">
-      <summary>{label}</summary>
-      {why && <GuideWhy guide={guide} />}
-      <dl>
-        {described.map((o) => (
-          <React.Fragment key={o.id}>
-            <dt>{o.label}</dt>
-            <dd>{guide.effects[o.id]}</dd>
-          </React.Fragment>
-        ))}
-      </dl>
-      {why && <GuideAfterwards guide={guide} />}
+      <summary>Details</summary>
+      {more && <p className="escalation-guide-more" dir="auto">{more}</p>}
+      {described.length > 0 && (
+        <dl>
+          {described.map((o) => (
+            <React.Fragment key={o.id}>
+              <dt>{o.label}</dt>
+              <dd>
+                {guide.effects[o.id]}
+                {isRecommended(guide, o.id) && <> Advised: {guide.recommended.reason}</>}
+              </dd>
+            </React.Fragment>
+          ))}
+        </dl>
+      )}
+      <p className="escalation-guide-afterwards" data-by-itself={guide.afterwards.byItself}>{guide.afterwards.text}</p>
+      {children}
     </details>
   );
-}
-
-/** Whether the run carries on by itself once this is answered. */
-export function GuideAfterwards({ guide }: { guide: EscalationGuide }): React.ReactElement {
-  return <p className="escalation-guide-afterwards" data-by-itself={guide.afterwards.byItself}>{guide.afterwards.text}</p>;
 }

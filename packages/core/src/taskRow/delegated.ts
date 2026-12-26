@@ -1,4 +1,4 @@
-import { formatTokenCount } from '../models/Usage';
+import { formatTokenCount, spendCount } from '../models/Usage';
 import type { ChildTaskCounts, DelegatedRow } from '../models/Delegation';
 import { onOneLine } from '../models/lineBreaks';
 import { handoffReferenceText, severityLabel, type FindingSeverity, type HandoffDigest, type ReportItem, type SubtreeReport } from '../models/Handoff';
@@ -14,6 +14,10 @@ export interface TaskRowDelegated {
   tokens: string | null;
   /** "2 of 4 done, 1 running". */
   counts: string | null;
+  /** "2 of 4", as its plan's own header counts it. */
+  progress: string | null;
+  /** How many of its tasks failed. */
+  failed: number;
   /** That a Stop is still winding the subtree down. */
   stopping: string | null;
 }
@@ -24,6 +28,13 @@ function countsText({ completed, running, waiting, pending, failed, skipped }: C
   const total = completed + running + waiting + pending + failed + skipped;
   const said = [[running, 'running'], [waiting, 'waiting'], [failed, 'failed'], [skipped, 'skipped']] as const;
   return [`${completed} of ${total} done`, ...said.filter(([n]) => n > 0).map(([n, word]) => `${n} ${word}`)].join(', ');
+}
+
+/** "12 of 30": how far a plan is, a skipped task as behind it as a passed one. */
+export function progressText(tasks: ChildTaskCounts | undefined): string | null {
+  if (!tasks) return null;
+  const total = Object.values(tasks).reduce((sum: number, n: number) => sum + n, 0);
+  return total > 0 ? `${tasks.completed + tasks.skipped} of ${total}` : null;
 }
 
 /** A child that has ended is read from the report it left, which counts what ran. */
@@ -38,8 +49,10 @@ export function delegatedRowView(task: { type: string; goal?: string; delegation
   const counts = delegation?.tasks ?? reported(task.handoff);
   return {
     goal: task.goal?.trim() || null,
-    tokens: delegation?.tokens ? `${formatTokenCount(delegation.tokens.left)} of ${formatTokenCount(delegation.tokens.budget)} tokens left` : null,
+    tokens: delegation?.tokens ? `${spendCount(delegation.tokens.left, delegation.tokens.estimated)} of ${formatTokenCount(delegation.tokens.budget)} tokens left` : null,
     counts: counts ? countsText(counts) : null,
+    progress: progressText(counts),
+    failed: counts?.failed ?? 0,
     stopping: delegation?.stopping ? STOPPING_LABEL : null,
   };
 }
@@ -59,6 +72,8 @@ export interface SubtreeView {
   summary: string;
   /** Changed outside its declared scope, or null (ADR-0056 M7). */
   outsideScope: string | null;
+  /** Its branch landed nothing, and where its author says the work is, or null (ADR-0055 D6). */
+  elsewhere: string | null;
   /** What the parent must decide. */
   open: SubtreeItemView[];
   /** What the subplanner passed up. */
@@ -76,14 +91,14 @@ function itemView({ ref, finding }: ReportItem): SubtreeItemView {
 }
 
 export function subtreeView(subtree: SubtreeReport): SubtreeView {
-  const { counts, findings, outsideScope } = subtree;
+  const { counts, findings, outsideScope, elsewhere } = subtree;
   const ran = ([['done', counts.done], ['failed', counts.failed], ['blocked', counts.blocked], ['skipped', counts.skipped]] as const)
     .filter(([, n]) => n > 0).map(([word, n]) => `${n} ${word}`).join(', ');
   const found = SEVERITIES.filter((severity) => findings[severity] > 0).map((severity) => `${findings[severity]} ${severity}`).join(', ');
   const summary = [
     ran || 'nothing ran',
     ...(counts.commits > 0 ? [`${counts.commits} commit${counts.commits === 1 ? '' : 's'}`] : []),
-    `${formatTokenCount(counts.tokens)} tokens`,
+    `${spendCount(counts.tokens, (counts.estimatedTokens ?? 0) > 0)} tokens`,
     found ? `${found} finding${SEVERITIES.reduce((n, s) => n + findings[s], 0) === 1 ? '' : 's'} below` : 'no findings below',
   ].join(' · ');
   return {
@@ -91,6 +106,7 @@ export function subtreeView(subtree: SubtreeReport): SubtreeView {
     outsideScope: outsideScope && outsideScope.count > 0
       ? `Changed outside its declared scope: ${outsideScope.paths.map(onOneLine).join(', ')}${outsideScope.count > outsideScope.paths.length ? ` (+${outsideScope.count - outsideScope.paths.length} more)` : ''}`
       : null,
+    elsewhere: elsewhere ? `Its branch is unchanged. Its author names the work at: ${elsewhere.map(onOneLine).join(', ')}` : null,
     open: subtree.open.map(itemView),
     promoted: subtree.promoted.map(itemView),
   };

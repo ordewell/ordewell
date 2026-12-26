@@ -176,6 +176,11 @@ public final class PhoneChannel {
 
     // MARK: - The phone's side
 
+    /// How much of a call's body has gone, 0 to 1; nil once the call is over.
+    public func sent(_ id: UInt32) -> Double? {
+        exchanges[id].flatMap { $0.length > 0 ? 1 - Double($0.unsent) / Double($0.length) : nil }
+    }
+
     /// Asks the daemon for one route. Its `answer` or `close` event carries the id this returns.
     public func call(_ method: ChannelMethod, _ path: String, body: Data = Data()) throws -> UInt32 {
         try mayOpen(bodyBytes: body.count)

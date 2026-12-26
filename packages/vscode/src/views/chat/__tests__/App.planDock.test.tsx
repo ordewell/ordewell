@@ -111,14 +111,17 @@ describe('plan dock', () => {
     fireEvent.click(document.querySelector('.plan-dock-bar')!);
     send({ type: 'runView', view: { tasks: [{ id: 't1', title: 'Add rate limiting', status: 'awaiting_user', awaitingReason: 'checkpoint', checkpoint: 'ready for review', subtasks: [] }], runMerge: null, handoff: null, mergeResult: null } });
 
-    expect(document.querySelector('.plan-dock-approval')).toBeTruthy();
+    expect(document.querySelector('.plan-dock-approval')!.textContent).toBe('1 needs you');
   });
 
-  it('dismisses the checkpoint panel and posts a reject action when rejected', () => {
+  const answer = () => fireEvent.click(screen.getByRole('button', { name: 'Answer Add rate limiting' }));
+
+  it('closes the question\'s form and posts a reject action when rejected', () => {
     send({ type: 'planUpdated', plan });
     send({ type: 'runView', view: { tasks: [{ id: 't1', title: 'Add rate limiting', status: 'awaiting_user', awaitingReason: 'checkpoint', checkpoint: 'ready for review', subtasks: [] }], runMerge: null, handoff: null, mergeResult: null } });
     api.postMessage.mockClear();
 
+    answer();
     fireEvent.click(document.querySelector('.checkpoint-reject-btn')!);
     fireEvent.change(screen.getByPlaceholderText('Why are you rejecting this checkpoint?'), {
       target: { value: 'not the right approach' },
@@ -143,6 +146,7 @@ describe('plan dock', () => {
     send({ type: 'planUpdated', plan });
     send({ type: 'runView', view: view('ready for review') });
 
+    answer();
     fireEvent.click(document.querySelector('.checkpoint-approve-btn')!);
     expect(document.querySelector('.checkpoint-panel')).toBeNull();
 

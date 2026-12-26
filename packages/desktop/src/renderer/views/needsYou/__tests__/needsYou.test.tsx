@@ -82,7 +82,7 @@ describe('the Needs you list', () => {
     host.setNavigator(navigator);
     act(() => store.api.setNeedsYouCount(2));
 
-    expect(screen.getByRole('button', { name: 'Needs you, 2' })).toBeInTheDocument();
+    expect(within(screen.getByRole('banner')).getByRole('button', { name: 'Needs you, 2' })).toBeInTheDocument();
     const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
     expect(within(sidebar).getByText('#2 Add SAML callback route')).toBeInTheDocument();
     expect(within(sidebar).getByText('Its runner asks: npm i saml2-js')).toBeInTheDocument();
@@ -101,11 +101,30 @@ describe('the Needs you list', () => {
     expect(navigator.openTask).toHaveBeenCalledTimes(1);
 
     // The popover draws the same list.
-    fireEvent.click(screen.getByRole('button', { name: 'Needs you, 2' }));
+    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Needs you, 2' }));
     const popover = screen.getByRole('dialog', { name: 'Needs you' });
     expect(within(popover).getByText('#2 Add SAML callback route')).toBeInTheDocument();
 
     expect(daemon.calls('plans.answerEscalation')).toEqual([]);
+  });
+
+  it('shows what a runner asks, or the first step of a task that is theirs, in place of the sentence that says it waits', async () => {
+    const asks: Escalation = { id: 'input:t2:1', kind: 'input', task: { id: 't2', ref: '#2', title: 'Add SAML callback route' }, reason: 'Waiting for your input.', question: { ask: 'Okta or Entra?\n<b>Both</b> work.' }, options: [{ id: 'reply', label: 'Reply', note: 'required' }] };
+    const step: Escalation = { id: 'by-hand:t1:0', kind: 'by-hand', task: { id: 't1', ref: '#1', title: 'Register the app' }, reason: 'A manual task: it is yours to do, and to mark complete.', question: { ask: 'Open the console' }, options: [{ id: 'complete', label: 'Mark complete' }] };
+    await mount({}, { ...RUN, escalations: [asks, step] });
+    const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
+    expect([...sidebar.querySelectorAll('.escalation-question')].map((one) => one.textContent)).toEqual(['Okta or Entra?\n<b>Both</b> work.', 'Open the console']);
+    expect(sidebar.querySelector('.needs-item b')).toBeNull();
+    expect(sidebar.textContent).not.toMatch(/Waiting for your input|A manual task/);
+  });
+
+  it('keeps the rest of a question readable while its answer is written', async () => {
+    const guide: Escalation['guide'] = { why: 'It waits for your reply.', brief: true, recommended: { option: 'reply', reason: 'x' }, effects: { reply: 'Sends your message.' }, afterwards: { byItself: true, text: 'The run goes on.' } };
+    await mount({}, { ...RUN, escalations: [{ id: 'input:t2:1', kind: 'input', task: { id: 't2', ref: '#2', title: 'Add SAML callback route' }, reason: 'Waiting for your input.', question: { ask: 'A or B?', whole: 'B drops the table.\nA or B?' }, options: [{ id: 'reply', label: 'Reply', note: 'required' }], guide }] });
+    const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
+    fireEvent.click(within(sidebar).getByRole('button', { name: /^Reply:/ }));
+    expect(within(sidebar).getByRole('textbox')).toBeInTheDocument();
+    expect(sidebar.querySelector('details .escalation-guide-more')?.textContent).toBe('B drops the table.\nA or B?');
   });
 
   it('says where a wait below the root comes from, and opens it in the plan that holds it', async () => {
@@ -147,47 +166,50 @@ describe('the Needs you list', () => {
     };
     const guided = { ...RUN, escalations: [{ ...APPROVAL, guide: GUIDE }, FAILED] };
 
-    it('shows why it stopped and whether the run goes on, on the item that has a guide only', async () => {
+    it('shows the request and the buttons by name, the rest under a Details that is closed until opened, on the item that has a guide only', async () => {
       await mount({}, guided);
       const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
       const item = within(sidebar).getByText('#2 Add SAML callback route').closest('li') as HTMLElement;
-      expect(within(item).getByText(GUIDE.why)).toBeInTheDocument();
-      expect(within(item).getByText(GUIDE.afterwards.text)).toBeInTheDocument();
+      const details = within(item).getByText('Details').closest('details') as HTMLDetailsElement;
+      expect(details.open).toBe(false);
+      for (const text of [GUIDE.effects.allow, GUIDE.effects.deny, GUIDE.afterwards.text]) expect(details).toHaveTextContent(text as string);
+      expect(within(item).getByText(APPROVAL.reason).closest('details')).toBeNull();
 
       // An older daemon sends none for the other item, and it renders as it did.
       const other = within(sidebar).getByText('#1 Read the auth module').closest('li') as HTMLElement;
       expect(other.querySelector('details')).toBeNull();
-      expect(other.querySelector('.needs-guide-why')).toBeNull();
       expect(within(other).getByRole('button', { name: 'Retry: #1 Read the auth module' }).textContent).toBe('Retry');
     });
 
-    it('tags the recommended option with its reason and keeps every button\'s name', async () => {
+    it('fills the advised button, describes it by the reason and keeps its name alone on it', async () => {
       await mount({}, guided);
       const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
       const deny = within(sidebar).getByRole('button', { name: 'Deny: #2 Add SAML callback route' });
       const allow = within(sidebar).getByRole('button', { name: 'Allow: #2 Add SAML callback route' });
-      expect(within(deny).getByText('Recommended')).toBeInTheDocument();
-      expect(within(allow).queryByText('Recommended')).toBeNull();
-      expect(document.getElementById(deny.getAttribute('aria-describedby') as string)).toHaveTextContent(GUIDE.recommended.reason);
+      expect(deny.textContent).toBe('Deny');
+      expect(deny).toHaveClass('needs-primary');
+      expect(allow).not.toHaveClass('needs-primary');
+      const advice = document.getElementById(deny.getAttribute('aria-describedby') as string) as HTMLElement;
+      expect(advice).toHaveTextContent(`Advised: ${GUIDE.recommended.reason}`);
+      // A browser reads nothing out of a closed disclosure.
+      expect(advice.closest('details')).toBeNull();
+      expect(allow).toHaveAttribute('title', GUIDE.effects.allow);
     });
 
-    it('says that nothing is recommended when none is safe to', async () => {
+    it('fills none where no option is better than another', async () => {
       await mount({}, { ...RUN, escalations: [{ ...APPROVAL, guide: { ...GUIDE, recommended: { option: null, reason: 'Only you can tell.' } } }] });
-      const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
-      expect(within(sidebar).getByText(/No recommendation/)).toBeInTheDocument();
-      expect(within(sidebar).queryByText('Recommended')).toBeNull();
+      expect(screen.getByRole('navigation', { name: 'Sessions' }).querySelector('.needs-primary')).toBeNull();
     });
 
-    it('gives each option its effect as a tooltip and lists them all under a section that is closed until opened', async () => {
-      await mount({}, guided);
+    it('asks for nothing while the planner is on a failure, counts it for nobody, and still takes an answer under Details', async () => {
+      const { daemon } = await mount({}, { ...RUN, escalations: [{ ...FAILED, withPlanner: true, guide: GUIDE }] });
       const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
-      expect(within(sidebar).getByRole('button', { name: 'Allow: #2 Add SAML callback route' })).toHaveAttribute('title', GUIDE.effects.allow);
-      expect(within(sidebar).getByRole('button', { name: 'Deny: #2 Add SAML callback route' })).toHaveAttribute('title', GUIDE.effects.deny);
-
-      const details = within(sidebar).getByText('What each choice does').closest('details') as HTMLDetailsElement;
-      expect(details.open).toBe(false);
-      expect(details).toHaveTextContent(GUIDE.effects.allow as string);
-      expect(details).toHaveTextContent(GUIDE.effects.deny as string);
+      expect(within(sidebar).getByText('The planner is on it.')).toBeInTheDocument();
+      expect(within(sidebar).queryByText(/waiting$/)).toBeNull();
+      const retry = within(sidebar).getByRole('button', { name: 'Retry: #1 Read the auth module' });
+      expect(retry.closest('details')).not.toBeNull();
+      fireEvent.click(retry);
+      await waitFor(() => expect(daemon.calls('plans.answerEscalation')).toHaveLength(1));
     });
 
     it('answers with the same option as before when the recommended one is pressed', async () => {
@@ -225,7 +247,7 @@ describe('the Needs you list', () => {
     act(() => store.api.setReadOnly(true));
 
     // The chip may still say how many wait, but the popover is drawn outside the inert body.
-    fireEvent.click(screen.getByRole('button', { name: 'Needs you, 2' }));
+    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Needs you, 2' }));
     const popover = screen.getByRole('dialog', { name: 'Needs you' });
     const allow = within(popover).getByRole('button', { name: 'Allow: #2 Add SAML callback route' });
     expect(allow).toBeDisabled();
@@ -246,16 +268,39 @@ describe('the Needs you list', () => {
     expect(daemon.calls('plans.answerEscalation')[0]?.[1]).toMatchObject({ id: FAILED.id, option: 'complete', confirmed: true });
   });
 
-  it('shows a refused answer as a refusal, not a toast elsewhere', async () => {
+  // Above the list, the refusal of a card far down is out of sight, and the answer looks sent.
+  it('draws a refused answer on the card it was given on, and brings it into sight', async () => {
+    const brought: Element[] = [];
+    const own = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) { brought.push(this); };
+    offs.push(() => { Element.prototype.scrollIntoView = own; });
     await mount({
       'plans.answerEscalation': { ok: false, status: 409, error: 'That wait has moved on.', data: { error: 'That wait has moved on.', code: 'refused' } },
     });
     const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
+    const card = within(sidebar).getByRole('button', { name: 'Allow: #2 Add SAML callback route' }).closest('li')!;
 
     fireEvent.click(within(sidebar).getByRole('button', { name: 'Allow: #2 Add SAML callback route' }));
-    await waitFor(() => expect(within(sidebar).getByRole('alert')).toHaveTextContent('Not done — Allow: #2 Add SAML callback route.'));
-    expect(within(sidebar).getByRole('alert')).toHaveTextContent('That wait has moved on.');
-    fireEvent.click(within(sidebar).getByRole('button', { name: 'Dismiss' }));
+    const refusal = await within(card).findByRole('alert');
+    expect(refusal).toHaveTextContent('Not done — Allow. That wait has moved on.');
+    expect(brought).toContain(refusal);
+    fireEvent.click(within(card).getByRole('button', { name: 'Dismiss' }));
+    expect(within(sidebar).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('names the wait in a refusal whose card has gone, above the list', async () => {
+    const { daemon } = await mount({
+      'plans.answerEscalation': { ok: false, status: 409, error: 'That wait has moved on.', data: { error: 'That wait has moved on.', code: 'refused' } },
+    });
+    const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'Allow: #2 Add SAML callback route' }));
+    await within(sidebar).findByRole('alert');
+
+    await act(async () => { daemon.push('s1', { type: 'run_snapshot', sessionId: 's1', view: { ...RUN, escalations: [FAILED] }, stream: 'd1', seq: 1 }); });
+    const moved = await within(sidebar).findByText(/That wait has moved on/);
+    expect(moved.closest('li')).toBeNull();
+    expect(moved.closest('.needs-refusal')).toHaveTextContent('Not done — Allow: #2 Add SAML callback route.');
+    // Said already, when its card was there.
     expect(within(sidebar).queryByRole('alert')).not.toBeInTheDocument();
   });
 });

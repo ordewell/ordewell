@@ -72,7 +72,8 @@ function sameFields({ fields, count }: BuiltStatus, task: Readonly<Task>): boole
   return seen === count;
 }
 
-const waitIds = (list: readonly Escalation[]): string => list.map((e) => e.id).join();
+/** Each wait and whose it is now: one the planner takes or leaves keeps its id. */
+const waitIds = (list: readonly Escalation[]): string => list.map((e) => (e.withPlanner ? `${e.id} planner` : e.id)).join();
 const landedIds = (view: RunMergeView | null | undefined): string => view?.landed.map((t) => t.taskId).join() ?? '';
 
 type StatusUpdate = Extract<SessionMessage, { type: 'status_update' }>;
@@ -448,8 +449,8 @@ export class SessionEventRelay implements StatusGate {
     this.broadcast({ type: 'execution_complete', summary: executionSummary(this.store.allTasks) });
   }
 
-  runConcluded(supervisorHeld?: string): void {
-    this.broadcast({ type: 'run_concluded', summary: executionSummary(this.store.allTasks), ...(supervisorHeld ? { supervisorHeld } : {}) });
+  runConcluded(feedbackDue: boolean, supervisorHeld?: string): void {
+    this.broadcast({ type: 'run_concluded', summary: executionSummary(this.store.allTasks), feedbackDue, ...(supervisorHeld ? { supervisorHeld } : {}) });
   }
 
   /** `turnId`: the planner turn whose commit this is, when one is. */

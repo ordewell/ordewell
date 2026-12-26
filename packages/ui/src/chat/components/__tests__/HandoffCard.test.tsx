@@ -36,7 +36,7 @@ describe('HandoffCard (ADR-0013)', () => {
   // A phone cannot ask for the run's diff: the button only answered that it is done on the computer.
   it('offers a phone the merge, and no diff it cannot open', () => {
     const onAction = vi.fn();
-    render(<TouchContext.Provider value={{ commands: new Set() }}><HandoffCard {...handoff} onAction={onAction} /></TouchContext.Provider>);
+    render(<TouchContext.Provider value={{ commands: [] }}><HandoffCard {...handoff} onAction={onAction} /></TouchContext.Provider>);
     expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Merge', 'Clean up', 'Discard']);
     fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
     expect(onAction).toHaveBeenCalledExactlyOnceWith('merge');
@@ -156,7 +156,7 @@ describe('HandoffCard — repo group (ADR-0014)', () => {
     render(<HandoffCard {...groupHandoff} mergeResult={blocked} onAction={vi.fn()} />);
 
     expect(document.querySelector('.isolation-merge-result')!.textContent).toBe(
-      'Merged nothing, so every tree is as it was: api would conflict in src/a.ts; web has uncommitted changes to src/b.ts. Each repository\'s ordewell/run-1/integration is a plain branch you can merge by hand.',
+      'Merged nothing: api would conflict in src/a.ts; web has uncommitted changes to src/b.ts. Each repository\'s ordewell/run-1/integration is a plain branch you can merge by hand.',
     );
   });
 
@@ -165,7 +165,7 @@ describe('HandoffCard — repo group (ADR-0014)', () => {
     render(<HandoffCard {...groupHandoff} mergeResult={blocked} onAction={vi.fn()} />);
 
     expect(document.querySelector('.isolation-merge-result')!.textContent).toBe(
-      'Merged nothing, so every tree is as it was: git could not check api. Each repository\'s ordewell/run-1/integration is a plain branch you can merge by hand.',
+      'Merged nothing: git could not check api. Each repository\'s ordewell/run-1/integration is a plain branch you can merge by hand.',
     );
   });
 
@@ -186,7 +186,7 @@ describe('HandoffCard — repo group (ADR-0014)', () => {
     render(<HandoffCard {...handoff} mergeResult={blocked} onAction={vi.fn()} />);
 
     expect(document.querySelector('.isolation-merge-result')!.textContent).toBe(
-      'Merged nothing, so every tree is as it was: your checkout is on feature-x; this run started on main. Check out main and press Merge all again.',
+      'Merged nothing: your checkout is on feature-x; this run started on main. Check out main and press Merge all again.',
     );
   });
 
@@ -203,7 +203,7 @@ describe('HandoffCard — repo group (ADR-0014)', () => {
     render(<HandoffCard {...handoff} mergeResult={conflict} onAction={vi.fn()} />);
 
     expect(document.querySelector('.isolation-merge-result')!.textContent).toBe(
-      'Merging ordewell/run-1/integration conflicted, so it was aborted: your tree is as it was. Merge it with git and resolve the conflict there.',
+      'Merging ordewell/run-1/integration conflicted, so nothing changed. Merge it with git and resolve the conflict.',
     );
   });
 });
@@ -248,7 +248,7 @@ describe('HandoffCard — the branch the run started on', () => {
     render(<HandoffCard {...groupHandoff} mergeResult={blocked} onAction={vi.fn()} />);
 
     expect(document.querySelector('.isolation-merge-result')!.textContent).toBe(
-      'Merged nothing, so every tree is as it was: api is in the middle of a rebase; this run started on main. Finish or abort the rebase in api, then press Merge all again. Each repository\'s ordewell/run-1/integration is a plain branch you can merge by hand.',
+      'Merged nothing: api is in the middle of a rebase; this run started on main. Finish or abort the rebase in api, then press Merge all again. Each repository\'s ordewell/run-1/integration is a plain branch you can merge by hand.',
     );
   });
 
@@ -260,7 +260,7 @@ describe('HandoffCard — the branch the run started on', () => {
     render(<HandoffCard {...groupHandoff} mergeResult={blocked} onAction={vi.fn()} />);
 
     expect(document.querySelector('.isolation-merge-result')!.textContent).toBe(
-      'Merged nothing, so every tree is as it was: api is on feature-x; this run started on main. Check out main and press Merge all again. Each repository\'s ordewell/run-1/integration is a plain branch you can merge by hand.',
+      'Merged nothing: api is on feature-x; this run started on main. Check out main and press Merge all again. Each repository\'s ordewell/run-1/integration is a plain branch you can merge by hand.',
     );
   });
 });

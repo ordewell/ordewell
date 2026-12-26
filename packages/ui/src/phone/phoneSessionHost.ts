@@ -1,13 +1,14 @@
-import { isBuiltinSlashCommand, resolveSlashAlias } from '../shared/slashCommands';
+import type { Attachment } from '@ordewell/core';
+import { fromKeyboard } from '../chat/slashSuggestions';
+import { isBuiltinSlashCommand, slashHelp } from '../shared/slashCommands';
 import type { WebviewToHost } from '../shared/protocol';
 import { lessAskingConfirmation } from '../host/confirmations';
 import { DaemonSessionHost, type DaemonSessionHostOptions } from '../host/DaemonSessionHost';
 import type { Confirm, HostEnv } from '../host/hostEnv';
+import type { ChildPlanPort } from '../host/WebviewHandler';
 import type { PhoneBridge, PhoneSessionStart } from './bridge';
+import { NOT_ON_PHONE, PHONE_COMMANDS, phoneCommand } from './commands';
 import type { PhoneTransport } from './phoneTransport';
-
-/** The built-in commands that make sense in one session on a phone: the rest set something up on the computer or leave the session. */
-export const PHONE_COMMANDS: ReadonlySet<string> = new Set(['compact']);
 
 /**
  * How often a session is opened by itself in a row when no answer comes. The
@@ -44,7 +45,8 @@ export class PhoneSessionHost extends DaemonSessionHost {
   private readonly offStatus: () => void;
 
   constructor(private readonly start: PhoneSessionStart, private readonly phone: PhoneTransport, private readonly bridge: PhoneBridge, options: DaemonSessionHostOptions = {}) {
-    super(start.workspace, phone, phoneEnv(bridge), { tellRestored: false, rereadOnRejoin: true, startOnce: true, ...(start.start ? { newSessionId: start.sessionId } : {}), ...options });
+    super(start.workspace, phone, phoneEnv(bridge), { tellRestored: false, rereadOnRejoin: true, inParts: true, startOnce: true, ...(start.start ? { newSessionId: start.sessionId } : {}), ...options });
+    this.memory = start.memory;
     this.offStatus = phone.onStatus((status) => { if (status.state === 'connected') void this.show(); });
   }
 
@@ -59,9 +61,15 @@ export class PhoneSessionHost extends DaemonSessionHost {
   }
 
   private lostBefore = 0;
+  /** Of the page before this one, until it was shown. */
+  private memory: string | undefined;
 
   /** Opens the page's session, unless it is already open: its own socket keeps it from then on. */
   async show(): Promise<void> {
+    const { memory } = this;
+    this.memory = undefined;
+    // Before a word from the computer, and with no way to it too: what it says since is read behind it.
+    if (memory !== undefined && !this.showing && this.recall(this.start.sessionId, memory)) return;
     if (this.showing || this.leftAlone || this.getSnapshot().opening !== undefined) return;
     if ((await this.phone.status()).state !== 'connected') return;
     await this.open(this.start.sessionId);
@@ -70,6 +78,7 @@ export class PhoneSessionHost extends DaemonSessionHost {
   /** The person asks for it again, after it did not load: now, or once there is a connection. */
   async tryAgain(): Promise<void> {
     this.lostBefore = this.phone.lostLoads;
+    if (this.showing) return this.readConversation();
     await this.show();
   }
 
@@ -87,10 +96,64 @@ export class PhoneSessionHost extends DaemonSessionHost {
     }
     if (msg.type === 'newSession') return this.say('Start a new session from the list of sessions.');
     if ((msg.type === 'sendMessage' || msg.type === 'sendMessageNow' || msg.type === 'holdPrompt') && isBuiltinSlashCommand(msg.text)) {
-      const command = resolveSlashAlias(msg.text.trim().split(/\s+/)[0]!.toLowerCase());
-      if (!PHONE_COMMANDS.has(command.slice(1))) return this.say(`${command} is not available on the phone.`);
+      if (await this.answered(msg.text)) return;
     }
     return super.handle(msg);
+  }
+
+  /** Whether a command is answered here: with a screen of the phone's own, or the sentence for one it has not got. */
+  private async answered(text: string): Promise<boolean> {
+    const command = phoneCommand(text);
+    const refusal = NOT_ON_PHONE[command];
+    if (refusal !== undefined) {
+      await this.say(refusal);
+      return true;
+    }
+    switch (command) {
+      case 'help':
+        await this.say(slashHelp(PHONE_COMMANDS));
+        return true;
+      case 'planner':
+        // With a planner named, it is picked as on the computer.
+        if (/\s\S/.test(text.trim())) return false;
+        this.navigator?.showSettings?.();
+        return true;
+      case 'settings':
+        this.navigator?.showSettings?.();
+        return true;
+      case 'inbox':
+        this.navigator?.showNeedsYou?.();
+        return true;
+      case 'sessions':
+        await this.bridge.goTo('sessions');
+        return true;
+      case 'new':
+        await this.bridge.goTo('newSession');
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  /**
+   * A subplanner has a screen of its own here, over the socket its tasks are
+   * read from too, so opening one is the page's to do from wherever it is
+   * asked, and a person's words go to the one on screen.
+   */
+  protected override childPort(pane: ChildPlanPort): ChildPlanPort {
+    return {
+      refresh: () => pane.refresh(),
+      open: async (childId, taskId) => { this.navigator?.openChild?.(childId, taskId); },
+      close: () => undefined,
+      message: (childId, text) => this.childPlan(childId).message(fromKeyboard(text)),
+      answer: (answer) => this.childPlan(answer.childId).answer(answer),
+      plans: () => pane.plans(),
+      tree: (query) => pane.tree(query),
+      stop: (childId, taskId) => pane.stop(childId, taskId),
+      // Its own socket tells its screen what became of an act on it.
+      show: async () => undefined,
+      openTaskLog: async (childId, taskId) => { this.navigator?.openChildTask?.(childId, taskId, taskId); },
+    };
   }
 
   /** Whether the session is there: always, but for one still to be started. */
@@ -105,8 +168,8 @@ export class PhoneSessionHost extends DaemonSessionHost {
    * second call while one is under way is the same start; so is one after the
    * connection was lost, since the computer takes each id once.
    */
-  begin(goal: string): Promise<boolean> {
-    this.beginning ??= super.handle({ type: 'sendMessage', text: goal }).then(() => this.started).finally(() => { this.beginning = null; });
+  begin(goal: string, files: readonly Attachment[] = []): Promise<boolean> {
+    this.beginning ??= super.handle({ type: 'sendMessage', text: fromKeyboard(goal), ...(files.length > 0 ? { attachments: files.map((kept) => ({ kept })) } : {}) }).then(() => this.started).finally(() => { this.beginning = null; });
     return this.beginning;
   }
 

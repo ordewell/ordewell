@@ -101,8 +101,7 @@ describe('MarkdownViewer Mermaid diagrams', () => {
 
     const toolbar = within(doc()).getByRole('toolbar', { name: 'Diagram zoom controls' });
     const buttons = within(toolbar).getAllByRole('button');
-    // View-only: only zoom out, zoom in, and reset controls (no source-code toggle).
-    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Zoom out', 'Zoom in', 'Reset zoom']);
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Copy source', 'Zoom out', 'Zoom in', 'Reset zoom']);
 
     const zoomStatus = within(toolbar).getByRole('status', { name: 'Zoom' });
     expect(zoomStatus).toHaveTextContent('100%');

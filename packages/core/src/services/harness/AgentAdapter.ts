@@ -138,9 +138,10 @@ export type AgentEvent =
    * `modeRefused` is set where the runner started in another mode than the
    * one asked for, both in its own words (`cliValue`s): the task cannot run
    * as planned, and the mode it did start in is what the user may switch the
-   * task to (ADR-0018 B2).
+   * task to (ADR-0018 B2). `died` is set where the agent's process ended in
+   * the turn, which had been sent: any other error may be of a call refused.
    */
-  | { type: 'error'; message: string; usageLimit?: UsageLimitSignal | false; modeRefused?: ModeRefused }
+  | { type: 'error'; message: string; died?: true; usageLimit?: UsageLimitSignal | false; modeRefused?: ModeRefused }
   /**
    * What the runner loaded for this process from the user's and the
    * project's own setup (#66): its commands and skills, and its MCP servers.
@@ -299,6 +300,8 @@ export interface TaskStartOptions extends AgentStartCommon {
    * since the directory is made at the first sealed run.
    */
   sealedScratch?: () => string | undefined;
+  /** What a child plan's workspace shares live from the user's checkout: a read-only attempt's native reads may read it, and never write it (ADR-0046). */
+  shared?: () => readonly string[];
   /**
    * The session's attachments folder, absolute, where the files the brief
    * names are read in place: the runner may read there, and never write.

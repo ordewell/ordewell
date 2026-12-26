@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, fireEvent, screen, within, act } from '@testing-library/react';
-import type { DisplayBlock } from '@ordewell/core';
+import { RUN_SETTINGS_DEFAULTS, type DisplayBlock } from '@ordewell/core';
 import App, { type ChatLayout, type TaskSelection } from '../App';
 import { ChatBridgeContext } from '../../bridge';
 import type { HostToWebview, WebviewToHost } from '../../shared/protocol';
@@ -169,6 +169,19 @@ describe('App — the desktop planner tab (docs/desktop/design.md, W2/W3)', () =
     expect(api.post).toHaveBeenCalledWith(expect.objectContaining({ type: 'sendSystemCommand', command: 'executePlan' }));
   });
 
+  it('says on the run card that nothing runs until Run plan while autorun is off, and warns while it is on', () => {
+    mount('conversation');
+    converse();
+    post({ type: 'planUpdated', plan: plan('draft') });
+    const card = screen.getByRole('region', { name: 'Plan ready to run' });
+    post({ type: 'setRunSettings', autonomous: false, run: { ...RUN_SETTINGS_DEFAULTS, autorun: false }, maxParallel: 5 });
+    expect(card).toHaveTextContent('Nothing runs until Run plan.');
+
+    post({ type: 'setRunSettings', autonomous: false, run: { ...RUN_SETTINGS_DEFAULTS, autorun: true }, maxParallel: 5 });
+    expect(card).toHaveTextContent('Autorun is on. A plan starts as soon as the planner submits it.');
+    expect(card).not.toHaveTextContent('Nothing runs');
+  });
+
   it('offers no run card once the plan is approved', () => {
     mount('conversation');
     post({ type: 'planUpdated', plan: plan('approved') });
@@ -199,13 +212,12 @@ describe('App — the desktop plan panel (docs/desktop/design.md, W4)', () => {
     expect(screen.getByText('The planner is drafting the plan.')).toBeTruthy();
   });
 
-  it('heads the plan with its goal, draws compact rows, and selects a task from its row without opening a tab', () => {
+  it('draws compact rows, and selects a task from its row without opening a tab', () => {
     const onChange = vi.fn();
     const onOpen = vi.fn();
-    mount('plan', { goal: 'Greet the user', selection: { taskId: null, onChange, onOpen } });
+    mount('plan', { selection: { taskId: null, onChange, onOpen } });
     post({ type: 'planUpdated', plan: plan('draft') });
 
-    expect(screen.getByText('Greet the user')).toBeTruthy();
     const rows = document.querySelectorAll('.task-heading');
     expect(rows).toHaveLength(2);
     expect(screen.queryByRole('button', { name: 'Execute Plan' })).toBeNull();

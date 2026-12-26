@@ -1,6 +1,7 @@
 /**
  * What the official relay did, by day (UTC), from its own counts (src/counts.ts):
- * connects, refusals and cut sockets by reason, and rooms stored and forgotten.
+ * connects, refusals and cut sockets by reason, rooms stored and forgotten,
+ * phones registered for push, and what Apple said to each notice.
  *
  *   CLOUDFLARE_ACCOUNT_ID=… CLOUDFLARE_API_TOKEN=… npm run counts -- [days]
  *
@@ -32,4 +33,4 @@ if (rows.length === 0) console.log(`Nothing was counted in the last ${days} days
 else console.table(rows);
 
 const total = (what, why) => rows.filter((row) => row.what === what && (!why || row.why === why)).reduce((sum, row) => sum + row.times, 0);
-console.log(`connects=${total('connect')} refused=${total('refused')} cut=${total('cut')} rooms_stored=${total('room', 'stored')} rooms_forgotten=${total('room', 'forgotten')} days=${days}`);
+console.log(`connects=${total('connect')} refused=${total('refused')} cut=${total('cut')} notices=${total('apple')} notices_taken=${total('apple', 'Taken')} rooms_stored=${total('room', 'stored')} rooms_forgotten=${total('room', 'forgotten')} days=${days}`);

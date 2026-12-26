@@ -44,8 +44,9 @@ describe('sanitizeMermaidSvg bypasses', () => {
   });
 
   it('keeps internal references and labels', () => {
-    const out = sanitizeMermaidSvg(`<svg ${NS}><style>.a{fill:url(#g)}</style><path marker-end="url(#m)"/><foreignObject>${DIV}a &lt;b&gt;<br/>c</div></foreignObject></svg>`);
-    expect(out).toContain('.a{fill:url(#g)}');
+    const out = sanitizeMermaidSvg(`<svg ${NS}><style>[data-region]{opacity:0.1}</style><path fill="url(#g)" marker-end="url(#m)"/><foreignObject>${DIV}a &lt;b&gt;<br/>c</div></foreignObject></svg>`);
+    expect(out).not.toContain('data-region');
+    expect(out).toContain('fill="url(#g)"');
     expect(out).toContain('marker-end="url(#m)"');
     expect(out).toContain('a &lt;b&gt;');
   });

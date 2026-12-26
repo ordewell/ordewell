@@ -1,4 +1,5 @@
-import type { AccountLimitSnapshot, ApprovalDecision, DisplayBlock, StructuredTurnEnd, TaskLogHeaderView, TaskMessageFrom } from '@ordewell/core';
+import type { AccountLimitSnapshot, ApprovalDecision, Attachment, DisplayBlock, StructuredTurnEnd, TaskLogHeaderView, TaskMessageFrom } from '@ordewell/core';
+import type { ReadingBack } from './readingBack';
 
 /*
  * The messages between the extension host and a task-log panel (ADR-0018, V1).
@@ -55,6 +56,8 @@ export interface TaskLogStatus {
   attempts: readonly number[];
   /** Which attempt the blocks below belong to. */
   attempt: number;
+  /** What is above the first of them, where the log is read from its end; `loadEarlier` asks for more. */
+  earlier?: ReadingBack;
 }
 
 export type HostToTaskLog =
@@ -71,20 +74,25 @@ export type HostToTaskLog =
    * the header.
    */
   | { type: 'accountLimits'; limits: readonly AccountLimitSnapshot[] }
+  | { type: 'attachmentsRemoved' }
   /**
    * A refused control. `draft` is what the box gave up to send, handed back;
    * `takeBack` names the queued message whose take-back the runner beat, so
    * what Esc put in the box for it comes out again (ADR-0018 V1).
    */
-  | { type: 'showError'; error: string; draft?: string; takeBack?: string };
+  | { type: 'showError'; error: string; draft?: string; attachments?: Attachment[]; takeBack?: string };
 
 /** What a refused control hands back to the box, which only the host knows was refused. */
-export type TaskLogRefund = Pick<Extract<HostToTaskLog, { type: 'showError' }>, 'draft' | 'takeBack'>;
+export type TaskLogRefund = Pick<Extract<HostToTaskLog, { type: 'showError' }>, 'draft' | 'attachments' | 'takeBack'>;
 
 export type TaskLogToHost =
   | { type: 'ready' }
+  | { type: 'loadEarlier' }
   | { type: 'invokeTaskCommand'; name: string; args: string }
-  | { type: 'sendTaskMessage'; text: string }
+  /** `attachments`: files the session keeps already. */
+  | { type: 'sendTaskMessage'; text: string; attachments?: Attachment[] }
+  /** Delete every file of the session, once asked: answered with `attachmentsRemoved` if they went. */
+  | { type: 'removeAttachments' }
   | { type: 'removeQueuedTaskMessage'; id: string }
   /** Force send (ADR-0023, F1): interrupt the running turn and deliver `text` next. */
   | { type: 'sendTaskMessageNow'; text: string }

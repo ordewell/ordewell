@@ -434,7 +434,7 @@ describe('opening and discarding a child', () => {
     const node = await position.openChild(a, 'cwd', link().link);
     expect(node.sessionId).toBe('child');
     const spec = vi.mocked(host.child).mock.calls[0]?.[0];
-    expect(spec).toMatchObject({ task: a, cwd: 'cwd', placement: { stateRoot: workspace, rootSessionId: 'root-session' }, authority: { depth: 1 }, brief: { readOnly: false, runner: a.assignedRunner, tasksPerPlan: 30 } });
+    expect(spec).toMatchObject({ task: a, cwd: 'cwd', placement: { stateRoot: workspace, rootSessionId: 'root-session' }, authority: { depth: 1 }, brief: { readOnly: false, runner: a.assignedRunner } });
     expect(spec?.placement.budget?.path).toBe('root/1');
     expect(store.setTaskRunnerSessionId).toHaveBeenCalledWith('a', spec?.placement.sessionId, 'claude-code');
     expect(host.saved).toHaveBeenCalled();
@@ -505,7 +505,7 @@ const heldBelow = (over: Partial<Mandate> & { granted?: readonly Grant[] } = {})
   return { ...delegating(R), grants: new Set(granted), autonomy: 'guarded', ...rest };
 };
 const authorityAt = (depth: number, mandate: Mandate): NodeAuthority => ({ depth, mandate: () => mandate });
-const brief: SubplannerBrief = { protectedPaths: ['secrets'], readOnly: false, runner: 'claude-code', tasksPerPlan: 30, budgetTokens: 10, wallClockMs: null };
+const brief: SubplannerBrief = { protectedPaths: ['secrets'], readOnly: false, runner: 'claude-code', budgetTokens: 10, wallClockMs: null };
 const rootSettings = (): Omit<RootSettings, 'level'> => ({ autorun: false, autonomous: false, delegationTokens: 0, runners: ['claude-code'], models: {} });
 const push = (): Task => createTask({ id: 'push', order: 1, title: 'Push', type: 'script', commands: [['git', 'push']] });
 const noTools: PlannerToolHandler = {};
@@ -527,7 +527,7 @@ describe('what a node may do and whom it answers to', () => {
     expect(position.offeredTools(noTools)).toBe(noTools);
     expect(position.answersToParent).toBe(false);
     expect(position.mergeTarget()).toBe('the user\'s branch');
-    expect(position.turnsTakeTreeSlots).toBe(false);
+    expect(position.turnsPlaced).toBe(false);
     expect(position.brief).toBeUndefined();
     expect(() => { position.changed(); position.passUsageUp(used(5)); }).not.toThrow();
   });
@@ -546,7 +546,7 @@ describe('what a node may do and whom it answers to', () => {
     expect(position.mayAskAPerson).toBe(false);
     expect(position.plannerActor()).toEqual({ kind: 'subplanner', depth: 2 });
     expect(position.brief).toBe(brief);
-    expect(position.turnsTakeTreeSlots).toBe(true);
+    expect(position.turnsPlaced).toBe(true);
   });
 
   it('reads autonomy and merge from a child\'s grants as they stand', () => {
@@ -595,7 +595,7 @@ describe('what a node may do and whom it answers to', () => {
   it('seats a child with neither link nor authority as answering to nobody, though its turns take its tree\'s slots', () => {
     const stateRoot = stateDir();
     const position = new ChildPosition({ placement: placementUnder(stateRoot), workspace: worktreeOf(stateRoot) });
-    expect([position.answersToParent, position.mayAskAPerson, position.turnsTakeTreeSlots]).toEqual([false, true, true]);
+    expect([position.answersToParent, position.mayAskAPerson, position.turnsPlaced]).toEqual([false, true, true]);
     expect(position.plannerTools(undefined)).toEqual({});
     expect(position.offeredTools(noTools)).toBe(noTools);
   });
@@ -603,7 +603,7 @@ describe('what a node may do and whom it answers to', () => {
   it('holds a root a test gave an authority to that mandate, with no parent to answer', () => {
     const mandate = heldBelow();
     const position = new RootPosition({ eventLog: () => new FakeEventStore(), authority: authorityAt(1, mandate) });
-    expect([position.mayAskAPerson, position.answersToParent, position.turnsTakeTreeSlots]).toEqual([false, false, false]);
+    expect([position.mayAskAPerson, position.answersToParent, position.turnsPlaced]).toEqual([false, false, false]);
     expect(position.plannerActor()).toEqual({ kind: 'subplanner', depth: 1 });
     expect(position.plannerTools(undefined)).toEqual({ withheld: withheldPlannerTools(mandate), noSubagents: true });
   });
@@ -653,6 +653,7 @@ describe('childSessionDeps', () => {
     const stateRoot = stateDir();
     const cwd = path.join(worktreesDirOf(stateRoot), 'run', '1-part');
     for (const repo of ['api', 'nested/web']) mkdirSync(path.join(cwd, repo, '.git'), { recursive: true });
+    mkdirSync(path.join(stateRoot, 'api', '.git'), { recursive: true });
     childSessionDeps(
       { config: { aiProvider: 'claude-code', workspaceRepos: ['api', 'nested/web'] }, fsAdapter: { rootedAt }, runner: {}, settings: () => ({}) } as unknown as SessionDeps,
       { task: { title: 'delegated task', assignedRunner: 'claude-code' }, cwd, placement: { stateRoot }, authority: {}, brief: {}, link: { changed() {} } } as unknown as ChildSpec,
@@ -661,6 +662,8 @@ describe('childSessionDeps', () => {
     expect(workspace).toBe(cwd);
     expect(from?.stateRoot).toBe(stateRoot);
     expect(from?.repos()).toEqual(['api', 'nested/web']);
+    // Read in the checkout itself, whatever the child's worktree holds.
+    expect(from?.workspaceRepos?.()).toEqual(['api']);
   });
 
   it('spawns the child\'s processes with the root session\'s planner variables', () => {

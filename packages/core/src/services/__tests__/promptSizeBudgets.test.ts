@@ -36,8 +36,8 @@ const MODELS: Partial<Record<RunnerId, DiscoveredModel[]>> = {
 const ISOLATED: IsolatedExecution = { repos: ['.'], shared: [] };
 
 const HARNESS: ConversationVariant = { harness: true, runner: 'claude-code', isolatedExecution: ISOLATED, execution: true, autorun: false };
-const DELEGATION = { tokens: 1_000_000, depth: 2, delegatedTasks: 3, tasksPerPlan: 8, grantable: [] };
-const SUBPLANNER = { protectedPaths: [], readOnly: false, runner: 'claude-code' as const, tasksPerPlan: 8, budgetTokens: 30_000_000, wallClockMs: 86_400_000 };
+const DELEGATION = { tokens: 1_000_000, depth: 2, grantable: [] };
+const SUBPLANNER = { protectedPaths: [], readOnly: false, runner: 'claude-code' as const, budgetTokens: 30_000_000, wallClockMs: 86_400_000 };
 
 const conversationPrompt = (variant: ConversationVariant): string => buildConversationSystemPrompt('A goal', '', MODELS, RUNNERS, undefined, variant);
 
@@ -130,6 +130,7 @@ const SIZES: [text: string, render: () => string, budget: number][] = [
   ['task message: read-only', () => part('read-only', 'readOnly'), 530],
   ['task message: installs, worktree', () => composedPart('installs', { installs: { in: 'worktree', checkouts: ['/repo'], links: ['node_modules'] } }), 1_090],
   ['task message: installs, checkout', () => composedPart('installs', { installs: { in: 'checkout', installs: ['node_modules'] } }), 660],
+  ['task message: repositories only read', () => composedPart('snapshots', { snapshots: ['web'] }), 110],
   ['task message: work landing beside', () => part('change, beside and retried', 'landingBeside'), 1_630],
   ['task message: retry note', () => part('change, beside and retried', 'retryNote'), 300],
   ['task message: checkpoints', () => part('attended change', 'checkpoint'), 700],

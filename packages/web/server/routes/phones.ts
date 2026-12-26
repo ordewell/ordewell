@@ -1,12 +1,29 @@
-import { Hono } from 'hono';
-import type { EndInviteResponse, OkResponse, PairPhoneResponse, PhonesResponse, TypedCodeResponse } from '@ordewell/core';
+import { Hono, type Context } from 'hono';
+import {
+  isPushCredential, machineIdFromHeaders,
+  type EndInviteResponse, type OkResponse, type PairPhoneResponse, type PhonesResponse, type PushCredentialRequest, type PushHeldResponse, type TypedCodeResponse,
+} from '@ordewell/core';
 import { RelayNotSetError, type Phones } from '../phone/phones';
 import { TypedCodeUnavailableError } from '../phone/typedCodes';
-import { failure, refuse } from './errors';
+import { isPhoneOrigin } from '../security/phoneOrigin';
+import { failure, jsonObject, refuse } from './errors';
 
 /**
- * Pairing and removing phones (ADR-0088), for the computer's own user: every
- * row is computer-only, so a phone is refused before it reaches here.
+ * The phone a request came from, by its id in `devices.json`. The relay link
+ * names it in the headers of its own connection, which no phone can write and
+ * no port carries: a local program that sends the same headers is no phone.
+ */
+function phoneOf(c: Context): string | undefined {
+  return isPhoneOrigin(c.req.raw) ? machineIdFromHeaders(c.req.header()) : undefined;
+}
+
+const notAPhone = (c: Context) => refuse(c, 403, 'Only a paired phone has a push credential of its own.', 'refused');
+const noSuchPhone = (c: Context) => refuse(c, 404, 'This computer has no such phone.', 'phone_not_found');
+
+/**
+ * Pairing and removing phones (ADR-0088), for the computer's own user: those
+ * rows are computer-only, so a phone is refused before it reaches here. The
+ * push credential is the other way round, a phone's own and nobody else's.
  */
 export function phonesRoute(phones: Phones) {
   const router = new Hono();
@@ -48,10 +65,44 @@ export function phonesRoute(phones: Phones) {
 
   router.delete('/:id', (c) => {
     try {
-      if (!phones.remove(c.req.param('id'))) return refuse(c, 404, 'This computer has no such phone.', 'phone_not_found');
+      if (!phones.remove(c.req.param('id'))) return noSuchPhone(c);
       return c.json({ ok: true } satisfies OkResponse);
     } catch (err) {
       return failure(c, err, 'remove a phone');
+    }
+  });
+
+  router.get('/self/push', (c) => {
+    try {
+      const phone = phoneOf(c);
+      if (phone === undefined) return notAPhone(c);
+      const push = phones.push(phone);
+      return push === undefined ? noSuchPhone(c) : c.json(push satisfies PushHeldResponse);
+    } catch (err) {
+      return failure(c, err, 'look for a push credential');
+    }
+  });
+
+  router.put('/self/push', async (c) => {
+    try {
+      const phone = phoneOf(c);
+      if (phone === undefined) return notAPhone(c);
+      const { credential } = await jsonObject<Partial<PushCredentialRequest>>(c);
+      // Checked before the file is written: one that does not decode locks every phone out.
+      if (!isPushCredential(credential)) return refuse(c, 400, 'That is not a push credential.', 'refused');
+      return phones.setPush(phone, credential) ? c.json({ ok: true } satisfies OkResponse) : noSuchPhone(c);
+    } catch (err) {
+      return failure(c, err, 'keep a push credential');
+    }
+  });
+
+  router.delete('/self/push', (c) => {
+    try {
+      const phone = phoneOf(c);
+      if (phone === undefined) return notAPhone(c);
+      return phones.dropPush(phone) ? c.json({ ok: true } satisfies OkResponse) : noSuchPhone(c);
+    } catch (err) {
+      return failure(c, err, 'forget a push credential');
     }
   });
 

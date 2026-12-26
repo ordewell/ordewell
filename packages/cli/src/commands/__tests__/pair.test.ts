@@ -134,7 +134,7 @@ describe('ordewell pair', () => {
 
   it('puts the code away when it fails while it waits', async () => {
     const { run, api } = world({ 0: { phones: [OLD] } });
-    api.listPhones.mockResolvedValueOnce({ relay: 'wss://relay.example', link: 'connected', phones: [OLD] }).mockRejectedValue(new Error('Failed to list phones'));
+    api.listPhones.mockResolvedValueOnce({ relay: 'wss://relay.example', link: 'connected', phones: [OLD] }).mockResolvedValueOnce({ relay: 'wss://relay.example', link: 'connected', phones: [OLD] }).mockRejectedValue(new Error('Failed to list phones'));
     await expect(run()).rejects.toThrow('Failed to list phones');
     expect(api.endInvite).toHaveBeenCalledWith(CODE);
   });
@@ -189,11 +189,24 @@ describe('ordewell pair', () => {
     expect(err[1]).toContain('`ordewell stop --server --port 4001`');
   });
 
-  it('waits for a server that is still connecting before it shows a code', async () => {
-    const { run, api } = world({ 0: { link: 'connecting' }, 3: { link: 'connected' }, 6: { phones: [NEW] } });
+  // A computer with no phone connects only once there is a code (ADR-0088).
+  it('makes the code, then waits for the server to connect before it shows it', async () => {
+    const { run, api, seconds } = world({ 0: { link: 'off' }, 6: { phones: [NEW] } });
+    const list = api.listPhones.getMockImplementation()!;
+    api.listPhones.mockImplementation(async () => ({ ...await list(), link: api.pairPhone.mock.calls.length > 0 && seconds() >= 3 ? 'connected' : 'off' }));
     await run();
     expect(out[0]).toBe('Connecting to the relay...');
+    expect(out.indexOf(`${URI}\n`)).toBeGreaterThan(0);
     expect(api.pairPhone).toHaveBeenCalledTimes(1);
+    expect(text()).toContain("Paired Ada's iPhone.");
+  });
+
+  it('puts the code away when it is stopped before the server connected', async () => {
+    const { run, api, stoppedAt } = world({ 0: { link: 'off' } });
+    await run([], stoppedAt(2));
+    expect(api.endInvite.mock.calls).toEqual([[CODE]]);
+    expect(text()).not.toContain(URI);
+    expect(process.exitCode).toBe(130);
   });
 
   it('shows no code when the relay cannot be reached, and says why', async () => {
@@ -201,7 +214,8 @@ describe('ordewell pair', () => {
     await expect(run()).rejects.toThrow('exit 1');
     expect(err.join('\n')).toContain('This computer cannot reach its relay, wss://relay.example');
     expect(err.join('\n')).toContain('The relay could not be reached.');
-    expect(api.pairPhone).not.toHaveBeenCalled();
+    expect(text()).not.toContain(URI);
+    expect(api.endInvite.mock.calls).toEqual([[CODE]]);
   });
 
   it('says once that the relay was lost while it waits, and that it is back', async () => {
@@ -253,6 +267,16 @@ describe('ordewell pair list and remove', () => {
     const lines = out.join('\n');
     expect(lines).toMatch(/AAAAAAAAAAAAAAAAAAAAAA {2}Old iPhone · Last seen 2 days ago/);
     expect(lines).toMatch(/BBBBBBBBBBBBBBBBBBBBBB {2}Ada's iPhone · Not seen since it was paired/);
+  });
+
+  it('says under a phone that its notices do not arrive', async () => {
+    const words = 'Notices are not reaching this phone: the relay takes no more today.';
+    await world({ 0: { phones: [{ ...OLD, notices: words }, NEW] } }).run(['list']);
+    const lines = out.join('\n').split('\n');
+    const at = lines.findIndex((line) => line.includes(words));
+    expect(lines[at - 1]).toContain('Old iPhone');
+    expect(lines[at + 1]).toContain("Ada's iPhone");
+    expect(lines.filter((line) => line.includes('Notices'))).toHaveLength(1);
   });
 
   it('says how to pair one when there are none', async () => {

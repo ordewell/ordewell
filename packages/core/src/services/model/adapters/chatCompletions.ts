@@ -383,10 +383,25 @@ function servedBy(chunk: Routed): string | undefined {
 }
 
 interface PendingCall {
+  index: number;
   id: string;
   name: string;
   args: string;
   started: boolean;
+}
+
+/**
+ * Whether a piece opens another call under an index already in use. Ollama
+ * sends index 0 for each parallel call of a model it has no parser for, and
+ * Gemini's OpenAI endpoint sends none, so only the ids and names tell those
+ * calls apart. Another name is another call. Under the same name the call
+ * before has to be whole: a server that gives every piece of one call an id of
+ * its own is still sending that call.
+ */
+function opensAnother(call: PendingCall, piece: NonNullable<ChunkDelta['tool_calls']>[number]): boolean {
+  const name = piece.function?.name;
+  if (!call.started || !name || piece.id === call.id) return false;
+  return name !== call.name || (!!piece.id && cameThroughWhole(toolCall(call)));
 }
 
 async function* readStream(
@@ -395,7 +410,8 @@ async function* readStream(
   chunks: AsyncIterable<OpenAI.Chat.Completions.ChatCompletionChunk>,
   signal?: AbortSignal,
 ): AsyncIterable<ModelEvent> {
-  const calls = new Map<number, PendingCall>();
+  const calls: PendingCall[] = [];
+  const latest = new Map<number, PendingCall>();
   const state: ChatState = {};
   let finishReason: string | undefined;
   let usage: ChunkUsage | undefined;
@@ -426,8 +442,12 @@ async function* readStream(
       if (delta.content) yield { type: 'text-delta', text: delta.content };
       for (const [position, tc] of (delta.tool_calls ?? []).entries()) {
         const index = tc.index ?? position;
-        const call = calls.get(index) ?? { id: '', name: '', args: '', started: false };
-        calls.set(index, call);
+        let call = latest.get(index);
+        if (!call || opensAnother(call, tc)) {
+          call = { index, id: '', name: '', args: '', started: false };
+          calls.push(call);
+          latest.set(index, call);
+        }
         if (tc.id && !call.started) call.id = tc.id;
         if (tc.function?.name && !call.started) call.name = tc.function.name;
         const piece = tc.function?.arguments ?? '';
@@ -454,7 +474,7 @@ async function* readStream(
     throw new ModelError({ kind: 'transient', message: 'The stream ended before the model finished its reply.' });
   }
 
-  const started = [...calls.entries()].sort(([a], [b]) => a - b).map(([, c]) => c).filter((c) => c.started).map(toolCall);
+  const started = calls.sort((a, b) => a.index - b.index).filter((c) => c.started).map(toolCall);
   const completed = finishReason === 'length' ? started.filter(cameThroughWhole) : started;
   for (const call of completed) yield { type: 'tool-call-complete', call };
   const reported = usage && modelUsage(provider, usage);

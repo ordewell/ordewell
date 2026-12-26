@@ -60,24 +60,24 @@ describe('isPlanRevision', () => {
  */
 describe('planSummaryLabel', () => {
   it('counts a single pending task without pluralising', () => {
-    expect(planSummaryLabel([task()])).toBe('1 task');
+    expect(planSummaryLabel([task()], 0)).toBe('1 task');
   });
 
   it('omits the segments that are zero', () => {
-    expect(planSummaryLabel([task(), task({ id: 't2', order: 2 })])).toBe('2 tasks');
+    expect(planSummaryLabel([task(), task({ id: 't2', order: 2 })], 0)).toBe('2 tasks');
   });
 
-  it('reports core\'s done and total, and how many of the same tasks run', () => {
+  it('reports core\'s done and total, and how many the plan\'s list says run', () => {
     const tasks = [
       task({ id: 't1', order: 1, status: 'completed', subtasks: [task({ id: 's1', order: 1, status: 'in_progress' })] }),
       task({ id: 't2', order: 2, status: 'skipped' }),
       task({ id: 't3', order: 3 }),
     ];
-    expect(planSummaryLabel(tasks)).toBe('4 tasks · 2 done · 1 running');
+    expect(planSummaryLabel(tasks, 1)).toBe('4 tasks · 2 done · 1 running');
   });
 
   it('has nothing to say about an empty plan', () => {
-    expect(planSummaryLabel([])).toBe('');
+    expect(planSummaryLabel([], 0)).toBe('');
   });
 });
 

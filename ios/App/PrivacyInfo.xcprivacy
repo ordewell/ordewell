@@ -8,7 +8,8 @@
 	<array/>
 	<key>NSPrivacyCollectedDataTypes</key>
 	<array>
-		<!-- The relay keeps this phone's public relay key while a computer allows it (ADR-0088). What the phone and the computer say is encrypted end to end, so the relay has none of it. -->
+		<!-- The relay keeps this phone's public relay key while a computer allows it (ADR-0088). What the phone and the computer say is encrypted end to end, so the relay has none of it.
+		     While notifications are on, it also keeps this phone's Apple push token, beside that key and for nothing but sending them (ADR-0088, "Push"). -->
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypeDeviceID</string>

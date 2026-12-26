@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { Escalation, EscalationGuide } from '@ordewell/core';
 import App from '../../test/ChatApp';
 import { post } from './webview';
@@ -34,6 +34,7 @@ function shown(entry: Escalation): string {
   render(<App />);
   post({ type: 'planUpdated', plan } as never);
   post({ type: 'runView', view: { tasks: [task], runMerge: null, handoff: null, mergeResult: null, escalations: [entry] } } as never);
+  fireEvent.click(screen.getByRole('button', { name: 'Answer Import ledger' }));
   return document.querySelector('.checkpoint-panel')?.textContent ?? '';
 }
 
@@ -43,11 +44,11 @@ describe('the guide on the checkpoint card', () => {
   it('leaves out the guide of a checkpoint no runner hears, whose options are not the card\'s', () => {
     const card = shown(escalation(ended, [{ id: 'continue', label: 'Continue' }, { id: 'retry', label: 'Retry' }, { id: 'skip', label: 'Skip' }, { id: 'complete', label: 'Mark complete' }]));
     expect(card).toContain('Round half up?');
-    expect(card).not.toContain(ended.why);
+    expect(card).not.toContain(ended.afterwards.text);
     expect(card).not.toContain('It keeps what it already did.');
   });
 
   it('shows the guide of a checkpoint that offers Approve', () => {
-    expect(shown(escalation(live, [{ id: 'approve', label: 'Approve' }, { id: 'reject', label: 'Reject' }]))).toContain(live.why);
+    expect(shown(escalation(live, [{ id: 'approve', label: 'Approve' }, { id: 'reject', label: 'Reject' }]))).toContain(live.afterwards.text);
   });
 });

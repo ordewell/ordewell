@@ -88,9 +88,10 @@ console.log(`verify-bundle: ok — all ${BUILTIN_SKILL_NAMES.length} built-in sk
 // the root (`"/" + dep`, Vite's default base) is blocked and takes the lazy
 // chunk with it: Mermaid diagrams then never draw. vite.config.mts sets './'.
 const CHUNKS = join(ROOT, 'dist', 'webviews', 'chunks');
+// Match Vite's one-argument URL helper, not slash commands such as "/" + label.trim().
 const rootPreloads = readdirSync(CHUNKS)
   .filter((name) => name.endsWith('.js'))
-  .filter((name) => /return\s*["'`]\/["'`]\s*\+/.test(readFileSync(join(CHUNKS, name), 'utf8')));
+  .filter((name) => /function\s*\(\s*([\w$]+)\s*\)\s*\{\s*return\s*["'`]\/["'`]\s*\+\s*\1\s*;?\s*\}/.test(readFileSync(join(CHUNKS, name), 'utf8')));
 
 if (rootPreloads.length > 0) {
   console.error(`verify-bundle: chunk(s) preload from the document root, set base: './' in vite.config.mts: ${rootPreloads.join(', ')}`);

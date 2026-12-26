@@ -326,11 +326,11 @@ export abstract class NodePosition {
   }
 
   /**
-   * A child's planner turn takes one of its tree's slots, and between turns its
-   * row is parked with no process; the limit it meets is its account's, and so
-   * the tree's (ADR-0055 D18). A root's turn holds no slot.
+   * A child's planner turn takes a place among its tree's turns, and between
+   * turns its row is parked with no process; the limit it meets is its
+   * account's, and so the tree's (ADR-0055 D18). No turn holds a task's slot.
    */
-  abstract readonly turnsTakeTreeSlots: boolean;
+  abstract readonly turnsPlaced: boolean;
 
   /** Why nothing may start here, what is in flight finishing first (ADR-0056 M10). */
   withdrawn(): string | null {
@@ -425,7 +425,7 @@ export abstract class NodePosition {
     const authority: NodeAuthority = { depth: host.depth + 1, mandate: () => heldMandate(mandate, [host.mandate()]) };
     const effects = unsealedEffects(mandate);
     const outward = mandate.unattended ? { outward: mandate.effectRules.some(userExclusions) ? 'but-excluded' as const : 'as-root' as const } : {};
-    const brief: SubplannerBrief = { protectedPaths: mandate.exclusions.protectedPaths, readOnly: task.readOnly === true, runner: task.assignedRunner, tasksPerPlan: mandate.limits.tasksPerPlan, budgetTokens: mandate.limits.tokens, wallClockMs: mandate.limits.wallClockMs, ...(task.scope ? { scope: task.scope } : {}), ...(effects ? { effects } : {}), ...outward };
+    const brief: SubplannerBrief = { protectedPaths: mandate.exclusions.protectedPaths, readOnly: task.readOnly === true, runner: task.assignedRunner, budgetTokens: mandate.limits.tokens, wallClockMs: mandate.limits.wallClockMs, ...(task.scope ? { scope: task.scope } : {}), ...(effects ? { effects } : {}), ...outward };
     const placement = this.hostChild(task.id);
     // Saved as it is seated: what a crash from here on leaves to reopen it by, or discard it (D17).
     host.store().setTaskRunnerSessionId(task.id, placement.sessionId, host.store().resolveTaskRunner(task));
@@ -476,7 +476,7 @@ export class RootPosition extends NodePosition {
   readonly save: SaveSession;
   readonly budget = undefined;
   readonly isolation = undefined;
-  readonly turnsTakeTreeSlots = false;
+  readonly turnsPlaced = false;
   private directory: ChildDirectory | undefined;
 
   constructor(private readonly deps: RootPositionDeps) {
@@ -549,7 +549,7 @@ export interface ChildPositionDeps extends NodeGiven {
 export class ChildPosition extends NodePosition {
   readonly save: SaveSession;
   readonly budget: NodeBudget | undefined;
-  readonly turnsTakeTreeSlots = true;
+  readonly turnsPlaced = true;
   private readonly placement: ChildPlacement;
 
   constructor({ placement, link, workspace, saveSession: save, ...given }: ChildPositionDeps) {
@@ -749,6 +749,7 @@ export function childSessionDeps(deps: SessionDeps, { task, cwd, placement, auth
   const fsAdapter = given.fsAdapter ?? deps.fsAdapter.rootedAt?.(cwd, {
     stateRoot: placement.stateRoot,
     repos: () => workspaceRepoGroup(cwd, deps.config.workspaceRepos ?? []),
+    workspaceRepos: () => workspaceRepoGroup(placement.stateRoot, deps.config.workspaceRepos ?? []),
   });
   if (!fsAdapter) throw new Error('This host cannot root a planner in a task\'s worktree, so it cannot run a child plan.');
   const signIn = childSignIn(deps, cwd);

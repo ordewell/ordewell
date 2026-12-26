@@ -388,7 +388,9 @@ describe('plan pane', () => {
     { id: 'a', order: 1, title: 'First', type: 'ai', status: 'pending', dependencies: [] },
     { id: 'b', order: 2, title: 'Second', type: 'ai', status: 'running', dependencies: [], attempted: true },
   ];
-  const planned = initialState({ sessionId: 's1', tasks, focus: 'plan' });
+  /** `b` runs, so it stands first; the cursor is on `a` under it. */
+  const planned = initialState({ sessionId: 's1', tasks, focus: 'plan', selectedTask: 1 });
+  const onRunning = { ...planned, selectedTask: 0 };
 
   /**
    * A plan taller than the pane. Scrolling is clamped to the lines that
@@ -447,10 +449,10 @@ describe('plan pane', () => {
     const expanded = press(planned, 'right').state;
     const scrolledDown = press(expanded, 'down').state;
     expect(scrolledDown.expandedTaskId).toBe('a');
-    expect(scrolledDown.selectedTask).toBe(0);
+    expect(scrolledDown.selectedTask).toBe(1);
     const scrolledUp = press(expanded, 'up').state;
     expect(scrolledUp.expandedTaskId).toBe('a');
-    expect(scrolledUp.selectedTask).toBe(0);
+    expect(scrolledUp.selectedTask).toBe(1);
   });
 
   it('scrollup in plan pane does NOT collapse the expanded task', () => {
@@ -501,7 +503,7 @@ describe('plan pane', () => {
     ];
     // Wide enough that the plan pane is actually rendered — at cols: 20 it is
     // suppressed entirely, so the wrap width under test would be degenerate.
-    const state = initialState({ sessionId: 's1', tasks: longTasks, focus: 'plan', cols: 80 });
+    const state = initialState({ sessionId: 's1', tasks: longTasks, focus: 'plan', cols: 100 });
     const expanded = press(state, 'right').state;
     const startCursor = expanded.taskEditor!.cursor;
     expect(startCursor).toBe(expanded.taskEditor!.text.length);
@@ -659,21 +661,21 @@ describe('plan pane', () => {
     ['c', 'cancel'],
     ['s', 'skip'],
   ])('%s acts on the selected task', (char, action) => {
-    const s = { ...planned, selectedTask: 1 };
+    const s = onRunning;
     expect(press(s, 'char', char).effects).toEqual([
       { type: 'taskAction', sessionId: 's1', taskId: 'b', action },
     ]);
   });
 
   it('f starts the selected task and watches the execution stream for it', () => {
-    const s = { ...planned, selectedTask: 1 };
+    const s = onRunning;
     expect(press(s, 'char', 'f').effects).toEqual([
       { type: 'taskAction', sessionId: 's1', taskId: 'b', action: 'force-start', watch: true },
     ]);
   });
 
   it('does not ask for a second stream while a run is already streaming', () => {
-    const s: TuiState = { ...planned, selectedTask: 1, status: 'executing' };
+    const s: TuiState = { ...onRunning, status: 'executing' };
     expect(press(s, 'char', 'f').effects).toEqual([
       { type: 'taskAction', sessionId: 's1', taskId: 'b', action: 'force-start' },
     ]);
@@ -699,7 +701,7 @@ describe('plan pane', () => {
   });
 
   it('enter opens the log on the selected task', () => {
-    const s = { ...planned, selectedTask: 1 };
+    const s = onRunning;
     expect(press(s, 'enter').effects).toEqual([
       { type: 'openTaskLog', sessionId: 's1', taskId: 'b' },
     ]);
@@ -756,7 +758,7 @@ describe('the wheel reaches past an overlay', () => {
   /** Both panes with more content than fits, so either one has room to move. */
   const behindOverlay = (overlay: TuiState['overlay'], over: Partial<TuiState> = {}): TuiState => initialState({
     rows: 24,
-    cols: 80,
+    cols: 100,
     conversation: chatOf(...Array.from({ length: 40 }, (_, i): ['user', string] => ['user', `m${i}`])),
     tasks: Array.from({ length: 30 }, (_, i) => ({
       id: `t${i}`, order: i + 1, title: `Task ${i}`, type: 'ai' as const,

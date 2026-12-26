@@ -1,9 +1,16 @@
-import React, { useState, useEffect, useMemo, useReducer, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { ConversationBlocks } from '../chat/components/ChatMessage';
 import { OpenPatchContext } from '../chat/openPatch';
-import { useTouch } from '../chat/touch';
+import { MESSAGE_OR_COMMANDS, useFittingPlaceholder } from '../chat/fittingPlaceholder';
+import { fromKeyboard, plainArguments } from '../chat/slashSuggestions';
+import { useDraftText, useTouch } from '../chat/touch';
+import { AddFiles, DraftFiles, useFileDraft } from '../chat/components/FileDraftParts';
+import { withoutSent } from '../chat/fileDraft';
 import { useFollowOutput } from '../chat/followOutput';
-import { contextMeterText, contextMeterTitle, hasAccountLimits, taskActivity } from '@ordewell/core/plan-utils';
+import { ReadBackSign, useReadBack } from '../chat/readBack';
+import { ATTACHED_FILES_HEADING, contextMeterText, contextMeterTitle, hasAccountLimits, taskActivity } from '@ordewell/core/plan-utils';
+import { RemoveAttachmentsContext } from '../chat/removeAttachments';
 import { applyConversationPatch, EMPTY_PATCHED_VIEW, patchedBlocks, type PatchedView } from '../shared/conversationPatch';
 import type { HostToTaskLog, TaskLogStatus } from '../shared/taskLogProtocol';
 import { useTaskLogBridge } from '../bridge';
@@ -12,6 +19,7 @@ import { LoadingState } from '../design/LoadingState';
 import { taskCommand, useRunnerCommands } from '../chat/components/RunnerCommands';
 import ElapsedTime from '../chat/components/ElapsedTime';
 import AccountLimitRows from '../chat/components/AccountLimitRows';
+import TouchUsage from '../chat/components/TouchUsage';
 import PendingMessages, { QUEUE_TITLE, SendKeyHint, isSendNowKey, type PendingMessage } from '../chat/components/PendingMessages';
 import type { AccountLimitSnapshot, TaskActivity, TaskLogHeaderUsage, TaskLogHeaderView } from '@ordewell/core';
 
@@ -63,18 +71,23 @@ const STATE_CLASS: Record<TaskLogHeaderView['state']['kind'], string> = {
  * box that also stops the turn, the pending messages, and an attempt switcher. The host
  * reduces the log and patches blocks in; nothing here knows the event format.
  */
-export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
+export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }: {
   /** Who a message goes to, as a surface names it: the composer's accessible name. */
   composerLabel?: string;
   /** Shows the card a checkpoint is answered on, where the surface has one to show. */
   onShowCheckpoint?: () => void;
+  /** Where the surface draws the log's header, when that is not above the log; null until that place is there. */
+  headerIn?: HTMLElement | null;
 } = {}) {
   const bridge = useTaskLogBridge();
   const nameOf = useRunnerName();
   const touch = useTouch();
   const [view, setView] = useState<PatchedView>(EMPTY_PATCHED_VIEW);
   const [status, setStatus] = useState<TaskLogStatus | null>(null);
-  const [text, setText] = useState('');
+  const [text, setText] = useDraftText();
+  const { draft: files, view: fileView } = useFileDraft(touch?.files);
+  // The person's own messages, counted: each is gone to.
+  const [sent, setSent] = useState(0);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
@@ -82,7 +95,17 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
   const [limits, setLimits] = useState<readonly AccountLimitSnapshot[]>([]);
 
   const blocks = useMemo(() => patchedBlocks(view), [view]);
-  const followRef = useFollowOutput<HTMLDivElement>([blocks]);
+  // The log keeps naming files that are gone, so Remove attachments stays away until a newer message names some.
+  const [removedAt, setRemovedAt] = useState<string>();
+  const namedAt = useMemo(() => [...blocks].reverse().find((b) => b.type === 'message' && b.role === 'user' && b.text.includes(`${ATTACHED_FILES_HEADING}\n- `))?.id, [blocks]);
+  const namedAtRef = useRef(namedAt);
+  namedAtRef.current = namedAt;
+  const removeAttachments = useCallback(() => bridge.post({ type: 'removeAttachments' }), [bridge]);
+  const earlier = status?.earlier;
+  const readBack = useMemo(() => earlier && { state: earlier, onLoad: () => bridge.post({ type: 'loadEarlier' }) }, [earlier, bridge]);
+  const { shown, sign, list } = useReadBack<HTMLDivElement>(blocks, readBack);
+  const followRef = useFollowOutput<HTMLDivElement>([shown], { sent });
+  const bodyRef = useCallback((el: HTMLDivElement | null) => { followRef(el); list(el); }, [followRef, list]);
   const header = status?.header;
   const shownLimits = limits.filter(hasAccountLimits);
   const state = header?.state;
@@ -90,7 +113,10 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
   const child = status?.child;
   const commands = child ? [] : header?.commands ?? [];
   const completion = useRunnerCommands(text, setText, commands);
-  const canSend = text.trim().length > 0;
+  const field = useRef<HTMLTextAreaElement>(null);
+  const messageHere = useFittingPlaceholder(field, touch && commands.length > 0 ? MESSAGE_OR_COMMANDS : undefined, 'Message');
+  const attached = fileView.files.length > 0;
+  const sending = fileView.sending !== undefined;
   // Esc takes back one message at a time, and the row only goes when the status
   // says so: an id waiting on that is skipped by the next Esc. The value is the
   // text put in the composer for it, kept to undo the fill if the runner had it first.
@@ -131,9 +157,13 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
         case 'accountLimits':
           setLimits(msg.limits);
           break;
+        case 'attachmentsRemoved':
+          setRemovedAt(namedAtRef.current);
+          break;
         case 'showError':
           setLoading(false);
           setError(msg.error);
+          if (msg.attachments) files?.give(msg.attachments);
           if (msg.draft) { const draft = msg.draft; setText((current) => current.trim() ? current : draft); }
           if (msg.takeBack) {
             const filled = takingBack.current.get(msg.takeBack);
@@ -154,14 +184,25 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
   const resumes = !child && header?.resumable === true;
   // A script task runs no model (ADR-0035): its log is output only.
   const script = status?.script === true;
+  // Only a turn there is reads one: a finished task is continued with words, as a paused one is resumed.
+  const takesFiles = files !== undefined && !child && !script && !continues && !resumes && !['done', 'failed', 'skipped', 'todo'].includes(state?.kind ?? 'todo');
+  const canSend = (files?.ready ?? true) && (text.trim().length > 0 || attached) && (takesFiles || !attached);
 
   const send = (): void => {
     const value = text.trim();
-    if (!value) return;
+    if (!canSend) return;
+    if (attached) {
+      void files?.send((kept) => {
+        bridge.post({ type: 'sendTaskMessage', text: value, ...(kept.length > 0 ? { attachments: kept } : {}) });
+        setText((now) => withoutSent(now, text));
+        setSent((n) => n + 1);
+      }, { words: value !== '' });
+      return;
+    }
     try {
-      const command = taskCommand(value, commands);
+      const command = taskCommand(touch ? fromKeyboard(value) : value, commands);
       if (command && !continues) {
-        bridge.post({ type: 'invokeTaskCommand', ...command });
+        bridge.post({ type: 'invokeTaskCommand', ...command, ...(touch ? { args: plainArguments(command.args) } : {}) });
         setText('');
         return;
       }
@@ -171,6 +212,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
     }
     bridge.post(continues ? { type: 'continueTask', text: value } : { type: 'sendTaskMessage', text: value });
     setText('');
+    setSent((n) => n + 1);
   };
 
   const working = header?.working === true && state?.kind !== 'done' && state?.kind !== 'failed';
@@ -184,7 +226,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
   const forceTarget = removable[0] ?? (child ? undefined : status?.queued.find((m) => m.handedOver && !m.forced && !m.from));
   // Force send needs a turn to interrupt; a finished task's box continues it instead.
   // An empty box sends the queue, so it needs a message to name.
-  const canSendNow = !child && working && !continues && (canSend ? !(commands.length > 0 && text.trim().startsWith('/')) : forceTarget !== undefined);
+  const canSendNow = !child && working && !continues && !attached && (canSend ? !(commands.length > 0 && text.trim().startsWith('/')) : forceTarget !== undefined);
 
   // The group's own control sends what is queued only: a draft stays where it is, as in the planner chat.
   const sendQueuedNow = (): void => {
@@ -196,6 +238,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
     if (value) {
       bridge.post({ type: 'sendTaskMessageNow', text: value });
       setText('');
+      setSent((n) => n + 1);
     } else {
       sendQueuedNow();
     }
@@ -286,6 +329,36 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
   const stops = !script && !child && working && !canSend;
   const sendLabel = resumes ? 'Resume' : continues ? 'Continue' : 'Send';
 
+  const logHeader = status && (
+    <div className="task-log-header">
+      {child?.plan && <span className="task-log-plan" title={child.plan}>In {child.plan}</span>}
+      {status.runner && <span className="task-log-runner">{nameOf(status.runner, { listed: status.runnerListedName })}</span>}
+      {state && <span className={`task-log-state ${STATE_CLASS[state.kind]}`}>{state.label}</span>}
+      {header?.resumes && <span className="task-log-runner task-log-resumes">{header.resumes}</span>}
+      {resumes && (
+        <button type="button" className="task-log-detail" onClick={() => bridge.post({ type: 'resumeNow' })}
+          title="The limit has reset: resume it in its saved session now">
+          Resume now
+        </button>
+      )}
+      {!child && header?.resumes && (
+        <button type="button" className="task-log-detail" onClick={() => bridge.post({ type: 'cancelResume' })}
+          title="Keep it from resuming on its own: resume or retry it yourself once the limit resets">
+          Don't resume
+        </button>
+      )}
+      <span className="task-log-spacer" />
+      {status.attempts.length > 1 && (
+        <label className="task-log-attempt">
+          Attempt
+          <select className="ow-select" value={status.attempt} onChange={(e) => { setLoading(true); bridge.post({ type: 'selectAttempt', attempt: Number(e.target.value) }); }}>
+            {status.attempts.map((attempt) => <option key={attempt} value={attempt}>{attempt}</option>)}
+          </select>
+        </label>
+      )}
+    </div>
+  );
+
   return (
     <OpenPatchContext.Provider value={touch ? null : (path) => bridge.post({ type: 'openFile', path })}>
     {/* Focus targets for a mouse selection, never tab stops. VS Code 1.143+
@@ -296,40 +369,12 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
         rests on <body>. The body is its own target so arrow keys and Page Down
         still scroll it after a click. */}
     <div className="task-log-container" tabIndex={-1}>
-      {status && (
-        <div className="task-log-header">
-          {child?.plan && <span className="task-log-plan" title={child.plan}>In {child.plan}</span>}
-          {status.runner && <span className="task-log-runner">{nameOf(status.runner, { listed: status.runnerListedName })}</span>}
-          {state && <span className={`task-log-state ${STATE_CLASS[state.kind]}`}>{state.label}</span>}
-          {header?.resumes && <span className="task-log-runner">{header.resumes}</span>}
-          {resumes && (
-            <button type="button" className="task-log-detail" onClick={() => bridge.post({ type: 'resumeNow' })}
-              title="The limit has reset: resume it in its saved session now">
-              Resume now
-            </button>
-          )}
-          {!child && header?.resumes && (
-            <button type="button" className="task-log-detail" onClick={() => bridge.post({ type: 'cancelResume' })}
-              title="Keep it from resuming on its own: resume or retry it yourself once the limit resets">
-              Don't resume
-            </button>
-          )}
-          <span className="task-log-spacer" />
-          {status.attempts.length > 1 && (
-            <label className="task-log-attempt">
-              Attempt
-              <select className="ow-select" value={status.attempt} onChange={(e) => { setLoading(true); bridge.post({ type: 'selectAttempt', attempt: Number(e.target.value) }); }}>
-                {status.attempts.map((attempt) => <option key={attempt} value={attempt}>{attempt}</option>)}
-              </select>
-            </label>
-          )}
-        </div>
-      )}
+      {headerIn === undefined ? logHeader : headerIn && createPortal(logHeader, headerIn)}
 
       {/* The question and its answer live on the plan's checkpoint panel, which this tab points to rather than copies. */}
       {state?.kind === 'checkpoint' && (
         <div className="task-log-checkpoint" role="note">
-          <span>{touch ? 'This task has a question for you.' : 'Waiting at a checkpoint: the run goes on once you approve or reject it in the plan. The plan asks one checkpoint at a time, so another task\'s may come first.'}</span>
+          <span>{touch ? 'This task has a question for you.' : 'This task waits until you approve or reject it in the plan. Another task\'s checkpoint may come first.'}</span>
           {onShowCheckpoint && <button type="button" className="task-log-checkpoint-action" onClick={onShowCheckpoint}>{touch ? 'Answer' : 'Approve or reject…'}</button>}
         </div>
       )}
@@ -343,13 +388,19 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
       )}
 
       {/* Keyed by attempt so a switched-to attempt opens at its newest output, with nothing of another attempt's open. */}
-      <div className="task-log-body" tabIndex={-1} key={status?.attempt} ref={followRef}>
+      <div className="task-log-body" tabIndex={-1} key={status?.attempt} ref={bodyRef}>
+        {loaded && !loading && <ReadBackSign back={sign} of="log" />}
         {loading && <LoadingState label="Loading task log…" />}
         {!loading && !loaded && <div className="task-log-empty">The task log could not be loaded.</div>}
         {blocks.length === 0 && loaded && !loading
           ? <div className="task-log-empty">{working ? 'Working…' : 'No output yet.'}</div>
-          : blocks.length > 0 && <ConversationBlocks blocks={blocks} asRun={script} onShowPlan={noop}
-              onAnswerApproval={child ? undefined : (id, decision) => bridge.post({ type: 'answerApproval', id, decision })} />}
+          : blocks.length > 0 && (
+            // Only where a task is sent files, which is where no planner message may be under which to remove them.
+            <RemoveAttachmentsContext.Provider value={touch?.files && !child && namedAt !== removedAt ? removeAttachments : null}>
+              <ConversationBlocks blocks={shown} asRun={script} onShowPlan={noop}
+                onAnswerApproval={child ? undefined : (id, decision) => bridge.post({ type: 'answerApproval', id, decision })} />
+            </RemoveAttachmentsContext.Provider>
+          )}
       </div>
 
       {activity && (
@@ -360,11 +411,18 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
         </div>
       )}
 
-      {header?.usage.map((row, i, rows) => (
-        <UsageRow key={i} row={row} total={i > 0} limits={i === rows.length - 1 ? shownLimits : []} />
-      ))}
+      {touch ? (
+        <TouchUsage context={header?.usage[0]?.contextFill} limits={shownLimits} cost={header?.usage[0]?.text}
+          details={(header?.usage ?? []).map((row, i, rows) => ({ heading: i > 0 ? 'All attempts' : rows.length > 1 ? 'This attempt' : 'This task', text: row.text, more: row.contextFill && contextMeterTitle(row.contextFill) }))} />
+      ) : (
+        <>
+          {header?.usage.map((row, i, rows) => (
+            <UsageRow key={i} row={row} total={i > 0} limits={i === rows.length - 1 ? shownLimits : []} />
+          ))}
 
-      {!header?.usage.length && shownLimits.length > 0 && <div className="usage-line"><AccountLimitRows limits={shownLimits} /></div>}
+          {!header?.usage.length && shownLimits.length > 0 && <div className="usage-line"><AccountLimitRows limits={shownLimits} /></div>}
+        </>
+      )}
 
       {stopArmed && <div className="stop-hint" role="status">Press Esc again to stop</div>}
 
@@ -379,15 +437,23 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
           {completion.palette}
           {/* The planner composer's box: the button sits inside the field, and the key hint under it. */}
           <div className="chat-input-inner">
+            {files && <DraftFiles draft={files} view={fileView} sayTooMany note={takesFiles ? undefined :'This task is not running, so it takes no files. Remove them to send your words.'} />}
             <div className="chat-input-row">
-              <textarea className="task-log-input" value={text} rows={touch ? 1 : 2} aria-label={composerLabel}
-                placeholder={resumes ? 'Resume the task…' : continues ? 'Continue the task…' : touch ? 'Message this task' : 'Message the task…'}
+              {files && takesFiles && <AddFiles draft={files} view={fileView} />}
+              <textarea ref={field} className="task-log-input" value={text} rows={touch ? 1 : 2} aria-label={composerLabel}
+                placeholder={resumes ? 'Resume the task…' : continues ? 'Continue the task…' : touch ? messageHere : 'Message the task…'}
+                readOnly={sending} onPaste={files && takesFiles ? (e) => {
+                  const pasted = Array.from(e.clipboardData?.files ?? []);
+                  if (pasted.length === 0) return;
+                  e.preventDefault();
+                  void files.paste(pasted);
+                } : undefined}
                 onChange={(e) => completion.change(e.target.value)} onKeyDown={onComposerKeyDown} />
-              <button type="button" className={`send-btn${stops ? ' processing' : ''}`}
-                disabled={!stops && !canSend}
-                title={touch ? undefined : stops ? 'Interrupt (Esc Esc)' : canSendNow ? QUEUE_TITLE : `${sendLabel} (Enter)`} aria-label={stops ? 'Interrupt' : sendLabel}
-                onClick={stops ? () => bridge.post({ type: 'interruptTask' }) : send}>
-                {stops ? (
+              <button type="button" className={`send-btn${stops || sending ? ' processing' : ''}`}
+                disabled={!stops && !canSend && !sending}
+                title={touch ? undefined : stops ? 'Interrupt (Esc Esc)' : canSendNow ? QUEUE_TITLE : `${sendLabel} (Enter)`} aria-label={sending ? 'Do not send' : stops ? 'Interrupt' : sendLabel}
+                onClick={sending ? () => files?.cancel() : stops ? () => bridge.post({ type: 'interruptTask' }) : send}>
+                {stops || sending ? (
                   <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
                     <rect x="0" y="0" width="12" height="12" rx="2" />
                   </svg>

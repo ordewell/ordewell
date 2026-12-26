@@ -1,7 +1,6 @@
 // Push (ADR-0088, "Push"): the JSON bodies of the official push endpoint, and
 // the notice a computer seals to a phone with Noise K. A port of
-// packages/core/src/remote/relay/push.ts. Push itself is not built yet; the
-// codec is here so the app is held to the vectors from the start.
+// packages/core/src/remote/relay/push.ts.
 import Foundation
 
 public enum PushEnvironment: String, Sendable {
@@ -91,11 +90,12 @@ public enum PushKind: String, Sendable, CaseIterable {
     case finished
 }
 
-/// What a computer seals to a phone. The phone drops one whose id it has seen
-/// or whose ts is a week old.
+/// What a computer seals to a phone. One whose id the phone has seen, or whose
+/// ts is two days old or an hour ahead, is shown as a fixed text: iOS lets no
+/// app hide it unasked.
 public struct PushNotice: Equatable, Sendable {
-    /// A notice is padded with spaces to a multiple of this before it is sealed.
-    public static let bucket = 256
+    /// Every notice is padded with spaces to this before it is sealed.
+    public static let bytes = RelayLimits.maxPushNoticeBytes
 
     public var id: String
     public var ts: Int
@@ -104,14 +104,18 @@ public struct PushNotice: Equatable, Sendable {
     public var body: String
     /// The session to open on tap.
     public var session: String?
+    /// The folder it is in, which every route of a session asks for. Left out
+    /// when it does not fit: a tap then opens the computer's list.
+    public var workspace: String?
 
-    public init(id: String, ts: Int, kind: PushKind, title: String, body: String, session: String?) {
+    public init(id: String, ts: Int, kind: PushKind, title: String, body: String, session: String?, workspace: String? = nil) {
         self.id = id
         self.ts = ts
         self.kind = kind
         self.title = title
         self.body = body
         self.session = session
+        self.workspace = workspace
     }
 
     public static func decode(_ json: String) -> WireResult<PushNotice> {
@@ -130,15 +134,17 @@ public struct PushNotice: Equatable, Sendable {
             let session = f.optionalString("session") {
                 isASCII($0, in: 1...RelayLimits.maxSessionBytes) { $0 >= 0x21 && $0 <= 0x7e }
             }
-            return f.result { PushNotice(id: id!, ts: ts!, kind: kind!, title: title!, body: body!, session: session) }
+            let workspace = f.optionalString("workspace") { isLine($0, maxBytes: RelayLimits.maxWorkspaceBytes) }
+            return f.result {
+                PushNotice(id: id!, ts: ts!, kind: kind!, title: title!, body: body!, session: session, workspace: workspace)
+            }
         }
     }
 
-    /// The plaintext, padded with spaces to the bucket; JSON allows them.
+    /// The plaintext, padded with spaces; JSON allows them.
     public func encoded() throws -> String {
         let json = jsonValue.jsonText
-        let length = json.utf8.count
-        let padded = json + String(repeating: " ", count: (Self.bucket - length % Self.bucket) % Self.bucket)
+        let padded = json + String(repeating: " ", count: max(0, Self.bytes - json.utf8.count))
         _ = try Self.decode(padded).get()
         return padded
     }
@@ -149,6 +155,7 @@ public struct PushNotice: Equatable, Sendable {
             "title": .string(title), "body": .string(body),
         ]
         if let session { members["session"] = .string(session) }
+        if let workspace { members["workspace"] = .string(workspace) }
         return .object(members)
     }
 }

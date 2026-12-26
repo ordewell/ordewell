@@ -136,7 +136,7 @@ Judgment stays the planner's.
   |---|---|---|
   | token budget | the tree's, from the delegation setting | carved (M5) |
   | wall-clock time | none | carved; a day when the task states none |
-  | depth, delegated tasks per plan, tasks per plan | ADR-0055 D19 | the same or lower |
+  | depth | ADR-0055 D19 | one level less |
   | allowed runners and models | what `SessionCatalog` allows | a subset |
 
   A child's `SessionCatalog` assigns inside the runners and models its mandate holds
@@ -145,8 +145,8 @@ Judgment stays the planner's.
   from a running child and never hand one back; one set back to the empty list that
   allows any stays the list the child was carved with. A delegated task's fields ask
   for grants, tokens, wall-clock time and protected paths and nothing else, so a child
-  holds these limits at its parent's values until a field asks for fewer, and depth
-  and the two task limits bind at ADR-0055 D19's numbers.
+  holds these limits at its parent's values until a field asks for fewer. None counts the
+  tasks a plan holds over its life (ADR-0055 D19).
 
   Wall-clock time stops while the tree is held on a usage limit, a task's or a
   subplanner's own, up to that limit's reset: a resume waiting on a slot past it
@@ -166,7 +166,6 @@ Judgment stays the planner's.
   | `autonomy` | the lower |
   | tokens, wall-clock time | carved from what the parent has left |
   | depth | the parent's less one, refused at 0 |
-  | delegated tasks, tasks per plan | the lesser |
   | runners, models | intersect, refused where nothing is kept: a model list left empty allows any, so an empty result would be the widest answer |
   | exclusions | accumulate |
   | `effectRules` | append: a command must match at every level, so no rule is widened by a wildcard, a `!` rule holds below its level, and no rules are intersected as text |
@@ -240,6 +239,25 @@ Judgment stays the planner's.
     neither a report nor a question ends the node `blocked` with a derived report, and so
     does a turn that spends the share itself. A node with no subplanner stops as its
     tasks do.
+  - An agent that reports no tokens is charged an estimate, `UsageEstimator`'s: Cline and
+    Cursor report none, and Qwen Code, DeepSeek Harness and Kimi Code only the size of
+    their context. Each model call it can be seen to make is charged the whole context it
+    reads, from the text in and out at three bytes a token over a start of 20,000, or from
+    the size the agent states, and what it wrote. A known silent agent is charged as each
+    call starts, since its turn can be the whole attempt; any other agent's turn is
+    estimated once it ended, or was cut, with no input reported, but not a turn of words
+    alone, which are its program's own notice. What the agent reports takes the
+    estimate's place, late too, so the two never add up and nothing is charged under what
+    was reported; from an agent listed as silent only a whole turn's total is taken so. A
+    stop of a node's tasks that only the estimate had called for ends with it. An estimate is kept apart in the log
+    and in totals, never moves a context meter, and shows as `≈`. It errs high: replayed
+    over recorded short sessions of agents that do report it came to 1.4 to 8 times what
+    they reported, the start weighing most where a session is short, and to 1.05 and 1.5
+    times over two long Claude Code sessions. Hidden reasoning, and what an agent does
+    without showing it, are not seen.
+  - A planner is told what was spent where it hears of its tasks, in the run update: a
+    subplanner its own plan's, and any planner each child's, each only once it moved by a
+    tenth of its budget since it was last said.
   - A subplanner is told once, while it can still choose, when a third of its limit or
     less is left for tasks: it leaves something out, or asks for more. A raise makes
     both notices news again, and what the stop ended goes on in its saved session, unless
@@ -347,7 +365,7 @@ Judgment stays the planner's.
 - **Questions go up one level at a time (M8).** A subplanner's `checkpoint` wakes its
   parent, which answers it (`steer`) or asks its own parent. The call answers at once
   that the question is asked, its turn ends and it parks, and the answer opens its next
-  turn: a blocking call would hold a process and a slot for as long as a person takes
+  turn: a blocking call would hold a process and a place for as long as a person takes
   (ADR-0055 D18), where a runner's `checkpoint` waits as
   [ADR-0022](../runners/0022-ordewell-mcp-server.md) V5 says. A question wants an
   answer and not a yes, so on a delegated task an approval's `reason` reaches the
@@ -372,6 +390,8 @@ Judgment stays the planner's.
     where no turn is coming by itself they run from the asking. A task runner's
     checkpoint has them from when it was asked. A subplanner whose question ran out is told that nobody answered, not
     that the plan above said no.
+  - A surface shows a question left to the person under Needs you, on the row of the
+    delegated task it is below, and one a planner still has under Running.
   - Only the root reaches the user, through the inbox
     ([ADR-0053](0053-what-waits-on-a-person-is-derived-and-answered-in-one-call.md)): a
     depth-1 subplanner's question there is the delegated task's `checkpoint`, already
@@ -494,7 +514,8 @@ Judgment stays the planner's.
   | saved sessions and private files | closed, as to a flat task | the same |
 - **Retries and revocation (M10).** Retries multiply across levels: three at each of three
   levels is twenty-seven times the work. Budgets bound that, and each node keeps its own
-  loop guards (ADR-0029), so a parent's retry of a delegated task, a Continue
+  loop guards (ADR-0029): a subplanner has the root's retry limit and may not retry unchanged,
+  and one that is stopped goes on without the task or asks the plan above, never a person. So a parent's retry of a delegated task, a Continue
   (ADR-0055 D17) or a fresh retry (D15), spends what is left, and no retry mints
   budget. It is carved from what the tree granted the task, its stated tokens and every
   raise (M5), less what every child of that task spent, closed ones included. A raise was
@@ -670,3 +691,7 @@ Judgment stays the planner's.
 - 2026-12-25 — while the root is Full with autorun a child's scripts run as the root's do, but for the user's exclusions, and each is in the tree's log (M9); a running child's autonomy follows the root's as it changes, where a switch to Guarded had left it at Full (M1); and what still differs is one table (M11). From review: a list of excluded spellings became a list of what still runs, and a person's yes to a command stays in their own checkout (M8, M9).
 - 2026-12-25 — M7, from review: tasks a subplanner adds with `edit_plan` start as its turn ends, also in a turn a run update or a research report opened, where `submit_plan` stays refused. They were approved as they landed and nothing started them. What had failed stays failed.
 - 2026-12-25 — from joining M9 with what reaches a running child since: `grants` are not edited under a child parked at its question, where the edit read as though it sealed the child's scripts and held nobody (M2). A person's message, answer or stop inside a child, and a script it adds in a turn a run update opened, leave its scripts to the settings as they stand (M9).
+- 2026-12-25 — a mandate no longer limits how many tasks a plan holds (M3, M4), as ADR-0055 D19 says.
+- 2026-12-25 — M5: an agent that reports no tokens is charged an estimate, marked as one, where it was charged nothing and only its time bounded it; and run updates say what a plan and its children have spent.
+- 2026-12-26: M10: a subplanner's retries are held by the retry limit and the identical-retry guard. The guards checked the actor `supervisor` alone, so only a child's budget had bounded them.
+- 2026-12-26: M8: a surface counts under Needs you only what is left to the person.

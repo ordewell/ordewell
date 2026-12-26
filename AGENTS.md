@@ -190,7 +190,10 @@ Patch by default; never publish, tag or bump minor or major unless asked.
   8.3 short name, the drive letter's case or its slashes. A test that needs a
   home of its own sets one with `setEnv(homeEnv(dir))` from
   `@ordewell/core/testing`, since HOME alone moves no home on Windows, and every
-  test file already starts under a throwaway one. A fake CLI is a Node script
+  test file already starts under a throwaway one. Each run also has a temp
+  folder of its own, removed as it ends (`scripts/test-temp.mjs`), so a test
+  makes what it needs under `os.tmpdir()`; product code makes a temp folder
+  with `scratchDir`, which sweeps what a killed Ordewell left. A fake CLI is a Node script
   with a `.cmd` and a `.ps1` shim beside its POSIX one, put on PATH with
   `pathWithFake`. Skip on Windows (`it.skipIf(process.platform === 'win32')`,
   with the reason) only a test whose subject is POSIX-only: bubblewrap,
@@ -220,6 +223,8 @@ edit the owning ADR, never renumber, run `node scripts/verify-adr.mjs`.
 - Do not add quantified performance or cost claims to any user-facing text.
   There is no published measurement behind one, and an earlier projection did
   not survive end-to-end testing. See `bench/README.md`.
+- In a surface's text show what a person needs to act, and put the rest one click
+  away. Before adding a sentence, look for one to remove.
 - The planner's exploration envelope is a security boundary
   ([ADR-0008](docs/adr/planner-envelope/0008-planner-exploration-envelope.md)). Do not widen what
   it permits without an ADR.

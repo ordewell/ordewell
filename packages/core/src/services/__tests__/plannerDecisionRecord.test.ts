@@ -6,6 +6,7 @@ import { live as standingRecord, type RecordChange } from '../decisionRecord';
 import { CLEANUP_LIMITS } from '../recordCleanup';
 import { fakePlanChanges, passed } from './planChangesTestKit';
 import { fakeSecret } from './fakeSecret';
+import { PERSON_SPOKE } from '../PlanTurns';
 import type { TurnFailure } from '../runnerExit';
 import { PlannerContextExhaustedError } from '../plannerContextBudget';
 
@@ -93,6 +94,17 @@ function planner(plan: LegacyPlanState, options?: PlannerConversationOptions) {
 }
 
 describe('the planner records as it goes', () => {
+  it('binds the plans below a child with a person\'s whole sentences, an ellipsis between them included', async () => {
+    const { conversation, host, during } = planner(longPlan());
+    host.subplanner = () => true;
+    during.push(async () => {
+      expect(conversation.recordFromTool({ entries: [{ kind: 'constraint', text: 'Keep it small. ... Log nothing.' }] }, conversation.currentTurnId)).toMatchObject({ ok: true });
+    });
+    await conversation.reply('Keep it small. It may be slow. Log nothing.', { wakeUps: [PERSON_SPOKE] });
+
+    expect(conversation.bindingRecord().map(({ text }) => text)).toEqual(['Keep it small. ... Log nothing.']);
+  });
+
   it('keeps each entry on the plan, where the turn that made it was asked, and shows the plan again', async () => {
     const { conversation, state, host, recordsDuring } = planner(longPlan());
     const answer = recordsDuring([

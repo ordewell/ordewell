@@ -23,6 +23,31 @@ afterEach(() => {
 });
 
 describe('MermaidDiagram', () => {
+  it('keeps the source until the block comes near the viewport', async () => {
+    let intersect!: (visible: boolean) => void;
+    const disconnect = vi.fn();
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: IntersectionObserverCallback) {
+        intersect = (isIntersecting) => callback([{ isIntersecting } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+      }
+      observe = vi.fn();
+      disconnect = disconnect;
+    });
+    try {
+      const renderer = vi.fn<MermaidRenderer>().mockResolvedValue(SAMPLE_SVG);
+      const { container } = render(<MermaidDiagram source="graph TD" renderer={renderer} />);
+      act(() => intersect(false));
+      expect(container.querySelector('pre')).toHaveTextContent('graph TD');
+      expect(renderer).not.toHaveBeenCalled();
+      act(() => intersect(true));
+      await screen.findByRole('group', { name: 'Mermaid diagram' });
+      expect(disconnect).toHaveBeenCalled();
+      expect(renderer).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('renders the diagram SVG inside a bounded viewer with zoom/reset controls and no code toggle', async () => {
     const renderer = vi.fn<MermaidRenderer>().mockResolvedValue(SAMPLE_SVG);
     const { container } = render(
@@ -40,8 +65,7 @@ describe('MermaidDiagram', () => {
     expect(screen.getByRole('button', { name: /zoom out/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /reset|fit/i })).toHaveAttribute('title', 'Reset zoom (0)');
     expect(screen.getByRole('status', { name: /zoom/i })).toHaveTextContent('100%');
-    // View-only: no button to toggle to raw source code.
-    expect(screen.queryByRole('button', { name: /code|source|raw/i })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Copy source' })).toBeInTheDocument();
   });
 
   it('supports zoom in, zoom out, reset/fit buttons, and keyboard shortcuts', async () => {

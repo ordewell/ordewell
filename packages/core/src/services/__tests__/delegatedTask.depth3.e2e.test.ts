@@ -73,12 +73,11 @@ describe('three levels down, at a depth limit of 3 (ADR-0055 D19, ADR-0056 M2)',
     await parent.execute({ command: 'run_plan' }, { kind: 'user' });
     await vi.waitFor(() => expect(statusOf(parent, 'c')).toBe('completed'), { timeout: 90_000 });
 
-    // Each level is told how deep it may still go; the bottom one is told nothing of delegation, but still its plan's size.
-    expect(planners.d.requests[0].delegation).toMatchObject({ depth: 2, delegatedTasks: 8, tasksPerPlan: 30, grantable: ['delegate', 'research'] });
+    // Each level is told how deep it may still go; the bottom one is told nothing of delegation.
+    expect(planners.d.requests[0].delegation).toMatchObject({ depth: 2, grantable: ['delegate', 'research'] });
     expect(planners.e.requests[0].delegation).toMatchObject({ depth: 1, grantable: ['research'] });
     expect(planners.g.requests[0].delegation).toBeUndefined();
     expect(planners.g.requests[0].plannerTools?.delegates).toBeUndefined();
-    expect(planners.g.requests[0].subplanner?.tasksPerPlan).toBe(30);
     expect(refused).toEqual([
       expect.stringContaining('Level 2 refused limits.tokens'),
       expect.stringContaining('Level 3 refused limits.depth: asked a child, and there is no depth left.'),

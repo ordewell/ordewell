@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DAEMON_CONTRACT, DAEMON_ROUTES, OLDEST_PHONE_CONTRACT, type DaemonRouteId } from '@ordewell/core';
-import { OLDEST_DAEMON_CONTRACT, PHONE_CONTRACT, phoneRouteTable } from '../routes';
+import { OLDEST_DAEMON_CONTRACT, PHONE_CONTRACT, isSessionRoute, phoneRouteTable } from '../routes';
 
 const APP_FILE = resolve(__dirname, '../../../../../ios/OrdewellKit/Sources/OrdewellKit/Resources/session-routes.json');
 
@@ -13,6 +13,15 @@ describe('what the iOS app asks of a computer', () => {
 
   it('is only what a phone may call', () => {
     for (const id of Object.keys(phoneRouteTable().routes)) expect(DAEMON_ROUTES[id as DaemonRouteId].phone, id).not.toBe('computer-only');
+  });
+
+  // A page draws what agents write: were it to take the credential back, or give another, the person would hear of nothing.
+  it('has the app itself hand over its push credential, and never the page', () => {
+    const { routes } = phoneRouteTable();
+    for (const [id, method] of [['phones.push', 'GET'], ['phones.setPush', 'PUT'], ['phones.dropPush', 'DELETE']]) {
+      expect(routes[id], id).toEqual({ method, path: '/api/phones/self/push', screen: 'list' });
+      expect(isSessionRoute(id), id).toBe(false);
+    }
   });
 
   it('names the session of every route that is one session\'s', () => {

@@ -69,7 +69,7 @@ const MERMAID_FIXTURE_TEXT = [
 ].join('\n');
 
 const CHAT_MERMAID_REPLY = [
-  'Here is the request lifecycle across the planner and workers:',
+  ...Array.from({ length: 20 }, (_, i) => `Step ${i + 1} in the request lifecycle.\n`),
   '',
   '```mermaid',
   'sequenceDiagram',
@@ -180,9 +180,7 @@ async function exerciseZoomAndPan(win: Page, diagram: Locator): Promise<void> {
   const toolbar = diagram.getByRole('toolbar', { name: 'Diagram zoom controls' });
   await expect(toolbar).toBeVisible();
 
-  const buttons = toolbar.getByRole('button');
-  await expect(buttons).toHaveCount(3);
-  await expect(diagram.getByRole('button', { name: /source|code|raw|toggle/i })).toHaveCount(0);
+  await expect(toolbar.getByRole('button', { name: 'Copy source' })).toBeVisible();
 
   const status = toolbar.getByRole('status', { name: 'Zoom' });
   await expect(status).toHaveText('100%');
@@ -431,6 +429,14 @@ test('Tall Mermaid diagram stays visible inside the stage when zoomed out to 25%
     expect(overlapX).toBeGreaterThan(20);
     expect(overlapY).toBeGreaterThan(20);
 
+    await stage.press('ArrowDown');
+    expect((await svg.boundingBox())!.y).toBeLessThan(svgBox!.y);
+    await zoomOut.click();
+    await expect(zoomOut).toBeDisabled();
+    const fitted = await svg.boundingBox();
+    expect(fitted!.y).toBeGreaterThanOrEqual(stageBox!.y);
+    expect(fitted!.y + fitted!.height).toBeLessThanOrEqual(stageBox!.y + stageBox!.height);
+
     // Clicking the stage focuses it so keyboard zoom shortcuts work immediately.
     await stage.click();
     await win.keyboard.press('0');
@@ -473,6 +479,10 @@ test('Planner chat renders Mermaid diagrams inside chat bubbles with zoom/pan, n
     await expect(svg).toBeVisible({ timeout: 30_000 });
     await expect(svg).toContainText('Local Daemon');
     await expect(svg).toContainText('Task Runner');
+    await expect.poll(() => bubble.evaluate((el) => {
+      const log = el.closest('.message-list')!;
+      return log.scrollHeight - log.clientHeight - log.scrollTop;
+    })).toBeLessThan(2);
 
     const lightBox = await svg.boundingBox();
     expect(lightBox).not.toBeNull();

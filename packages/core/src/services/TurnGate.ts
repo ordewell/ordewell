@@ -4,7 +4,7 @@ import { PlannerTurnStoppedError } from './PlannerConversation';
 export interface TurnGateHost {
   /** A planner turn's lease from the tree's pool; a refusal keeps the Session, which hears {@link TurnGate.freed} (ADR-0059 L1). */
   reserve(): { lease: ReservedLease } | { refused: string };
-  /** Whether a turn waits for a slot of the tree before it opens: a subplanner's does (ADR-0055 D18). */
+  /** Whether a turn waits for a place among the tree's turns before it opens: a subplanner's does (ADR-0055 D18). */
   placed(): boolean;
   /** Whether the installed-planner probe has answered (ADR-0009). */
   plannerAnswered(): boolean;
@@ -26,7 +26,7 @@ export interface TurnGateHost {
   conversationBusy(): boolean;
   /** The lease went back: a subplanner between turns is a parked row with no process (ADR-0055 D18). */
   parked(): void;
-  /** No opening waited for the slot the pool offered: the queue's next turn may take it. */
+  /** No opening waited for the place the pool offered: the queue's next turn may take it. */
   pump(): void;
 }
 
@@ -43,7 +43,7 @@ export type AdmissionKind = 'session' | 'goal';
  * What {@link TurnGate.tryAdmit} found, without waiting for any of it: the
  * turn is `admitted` with the lease in hand; the gate is still asking first
  * (`probing`), the installed-planner probe or a planner recorded signed out,
- * and `answered` settles once it has; or the tree has no slot (`full`), `why`
+ * and `answered` settles once it has; or the tree has no place for a turn (`full`), `why`
  * being the pool's refusal, whose Session hears {@link TurnGate.freed}.
  */
 export type TryAdmission =
@@ -53,8 +53,8 @@ export type TryAdmission =
 
 /** A turn admitted and not yet open: settled once, by its admission or by why it must not open. */
 interface Waiter {
-  /** It waits for a slot of the tree, not for the probe. */
-  slot: boolean;
+  /** It waits for a place among the tree's turns, not for the probe. */
+  place: boolean;
   /** Once: a later call finds it gone. */
   settle(outcome: { err: unknown } | null): void;
 }
@@ -64,8 +64,8 @@ interface Waiter {
  * for the installed-planner probe and is judged afresh once it answers; a
  * planner recorded signed out is asked again before it is judged, since a
  * login done in another terminal leaves that record stale and every host's
- * turn passes here (ADR-0052); a subplanner's then waits for a slot of the
- * tree, taken as the turn's lease and kept from its admission to its end,
+ * turn passes here (ADR-0052); a subplanner's then waits for a place
+ * among the tree's turns, taken as the turn's lease and kept from its admission to its end,
  * however many times it takes the conversation (ADR-0059 L1, ADR-0055 D18). One lease serves the Session: a
  * planner turn holds the conversation alone, and whatever else was admitted
  * beside it meets the conversation's own refusal.
@@ -94,14 +94,14 @@ export class TurnGate {
    * generation, a compaction — and run `enter`, which takes the conversation.
    * The one judgment, in its order: wait for the probe, then for the ask of
    * a planner recorded signed out; refuse a held session, then a planner
-   * that cannot plan; then take the lease — a subplanner's, refused, waits for a slot, judging afresh if it had to,
+   * that cannot plan; then take the lease — a subplanner's, refused, waits for a place, judging afresh if it had to,
    * since a takeover or a spent budget may land in that wait. `enter` runs in the tick the turn is
    * admitted, at once when nothing was waited on: awaited first, the turn
    * would take the conversation a tick late, and a message sent alongside it
    * would no longer be refused as one sent during it.
    *
    * What `enter` returns is awaited. A refusal, an end of the wait, or a
-   * failure of `enter` gives the slot back unless a turn holds the
+   * failure of `enter` gives the place back unless a turn holds the
    * conversation by then, whose own end does; a caller that must not wait on
    * the turn it opened returns it wrapped.
    */
@@ -109,9 +109,9 @@ export class TurnGate {
     try {
       const planner = this.plannerWait(kind, signal);
       if (planner) await planner;
-      const slot = this.slotWait(signal);
-      if (slot) {
-        await slot;
+      const place = this.placeWait(signal);
+      if (place) {
+        await place;
         this.judge(kind);
       }
       return await enter();
@@ -124,7 +124,7 @@ export class TurnGate {
   /**
    * Admit the turn {@link PlanTurns} opens next, as {@link admit} judges a
    * `session` turn but without waiting: the queue's pump is called again when
-   * the probe answers (`probing`) or the pool frees a slot ({@link freed}), so
+   * the probe answers (`probing`) or the pool has a place ({@link freed}), so
    * a wait of its own would only stand beside those. The judgment throws, as
    * `admit`'s does. Admitted, the lease is held until {@link settled}, which
    * the queue's turn gives on its end.
@@ -150,13 +150,13 @@ export class TurnGate {
   }
 
   /**
-   * The pool has a slot for the turn it refused. Every turn waiting for one
+   * The pool has a place for the turn it refused. Every turn waiting for one
    * is let through on the one lease, as if none had waited; with none
    * waiting, the queue's next turn may take it. Refused again, they wait on:
    * the pool kept the Session once more.
    */
   freed(): void {
-    const waiting = [...this.waiters].filter((w) => w.slot);
+    const waiting = [...this.waiters].filter((w) => w.place);
     if (waiting.length === 0) {
       this.host.pump();
       return;
@@ -172,7 +172,7 @@ export class TurnGate {
 
   /**
    * The turn is over. A turn's own corrective retries come before this, in
-   * the one process, and its slot goes only once that process has.
+   * the one process, and its place goes only once that process has.
    */
   settled(): void {
     const lease = this.lease;
@@ -189,7 +189,7 @@ export class TurnGate {
 
   /**
    * A turn admitted, or a conversation turn, ended without being one of the
-   * queue's: nothing else would give back the slot it took, which would stay
+   * queue's: nothing else would give back the place it took, which would stay
    * out of the tree's pool. A turn holding the lease by then is its own to end.
    */
   dropped(): void {
@@ -298,22 +298,22 @@ export class TurnGate {
 
   /**
    * Null with the lease in hand, which every Session takes: a root's turn
-   * holds one with no slot behind it (ADR-0059 L1). Only a subplanner waits
-   * for the slot a refusal kept it for; a root's refusal ends the turn.
+   * holds one with no place behind it (ADR-0059 L1). Only a subplanner waits
+   * for the place a refusal kept it for; a root's refusal ends the turn.
    */
-  private slotWait(signal: AbortSignal | undefined): Promise<void> | null {
+  private placeWait(signal: AbortSignal | undefined): Promise<void> | null {
     const refused = this.claim();
     if (refused === null) return null;
     if (!this.host.placed()) throw new Error(refused);
     return this.wait(signal, true, () => undefined);
   }
 
-  private wait(signal: AbortSignal | undefined, slot: boolean, armed: (waiter: Waiter) => void): Promise<void> {
+  private wait(signal: AbortSignal | undefined, place: boolean, armed: (waiter: Waiter) => void): Promise<void> {
     if (signal?.aborted) return Promise.reject(new PlannerTurnStoppedError());
     return new Promise<void>((resolve, reject) => {
       const onAbort = () => { waiter.settle({ err: new PlannerTurnStoppedError() }); };
       const waiter: Waiter = {
-        slot,
+        place,
         settle: (outcome) => {
           if (!this.waiters.delete(waiter)) return;
           signal?.removeEventListener('abort', onAbort);

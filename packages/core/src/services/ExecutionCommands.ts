@@ -12,7 +12,7 @@ import { continuability, reopenMessage } from './continuation';
 import { heldBehind, RESUME_MESSAGE, resumePlan, type ResumedTask, type ResumeRunResult } from './resumeRun';
 import { SELF_REPO } from './repoPath';
 import { quotedList } from '../utils/quotedList';
-import type { GuardTarget, GuardTrip } from './LoopGuards';
+import type { GuardTarget, GuardTrip, LeftByRun } from './LoopGuards';
 import type { AttemptReads } from './Attempts';
 import { STOPPED_BEFORE_START, type StartAdmission, type TaskOrchestrator } from './TaskOrchestrator';
 import type { ApprovalRecord } from './ApprovalRecord';
@@ -155,6 +155,11 @@ export type Consent = { kind: 'allow' } | { kind: 'ask' } | { kind: 'refuse'; re
  */
 export type EffectAllowlist = (body: ScriptBody) => string | null;
 
+/** Why the user's exclusions keep a script from running unasked, read at each check, or undefined where none does ({@link exclusionHold}). */
+export type ExclusionHolds = (task: HeldFields) => string | undefined;
+
+type HeldFields = Pick<Task, 'type' | 'commands' | 'script' | 'timeoutMs' | 'readOnly'>;
+
 /** No effect is pre-approved until the user's rules are read: the allowlist has no built-in entries. */
 const NO_EFFECTS: EffectAllowlist = () => null;
 
@@ -187,6 +192,16 @@ type UserActor = Extract<ExecutionActor, { kind: 'user' }>;
 
 export type LoopGuard = (actor: ExecutionActor, command: ExecutionCommand, target: GuardTarget | undefined) => GuardTrip | null;
 
+/**
+ * The loop guards' part of a `run_plan`, which starts many tasks: the ones it
+ * would start that a guard has it leave, and those it starts, told before it
+ * acts, since a start may end before the call has answered.
+ */
+export interface RunPlanGuard {
+  leaves(actor: ExecutionActor, starts: readonly GuardTarget[]): LeftByRun[];
+  starts(actor: ExecutionActor, starts: readonly GuardTarget[]): void;
+}
+
 /** A runner request waiting on a task, as the caller is shown it. */
 export interface WaitingRequest {
   id: string;
@@ -202,7 +217,8 @@ export interface WaitingRequest {
 export type RunReads = Pick<TaskOrchestrator,
   | 'isScheduling' | 'startsHeld' | 'hasLiveWork' | 'runHeld' | 'scheduledRun' | 'startsPending' | 'loopCarried' | 'awaitsResume' | 'advancesOnItsOwn'
   | 'repairWait' | 'loopRunsOn' | 'startWaits' | 'revertScope'
-  | 'admitStart' | 'readyFailed' | 'startAtGate' | 'parkedNow' | 'freshStartOf' | 'gatesMergeByThemselves' | 'holdStopped' | 'startQueued'>;
+  | 'admitStart' | 'readyFailed' | 'startAtGate' | 'parkedNow' | 'freshStartOf' | 'startsChildPlan' | 'gatesMergeByThemselves' | 'holdStopped' | 'startQueued'
+  | 'startedByRun' | 'holdGuarded'>;
 
 /** Who approved what to run (ADR-0029, ADR-0035); a start the seam consented to approves before it acts. */
 export type ApprovalReads = Pick<ApprovalRecord, 'planApproved' | 'isApproved' | 'waitsForApproval' | 'approve' | 'approvePlan'>;
@@ -214,6 +230,8 @@ export type ApprovalReads = Pick<ApprovalRecord, 'planApproved' | 'isApproved' |
  * lands exactly as the matching button press does, whoever asked.
  */
 export interface ExecutionHost {
+  /** Whether the open planner turn is a wake-up, which no person is in front of to ask. */
+  wakeUp(): boolean;
   /** Stop a task of a plan below this one, `1/2:#3` as a view or a report shows it (ADR-0055 D20); absent where nothing is below. */
   stopBelow?(written: string, by: 'person' | 'above'): Promise<BelowStop | null>;
   /** Answer a question a plan below holds, by the escalation that lists it (ADR-0053); absent where nothing is below. */
@@ -344,8 +362,12 @@ export interface ExecutionCommandsDeps {
   /** What this node may do unasked, read at each check (ADR-0056 M1); a root with nothing past what the host says unless set. */
   authority?: NodeAuthority;
   guards?: readonly LoopGuard[];
+  /** The guards' part of a `run_plan`; it leaves nothing unless set. */
+  runPlanGuard?: RunPlanGuard;
   /** What pre-approves a script's effect (ADR-0035); nothing does unless set. */
   effects?: EffectAllowlist;
+  /** The user's `!` rules as they hold for a script; none unless given. */
+  holds?: ExclusionHolds;
   now?: () => string;
   /** How long `run_script` waits for its task's end; a minute unless set. */
   scriptWaitMs?: number;
@@ -469,7 +491,8 @@ type Prepared =
   | { confirm: string; payload: CommandPayload }
   /** Nothing to do and nothing to keep: answered ok, recorded nowhere. */
   | { nothing: string }
-  | { act: (stopped: () => boolean) => Promise<Acted>; approves?: Located[] };
+  /** `starts`: what a `run_plan` would start, of which `act` leaves the ones it is given. */
+  | { act: (stopped: () => boolean, leaves?: ReadonlySet<string>) => Promise<Acted>; approves?: Located[]; starts?: Located[]; asks?: true };
 
 /**
  * The command seam (ADR-0029, #91): the one place an execution action
@@ -559,11 +582,13 @@ export class ExecutionCommands {
     if (this.overriding.size > 0 && HELD_BY_LANDING_OVERRIDE.has(command.command)) return this.refuse(command, actor, located, OVERRIDE_LANDING);
     const tripped = this.tripped(command, actor, located);
     if (tripped) return tripped;
+    const left = first.starts ? this.leftByRun(command, actor, first.starts) : [];
+    if ('ok' in left) return left;
 
     // A start counts as live work for Stop until it has acted — on the card, and while it starts (ADR-0029).
     const admission = STARTS.has(command.command) ? this.orchestrator.admitStart() : null;
     try {
-      return await this.carryOut(command, actor, located, consent, first, admission);
+      return await this.carryOut(command, actor, located, consent, first, admission, left);
     } finally {
       admission?.release();
     }
@@ -661,10 +686,10 @@ export class ExecutionCommands {
   }
 
   /** A valid, consented call, from the user's answer where one is needed to the act and its record. */
-  private async carryOut(command: ExecutionCommand, actor: ExecutionActor, located: Located | undefined, consent: Consent, first: Extract<Prepared, { act: unknown }>, admission: StartAdmission | null): Promise<CommandOutcome> {
+  private async carryOut(command: ExecutionCommand, actor: ExecutionActor, located: Located | undefined, consent: Consent, first: Extract<Prepared, { act: unknown }>, admission: StartAdmission | null, left: readonly LeftByRun[] = []): Promise<CommandOutcome> {
     const stopped = () => admission !== null && !admission.current();
     let prepared = first;
-    if (consent.kind === 'ask') {
+    if (consent.kind === 'ask' || first.asks) {
       const plan = this.host.tasks();
       const allowed = await this.deps.consent.request(this.question(command, actor, located, first.approves));
       // A Stop clears the card as it withdraws the start: a no it answered for the user is not theirs.
@@ -691,7 +716,7 @@ export class ExecutionCommands {
     if (STARTS.has(command.command)) this.host.startAsked(actor);
     let acted: Acted;
     try {
-      acted = await prepared.act(stopped);
+      acted = await prepared.act(stopped, new Set(left.map(({ target }) => target.task.id)));
     } catch (err) {
       const refused = this.refuse(command, actor, located, err instanceof Error ? err.message : String(err));
       return err instanceof Stopped ? { ...refused, payload: err.payload } : refused;
@@ -700,7 +725,7 @@ export class ExecutionCommands {
     // ended its attempt quietly, so only the seam's admission sees that the Stop came.
     if (stopped()) return this.refuse(command, actor, located, STOPPED_BEFORE_START);
     if (!acted.startedNothing) this.keep(command, actor, located, 'done', doneDetail(command));
-    return { ok: true, message: acted.message, ...(acted.payload ? { payload: acted.payload } : {}) };
+    return { ok: true, message: [acted.message, ...left.map(({ target, trip }) => `Left as it is: ${describe(target)}. ${trip.refusal}`)].join(' '), ...(acted.payload ? { payload: acted.payload } : {}) };
   }
 
   /**
@@ -716,7 +741,8 @@ export class ExecutionCommands {
    */
   private async runScript(command: RunScript, actor: ExecutionActor, signal?: AbortSignal): Promise<CommandOutcome> {
     if (!this.host.tasks()) return this.refuse(command, actor, undefined, `${NO_PLAN_FOR_SCRIPT} ${this.startsUnattended(actor) ? 'It starts when your reply ends.' : 'It starts when the user runs the plan.'}`);
-    const consent = this.scriptConsent(actor, scriptBodyOf({ type: 'script', commands: command.commands, script: command.script, timeoutMs: command.timeoutMs }));
+    const spec: HeldFields = { type: 'script', commands: command.commands, script: command.script, timeoutMs: command.timeoutMs };
+    const consent = this.scriptConsent(actor, scriptBodyOf(spec), this.held(spec));
     if (consent.kind === 'refuse') return this.refuse(command, actor, undefined, consent.reason);
     const draft = this.host.draftScript(command, actor);
     if (!draft.ok) return this.refuse(command, actor, undefined, `The script task was not added: ${draft.errors.join('; ')}`);
@@ -836,13 +862,14 @@ export class ExecutionCommands {
     return this.slotRefusal(task);
   }
 
-  /** Why a start of `task` has no slot in this session, or null. A script that only waits outside the checkout takes none and has a bound of its own (ADR-0059 L1). */
+  /** Why a start of `task` has no slot in this session, or null. A script that only waits outside the checkout takes none and has a bound of its own (ADR-0059 L1), and a child plan's opening takes none (ADR-0055 D18). */
   private slotRefusal(task: Readonly<Task>, tasks?: readonly Task[]): string | null {
     const running = this.all(tasks).flatMap(({ task: t }) => {
       const attempt = this.attempts.liveAttempt(t.id);
       return attempt ? [{ task: t, holdsSlot: attempt.holdsSlot }] : [];
     });
     if (worksOutsideCheckout(task)) return waitsRefusal(running.filter((r) => worksOutsideCheckout(r.task)).length);
+    if (this.orchestrator.startsChildPlan(task)) return null;
     const live = running.filter((r) => r.holdsSlot).length;
     return live >= this.host.maxParallel() ? `${live} tasks are already running, the most this session runs at once. Wait for one to finish, or stop one first.` : null;
   }
@@ -856,7 +883,7 @@ export class ExecutionCommands {
    * to suggest it instead, covered or not; at Act it runs, the task it adds
    * being approved (ADR-0029). A subplanner's is its grants alone (ADR-0056 M6).
    */
-  private scriptConsent(actor: ExecutionActor, body: ScriptBody | null): { kind: 'allow'; how: ScriptConsent } | { kind: 'ask' } | { kind: 'refuse'; reason: string } {
+  private scriptConsent(actor: ExecutionActor, body: ScriptBody | null, held: string | undefined): { kind: 'allow'; how: ScriptConsent } | { kind: 'ask' } | { kind: 'refuse'; reason: string } {
     // A rule the user wrote covers the whole of a `commands` body, or nothing does.
     const covered = (): ScriptConsent | undefined => {
       const rule = body && 'commands' in body ? this.effects(body) : null;
@@ -867,7 +894,8 @@ export class ExecutionCommands {
       case 'autorun': return { kind: 'refuse', reason: SCRIPTS_ARE_THE_PLANNERS };
       case 'supervisor': {
         const level = this.supervisorConsent(actor.level, 'run_script');
-        return level.kind === 'allow' ? { kind: 'allow', how: covered() ?? { by: 'act' } } : level;
+        if (level.kind !== 'allow') return level;
+        return held ? { kind: 'refuse', reason: heldScriptRefusal(held) } : { kind: 'allow', how: covered() ?? { by: 'act' } };
       }
       case 'subplanner': {
         const held = this.grantConsent(actor, 'run_script');
@@ -878,6 +906,7 @@ export class ExecutionCommands {
         return { kind: 'allow', how: covered() ?? { by: asRoot ? 'autorun' : 'mandate' } };
       }
       case 'planner-turn': {
+        if (held) return this.nobodyAsked(actor) ? { kind: 'refuse', reason: heldScriptRefusal(held) } : { kind: 'ask' };
         const how: ScriptConsent | undefined = covered() ?? (this.startsUnattended(actor) ? { by: 'autorun' } : undefined);
         return how ? { kind: 'allow', how } : { kind: 'ask' };
       }
@@ -896,9 +925,42 @@ export class ExecutionCommands {
    */
   autorunApproves(actor: ExecutionActor, written: readonly Readonly<Task>[]): string[] {
     if (!this.mandateOf(actor).grants.has('approve')) return [];
-    if (this.startsUnattended(actor)) return written.map((t) => t.id);
+    if (this.startsUnattended(actor)) return this.unheld(written.map((t) => t.id), written);
     if (actor.kind !== 'planner-turn') return [];
-    return written.filter((t) => t.type !== 'script' || this.scriptConsent(actor, scriptBodyOf(t)).kind === 'allow').map((t) => t.id);
+    return written.filter((t) => t.type !== 'script' || this.scriptConsent(actor, scriptBodyOf(t), this.held(t)).kind === 'allow').map((t) => t.id);
+  }
+
+  /** Of `ids`, the tasks no exclusion holds: what an edit may approve with nobody asked. */
+  unheld(ids: readonly string[], tasks: readonly Readonly<Task>[] = flattenTasks([...this.host.tasks() ?? []])): string[] {
+    const held = new Set(tasks.filter((t) => this.held(t) !== undefined).map((t) => t.id));
+    return ids.filter((id) => !held.has(id));
+  }
+
+  /**
+   * The scripts an edit brought under an exclusion, and those it lifted out of
+   * the seal while one holds them: an earlier approval, the user's of a sealed
+   * run among them, is no consent to that.
+   */
+  newlyHeld(before: readonly Task[], after: readonly Task[]): string[] {
+    const stood = new Map(flattenTasks([...before]).map((t) => [t.id, t]));
+    return flattenTasks([...after]).filter((t) => {
+      const was = stood.get(t.id);
+      return was !== undefined && this.held(t) !== undefined && (this.held(was) === undefined || (was.readOnly === true && !t.readOnly));
+    }).map((t) => t.id);
+  }
+
+  /** The root planner's alone: a child's script is held as it is written (ADR-0056 M9). */
+  private held(task: HeldFields): string | undefined {
+    return this.authority.depth === 0 ? this.deps.holds?.(task) : undefined;
+  }
+
+  /** A script only a person can let run now. */
+  private waitsOnExclusion({ task }: Located): boolean {
+    return !this.approvals.isApproved(task.id) && this.held(task) !== undefined;
+  }
+
+  private nobodyAsked(actor: ExecutionActor): boolean {
+    return actor.kind === 'supervisor' || (actor.kind === 'planner-turn' && this.host.wakeUp());
   }
 
   /**
@@ -925,6 +987,33 @@ export class ExecutionCommands {
   }
 
   /**
+   * Which of the tasks a `run_plan` would start the loop guards have it leave,
+   * each told as any trip is. The rest start; a call that has nothing else to
+   * start, but what waits on a task it leaves, is refused as a retry of one is.
+   */
+  private leftByRun(command: ExecutionCommand, actor: ExecutionActor, starts: readonly Located[]): LeftByRun[] | CommandOutcome {
+    const guard = this.deps.runPlanGuard;
+    if (!guard) return [];
+    const left = guard.leaves(actor, starts);
+    const ids = new Set(left.map(({ target }) => target.task.id));
+    const behind = heldBehind(this.host.tasks() ?? [], ids);
+    const rest = starts.filter(({ task }) => !ids.has(task.id));
+    const refused = left.length > 0 && rest.every(({ task }) => behind.has(task.id))
+      ? this.refuse(command, actor, undefined, left.map(({ trip }) => trip.refusal).join(' ')) : null;
+    for (const { trip } of left) this.host.guardTripped(trip);
+    if (refused) return refused;
+    guard.starts(actor, rest);
+    return left;
+  }
+
+  /** The tasks a `run_plan` of this actor's starts, as the run it opens or joins takes them. */
+  private startedByRun(all: readonly Located[], joins: boolean, unattended: boolean): Located[] {
+    if (!this.deps.runPlanGuard) return [];
+    const ids = new Set(this.orchestrator.startedByRun(joins).map((t) => t.id));
+    return all.filter((entry) => ids.has(entry.task.id) && (unattended ? !this.waitsOnExclusion(entry) : this.approvals.isApproved(entry.task.id)));
+  }
+
+  /**
    * The tasks a start approves, read from the plan as it stands at the
    * command's last check. Autorun starts a plan as the user's standing
    * instruction, so its start approves what it runs as the user's does; so
@@ -936,9 +1025,11 @@ export class ExecutionCommands {
     if (!STARTS.has(command.command)) return [];
     if (this.asksToApprove(actor)) return named.flatMap(({ task }) => withSubtasks(task));
     if (actor.kind !== 'user' && actor.kind !== 'autorun' && !this.startsUnattended(actor)) return [];
-    if (located) return withSubtasks(located.task);
-    const leaves = (task: Readonly<Task>) => actor.kind === 'autorun' && !this.host.autonomous() && task.type === 'script' && !this.approvals.isApproved(task.id);
-    return this.all().filter(({ task }) => !leaves(task)).map(({ task }) => task.id).filter((id) => !this.carded.has(id));
+    const asked = new Set(named.map(({ task }) => task.id));
+    const leaves = (entry: Located) => actor.kind !== 'user' && !asked.has(entry.task.id) && (this.waitsOnExclusion(entry)
+      || (actor.kind === 'autorun' && !this.host.autonomous() && entry.task.type === 'script' && !this.approvals.isApproved(entry.task.id)));
+    if (located) return leaves(located) ? [] : withSubtasks(located.task);
+    return this.all().filter((entry) => !leaves(entry)).map(({ task }) => task.id).filter((id) => !this.carded.has(id));
   }
 
   /** Read at each start, so switching autorun or Full off stops it at once. Below Act the level has refused the call before this is read. See {@link startsUnattended}. */
@@ -1107,13 +1198,15 @@ export class ExecutionCommands {
       if (actor.kind === 'autorun' && !this.host.autonomous()) return { refusal: AUTORUN_JOINS_NOTHING };
       // The user's Execute, and autorun for them, approves what waits rather than restarting the run under way; counted before the approval it records.
       if (actor.kind === 'user' || actor.kind === 'autorun') {
+        const approving = actor.kind === 'user' ? waiting : waiting.filter((entry) => !this.waitsOnExclusion(entry));
         return {
           act: async () => {
             // A scheduled run already has every approved task, and readies no failure: with nothing waiting, the join starts nothing.
-            const startedNothing = waiting.length === 0 && this.orchestrator.scheduledRun;
+            const scheduled = this.orchestrator.scheduledRun;
             // The fresh chance is the user's to ask for: autorun's join leaves a failure as it is (ADR-0053).
-            if (actor.kind === 'user') this.orchestrator.readyFailed();
-            const joined = await this.host.joinRun(waiting.length, 0, actor);
+            const released = actor.kind === 'user' && this.orchestrator.readyFailed();
+            const startedNothing = scheduled && approving.length === 0 && !released;
+            const joined = await this.host.joinRun(approving.length, waiting.length - approving.length, actor);
             return { message: this.host.runBlocked() ? this.voiceOf(actor).blockedRun : joined, ...(startedNothing ? { startedNothing } : {}) };
           },
         };
@@ -1125,14 +1218,20 @@ export class ExecutionCommands {
       if (!unattended && !this.approvals.planApproved) {
         return { refusal: `${this.refusals().notApprovedYet} Tasks started with run_task are not a scheduled run, so their dependents start only once the user runs the plan.` };
       }
+      const excluded = unattended ? waiting.filter((entry) => this.waitsOnExclusion(entry)) : [];
+      const asks = excluded.length > 0 && !this.nobodyAsked(actor);
+      const left = asks ? [] : excluded;
       return {
-        act: async () => {
-          await (unattended ? this.host.joinRun(waiting.length, 0, actor) : this.host.joinRun(0, waiting.length, actor));
+        ...(asks ? { approves: excluded, asks } : {}),
+        ...(actor.kind === 'supervisor' || actor.kind === 'subplanner' ? { starts: this.startedByRun(all, true, unattended) } : {}),
+        act: async (_stopped, leaves) => {
+          for (const id of leaves ?? []) this.orchestrator.holdGuarded(id);
+          await (unattended ? this.host.joinRun(waiting.length - left.length, left.length, actor) : this.host.joinRun(0, waiting.length, actor));
           if (this.host.runBlocked()) return { message: this.voiceOf(actor).blockedRun };
           const held = unattended || waiting.length === 0 ? '' : ` ${capitalize(named(waiting))} ${waiting.length === 1 ? 'was' : 'were'} added after the user ran the plan, so ${waiting.length === 1 ? 'it waits' : 'they wait'} until they start ${waiting.length === 1 ? 'it' : 'them'} or run the plan again.`;
           const under = live.length === 0 ? '' : `${named(live)} ${live.length === 1 ? 'is' : 'are'} already running, and `;
           const limit = this.orchestrator.runHeld ? ' A usage limit holds the run, so nothing starts before its reset.' : '';
-          return { message: this.runningLine(actor, `The plan is running: ${under}each task in the run starts as its dependencies finish.${limit}${held}`) };
+          return { message: this.runningLine(actor, `The plan is running: ${under}each task in the run starts as its dependencies finish.${limit}${held}${this.exclusionLines(left)}${this.failuresJoined(actor)}`) };
         },
       };
     }
@@ -1153,20 +1252,41 @@ export class ExecutionCommands {
         return { refusal: `${capitalize(named(approves))} ${one ? 'was' : 'were'} added after the user ran the plan, so ${one ? 'it waits' : 'they wait'} for them. Ask the user to run the plan again themselves.` };
       }
     }
+    // Where nobody would be asked, what an exclusion holds still is: on the card, or left to wait.
+    const excluded = actor.kind !== 'user' && actor.kind !== 'autorun' && this.startsUnattended(actor)
+      ? toRun.filter((entry) => this.waitsOnExclusion(entry) && !(actor.kind === 'planner-turn' && entry.task.status === 'failed')) : [];
+    const asks = excluded.length > 0 && !this.nobodyAsked(actor);
+    if (asks) approves = excluded;
+    const left = asks ? [] : excluded;
     return {
       ...(approves.length > 0 ? { approves } : {}),
-      act: async () => {
-        await this.host.runPlan(actor);
+      ...(asks ? { asks } : {}),
+      ...(actor.kind === 'supervisor' || actor.kind === 'subplanner' ? { starts: this.startedByRun(all, false, true) } : {}),
+      act: async (_stopped, leaves) => {
+        for (const id of leaves ?? []) this.orchestrator.holdGuarded(id);
+        await this.host.runPlan(actor, ...(leaves?.size ? [leaves] : []));
         if (this.host.runBlocked()) return { message: this.voiceOf(actor).blockedRun };
         const started = this.all().filter(({ task }) => this.running(task.id));
-        if (started.length > 0) return { message: this.runningLine(actor, `The plan is running: ${named(started)} started, and the rest start as their dependencies finish.`) };
+        const waits = this.exclusionLines(left);
+        if (started.length > 0) return { message: this.runningLine(actor, `The plan is running: ${named(started)} started, and the rest start as their dependencies finish.${waits}`) };
         return {
-          message: this.runningLine(actor, this.orchestrator.startsHeld
+          message: this.runningLine(actor, `${this.orchestrator.startsHeld
             ? 'The plan is running: what is ready starts once this reply ends, and the rest as their dependencies finish.'
-            : 'The plan is running; nothing could start yet. Read the plan to see what each task waits on.'),
+            : 'The plan is running; nothing could start yet. Read the plan to see what each task waits on.'}${waits}`),
         };
       },
     };
+  }
+
+  /** What a `run_plan` leaves waiting for the user over their exclusions, each with its rule. */
+  private exclusionLines(left: readonly Located[]): string {
+    return left.map((entry) => ` ${capitalize(describe(entry))} waits for the user: the planner allowlist ${this.held(entry.task)}. Tell them.`).join('');
+  }
+
+  /** What a supervisor's `run_plan` leaves failed in the run it joins, where a new run would have retried it. */
+  private failuresJoined(actor: ExecutionActor): string {
+    const failed = actor.kind === 'supervisor' || actor.kind === 'subplanner' ? this.all().filter(({ task }) => task.status === 'failed') : [];
+    return failed.length === 0 ? '' : ` ${capitalize(named(failed))} failed and ${failed.length === 1 ? 'stays' : 'stay'} failed: joining a run retries nothing.`;
   }
 
   /**
@@ -1995,9 +2115,16 @@ export class ExecutionCommands {
    * Why a start is not the user's to have made, or the task it asks them to
    * approve, or null: the user's own call is its own approval.
    */
-  private unapproved(located: Located, actor: ExecutionActor): { refusal: string } | { approves: Located[] } | null {
-    if (actor.kind === 'user' || actor.kind === 'autorun' || this.startsUnattended(actor) || this.approvals.isApproved(located.task.id)) return null;
+  private unapproved(located: Located, actor: ExecutionActor): { refusal: string } | { approves: Located[]; asks?: true } | null {
+    if (actor.kind === 'user' || actor.kind === 'autorun' || this.approvals.isApproved(located.task.id)) return null;
+    const held = this.held(located.task);
+    const unattended = this.startsUnattended(actor);
+    if (unattended && !held) return null;
     const label = describe(located);
+    if (held) {
+      if (this.nobodyAsked(actor)) return { refusal: `${capitalize(label)} does not start: the planner allowlist ${held}, so it does not run unasked, and nobody is asked in a wake-up turn. Tell the user: they can start it themselves (${this.host.userControls().forceStart}).` };
+      if (unattended) return { approves: [located], asks: true };
+    }
     if (!this.approvals.planApproved) {
       return { refusal: `The user has not run this plan yet, so ${label} does not start: they start it by running the plan themselves (${this.host.userControls().runPlan}), or by starting the task (${this.host.userControls().forceStart}). Ask them to.` };
     }
@@ -2035,9 +2162,19 @@ export class ExecutionCommands {
       perInvocation: true,
       subject,
       scope: subject,
-      detail: `${actor.kind === 'supervisor' ? 'The supervisor' : 'The planner'} ${wants}.${approving}${how}`,
+      detail: `${actor.kind === 'supervisor' ? 'The supervisor' : 'The planner'} ${wants}.${approving}${how}${this.exclusionNotes(located, approves)}`,
       ...(body ? { body } : {}),
     };
+  }
+
+  /** The rule behind each script the card asks about that would otherwise have run unasked. */
+  private exclusionNotes(located: Located | undefined, approves: readonly Located[]): string {
+    const scripts = new Map([...(located ? [located] : []), ...approves].map((entry) => [entry.task.id, entry]));
+    return [...scripts.values()].flatMap((entry) => {
+      const held = this.held(entry.task);
+      if (!held) return [];
+      return [entry === located ? ` Your planner allowlist ${held}.` : ` ${capitalize(describe(entry))}: your planner allowlist ${held}.`];
+    }).join('');
   }
 
   /** What was asked, as "start task #4 "Title"". */
@@ -2245,7 +2382,7 @@ function withSubtasks(task: Readonly<Task>): string[] {
   return [task.id, ...task.subtasks.flatMap(withSubtasks)];
 }
 
-function describe({ task, ref }: Located): string {
+function describe({ task, ref }: GuardTarget): string {
   return `task ${ref} "${task.title}"`;
 }
 
@@ -2385,6 +2522,11 @@ function landingRefused(task: Readonly<Task>): boolean {
 }
 
 /** The extra a record keeps for a call that went through: the message it sent, or the note a denial carried. */
+/** A wake-up turn's `run_script` of a body the user's exclusions hold: the planner tells them, since nobody is there to ask. */
+function heldScriptRefusal(held: string): string {
+  return `Refused: the planner allowlist ${held}, so it does not run unasked, and nobody is asked in a wake-up turn. Tell the user what you meant to run: in their own turn run_script asks them on a card.`;
+}
+
 function doneDetail(command: ExecutionCommand): string | undefined {
   if (command.command === 'message_task') return command.text;
   if (command.command === 'retry_task' && command.from === 'session') return command.message;

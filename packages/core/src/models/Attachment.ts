@@ -26,6 +26,9 @@ export interface Attachment {
   kind: AttachmentKind;
 }
 
+/** The line a runner's message opens the paths of its files with, and so what tells a task's log a message was sent files. */
+export const ATTACHED_FILES_HEADING = 'Attached files, on disk for you to read:';
+
 /** How many attachments one message may carry. */
 export const MAX_ATTACHMENTS_PER_MESSAGE = 10;
 /** The largest file a person may pick, before any shrinking. */

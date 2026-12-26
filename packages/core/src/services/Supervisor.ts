@@ -148,6 +148,8 @@ export interface DigestReader {
   blockedBy(taskId: string): string[];
   /** A task's role in the plan's fan-out, in a few words, read from its shape (ADR-0072 R5); undefined for a task with none. */
   role?(taskId: string): string | undefined;
+  /** What the plan and its children spent, where that moved enough to say again ({@link SpendNews}). */
+  spend?(): string | undefined;
 }
 
 export interface SupervisorOptions {
@@ -304,6 +306,11 @@ export class Supervisor {
   /** The task's question is gathered and not yet delivered: a wake-up will carry it. */
   questionGathered(taskId: string): boolean {
     return this.watching && this.policy.snapshot().attention.some((e) => e.kind === 'waiting_input' && e.taskId === taskId);
+  }
+
+  /** Something that happened to the task is gathered and not yet delivered, so no turn under way was told of it. */
+  gathered(taskId: string): boolean {
+    return this.policy.snapshot().attention.some((e) => e.taskId === taskId || e.taskIds?.includes(taskId));
   }
 
   /**
@@ -754,9 +761,9 @@ export class Supervisor {
    */
   private deliver(batch: WakeBatch): void {
     const { own, theirs } = turnsOf(batch);
-    const { describe, blockedBy, role } = this.host.digestReader();
+    const { describe, blockedBy, role, spend } = this.host.digestReader();
     const shows: string[] = [];
-    const digest = (part: WakeBatch) => wakeUpDigest(part, describe, blockedBy, role, (asked) => shows.push(asked));
+    const digest = (part: WakeBatch) => wakeUpDigest(part, describe, blockedBy, role, (asked) => shows.push(asked), spend?.());
     // A failure is the wake-up turn's to handle, in {@link turn}; the batch stays pending meanwhile.
     this.endTold = [...own, ...theirs].find((e) => e.kind === 'run_finished')?.detail ?? this.endTold;
     if (own.length > 0) {
@@ -862,7 +869,7 @@ function actBrief(readBudget: number, retryLimit: number): WakeBrief {
       'When a failed task\'s report shows part of its brief working and committed, with evidence that the rest cannot be done from what the workspace holds, do not retry the same goal: edit_plan it so its done criterion is what works, then retry it. A rest the report shows cannot be done gets no task: record it as a known gap in the brief of the task that checks the whole and in your message to the user. A follow-up task is only for a rest that can be done, and gets only that scope. Once the run\'s last task has ended, add no task for a rest shown undoable unless new evidence makes it reachable. Never give a retry a done criterion its own limits cannot meet, nor call the rest solvable without evidence from the report. The verdict is still its runner\'s task_complete, and nothing lands without a pass.',
       'A task you stop stays on hold, and every task that depends on it waits, until it is retried or skipped: a stop alone moves nothing on. To change a stopped task\'s prompt and run it again, call edit_plan and then retry it in the same reply.',
       'A task paused on a usage limit can be resumed early with from "session" once the user says the limit has been reset.',
-      `Loop guards hold you: you may retry one task up to ${retryLimit} times this run, and a skip of a task you retried counts as one more; a retry after a failure must change its prompt or model, or carry a new note; you may not re-add a task you removed or undo an edit of your own. A refused call says why and what would be accepted. When a guard stops you, escalate to the user rather than trying again.`,
+      `Loop guards hold you: you may retry one task up to ${retryLimit} times until it passes, an edit that re-arms it included, and a skip of a task you retried counts as one more; resuming a task a usage limit paused is no retry; a retry after a failure must change its prompt or model, or carry a new note; you may not re-add a task you removed or undo an edit of your own. A refused call says why and what would be accepted. When a guard stops you, escalate to the user rather than trying again.`,
       RETRY_ESCALATION,
       'Then tell the user, in a few lines, what happened, what you did and why, and what needs them.',
     ].join('\n'),
@@ -881,7 +888,7 @@ function subplannerBrief(readBudget: number, retryLimit: number): WakeBrief {
       'You were woken by the run update above. If the run ended with its work done, call task_complete now.',
       'Otherwise act on it yourself: run, stop, retry or skip tasks, message their runners, answer their checkpoints, and change tasks with edit_plan, then retry_task in the same reply.',
       readsLine(readBudget),
-      `Loop guards hold you: you may retry one task up to ${retryLimit} times this run, and a retry after a failure must change its prompt or model, or carry a new note. When a guard stops you, end with task_complete and status "blocked".`,
+      `Loop guards hold you: you may retry one task up to ${retryLimit} times until it passes, an edit that re-arms it included, and a retry after a failure must change its prompt or model, or carry a new note. When a guard stops you, finish without that task, skipping it with your reason, or ask the plan above with checkpoint; if the rest cannot be done without it, end with task_complete and status "blocked".`,
       RETRY_ESCALATION,
     ].join('\n'),
     line: `You have up to ${readBudget} reads a turn and ${retryLimit} retries of a task.`,
@@ -988,6 +995,7 @@ export function wakeUpDigest(
   blockedBy: (taskId: string) => string[] = () => [],
   role: (taskId: string) => string | undefined = () => undefined,
   said: (asked: string) => void = () => undefined,
+  spend?: string,
 ): string {
   const name = (taskId: string) => {
     const whole = describe(taskId);
@@ -1006,7 +1014,7 @@ export function wakeUpDigest(
   const shown = new Set<DigestItem>();
   const advised = items.some((item) => item.kind === 'running_long');
   const fixable = items.some((item) => item.kind === 'landed_blocker');
-  let used = 'Run update:'.length + SINCE_LAST.length + OVERFLOW_ROOM + (advised ? RUNNING_LONG_ADVICE.length + 1 : 0) + (fixable ? LANDED_BLOCKER_ADVICE.length + 1 : 0);
+  let used = 'Run update:'.length + SINCE_LAST.length + OVERFLOW_ROOM + (spend ? spend.length + 1 : 0) + (advised ? RUNNING_LONG_ADVICE.length + 1 : 0) + (fixable ? LANDED_BLOCKER_ADVICE.length + 1 : 0);
   // By rank, each whole where the ones beside it still fit at their shortest, and else its head: one that is large takes no other's place.
   const ranked = [...items.keys()].sort((a, b) => items[a].rank - items[b].rank);
   const short = items.map((item) => shortened(item, name));
@@ -1030,6 +1038,8 @@ export function wakeUpDigest(
   return [
     'Run update:',
     ...items.filter((item) => item.kind !== 'task_passed' && shown.has(item)).map((item) => item.line),
+    // Not a "- " line: it is no event, and a wrap-up is told by its one event ({@link isWrapUpWakeUp}).
+    ...(spend ? [spend] : []),
     ...([...shown].some((item) => item.kind === 'running_long') ? [RUNNING_LONG_ADVICE] : []),
     ...([...shown].some((item) => item.kind === 'landed_blocker') ? [LANDED_BLOCKER_ADVICE] : []),
     ...(passes.length > 0 ? [SINCE_LAST, ...passes.map((item) => item.line)] : []),

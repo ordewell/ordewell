@@ -26,6 +26,13 @@ describe('protocol/', () => {
     assert.deepEqual(onChecks(scope), ['desktop', 'ios', 'merge', 'suites', 'windows']);
   });
 
+  it('runs web\'s suite too for the push vectors, whose hand-over the daemon\'s route answers', () => {
+    const scope = selectScope(['protocol/vectors/push.json'], workspaces);
+    assert.equal(scope.mode, 'selected');
+    assert.deepEqual(scope.suites, { 'packages/core': 'full', 'packages/web': 'full' });
+    assert.deepEqual(onChecks(scope), ['ios', 'merge', 'relay', 'suites', 'windows']);
+  });
+
   it('owes the desktop check alone for the script that runs the Noise vectors under Electron', () => {
     const scope = selectScope(['scripts/noise-vectors.mjs'], workspaces);
     assert.deepEqual(scope.suites, {});

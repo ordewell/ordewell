@@ -101,8 +101,10 @@ below, and on Linux but for what `/etc/hosts` lists), so no path is asked about.
   repository's config names, a lazy fetch included (ADR-0028), and where git
   does not say, there is no install. At most 128 install folders are named, a
   repository's own before its packages', since Seatbelt compiles the profile
-  for every command in a time that grows with the square of their number. The
-  rest of the checkout stays closed: its source, a linked `.env`, and all of
+  for every command in a time that grows with the square of their number. In a
+  repo group they also get what it shares live, as
+  [ADR-0046](0046-a-read-only-task-reads-natively-runs-sealed-and-lands-nothing.md)
+  names it. The rest of the checkout stays closed: its source, a linked `.env`, and all of
   `.ordewell/`, which holds saved sessions and the files of other tasks'
   worktrees. What those tasks committed or staged is in the git directory, and
   so is readable, as every branch is. A git
@@ -637,3 +639,4 @@ shell.
 - 2026-12-23 — S4: the sealed header is said once in a context, and a failed run says what it cannot do only where its output shows a sandbox denial.
 - 2026-12-23 — S4: from review: a refused connection and a silent curl's exit 6 or 7 are denials, and a task's context ends as its runner compacts or clears it.
 - 2026-12-25 — S1: a child plan's sealed runs read their repositories' git directories and installed packages, named from the state root; on macOS with Xcode selected, a sealed run finds the tools behind the `/usr/bin` shims on its `PATH`, where every sealed `git` failed.
+- 2026-12-25 — S1: a child plan's sealed runs also read, and never write, what its repo group shares live (ADR-0046).

@@ -490,11 +490,12 @@ graph tabs belong to their session and come back when you return to it.
 
 ### Plan
 
-The Plan panel on the right is the run as a list, one row per task, with its
-status, runner, model and effort, and anything waiting on you; an approval's
-**Allow** and **Deny** are on the row itself. Clicking a row opens the task's
-tab. `⌘⌥B`/`Ctrl+Alt+B` shows or hides the panel, and in a narrow window it
-folds to a rail of status counts.
+The Plan panel on the right lists the tasks in four groups: **Needs you**,
+**Running**, **Next** and **Done**, which is folded to its count. The filter at
+its top shows one group alone, or only the **Subplanners**. Before a plan
+starts, its tasks stand by stage. **Answer** and **Retry** are on the row
+itself. Clicking a row opens the task's card. `⌘⌥B`/`Ctrl+Alt+B` shows or hides
+the panel, and in a narrow window it folds to a rail of status counts.
 
 **Graph**, in the panel's header, opens the plan graph as a tab, since its
 columns need the width of the middle. Each column is a *stage*: the tasks
@@ -509,19 +510,16 @@ task's count opens its subplanner.
 
 **Open subplanner**, on a delegated task, opens that task's own plan in the
 planner's tab: what it has spent and has left, what it waits for, its tasks, its
-conversation and a box that writes to that subplanner. A long plan shows first
-the tasks that run, wait or failed, and **Show all tasks** the rest. **Open
+conversation and a box that writes to that subplanner. **Open
 chat** on one of its tasks opens that task's log in a tab, which names the
 subplanner, takes a message while the task runs and says why when it takes none.
 **Stop** on a task ends that task; stopping a delegated task, or **Stop this
 plan**, asks first and says how many plans stop with it. **Back** goes up one
 level, and the name of any plan above goes straight to it.
 
-A run with subplanners has a **Subplanners** line over its tasks, with how many
-there are. Unfold it for every plan in the tree, at any depth: its place, title,
-progress, spending and what it waits for, those that wait, failed or run first.
-Inside a subplanner the same line reads **Plans below**. A click or `Enter`
-opens a plan.
+A subplanner is a row in its group with how far it is, such as `12 of 30`.
+Unfold it for the ones inside it, at any depth; one that has a question for you
+is always shown.
 
 ### Sessions
 
@@ -604,9 +602,9 @@ tasks, merge at gates), and this app's own preferences — theme, the program fi
 open with, desktop notifications, and keeping the app in the tray. The run rules are the shared
 ones; the app's preferences stay on this machine.
 
-Parallel tasks is how many tasks run at once in a run. The tasks of its
-subplanners and their planning turns count too. Scripts that only wait outside
-the checkout don't count. Each open run has its own limit.
+Parallel tasks is how many tasks run at once in a run. Its subplanners'
+tasks count, their planning doesn't. Scripts that only wait outside the
+checkout don't count. Each open run has its own limit.
 
 The app starts dark. The Theme control sits under Appearance at the top of
 Settings (Dark, Light, System); System follows your computer's light or dark

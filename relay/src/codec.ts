@@ -5,7 +5,8 @@
  * what the relay needs. test/codec.test.ts runs protocol/vectors/wire.json
  * through it, the same file core's tests read, so the two cannot drift.
  *
- * And the two requests about a typed code, held to protocol/vectors/code.json.
+ * And the two requests about a typed code, held to protocol/vectors/code.json,
+ * and the three about push, held to wire.json too.
  *
  * Pure: no I/O and no crypto. The signature check is auth.ts.
  */
@@ -45,6 +46,8 @@ export const LIMITS = {
   sealedInviteBytes: 1024 + 16,
   /** The largest request about a typed code is some 1,500. */
   maxCodeBodyBytes: 2048,
+  maxPushBodyBytes: 4096,
+  maxPushCiphertextBytes: 2048,
 } as const;
 
 /** WebSocket close codes. 4000-4999 are the application's (RFC 6455, 7.4.2). */
@@ -320,6 +323,55 @@ export function decodeCodeRequest(json: string): WireResult<CodeRequest> {
   if (sealed === undefined) return refuse('missing-field', 'nothing sealed');
   if (!isBase64urlOf(sealed, LIMITS.sealedInviteBytes)) return refuse('bad-field', `sealed is not ${LIMITS.sealedInviteBytes} bytes`);
   return accept({ type, address, sealed });
+}
+
+/** What the three push routes take (ADR-0088, "Push"). */
+export type PushRequest =
+  /** A phone's: Apple's device token, in hex. */
+  | { type: 'push.register'; token: string; environment: PushEnvironment }
+  /** A computer's: a sealed notice for the phone that gave it this credential. */
+  | { type: 'push.send'; credential: string; ciphertext: string; collapse?: string }
+  | { type: 'push.unregister'; credential: string };
+
+/** Which of Apple's two services a device token is for. */
+export type PushEnvironment = 'production' | 'sandbox';
+
+const matches = (pattern: RegExp) => (value: unknown): value is string => typeof value === 'string' && pattern.test(value);
+const isDeviceToken = matches(/^([0-9a-f]{2}){32,100}$/);
+const isCredential = matches(/^[A-Za-z0-9_-]{16,256}$/);
+const isCollapse = matches(/^[A-Za-z0-9_-]{1,64}$/);
+const isEnvironment = (value: unknown): value is PushEnvironment => value === 'production' || value === 'sandbox';
+const isCiphertext = (value: unknown): value is string => typeof value === 'string' && (fromBase64url(value)?.length ?? 0) > 0;
+
+export function decodePushRequest(json: string): WireResult<PushRequest> {
+  const parsed = parseObject(json);
+  if (!parsed.ok) return parsed;
+  const { type } = parsed.value;
+  const f = new Fields(parsed.value);
+  switch (type) {
+    case undefined:
+      return refuse('missing-field', 'no type');
+    case 'push.register': {
+      const token = f.get('token', isDeviceToken);
+      const environment = f.get('environment', isEnvironment);
+      return f.result(() => ({ type, token, environment }));
+    }
+    case 'push.send': {
+      const credential = f.get('credential', isCredential);
+      const ciphertext = f.get('ciphertext', isCiphertext);
+      const collapse = f.optional('collapse', isCollapse);
+      if (ciphertext && (fromBase64url(ciphertext)?.length ?? 0) > LIMITS.maxPushCiphertextBytes) {
+        return refuse('too-large', `ciphertext over ${LIMITS.maxPushCiphertextBytes} bytes`);
+      }
+      return f.result(() => ({ type, credential, ciphertext, ...(collapse === undefined ? {} : { collapse }) }));
+    }
+    case 'push.unregister': {
+      const credential = f.get('credential', isCredential);
+      return f.result(() => ({ type, credential }));
+    }
+    default:
+      return refuse('unknown-type', 'no request about push');
+  }
 }
 
 function parseObject(json: string): WireResult<JsonObject> {

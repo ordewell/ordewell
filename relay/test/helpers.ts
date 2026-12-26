@@ -1,4 +1,5 @@
 import { env } from 'cloudflare:workers';
+import { createExecutionContext } from 'cloudflare:test';
 import worker from '../src/index';
 import {
   AUTH_HEADER,
@@ -85,13 +86,14 @@ export async function connectHeader(options: HeaderOptions): Promise<string> {
 
 /** A request to the front Worker, as the relay sees it. */
 export async function request(init: {
-  header?: string; upgrade?: boolean; method?: string; path?: string; host?: string; from?: string; env?: Partial<Env>;
+  header?: string; upgrade?: boolean; method?: string; path?: string; host?: string; from?: string; env?: Partial<Env>; body?: string;
+  ctx?: ExecutionContext;
 }): Promise<Response> {
   const headers = new Headers({ 'CF-Connecting-IP': init.from ?? freshAddress() });
   if (init.upgrade ?? true) headers.set('Upgrade', 'websocket');
   if (init.header !== undefined) headers.set(AUTH_HEADER, init.header);
   const url = `https://${init.host ?? HOST}${init.path ?? '/v1/connect'}`;
-  return worker.fetch(new Request(url, { method: init.method ?? 'GET', headers }), { ...env, ...init.env });
+  return worker.fetch(new Request(url, { method: init.method ?? 'GET', headers, body: init.body }), { ...env, ...init.env }, init.ctx ?? createExecutionContext());
 }
 
 /** One end of a socket the relay accepted: what it was sent, and how it closed. */

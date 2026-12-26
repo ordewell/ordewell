@@ -131,6 +131,7 @@ final class FakeRelay: RelaySocketFactory, @unchecked Sendable {
     private var pairing: String?
     private var online = true
     private var up = true
+    private var refusal: RelayConnectionError?
     private var opened: [FakeSocket] = []
     private var phones: [String: FakeSocket] = [:]
 
@@ -152,6 +153,14 @@ final class FakeRelay: RelaySocketFactory, @unchecked Sendable {
             online = value
             computer.forgetSessions()
             for socket in phones.values { socket.deliver(presence(value)) }
+        }
+    }
+
+    /// Every connect is refused with this, while it is set.
+    func refuseAll(with refusal: RelayConnectionError?) {
+        lock.withLock {
+            self.refusal = refusal
+            if refusal != nil { dropSockets() }
         }
     }
 
@@ -185,6 +194,10 @@ final class FakeRelay: RelaySocketFactory, @unchecked Sendable {
             opened.append(socket)
             guard up else {
                 socket.refuse(URLError(.cannotConnectToHost))
+                return socket
+            }
+            if let refusal {
+                socket.refuse(refusal)
                 return socket
             }
             guard let header = request.value(forHTTPHeaderField: RelayAuth.header), let auth = try? RelayAuth.decode(header).get(),
@@ -355,7 +368,11 @@ actor Sleeps {
     private var pingRounds: Int
     private var deadlines: Int
 
-    init(pingRounds: Int = 0, deadlines: Int = 0) {
+    /// A wait the relay asked for goes on for good, where a usual one passes at once.
+    private let holdsRests: Bool
+
+    init(pingRounds: Int = 0, deadlines: Int = 0, holdsRests: Bool = false) {
+        self.holdsRests = holdsRests
         self.pingRounds = pingRounds
         self.deadlines = deadlines
     }
@@ -367,6 +384,7 @@ actor Sleeps {
         switch reason {
         case .reconnect:
             reconnectDelays.append(seconds)
+            if holdsRests, seconds > 45 { break }
             // Room for the test to look, and for a relay that is down to come back.
             try await Task.sleep(for: .milliseconds(2))
             return
@@ -390,13 +408,20 @@ final class MockKeychain: KeychainBackend, @unchecked Sendable {
     private var stored: [String: (item: KeychainItem, data: Data)] = [:]
     private var deleted: [String] = []
     private var refusesGated = false
+    private var refused: Set<String> = []
+    private var silently = false
+    /// Whether it was read in a way that shows the person nothing.
+    var askedSilently: Bool { lock.withLock { silently } }
 
     var items: [String: (item: KeychainItem, data: Data)] { lock.withLock { stored } }
     var deletes: [String] { lock.withLock { deleted } }
+    /// Every write of these accounts fails, and leaves what was there.
+    func refuseWrites(of accounts: Set<String>) { lock.withLock { refused = accounts } }
     func refuseGatedWrites() { lock.withLock { refusesGated = true } }
 
     func write(_ data: Data, as item: KeychainItem) throws {
         try lock.withLock {
+            if refused.contains(item.account) { throw KeyStoreError.keychain(-34018) }
             // As the system one: it deletes, then adds.
             stored[item.account] = nil
             if refusesGated && item.requiresBiometry { throw KeyStoreError.keychain(-25293) }
@@ -406,6 +431,7 @@ final class MockKeychain: KeychainBackend, @unchecked Sendable {
 
     func read(_ item: KeychainItem, authentication: DeviceAuthentication?) throws -> Data? {
         lock.withLock {
+            if authentication?.isSilent == true { silently = true }
             guard let found = stored[item.account], found.item.accessGroup == item.accessGroup else { return nil }
             return found.data
         }

@@ -24,7 +24,12 @@ public final class ComputerLinks: ObservableObject {
     private var links: [String: ComputerLink] = [:]
     /// By room, kept while links come and go: a screen holds on to its own.
     private var channels: [String: ComputerChannel] = [:]
-    private var identity: PhoneIdentity?
+    /// By room, kept while links come and go: opening the app again does not end a wait the relay asked for.
+    private var rests: [String: RelayRest] = [:]
+    private var identity: PhoneIdentity? {
+        didSet { if identity?.relayKey.publicKey != oldValue?.relayKey.publicKey { push?.identityChanged(identity) } }
+    }
+    private var push: PushNotifications?
     private var active = false
     private var authentication: DeviceAuthentication?
     private var loading: Task<Void, Never>?
@@ -41,6 +46,13 @@ public final class ComputerLinks: ObservableObject {
         self.sockets = sockets
         self.backoff = backoff
         self.sleep = sleep
+    }
+
+    /// Notifications, which need the phone's keys and each computer's channel.
+    public func attach(_ push: PushNotifications) {
+        self.push = push
+        push.attach { [weak self] room in self?.store.computers.first { $0.room == room }.flatMap { self?.channel(to: $0) } }
+        if let identity { push.identityChanged(identity) }
     }
 
     public func state(of computer: PairedComputer) -> ComputerLink.State {
@@ -84,6 +96,7 @@ public final class ComputerLinks: ObservableObject {
     /// Tries again now: one computer, one that removed this phone included.
     public func retry(_ computer: PairedComputer) {
         try? store.setRemoved(room: computer.room, at: nil)
+        rests[computer.room]?.end()
         if let link = links[computer.room] { link.retry() } else { connectAll() }
     }
 
@@ -97,6 +110,7 @@ public final class ComputerLinks: ObservableObject {
     public func pair(_ invite: PairingInvite, name: String, phoneName: String, gated: Bool) async throws -> PairedComputer {
         // A computer makes both its keys once, together.
         if store.computers.contains(where: { $0.room == invite.room && $0.noise != invite.noise }) { throw PairingError.imposter }
+        let isFirst = store.computers.isEmpty
         let identity = try await identityForPairing(gated: gated)
         pairingRoom = invite.room
         drop(room: invite.room)
@@ -108,12 +122,15 @@ public final class ComputerLinks: ObservableObject {
             invite: invite, name: name, identity: identity, phoneName: phoneName, sockets: sockets, sleep: sleep
         )
         try store.add(computer)
+        // The relay just let this phone in.
+        rests[computer.room] = nil
         keyProblem = nil
         pairingRoom = nil
         if active {
             self.identity = identity
             connect(computer, identity: identity, pairing: invite.pairing)
         }
+        if isFirst { push?.pairedFirst() }
         return computer
     }
 
@@ -122,11 +139,14 @@ public final class ComputerLinks: ObservableObject {
         try store.remove(room: computer.room)
         drop(room: computer.room)
         channels[computer.room] = nil
+        rests[computer.room] = nil
     }
 
     /// Forgets every computer and this phone's keys: the way on once the keys are lost.
-    public func startOver(lock: AppLock) throws {
+    public func startOver(lock: AppLock) async throws {
+        await push?.takeBackAll()
         try keys.deleteIdentity()
+        try push?.forgetAll()
         for computer in store.computers { try remove(computer) }
         identity = nil
         keyProblem = nil
@@ -157,13 +177,15 @@ public final class ComputerLinks: ObservableObject {
     }
 
     private func connectAll() {
-        guard active, !store.computers.isEmpty else { return }
+        // With no computer left, a credential may still be to take back.
+        guard active, !store.computers.isEmpty || push?.owes == true else { return }
         if let identity {
             for computer in store.computers { connect(computer, identity: identity) }
             return
         }
         guard loading == nil else { return }
-        let keys = keys, authentication = authentication
+        // Face ID is not asked for what a deleted app left behind: the next pairing reads the keys anyway.
+        let keys = keys, authentication = authentication ?? (store.computers.isEmpty ? .silent : nil)
         loading = Task {
             // Off the main thread: the Keychain may wait for Face ID.
             let read = await Task.detached { Result { try keys.identity(authentication: authentication) } }.value
@@ -174,8 +196,10 @@ public final class ComputerLinks: ObservableObject {
                 keyProblem = nil
                 identity = found
                 connectAll()
-            case .success(nil): keyProblem = .lost
-            case .failure(let error): keyProblem = Self.problem(error)
+            // Keys no computer knows are no problem to anyone.
+            case .success(nil), .failure:
+                guard !store.computers.isEmpty else { return }
+                if case .failure(let error) = read { keyProblem = Self.problem(error) } else { keyProblem = .lost }
             }
         }
     }
@@ -190,8 +214,10 @@ public final class ComputerLinks: ObservableObject {
     private func connect(_ computer: PairedComputer, identity: PhoneIdentity, pairing: String? = nil) {
         let room = computer.room
         guard links[room] == nil, room != pairingRoom, computer.removedAt == nil else { return }
+        let rest = rests[room] ?? RelayRest()
+        rests[room] = rest
         guard let link = try? ComputerLink(
-            computer: computer, identity: identity, pairing: pairing, sockets: sockets, backoff: backoff, sleep: sleep
+            computer: computer, identity: identity, pairing: pairing, sockets: sockets, backoff: backoff, rest: rest, sleep: sleep
         ) else { return }
         links[room] = link
         link.onState = { [weak self, weak link] state in

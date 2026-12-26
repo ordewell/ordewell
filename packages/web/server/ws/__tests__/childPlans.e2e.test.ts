@@ -8,12 +8,13 @@ import { join } from 'path';
 import { Hono } from 'hono';
 import WebSocket from 'ws';
 import {
-  createSession, createTask, createWorktreeIsolation, DAEMON_SUBPROTOCOL, LeaseHost, ModelResolver, openTaskLog, RUN_SETTINGS_DEFAULTS, RunnerRegistry, saveSession,
+  createSession, createTask, createWorkspaceReader, createWorktreeIsolation, DAEMON_SUBPROTOCOL, LeaseHost, ModelResolver, openTaskLog, RUN_SETTINGS_DEFAULTS, RunnerRegistry, saveSession,
   type ChildListResponse, type ChildMessageResponse, type ChildPlanResponse, type ChildTaskControlResponse, type ChildTreeFrame, type ErrorBody, type IRunner, type LegacyPlanState, type PlanTreeResponse, type RunSnapshotFrame, type Session, type SessionDeps, type SessionFrame, type Task, type TaskLogAttemptsResponse,
 } from '@ordewell/core';
 import { fakeConfig, fakeFileSystem, FakeRunnerSession, removeDir } from '@ordewell/core/testing';
 import { OrchestratorPool } from '../../pool/orchestratorPool';
 import { childrenRoute } from '../../routes/children';
+import { childTaskDiffRoute } from '../../routes/workspaceRead';
 import { createWsHandler } from '../stream';
 
 /*
@@ -181,7 +182,9 @@ async function daemon(turns: Record<string, Turn[]>, { held = ['a'], parallel = 
   session.loadPlan(plan, 'the root goal', workspace, { sessionId: ROOT });
   internals.registerSession(ROOT, workspace, session);
 
-  const app = new Hono().route('/api/sessions', childrenRoute(pool));
+  const app = new Hono()
+    .route('/api/sessions', childTaskDiffRoute(pool, createWorkspaceReader({ config: fakeConfig({ worktreeIsolation: true }), resolvePath: async () => process.env.PATH ?? '' })))
+    .route('/api/sessions', childrenRoute(pool));
   const server = http.createServer();
   server.on('upgrade', createWsHandler(pool));
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -253,6 +256,20 @@ describe('navigating a tree over the daemon', () => {
 
     expect(ofType<ChildTreeFrame>(root.frames, 'child_tree')[0]).toMatchObject({ sessionId: ROOT, children: [{ sessionId: child.sessionId }] });
     expect(root.frames.findIndex((f) => (f as { type: string }).type === 'child_tree')).toBeGreaterThan(root.frames.findIndex((f) => (f as { type: string }).type === 'account_limits'));
+  });
+
+  it('tells the tree to a socket that was there before the session was loaded', async () => {
+    const { pool, session, workspace, spawned, connect, running } = await daemon({ d: [SUBMIT([aiTask('a', 1)]), DONE] });
+    await session.execute({ command: 'run_plan' }, { kind: 'user' });
+    await vi.waitFor(() => expect(spawned).toContain('a'), WAIT);
+    await running(1);
+    const root = connect(`/ws/session/${ROOT}`);
+    await root.saw('child_tree');
+    const told = ofType<ChildTreeFrame>(root.frames, 'child_tree').length;
+
+    // As a load registers what it read, with a phone's socket already open beside it.
+    (pool as unknown as { registerSession(id: string, workspace: string, session: Session): void }).registerSession(ROOT, workspace, session);
+    await vi.waitFor(() => expect(ofType<ChildTreeFrame>(root.frames, 'child_tree').length).toBe(told + 1), WAIT);
   });
 });
 
@@ -397,7 +414,7 @@ describe('a child\'s socket', () => {
 });
 
 describe('a person\'s message over the daemon', () => {
-  it('wakes a parked subplanner, queues under a full tree, and reads no more than the words', async () => {
+  it('wakes a parked subplanner though a task holds the only slot, and reads no more than the words', async () => {
     const { session, spawned, running, parked, message, planners, release } = await daemon({ d: [SUBMIT([aiTask('a', 1)]), REPLY, DONE] }, { parallel: 1 });
     await session.execute({ command: 'run_plan' }, { kind: 'user' });
     await vi.waitFor(() => expect(spawned).toContain('a'), WAIT);
@@ -415,10 +432,10 @@ describe('a person\'s message over the daemon', () => {
     const answer = await message(child.sessionId, { message: 'use the blue one', grants: ['effect'], approve: true });
 
     expect(answer.status).toBe(200);
-    expect(await answer.json()).toEqual({ status: 'queued' });
+    expect(await answer.json()).toEqual({ status: 'woken' });
     expect(session.planTasks[0].budget?.tokens).toBe(limit);
-    release('a');
     await vi.waitFor(() => expect(planners.d.asked.join('\n')).toContain('use the blue one'), WAIT);
+    release('a');
     await vi.waitFor(() => expect(session.planTasks[0].status).toBe('completed'), WAIT);
   });
 
@@ -489,6 +506,28 @@ describe('a person\'s message over the daemon', () => {
     const log = await (await app.request(`/api/sessions/${ROOT}/children/${child.sessionId}/tasks/a/log`)).json() as TaskLogAttemptsResponse;
     expect(log.attempts).toEqual([1]);
     expect(log.position?.stream).toEqual(expect.any(String));
+  });
+
+  it('reads what a task of a child changed, its plan working or ended, and nothing through an id the tree does not name', async () => {
+    const { app, session, running, spawned, release } = await daemon({ d: [SUBMIT([aiTask('b', 1), aiTask('a', 2, ['b'])]), DONE] });
+    await session.execute({ command: 'run_plan' }, { kind: 'user' });
+    await vi.waitFor(() => expect(spawned).toContain('a'), WAIT);
+    const [child] = await running(1);
+    const diff = async (childId: string, taskId: string, query = '') => app.request(`/api/sessions/${ROOT}/children/${childId}/tasks/${taskId}/diff${query}`);
+    const patch = async (query = '') => (await (await diff(child.sessionId, 'b', query)).json()) as { available: boolean; text?: string; reason?: string };
+
+    await vi.waitFor(async () => expect((await patch()).text).toContain('b.txt'), WAIT);
+    expect((await patch('?path=b.txt')).text).toContain('+written by b');
+
+    release('a');
+    await vi.waitFor(() => expect(session.planTasks[0].status).toBe('completed'), WAIT);
+    expect((await patch()).text).toContain('b.txt');
+
+    for (const [childId, taskId] of [['session-stranger', 'b'], [ROOT, 'd'], [child.sessionId, 'd']] as const) {
+      const refused = await diff(childId, taskId);
+      expect([404, 410]).toContain(refused.status);
+    }
+    expect((await diff(child.sessionId, 'b', '?path=../../secret')).status).toBeGreaterThanOrEqual(400);
   });
 });
 
@@ -812,8 +851,8 @@ describe('the boundary of a tree', () => {
   });
 });
 
-describe('two children and one slot', () => {
-  it('keeps each message to its own child, and every turn under the limit', async () => {
+describe('two children whose tasks hold every slot', () => {
+  it('keeps each message to its own child, and both read theirs while the tasks run', async () => {
     const { session, spawned, running, parked, message, planners, release } = await daemon({
       x: [SUBMIT([aiTask('p', 1)]), REPLY, DONE],
       y: [SUBMIT([aiTask('q', 1)]), REPLY, DONE],
@@ -828,14 +867,14 @@ describe('two children and one slot', () => {
       message(idOf('x'), { message: 'to x' }),
       message(idOf('y'), { message: 'to y' }),
     ]);
-    expect(await toX.json()).toEqual({ status: 'queued' });
-    expect(await toY.json()).toEqual({ status: 'queued' });
+    expect(await toX.json()).toEqual({ status: 'woken' });
+    expect(await toY.json()).toEqual({ status: 'woken' });
 
-    release('p');
     await vi.waitFor(() => expect(planners.x.asked.join('\n')).toContain('to x'), WAIT);
-    expect(planners.y.asked.join('\n')).not.toContain('to x');
-    release('q');
     await vi.waitFor(() => expect(planners.y.asked.join('\n')).toContain('to y'), WAIT);
+    release('p');
+    release('q');
+    expect(planners.y.asked.join('\n')).not.toContain('to x');
     expect(planners.x.asked.join('\n')).not.toContain('to y');
     await vi.waitFor(() => expect(session.planTasks.map((task) => task.status)).toEqual(['completed', 'completed']), WAIT);
   });

@@ -75,7 +75,7 @@ describe('taskActivity', () => {
   });
 
   it('goes static, worded as the plan pane words it, once the task is quiet', () => {
-    expect(taskActivity(working, { status: 'in_progress', idleSince: '2026-08-18T00:00:00.000Z' })).toEqual({ label: 'Stalled', busy: false });
+    expect(taskActivity(working, { status: 'in_progress', idleSince: '2026-08-18T00:00:00.000Z' })).toEqual({ label: 'Quiet', busy: false });
   });
 
   it('carries when the open turn began, so a surface can count from it (#81)', () => {
@@ -83,7 +83,7 @@ describe('taskActivity', () => {
     const dated = replayTaskLog([{ ...start, startedAt: at }, { type: 'thinking_delta', text: 'Hmm' }]);
     expect(taskActivity(dated, { status: 'in_progress' })).toEqual({ label: 'Thinking…', busy: true, since: at });
     // A quiet task keeps counting: the time is how long it has been silent.
-    expect(taskActivity(dated, { status: 'in_progress', idleSince: '2026-10-30T10:05:00.000Z' })).toEqual({ label: 'Stalled', busy: false, since: at });
+    expect(taskActivity(dated, { status: 'in_progress', idleSince: '2026-10-30T10:05:00.000Z' })).toEqual({ label: 'Quiet', busy: false, since: at });
   });
 
   it('is absent between turns, and for an earlier attempt left open', () => {

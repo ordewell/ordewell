@@ -81,6 +81,7 @@ function setup() {
     openWorktreesOf: () => [],
     declaredWorktreesOf: () => undefined,
     undeclaredWritesOf: () => undefined,
+    snapshotsOf: () => [],
     taskRepos: () => [],
     workspaceOf: () => undefined,
     repoRoots: [],
@@ -100,7 +101,7 @@ function setup() {
   };
   const leases = new LocalWorktreeLease({
     pool: new SlotPool(() => Infinity),
-    node: { tick: async () => undefined, openTurn: () => undefined, waitsOnPlanner: () => false, limitFound: () => undefined },
+    node: { tick: async () => undefined, openTurn: () => undefined, asked: () => false, limitFound: () => undefined },
     runs: runs as never,
     workspaceRoot: () => '/repo',
   });
@@ -231,7 +232,7 @@ describe('a board pin', () => {
       git: { branch: () => undefined, blob: async () => undefined },
       checks: () => checkWords([delegated, check]),
     });
-    const posted = await board.post({ type: 'pin', title: 'Run npm test before you finish' }, {});
+    const posted = await board.post({ type: 'pin', title: 'Run npm test before you finish', why: 'So.' }, {});
     expect(posted.isError).toBe(true);
   });
 });

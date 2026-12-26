@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DELEGATION_NETWORK_RISK, DELEGATION_RISK, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, TREE_BUDGET_SUGGESTION, delegationSummary, keptDelegationBudget, parseDelegation, treeBudgetHint, treeBudgetWarning, treeShapeSummary } from '../runSettingsText';
+import { DELEGATION_NETWORK_RISK, DELEGATION_RISK, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, TREE_BUDGET_SUGGESTION, delegationSummary, keptDelegationBudget, parseDelegation, treeBudgetHint, treeBudgetRefusal, treeBudgetWarning, treeDepthSummary } from '../runSettingsText';
 import { RUN_SETTINGS_DEFAULTS, RunSettingsError, SettingsService, runSettingsOf } from '../SettingsService';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -161,9 +161,9 @@ describe('the delegation setting (ADR-0055 D21)', () => {
     expect(delegationSummary({ ...RUN_SETTINGS_DEFAULTS, delegationTokens: 1000 })).toBe('Delegation: on, 1,000 tokens for a tree');
   });
 
-  it('words the tree\'s shape, read only, as the user set it', () => {
-    expect(treeShapeSummary({ ...RUN_SETTINGS_DEFAULTS })).toBe('Tree shape: up to 2 levels below the root, 8 delegated tasks per plan, 30 tasks per child plan');
-    expect(treeShapeSummary({ ...RUN_SETTINGS_DEFAULTS, delegationDepth: 1, delegatedTasksPerPlan: 1, tasksPerChildPlan: 1 })).toBe('Tree shape: up to 1 level below the root, 1 delegated task per plan, 1 task per child plan');
+  it('words the tree\'s depth, read only, as the user set it', () => {
+    expect(treeDepthSummary({ ...RUN_SETTINGS_DEFAULTS })).toBe('Tree depth: up to 2 levels below the root');
+    expect(treeDepthSummary({ ...RUN_SETTINGS_DEFAULTS, delegationDepth: 1 })).toBe('Tree depth: up to 1 level below the root');
   });
 
   it('names the budget it keeps while off, and turns on at it only when there is one', () => {
@@ -191,21 +191,27 @@ describe('the delegation setting (ADR-0055 D21)', () => {
   // A tree sized from the planner's old example spent its budget planning: each surface offers a first budget and warns below a floor, in these words.
   it('suggests a first tree budget, and warns of one too small to get past planning, for every surface (ADR-0055 D19)', () => {
     expect(SUGGESTED_TREE_BUDGET).toBe(200_000_000);
-    expect(TREE_BUDGET_SUGGESTION).toBe('200 million tokens is a reasonable first budget for a tree. A median task attempt uses about 4 million tokens, large ones 10 to 30 million, and planning comes on top. Most of these are cached context read again, not new text.');
+    expect(TREE_BUDGET_SUGGESTION).toBe('200 million tokens is a reasonable first budget. A median task attempt uses about 4 million tokens, a large one 10 to 30 million, plus planning. Most of it is cached context read again.');
     expect(treeBudgetWarning(29_999_999)).toBe('Under 30 million tokens a tree may spend it all on planning and its first tasks and stop blocked: each delegated task needs at least 3 million.');
     expect(treeBudgetWarning(30_000_000)).toBeNull();
     expect(treeBudgetWarning(0)).toBeNull();
     expect(`${TREE_BUDGET_SUGGESTION}${treeBudgetWarning(1)}`).not.toMatch(/\d+\s?%|\bsaves?\b|\bfaster\b/i);
   });
 
+  it('refuses a tree budget that could pay for no delegated task', () => {
+    expect(treeBudgetRefusal(2_999_999)).toBe('A tree budget is at least 3 million tokens: a smaller one can pay for no subplanner.');
+    expect(treeBudgetRefusal(3_000_000)).toBeNull();
+  });
+
   it('says what M9 says its confirmation must: no person reads the plan, and it runs with the network', () => {
     expect(DELEGATION_RISK).toMatch(/no person reads it/);
-    expect(DELEGATION_RISK).toMatch(/keep the network they have in a flat run/);
+    expect(DELEGATION_RISK).toContain(SUBPLANNER_CHILD);
+    expect(DELEGATION_RISK).toMatch(/keep their usual network access/);
     expect(DELEGATION_RISK).toMatch(/instruction injected/);
   });
 
   it('says the network risk on its own, for a surface that names no container', () => {
-    expect(DELEGATION_NETWORK_RISK).toMatch(/keep the network they have in a flat run/);
+    expect(DELEGATION_NETWORK_RISK).toMatch(/keep their usual network access/);
     expect(DELEGATION_NETWORK_RISK).toMatch(/instruction injected/);
     expect(DELEGATION_NETWORK_RISK).not.toMatch(/container/i);
     expect(DELEGATION_RISK).toContain(DELEGATION_NETWORK_RISK);
@@ -213,7 +219,7 @@ describe('the delegation setting (ADR-0055 D21)', () => {
 
   it('does not let a container stand in for a boundary: delegation starts none, and one is opt-in', () => {
     // A container is a separate, opt-in choice (ADR-0059): the warning may not read as if turning delegation on held a subplanner's tasks.
-    expect(DELEGATION_RISK).toMatch(/starts no container of its own/);
+    expect(DELEGATION_RISK).toMatch(/run in a container only with the containers setting/);
     expect(DELEGATION_RISK).toMatch(/opt-in/);
     expect(DELEGATION_RISK).not.toMatch(/sandbox|isolated|contained|protected by/i);
   });
@@ -245,13 +251,13 @@ describe('the root\'s mandate reads it where it lives (ADR-0030, ADR-0056 M1)', 
     session.destroy();
   });
 
-  it('takes the tree\'s shape the user set, and keeps it while delegation is off', () => {
+  it('takes the depth the user set, and keeps it while delegation is off', () => {
     const session = makeSession();
-    expect(session.mandate().limits).toMatchObject({ depth: 2, delegatedTasks: 8, tasksPerPlan: 30 });
-    session.applyRunSettings({ delegationTokens: 1000, delegationDepth: 3, delegatedTasksPerPlan: 1, tasksPerChildPlan: 5 });
-    expect(session.mandate().limits).toMatchObject({ depth: 3, delegatedTasks: 1, tasksPerPlan: 5 });
+    expect(session.mandate().limits).toMatchObject({ depth: 2 });
+    session.applyRunSettings({ delegationTokens: 1000, delegationDepth: 3 });
+    expect(session.mandate().limits).toMatchObject({ depth: 3 });
     session.applyRunSettings({ delegationTokens: 0 });
-    expect(session.runSettings()).toMatchObject({ delegationDepth: 3, delegatedTasksPerPlan: 1, tasksPerChildPlan: 5 });
+    expect(session.runSettings()).toMatchObject({ delegationDepth: 3 });
     session.destroy();
   });
 

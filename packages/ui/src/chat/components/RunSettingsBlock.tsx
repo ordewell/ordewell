@@ -1,6 +1,6 @@
 import React, { forwardRef, useEffect, useId, useState } from 'react';
 import type { GlobalRunSettings, SupervisorLevel } from '@ordewell/core';
-import { NOT_A_TREE_BUDGET, SHAPE_LIMITS, SUBPLANNER_ACCOUNTING, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, SUPERVISOR_LEVEL_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, TREE_BUDGET_BUYS, TREE_BUDGET_SUGGESTION, TREE_BUDGET_UNIT, USE_SUGGESTED_BUDGET, keptDelegationBudget, parallelHint, supervisorPausedLine, parseCount, parseTreeBudget, treeBudgetField, treeBudgetHint, treeBudgetWarning, treeTokens } from '@ordewell/core/plan-utils';
+import { DEPTH_LIMIT, NOT_A_TREE_BUDGET, SUBPLANNER_ACCOUNTING, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, SUPERVISOR_LEVEL_LABEL, TASK_CONNECTORS_HINT, TREE_BUDGET_BUYS, TREE_BUDGET_SUGGESTION, TREE_BUDGET_UNIT, USE_SUGGESTED_BUDGET, keptDelegationBudget, parallelHint, supervisorPausedLine, parseCount, parseTreeBudget, treeBudgetField, treeBudgetHint, treeBudgetWarning, treeTokens } from '@ordewell/core/plan-utils';
 import { AUTONOMY, AUTORUN_HINT, MERGE_AT_GATES_HINT, retriesHint, SUPERVISOR_HINT, SUPERVISOR_LEVELS } from '../../design/runSettings';
 import { useDelegationOffered } from '../delegationOffered';
 import type { SettingsChange } from '../../shared/protocol';
@@ -166,7 +166,7 @@ const SUPERVISOR: PillOption<SupervisorLevel>[] = SUPERVISOR_LEVELS
 
 const AUTOMERGE: PillOption<boolean>[] = [
   { label: 'On', value: true, hint: MERGE_AT_GATES_HINT },
-  { label: 'Off', value: false, hint: 'Wait for you at every merge.' },
+  { label: 'Off', value: false, hint: 'Merges wait for you.' },
 ];
 
 // Both sides say what the setting is, so the hint does not change under the click; the host asks to confirm turning it on.
@@ -177,15 +177,14 @@ const SUBPLANNERS: PillOption<boolean>[] = [
 ];
 
 // Both sides say what the setting is, so the hint does not change under the click.
-const TASK_CONNECTORS_TEXT = `${TASK_CONNECTORS_LABEL}. ${TASK_CONNECTORS_HINT} It applies to every session.`;
 const TASK_CONNECTORS: PillOption<boolean>[] = [
-  { label: 'On', value: true, hint: TASK_CONNECTORS_TEXT },
-  { label: 'Off', value: false, hint: TASK_CONNECTORS_TEXT },
+  { label: 'On', value: true, hint: TASK_CONNECTORS_HINT },
+  { label: 'Off', value: false, hint: TASK_CONNECTORS_HINT },
 ];
 
 const AUTORUN: PillOption<boolean>[] = [
   { label: 'On', value: true, hint: AUTORUN_HINT },
-  { label: 'Off', value: false, hint: 'Each plan waits for you to press Execute.' },
+  { label: 'Off', value: false, hint: 'Plans wait for you to run them.' },
 ];
 
 /** The Settings panel's Run block (ADR-0030): every run setting one click away, each saved by the host as it changes. */
@@ -236,8 +235,8 @@ function RunSettingsRows({ value, supervisorStopped, supervisorPausedUntil, onCh
   const [firstBudget, setFirstBudget] = useState(false);
   return (
     <>
-      <div className="setup-block-hint">Supervisor, automerge and autorun apply to this session; your last change is the default for new ones.</div>
-      <div className="setup-block-hint run-settings-scope-note">Autonomy and Parallel tasks apply to every session.</div>
+      <div className="setup-block-hint">Supervisor, automerge and autorun apply to this session and new ones.</div>
+      <div className="setup-block-hint run-settings-scope-note">{run.tasksUseClaudeAiConnectors === undefined ? 'Autonomy and Parallel tasks' : 'Autonomy, Parallel tasks and Task connectors'} apply to every session.</div>
       <PillRow label="Autonomy" options={[...AUTONOMY]} current={value.autonomous} onPick={(autonomous) => onChange({ autonomous })} />
       <PillRow label="Supervisor" options={SUPERVISOR} current={run.supervisorLevel} onPick={(supervisorLevel) => onChange({ run: { supervisorLevel } })} />
       {supervisorStopped !== undefined && (
@@ -305,23 +304,11 @@ function RunSettingsRows({ value, supervisorStopped, supervisorPausedUntil, onCh
             <BudgetRow value={run.delegationTokens} host={value} onCommit={(delegationTokens) => onChange({ run: { delegationTokens } })} />
           )}
           {on && (
-            <>
-              <NumberRow
-                label="Depth" value={run.delegationDepth} min={1} max={SHAPE_LIMITS.depth.hard} host={value}
-                hint={(n) => `Child plans may open up to ${plural(n, 'level', 'levels')} below your plan, at most ${SHAPE_LIMITS.depth.hard}.`}
-                onCommit={(delegationDepth) => onChange({ run: { delegationDepth } })}
-              />
-              <NumberRow
-                label="Delegated tasks per plan" value={run.delegatedTasksPerPlan} min={1} max={SHAPE_LIMITS.delegatedTasks.hard} host={value}
-                hint={(n) => `Any one plan may hand up to ${plural(n, 'task', 'tasks')} to subplanners, at most ${SHAPE_LIMITS.delegatedTasks.hard}.`}
-                onCommit={(delegatedTasksPerPlan) => onChange({ run: { delegatedTasksPerPlan } })}
-              />
-              <NumberRow
-                label="Tasks per child plan" value={run.tasksPerChildPlan} min={1} max={SHAPE_LIMITS.tasksPerPlan.hard} host={value}
-                hint={(n) => `A child plan may hold up to ${plural(n, 'task', 'tasks')}, at most ${SHAPE_LIMITS.tasksPerPlan.hard}. Your own plan has no such limit.`}
-                onCommit={(tasksPerChildPlan) => onChange({ run: { tasksPerChildPlan } })}
-              />
-            </>
+            <NumberRow
+              label="Depth" value={run.delegationDepth} min={1} max={DEPTH_LIMIT.hard} host={value}
+              hint={(n) => `Child plans may open up to ${plural(n, 'level', 'levels')} below your plan, at most ${DEPTH_LIMIT.hard}.`}
+              onCommit={(delegationDepth) => onChange({ run: { delegationDepth } })}
+            />
           )}
         </>
       )}

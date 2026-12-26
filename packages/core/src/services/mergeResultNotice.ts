@@ -142,12 +142,12 @@ export function describeMergeResult(
         const stoppedAt = result.blocked.map((b) => b.repo).join(', ');
         return { level: 'warn', message: `Stopped before ${stoppedAt}, which is as it was: ${blockNotices(result.blocked, inChildPlan).join('; ')}. ${landedNotice(result.landed)}` };
       }
-      return { level: 'warn', message: `Merged nothing, so every tree is as it was: ${blockNotices(result.blocked, inChildPlan).join('; ')}.${inChildPlan ? '' : branchFix(result.blocked)}` };
+      return { level: 'warn', message: `Merged nothing: ${blockNotices(result.blocked, inChildPlan).join('; ')}.${inChildPlan ? '' : branchFix(result.blocked)}` };
     case 'conflict':
       return {
         level: 'warn',
         message: result.repo === SELF_REPO
-          ? `Merging ${branch} conflicted, so it was aborted: ${untouched}`
+          ? `Merging ${branch} conflicted, so nothing changed.`
           : `Merging ${branch} conflicted in ${result.repo}${result.files?.length ? ` (${result.files.join(', ')})` : ''}, so it was aborted there. ${landedNotice(result.landed ?? [])}`,
       };
     case 'failed': {
@@ -181,7 +181,7 @@ export function mergeOutcome(
 ): { ok: boolean; message: string } {
   const ok = result.outcome === 'merged';
   if (!group && result.outcome === 'conflict') {
-    return { ok, message: `Merging ${branch} conflicted, so it was aborted: your tree is as it was. Merge it with git and resolve the conflict there.` };
+    return { ok, message: `Merging ${branch} conflicted, so nothing changed. Merge it with git and resolve the conflict.` };
   }
   const { message } = describeMergeResult(result, branch, group, repaired);
   return { ok, message: ok || !group ? message : `${message} Each repository's ${branch} is a plain branch you can merge by hand.` };

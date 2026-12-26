@@ -1,6 +1,9 @@
 import { isReadOnly } from './TaskEdit';
 import { namedFew } from '../models/Board';
-import { flattenTasks, isSettledTask, keepExecutionState, type RunnerId, type Task } from '../models/Task';
+import { flattenTasks, flattenTasksWithParents, holdsSettledWork, isSettledTask, keepExecutionState, standsAsItIs, type RunnerId, type Task } from '../models/Task';
+import { checksOfBodies } from '../models/Loop';
+import { resolveTaskRef } from './TaskRefs';
+import { reworded, workOf } from './taskWording';
 import { carryPlannedModes, type RunnerModeInfo } from './ModeResolver';
 import { validatePlanTasks, type PlanTasksResult } from './PlanValidator';
 import { checkPlanInvariants, newBreaches, type IntakeCatalog, type PlanTaskError } from './PlannedTask';
@@ -11,7 +14,7 @@ import * as PlanGraph from './PlanGraph';
 import { resolveAssignments, type AssignmentAdjustment, type AssignmentCatalog } from './TaskAssignment';
 import { checkOpSkills, checkPlanSkills, unprovidedSkills, type SkillCheck, type SkillLookup } from './taskSkills';
 import { SCRIPT_PAST_THE_RULES, delegatedRequest, delegationStance, mandateRefusalText, missingGrant, narrow, type Grant, type Mandate, type NodeAuthority } from './Mandate';
-import { planSize, scopeOverlaps } from '../models/Delegation';
+import { scopeOverlaps } from '../models/Delegation';
 import { MIN_DELEGATED_TOKENS, TYPICAL_ATTEMPT_TOKENS, TYPICAL_REVIEW_TOKENS } from './runSettingsDefaults';
 import { scriptBodyOf } from '../models/ScriptTask';
 import { effectRuleFor, userExcludes, userNames } from './effectAllowlist';
@@ -151,7 +154,7 @@ type ChangeCatalog = ReturnType<PlanChangeScope['catalog']>;
  */
 type Normalized = { before: readonly Task[]; runners: RunnerId[]; catalog: ChangeCatalog } & (
   | { kind: 'ops'; applied: ApplyTaskOpsResult }
-  | { kind: 'plan'; tasks: Task[]; adjustments: AssignmentAdjustment[]; landedAs?: ReadonlyMap<string, string> }
+  | { kind: 'plan'; tasks: Task[]; adjustments: AssignmentAdjustment[]; landedAs?: ReadonlyMap<string, string>; notes?: string[] }
 );
 
 /**
@@ -259,10 +262,16 @@ export class PlanChangeCheck {
     }
     const submitted = read?.ok ? read.tasks : [...landing(change)];
     if (phase !== 'land') return { ...base, kind: 'plan', tasks: submitted, adjustments: resolveAssignments(submitted, before, catalog).adjustments };
-    const { tasks: written, landedAs } = withOwnIds(before, submitted, this.scope.numbers?.() ?? NO_NUMBERS);
+    const { tasks: written, landedAs, insteadOf } = withOwnIds(before, submitted, this.scope.numbers?.() ?? NO_NUMBERS);
     const resolved = resolveAssignments(written, before, catalog);
     const modes = { runnerModes: catalog.runnerModes ?? {}, ...(catalog.autonomousDefault !== undefined ? { autonomousDefault: catalog.autonomousDefault } : {}) };
-    return { ...base, kind: 'plan', tasks: keepExecutionState(before, resolveReplaces(carryPlannedModes(before, resolved.tasks, modes), before)), adjustments: resolved.adjustments, landedAs };
+    const tasks = keepExecutionState(before, resolveReplaces(carryPlannedModes(before, resolved.tasks, modes), before));
+    const landed = new Set(flattenTasks(tasks).map((t) => t.id));
+    return {
+      ...base, kind: 'plan', tasks, adjustments: resolved.adjustments,
+      landedAs: new Map([...landedAs].filter(([, id]) => landed.has(id))),
+      notes: notAsWritten(before, written, tasks, insteadOf),
+    };
   }
 
   private rules<P extends CheckPhase>(change: PlannerChange<P>, phase: P, skills: SkillCheck, read: PlanTasksResult | undefined, normal: Normalized, canSeal?: boolean, lookup?: SkillLookup): CheckedChange {
@@ -282,7 +291,7 @@ export class PlanChangeCheck {
       if (phase === 'land') broken.push(...replacesRefusals(before, tasks).map((r) => ({ ...r, field: 'replaces' })));
       skillErrors.push(...unprovided(tasks));
       if (broken.length > 0 || skillErrors.length > 0) return this.refused(change, [...broken, ...skillErrors]);
-      const warnings = [...(read?.ok ? read.warnings ?? [] : []), ...skills.warnings, ...unreadableInGoals(before, tasks), ...unsealedReadOnly(normal, canSeal), ...pastBudget(before, tasks, catalog, this.scope.node?.())];
+      const warnings = [...(read?.ok ? read.warnings ?? [] : []), ...normal.notes ?? [], ...skills.warnings, ...unreadableInGoals(before, tasks), ...unsealedReadOnly(normal, canSeal), ...pastBudget(before, tasks, catalog, this.scope.node?.())];
       if (phase !== 'land') return { ok: true, tasks, adjustments: normal.adjustments, warnings, summary: [], handles: new Map() };
       // A rewrite that keeps any of the plan's tasks lands in the order it was written, which is its word on what starts first (ADR-0012 T11).
       const had = new Set(before.map((t) => t.id));
@@ -331,11 +340,11 @@ export class PlanChangeCheck {
    * What a change leaves past this node's limits (ADR-0055 D2, D19): each
    * delegated task it wrote narrowed as it is written (ADR-0056 M4), the plan's
    * budgets together held to what a carve could give them (M5), and a child held
-   * to what a child plan may be. Only what this change wrote or made bigger: what
+   * to the kinds of task a child plan may have. Only what this change wrote or made bigger: what
    * stands in the plan is not this edit's to answer for, so a plan past its room
    * can still come down. Whatever passes here, the carve is what decides: spending
-   * moves the room after a plan is accepted. A root plan has no task limit, so a
-   * flat run does not change.
+   * moves the room after a plan is accepted. How many tasks a plan holds over its
+   * life is no limit; a child's unfinished ones meet {@link MAX_UNFINISHED_CHILD_TASKS}.
    */
   private pastMandate(before: readonly Task[], after: readonly Task[]): PlanChangeError[] {
     const node = this.scope.node?.();
@@ -348,9 +357,7 @@ export class PlanChangeCheck {
     const written = flattenTasks(after).filter((task) => was.get(task.id) !== said(task));
     const stood = new Map(flattenTasks(before).map((task) => [task.id, task.budget?.tokens]));
     const errors: PlanChangeError[] = [];
-    const past = (field: string, asked: number, there: number) => errors.push({ field: 'tasks', message: mandateRefusalText({ level, field, asked: String(asked), there: String(there) }) });
-    const delegated = written.filter((task) => task.type === 'delegated');
-    for (const task of delegated) {
+    for (const task of written.filter(({ type }) => type === 'delegated')) {
       const tokens = task.budget?.tokens ?? 0;
       if (tokens > 0 && tokens < MIN_DELEGATED_TOKENS && tokens !== stood.get(task.id)) {
         errors.push({ taskId: task.id, field: 'budget', message: `Task "${task.title}" asks a budget of ${tokens} tokens, and a delegated task needs at least ${MIN_DELEGATED_TOKENS}: its subplanner spends much of that planning. Give it more, or keep the work in this plan.` });
@@ -359,15 +366,14 @@ export class PlanChangeCheck {
       const narrowed = narrow(mandate, delegatedRequest(task, level));
       if (!narrowed.ok) errors.push({ taskId: task.id, field: 'budget', message: mandateRefusalText(narrowed.refusal) });
     }
-    const finished = new Set(before.filter(({ status }) => status === 'completed' || status === 'skipped').map(({ id }) => id));
+    const finished = new Set(flattenTasks(before).filter(({ status }) => status === 'completed' || status === 'skipped').map(({ id }) => id));
     const stillAsked = (tasks: readonly Task[]) => tasks.reduce((sum, task) => sum + (task.type !== 'delegated' || finished.has(task.id) ? 0 : funds.stillAsks(task)), 0);
     const asked = stillAsked(after);
-    if (errors.length === 0 && asked > funds.left && asked > stillAsked(before)) past('limits.tokens', asked, funds.left);
-    const count = after.filter((task) => task.type === 'delegated').length;
-    if (delegated.length > 0 && count > mandate.limits.delegatedTasks) past('limits.delegatedTasks', count, mandate.limits.delegatedTasks);
+    if (errors.length === 0 && asked > funds.left && asked > stillAsked(before)) errors.push({ field: 'tasks', message: mandateRefusalText({ level, field: 'limits.tokens', asked: String(asked), there: String(funds.left) }) });
     if (level === 0) return errors;
-    const size = planSize(after);
-    if (written.length > 0 && size > mandate.limits.tasksPerPlan) past('limits.tasksPerPlan', size, mandate.limits.tasksPerPlan);
+    const unfinished = (tasks: readonly Task[]) => flattenTasks(tasks).filter(({ id }) => !finished.has(id)).length;
+    const open = unfinished(after);
+    if (open > MAX_UNFINISHED_CHILD_TASKS && open > unfinished(before)) errors.push({ field: 'tasks', message: `Level ${level} refused this change: its plan would hold ${open} tasks not finished yet, and the most is ${MAX_UNFINISHED_CHILD_TASKS}. Let some finish first.` });
     for (const task of written) {
       const refused = task.ops ? 'an ops task acts on the user\'s systems from their checkout, so none runs below the root'
         : task.type === 'user' ? 'a manual task waits on a person, and none is below the root'
@@ -382,6 +388,14 @@ export class PlanChangeCheck {
     return { ok: false, errors, runners: this.scope.runners(change.kind) };
   }
 }
+
+/**
+ * The most tasks a child plan holds that are not finished yet, subtasks
+ * included: a bound on a runaway plan, not a setting (ADR-0055 D19). A runner
+ * that reports no tokens is charged an estimate, which sees only what it
+ * shows, so the budget may be late to stop its subplanner. High enough that real work never meets it.
+ */
+const MAX_UNFINISHED_CHILD_TASKS = 500;
 
 function statedBudget({ budget }: Pick<Task, 'budget'>): number {
   return budget?.tokens ?? 0;
@@ -550,14 +564,78 @@ export function requestScope(request: {
  * task as an old one. It starts over when none of the tasks it shares an id
  * with keeps its title or its prompt. Those that ran stay in the plan beside
  * its own, with what they are part of (`keepExecutionState`).
+ *
+ * One that restates any of them edits the plan, and an id it shares is then
+ * the old task's, reworded or not, for as long as that can still run. Where it
+ * cannot, what was written would be lost under it, so it is a task of its own
+ * unless it is the same one in other words.
  */
 function writtenAnew(before: readonly Task[], written: readonly Task[]): ReadonlySet<string> {
   const had = new Map(flattenTasks(before).map((t) => [t.id, t]));
   const shared = flattenTasks(written).flatMap((t) => { const was = had.get(t.id); return was ? [{ t, was }] : []; });
-  return shared.some(({ t, was }) => restates(t, was)) ? new Set() : new Set(shared.map(({ t }) => t.id));
+  if (!shared.some(({ t, was }) => sameTask(t, was))) return new Set(shared.map(({ t }) => t.id));
+  const checkBefore = checksOfBodies(before);
+  const checkWritten = checksOfBodies(written);
+  // A loop's body runs when its check says so, whatever state it stands in: it goes the way of its check.
+  const inSameLoop = (id: string): boolean => checkWritten.has(id) && checkBefore.get(id)?.id === checkWritten.get(id)!.id;
+  // A failed task that is not kept leaves the plan, so one written to redo it would have nothing to redo.
+  const redoesFailed = ({ t, was }: typeof shared[number]): boolean => was.status === 'failed' && (t.replaces ?? []).some((ref) => ref === was.id || resolveTaskRef(before, ref)?.id === was.id);
+  const anew = new Set(shared.filter((both) => !redoesFailed(both)).filter(({ t, was }) => (was.status === 'skipped' || standsAsItIs(was, t)) && !sameTask(t, was) && !inSameLoop(t.id)).map(({ t }) => t.id));
+  const parentBefore = new Map(flattenTasksWithParents(before).map(({ task, parent }) => [task.id, parent?.id]));
+  const parentWritten = new Map(flattenTasksWithParents(written).map(({ task, parent }) => [task.id, parent?.id]));
+  const under = (parents: ReadonlyMap<string, string | undefined>, id: string, is: (parent: string) => boolean): boolean => {
+    for (let parent = parents.get(id); parent !== undefined; parent = parents.get(parent)) if (is(parent)) return true;
+    return false;
+  };
+  // What the old task, put back whole, still holds is new where it is written again, and so is a part of the old one written as a part of the new.
+  const goesAlong = (id: string): boolean => under(parentBefore, id, (parent) => anew.has(parent) && (holdsSettledWork(had.get(parent)!) || under(parentWritten, id, (now) => now === parent)))
+    || anew.has(checkWritten.get(id)?.id ?? '');
+  for (let size = -1; size !== anew.size;) {
+    size = anew.size;
+    for (const { t } of shared) if (goesAlong(t.id)) anew.add(t.id);
+  }
+  return anew;
 }
 
 const restates = (t: Task, was: Task): boolean => t.title === was.title || (t.prompt !== undefined && t.prompt === was.prompt);
+
+/** Whether `t` is `was` written again, in its own words or nearly. */
+const sameTask = (t: Task, was: Task): boolean => restates(t, was) || reworded(t, was);
+
+const quoted = (task: Task): string => `${JSON.stringify(task.title)} (${task.status})`;
+
+/**
+ * Where a rewrite landed as something else than it reads: a task that stands
+ * beside a new one written with its id, one kept as it is though it was
+ * written otherwise, one that will not run, and one that is nowhere, since
+ * what it was written under is kept as it is. Whether two texts are one task
+ * is a guess, so the planner is told of each, and can put a wrong one right.
+ */
+function notAsWritten(before: readonly Task[], written: readonly Task[], landed: readonly Task[], insteadOf: ReadonlyMap<string, string>): string[] {
+  const had = new Map(flattenTasks(before).map((t) => [t.id, t]));
+  const has = new Map(flattenTasks(landed).map((t) => [t.id, t]));
+  const beside: string[] = [];
+  const kept: string[] = [];
+  const skipped: string[] = [];
+  const lost: string[] = [];
+  const differs = (a: Task, b: Task): boolean => a.type !== b.type || a.title !== b.title || workOf(a) !== workOf(b);
+  for (const { task, parent } of flattenTasksWithParents(written)) {
+    const title = JSON.stringify(task.title);
+    const old = has.get(insteadOf.get(task.id) ?? '');
+    const was = had.get(task.id);
+    const now = has.get(task.id);
+    if (!now) lost.push(`${title}${parent ? ` under ${JSON.stringify(parent.title)}` : ''}`);
+    else if (old && !sameTask(task, old)) beside.push(`${title} is a new task beside ${quoted(old)}`);
+    else if (differs(task, now)) kept.push(`${title} is ${quoted(now)}`);
+    else if (now.status === 'skipped' && (!was || differs(was, now))) skipped.push(title);
+  }
+  return [
+    ...(beside.length > 0 ? [`An id was written for a task that does not read as the one that has it, so both are in the plan: ${beside.join(', ')}. If one is the same work, remove the new one.`] : []),
+    ...(kept.length > 0 ? [`Read as a task that is kept as it stands, so nothing written of it was taken: ${kept.join(', ')}. If one is other work, add it as a task of its own.`] : []),
+    ...(skipped.length > 0 ? [`Will not run, since the task was skipped before or its loop's check has passed: ${skipped.join(', ')}. Re-arm one that is still to do.`] : []),
+    ...(lost.length > 0 ? [`Not added, since the task it was written under is kept as it stands: ${lost.join(', ')}. Add it as a task of its own if it is still to do.`] : []),
+  ];
+}
 
 /** An id {@link withOwnIds} gave: the one that was written, and which task to have it this is. */
 const GIVEN_AGAIN = /^(.+)--(\d+)$/;
@@ -567,13 +645,14 @@ const GIVEN_AGAIN = /^(.+)--(\d+)$/;
  * handed over and was approved for is kept by its id, so one that took another's
  * would answer for it. An id that reads as a number is no task's either, or "5"
  * would name one task by its id and another by its number. `landedAs` holds
- * each id that was written and is not the one its task has.
+ * each id that was written and is not the one its task has, and `insteadOf`,
+ * by the id of a new task, the one it was written with that is another's.
  *
  * A planner goes on writing the ids it wrote before, so one is read as the task
  * it restates among those it was written for, else as the latest of them. A
  * task of the plan keeps the id it has, whatever it is.
  */
-function withOwnIds(before: readonly Task[], written: readonly Task[], { gone }: TaskNumbers): { tasks: Task[]; landedAs: ReadonlyMap<string, string> } {
+function withOwnIds(before: readonly Task[], written: readonly Task[], { gone }: TaskNumbers): { tasks: Task[]; landedAs: ReadonlyMap<string, string>; insteadOf: ReadonlyMap<string, string> } {
   const had = new Map(flattenTasks(before).map((t) => [t.id, t]));
   const wrote = new Map(flattenTasks(written).map((t) => [t.id, t]));
   const used = new Set([...had.keys(), ...gone.map((g) => g.id)]);
@@ -586,18 +665,23 @@ function withOwnIds(before: readonly Task[], written: readonly Task[], { gone }:
     return last;
   };
   const known = new Map<string, string>();
+  const read = new Set<string>();
   for (const [id, task] of wrote) {
     // One that merely ends so was written so: no task was given another id for it.
     if (!used.has(id) && !readsAsNumber(id)) continue;
     const given = [...had.keys()]
       .filter((other) => GIVEN_AGAIN.exec(other)?.[1] === id && !wrote.has(other))
       .sort((a, b) => latest([b], id) - latest([a], id));
-    const read = [...(had.has(id) ? [id] : []), ...given].find((other) => restates(task, had.get(other)!)) ?? given[0];
-    if (read) known.set(id, read);
+    // An id that was itself given again gives its stem's next one, so what was written with it is among those.
+    const stem = GIVEN_AGAIN.exec(id)?.[1];
+    const alike = stem === undefined ? [] : [...had.keys()].filter((other) => GIVEN_AGAIN.exec(other)?.[1] === stem && !wrote.has(other));
+    const those = [...(had.has(id) ? [id] : []), ...given, ...alike].filter((other) => !read.has(other));
+    const own = those.find((other) => restates(task, had.get(other)!)) ?? those.find((other) => reworded(task, had.get(other)!)) ?? given.find((other) => !read.has(other));
+    if (own) { known.set(id, own); read.add(own); }
   }
-  const read = renamed(written, known);
-  const anew = writtenAnew(before, read);
+  const anew = writtenAnew(before, renamed(written, known));
   const landedAs = new Map<string, string>();
+  const insteadOf = new Map<string, string>();
   for (const id of wrote.keys()) {
     const own = known.get(id) ?? id;
     if (had.has(own) && !anew.has(own)) {
@@ -607,9 +691,10 @@ function withOwnIds(before: readonly Task[], written: readonly Task[], { gone }:
       const next = `${stem}--${Math.max(1, latest(used, stem), latest(wrote.keys(), stem)) + 1}`;
       used.add(next);
       landedAs.set(id, next);
+      if (had.has(own)) insteadOf.set(next, own);
     }
   }
-  return { tasks: renamed(written, landedAs), landedAs };
+  return { tasks: renamed(written, landedAs), landedAs, insteadOf };
 }
 
 /** `tasks` with each id in `ids` replaced, wherever one of them names it. */
@@ -621,7 +706,8 @@ function renamed(tasks: readonly Task[], ids: ReadonlyMap<string, string>): Task
     id: named(t.id),
     dependencies: t.dependencies.map(named),
     ...(t.loop ? { loop: { ...t.loop, body: t.loop.body.map(named) } } : {}),
-    ...(t.replaces ? { replaces: t.replaces.map(named) } : {}),
+    // A task that redoes the one whose id it was written with names that one, not itself.
+    ...(t.replaces ? { replaces: t.replaces.map((id) => (id === t.id ? id : named(id))) } : {}),
     subtasks: renamed(t.subtasks ?? [], ids),
   }));
 }

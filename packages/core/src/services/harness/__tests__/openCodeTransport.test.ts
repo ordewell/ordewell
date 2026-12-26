@@ -291,7 +291,7 @@ describe('settleTurn', () => {
 
     expect(await settled).toBe(true);
     expect(order).toEqual([]);
-    expect(events).toEqual([{ type: 'error', message: 'The server exited.' }]);
+    expect(events).toEqual([{ type: 'error', message: 'The server exited.', died: true }]);
   });
 
   it('says so and reports nothing when the caller aborts, before or during the wait', async () => {

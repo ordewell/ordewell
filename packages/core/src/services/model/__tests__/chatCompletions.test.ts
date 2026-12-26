@@ -158,6 +158,57 @@ describe('chat-completions adapter: streams', () => {
     expect(events.at(-1)).toEqual({ type: 'finish', reason: 'tool-calls' });
   });
 
+  describe('tool calls that share an index', () => {
+    type Piece = { index?: number; id?: string; function: { name?: string; arguments?: string } };
+    const callsOf = async (...pieces: Piece[]) => {
+      const chunks = pieces.map((tc) => ({ choices: [{ index: 0, delta: { tool_calls: [tc] }, finish_reason: null }] }));
+      const body = [...chunks, { choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }].map((c) => `data: ${JSON.stringify(c)}\n\n`).join('');
+      const events = await collect(clientFor('openai_compatible', replay(sse(`${body}data: [DONE]\n\n`))), { ...BASE_REQUEST, tools: TOOLS });
+      return ofType(events, 'tool-call-complete').map(({ call }) => [call.id, call.name, call.rawArguments]);
+    };
+
+    it.each([['Ollama gives each index 0', { index: 0 }], ['Gemini\'s OpenAI endpoint gives none', {}]])('keeps parallel calls apart by id: %s', async (_, at) => {
+      expect(await callsOf(
+        { ...at, id: 'call_a', function: { name: 'read_file', arguments: '{"path":"a.ts"}' } },
+        { ...at, id: 'call_b', function: { name: 'read_file', arguments: '{"path":"b.ts"}' } },
+      )).toEqual([['call_a', 'read_file', '{"path":"a.ts"}'], ['call_b', 'read_file', '{"path":"b.ts"}']]);
+    });
+
+    it.each([
+      ['the first one has no arguments', { id: 'call_a' }, '', { id: 'call_b' }],
+      ['the first one was cut off', { id: 'call_a' }, '{"path":', { id: 'call_b' }],
+      ['the server gives an empty id', { id: '' }, '{"path":"a"}', { id: '' }],
+      ['the server gives no id', {}, '{"path":"a"}', {}],
+    ])('opens another call for another tool when %s', async (_, first, args, second) => {
+      const calls = await callsOf(
+        { index: 0, ...first, function: { name: 'list_files', arguments: args } },
+        { index: 0, ...second, function: { name: 'read_file', arguments: '{"path":"a.ts"}' } },
+      );
+      expect(calls.map(([, name, raw]) => [name, raw])).toEqual([['list_files', args], ['read_file', '{"path":"a.ts"}']]);
+      expect(calls[0][0]).not.toBe(calls[1][0]);
+    });
+
+    it('keeps one call whole when its pieces repeat the id and name, or each bring an id of their own', async () => {
+      const whole = [['call_a', 'read_file', '{"path":"a.ts"}']];
+      expect(await callsOf(
+        { index: 0, id: 'call_a', function: { name: 'read_file', arguments: '{"path":' } },
+        { index: 0, id: 'call_a', function: { name: 'read_file', arguments: '"a.ts"}' } },
+      )).toEqual(whole);
+      expect(await callsOf(
+        { index: 0, id: 'call_a', function: { name: 'read_file', arguments: '' } },
+        { index: 0, id: 'call_x', function: { name: 'read_file', arguments: '{"path":' } },
+        { index: 0, id: 'call_y', function: { arguments: '"a.ts"}' } },
+        { index: 0, id: 'call_z', function: { name: '', arguments: '' } },
+      )).toEqual(whole);
+    });
+
+    it('does not run a call twice that a server sends again whole under its own id', async () => {
+      const again = { index: 0, id: 'call_a', function: { name: 'read_file', arguments: '{"path":"a.ts"}' } };
+      // Its arguments are joined twice, which is not JSON, so the call goes back to the model as an error.
+      expect(await callsOf(again, again)).toEqual([['call_a', 'read_file', '{"path":"a.ts"}{"path":"a.ts"}']]);
+    });
+  });
+
   it('treats a stream that ends without a finish reason as a transient failure', async () => {
     const transport = replay(recorded('truncated.sse'));
     const events: ModelEvent[] = [];

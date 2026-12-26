@@ -40,7 +40,7 @@ import { describeMergeResult, repairedLanded } from './mergeResultNotice';
 import type { ChildSessionPlace } from '../utils/sessionStore';
 import { quotedList } from '../utils/quotedList';
 import { changedReposOf, handoffOf, layoutOf, PrepareFailedError, SELF_REPO, taskIsolationsOf } from './isolationRecord';
-import { hasLedgeredLanding, hasReverted, keepLandedOn, landingsOf, revertReach } from './LandingLedger';
+import { hasLedgeredLanding, hasReverted, keepLandedOn, landedWork, landingsOf, revertReach } from './LandingLedger';
 import type { LandingSubject } from './landingMessage';
 import { revertScope, type RevertScope, type RevertScopeInput } from './taskRevert';
 import { handoffBranchName } from './mergeWording';
@@ -219,9 +219,9 @@ const SHARED_ROOT_TAIL = 'tasks run in the workspace root without worktree isola
 
 const NO_SEAT = 'A delegated task needs an isolated run, with a worktree of its own: this one has none, and a child plan never runs in the user\'s checkout.';
 
-const FOREIGN_RUN = 'This plan was copied from another session, whose worktrees and branches stay as they are for it: this session leaves them alone and starts a run of its own.';
+const FOREIGN_RUN = 'This plan was copied from another session, whose worktrees and branches stay as they are: this session starts a run of its own.';
 
-const UNNAMED_RUN = 'This plan holds a worktree run saved before runs named their session, and it did not come from this session\'s own file alone (another session\'s file may hold the same run), so Ordewell could not tell which session made it: its worktrees and branches stay as they are, and this session starts a run of its own.';
+const UNNAMED_RUN = 'Ordewell could not tell which session made this plan\'s saved run, since an older version saved it. Its worktrees and branches stay as they are, and this session starts a run of its own.';
 
 const PLAN_REPLACED_REVERT = 'Another plan was loaded while this revert was under way, so nothing was reverted.';
 
@@ -330,6 +330,8 @@ export class IsolationRunController {
   private run: IsolationRun | null = null;
   /** See {@link mergedRun}. */
   private merged: string | null = null;
+  /** See {@link mergedIntoCheckout}. */
+  private sawLandedMerge = false;
   /** An adoption stays scoped even while cleanup temporarily leaves no run record. */
   private adoptions = 0;
   /** Copied paths already reported for the current run: every task gets the same copies. */
@@ -533,6 +535,12 @@ export class IsolationRunController {
     });
   }
 
+  /** The repos of the run's group the task was given no worktree of: a read-only snapshot stands at each one's place (ADR-0014). */
+  snapshotsOf(taskId: string): string[] {
+    const record = this.run?.tasks[taskId];
+    return this.run && record ? this.run.repos.map((repo) => repo.path).filter((repo) => !record.repos[repo]) : [];
+  }
+
   /** The task's branch in each repo its record names. */
   branchesOf(taskId: string): Record<string, string> {
     const record = this.run?.tasks[taskId];
@@ -647,6 +655,7 @@ export class IsolationRunController {
     this.run = foreign ? null : state?.run ?? null;
     this.resolvers = foreign ? {} : { ...(state?.resolvers ?? {}) };
     this.merged = this.run ? null : mergedRun ?? null;
+    this.sawLandedMerge = false;
     const run = this.run;
     if (!run) return foreign ? 'changed' : 'unchanged';
     try {
@@ -1072,10 +1081,22 @@ export class IsolationRunController {
     return Object.values(this.run?.tasks ?? {}).some((r) => r.status === 'merged' && r.inHead);
   }
 
+  /**
+   * Whether changes a task of this plan made are in the user's checkout by a
+   * merge. A run whose tasks changed nothing also clears up as merged, so
+   * {@link mergedRun} does not say it. Remembered past the record a full merge
+   * clears, until another plan is loaded.
+   */
+  get mergedIntoCheckout(): boolean {
+    return this.sawLandedMerge;
+  }
+
   /** Mark the run's landed work as git finds it now; true when a mark changed. */
   private async findLanded(run: IsolationRun): Promise<boolean> {
     if (!Object.values(run.tasks).some((r) => r.status === 'merged')) return false;
     const changed = await this.isolation.findInHead(run).catch((): string[] => []);
+    // Every record, not the changed ones alone: a saved run comes back already marked.
+    if (Object.values(run.tasks).some((r) => r.inHead && landedWork(run, r.taskId))) this.sawLandedMerge = true;
     return changed.length > 0;
   }
 

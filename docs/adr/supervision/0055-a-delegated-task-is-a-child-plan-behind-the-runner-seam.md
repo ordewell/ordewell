@@ -137,7 +137,9 @@ the child cannot reach follows it in the parent's plan.**
      none failed, blocked or waiting;
   2. the child did work, and what landed is merged into the delegated task's branch
      (D10): at least one of its tasks `completed`, and that branch changed since its
-     base unless the delegated task is `readOnly`;
+     base, unless the delegated task is `readOnly` or its report says the branch is empty
+     on purpose and names, in its artifacts, where the work is: a URL, or a commit git has and
+     that branch does not;
   3. the changes on that branch since its base touch no protected path;
   4. the call came on the attempt's token.
 
@@ -148,7 +150,9 @@ the child cannot reach follows it in the parent's plan.**
   paths named, and nothing lands. `blocked` and `failed` are taken at any time:
   that is how a subtree gives up, and how a child that found nothing to change says
   so, for its parent to decide. `readOnly` is on the parent's plan, which the child
-  cannot edit, so a child cannot excuse itself from 2. A subplanner may skip a task
+  cannot edit, so a child cannot excuse itself from 2. An unchanged branch taken as done is never
+  silent: Ordewell writes on the report that nothing landed and where its author says the
+  work is, and the check still judges it. A subplanner may skip a task
   under its grants, as a supervisor does, so skipped work can end a child, though
   never all of it; the skips are counted in its report (ADR-0057 R2), and the check
   is what judges the result. A turn that ends with the run settled and no call gets
@@ -473,11 +477,12 @@ the child cannot reach follows it in the parent's plan.**
   `pruneOrphans` keeps a record with a `childSession` as it keeps kept work, a
   read-only one too, and a restore carries the name. A child's worktrees are out of
   its reach by D11. Continue never crosses runners, as ever.
-- **Slots (D18).** A delegated task holds no runner slot: a parent at its limit
-  would otherwise deadlock on children that hold them. The `child-plan` lease role
-  reserves a node and no slot (ADR-0059 L1). One pool counts every attempt in the
-  tree except a script that only waits outside the checkout, and every running
-  subplanner turn, against the root's Parallel limit.
+- **Slots (D18).** The Parallel limit is on the working tasks of a whole tree, and
+  nothing else: what loads a machine is the tests and builds they run, not a planner
+  that thinks. One pool counts every attempt in the tree against the root's limit, but
+  for a delegated task, which works through its children and would deadlock with them,
+  and a script that only waits outside the checkout. A delegated task opens with every
+  slot taken, its worktree's setup command included, one at a time, and no planner's turn takes or waits for a slot, at any depth.
   - The pool refuses at the claim, and readiness stays each Session's own: it counts
     that Session's attempts that hold a slot, so a task the pool refused stays ready
     and its run is not settled, and no child parks on `waitOnUser` for a slot.
@@ -493,18 +498,23 @@ the child cannot reach follows it in the parent's plan.**
     with the refusal.
   - A subplanner between turns holds no process: its adapter is disposed when a
     turn ends and its session id kept, so it is a parked row. A turn's own
-    corrective retries stay in that process. An opening waits for a slot at the
-    gate `PlanTurns` does not reach, and a Stop reaches a turn waiting for one as
-    it reaches a turn at that gate.
-  - A subplanner's turn queues ahead of attempts. If everything that holds a slot
-    is waiting on a planner, the oldest turn one of them waits on is let in over the
-    limit, one at a time: a limit that stopped the answer would stop the tree. One
-    is enough, since a turn waits on nothing (ADR-0056 M8): when it ends the test is
-    read again. So nothing holds a slot for ever on a turn that waits for that slot,
-    and at most one subplanner turn runs past the limit.
-  - The root's planner turn is counted once the tree has a child, and never held:
-    it is the user's conversation, and the run does not depend on it. With no
-    delegated task live, the Parallel limit is what ADR-0030 says, attempts alone.
+    corrective retries stay in that process.
+  - Subplanners' turns have a ceiling of their own, `MAX_TURNS_AT_ONCE`, 8 across the
+    tree: a bound on a runaway tree, with no setting. One planner's process tree, idle
+    or thinking alike, took 145 to 540 MB of resident memory over the coding agents
+    measured on macOS (2026-12-25), so 8 take at most about 4 GB. The root's turn is
+    the user's conversation, neither counted nor held. A turn past the ceiling waits,
+    an opening at the gate `PlanTurns` does not reach, and a Stop reaches it there.
+    A planner that something below it asked goes first, then the oldest. A turn waits
+    on nothing (ADR-0056 M8), so places come free; should none, or should questions
+    keep going first, the oldest is let past the ceiling, one each ten minutes
+    (`TURN_WAIT_MS`), so none waits for ever.
+  - What a subplanner runs itself is no way round the limit. A script is a task and
+    takes a slot. A command is a read, one the user's own allowlist lets run, for two
+    minutes, or sealed: a minute, 4 GiB, no network and the workspace read-only
+    (ADR-0036 S1). Nothing bounded how many ran at once, so a tree
+    runs 4 of them (`MAX_COMMANDS_AT_ONCE`), the rest waiting. A harness's own shell,
+    where the user turned it on (ADR-0036 N1), is not counted.
   - A usage limit found by one node holds for the whole tree: `LimitPauses`' waits
     are the tree's, keyed by runner. A sibling's work on that runner waits for the
     reset, which ticks every node, and two nodes' limits on one runner end at the
@@ -512,32 +522,31 @@ the child cannot reach follows it in the parent's plan.**
 
 ### Shape, surfaces and the setting
 
-- **Limits on shape (D19).** Mandate limits with hard caps in core, refused rather
-  than dropped, naming the level (ADR-0056 M3). Each is a run setting
-  ([ADR-0030](0030-global-run-settings.md)) whose default is the table's, and the
-  user may set it from 1 to its hard cap: a value past the cap is refused when it is
-  saved, and the root's mandate clamps what it reads to the same bounds, so a root
-  never passes a cap and a child, narrowed from its parent, never passes the root
-  (ADR-0056 M3). At least 1, so a tree turned on can always delegate a level. The
-  values hold while delegation is on and are kept while it is off, as its budget is:
+- **Limits on shape (D19).** Depth, the root plan being 0, is the one limit on a tree's
+  shape: a mandate limit refused rather than dropped, naming the level (ADR-0056 M3).
+  It is a run setting ([ADR-0030](0030-global-run-settings.md)), `delegationDepth`, 2 by
+  default and from 1 to a hard cap of 4: a value past the cap is refused when it is
+  saved, and the root's mandate clamps what it reads to the same bounds. At least 1, so a
+  tree turned on can always delegate a level. It holds while delegation is on and is kept
+  while it is off, as its budget is.
 
-  | limit | run setting | default | hard |
-  |---|---|---|---|
-  | depth, the root plan being 0 | `delegationDepth` | 2 | 4 |
-  | delegated tasks per plan | `delegatedTasksPerPlan` | 8 | 30 |
-  | tasks per child plan | `tasksPerChildPlan` | 30 | 100 |
+  How many tasks a plan holds over its life has no limit, at any depth: only what runs at
+  once does (D18). A count that kept finished tasks refused a long session its next
+  delegated task for good. What bounds a subplanner that keeps adding work is its budget,
+  charged for each of its turns and asked before each AI task and child starts (ADR-0056 M5),
+  its time, and the tree's slots and turns. A runner that reports no tokens is charged an estimate (ADR-0056 M5), and a
+  child plan also holds at most 500 tasks not finished yet: a bound on a runaway plan, not a
+  setting, which real work never meets. The root's own turns are charged nothing, so what
+  bounds its delegating is what its children spend. An older client may still send the two
+  settings that held limits over a plan's life, and they are ignored.
 
-  A root plan has no task limit, so a flat run does not change. A planner that may
-  delegate is told its limits as it starts: what it has left to budget, how many
-  levels may still open below it, how many delegated tasks its plan may hold, and how
-  many tasks a child plan may hold, and its own plan too below the root. A node with
+  A planner that may delegate is told its limits as it starts: what it has left to budget
+  and how many levels may still open below it. A node with
   no depth left is neither offered delegation nor taught it, and a delegated task it
   writes is refused by its depth (ADR-0056 M2). Nor is one whose conversation opens with
   less left than a delegated task takes, unless its plan already holds one; a raise that
   makes room is seen at its next opening, which only a change of the user's setting
-  brings forward (D21). Every subplanner is told how many
-  tasks its own plan may hold, one with no depth left included, since it is held to
-  that limit all the same. A delegated task's budget is at least 3,000,000 tokens,
+  brings forward (D21). A delegated task's budget is at least 3,000,000 tokens,
   refused below that as it is written, and one an edit leaves as it stood is not that
   edit's to answer for: every call is charged its whole context, so a
   subplanner's planning alone takes much of that, and a smaller budget ended blocked
@@ -553,7 +562,8 @@ the child cannot reach follows it in the parent's plan.**
   and an `M` makes it millions. A subplanner is told its own limits, runner and paths last, beside its
   goal, so siblings' prompts share everything before them as a cached prefix.
 - **Surfaces (D20).** The root shows a delegated task as one row, of `kind`
-  `delegated`. Its status carries a `delegation` row, derived each time one goes out and
+  `delegated`, in the group of the plan's list it belongs to (core's `planList`), and it
+  unfolds to the plans below it. Its status carries a `delegation` row, derived each time one goes out and
   kept nowhere: where its child's tasks stand now, what is left of what the tree granted
   it, its budget and every raise, across every child the task has had (ADR-0056 M5, M10),
   or nothing on that until the ledger is read for a task that ran, since a restart has
@@ -576,8 +586,8 @@ the child cannot reach follows it in the parent's plan.**
   a snapshot from). A surface never answers for a child as a whole: its approvals are
   its allowlist's, a subplanner's own checkpoint goes up (ADR-0056 M8) and is answered on
   the plan above, and a raise stays there too. A person may message a parked or working
-  subplanner: the message wakes it, or queues behind its turn, and holds a slot under
-  the same limit as any turn (D18). It is words only, under the actor and grants that
+  subplanner: the message wakes it, or queues behind its turn, under
+  the same ceiling as any turn (D18). It is words only, under the actor and grants that
   child already holds, so it raises no budget, widens no Mandate and approves no
   effect, and the verdict's protected-path and merge checks ask what they always did; a
   message that asks for a raise or a force is refused aloud, never read as words. The
@@ -645,7 +655,7 @@ the child cannot reach follows it in the parent's plan.**
 - **Off unless turned on (D21).** Delegation is a run setting, off by default
   ([ADR-0030](0030-global-run-settings.md)), and turning it on sets the tree's token
   budget (ADR-0056 M5): the user's budget is the switch, and a subplanner may
-  delegate again within the tree's shape (D19). Every build offers it:
+  delegate again within the tree's depth (D19). Every build offers it:
   `delegationOffered()` holds unless the kill switch `ORDEWELL_DELEGATION=0` is set,
   which takes it out of a build whatever a saved setting asks, and the daemon says
   which in its settings' `delegationOffered`, since a renderer or a webview cannot
@@ -717,10 +727,12 @@ the child cannot reach follows it in the parent's plan.**
   group. It also runs a nested Session built by `createSession` beside a running
   parent, through a restart. `flatSessionLayout.e2e.test.ts` holds a flat session's
   files, and passed on the commit before the two roots split.
-- D18 is held by a test that fills every slot with attempts waiting on a checkpoint
-  and asserts the answer still runs and that one turn is the most let past the limit,
-  and by one with Parallel 1 across two children: the task the pool refused starts
-  when the other child's ends, and no child waits on a user. A third has the pool
+- D18 is held by a real tree two levels deep on Parallel 1 whose subplanners open, ask,
+  answer and end while one long task runs, and by one that never has more than its limit
+  of tasks at work (`subplannerTurns.e2e.test.ts`); by a test that fills every slot with
+  attempts waiting on their planners, whose turns all open; and by one with Parallel 1
+  across two children: the task the pool refused starts
+  when the other child's ends, and no child waits on a user. Another has the pool
   refuse a resume at its reset: it starts when a slot frees, in a run still held.
   These run real Sessions side by side in `treeSlots.test.ts`, and the pool's own
   rules are tested alone in `SlotPool.test.ts`. Flat runs keep their suites unchanged,
@@ -789,8 +801,9 @@ the child cannot reach follows it in the parent's plan.**
   prune and the swept `.gitignore`. Rejected, not patched: a state root removes both.
 - **Passing on a settled child alone.** Dropped: a child settles by skipping
   everything, and its check then reads an unchanged tree and goes green.
-- **Every due turn past the limit while the slots wait on planners.** Dropped: it
-  bounds nothing, and the tree needs only one turn to move.
+- **A subplanner's turn as one of the slots.** What D18 first did, with one turn let
+  past the limit when all it held waited on a planner. Dropped: an answer waited
+  behind long tasks, and a planner costs a machine little beside what a task runs.
 - **A declared check on the delegated task.** Rejected: a check is a task (#39,
   ADR-0045), with a log, a verdict and a loop.
 - **A `readOnly` delegated task's script check run on its branch.** Rejected: that
@@ -932,3 +945,7 @@ the child cannot reach follows it in the parent's plan.**
 - 2026-12-25 — D3, from review: a message sent while a child opens waits for it, and one to a child that has ended is refused, where both answered with an id and were dropped; a child parked at its question hears a message, its question still open. D4: a subplanner is told its scope, budget and time, and its goal once, in its prompt. D17: a Continue tells what the plan above changed of the goal.
 - 2026-12-25 — from review: D17: a Continue holds a script that was stopped in the child, as one a restart cut. It ran it again before its subplanner had a turn, a push a person had just stopped among them, which under Full with autorun runs unsealed (ADR-0056 M9).
 - 2026-12-25 — D20, from review: a stop that landed during a subplanner's turn was not named as its `done` was refused, so it could start the task again; the refusal names who stopped it, as an idle plan's wake now does, and a start of what a person stopped is refused until someone speaks to the subplanner.
+- 2026-12-25 — D19: the limits on delegated tasks per plan and tasks per child plan are gone, with their settings. They counted finished tasks too, so a long session was refused its ninth delegated task for good. A child plan holds at most 500 unfinished tasks instead, since from review a runner that reports no tokens is never stopped by its budget.
+- 2026-12-25 — D6: a delegated task may end `done` with its branch unchanged where its report says so on purpose and names the work. Refused, three subplanners whose work was in a pull request landed notes nobody needed.
+- 2026-12-25 — D18: planners' turns and a delegated task's opening take no slot and wait for none; the turns have a ceiling of 8 and their commands one of 4. A subplanner's answer could wait behind long tasks, and planners and tasks took places from each other.
+- 2026-12-26: D20: every surface shows a plan in the same four groups, a subplanner as a row that unfolds, where each had a list of plans and a ranking of its own.

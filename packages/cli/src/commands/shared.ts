@@ -59,7 +59,7 @@ export function headlessPlannerRefusal(err: unknown): string | null {
  */
 export function lostReplyHint(err: unknown, sessionId: string): string | null {
   if (deliveryOf(err) !== 'unknown') return null;
-  return `The connection dropped before the planner answered: it may still be running or may have finished. Session ${sessionId} is kept: \`ordewell sessions load ${sessionId}\` shows where it got to, and sending the request again could run it twice.`;
+  return `The connection dropped before the planner answered; it may still be running or have finished. The session is kept: \`ordewell sessions load ${sessionId}\` shows it. Sending the request again could run it twice.`;
 }
 
 /** A yes/no question on the terminal; no terminal to ask on is a no. */

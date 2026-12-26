@@ -308,15 +308,15 @@ one replaced only by a new sign-in, and it has no default.
 *Avoid:* "login" for an API key held here, except as the setting names it.
 
 **Slot pool** (`services/SlotPool.ts`, ADR-0055 D18) — the Parallel limit across a
-tree, the root's and shared by every Session under it. It counts every attempt and
-every running subplanner turn, and the root's planner turn once the tree has a
-child, which it never holds. A delegated task, a merge and a script that
+tree, the root's and shared by every Session under it. It counts every working
+task and no planner's turn. A delegated task, a merge and a script that
 works outside the checkout hold no slot; a tree runs at most 16 such scripts at
 once (`MAX_WAITS_AT_ONCE`). A flat run
 has a pool of its own with one node, which is the Parallel limit over attempts
-alone. Refused, a Session is kept and ticked when a slot frees in another, and a
-subplanner's turn goes ahead of attempts; if everything that holds a slot waits on
-a planner, the oldest turn one of them waits on passes the limit, one at a time.
+alone. Refused, a Session is kept and ticked when a slot frees in another. Apart
+from the slots it runs at most 8 subplanners' turns at once (`MAX_TURNS_AT_ONCE`),
+a planner that was asked something first, and 4 of the commands they run
+themselves (`MAX_COMMANDS_AT_ONCE`).
 *Avoid:* "semaphore", "queue" (readiness stays each Session's own, and a task the
 pool refused stays ready).
 
@@ -785,7 +785,8 @@ thing is said: decisions with their why (D1, …), the user's constraints in the
 own words (C1, …), rejected options with their why (R1, …) and open questions
 (Q1, …). Entries are only added; one that no longer stands is superseded by a
 later entry, which may merge several, or retired with a reason, and stays on the
-plan as closed. A batch lands whole or not at all. A constraint must quote a user message and
+plan as closed. A batch lands whole or not at all. A constraint must quote whole sentences or
+lines of one user message, and
 keeps a mark of that message (`source`), which never closes it, sent again or not, and
 every text is redacted as a summary is. The planner is told the standing
 entries whole once per live context, like the plan block, then only those it
@@ -1293,8 +1294,8 @@ its wake line names the tasks it blocks. The
 supervisor weighs it as it weighs a quiet task (`task_idle`); it never stops or
 fails anything. A quiet task is silent, and a task running long may be busy.
 A task is quiet after ten minutes with no output and no tool call open; a
-script that waits by design (outside the checkout, or with a `timeoutMs` over
-ten minutes) after two hours.
+script with a `timeoutMs` over ten minutes after two hours, and one outside the
+checkout never, since it waits by design and its own limit ends it.
 *Avoid:* "stuck", "slow", "timeout" (a script task's limit, which does end it).
 
 **Completion reminder** (ADR-0018, W1) — the one message Ordewell sends a
@@ -1994,7 +1995,9 @@ above declared rises.
 hold to, and the one thing pushed down a tree: each new descendant is told it whole
 as it starts, nearest ancestor first, and a running planner with its next turn, once
 to a context, waking none (R12). A board's standing pins hold 2,000 characters; one
-past that is refused, and one may replace another (`replaces`). Only a planner posts
+past that is refused, as is one without its reason (`why`), and one may replace another
+(`replaces`) or be ended by a `lift`. Those below hold to it until then, and may
+question it at a *Checkpoint*. Only a planner posts
 one, and it never holds a check. Ordewell keeps the user's own constraints of the
 *Decision record* as pins too, marked `said`, which no planner can write or replace.
 It is told as data, with whose decision it is. *Avoid:* "instruction", "rule": a pin says what was decided; "pinned reference"
@@ -2051,8 +2054,10 @@ the desktop's main process), never in the daemon, and never holds up a start.
 
 **First-run feedback notice** (`claimFirstRunFeedback`, `FIRST_RUN_FEEDBACK`;
 ADR-0075) — the one notice that asks how Ordewell went, shown once per machine
-at the end of the first run whose every task passed (`everyTaskPassed` on the
-summary `run_concluded` carries), on the surface the person is at: a line in the
+when the first run has ended with nothing waiting for the person and either
+changes of it were merged into their branch or every task passed
+(`feedbackDue`, which the Session says on `run_concluded` and on an
+`isolation_merge` after the end), on the surface the person is at: a line in the
 TUI's conversation with `/feedback` and `/star`, a banner in the desktop app, an
 information message in VS Code. `first-run-feedback.json` in `globalDataDir()`
 is its record, created before it shows, so no surface on the machine shows it
@@ -4290,15 +4295,14 @@ turning on asks the user for one, offering 200 million tokens for them to keep o
 is never saved until they confirm it, and cancelling saves nothing. A surface warns of
 a budget under 30,000,000, takes and shows it in millions of tokens, and a delegated task's own budget is at least 3,000,000. Turning on always asks for a confirmation that says a subplanner plans in Act
 with autorun and no person reads its plan, and that the budget is counted
-approximately. A tree's shape is three more run settings beside it (ADR-0055 D19):
-`delegationDepth`, the levels below the root, `delegatedTasksPerPlan` and
-`tasksPerChildPlan`, each at least 1 and at most its hard cap, and kept, like the
-budget, while delegation is off. The desktop's Settings puts **Subplanners** in
-Advanced's Experimental group, with the budget and the shape beside it while it is
+approximately. A tree's depth is one more run setting beside it (ADR-0055 D19):
+`delegationDepth`, the levels below the root, 1 to 4, and kept, like the
+budget, while delegation is off. Nothing limits how many tasks a plan holds over its life, only what runs at once. The desktop's Settings puts **Subplanners** in
+Advanced's Experimental group, with the budget and the depth beside it while it is
 on, and says that a change applies to that session with the user's next message, which opens
 its planner's conversation again (`Session.delegationPending` while it waits), and to no
 other open session. The
-TUI's `/settings` and `ordewell delegation` (`depth`, `tasks`, `child-tasks`) set the
+TUI's `/settings` and `ordewell delegation` (`depth`) set the
 same fields, the chat's Run block in the desktop and in VS Code too. Every build offers
 it (`delegationOffered`, which a daemon's settings carry for its clients, and which each
 surface reads instead of a constant of its own) unless the kill switch
@@ -4339,7 +4343,7 @@ runner or answer a checkpoint the plan holds, by the task's exact id, as that pl
 subplanner's own command: it can do nothing the subplanner could not, and nothing falls
 through to the root. One that has ended is view-only until its task is continued or
 retried. The TUI opens one with `enter` on its delegated task and `esc` goes back up a
-level. A Stop reaches all of it,
+level; `/plans` narrows its plan pane to the subplanners. A Stop reaches all of it,
 tombstone first, and resolves when it has gone (D16). A Continue reopens it and any
 fresh attempt discards its run, its state staying under the root (D15, D17).
 
@@ -4647,12 +4651,12 @@ record, never stored as a status.
 *Avoid:* "awaiting approval" — that is a *Runner approval* a running task
 waits on.
 
-**Loop guard** — a check that stops an Act supervisor spinning, made where the
+**Loop guard** — a check that stops an Act supervisor, or a subplanner, spinning, made where the
 action executes (`services/LoopGuards.ts`): a retry limit per task
 (`supervisorRetryLimit`, default 2) and no retry with the failed attempt's
 prompt and model unchanged, at the Command seam — a start of a failed task is a
-retry however it is asked for, and a skip of a task it retried counts against
-the same limit; no skip of a task its own edit adds in the same reply; no run,
+retry however it is asked for, a re-arming edit included, as is one of a task whose last attempt neither passed nor failed, while resuming a usage limit's pause is none, and a skip of a task
+it retried counts against the same limit, which a pass of the task clears; no skip of a task its own edit adds in the same reply; no run,
 retry or re-arming edit of a skipped task; no re-adding a task it removed or
 reverting its own edit, on the edit path; and a wake-up-rate limit (`WAKE_UP_RATE`) in the
 `Supervisor`, which pauses an Act supervisor for 30 minutes, doubling to four
@@ -4661,7 +4665,8 @@ hours while no task passes, and resumes it at its level. What they remember
 of a run to their next, and is saved on the plan (`supervision`, beside the
 wake policy's undelivered events) so a daemon restart picks it up where it
 was. Each refusal is a note to the model naming the guard and what would be
-accepted; each tripped guard posts a supervisor message to the user, once.
+accepted; each tripped guard posts a supervisor message to the user, once. A subplanner is
+held by the two retry guards, and asks the plan above, never a person.
 *Avoid:* "rate limit" for the set — only one guard is about rate.
 
 ---
@@ -4881,6 +4886,13 @@ one *Escalation*, answered through `answerEscalation` like everywhere else.
 *Avoid:* "notifications", "alerts", "inbox" in the UI's own text (it is the
 word for the list, not the label).
 
+**Plan list** (`planList`, core's `taskRow`): how every surface shows a plan
+under way: four groups, *Needs you*, *Running*, *Next*, *Done*, each task in
+exactly one, a **Subplanner**'s row among them. *Needs you* is read off the
+run's *escalations*; *Running* counts every task and subtask that runs, also
+under a row that needs the person. Before anything has started a plan keeps its own order.
+*Avoid:* a surface's own ranking, "attention list".
+
 **View scope** (ADR-0064 R2) — which tree a host's file and git reads look at,
 per repository: `checkout` (the *user's checkout* on disk), `integration` (a
 run's integration branch, read from git objects) or `task` (a task's worktree
@@ -4984,6 +4996,11 @@ lease** (`link.json`), and what each paired phone reaches that daemon through.
 None without `ORDEWELL_RELAY_URL`.
 *Avoid:* "tunnel", "phone server" (the daemon dials out and listens on nothing
 new), "session lease" for the link's.
+
+**Push desk** (`PushDesk`, `relay/src/pushDesk.ts`; ADR-0088): the relay's record of
+which computer may notify which phone, a row for each **push credential**. It holds the
+credential's hash and never a notice.
+*Avoid:* "notification server"; "push" alone, which in this file is git's.
 
 **Setup helper** (*Set up a new machine…*; `core/src/remote/setup.ts`): the
 connecting machine's side of SSH setup: a key, its copy at `ssh`'s own prompt, a

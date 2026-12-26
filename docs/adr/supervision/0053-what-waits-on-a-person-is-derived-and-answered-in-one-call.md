@@ -121,6 +121,30 @@ no command: adding a resolver task is a plan edit, and a blocked run's two answe
 replay a parked start. Each keeps the operation behind its button, with that
 operation's own refusals, and leaves the timeline as it does today.
 
+## What a surface shows
+
+A guide (`escalationGuide`) puts each wait in plain words: why it stopped, which
+option is advised, what each option does, and whether the run goes on by itself.
+At rest a surface shows the first in one line, the options by name, and the
+advised one as the filled button (a word beside it in a terminal), none where no
+option is better than another: a plain retry of a failure is not advice. The rest,
+error output included, is behind one Details line. What a runner asks to do and
+what a task asks at a checkpoint are always shown whole (`waitWords`).
+
+A runner that waits for a reply asks in its last message: every adapter refuses a
+runner's structured question, so there is no other source. `Escalation.question`
+holds it (`escalationQuestion.ts`): `ask`, the last question and those asked just
+before it in at most four lines, and `whole`, the message up to a bound, where `ask` is not all of it. A
+person's own task has its first step still to do there. A surface shows `ask` in
+place of the sentence, and `whole` under Details. It is another's text: cleaned of
+control characters and direction overrides, then redacted with every invisible
+character out of the way, then cut, and drawn as text, so no markup, link or image in it loads. `reason` and the guide
+stay as they were, for a surface that does not know the field, and a list
+without it reads as before. A turn that failed has none, since the failure is
+what its wait is about. No notification reads it, `ORDEWELL_ESCALATION_REASON`
+included: a locked screen may show one
+([ADR-0088](../surfaces/0088-phones-reach-a-computer-through-an-end-to-end-encrypted-relay.md)).
+
 ## What is left out
 
 Every `StartWait` is decided in one table, `ONLY_A_PERSON`, so a new one fails
@@ -156,6 +180,20 @@ would be after, Retry and Force start included.
 A supervisor at Act takes nothing off the list but a child plan's question it
 has still to read. Whether it will act is a model's choice, and the user may
 still answer first; the seam refuses whichever answer comes second.
+
+A failed task, or a loop out of rounds, says when it is with the planner
+(`withPlanner`): at Act, while the wake-up turn that was told of it by name is
+under way. It stays listed under the same id with the same options, but asks for
+nothing: a surface says the planner is on it, keeps the answers under its
+Details, and leaves it out of its count. A person is told of a wait once, as
+ever: one not told of before that turn is told of when the turn leaves it.
+It is read off the turn, whose start and end each send the list, so it is the
+person's again the moment that turn ends without dealing with it, fails or is
+stopped, or the level is lowered. Everything not certain is the person's: a
+failure no turn has taken yet, which may wait for a wake that the rate guard,
+a usage limit or a signed-out planner holds; one that failed again under the
+turn, which was not told of that; and one told together with the run's
+end, since that input names no task.
 
 ## A wait below the root
 
@@ -620,4 +658,6 @@ reader takes it (`workspaceEnv.test.ts`, `VsCodeConfig.test.ts`).
 - 2026-12-11 — with Ordewell merging at gates by itself, a gate is hidden only where that merge comes: a task added since the plan was approved and waiting at its gate is listed as `unapproved`, and Start approves it ([ADR-0029](0029-the-supervisor.md), "Merge at gates automatically"). Seen: such a task was listed nowhere, and Start was refused at its gate.
 - 2026-12-17 — a task the planner links to redo a failed one (`replaces`) takes that task out of the list only while it is running or ready to start right now, and closes it as replaced once it passes; waiting in any other way it leaves the task listed, its row saying it is being redone; a failure or skip of the replacement lists it again (#507).
 - 2026-12-22 — a planner reply is no wait once the run ended with everything passed and nothing left to decide, whichever run update it answered. Seen at Off while recording a demo: the last update there is a report the planner is owed, never the run's end, so its closing statement was listed as a question.
+- 2026-12-26: a wait for a reply carries what its runner asks, and a person's own task its first step, in `question`. Until then both said only that they waited, and answering one meant finding its question in the log.
 - 2026-12-25: a question in a child plan that its subplanner read and left is listed at the root, with the plan it is in, and a subplanner's question at Act only once the planner above left it, or half its ten minutes are over. Until then a wait two levels down reached nobody's list or notify command, and a surface showed as the user's what a planner was about to answer.
+- 2026-12-25: a failure says when the planner's wake-up turn is on it, and asks for nothing meanwhile; a wait shows one line and its options, the rest behind Details, and a plain retry is no longer advised. Seen: a card said the same thing three times, claimed tasks waited on one nothing depended on, and asked a person to decide what the planner was already deciding.

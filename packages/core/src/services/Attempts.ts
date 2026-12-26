@@ -1,7 +1,6 @@
 import { isDeepStrictEqual } from 'util';
 import * as path from 'path';
-import { mkdtemp, rm } from 'fs/promises';
-import { tmpdir } from 'os';
+import { rm } from 'fs/promises';
 import { autonomyLevelLabel, launchMode, offeredForFull, resolveDefaultMode, taggedReadOnlyMode, unavailableTaskModeMessage } from './ModeResolver';
 import { AgentRefusedStart, McpAttachError, McpAttachTimeout, RunnerStartupExit, SessionNotResumable } from './harness/ordewellBinding';
 import { worksOutsideCheckout, type Parked, type RunnerId, type Task, type TaskOutputSummary, type TaskSkillSnapshot, type TurnAuthority, type Verdict } from '../models/Task';
@@ -10,7 +9,9 @@ import type { IRunner, IRunnerSession, QueuedTaskMessage, StructuredTurnEnd } fr
 import type { TaskShell, TaskShellSite } from '../interfaces/IFileSystem';
 import type { LiveTail, LiveTailOptions, TaskOutputSource } from '../interfaces/TaskOutputSource';
 import type { PreviousWork, TreeSnapshot } from '../interfaces/IWorktreeIsolation';
-import { countedSessionCost, resumedSessionWindow } from '../models/Usage';
+import { countedSessionCost, resumedContext, resumedSessionWindow, type UsageRecord } from '../models/Usage';
+import { reportsTokens } from './runnerCatalog';
+import { UsageEstimator } from './UsageEstimator';
 import { bindingOf, BRIEF_REF, composeBinding, composeCompactionReminder, type Denial, situationOf, withoutStanding, type AttemptBinding } from './compactionReminder';
 import { flattenTasksWithParents } from '../models/Task';
 import { collectDirectDependencyOutputs, delegatedWorkNote, withFiles, landsBeside, LOOP_VERDICT_REMINDER, summarizeOutput, withBoardPins, type LandingBeside } from './promptAugment';
@@ -69,6 +70,7 @@ import { describeSignIn, RunnerSignedOutError, TERMINAL_UI_SIGN_IN } from './sig
 import { compactionStartOf } from './compactionStart';
 import { modeRefusalOf, modeRefusedReason } from './modeRefusal';
 import { textHead } from '../utils/textCut';
+import { scratchDir } from '../utils/privateTempDir';
 
 class TaskStartConfigError extends Error {
   constructor(found: StartConfigFound, inChildPlan: boolean) {
@@ -433,7 +435,7 @@ export interface AttemptsDeps {
   store: PlanStore;
   output: TaskOutputSource;
   /** The run an attempt works in. */
-  runs: Pick<IsolationRunController, 'snapshotWorkspace' | 'filesChangedSince' | 'revertSince' | 'openWorktreesOf' | 'declaredWorktreesOf' | 'undeclaredWritesOf' | 'repoRoots' | 'skillLayout' | 'inRepoGroup' | 'taskRepos' | 'workspaceOf' | 'epoch' | 'stillToLetGo' | 'inChildPlan' | 'userCheckout' | 'landedConfigOf'>;
+  runs: Pick<IsolationRunController, 'snapshotWorkspace' | 'filesChangedSince' | 'revertSince' | 'openWorktreesOf' | 'declaredWorktreesOf' | 'undeclaredWritesOf' | 'repoRoots' | 'skillLayout' | 'inRepoGroup' | 'taskRepos' | 'snapshotsOf' | 'workspaceOf' | 'epoch' | 'stillToLetGo' | 'inChildPlan' | 'userCheckout' | 'landedConfigOf'>;
   /** What becomes of a workspace an attempt ended while opening, and how work kept elsewhere comes back to one. */
   leases: Pick<ExecutionBackend, 'letGo' | 'collect'>;
   /** This node's side of the tree's ledger; absent at the root, and on a flat run, which has none (ADR-0056 M5). */
@@ -1164,7 +1166,7 @@ export class Attempts implements AttemptReads {
       }
       const { cwd, worktree, previousWork, writable } = attempt.opened.workspace;
       // A container already runs it in a copy of the checkout; on this host it is given a folder of its own.
-      if (outsideCheckout(kind) && !attempt.opened.placement) attempt.scratch = await mkdtemp(path.join(tmpdir(), 'ordewell-script-'));
+      if (outsideCheckout(kind) && !attempt.opened.placement) attempt.scratch = scratchDir('script');
       attempt.cwd = attempt.scratch ?? cwd;
       attempt.worktree = worktree;
       if (kind.kind !== 'repair' && checksConfig(kind, attempt.script)) {
@@ -1274,6 +1276,12 @@ export class Attempts implements AttemptReads {
     } catch { /* a notice that cannot be read leaves the end as it was */ }
   }
 
+  /** What stands in for the tokens its runner does not report (ADR-0056 M5), going on from the context of a session it resumes. */
+  private estimatorFor(task: Task, attempt: TaskAttempt): UsageEstimator {
+    const context = attempt.kind.kind === 'continuation' ? resumedContext(this.deps.store.get(task.id)?.attemptUsage, attempt.attempt, attempt.kind.resumeSessionId) : undefined;
+    return new UsageEstimator({ source: attempt.runner, silent: !reportsTokens(attempt.runner), ...(context !== undefined ? { context } : {}) });
+  }
+
   /** Follow a running attempt's session: its usage, its verdict, its turns and what its runner switches to. */
   private watch(task: Task, attempt: TaskAttempt, session: IRunnerSession): void {
     // Where its runner compacts, for the context meter to read against (ADR-0018 W1).
@@ -1292,16 +1300,28 @@ export class Attempts implements AttemptReads {
     notePoint();
     // Attached before the verifier, so the summary of the call that settles
     // the attempt is captured before its verdict asks for the final text.
+    const record = (used: UsageRecord): void => {
+      this.deps.store.recordAttemptUsage(task.id, attempt.attempt, used, new Date().toISOString());
+      // A delegated task's usage rolled up from its child, whose node was charged as it arrived (ADR-0055 D20, ADR-0056 M5).
+      if (!attempt.delegated) this.deps.budget?.spent(used, { taskId: task.id, attempt: attempt.attempt });
+      this.host.emit('onUsageChanged');
+    };
+    const spends = (): boolean => attempt.planScope === this.planScope && (this.live.get(task.id) === attempt || attempt.runnerStopped);
+    const estimator = task.type === 'ai' ? this.estimatorFor(task, attempt) : undefined;
+    const estimated = (used: UsageRecord | null | undefined): void => { if (used && spends()) record(used); };
     session.onEvent((event) => {
       if (event.type === 'compaction' && attempt.planScope === this.planScope) notePoint();
-      if (event.type !== 'usage' || attempt.planScope !== this.planScope || (this.live.get(task.id) !== attempt && !attempt.runnerStopped)) return;
-      notePoint();
-      this.deps.store.recordAttemptUsage(task.id, attempt.attempt, event.record, new Date().toISOString());
-      // A delegated task's usage rolled up from its child, whose node was charged as it arrived (ADR-0055 D20, ADR-0056 M5).
-      if (!attempt.delegated) this.deps.budget?.spent(event.record, { taskId: task.id, attempt: attempt.attempt });
-      this.host.emit('onUsageChanged');
+      // Ahead of what the runner says itself, which stands in the place of what was estimated for it.
+      estimated(estimator?.observe(event));
+      if (event.type === 'usage' && spends()) {
+        notePoint();
+        record(event.record);
+      }
     });
-    session.onExit(() => this.woundDown(attempt, session));
+    session.onExit(() => {
+      estimated(estimator?.finish());
+      this.woundDown(attempt, session);
+    });
     this.deps.output.attach(task.id, session);
     this.verifier.watch(task, session, { continues: attempt.kind.kind === 'continuation' });
     session.onEvent((event) => {
@@ -1579,7 +1599,8 @@ export class Attempts implements AttemptReads {
       attempt.skills = resolveTaskSkills(task, this.deps.skillsAt(this.skillRoots(cwd)), worktree ? (name) => this.uncommittedSkillFolder(name) : undefined);
     }
     const board = await this.deps.board?.() ?? null;
-    const place = task.attachments?.length ? this.deps.attachmentPlace?.() : undefined;
+    // Named to every attempt, handed a file or not: a person may send it one while it runs (`plans.taskMessage`).
+    const place = this.deps.attachmentPlace?.();
     // Remove attachments and a trim take the files and leave the task naming them.
     const handed = place && task.attachments ? turnFiles(place, task.attachments) : [];
     const files = handed.filter(fileOnDisk);
@@ -1587,6 +1608,8 @@ export class Attempts implements AttemptReads {
     const guard = this.installGuard(task, cwd, worktree);
     const acts = this.deps.actsForUser?.() ? { actsForUser: true } : {};
     const beside = worktree && writesCommit(kind) ? this.landingBeside(task) : {};
+    const snapshots = worktree ? runs.snapshotsOf(task.id) : [];
+    const reads = snapshots.length > 0 ? { snapshots } : {};
     const composed = composeAttemptPrompt(kind, {
       task,
       plan: store.planTasks,
@@ -1599,12 +1622,13 @@ export class Attempts implements AttemptReads {
       ...beside,
       ...acts,
       ...guard,
+      ...reads,
       ...(files.length ? { files } : {}),
       ...(removedFiles.length ? { removedFiles } : {}),
     });
     // The one push down a tree, and only to an attempt its plan's prompt starts: a continuing one was told at its start (ADR-0057 R10).
     const { prompt, parts } = withBoardPins(composed, board && takesSkills(kind) ? board.pins() : []);
-    const rules = standingRules(kind, { task, ...acts, ...beside, ...guard });
+    const rules = standingRules(kind, { task, ...acts, ...beside, ...guard, ...reads });
     // A continue goes on in a session that was told more than its own message: kept while Ordewell runs, as the session's is.
     const earlier = kind.kind === 'continuation' ? this.toldBefore.get(task.id) ?? [] : [];
     this.toldBefore.set(task.id, kind.kind === 'continuation' ? [...earlier, kind.message] : []);

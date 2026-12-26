@@ -9,7 +9,8 @@ export { default as TaskHandoff } from './chat/components/TaskHandoff';
 export { default as TaskSummary, type TaskSummaryDensity } from './chat/components/TaskSummary';
 // A retried task's child plans told apart, for a host that opens one from a task drawn its own way.
 export { useFocusAfter } from './chat/focusAfter';
-export { escalationOrigin, escalationPlanTitle } from './chat/components/escalationAnswers';
+export { escalationOrigin, escalationPlanTitle, taskLabel } from './chat/components/escalationAnswers';
+export { Advice, GuideDetails, isRecommended, WITH_PLANNER } from './chat/components/EscalationGuideParts';
 export { childNames, type ChildOwner } from './chat/childAttempts';
 export { checkLabel, verdictSummary } from './chat/checkLabel';
 export { runActions, type RunAction } from './chat/runActions';
@@ -20,9 +21,10 @@ export {
   ChatBridgeContext, TaskLogBridgeContext, useChatBridge, useTaskLogBridge,
   type ChatBridge, type HostBridge, type TaskLogBridge,
 } from './bridge';
-// The plan panel's status filter: hosts that fold rows with CSS provide it, so
-// a row's disclosure button stays truthful while a filter shows descendants.
-export { PlanFilterActiveContext, usePlanFilterActive } from './chat/planFilter';
+// The plan list's filter: a host draws the bar where it has room for it and tells the list through the context.
+export { LiftPlanFilterContext, OpenNeedsYouContext, PlanFilterContext, usePlanFilter } from './chat/planFilter';
+export { PlanFilterBar } from './chat/components/PlanFilterBar';
+export { SubplannerMark } from './chat/components/PlanBranch';
 // A chat link's open (#444): a host that opens links itself (VS Code's webview
 // shell does) supplies none, so a rendered link is left to that native handling.
 export { OpenLinkContext } from './chat/openLink';

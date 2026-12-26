@@ -50,6 +50,7 @@ public enum RelayLimits {
     public static let maxPhones = 8
     public static let maxPushCiphertextBytes = 2048
     public static let maxPushNoticeBytes = 1792
+    public static let maxPushBodyBytes = 4096
     /// An invite sealed under a typed code: 1,024 bytes and a tag.
     public static let sealedInviteBytes = 1024 + 16
     public static let authWindowSeconds = 60
@@ -58,6 +59,7 @@ public enum RelayLimits {
     public static let maxTitleBytes = 120
     public static let maxBodyBytes = 400
     public static let maxSessionBytes = 128
+    public static let maxWorkspaceBytes = 512
 }
 
 /// WebSocket close codes the relay uses (ADR-0088).
@@ -141,9 +143,12 @@ func decimalSeconds(_ text: String) -> Int? {
     return value
 }
 
-/// A name a person gave a device: one line, no control or direction characters.
-func isDisplayName(_ text: String) -> Bool {
-    if text.isEmpty || text.utf8.count > RelayLimits.maxNameBytes { return false }
+/// A name a person gave a device.
+func isDisplayName(_ text: String) -> Bool { isLine(text, maxBytes: RelayLimits.maxNameBytes) }
+
+/// One line, with no control or direction characters.
+func isLine(_ text: String, maxBytes: Int) -> Bool {
+    if text.isEmpty || text.utf8.count > maxBytes { return false }
     return !text.unicodeScalars.contains { scalar in
         let code = scalar.value
         return code <= 0x1f || (code >= 0x7f && code <= 0x9f) || code == 0x200e || code == 0x200f

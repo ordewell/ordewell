@@ -174,6 +174,17 @@ describe('selectReadyTasks', () => {
     expect(excluded).toHaveLength(0);
   });
 
+  it('offers a task that opens its child plan past the full slots, and takes none for it', () => {
+    const before = createTask({ id: 'd', order: 1, title: 'A subtree', type: 'delegated', goal: 'reach it' });
+    const t2 = createTask({ id: 't2', order: 2, title: 'Second', prompt: 'do second' });
+    const opensPlan = (task: Pick<Task, 'type'>) => task.type === 'delegated';
+
+    expect(selectReadyTasks(input([before, t2], { active: 1, maxParallel: 1, opensPlan })).ready.map((t) => t.id)).toEqual(['d']);
+    expect(selectReadyTasks(input([before, t2], { maxParallel: 1, opensPlan })).ready.map((t) => t.id)).toEqual(['d', 't2']);
+    // Its repair is a runner's work, which takes a slot.
+    expect(selectReadyTasks(input([before, t2], { active: 1, maxParallel: 1, opensPlan: () => false })).ready).toEqual([]);
+  });
+
   it('caps the offered tasks at the free slots but counts every candidate', () => {
     const t1 = createTask({ id: 't1', order: 1, title: 'First', prompt: 'do first' });
     const t2 = createTask({ id: 't2', order: 2, title: 'Second', prompt: 'do second' });
