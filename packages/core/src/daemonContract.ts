@@ -15,6 +15,7 @@ import type { OrchestratorOption } from './services/ProviderRouting';
 import type { RunnerModeInfo } from './services/ModeResolver';
 import type { GlobalRunSettings, UserSettings } from './services/SettingsService';
 import type { TaskLogEvent } from './models/TaskLog';
+import type { TaskLogPage, TaskLogTail } from './conversation/taskLogPages';
 import type { TreeOverview } from './models/TreeOverview';
 import type { CommandPayload } from './services/ExecutionCommands';
 import type { ResumeRunResult } from './services/resumeRun';
@@ -849,9 +850,15 @@ export interface SessionChatPart extends OkResponse {
   /**
    * The moment (ISO) the oldest of this part began, when anything older was
    * left out: nothing of that moment is, so what is still to be read is
-   * everything strictly before it.
+   * everything strictly before it, asked for with it as `before`.
    */
   earlier?: string;
+  /**
+   * Set on an older page: the `before` it was asked with. It has the newest of
+   * what is older than that and nothing else of the session. A daemon older
+   * than the pages answers the newest part again, without this.
+   */
+  before?: string;
   plannerTurnId?: string;
   plannerCompaction?: PlannerCompactionMessage;
   plannerTurn?: PlannerTurnReplay;
@@ -871,6 +878,12 @@ export interface SessionChatPart extends OkResponse {
  */
 export interface PlanRow extends RunRow {
   task: SurfaceTask;
+  /**
+   * The task is as a list draws it (`outlineTask`), and this names its long
+   * fields as they are now: a {@link SessionTaskPart} with the same word has
+   * them. Absent on a task that is whole.
+   */
+  long?: string;
 }
 export interface RunRow {
   run?: Record<string, unknown>;
@@ -882,7 +895,8 @@ export interface RunRow {
 /**
  * What `sessions.load?part=plan` answers: the plan and its run at `position`.
  * With `since` it is the difference from the reading so named, which the
- * client holds: only the tasks that changed.
+ * client holds: only the tasks that changed. With `light` each task is as a
+ * list draws it, and is read whole when it is opened ({@link SessionTaskPart}).
  */
 export interface SessionPlanPart extends OkResponse {
   part: 'plan';
@@ -900,6 +914,19 @@ export interface SessionPlanPart extends OkResponse {
   runTasks?: RunTask[];
 }
 
+/**
+ * What `sessions.load?part=task&task=` answers, for a task a list was sent
+ * without its long fields: it whole, and the word its row names those by.
+ * Asked for a subtask, it is the plan's own task that holds it. Without `task`
+ * when it left the plan.
+ */
+export interface SessionTaskPart extends OkResponse {
+  part: 'task';
+  position: StreamStamp;
+  task?: SurfaceTask;
+  long?: string;
+}
+
 export interface TaskLogAttemptsResponse {
   /** Captured with the synchronous listing, including an empty listing. */
   position?: StreamStamp;
@@ -910,7 +937,12 @@ export interface TaskLogResponse {
   /** Captured with the synchronous log read; live batches after it are not in events. */
   position?: StreamStamp;
   attempt: number;
+  /** Empty beside `tail` or `page`. */
   events: TaskLogEvent[];
+  /** The log's end, for a client that asked with `blocks=1`. A daemon older than that answers every event. */
+  tail?: TaskLogTail;
+  /** What came before the block it was asked `before`. */
+  page?: TaskLogPage;
 }
 
 /**

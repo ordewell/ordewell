@@ -50,6 +50,8 @@ public final class ComputerChannel: ObservableObject {
     /// Messages read, so a wait can tell whether anything came during it.
     private var heard = 0
     private var calls: [UInt32: CheckedContinuation<Outcome, Never>] = [:]
+    /// Who hears how much of a call's body has gone.
+    private var progress: [UInt32: (Double) -> Void] = [:]
     /// The calls whose first message was handed to the link.
     private var departed: Set<UInt32> = []
     private var streams: [UInt32: (token: StreamToken, listener: (StreamEvent) -> Void)] = [:]
@@ -69,7 +71,8 @@ public final class ComputerChannel: ObservableObject {
 
     /// One daemon route. Answered once: with what the daemon said, or with what is known of a call that got no answer.
     /// A cancelled task gives it up: its answer is not sent, or stops coming, and what the computer already took it still does.
-    public func call(_ method: ChannelMethod, _ path: String, body: Data = Data()) async -> Outcome {
+    /// `sent` hears how much of the body has gone, 0 to 1.
+    public func call(_ method: ChannelMethod, _ path: String, body: Data = Data(), sent: ((Double) -> Void)? = nil) async -> Outcome {
         guard let channel, state == .open else { return .notMade(Self.away) }
         let id: UInt32
         do {
@@ -80,6 +83,8 @@ public final class ComputerChannel: ObservableObject {
             return .notMade("This phone has too much under way. Try again in a moment.")
         }
         let session = generation
+        progress[id] = sent
+        defer { if session == generation { progress[id] = nil } }
         return await withTaskCancellationHandler {
             await withCheckedContinuation {
                 calls[id] = $0
@@ -152,6 +157,7 @@ public final class ComputerChannel: ObservableObject {
         self.calls = [:]
         self.streams = [:]
         self.departed = []
+        progress = [:]
         for (id, call) in calls { call.resume(returning: departed.contains(id) ? .unanswered(Self.broke) : .notMade(Self.away)) }
         for stream in streams.values { stream.listener(.closed(code: Self.broken, reason: Self.broke)) }
     }
@@ -166,6 +172,8 @@ public final class ComputerChannel: ObservableObject {
                 if message.first == 0x03 { departed.insert(message.dropFirst().prefix(4).reduce(0) { $0 << 8 | UInt32($1) }) }
                 // A link that cannot send is ending, and says so itself.
                 guard (try? await link.send(message)) != nil else { break }
+                guard current == generation else { return }
+                for (id, tell) in progress { if let share = channel.sent(id) { tell(share) } }
             }
             guard current == generation else { return }
             pumping = false

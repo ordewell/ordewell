@@ -147,10 +147,10 @@ function shortHandoff({ commit: _commit, artifacts: _artifacts, subtree: _subtre
 }
 
 /** One thing the conversation draws, by when it began: a transcript entry, by its place, or an entry of the research log. */
-export interface Piece { at: string; first?: number; entry?: ResearchLogEntry }
+interface Piece { at: string; first?: number; entry?: ResearchLogEntry }
 
 /** A transcript and the research beside it as one line of pieces, newest first, and the steps drawn inside each subagent's. */
-export function piecesOf(history: readonly SerializedConversationMessage[], research: readonly ResearchLogEntry[]): { pieces: Piece[]; stepsOf: ReadonlyMap<string, ResearchLogEntry[]> } {
+function piecesOf(history: readonly SerializedConversationMessage[], research: readonly ResearchLogEntry[]): { pieces: Piece[]; stepsOf: ReadonlyMap<string, ResearchLogEntry[]> } {
   // A subagent is drawn as one row with its steps in it, which are its own only while its entry is there.
   const subagents = new Set(research.flatMap((entry) => ('type' in entry && entry.type === 'subagent' ? [entry.subagentId] : [])));
   const stepsOf = new Map<string, ResearchLogEntry[]>();
@@ -173,7 +173,7 @@ export function piecesOf(history: readonly SerializedConversationMessage[], rese
  */
 function recentPart(from: Conversation | Pick<SurfacePlan, 'conversationHistory'>): { conversation: Conversation; dropped: number } {
   const history = from.conversationHistory ?? [];
-  const research = ('researchLog' in from ? from.researchLog ?? [] : []).map(shortStep);
+  const research = ('researchLog' in from ? from.researchLog ?? [] : []).map((entry) => shortStep(entry));
   // A transcript that starts with its summary was condensed already, and is read by that first entry.
   const condensed = history[0]?.kind === 'compaction';
   const { pieces, stepsOf } = piecesOf(condensed ? [] : history, research);
@@ -207,15 +207,15 @@ function recentPart(from: Conversation | Pick<SurfacePlan, 'conversationHistory'
   return { conversation: { ...from, conversationHistory, researchLog: [...note, ...rest] }, dropped: kept };
 }
 
-export function justBefore(times: readonly string[]): string {
+function justBefore(times: readonly string[]): string {
   const first = Date.parse(times.reduce((a, b) => (b < a ? b : a)));
   return Number.isNaN(first) ? '' : new Date(first - 1).toISOString();
 }
 
 /** A step with what its tool was asked and said cut to what is kept of each. */
-export function shortStep<T extends ResearchLogEntry>(entry: T): T {
+export function shortStep<T extends ResearchLogEntry>(entry: T, most = STEP_CHARS): T {
   if ('type' in entry) return entry;
-  return { ...entry, args: cut(entry.args, STEP_CHARS), result: cut(entry.result, STEP_CHARS) };
+  return { ...entry, args: cut(entry.args, most), result: cut(entry.result, most) };
 }
 
 function cut(text: string, most: number): string {

@@ -5,7 +5,7 @@ export type {
 } from './blocks';
 export { EMPTY_CONVERSATION, reconcileApprovals, reduceConversation } from './reduce';
 export type { ConversationInput, ConversationView, LocalEntry } from './reduce';
-export { fromTranscript } from './transcript';
+export { condensedInto, fromTranscript } from './transcript';
 export { attachedNames } from './records';
 export { EMPTY_TASK_LOG, reduceTaskLog, replayTaskLog, runnerToolSubject } from './taskLog';
 export type { TaskLogView } from './taskLog';
@@ -32,3 +32,5 @@ export { markdownHtml, markdownTokens } from './markdown';
 export type { MarkdownToken } from './markdown';
 export { EMPTY_TASK_LOG_FOLLOW, followTaskLog } from './taskLogFollow';
 export type { TaskLogFollow, TaskLogFollowInput, TaskLogBatch } from './taskLogFollow';
+export { taskLogPage, taskLogTail } from './taskLogPages';
+export type { TaskLogPage, TaskLogTail } from './taskLogPages';

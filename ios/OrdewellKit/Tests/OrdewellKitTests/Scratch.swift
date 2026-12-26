@@ -10,6 +10,7 @@ func scratchFile(_ path: String) -> URL {
 
 private let runFolder: URL = {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ordewell-kit-tests-\(UUID().uuidString)", isDirectory: true)
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     atexit { try? FileManager.default.removeItem(at: runFolder) }
     return folder
 }()

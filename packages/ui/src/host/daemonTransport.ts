@@ -55,6 +55,11 @@ export class LostCall extends DaemonRefusal {
   }
 }
 
+/** Refused by a computer whose Ordewell is older than the route: it refuses a phone every path it does not know. */
+export function isUnknownRoute(error: unknown): boolean {
+  return error instanceof DaemonRefusal && !error.code && (error.status === 403 || error.status === 404);
+}
+
 export type StreamEvent =
   | { kind: 'frame'; frame: unknown }
   | { kind: 'closed'; code: number; reason: string };

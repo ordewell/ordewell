@@ -21,7 +21,7 @@ import { AgentDetection } from './AgentDetection';
 import { ChatRouter, type ChatHostPort } from './ChatRouter';
 import type { ChatSessionHost, ChatTurn, TurnOutcome } from './ChatSessionHost';
 import { runSettingRiskConfirmations } from './confirmations';
-import { daemonCall, LostCall, messageOf, type DaemonRouteParams, type DaemonTransport, type HolderView, type JoinRefusal, type JoinResult, type StreamEvent } from './daemonTransport';
+import { daemonCall, isUnknownRoute, LostCall, messageOf, type DaemonRouteParams, type DaemonTransport, type HolderView, type JoinRefusal, type JoinResult, type StreamEvent } from './daemonTransport';
 import { DaemonChildHost } from './DaemonChildHost';
 import { FollowedChild } from './FollowedChild';
 import { daemonWebviewSession } from './daemonWebviewSession';
@@ -33,7 +33,8 @@ import { parseMachines } from './presence';
 import type { MergeCall } from './MergeAll';
 import { HeldPlannerChoice, plannerBody, splitPlannerChange, type PlannerChange } from './plannerChoice';
 import { HeldRunnerList } from './runnerChoice';
-import { SessionParts, type PartAnswer } from './SessionParts';
+import { SessionParts, type PartAnswer, type TaskRead } from './SessionParts';
+import type { ReadingBack } from '../shared/readingBack';
 import { SessionView, type SessionCue } from './SessionView';
 import { TaskLogViewHost } from './TaskLogViewHost';
 import { isolationFailed, type ChildPlanPort, type RunBlock } from './WebviewHandler';
@@ -67,6 +68,8 @@ export interface SessionSnapshotView {
   planRead?: 'loading' | 'lost';
   /** The plan's progress as the chat's read tells it, until the plan itself does. */
   progress?: { done: number; total: number };
+  /** What is above the oldest message on screen, for a session read in parts; {@link DaemonSessionHost.readOlder} asks for more. */
+  earlier?: ReadingBack;
   /** How this window reaches a session another Ordewell daemon holds (W16, ADR-0063 H8); null for its own sessions and a VS Code holder. */
   link: HeldLink | null;
   /** The other machines on each session, as the open socket says (ADR-0084 M9). A session it has said nothing of is absent. */
@@ -561,6 +564,7 @@ export class DaemonSessionHost {
       wantPlan: () => this.reread.request(),
       unsure: () => this.redraws.length > 0 || this.turnsIn(this.sessionId) > 0 || this.view.conversation.kept.stopped,
       tell: (frame) => this.stream?.tell(frame),
+      moved: () => this.update({ earlier: this.parts?.back }),
     }) : null;
     const subscribeChild = transport.subscribeChild?.bind(transport);
     this.children = new DaemonChildHost({
@@ -959,8 +963,11 @@ export class DaemonSessionHost {
         },
         accountLimits: () => this.snapshot.state.accountLimits,
         attempts: () => this.call('sessions.taskLog', params),
-        readAttempt: (attempt) => this.call('sessions.taskLogAttempt', { ...params, attempt: String(attempt) }),
+        readAttempt: (attempt, page) => this.call('sessions.taskLogAttempt', { ...params, attempt: String(attempt), ...page }),
+        inPages: this.parts !== null,
         execute: async (command) => { await this.call('plans.executeCommand', { sessionId }, command); },
+        messageWithFiles: (message, attachments) => this.call('plans.taskMessage', { sessionId, taskId }, { message, attachments: [...attachments] })
+          .catch((error: unknown) => { throw isUnknownRoute(error) ? new Error('This computer cannot take files for a running task yet. Update Ordewell on the computer, then try again.') : error; }),
         invokeTaskCommand: (name, args) => this.call('plans.taskCommands', { sessionId, taskId }, { name, args }),
         openFile: (path) => this.navigator?.openFile(path),
       });
@@ -980,6 +987,7 @@ export class DaemonSessionHost {
         rootId: () => this.sessionId,
         accountLimits: () => this.snapshot.state.accountLimits,
         openFile: (path) => this.navigator?.openFile(path),
+        inPages: this.parts !== null,
       });
       this.followed.set(childId, child);
     }
@@ -1316,6 +1324,7 @@ export class DaemonSessionHost {
       disconnected: null,
       planRead: undefined,
       progress: undefined,
+      earlier: undefined,
       sessionId,
       goal: saved.meta.goal,
       children: [],
@@ -2526,7 +2535,7 @@ export class DaemonSessionHost {
     this.dock = null;
     this.unreadCloses = 0;
     const same = sessionId === this.sessionId;
-    this.update({ sessionId, goal, opening: undefined, planRead: undefined, progress: undefined, conversation: fresh ? 'drawn' : 'loading', ...link, children: [], restored: false, readOnly: false, disconnected: null, state: reduceHost(this.snapshot.state, { type: 'restoreChat', now: Date.now() }) });
+    this.update({ sessionId, goal, opening: undefined, planRead: undefined, progress: undefined, earlier: undefined, conversation: fresh ? 'drawn' : 'loading', ...link, children: [], restored: false, readOnly: false, disconnected: null, state: reduceHost(this.snapshot.state, { type: 'restoreChat', now: Date.now() }) });
     this.emit({ type: 'restoreChat' });
     this.view.conversation.reset();
     this.view.run.reset();
@@ -2535,7 +2544,7 @@ export class DaemonSessionHost {
     this.sticky.delete('children');
     if (start.draw) {
       start.draw();
-      this.update({ conversation: 'drawn', ...this.planState() });
+      this.update({ conversation: 'drawn', earlier: this.parts?.back, ...this.planState() });
     }
     this.firstRead = start.read ?? null;
     this.follow(sessionId, false, start.socket);
@@ -2686,6 +2695,21 @@ export class DaemonSessionHost {
   private showPlanState(): void {
     const next = this.planState();
     if (next.planRead !== this.snapshot.planRead) this.update(next);
+  }
+
+  /** The person nears the oldest message on screen, or asks again for a page that did not come. */
+  readOlder(): void {
+    void this.parts?.readOlder();
+  }
+
+  /** Whether an opened task still lacks what the list came without. */
+  taskRead(taskId: string): TaskRead | undefined {
+    return this.parts?.taskRead(taskId);
+  }
+
+  /** The task on screen, or none any more: it is read whole, and again as it changes. */
+  lookAtTask(taskId: string | undefined): void {
+    this.parts?.lookAt(taskId);
   }
 
   /** The person asks for the plan again, after it did not come. */
@@ -2897,9 +2921,12 @@ export class DaemonSessionHost {
     const answer = firstRead ?? await this.askLoad(sessionId, parts.chatQuery());
     if (sessionId !== this.sessionId) return { conversation: {} };
     const state = parts.took(answer);
-    if (!state) return this.loadedWhole(sessionId, answer as AdoptSessionResponse);
+    if (!state) {
+      this.update({ earlier: undefined });
+      return this.loadedWhole(sessionId, answer as AdoptSessionResponse);
+    }
     const { goal, progress, plannerCompaction } = answer as SessionChatPart;
-    this.update({ ...(goal ? { goal } : {}), ...this.planState(), ...(parts.missing && progress ? { progress } : {}) });
+    this.update({ ...(goal ? { goal } : {}), earlier: parts.back, ...this.planState(), ...(parts.missing && progress ? { progress } : {}) });
     if (plannerCompaction) this.view.receive(plannerCompaction);
     return state;
   }

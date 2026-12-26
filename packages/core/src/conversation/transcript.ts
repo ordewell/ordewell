@@ -91,11 +91,32 @@ function spawnedBy(step: ResearchStep, unclaimed: SubagentLogEntry[]): SubagentL
   return brief === undefined ? undefined : unclaimed.find((e) => e.brief === brief);
 }
 
+/** The planner's calls that started a subagent of the log, each with it: a call's own record is written only once the subagent is done. */
+export function spawnCalls(log: readonly ResearchLogEntry[]): ReadonlyMap<ResearchLogEntry, SubagentLogEntry> {
+  const subagents = log.filter((e): e is SubagentLogEntry => 'type' in e && e.type === 'subagent');
+  const own = new Set(subagents.map((e) => e.subagentId));
+  const unclaimed = [...subagents];
+  const calls = new Map<ResearchLogEntry, SubagentLogEntry>();
+  for (const entry of unclaimed.length > 0 ? log : []) {
+    if ('type' in entry || (entry.subagentId && own.has(entry.subagentId))) continue;
+    const spawned = spawnedBy(entry, unclaimed);
+    if (!spawned) continue;
+    unclaimed.splice(unclaimed.indexOf(spawned), 1);
+    calls.set(entry, spawned);
+  }
+  return calls;
+}
+
+/** Whether a transcript was condensed into this entry, its first: a compaction made since stands where it was made, and nothing before it is gone. */
+export function condensedInto(first: SerializedConversationMessage | undefined): boolean {
+  return first?.kind === 'compaction' && !isCheckpoint(first.checkpoint);
+}
+
 function research(log: readonly ResearchLogEntry[]): Placed[] {
   const subagents = log.filter((e): e is SubagentLogEntry => 'type' in e && e.type === 'subagent');
   const ownSubagent = new Set(subagents.map((e) => e.subagentId));
-  const unclaimed = [...subagents];
-  const spawnCall = new Map<string, string | undefined>();
+  const calls = spawnCalls(log);
+  const spawnCall = new Map([...calls].map(([call, { subagentId }]) => [subagentId, 'type' in call ? undefined : call.toolCallId]));
   const placed: Placed[] = [];
 
   for (const entry of log) {
@@ -104,12 +125,7 @@ function research(log: readonly ResearchLogEntry[]): Placed[] {
       continue;
     }
     if (entry.subagentId && ownSubagent.has(entry.subagentId)) continue;
-    const spawned = spawnedBy(entry, unclaimed);
-    if (spawned) {
-      unclaimed.splice(unclaimed.indexOf(spawned), 1);
-      spawnCall.set(spawned.subagentId, entry.toolCallId);
-      continue;
-    }
+    if (calls.has(entry)) continue;
     placed.push({ at: entry.timestamp, rank: RESEARCH, build: (id) => toolFromStep(id(), entry) });
   }
 
@@ -146,15 +162,19 @@ function research(log: readonly ResearchLogEntry[]): Placed[] {
  * transcript entries until their turn lands. The one exception is the goal of
  * an opening that went unanswered, sent again: it is drawn once, where it
  * stands.
+ *
+ * `ids` begins each block's id, for a part drawn beside another of the same
+ * conversation.
  */
 export function fromTranscript(
   conversationHistory: readonly SerializedConversationMessage[] | undefined,
   researchLog: readonly ResearchLogEntry[] | undefined,
   plannerUsage?: PlannerUsage,
   pendingTurns: readonly SerializedPendingTurn[] = [],
+  ids = 'b',
 ): ConversationView {
   const history = conversationHistory ?? [];
-  const compacted = history[0]?.kind === 'compaction' ? history[0] : undefined;
+  const compacted = condensedInto(history[0]) ? history[0] : undefined;
   const kept = compacted ? history.slice(1) : history;
   const cutoff = compacted ? (kept[0]?.timestamp ?? compacted.timestamp) : '';
 
@@ -170,7 +190,7 @@ export function fromTranscript(
   if (compacted) placed.unshift({ at: '', rank: SETTLED, build: fromEntry(compacted) });
 
   let nextId = 1;
-  const id = () => `b${nextId++}`;
+  const id = () => `${ids}${nextId++}`;
   const blocks = placed.map((item) => item.build(id));
   const pendingInputs: NonNullable<ConversationView['pendingInputs']>[number][] = [];
 

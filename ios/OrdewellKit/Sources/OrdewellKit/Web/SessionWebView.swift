@@ -1,11 +1,14 @@
 // One session in the shared web view, and the whole of its bridge. The page's
-// script may ask ten things (packages/ui/src/phone/bridge.ts): call a route
+// script may ask a few things (packages/ui/src/phone/bridge.ts): call a route
 // of this session, follow its stream or a child plan's, stop following, ask the
 // person a question, open a link outside, say it is ready and which of its
-// screens it shows, hand over what is typed and not sent, and for a session
-// still to be started, name another of the computer's projects for it and say
-// it has started. Each is checked here as something a stranger sent. Nothing tells the page where the computer is or
-// what key reaches it, and there is nothing here to ask.
+// screens it shows, hand over what is typed and not sent, have the person pick
+// photos and PDFs and upload one to this session, and for a session still to be
+// started, name another of the computer's projects for it and say it has
+// started. Each is checked here as something a stranger sent. A file goes by an
+// id: its bytes stay here, and what the person did not pick has none. Nothing
+// tells the page where the computer is or what key reaches it, and there is
+// nothing here to ask.
 import Combine
 import Foundation
 import WebKit
@@ -35,6 +38,9 @@ public final class SessionWebView: NSObject {
 
     /// Whether the page has drawn something, false again while iOS makes a new one, and the screen inside the session it shows, if any.
     public var onScreen: ((Bool, Inner?) -> Void)?
+    /// Asks the person for photos and PDFs, so many of them, by the system's own pickers; none when they changed their mind.
+    /// The place is the page's button, in shares of the view.
+    public var pickFiles: ((Int, CGRect) async -> [PickedFile])?
     /// The new session is there, with its goal: the page is that session's from now on.
     public var onStarted: ((String) -> Void)?
 
@@ -53,6 +59,9 @@ public final class SessionWebView: NSObject {
     private var streams: [Int: ComputerChannel.StreamToken] = [:]
     /// What it is reading, given up with the page. What it told the computer to do is not.
     private var reads: [UUID: Task<ComputerChannel.Outcome, Never>] = [:]
+    /// Picked and not made ready yet, by the id the page knows each by.
+    private var picked: [String: PickedFile] = [:]
+    private var uploads: [String: Task<ComputerChannel.Outcome, Never>] = [:]
     /// The session's chat, asked for while the page still starts, until the page asks for the same.
     private var ahead: (request: SessionRoutes.Request, outcome: Task<ComputerChannel.Outcome, Never>)?
     /// Its stream, opened beside that, until the page follows it.
@@ -197,6 +206,10 @@ public final class SessionWebView: NSObject {
     private func endReads() {
         for read in reads.values { read.cancel() }
         reads = [:]
+        // The page after this one has the files still, and asks for them again.
+        for upload in uploads.values { upload.cancel() }
+        uploads = [:]
+        picked = [:]
         ahead = nil
     }
 
@@ -292,6 +305,36 @@ public final class SessionWebView: NSObject {
             guard let text = message["text"] as? String, text.utf8.count <= Self.mostDrafted else { throw BridgeRefusal.malformed }
             drafts[draftPlace] = text
             return nil
+        case "pickFiles":
+            guard let most = message["most"] as? Int, (1...Self.mostFiles).contains(most), let beside = message["beside"] as? [String: Double] else { throw BridgeRefusal.malformed }
+            let current = page
+            let files = await pickFiles?(most, CGRect(x: beside["x"] ?? 0, y: beside["y"] ?? 0, width: beside["width"] ?? 0, height: beside["height"] ?? 0)) ?? []
+            // For a page that has ended since, they are nobody's.
+            guard current == page else { return [] }
+            // One over tells the page that there were more.
+            return files.prefix(most + 1).map(pick)
+        case "pasteFile":
+            guard let name = message["name"] as? String, name.utf8.count <= 1024, let text = message["data"] as? String, text.utf8.count <= FilePreparation.mostBytes / 3 * 4 + 8,
+                  picked.count < Self.mostFiles else { throw BridgeRefusal.malformed }
+            return pick(PickedFile(name: name) {
+                guard let data = Data(base64Encoded: text) else { throw FileRefusal.damaged(name) }
+                return data
+            })
+        case "takeFile": return try await take(fileId(message))
+        case "uploadFile": return try await upload(fileId(message))
+        case "stopFile":
+            // Let go of at once: a second try may come before this one has ended.
+            try uploads.removeValue(forKey: fileId(message))?.cancel()
+            return nil
+        case "dropFile":
+            let id = try fileId(message)
+            picked[id] = nil
+            drafts.files.drop(id, in: draftPlace)
+            return nil
+        case "keepFiles":
+            guard let ids = message["files"] as? [String] else { throw BridgeRefusal.malformed }
+            drafts.files.keep(only: Set(ids), in: draftPlace)
+            return nil
         case "project":
             // One the computer listed, and none once a start may stand: its session is in the folder it was sent for.
             guard let folder = message["workspace"] as? String, let starting, !starting.begun, starting.projects.contains(folder) else { throw BridgeRefusal.malformed }
@@ -300,6 +343,8 @@ public final class SessionWebView: NSObject {
             return nil
         case "started":
             guard starting != nil, let goal = message["goal"] as? String else { throw BridgeRefusal.malformed }
+            // They are the session's now.
+            drafts.files.keep(only: [], in: draftPlace)
             starting = nil
             onStarted?(goal)
             return nil
@@ -318,6 +363,10 @@ public final class SessionWebView: NSObject {
         }
         let outcome = id == Self.loadRoute || request.method == .get ? await asked(request) : await channel.call(request.method, request.path, body: request.body)
         if starts { starting?.begun = Self.mayStand(outcome, begunBefore) }
+        return Self.answered(outcome)
+    }
+
+    private static func answered(_ outcome: ComputerChannel.Outcome) -> [String: Any] {
         switch outcome {
         case .answer(let status, let body): return ["status": status, "body": String(decoding: body, as: UTF8.self)]
         case .notMade(let why): return ["lost": "not-made", "error": why]
@@ -340,6 +389,77 @@ public final class SessionWebView: NSObject {
         let outcome = await task.value
         // Nothing was changed by it, so asking again is safe, and may do.
         return outcome == .unanswered(ComputerChannel.broke) ? .unanswered("\(ComputerChannel.broke) Trying again can work.") : outcome
+    }
+
+    // MARK: - Files
+
+    private static let mostFiles = 10
+
+    private func pick(_ file: PickedFile) -> [String: Any] {
+        let id = UUID().uuidString
+        picked[id] = file
+        return ["id": id, "name": file.name]
+    }
+
+    private func fileId(_ message: [String: Any]) throws -> String {
+        guard let id = message["file"] as? String, id.utf8.count <= 128 else { throw BridgeRefusal.malformed }
+        return id
+    }
+
+    /// Reads one, makes it ready and holds it, off the main thread: a large photo takes a moment, and the page goes on meanwhile.
+    private func take(_ id: String) async throws -> [String: Any] {
+        if let held = drafts.files.file(id, in: draftPlace) { return Self.shown(held) }
+        guard let file = picked[id] else { throw BridgeRefusal.malformed }
+        let place = draftPlace
+        let ready = await Task.detached(priority: .userInitiated) { () -> Result<PreparedFile, FileRefusal> in
+            do {
+                return .success(try FilePreparation.prepare(try await file.read(), named: file.name))
+            } catch {
+                return .failure(error as? FileRefusal ?? .damaged(file.name))
+            }
+        }.value
+        // Taken off meanwhile, or its page has ended: nobody waits for it.
+        guard picked.removeValue(forKey: id) != nil else { return ["refused": ""] }
+        switch ready {
+        case .failure(let refusal): return ["refused": refusal.sentence]
+        case .success(let ready):
+            guard drafts.files.hold(ready, as: id, in: place) else { return ["refused": "\(file.name) does not fit beside the other files that wait on this phone. Send or remove some first."] }
+            return Self.shown(ready)
+        }
+    }
+
+    private static func shown(_ file: PreparedFile) -> [String: Any] {
+        var shown: [String: Any] = ["name": file.name, "kind": file.kind.rawValue]
+        if let preview = file.preview { shown["preview"] = preview.base64EncodedString() }
+        return shown
+    }
+
+    /// Uploads one it holds to the session on screen. Asking again is safe: the computer keeps the same bytes once.
+    private func upload(_ id: String) async throws -> [String: Any] {
+        guard let file = drafts.files.file(id, in: draftPlace), uploads[id] == nil else { throw BridgeRefusal.malformed }
+        let to = try routes.request("sessions.uploadAttachment", ["id": session.id], body: nil, for: session)
+        let current = page, channel = channel
+        var told = 0.0
+        let tell = { [weak self] (share: Double) in
+            guard let self, current == page, share - told >= 0.02 || share == 1 else { return }
+            told = share
+            send("uploaded", [id, share])
+        }
+        let task = Task {
+            let body = await Task.detached(priority: .userInitiated) { Self.uploadBody(file) }.value
+            if Task.isCancelled { return ComputerChannel.Outcome.notMade("") }
+            return await channel.call(to.method, to.path, body: body, sent: tell)
+        }
+        uploads[id] = task
+        let outcome = await task.value
+        if uploads[id] == task { uploads[id] = nil }
+        return Self.answered(outcome)
+    }
+
+    private nonisolated static func uploadBody(_ file: PreparedFile) -> Data {
+        struct Words: Encodable { var name: String, mime: String }
+        let words = (try? JSONEncoder().encode(Words(name: file.name, mime: file.mime))) ?? Data("{}".utf8)
+        return words.dropLast() + Data(#","data":""#.utf8) + file.bytes.base64EncodedData() + Data(#""}"#.utf8)
     }
 
     /// Far more than anyone types, and still nothing to the phone.
