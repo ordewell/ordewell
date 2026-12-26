@@ -67,6 +67,25 @@ A pairing code to type (ADR-0088, "A typed code"). The computer's half is
 as on the wire. The values were made with Python's `hashlib` and `cryptography`
 from the ADR's steps, not with our code. Make a new one the same way.
 
+## vectors/push.json
+
+Push from end to end (ADR-0088, "Push"). Its keys are `wire.json`'s and those in
+`keys`. The bodies' codec is held to `wire.json` too.
+
+| Key | What | Whose |
+|---|---|---|
+| `requests` | The three requests with `header`, `signingString` and `body`, and the `answer`. | relay, computer, phone |
+| `refused` | Requests the endpoint refuses before it looks at what it holds, with `status` and `reason`. | relay |
+| `story` | Requests in order to one endpoint that starts empty, `by` `phone`, `otherPhone`, `computer` or `other` (another computer). `gets` names the credential a registration answers and `credential` the one a request uses; `again` sends the request before it once more, byte for byte, and `apple` is the status Apple gives this one, 200 where it is absent. A phone registers its own device token, or that of `device`. | relay |
+| `off` | What the endpoint answers while it has Apple's `keys` for these environments alone; `environment` is the registration's. | relay |
+| `apple` | `requests`: what Apple is sent for a registration and a send, but for the `authorization` header. `answers`: what the computer is told for each answer of Apple's, and whether the credential is forgotten. | relay |
+| `handover` | Calls a phone makes to its computer in order, and the answers. | computer, phone |
+| `notices` | Ciphertexts as they reach `phoneNoise`, which is paired with `computerNoise` alone: `shown` with the `notice` they hold, or `fixed`, where the phone shows the fixed text, and `why` (`sealed`: it does not open; `notice`: what it holds does not decode; `seen`: its id is in `seen`; `old` or `early`: at `now`). | phone |
+| `collapse` | The id for a `phone`, a `session` and a `wait`, by `computerNoise`'s private key. | computer |
+
+The values were made from the ADR's steps on node:crypto, not with our code, whose
+Noise K gave `noise/ordewell.json`'s push first. Make a new one the same way.
+
 ## vectors/noise/
 
 The end-to-end layer inside DATA frames: Noise rev 34 on

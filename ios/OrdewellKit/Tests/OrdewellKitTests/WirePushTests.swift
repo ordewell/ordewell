@@ -48,7 +48,7 @@ struct WirePushTests {
             let notice = try PushNotice.decode(v.json).get()
             #expect(Plain(notice.jsonValue) == v.decoded, "\(v.name)")
             let padded = try notice.encoded()
-            #expect(padded.utf8.count % 256 == 0, "\(v.name)")
+            #expect(padded.utf8.count == 1792, "\(v.name)")
             #expect(Plain(try PushNotice.decode(padded).get().jsonValue) == v.decoded, "\(v.name)")
         }
     }

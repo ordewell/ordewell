@@ -224,7 +224,7 @@ export { planRevision } from './services/planRevision';
 export type { PlanEditRevision } from './services/PlanEditor';
 export type { PlanSender } from './models/Task';
 export {
-  controlledFrom, DISCONNECT_NOTE, DISCONNECTED_CLOSE_CODE, labelFrom, machineFromHeaders, machineHeaders, mergeLabels, shownMachine,
+  controlledFrom, DISCONNECT_NOTE, DISCONNECTED_CLOSE_CODE, labelFrom, machineFromHeaders, machineHeaders, machineIdFromHeaders, mergeLabels, shownMachine,
   type ConnectedMachine, type MachineIdentity, type MachineLabel,
 } from './models/Machine';
 export { thisMachine } from './utils/machine';

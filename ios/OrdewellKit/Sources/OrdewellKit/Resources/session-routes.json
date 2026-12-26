@@ -20,6 +20,21 @@
       ],
       "screen": "list"
     },
+    "phones.push": {
+      "method": "GET",
+      "path": "/api/phones/self/push",
+      "screen": "list"
+    },
+    "phones.setPush": {
+      "method": "PUT",
+      "path": "/api/phones/self/push",
+      "screen": "list"
+    },
+    "phones.dropPush": {
+      "method": "DELETE",
+      "path": "/api/phones/self/push",
+      "screen": "list"
+    },
     "sessions.get": {
       "method": "GET",
       "path": "/api/sessions/:id",
