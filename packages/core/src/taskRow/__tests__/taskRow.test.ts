@@ -177,7 +177,7 @@ describe('a task paused on a usage limit', () => {
 
 describe('the word for a status', () => {
   it.each([
-    ['todo', 'Not started'], ['running', 'Running'], ['quiet', 'Stalled'], ['awaiting', 'Needs you'],
+    ['todo', 'Not started'], ['running', 'Running'], ['quiet', 'Quiet'], ['awaiting', 'Needs you'],
     ['blocked', 'Blocked'], ['failed', 'Failed'], ['skipped', 'Skipped'], ['done', 'Passed'],
   ] as const)('%s reads "%s"', (kind, label) => {
     expect(taskStatusLabel(kind)).toBe(label);
@@ -831,7 +831,7 @@ describe('a delegated task\'s row (ADR-0055 D16, D20)', () => {
 
   it('says its goal, where its child stands and what is left of its budget', () => {
     const row = taskRowView(subject({ type: 'delegated', goal: 'Write a and b', delegation: { tasks: counts, tokens: { budget: 2_000_000, left: 1_300_000 } } }));
-    expect(row.delegated).toEqual({ goal: 'Write a and b', counts: '2 of 4 done, 1 running', tokens: '1.3M of 2M tokens left', stopping: null });
+    expect(row.delegated).toEqual({ goal: 'Write a and b', counts: '2 of 4 done, 1 running', progress: '2 of 4', failed: 0, tokens: '1.3M of 2M tokens left', stopping: null });
     const guessed = taskRowView(subject({ type: 'delegated', delegation: { tokens: { budget: 2_000_000, left: 1_300_000, estimated: true } } }));
     expect(guessed.delegated?.tokens).toBe('≈1.3M of 2M tokens left');
   });
@@ -849,7 +849,7 @@ describe('a delegated task\'s row (ADR-0055 D16, D20)', () => {
 
   it('says it is stopping while its child winds down, and shows no counts with no child', () => {
     const row = taskRowView(subject({ type: 'delegated', status: 'pending', delegation: { stopping: true } }));
-    expect(row.delegated).toEqual({ goal: null, counts: null, tokens: null, stopping: 'Stopping: its child plan is still winding down.' });
+    expect(row.delegated).toEqual({ goal: null, counts: null, progress: null, failed: 0, tokens: null, stopping: 'Stopping: its child plan is still winding down.' });
   });
 
   it('is nothing on any other task', () => {

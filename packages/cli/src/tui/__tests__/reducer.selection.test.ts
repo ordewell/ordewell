@@ -13,12 +13,12 @@ beforeAll(() => {
 });
 
 /**
- * At cols 80 with a plan, `planPaneWidth` is 36 and `chatPaneWidth` 43 — so the
- * chat owns columns 1–43, the divider is 44, and the plan owns 45–80. Every
+ * At cols 100 with a plan, `planPaneWidth` is 46 and `chatPaneWidth` 53 — so the
+ * chat owns columns 1–53, the divider is 54, and the plan owns 55–100. Every
  * column in these tests is chosen against that layout.
  */
-const CHAT_LAST = 43;
-const PLAN_FIRST = 45;
+const CHAT_LAST = 53;
+const PLAN_FIRST = 55;
 
 const tasks: TaskView[] = [
   { id: 'a', order: 1, title: 'Add the login route', type: 'ai', status: 'pending', dependencies: [] },
@@ -26,7 +26,7 @@ const tasks: TaskView[] = [
 ];
 
 const screenState = (over: Partial<TuiState> = {}): TuiState =>
-  initialState({ rows: 24, cols: 80, tasks, runSettingsKnown: true, ...over });
+  initialState({ rows: 24, cols: 100, tasks, runSettingsKnown: true, ...over });
 
 const mouse = (state: TuiState, name: string, col: number, row: number): Step =>
   reduce(state, { type: 'key', key: { name, col, row } });
@@ -138,7 +138,7 @@ describe('what a release copies', () => {
 });
 
 describe('a drag across the composer', () => {
-  // The chat pane is 43 columns wide here, so a draft this long can only be
+  // The chat pane is 53 columns wide here, so a draft this long can only be
   // copied whole by a selection that reaches past the pane it starts in.
   const DRAFT = 'DEAR SELF: this draft runs well past the chat pane and out to the far edge';
 

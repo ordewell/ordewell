@@ -3,7 +3,6 @@ import { taskCommand, useRunnerCommands, useTaskCommands } from './RunnerCommand
 import SubTaskCard from './SubTaskCard';
 import { TaskAssignmentReadout } from './TaskAssignment';
 import TaskSummary, { DelegatedMeta, TaskSummaryBadges } from './TaskSummary';
-import type { StatusLook } from '../../design/status';
 import { runnerName } from '../../design/runners';
 import ModelSelector from './ModelSelector';
 import DependencyPicker from './DependencyPicker';
@@ -14,10 +13,13 @@ import { lastLine } from '../taskOutput';
 import { useDelegationOffered } from '../delegationOffered';
 import { checkLabel, verdictSummary } from '../checkLabel';
 import { useFollowOutput } from '../followOutput';
-import { usePlanFilterActive } from '../planFilter';
+import { planRowLine, planRowLook } from '../planFilter';
+import { BranchToggle, PlanBranch, useBranches } from './PlanBranch';
+import { useRowQuestion } from './RowAnswer';
+import SubTaskRow, { RowAskButtons } from './SubTaskRow';
 import { PlanRevisionContext } from '../planRevision';
-import { blockedByLabel, redoneByLabel, dependencyCandidates, capConflictFiles, cardEditable, handoffFindingsText, holdLabel, pausedOnLimit, scriptTaskText, skippedLabel, taskRefOf, taskRowView, taskStatusLabel } from '@ordewell/core/plan-utils';
-import type { Task, DiscoveredModel, TaskModelAssignment, RunTask, TaskRowAction, TaskRowView, TaskStatusKind, AssignmentScope } from '@ordewell/core';
+import { blockedByLabel, redoneByLabel, dependencyCandidates, capConflictFiles, cardEditable, handoffFindingsText, holdLabel, pausedOnLimit, scriptTaskText, skippedLabel, taskRefOf, taskRowView, taskStatusLabel, walkPlan, withRunFacts } from '@ordewell/core/plan-utils';
+import type { ChildPlanEntry, PlanListRow, Task, DiscoveredModel, TaskModelAssignment, RunTask, TaskRowAction, TaskRowView, TaskStatusKind, AssignmentScope } from '@ordewell/core';
 
 export interface RunnerMode {
   id: string;
@@ -57,7 +59,7 @@ export function RunnerOptionItem({ runner, assigned }: { runner: RunnerOption; a
  * streams — `task_started` reaches it before the plan refresh does — so the
  * card's editability reads it when present.
  */
-export type TaskCardRun = Pick<RunTask, 'idleSince' | 'completionReceived' | 'attaching' | 'runningLong' | 'awaitingApproval' | 'isolation' | 'mergeGate' | 'continuable' | 'waitsForApproval' | 'holdReason' | 'roomWait' | 'loopStranded' | 'handoff' | 'verdict' | 'loopRound' | 'attempted' | 'attemptUsage' | 'delegation'> & { status?: Task['status'] };
+export type TaskCardRun = Pick<RunTask, 'idleSince' | 'completionReceived' | 'attaching' | 'runningLong' | 'awaitingApproval' | 'isolation' | 'mergeGate' | 'continuable' | 'waitsForApproval' | 'holdReason' | 'roomWait' | 'loopStranded' | 'handoff' | 'verdict' | 'loopRound' | 'attempted' | 'attemptUsage' | 'delegation'> & Partial<Pick<RunTask, 'checkpoint' | 'awaitingReason'>> & { status?: Task['status'] };
 
 /** A signed-out agent's way in, as its pills word it, and the Log in that runs it where Ordewell can (ADR-0052). */
 export interface RunnerSignInView {
@@ -150,8 +152,10 @@ interface TaskCardProps {
    * the same editors and actions as a card.
    */
   variant?: 'card' | 'row';
-  /** The status a row draws, where the host knows more than the task: a passed task whose work is not merged waits for merge. */
-  status?: StatusLook;
+  /** Where the plan's list puts it and why, which its status and its words follow. */
+  place?: PlanListRow<Task>;
+  /** The plan its delegated task was given to, once there is one. */
+  plan?: ChildPlanEntry;
 }
 
 const STATUS_CLASS: Record<TaskStatusKind, string> = {
@@ -448,30 +452,10 @@ export function runnerOptionsFor(runners: RunnerOption[] | undefined, assignedRu
  */
 export function cardRowView(task: Task, run: TaskCardRun | undefined, context: { tasks?: Task[]; modes?: RunnerMode[]; runnerScope?: AssignmentScope; parent?: { order: number; label?: string } }): TaskRowView {
   // The run's verdict and round are the newer word on a loop's check: they say whether it is between rounds (ADR-0045).
-  return taskRowView({
-    ...task,
-    status: run?.status ?? task.status,
-    handoff: run ? run.handoff : task.handoff,
-    idleSince: run?.idleSince ?? null,
-    completionReceived: run?.completionReceived,
-    attaching: run?.attaching,
-    runningLong: run?.runningLong ?? null,
-    awaitingApproval: run?.awaitingApproval ?? 0,
-    isolation: run?.isolation ?? null,
-    mergeGate: run?.mergeGate,
-    holdReason: run?.holdReason,
-    roomWait: run?.roomWait,
-    loopStranded: run?.loopStranded === true,
-    continuable: run?.continuable === true,
-    waitsForApproval: run?.waitsForApproval === true,
-    attempted: run?.attempted ?? task.attempted,
-    ...(run?.attemptUsage ? { attemptUsage: run.attemptUsage } : {}),
-    ...(run?.delegation ? { delegation: run.delegation } : {}),
-    ...(run ? { verdict: run.verdict ?? task.verdict, loopRound: run.loopRound } : {}),
-  }, { tasks: context.tasks, modes: context.modes ?? DEFAULT_MODES, runnerScope: context.runnerScope, parent: context.parent });
+  return taskRowView(withRunFacts(task, run), { tasks: context.tasks, modes: context.modes ?? DEFAULT_MODES, runnerScope: context.runnerScope, parent: context.parent });
 }
 
-export default function TaskCard({ task, run, runsByTask, models, modes, modelsByRunner, modesByRunner, runners, runnerScope, configuredProviders, modelApiMapping, isExecuting, runActive, output, onResolveConflict, dependentCount, siblings, onDependenciesChange, onRunnerChange, onModelChange, onModelsRefreshNeeded, onModeChange, onOpsChange, taskSkills, onSkillsChange, onRemoveTask, onPromptChange, onRetry, onSkip, onCancel, onCancelResume, onResumeNow, onForceStart, onMarkComplete, onMarkIncomplete, onRevert, onRunTask, onSendMessage, onSendMessageNow, onOpenLog, onOpenChild, runnerSignIn, expanded: expandedProp, onExpandedChange, variant = 'card', status: statusLook }: TaskCardProps) {
+export default function TaskCard({ task, run, runsByTask, models, modes, modelsByRunner, modesByRunner, runners, runnerScope, configuredProviders, modelApiMapping, isExecuting, runActive, output, onResolveConflict, dependentCount, siblings, onDependenciesChange, onRunnerChange, onModelChange, onModelsRefreshNeeded, onModeChange, onOpsChange, taskSkills, onSkillsChange, onRemoveTask, onPromptChange, onRetry, onSkip, onCancel, onCancelResume, onResumeNow, onForceStart, onMarkComplete, onMarkIncomplete, onRevert, onRunTask, onSendMessage, onSendMessageNow, onOpenLog, onOpenChild, runnerSignIn, expanded: expandedProp, onExpandedChange, variant = 'card', place, plan }: TaskCardProps) {
   const [internalExpanded, setInternalExpanded] = useState(false);
   const isControlled = expandedProp !== undefined;
   const expanded = isControlled ? expandedProp : internalExpanded;
@@ -485,15 +469,10 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
   const [editingDeps, setEditingDeps] = useState(false);
   const [completedSteps, setCompletedSteps] = useState<Set<number>>(new Set());
   const [offeringResolve, setOfferingResolve] = useState(false);
-  // A rail filter reveals a collapsed row's descendants with CSS while its
-  // editor body stays closed; the heading must not read "collapsed" then.
-  const filterActive = usePlanFilterActive();
+  const branches = useBranches();
 
-  // One block, drawn either inside the open card or, for a collapsed row, in a
-  // folded container the frame's status filter can still search with :has().
-  // planProgress counts every descendant (core's walkPlan is recursive), so the
-  // block renders the whole subtree, not just direct children: a running
-  // grandchild must be as discoverable as a running child. Each descendant
+  // The whole subtree, drawn inside the open card: a running grandchild must
+  // be as discoverable as a running child. Each descendant
   // reads its own live-run status and its own runner's pickers, and is labelled
   // by its full dotted path, so the tree reads the same at every depth.
   const renderSubtasks = (subs: readonly Task[], parent: Task, parentLabel: string): React.ReactNode => {
@@ -530,7 +509,10 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
     );
   };
 
-  const subtasksBlock = renderSubtasks(task.subtasks, task, String(task.order));
+  const asRow = variant === 'row';
+  const subtasksBlock = expanded ? renderSubtasks(task.subtasks, task, String(task.order)) : null;
+  // Closed, the row still shows the subtasks that stand in its group: they are why it is here, or run beside it.
+  const shownSubs = expanded || !place?.within.length ? [] : [...walkPlan<Task>(task.subtasks)].filter(({ task: sub }) => place.within.includes(sub.id));
 
   // The run's word on this task: absent until the host has folded a run, and
   // then authoritative over the plan for everything status-only.
@@ -543,6 +525,7 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
   const activeModes = modes && modes.length > 0 ? modes : DEFAULT_MODES;
   const modeId = task.taskMode ?? activeModes[0]?.id ?? 'build';
   const row = cardRowView(task, run, { tasks: siblings, modes: activeModes, runnerScope });
+  const { question, form, open: answering, onOpen: setAnswering } = useRowQuestion(task, run, expanded);
   // Nothing of a delegated task's child shows where delegation is not offered (ADR-0055 D21).
   const delegated = useDelegationOffered() ? row.delegated : null;
   // Its chat exists only once an attempt has started; status alone never says so.
@@ -617,11 +600,9 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
     && (row.status === 'running' || row.status === 'quiet' || (row.status === 'awaiting' && (!paused || resumable)))
     && !!onSendMessage && !!onSendMessageNow;
 
-  const asRow = variant === 'row';
-  // A filter folds the editor body but still shows every descendant, so the
-  // disclosure button reports expanded even while `expanded` is false. The
-  // body, keyboard fold and controls still follow `expanded` alone.
-  const ariaExpanded = expanded || (asRow && filterActive && !!subtasksBlock);
+  const look = asRow && place ? planRowLook(place) : undefined;
+  const asks = delegated && branches ? place?.asks : undefined;
+  const buttonClass = asRow ? 'task-row-action' : 'task-log-open-btn';
   // A force start: core approves it, and never starts it before its dependencies finish.
   const approveButton = row.waitsForApproval && onForceStart && (
     <button type="button" className={asRow ? 'task-row-action primary' : 'task-log-open-btn'}
@@ -632,37 +613,50 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
   );
   // On a card it goes in the footer with the other actions: beside the title it left a narrow sidebar no room for one.
   const openSubplanner = delegated && onOpenChild && (
-    <button type="button" className={asRow ? 'task-row-action' : 'task-log-open-btn'}
+    <button type="button" className={asRow ? 'task-row-action' : 'task-log-open-btn'} aria-label="Open subplanner" title="Open subplanner"
       onClick={(e) => { e.stopPropagation(); onOpenChild(task.id); }}>
-      Open subplanner
+      Open
     </button>
   );
-  // Approvals arrive mid-turn and leave the status alone (ADR-0018, A1), so
-  // waiting on one is a badge beside it, which opens the log where the
-  // request is answered.
-  const approvalsButton = row.approvals && chatAvailable && (
-    <button type="button" className={asRow ? 'task-row-action' : 'task-approval-badge'}
+  // Approvals arrive mid-turn and leave the status alone (ADR-0018, A1), so on
+  // a card waiting on one is a badge beside it, which opens the log where the
+  // request is answered; a row's Answer does.
+  const approvalsBadge = !asRow && row.approvals && chatAvailable && (
+    <button type="button" className="task-approval-badge"
       onClick={(e) => { e.stopPropagation(); onOpenLog?.(task.id); }}
       title="The runner is waiting for you to allow or deny a tool call: open the chat to answer">
-      {asRow ? 'Answer' : row.approvals}
+      {row.approvals}
     </button>
   );
+  const asksHere = place?.standing === 'asks' && !asks;
+  const answersInChat = asRow && !expanded && asksHere && !question && (row.approvals !== null || row.status === 'awaiting');
+  const askButtons = <>
+    {asks && <button type="button" className={`${buttonClass} task-row-answer`} aria-label={`Answer in ${asks.plan.title}`}
+      onClick={(e) => { e.stopPropagation(); branches!.open(asks.plan.sessionId, asks.taskId); }}>Answer</button>}
+    {!expanded && <RowAskButtons task={task} row={row} className={buttonClass} question={asksHere ? question : undefined} answering={answering} onAnswering={setAnswering}
+      onOpenLog={answersInChat ? onOpenLog : undefined} onRetry={place?.group === 'needs-you' ? onRetry : undefined} />}
+  </>;
   // Run Task starts a task that has not run yet, or runs a passed one again
   // only through Retry: never one already running, stalled, done or skipped.
   const runnable = task.type === 'ai' && !failed && row.status !== 'running' && row.status !== 'quiet'
     && row.status !== 'done' && row.status !== 'skipped';
 
   return (
+    <>
     <div className={`task-with-controls task-with-controls-top${asRow ? ' task-row-item' : ''}${asRow && expanded ? ' expanded' : ''}`}>
       <div className={`task-card task-${task.type} ${expanded ? 'expanded' : ''}${asRow ? ' task-row-card' : ''}`}>
-        <TaskSummary task={task} row={row} expanded={expanded} ariaExpanded={ariaExpanded} onToggle={() => setExpanded(!expanded)}
-          onOpenChat={onOpenLog && (() => onOpenLog(task.id))} badges={asRow}
-          density={asRow ? 'row' : undefined} idleSince={idleSince} status={statusLook}>
+        <TaskSummary task={task} row={row} expanded={expanded} onToggle={() => setExpanded(!expanded)}
+          // A subplanner's row opens its plan; the log of what its tasks became is a step further, on the open card.
+          onOpenChat={onOpenLog && !answersInChat && !(asRow && openSubplanner && !expanded) ? () => onOpenLog(task.id) : undefined}
+          chatWord={openSubplanner ? 'Chat' : undefined} badges={asRow} progress={place?.progress} branch={asRow && delegated && plan && <BranchToggle plan={plan} words />}
+          asks={place && planRowLook(place).id === 'needs-you'} density={asRow ? 'row' : undefined} idleSince={idleSince} status={look} line={look && place && planRowLine(place, look, idleSince)}>
+          {asRow && askButtons}
           {asRow && openSubplanner}
-          <DelegatedMeta delegated={delegated} />
+          {asRow ? delegated?.stopping && <span className="task-delegated-stopping">{delegated.stopping}</span> : <DelegatedMeta delegated={delegated} />}
           {asRow && approveButton}
-          {asRow && approvalsButton}
         </TaskSummary>
+
+        {form}
 
         {/* Collapsed, a failed task says why first, as a row too: its badge says only that it failed (F7). */}
         {!expanded && row.failure && (
@@ -683,6 +677,7 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
         {expanded && (
           <div className="task-card-reveal"><div className="task-card-body">
             <p className="task-description">{task.description}</p>
+            {asRow && delegated && <DelegatedMeta delegated={{ ...delegated, stopping: null }} />}
             {delegated?.goal && <div className="task-delegated-goal"><span className="task-isolation-label">Goal</span> {delegated.goal}</div>}
 
             {handoff && (
@@ -917,13 +912,10 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
             <TaskRevertControl taskId={task.id} title={task.title} row={row} onRevert={onRevert} />
           </div></div>
         )}
-        {/* A collapsed row keeps its descendants in the card, so the frame's
-            status filter can find a counted nested task with :has(). CSS folds
-            them out of sight until a filter opens the matching card; a normal
-            (unfiltered) collapse shows only the row's three lines. */}
-        {asRow && !expanded && subtasksBlock && (
-          <div className="task-row-subtasks-folded">{subtasksBlock}</div>
-        )}
+        {shownSubs.length > 0 && <div className="task-row-subtasks">
+          {shownSubs.map(({ task: sub, ancestors }) => <SubTaskRow key={sub.id} task={sub} parent={{ order: task.order, label: [task, ...ancestors].map(({ order }) => order).join('.') }} siblings={siblings} run={runsByTask?.get(sub.id)}
+            onToggle={() => setExpanded(true)} onOpenLog={onOpenLog} onRetry={onRetry} />)}
+        </div>}
       </div>
       {(!asRow || expanded) && <div className="task-footer-controls">
         {/* As plain as a task that waits on the user (ADR-0020). */}
@@ -939,7 +931,8 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
         {!asRow && openSubplanner}
         {!asRow && approveButton}
         {!asRow && <TaskSummaryBadges row={row} />}
-        {!asRow && approvalsButton}
+        {!asRow && askButtons}
+        {approvalsBadge}
 
         {/* A row's dependencies are edited in its open body, and the panel's stages already say what comes first. */}
         {asRow ? null : canEditDeps ? (
@@ -977,5 +970,7 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
         )}
       </div>}
     </div>
+    {delegated && plan && <>{!asRow && <BranchToggle plan={plan} words />}<PlanBranch plan={plan} /></>}
+    </>
   );
 }

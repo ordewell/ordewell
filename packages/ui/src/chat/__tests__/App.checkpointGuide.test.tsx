@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { Escalation, EscalationGuide } from '@ordewell/core';
 import App from '../../test/ChatApp';
 import { post } from './webview';
@@ -34,6 +34,7 @@ function shown(entry: Escalation): string {
   render(<App />);
   post({ type: 'planUpdated', plan } as never);
   post({ type: 'runView', view: { tasks: [task], runMerge: null, handoff: null, mergeResult: null, escalations: [entry] } } as never);
+  fireEvent.click(screen.getByRole('button', { name: 'Answer Import ledger' }));
   return document.querySelector('.checkpoint-panel')?.textContent ?? '';
 }
 

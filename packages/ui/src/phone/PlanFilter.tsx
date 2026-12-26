@@ -1,39 +1,41 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import { PlanFilterActiveContext, planFilters, type PlanStatusCounts } from '../chat/planFilter';
-import { Button } from '../design/Button';
-import { STATUSES, StatusIndicator, type StatusId } from '../design/status';
+import { ChevronDown } from 'lucide-react';
+import type { PlanList, PlanListFilter } from '@ordewell/core';
+import { isPlanListFilter, PLAN_FILTER_LABELS, planListFilters } from '@ordewell/core/plan-utils';
+import PlanHeader from '../chat/components/PlanHeader';
+import { PlanFilterContext, planLookOf } from '../chat/planFilter';
 
-/** A plan's tasks under the chips that filter them, by the desktop rail's own groups and words. The chips stay where they are while the tasks scroll. */
-export function FilteredPlan({ counts, filter, onFilter, children }: { counts: PlanStatusCounts; filter: StatusId | undefined; onFilter: (filter: StatusId | undefined) => void; children: ReactNode }): JSX.Element {
-  const list = useRef<HTMLDivElement>(null);
-  const shown = useRef(filter);
-  useEffect(() => {
-    if (shown.current !== filter && list.current) list.current.scrollTop = 0;
-    shown.current = filter;
-  }, [filter]);
-  const total = Object.values(counts).reduce((sum: number, n: number) => sum + n, 0);
-  const chip = (on: StatusId | undefined, label: string, count: number): JSX.Element => (
-    <button key={label} type="button" className="phone-filter" aria-pressed={filter === on} aria-label={`${label}, ${count}`} onClick={() => onFilter(filter === on ? undefined : on)}>
-      {on !== undefined && <StatusIndicator status={on} size={12} />}
-      {label} <span className="phone-filter-count">{count}</span>
-    </button>
+/** What the plan is narrowed to, in one control: the system's own menu of the desktop's groups lies unseen over what is chosen, so it is no wider than that. */
+function FilterMenu({ counts, filter, onFilter }: { counts: PlanList<unknown>['counts']; filter: PlanListFilter | undefined; onFilter: (filter: PlanListFilter | undefined) => void }): JSX.Element {
+  const label = filter ? PLAN_FILTER_LABELS[filter] : 'All';
+  return (
+    <div className="phone-filter" data-on={filter}>
+      <span className="phone-filter-shown" aria-hidden="true"><span className="phone-filter-label">{label}</span> <span className="phone-filter-count">{counts[filter ?? 'all']}</span><ChevronDown size={14} /></span>
+      <select aria-label="Show tasks" value={filter ?? 'all'} onChange={({ target: { value } }) => onFilter(isPlanListFilter(value) ? value : undefined)}>
+        <option value="all">All {counts.all}</option>
+        {planListFilters(counts, filter).map((id) => <option key={id} value={id}>{PLAN_FILTER_LABELS[id]} {counts[id]}</option>)}
+      </select>
+    </div>
   );
+}
+
+/** A plan's tasks under one line: what they are narrowed to, and beside it the bar of how the whole plan stands. It stays while the tasks scroll. A plan nothing of has started has nothing to tell apart yet. */
+export function FilteredPlan({ list: { started, counts, groups }, filter, onFilter, children }: { list: PlanList<unknown>; filter: PlanListFilter | undefined; onFilter: (filter: PlanListFilter | undefined) => void; children: ReactNode }): JSX.Element {
+  const list = useRef<HTMLDivElement>(null);
+  const on = started ? filter : undefined;
+  const shown = useRef(on);
+  useEffect(() => {
+    if (shown.current !== on && list.current) list.current.scrollTop = 0;
+    shown.current = on;
+  }, [on]);
   return (
     <>
-      {total > 0 && (
-        <div className="phone-filters" role="group" aria-label="Show tasks">
-          {chip(undefined, 'All', total)}
-          {planFilters(counts, filter).map(({ status, label, count }) => chip(status, label, count))}
-        </div>
-      )}
-      <div className="phone-scroll" data-filter={filter} ref={list}>
-        <PlanFilterActiveContext.Provider value={filter !== undefined}>{children}</PlanFilterActiveContext.Provider>
-        {filter !== undefined && !counts[filter] && (
-          <div className="phone-empty" role="status">
-            <p>No task is under “{STATUSES[filter].label}” now.</p>
-            <Button onClick={() => onFilter(undefined)}>Show all tasks</Button>
-          </div>
-        )}
+      {started && <div className="phone-filter-line">
+        <FilterMenu counts={counts} filter={on} onFilter={onFilter} />
+        <PlanHeader looks={groups.flatMap(({ rows }) => rows.map(planLookOf))} />
+      </div>}
+      <div className="phone-scroll" data-filter={on} ref={list}>
+        <PlanFilterContext.Provider value={on}>{children}</PlanFilterContext.Provider>
       </div>
     </>
   );

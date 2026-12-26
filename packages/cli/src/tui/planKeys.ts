@@ -1,4 +1,5 @@
 import { markAction, resumeLabel, taskRowView } from '@ordewell/core';
+import type { PlanRow } from './planView';
 import type { TaskView } from './state';
 
 /**
@@ -24,10 +25,11 @@ export interface PlanKey {
 export const PLAN_KEYS = {
   move: { keys: 'up / down', meaning: 'move between tasks', group: 'Navigation' },
   scroll: { keys: 'pgup / pgdn', meaning: 'scroll', group: 'Navigation' },
-  expand: { keys: '→', meaning: "show subtasks, then the task's prompt to edit, script or goal", group: 'Navigation', hint: '→ expand' },
+  expand: { keys: '→', meaning: "unfold subtasks or subplanners, then the task's prompt to edit, script or goal", group: 'Navigation', hint: '→ expand' },
+  filter: { keys: 'v', meaning: 'filter: all tasks, one group of them, or the subplanners', group: 'Navigation', hint: 'v filter' },
   log: {
     keys: 'enter',
-    meaning: "open the task's chat, script output or subplanner",
+    meaning: "open the task's chat, script output or subplanner, or unfold Done",
     group: 'Navigation',
     hint: (task) => (task?.type === 'script' ? 'enter output' : task?.status === 'awaiting_user' && task.awaitingReason === 'checkpoint' ? 'enter answer' : task?.type === 'delegated' ? 'enter subplanner' : 'enter chat'),
   },
@@ -141,7 +143,8 @@ export type BelowRoot = 'live' | 'ended';
 const CHILD_PLAN_KEYS: Partial<Record<PlanKeyId, { hint?: string; meaning?: string }>> = {
   move: {},
   scroll: {},
-  expand: { meaning: "show a task's subtasks or details" },
+  expand: { meaning: "show what is inside a task, or its details" },
+  filter: {},
   log: {},
   delegatedLog: { hint: 'l log' },
   back: {},
@@ -162,8 +165,16 @@ function childHints(ids: readonly PlanKeyId[], task: TaskView | undefined, below
   });
 }
 
+function otherHints(row: Exclude<PlanRow, { kind: 'task' }>): string[] {
+  if (row.kind === 'fold') return [row.open ? 'enter fold' : 'enter unfold'];
+  if (row.kind === 'wait') return ['enter answer'];
+  return ['enter subplanner', ...(row.fold === 'closed' ? ['→ unfold'] : [])];
+}
+
 /** The plan footer's hints for the selected task, ending in the keys that are always there. */
-export function planFooterHints(task: TaskView | undefined, runActive: boolean, below?: BelowRoot): string[] {
+export function planFooterHints(task: TaskView | undefined, runActive: boolean, below?: BelowRoot, row?: PlanRow | null): string[] {
+  // A row that is no task's opens, and has no other key of its own.
+  if (row && row.kind !== 'task') return [...otherHints(row), hintOf('keys', undefined), hintOf('chat', undefined)];
   const ids = taskKeyIds(task, runActive).flatMap((id): PlanKeyId[] => (id === 'log' && task?.type === 'delegated' ? ['log', 'delegatedLog'] : [id]));
   const all: PlanKeyId[] = [...ids, 'expand', 'keys', 'chat'];
   return below ? childHints(all, task, below) : all.map((id) => hintOf(id, task));

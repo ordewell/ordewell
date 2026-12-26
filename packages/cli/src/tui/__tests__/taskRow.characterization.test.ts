@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { onRow } from './onRow';
 import { initialState, reduce, type Step } from '../reducer';
 import { planLayout } from '../layout';
 import { style } from '../ansi';
@@ -21,46 +22,56 @@ const press = (s: TuiState, char: string): Step => reduce(s, { type: 'key', key:
 
 const isolated = { branch: 'ordewell/t1', worktree: '/wt/t1', repos: ['.'] };
 
+/** The same with one task open, which says everything there is to say of it. */
+const openFrame = (tasks: TaskView[], id = tasks[0]!.id): string => frame(tasks, { expandedTaskId: id });
+
 describe('a plan row, pinned before its rules move to core', () => {
   it.each([
-    ['completed', '✓', ' AI'],
-    ['failed', '✗', ' AI'],
-    ['blocked', '!', ' AI'],
-    ['awaiting_user', '?', ' AI'],
-    ['pending', '·', ' AI'],
-    ['approved', '·', ' AI'],
-    ['in_progress', '⠋', 'RUN'],
-  ])('%s draws %s', (status, icon, kind) => {
-    expect(frame([task({ status })])).toContain(`  ${icon}  1 ${kind} Fix the parser`);
+    ['blocked', '!'],
+    ['pending', '·'],
+    ['approved', '·'],
+  ])('%s draws %s before anything has started', (status, icon) => {
+    expect(frame([task({ status })])).toContain(`  ${icon}  1  AI Fix the parser`);
+  });
+
+  it.each([
+    ['completed', 'DONE 1', '✓'],
+    ['failed', 'NEEDS YOU 1', '✗'],
+    ['awaiting_user', 'NEEDS YOU 1', '◆'],
+    ['in_progress', 'RUNNING 1', '⠋'],
+  ])('%s stands under its heading, %s, with %s', (status, heading, icon) => {
+    const lines = frame([task({ status })]).split('\n');
+    const at = lines.findIndex((line) => line.includes(heading));
+    expect(at).toBeGreaterThan(0);
+    expect(lines[at + 1]).toMatch(new RegExp(`^  ${icon}   #1 Fix the parser`));
   });
 
   it('draws a quiet running task with ~', () => {
-    expect(frame([task({ status: 'in_progress', idleSince: '2026-01-01T00:00:00Z' })])).toContain('  ~  1 RUN Fix the parser');
+    expect(frame([task({ status: 'in_progress', idleSince: '2026-01-01T00:00:00Z' })])).toContain('  ~   #1 Fix the parser');
   });
 
-  it('leaves a quiet task to its ~ glyph rather than spelling it out', () => {
-    const out = frame([task({ status: 'in_progress', idleSince: '2026-01-01T00:00:00Z' })]);
-    expect(out).not.toContain('quiet');
-    expect(out).toMatch(/^\s+claude-code · default model$/m);
+  it('says how long a quiet task has said nothing, as every surface does', () => {
+    const out = frame([task({ status: 'in_progress', idleSince: '2026-01-01T00:00:00Z' })], { now: Date.parse('2026-01-01T00:12:30Z') });
+    expect(out).toMatch(/#1 Fix the parser +quiet for 12 min/);
   });
 
   it('leaves a running task to its spinner, naming the runner first', () => {
     const out = frame([task({ status: 'in_progress' })]);
     expect(out).not.toContain('working');
-    expect(out).toMatch(/^\s+claude-code · default model$/m);
+    expect(out).toMatch(/#1 Fix the parser +claude-code/);
   });
 
   it.each(['completed', 'failed'] as const)('says no activity word on a %s row', (status) => {
-    const out = frame([task({ status })]);
+    const out = openFrame([task({ status })]);
     expect(out).not.toContain('working');
     expect(out).not.toContain('quiet');
     expect(out).toMatch(/^\s+claude-code · default model$/m);
   });
 
   it('keeps the word that opens an approval and the one that names an awaiting task', () => {
-    expect(frame([task({ status: 'in_progress', awaitingApproval: 1 })]))
+    expect(openFrame([task({ status: 'in_progress', awaitingApproval: 1 })]))
       .toMatch(/^\s+waiting for approval: enter opens it · claude-code · default model$/m);
-    expect(frame([task({ status: 'awaiting_user', awaitingReason: 'input' })]))
+    expect(openFrame([task({ status: 'awaiting_user', awaitingReason: 'input' })]))
       .toMatch(/^\s+waiting for your input · claude-code · default model$/m);
   });
 
@@ -75,12 +86,14 @@ describe('a plan row, pinned before its rules move to core', () => {
     ['conflict', 'merge conflict'],
     ['files-changed', 'changed tracked files'],
   ] as const)('an awaiting task waiting on %s reads "%s"', (awaitingReason, label) => {
-    expect(frame([task({ status: 'awaiting_user', awaitingReason })])).toContain(`    ${label} · claude-code`);
+    const waiting = task({ status: 'awaiting_user', awaitingReason });
+    expect(frame([waiting])).toMatch(new RegExp(`#1 Fix the parser +${label}`));
+    expect(openFrame([waiting])).toContain(`    ${label} · claude-code`);
   });
 
   it('counts approvals beyond one, and puts them ahead of the status', () => {
-    expect(frame([task({ status: 'in_progress', awaitingApproval: 1 })])).toContain('waiting for approval: enter opens it · claude-code');
-    expect(frame([task({ status: 'in_progress', awaitingApproval: 3 })])).toContain('waiting for approval (3): enter opens it · claude-code');
+    expect(openFrame([task({ status: 'in_progress', awaitingApproval: 1 })])).toContain('waiting for approval: enter opens it · claude-code');
+    expect(openFrame([task({ status: 'in_progress', awaitingApproval: 3 })])).toContain('waiting for approval (3): enter opens it · claude-code');
   });
 
   it('marks a conflict, naming the repo and files but not a lone root repo', () => {
@@ -92,18 +105,18 @@ describe('a plan row, pinned before its rules move to core', () => {
   it('marks a repair in flight, with its attempt once the stream has one', () => {
     const repairing = (repair?: { attempt: number; limit: number }) =>
       task({ status: 'in_progress', isolation: { ...isolated, state: 'repairing', conflictFiles: ['a.ts'], repair } });
-    expect(frame([repairing({ attempt: 1, limit: 3 })])).toContain('↻ repairing conflict in a.ts (attempt 1/3)');
-    expect(frame([repairing()])).toMatch(/↻ repairing conflict in a\.ts\s*$/m);
+    expect(openFrame([repairing({ attempt: 1, limit: 3 })])).toContain('↻ repairing conflict in a.ts (attempt 1/3)');
+    expect(openFrame([repairing()])).toMatch(/↻ repairing conflict in a\.ts\s*$/m);
   });
 
   it('says a task landed after a repair only once it is integrated', () => {
     const repaired = (state: 'integrated' | 'active') => task({ status: 'completed', isolation: { ...isolated, state, repairedFiles: ['a.ts'] } });
-    expect(frame([repaired('integrated')])).toContain('↻ landed after repairing conflict in a.ts');
-    expect(frame([repaired('active')])).not.toContain('landed after repairing');
+    expect(openFrame([repaired('integrated')])).toContain('↻ landed after repairing conflict in a.ts');
+    expect(openFrame([repaired('active')])).not.toContain('landed after repairing');
   });
 
   it('names what a merge gate waits on, by order, and an unknown id as is', () => {
-    expect(frame([task({ status: 'completed' }), deploy({ mergeGate: ['t1', 'ghost'] })]))
+    expect(openFrame([task({ status: 'completed' }), deploy({ mergeGate: ['t1', 'ghost'] })], 'o2'))
       .toContain('⏸ waits for Merge all: #1, ghost not merged into your branch yet');
   });
 
@@ -123,29 +136,29 @@ describe('a plan row, pinned before its rules move to core', () => {
 
   it('draws a failed task its replacement redoes as being redone by it, while that is still to pass (the replaces link)', () => {
     const redo = (status: string) => task({ id: 't2', order: 2, title: 'Fix the parser again', status, replaces: ['t1'] });
-    expect(frame([task({ status: 'failed' }), redo('in_progress')])).toContain('↷ being redone by #2: it closes as replaced once that passes');
+    expect(openFrame([task({ status: 'failed' }), redo('in_progress')])).toContain('↷ being redone by #2: it closes as replaced once that passes');
     expect(frame([task({ status: 'failed' }), redo('failed')])).not.toContain('being redone');
   });
 
   it('draws a task a failure blocks as blocked by the failed task, through its dependencies (ADR-0034)', () => {
-    const out = frame([
+    const tasks = [
       task({ status: 'failed' }),
       task({ id: 't2', order: 2, title: 'Wire the parser', dependencies: ['t1'] }),
       task({ id: 't3', order: 3, title: 'Test the parser', status: 'approved', dependencies: ['t2'] }),
-    ]);
-    expect(out).toContain('  !  2  AI Wire the parser');
-    expect(out).toContain('  !  3  AI Test the parser');
-    expect(out.match(/⊘ blocked by #1: runs once it is retried and passes/g)).toHaveLength(2);
+    ];
+    expect(frame(tasks)).toMatch(/○ +#2 Wire the parser +blocked by #1/);
+    for (const id of ['t2', 't3']) expect(openFrame(tasks, id)).toContain('⊘ blocked by #1: runs once it is retried and passes');
   });
 
   it('draws a skipped task apart from a done one, with why, and lets what depends on it go ahead', () => {
-    const out = frame([
+    const tasks = [
       task({ status: 'skipped', skipReason: 'the host has no GPU' }),
       task({ id: 't2', order: 2, title: 'Wire the parser', dependencies: ['t1'] }),
-    ]);
-    expect(out).toContain('  »  1  AI Fix the parser');
+    ];
+    const out = frame(tasks, { expandedTaskId: 't1', doneOpen: true });
+    expect(out).toMatch(/» +#1 Fix the parser/);
     expect(out).toContain('» skipped: the host has no GPU: nothing of it landed; m done lands its kept work');
-    expect(out).toContain('  ·  2  AI Wire the parser');
+    expect(out).toMatch(/○ +#2 Wire the parser$/m);
     expect(out).not.toContain('blocked by');
   });
 
@@ -179,7 +192,7 @@ describe('task texts and actions, pinned before their rules move to core', () =>
   });
 
   it('confirms a force start past the merge gate, naming the unmerged work', () => {
-    const asked = press(state([task({ status: 'completed' }), deploy({ mergeGate: ['t1', 'ghost'] })], { focus: 'plan', selectedTask: 1 }), 'f').state;
+    const asked = press(onRow(state([task({ status: 'completed' }), deploy({ mergeGate: ['t1', 'ghost'] })], { focus: 'plan' }), 'o2'), 'f').state;
     expect(asked.overlay).toMatchObject({
       kind: 'confirm',
       title: 'Force start #2 Redeploy on dev?',
@@ -199,7 +212,7 @@ describe('task texts and actions, pinned before their rules move to core', () =>
     ['awaiting_user', 'complete'],
     ['failed', 'complete'],
   ])('m on a %s task asks to %s it, and sends nothing yet', (status, direction) => {
-    const asked = press(state([task({ status })], { focus: 'plan' }), 'm');
+    const asked = press(onRow(state([task({ status })], { focus: 'plan' }), 't1'), 'm');
     expect(asked.effects).toEqual([]);
     expect(asked.state.overlay).toMatchObject({ kind: 'confirm', action: { kind: 'mark-override', direction, seen: status } });
   });

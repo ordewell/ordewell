@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll } from 'vitest';
+import { onRow } from './onRow';
 import { initialState, reduce, type Action, type Step } from '../reducer';
 import { render } from '../render';
 import { style } from '../ansi';
@@ -32,10 +33,10 @@ const plan = (tasks: TaskView[], over: Partial<TuiState> = {}): TuiState =>
 
 describe('ops tasks and merge gates in the TUI (ADR-0020)', () => {
   it('marks an ops task, and a task waiting at its merge gate', () => {
-    const out = frame(plan([change(), deploy({ mergeGate: ['t1'] })]));
+    const tasks = [change(), deploy({ mergeGate: ['t1'] })];
 
-    expect(out).toContain('OPS Redeploy on dev');
-    expect(out).toContain('⏸ waits for Merge all: #1');
+    expect(frame(plan(tasks))).toMatch(/OPS Redeploy.*waits for the mer/);
+    expect(frame(plan(tasks, { expandedTaskId: 'o2' }))).toContain('⏸ waits for Merge all: #1');
   });
 
   it('takes the gate from a status update, and says the run is paused for Merge all', () => {
@@ -69,7 +70,7 @@ describe('ops tasks and merge gates in the TUI (ADR-0020)', () => {
   });
 
   it('asks before a force start passes a merge gate, naming what is not merged', () => {
-    const state = plan([change(), deploy({ mergeGate: ['t1'] })], { selectedTask: 1 });
+    const state = onRow(plan([change(), deploy({ mergeGate: ['t1'] })]), 'o2');
 
     const asked = press(state, 'char', 'f');
 
@@ -129,9 +130,9 @@ describe('ops tasks and merge gates in the TUI (ADR-0020)', () => {
 describe('a delegated task in the plan pane (ADR-0055 D20)', () => {
   const subtree: TaskView = { id: 'd', order: 3, title: 'Move the API', type: 'delegated', status: 'pending', dependencies: [], goal: 'The API serves v2' };
 
-  it('tags the one row SUB, apart from AI', () => {
+  it('marks the one row, apart from AI', () => {
     const out = frame(plan([change(), subtree]));
-    expect(out).toContain('SUB Move the API');
+    expect(out).toContain('⑂ Move the API');
     expect(out).not.toMatch(/AI Move the API/);
   });
 });
@@ -170,7 +171,7 @@ describe('script tasks in the plan pane (ADR-0035)', () => {
   });
 
   it('opens no prompt editor on right, and says the body is not edited here', () => {
-    const state = plan([change(), script()], { selectedTask: 1 });
+    const state = onRow(plan([change(), script()]), 's2');
 
     const opened = press(state, 'right').state;
 
@@ -183,7 +184,7 @@ describe('script tasks in the plan pane (ADR-0035)', () => {
   });
 
   it('offers no ops toggle, runner, model, mode, effort or skills for a script task', () => {
-    const state = plan([change(), script()], { selectedTask: 1 });
+    const state = onRow(plan([change(), script()]), 's2');
 
     for (const letter of ['O', 'R', 'o', 'e', 'M', 'K']) {
       const step = press(state, 'char', letter);
@@ -194,14 +195,14 @@ describe('script tasks in the plan pane (ADR-0035)', () => {
   });
 
   it('still approves/starts a script task with f and removes it with d', () => {
-    const state = plan([change(), script()], { selectedTask: 1 });
+    const state = onRow(plan([change(), script()]), 's2');
 
     expect(press(state, 'char', 'f').effects).toMatchObject([{ type: 'taskAction', taskId: 's2', action: 'force-start' }]);
     expect(press(state, 'char', 'd').state.overlay).toMatchObject({ kind: 'confirm', action: { kind: 'remove-task', taskId: 's2' } });
   });
 
   it('names no model keys in the footer for a script task', () => {
-    const out = frame(plan([change(), script()], { selectedTask: 1, rows: 40, cols: 140 }));
+    const out = frame(onRow(plan([change(), script()], { rows: 40, cols: 140 }), 's2'));
 
     expect(out).toContain('f start');
     expect(out).not.toContain('o model');

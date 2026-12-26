@@ -42,6 +42,7 @@ const open = (shown: ChildPlanView = view()) => post({ type: 'childView', view: 
 const rootGoal = (text = ROOT_GOAL) => post({ type: 'conversationPatch', order: ['r1'], changed: [says('r1', 'user', text)] });
 const talk = (...blocks: ReturnType<typeof says>[]) => post({ type: 'childConversation', childId: 'child', message: { type: 'conversationPatch', order: blocks.map((b) => b.id), changed: blocks } });
 const panel = () => document.querySelector<HTMLElement>('.child-plan-view')!;
+const showDone = () => fireEvent.click(screen.getByRole('button', { name: /^[▸ ]*Done/ }));
 const row = (title: string) => screen.getByText(title).closest('li')!;
 /** Whether `first` is read before `second`. */
 const before = (first: Element, second: Element) => Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
@@ -51,16 +52,20 @@ describe('a child plan as it is read', () => {
 
   it('says what each task is doing in the plan list\'s words, never a raw status', () => {
     open(view([...TASKS, task('bad', 4, 'Print it', { status: 'failed', verdict: { outcome: 'fail', reason: 'The printer is out of paper. Refill it.', checks: [] } }), task('wait', 5, 'Pick a colour', { status: 'awaiting_user' })]));
-    expect(within(row('Shade the ground')).getByText('Passed')).toBeTruthy();
-    expect(within(row('Draw the routes')).getByText('Running')).toBeTruthy();
-    expect(within(row('Put the map on the page')).getByText('Not started')).toBeTruthy();
-    expect(within(row('Print it')).getByText('Failed')).toBeTruthy();
-    expect(within(row('Pick a colour')).getByText(/Needs you/)).toBeTruthy();
+    showDone();
+    const says = (title: string) => row(title).querySelector('.task-heading')!.getAttribute('aria-label');
+    expect(says('Shade the ground')).toBe('#1 Shade the ground, passed');
+    expect(says('Draw the routes')).toBe('#2 Draw the routes, running');
+    expect(says('Put the map on the page')).toBe('#3 Put the map on the page, waits for #2');
+    // Below the root both are its subplanner's, so neither asks the person.
+    expect(within(row('Print it')).getByText('Failed, its planner is on it')).toBeTruthy();
+    expect(within(row('Pick a colour')).getByText('With its planner')).toBeTruthy();
     expect(panel().textContent).not.toMatch(/in_progress|completed|awaiting_user|pending/);
   });
 
   it('gives each task its number, runner, model and stage', () => {
-    open(view([...TASKS, task('sub', 4, 'Add the legend', { subtasks: [task('s1', 1, 'Pick the symbols')] })]));
+    // By stage while nothing has started: after that the headings say what each needs.
+    open(view([...TASKS.map((one) => ({ ...one, status: 'pending', attempted: false })), task('sub', 4, 'Add the legend', { subtasks: [task('s1', 1, 'Pick the symbols')] })]));
     const pins = row('Draw the routes');
     expect(within(pins).getByText('Codex')).toBeTruthy();
     expect(within(pins).getByText('GPT-5.5 · medium')).toBeTruthy();
@@ -81,7 +86,7 @@ describe('a child plan as it is read', () => {
       ],
     }));
     expect(within(row('Print it')).getByText('The printer is out of paper.')).toBeTruthy();
-    expect(within(row('Name the places')).getByText('1 of 2 done, 1 running · 2.6M of 3M tokens left')).toBeTruthy();
+    expect(within(row('Name the places')).getByText('1 of 2')).toBeTruthy();
   });
 
   it('says how far the plan is, and counts its tasks by status', () => {
@@ -92,15 +97,17 @@ describe('a child plan as it is read', () => {
 
   it('follows the run as it moves on, in the same rows', () => {
     open();
+    showDone();
     const routes = row('Draw the routes');
     open(view(TASKS, { run: [{ id: 'ground', status: 'completed', subtasks: [] }, { id: 'routes', status: 'completed', subtasks: [] }, { id: 'page', status: 'in_progress', subtasks: [] }] }));
     expect(row('Draw the routes')).toBe(routes);
-    expect(within(routes).getByText('Passed')).toBeTruthy();
+    expect(routes.querySelector('.task-heading')!.getAttribute('aria-label')).toBe('#2 Draw the routes, passed');
     expect(screen.getByText('2 of 3 done')).toBeTruthy();
   });
 
   it('puts the plan before the conversation, and the message box last', () => {
     open();
+    showDone();
     talk(says('m1', 'user', GOAL), says('m2', 'agent', 'Two parts at once, then one joins them.'));
     const said = screen.getByText('Two parts at once, then one joins them.');
     expect(before(screen.getByRole('heading', { name: 'Build the trail map' }), row('Shade the ground'))).toBe(true);

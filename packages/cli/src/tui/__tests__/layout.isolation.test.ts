@@ -34,7 +34,7 @@ describe('plan pane — isolation', () => {
   });
 
   it('names the task resolving a conflict', () => {
-    const out = frame(plan([task({ id: 't2', order: 2, status: 'awaiting_user', isolation: { ...conflict, resolver: 't1' } }), task({ id: 't1', order: 1 })], { cols: 160 }));
+    const out = frame(plan([task({ id: 't2', order: 2, status: 'awaiting_user', isolation: { ...conflict, resolver: 't1' } }), task({ id: 't1', order: 1 })], { cols: 160, expandedTaskId: 't2' }));
 
     expect(out).toContain('⚠ merge conflict: task #1 is resolving it');
   });
@@ -89,21 +89,21 @@ describe('plan pane — isolation', () => {
   });
 
   it('offers the resolve key only on a conflicted task', () => {
-    expect(footerHints(plan([task({ isolation: conflict })]))).toContain('x resolve conflict');
+    expect(footerHints(plan([task({ status: 'awaiting_user', isolation: conflict })]))).toContain('x resolve conflict');
     expect(footerHints(plan([task({ isolation: active })]))).not.toContain('x resolve conflict');
   });
 
   const repairing = { state: 'repairing' as const, branch: 'ordewell/r1/2-t2', worktree: '/ws/.ordewell/worktrees/r1/2-t2', repos: [], conflictFiles: ['a.ts'], repair: { attempt: 1, limit: 2 } };
 
   it('shows a repairing task as running, naming the files and the repair attempt (ADR-0015)', () => {
-    const out = frame(plan([task({ id: 't2', order: 2, status: 'in_progress', isolation: repairing })], { cols: 200 }));
+    const out = frame(plan([task({ id: 't2', order: 2, status: 'in_progress', isolation: repairing })], { cols: 200, expandedTaskId: 't2' }));
 
     expect(out).toContain('repairing conflict in a.ts (attempt 1/2)');
   });
 
   it('leaves off the attempt when it is not known yet, but still names the files', () => {
     const withoutAttempt = { state: 'repairing' as const, branch: repairing.branch, worktree: repairing.worktree, repos: repairing.repos, conflictFiles: repairing.conflictFiles };
-    const out = frame(plan([task({ id: 't2', order: 2, status: 'in_progress', isolation: withoutAttempt })], { cols: 200 }));
+    const out = frame(plan([task({ id: 't2', order: 2, status: 'in_progress', isolation: withoutAttempt })], { cols: 200, expandedTaskId: 't2' }));
 
     expect(out).toContain('repairing conflict in a.ts');
     expect(out).not.toContain('attempt');
@@ -115,7 +115,7 @@ describe('plan pane — isolation', () => {
 
   it('marks a landed task that only landed after repairing a conflict', () => {
     const landedRepaired = { ...integrated, repairedFiles: ['a.ts', 'b.ts'] };
-    const out = frame(plan([task({ isolation: landedRepaired })], { cols: 200 }));
+    const out = frame(plan([task({ isolation: landedRepaired })], { cols: 200, expandedTaskId: 't1' }));
 
     expect(out).toContain('landed after repairing conflict in a.ts, b.ts');
   });

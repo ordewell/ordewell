@@ -1258,7 +1258,7 @@ describe('the activity line above the composer (#80)', () => {
     render(<TaskLogApp />);
     init({ working: true, idleSince: '2026-08-18T00:00:00.000Z' }, [...thinking.blocks]);
 
-    expect(line()?.textContent).toContain('Stalled');
+    expect(line()?.textContent).toContain('Quiet');
     expect(line()?.textContent).toContain('~');
     expect(line()?.querySelector('.chat-msg-spinner')).toBeNull();
   });
@@ -1339,7 +1339,7 @@ describe('the activity line above the composer (#80)', () => {
       vi.setSystemTime(at(185));
       render(<TaskLogApp />);
       init({ working: true, idleSince: '2026-10-30T10:01:00.000Z', turnStartedAt: startedAt }, [...thinking.blocks]);
-      expect(line()?.textContent).toContain('Stalled');
+      expect(line()?.textContent).toContain('Quiet');
       expect(time()).toBe('3m 05s');
 
       act(() => { vi.advanceTimersByTime(5000); });

@@ -29,11 +29,14 @@ describe('a loop in the plan pane (ADR-0045)', () => {
   });
 
   it('says the check\'s round while it runs', () => {
-    expect(frame(plan([check({ status: 'in_progress', loopRound: 2 }), fix()]))).toContain('↻ round 2 of 3 · runs #2 if it fails');
+    const running = plan([check({ status: 'in_progress', loopRound: 2 }), fix()]);
+    expect(frame(running)).toMatch(/#1 Review the change +round 2 of 3/);
+    expect(frame({ ...running, expandedTaskId: 'c' })).toContain('↻ round 2 of 3 · runs #2 if it fails');
   });
 
   it('shows a check between rounds as fixing, with what the loop waits for, and its body with the round it fixes', () => {
-    const out = frame(plan([check({ status: 'failed', loopRound: 1, verdict: found }), fix({ status: 'in_progress' })]));
+    const tasks = [check({ status: 'failed', loopRound: 1, verdict: found }), fix({ status: 'in_progress' })];
+    const out = frame(plan(tasks, { expandedTaskId: 'c' })) + frame(plan(tasks, { expandedTaskId: 'f' }));
 
     expect(out).toContain('↻ round 1 of 3: fixing · found problems: runs again once #2');
     expect(out).toContain('↻ runs if #1 fails (round 1 of 3)');
@@ -41,14 +44,14 @@ describe('a loop in the plan pane (ADR-0045)', () => {
   });
 
   it('shows how the loop ended: passed in a round, or failed after all of them', () => {
-    expect(frame(plan([check({ status: 'completed', loopRound: 2, verdict: { outcome: 'pass', reported: 'done' } }), fix({ status: 'skipped', skipReason: 'not needed: its check passed' })])))
+    expect(frame(plan([check({ status: 'completed', loopRound: 2, verdict: { outcome: 'pass', reported: 'done' } }), fix({ status: 'skipped', skipReason: 'not needed: its check passed' })], { expandedTaskId: 'c' })))
       .toContain('↻ passed in round 2 of 3');
-    expect(frame(plan([check({ status: 'failed', loopRound: 3, verdict: found }), fix({ status: 'skipped', skipReason: 'not run: the loop ran out of rounds' })])))
+    expect(frame(plan([check({ status: 'failed', loopRound: 3, verdict: found }), fix({ status: 'skipped', skipReason: 'not run: the loop ran out of rounds' })], { expandedTaskId: 'c' })))
       .toContain('↻ failed after 3 rounds');
   });
 
   it('names the body task that stopped the loop', () => {
-    const out = frame(plan([check({ status: 'failed', loopRound: 1, verdict: found }), fix({ status: 'failed' })]));
+    const out = frame(plan([check({ status: 'failed', loopRound: 1, verdict: found }), fix({ status: 'failed' })], { expandedTaskId: 'c' }));
 
     expect(out).toContain('↻ stopped in round 1 of 3 · #2 did not pass: retry it');
   });
@@ -60,7 +63,7 @@ describe('a loop in the plan pane (ADR-0045)', () => {
 
 describe('a loop from the run view', () => {
   const plain = (over: Record<string, unknown>): Record<string, unknown> => ({ type: 'ai', dependencies: [], status: 'pending', ...over });
-  const loaded = (): TuiState => reduce(initialState({ sessionId: 's1', rows: 40, cols: 110 }), {
+  const loaded = (): TuiState => reduce(initialState({ sessionId: 's1', rows: 40, cols: 110, expandedTaskId: 'c' }), {
     type: 'planUpdated',
     sessionId: 's1',
     plan: { tasks: [
