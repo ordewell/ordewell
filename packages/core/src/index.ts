@@ -402,6 +402,7 @@ export {
 } from './utils/daemonProcess';
 export type { DaemonHttpResponse, DaemonIdentity, DaemonProbe, DaemonStopOutcome } from './utils/daemonProcess';
 export { killTree, processAlive } from './utils/processTree';
+export { scratchDir } from './utils/privateTempDir';
 export { leaseFile, listLiveHolders, readLeaseRecord, readLiveHolder } from './utils/leaseRecord';
 export type { KillTreeDeps } from './utils/processTree';
 export { augmentedPath, clearAugmentedPathCache, withPath, wellKnownBinDirs } from './utils/shellPath';

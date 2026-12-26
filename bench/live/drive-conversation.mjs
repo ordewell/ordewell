@@ -38,6 +38,9 @@ import { execFile } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { checkedBenchDir, outsideRepo } from '../lib/data-dir.mjs';
 import { GOAL_SCENARIOS } from './scenarios.mjs';
+import { useRunTemp } from '../../scripts/test-temp.mjs';
+
+useRunTemp();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 

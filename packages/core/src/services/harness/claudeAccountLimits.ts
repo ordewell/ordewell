@@ -1,14 +1,13 @@
 import { spawn as nodeSpawn } from 'child_process';
 import { randomUUID } from 'crypto';
-import { mkdtempSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { rmSync } from 'fs';
 import type { AccountLimitBucket, AccountLimitWindow } from '../../models/AccountLimits';
 import type { AccountLimitAccount, AccountLimitCollector, AccountLimitReading } from '../AccountLimitMonitor';
 import type { AgentProcessDeps } from './AgentAdapter';
 import { ClaudeCodeAdapter, type ClaudeControlAnswer } from './ClaudeCodeAdapter';
 import { settleWithin } from './settleWithin';
 import { workspaceEnvOf } from '../workspaceEnv';
+import { scratchDir } from '../../utils/privateTempDir';
 
 /** Spawn, `initialize` and `get_usage` together; the usage handler fetches from the network with no deadline of its own. */
 const DEFAULT_TIMEOUT_MS = 20_000;
@@ -80,7 +79,7 @@ export function claudeAccountLimitCollector(options: ClaudeAccountLimitOptions):
 }
 
 async function readClaudeAccountLimits(options: ClaudeAccountLimitOptions, signal: AbortSignal): Promise<AccountLimitReading> {
-  const cwd = mkdtempSync(join(tmpdir(), 'ordewell-claude-limits-'));
+  const cwd = scratchDir('claude-limits');
   const removeCwd = () => { try { rmSync(cwd, { recursive: true, force: true }); } catch { /* still the cwd of a dying process on Windows: its exit retries */ } };
   const root = options.workspaceRoot?.();
   const adapter = new ClaudeCodeAdapter({

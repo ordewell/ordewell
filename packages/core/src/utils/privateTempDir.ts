@@ -15,17 +15,24 @@ export interface PrivateTempDir {
 }
 
 /**
- * A new private directory in the temp directory, `ordewell-<kind>-<pid>-XXXXXX`.
- * What it holds can carry a token (ADR-0022 A5, ADR-0060 R4) or a whole system
- * prompt, so the leftovers of an Ordewell that died before removing its own are
- * swept first: only directories named as this kind names them, made by this
- * user, whose maker is no longer running. Its maker's process id is in the
- * name so a sweep can tell those from one still in use.
+ * A new directory in `parent`, `ordewell-<kind>-<pid>-XXXXXX`, owner-only, for a
+ * caller that removes it itself. An Ordewell that is killed removes nothing, so
+ * what such a one left of this kind there is swept first: only directories
+ * named as this kind names them, made by this user, whose maker is no longer
+ * running. Its maker's process id is in the name so a sweep can tell those from
+ * one still in use. Every temp directory the product makes is made here.
+ */
+export function scratchDir(kind: string, parent: string = tmpdir()): string {
+  sweepLeftovers(parent, kind);
+  return mkdtempSync(join(parent, `ordewell-${kind}-${process.pid}-`));
+}
+
+/**
+ * A {@link scratchDir} a runner is handed its files in: what it holds can carry
+ * a token (ADR-0022 A5, ADR-0060 R4) or a whole system prompt.
  */
 export function privateTempDir(kind: string): PrivateTempDir {
-  const parent = tmpdir();
-  sweepLeftovers(parent, kind);
-  const path = mkdtempSync(join(parent, `ordewell-${kind}-${process.pid}-`));
+  const path = scratchDir(kind);
   return {
     path,
     write(fileName, contents) {

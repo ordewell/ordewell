@@ -525,6 +525,8 @@ describe('TaskOrchestrator: a script task run for real', () => {
       const inside = path.relative(root, marked.cwd);
       expect(inside === '' || !(inside.startsWith('..') || path.isAbsolute(inside))).toBe(false);
       expect(fs.existsSync(marked.cwd)).toBe(false);
+      // Named after its maker, so a later Ordewell sweeps what a killed one left.
+      expect(path.basename(marked.cwd)).toMatch(new RegExp(`^ordewell-script-${process.pid}-[A-Za-z0-9]{6}$`));
     }
     expect(first.cwd).not.toBe(second.cwd);
     expect(fs.realpathSync.native(unmarked.cwd)).toBe(root);

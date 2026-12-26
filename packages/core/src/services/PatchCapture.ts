@@ -1,6 +1,5 @@
 import { createHash, randomBytes } from 'crypto';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import type { OwnSealedRuns, TaskShell, ToolOutcome } from '../interfaces/IFileSystem';
 import { HANDOFF_LIMITS, byteSize, patchFlagText, readableTaskIds, savedPatchOf, type HandoffPatch, type PatchFlag } from '../models/Handoff';
@@ -15,6 +14,7 @@ import type { ApplyPatchArgs, McpToolReply } from './mcp/tools';
 import { shellQuoted } from '../utils/shell';
 import { realPathOf } from '../utils/realPath';
 import { textTail } from '../utils/textCut';
+import { scratchDir } from '../utils/privateTempDir';
 
 /*
  * A read-only task's prototype, kept as a patch (ADR-0050). Its worktree is
@@ -747,7 +747,7 @@ export async function applyPatch(invoker: GitInvoker, worktree: string, patch: B
   if (link !== undefined) {
     return refused(`the patch holds a link or a submodule (${JSON.stringify(link.slice(0, 80))}), which a saved patch never does, so it is not one that was saved.`);
   }
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-apply-'));
+  const dir = scratchDir('apply');
   try {
     const toplevel = (await git(invoker, worktree, [...APPLY_GIT, 'rev-parse', '--show-toplevel'])).trim();
     // As the file system names both, since git names the toplevel its own way on Windows.

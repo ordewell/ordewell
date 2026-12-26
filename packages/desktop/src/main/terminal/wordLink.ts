@@ -1,8 +1,8 @@
 import { createServer, type Server, type Socket } from 'node:net';
 import { existsSync } from 'node:fs';
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmod, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { scratchDir } from '@ordewell/core/daemon-client';
 
 /**
  * Option+Left/Right as word movement in the user's zsh, and nowhere else
@@ -157,8 +157,8 @@ export class WordLink {
   }
 
   /** A link waiting for its shell: a private directory with the zshenv and a socket that accepts once. */
-  static async open(userEnv: NodeJS.ProcessEnv, base: string = tmpdir()): Promise<WordLink> {
-    const dir = await mkdtemp(join(base, 'ordewell-words-'));
+  static async open(userEnv: NodeJS.ProcessEnv, base?: string): Promise<WordLink> {
+    const dir = scratchDir('words', base);
     try {
       await chmod(dir, 0o700);
       await writeFile(join(dir, '.zshenv'), ZSHENV, { mode: 0o600 });

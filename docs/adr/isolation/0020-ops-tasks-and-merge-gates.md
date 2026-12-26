@@ -237,7 +237,9 @@ that depends on.**
   in a worktree of its own whatever it is marked (ADR-0055 D8). It leaves the
   task when the task stops being a script.
 - **Where it runs.** On this host, from a fresh scratch folder in the system's
-  temporary folder, made as its attempt opens and removed as the attempt ends,
+  temporary folder, made as its attempt opens and removed as the attempt ends
+  (what a killed Ordewell left is removed when a later one next makes such a
+  folder),
   with the variables of the workspace root, as every script has (ADR-0016).
   Under the `containers` setting it runs in its container's copy, as any
   script does (ADR-0059 L5).
