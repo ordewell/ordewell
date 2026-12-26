@@ -578,4 +578,16 @@ describe.skipIf(!hasGit)('workspace reader on a run\'s scopes (ADR-0064 R2)', ()
     expect(one.available && one.text).toContain('+export const two = "needle";');
     await expect(reader.taskDiff(workspace, 'nope', 't2', {})).rejects.toMatchObject({ code: 'gone' });
   });
+
+  it('reads the same task patch whatever the user\'s diff settings', async () => {
+    const plain = await reader.taskDiff(workspace, session, 't2', { path: 'src/t2.ts' });
+    git(workspace, 'config', 'diff.noprefix', 'true');
+    git(workspace, 'config', 'color.ui', 'always');
+    try {
+      expect(await reader.taskDiff(workspace, session, 't2', { path: 'src/t2.ts' })).toEqual(plain);
+    } finally {
+      git(workspace, 'config', '--unset', 'diff.noprefix');
+      git(workspace, 'config', '--unset', 'color.ui');
+    }
+  });
 });

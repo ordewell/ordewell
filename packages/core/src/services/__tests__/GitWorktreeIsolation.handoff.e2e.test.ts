@@ -122,6 +122,15 @@ describe.skipIf(!hasGit)('WorktreeIsolation end-of-run handoff', () => {
     expect(await iso.reviewDiff(run)).toMatch(/^diff --git a\/alpha\.txt b\/alpha\.txt\n/);
   });
 
+  it('reviewDiff is a patch whatever the user\'s diff settings', async () => {
+    const { root, iso, run } = await finishedRun();
+    const plain = await iso.reviewDiff(run);
+    git(root, 'config', 'diff.external', 'echo');
+    git(root, 'config', 'diff.noprefix', 'true');
+    git(root, 'config', 'color.ui', 'always');
+    expect(await iso.reviewDiff(run)).toBe(plain);
+  });
+
   it('never merges into the checked-out branch until asked, and then does', async () => {
     const { root, iso, run } = await finishedRun();
     const before = git(root, 'rev-parse', 'HEAD');

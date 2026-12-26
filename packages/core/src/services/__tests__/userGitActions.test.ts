@@ -171,6 +171,19 @@ describe.skipIf(!hasGit)('user git actions (ADR-0062)', () => {
       expect(git(workspace, 'diff', '-U0')).toContain('+LAST');
     });
 
+    it('stages the hunk the reader shows, whatever the user\'s diff settings', async () => {
+      write(workspace, { 'src/a.txt': 'a\n' });
+      git(workspace, 'add', '-A');
+      git(workspace, 'commit', '-q', '-m', 'src');
+      write(workspace, { 'src/a.txt': 'A\n' });
+      git(workspace, 'config', 'diff.noprefix', 'true');
+      git(workspace, 'config', 'color.diff', 'always');
+      const { patch } = await reader.diff(at(), { kind: 'unstaged', path: 'src/a.txt' });
+      expect(patch).toContain('--- a/src/a.txt\n+++ b/src/a.txt\n@@ -1 +1 @@\n-a\n+A\n');
+      await userGit().stage(at(), { hunks: patch });
+      expect(git(workspace, 'show', ':src/a.txt')).toBe('A\n');
+    });
+
     it('refuses a hunk naming a path a person may not touch', async () => {
       const patch = 'diff --git a/.git/config b/.git/config\n--- a/.git/config\n+++ b/.git/config\n@@ -1 +1 @@\n-x\n+y\n';
       await expect(userGit().stage(at(), { hunks: patch })).rejects.toMatchObject({ code: 'path_refused' });

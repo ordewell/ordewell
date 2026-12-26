@@ -2,7 +2,7 @@ import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import type { IsolationRun } from '../interfaces/IWorktreeIsolation';
-import { filtersOff, git, isAncestor, NO_REPO_COMMANDS, submodulesUnread, tryGit, type GitInvoker } from './gitExec';
+import { filtersOff, git, isAncestor, NO_REPO_COMMANDS, PLAIN_PATCH, submodulesUnread, tryGit, type GitInvoker } from './gitExec';
 import { integratedIn } from './LandingLedger';
 import { runRecordFault } from './savedRunCheck';
 import { stateRootOf } from './stateRoot';
@@ -382,7 +382,7 @@ export async function readLandedDiff(invoker: GitInvoker, workspace: string, lan
     for (const { repo, merge, cwd } of merges) {
       const common = await readOnlyGitArgs(reader, cwd);
       const prefix = (await git(reader, cwd, ['rev-parse', '--show-prefix'])).trim();
-      const diffArgs = [...common, 'diff', '--no-ext-diff', '--no-textconv', '--no-renames', `--relative=${prefix}`, `${merge}^1`, merge];
+      const diffArgs = [...common, 'diff', ...PLAIN_PATCH, '--no-textconv', '--no-renames', `--relative=${prefix}`, `${merge}^1`, merge];
       for (const file of stats(await git(reader, cwd, [...diffArgs, '--numstat', '-z'])).filter((f) => allowedPath(f.path))) {
         const key = `${repo}\0${file.path}`;
         const patch = () => git(reader, cwd, [...diffArgs, '--', `:(top,literal)${prefix}${file.path}`]);
@@ -488,7 +488,7 @@ export async function readTaskDiff(invoker: GitInvoker, run: IsolationRun, taskI
         continue;
       }
       const scope = prefix ? [`:(top,literal)${prefix.replace(/\/$/, '')}`] : [];
-      const diffArgs = [...common, 'diff', '--no-ext-diff', '--no-textconv', '--no-renames', `--relative=${prefix}`, base, ...target];
+      const diffArgs = [...common, 'diff', ...PLAIN_PATCH, '--no-textconv', '--no-renames', `--relative=${prefix}`, base, ...target];
       const listed = stats(await git(reader, cwd, [...diffArgs, '--numstat', '-z', '--', ...scope]));
       const allowed = (file: string) => allowedPath(file) && !ordewells(file);
       // A tracked path is in the diff only because the task put it there: Ordewell's links are never committed.
@@ -505,7 +505,7 @@ export async function readTaskDiff(invoker: GitInvoker, run: IsolationRun, taskI
           if (!inside(fs.realpathSync(workspace), fs.realpathSync(path.dirname(full)))) continue;
           // Git's own name for the empty side, on every platform: it cannot open Windows' `os.devNull`.
           const untracked = async (numstat: boolean): Promise<string> => {
-            const result = await tryGit(reader, workspace, [...common, 'diff', '--no-index', '--no-renames', '--no-ext-diff', '--no-textconv', ...(numstat ? ['--numstat', '-z'] : []), '--', '/dev/null', file]);
+            const result = await tryGit(reader, workspace, [...common, 'diff', '--no-index', '--no-renames', ...PLAIN_PATCH, '--no-textconv', ...(numstat ? ['--numstat', '-z'] : []), '--', '/dev/null', file]);
             if (!result.ok && result.code !== 1) throw new Error(result.stderr.trim() || 'Could not read an untracked file diff.');
             return result.stdout;
           };

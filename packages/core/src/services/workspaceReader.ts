@@ -18,7 +18,7 @@ import { contentTypeOf } from './contentType';
 import { listSessions, loadChildSession, readSession } from '../utils/sessionStore';
 import { readTaskPatch } from '../utils/taskLogStore';
 import { augmentedPath, withPath } from '../utils/shellPath';
-import { cleanEnv, defaultExecFile, MAX_BUFFER, NO_HOOKS, submodulesUnread, tryGit, type GitExecFn, type GitInvoker, type GitResult } from './gitExec';
+import { cleanEnv, defaultExecFile, MAX_BUFFER, NO_HOOKS, PLAIN_PATCH, submodulesUnread, tryGit, type GitExecFn, type GitInvoker, type GitResult } from './gitExec';
 import { repoRootOf, SELF_REPO } from './isolationRecord';
 import { integratedIn, landingsIn } from './LandingLedger';
 import { hasGitEntry, workspaceRepoGroup } from './repoGroup';
@@ -847,7 +847,7 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
 
   /** A diff's files with their counts, then, when one is named, that file's patch alone (ADR-0064 R5). */
   async function diffFiles(scope: Scope, range: string[], file: string | undefined): Promise<{ files: GitDiffFile[]; patch?: string }> {
-    const args = ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--relative', ...range];
+    const args = ['diff', ...PLAIN_PATCH, '--no-textconv', '--no-renames', '--relative', ...range];
     const spec = file === undefined ? ['.'] : [`:(literal)${file}`];
     const statuses = nameStatus(await gitOut(scope.cwd, [...args, '--name-status', '-z', '--', ...spec]));
     const counts = nulList(await gitOut(scope.cwd, [...args, '--numstat', '-z', '--', ...spec]));

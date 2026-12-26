@@ -52,7 +52,7 @@ import { absorbRemoval, handoffOf, integrationBranchFor, noRemoval, PrepareFaile
 import { refusedRunLine, runRecordFault } from './savedRunCheck';
 import { isTaskWorkspaceOf, refuseUsersCheckout, removableUnder, runRootFor, stateRootOf, worktreesDirOf } from './stateRoot';
 import { integrationGoneNotice } from './mergeResultNotice';
-import { asPlumbing, cleanEnv, defaultExecFile, filtersOff, git, inEnglish, isAncestor, mergeDriversOff, tryGit, withoutHooks, type Ancestry, type GitExecFn, type GitInvoker, type GitResult } from './gitExec';
+import { asPlumbing, cleanEnv, defaultExecFile, filtersOff, git, inEnglish, isAncestor, mergeDriversOff, PLAIN_PATCH, tryGit, withoutHooks, type Ancestry, type GitExecFn, type GitInvoker, type GitResult } from './gitExec';
 import { IsolationLocks } from './isolationLocks';
 import { IDENTITY_FIX, identityRefusal, lacksIdentity } from './gitIdentity';
 import { bootstrap, installDirs, isEnvFile, lexists, LINKED_ARTIFACTS, listDir, SetupCommandError } from './worktreeBootstrap';
@@ -1780,7 +1780,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       if (!tree) return null;
       const prefixes = repoPath === SELF_REPO ? [] : [`--src-prefix=a/${repoPath}/`, `--dst-prefix=b/${repoPath}/`];
       // Against the working tree, which is what a revert takes back.
-      const diff = await this.tryGit(root, ['--literal-pathspecs', 'diff', '--binary', '--no-renames', '--no-ext-diff', '--no-color', ...prefixes, tree, '--', ...files]);
+      const diff = await this.tryGit(root, ['--literal-pathspecs', 'diff', '--binary', '--no-renames', ...PLAIN_PATCH, ...prefixes, tree, '--', ...files]);
       if (!diff.ok) return null;
       patch += diff.stdout;
     }
@@ -1863,7 +1863,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     await this.remakeIntegrations(await this.goneIntegrations(run));
     for (const repo of run.repos) {
       const prefixes = repo.path === SELF_REPO ? [] : [`--src-prefix=a/${repo.path}/`, `--dst-prefix=b/${repo.path}/`];
-      const section = await this.git(repo.root, ['diff', ...prefixes, repo.baseRef, repo.integrationBranch]);
+      const section = await this.git(repo.root, ['diff', ...PLAIN_PATCH, ...prefixes, repo.baseRef, repo.integrationBranch]);
       if (section === '') continue;
       if (repo.path !== SELF_REPO) diff += `# ${repo.path}: ${repo.integrationBranch} against ${repo.baseRef.slice(0, 12)}\n`;
       diff += section;

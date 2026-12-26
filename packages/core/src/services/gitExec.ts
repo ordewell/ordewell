@@ -146,6 +146,14 @@ export function withGitConfig(env: NodeJS.ProcessEnv, entries: ReadonlyArray<rea
   return { ...env, GIT_CONFIG_PARAMETERS: [env.GIT_CONFIG_PARAMETERS, added].filter(Boolean).join(' ') };
 }
 
+/**
+ * What a patch is asked for with. The user's own settings would otherwise
+ * shape it: `diff.noprefix` leaves out the `a/` and `b/` that `git apply`
+ * strips, and `color.diff=always` or an external diff tool writes lines no
+ * reader of a patch knows.
+ */
+export const PLAIN_PATCH = ['--no-ext-diff', '--no-color', '--src-prefix=a/', '--dst-prefix=b/'];
+
 /** The subcommands that write the commits a landing makes, which run the user's commit hooks as the user's own commit would. */
 const COMMIT_WRITERS = new Set(['commit', 'merge', 'revert', 'cherry-pick']);
 
