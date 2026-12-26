@@ -517,7 +517,9 @@ leave open, it settles so:
   environment of the process or of one above it. The variable alone would miss a script task
   on macOS, which hides the environment of its own programs, the system's shell and `curl`
   among them. A process it cannot find is refused as well, another user's included: one that hung up
-  before the lookup, or any while `lsof` or `ps` does not answer. It
+  before the lookup, or any while `lsof` or `ps` does not answer. So is one that ended, or
+  lost a process above it, during the lookup: a runner that ends takes its group, its watch
+  and its marker with it, so finding none of them would pass its request for a person's. It
   goes by the token alone on Windows, and for a process that cut itself
   loose from its runner. Such a process runs as you and can write the file itself (last
   row of *Threat model*).

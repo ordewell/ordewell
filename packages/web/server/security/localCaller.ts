@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { readFileSync, readdirSync, readlinkSync } from 'node:fs';
 import type { Socket } from 'node:net';
-import { RUNNER_MARKER_VARIABLE, callerAncestry, callerInRunnerGroup, liveRunnerGroups, watchedRunnerGroups } from '@ordewell/core';
+import { RUNNER_MARKER_VARIABLE, callerAncestry, callerInRunnerGroup, liveRunnerGroups, processAlive, watchedRunnerGroups } from '@ordewell/core';
 
 /** The two ports of the connection a request came over. */
 interface Caller { from: number; to: number }
@@ -28,11 +28,12 @@ export type Asker = 'person' | 'runner' | 'unknown';
  * was started with. The marker alone is not enough: macOS shows nobody the
  * environment of its own programs, and a script task may run nothing else.
  *
- * A caller that waits for its answer is found, so one that is not is `unknown`
- * and no person's. On Windows, which makes no process groups, everybody is
- * taken for a person, and so is a process that cut itself loose from its runner
- * on purpose. Such a process can also write Ordewell's own files, so this is no
- * wall against it (SECURITY.md, "What a task's agent can reach").
+ * A caller that waits for its answer is found, and is still there afterwards,
+ * so one that is not is `unknown` and no person's. On Windows, which makes no
+ * process groups, everybody is taken for a person, and so is a process that cut
+ * itself loose from its runner on purpose. Such a process can also write
+ * Ordewell's own files, so this is no wall against it (SECURITY.md, "What a
+ * task's agent can reach").
  */
 export async function whoAsked(request: Request, workspaces: () => Iterable<string>): Promise<Asker> {
   if (process.platform === 'win32' || !callers.has(request)) return 'person';
@@ -45,7 +46,9 @@ export async function whoAsked(request: Request, workspaces: () => Iterable<stri
   if (!watched || chains.length === 0 || chains.some((chain) => chain.length === 0)) return 'unknown';
   const marked = await anyMarked([...new Set(chains.flat().map(({ pid }) => pid))]);
   if (marked === undefined) return 'unknown';
-  return marked ? 'runner' : 'person';
+  if (marked) return 'runner';
+  // A runner that ended since its chain was read took its group, its watch and its marker with it, so finding none of them says nothing.
+  return chains.flat().every(({ pid }) => processAlive(pid)) ? 'person' : 'unknown';
 }
 
 /** Whether one of `pids` was started with the runner marker; undefined when the system does not say. One whose environment is not ours to read, as another user's, has none. */

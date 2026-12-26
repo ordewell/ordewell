@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -38,6 +38,28 @@ const HOST = `
   }));
   const alone = () => (Number(parent) === process.ppid ? setTimeout(alone, 20) : run());
   alone();
+`;
+/** Another host of this computer, whose task asks and is over during the lookup. It says when it has let go of the task, and stays, as a host does, while the folder is there. */
+const HOST_OF_ONE_THAT_ENDS = `
+  const { existsSync, writeFileSync } = require('node:fs');
+  const { spawn } = require('node:child_process');
+  const [core, cwd, ask, parent] = process.argv.slice(2);
+  const { childEnv, spawnInOwnGroup } = require(core);
+  const stay = () => existsSync(cwd) && setTimeout(stay, 20);
+  const run = () => {
+    const task = spawnInOwnGroup((detached) => spawn(process.execPath, JSON.parse(ask), { detached, stdio: 'ignore', env: childEnv('task runner', { host: process.env }) }));
+    task.once('exit', () => writeFileSync(cwd + '/ended', ''));
+    writeFileSync(cwd + '/task', String(task.pid));
+    stay();
+  };
+  const alone = () => (Number(parent) === process.ppid ? setTimeout(alone, 20) : run());
+  alone();
+`;
+/** A `ps` that ends the task once its ancestry was read, before the runners of this computer are. */
+const PS_THAT_ENDS_IT = `#!/bin/sh
+cd "$(dirname "$0")"
+case "$*" in *uid=*) kill -9 "$(cat task)"; while [ ! -e ended ]; do sleep 0.02; done;; esac
+PATH="$REAL_PATH" exec ps "$@"
 `;
 
 describe('turning remote access on or off with the daemon token', () => {
@@ -134,6 +156,20 @@ describe('turning remote access on or off with the daemon token', () => {
     socket.write(`PUT /api/phones/remote HTTP/1.1\r\nHost: 127.0.0.1:${daemon.port}\r\nAuthorization: Bearer ${daemon.token}\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n${body}`, () => socket.destroy());
     await vi.waitFor(() => expect(daemon.dealtWith).toHaveLength(1));
     await daemon.dealtWith[0];
+    expect(isOn()).toBe(false);
+  });
+
+  it.skipIf(process.platform === 'win32')('refuses it to a task that is over before the lookup is', async () => {
+    writeFileSync(join(dir, 'ending.cjs'), HOST_OF_ONE_THAT_ENDS);
+    writeFileSync(join(dir, 'ps'), PS_THAT_ENDS_IT, { mode: 0o755 });
+    vi.stubEnv('REAL_PATH', process.env.PATH);
+    vi.stubEnv('PATH', `${dir}:${process.env.PATH}`);
+    spawn(process.execPath, [join(dir, 'leave.cjs'), join(dir, 'ending.cjs'), createRequire(__filename).resolve('@ordewell/core'), dir, JSON.stringify(asking(true))], {
+      stdio: ['ignore', 'pipe', 'inherit'], env: childEnv('daemon', { host: process.env }),
+    });
+    await vi.waitFor(() => expect(daemon.dealtWith).toHaveLength(1));
+    await daemon.dealtWith[0];
+    expect(existsSync(join(dir, 'ended'))).toBe(true);
     expect(isOn()).toBe(false);
   });
 
