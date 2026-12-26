@@ -1,7 +1,6 @@
 import { isDeepStrictEqual } from 'util';
 import * as path from 'path';
-import { mkdtemp, rm } from 'fs/promises';
-import { tmpdir } from 'os';
+import { rm } from 'fs/promises';
 import { autonomyLevelLabel, launchMode, offeredForFull, resolveDefaultMode, taggedReadOnlyMode, unavailableTaskModeMessage } from './ModeResolver';
 import { AgentRefusedStart, McpAttachError, McpAttachTimeout, RunnerStartupExit, SessionNotResumable } from './harness/ordewellBinding';
 import { worksOutsideCheckout, type Parked, type RunnerId, type Task, type TaskOutputSummary, type TaskSkillSnapshot, type TurnAuthority, type Verdict } from '../models/Task';
@@ -69,6 +68,7 @@ import { describeSignIn, RunnerSignedOutError, TERMINAL_UI_SIGN_IN } from './sig
 import { compactionStartOf } from './compactionStart';
 import { modeRefusalOf, modeRefusedReason } from './modeRefusal';
 import { textHead } from '../utils/textCut';
+import { scratchDir } from '../utils/privateTempDir';
 
 class TaskStartConfigError extends Error {
   constructor(found: StartConfigFound, inChildPlan: boolean) {
@@ -1164,7 +1164,7 @@ export class Attempts implements AttemptReads {
       }
       const { cwd, worktree, previousWork, writable } = attempt.opened.workspace;
       // A container already runs it in a copy of the checkout; on this host it is given a folder of its own.
-      if (outsideCheckout(kind) && !attempt.opened.placement) attempt.scratch = await mkdtemp(path.join(tmpdir(), 'ordewell-script-'));
+      if (outsideCheckout(kind) && !attempt.opened.placement) attempt.scratch = scratchDir('script');
       attempt.cwd = attempt.scratch ?? cwd;
       attempt.worktree = worktree;
       if (kind.kind !== 'repair' && checksConfig(kind, attempt.script)) {

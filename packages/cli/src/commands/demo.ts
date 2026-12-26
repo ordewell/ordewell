@@ -1,10 +1,10 @@
 import { execFileSync, spawnSync } from 'child_process';
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'fs';
+import { mkdirSync, realpathSync, writeFileSync } from 'fs';
 import { rm } from 'fs/promises';
-import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { format } from 'util';
 import {
+  scratchDir,
   applyTaskOps,
   BufferedTaskOutputSource,
   createTask,
@@ -92,7 +92,7 @@ export async function runDemo(options: DemoOptions = {}): Promise<number> {
   const print = (lines: readonly string[]) => { out.write(`${lines.join('\n')}\n`); };
   print(opening(p, DEMO_GOAL));
 
-  const root = realpathSync.native(mkdtempSync(join(options.tmpRoot ?? tmpdir(), 'ordewell-demo-')));
+  const root = realpathSync.native(scratchDir('demo', options.tmpRoot));
   const engineLog: string[] = [];
   let restore: () => void = () => undefined;
   let code: number;

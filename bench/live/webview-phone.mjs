@@ -28,6 +28,9 @@ import { fileURLToPath } from 'node:url';
 import { freePortApart } from '../lib/free-port.mjs';
 import { chromium } from './load-playwright.mjs';
 import { phoneSession } from './webview-phone-session.mjs';
+import { useRunTemp } from '../../scripts/test-temp.mjs';
+
+useRunTemp();
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const args = process.argv.slice(2);
