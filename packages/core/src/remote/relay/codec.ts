@@ -55,9 +55,11 @@ export const RELAY_LIMITS = {
   maxPushCiphertextBytes: 2048,
   /**
    * A padded push notice: Noise K adds a 32-byte ephemeral key and a 16-byte
-   * tag, and 2048 - 48 rounded down to the 256-byte bucket is 1792.
+   * tag, and 2048 - 48 rounded down to a multiple of 256 is 1792.
    */
   maxPushNoticeBytes: 1792,
+  /** The body of a push request: the largest ciphertext in base64url, 2,731 characters, and what is beside it. */
+  maxPushBodyBytes: 4096,
   /** How far a signed timestamp may be from the verifier's clock, either way. */
   authWindowSeconds: 60,
   pairingTtlSeconds: 300,
@@ -67,6 +69,7 @@ export const RELAY_LIMITS = {
   maxTitleBytes: 120,
   maxBodyBytes: 400,
   maxSessionBytes: 128,
+  maxWorkspaceBytes: 512,
 } as const;
 
 export const utf8Length = (text: string): number => new TextEncoder().encode(text).length;
@@ -139,11 +142,12 @@ export const isKey = (text: unknown): text is string => isBase64urlOf(text, 32);
 export const isUnixSeconds = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
-/** A name a person gave a device: one line, no control or direction characters. */
-export function isDisplayName(value: unknown): value is string {
-  if (typeof value !== 'string' || value.length === 0 || utf8Length(value) > RELAY_LIMITS.maxNameBytes) return false;
-  return ![...value].some((char) => isHiddenCodePoint(char.codePointAt(0) ?? 0));
-}
+/** Text of one line, with no control or direction characters. */
+export const isLine = (maxBytes: number) => (value: unknown): value is string =>
+  typeof value === 'string' && value.length > 0 && utf8Length(value) <= maxBytes && ![...value].some((char) => isHiddenCodePoint(char.codePointAt(0) ?? 0));
+
+/** A name a person gave a device. */
+export const isDisplayName = isLine(RELAY_LIMITS.maxNameBytes);
 
 /** C0 and C1 controls and the bidi marks and overrides that can disguise a name. */
 function isHiddenCodePoint(code: number): boolean {

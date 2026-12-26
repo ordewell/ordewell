@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createTask } from '@ordewell/core';
-import { manualOverrideConfirmation, pastGateConfirmation } from '@ordewell/core/plan-utils';
+import { DELEGATION_RISK, manualOverrideConfirmation, pastGateConfirmation } from '@ordewell/core/plan-utils';
 import {
   discardRunConfirmation, forkStopsRunConfirmation, mergeAllConfirmation, mergeBesideOpsQuestion, mergePastChecksQuestion, overrideConfirmation,
   removalPrompt, runSettingRiskConfirmations, startPastGateConfirmation,
@@ -18,6 +18,13 @@ describe('confirmations as data', () => {
     expect(runSettingRiskConfirmations({ autorun: false }, 0, true)).toEqual([]);
   });
 
+  it('says once that no person reads a subplanner\'s plan, beside the budget and the network risk', () => {
+    const [asked] = runSettingRiskConfirmations({ delegationTokens: 200_000_000 }, 0, true);
+    expect(asked.detail).toContain('up to 200 million tokens');
+    expect(asked.detail).toContain(DELEGATION_RISK);
+    expect(asked.detail?.match(/approves and runs its own plan, and no person reads it/g)).toHaveLength(1);
+  });
+
   it('keeps core\'s wording and gives each yes the button it always had', () => {
     expect(startPastGateConfirmation(['#2 Build'])).toEqual({
       kind: 'start_past_gate', message: pastGateConfirmation(['#2 Build']), choices: [{ id: 'start', label: 'Start anyway' }],
@@ -25,7 +32,7 @@ describe('confirmations as data', () => {
     expect(overrideConfirmation('complete', 'Mark complete').choices).toEqual([{ id: 'override', label: 'Mark complete' }]);
     expect(overrideConfirmation('complete', 'x').message).toBe(manualOverrideConfirmation('complete', 'x'));
     expect(mergeAllConfirmation('main', '', true).message).toMatch(/^Merge what the run has landed so far into main\. .*The run goes on/);
-    expect(mergeAllConfirmation('main', '', false).message).toMatch(/^Merge the isolated run into main\./);
+    expect(mergeAllConfirmation('main', '', false).message).toMatch(/^Merge the isolated run into main\. This cannot be undone from Ordewell\. .*removed, unless a task still has work that has not landed\.$/);
     expect(mergePastChecksQuestion('No check passed on #3.', 'main')).toMatchObject({ message: 'No check passed on #3. Merge main anyway?', choices: [{ label: 'Merge anyway' }] });
     expect(mergeBesideOpsQuestion('Ops task #3 is running in your checkout.', 'main')).toEqual({ kind: 'merge_beside_ops', message: 'Ops task #3 is running in your checkout. Merge main anyway?', choices: [{ id: 'merge', label: 'Merge anyway' }] });
     expect(discardRunConfirmation().choices).toEqual([{ id: 'discard', label: 'Discard' }]);

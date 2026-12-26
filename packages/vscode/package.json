@@ -322,7 +322,7 @@
           "type": "integer",
           "default": 5,
           "minimum": 1,
-          "description": "How many tasks run at once in a run (1 or more). Its subplanners' tasks count, their planning doesn't. Scripts that only wait outside the checkout don't count. Each open run has its own limit. A change applies to a run already going."
+          "description": "How many tasks run at once in a run (1 or more). Its subplanners' tasks count too; their planning and scripts that only wait outside the checkout don't. Each open run has its own limit. A change applies to a run already going."
         },
         "ordewell.plannerApprovals": {
           "scope": "application",

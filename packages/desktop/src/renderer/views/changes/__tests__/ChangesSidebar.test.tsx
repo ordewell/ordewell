@@ -95,7 +95,7 @@ describe('the Changes sidebar', () => {
     const conflict = within(screen.getByRole('region', { name: 'Conflicts' }));
     expect(conflict.getByRole('button', { name: '#4 Fix routes' })).toBeInTheDocument();
     expect(conflict.getByText('web: routes.ts')).toBeInTheDocument();
-    expect(within(screen.getByRole('region', { name: 'Waiting for a merge' })).getByText(/waits for #1 Add the login button to be merged/)).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Waiting for a merge' })).getByText('waits for #1 Add the login button')).toBeInTheDocument();
   });
 
   it('marks each file with its kind of change and its line counts', async () => {

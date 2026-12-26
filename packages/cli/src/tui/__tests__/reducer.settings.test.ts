@@ -112,8 +112,8 @@ describe('/settings', () => {
   it('says which values belong to this session and which apply to every session', () => {
     const open = typed(base(), '/settings').state;
     const hint = stepper(open).definition.hint ?? '';
-    expect(hint).toContain('apply to this session');
-    expect(hint).toContain('Autonomy and Parallel tasks apply to every session');
+    expect(hint).toContain('Supervisor, automerge and autorun: this session');
+    expect(hint).toContain('Autonomy and Parallel: every session');
 
     const ask = press(walk(open, 'tab', 'down'), 'enter');
     expect(ask.state.overlay).toMatchObject({ kind: 'confirm' });
@@ -316,7 +316,7 @@ describe('/settings', () => {
     });
 
     it('says a change reaches this session with the next message, and that one not there yet still waits', () => {
-      const apply = 'A change of Subplanners applies to this session with your next message and is the default for new ones; other open sessions keep their own.';
+      const apply = 'Changes to Subplanners reach this session with your next message, and new sessions; other open ones keep theirs.';
       expect(hint(atSubplanners())).toContain(apply);
       expect(hint(atSubplanners())).not.toContain('Your change applies');
       const loaded = (delegationPending?: boolean) => reduce(base(), { type: 'settingsLoaded', sessionId: 's1', settings: { run: RUN_SETTINGS_DEFAULTS, delegationOffered: true, ...(delegationPending ? { delegationPending } : {}) } }).state;
@@ -359,7 +359,7 @@ describe('/settings', () => {
       const asked = press(type(budget, '5'), 'enter');
       expect(asked.effects).toEqual([]);
       expect(asked.state.overlay).toMatchObject({ kind: 'confirm', message: 'Settings: Subplanners on, 5 million tokens' });
-      expect(note(asked.state)).toContain('a plan nobody read');
+      expect(note(asked.state)).toContain('no person reads it');
 
       const confirmed = press(asked.state, 'enter');
       expect(confirmed.effects).toEqual([save({ delegationTokens: 5000000 }, 'Settings: Subplanners on, 5 million tokens')]);
@@ -514,8 +514,8 @@ describe('/settings', () => {
 
   it('says what Parallel counts, naming subplanners only where the daemon offers them', () => {
     const shown = (state: TuiState) => render(walk(typed(state, '/settings').state, ...Array<string>(5).fill('tab'))).map((l) => stripAnsi(l).replace(/[│]/g, '').trim()).join(' ').replace(/ +/g, ' ');
-    expect(shown(base())).toContain("How many tasks run at once in a run, a live one included. Its subplanners' tasks count, their planning doesn't. Scripts that only wait outside the checkout don't count. Each open run has its own limit.");
-    expect(shown(base({ delegationOffered: false }))).toContain("a live one included. Scripts that only wait outside the checkout don't count. Each open run has its own limit.");
+    expect(shown(base())).toContain("Tasks at once in a run, a live one included. Its subplanners' tasks count too; their planning and scripts that only wait outside the checkout don't. Each run has its own limit.");
+    expect(shown(base({ delegationOffered: false }))).toContain("a live one included. Scripts that only wait outside the checkout don't count. Each run has its own limit.");
   });
 
   it('refuses 0 for Parallel and takes it for Supervisor retries', () => {

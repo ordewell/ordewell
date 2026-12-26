@@ -5,7 +5,7 @@
  * notice.
  */
 import {
-  type WireResult, Fields, RELAY_LIMITS, encoded, fromBase64url, isBase64urlOf, isTrue, isUnixSeconds, oneOf, parseObject, refuse,
+  type WireResult, Fields, RELAY_LIMITS, encoded, fromBase64url, isBase64urlOf, isTrue, isUnixSeconds, isLine, oneOf, parseObject, refuse,
   utf8Length, versioned,
 } from './codec';
 
@@ -24,7 +24,11 @@ export type PushMessage =
 export const PUSH_KINDS = ['needs-you', 'failed', 'blocked', 'finished'] as const;
 export type PushKind = (typeof PUSH_KINDS)[number];
 
-/** What a computer seals to a phone. The phone drops one whose id it has seen or whose ts is a week old. */
+/**
+ * What a computer seals to a phone. The phone shows one whose id it has seen, or
+ * whose ts is two days old or an hour ahead, as a fixed text of its own: iOS
+ * lets no app without a special permission hide one.
+ */
 export interface PushNotice {
   v: 1;
   /** 16 random bytes. */
@@ -35,10 +39,12 @@ export interface PushNotice {
   body: string;
   /** The session to open on tap. */
   session?: string;
+  /** The folder it is in, which every route of a session asks for. Left out when it does not fit: a tap then opens the computer's list. */
+  workspace?: string;
 }
 
-/** A notice is padded with spaces to a multiple of this before it is sealed, so its size says little. */
-export const PUSH_NOTICE_BUCKET = 256;
+/** Every notice is padded with spaces to this before it is sealed: its size would tell the end of a run from a question. */
+export const PUSH_NOTICE_BYTES = RELAY_LIMITS.maxPushNoticeBytes;
 
 export const isPushCredential = isTrue((text) => /^[A-Za-z0-9_-]{16,256}$/.test(text));
 const isApnsToken = isTrue((text) => /^([0-9a-f]{2}){32,100}$/.test(text));
@@ -46,6 +52,7 @@ const isCollapse = isTrue((text) => /^[A-Za-z0-9_-]{1,64}$/.test(text));
 const isCiphertext = isTrue((text) => (fromBase64url(text)?.length ?? 0) > 0);
 const isTitle = isTrue((text) => text.length > 0 && utf8Length(text) <= RELAY_LIMITS.maxTitleBytes);
 const isBody = isTrue((text) => text.length > 0 && utf8Length(text) <= RELAY_LIMITS.maxBodyBytes);
+const isWorkspace = isLine(RELAY_LIMITS.maxWorkspaceBytes);
 const isSession = isTrue((text) => /^[\x21-\x7e]+$/.test(text) && text.length <= RELAY_LIMITS.maxSessionBytes);
 
 export function decodePushMessage(json: string): WireResult<PushMessage> {
@@ -88,7 +95,6 @@ export function encodePushMessage(message: PushMessage): string {
 export function decodePushNotice(json: string): WireResult<PushNotice> {
   // Within its own limits each field fits, but JSON escapes (a control
   // character is six bytes) can take the whole past what seals into a push.
-  // The bucket divides the limit, so padding never crosses it.
   const size = utf8Length(json);
   if (size > RELAY_LIMITS.maxPushNoticeBytes) return refuse('too-large', `${size} bytes, over ${RELAY_LIMITS.maxPushNoticeBytes}`);
   const read = versioned(json);
@@ -100,13 +106,15 @@ export function decodePushNotice(json: string): WireResult<PushNotice> {
   const title = f.get('title', isTitle);
   const body = f.get('body', isBody);
   const session = f.optional('session', isSession);
-  return f.result(() => ({ v: 1, id, ts, kind, title, body, ...(session === undefined ? {} : { session }) }));
+  const workspace = f.optional('workspace', isWorkspace);
+  return f.result(() => ({
+    v: 1, id, ts, kind, title, body, ...(session === undefined ? {} : { session }), ...(workspace === undefined ? {} : { workspace }),
+  }));
 }
 
-/** The notice's plaintext, padded to {@link PUSH_NOTICE_BUCKET}; JSON allows the trailing spaces. */
+/** The notice's plaintext, padded to {@link PUSH_NOTICE_BYTES}; JSON allows the trailing spaces. */
 export function encodePushNotice(notice: PushNotice): string {
   const json = JSON.stringify(notice);
-  const length = utf8Length(json);
-  const padded = json + ' '.repeat((PUSH_NOTICE_BUCKET - (length % PUSH_NOTICE_BUCKET)) % PUSH_NOTICE_BUCKET);
+  const padded = json + ' '.repeat(Math.max(0, PUSH_NOTICE_BYTES - utf8Length(json)));
   return encoded(padded, decodePushNotice(padded));
 }

@@ -123,7 +123,7 @@ describe('commandGate: the planner', () => {
       const { approval } = approvals({ mode: 'deny' });
       const verdict = await decide(line('git ls-remote origin'), site('planner', approval, sealable));
       expect(verdict).toMatchObject({ kind: 'sealed', why: 'refused', note: expect.stringMatching(/^Full runs only commands the planner allowlist covers, and it does not cover this one, so it ran sealed, without the network\./) });
-      expect(verdict).toMatchObject({ note: expect.stringContaining('"ordewell --help"') });
+      expect(verdict).toMatchObject({ note: expect.stringContaining('"ordewell setup --help"') });
       expect(verdict).toMatchObject({ note: expect.stringContaining('use the fetch tool') });
     });
 

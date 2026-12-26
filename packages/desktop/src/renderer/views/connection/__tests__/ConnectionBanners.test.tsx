@@ -152,8 +152,8 @@ describe('a session a VS Code window holds (W16)', () => {
     await act(() => host.open('s1'));
 
     const banner = await screen.findByRole('region', { name: CARD });
-    expect(banner).toHaveTextContent(`(extension host pid 4242, since ${new Date(HELD.holder.since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}).`);
-    expect(banner).toHaveTextContent("VS Code runs it inside its own window, so the app can't join it.");
+    expect(banner).toHaveTextContent(`Since ${new Date(HELD.holder.since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} (extension host pid 4242).`);
+    expect(banner).toHaveTextContent("The app can't join it there.");
     expect(host.getSnapshot().readOnly).toBe(true);
     expect(screen.getByText('⊡ Read-only · held by VS Code (pid 4242)')).toBeInTheDocument();
     expect(detail()).toHaveTextContent('Lease: held by VS Code (pid 4242) · read-only');

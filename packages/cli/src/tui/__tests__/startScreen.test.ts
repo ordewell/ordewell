@@ -21,7 +21,7 @@ const text = (state: TuiState): string => frame(state).join('\n');
 const key = (name: string, char?: string): Action => ({ type: 'key', key: { name, ...(char ? { char } : {}) } });
 const typed = (state: TuiState, words: string): TuiState => [...words].reduce((next, char) => reduce(next, key('char', char)).state, state);
 const loaded = (last: LastGoal | null): Action => ({ type: 'lastGoalLoaded', last });
-const TRY = 'Or try one of these: Tab fills it in, Enter sends it.';
+const TRY = 'Or try one: Tab fills it in.';
 const FIRST = 'Review this project and list the five riskiest places. Change no files.';
 
 describe('the start screen for someone who comes back', () => {
@@ -80,7 +80,7 @@ describe('the start screen for someone who comes back', () => {
     const before = reduce(launched(), loaded(LAST)).state;
     const after = typed(before, 'fix');
     const at = (state: TuiState, words: string): number => frame(state).findIndex((line) => line.includes(words));
-    for (const words of ['Describe a goal', 'Last: Add rate', 'Setup', 'Repositories and branches', '/help']) expect(at(after, words)).toBe(at(before, words));
+    for (const words of ['Describe a goal', 'Last: Add rate', 'Setup', 'Repositories', '/help']) expect(at(after, words)).toBe(at(before, words));
     expect(text(after)).not.toContain('Enter to open');
     expect(text(after)).not.toContain(TRY);
     expect(reduce(after, key('enter')).effects).toEqual([{ type: 'startConversation', goal: 'fix' }]);

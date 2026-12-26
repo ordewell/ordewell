@@ -105,7 +105,7 @@ describe('the checkpoint card', () => {
 
   it('lists the keys in the help sheet', () => {
     const sheet = helpLayout(200, 160).lines.map(strip);
-    expect(sheet.some((l) => l.includes('at a checkpoint, enter replies with what you typed, ctrl-y approves, ctrl-g rejects'))).toBe(true);
+    expect(sheet.some((l) => l.includes('at a checkpoint, enter replies, ctrl-y approves, ctrl-g rejects with your text'))).toBe(true);
     expect(sheet.some((l) => l.includes('/checkpoint <id> approve|reject [reason]'))).toBe(true);
   });
 });

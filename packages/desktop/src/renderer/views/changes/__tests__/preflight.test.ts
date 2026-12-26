@@ -26,7 +26,7 @@ describe('Merge all\'s preflight', () => {
     expect(model.overlapping).toBe(false);
     expect(model.request.choices).toEqual([{ id: 'merge', label: 'Merge' }]);
     expect(model.request.message).toMatch(/^Merge the isolated run into main\./);
-    expect(model.request.detail).toMatch(/ordewell\/r1\/integration is merged, then the task worktrees are cleaned up/);
+    expect(model.request.detail).toMatch(/^The integration branch is ordewell\/r1\/integration\.$/);
     expect(model.rows).toEqual([{ repo: '.', branch: 'main', overlap: [], otherDirty: false }]);
   });
 
@@ -54,7 +54,9 @@ describe('Merge all\'s preflight', () => {
   });
 
   it('words a merge mid-run as one the run goes on after', () => {
-    expect(preflightModel(CLEAN, HANDOFF, true).request.message).toMatch(/^Merge what the run has landed so far/);
+    const { request } = preflightModel(CLEAN, HANDOFF, true);
+    expect(request.message).toMatch(/^Merge what the run has landed so far/);
+    expect(request.detail).toMatch(/ordewell\/r1\/integration is merged, then the task worktrees are cleaned up/);
   });
 
   it('stashes only the overlapping files, in the repos that hold them', () => {
