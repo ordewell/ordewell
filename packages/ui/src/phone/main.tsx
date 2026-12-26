@@ -8,6 +8,7 @@ import { PhoneNavigation } from './navigation';
 import { keepFieldInSight } from './keyboard';
 import { phoneBridge, type PhoneEvents, type PostToApp } from './bridge';
 import { PhoneRoot } from './PhoneRoot';
+import type { PhoneSessionHost } from './phoneSessionHost';
 import { PhoneTransport } from './phoneTransport';
 
 /*
@@ -23,6 +24,7 @@ declare global {
 
 let events: PhoneTransport['events'] | undefined;
 let navigation: PhoneNavigation | undefined;
+let shown: PhoneSessionHost | undefined;
 const settingsListeners = new Set<() => void>();
 
 /** What the app calls, by name; before the page is ready there is nothing to tell. */
@@ -31,6 +33,7 @@ export const frame: PhoneEvents['frame'] = (stream, text) => events?.frame(strea
 export const closed: PhoneEvents['closed'] = (stream, code, reason) => events?.closed(stream, code, reason);
 
 export const uploaded: PhoneEvents['uploaded'] = (file, share) => events?.uploaded(file, share);
+export const remember: PhoneEvents['remember'] = () => shown?.remember() ?? null;
 
 export const back: PhoneEvents['back'] = () => navigation?.goBack();
 export const settings: PhoneEvents['settings'] = () => { for (const listener of [...settingsListeners]) listener(); };
@@ -73,7 +76,7 @@ async function begin(): Promise<void> {
   events = transport.events;
   navigation = new PhoneNavigation(bridge);
   createRoot(root).render(
-    <PhoneRoot start={start} bridge={bridge} transport={transport} navigation={navigation} onSettings={(listener) => {
+    <PhoneRoot start={start} bridge={bridge} transport={transport} navigation={navigation} onHost={(host) => { shown = host; }} onSettings={(listener) => {
       settingsListeners.add(listener);
       return () => { settingsListeners.delete(listener); };
     }} />,

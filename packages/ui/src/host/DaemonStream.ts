@@ -22,6 +22,10 @@ export interface DaemonSessionState {
   plannerTurn?: PlannerTurnReplay;
   /** What of the socket the load accounts for, as `SessionResponse.position`; absent from a daemon older than it. */
   position?: StreamStamp;
+  /** The planner's requests waiting at `position`, from a read that says: else they are the greeting's. */
+  approvals?: readonly ApprovalRequestMessage[];
+  /** Nothing was told since what the view shows: it stays as it is. */
+  unchanged?: boolean;
 }
 
 export interface DaemonSessionHooks {
@@ -86,6 +90,7 @@ export class DaemonSessionStream extends DaemonStream<DaemonSessionState> {
   }
 
   protected loaded(state: DaemonSessionState): StreamStamp | undefined {
+    if (state.unchanged) return state.position;
     const turn = joinedTurn(state);
     this.view.reload(beforeOpenTurn(state.conversation, turn));
     if (state.run) this.view.adopt({ run: state.run });
@@ -99,7 +104,8 @@ export class DaemonSessionStream extends DaemonStream<DaemonSessionState> {
     const since = this.sinceGreeting;
     this.greeting = null;
     this.sinceGreeting = [];
-    if (greeting?.approvals) this.view.conversation.waiting(waitingAt(greeting, since, state.position));
+    if (state.approvals) this.view.conversation.waiting(state.approvals);
+    else if (greeting?.approvals) this.view.conversation.waiting(waitingAt(greeting, since, state.position));
     return state.position;
   }
 }

@@ -865,6 +865,8 @@ export class OrchestratorPool {
     session.children.onChange(() => void this.tellTree(sessionId, session));
     session.onQueueChange(() => this.tellQueue(sessionId, session));
     if (session.queuedPrompts().length) this.tellQueue(sessionId, session);
+    // A socket that was there first was told no tree when it came.
+    if (this.clients.has(sessionId)) void this.tellTree(sessionId, session);
   }
 
   /** The tree as it stands. A failed read tells nothing: the list route is where a surface hears why. */

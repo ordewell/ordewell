@@ -66,6 +66,8 @@ OrdewellKit holds:
   `Security/SessionDrafts.swift` keeps what was typed in a session and not sent,
   with its photos and PDFs, after its screen is left too, for as long as the app
   runs.
+  `Security/SessionMemory.swift` keeps what a session looked like when it was left,
+  for the next time it is opened, until the app locks or iOS asks for memory.
 - `Files/`: what a picked photo or PDF becomes before it is sent (below).
 
 ## Test OrdewellKit

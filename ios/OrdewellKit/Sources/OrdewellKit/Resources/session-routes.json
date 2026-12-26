@@ -48,7 +48,10 @@
       "method": "POST",
       "path": "/api/sessions/:id/load",
       "query": [
-        "workspace"
+        "workspace",
+        "part",
+        "since",
+        "after"
       ],
       "session": "id",
       "screen": "session"
