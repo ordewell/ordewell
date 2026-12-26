@@ -1,12 +1,16 @@
-import React, { useState, useEffect, useMemo, useReducer, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { ConversationBlocks } from '../chat/components/ChatMessage';
 import { OpenPatchContext } from '../chat/openPatch';
+import { MESSAGE_OR_COMMANDS, useFittingPlaceholder } from '../chat/fittingPlaceholder';
+import { fromKeyboard, plainArguments } from '../chat/slashSuggestions';
 import { useDraftText, useTouch } from '../chat/touch';
 import { AddFiles, DraftFiles, useFileDraft } from '../chat/components/FileDraftParts';
 import { withoutSent } from '../chat/fileDraft';
 import { useFollowOutput } from '../chat/followOutput';
-import { contextMeterText, contextMeterTitle, hasAccountLimits, taskActivity } from '@ordewell/core/plan-utils';
+import { ReadBackSign, useReadBack } from '../chat/readBack';
+import { ATTACHED_FILES_HEADING, contextMeterText, contextMeterTitle, hasAccountLimits, taskActivity } from '@ordewell/core/plan-utils';
+import { RemoveAttachmentsContext } from '../chat/removeAttachments';
 import { applyConversationPatch, EMPTY_PATCHED_VIEW, patchedBlocks, type PatchedView } from '../shared/conversationPatch';
 import type { HostToTaskLog, TaskLogStatus } from '../shared/taskLogProtocol';
 import { useTaskLogBridge } from '../bridge';
@@ -91,7 +95,17 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
   const [limits, setLimits] = useState<readonly AccountLimitSnapshot[]>([]);
 
   const blocks = useMemo(() => patchedBlocks(view), [view]);
-  const followRef = useFollowOutput<HTMLDivElement>([blocks], { sent });
+  // The log keeps naming files that are gone, so Remove attachments stays away until a newer message names some.
+  const [removedAt, setRemovedAt] = useState<string>();
+  const namedAt = useMemo(() => [...blocks].reverse().find((b) => b.type === 'message' && b.role === 'user' && b.text.includes(`${ATTACHED_FILES_HEADING}\n- `))?.id, [blocks]);
+  const namedAtRef = useRef(namedAt);
+  namedAtRef.current = namedAt;
+  const removeAttachments = useCallback(() => bridge.post({ type: 'removeAttachments' }), [bridge]);
+  const earlier = status?.earlier;
+  const readBack = useMemo(() => earlier && { state: earlier, onLoad: () => bridge.post({ type: 'loadEarlier' }) }, [earlier, bridge]);
+  const { shown, sign, list } = useReadBack<HTMLDivElement>(blocks, readBack);
+  const followRef = useFollowOutput<HTMLDivElement>([shown], { sent });
+  const bodyRef = useCallback((el: HTMLDivElement | null) => { followRef(el); list(el); }, [followRef, list]);
   const header = status?.header;
   const shownLimits = limits.filter(hasAccountLimits);
   const state = header?.state;
@@ -99,6 +113,8 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
   const child = status?.child;
   const commands = child ? [] : header?.commands ?? [];
   const completion = useRunnerCommands(text, setText, commands);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const messageHere = useFittingPlaceholder(field, touch && commands.length > 0 ? MESSAGE_OR_COMMANDS : undefined, 'Message');
   const attached = fileView.files.length > 0;
   const sending = fileView.sending !== undefined;
   // Esc takes back one message at a time, and the row only goes when the status
@@ -141,6 +157,9 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
         case 'accountLimits':
           setLimits(msg.limits);
           break;
+        case 'attachmentsRemoved':
+          setRemovedAt(namedAtRef.current);
+          break;
         case 'showError':
           setLoading(false);
           setError(msg.error);
@@ -181,9 +200,9 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
       return;
     }
     try {
-      const command = taskCommand(value, commands);
+      const command = taskCommand(touch ? fromKeyboard(value) : value, commands);
       if (command && !continues) {
-        bridge.post({ type: 'invokeTaskCommand', ...command });
+        bridge.post({ type: 'invokeTaskCommand', ...command, ...(touch ? { args: plainArguments(command.args) } : {}) });
         setText('');
         return;
       }
@@ -369,13 +388,19 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
       )}
 
       {/* Keyed by attempt so a switched-to attempt opens at its newest output, with nothing of another attempt's open. */}
-      <div className="task-log-body" tabIndex={-1} key={status?.attempt} ref={followRef}>
+      <div className="task-log-body" tabIndex={-1} key={status?.attempt} ref={bodyRef}>
+        {loaded && !loading && <ReadBackSign back={sign} of="log" />}
         {loading && <LoadingState label="Loading task log…" />}
         {!loading && !loaded && <div className="task-log-empty">The task log could not be loaded.</div>}
         {blocks.length === 0 && loaded && !loading
           ? <div className="task-log-empty">{working ? 'Working…' : 'No output yet.'}</div>
-          : blocks.length > 0 && <ConversationBlocks blocks={blocks} asRun={script} onShowPlan={noop}
-              onAnswerApproval={child ? undefined : (id, decision) => bridge.post({ type: 'answerApproval', id, decision })} />}
+          : blocks.length > 0 && (
+            // Only where a task is sent files, which is where no planner message may be under which to remove them.
+            <RemoveAttachmentsContext.Provider value={touch?.files && !child && namedAt !== removedAt ? removeAttachments : null}>
+              <ConversationBlocks blocks={shown} asRun={script} onShowPlan={noop}
+                onAnswerApproval={child ? undefined : (id, decision) => bridge.post({ type: 'answerApproval', id, decision })} />
+            </RemoveAttachmentsContext.Provider>
+          )}
       </div>
 
       {activity && (
@@ -412,11 +437,11 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
           {completion.palette}
           {/* The planner composer's box: the button sits inside the field, and the key hint under it. */}
           <div className="chat-input-inner">
-            {files && <DraftFiles draft={files} view={fileView} note={takesFiles ? undefined : 'This task is not running, so it takes no files. Remove them to send your words.'} />}
+            {files && <DraftFiles draft={files} view={fileView} sayTooMany note={takesFiles ? undefined :'This task is not running, so it takes no files. Remove them to send your words.'} />}
             <div className="chat-input-row">
               {files && takesFiles && <AddFiles draft={files} view={fileView} />}
-              <textarea className="task-log-input" value={text} rows={touch ? 1 : 2} aria-label={composerLabel}
-                placeholder={resumes ? 'Resume the task…' : continues ? 'Continue the task…' : touch ? 'Message' : 'Message the task…'}
+              <textarea ref={field} className="task-log-input" value={text} rows={touch ? 1 : 2} aria-label={composerLabel}
+                placeholder={resumes ? 'Resume the task…' : continues ? 'Continue the task…' : touch ? messageHere : 'Message the task…'}
                 readOnly={sending} onPaste={files && takesFiles ? (e) => {
                   const pasted = Array.from(e.clipboardData?.files ?? []);
                   if (pasted.length === 0) return;

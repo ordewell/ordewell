@@ -6,13 +6,15 @@ import type { Task, TaskRowView, TaskStatusKind } from '@ordewell/core';
 import { RunnerBadge, useRunnerName } from '../../design/runners';
 import { effortLabel, modelLabel } from '../../design/assignment';
 import { StatusIndicator, statusLineOf, statusOf, type StatusLook } from '../../design/status';
+import { rowWords } from '../planFilter';
 import TaskAssignment, { assignmentLabel } from './TaskAssignment';
+import { SubplannerMark } from './PlanBranch';
 
 /**
  * Comfortable is the two-line header a card opens from: the title, then the
  * runner, model and effort. Compact is one line, with the runner badge kept
  * and the model and effort in the tooltip. Row is the plan panel's: status and
- * title, then the assignment, then the status word with its reason
+ * title, then who runs it and what its state adds to its mark and its heading
  * (docs/desktop/design.md, Task row, card and header contents).
  */
 export type TaskSummaryDensity = 'compact' | 'comfortable' | 'row';
@@ -33,6 +35,8 @@ export interface TaskSummaryProps {
   onOpenChat?: () => void;
   /** The button's name where a row's own is not enough to tell it from the others. */
   chatLabel?: string;
+  /** The word on a row's chat button, where Open is already said for another thing on it. */
+  chatWord?: string;
   /**
    * The attention and loop badges, after the heading. A host that draws them
    * in a row of its own (the VS Code card's footer, with its actions) turns
@@ -44,6 +48,14 @@ export interface TaskSummaryProps {
   className?: string;
   /** A row's status, when the host knows more than core: a done task whose work is not merged yet waits for merge. */
   status?: StatusLook;
+  /** Whether a card's mark says it asks, where its list knows more than the task: who asks below it, or that nobody is asked. */
+  asks?: boolean;
+  /** A row's words on its state, where its list says more than the task alone: what it waits for, or who asks below it. */
+  line?: string;
+  /** "2 of 4": how far a row's subtasks are, or its subplanner's plan. */
+  progress?: string | null;
+  /** Unfolds the plans below a subplanner's row: beside its buttons where it has nothing else to say, on a line of its own where it has. */
+  branch?: React.ReactNode;
   /** Since when a quiet task has been quiet, for a row's status line. */
   idleSince?: string | null;
 }
@@ -73,7 +85,7 @@ function headerClick(onToggle: (() => void) | undefined): React.MouseEventHandle
 export default function TaskSummary(props: TaskSummaryProps) {
   const nameOf = useRunnerName();
   if (props.density === 'row') return <TaskSummaryRow {...props} />;
-  const { task, row, density = 'comfortable', expanded, ariaExpanded, onToggle, onOpenChat, badges = true, children, className } = props;
+  const { task, row, density = 'comfortable', expanded, ariaExpanded, onToggle, onOpenChat, chatLabel = 'Open chat', chatWord = 'Open', badges = true, children, className, asks } = props;
   const compact = density === 'compact';
   const expandedForAria = ariaExpanded ?? expanded;
   const openChat = onOpenChat && row.chatAvailable ? onOpenChat : undefined;
@@ -81,7 +93,7 @@ export default function TaskSummary(props: TaskSummaryProps) {
   return (
     <div className={classes} onClick={headerClick(onToggle)} title={compact ? assignmentLabel(task, nameOf) || undefined : undefined}>
       <span className="task-card-lead">
-        <TaskCheck row={row} />
+        <TaskCheck row={row} asks={asks} />
         <span className="task-order">{row.orderLabel}</span>
         <KindBadges task={task} row={row} />
       </span>
@@ -101,12 +113,11 @@ export default function TaskSummary(props: TaskSummaryProps) {
           : <TaskAssignment task={task} />}
         {children}
         {openChat && (
-          <button type="button" className="task-log-open-btn task-log-open-btn-stacked"
-            aria-label="Open chat"
+          <button type="button" className="task-log-open-btn"
+            aria-label={chatLabel}
             onClick={(e) => { e.stopPropagation(); openChat(); }}
             title="Open this task's chat in an editor tab">
-            <span>Open</span>
-            <span>chat</span>
+            {chatWord}
           </button>
         )}
       </div>
@@ -133,25 +144,29 @@ function rowAssignment(task: Task, row: TaskRowView): React.ReactNode {
 }
 
 /**
- * The plan panel's row: three lines in a tall, narrow panel, so the title gets
+ * The plan panel's row: two lines in a tall, narrow panel, so the title gets
  * the whole width of its line. The title button is the row's name for a screen
  * reader, worded as the graph names its node ("#2 Add the route, needs you"),
  * so the panel and the graph never describe one task differently.
  */
-function TaskSummaryRow({ task, row, expanded, ariaExpanded, onToggle, onOpenChat, chatLabel = 'Open chat', badges = true, children, className, status, idleSince }: TaskSummaryProps) {
+function TaskSummaryRow({ task, row, expanded, ariaExpanded, onToggle, onOpenChat, chatLabel = 'Open chat', chatWord = 'Open', badges = true, children, className, status, line: said, progress = null, branch, idleSince }: TaskSummaryProps) {
   const look = status ?? statusOf(row.status);
-  const line = statusLineOf(row, look, idleSince);
-  const name = `#${row.orderLabel} ${task.title}, ${line.charAt(0).toLowerCase()}${line.slice(1)}`;
+  const line = [said ?? statusLineOf(row, look, idleSince), row.delegated?.failed ? `${row.delegated.failed} failed inside` : null].filter(Boolean).join(' · ');
+  // Why it failed stands right under the row, and says that it did.
+  const words = rowWords(line);
+  const shown = row.failure && words === taskStatusLabel('failed') ? '' : words;
+  const name = `#${row.orderLabel} ${task.title}, ${row.kind === 'delegated' ? 'subplanner, ' : ''}${progress ? `${progress} done, ` : ''}${line.charAt(0).toLowerCase()}${line.slice(1)}`;
   const expandedForAria = ariaExpanded ?? expanded;
   const openChat = onOpenChat && row.chatAvailable ? onOpenChat : undefined;
   const assignment = rowAssignment(task, row);
+  const beside = !shown && !assignment;
   const classes = ['task-card-header', 'task-summary', 'task-summary-row', `task-row-${look.tone}`, className].filter(Boolean).join(' ');
   return (
     <div className={classes} data-status={look.id} onClick={headerClick(onToggle)}>
       <div className="task-row-line task-row-head">
         <StatusIndicator status={look.id} size={14} label={line} />
         <span className="task-order">{row.orderLabel}</span>
-        <KindBadges task={task} row={row} ai={false} />
+        {row.kind === 'delegated' ? <SubplannerMark /> : <KindBadges task={task} row={row} ai={false} />}
         {onToggle ? (
           <button type="button" className="task-heading" aria-expanded={expandedForAria} aria-label={name} title={task.title}
             onClick={(e) => { e.stopPropagation(); onToggle(); }}>
@@ -160,19 +175,22 @@ function TaskSummaryRow({ task, row, expanded, ariaExpanded, onToggle, onOpenCha
         ) : (
           <span className="task-heading" aria-label={name}><span className="task-title-text">{task.title}</span></span>
         )}
+        {progress && <span className="plan-progress" aria-hidden="true">{progress}</span>}
       </div>
-      {assignment && <div className="task-row-line task-row-assignment">{assignment}</div>}
       <div className="task-row-line task-row-status">
-        <span className="task-row-status-text" title={line}>{line}</span>
+        {assignment && <span className="task-row-assignment">{assignment}</span>}
+        {shown && <span className="task-row-status-text" title={line}>{shown}</span>}
+        {beside && branch}
         {badges && <TaskSummaryBadges row={row} />}
         {children}
         {openChat && (
           <button type="button" className="task-row-action" aria-label={chatLabel} title="Open this task's chat in a tab"
             onClick={(e) => { e.stopPropagation(); openChat(); }}>
-            Open chat
+            {chatWord}
           </button>
         )}
       </div>
+      {!beside && branch}
     </div>
   );
 }
@@ -289,7 +307,8 @@ const CHECK_STATE: Record<TaskStatusKind, 'done' | 'running' | 'stalled' | 'fail
 /** Minimal to-do / done indicator: empty ring → sweeping ring → filled check.
  *  It only reports the task's status. Completion is changed deliberately, from
  *  Mark complete / Mark not done at the bottom of the expanded details. */
-export function TaskCheck({ row }: { row: Pick<TaskRowView, 'status'> }) {
+export function TaskCheck({ row, asks = row.status === 'awaiting' || !!row.approvals }: { row: Pick<TaskRowView, 'status'> & Partial<Pick<TaskRowView, 'approvals'>>; asks?: boolean }) {
+  if (asks) return <span className="task-check asks" role="img" aria-label={taskStatusLabel('awaiting')} title={taskStatusLabel('awaiting')}><span aria-hidden="true"><StatusIndicator status="needs-you" size={14} /></span></span>;
   const state = CHECK_STATE[row.status];
   const why = state === 'stalled' ? ': no output recently' : state === 'skipped' ? ': nothing of it landed' : '';
   const title = `${taskStatusLabel(row.status)}${why}`;

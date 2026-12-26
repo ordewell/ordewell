@@ -1,5 +1,6 @@
+import type { PlanList } from '@ordewell/core';
 import type { ReactNode } from 'react';
-import type { IconComponent, StatusId } from '@ordewell/ui/design';
+import type { IconComponent } from '@ordewell/ui/design';
 import type { RemoteEditorName } from '../../shared/bridge';
 import type { ActivityId, Tab, TabRef } from './layout';
 
@@ -112,8 +113,10 @@ export interface Banner {
 export interface PlanProgress {
   done: number;
   total: number;
-  /** How many tasks are in each status, for the rail; a status with none is left out. */
-  counts: Partial<Record<StatusId, number>>;
+  /** How many rows of the plan's list each filter leaves, for the panel's filter and its rail. */
+  counts: PlanList<unknown>['counts'];
+  /** Something of the plan has started: until then its rows are told apart by their stage alone. */
+  started: boolean;
 }
 
 /** What an activity bar item shows beside its icon: a count, or a dot for something live. */

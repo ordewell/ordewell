@@ -1,4 +1,4 @@
-import type { ConnectedMachine, SessionPlannerActivity, SessionRunActivity, LastGoal } from '@ordewell/core';
+import type { ConnectedMachine, SessionPlannerActivity, SessionRunActivity, LastGoal, PlanListFilter } from '@ordewell/core';
 import { taskPlacement, typedRunnerModelId, exampleGoalsFor } from '@ordewell/core/plan-utils';
 import { DEFAULT_DAEMON_PORT, DEFAULT_MAX_PARALLEL, EMPTY_CONVERSATION, TERMINAL_UI_SIGN_IN, describeRunnerSignIn, signInOfVerdict, type AccountsResponse, EMPTY_HOLD, EMPTY_RUN, NO_TURN, RUN_SETTINGS_DEFAULTS, isTaskRunning, logContinues, logResumes, taskRef, taskRefOf, titledTaskRef, titledTaskRefOf, type AccountLimitSnapshot, type GlobalRunSettings, type OverrideDirection, type TaskStatus, type AttemptUsage, type AiProvider, type ApprovalBlock, type AwaitingReason, type ChildPlanEntry, type TreePlanRow, type ConversationView, type DecisionRecordEntry, type HandoffDigest, type IsolationHandoff, type IsolationLandedTask, type IsolationPreview, type PromptHold, type QueuedTaskMessage, type RunTask, type RunView, type SessionHolder, type SkipOrigin, type SupervisorLevel, type TaskIsolation, type TaskLogFollow, type TaskType, type TurnGate } from '@ordewell/core';
 import type { PlannerPulse } from './plannerPulse';
@@ -271,8 +271,6 @@ export type PickerAction =
   /** The escalation inbox: choosing a row opens that escalation's answers (ADR-0053). */
   | { kind: 'inbox' }
   | { kind: 'inbox-answer'; escalationId: string }
-  /** `/plans`: every plan below the root, the page that starts at `from`; choosing a row opens that plan. */
-  | { kind: 'plans'; from: number }
   /** `/remote` while machines are connected: choosing one asks before disconnecting it. */
   | { kind: 'connected' };
 
@@ -291,8 +289,6 @@ export interface PickerState {
   items: PickerItem[];
   filter: string;
   index: number;
-  /** Each row keeps to one line, its detail cut rather than wrapped, and none is numbered. */
-  oneLine?: true;
   /** Multi-select pickers toggle with space and confirm the whole set on enter. */
   multi: boolean;
   chosen: string[];
@@ -581,6 +577,8 @@ export interface TuiState {
   child: ChildFrame | null;
   /** Every plan below the root, as the root's socket last sent it. `child` holds a copy of the row in view. */
   childTree: ChildPlanEntry[];
+  /** How each of them is doing, by session, as last read: only while the pane shows one. */
+  treeRows: Readonly<Record<string, TreePlanRow>>;
   /** How many times the editor has been emptied, which picks the empty planner composer's tip (#137). */
   composerTipSeq: number;
   /**
@@ -631,10 +629,22 @@ export interface TuiState {
   /** What the planner has recorded as it went (ADR-0067), every entry, closed ones included. */
   decisionRecord: DecisionRecordEntry[];
   focus: Focus;
-  /** Index into `planRows` (top-level tasks, plus an expanded task's subtasks) for the plan pane's cursor. */
+  /** Index into `planRows` (`planView.ts`) for the plan pane's cursor. */
   selectedTask: number;
-  /** The selected task can expand in place to show its complete specification. */
+  /** The row the cursor was on is gone, so it is on none until the person moves it: `selectedTask` is only where it stood. */
+  cursorLost: boolean;
+  /** What the plan pane is narrowed to; null shows all of it. */
+  planFilter: PlanListFilter | null;
+  /** Whether what is over is unfolded; null until the person says, and then it is once nothing else is left. */
+  doneOpen: boolean | null;
+  /** The task or subtask the cursor stands on where the list would not draw it: folded away or filtered out while the cursor was there. */
+  heldTask: string | null;
+  /** The person has used the plan pane: until then its cursor stays on the first row, whatever comes to stand there. */
+  planUsed: boolean;
+  /** The row open in place, a task's or a subplanner's: what is inside it, and with `taskDetail` the task's complete specification. */
   expandedTaskId: string | null;
+  /** The open row shows its specification, not only the rows inside it. */
+  taskDetail: boolean;
   /** Editable draft of the expanded task's prompt; set together with `expandedTaskId`. */
   taskEditor: EditorState | null;
   /** Lines the transcript is scrolled back from its tail; 0 follows live output. */
@@ -908,41 +918,6 @@ export const plannerInFlight = (state: TuiState): boolean =>
 export const planPaneOpen = (state: TuiState): boolean =>
   state.focus === 'plan' && !state.overlay && (!!state.taskEditor || !!state.expandedTaskId);
 
-/** One navigable row of the plan pane — a top-level task, or a subtask shown under an open parent. */
-export interface PlanRow {
-  task: TaskView;
-  parent: TaskView | null;
-}
-
-/**
- * The plan pane's navigable rows in display order: each top-level task followed
- * by its subtasks whenever the parent is open. `selectedTask` indexes this list,
- * never `state.tasks` directly — the reducer and the renderer would otherwise
- * each reinvent the flattening and drift apart.
- *
- * A parent stays open while a task anywhere under it is itself expanded, or the
- * row under the cursor (and its prompt editor) would vanish the moment right
- * opens it. A subtask opens onto its own children the same way: running the plan
- * approves a script at any depth, so its row has to be reachable (ADR-0035).
- */
-export function planRows(state: Pick<TuiState, 'tasks' | 'expandedTaskId'>): PlanRow[] {
-  const rows: PlanRow[] = [];
-  const open = (task: TaskView): boolean => task.id === state.expandedTaskId || (task.subtasks ?? []).some(open);
-  const walk = (tasks: readonly TaskView[], parent: TaskView | null): void => {
-    for (const task of tasks) {
-      rows.push({ task, parent });
-      if (task.subtasks?.length && open(task)) walk(task.subtasks, task);
-    }
-  };
-  walk(state.tasks, null);
-  return rows;
-}
-
-/** The row the plan pane's cursor points at, or null for an empty plan. */
-export function selectedPlanRow(state: TuiState): PlanRow | null {
-  return planRows(state)[state.selectedTask] ?? null;
-}
-
 /** The request the task view's approval keys answer: the oldest one still waiting in the attempt on screen. */
 export function waitingApproval(tv: TaskLogState): ApprovalBlock | undefined {
   return tv.view.blocks.find((b): b is ApprovalBlock => b.type === 'approval' && b.status === 'pending' && b.approvalId !== undefined);
@@ -1062,6 +1037,7 @@ export const STATE_SCOPE = {
   // the root beneath a child (`belongsAbove`), and `forgetTree` drops the tree.
   child: 'screen',
   childTree: 'screen',
+  treeRows: 'screen',
   composerTipSeq: 'screen',
   conversation: 'session',
   accountLimits: 'session',
@@ -1080,7 +1056,13 @@ export const STATE_SCOPE = {
   decisionRecord: 'session',
   focus: 'screen',
   selectedTask: 'session',
+  cursorLost: 'session',
+  planFilter: 'session',
+  doneOpen: 'session',
+  heldTask: 'session',
+  planUsed: 'session',
   expandedTaskId: 'session',
+  taskDetail: 'session',
   taskEditor: 'session',
   scroll: 'session',
   planScroll: 'session',
@@ -1185,6 +1167,8 @@ function seedRun(overrides: Partial<TuiState>): RunView {
   return {
     ...EMPTY_RUN,
     tasks: asRunTasks(overrides.tasks ?? []),
+    // Tasks alone say nothing of what waits on the person: that is read off each of them.
+    ...(overrides.tasks ? { escalations: undefined } : {}),
     handoff: overrides.handoff ?? null,
     runMerge: overrides.runMerge
       ? { waitingAtGate: overrides.runMerge.waitingAtGate, paused: overrides.runMerge.paused, repos: overrides.runMerge.handoff.repos, landed: overrides.runMerge.handoff.landed }
@@ -1197,6 +1181,7 @@ export function initialState(overrides: Partial<TuiState> = {}): TuiState {
     editor: emptyEditor(),
     child: null,
     childTree: [],
+    treeRows: {},
     composerTipSeq: 0,
     conversation: EMPTY_CONVERSATION,
     accountLimits: [],
@@ -1213,7 +1198,13 @@ export function initialState(overrides: Partial<TuiState> = {}): TuiState {
     decisionRecord: [],
     focus: 'chat',
     selectedTask: 0,
+    cursorLost: false,
+    planFilter: null,
+    doneOpen: null,
+    heldTask: null,
+    planUsed: false,
     expandedTaskId: null,
+    taskDetail: true,
     taskEditor: null,
     scroll: 0,
     planScroll: null,

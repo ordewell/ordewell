@@ -393,12 +393,15 @@ interface PendingCall {
 /**
  * Whether a piece opens another call under an index already in use. Ollama
  * sends index 0 for each parallel call of a model it has no parser for, and
- * Gemini's OpenAI endpoint sends none, so only the ids tell those calls apart.
- * The call before has to be whole: a server that gives every piece of one call
- * an id of its own is still sending that call.
+ * Gemini's OpenAI endpoint sends none, so only the ids and names tell those
+ * calls apart. Another name is another call. Under the same name the call
+ * before has to be whole: a server that gives every piece of one call an id of
+ * its own is still sending that call.
  */
 function opensAnother(call: PendingCall, piece: NonNullable<ChunkDelta['tool_calls']>[number]): boolean {
-  return call.started && !!piece.id && piece.id !== call.id && !!piece.function?.name && cameThroughWhole(toolCall(call));
+  const name = piece.function?.name;
+  if (!call.started || !name || piece.id === call.id) return false;
+  return name !== call.name || (!!piece.id && cameThroughWhole(toolCall(call)));
 }
 
 async function* readStream(

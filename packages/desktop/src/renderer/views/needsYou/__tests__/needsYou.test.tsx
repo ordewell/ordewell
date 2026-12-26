@@ -82,7 +82,7 @@ describe('the Needs you list', () => {
     host.setNavigator(navigator);
     act(() => store.api.setNeedsYouCount(2));
 
-    expect(screen.getByRole('button', { name: 'Needs you, 2' })).toBeInTheDocument();
+    expect(within(screen.getByRole('banner')).getByRole('button', { name: 'Needs you, 2' })).toBeInTheDocument();
     const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
     expect(within(sidebar).getByText('#2 Add SAML callback route')).toBeInTheDocument();
     expect(within(sidebar).getByText('Its runner asks: npm i saml2-js')).toBeInTheDocument();
@@ -101,7 +101,7 @@ describe('the Needs you list', () => {
     expect(navigator.openTask).toHaveBeenCalledTimes(1);
 
     // The popover draws the same list.
-    fireEvent.click(screen.getByRole('button', { name: 'Needs you, 2' }));
+    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Needs you, 2' }));
     const popover = screen.getByRole('dialog', { name: 'Needs you' });
     expect(within(popover).getByText('#2 Add SAML callback route')).toBeInTheDocument();
 
@@ -247,7 +247,7 @@ describe('the Needs you list', () => {
     act(() => store.api.setReadOnly(true));
 
     // The chip may still say how many wait, but the popover is drawn outside the inert body.
-    fireEvent.click(screen.getByRole('button', { name: 'Needs you, 2' }));
+    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Needs you, 2' }));
     const popover = screen.getByRole('dialog', { name: 'Needs you' });
     const allow = within(popover).getByRole('button', { name: 'Allow: #2 Add SAML callback route' });
     expect(allow).toBeDisabled();
@@ -268,16 +268,39 @@ describe('the Needs you list', () => {
     expect(daemon.calls('plans.answerEscalation')[0]?.[1]).toMatchObject({ id: FAILED.id, option: 'complete', confirmed: true });
   });
 
-  it('shows a refused answer as a refusal, not a toast elsewhere', async () => {
+  // Above the list, the refusal of a card far down is out of sight, and the answer looks sent.
+  it('draws a refused answer on the card it was given on, and brings it into sight', async () => {
+    const brought: Element[] = [];
+    const own = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) { brought.push(this); };
+    offs.push(() => { Element.prototype.scrollIntoView = own; });
     await mount({
       'plans.answerEscalation': { ok: false, status: 409, error: 'That wait has moved on.', data: { error: 'That wait has moved on.', code: 'refused' } },
     });
     const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
+    const card = within(sidebar).getByRole('button', { name: 'Allow: #2 Add SAML callback route' }).closest('li')!;
 
     fireEvent.click(within(sidebar).getByRole('button', { name: 'Allow: #2 Add SAML callback route' }));
-    await waitFor(() => expect(within(sidebar).getByRole('alert')).toHaveTextContent('Not done — Allow: #2 Add SAML callback route.'));
-    expect(within(sidebar).getByRole('alert')).toHaveTextContent('That wait has moved on.');
-    fireEvent.click(within(sidebar).getByRole('button', { name: 'Dismiss' }));
+    const refusal = await within(card).findByRole('alert');
+    expect(refusal).toHaveTextContent('Not done — Allow. That wait has moved on.');
+    expect(brought).toContain(refusal);
+    fireEvent.click(within(card).getByRole('button', { name: 'Dismiss' }));
+    expect(within(sidebar).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('names the wait in a refusal whose card has gone, above the list', async () => {
+    const { daemon } = await mount({
+      'plans.answerEscalation': { ok: false, status: 409, error: 'That wait has moved on.', data: { error: 'That wait has moved on.', code: 'refused' } },
+    });
+    const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'Allow: #2 Add SAML callback route' }));
+    await within(sidebar).findByRole('alert');
+
+    await act(async () => { daemon.push('s1', { type: 'run_snapshot', sessionId: 's1', view: { ...RUN, escalations: [FAILED] }, stream: 'd1', seq: 1 }); });
+    const moved = await within(sidebar).findByText(/That wait has moved on/);
+    expect(moved.closest('li')).toBeNull();
+    expect(moved.closest('.needs-refusal')).toHaveTextContent('Not done — Allow: #2 Add SAML callback route.');
+    // Said already, when its card was there.
     expect(within(sidebar).queryByRole('alert')).not.toBeInTheDocument();
   });
 });

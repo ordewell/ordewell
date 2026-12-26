@@ -365,7 +365,7 @@ Judgment stays the planner's.
 - **Questions go up one level at a time (M8).** A subplanner's `checkpoint` wakes its
   parent, which answers it (`steer`) or asks its own parent. The call answers at once
   that the question is asked, its turn ends and it parks, and the answer opens its next
-  turn: a blocking call would hold a process and a slot for as long as a person takes
+  turn: a blocking call would hold a process and a place for as long as a person takes
   (ADR-0055 D18), where a runner's `checkpoint` waits as
   [ADR-0022](../runners/0022-ordewell-mcp-server.md) V5 says. A question wants an
   answer and not a yes, so on a delegated task an approval's `reason` reaches the
@@ -390,6 +390,8 @@ Judgment stays the planner's.
     where no turn is coming by itself they run from the asking. A task runner's
     checkpoint has them from when it was asked. A subplanner whose question ran out is told that nobody answered, not
     that the plan above said no.
+  - A surface shows a question left to the person under Needs you, on the row of the
+    delegated task it is below, and one a planner still has under Running.
   - Only the root reaches the user, through the inbox
     ([ADR-0053](0053-what-waits-on-a-person-is-derived-and-answered-in-one-call.md)): a
     depth-1 subplanner's question there is the delegated task's `checkpoint`, already
@@ -512,7 +514,8 @@ Judgment stays the planner's.
   | saved sessions and private files | closed, as to a flat task | the same |
 - **Retries and revocation (M10).** Retries multiply across levels: three at each of three
   levels is twenty-seven times the work. Budgets bound that, and each node keeps its own
-  loop guards (ADR-0029), so a parent's retry of a delegated task, a Continue
+  loop guards (ADR-0029): a subplanner has the root's retry limit and may not retry unchanged,
+  and one that is stopped goes on without the task or asks the plan above, never a person. So a parent's retry of a delegated task, a Continue
   (ADR-0055 D17) or a fresh retry (D15), spends what is left, and no retry mints
   budget. It is carved from what the tree granted the task, its stated tokens and every
   raise (M5), less what every child of that task spent, closed ones included. A raise was
@@ -690,3 +693,5 @@ Judgment stays the planner's.
 - 2026-12-25 — from joining M9 with what reaches a running child since: `grants` are not edited under a child parked at its question, where the edit read as though it sealed the child's scripts and held nobody (M2). A person's message, answer or stop inside a child, and a script it adds in a turn a run update opened, leave its scripts to the settings as they stand (M9).
 - 2026-12-25 — a mandate no longer limits how many tasks a plan holds (M3, M4), as ADR-0055 D19 says.
 - 2026-12-25 — M5: an agent that reports no tokens is charged an estimate, marked as one, where it was charged nothing and only its time bounded it; and run updates say what a plan and its children have spent.
+- 2026-12-26: M10: a subplanner's retries are held by the retry limit and the identical-retry guard. The guards checked the actor `supervisor` alone, so only a child's budget had bounded them.
+- 2026-12-26: M8: a surface counts under Needs you only what is left to the person.

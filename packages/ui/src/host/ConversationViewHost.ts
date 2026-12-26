@@ -26,8 +26,8 @@ const unsentPrompt = (text: string, attachments: readonly Attachment[] = []): Ho
   type: 'promptUnsent', text, ...(attachments.length > 0 ? { attachments: [...attachments] } : {}),
 });
 
-/** What a reopened session is drawn from; `trimmedAt`, its `SessionMeta`'s, when the sweep removed its raw logs. */
-export type SavedConversation = (Pick<SurfacePlan, 'conversationHistory' | 'researchLog' | 'plannerUsage' | 'pendingTurns'> | Pick<LegacyPlanState, 'conversationHistory' | 'researchLog' | 'plannerUsage' | 'pendingTurns'>) & { trimmedAt?: string };
+/** What a reopened session is drawn from; `trimmedAt`, its `SessionMeta`'s, when the sweep removed its raw logs; `older`, what is drawn already of the messages before these. */
+export type SavedConversation = (Pick<SurfacePlan, 'conversationHistory' | 'researchLog' | 'plannerUsage' | 'pendingTurns'> | Pick<LegacyPlanState, 'conversationHistory' | 'researchLog' | 'plannerUsage' | 'pendingTurns'>) & { trimmedAt?: string; older?: readonly DisplayBlock[] };
 
 /**
  * The planner conversation the chat webview draws (#53), held on the host:
@@ -292,9 +292,17 @@ export class ConversationViewHost {
 
   /** The view a saved session reopens with, built from its records alone (#51). */
   reload(saved: SavedConversation): void {
-    this.replace(fromTranscript(saved.conversationHistory, saved.researchLog, saved.plannerUsage, saved.pendingTurns));
+    const view = fromTranscript(saved.conversationHistory, saved.researchLog, saved.plannerUsage, saved.pendingTurns);
+    this.replace(saved.older?.length ? { ...view, blocks: [...saved.older, ...view.blocks] } : view);
     // A task's log opened from here finds nothing: the session says why before anyone looks.
     if (saved.trimmedAt !== undefined) this.note('system', TRIMMED_LOGS_NOTE);
+  }
+
+  /** Older messages, before all that is drawn: at once, so whoever is told they are there finds them. */
+  prepend(older: readonly DisplayBlock[]): void {
+    if (older.length === 0) return;
+    this.show({ ...this.view, blocks: [...older, ...this.view.blocks] });
+    this.flush();
   }
 
   /** The view as it stands, for a host that shows it again later; `open` when a turn still runs in it, `stopped` when one was stopped here whose end the session has not told. */

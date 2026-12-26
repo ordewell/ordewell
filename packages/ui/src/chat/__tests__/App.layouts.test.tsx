@@ -212,13 +212,12 @@ describe('App — the desktop plan panel (docs/desktop/design.md, W4)', () => {
     expect(screen.getByText('The planner is drafting the plan.')).toBeTruthy();
   });
 
-  it('heads the plan with its goal, draws compact rows, and selects a task from its row without opening a tab', () => {
+  it('draws compact rows, and selects a task from its row without opening a tab', () => {
     const onChange = vi.fn();
     const onOpen = vi.fn();
-    mount('plan', { goal: 'Greet the user', selection: { taskId: null, onChange, onOpen } });
+    mount('plan', { selection: { taskId: null, onChange, onOpen } });
     post({ type: 'planUpdated', plan: plan('draft') });
 
-    expect(screen.getByText('Greet the user')).toBeTruthy();
     const rows = document.querySelectorAll('.task-heading');
     expect(rows).toHaveLength(2);
     expect(screen.queryByRole('button', { name: 'Execute Plan' })).toBeNull();

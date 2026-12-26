@@ -270,7 +270,7 @@ describe('run settings in the Settings panel', () => {
   });
 
   it('says what the Parallel limit counts', () => {
-    expect(screen.getByText("Up to 5 tasks at once in each run. Its subplanners' tasks and planning turns count too; scripts that only wait outside the checkout don't.")).toBeInTheDocument();
+    expect(screen.getByText("Up to 5 tasks at once in each run. Its subplanners' tasks count too; their planning and scripts that only wait outside the checkout don't.")).toBeInTheDocument();
   });
 
   it('a number commits on Enter, any whole number at or above its floor', () => {

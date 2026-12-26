@@ -409,7 +409,7 @@ describe('research tasks (ADR-0037)', () => {
 
   it.each([false, true])('says the planner decides how many, bounded by Parallel (harness: %s)', (harness) => {
     const p = prompt(harness);
-    expect(section(p, 'READ-ONLY TASKS:')).toMatch(/Start one research task for each independent question; the run's Parallel limit bounds what runs at once/);
+    expect(section(p, 'READ-ONLY TASKS:')).toMatch(/Start one research task for each independent question; the Parallel limit caps how many run/);
     expect(section(p, 'READ-ONLY TASKS:')).toMatch(/In a report turn, start another only when the report opens a genuinely new question/);
     expect(section(p, 'DEFAULTS:')).not.toMatch(/Parallel limit/);
   });

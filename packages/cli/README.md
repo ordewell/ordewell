@@ -76,7 +76,7 @@ whether they get isolated worktrees.
 
 `/settings` walks autonomy, supervisor, merge automatically, autorun and parallel
 in one panel and saves only what you changed. Parallel is how many tasks run at once in a run:
-research tasks, the tasks of its subplanners and their planning turns count too, scripts that only wait
+research tasks and its subplanners' tasks count, their planning and scripts that only wait
 outside the checkout don't, and each open run has its own limit. `/planner` walks harness, model and
 effort in one flow, so there is no separate model or effort command. Press `?` in
 the plan pane for the full key sheet; the footer shows only the keys that apply
@@ -104,8 +104,10 @@ steps are `ordewell model` and `ordewell planner-effort`.
 
 A delegated task is planned and run by a subplanner of its own. Enter on it opens that
 plan, where you can write to the subplanner, open a task's log, message or answer a task,
-and stop one task, that plan or the whole run; Esc goes back up. `/plans` lists every
-plan below yours and opens one. From a shell, `ordewell plans` prints them, `ordewell plans 1/2`
+and stop one task, that plan or the whole run; Esc goes back up. The plan
+pane shows the tasks in four groups, Needs you, Running, Next and Done; `v` steps through them,
+`→` unfolds a subplanner, and `/plans` shows the subplanners alone. When the row under the cursor goes away the
+cursor is on none until you move it, so no key acts on another task. From a shell, `ordewell plans` prints them, `ordewell plans 1/2`
 prints one with its tasks, and `ordewell cancel`, `continue` and `checkpoint` take a
 task as it is printed there (`1/2:#3`); `checkpoint` shows the question before it approves one,
 and `--yes` skips that.

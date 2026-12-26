@@ -59,7 +59,20 @@ struct SessionScreen: View {
         // What is over the screen would stay over the lock.
         .onDisappear { page.picker.close() }
         // The action alone: this view holds the page, and the page would hold it, long after both have left the screen.
-        .onAppear { page.web?.openLink = { [openURL] in openURL($0) } }
+        .onAppear {
+            page.web?.openLink = { [openURL] in openURL($0) }
+            page.web?.goTo = { [path = $path, room = computer.room, route] screen in
+                let new = Route.newSession(room: room)
+                guard screen == .newSession else { return path.wrappedValue = [.computer(room: room)] }
+                guard route == new else { return path.wrappedValue = [.computer(room: room), new] }
+                // This session was begun on that very screen: it has to go before there can be another.
+                path.wrappedValue = [.computer(room: room)]
+                Task {
+                    try? await Task.sleep(for: .milliseconds(600))
+                    if path.wrappedValue == [.computer(room: room)] { path.wrappedValue.append(new) }
+                }
+            }
+        }
         // A notice about this session was tapped, whether it was open or is only now.
         .onChange(of: system.waiting, initial: true) { _, target in
             guard let target, system.isOpen(target, on: route) else { return }

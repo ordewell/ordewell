@@ -1,4 +1,4 @@
-import { isTaskRunning, STALLED_LABEL, taskStatusKind } from '../taskRow/status';
+import { isTaskRunning, QUIET_LABEL, taskStatusKind } from '../taskRow/status';
 import type { StructuredTurnEnd } from '../interfaces/IRunner';
 import type { DisplayBlock, SubagentBlock } from './blocks';
 
@@ -85,7 +85,7 @@ export function taskActivity(view: LoggedTurn, task: { status: string; idleSince
   if (!isTaskRunning(task) || view.archived) return null;
   if (task.awaitingApproval || view.blocks.some((b) => b.type === 'approval' && b.status === 'pending')) return null;
   const since = view.turnStartedAt ? { since: view.turnStartedAt } : {};
-  if (taskStatusKind(task) === 'quiet') return { label: STALLED_LABEL, busy: false, ...since };
+  if (taskStatusKind(task) === 'quiet') return { label: QUIET_LABEL, busy: false, ...since };
   if (!isAtWork(view)) return null;
   return { label: activityLabel(view), busy: true, ...since };
 }

@@ -35,6 +35,8 @@
 .needs-sending { margin: 0; color: var(--ow-fg-secondary); font: var(--ow-type-small); }
 .needs-refusal { display: flex; gap: var(--ow-space-2); align-items: flex-start; margin: var(--ow-space-1) var(--ow-space-3); padding: var(--ow-space-1); border: 1px solid var(--ow-status-error); border-radius: var(--ow-radius-md); background: var(--ow-bg-widget); color: var(--ow-fg); font: var(--ow-type-small); }
 .needs-refusal span { flex: 1; }
+/* On its card it has the card's own margin. */
+.needs-item .needs-refusal { margin-inline: 0; }
 
 /* What a card says beyond its one line and its buttons (#505). */
 .needs-item .escalation-guide-effects { margin: var(--ow-space-1) 0 0; color: var(--ow-fg-secondary); font: var(--ow-type-small); }

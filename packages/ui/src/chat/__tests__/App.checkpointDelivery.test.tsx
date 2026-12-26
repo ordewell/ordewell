@@ -12,7 +12,8 @@ const rootView = (q: string | null) => ({ type: 'runView', view: { tasks: q ? [r
 const plan = { tasks: [{ id: 'd1', order: 1, title: 'Import ledger', description: '', type: 'ai', status: 'pending', dependencies: [], subtasks: [], assignedRunner: 'claude-code', taskMode: 'build' }], generatedAt: new Date().toISOString(), status: 'draft' as const, runners: ['claude-code'], lastUpdated: new Date().toISOString() };
 
 const ask = (q: string | null = QUESTION) => post(rootView(q) as never);
-const asked = () => { render(<App />); hostOffersDelegation(); post({ type: 'planUpdated', plan } as never); ask(); };
+const openForm = () => fireEvent.click(screen.getByRole('button', { name: 'Answer Import ledger' }));
+const asked = () => { render(<App />); hostOffersDelegation(); post({ type: 'planUpdated', plan } as never); ask(); openForm(); };
 const type = (words: string) => fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: words } });
 const typeRaise = (tokens: string) => fireEvent.change(screen.getByLabelText(/Raise its budget/), { target: { value: tokens } });
 const approve = () => { fireEvent.click(document.querySelector('.checkpoint-approve-btn')!); return lastAnswerId(); };

@@ -3,7 +3,7 @@ import { Hono } from 'hono';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { createWorktreeIsolation, listChildSessions, listSessions, readSession, openTaskLog, saveChildSession, saveSession, SessionHeldError, SessionNotFoundError } from '@ordewell/core';
+import { createWorktreeIsolation, listChildSessions, listSessions, readSession, openTaskLog, saveChildSession, saveSession, SessionHeldError, SessionNotFoundError, type DisplayBlock, type TaskLogResponse } from '@ordewell/core';
 import { sessionsRoute } from '../sessions';
 import type { OrchestratorPool } from '../../pool/orchestratorPool';
 
@@ -495,6 +495,23 @@ describe('GET /api/sessions/:id/tasks/:taskId/log', () => {
 
     const second = await app().request(`/api/sessions/s1/tasks/t1/log/2${qs}`);
     expect(await second.json()).toEqual({ attempt: 2, events: [{ type: 'text', text: 'again' }], position: { stream: 'daemon', seq: 12 } });
+  });
+
+  it('serves a long log from its end, and then each page before it, to a client that asks for blocks', async () => {
+    openTaskLog({ baseDir: ws, sessionId: 's1' }, 't1').append(Array.from({ length: 300 }, (_, i) => ({ type: 'text' as const, runId: `r${i}`, text: `Said ${i}. ${'x'.repeat(900)}` })));
+    const read = async (query: Record<string, string>) => (await (await app().request(`/api/sessions/s1/tasks/t1/log/1?${new URLSearchParams({ workspace: ws, blocks: '1', ...query })}`)).json()) as TaskLogResponse;
+    const end = await read({});
+    expect(end).toMatchObject({ attempt: 1, events: [], position: { stream: 'daemon', seq: 12 } });
+    const said = (blocks: readonly DisplayBlock[]): number[] => blocks.map((block) => Number(/^Said (\d+)/.exec(block.type === 'message' ? block.text : '')?.[1]));
+    const numbers = said(end.tail!.view.blocks);
+    expect(numbers.at(-1)).toBe(299);
+    expect(numbers.length).toBeLessThan(100);
+    for (let { earlier } = end.tail!; earlier !== undefined;) {
+      const { page } = await read({ before: earlier });
+      numbers.unshift(...said(page!.blocks));
+      ({ earlier } = page!);
+    }
+    expect(numbers).toEqual(Array.from({ length: 300 }, (_, i) => i));
   });
 
   it('answers an empty log for a task that has none, and refuses a malformed attempt', async () => {

@@ -107,22 +107,21 @@ describe('steering a child plan', () => {
     const many = Array.from({ length: 200 }, (_, i) => task(`t${i}`, i + 1, `Part ${i + 1}`, { status: i < 100 ? 'completed' : 'pending' }));
     const at = (i: number, over: object) => { const copy = [...many]; copy[i] = { ...many[i]!, ...over }; return copy; };
 
-    it('draws what waits, failed or runs first, then what comes next, and the rest on request', () => {
+    it('draws what failed or runs first, then a little of what comes next, and the rest on request', () => {
       let plan = at(150, { status: 'in_progress' });
       plan = plan.map((one, i) => (i === 170 ? { ...one, status: 'failed' } : i === 199 ? { ...one, status: 'awaiting_user' } : one));
       open(view(plan));
-      expect(titles()).toEqual(['Part 200', 'Part 171', 'Part 151', 'Part 101']);
+      expect(titles()).toEqual(['Part 171', 'Part 151', 'Part 200', 'Part 101', 'Part 102', 'Part 103', 'Part 104']);
       expect(screen.queryByRole('heading', { name: /Stage/ })).toBeNull();
       const all = screen.getByRole('button', { name: 'Show all 200 tasks' });
       expect(all).toHaveAttribute('aria-expanded', 'false');
       all.focus();
       fireEvent.click(all);
       expect(titles()).toHaveLength(200);
-      expect(screen.getByRole('heading', { name: 'Stage 1' })).toBeTruthy();
       const fewer = screen.getByRole('button', { name: 'Show fewer tasks' });
       expect(document.activeElement).toBe(fewer);
       fireEvent.click(fewer);
-      expect(titles()).toHaveLength(4);
+      expect(titles()).toHaveLength(7);
     });
 
     it('never folds away a question it has a form for', () => {

@@ -7,7 +7,6 @@ import { RemoveAttachmentsContext } from '../removeAttachments';
  * the planner is sent. Remove attachments is offered where the host has it.
  */
 export default function SentWith({ attachments, removable = true }: { attachments: readonly AttachedName[]; removable?: boolean }) {
-  const remove = useContext(RemoveAttachmentsContext);
   return (
     <div className="chat-msg-attachments-row">
       <ul className="chat-msg-attachments" aria-label="Sent with">
@@ -17,11 +16,17 @@ export default function SentWith({ attachments, removable = true }: { attachment
           </li>
         ))}
       </ul>
-      {removable && remove && (
-        <button type="button" className="chat-msg-attachments-remove" onClick={remove} title="Delete every file this session's messages were sent with; each message keeps the file's name">
-          Remove attachments
-        </button>
-      )}
+      {removable && <RemoveAttachments />}
     </div>
+  );
+}
+
+/** Nothing where the host cannot remove them. */
+export function RemoveAttachments() {
+  const remove = useContext(RemoveAttachmentsContext);
+  return remove && (
+    <button type="button" className="chat-msg-attachments-remove" onClick={remove} title="Delete every file this session's messages were sent with; each message keeps the file's name">
+      Remove attachments
+    </button>
   );
 }

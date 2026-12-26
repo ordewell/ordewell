@@ -1,25 +1,23 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ChildPlanEntry, Task } from '@ordewell/core';
-import { planProgressCount, walkPlan, withRunStatus } from '@ordewell/core/plan-utils';
+import { planProgressCount, planStanding, walkPlan, withRunStatus } from '@ordewell/core/plan-utils';
 import { ChatBridgeContext } from '../bridge';
 import { childNames } from '../chat/childAttempts';
 import type { ChildComposer, KeptAnswers } from '../chat/childDrafts';
-import { ChildMessageBox, ChildQuestions, offeredQuestions, PlanFacts, UndeliveredAnswers, withGoal } from '../chat/components/ChildPlanPanel';
-import ChildPlanTasks, { childTaskRows } from '../chat/components/ChildPlanTasks';
+import { ChildMessageBox, offeredQuestions, PlanFacts, UndeliveredAnswers, withGoal } from '../chat/components/ChildPlanPanel';
+import ChildPlanTasks, { childPlanList, childPlanLooks } from '../chat/components/ChildPlanTasks';
 import { ConversationBlocks } from '../chat/components/ChatMessage';
 import PlanHeader from '../chat/components/PlanHeader';
-import TreePlans, { lookOf } from '../chat/components/TreePlans';
 import { useFollowOutput } from '../chat/followOutput';
 import { OpenLinkContext } from '../chat/openLink';
-import { planStatusCounts } from '../chat/planFilter';
 import { LoadingState } from '../design/LoadingState';
-import type { StatusId } from '../design/status';
+import { statusOf } from '../design/status';
 import { patchedBlocks } from '../shared/conversationPatch';
 import { rootTaskActions, TaskFacts } from './TaskScreen';
 import { TaskHead, ViewTabs } from './TaskHead';
 import { FilteredPlan } from './PlanFilter';
 import { landOn } from './landing';
-import { pathTo, subplannersOf, type PlanLook } from './place';
+import { subplannersOf, type PlanLook } from './place';
 import type { PhoneSessionHost } from './phoneSessionHost';
 import { useSession } from './useSession';
 
@@ -35,11 +33,6 @@ export interface ChildScreenProps {
   onOpenTask: (task: { id: string; type: string }) => void;
   onOpenChild: (childId: string, taskId?: string) => void;
 }
-
-/** Its state where the computer is too old to send its row in the tree. */
-const PLAIN: Record<ChildPlanEntry['state'], { status: StatusId; label: string }> = {
-  working: { status: 'running', label: 'Running' }, parked: { status: 'not-started', label: 'Between turns' }, ended: { status: 'not-started', label: 'Ended' },
-};
 
 /** One subplanner, at any depth, as the main planner is shown: its chat, its plan under the same filter, and what it was asked. */
 export function ChildScreen({ childId, host, look, onLook, land, composer, answers, onOpenTask, onOpenChild }: ChildScreenProps): JSX.Element {
@@ -63,7 +56,7 @@ export function ChildScreen({ childId, host, look, onLook, land, composer, answe
 
   const { child: entry, run } = view;
   const plan = (view.plan?.tasks ?? []) as Task[];
-  const rows = childTaskRows(plan, run.tasks);
+  const listed = childPlanList(view, tree);
   const { done, total } = planProgressCount(withRunStatus(plan, run.tasks));
   const ended = entry.state === 'ended';
   // An ended child offers no form, so what was refused to it has none to return to.
@@ -71,7 +64,7 @@ export function ChildScreen({ childId, host, look, onLook, land, composer, answe
   const own = answers.of(entry);
   const words = composer(entry);
   const shows = look.view === 'plan' || look.view === 'details' ? look.view : 'chat';
-  const status = view.row ? lookOf(view.row, Boolean(entry.leftToPerson?.length)) : PLAIN[entry.state];
+  const status = statusOf(planStanding(entry, view.row, Boolean(entry.leftToPerson?.length)).kind);
   const { all: tries, current } = subplannersOf(entry.parent, entry.taskId ?? '', tree);
   const earlier = tries.filter((one) => one.sessionId !== childId);
   // The task it carries out, in the plan above it: the main plan, or a subplanner's this screen was reached through.
@@ -82,15 +75,14 @@ export function ChildScreen({ childId, host, look, onLook, land, composer, answe
     // What else can be done to a task is the main plan's own to offer, and of an attempt that is over nothing.
     ...(entry.depth <= 1 && entry.taskId !== undefined && (!current || current.sessionId === childId) ? rootTaskActions(state, entry.taskId).filter(({ message }) => message.type !== 'sendSystemCommand' || message.command !== 'cancel') : []),
   ];
-  const below = tree.filter((one) => one.sessionId !== childId && pathTo(one.sessionId, tree).includes(childId));
 
   return (
     <ChatBridgeContext.Provider value={bridge}>
       <OpenLinkContext.Provider value={(url) => bridge.post({ type: 'openLink', url })}>
         <div className="phone-task">
           <TaskHead
-            about="About this subplanner" title={entry.title} status={{ id: status.status, label: status.label }} line={[status.label, view.row?.waitsFor && `Waits for ${view.row.waitsFor}`].filter(Boolean).join(' · ')}
-            onAnswer={offered.size > 0 ? () => onLook({ view: 'plan', filter: 'needs-you' }) : undefined}
+            about="About this subplanner" title={entry.title} status={status} line={[status.label, view.row?.waitsFor && `Waits for ${view.row.waitsFor}`].filter(Boolean).join(' · ')}
+            onAnswer={offered.size > 0 ? () => onLook({ view: 'plan' }) : undefined}
             actions={actions} onAction={(action) => { void host.handle(action.message); }}
             views={<ViewTabs label="Subplanner" shown={shows} onShow={(next) => onLook({ ...look, view: next })} views={[{ id: 'chat', label: 'Chat' }, { id: 'plan', label: 'Plan', ...(total > 0 ? { note: `${done}/${total}`, spoken: `Plan, ${done} of ${total} done` } : {}) }, { id: 'details', label: 'Details' }]} />}
           />
@@ -107,14 +99,12 @@ export function ChildScreen({ childId, host, look, onLook, land, composer, answe
             </div>
           </div>
           <div className="phone-view" hidden={shows !== 'plan'}>
-            <FilteredPlan counts={planStatusCounts(withRunStatus(plan, run.tasks))} filter={look.filter} onFilter={(filter) => onLook({ ...look, filter })}>
+            <FilteredPlan list={listed} filter={look.filter} onFilter={(filter) => onLook({ ...look, filter })}>
               <div className="plan-list" ref={list}>
                 {ended && <p className="phone-hint">View only: this subplanner has ended.</p>}
-                <ChildQuestions tree={below} onOpen={onOpenChild} />
-                {rows.length > 0 && <PlanHeader looks={rows.map((row) => row.look)} />}
-                {below.length > 0 && <TreePlans heading="Plans below" count={view.row?.below ?? below.length} under={view.row?.node ?? entry.node} tree={tree} onOpen={onOpenChild} />}
-                <ChildPlanTasks view={view} rows={rows} tree={tree} answers={own} post={bridge.post} onOpen={onOpenChild} onOpenTask={onOpenTask} />
-                {rows.length === 0 && <p className="phone-empty">{entry.state === 'working' ? 'The planner is drafting the plan.' : ended ? 'It ended without a plan.' : 'No plan yet.'}</p>}
+                {plan.length > 0 && <PlanHeader looks={childPlanLooks(listed)} />}
+                <ChildPlanTasks view={view} list={listed} tree={tree} answers={own} post={bridge.post} onOpen={onOpenChild} onAnswer={onOpenChild} onOpenTask={onOpenTask} />
+                {plan.length === 0 && <p className="phone-empty">{entry.state === 'working' ? 'The planner is drafting the plan.' : ended ? 'It ended without a plan.' : 'No plan yet.'}</p>}
                 <UndeliveredAnswers items={own.undelivered((taskId, question) => offered.has(JSON.stringify([taskId, question])))} onDismiss={(item, part) => own.dismiss(item.taskId, item.question, part)} />
               </div>
             </FilteredPlan>

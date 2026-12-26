@@ -51,7 +51,10 @@
         "workspace",
         "part",
         "since",
-        "after"
+        "after",
+        "before",
+        "light",
+        "task"
       ],
       "session": "id",
       "screen": "session"
@@ -78,7 +81,9 @@
       "method": "GET",
       "path": "/api/sessions/:id/tasks/:taskId/log/:attempt",
       "query": [
-        "workspace"
+        "workspace",
+        "blocks",
+        "before"
       ],
       "session": "id",
       "screen": "session"
@@ -132,7 +137,9 @@
       "method": "GET",
       "path": "/api/sessions/:id/children/:childId/tasks/:taskId/log/:attempt",
       "query": [
-        "workspace"
+        "workspace",
+        "blocks",
+        "before"
       ],
       "session": "id",
       "screen": "session"

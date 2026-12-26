@@ -139,13 +139,30 @@ writes repository files.**
   the user is asked on the approval card rather than left to start it, and
   autorun in Guarded does not approve it (see below):
 
-  | turn | covered by the effect allowlist | otherwise |
-  |---|---|---|
-  | the user's, Guarded | runs | the user approves it on the approval card |
-  | the user's, Full without autorun | runs | the user approves it on the approval card |
-  | the user's, Full with autorun | runs | runs |
-  | the supervisor's, at Act | runs | runs: a task it adds is approved (ADR-0029) |
-  | the supervisor's, at Watch | refused: suggest it to the user | refused: suggest it to the user |
+  | turn | covered by the effect allowlist | otherwise | held by an exclusion of the user's |
+  |---|---|---|---|
+  | the user's, Guarded | runs | the user approves it on the approval card | the card, naming the rule |
+  | the user's, Full without autorun | runs | the user approves it on the approval card | the card, naming the rule |
+  | the user's, Full with autorun | runs | runs | the card, naming the rule |
+  | a wake-up turn on the user's own script or research | runs | as that turn would | refused with the rule |
+  | the supervisor's, at Act | runs | runs: a task it adds is approved (ADR-0029) | refused with the rule |
+  | the supervisor's, at Watch | refused: suggest it to the user | refused: suggest it to the user | refused: suggest it to the user |
+
+  **An exclusion holds for the root planner's own scripts.** A `!` entry the
+  user wrote, the built-in ones apart, holds a script as it holds a child's
+  (ADR-0056 M9): a command it names, and, where one is written, any `script`
+  body and any command whose words do not say what it runs, since neither can
+  be checked against it. A command an effect rule covers and no exclusion names
+  is not held, and a read-only script, which runs sealed, is held only to what
+  an exclusion names in it. A held script is never approved unasked: not by
+  autorun's start, an edit, `run_plan` or `run_task`, and not by the approval an
+  Act supervisor's additions get. It waits for the user, who is asked on the
+  card in their own turn; a wake-up turn refuses with the rule, so the planner
+  tells them. An edit that brings a script under an exclusion, or lifts a held
+  one out of its seal, takes its approval away. Not seen: the same effect asked
+  for in other words (`-f` for `--force`, `--admin=true` for `--admin`), and a
+  script approved before the exclusion was written. With no exclusion written,
+  nothing here changes.
 
   In Full with autorun, nobody is asked, on a first plan as on an approved one,
   and the start makes the plan approved, as autorun's own start does (ADR-0030).
@@ -435,3 +452,4 @@ minute is recorded beside its start.
 - 2026-11-24 — running the plan is the user's one control for approving it; a run with nothing waiting in a scheduled run answers that it is already running and records no start (ADR-0030).
 - 2026-12-11 — a script task marked `outsideCheckout` runs from a scratch folder, past no merge gate and beside every merge ([ADR-0020](../isolation/0020-ops-tasks-and-merge-gates.md)).
 - 2026-12-11 — a script attempt's output file keeps the first and the last megabyte of its output, with a line between them saying how many characters were dropped; before, it kept the first 64 MiB and dropped the end, where a failure is usually reported.
+- 2026-12-26 — the user's `!` exclusions hold for the root planner's own scripts too: one they hold is asked about on the card, or refused in a wake-up turn; before, Full with autorun and an Act supervisor ran it with nobody asked.

@@ -225,7 +225,7 @@ async function decideIn(c: Case, unread: Unread, where: ReturnType<typeof places
     repairPrompt: () => 'Repair the conflict.',
     takeInMessage: (task) => `Merge: ${task.title} (take in landed work)`,
   };
-  const leases = new LocalWorktreeLease({ pool: new SlotPool(() => Infinity), node: { tick: async () => undefined, openTurn: () => undefined, waitsOnPlanner: () => false, limitFound: () => undefined }, runs, workspaceRoot: () => where.root });
+  const leases = new LocalWorktreeLease({ pool: new SlotPool(() => Infinity), node: { tick: async () => undefined, openTurn: () => undefined, asked: () => false, limitFound: () => undefined }, runs, workspaceRoot: () => where.root });
   const attempts = new Attempts({
     notifications: fakeNotification(), runner, scriptRunner: runner, childPlanRunner: runner,
     autonomous: unread.autonomous ?? (() => c.full),

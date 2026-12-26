@@ -60,6 +60,13 @@ session's goal or a message to a running task. The app takes the location and
 camera details out of a photo before it leaves the phone. **Remove attachments**
 under a message deletes every file sent in that session from the computer.
 
+Type `/` where you write a message to see what you can call: the project's
+skills, and Ordewell's own commands that a phone has. In the chat these are
+`/planner`, `/settings`, `/inbox`, `/sessions`, `/new`, `/compact`, `/refresh` and
+`/help`. To a subplanner it lists the skills that subplanner may load, and in a
+running task what the task's own agent offers. Signing in, API keys,
+`/allowlist`, `/fork` and `/rewind` stay on the computer.
+
 A phone works only in folders this computer already has Ordewell sessions in. It
 cannot open another folder, or the files and git of your home folder itself.
 

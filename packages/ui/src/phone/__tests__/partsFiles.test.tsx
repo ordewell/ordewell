@@ -68,7 +68,7 @@ const attach = async (pc: ReturnType<typeof computer>, words: string) => {
   fireEvent.change(chat().getByRole('textbox'), { target: { value: words } });
 };
 const send = async (pc: ReturnType<typeof computer>) => { await act(async () => { fireEvent.click(chat().getByTitle('Send')); }); await pc.settle(); };
-const EARLIER = 'Earlier messages are on the computer.';
+const EARLIER = 'Show earlier messages';
 
 describe('files on a session read in parts', () => {
   beforeEach(() => { window.HTMLElement.prototype.scrollIntoView = vi.fn(); });

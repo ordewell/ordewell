@@ -62,6 +62,11 @@ export class ChatRouter {
     }
   }
 
+  /** For a view beside the chat that says a failure itself: this one rejects. */
+  removeAttachments(): Promise<boolean> {
+    return this.handler.removeAttachments();
+  }
+
   /**
    * A planner turn the chat did not send has returned (VS Code's palette
    * compaction): what was held goes, unless a turn still holds the session.
@@ -114,7 +119,7 @@ export class ChatRouter {
         else await this.chat.sendNow(msg.text, msg.attachments);
         return;
       case 'removeAttachments':
-        await this.handler.removeAttachments();
+        await this.removeAttachments();
         return;
       // A Retry compaction is a planner turn the chat did not send, so nothing
       // else releases what was typed while it ran.

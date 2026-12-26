@@ -12,6 +12,8 @@ export type PhoneRequest =
   | { type: 'unfollow'; stream: number }
   | { type: 'ask'; message: string; detail?: string; choices: { id: string; label: string }[] }
   | { type: 'openLink'; url: string }
+  /** Leaves the session for the app's list of this computer's sessions, or for a new one's screen. */
+  | { type: 'goTo'; screen: 'sessions' | 'newSession' }
   /**
    * The page shows the session, or with a title a screen inside it: the app
    * draws the title and the way back. `place` is where that is in words of the
@@ -96,6 +98,7 @@ export interface PhoneBridge {
   unfollow(stream: number): Promise<void>;
   ask(message: string, detail: string | undefined, choices: { id: string; label: string }[]): Promise<string | null>;
   openLink(url: string): Promise<void>;
+  goTo(screen: 'sessions' | 'newSession'): Promise<void>;
   screen(title?: string, place?: string): Promise<void>;
   drafts(text: string): Promise<void>;
   pickFiles(most: number, beside: { x: number; y: number; width: number; height: number }): Promise<{ id: string; name: string }[]>;
@@ -122,6 +125,7 @@ export function phoneBridge(post: PostToApp): PhoneBridge {
     unfollow: async (stream) => { await post({ type: 'unfollow', stream }); },
     ask: async (message, detail, choices) => await post({ type: 'ask', message, ...(detail !== undefined ? { detail } : {}), choices }) as string | null,
     openLink: async (url) => { await post({ type: 'openLink', url }); },
+    goTo: async (screen) => { await post({ type: 'goTo', screen }); },
     screen: async (title, place) => { await post({ type: 'screen', ...(title !== undefined ? { title } : {}), ...(place !== undefined ? { place } : {}) }); },
     drafts: async (text) => { await post({ type: 'drafts', text }); },
     pickFiles: async (most, beside) => await post({ type: 'pickFiles', most, beside }) as { id: string; name: string }[],

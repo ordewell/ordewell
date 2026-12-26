@@ -157,7 +157,7 @@ describe('plan pane viewport — wheel', () => {
     expect(scrolled.selectedTask).toBe(1);
   });
 
-  it('pushes the selection back on screen when the wheel would leave it behind', () => {
+  it('moves where the cursor stands on screen, off its row, when the wheel would leave it behind', () => {
     const state = planState({ selectedTask: 0 });
     const scrolled = repeat(state, 'scrolldown', 8);
     expect(scrolled.selectedTask).toBeGreaterThan(0);

@@ -33,7 +33,8 @@ import { parseMachines } from './presence';
 import type { MergeCall } from './MergeAll';
 import { HeldPlannerChoice, plannerBody, splitPlannerChange, type PlannerChange } from './plannerChoice';
 import { HeldRunnerList } from './runnerChoice';
-import { SessionParts, type PartAnswer } from './SessionParts';
+import { SessionParts, type PartAnswer, type TaskRead } from './SessionParts';
+import type { ReadingBack } from '../shared/readingBack';
 import { SessionView, type SessionCue } from './SessionView';
 import { TaskLogViewHost } from './TaskLogViewHost';
 import { isolationFailed, type ChildPlanPort, type RunBlock } from './WebviewHandler';
@@ -67,6 +68,8 @@ export interface SessionSnapshotView {
   planRead?: 'loading' | 'lost';
   /** The plan's progress as the chat's read tells it, until the plan itself does. */
   progress?: { done: number; total: number };
+  /** What is above the oldest message on screen, for a session read in parts; {@link DaemonSessionHost.readOlder} asks for more. */
+  earlier?: ReadingBack;
   /** How this window reaches a session another Ordewell daemon holds (W16, ADR-0063 H8); null for its own sessions and a VS Code holder. */
   link: HeldLink | null;
   /** The other machines on each session, as the open socket says (ADR-0084 M9). A session it has said nothing of is absent. */
@@ -120,6 +123,8 @@ export interface SessionNavigator {
   showSessions?(): void;
   /** Open the Settings tab, where the chat's /planner and /allowlist pick. */
   showSettings?(): void;
+  /** Show what waits on the person, where that has a screen to itself. */
+  showNeedsYou?(): void;
 }
 
 /** What the Changes view does for the session: show the run's review, and Merge all behind its preflight. */
@@ -467,7 +472,7 @@ export class DaemonSessionHost {
    */
   private readonly turns = new Map<string, number>();
   private catalogRead = false;
-  /** Set while a failed skills read waits for the daemon to be back. */
+  /** The latest skills read's status listener, set while it is in flight or failed and waits for the daemon to be back. */
   private skillsRetry: (() => void) | null = null;
   /** The latest isolation preview read's status listener, set while it is in flight or failed and waits for the daemon to be back. */
   private isolationRetry: (() => void) | null = null;
@@ -561,6 +566,7 @@ export class DaemonSessionHost {
       wantPlan: () => this.reread.request(),
       unsure: () => this.redraws.length > 0 || this.turnsIn(this.sessionId) > 0 || this.view.conversation.kept.stopped,
       tell: (frame) => this.stream?.tell(frame),
+      moved: () => this.update({ earlier: this.parts?.back }),
     }) : null;
     const subscribeChild = transport.subscribeChild?.bind(transport);
     this.children = new DaemonChildHost({
@@ -763,12 +769,24 @@ export class DaemonSessionHost {
    */
   private async sendSkills(): Promise<void> {
     this.skillsRetry?.();
-    this.skillsRetry = null;
+    // Listening from the start, as the isolation preview's read does: a phone's
+    // connection can be back before the read it broke is told so.
+    let inFlight = true;
+    let connectedMeanwhile = false;
+    const stop = this.transport.onStatus((status) => {
+      if (status.state !== 'connected') return;
+      if (inFlight) connectedMeanwhile = true;
+      else void this.sendSkills();
+    });
+    this.skillsRetry = stop;
     try {
       const { skills } = await this.call('skills.list', { workspace: this.workspace });
+      if (this.skillsRetry !== stop) return;
+      stop();
+      this.skillsRetry = null;
       this.emit({
         type: 'setSkills',
-        skills: skills.filter((s) => s.userInvocable).map((s) => ({ name: s.name, description: s.description, appliesTo: s.appliesTo })),
+        skills: skills.filter((s) => s.userInvocable).map((s) => ({ name: s.name, description: s.description, appliesTo: s.appliesTo, ...(s.userOnly ? { userOnly: true as const } : {}) })),
       });
       this.emit({
         type: 'setTaskSkills',
@@ -779,9 +797,9 @@ export class DaemonSessionHost {
       // ready, which can come before the daemon this app starts is up (a slow
       // start on Windows): once the transport says it is connected, it is asked again,
       // as a failed agent detection is.
-      this.skillsRetry = this.transport.onStatus((status) => {
-        if (status.state === 'connected') void this.sendSkills();
-      });
+      if (this.skillsRetry !== stop) return;
+      inFlight = false;
+      if (connectedMeanwhile) void this.sendSkills();
     }
   }
 
@@ -959,10 +977,17 @@ export class DaemonSessionHost {
         },
         accountLimits: () => this.snapshot.state.accountLimits,
         attempts: () => this.call('sessions.taskLog', params),
-        readAttempt: (attempt) => this.call('sessions.taskLogAttempt', { ...params, attempt: String(attempt) }),
+        readAttempt: (attempt, page) => this.call('sessions.taskLogAttempt', { ...params, attempt: String(attempt), ...page }),
+        inPages: this.parts !== null,
         execute: async (command) => { await this.call('plans.executeCommand', { sessionId }, command); },
         messageWithFiles: (message, attachments) => this.call('plans.taskMessage', { sessionId, taskId }, { message, attachments: [...attachments] })
           .catch((error: unknown) => { throw isUnknownRoute(error) ? new Error('This computer cannot take files for a running task yet. Update Ordewell on the computer, then try again.') : error; }),
+        removeAttachments: async () => {
+          // The files are the open session's, and a log kept from one since left removes none.
+          if (this.sessionId !== sessionId) return false;
+          if (this.snapshot.readOnly) throw new Error(READ_ONLY_REFUSAL);
+          return this.router.removeAttachments();
+        },
         invokeTaskCommand: (name, args) => this.call('plans.taskCommands', { sessionId, taskId }, { name, args }),
         openFile: (path) => this.navigator?.openFile(path),
       });
@@ -982,6 +1007,7 @@ export class DaemonSessionHost {
         rootId: () => this.sessionId,
         accountLimits: () => this.snapshot.state.accountLimits,
         openFile: (path) => this.navigator?.openFile(path),
+        inPages: this.parts !== null,
       });
       this.followed.set(childId, child);
     }
@@ -1318,6 +1344,7 @@ export class DaemonSessionHost {
       disconnected: null,
       planRead: undefined,
       progress: undefined,
+      earlier: undefined,
       sessionId,
       goal: saved.meta.goal,
       children: [],
@@ -1350,6 +1377,8 @@ export class DaemonSessionHost {
 
   /** The workspace's host is let go (tests): its window hooks and the catalog's own re-reads stop. */
   release(): void {
+    this.skillsRetry?.();
+    this.skillsRetry = null;
     this.leaveFollowed();
     for (const gone of [...this.letGo]) gone(false);
     this.dispose();
@@ -2528,7 +2557,7 @@ export class DaemonSessionHost {
     this.dock = null;
     this.unreadCloses = 0;
     const same = sessionId === this.sessionId;
-    this.update({ sessionId, goal, opening: undefined, planRead: undefined, progress: undefined, conversation: fresh ? 'drawn' : 'loading', ...link, children: [], restored: false, readOnly: false, disconnected: null, state: reduceHost(this.snapshot.state, { type: 'restoreChat', now: Date.now() }) });
+    this.update({ sessionId, goal, opening: undefined, planRead: undefined, progress: undefined, earlier: undefined, conversation: fresh ? 'drawn' : 'loading', ...link, children: [], restored: false, readOnly: false, disconnected: null, state: reduceHost(this.snapshot.state, { type: 'restoreChat', now: Date.now() }) });
     this.emit({ type: 'restoreChat' });
     this.view.conversation.reset();
     this.view.run.reset();
@@ -2537,7 +2566,7 @@ export class DaemonSessionHost {
     this.sticky.delete('children');
     if (start.draw) {
       start.draw();
-      this.update({ conversation: 'drawn', ...this.planState() });
+      this.update({ conversation: 'drawn', earlier: this.parts?.back, ...this.planState() });
     }
     this.firstRead = start.read ?? null;
     this.follow(sessionId, false, start.socket);
@@ -2688,6 +2717,21 @@ export class DaemonSessionHost {
   private showPlanState(): void {
     const next = this.planState();
     if (next.planRead !== this.snapshot.planRead) this.update(next);
+  }
+
+  /** The person nears the oldest message on screen, or asks again for a page that did not come. */
+  readOlder(): void {
+    void this.parts?.readOlder();
+  }
+
+  /** Whether an opened task still lacks what the list came without. */
+  taskRead(taskId: string): TaskRead | undefined {
+    return this.parts?.taskRead(taskId);
+  }
+
+  /** The task on screen, or none any more: it is read whole, and again as it changes. */
+  lookAtTask(taskId: string | undefined): void {
+    this.parts?.lookAt(taskId);
   }
 
   /** The person asks for the plan again, after it did not come. */
@@ -2899,9 +2943,12 @@ export class DaemonSessionHost {
     const answer = firstRead ?? await this.askLoad(sessionId, parts.chatQuery());
     if (sessionId !== this.sessionId) return { conversation: {} };
     const state = parts.took(answer);
-    if (!state) return this.loadedWhole(sessionId, answer as AdoptSessionResponse);
+    if (!state) {
+      this.update({ earlier: undefined });
+      return this.loadedWhole(sessionId, answer as AdoptSessionResponse);
+    }
     const { goal, progress, plannerCompaction } = answer as SessionChatPart;
-    this.update({ ...(goal ? { goal } : {}), ...this.planState(), ...(parts.missing && progress ? { progress } : {}) });
+    this.update({ ...(goal ? { goal } : {}), earlier: parts.back, ...this.planState(), ...(parts.missing && progress ? { progress } : {}) });
     if (plannerCompaction) this.view.receive(plannerCompaction);
     return state;
   }

@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { GrepOptions, SEARCH_EXCLUSIONS } from '../interfaces/IFileSystem';
+import { GrepOptions, SEARCH_EXCLUSIONS, type ToolOutcome } from '../interfaces/IFileSystem';
 
 /**
  * Argument construction for the search tools, shared by every filesystem
@@ -353,13 +353,23 @@ export interface CappedRows {
   rows: string[];
   truncated: boolean;
   total: number;
+  /** The search was killed at its time limit, so what it had yet to look at is unknown. */
+  timedOut?: true;
+}
+
+/** What a search printed. One killed at its time limit can end in half a row, which would name a file that is not there. */
+export function printedRows(result: { stdout: string; timedOut: boolean }): string {
+  return result.timedOut ? result.stdout.slice(0, result.stdout.lastIndexOf('\n') + 1) : result.stdout;
 }
 
 /** Apply the global row cap and report honestly whether anything was dropped. */
-export function applyHeadLimit(stdout: string, headLimit: number): CappedRows {
+export function applyHeadLimit(stdout: string, headLimit: number, timedOut = false): CappedRows {
   const all = stdout.split('\n').filter((line) => line.length > 0);
-  return { rows: all.slice(0, headLimit), truncated: all.length > headLimit, total: all.length };
+  return { rows: all.slice(0, headLimit), truncated: timedOut || all.length > headLimit, total: all.length, ...(timedOut ? { timedOut } : {}) };
 }
+
+/** What a search says that was killed before it printed a row: "no matches" would be an answer nobody has. */
+export const SEARCH_TIMED_OUT = 'The search was stopped at its time limit before it found anything, so there may still be matches.';
 
 /**
  * Render capped rows for the model, with paths made workspace-relative and an
@@ -371,7 +381,8 @@ export function formatSearchOutput(
   root: string,
   opts: { emptyMessage: string; hint?: string; sep?: string },
 ): string {
-  if (capped.rows.length === 0) return opts.emptyMessage;
+  const hint = opts.hint ? ` ${opts.hint}` : '';
+  if (capped.rows.length === 0) return capped.timedOut ? `${SEARCH_TIMED_OUT}${hint}` : opts.emptyMessage;
 
   // Only strip the workspace prefix; the filesystem root (`/`) has no useful
   // prefix to strip and dropping a leading slash would keep the model from
@@ -392,6 +403,11 @@ export function formatSearchOutput(
   const body = prefix === sep ? capped.rows.join('\n') : capped.rows.map(strip).join('\n');
   if (!capped.truncated) return body;
 
-  const hint = opts.hint ? ` ${opts.hint}` : '';
-  return `${body}\n\n[showing ${capped.rows.length} of ${capped.total} results.${hint}]`;
+  const showing = `showing ${capped.rows.length} of ${capped.total} results`;
+  return `${body}\n\n[${capped.timedOut ? `${showing} found before the search was stopped at its time limit; there may be more` : showing}.${hint}]`;
+}
+
+/** {@link formatSearchOutput} as the tool call's outcome: a search stopped with nothing found is a failed one, never an empty answer. */
+export function searchOutcome(capped: CappedRows, root: string, opts: Parameters<typeof formatSearchOutput>[2]): ToolOutcome {
+  return { success: capped.rows.length > 0 || !capped.timedOut, output: formatSearchOutput(capped, root, opts), truncated: capped.truncated };
 }

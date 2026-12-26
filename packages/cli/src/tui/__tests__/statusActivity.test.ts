@@ -48,13 +48,13 @@ describe('the status row as the activity line', () => {
 
   it('is static once the task is quiet, worded as the plan pane words it', () => {
     const state = opened([turn, { type: 'thinking_delta', text: 'Hmm' }], { idleSince: '2026-08-18T00:00:00.000Z' });
-    expect(activityRows(state)).toEqual([expect.stringMatching(/^~ Stalled/)]);
-    expect(activityRows({ ...state, spinnerFrame: 5 })).toEqual([expect.stringMatching(/^~ Stalled/)]);
+    expect(activityRows(state)).toEqual([expect.stringMatching(/^~ Quiet/)]);
+    expect(activityRows({ ...state, spinnerFrame: 5 })).toEqual([expect.stringMatching(/^~ Quiet/)]);
   });
 
   it('keeps the stop key beside a quiet runner', () => {
     const state = opened([turn], { idleSince: '2026-08-18T00:00:00.000Z' });
-    expect(frame(state)).toContain('~ Stalled · ctrl-x to stop');
+    expect(frame(state)).toContain('~ Quiet · ctrl-x to stop');
   });
 
   it('still shows the line for a log that streams without having seen its turn start', () => {
@@ -146,7 +146,7 @@ describe('the elapsed time on the activity line (#81)', () => {
 
   it('keeps counting once the task is quiet, before the stop key', () => {
     const state = opened([dated], { idleSince: '2026-10-30T10:01:00.000Z' }, secondsIn(185));
-    expect(frame(state)).toContain('~ Stalled 3m 05s · ctrl-x to stop');
+    expect(frame(state)).toContain('~ Quiet 3m 05s · ctrl-x to stop');
   });
 
   it('shows the spinner and no time for a turn saved before they were dated', () => {

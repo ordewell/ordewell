@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { initialState } from '../reducer';
-import { planRows } from '../state';
+import { planRows } from '../planView';
 import { render } from '../render';
 import { style } from '../ansi';
 import type { TaskView, TuiState } from '../state';
