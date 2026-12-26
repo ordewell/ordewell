@@ -187,6 +187,18 @@ describe('the files of a message being written on a phone', () => {
     expect(draft.getSnapshot().files).toEqual([]);
   });
 
+  it('waits no longer for a removed file that never finishes reading, and reads the others', async () => {
+    const pc = app(['a.jpg', 'b.jpg']);
+    pc.port.take.mockImplementation(({ id, name }) => (name === 'a.jpg' ? new Promise(() => undefined) : Promise.resolve({ id, name, kind: 'image' })));
+    const draft = new FileDraft(pc.port);
+    const picking = draft.pick(button);
+    await vi.waitFor(() => expect(draft.getSnapshot().files).toHaveLength(2));
+    draft.remove('a.jpg');
+    await picking;
+    expect(draft.getSnapshot()).toMatchObject({ picking: false, problems: [], files: [{ name: 'b.jpg' }] });
+    expect(draft.ready).toBe(true);
+  });
+
   it('uploads a file again for another session, and not one this session keeps', async () => {
     const was: HeldFile[] = [{ id: 'a', name: 'a.jpg', kind: 'image', kept: { at: 's0', file: kept('a.jpg') } }, { id: 'b', name: 'b.jpg', kind: 'image', kept: { at: 's1', file: kept('b.jpg') } }];
     const pc = app([], was);
