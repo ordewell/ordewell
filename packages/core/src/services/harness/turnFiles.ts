@@ -1,5 +1,5 @@
 import { accessSync, constants, readFileSync } from 'fs';
-import type { Attachment, AttachmentKind, AttachmentMime } from '../../models/Attachment';
+import { ATTACHED_FILES_HEADING, type Attachment, type AttachmentKind, type AttachmentMime } from '../../models/Attachment';
 import { attachmentFile, type AttachmentPlace } from '../../utils/attachmentStore';
 import type { UserPart } from '../model/types';
 
@@ -97,7 +97,7 @@ export function placeFiles<P>(
 
 /** The lines that name files on disk for a runner to read. */
 export function filesNote(files: readonly TurnFile[]): string {
-  return ['Attached files, on disk for you to read:', ...files.map(fileLine)].join('\n');
+  return [ATTACHED_FILES_HEADING, ...files.map(fileLine)].join('\n');
 }
 
 /** The lines that name files no longer on disk (`fileOnDisk`), by name alone. */

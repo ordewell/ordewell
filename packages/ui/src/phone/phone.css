@@ -275,7 +275,8 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone .chat-input-highlight-wrap, .phone .chat-input-row textarea { min-width: 0; }
 .phone .send-btn { flex: none; position: relative; width: 28px; height: 28px; min-width: 28px; min-height: 28px; margin: 3px; padding: 0; border-radius: 50%; background: var(--ow-accent-fill); color: var(--ow-accent-on); opacity: 1; }
 /* Its 44 pt reach up and to the sides, never down: under it are the keyboard's own words, and a tap meant for one of them must not send half a message. */
-.phone .send-btn::after { content: ''; position: absolute; inset: -9px -5px 0; }
+/* At a small text size the page is drawn smaller, so the reach is counted in points there: 28 px of button, out to 44 pt. */
+.phone .send-btn::after { content: ''; position: absolute; inset: min(-9px, calc(28px - 44px / var(--phone-scale))) min(-5px, calc(14px - 22px / var(--phone-scale))) 0; }
 .phone .send-btn:disabled { background: var(--phone-fill); color: var(--ow-fg-muted); }
 .phone :is(.slash-suggestion-item) { min-height: 44px; }
 
@@ -286,7 +287,7 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 
 /* Photos and PDFs. The button's 44 pt reach as the one that sends does: up and out, never down onto the keyboard's words. */
 .phone .add-files { flex: none; position: relative; display: grid; place-items: center; width: 28px; height: 28px; margin: 3px 0 3px 3px; padding: 0; border: 0; border-radius: 50%; background: var(--phone-fill); color: var(--ow-fg); }
-.phone .add-files::after { content: ''; position: absolute; inset: -9px -5px 0; }
+.phone .add-files::after { content: ''; position: absolute; inset: min(-9px, calc(28px - 44px / var(--phone-scale))) min(-5px, calc(14px - 22px / var(--phone-scale))) 0; }
 .phone .add-files:disabled { color: var(--ow-fg-muted); }
 .phone .add-files[aria-busy='true'] > svg { animation: phone-waits 900ms ease-in-out infinite alternate; }
 @keyframes phone-waits { to { opacity: .25; } }
