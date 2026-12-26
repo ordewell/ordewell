@@ -82,7 +82,7 @@ private struct NotificationsSection: View {
     }
 
     private var about: String {
-        "When something needs you, fails or finishes. " + (lock.isEnabled
+        "When a run needs you or has ended. " + (lock.isEnabled
             ? "With Require \(biometryName) on, a notification does not say what it is about."
             : "A notification shows the session’s and the task’s name.")
     }

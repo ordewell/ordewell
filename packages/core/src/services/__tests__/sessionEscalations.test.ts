@@ -330,6 +330,7 @@ describe('the run\'s own waits', () => {
 
     expect(env.session.escalations().map((e) => e.kind)).toEqual(['blocked-run']);
     expect(env.session.escalations()[0].repos).toEqual(['.']);
+    expect(env.session.waitsForPerson).toBe(true);
     env.expectStreamed();
     isolation.availability = { active: true };
 

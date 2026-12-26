@@ -628,6 +628,10 @@ Under `~/.ordewell/e2e/`, a 0700 directory, each file 0600 and written whole:
 - `notices.json`: `{ v: 1, phones: { <id>: { trouble?, at?, until?, missed? } } }`, why a
   phone could not be told lately (*Push*), with times in milliseconds. Written by the
   daemon that sends, read for the lists of phones alone.
+- `rang.json`: `{ v: 1, sessions: { <id>: { workspace, closed?, phones: { <id>: { at, ids,
+  owed? } } } } }`, when each session last rang on each phone, and in `owed` what the quiet
+  after it holds back, with the notice's words (*Push*). For at most a day; the words are of what the
+  session's own file holds.
 - `active.json`: `{ v: 1, at: <ISO time> }`, when a person last used Ordewell on this
   computer (*Push*).
 - `link.json`: `{ v: 1, host, pid, relay, link, problem?, heartbeatAt }`, the
@@ -778,24 +782,32 @@ not one that came before the first unlock, nor one whose kind this app does not
 know. Forgetting a computer takes its keys out of there too. The relay private
 key, which signs, and the push credentials stay the app's own.
 
-**`collapse`** is one id for each thing that waits, so that a repeat replaces
-the last. The endpoint and Apple both read it, so it is a keyed hash: the first
+**`collapse`** is one id for each session, so that a phone shows one notice of it, the
+last. The endpoint and Apple both read it, so it is a keyed hash: the first
 16 bytes, in base64url, of HMAC-SHA256 over the phone's relay key, the session's
-id and the wait's, joined by `\n`. Its key is HKDF-SHA256 of the computer's
+id and a word, joined by `\n`. Its key is HKDF-SHA256 of the computer's
 Noise private key with the salt `ordewell-push-collapse/1` and no info
-(`pushCollapse`). The wait's id is its `Escalation`'s, or `run-ended:` and when
-the run started, in Unix milliseconds.
+(`pushCollapse`). The word is `any`; a computer from before 2026-12-26 puts the
+id of what waits there, and so has a notice for each.
 
 **What is told.** The daemon that runs a session sends for it, whether or not it
 holds the relay link, and reads `devices.json` again before each send, so
 nothing more goes to a removed phone.
 
-| Kind | When |
-|---|---|
-| `needs-you` | A question (`input`, `checkpoint`, `planner`), an approval (`approval`, `merge-gate`), a step that is the person's own (`by-hand`), or a usage limit with no resume scheduled (`usage-limit`). |
-| `failed` | `failed` and `out-of-rounds`, once the failure is the person's and not the planner's (`withPlanner`). |
-| `blocked` | `blocked-run`, `conflict`, `landing-failed`, `files-changed`. |
-| `finished` | A run ended by itself and nothing above waits. |
+| Kind | At once | Once the run cannot go on without the person |
+|---|---|---|
+| `needs-you` | An agent waits and nobody else can answer: a question (`input`, `checkpoint`, `planner`), `approval`, or a usage limit with no resume scheduled (`usage-limit`). | `merge-gate`, and a step that is the person's own (`by-hand`). |
+| `failed` | | `failed` and `out-of-rounds`. |
+| `blocked` | | `blocked-run`, `conflict`, `landing-failed`, `files-changed`. |
+| `finished` | | A run ended by itself and nothing above waits. |
+
+**A run cannot go on without the person** (`Session.waitsForPerson`) while no task is at
+work or can start, a runner that waits for them being no work, and the planner is neither
+at work nor comes by itself: a wake that is owed, a retry, and a turn its usage limit's
+reset sends again all count as coming. It has to hold for five seconds, the moment between
+two pieces of work. What is solved before that nobody hears of: most failures are the
+planner's to solve, and one that holds up a part of the plan can wait for the rest. A child
+plan at work counts as work, also while all it does is wait for its question to be answered.
 
 Never: progress, a task that passed, a message, what waits where the person put
 it (`on-hold`, `unapproved`, `no-prompt`), what the planner itself asks leave
@@ -813,22 +825,29 @@ merged yet.". What looks like a secret in a goal or a task's title is taken out,
 as from a runner's text. A body too long is cut as the title is, and a session with no
 goal is called "Ordewell".
 
-What a phone is due at one look is **one notice**, so that a burst rings once. Of
-one session it counts and names the tasks: "2 things wait for you: #2 Build the
-endpoint, #3 Test it". Of several it is titled "2 sessions", has a line for each
-and carries no `session`, so a tap opens the computer's list. Its `kind` is the
-first of the table's that is in it, and its `collapse` that of the first thing
-in it.
+**One notice, then quiet.** A phone has one notice of a session, and a later one takes
+its place. So it is about all that waits there now, what the last one said included, and
+counts and names the tasks: "2 things wait for you: #2 Build the endpoint, #3 Test it".
+Its `kind` is the first of the table's that is in it. Two sessions have two.
+
+After a notice nothing rings from its session on that phone for 15 minutes, unless a phone
+opened the session (the pool sees its socket) or somebody was active at the computer
+since. What still waits then is told once, together; what was answered is forgotten. A
+notice that did not arrive begins no quiet. When a session rang, and what the quiet holds
+back, is in `rang.json`: a daemon started again is as quiet and tells it, from the
+session once somebody opens it, or else in the words written there, if the session is still
+saved and nobody holds it; one daemon takes that on. A daemon that goes once nothing uses it
+stays for what a phone is still to hear, at most some 15 minutes from when it came.
 
 **At Act the planner comes first.** A runner's request is told once half the
-planner's ten minutes for it are over, as a question is. A failure, a conflict,
-a change that could not land or was not asked for, and a wait for input are held
+planner's ten minutes for it are over, as a question is. A wait for input is held
 while the planner is at work or about to be, for at most ten minutes.
 
-The end of a run waits, for at most ten minutes, while the planner answers or is
-about to: what it says may be a question, which is then told in its place. It is
-looked at once: where something waits at that moment, the end is not told later
-either.
+**The end of a run** is one notice: that it ended, or what still waits, what was told
+while it worked or waited when it was opened included. It is not told where the phone heard
+of that since the last work ended. While the planner is at work or comes by
+itself the run has not ended, for however long: it may start the next piece, or ask. What
+waited at the end and was answered before the notice went takes the end with it.
 
 **Silence while you are here.** A wait is sent once it has stood for five
 seconds and nobody was active on the computer for two minutes; until then it is
@@ -842,8 +861,8 @@ setting's nor the link holder's (`Phones.reach`), sends nothing.
 
 **After an answer.** A wait is told to a phone once its answer is 202, and until
 then it is looked at again for as long as it stands. A run's end is for an hour
-or until the next run starts, and not at all when it came while somebody was
-active, or somebody was before the phone could be told. One that a wait outlasted
+or until the next run starts, and not at all when somebody was active, or a phone opened the
+session, before it could be told. One that a wait outlasted
 is said in the log and beside the phone, for a day. There is no other queue.
 
 | Answer | The computer |
@@ -855,8 +874,7 @@ is said in the log and beside the phone, for a day. There is no other queue.
 Every wait is made up to a quarter longer at random, or all would return
 together at midnight. Each try is a notice of its own, with a new `id`, `ts` and
 nonce: the phone may have the one whose answer was lost, and `collapse` replaces
-it. A try after one with no answer has that one's `collapse`, whatever it is about
-by then.
+it.
 
 **That notices do not arrive is said**, at both ends, and nothing is while they
 do. The computer writes each reason to its log once until a 202, and every lost
@@ -910,7 +928,7 @@ for; what is left there goes after 90 days, or when a build that can is installe
 
 | Who | Can | Cannot |
 |---|---|---|
-| The relay's operator (the official one, or a self-hoster) | See which room keys and phone relay keys connect, when, from which IP, and the size and timing of frames. Drop, delay or reorder frames, or refuse service. Admit a phone key the computer did not allow, or keep a removed phone's socket open. Replay a phone's first handshake message. On the official relay, see device tokens, which computer pushes to which phone and when, and that two notices are about one thing (`collapse`). Hold or drop a notice, or send an old one again, which puts the fixed text in its place, or send a phone one of its own: the extension then shows the fixed text, unless the relay asks iOS not to run it (no `mutable-content`), when the phone shows whatever words the relay wrote. | Read or change a session: DATA is Noise ciphertext, and a changed frame fails its AEAD check and ends the session. Pair a phone or impersonate a side: that needs a Noise private key, which never reaches it, or the invite's secret, which reaches it only sealed under the typed code, to be guessed within five minutes (*How hard a code is to guess*: 1 in 90 million with 10,000 graphics cards). Make the computer act on a replayed handshake, or on a removed phone's frames. Link a room to its Noise keys. Read a notice, write one a phone opens, or tell from `collapse` which session or task it is about. |
+| The relay's operator (the official one, or a self-hoster) | See which room keys and phone relay keys connect, when, from which IP, and the size and timing of frames. Drop, delay or reorder frames, or refuse service. Admit a phone key the computer did not allow, or keep a removed phone's socket open. Replay a phone's first handshake message. On the official relay, see device tokens, which computer pushes to which phone and when, and which notices are of one session, though not which session that is (`collapse`). Hold or drop a notice, or send an old one again, which puts the fixed text in its place, or send a phone one of its own: the extension then shows the fixed text, unless the relay asks iOS not to run it (no `mutable-content`), when the phone shows whatever words the relay wrote. | Read or change a session: DATA is Noise ciphertext, and a changed frame fails its AEAD check and ends the session. Pair a phone or impersonate a side: that needs a Noise private key, which never reaches it, or the invite's secret, which reaches it only sealed under the typed code, to be guessed within five minutes (*How hard a code is to guess*: 1 in 90 million with 10,000 graphics cards). Make the computer act on a replayed handshake, or on a removed phone's frames. Link a room to its Noise keys. Read a notice, write one a phone opens, or tell from `collapse` which session or task it is about. |
 | Cloudflare | What the operator can, for the official relay and for self-hosters on Cloudflare. | The same as the operator. |
 | Apple (APNs) | See that some computer pushed to a device, when, and which notices replace each other. Show the phone words of its own, as for any app. | Read a notice: it is sealed to the phone's Noise key before it leaves the computer. |
 | A stranger with many keys and addresses | Open rooms of their own and send into them up to the limits, which costs the relay's owner money on a paid plan. On Cloudflare's free plan, use up the day's allowance, after which nobody connects until 00:00 UTC (relay/README.md, "What an attacker can cost"), or from five addresses the day's pushes, and from twenty its registrations. Behind one address with others, as on a mobile network, use up what that address may register and send that day. Register device tokens that do not exist and have the relay ask Apple with them, once for each, at most 100 a day from one address and 2,000 from all, for which Apple may slow or close the relay's connection. With a room's key, which only its phones and its QR codes hold, tell from the refusals whether its computer is connected. | Enter a room that has not allowed their key, make the relay store anything for a room without a phone, or cost a phone its pairing. |
@@ -1120,3 +1138,7 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
   Its security review: a runner is also known by its marker, a caller that cannot be found is
   refused, a window on another machine only shows the switch, and a named relay takes the link
   from a daemon that holds it by the switch.
+- 2026-12-26: fewer notices (*What is told*, *One notice, then quiet*): what no agent waits
+  for is told once the run cannot go on without its person, a session has one notice on a
+  phone, and it keeps quiet for 15 minutes after one. In the test's day of 40 tasks four
+  notices ring where eight did.

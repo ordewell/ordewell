@@ -50,7 +50,7 @@ struct DemoSettingsView: View {
             Section {
                 Toggle("Notifications", isOn: $notifies)
             } footer: {
-                Text("When something needs you, fails or finishes. In the demo this switch does nothing, and iOS is not asked. With a computer of your own, it turns notifications on.")
+                Text("When a run needs you or has ended. In the demo this switch does nothing, and iOS is not asked. With a computer of your own, it turns notifications on.")
             }
             Section {
                 Button("Start the demo again", action: startAgain)

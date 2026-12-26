@@ -58,6 +58,7 @@ class Open {
   waits: Escalation[];
   plannerAtWork = false;
   supervisorActs = false;
+  get waitsForPerson() { return !this.plannerAtWork; }
   constructor(readonly id = 's1', public currentGoal = 'Add push', waits: Escalation[] = [], readonly to = notices) {
     this.waits = waits;
     to.opened(id, '/work', this);
@@ -81,7 +82,7 @@ describe('what is told', () => {
     await pass(4 * S);
     expect(sent).toEqual([]);
     await pass(2 * S);
-    expect(sent).toMatchObject([{ phone: { id: phone.id, push: phone.credential }, workspace: '/work', about: { session: 's1', wait: '1' }, words: { kind: 'needs-you', title: 'Add push', body: '#1 Task 1: It asks you a question.', session: 's1' } }]);
+    expect(sent).toMatchObject([{ phone: { id: phone.id, push: phone.credential }, workspace: '/work', about: { session: 's1' }, words: { kind: 'needs-you', title: 'Add push', body: '#1 Task 1: It asks you a question.', session: 's1' } }]);
     // However often it is said again, and in whatever words.
     for (let i = 0; i < 20; i++) { session.now(wait('1', 'checkpoint', { reason: `again ${i}` })); await pass(MIN); }
     expect(sent).toHaveLength(1);
@@ -90,7 +91,7 @@ describe('what is told', () => {
   it.each(['input', 'checkpoint', 'planner', 'approval', 'merge-gate', 'by-hand', 'usage-limit', 'failed', 'out-of-rounds', 'blocked-run', 'conflict', 'landing-failed', 'files-changed'] as const)('includes %s', async (kind) => {
     new NoticePhone(store, 'mine');
     new Open().now(wait('1', kind));
-    await pass(10 * S);
+    await pass(15 * S);
     expect(sent).toHaveLength(1);
   });
 
@@ -124,7 +125,7 @@ describe('what is told', () => {
     await pass(10 * MIN);
     expect(sent).toEqual([]);
     session.now(wait('1', 'failed'));
-    await pass(10 * S);
+    await pass(15 * S);
     expect(bodies()).toEqual(['#1 Task 1: It failed.']);
     session.now(wait('1', 'failed', { withPlanner: true }));
     session.now(wait('1', 'failed'));
@@ -141,16 +142,16 @@ describe('what is told', () => {
     await pass(5 * MIN);
     expect(sent).toEqual([]);
     session.plannerAtWork = false;
-    await pass(10 * S);
+    await pass(30 * S);
     expect(sent).toHaveLength(1);
   });
 
-  it('is a failure at Act after ten minutes whatever the planner is at, and below Act at once', async () => {
+  it('is a wait for input at Act after ten minutes whatever the planner is at, and below Act at once', async () => {
     new NoticePhone(store, 'mine');
     const [act, below] = [new Open('s1', 'Act'), new Open('s2', 'Below')];
     act.supervisorActs = act.plannerAtWork = below.plannerAtWork = true;
-    act.now(wait('1', 'failed'));
-    below.now(wait('2', 'failed'));
+    act.now(wait('1', 'input'));
+    below.now(wait('2', 'input'));
     await pass(10 * S);
     expect(sent.map(({ words }) => words.title)).toEqual(['Below']);
     await pass(10 * MIN);
@@ -170,30 +171,23 @@ describe('what is told', () => {
 
   it('is one notice for what comes at once', async () => {
     new NoticePhone(store, 'mine');
-    const [a, b] = [new Open('s1', 'Add push'), new Open('s2', 'Tidy the docs')];
-    a.now(wait('1'), wait('2', 'failed'));
+    new Open().now(wait('1'), wait('2', 'failed'));
     await pass(6 * S);
     expect(bodies()).toEqual(['2 things wait for you: #1 Task 1, #2 Task 2']);
-    a.now(wait('1'), wait('2', 'failed'), wait('3'));
-    b.now(wait('4'));
-    await pass(10 * S);
-    expect(sent[1].words).toEqual({ kind: 'needs-you', title: '2 sessions', body: 'Add push: #3 Task 3: It asks you a question.\nTidy the docs: #4 Task 4: It asks you a question.' });
-    expect(sent[1].workspace).toBeUndefined();
     await pass(HOUR);
-    expect(sent).toHaveLength(2);
+    expect(sent).toHaveLength(1);
   });
 });
 
 describe('a run\'s end', () => {
-  it('is told when nothing waits, under when the run started', async () => {
+  it('is told when nothing waits', async () => {
     new NoticePhone(store, 'mine');
     const session = new Open();
     session.starts();
-    const started = Date.now();
     await pass(10 * MIN);
     session.ends();
-    await pass(6 * S);
-    expect(sent).toMatchObject([{ words: { kind: 'finished', body: 'The run ended.' }, about: { session: 's1', wait: `run-ended:${started}` } }]);
+    await pass(10 * S);
+    expect(sent).toMatchObject([{ words: { kind: 'finished', body: 'The run ended.' }, about: { session: 's1' } }]);
     await pass(2 * HOUR);
     expect(sent).toHaveLength(1);
   });
@@ -270,7 +264,7 @@ describe('a run\'s end', () => {
     session.starts();
     session.now(wait('1', 'failed'));
     session.ends();
-    await pass(10 * S);
+    await pass(15 * S);
     session.now();
     await pass(HOUR);
     expect(bodies()).toEqual(['#1 Task 1: It failed.']);
@@ -290,13 +284,16 @@ describe('a run\'s end', () => {
     expect(sent.map(({ words }) => words.kind)).toEqual(['needs-you']);
   });
 
-  it('is not held for ever by a planner that does not finish', async () => {
+  it('waits for as long as the planner is at work, and is news from then on', async () => {
     new NoticePhone(store, 'mine');
     const session = new Open();
     session.starts();
     session.ends();
     session.plannerAtWork = true;
-    await pass(11 * MIN);
+    await pass(3 * HOUR);
+    expect(sent).toEqual([]);
+    session.plannerAtWork = false;
+    await pass(30 * S);
     expect(bodies()).toEqual(['The run ended.']);
   });
 
@@ -387,7 +384,7 @@ describe('silence', () => {
     expect(sent).toHaveLength(2);
     session.now(wait('1'), wait('2'));
     vi.setSystemTime(Date.now() - 24 * HOUR);
-    await pass(2 * MIN);
+    await pass(17 * MIN);
     expect(sent).toHaveLength(3);
   });
 
@@ -468,6 +465,7 @@ describe('after an answer', () => {
     const session = new Open();
     session.now(wait('1'));
     await pass(10 * S);
+    notices.phoneOpened('s1');
     session.now(wait('1'), wait('2'));
     await pass(10 * S);
     expect(sent.map(({ phone }) => phone.name)).toEqual(['one', 'two', 'two']);
@@ -508,7 +506,7 @@ describe('after an answer', () => {
     expect(sent.length).toBeLessThan(6);
   });
 
-  it('replaces a notice whose answer was lost, whatever waits by then', async () => {
+  it('has the next notice take the place of one whose answer was lost, whatever waits by then', async () => {
     new NoticePhone(store, 'mine');
     answers = [{ kind: 'failed', trouble: 'no-answer', why: 'it did not answer' }];
     const session = new Open();
@@ -516,9 +514,8 @@ describe('after an answer', () => {
     await pass(10 * S);
     session.now(wait('2'));
     await pass(2 * MIN);
-    session.now(wait('2'), wait('3'));
-    await pass(10 * S);
-    expect(sent.map(({ about }) => about.wait)).toEqual(['1', '1', '3']);
+    expect(bodies()).toEqual(['2 things wait for you: #1 Task 1, #2 Task 2', '#2 Task 2: It asks you a question.']);
+    expect(sent[1].about).toEqual(sent[0].about);
   });
 
   it('keeps the credential the phone handed over while the old one was refused', async () => {
@@ -552,9 +549,9 @@ describe('after an answer', () => {
     await pass(MIN);
     expect(sent).toHaveLength(1);
     done?.();
-    await pass(6 * S);
+    await pass(16 * MIN);
     slow.stop();
-    expect(bodies()[1]).toBe('#2 Task 2: It asks you a question.');
+    expect(bodies()[1]).toBe('2 things wait for you: #1 Task 1, #2 Task 2');
   });
 });
 

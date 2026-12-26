@@ -69,6 +69,10 @@ skills, and Ordewell's own commands that a phone has. In the chat these are
 running task what the task's own agent offers. Signing in, API keys,
 `/allowlist`, `/fork` and `/rewind` stay on the computer.
 
+With notifications on, the phone is told when an agent waits for you, when a run
+cannot go on without you, and when it has ended. A session then keeps quiet for 15
+minutes, unless you open it on the phone or use Ordewell on the computer.
+
 A phone works only in folders this computer already has Ordewell sessions in. It
 cannot open another folder, or the files and git of your home folder itself.
 

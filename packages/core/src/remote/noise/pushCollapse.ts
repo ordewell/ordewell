@@ -8,7 +8,7 @@ const LABEL = 'ordewell-push-collapse/1';
 export interface PushWait {
   phone: string;
   session: string;
-  /** An `Escalation`'s id, or `run-ended:` and when the run started, in Unix milliseconds. */
+  /** `any` from a computer that keeps one notice for each session; an older one names what waits. */
   wait: string;
 }
 

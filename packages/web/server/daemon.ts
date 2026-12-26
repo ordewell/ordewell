@@ -121,7 +121,8 @@ export function runDaemon(args: string[]): void {
           return processAlive(watchParentPid)
             || (claimedBy !== undefined && processAlive(claimedBy))
             || sockets() > 0
-            || pool.workLive();
+            || pool.workLive()
+            || relay?.notices.holdsBack() === true;
         },
         exit: shutdown,
       });

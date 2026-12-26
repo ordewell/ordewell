@@ -2747,6 +2747,26 @@ export class Session {
   get runIsLive(): boolean { return this.runOpening !== null || this.orchestrator.startsAdmitted || this.orchestrator.movesUnasked || this.orchestrator.isMerging; }
 
   /**
+   * Nothing goes on before a person acts: no task is at work, one whose runner
+   * waits for them not counted, none can start, and no planner turn answers or
+   * comes by itself. What only holds up a part of the plan is told to a phone
+   * once this holds (ADR-0088). A child plan at work counts as its task's work.
+   */
+  get waitsForPerson(): boolean {
+    if (this.plannerGoesOn || this.runOpening !== null || this.orchestrator.startsAdmitted || this.orchestrator.isMerging) return false;
+    const asking = this.escalations().flatMap(({ task, plan }) => (task && !plan ? [task.id] : []));
+    return this.orchestrator.standsBut(new Set(asking));
+  }
+
+  /** Unlike {@link plannerAtWork}, a wake no turn will carry before a person acts is none, and a turn that a reset or a retry brings back is one. */
+  private get plannerGoesOn(): boolean {
+    if (this.isPlannerBusy || this.turns.turnRunning) return true;
+    if (this.plan?.plannerContextPause) return false;
+    if (this.plan?.plannerResend) return this.plan.plannerResend.at !== undefined;
+    return this.supervision.wakeOwed || this.supervision.retryAt !== undefined;
+  }
+
+  /**
    * A person's git action on this run's landing branch, as one line of the
    * timeline (ADR-0062 G6). The action has happened by now, so a failed save
    * is said rather than thrown.

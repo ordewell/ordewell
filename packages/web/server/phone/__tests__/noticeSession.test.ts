@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { WebSocket } from 'ws';
 import { E2eStore, saveSession, type IRunner, type LegacyPlanState, type RunnerSpawnOptions } from '@ordewell/core';
 import { FakeRunnerSession, homeEnv, removeDir, setEnv } from '@ordewell/core/testing';
 import { OrchestratorPool } from '../../pool/orchestratorPool';
@@ -79,6 +80,26 @@ it('tells the phone of a question a runner asks, sealed, and of nothing once it 
   await session.execute({ command: 'answer_checkpoint', task: 't1', answer: 'approve' }, { kind: 'user' });
   await answer;
   expect(push.asked).toBe(1);
+});
+
+it('keeps quiet after it, until a phone opens the session', async () => {
+  const session = await running();
+  const answer = runners[0].callCheckpoint('One?', new AbortController().signal);
+  await vi.waitFor(() => expect(push.sent).toHaveLength(1), { timeout: 15_000 });
+  await session.execute({ command: 'answer_checkpoint', task: 't1', answer: 'approve' }, { kind: 'user' });
+  await answer;
+  void runners[0].callCheckpoint('Two?', new AbortController().signal).catch(() => undefined);
+  await new Promise((resolve) => { setTimeout(resolve, 7_000); });
+  expect(push.asked).toBe(1);
+
+  const socket = () => ({ readyState: 1, OPEN: 1, bufferedAmount: 0, send() {}, close() {} }) as unknown as WebSocket;
+  // A window of the computer's own is no phone.
+  pool.subscribe('session-notice', socket(), workspace);
+  const onPhone = socket();
+  pool.meter(onPhone);
+  pool.subscribe('session-notice', onPhone, workspace);
+  await vi.waitFor(() => expect(push.sent).toHaveLength(2), { timeout: 15_000 });
+  expect(push.sent[1].message.collapse).toBe(push.sent[0].message.collapse);
 });
 
 it('says that a runner waits for a reply, and nothing of what it asks, though the list holds it', async () => {

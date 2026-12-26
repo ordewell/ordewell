@@ -3489,7 +3489,21 @@ export class TaskOrchestrator {
    * tells a child that sits on nothing from one that waits (ADR-0056 M8).
    */
   get movesUnasked(): boolean {
-    if (this.decisions > 0 || this.attempts.size > 0 || this.runHeld || this.owesUnasked || this.store.allTasks.some(resumesOnItsOwn)) return true;
+    return this.movesBeside(new Set());
+  }
+
+  /**
+   * Nothing moves before a person acts: as {@link movesUnasked}, but the
+   * attempts of `asking` are no work, since their runners wait for a person,
+   * and what a dirty checkout turned away is ready and starts nothing.
+   */
+  standsBut(asking: ReadonlySet<string>): boolean {
+    if (this.runs.blocked) return this.decisions === 0 && this.attempts.taskIds().every((id) => asking.has(id));
+    return !this.movesBeside(asking);
+  }
+
+  private movesBeside(waiting: ReadonlySet<string>): boolean {
+    if (this.decisions > 0 || this.attempts.taskIds().some((id) => !waiting.has(id)) || this.runHeld || this.owesUnasked || this.store.allTasks.some(resumesOnItsOwn)) return true;
     if (!this.isScheduling) return false;
     return this.waitsOnTree() || (this.refusedStart === null && !this.deps.nodeRefusal?.() && this.readyNow().length > 0);
   }
