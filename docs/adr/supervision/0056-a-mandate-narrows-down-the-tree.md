@@ -692,4 +692,4 @@ Judgment stays the planner's.
 - 2026-12-25 — from joining M9 with what reaches a running child since: `grants` are not edited under a child parked at its question, where the edit read as though it sealed the child's scripts and held nobody (M2). A person's message, answer or stop inside a child, and a script it adds in a turn a run update opened, leave its scripts to the settings as they stand (M9).
 - 2026-12-25 — a mandate no longer limits how many tasks a plan holds (M3, M4), as ADR-0055 D19 says.
 - 2026-12-25 — M5: an agent that reports no tokens is charged an estimate, marked as one, where it was charged nothing and only its time bounded it; and run updates say what a plan and its children have spent.
-- 2026-12-26 — M8: a surface counts under Needs you only what is left to the person.
+- 2026-12-26: M8: a surface counts under Needs you only what is left to the person.
