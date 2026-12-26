@@ -14,7 +14,11 @@ const CHILD: ChildPlanEntry = { sessionId: 'c1', parent: 's1', node: 'root/1', t
 let hosts: DaemonHost[] = [];
 afterEach(() => { for (const host of hosts) host.dispose(); hosts = []; });
 
-async function opened(over: Partial<SurfaceTask> = {}, child: Partial<ChildPlanEntry> = {}) {
+async function opened(
+  over: Partial<SurfaceTask> = {},
+  child: Partial<ChildPlanEntry> = {},
+  events: Array<{ type: 'text'; text: string }> = [{ type: 'text', text: 'Quoting every value.' }],
+) {
   const task = surfaceTask({ id: 'csv', order: 2, title: 'Write the CSV', prompt: 'Write rows as CSV.', assignedRunner: 'codex', status: 'in_progress', ...over });
   const viewOf = (now: SurfaceTask) => ({ child: { ...CHILD, ...child }, plan: surfacePlan([now]), run: { ...EMPTY_RUN, tasks: [now] }, position: { stream: 'c', seq: 1 } });
   let view = viewOf(task);
@@ -23,7 +27,7 @@ async function opened(over: Partial<SurfaceTask> = {}, child: Partial<ChildPlanE
     'children.list': ok({ children: [view.child] }),
     'children.get': () => ok(view),
     'children.taskLog': ok({ attempts: [1], position: { stream: 'c', seq: 1 } }),
-    'children.taskLogAttempt': ok({ attempt: 1, events: [{ type: 'text', text: 'Quoting every value.' }], position: { stream: 'c', seq: 1 } }),
+    'children.taskLogAttempt': ok({ attempt: 1, events, position: { stream: 'c', seq: 1 } }),
     'children.taskMessage': ok({ message: 'Sent.' }),
     'children.taskStop': ok({ message: 'Stopped #2 "Write the CSV".' }),
   });
@@ -128,5 +132,20 @@ describe('ChildTaskTab', () => {
     await opened();
     fireEvent.click(await screen.findByRole('tab', { name: 'Details' }));
     expect(within(screen.getByRole('region', { name: 'Prompt' })).getByText('Write rows as CSV.')).toBeInTheDocument();
+  });
+
+  it('renders Mermaid diagrams in the child task log', async () => {
+    const originalGetContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = (() => null) as unknown as typeof originalGetContext;
+    try {
+      await opened({}, {}, [{ type: 'text', text: '```mermaid\nflowchart LR\n  A[Read] --> B[Write]\n```' }]);
+      await waitFor(() => {
+        const svg = document.querySelector('.mermaid-canvas svg');
+        expect(svg).not.toBeNull();
+        expect(svg?.textContent).toContain('Read');
+      });
+    } finally {
+      HTMLCanvasElement.prototype.getContext = originalGetContext;
+    }
   });
 });

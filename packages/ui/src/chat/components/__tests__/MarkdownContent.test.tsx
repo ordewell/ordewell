@@ -1,9 +1,10 @@
 import React from 'react';
-import { describe, it, expect, vi } from 'vitest';
-import { render, fireEvent } from '@testing-library/react';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { render, fireEvent, waitFor, act } from '@testing-library/react';
 import MarkdownContent from '../MarkdownContent';
 import { renderMarkdown } from '../ChatMessage';
 import { OpenLinkContext } from '../../openLink';
+import { MermaidContext, type MermaidRenderer } from '../../mermaid';
 
 /*
  * The patched DOM must end up exactly what assigning the HTML would have made,
@@ -91,5 +92,154 @@ describe('MarkdownContent', () => {
     // already opens a clicked link itself) must see its own native handling
     // run, not have this component's own open skipped silently alongside it.
     expect(event).toBe(true);
+  });
+
+  describe('Mermaid integration', () => {
+    const SAMPLE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 30"><text x="5" y="20">Diagram</text></svg>';
+
+    afterEach(() => {
+      document.body.className = '';
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+
+    it('leaves pre > code.language-mermaid untouched when MermaidContext is null', () => {
+      const md = 'Intro\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\nOutro';
+      const { container } = render(<MarkdownContent html={renderMarkdown(md)} />);
+
+      const code = container.querySelector('pre > code.language-mermaid');
+      expect(code).not.toBeNull();
+      expect(code?.textContent).toContain('A --> B');
+      expect(container.querySelector('.mermaid-diagram')).toBeNull();
+    });
+
+    it('replaces pre > code.language-mermaid with a MermaidDiagram when MermaidContext is provided', async () => {
+      const renderer = vi.fn<MermaidRenderer>().mockResolvedValue(SAMPLE_SVG);
+      const md = 'Intro\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\nOutro';
+      const { container } = render(
+        <MermaidContext.Provider value={renderer}>
+          <MarkdownContent html={renderMarkdown(md)} />
+        </MermaidContext.Provider>,
+      );
+
+      await waitFor(() => {
+        expect(container.querySelector('.mermaid-diagram svg')).not.toBeNull();
+      });
+
+      expect(renderer).toHaveBeenCalledWith('flowchart LR\n  A --> B', { dark: false });
+      expect(container.querySelector('pre > code.language-mermaid')).toBeNull();
+      expect(container.textContent).toContain('Intro');
+      expect(container.textContent).toContain('Outro');
+    });
+
+    it('keeps already-rendered diagrams and surrounding prose nodes intact across streaming deltas', async () => {
+      const renderer = vi.fn<MermaidRenderer>().mockResolvedValue(SAMPLE_SVG);
+      const initial = 'Intro prose\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\nTail';
+      const { container, rerender } = render(
+        <MermaidContext.Provider value={renderer}>
+          <MarkdownContent streaming html={renderMarkdown(initial)} />
+        </MermaidContext.Provider>,
+      );
+
+      await waitFor(() => expect(container.querySelector('.mermaid-diagram svg')).not.toBeNull());
+
+      const diagramEl = container.querySelector('.mermaid-diagram')!;
+      const paragraphs = container.querySelectorAll('p');
+      const introText = paragraphs[0].firstChild!;
+      const tailText = paragraphs[1].firstChild!;
+
+      const next = 'Intro prose\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\nTail with streamed words';
+      rerender(
+        <MermaidContext.Provider value={renderer}>
+          <MarkdownContent streaming html={renderMarkdown(next)} />
+        </MermaidContext.Provider>,
+      );
+
+      expect(renderer).toHaveBeenCalledTimes(1);
+      expect(container.querySelector('.mermaid-diagram')).toBe(diagramEl);
+      expect(container.querySelector('.mermaid-diagram svg')).not.toBeNull();
+      expect(container.querySelectorAll('p')[0].firstChild).toBe(introText);
+      expect(container.querySelectorAll('p')[1].firstChild).toBe(tailText);
+      expect(tailText.textContent).toBe('Tail with streamed words');
+    });
+
+    it('waits until a trailing streaming mermaid block completes or stabilizes before rendering', async () => {
+      vi.useFakeTimers();
+      const renderer = vi.fn<MermaidRenderer>().mockResolvedValue(SAMPLE_SVG);
+      const { container, rerender } = render(
+        <MermaidContext.Provider value={renderer}>
+          <MarkdownContent streaming html={renderMarkdown('```mermaid\nflowchart LR\n  A')} />
+        </MermaidContext.Provider>,
+      );
+
+      // Trailing block while streaming: debounced, not called on partial tokens.
+      expect(renderer).not.toHaveBeenCalled();
+
+      act(() => { vi.advanceTimersByTime(100); });
+      rerender(
+        <MermaidContext.Provider value={renderer}>
+          <MarkdownContent streaming html={renderMarkdown('```mermaid\nflowchart LR\n  A -->')} />
+        </MermaidContext.Provider>,
+      );
+      expect(renderer).not.toHaveBeenCalled();
+
+      // Once a following block arrives, the fence is complete so rendering starts immediately.
+      rerender(
+        <MermaidContext.Provider value={renderer}>
+          <MarkdownContent streaming html={renderMarkdown('```mermaid\nflowchart LR\n  A --> B\n```\n\nSummary')} />
+        </MermaidContext.Provider>,
+      );
+
+      expect(renderer).toHaveBeenCalledTimes(1);
+      expect(renderer).toHaveBeenCalledWith('flowchart LR\n  A --> B', { dark: false });
+
+      await act(async () => { await Promise.resolve(); });
+      expect(container.querySelector('.mermaid-diagram svg')).not.toBeNull();
+    });
+
+    it('re-renders diagrams in the matching theme when host theme changes and leaves non-mermaid code blocks untouched', async () => {
+      const darkSvg = '<svg xmlns="http://www.w3.org/2000/svg"><text>DarkDiagram</text></svg>';
+      const renderer = vi.fn<MermaidRenderer>(async (_src, { dark }) => (dark ? darkSvg : SAMPLE_SVG));
+      const md = '```ts\nconst x = 1;\n```\n\n```mermaid\nflowchart LR\n  X --> Y\n```';
+      const { container } = render(
+        <MermaidContext.Provider value={renderer}>
+          <MarkdownContent html={renderMarkdown(md)} />
+        </MermaidContext.Provider>,
+      );
+
+      await waitFor(() => expect(container.textContent).toContain('Diagram'));
+      expect(container.querySelector('pre > code.language-ts')?.textContent).toContain('const x = 1;');
+
+      act(() => { document.body.classList.add('vscode-dark'); });
+      await waitFor(() => expect(container.textContent).toContain('DarkDiagram'));
+      expect(renderer).toHaveBeenLastCalledWith('flowchart LR\n  X --> Y', { dark: true });
+    });
+
+    it('falls back to plain code block on invalid Mermaid syntax without disturbing surrounding prose', async () => {
+      const renderer = vi.fn<MermaidRenderer>().mockRejectedValue(new Error('Syntax error'));
+      const md = 'Before\n\n```mermaid\nbad syntax\n```\n\nAfter';
+      const { container } = render(
+        <MermaidContext.Provider value={renderer}>
+          <MarkdownContent html={renderMarkdown(md)} />
+        </MermaidContext.Provider>,
+      );
+
+      await waitFor(() => expect(renderer).toHaveBeenCalledTimes(1));
+
+      expect(container.querySelector('pre > code.language-mermaid')?.textContent).toBe('bad syntax');
+      expect(container.querySelector('.mermaid-toolbar')).toBeNull();
+      expect(container.textContent).toContain('Before');
+      expect(container.textContent).toContain('After');
+    });
+  });
+
+  it('draws a fence whose language is not lower case', async () => {
+    const renderer = vi.fn<MermaidRenderer>().mockResolvedValue('<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>');
+    const { container } = render(
+      <MermaidContext.Provider value={renderer}>
+        <MarkdownContent html={renderMarkdown('```Mermaid\ngraph TD\n```')} />
+      </MermaidContext.Provider>,
+    );
+    await waitFor(() => expect(container.querySelector('.mermaid-stage svg')).not.toBeNull());
   });
 });

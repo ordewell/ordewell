@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import type { TaskType } from '@ordewell/core';
 import { taskRowView, walkPlan } from '@ordewell/core/plan-utils';
-import { OpenLinkContext, OpenPatchContext, TaskLogApp, TaskLogBridgeContext, useFocusAfter } from '@ordewell/ui';
+import { MermaidContext, OpenLinkContext, OpenPatchContext, TaskLogApp, TaskLogBridgeContext, useFocusAfter } from '@ordewell/ui';
+import { renderMermaid } from '@ordewell/ui/mermaid';
 import { childTaskStoppable, RESUMES_ITSELF, taskRefBelow } from '@ordewell/ui/host';
 import { Button, RunnerBadge, StatusIndicator, Tabs, statusLineOf, statusOf } from '@ordewell/ui/design';
 import type { FrameApi, Tab, TabRef } from '../../frame/api';
@@ -115,7 +116,9 @@ export function ChildTaskTab({ tab, host, api }: { tab: Tab; host: DaemonHost; a
             <div className="session-task-chat">
               <TaskLogBridgeContext.Provider value={child.log(taskId)}>
                 <OpenLinkContext.Provider value={openTaskLogLink}>
-                  <TaskLogApp composerLabel={`Message ${taskRefBelow(view.child.node, `#${placed.label}`)}${runnerId ? ` · ${runnerName(runnerId)}` : ''}, in ${plan}`} onShowCheckpoint={openPlan} />
+                  <MermaidContext.Provider value={renderMermaid}>
+                    <TaskLogApp composerLabel={`Message ${taskRefBelow(view.child.node, `#${placed.label}`)}${runnerId ? ` · ${runnerName(runnerId)}` : ''}, in ${plan}`} onShowCheckpoint={openPlan} />
+                  </MermaidContext.Provider>
                 </OpenLinkContext.Provider>
               </TaskLogBridgeContext.Provider>
             </div>

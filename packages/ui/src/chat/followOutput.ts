@@ -46,6 +46,7 @@ export function useFollowOutput<T extends HTMLElement>(
     sentRef.current = sent;
     pinnedRef.current = true;
   }
+  const observeContentRef = useRef<(() => void) | null>(null);
   const detachRef = useRef<(() => void) | null>(null);
 
   // Instant, never smooth: a smooth scroll fires scroll events mid-animation
@@ -79,6 +80,8 @@ export function useFollowOutput<T extends HTMLElement>(
     let disclosed: ReturnType<typeof setTimeout> | undefined;
     const onClick = (event: MouseEvent): void => {
       if (!(event.target instanceof Element) || !event.target.closest('[aria-expanded]')) return;
+      // A resize can arrive before the timer re-reads the expanded row.
+      pinnedRef.current = false;
       clearTimeout(disclosed);
       disclosed = setTimeout(reread, 0);
     };
@@ -87,7 +90,18 @@ export function useFollowOutput<T extends HTMLElement>(
     // height from it without a scroll event, pushing the newest lines out.
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(stick);
     observer?.observe(el);
+    // Diagrams can finish after the last message. A session switch replaces
+    // the conversation without replacing its scroller.
+    let conversation: Element | null = null;
+    observeContentRef.current = () => {
+      const next = el.querySelector(':scope > .conversation');
+      if (next === conversation) return;
+      if (conversation) observer?.unobserve(conversation);
+      conversation = next;
+      if (conversation) observer?.observe(conversation);
+    };
     detachRef.current = () => {
+      observeContentRef.current = null;
       el.removeEventListener('scroll', onScroll);
       el.removeEventListener('click', onClick);
       clearTimeout(disclosed);
@@ -96,6 +110,7 @@ export function useFollowOutput<T extends HTMLElement>(
     stick();
   }, [stick]);
 
+  useLayoutEffect(() => { observeContentRef.current?.(); });
   useLayoutEffect(stick, [...content, sent]);
 
   return attach;

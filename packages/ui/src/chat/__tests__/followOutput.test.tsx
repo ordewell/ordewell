@@ -1,5 +1,5 @@
 import React from 'react';
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, act, fireEvent, cleanup } from '@testing-library/react';
 import { useFollowOutput } from '../followOutput';
 
@@ -10,7 +10,7 @@ function Log({ lines, follow = true, sent }: { lines: string[]; follow?: boolean
   const ref = useFollowOutput<HTMLDivElement>([lines], { follow, sent });
   return (
     <div data-testid="log" ref={ref}>
-      {lines.map((l) => <p key={l}>{l}</p>)}
+      <div className="conversation">{lines.map((l) => <p key={l}>{l}</p>)}</div>
       <button type="button" aria-expanded="false">details</button>
     </div>
   );
@@ -27,8 +27,16 @@ describe('following a live log', () => {
   let rerender: (lines: string[], sent?: number) => void;
   let log: HTMLElement;
 
+  let resize: () => void;
+  const observe = vi.fn();
+  afterEach(() => vi.unstubAllGlobals());
   beforeEach(() => {
     cleanup();
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { resize = callback; }
+      observe = observe;
+      disconnect = vi.fn();
+    });
     geometry = { content: 100, top: 0 };
     const view = render(<Log lines={['one']} />);
     log = view.getByTestId('log');
@@ -45,6 +53,17 @@ describe('following a live log', () => {
     geometry.content = 600;
     rerender(['one', 'two']);
     expect(geometry.top).toBe(600);
+  });
+
+  it('follows late diagram growth only while pinned', () => {
+    expect(observe).toHaveBeenCalledWith(log.querySelector('.conversation'));
+    geometry.content = 600;
+    act(resize);
+    expect(geometry.top).toBe(600);
+    readerScrollsTo(100);
+    geometry.content = 900;
+    act(resize);
+    expect(geometry.top).toBe(100);
   });
 
   it('is not taken for a reader leaving when the event of its own scroll comes after more has grown', () => {
@@ -92,6 +111,7 @@ describe('following a live log', () => {
 
     act(() => { fireEvent.click(log.querySelector('button')!); });
     geometry.content = 900; // what the disclosure opened, below the fold, with no scroll
+    act(resize);
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
     geometry.content = 1000;

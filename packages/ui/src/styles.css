@@ -8827,3 +8827,103 @@ body.vscode-high-contrast-light .pending-message {
   display: block;
   margin-top: 8px;
 }
+
+/* ---- Mermaid diagram viewer (MermaidDiagram.tsx) ----
+   Bounded, view-only interactive frame shared by chat bubbles and Markdown
+   document previews. Uses only the host-mapped tokens so light, dark and
+   VS Code themes all frame the diagram without overflowing surrounding layout. */
+.mermaid-diagram {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  max-width: 100%;
+  margin: var(--ow-space-2, 8px) 0;
+  border: 1px solid var(--border-subtle, var(--ow-border));
+  border-radius: var(--ow-radius-md, var(--radius-md, 6px));
+  background: var(--bg-tertiary, var(--ow-bg-widget, var(--ow-bg-sidebar)));
+  overflow: hidden;
+}
+
+.mermaid-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ow-space-1, 4px);
+  padding: var(--ow-space-1, 4px) var(--ow-space-2, 8px);
+  border-bottom: 1px solid var(--border-subtle, var(--ow-border));
+  background: var(--bg-secondary, var(--ow-bg-sidebar));
+}
+
+.mermaid-zoom-label {
+  margin-right: auto;
+  font: var(--ow-type-caption, 500 11px/16px var(--font-sans));
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary, var(--ow-fg-secondary));
+}
+
+.mermaid-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--ow-hit, 24px);
+  height: var(--ow-hit, 24px);
+  padding: 0;
+  border: 0;
+  border-radius: var(--ow-radius-sm, var(--radius-sm, 4px));
+  background: transparent;
+  color: var(--text-secondary, var(--ow-fg-secondary));
+  cursor: pointer;
+  transition: background-color var(--ow-motion-fast, 120ms) ease, color var(--ow-motion-fast, 120ms) ease;
+}
+
+.mermaid-btn:hover:not(:disabled) {
+  background: var(--bg-hover, var(--ow-bg-hover));
+  color: var(--text-primary, var(--ow-fg));
+}
+
+.mermaid-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.mermaid-btn:focus-visible,
+.mermaid-stage:focus-visible {
+  outline: var(--ow-focus-width, 2px) solid var(--ow-focus-ring, var(--accent, var(--ow-accent)));
+  outline-offset: calc(-1 * var(--ow-focus-width, 2px));
+}
+
+.mermaid-stage {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  min-height: 80px;
+  max-height: 70vh;
+  overflow: hidden;
+  padding: var(--ow-space-3, 12px);
+  cursor: grab;
+  user-select: none;
+  touch-action: pan-y pinch-zoom;
+}
+
+.mermaid-stage.dragging {
+  cursor: grabbing;
+}
+
+.mermaid-canvas {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  /* The stage clips tall diagrams, so their centre can lie outside the visible area. */
+  transform-origin: top center;
+}
+
+.mermaid-canvas > svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.mermaid-slot {
+  max-width: 100%;
+}

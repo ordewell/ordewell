@@ -3,7 +3,7 @@
 // panel never renders. 0.4.0 shipped that way with require('uuid'). This runs
 // on every build, so the publish path cannot skip it.
 import { builtinModules } from 'node:module';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { BUILTIN_SKILL_NAMES } from '@ordewell/core';
@@ -83,3 +83,19 @@ if (missingSkills.length > 0) {
 }
 
 console.log(`verify-bundle: ok — all ${BUILTIN_SKILL_NAMES.length} built-in skill(s) present.`);
+
+// A webview's document is not where its assets live, so a preload resolved from
+// the root (`"/" + dep`, Vite's default base) is blocked and takes the lazy
+// chunk with it: Mermaid diagrams then never draw. vite.config.mts sets './'.
+const CHUNKS = join(ROOT, 'dist', 'webviews', 'chunks');
+// Match Vite's one-argument URL helper, not slash commands such as "/" + label.trim().
+const rootPreloads = readdirSync(CHUNKS)
+  .filter((name) => name.endsWith('.js'))
+  .filter((name) => /function\s*\(\s*([\w$]+)\s*\)\s*\{\s*return\s*["'`]\/["'`]\s*\+\s*\1\s*;?\s*\}/.test(readFileSync(join(CHUNKS, name), 'utf8')));
+
+if (rootPreloads.length > 0) {
+  console.error(`verify-bundle: chunk(s) preload from the document root, set base: './' in vite.config.mts: ${rootPreloads.join(', ')}`);
+  process.exit(1);
+}
+
+console.log('verify-bundle: ok — webview chunks preload relative to themselves.');

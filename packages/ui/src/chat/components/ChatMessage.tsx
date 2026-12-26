@@ -104,7 +104,11 @@ export default function ChatMessage({ block }: { block: MessageBlock }) {
       <div className="chat-msg-bubble">
         {block.role === 'supervisor' ? <span className="chat-msg-label">Supervisor</span>
           : labelled && <span className="chat-msg-speaker">Planner</span>}
-        <MarkdownContent className="chat-msg-content" html={renderMarkdown((touch ? withoutPlanJson(block.text) : block.text).trim())} />
+        <MarkdownContent
+          className="chat-msg-content"
+          html={renderMarkdown((touch ? withoutPlanJson(block.text) : block.text).trim())}
+          streaming={block.streaming}
+        />
         {block.streaming && <span className="chat-msg-cursor" aria-hidden="true" />}
       </div>
     </div>
