@@ -383,10 +383,10 @@ struct PushNotificationsTests {
     /// A computer that never answers holds up neither another nor what is to be taken back.
     @Test func aCallThatGetsNoAnswerIsGivenUp() async throws {
         let (links, push, _, _) = try await notified()
-        let asked = asksOfTheComputer
+        let (asked, clocks) = (asksOfTheComputer, clock.asked.count)
         holder.fail("GET", nil)
         reconnect(links)
-        #expect(await waitUntil { asksOfTheComputer == asked + 1 })
+        #expect(await waitUntil { asksOfTheComputer == asked + 1 && clock.asked.count > clocks })
         await push.turn(on: false)
         try await Task.sleep(for: .milliseconds(50))
         #expect(endpoint.live.count == 1)
@@ -405,7 +405,7 @@ struct PushNotificationsTests {
         #expect(await waitUntil { clock.asked.contains(1800) })
         // Coming back to the app does not end the wait.
         reconnect(links)
-        try await Task.sleep(for: .milliseconds(50))
+        #expect(await waitUntil { asksOfTheComputer == 2 && clock.asked.filter { $0 == 1800 }.count > 1 && clock.asked.last == 1800 })
         #expect(endpoint.requests.count == 1)
         clock.pass(1800)
         #expect(await waitUntil { holder.held != nil })
@@ -419,11 +419,10 @@ struct PushNotificationsTests {
         await push.turn(on: true)
         for (count, wait) in [60.0, 120, 240, 480, 960, 1920, 3600, 3600].enumerated() {
             #expect(await waitUntil { endpoint.requests.count == count + 1 && clock.asked.last == wait }, "\(clock.asked)")
+            // At rest now: the clock moved while a call is out would end that too.
+            if count == 7 { endpoint.down = false }
             clock.pass(wait)
         }
-        endpoint.down = false
-        #expect(await waitUntil { endpoint.requests.count == 9 })
-        clock.pass(3600)
         #expect(await waitUntil { holder.held != nil })
     }
 
@@ -487,8 +486,9 @@ struct PushNotificationsTests {
         keychain.refuseWrites(of: ["push-credentials"])
         await push.turn(on: true)
         #expect(await waitUntil { endpoint.requests == ["register"] && clock.asked.contains(60) })
+        let (asks, rests) = (asksOfTheComputer, clock.asked.filter { $0 == 60 }.count)
         await push.refresh()
-        try await Task.sleep(for: .milliseconds(50))
+        #expect(await waitUntil { asksOfTheComputer == asks + 1 && clock.asked.filter { $0 == 60 }.count > rests })
         #expect(holder.held == nil)
         keychain.refuseWrites(of: [])
         clock.pass(60)
@@ -578,7 +578,11 @@ struct PushNotificationsTests {
     @Test func whatADeletedAppLeftIsTakenBack() async throws {
         let (links, _, paired, _) = try await notified()
         links.setActive(false)
+        // Not by the app that was deleted, whatever it was still at.
+        endpoint.down = true
         try store.remove(room: paired.room)
+        try await Task.sleep(for: .milliseconds(50))
+        endpoint.down = false
         defaults.removeObject(forKey: PushNotifications.key)
         let (_, push) = await start()
         #expect(await waitUntil { keychain.askedSilently })
