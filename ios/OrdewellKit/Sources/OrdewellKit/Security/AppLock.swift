@@ -96,7 +96,7 @@ public final class AppLock: ObservableObject {
         guard enabled != isEnabled, !asking, isAvailable else { return isEnabled }
         asking = true
         defer { asking = false }
-        let reason = enabled ? "Turn on the Face ID lock" : "Turn off the Face ID lock"
+        let reason = enabled ? "Turn on the lock" : "Turn off the lock"
         guard let passed = await authenticator.authenticate(reason: reason) else { return isEnabled }
         do {
             try await gateKey(enabled, passed)

@@ -78,9 +78,9 @@ public final class ComputerChannel: ObservableObject {
         do {
             id = try channel.call(method, path, body: body)
         } catch ChannelRefusal.tooLarge {
-            return .notMade("That is too large to send from this phone.")
+            return .notMade("That is too large to send from here.")
         } catch {
-            return .notMade("This phone has too much under way. Try again in a moment.")
+            return .notMade("Too much is under way. Try again in a moment.")
         }
         let session = generation
         progress[id] = sent

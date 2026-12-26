@@ -82,6 +82,7 @@ struct SessionsView: View {
                 Section { Label(problem, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(.secondary) }
             }
         }
+        .readableColumn()
         .refreshable { await list.refresh() }
     }
 

@@ -52,6 +52,8 @@ struct ConnectionBanner: View {
             .foregroundStyle(.secondary)
             .padding(.horizontal, 20)
             .padding(.vertical, 8)
+            .frame(maxWidth: columnWidth)
+            .frame(maxWidth: .infinity)
             .onGround()
             .accessibilityElement(children: .combine)
         }
@@ -80,17 +82,17 @@ struct ConnectionView: View {
         switch connection {
         case .open, .connecting: Waiting("Connecting to \(computer.name)")
         case .offline:
-            Notice("\(computer.name) is offline", symbol: "laptopcomputer.slash", text: "It is asleep, offline or not running Ordewell. This phone connects when it is back.")
+            Notice("\(computer.name) is offline", symbol: "laptopcomputer.slash", text: "It is asleep, offline or not running Ordewell. This \(deviceWord) connects when it is back.")
         case .unreachable:
-            Notice("No connection", symbol: "wifi.slash", text: "Check this phone’s internet connection. It keeps trying.") {
+            Notice("No connection", symbol: "wifi.slash", text: "Check this \(deviceWord)’s internet connection. It keeps trying.") {
                 Button("Try now") { links.retry(computer) }.otherAction()
             }
         case .resting(let until):
-            Notice("The relay is resting", symbol: "wifi.slash", text: "This phone tries again at \(until.formatted(date: .omitted, time: .shortened)).") {
+            Notice("The relay is resting", symbol: "wifi.slash", text: "This \(deviceWord) tries again at \(until.formatted(date: .omitted, time: .shortened)).") {
                 Button("Try now") { links.retry(computer) }.otherAction()
             }
         case .removed:
-            Notice("No longer paired", symbol: "iphone.slash", text: "This phone was removed on \(computer.name). Pair again to see its sessions.") {
+            Notice("No longer paired", symbol: deviceWord == "iPad" ? "ipad.badge.exclamationmark" : "iphone.slash", text: "This \(deviceWord) was removed on \(computer.name). Pair again to see its sessions.") {
                 Button("Pair again") { path.append(.scan) }.mainAction()
                 Button("Check again") { links.retry(computer) }.buttonStyle(.borderless)
             }

@@ -15,7 +15,8 @@
   /* 44 pt at the app's base scale (SessionScreen.swift). */
   --phone-hit: 34px;
   /* The system's margins do not grow with the text. */
-  --phone-side: calc(20px / var(--phone-scale));
+  /* On a wide iPad they grow instead, so rows, fields and buttons stand in a column of 700 pt, and a swipe beside it still scrolls. */
+  --phone-side: max(calc(20px / var(--phone-scale)), calc((100vw - 700px / var(--phone-scale)) / 2));
   --phone-inset: calc(16px / var(--phone-scale));
   --phone-card: calc(22px / var(--phone-scale));
   --phone-scale: 1.3077;
@@ -260,6 +261,8 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone .chat-msg-planner .chat-msg-bubble:has(> .chat-msg-content:empty) { display: none; }
 .phone .chat-msg-user { align-items: flex-end; }
 .phone .chat-msg-user .chat-msg-bubble { width: auto; max-width: 88%; background: color-mix(in srgb, var(--ow-accent-fill) 18%, var(--ow-bg)); }
+/* A run update is a card of its own, between the sides like the rest. */
+.phone .chat-msg.chat-msg-wake-up { margin: 0 var(--phone-side); padding: var(--ow-space-2) var(--ow-space-3); }
 /* On whose side a message is says who wrote it. */
 .phone :is(.chat-msg-user .chat-msg-speaker, .chat-msg-machine) { display: none; }
 .phone .chat-msg-working { padding-inline: calc(var(--phone-side) + var(--ow-space-1)); }
@@ -332,6 +335,10 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 /* What went wrong is read whole, and answered, above the keyboard. */
 .phone .error-state { flex: none; padding: var(--ow-space-3) var(--phone-side); }
 
+/* What an agent did stands inside the sides too, as the words around it do. */
+.phone :is(.activity-group, .activity-think, .cmd-row, .subagent-card) { margin-inline: var(--phone-side); }
+.phone :is(.activity-group-body, .subagent-card-steps) > :is(.activity-think, .cmd-row, .subagent-card, .approval-card) { margin-inline: 0; }
+.phone .pending-messages, .phone .task-log-checkpoint { padding-inline: var(--phone-side); }
 .phone .activity-group-toggle { position: relative; }
 .phone .activity-group-toggle::after { content: ''; position: absolute; inset: -6px 0; }
 

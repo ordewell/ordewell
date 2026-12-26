@@ -66,23 +66,32 @@ struct InviteView: View {
                             TextField("Name it", text: $typedName).multilineTextAlignment(.trailing)
                         }
                     }
-                    LabeledContent("This phone") {
+                    LabeledContent("This \(deviceWord)") {
                         TextField("Name", text: $phoneName).multilineTextAlignment(.trailing)
                     }
                     // Named when it is not Ordewell's own: someone set it up, and the person should know whose it is.
                     if invite.relay != PairingInvite.officialRelay { LabeledContent("Relay", value: invite.relayHost) }
                 } footer: {
                     if computers.computers.contains(where: { $0.room == invite.room }) {
-                        Text("This phone is already paired with it. Pairing again replaces that.")
+                        Text("This \(deviceWord) is already paired with it. Pairing again replaces that.")
                     }
                 }
             }
+            .readableColumn()
+            .onGround()
             .safeAreaInset(edge: .bottom) {
-                Button { pairing = invite } label: { Text("Pair").frame(maxWidth: .infinity) }
-                    .mainAction()
-                    .disabled(computerName(invite) == nil || PhonePairing.displayName(phoneName) == nil)
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 12)
+                VStack(spacing: 12) {
+                    Text("What you send goes to this computer and to the AI services its agents use, under your own accounts.")
+                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Button { pairing = invite } label: { Text("Pair").frame(maxWidth: .infinity) }
+                        .mainAction()
+                        .disabled(computerName(invite) == nil || PhonePairing.displayName(phoneName) == nil)
+                }
+                .frame(maxWidth: 480)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity)
+                .onGround()
             }
         case .failure(let failure):
             failed(Self.problem(failure.error))
@@ -129,7 +138,7 @@ struct InviteView: View {
         case PairingError.imposter:
             return Problem(
                 title: "Not the computer it says it is",
-                detail: "The code names a computer this phone already knows, with a different key. If it is yours, remove it from this phone first.",
+                detail: "The code names a computer this \(deviceWord) already knows, with a different key. If it is yours, remove it from this \(deviceWord) first.",
                 canRetry: false
             )
         case PairingError.computerOffline:
@@ -140,17 +149,17 @@ struct InviteView: View {
                 detail: "It may have refused the code, or already pair with as many phones as it can. Show a new code there and use that.", canRetry: true
             )
         case PairingError.connection(.clock):
-            return Problem(title: "Check this phone’s clock", detail: "It is more than a minute off, so this phone cannot connect. Turn on Set Automatically in Settings > General > Date & Time.", canRetry: true)
+            return Problem(title: "Check this \(deviceWord)’s clock", detail: "It is more than a minute off, so this \(deviceWord) cannot connect. Turn on Set Automatically in Settings > General > Date & Time.", canRetry: true)
         case PairingError.connection(.rateLimited):
             return Problem(title: "Too many tries", detail: "Wait a minute, then try again.", canRetry: true)
         case PairingError.connection(.resting(let until)):
             return Problem(title: "The relay is resting", detail: "Try again at \(until.formatted(date: .omitted, time: .shortened)).", canRetry: true)
         case PairingError.connection, PairingError.relay:
-            return Problem(title: "No connection", detail: "Check this phone’s internet connection, then try again.", canRetry: true)
+            return Problem(title: "No connection", detail: "Check this \(deviceWord)’s internet connection, then try again.", canRetry: true)
         case is KeyStoreError:
-            return Problem(title: "This phone’s keys did not open", detail: "Go back to the list of computers to see what to do.", canRetry: false)
+            return Problem(title: "This \(deviceWord)’s keys did not open", detail: "Go back to the list of computers to see what to do.", canRetry: false)
         default:
-            return Problem(title: "Pairing did not finish", detail: "This phone could not save the computer. Try again with a new code.", canRetry: false)
+            return Problem(title: "Pairing did not finish", detail: "This \(deviceWord) could not save the computer. Try again with a new code.", canRetry: false)
         }
     }
 
@@ -159,7 +168,7 @@ struct InviteView: View {
         case .expired:
             return Problem(title: "This code has expired", detail: "A pairing code lasts five minutes. Show a new one on your computer.", canRetry: false)
         case .expiryTooFar:
-            return Problem(title: "Check this phone’s clock", detail: "It does not agree with the computer’s. Turn on Set Automatically in Settings > General > Date & Time.", canRetry: false)
+            return Problem(title: "Check this \(deviceWord)’s clock", detail: "It does not agree with the computer’s. Turn on Set Automatically in Settings > General > Date & Time.", canRetry: false)
         case .unsupportedVersion:
             return Problem(title: "This code is from a newer Ordewell", detail: "Update this app, then pair again.", canRetry: false)
         case .badRelayURL:
@@ -167,7 +176,7 @@ struct InviteView: View {
         default:
             return Problem(
                 title: "Not a pairing code",
-                detail: "In Ordewell on your computer, open Settings > Phones to show one.", canRetry: false
+                detail: "In Ordewell on your computer, open Settings > Phones, turn on Remote access, then Pair a phone.", canRetry: false
             )
         }
     }
