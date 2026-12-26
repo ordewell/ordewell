@@ -12,7 +12,7 @@ import { continuability, reopenMessage } from './continuation';
 import { heldBehind, RESUME_MESSAGE, resumePlan, type ResumedTask, type ResumeRunResult } from './resumeRun';
 import { SELF_REPO } from './repoPath';
 import { quotedList } from '../utils/quotedList';
-import type { GuardTarget, GuardTrip } from './LoopGuards';
+import type { GuardTarget, GuardTrip, LeftByRun } from './LoopGuards';
 import type { AttemptReads } from './Attempts';
 import { STOPPED_BEFORE_START, type StartAdmission, type TaskOrchestrator } from './TaskOrchestrator';
 import type { ApprovalRecord } from './ApprovalRecord';
@@ -187,6 +187,16 @@ type UserActor = Extract<ExecutionActor, { kind: 'user' }>;
 
 export type LoopGuard = (actor: ExecutionActor, command: ExecutionCommand, target: GuardTarget | undefined) => GuardTrip | null;
 
+/**
+ * The loop guards' part of a `run_plan`, which starts many tasks: the ones it
+ * would start that a guard has it leave, and those it starts, told before it
+ * acts, since a start may end before the call has answered.
+ */
+export interface RunPlanGuard {
+  leaves(actor: ExecutionActor, starts: readonly GuardTarget[]): LeftByRun[];
+  starts(actor: ExecutionActor, starts: readonly GuardTarget[]): void;
+}
+
 /** A runner request waiting on a task, as the caller is shown it. */
 export interface WaitingRequest {
   id: string;
@@ -202,7 +212,8 @@ export interface WaitingRequest {
 export type RunReads = Pick<TaskOrchestrator,
   | 'isScheduling' | 'startsHeld' | 'hasLiveWork' | 'runHeld' | 'scheduledRun' | 'startsPending' | 'loopCarried' | 'awaitsResume' | 'advancesOnItsOwn'
   | 'repairWait' | 'loopRunsOn' | 'startWaits' | 'revertScope'
-  | 'admitStart' | 'readyFailed' | 'startAtGate' | 'parkedNow' | 'freshStartOf' | 'startsChildPlan' | 'gatesMergeByThemselves' | 'holdStopped' | 'startQueued'>;
+  | 'admitStart' | 'readyFailed' | 'startAtGate' | 'parkedNow' | 'freshStartOf' | 'startsChildPlan' | 'gatesMergeByThemselves' | 'holdStopped' | 'startQueued'
+  | 'startedByRun' | 'holdGuarded'>;
 
 /** Who approved what to run (ADR-0029, ADR-0035); a start the seam consented to approves before it acts. */
 export type ApprovalReads = Pick<ApprovalRecord, 'planApproved' | 'isApproved' | 'waitsForApproval' | 'approve' | 'approvePlan'>;
@@ -344,6 +355,8 @@ export interface ExecutionCommandsDeps {
   /** What this node may do unasked, read at each check (ADR-0056 M1); a root with nothing past what the host says unless set. */
   authority?: NodeAuthority;
   guards?: readonly LoopGuard[];
+  /** The guards' part of a `run_plan`; it leaves nothing unless set. */
+  runPlanGuard?: RunPlanGuard;
   /** What pre-approves a script's effect (ADR-0035); nothing does unless set. */
   effects?: EffectAllowlist;
   now?: () => string;
@@ -469,7 +482,8 @@ type Prepared =
   | { confirm: string; payload: CommandPayload }
   /** Nothing to do and nothing to keep: answered ok, recorded nowhere. */
   | { nothing: string }
-  | { act: (stopped: () => boolean) => Promise<Acted>; approves?: Located[] };
+  /** `starts`: what a `run_plan` would start, of which `act` leaves the ones it is given. */
+  | { act: (stopped: () => boolean, leaves?: ReadonlySet<string>) => Promise<Acted>; approves?: Located[]; starts?: Located[] };
 
 /**
  * The command seam (ADR-0029, #91): the one place an execution action
@@ -559,11 +573,13 @@ export class ExecutionCommands {
     if (this.overriding.size > 0 && HELD_BY_LANDING_OVERRIDE.has(command.command)) return this.refuse(command, actor, located, OVERRIDE_LANDING);
     const tripped = this.tripped(command, actor, located);
     if (tripped) return tripped;
+    const left = first.starts ? this.leftByRun(command, actor, first.starts) : [];
+    if ('ok' in left) return left;
 
     // A start counts as live work for Stop until it has acted — on the card, and while it starts (ADR-0029).
     const admission = STARTS.has(command.command) ? this.orchestrator.admitStart() : null;
     try {
-      return await this.carryOut(command, actor, located, consent, first, admission);
+      return await this.carryOut(command, actor, located, consent, first, admission, left);
     } finally {
       admission?.release();
     }
@@ -661,7 +677,7 @@ export class ExecutionCommands {
   }
 
   /** A valid, consented call, from the user's answer where one is needed to the act and its record. */
-  private async carryOut(command: ExecutionCommand, actor: ExecutionActor, located: Located | undefined, consent: Consent, first: Extract<Prepared, { act: unknown }>, admission: StartAdmission | null): Promise<CommandOutcome> {
+  private async carryOut(command: ExecutionCommand, actor: ExecutionActor, located: Located | undefined, consent: Consent, first: Extract<Prepared, { act: unknown }>, admission: StartAdmission | null, left: readonly LeftByRun[] = []): Promise<CommandOutcome> {
     const stopped = () => admission !== null && !admission.current();
     let prepared = first;
     if (consent.kind === 'ask') {
@@ -691,7 +707,7 @@ export class ExecutionCommands {
     if (STARTS.has(command.command)) this.host.startAsked(actor);
     let acted: Acted;
     try {
-      acted = await prepared.act(stopped);
+      acted = await prepared.act(stopped, new Set(left.map(({ target }) => target.task.id)));
     } catch (err) {
       const refused = this.refuse(command, actor, located, err instanceof Error ? err.message : String(err));
       return err instanceof Stopped ? { ...refused, payload: err.payload } : refused;
@@ -700,7 +716,7 @@ export class ExecutionCommands {
     // ended its attempt quietly, so only the seam's admission sees that the Stop came.
     if (stopped()) return this.refuse(command, actor, located, STOPPED_BEFORE_START);
     if (!acted.startedNothing) this.keep(command, actor, located, 'done', doneDetail(command));
-    return { ok: true, message: acted.message, ...(acted.payload ? { payload: acted.payload } : {}) };
+    return { ok: true, message: [acted.message, ...left.map(({ target, trip }) => `Left as it is: ${describe(target)}. ${trip.refusal}`)].join(' '), ...(acted.payload ? { payload: acted.payload } : {}) };
   }
 
   /**
@@ -926,6 +942,33 @@ export class ExecutionCommands {
   }
 
   /**
+   * Which of the tasks a `run_plan` would start the loop guards have it leave,
+   * each told as any trip is. The rest start; a call that has nothing else to
+   * start, but what waits on a task it leaves, is refused as a retry of one is.
+   */
+  private leftByRun(command: ExecutionCommand, actor: ExecutionActor, starts: readonly Located[]): LeftByRun[] | CommandOutcome {
+    const guard = this.deps.runPlanGuard;
+    if (!guard) return [];
+    const left = guard.leaves(actor, starts);
+    const ids = new Set(left.map(({ target }) => target.task.id));
+    const behind = heldBehind(this.host.tasks() ?? [], ids);
+    const rest = starts.filter(({ task }) => !ids.has(task.id));
+    const refused = left.length > 0 && rest.every(({ task }) => behind.has(task.id))
+      ? this.refuse(command, actor, undefined, left.map(({ trip }) => trip.refusal).join(' ')) : null;
+    for (const { trip } of left) this.host.guardTripped(trip);
+    if (refused) return refused;
+    guard.starts(actor, rest);
+    return left;
+  }
+
+  /** The tasks a `run_plan` of this actor's starts, as the run it opens or joins takes them. */
+  private startedByRun(all: readonly Located[], joins: boolean, unattended: boolean): Located[] {
+    if (!this.deps.runPlanGuard) return [];
+    const ids = new Set(this.orchestrator.startedByRun(joins).map((t) => t.id));
+    return all.filter(({ task }) => ids.has(task.id) && (unattended || this.approvals.isApproved(task.id)));
+  }
+
+  /**
    * The tasks a start approves, read from the plan as it stands at the
    * command's last check. Autorun starts a plan as the user's standing
    * instruction, so its start approves what it runs as the user's does; so
@@ -1111,9 +1154,10 @@ export class ExecutionCommands {
         return {
           act: async () => {
             // A scheduled run already has every approved task, and readies no failure: with nothing waiting, the join starts nothing.
-            const startedNothing = waiting.length === 0 && this.orchestrator.scheduledRun;
+            const scheduled = this.orchestrator.scheduledRun;
             // The fresh chance is the user's to ask for: autorun's join leaves a failure as it is (ADR-0053).
-            if (actor.kind === 'user') this.orchestrator.readyFailed();
+            const released = actor.kind === 'user' && this.orchestrator.readyFailed();
+            const startedNothing = scheduled && waiting.length === 0 && !released;
             const joined = await this.host.joinRun(waiting.length, 0, actor);
             return { message: this.host.runBlocked() ? this.voiceOf(actor).blockedRun : joined, ...(startedNothing ? { startedNothing } : {}) };
           },
@@ -1127,13 +1171,15 @@ export class ExecutionCommands {
         return { refusal: `${this.refusals().notApprovedYet} Tasks started with run_task are not a scheduled run, so their dependents start only once the user runs the plan.` };
       }
       return {
-        act: async () => {
+        ...(actor.kind === 'supervisor' ? { starts: this.startedByRun(all, true, unattended) } : {}),
+        act: async (_stopped, leaves) => {
+          for (const id of leaves ?? []) this.orchestrator.holdGuarded(id);
           await (unattended ? this.host.joinRun(waiting.length, 0, actor) : this.host.joinRun(0, waiting.length, actor));
           if (this.host.runBlocked()) return { message: this.voiceOf(actor).blockedRun };
           const held = unattended || waiting.length === 0 ? '' : ` ${capitalize(named(waiting))} ${waiting.length === 1 ? 'was' : 'were'} added after the user ran the plan, so ${waiting.length === 1 ? 'it waits' : 'they wait'} until they start ${waiting.length === 1 ? 'it' : 'them'} or run the plan again.`;
           const under = live.length === 0 ? '' : `${named(live)} ${live.length === 1 ? 'is' : 'are'} already running, and `;
           const limit = this.orchestrator.runHeld ? ' A usage limit holds the run, so nothing starts before its reset.' : '';
-          return { message: this.runningLine(actor, `The plan is running: ${under}each task in the run starts as its dependencies finish.${limit}${held}`) };
+          return { message: this.runningLine(actor, `The plan is running: ${under}each task in the run starts as its dependencies finish.${limit}${held}${this.failuresJoined(actor)}`) };
         },
       };
     }
@@ -1156,8 +1202,10 @@ export class ExecutionCommands {
     }
     return {
       ...(approves.length > 0 ? { approves } : {}),
-      act: async () => {
-        await this.host.runPlan(actor);
+      ...(actor.kind === 'supervisor' ? { starts: this.startedByRun(all, false, true) } : {}),
+      act: async (_stopped, leaves) => {
+        for (const id of leaves ?? []) this.orchestrator.holdGuarded(id);
+        await this.host.runPlan(actor, ...(leaves?.size ? [leaves] : []));
         if (this.host.runBlocked()) return { message: this.voiceOf(actor).blockedRun };
         const started = this.all().filter(({ task }) => this.running(task.id));
         if (started.length > 0) return { message: this.runningLine(actor, `The plan is running: ${named(started)} started, and the rest start as their dependencies finish.`) };
@@ -1168,6 +1216,12 @@ export class ExecutionCommands {
         };
       },
     };
+  }
+
+  /** What a supervisor's `run_plan` leaves failed in the run it joins, where a new run would have retried it. */
+  private failuresJoined(actor: ExecutionActor): string {
+    const failed = actor.kind === 'supervisor' ? this.all().filter(({ task }) => task.status === 'failed') : [];
+    return failed.length === 0 ? '' : ` ${capitalize(named(failed))} failed and ${failed.length === 1 ? 'stays' : 'stay'} failed: joining a run retries nothing.`;
   }
 
   /**
@@ -2246,7 +2300,7 @@ function withSubtasks(task: Readonly<Task>): string[] {
   return [task.id, ...task.subtasks.flatMap(withSubtasks)];
 }
 
-function describe({ task, ref }: Located): string {
+function describe({ task, ref }: GuardTarget): string {
   return `task ${ref} "${task.title}"`;
 }
 

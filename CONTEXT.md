@@ -4652,8 +4652,8 @@ waits on.
 action executes (`services/LoopGuards.ts`): a retry limit per task
 (`supervisorRetryLimit`, default 2) and no retry with the failed attempt's
 prompt and model unchanged, at the Command seam — a start of a failed task is a
-retry however it is asked for, and a skip of a task it retried counts against
-the same limit; no skip of a task its own edit adds in the same reply; no run,
+retry however it is asked for, a re-arming edit included, and a skip of a task
+it retried counts against the same limit, which a pass of the task clears; no skip of a task its own edit adds in the same reply; no run,
 retry or re-arming edit of a skipped task; no re-adding a task it removed or
 reverting its own edit, on the edit path; and a wake-up-rate limit (`WAKE_UP_RATE`) in the
 `Supervisor`, which pauses an Act supervisor for 30 minutes, doubling to four

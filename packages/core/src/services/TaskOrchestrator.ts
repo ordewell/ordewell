@@ -13,7 +13,7 @@ import { claimRunnerFirstUseNotice } from './RunnerFirstUseNotice';
 import { summarizeOutput } from './promptAugment';
 import { BufferedTaskOutputSource } from './BufferedTaskOutputSource';
 import type { TaskOutputSource } from '../interfaces/TaskOutputSource';
-import { PlanStore, assertAssignedRunners } from './PlanStore';
+import { PlanStore, assertAssignedRunners, readiedByRun } from './PlanStore';
 import type { RunnerRegistry } from '../plugins/RunnerRegistry';
 import type {
   IsolationHandoff,
@@ -163,7 +163,7 @@ export interface OrchestratorObserver {
    * A start that never ran left its task to do and on hold, where nothing of it
    * settles: no `onTaskSettled` tells what waited for its end (ADR-0057 R4).
    */
-  onStartHeld?(): void;
+  onStartHeld?(data: { taskId: string }): void;
   onRunStarted?(data: { origin: RunOrigin }): void;
   /**
    * An automatic Merge all settled, at a gate or at the run's end; failures are
@@ -1480,10 +1480,32 @@ export class TaskOrchestrator {
    */
   async beginRun(origin: RunOrigin, keepFailed?: ReadonlySet<string>): Promise<void> {
     this.stop('restart');
+    if (origin === 'person' || origin === 'user') this.starts.runByUser();
     this.store.clearLog();
     this.store.resetForRun({ keepFailed: new Set([...(keepFailed ?? []), ...this.starts.keptBack]) });
     this.load(this.store.planTasks, [...this.store.planRunners], { edited: false, keepsHolds: true });
     await this.approveReview(origin);
+  }
+
+  /**
+   * The tasks a `run_plan` has the run start, now or as their dependencies
+   * finish: what {@link beginRun} readies, or, where the call joins the run
+   * there is, what its scheduler takes, which leaves a failure failed. Never
+   * one at work, nor one whose hold the run keeps.
+   */
+  startedByRun(joins: boolean): Readonly<Task>[] {
+    const kept = new Set(this.starts.keptBack);
+    return this.store.allTasks.filter((t) => {
+      if (this.attempts.has(t.id)) return false;
+      if (joins) return t.type !== 'user' && (t.status === 'pending' || t.status === 'approved') && !this.starts.holds.has(t.id);
+      return readiedByRun(t) && !kept.has(t.id) && !this.starts.outlastsRun(t.id);
+    });
+  }
+
+  /** Hold what a loop guard keeps a run from starting: a task not started would start by itself, where a failed one stays failed (ADR-0029). */
+  holdGuarded(taskId: string): void {
+    const status = this.store.get(taskId)?.status;
+    if (status === 'pending' || status === 'approved') this.starts.hold(taskId, GUARDED_HOLD, 'guarded');
   }
 
   /** Whether the task's start was asked for and waits, behind its dependencies say. */
@@ -1558,10 +1580,13 @@ export class TaskOrchestrator {
    * the plan's run, so what failed gets the fresh chance Execute gives
    * (ADR-0053). A scheduled run keeps its failures, which a retry continues
    * (ADR-0034), and Execute only approves what waits in it: a hold that gives
-   * one back is that run still.
+   * one back is that run still. True when it released what a loop guard held,
+   * which then starts in any run.
    */
-  readyFailed(): void {
+  readyFailed(): boolean {
+    const released = this.starts.runByUser();
     if (!this.scheduledRun) this.store.readyFailed((id) => this.attempts.has(id));
+    return released;
   }
 
   /** Start the full-plan run, or continue one that is held or ended on a failure. `person`: which of the starts it ticks are a person's own. */
@@ -1884,7 +1909,7 @@ export class TaskOrchestrator {
       else this.tell(level, text);
     }
     if (failure.leaves !== 'held' || failure.settles) this.emit('onTaskSettled', { taskId: task.id });
-    else this.emit('onStartHeld');
+    else this.emit('onStartHeld', { taskId: task.id });
     this.emit('onTaskChanged');
     await this.tick();
   }
@@ -3868,6 +3893,8 @@ const BUDGET_RAISED_MESSAGE = 'You were stopped before you finished, and your pl
 const LIMIT_RESET_MESSAGE = 'Your usage limit has reset. Carry on with the task from where you stopped.';
 
 const FAILED_TURN_RETRY_MESSAGE = 'Your last turn failed on an error outside the task (the provider, the network, the account or a login), and some time has passed. Carry on with the task from where you stopped.';
+
+const GUARDED_HOLD = 'left by the supervisor\'s loop guard; retry or force start to run it again';
 
 const REVERTED_HOLD = 'reverted; retry or force start to run it again';
 
