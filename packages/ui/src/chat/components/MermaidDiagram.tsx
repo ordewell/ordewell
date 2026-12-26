@@ -95,6 +95,8 @@ export default function MermaidDiagram({
   const [ready, setReady] = useState(() => typeof IntersectionObserver === 'undefined');
   const [svg, setSvg] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  /** The stage's height while its drawing is let go, far from the reader; null while it is drawn. */
+  const [heldHeight, setHeldHeight] = useState<number | null>(null);
   const [zoom, setZoom] = useState(1);
   const [minZoom, setMinZoom] = useState<number>(MIN_ZOOM);
   const [maxZoom, setMaxZoom] = useState<number>(BASE_MAX_ZOOM);
@@ -107,16 +109,25 @@ export default function MermaidDiagram({
   zoomRef.current = zoom;
   const dragRef = useRef<{ pointerId: number; startX: number; startY: number; originX: number; originY: number } | null>(null);
 
-  // Even cached SVGs can be large. Mount each only when the reader approaches it.
+  // Even cached SVGs can be large, and many of them together freeze the page:
+  // only those near the reader are in it, the others keep their place empty.
+  const drawn = svg !== null;
   useEffect(() => {
-    const fallback = fallbackRef.current;
-    if (ready || !renderer || !fallback) return;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) setReady(true);
-    }, { rootMargin: '300px 0px' });
-    observer.observe(fallback);
+    const el = drawn ? stageRef.current : fallbackRef.current;
+    if (!renderer || !el || (ready && !drawn) || typeof IntersectionObserver === 'undefined') return;
+    // rootMargin stops at the edge of a scrolling ancestor; scrollMargin reaches past it.
+    const margins: IntersectionObserverInit & { scrollMargin: string } = { rootMargin: '300px 0px', scrollMargin: '300px 0px' };
+    const observer = new IntersectionObserver((entries) => {
+      if (entries[entries.length - 1].isIntersecting) {
+        setReady(true);
+        setHeldHeight(null);
+      } else if (drawn && el.offsetHeight > 0) { // A hidden tab has no height to hold.
+        setHeldHeight(el.offsetHeight);
+      }
+    }, margins);
+    observer.observe(el);
     return () => observer.disconnect();
-  }, [ready, renderer]);
+  }, [ready, renderer, drawn]);
 
   useEffect(() => {
     if (!ready) return;
@@ -181,7 +192,8 @@ export default function MermaidDiagram({
     }
     const measure = (): void => {
       const svgEl = canvasRef.current?.querySelector('svg');
-      const nextMax = svgEl ? computeMaxZoom(svgEl, zoomRef.current) : BASE_MAX_ZOOM;
+      if (!svgEl) return;
+      const nextMax = computeMaxZoom(svgEl, zoomRef.current);
       // Hosts hide unselected tabs with display: none; keep the reader's zoom until it is shown again.
       if (nextMax === null) return;
       // offsetHeight ignores the zoom transform. Leave the stage padding on both sides.
@@ -200,7 +212,7 @@ export default function MermaidDiagram({
     const observer = new ResizeObserver(measure);
     observer.observe(stage);
     return () => observer.disconnect();
-  }, [svg]);
+  }, [svg, heldHeight]);
 
   // Attach a non-passive wheel listener so Ctrl/Meta + wheel zooms the diagram
   // without triggering browser zoom, while normal wheel keeps scrolling the host.
@@ -331,6 +343,7 @@ export default function MermaidDiagram({
         aria-label="Mermaid diagram"
         aria-keyshortcuts="+ - 0 ArrowUp ArrowDown ArrowLeft ArrowRight"
         tabIndex={0}
+        style={heldHeight === null ? undefined : { boxSizing: 'border-box', height: heldHeight }}
         onKeyDown={handleKeyDown}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
@@ -341,7 +354,7 @@ export default function MermaidDiagram({
           ref={canvasRef}
           className="mermaid-canvas"
           style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
-          dangerouslySetInnerHTML={{ __html: svg }}
+          dangerouslySetInnerHTML={{ __html: heldHeight === null ? svg : '' }}
         />
       </div>
     </div>

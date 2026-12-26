@@ -64,6 +64,7 @@ describe('sanitizeMermaidSvg', () => {
       '<use xlink:href="#arrow" />',
       '<a href="javascript:alert(4)" x:href="javascript:alert(5)"><text>Link</text></a>',
       '<a xlink:href="https://evil.test/steal"><text>External</text></a>',
+      '<a href="#settings"><text>Internal</text></a>',
       '<image href="https://evil.test/pixel.png" width="10" height="10" />',
       '<foreignObject><div><img src="https://evil.test/i.png" onerror="alert(6)" /><iframe src="https://evil.test/"></iframe></div></foreignObject>',
       '<set attributeName="href" to="javascript:alert(7)" />',
@@ -88,6 +89,8 @@ describe('sanitizeMermaidSvg', () => {
     expect(clean).toContain('url(#arrow)');
     expect(clean).not.toContain('<style');
     expect(clean).toContain('href="#arrow"');
+    // A diagram is only looked at: a link in it must not change the page's own address.
+    expect(clean).not.toContain('#settings');
     expect(clean).toContain('stroke: red');
   });
 

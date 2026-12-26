@@ -48,6 +48,46 @@ describe('MermaidDiagram', () => {
     }
   });
 
+  it('lets a drawing go once the reader is far from it, at the same height and zoom, and draws it again without rendering', async () => {
+    let intersect!: (visible: boolean) => void;
+    let margins: unknown;
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        margins = options;
+        intersect = (isIntersecting) => callback([{ isIntersecting } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+      }
+      observe = vi.fn();
+      disconnect = vi.fn();
+    });
+    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(420);
+    try {
+      const renderer = vi.fn<MermaidRenderer>().mockResolvedValue(SAMPLE_SVG);
+      render(<MermaidDiagram source="graph TD" renderer={renderer} />);
+      act(() => intersect(true));
+      // Without scrollMargin a diagram draws only once it is in view of its scroller, and the page jumps.
+      expect(margins).toMatchObject({ scrollMargin: '300px 0px' });
+      const stage = await screen.findByRole('group', { name: 'Mermaid diagram' });
+      fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+
+      act(() => intersect(false));
+      expect(stage.querySelector('svg')).toBeNull();
+      expect(stage).toHaveStyle({ height: '420px' });
+
+      act(() => intersect(true));
+      expect(stage.querySelector('svg')).not.toBeNull();
+      expect(stage.style.height).toBe('');
+      expect(screen.getByRole('status', { name: 'Zoom' })).toHaveTextContent('125%');
+      expect(renderer).toHaveBeenCalledTimes(1);
+
+      // A hidden tab has no height to hold: its drawing stays.
+      height.mockReturnValue(0);
+      act(() => intersect(false));
+      expect(stage.querySelector('svg')).not.toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('renders the diagram SVG inside a bounded viewer with zoom/reset controls and no code toggle', async () => {
     const renderer = vi.fn<MermaidRenderer>().mockResolvedValue(SAMPLE_SVG);
     const { container } = render(

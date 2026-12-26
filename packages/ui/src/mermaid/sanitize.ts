@@ -134,8 +134,9 @@ function sanitizeElementTree(root: Element): void {
 
       if (URL_ATTRIBUTES.has(name) || URL_ATTRIBUTES.has(local)) {
         const trimmed = value.trim();
-        // Only internal SVG fragment references (e.g. #marker-id) are allowed on href / *:href.
-        if (local === 'href' && SAFE_FRAGMENT_REF.test(trimmed)) {
+        // Only internal SVG fragment references (e.g. #marker-id) are allowed on href / *:href,
+        // and none on a link: following one would change the host page's own address.
+        if (local === 'href' && el.localName.toLowerCase() !== 'a' && SAFE_FRAGMENT_REF.test(trimmed)) {
           continue;
         }
         removeAttr(el, attr);
