@@ -6,6 +6,9 @@ import { useChatBridge } from '../../bridge';
 /** A refusal is kept apart from the list: a stale entry has left it by the time the host says so. */
 export interface Refusal {
   key: number;
+  /** What was answered, and how: its card says so while it is still listed. */
+  escalationId: string;
+  option: EscalationOption;
   title: string;
   message: string;
   /** A Merge all it stopped was held by the user's checkout. */
@@ -64,6 +67,8 @@ export function useEscalationAnswers(send: (answer: EscalationAnswer) => void): 
       if (msg.ok) return;
       setRefusals((prev) => [...prev, {
         key: nextRefusal.current++,
+        escalationId: request.escalation.id,
+        option: request.option,
         title: `${request.option.label}: ${taskLabel(request.escalation)}`,
         message: msg.message,
         ...(msg.heldBy ? { heldBy: msg.heldBy } : {}),
@@ -76,6 +81,8 @@ export function useEscalationAnswers(send: (answer: EscalationAnswer) => void): 
     const requestId = `${prefix.current}-${nextRequest.current++}`;
     requests.current.set(requestId, { escalation, option });
     setSending((prev) => new Map(prev).set(escalation.id, option.label));
+    // This answer's own result is the word on it now.
+    setRefusals((prev) => prev.filter((r) => r.escalationId !== escalation.id));
     send({ requestId, id: escalation.id, option: option.id, ...(text.trim() ? { note: text.trim() } : {}), ...(confirmed ? { confirmed: true } : {}) });
   }, [send]);
 

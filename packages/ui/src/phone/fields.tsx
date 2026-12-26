@@ -76,8 +76,6 @@ export function NumberField({ label, unit, decimal, text, disabled, error, hint,
             onChange={(event) => onText(event.target.value)}
             onBlur={onDone}
             onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
-            // The keyboard takes the foot of the view once the box has the focus: keep the box above it.
-            onFocus={(event) => { const box = event.currentTarget; window.addEventListener('resize', () => box.scrollIntoView({ block: 'nearest' }), { once: true }); }}
           />
           {unit && <span aria-hidden="true">{unit}</span>}
         </span>

@@ -286,7 +286,14 @@ export default function App({ layout = 'chat', selection, goal }: {
   // The pinned working line and the stack of queued prompts above the
   // composer take height from the list: each must be followed too, or the
   // newest output ends up past the fold.
-  const followRef = useFollowOutput<HTMLDivElement>([blocks, held, queue, plannerBusy], { follow: hasContent });
+  // An error is drawn at the end too.
+  const [sent, setSent] = useState(0);
+  const followRef = useFollowOutput<HTMLDivElement>([blocks, held, queue, plannerBusy, error], { follow: hasContent, sent });
+  // On a phone the keyboard leaves no room to read it: it closes, and the words typed stay.
+  useEffect(() => {
+    const field = document.activeElement;
+    if (touch && error && field instanceof HTMLElement && chatContainerRef.current?.contains(field)) field.blur();
+  }, [touch, error]);
   const messageListCallbackRef = useCallback((el: HTMLDivElement | null) => {
     messageListRef.current = el;
     followRef(el);
@@ -438,6 +445,7 @@ export default function App({ layout = 'chat', selection, goal }: {
   const handleToggleInbox = useCallback(() => updateInboxView({ open: !inboxView.open }), [inboxView.open, updateInboxView]);
 
   const handleSend = useCallback((text: string, files?: SentFile[]) => {
+    setSent((n) => n + 1);
     setSlashOutput('');
     const attachments = files ? { attachments: files } : {};
     if (text === '/new') {
@@ -747,6 +755,7 @@ export default function App({ layout = 'chat', selection, goal }: {
       return;
     }
     if (!plannerBusy) return;
+    setSent((n) => n + 1);
     setSlashOutput('');
     setStopArmed(false);
     bridge.post({ type: 'sendMessageNow', text, ...(files ? { attachments: files } : {}) });

@@ -56,6 +56,27 @@ describe('a runner that waits for a reply', () => {
     expect(container.textContent).not.toContain('Waiting for your input.');
   });
 
+  it('keeps the question, all of it, beside a refused answer and the note that is back in its form', () => {
+    const asked = { ...asks, question: { ask: 'A or B?', whole: 'B drops the table.\nA or B?' } };
+    const reply = asks.options[0];
+    let kept = '';
+    const draft = { read: () => kept, write: (text: string) => { kept = text; } };
+    const draw = (refusals: EscalationAnswers['refusals']) => <EscalationInbox escalations={[asked]} answers={answers({ refusals })} open onToggle={() => {}} onOpenTask={() => {}} onOpenPlan={() => {}} kept={draft} />;
+    const { container, rerender } = render(draw([]));
+    fireEvent.click(screen.getByRole('button', { name: /^Reply:/ }));
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'A, because' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
+    rerender(draw([{ key: 1, escalationId: asks.id, option: reply, title: 'Reply: #2', message: 'The computer is away.' }]));
+
+    const card = container.querySelector('.escalation-entry')!;
+    expect(card.querySelector('.escalation-question')?.textContent).toBe('A or B?');
+    expect(card.querySelector('[role="alert"]')?.textContent).toContain('The computer is away.');
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('A, because');
+    // The form is open by itself, and Cancel would take the note: the rest of the question has to be readable beside it.
+    expect(card.querySelector('details .escalation-guide-more')?.textContent).toBe('B drops the table.\nA or B?');
+    expect(kept).not.toContain('drops the table');
+  });
+
   it('reads a question in the direction it is written in', () => {
     const { container } = inbox([{ ...asks, question: { ask: 'أي قاعدة بيانات تريد؟' } }]);
     expect(container.querySelector('.escalation-question')?.getAttribute('dir')).toBe('auto');

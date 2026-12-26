@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useId } from 'react';
 import type { EscalationOption } from '@ordewell/core';
 import { truncateCheckpointSummary } from '@ordewell/core/plan-utils';
+import { caretAtEnd } from '../caret';
 import { Advice, type EscalationGuide, GuideDetails, isRecommended } from './EscalationGuideParts';
 
 interface CheckpointPanelProps {
@@ -60,6 +61,8 @@ export default function CheckpointPanel({ taskId, taskTitle, summary, pausedAt, 
     setOwn(next);
     onDraft?.(next);
   };
+  // A rejection found open was not asked for just now, so it takes no focus, and brings no keyboard up.
+  const [asked, setAsked] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   // Whole until folded: what Approve would do may be the last thing it says.
   const [showFull, setShowFull] = useState(true);
@@ -138,7 +141,7 @@ export default function CheckpointPanel({ taskId, taskTitle, summary, pausedAt, 
               className="checkpoint-reject-btn"
               aria-describedby={isRecommended(guide, 'reject') ? adviceId : undefined}
               title={guide?.effects.reject}
-              onClick={() => write({ rejecting: true })}
+              onClick={() => { setAsked(true); write({ rejecting: true }); }}
             >
               Reject
             </button>
@@ -153,10 +156,11 @@ export default function CheckpointPanel({ taskId, taskTitle, summary, pausedAt, 
             onChange={(e) => write({ reason: e.target.value })}
             placeholder="Why are you rejecting this checkpoint?"
             rows={2}
-            autoFocus
+            autoFocus={asked}
+            onFocus={caretAtEnd}
           />
           <div className="checkpoint-reject-actions">
-            <button onClick={() => onReject(reason)} disabled={!reason.trim()}>
+            <button onClick={() => { setAsked(false); onReject(reason); }} disabled={!reason.trim()}>
               Send Rejection
             </button>
             <button className="cancel-btn" onClick={() => write({ rejecting: false })}>

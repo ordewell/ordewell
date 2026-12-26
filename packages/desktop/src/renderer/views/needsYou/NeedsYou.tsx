@@ -246,13 +246,12 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
                     <button type="button" onClick={() => setDraft(null)}>Cancel</button>
                   </span>
                 </form>
-              ) : (
-                <>
-                  {escalation.withPlanner ? <p className="needs-with-planner" role="status">{WITH_PLANNER}</p> : buttons}
-                  <GuideDetails guide={guide} options={escalation.options} more={more}>
-                    {escalation.withPlanner && buttons}
-                  </GuideDetails>
-                </>
+              ) : escalation.withPlanner ? <p className="needs-with-planner" role="status">{WITH_PLANNER}</p> : buttons}
+              {/* Beside an open form too where a question has more to it: it is read while its answer is written. */}
+              {busy === undefined && (!writing || (escalation.question && more)) && (
+                <GuideDetails guide={guide} options={escalation.options} more={more}>
+                  {escalation.withPlanner && !writing && buttons}
+                </GuideDetails>
               )}
             </li>
           );

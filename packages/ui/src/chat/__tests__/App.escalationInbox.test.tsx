@@ -1,5 +1,5 @@
 import React from 'react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { Escalation, IsolationMergeBlock, RunView } from '@ordewell/core';
 import App from '../../test/ChatApp';
@@ -164,6 +164,81 @@ describe('the escalation inbox', () => {
     expect(inbox()).toBeNull();
   });
 
+  describe('an answer that was refused', () => {
+    const answered = () => api.post.mock.calls.map(([m]) => m).filter((m) => m.type === 'answerEscalation');
+    const refuse = (message = 'The computer is not connected.') => {
+      const { requestId, id } = answered().at(-1)!;
+      post({ type: 'escalationAnswered', requestId, id, ok: false, message });
+    };
+    const reply: Escalation = { ...gate, options: [{ id: 'reply', label: 'Reply', note: 'required' }] };
+    const scrolled: Element[] = [];
+    beforeEach(() => {
+      scrolled.length = 0;
+      vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) { scrolled.push(this); });
+    });
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    it('says so on its own card, in sight, and has the note back in its form', () => {
+      show(failed, reply);
+      fireEvent.click(screen.getByRole('button', { name: 'Reply: #2 Redeploy' }));
+      fireEvent.change(screen.getByLabelText('Note (required)'), { target: { value: 'use the staging key' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
+      refuse();
+
+      const [other, card] = within(inbox()!).getAllByRole('listitem');
+      const alert = within(card!).getByRole('alert');
+      expect(alert.textContent).toContain('The computer is not connected.');
+      expect(within(other!).queryByRole('alert')).toBeNull();
+      expect(screen.getAllByRole('alert')).toHaveLength(1);
+      expect(scrolled).toEqual([alert]);
+      const note = within(card!).getByLabelText('Note (required)') as HTMLTextAreaElement;
+      expect(note.value).toBe('use the staging key');
+      // The person is reading why, so no keyboard comes up over it.
+      expect(document.activeElement).not.toBe(note);
+    });
+
+    it('leaves the form a person has opened since on another card', () => {
+      show({ ...reply, id: 'input:t1:1', task: failed.task }, reply);
+      fireEvent.click(screen.getByRole('button', { name: 'Reply: #2 Redeploy' }));
+      fireEvent.change(screen.getByLabelText('Note (required)'), { target: { value: 'use the staging key' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Reply: #1 Add rate limiting' }));
+      refuse();
+      const [other, card] = within(inbox()!).getAllByRole('listitem');
+      expect(within(other!).getByLabelText('Note (required)')).toBeTruthy();
+      expect(within(card!).queryByLabelText('Note (required)')).toBeNull();
+    });
+
+    it('is brought into sight above the list once its card has gone', () => {
+      show(failed, gate);
+      fireEvent.click(screen.getByRole('button', { name: 'Skip: #1 Add rate limiting' }));
+      show(gate);
+      refuse();
+      const alert = screen.getByRole('alert');
+      expect(alert.closest('li')).toBeNull();
+      expect(scrolled).toEqual([alert]);
+    });
+
+    it('is told once: a card that goes later leaves its words above the list, and moves nothing', () => {
+      show(failed, gate);
+      fireEvent.click(screen.getByRole('button', { name: 'Skip: #1 Add rate limiting' }));
+      refuse();
+      show(gate);
+      expect(within(inbox()!).getByText('The computer is not connected.', { exact: false })).toBeTruthy();
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(scrolled).toHaveLength(1);
+    });
+
+    it('goes when its card is answered again', () => {
+      show(failed, gate);
+      fireEvent.click(screen.getByRole('button', { name: 'Skip: #1 Add rate limiting' }));
+      refuse();
+      fireEvent.click(screen.getByRole('button', { name: 'Skip: #1 Add rate limiting' }));
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.getByText(/Sending: Skip/)).toBeTruthy();
+    });
+  });
+
   it('leaves the composer as it is: enabled, with its queued messages stacked directly above it', () => {
     post({ type: 'plannerTurn', active: true });
     post({ type: 'heldPrompts', prompts: [{ text: 'also cover caching' }] });
@@ -203,6 +278,8 @@ describe('a merge the user\'s checkout holds back, in the inbox', () => {
 
     answerRefused(gate, true);
     expect(within(screen.getByRole('alert')).getByRole('button', { name: 'Clear it, naming the files' })).toBeTruthy();
+    // One offer on the card: the refusal's names the files.
+    expect(screen.getAllByRole('button', { name: /Clear it/ })).toHaveLength(1);
   });
 
   it('draws nothing more where the host offers none, as in VS Code', () => {

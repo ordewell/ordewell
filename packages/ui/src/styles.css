@@ -8561,6 +8561,7 @@ body.vscode-high-contrast-light .pending-message {
 /* The refusal leads with words, not colour: the border only echoes them. */
 .escalation-refusal {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
@@ -8570,11 +8571,18 @@ body.vscode-high-contrast-light .pending-message {
   border-radius: var(--radius-md);
   background: var(--red-subtle);
   font-size: 12px;
+  scroll-margin: 8px;
 }
 
+/* Dismiss goes below before the words are squeezed beside it. */
 .escalation-refusal-text {
+  flex: 1 1 16em;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.escalation-refusal > .task-log-open-btn {
+  margin-left: auto;
 }
 
 /* What a card says beyond its one line and its buttons (#505): muted text behind
