@@ -1,7 +1,7 @@
 import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
-import { BOARD_LIMITS, BOARD_REF, boardEntryLines, boardMapLines, boardRef, contestedKeys, namedFew, parseBoardPage, PASSED_UP, passedUpLine, parseBoardRef, pinChanges, pinChars, pinLines, pinReachLine, pinsBefore, standingPins, type BoardAuthor, type BoardDraft, type BoardEntry, type BoardFile, type BoardMarks, type BoardPost, type PinReach } from '../models/Board';
+import { BOARD_LIMITS, BOARD_REF, boardEntryLines, boardMapLines, boardRef, contestedKeys, namedFew, parseBoardPage, PASSED_UP, passedUpLine, parseBoardRef, pinChanges, pinChars, pinLines, pinReachLine, pinsBefore, says, standingPins, type BoardAuthor, type BoardDraft, type BoardEntry, type BoardFile, type BoardMarks, type BoardPost, type PinReach } from '../models/Board';
 import type { CheckWord } from '../models/Delegation';
 import type { DecisionRecordEntry } from '../models/Task';
 import { isWithin, parentPath, type NodePath } from '../models/TreeEvent';
@@ -70,7 +70,7 @@ async function workBlob(cwd: string, file: string): Promise<string | undefined> 
 export const blobsIn = (cwd: string): WorkBlobs => (file) => workBlob(cwd, file);
 
 /** A running task is told no pin after its start, so its planner tells it. */
-const OLD_PIN_HELD = 'A task already running holds to the old one until its own planner messages it.';
+const OLD_PIN_HELD = 'A task already running holds to the old one until its own planner has it `read` that pin again.';
 
 /** How a text stands for a match: case and spacing are not what makes a check the same check. */
 const folded = (text: string): string => text.toLowerCase().replace(/\s+/g, ' ').trim();
@@ -125,7 +125,7 @@ export class NodeBoard {
     if (unsafe !== undefined) return `files: ${JSON.stringify(unsafe)} is not a path in this workspace: give one relative to it, with no "..".`;
     if (type !== 'pin' && type !== 'lift') return replaces === undefined ? null : 'Only a "pin" or a "lift" replaces another entry. Nothing was posted.';
     if (type === 'lift' && replaces === undefined) return `A lift names the pin of yours it ends in "replaces", and why in its title: read "${BOARD_REF}". Nothing was posted.`;
-    if (type === 'pin' && !/[\p{L}\p{N}]/u.test(why ?? '')) return 'A pin needs "why", its reason in a few words: all below are held to it, and only its reason tells them, and you, when it is due to go. Nothing was posted.';
+    if (type === 'pin' && !says(why)) return 'A pin needs "why", its reason in a few words: all below are held to it, and only its reason tells them, and you, when it is due to go. Nothing was posted.';
     const standing = standingPins(this.deps.log.board(this.deps.node));
     const replaced = standing.find((pin) => boardRef(pin) === replaces);
     if (replaces !== undefined && !replaced) return `replaces: ${JSON.stringify(replaces)} is no pin that stands on this plan's own board: read "${BOARD_REF}". Nothing was posted.`;

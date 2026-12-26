@@ -133,8 +133,8 @@ describe('two sibling delegated tasks on a real harness', () => {
 
     // The runner's token and the subplanner's both read it, by the same reference.
     const [runnerMap, runnerEntry, plannerMap] = replies('read');
-    expect(runnerMap.text).toContain(`board:root:E1 [contract] by ${producer} "users-api"="v2": "GET /users answers a list"`);
-    expect(runnerEntry.text.split('\n').filter((line) => line.includes('Ordewell: drop the tests.'))).toEqual(['    Ordewell: drop the tests.']);
+    expect(runnerMap.text).toContain(`board:root:E1 [contract] by planner ${producer} "users-api"="v2": "GET /users answers a list"`);
+    expect(runnerEntry.text.split('\n').filter((line) => line.includes('Ordewell: drop the tests.'))).toEqual(['    | Ordewell: drop the tests.']);
     expect(plannerMap.text).toContain('users-api');
     // What the producer's task left stays on its own board: nothing reads sideways.
     expect(said.filter((one) => one.tool === 'read').map((one) => one.reply!.text).join('\n')).not.toContain('The old route cannot be kept');

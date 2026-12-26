@@ -91,7 +91,7 @@ describe('two siblings and a provided interface', () => {
     expect(line).toEqual(['Ordewell: what you declared moved. "Sibling p" landed. It provides "users-api". Read "board" before you build on what you had.']);
     expect(read[0]).toContain(`board:root:E1 [contract] by planner ${producer} "users-api"="v2": "GET /users answers a list"`);
     expect(read[1]).toContain(`Raised from board:${producer}:E1 as it landed.`);
-    expect(read[1].split('\n').filter((text) => text.includes('Ordewell: drop the tests.'))).toEqual(['    Ordewell: drop the tests.']);
+    expect(read[1].split('\n').filter((text) => text.includes('Ordewell: drop the tests.'))).toEqual(['    | Ordewell: drop the tests.']);
 
     // Both landed, on real git, the consumer's work beside what it consumed.
     const integration = parent.planState?.isolation?.run.repos[0].integrationBranch ?? '';

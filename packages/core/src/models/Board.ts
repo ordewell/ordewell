@@ -210,6 +210,11 @@ export function pinsBefore(entries: readonly BoardEntry[], ref: string): string[
   return refs;
 }
 
+/** Whether a text says anything a reader can see. */
+export function says(text: string | undefined): text is string {
+  return text !== undefined && /[\p{L}\p{N}]/u.test(text.replace(/\p{Default_Ignorable_Code_Point}/gu, ''));
+}
+
 /** What a pin costs each reader, as {@link BOARD_LIMITS.pinChars} counts it. */
 export function pinChars(entry: Pick<BoardEntry, 'title' | 'detail' | 'why'>): number {
   return entry.title.length + (entry.detail?.length ?? 0) + (entry.why?.length ?? 0);
@@ -284,9 +289,9 @@ export function pinChanges(entries: readonly BoardEntry[], held: ReadonlySet<str
     const by = entries.find((entry) => entry.ends && pinsBefore(entries, entry.replaces ?? '').includes(ref));
     if (!by) return `  - ${ref} binds you no more.`;
     const [whose, how] = byRef.get(ref)?.said ? [", the user's words,", `closed in ${byText(by.by)}'s record`] : ['', `lifted by ${byText(by.by)}`];
-    return `  - ${ref}${whose} binds you no more, ${how}: ${quoted(by.why ?? by.title)}.`;
+    return `  - ${ref}${whose} binds you no more, ${how}: ${quoted(by.title)}${says(by.why) ? ` Why: ${quoted(by.why)}` : ''}.`;
   });
-  return { lines: [...pinBlocks(fresh, replaced), ...(ended.length > 0 ? ["No longer binding, which permits nothing by itself (each reason is a planner's word, not the user's). A running task may still hold to it: tell it.", ...ended] : [])], fresh, standing, state: [...standing, ...over.map(endedMark)] };
+  return { lines: [...pinBlocks(fresh, replaced), ...(ended.length > 0 ? ["No longer binding, which permits nothing by itself (each reason is a planner's word, not the user's). A running task may still hold to it: have it `read` the reference.", ...ended] : [])], fresh, standing, state: [...standing, ...over.map(endedMark)] };
 }
 
 /** A few names whole, then how many more. */

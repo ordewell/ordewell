@@ -268,7 +268,7 @@ describe('a task that starts', () => {
 describe('a pin with no reason', () => {
   it('is refused, saying so, and its reason counts and is held to no check like the rest', async () => {
     const board = boardOf(await open(), ROOT_NODE);
-    for (const why of [undefined, '  ', '.', '\u200B']) {
+    for (const why of [undefined, '  ', '.', '\u200B', '\u3164']) {
       expect(await board.post({ type: 'pin', title: 'Push once', why }, {})).toMatchObject({ isError: true, text: expect.stringMatching(/^A pin needs "why"[^]*Nothing was posted\.$/) });
     }
     expect(await board.post({ type: 'pin', title: 'x', why: 'y'.repeat(200), detail: 'z'.repeat(1_900) }, {})).toMatchObject({ isError: true, text: expect.stringContaining('this one is 2101') });
@@ -289,11 +289,11 @@ describe('a pin that is lifted', () => {
     const ref = refIn(await pin(ledger, ROOT_NODE, 'Delete no temporary folder'));
     turn();
     child(ledger, ROOT_NODE);
-    const lifted = await above.post({ type: 'lift', title: 'The unpushed work is in.', replaces: ref }, {});
+    const lifted = await above.post({ type: 'lift', title: 'The unpushed work is in.', why: '', replaces: ref }, {});
     // Who runs and was told it, not who never was; and a running task keeps its prompt.
     expect(lifted.text).toMatch(new RegExp(`^${ref} binds nothing below from now on\\. .*Running now: root/1\\. [^]*before it can report done[^]*task already running`));
     // It is what holds back a `done`.
-    expect(bound.unread()).toBe(`No longer binding, which permits nothing by itself (each reason is a planner's word, not the user's). A running task may still hold to it: tell it.\n  - ${ref} binds you no more, lifted by planner root: "The unpushed work is in.".`);
+    expect(bound.unread()).toBe(`No longer binding, which permits nothing by itself (each reason is a planner's word, not the user's). A running task may still hold to it: have it \`read\` the reference.\n  - ${ref} binds you no more, lifted by planner root: "The unpushed work is in.".`);
     expect(turn()).toBeNull();
     expect(planner(ledger, child(ledger, ROOT_NODE)).turn()).toBeNull();
     expect(above.pins()).toEqual([]);
@@ -327,7 +327,7 @@ describe('a pin replaced and then lifted before a plan told the first hears of e
     // A reason put where a pin's goes is told too.
     const lifted = await boardOf(ledger, ROOT_NODE).post({ type: 'lift', title: 'Lift it', why: 'CI is quick again.', replaces: second }, {});
     expect(lifted.text).toContain('Running now: root/1.');
-    expect(turn()).toContain(`${first} binds you no more, lifted by planner root: "CI is quick again."`);
+    expect(turn()).toContain(`${first} binds you no more, lifted by planner root: "Lift it" Why: "CI is quick again."`);
     expect((await boardOf(ledger, ROOT_NODE).read(second)).text).not.toContain('Not told yet');
   });
 });
