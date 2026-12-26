@@ -21,6 +21,8 @@ export interface LinkRecord extends LinkWord {
   host: string;
   pid: number;
   relay: string;
+  /** It is on that relay by the switch *Remote access*, not because its user named one. */
+  bySwitch?: true;
   heartbeatAt: string;
 }
 
@@ -29,32 +31,43 @@ export interface LinkRecord extends LinkWord {
  * room takes one computer connection, and a second would replace the first, so
  * the daemons agree here first, in the folder they share. The holder beats; one
  * that stopped, or whose process is gone, is replaced by whichever daemon looks
- * next. A holder that finds another's record in place of its own has lost the
- * link and must drop it.
+ * next. So is one that is on it by the switch, by a daemon whose user named a
+ * relay: that decides, also for a daemon that was started before. A holder that
+ * finds another's record in place of its own has lost the link and must drop it.
  */
 export class LinkLease {
   private readonly host = randomUUID();
   private word: LinkWord = { link: 'off' };
   private held = false;
 
-  constructor(private readonly dir: string, private readonly relay: string, private readonly pid: number = process.pid) {}
+  constructor(private readonly dir: string, private readonly relay: string, private readonly pid: number = process.pid, private readonly bySwitch = false) {}
 
   /** Takes the link, or keeps it: true while it is this daemon's. */
   take(): boolean {
     // Read without the lock first: a daemon that only waits its turn asks often.
     const seen = readLink(this.dir);
-    if (seen && seen.host !== this.host && holds(seen)) {
+    if (seen && this.yieldsTo(seen)) {
       this.held = false;
       return false;
     }
     ensurePrivateDir(this.dir);
     this.held = this.locked(() => {
       const now = readLink(this.dir);
-      if (now && now.host !== this.host && holds(now)) return false;
+      if (now && this.yieldsTo(now)) return false;
       this.write();
       return true;
     });
     return this.held;
+  }
+
+  /** Whether another daemon took the link since this one did. */
+  lost(): boolean {
+    const now = this.held ? readLink(this.dir) : undefined;
+    return now !== undefined && now.host !== this.host;
+  }
+
+  private yieldsTo(other: LinkRecord): boolean {
+    return other.host !== this.host && holds(other) && (this.bySwitch || !other.bySwitch);
   }
 
   /** What the other daemons answer their own users about the link. Nothing, from a daemon that does not hold it. */
@@ -78,7 +91,7 @@ export class LinkLease {
   }
 
   private write(): void {
-    const record: LinkRecord = { v: 1, host: this.host, pid: this.pid, relay: this.relay, ...this.word, heartbeatAt: new Date().toISOString() };
+    const record: LinkRecord = { v: 1, host: this.host, pid: this.pid, relay: this.relay, ...(this.bySwitch ? { bySwitch: true as const } : {}), ...this.word, heartbeatAt: new Date().toISOString() };
     writePrivateFile(linkFile(this.dir), `${JSON.stringify(record, null, 2)}\n`);
   }
 
@@ -103,10 +116,10 @@ function holds({ pid, heartbeatAt }: LinkRecord): boolean {
 
 function readLink(dir: string): LinkRecord | undefined {
   try {
-    const { v, host, pid, relay, link, problem, heartbeatAt } = JSON.parse(readFileSync(linkFile(dir), 'utf8')) as Partial<Record<keyof LinkRecord, unknown>>;
+    const { v, host, pid, relay, bySwitch, link, problem, heartbeatAt } = JSON.parse(readFileSync(linkFile(dir), 'utf8')) as Partial<Record<keyof LinkRecord, unknown>>;
     if (v !== 1 || typeof host !== 'string' || typeof pid !== 'number' || typeof relay !== 'string' || typeof heartbeatAt !== 'string') return undefined;
     if (link !== 'off' && link !== 'connecting' && link !== 'connected') return undefined;
-    return { v, host, pid, relay, link, heartbeatAt, ...(typeof problem === 'string' ? { problem } : {}) };
+    return { v, host, pid, relay, link, heartbeatAt, ...(bySwitch === true ? { bySwitch } : {}), ...(typeof problem === 'string' ? { problem } : {}) };
   } catch {
     // None yet, or a file no daemon wrote: the next holder writes over it.
     return undefined;

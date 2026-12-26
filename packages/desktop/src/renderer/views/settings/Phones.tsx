@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Smartphone, Trash2 } from 'lucide-react';
 import { Button } from '@ordewell/ui/design';
-import { DaemonRefusal, groupTypedCode, lastSeenWords, qrCode, RELAY_LIMITS } from '@ordewell/core/plan-utils';
+import { DaemonRefusal, groupTypedCode, lastSeenWords, qrCode, RELAY_LIMITS, remoteAccessWords } from '@ordewell/core/plan-utils';
 import type { PairedPhoneEntry, PhonesResponse, TypedCodeResponse } from '@ordewell/core';
 import { confirm } from '../../session/ConfirmDialog';
 import { callDaemon, messageOf } from '../../session/daemon';
@@ -32,17 +32,20 @@ export async function confirmRemoval(name: string, computer: string): Promise<bo
 const endInvite = (id: string): void => { void callDaemon('phones.endInvite', { id }).catch(() => undefined); };
 
 /**
- * The phones paired with a computer (ADR-0088), and pairing and removing one.
- * Every call goes to the window's own daemon, so in a window on another
- * machine they are that machine's phones and nothing here acts on this one
- * (ADR-0084 M10). Drawn only where a relay is set, or is set to something
- * wrong, which is said.
+ * Whether phones may reach a computer at all, the phones paired with it, and
+ * pairing and removing one (ADR-0088). While remote access is off it is the
+ * switch alone, with any phones still paired. Every call goes to the window's
+ * own daemon, so in a window on another machine all of it is that machine's and
+ * nothing here acts on this one (ADR-0084 M10); the switch is only shown there,
+ * since nobody turns it but at that machine. An Ordewell there from before
+ * the switch is shown only where a relay is set, as it was then.
  */
 export function Phones({ host }: { host?: string }): JSX.Element | null {
   const [answer, setAnswer] = useState<PhonesResponse>();
   const [problem, setProblem] = useState<string>();
   const [removing, setRemoving] = useState<string>();
   const [pairing, setPairing] = useState(false);
+  const [turning, setTurning] = useState(false);
   const live = useRef(true);
   const opener = useRef<HTMLButtonElement>(null);
   const connected = useDaemonStatus()?.state === 'connected';
@@ -65,7 +68,7 @@ export function Phones({ host }: { host?: string }): JSX.Element | null {
   useEffect(() => { if (connected) void read(); }, [connected, read]);
 
   // Only an answer that says so: one section must not take Settings down with it over an answer it cannot read.
-  const shown = answer !== undefined && Array.isArray(answer.phones) && (typeof answer.relay === 'string' || answer.problem !== undefined);
+  const shown = answer !== undefined && Array.isArray(answer.phones) && (answer.remote !== undefined || typeof answer.relay === 'string' || answer.problem !== undefined);
   useEffect(() => {
     if (!shown) return undefined;
     const timer = setInterval(() => { void read(); }, pairing ? WAITING_MS : RESTING_MS);
@@ -74,6 +77,21 @@ export function Phones({ host }: { host?: string }): JSX.Element | null {
 
   if (!shown) return null;
   const computer = host ?? 'this computer';
+  const { remote } = answer;
+  const off = answer.relay === null;
+  const other = remote?.on ? 'off' : 'on';
+
+  const turn = async (on: boolean): Promise<void> => {
+    setProblem(undefined);
+    setTurning(true);
+    try {
+      const next = await callDaemon('phones.setRemote', undefined, { on });
+      if (live.current) setAnswer(next);
+    } catch (error) {
+      if (live.current) setProblem(messageOf(error));
+    }
+    if (live.current) setTurning(false);
+  };
 
   const remove = async (phone: PairedPhoneEntry): Promise<void> => {
     if (!await confirmRemoval(phone.name, computer)) return;
@@ -92,13 +110,22 @@ export function Phones({ host }: { host?: string }): JSX.Element | null {
     <section className="settings-section" aria-labelledby="settings-phones">
       <div className="settings-section-head">
         <h3 id="settings-phones">Phones</h3>
-        {answer.relay !== null && <Button ref={opener} size="sm" icon={Smartphone} onClick={() => setPairing(true)}>Pair a phone</Button>}
+        {!off && <Button ref={opener} size="sm" icon={Smartphone} onClick={() => setPairing(true)}>Pair a phone</Button>}
       </div>
-      <p className="settings-hint">Preview. A paired iPhone has full control of the sessions on {computer}.</p>
+      {remote && (
+        <label className="settings-toggle">
+          <input type="checkbox" checked={remote.on} disabled={turning || host !== undefined || remote.setIn !== undefined} onChange={(event) => { void turn(event.target.checked); }} />
+          <span>Remote access</span>
+          <span className="settings-hint">{remoteAccessWords(answer)}</span>
+          {host !== undefined && remote.setIn === undefined && <span className="settings-hint">{`To turn it ${other}, run \`ordewell pair ${other}\` on ${host}.`}</span>}
+        </label>
+      )}
       {answer.problem && <p className="settings-hint" role="status">{answer.problem}</p>}
       {problem && <p className="settings-hint settings-phones-problem" role="alert">{problem}</p>}
+      {!off && <p className="settings-hint">A paired iPhone has full control of the sessions on {computer}.</p>}
+      {off && answer.phones.length > 0 && <p className="settings-hint">These phones cannot connect while it is off.</p>}
       {answer.phones.length === 0 ? (
-        <p className="settings-hint">No phones are paired with {computer}.</p>
+        !off && <p className="settings-hint">No phones are paired with {computer}.</p>
       ) : (
         <ul className="settings-phones" aria-label="Paired phones">
           {answer.phones.map((phone) => (

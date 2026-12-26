@@ -33,9 +33,9 @@ ciphertext and stores no message.**
 - **The relay.** A Cloudflare Worker with one SQLite-backed Durable Object per
   computer, its *room*, at `relay.ordewell.ai`. Its code is public in `relay/`
   of this repository, and a self-hoster deploys the same Worker;
-  `ORDEWELL_RELAY_URL` points a daemon at another relay. Until the official one
-  runs there is no default: a daemon with no relay set connects to nothing and
-  offers nothing about phones. The daemon connects
+  `ORDEWELL_RELAY_URL` points a daemon at another relay. A computer connects to the
+  official one only once a person turned *Remote access* on, and to nothing before
+  (*The daemon's link*). The daemon connects
   out, so nothing on the computer listens on the network. The relay stores
   only each room's allowed phone keys, for five minutes an invite sealed under
   a typed code, and, on the official relay, push registrations. Nothing is buffered for a peer that is offline: a frame for an
@@ -65,8 +65,8 @@ ciphertext and stores no message.**
   computer, run settings included: Autorun, Full or Guarded, Parallel tasks,
   the Supervisor level, *Merge automatically*, and the planner, runners and
   models. A phone is refused: adding or removing API keys and runner accounts,
-  pairing or removing phones, shutting the daemon down, and installing
-  updates. That refuses the phone's own requests, not what a run does: a run a
+  pairing or removing phones, turning remote access on or off, shutting the daemon
+  down, and installing updates. That refuses the phone's own requests, not what a run does: a run a
   phone starts in Full or Guarded runs as you, as any run does, and its agent
   can read keys or add a phone to `devices.json`; the phone answers Guarded's
   approvals itself. Every `DAEMON_ROUTES` row carries a fail-closed *reachable
@@ -488,10 +488,51 @@ no longer reads.
 `packages/web/server/phone/` holds the computer's end. What the sections above
 leave open, it settles so:
 
-- **The setting.** `ORDEWELL_RELAY_URL`, in the daemon's environment or
-  `~/.ordewell/.env`, read when the daemon starts. No route writes it, so
-  neither a phone nor any other client changes the relay. An address that is not
-  a relay's is named as the reason and connects to nothing.
+- **The switch.** *Remote access*, in Desktop's *Settings > Phones* and `ordewell pair
+  on|off`, and asked for once by `ordewell pair`. It is off by default, for a new install
+  and an old one, and until it is on nothing connects to the relay or looks it up. On is
+  the official relay and no other: no route takes an address. It is a file,
+  `remote-access.json`, which every daemon reads afresh: the one that is asked acts at
+  once, the one that holds the link within a second, any other within ten. No file, or one
+  that does not plainly say on, is off. Off ends an open invite and the connection; the
+  phones stay in `devices.json` and connect again once it is on.
+- **A named relay decides.** `ORDEWELL_RELAY_URL`, in the daemon's environment or
+  `~/.ordewell/.env`, read when the daemon starts, goes before the switch, which then
+  changes nothing and says which relay is in use and where that is set. It also goes before
+  a daemon that was started without it and still holds the link by the switch: the one with
+  the named relay takes the link from it and pairs through its own. No route writes
+  it. An address that is not a relay's is named as the reason and connects to nothing.
+- **Only a person at the computer turns it.** `phones.setRemote` is computer-only, so a
+  phone is refused, twice. A Desktop window on another machine shows that machine's switch and
+  does not turn it: the daemon refuses a request that names another machine than its own, and
+  whoever may use that machine runs `ordewell pair on` in a terminal there. No
+  tool of a planner's or a task's does it. `ordewell pair on` and `off` are refused in a run
+  (`ORDEWELL_RUNNER`) and without a terminal. The daemon also asks the system which
+  process holds the other end of the request's connection and refuses one that descends
+  from a live runner or planner, as `start_plan` does by the chain its caller sends
+  (ADR-0083 S4): a planner's wake-up turn is its process's too. A runner of a host whose
+  session lease it does not find, in a folder it does not list or before that host's next
+  heartbeat, it knows by the watch every host keeps beside each runner's process group
+  (ADR-0049 L3), whose command line names the group, and by `ORDEWELL_RUNNER` in the
+  environment of the process or of one above it. The variable alone would miss a script task
+  on macOS, which hides the environment of its own programs, the system's shell and `curl`
+  among them. A process it cannot find is refused as well, another user's included: one that hung up
+  before the lookup, or any while `lsof` or `ps` does not answer. So is one that ended, or
+  lost a process above it, while it was looked up: a runner that ends takes its group, its
+  watch and its marker with it. And so is one where neither it nor any process above it shows
+  its environment, as the system's `curl` that an agent's shell left behind on macOS. A
+  person's own `curl` in Apple's Terminal looks the same and is refused too; the desktop app
+  and `ordewell pair` show theirs. It goes by the token alone on Windows, and for a process
+  that cut itself loose from its runner: one in a session of its own, started without the
+  marker, whose runner was over before the daemon looked. An agent need not mean to: a server it
+  started with only a few variables is one, if it outlives the agent. Such a process runs as
+  you and can write the file itself (last row of *Threat model*). One that its runner's own
+  sandbox keeps from writing there, as DeepSeek Harness's `workspace-write` does while it
+  leaves the network open, cannot. The limit is accepted for it too: the check is an extra
+  barrier and not a wall, since a program running as you with the daemon's token is not told
+  apart from you
+  ([SECURITY.md](../../../SECURITY.md#what-a-tasks-agent-can-reach)), and a new phone still
+  needs a one-time code.
 - **One daemon.** The daemons agree in `link.json` before any connects: the
   holder writes its process and a heartbeat every 10 seconds, and another takes
   the link once that process is gone, 45 seconds pass without a beat, or the
@@ -571,6 +612,8 @@ leave open, it settles so:
 
 Under `~/.ordewell/e2e/`, a 0700 directory, each file 0600 and written whole:
 
+- `remote-access.json`: `{ v: 1, on: true }` while remote access is on, and no file while
+  it is off.
 - `identity.json`: `{ v: 1, createdAt, noise: { public, private }, relay: {
   public, private } }`, made once. An Ed25519 private key is its 32-byte seed.
 - `devices.json`: `{ v: 1, phones: [{ id, name, noise, relay, pairedAt, push?
@@ -879,7 +922,7 @@ for; what is left there goes after 90 days, or when a build that can is installe
 | A lost or stolen phone | While unlocked, drive every session on every computer it is paired with, as the owner can. That includes starting a run in Full or Guarded and answering its approvals: the run's agent runs as you and can do what the last row says, read the keys or add another phone to `devices.json` included. | Ask the daemon itself to add or remove keys or runner accounts, pair phones, stop the daemon or install updates: those requests are refused from a phone, but what a run it started does is not. Keep access once *Remove* is pressed on the computer: the computer drops its live sessions and refuses its handshakes, whatever the relay does. After *Remove*, check the list for phones you did not pair and rotate keys a run could have read. |
 | A photographed QR code, or a typed code read over a shoulder | Pair a phone of its own, if it is used before the owner's phone and within five minutes. The computer then shows the notice and lists that phone with *Remove*. | Pair after the five minutes, once the dialog or command that showed the code is closed, after any phone has used the code, or once another pairing has replaced it: the computer checks each against its own clock and files, whatever the relay admits. Learn anything from the code once used. |
 | Another user on the computer | Nothing more than today: `~/.ordewell/e2e/` is 0700 in your home, each file in it 0600. | Read the keys, or list or pair phones. |
-| A process running as you, a task's agent in Full or Guarded included | Read `identity.json` and add a phone to `devices.json`, as it can already read the daemon's token and drive it ([SECURITY.md](../../../SECURITY.md#what-a-tasks-agent-can-reach)). A phone added this way appears in Desktop's list of phones. | Nothing it cannot do today: it already runs as you. |
+| A process running as you, a task's agent in Full or Guarded included | Read `identity.json`, add a phone to `devices.json` and turn remote access on by its file, as it can already read the daemon's token and drive it ([SECURITY.md](../../../SECURITY.md#what-a-tasks-agent-can-reach)). A phone added this way appears in Desktop's list of phones. | Nothing it cannot do today: it already runs as you. |
 
 What stays safe against everyone but the two ends and a process running as
 you: the content of every session and push, the pairing secret, and who may
@@ -980,6 +1023,13 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
   only whoever has a Mac.
 - **Refusing a typed code only to whoever guesses wrong.** Rejected: a right guess
   past the limit would then stand out, so every code asked for is counted.
+- **The official relay on by default, or once a phone is to be paired without asking.** Rejected
+  by the owner: nothing connects anywhere for a feature nobody turned on.
+- **The switch as a line in `~/.ordewell/.env`.** Rejected: a daemon reads that file as it
+  starts, so turning it would need a restart, which ends runs, and whoever named their own
+  relay there would have it written over.
+- **A daemon that takes the caller's word for who it is**, as `start_plan` does. Rejected for the
+  switch: a plain request with the token says nothing of itself, and would pass.
 - **A port on the computer, or a mesh VPN.** Rejected: the daemon listens on
   loopback only, and a phone on a carrier network cannot reach a port anyway.
 - **Data frames as JSON text.** Rejected: base64 inflates every frame, and the
@@ -1065,3 +1115,8 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
   sets Apple's key; `RELAY_PUSH_STOP` turns it off again. A security review of the four parts
   together: notices that do not arrive are said at both ends, and an id that does not fit
   leaves out the session.
+- 2026-12-26: *Remote access*, the switch for the official relay, off by default, and who may
+  turn it (*The daemon's link*). The relay's daily limit is said in a sentence of its own.
+  Its security review: a runner is also known by its marker, a caller that cannot be found is
+  refused, a window on another machine only shows the switch, and a named relay takes the link
+  from a daemon that holds it by the switch.

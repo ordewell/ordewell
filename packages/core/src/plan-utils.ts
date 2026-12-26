@@ -118,7 +118,7 @@ export { DAEMON_ROUTES, type DaemonRoute, type DaemonRouteId, type HttpMethod, t
 // *Control from another machine* and the setup helper's steps (ADR-0084 M12, M13), which a renderer draws.
 export { otherMachineGuide, remoteControlGuide, sshOsOf, type GuideLine, type GuideSection, type RemoteGuideInput } from './remote/controlGuide';
 // The phones list and the pairing code a renderer draws (ADR-0088).
-export { lastSeenWords } from './remote/phoneWords';
+export { REMOTE_ACCESS_REFUSAL, REMOTE_ACCESS_WORDS, lastSeenWords, remoteAccessWords } from './remote/phoneWords';
 export { RELAY_LIMITS } from './remote/relay/codec';
 export { groupTypedCode } from './remote/relay/typedCode';
 export { qrCode } from './utils/qrCode';

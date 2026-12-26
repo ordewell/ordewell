@@ -224,7 +224,7 @@ You can connect to a Windows machine over its OpenSSH Server. It is marked
 
 - Ordewell is installed or updated over SSH only when you confirm it, with
   your ssh and no password or `sudo`.
-- SSH must work. There is no relay and no phone app yet.
+- SSH must work. The relay is for phones alone: see [Phone control](phone.md).
 - Ordewell connects to the server on port 3742 there, whatever that machine's
   `ORDEWELL_PORT` says.
 - The VS Code extension cannot connect to another machine.

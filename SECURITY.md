@@ -430,10 +430,10 @@ Not a vulnerability:
 
 ## Remote access through the relay
 
-A phone will reach your computer's sessions through a relay
+A phone reaches your computer's sessions through a relay
 ([ADR-0088](docs/adr/surfaces/0088-phones-reach-a-computer-through-an-end-to-end-encrypted-relay.md)).
-It needs a relay you set yourself, and there is no public app yet: until
-`ORDEWELL_RELAY_URL` names a relay, the daemon connects to nothing. The ADR's threat model says
+It is off by default: until you turn **Remote access** on, or name a relay of your own in
+`ORDEWELL_RELAY_URL`, the daemon connects to nothing. The ADR's threat model says
 what the relay's operator, Cloudflare, Apple, a lost phone, a photographed
 pairing code and another user on your computer can and cannot do. In short:
 
@@ -447,14 +447,21 @@ pairing code and another user on your computer can and cannot do. In short:
   60 bits and a slow function between the relay's operator and a guess. **Remove** in the list of phones locks it out at once: your computer
   drops the phone's sessions itself, whatever the relay does.
 - A paired phone controls your sessions, but the daemon refuses its requests
-  to add or remove keys or runner accounts, pair or remove phones, stop the
-  daemon, install updates or open Ordewell's own folder. That refuses the phone's own requests, not what a
+  to add or remove keys or runner accounts, pair or remove phones, turn remote access
+  on or off, stop the daemon, install updates or open Ordewell's own folder. That refuses the phone's own requests, not what a
   run does: a run it starts in Full or Guarded runs as you, and its agent can
   do what [a task's agent](#what-a-tasks-agent-can-reach) can, reading your
   keys or pairing another phone included. After removing a lost phone, check
   the list for phones you did not pair.
 
-Once it ships, in scope: reading or changing a session or push without a
+- A task and a planner are refused **Remote access** too, by the `ordewell` command and by
+  the daemon, which looks up which process asks and refuses one it cannot find. This is an extra
+  barrier and not a wall: a program running as you that holds the daemon's token, such as a
+  helper an agent left running after it ended, may be taken for you, and in Full and Guarded an
+  agent can write the file that holds the switch itself. On Windows only the command refuses. A
+  desktop window on another machine is refused as well.
+
+In scope: reading or changing a session or push without a
 paired phone's keys, pairing without the code, a phone keeping access after
 Remove, and the daemon doing what a phone's own request asks when that request
 is refused from a phone. Not a vulnerability: the relay's operator seeing

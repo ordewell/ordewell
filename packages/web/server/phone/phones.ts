@@ -1,41 +1,27 @@
 import {
-  E2eStore, OFFICIAL_RELAY_URL, encodePairingUri, isDisplayName, makeTypedCode, relayUrlProblem, sealUnderCode, thisMachine,
-  type PairPhoneResponse, type PairingInvite, type PendingPairing, type PhonesResponse, type PushHeldResponse, type RelayLinkState, type TypedCodeResponse,
+  E2eStore, OFFICIAL_RELAY_URL, encodePairingUri, isDisplayName, makeTypedCode, sealUnderCode, thisMachine,
+  type PairPhoneResponse, type PairingInvite, type PendingPairing, type PhonesResponse, type PushHeldResponse, type RelayLinkState, type RemoteAccessState, type TypedCodeResponse,
 } from '@ordewell/core';
 import { LastActive } from './active';
 import { LastSeen } from './lastSeen';
 import { linkHolder } from './linkLease';
 import { NoticeTroubles } from './noticeTroubles';
+import { RELAY_ENV, RemoteAccess } from './remoteAccess';
 import { TypedCodeUnavailableError, leaveAtRelay } from './typedCodes';
-
-export const RELAY_ENV = 'ORDEWELL_RELAY_URL';
-
-export type RelaySetting =
-  | { url: string }
-  /** Set, to something that is no relay's address. */
-  | { problem: string }
-  | undefined;
-
-/**
- * The relay this daemon was started with. There is no default: none is run for
- * everyone yet, so a computer whose user named none connects to nothing.
- */
-export function relaySetting(value: string | undefined): RelaySetting {
-  if (!value?.trim()) return undefined;
-  const url = value.trim();
-  const problem = relayUrlProblem(url);
-  // The reason alone: the value may hold a password, which is one of the reasons.
-  return problem ? { problem: `${RELAY_ENV} is not a relay's address: ${problem}.` } : { url };
-}
 
 /** A phone was to be paired and there is no relay to pair it through. */
 export class RelayNotSetError extends Error {}
 
+/** The switch was to be turned and does not decide: the message says what does. */
+export class RelayNamedError extends Error {}
+
 export interface PhonesDeps {
-  /** What the user set the relay to, undefined for nothing. */
+  /** `ORDEWELL_RELAY_URL` as this daemon was started with it, undefined for none: the switch then decides. */
   relay: string | undefined;
+  /** What decides, where a caller shares its own. */
+  access?: RemoteAccess;
   store?: E2eStore;
-  /** The invite or the list changed: the link looks at once rather than at its next look. */
+  /** The invite, the list or the switch changed: the link looks at once rather than at its next look. */
   changed?: () => void;
   /** This computer's name, which the phone shows before it pairs; its host name unless a test names another. */
   computer?: () => string;
@@ -49,14 +35,14 @@ export interface PhonesDeps {
  * link; the one that does sees the change there.
  */
 export class Phones {
-  private readonly relay: RelaySetting;
+  private readonly access: RemoteAccess;
   private readonly store: E2eStore;
   private readonly changed: () => void;
   private readonly computer: () => string;
   private readonly leave: typeof leaveAtRelay;
 
-  constructor({ relay, store = new E2eStore(), changed = () => undefined, computer = () => thisMachine().name, leave = leaveAtRelay }: PhonesDeps) {
-    this.relay = relaySetting(relay);
+  constructor({ relay, store = new E2eStore(), access = new RemoteAccess(store.dir, relay), changed = () => undefined, computer = () => thisMachine().name, leave = leaveAtRelay }: PhonesDeps) {
+    this.access = access;
     this.store = store;
     this.changed = changed;
     this.computer = computer;
@@ -64,12 +50,13 @@ export class Phones {
   }
 
   list(): PhonesResponse {
-    const { url, link, problem } = this.reach();
+    const { url, link, problem, remote } = this.reach();
     const seen = new LastSeen(this.store.dir).all();
     const troubles = new NoticeTroubles(this.store.dir);
     return {
       relay: url ?? null,
       link,
+      remote,
       ...(problem ? { problem } : {}),
       phones: this.store.phones().map(({ id, name, pairedAt, push }) => {
         const lastSeen = seen.get(id);
@@ -79,9 +66,20 @@ export class Phones {
     };
   }
 
+  /** Turns remote access on or off, for every daemon of this computer. The paired phones stay listed. */
+  turnRemote(on: boolean): void {
+    const { remote } = this.reach();
+    if (remote.setIn !== undefined) throw new RelayNamedError(`${RELAY_ENV} is set in ${remote.setIn} and decides. Change it there and restart Ordewell.`);
+    this.access.turn(on);
+    // A code still on some screen must not work again once it is turned back on.
+    const open = on ? undefined : this.store.pendingPairing(nowSeconds());
+    if (open) this.store.consumePairing(open.id);
+    this.changed();
+  }
+
   pair(): PairPhoneResponse {
     const { url, link, problem } = this.reach();
-    if (url === undefined) throw new RelayNotSetError(problem ?? `No relay is set: set ${RELAY_ENV} to your relay's address and restart Ordewell.`);
+    if (url === undefined) throw new RelayNotSetError(problem ?? 'Remote access is off, so no phone can be paired.');
     const pending = this.store.openPairing(nowSeconds());
     this.changed();
     const { id, expires } = pending;
@@ -169,11 +167,17 @@ export class Phones {
   }
 
   /** The relay phones come through: the one the link's holder is on, which may have been started with another setting. */
-  private reach(): { url?: string; link: RelayLinkState; problem?: string } {
+  private reach(): { url?: string; link: RelayLinkState; problem?: string; remote: RemoteAccessState } {
+    const { relay, setIn } = this.access;
     const holder = linkHolder(this.store.dir);
-    if (holder) return { url: holder.relay, link: holder.link, problem: holder.problem };
-    if (!this.relay) return { link: 'off' };
-    return 'url' in this.relay ? { url: this.relay.url, link: 'off' } : { link: 'off', problem: this.relay.problem };
+    // One that is on it by the switch is leaving once that is off, or once this daemon, whose user named a relay, takes the link.
+    if (holder && (!holder.bySwitch || (setIn === undefined && this.access.isOn()))) {
+      const where = holder.bySwitch ? undefined : relay && 'url' in relay && relay.url === holder.relay && setIn ? setIn : 'the environment of another Ordewell server';
+      return { url: holder.relay, link: holder.link, problem: holder.problem, remote: { on: true, ...(where === undefined ? {} : { setIn: where }) } };
+    }
+    const remote = { on: relay !== undefined && 'url' in relay, ...(setIn === undefined ? {} : { setIn }) };
+    if (!relay) return { link: 'off', remote };
+    return 'url' in relay ? { url: relay.url, link: 'off', remote } : { link: 'off', problem: relay.problem, remote };
   }
 }
 

@@ -25,7 +25,8 @@ import {
 } from './security/admission';
 import { decidePhoneRequest, decidePhoneSocket } from './security/phoneGate';
 import { isPhoneOrigin } from './security/phoneOrigin';
-import { OrchestratorPool } from './pool/orchestratorPool';
+import { whoAsked } from './security/localCaller';
+import { OrchestratorPool, scanWorkspaces } from './pool/orchestratorPool';
 import {
   DAEMON_CONTRACT,
   createUserGit,
@@ -141,7 +142,7 @@ export function createApp(
   app.route('/api/plans', plansRoute(pool));
   app.route('/api/runners', runnersRoute(pool));
   app.route('/api/accounts', accountsRoute(pool));
-  app.route('/api/phones', phonesRoute(phones));
+  app.route('/api/phones', phonesRoute(phones, (request) => whoAsked(request, () => [...pool.workspacesHeld(), ...scanWorkspaces()])));
   app.route('/api/skills', skillsRoute());
   app.route('/api/models', modelsRoute(pool));
   app.route('/api/settings', settingsRoute(pool));

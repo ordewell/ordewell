@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'http';
 import type { Hono } from 'hono';
 import { MAX_ATTACHMENT_UPLOAD_BODY_BYTES, type ErrorBody } from '@ordewell/core';
 import { decideAdmission, type AdmissionContext } from './security/admission';
+import { noteCaller } from './security/localCaller';
 import { isPhoneOrigin, markPhoneOrigin } from './security/phoneOrigin';
 
 /**
@@ -143,6 +144,7 @@ export function createRequestListener(app: Hono, admission: AdmissionContext, ma
       body: req.method !== 'GET' && req.method !== 'HEAD' ? body : undefined,
     });
     if (isPhoneOrigin(req)) markPhoneOrigin(webReq);
+    else noteCaller(webReq, req.socket);
 
     try {
       const webRes = await app.fetch(webReq);

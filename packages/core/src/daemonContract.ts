@@ -515,9 +515,23 @@ export interface PairedPhoneEntry {
   notices?: string;
 }
 
+/** The switch *Remote access* (ADR-0088): whether this computer connects to a relay, for its phones. */
+export interface RemoteAccessState {
+  on: boolean;
+  /** Where `ORDEWELL_RELAY_URL` is set, in words, while it is: it decides then, and the switch changes nothing. */
+  setIn?: string;
+}
+
+/** Only a person at the computer changes it: the route refuses a phone, and a task's or a planner's process. */
+export interface RemoteAccessRequest {
+  on: boolean;
+}
+
 export interface PhonesResponse {
-  /** The relay phones reach this computer through; null while none is set, when a surface offers nothing about phones. */
+  /** The relay phones reach this computer through; null while remote access is off, or its address cannot be used. */
   relay: string | null;
+  /** Absent from a daemon of before the switch. */
+  remote?: RemoteAccessState;
   link: RelayLinkState;
   /** Why the relay cannot be used now, as a sentence to show. */
   problem?: string;

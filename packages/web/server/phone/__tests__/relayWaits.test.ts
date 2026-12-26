@@ -82,6 +82,13 @@ it.each([['3600', '60 minutes'], ['61', '2 minutes'], ['60', 'a minute'], [undef
   expect(computer.phones.list().problem).toBe(`The relay asked this computer to wait ${words} before it connects again.`);
 });
 
+it.each([[429, 'day-limit'], [429, 'day-full'], [503, 'limit-reached']])('says in one sentence that the day is used up: a %i for %s', async (status, reason) => {
+  relay.refuseReason = reason;
+  Object.assign(relay, { refuseWith: status, retryAfter: '3600', asked: 0 });
+  relay.computer?.terminate();
+  await until(() => computer.phones.list().problem === "The relay's daily limit is reached, so no phone can connect until 00:00 UTC.", 'the reason');
+});
+
 it('tries once at once when a person asks for a new code, and then waits again', async () => {
   await refused(503, '3600');
   computer.phones.pair();

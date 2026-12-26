@@ -16,10 +16,12 @@ const NEW: PairedPhoneEntry = { id: 'BBBBBBBBBBBBBBBBBBBBBB', name: 'New iPhone'
 let state: PhonesResponse;
 let pairs: () => DaemonCallResult | Promise<DaemonCallResult>;
 let types: () => DaemonCallResult | Promise<DaemonCallResult>;
+let turns: (on: boolean) => DaemonCallResult;
 
 beforeEach(() => {
   vi.useFakeTimers({ now: NOON });
-  state = { relay: 'wss://relay.example', link: 'connected', phones: [MINE] };
+  state = { relay: 'wss://relay.ordewell.ai', link: 'connected', remote: { on: true }, phones: [MINE] };
+  turns = (on) => { state = { ...state, relay: on ? 'wss://relay.ordewell.ai' : null, link: 'off', remote: { on } }; return ok(structuredClone(state)); };
   types = () => ok({ code: 'K7QF9MXT3RDW' });
   // By another machine's clock, an hour behind: the dialog must not go by it.
   pairs = () => ok({ id: CODE, uri: URI, expires: NOON / 1000 + 300 - 3600, link: 'connected' });
@@ -31,6 +33,7 @@ const pass = (ms: number): Promise<void> => act(async () => { await vi.advanceTi
 async function mount(host?: string) {
   const daemon = fakeDaemon({
     'phones.list': () => ok(structuredClone(state)),
+    'phones.setRemote': (_params, body) => turns((body as { on: boolean }).on),
     'phones.pair': () => pairs(),
     'phones.typedCode': () => types(),
     'phones.endInvite': () => ok({ ended: true }),
@@ -50,12 +53,67 @@ async function openDialog(): Promise<HTMLElement> {
 }
 
 describe("Settings' Phones", () => {
-  it('is not there while no relay is set, and asks no more', async () => {
+  it('holds one switch and one sentence while remote access is off, and offers pairing once it is on', async () => {
+    state = { relay: null, link: 'off', remote: { on: false }, phones: [] };
+    const { daemon, container } = await mount();
+    expect(container).toHaveTextContent(/^PhonesRemote accessPhones connect through Ordewell's relay, end-to-end encrypted: the relay cannot read what passes\.$/);
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    const box = screen.getByRole('checkbox', { name: /^Remote access/ });
+    expect(box).not.toBeChecked();
+
+    fireEvent.click(box);
+    await pass(0);
+    expect(daemon.call).toHaveBeenCalledWith('phones.setRemote', undefined, { on: true });
+    expect(box).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Pair a phone' })).toBeInTheDocument();
+    expect(container).not.toHaveTextContent('Preview');
+  });
+
+  it('keeps the paired phones listed once it is off, says they cannot connect, and still removes one', async () => {
+    await mount();
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Remote access/ }));
+    await pass(0);
+    expect(screen.queryByRole('button', { name: 'Pair a phone' })).not.toBeInTheDocument();
+    expect(screen.getByRole('listitem')).toHaveTextContent("Ada's iPhone");
+    expect(screen.getByText('These phones cannot connect while it is off.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: "Remove Ada's iPhone" })).toBeEnabled();
+  });
+
+  it('says why it could not be turned, and shows it as it is', async () => {
+    turns = () => ({ ok: false, status: 500, error: 'The switch could not be saved.' });
+    await mount();
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Remote access/ }));
+    await pass(0);
+    expect(screen.getByRole('alert')).toHaveTextContent('The switch could not be saved.');
+    expect(screen.getByRole('checkbox', { name: /^Remote access/ })).toBeChecked();
+  });
+
+  it('says which relay is in use and where it is set when the user named one, and changes nothing', async () => {
+    state = { ...state, relay: 'wss://mine.example', remote: { on: true, setIn: '/Users/ada/.ordewell/.env' } };
+    await mount();
+    const box = screen.getByRole('checkbox', { name: /^Remote access/ });
+    expect(box).toBeChecked();
+    expect(box).toBeDisabled();
+    expect(screen.getByText('Phones connect through wss://mine.example, set by ORDEWELL_RELAY_URL in /Users/ada/.ordewell/.env.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pair a phone' })).toBeInTheDocument();
+  });
+
+  it('says in one sentence what keeps the relay away', async () => {
+    const words = "The relay's daily limit is reached, so no phone can connect until 00:00 UTC.";
+    state = { ...state, link: 'connecting', problem: words };
+    await mount();
+    expect(screen.getByRole('status')).toHaveTextContent(words);
+  });
+
+  it('is on a machine whose Ordewell is from before the switch what it was there', async () => {
     state = { relay: null, link: 'off', phones: [MINE] };
-    const { container, daemon } = await mount();
-    await pass(60_000);
+    const { container, unmount } = await mount();
     expect(container).toBeEmptyDOMElement();
-    expect(daemon.call).toHaveBeenCalledTimes(1);
+    unmount();
+    state = { relay: 'wss://relay.example', link: 'connected', phones: [MINE] };
+    await mount();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pair a phone' })).toBeInTheDocument();
   });
 
   it('is not there for an answer it cannot read', async () => {
@@ -65,7 +123,7 @@ describe("Settings' Phones", () => {
   });
 
   it('says what is wrong with a relay that cannot be used, and offers no pairing', async () => {
-    state = { relay: null, link: 'off', problem: "ORDEWELL_RELAY_URL is not a relay's address: not a WebSocket URL.", phones: [] };
+    state = { relay: null, link: 'off', problem: "ORDEWELL_RELAY_URL is not a relay's address: not a WebSocket URL.", remote: { on: false, setIn: '/Users/ada/.ordewell/.env' }, phones: [] };
     await mount();
     expect(screen.getByRole('status')).toHaveTextContent("ORDEWELL_RELAY_URL is not a relay's address");
     expect(screen.queryByRole('button', { name: 'Pair a phone' })).not.toBeInTheDocument();
@@ -247,6 +305,25 @@ describe("Settings' Phones", () => {
 
   it('names the other machine in a window on one', async () => {
     await mount('devbox');
-    expect(screen.getByText('Preview. A paired iPhone has full control of the sessions on devbox.')).toBeInTheDocument();
+    expect(screen.getByText('A paired iPhone has full control of the sessions on devbox.')).toBeInTheDocument();
+  });
+
+  it.each([true, false])("shows another machine's switch and turns it for nobody: on is %s", async (on) => {
+    state = { ...state, relay: on ? 'wss://relay.ordewell.ai' : null, remote: { on } };
+    const { daemon } = await mount('devbox');
+    const box = screen.getByRole<HTMLInputElement>('checkbox', { name: /^Remote access/ });
+    expect(box.checked).toBe(on);
+    expect(box).toBeDisabled();
+    expect(screen.getByText(`To turn it ${on ? 'off' : 'on'}, run \`ordewell pair ${on ? 'off' : 'on'}\` on devbox.`)).toBeInTheDocument();
+    // The browser's own click, which a disabled box ignores.
+    act(() => { box.click(); });
+    await pass(0);
+    expect(daemon.call).not.toHaveBeenCalledWith('phones.setRemote', undefined, expect.anything());
+  });
+
+  it('says no such thing where a relay named on the other machine decides', async () => {
+    state = { ...state, relay: 'wss://mine.example', remote: { on: true, setIn: '/home/ada/.ordewell/.env' } };
+    await mount('devbox');
+    expect(screen.queryByText(/^To turn it/)).not.toBeInTheDocument();
   });
 });

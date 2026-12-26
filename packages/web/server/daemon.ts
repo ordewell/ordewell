@@ -148,9 +148,9 @@ export function runDaemon(args: string[]): void {
     relay?.notices.stop();
     pool.destroyAll();
     server.close();
-    // Without a link, at once: with one, the phones are told and another daemon may take it.
-    if (!relay?.link) process.exit(0);
-    void relay.link.stop().finally(() => process.exit(0));
+    // With a link, the phones are told and another daemon may take it.
+    if (!relay) process.exit(0);
+    void relay.stop().finally(() => process.exit(0));
   }
 
   // A stray rejection in one session's background work must not take every

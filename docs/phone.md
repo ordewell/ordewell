@@ -1,21 +1,50 @@
-# Phone control (preview)
+# Phone control
 
-Follow and control this computer's Ordewell sessions from an iPhone. This is a
-preview: it may change, the iPhone app is not on the App Store yet, and there is
-no relay you can use without running one yourself.
+Follow and control this computer's Ordewell sessions from an iPhone. The app is
+not on the App Store yet.
 
 The phone and the computer do not connect to each other. Both connect out to a
 small server, the relay, which passes messages between them. Your computer opens
-no port. With no relay set, Ordewell connects to nothing.
+no port.
+
+## Turn on remote access
+
+It is off until you turn it on, and until then Ordewell does not contact the relay.
+In the desktop app: **Settings > Phones > Remote access**. In a terminal:
+
+```bash
+ordewell pair on
+```
+
+`ordewell pair` asks too, if it is off. Nothing has to be restarted. The computer
+then connects to Ordewell's relay, `wss://relay.ordewell.ai`, while a phone is paired
+or a pairing code is open.
+
+Turn it off in the same place, or with `ordewell pair off`. The computer
+disconnects. Paired phones stay listed and cannot reach it until it is on again.
+
+Only a person at the computer can turn it on or off: a phone, a task, a planner and
+a desktop window on another machine are refused. VS Code has no Phones section, so use
+the desktop app or a terminal. The refusal is an extra barrier, not a wall: a program
+that runs as you, such as a helper a task's agent left running, may get past it
+([SECURITY.md](../SECURITY.md#remote-access-through-the-relay)).
+
+The relay is free and has a daily limit. When that is reached, Ordewell says so and
+phones connect again after 00:00 UTC. You can also [run your own](#run-your-own-relay).
 
 ## What the relay can and cannot see
 
 Messages between your phone and your computer are end-to-end encrypted. The
 relay cannot read them, and it stores none. A changed message is refused.
 
-The one thing it holds for you is a pairing code you may type: for five minutes, the
-same details as in the QR code, encrypted with a key made from the twelve characters
-on your screen, which the relay does not have.
+It keeps the public keys of the phones you paired, to know which to let in, until you
+remove the phone, or 30 to 60 days after your computer last connected. A pairing code
+you may type it holds for five minutes: the same details as in the QR code, encrypted
+with a key made from the twelve characters on your screen, which the relay does not
+have. For a phone with notifications on, Ordewell's relay also keeps what it needs to
+send them. It counts connections too, to hold everyone to its limits. The full list,
+with how long each is kept, is in
+[What is logged, and where](../relay/README.md#what-is-logged-and-where).
 
 The relay can see which computer and phone keys connect, when, from which IP
 address, and how large the messages are and when they are sent. It can also
@@ -44,12 +73,12 @@ A phone works only in folders this computer already has Ordewell sessions in. It
 cannot open another folder, or the files and git of your home folder itself.
 
 A phone cannot itself add or remove API keys or runner accounts, pair or remove
-phones, or stop or update Ordewell. A run it starts can do whatever a task's
+phones, turn remote access on or off, or stop or update Ordewell. A run it starts can do whatever a task's
 agent can do on your computer.
 
-## Run a relay
+## Run your own relay
 
-The relay runs on your own Cloudflare account. The free plan is enough to try it
+You do not need this to use Ordewell's. Yours runs on your own Cloudflare account. The free plan is enough to try it
 with a few computers; it stops for the day at Cloudflare's daily limit. You need
 Node 22.19 or newer and a copy of this repository:
 
@@ -72,7 +101,8 @@ ORDEWELL_RELAY_URL=wss://ordewell-relay.<your-subdomain>.workers.dev
 
 Then restart Ordewell's server, which reads it when it starts:
 `ordewell stop --server`, and open Ordewell again. This also stops runs in
-progress.
+progress. From then on that line decides, and **Remote access** shows which relay is
+in use and where it is set. Take the line out and restart to use the switch again.
 
 More about the relay is in [relay/README.md](../relay/README.md).
 

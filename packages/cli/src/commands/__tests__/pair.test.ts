@@ -22,11 +22,18 @@ function world(answers: Record<number, Partial<PhonesResponse>>) {
     typedCode: vi.fn(async (_id: string): Promise<TypedCodeResponse> => ({ code: 'K7QF9MXT3RDW', relay: 'relay.example/mine' })),
     endInvite: vi.fn(async (_id: string) => ({ ended: true })),
     removePhone: vi.fn(async (id: string) => { removed.push(id); return { ok: true as const }; }),
+    turnRemoteAccess: vi.fn(async (on: boolean): Promise<PhonesResponse> => {
+      answers[elapsed / 1000] = { relay: on ? 'wss://relay.ordewell.ai' : null, remote: { on } };
+      return api.listPhones();
+    }),
   };
   const deps: PairDeps = {
     sleep: async (ms) => { elapsed += ms; },
     now: () => NOON + elapsed,
     terminal: () => ({ columns: 100, rows: 60 }),
+    interactive: true,
+    insideRun: false,
+    ask: async (question) => { throw new Error(`asked: ${question}`); },
   };
   const run = (args: string[] = [], more: PairDeps = {}) => handlePair(args, api as unknown as ApiClient, { ...deps, ...more });
   /** Ctrl+C at a second of the wait. */
@@ -39,6 +46,68 @@ function world(answers: Record<number, Partial<PhonesResponse>>) {
   };
   return { api, run, stoppedAt, removed, seconds: () => elapsed / 1000 };
 }
+
+const DOES = "Phones connect through Ordewell's relay, end-to-end encrypted: the relay cannot read what passes.";
+const OFF: Partial<PhonesResponse> = { relay: null, link: 'off', remote: { on: false } };
+
+describe('ordewell pair on and off', () => {
+  let out: string[];
+  let err: string[];
+  beforeEach(() => {
+    out = [];
+    err = [];
+    vi.spyOn(console, 'log').mockImplementation((line: string) => { out.push(line); });
+    vi.spyOn(console, 'error').mockImplementation((line: string) => { err.push(line); });
+    vi.spyOn(process, 'exit').mockImplementation(((code?: number) => { throw new Error(`exit ${code}`); }) as typeof process.exit);
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('turns it on and off without asking again', async () => {
+    const { run, api } = world({ 0: { ...OFF, phones: [OLD] } });
+    await run(['on']);
+    await run(['off']);
+    expect(api.turnRemoteAccess.mock.calls).toEqual([[true], [false]]);
+    expect(out).toEqual([
+      `Remote access is on. ${DOES} Pair a phone with \`ordewell pair\`.`,
+      'Remote access is off. Paired phones stay listed and cannot connect.',
+    ]);
+    expect(api.pairPhone).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a task or a planner', { insideRun: true }, 'Only a person at this computer can turn remote access on or off, not a task or a planner.'],
+    ['a script with no terminal', { interactive: false }, 'Only a person at this computer can turn remote access on or off: run this in a terminal.'],
+  ] as const)('is refused to %s, before anything is asked of the server', async (_who, how, words) => {
+    const { run, api } = world({ 0: OFF });
+    for (const action of ['on', 'off']) await expect(run([action], how)).rejects.toThrow('exit 1');
+    expect(err).toEqual([words, words]);
+    expect(api.listPhones).not.toHaveBeenCalled();
+    expect(api.turnRemoteAccess).not.toHaveBeenCalled();
+  });
+
+  it('asks nobody inside a run: a task that would pair is told the same', async () => {
+    const { run, api } = world({ 0: OFF });
+    await expect(run([], { insideRun: true })).rejects.toThrow('exit 1');
+    expect(err).toEqual(['Only a person at this computer can turn remote access on or off, not a task or a planner.']);
+    expect(api.turnRemoteAccess).not.toHaveBeenCalled();
+  });
+
+  it('knows a run by the marker every runner and planner carries', async () => {
+    vi.stubEnv('ORDEWELL_RUNNER', '4242');
+    const { run, api } = world({ 0: OFF });
+    await expect(run(['on'], { insideRun: undefined })).rejects.toThrow('exit 1');
+    expect(err[0]).toContain('not a task or a planner');
+    expect(api.turnRemoteAccess).not.toHaveBeenCalled();
+    vi.unstubAllEnvs();
+  });
+
+  it('says what decides when the user named a relay, and changes nothing', async () => {
+    const { run, api } = world({ 0: { relay: 'wss://mine.example', remote: { on: true, setIn: '/home/me/.ordewell/.env' } } });
+    await expect(run(['off'])).rejects.toThrow('exit 1');
+    expect(err).toEqual(['Phones connect through wss://mine.example, set by ORDEWELL_RELAY_URL in /home/me/.ordewell/.env. Change it there and restart Ordewell.']);
+    expect(api.turnRemoteAccess).not.toHaveBeenCalled();
+  });
+});
 
 describe('ordewell pair', () => {
   let out: string[];
@@ -170,14 +239,38 @@ describe('ordewell pair', () => {
     expect(text()).toContain("Paired Ada's iPhone.");
   });
 
-  it('explains in two lines how to set a relay when none is set, and makes no code', async () => {
+  it('asks once whether to turn remote access on, and then goes on to the code', async () => {
+    const { run, api } = world({ 0: OFF, 3: { phones: [NEW] } });
+    const ask = vi.fn(async () => true);
+    await run([], { ask });
+
+    expect(out[0]).toBe(`Remote access is off. ${DOES}`);
+    expect(ask.mock.calls).toEqual([['Turn it on?']]);
+    expect(api.turnRemoteAccess.mock.calls).toEqual([[true]]);
+    expect(text().split('\n')).toContain(URI);
+    expect(text()).toContain("Paired Ada's iPhone.");
+  });
+
+  it('changes nothing and makes no code when the answer is no', async () => {
+    const { run, api } = world({ 0: OFF });
+    await run([], { ask: async () => false });
+    expect(out.at(-1)).toBe('Nothing was changed.');
+    expect(api.turnRemoteAccess).not.toHaveBeenCalled();
+    expect(api.pairPhone).not.toHaveBeenCalled();
+  });
+
+  it('changes nothing where there is no terminal to ask in, and says which command turns it on', async () => {
+    const { run, api } = world({ 0: OFF });
+    await expect(run([], { interactive: false })).rejects.toThrow('exit 1');
+    expect(err).toEqual(['Remote access is off. Turn it on with `ordewell pair on`, in a terminal.']);
+    expect(api.turnRemoteAccess).not.toHaveBeenCalled();
+    expect(api.pairPhone).not.toHaveBeenCalled();
+  });
+
+  it('says so when the server is from before the switch', async () => {
     const { run, api } = world({ 0: { relay: null, link: 'off' } });
     await expect(run()).rejects.toThrow('exit 1');
-
-    expect(err).toHaveLength(2);
-    expect(err[0]).toContain('No relay is set');
-    expect(err[0]).toContain('docs/phone.md');
-    expect(err[1]).toBe(`Put ORDEWELL_RELAY_URL=wss://<your relay> in ${globalEnvFile()}, then run \`ordewell stop --server\` and \`ordewell pair\` again.`);
+    expect(err).toEqual(['The running Ordewell server is older than this command. Run `ordewell stop --server`, then try again.']);
     expect(api.pairPhone).not.toHaveBeenCalled();
   });
 
@@ -186,7 +279,7 @@ describe('ordewell pair', () => {
     await expect(run(['--port', '4001'])).rejects.toThrow('exit 1');
 
     expect(err[0]).toBe("ORDEWELL_RELAY_URL is not a relay's address: not a WebSocket URL.");
-    expect(err[1]).toContain('`ordewell stop --server --port 4001`');
+    expect(err[1]).toBe(`Put ORDEWELL_RELAY_URL=wss://<your relay> in ${globalEnvFile()}, then run \`ordewell stop --server --port 4001\` and \`ordewell pair\` again.`);
   });
 
   // A computer with no phone connects only once there is a code (ADR-0088).
@@ -277,6 +370,11 @@ describe('ordewell pair list and remove', () => {
     expect(lines[at - 1]).toContain('Old iPhone');
     expect(lines[at + 1]).toContain("Ada's iPhone");
     expect(lines.filter((line) => line.includes('Notices'))).toHaveLength(1);
+  });
+
+  it('says why none of them can connect while remote access is off', async () => {
+    await world({ 0: { ...OFF, phones: [OLD] } }).run(['list']);
+    expect(out.at(-1)).toBe('  Remote access is off, so none can connect. Turn it on with `ordewell pair on`.');
   });
 
   it('says how to pair one when there are none', async () => {

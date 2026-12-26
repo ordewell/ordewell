@@ -61,8 +61,9 @@ Options:
   pair: () => `Usage: ordewell pair
        ordewell pair list
        ordewell pair remove <phone>
+       ordewell pair on|off
 
-(preview) Pair an iPhone, to follow and control this computer's sessions from
+Pair an iPhone, to follow and control this computer's sessions from
 the Ordewell app. It shows a code to scan, or to paste as text, and waits until
 a phone takes it. The code works once, for five minutes, and only while the
 command waits. A paired phone has full control of this computer's sessions.
@@ -70,7 +71,9 @@ command waits. A paired phone has full control of this computer's sessions.
 list shows the paired phones. remove takes a phone's id or name and locks it
 out at once.
 
-Phones connect through a relay, which you run yourself:
+Phones connect through Ordewell's relay, end-to-end encrypted, once remote
+access is on. It is off until you turn it on; pair asks. on and off do it
+without pairing, and paired phones stay listed. Running your own relay:
 https://github.com/ordewell/ordewell/blob/main/docs/phone.md
 
 Options:
@@ -441,7 +444,7 @@ Run settings (also in /settings, in the TUI and VS Code):
   ordewell parallel [<n>]         How many tasks run at once
 
 Other:
-${containersOffered() ? "  ordewell containers [status|check|on|off|image <name>|login ...]  (experimental) Run tasks in containers; on needs a local Docker\n" : ''}  ordewell pair [list|remove <phone>]  (preview) Pair an iPhone with this computer
+${containersOffered() ? "  ordewell containers [status|check|on|off|image <name>|login ...]  (experimental) Run tasks in containers; on needs a local Docker\n" : ''}  ordewell pair [list|remove <phone>|on|off]  Pair an iPhone with this computer; on and off turn remote access on or off
   ordewell web                    Start the API server (--daemon: in the background)
   ordewell setup [--force] [--model <id>]  Write a starter .env file (--force overwrites an existing one)
   ordewell skills                 List installed skills

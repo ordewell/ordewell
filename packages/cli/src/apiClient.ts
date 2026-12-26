@@ -551,6 +551,11 @@ export class ApiClient {
     return this.call('phones.list', 'Failed to list phones', {});
   }
 
+  /** Whether this computer connects to a relay. The daemon refuses it to a task's and a planner's process. */
+  turnRemoteAccess(on: boolean): Promise<PhonesResponse> {
+    return this.call('phones.setRemote', `Failed to turn remote access ${on ? 'on' : 'off'}`, { body: { on } });
+  }
+
   /** An invite for one phone. Its `uri` is a secret: it is shown, and never logged or kept. */
   pairPhone(): Promise<PairPhoneResponse> {
     return this.call('phones.pair', 'Failed to make a pairing code', {});

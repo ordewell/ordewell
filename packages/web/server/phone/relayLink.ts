@@ -122,7 +122,7 @@ export class RelayLink {
     const slept = now - this.lookedAt > SLEPT_MS;
     this.lookedAt = now;
     // Also when the clock was set back: a beat from the future counts for nothing.
-    if (slept || now - this.beatAt >= LINK_BEAT_MS || now < this.beatAt || !this.held) {
+    if (slept || now - this.beatAt >= LINK_BEAT_MS || now < this.beatAt || !this.held || this.lease.lost()) {
       this.beatAt = now;
       const held = this.held;
       // A lease that cannot be read or written is not held: two daemons must never both think they hold it.

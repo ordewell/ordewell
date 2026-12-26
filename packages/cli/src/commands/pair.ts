@@ -1,17 +1,16 @@
-import { DaemonRefusal, globalEnvFile, groupTypedCode, lastSeenWords, type PairPhoneResponse, type PairedPhoneEntry, type PhonesResponse } from '@ordewell/core';
+import { DaemonRefusal, REMOTE_ACCESS_REFUSAL, REMOTE_ACCESS_WORDS, RUNNER_MARKER_VARIABLE, globalEnvFile, groupTypedCode, lastSeenWords, remoteAccessWords, type PairPhoneResponse, type PairedPhoneEntry, type PhonesResponse } from '@ordewell/core';
 import type { ApiClient } from '../apiClient';
 import { DEFAULT_PORT, resolvePort } from '../daemon';
 import { terminalQr, terminalQrColumns } from '../terminalQr';
 import { positionals } from '../utils';
-import { connect, fail } from './shared';
+import { askYesNo, connect, fail } from './shared';
 
 const USAGE = [
   'Usage: ordewell pair',
   '       ordewell pair list',
   '       ordewell pair remove <phone>',
+  '       ordewell pair on|off',
 ].join('\n');
-
-const GUIDE = 'https://github.com/ordewell/ordewell/blob/main/docs/phone.md';
 
 const LOOK_MS = 1_000;
 /** A daemon that was just started is still dialling. */
@@ -32,6 +31,11 @@ export interface PairDeps {
   /** The terminal's size; undefined where the output is no terminal, which is given the text alone. */
   terminal?(): { columns: number; rows: number } | undefined;
   stopped?(): Stopped;
+  /** A terminal to ask in. */
+  interactive?: boolean;
+  /** This process is a task's or a planner's (ADR-0083 S4). The daemon looks for itself too. */
+  insideRun?: boolean;
+  ask?(question: string): Promise<boolean>;
 }
 
 const stdoutTerminal = (): { columns: number; rows: number } | undefined => (
@@ -51,17 +55,39 @@ function stoppedBySignal(): Stopped {
  * paired ones (ADR-0088). The daemon makes the code and pairs the phone; this
  * shows the one and watches its list for the other.
  */
-export async function handlePair(subArgs: string[], injectedApi?: ApiClient, deps: PairDeps = {}): Promise<void> {
+export async function handlePair(subArgs: string[], injectedApi?: ApiClient, given: PairDeps = {}): Promise<void> {
+  const deps: Required<PairDeps> = {
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now: Date.now, terminal: stdoutTerminal, stopped: stoppedBySignal,
+    interactive: process.stdin.isTTY === true, ask: askYesNo, ...given, insideRun: given.insideRun ?? Boolean(process.env[RUNNER_MARKER_VARIABLE]),
+  };
   const [action, ...rest] = positionals(subArgs);
-  if (action !== undefined && action !== 'list' && action !== 'remove') fail(`Unknown pair action: "${action}"`, USAGE);
+  if (action !== undefined && !['list', 'remove', 'on', 'off'].includes(action)) fail(`Unknown pair action: "${action}"`, USAGE);
   if (action === 'remove' && subArgs.length < 2) fail(USAGE);
+  if (action === 'on' || action === 'off') {
+    if (deps.insideRun) fail(REMOTE_ACCESS_REFUSAL);
+    if (!deps.interactive) fail('Only a person at this computer can turn remote access on or off: run this in a terminal.');
+  }
   const api = await connect(subArgs, injectedApi);
   if (action === 'list') return list(await api.listPhones());
   if (action === 'remove') return remove(api, subArgs, rest.join(' '));
-  await pair(api, subArgs, { sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now: Date.now, terminal: stdoutTerminal, stopped: stoppedBySignal, ...deps });
+  if (action === 'on' || action === 'off') return turn(api, action === 'on');
+  await pair(api, subArgs, deps);
 }
 
-function list({ phones }: PhonesResponse): void {
+/** Turns remote access on or off, for a person who said which (ADR-0088). */
+async function turn(api: ApiClient, on: boolean): Promise<void> {
+  const phones = await api.listPhones();
+  if (!phones.remote) return failOlder();
+  if (phones.remote.setIn !== undefined) fail(`${remoteAccessWords(phones)} Change it there and restart Ordewell.`);
+  await api.turnRemoteAccess(on);
+  console.log(on
+    ? `Remote access is on. ${REMOTE_ACCESS_WORDS} Pair a phone with \`ordewell pair\`.`
+    : 'Remote access is off. Paired phones stay listed and cannot connect.');
+}
+
+const failOlder = (): never => fail('The running Ordewell server is older than this command. Run `ordewell stop --server`, then try again.');
+
+function list({ phones, remote }: PhonesResponse): void {
   if (phones.length === 0) {
     console.log('No phones are paired with this computer. Pair one with `ordewell pair`.');
     return;
@@ -72,6 +98,7 @@ function list({ phones }: PhonesResponse): void {
     if (phone.notices) console.log(`  ${' '.repeat(phone.id.length)}  ${phone.notices}`);
   }
   console.log('\n  Remove one with `ordewell pair remove <id>`.');
+  if (remote && !remote.on && remote.setIn === undefined) console.log('  Remote access is off, so none can connect. Turn it on with `ordewell pair on`.');
 }
 
 async function remove(api: ApiClient, subArgs: string[], named: string): Promise<void> {
@@ -86,8 +113,10 @@ async function remove(api: ApiClient, subArgs: string[], named: string): Promise
   console.log(`Removed ${phone.name}. It can no longer reach this computer.`);
 }
 
-async function pair(api: ApiClient, subArgs: string[], { sleep, now, terminal, stopped }: Required<PairDeps>): Promise<void> {
-  const before = await phonesOfRelay(api, subArgs);
+async function pair(api: ApiClient, subArgs: string[], deps: Required<PairDeps>): Promise<void> {
+  const before = await phonesOfRelay(api, subArgs, deps);
+  if (!before) return;
+  const { sleep, now, terminal, stopped } = deps;
   const known = new Set(before.phones.map((phone) => phone.id));
   const stop = stopped();
   let stopping = false;
@@ -166,18 +195,25 @@ function welcome({ id, name }: PairedPhoneEntry): void {
   console.log(`Not your phone? Remove it now: ordewell pair remove ${id}`);
 }
 
-/** The phones paired so far, on a computer that has a relay. */
-async function phonesOfRelay(api: ApiClient, subArgs: string[]): Promise<PhonesResponse> {
+/** The phones paired so far, once remote access is on: where it is off a person is asked first. Undefined for a no. */
+async function phonesOfRelay(api: ApiClient, subArgs: string[], { interactive, insideRun, ask }: Required<PairDeps>): Promise<PhonesResponse | undefined> {
   const phones = await api.listPhones();
-  if (phones.relay === null) {
+  if (phones.relay !== null) return phones;
+  if (phones.problem) {
     const port = resolvePort(subArgs);
     const restart = `ordewell stop --server${port === DEFAULT_PORT ? '' : ` --port ${port}`}`;
     fail(
-      phones.problem ?? 'No relay is set, and a phone reaches this computer through one. How to run your own: ' + GUIDE,
+      phones.problem,
       `Put ORDEWELL_RELAY_URL=wss://<your relay> in ${globalEnvFile()}, then run \`${restart}\` and \`ordewell pair\` again.`,
     );
   }
-  return phones;
+  if (!phones.remote) failOlder();
+  if (insideRun) fail(REMOTE_ACCESS_REFUSAL);
+  if (!interactive) fail('Remote access is off. Turn it on with `ordewell pair on`, in a terminal.');
+  console.log(`Remote access is off. ${REMOTE_ACCESS_WORDS}`);
+  if (await ask('Turn it on?')) return api.turnRemoteAccess(true);
+  console.log('Nothing was changed.');
+  return undefined;
 }
 
 /** True once this computer is connected to its relay, before which no phone can use the code `id`; false when `next` says to stop. */

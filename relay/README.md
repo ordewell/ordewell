@@ -145,7 +145,8 @@ requests: on the paid plan, say how many a day you are ready to pay for, in digi
 `echo 5000000 | npx wrangler secret put RELAY_DAY_REQUESTS --env=""`.
 
 Point a daemon at it with `ORDEWELL_RELAY_URL=wss://<your relay>`, exported or in
-`~/.ordewell/.env`, and restart it. There is no default relay. Pairing, the keys and the end-to-end encryption do not change.
+`~/.ordewell/.env`, and restart it. Without it, a daemon uses the official relay once
+its user turns **Remote access** on, and none before. Pairing, the keys and the end-to-end encryption do not change.
 A self-hosted relay stores only what "What is logged, and where" lists.
 
 Its push routes answer `push-off`: only the app's publisher has the key Apple asks

@@ -44,6 +44,7 @@ describe('the daemon route table', () => {
       'phones.typedCode',
       'phones.endInvite',
       'phones.remove',
+      'phones.setRemote',
       'settings.containers',
       'settings.updateContainers',
     ]);

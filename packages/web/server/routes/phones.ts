@@ -1,10 +1,11 @@
 import { Hono, type Context } from 'hono';
 import {
-  isPushCredential, machineIdFromHeaders,
-  type EndInviteResponse, type OkResponse, type PairPhoneResponse, type PhonesResponse, type PushCredentialRequest, type PushHeldResponse, type TypedCodeResponse,
+  REMOTE_ACCESS_REFUSAL, isPushCredential, machineIdFromHeaders, thisMachine,
+  type EndInviteResponse, type OkResponse, type PairPhoneResponse, type PhonesResponse, type PushCredentialRequest, type PushHeldResponse, type RemoteAccessRequest, type TypedCodeResponse,
 } from '@ordewell/core';
-import { RelayNotSetError, type Phones } from '../phone/phones';
+import { RelayNamedError, RelayNotSetError, type Phones } from '../phone/phones';
 import { TypedCodeUnavailableError } from '../phone/typedCodes';
+import type { Asker } from '../security/localCaller';
 import { isPhoneOrigin } from '../security/phoneOrigin';
 import { failure, jsonObject, refuse } from './errors';
 
@@ -17,6 +18,15 @@ function phoneOf(c: Context): string | undefined {
   return isPhoneOrigin(c.req.raw) ? machineIdFromHeaders(c.req.header()) : undefined;
 }
 
+/** A window on another machine names that one, and reaches this daemon as a local caller, over ssh. */
+function fromElsewhere(c: Context): boolean {
+  const machine = machineIdFromHeaders(c.req.header());
+  return machine !== undefined && machine !== thisMachine().id;
+}
+
+const ELSEWHERE_REFUSAL = 'Remote access is turned on or off on the computer itself, not from another machine. Run `ordewell pair on` or `ordewell pair off` there.';
+const UNKNOWN_REFUSAL = 'Ordewell could not tell which program asked, so remote access stays as it is. Use the desktop app or `ordewell pair` on this computer.';
+
 const notAPhone = (c: Context) => refuse(c, 403, 'Only a paired phone has a push credential of its own.', 'refused');
 const noSuchPhone = (c: Context) => refuse(c, 404, 'This computer has no such phone.', 'phone_not_found');
 
@@ -24,8 +34,9 @@ const noSuchPhone = (c: Context) => refuse(c, 404, 'This computer has no such ph
  * Pairing and removing phones (ADR-0088), for the computer's own user: those
  * rows are computer-only, so a phone is refused before it reaches here. The
  * push credential is the other way round, a phone's own and nobody else's.
+ * `whoAsked` tells a person's request from a task's or a planner's: only a person's turns remote access on or off.
  */
-export function phonesRoute(phones: Phones) {
+export function phonesRoute(phones: Phones, whoAsked: (request: Request) => Promise<Asker>) {
   const router = new Hono();
 
   router.get('/', (c) => {
@@ -33,6 +44,21 @@ export function phonesRoute(phones: Phones) {
       return c.json(phones.list() satisfies PhonesResponse);
     } catch (err) {
       return failure(c, err, 'list phones');
+    }
+  });
+
+  router.put('/remote', async (c) => {
+    try {
+      const { on } = await jsonObject<Partial<RemoteAccessRequest>>(c);
+      if (typeof on !== 'boolean') return refuse(c, 400, 'Remote access is turned on or off: send on as true or false.', 'refused');
+      if (fromElsewhere(c)) return refuse(c, 403, ELSEWHERE_REFUSAL, 'refused');
+      const asker = await whoAsked(c.req.raw);
+      if (asker !== 'person') return refuse(c, 403, asker === 'runner' ? REMOTE_ACCESS_REFUSAL : UNKNOWN_REFUSAL, 'refused');
+      phones.turnRemote(on);
+      return c.json(phones.list() satisfies PhonesResponse);
+    } catch (err) {
+      if (err instanceof RelayNamedError) return refuse(c, 409, err.message, 'refused');
+      return failure(c, err, 'turn remote access on or off');
     }
   });
 

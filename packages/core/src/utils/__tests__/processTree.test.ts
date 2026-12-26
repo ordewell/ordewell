@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
-import { killTree, spawnInOwnGroup, type KillTreeDeps } from '../processTree';
+import { killTree, spawnInOwnGroup, watchedRunnerGroups, type KillTreeDeps } from '../processTree';
 
 class FakeChild extends EventEmitter {
   killed = false;
@@ -586,6 +586,34 @@ describe('process groups, for real', () => {
       rmSync(dir, { recursive: true, force: true });
       rmSync(hostDir, { recursive: true, force: true });
     }
+  });
+
+  posixIt('names the group of another host\'s runner to any process that asks, for as long as it runs', async () => {
+    const { dir, hostProc } = killedHost('other-host', ['-c', 'echo $$; exec sleep 30']);
+    let leader = 0;
+    try {
+      leader = await firstPid(hostProc);
+      expect(await watchedRunnerGroups()).toContain(leader);
+      process.kill(-leader, 'SIGKILL');
+      await vi.waitFor(async () => expect(await watchedRunnerGroups()).not.toContain(leader));
+    } finally {
+      hostProc.kill('SIGKILL');
+      if (leader) try { process.kill(-leader, 'SIGKILL'); } catch { /* gone, as it should be */ }
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  posixIt('takes no other process, and no other user\'s, for a watch', async () => {
+    const uid = process.getuid!();
+    const watch = (pgid: number | string) => `/bin/sh -c read _ || kill -s TERM -- -${pgid} 2>/dev/null; i=0`;
+    const table = [`  ${uid} ${watch(4242)}`, `${uid + 1} ${watch(4343)}`, `${uid} grep ${watch(4444)}`, `${uid} ${watch(1)}`, `${uid} ${watch('x')}`, `${uid} /bin/sh -c echo`, ''].join('\n');
+    expect([...await watchedRunnerGroups(async () => table) ?? []]).toEqual([4242]);
+  });
+
+  it('says so when ps does not answer, and names no group on Windows', async () => {
+    const silent = async () => { throw new Error('no ps'); };
+    expect(await watchedRunnerGroups(silent, 'linux')).toBeUndefined();
+    expect(await watchedRunnerGroups(silent, 'win32')).toEqual(new Set());
   });
 
   posixIt('leaves nothing behind it once a runner has ended', async () => {
