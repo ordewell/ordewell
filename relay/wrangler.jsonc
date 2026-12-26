@@ -9,14 +9,15 @@
   // Not older than ordewell-brand's, which is the owner's convention.
   "compatibility_date": "2026-08-02",
   // One Durable Object per computer, named by its relay public key: its room. One
-  // per client address, which counts what it uses over all its rooms. And one for
-  // the relay, where sealed pairing invites wait for a typed code.
+  // per client address, which counts what it uses over all its rooms. One for
+  // the relay, where sealed pairing invites wait for a typed code. And one for the
+  // relay that knows who may push to which phone.
   "durable_objects": {
-    "bindings": [{ "name": "ROOM", "class_name": "RelayRoom" }, { "name": "ADDRESS_METER", "class_name": "AddressMeter" }, { "name": "CODE_DESK", "class_name": "CodeDesk" }]
+    "bindings": [{ "name": "ROOM", "class_name": "RelayRoom" }, { "name": "ADDRESS_METER", "class_name": "AddressMeter" }, { "name": "CODE_DESK", "class_name": "CodeDesk" }, { "name": "PUSH_DESK", "class_name": "PushDesk" }]
   },
   // SQLite-backed, the only kind the free plan has. Add a migration beside these,
   // never edit one. Cloudflare rolls no version back past one.
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RelayRoom"] }, { "tag": "v2", "new_sqlite_classes": ["AddressMeter"] }, { "tag": "v3", "new_sqlite_classes": ["CodeDesk"] }],
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RelayRoom"] }, { "tag": "v2", "new_sqlite_classes": ["AddressMeter"] }, { "tag": "v3", "new_sqlite_classes": ["CodeDesk"] }, { "tag": "v4", "new_sqlite_classes": ["PushDesk"] }],
   // Off, and said so because Cloudflare turns it on for a new Worker: its log
   // keeps each request's headers, and so its address and its key, for days.
   "observability": { "enabled": false },
@@ -50,9 +51,9 @@
       // Nothing below is inherited by an environment. test/config.test.ts holds
       // it to the config above.
       "durable_objects": {
-        "bindings": [{ "name": "ROOM", "class_name": "RelayRoom" }, { "name": "ADDRESS_METER", "class_name": "AddressMeter" }, { "name": "CODE_DESK", "class_name": "CodeDesk" }]
+        "bindings": [{ "name": "ROOM", "class_name": "RelayRoom" }, { "name": "ADDRESS_METER", "class_name": "AddressMeter" }, { "name": "CODE_DESK", "class_name": "CodeDesk" }, { "name": "PUSH_DESK", "class_name": "PushDesk" }]
       },
-      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RelayRoom"] }, { "tag": "v2", "new_sqlite_classes": ["AddressMeter"] }, { "tag": "v3", "new_sqlite_classes": ["CodeDesk"] }],
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RelayRoom"] }, { "tag": "v2", "new_sqlite_classes": ["AddressMeter"] }, { "tag": "v3", "new_sqlite_classes": ["CodeDesk"] }, { "tag": "v4", "new_sqlite_classes": ["PushDesk"] }],
       "observability": { "enabled": false },
       // The relay's own counts: what happened and why, never who (src/counts.ts).
       "analytics_engine_datasets": [{ "binding": "COUNTS", "dataset": "ordewell_relay" }],

@@ -5,18 +5,27 @@
  * No room can count this, and Cloudflare's rate limit binding counts late and
  * in each location on its own. A request to this object is billed like any
  * other, so it is asked only when a client connects, once in `FRAMES_PER_LOT`
- * frames after that, and when a phone is added to a list.
+ * frames after that, when a phone is added to a list, and for push.
  *
  * One more of them, `everyoneOf` (day.ts), counts the relay's whole day. It is of
  * this class because Cloudflare rolls no version back past a new one.
  */
 import { DurableObject } from 'cloudflare:workers';
-import { bucket, take, wholeAt, type Bucket } from './allowance';
-import { budgets, dayOf, everyoneOf, lotsFor, midnightAfter, usedToday, type Everyone, type Used } from './day';
-import { ADDRESS_FRAMES, ADDRESS_NEW_PHONES as PHONES } from './limits';
+import { bucket, secondsUntilOne, take, wholeAt, type Bucket } from './allowance';
+import { budgets, dayOf, everyoneOf, lotsFor, midnightAfter, untilTomorrow, usedToday, type Everyone, type Used } from './day';
+import { ADDRESS_FRAMES, ADDRESS_NEW_PHONES as PHONES, ADDRESS_PUSHES_A_DAY, ADDRESS_REGISTRATIONS } from './limits';
 
 const NEW_PHONES = 'newPhones';
 const TODAY = 'today';
+const PUSHES = 'pushes';
+
+/** What this address did about push on `day`, and what is left of its registrations by the minute. */
+interface Pushes {
+  day: number;
+  sends: number;
+  registrations: number;
+  left: Bucket;
+}
 
 export class AddressMeter extends DurableObject<Env> {
   // In memory alone: it is whole again after ten idle seconds, and Cloudflare puts
@@ -80,8 +89,13 @@ export class AddressMeter extends DurableObject<Env> {
     }
   }
 
-  private async store(today: Used, now: number): Promise<void> {
-    this.ctx.storage.kv.put(TODAY, today);
+  private store(today: Used, now: number): Promise<void> {
+    return this.keep(TODAY, today, now);
+  }
+
+  /** Written at once, before anything here waits. */
+  private async keep(name: string, value: unknown, now: number): Promise<void> {
+    this.ctx.storage.kv.put(name, value);
     if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(midnightAfter(now));
   }
 
@@ -96,15 +110,32 @@ export class AddressMeter extends DurableObject<Env> {
     return true;
   }
 
+  /** Counts a notice or a registration, and says 0; or how many seconds to wait, and counts nothing. Stored, since it is the day's. */
+  takePush(what: 'sends' | 'registrations'): number {
+    const now = Date.now();
+    const kept = this.ctx.storage.kv.get<Pushes>(PUSHES);
+    const left = kept?.left ?? bucket(ADDRESS_REGISTRATIONS.burst, now);
+    const pushes = kept?.day === dayOf(now) ? kept : { day: dayOf(now), sends: 0, registrations: 0, left };
+    if (pushes[what] >= ADDRESS_PUSHES_A_DAY[what]) return untilTomorrow(now);
+    if (what === 'registrations' && !take(left, ADDRESS_REGISTRATIONS, 1, now)) return secondsUntilOne(left, ADDRESS_REGISTRATIONS);
+    pushes[what] += 1;
+    this.ctx.waitUntil(this.keep(PUSHES, pushes, now));
+    return 0;
+  }
+
   /** Forgets the address once there is nothing left to remember. */
   async alarm(): Promise<void> {
     const now = Date.now();
     const { kv } = this.ctx.storage;
     const left = kv.get<Bucket>(NEW_PHONES);
     const today = kv.get<Used>(TODAY);
+    const pushes = kv.get<Pushes>(PUSHES);
+    const registrations = pushes ? wholeAt(pushes.left, ADDRESS_REGISTRATIONS) : 0;
     const ends = [
       ...(left && wholeAt(left, PHONES) > now ? [wholeAt(left, PHONES)] : []),
       ...(today && usedToday(today, now) === today ? [midnightAfter(now)] : []),
+      ...(pushes?.day === dayOf(now) ? [midnightAfter(now)] : []),
+      ...(registrations > now ? [registrations] : []),
     ];
     if (ends.length > 0) await this.ctx.storage.setAlarm(Math.min(...ends));
     else await this.ctx.storage.deleteAll();

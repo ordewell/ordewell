@@ -24,6 +24,12 @@ export function addressKeys(address: string | null): AddressKeys {
   return { own: `${prefix(4)}/64`, site: `${prefix(3)}/48` };
 }
 
+/** The filter in front of every Durable Object. It counts late, so no limit rests on it. */
+export async function passes({ own, site }: AddressKeys, env: Env): Promise<boolean> {
+  return (await env.ADDRESS_LIMITER.limit({ key: own })).success
+    && (site === undefined || (await env.SITE_LIMITER.limit({ key: site })).success);
+}
+
 function ipv6Groups(text: string): number[] | undefined {
   // The last 32 bits may be written as an IPv4 address.
   const dotted = /^(.*:)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(text);

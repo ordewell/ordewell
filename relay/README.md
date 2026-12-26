@@ -11,8 +11,8 @@ installing Ordewell does not install wrangler.
 
 ## What it does
 
-- **`GET /v1/connect`**, a WebSocket upgrade, and `POST /v1/code` (below) are the
-  only routes. Anything else is 404, a request without an upgrade is 426 and a malformed header is 400.
+- **`GET /v1/connect`**, a WebSocket upgrade, `POST /v1/code` and the three
+  `POST /v1/push/...` (both below) are the only routes. Anything else is 404, a request without an upgrade is 426 and a malformed header is 400.
 - The `Ordewell-Relay-Auth` header carries an Ed25519 signature by the
   caller's *relay key*. The front Worker verifies it with WebCrypto (the signed
   host, the 60 second window), filters by address and by the proven key and
@@ -49,10 +49,19 @@ installing Ordewell does not install wrangler.
   It cannot read them, asks nobody who they are, and counts by itself what each
   address and everyone together leave and ask for. A wrong code, an expired one and one
   never made get the same 404, `no-code`.
+- **`POST /v1/push/register`, `/send` and `/unregister`** bring a sealed notice from a
+  computer to a phone through Apple (ADR-0088, "Push"). A phone gives Apple's device
+  token and gets a credential for one of its computers; the first computer that sends
+  with it owns it. One `PushDesk` Durable Object holds a row for each, and the hourly
+  token Apple knows the relay by. The front Worker asks Apple and waits up to ten
+  seconds. A credential sends 10 at once, then one a minute and 200 a day; an
+  address 1,000 a day and everyone 5,000. Until Apple has taken a notice for it, a
+  credential has one send with Apple at a time. Without Apple's key, as on every
+  self-hosted relay, the first two answer 503 `push-off`.
 - **One `AddressMeter` Durable Object per client address** counts what no room can
   see: the frames, and the phones added to lists, of one address over all its
-  rooms. It is asked at each connect, once in 2,048 frames after that, and when a
-  phone is added. One more of them, `everyone`, counts the relay's day.
+  rooms, and what it sent and registered for push. It is asked at each connect, once
+  in 2,048 frames after that, when a phone is added, and for each push request. One more of them, `everyone`, counts the relay's day.
 - **A day has a budget** for each address, each room and the whole relay ("The
   day's budgets" below). Past it a connect gets a 429 whose `Retry-After` is the time
   to midnight UTC, or an hour when that is further away.
@@ -62,7 +71,7 @@ installing Ordewell does not install wrangler.
   binding that stops nobody. What has to hold is counted in the two objects; what
   no Worker can stop, a flood of connects, is for the zone's rule (below).
 
-The push endpoint and the iOS app are other tasks. The daemon's end is
+The daemon's end is
 `packages/web/server/phone/`, whose `phoneLink.relay.test.ts` runs this Worker
 with `wrangler dev`, two daemons and a phone.
 
@@ -78,16 +87,21 @@ with `wrangler dev`, two daemons and a phone.
 | `src/day.ts` | The day's budgets: who has used up theirs, and until when. |
 | `src/addressMeter.ts` | The `AddressMeter` Durable Object. |
 | `src/codeDesk.ts` | The `CodeDesk` Durable Object. |
+| `src/push.ts`, `src/body.ts` | The three push routes, up to the `PushDesk` and from there to Apple; a request's body, read no further than it may be long. |
+| `src/pushDesk.ts` | The `PushDesk` Durable Object. |
+| `src/apple.ts` | Apple's push service: the keys, the token made from one, one request for one notice. |
 | `src/auth.ts` | The WebCrypto signature check. |
-| `src/codec.ts` | The wire codec: the header, the frames and the requests about a typed code. A port of `packages/core/src/remote/relay`, which this folder cannot import. |
+| `src/codec.ts` | The wire codec: the header, the frames and the requests about a typed code and push. A port of `packages/core/src/remote/relay`, which this folder cannot import. |
 | `test/` | Tests that run inside the Workers runtime. |
+| `test/apple.ts` | Stands in for Apple, its refusals included. No test asks Apple itself. |
 | `scripts/attack.mjs` | Attacks a relay under `wrangler dev` and says which limits held. |
 | `scripts/counts.mjs` | Prints the official relay's counts. |
 | `wrangler.jsonc` | The Worker, its Durable Objects and their migrations, the filter on connects and the `production` environment. |
 
 `test/codec.test.ts` and `test/auth.test.ts` read
 [`protocol/vectors/wire.json`](../protocol/README.md), the file core's codec
-tests and the iOS app read too, so the three cannot drift.
+tests and the iOS app read too, so the three cannot drift. `test/push.test.ts` plays
+`protocol/vectors/push.json` against the push routes in the same way.
 
 ## Run it locally
 
@@ -98,7 +112,8 @@ cd relay
 npm ci
 npm test            # vitest, inside the Workers runtime (@cloudflare/vitest-plugin)
 npm run typecheck
-npm run attack      # floods, many keys, many addresses, against its own wrangler dev; about two minutes
+npm run attack      # floods, many keys, many addresses, against its own wrangler dev; some four minutes
+npm run attack -- push push-day   # some of its parts alone
 npm run dev         # wrangler dev: http://localhost:8787, ws://localhost:8787/v1/connect
 ```
 
@@ -133,8 +148,10 @@ Point a daemon at it with `ORDEWELL_RELAY_URL=wss://<your relay>`, exported or i
 `~/.ordewell/.env`, and restart it. There is no default relay. Pairing, the keys and the end-to-end encryption do not change.
 A self-hosted relay stores only what "What is logged, and where" lists.
 
-The official push endpoint (APNs) is not part of this Worker yet, and a
-self-hosted relay cannot hold the app publisher's APNs key (ADR-0088).
+Its push routes answer `push-off`: only the app's publisher has the key Apple asks
+for. A computer sends its notices through the official relay, whichever relay carries
+its sessions (ADR-0088), and that relay then sees when, from which address, and the
+relay keys of the computer and the phone.
 
 ## The official relay
 
@@ -155,14 +172,14 @@ against Cloudflare's documentation on 2026-12-24). None changes anything for
    that are not browsers with a 403, no rule can exempt the relay from it, and the
    app takes a 403 for its removal and never asks again. For the same reason no
    other custom rule, Access policy or Under Attack mode may cover
-   `relay.ordewell.ai/v1/connect` or `/v1/code`.
+   `relay.ordewell.ai/v1/connect`, `/v1/code` or `/v1/push/`.
 2. **Rate limiting rule** (3 minutes; the free plan has one). Open
    [Security > Security rules](https://dash.cloudflare.com/?to=/:account/:zone/security/security-rules),
    **Create rule > Rate limiting rules**, name it `relay connects`, choose **Edit
    expression** and paste:
 
    ```
-   (http.request.uri.path in {"/v1/connect" "/v1/code"})
+   (http.request.uri.path in {"/v1/connect" "/v1/code" "/v1/push/register" "/v1/push/send" "/v1/push/unregister"})
    ```
 
    With the same characteristics: **IP**. When rate exceeds: **20** requests in
@@ -176,12 +193,13 @@ against Cloudflare's documentation on 2026-12-24). None changes anything for
    **Create rule > Custom rules**, name it `relay other paths`, **Edit expression**:
 
    ```
-   (http.host eq "relay.ordewell.ai" and not http.request.uri.path in {"/v1/connect" "/v1/code"})
+   (http.host eq "relay.ordewell.ai" and not http.request.uri.path in {"/v1/connect" "/v1/code" "/v1/push/register" "/v1/push/send" "/v1/push/unregister"})
    ```
 
    Then take action: **Block**. **Deploy**. Nothing honest asks for another path, and
-   scanners do. A rule from before typed codes names `/v1/connect` alone and answers
-   403 to every one of them: change both rules before the deploy that brings them.
+   scanners do. A rule from before typed codes or push does not name their paths. This
+   one then answers 403 to every such request, and the one in step 2 does not limit
+   them: change **both** before the deploy that brings them.
 4. **Look from outside** (1 minute), whether the relay runs or is stopped:
 
    ```bash
@@ -212,6 +230,10 @@ npx wrangler deploy --env production --dry-run      # reads the config, sends no
 npx wrangler deploy --env production
 ```
 
+The deploy that brings push (migration v4) ends rollback to any version before it, so
+it goes out with push off: change both zone rules ("Once", steps 2 and 3), deploy
+without Apple's key, run "Check", and only then turn push on (below).
+
 The first deploy also makes the domain's DNS record and certificate, which can
 take a few minutes. Open sockets move to new code within five minutes; the rooms
 that are awake then drop theirs, and both sides dial again.
@@ -227,16 +249,76 @@ curl -si --http1.1 -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebS
 curl -s -D - -o /dev/null -X POST -d '{}' https://relay.ordewell.ai/v1/code | grep -iE '^HTTP|refusal'
 #   400 and bad-body: it takes typed codes. 403 and no refusal header: the custom
 #   rule in "Once" does not let the path by. 404 and not-found: an older version runs.
+for route in register send unregister; do curl -s -D - -o /dev/null -X POST https://relay.ordewell.ai/v1/push/$route | grep -iE '^HTTP|refusal'; done
+#   503 and push-off twice, then 400 and bad-header: push is there and off. 400 and
+#   bad-header three times: it is on. 403 and no refusal header: the custom rule does not
+#   let the paths by. 404 and not-found: an older version runs.
 npx wrangler deployments list --env production
 CLOUDFLARE_ACCOUNT_ID=... CLOUDFLARE_API_TOKEN=... npm run counts -- 7
 ```
 
-`counts` prints connects by role, refusals and cut sockets by reason, and rooms
-stored and forgotten, by day. Its token needs Account Analytics: Read alone. Many
+`counts` prints connects by role, refusals and cut sockets by reason, rooms
+stored and forgotten, phones registered for push, and what Apple said to each notice,
+by day. Its token needs Account Analytics: Read alone. Many
 `address-limit`, `frames`, `address-frames` or `ignored-close` are an attack; `day-limit` is an
 address or a room that used up its part of the day, `day-full` the relay's own budget, and
 many `limit-reached` the free plan's day used up. What is left of the day is in the dashboard, under
 Workers & Pages and Durable Objects. A count can take some minutes to show.
+
+### Turn push on
+
+Once, by the owner. The key is made in Apple's developer account, under
+[Keys](https://developer.apple.com/account/resources/authkeys/list): tick **Apple Push
+Notifications service**, environment **Production**, type **Topic Specific**, topic
+`ai.ordewell.app`. Apple gives the `.p8` file once; it is not the key TestFlight uses.
+
+```bash
+npx wrangler secret put APNS_KEY --env production < AuthKey_XXXXXXXXXX.p8
+npx wrangler secret put APNS_KEY_ID --env production
+npx wrangler secret put APNS_TEAM_ID --env production
+```
+
+The last two ask for their value: the ten characters in the file's name, and the ten of
+the team's id. The file goes in by `<`, never on the command line, which the shell remembers. Keep it
+where the account's other keys are and nowhere in this repository. Push is on once the last
+of the three is there. A build run from Xcode has a *sandbox* device token and
+needs a second key, `APNS_SANDBOX_KEY` with `APNS_SANDBOX_KEY_ID`; without it such a
+phone is told `push-off`. TestFlight and the App Store use Production. To change a key,
+switch push off (below), set the new one and its id, and switch it on again: the relay
+makes a new token at the next notice. Then revoke the old one at Apple, which may say
+`UnrelatedKeyIdInToken` for a while on a connection that the old one opened.
+
+**The first live check**, the same day. Until it is done nothing proves that Apple takes
+a notice from a Worker with a real key: Apple wants one connection to carry one
+developer's tokens, and whether Cloudflare shares its connections to Apple with other
+customers' Workers is not known.
+
+1. Pair a phone with a computer, allow notifications, and let one question wait: the
+   phone shows it with its own words, not "News from one of your computers."
+2. Let some 20 notices go in an hour, a few at a time: 10 fit at once, then one a minute.
+3. A few minutes later run `npm run counts -- 1` and read the `apple` rows, and `unavailable` among the `refused` ones.
+
+| Apple said | It means |
+|---|---|
+| `Taken` alone | It works. |
+| Nothing, and each notice is refused as `unavailable` | The key is damaged: what was set is not the whole `.p8` file. Set it again. |
+| `InvalidProviderToken`, each time | The key, its id or the team's id is wrong. |
+| `BadEnvironmentKeyInToken`, `BadEnvironmentKeyIdInToken` or `TopicDisallowed`, each time | The key is for the other environment, or for another app. |
+| `InvalidProviderToken`, `UnrelatedKeyIdInToken` or another 403 **now and then**, between `Taken` | A shared connection. Switch push off and send through a forwarder of our own (ADR-0088, "Considered options"). |
+| `BadDeviceToken` or `DeviceTokenNotForTopic` | A phone of the other environment, or another app's. The credential is forgotten. Many of them are a stranger who registers device tokens that do not exist: switch push off if they go on. |
+| `TooManyProviderTokenUpdates` | The relay's token is made anew too often: a fault here. |
+| `NoAnswer` | Apple could not be reached, or not in ten seconds. |
+| `Other` | A word the relay does not know (`REASONS` in `src/apple.ts`). |
+
+**Switch push off**, and only push:
+
+```bash
+echo on | npx wrangler secret put RELAY_PUSH_STOP --env production   # off
+npx wrangler secret delete RELAY_PUSH_STOP --env production          # on again
+```
+
+Phones and computers are told `push-off` and ask again an hour later. A phone can
+still take a credential back, and nothing that is stored is lost.
 
 ### Stop
 
@@ -260,9 +342,10 @@ npx wrangler rollback --env production              # to the version before, or 
 ```
 
 Cloudflare goes back to no version from before a new kind of Durable Object, so none
-from before `CodeDesk` (migration v3): there, stop the relay and deploy a fix. The day's
+from before `PushDesk` (migration v4): there, switch push off or stop the relay, and
+deploy a fix. The day's
 budgets came without a migration, so a version from before them can come back.
-A version carries its own settings, so check `RELAY_STOP` after it. Storage is not
+A version carries its own settings, so check `RELAY_STOP` and `RELAY_PUSH_STOP` after it. Storage is not
 rolled back: a change to what a room stores must be readable by the version before
 it. A room whose record is lost is whole again once its computer connects.
 
@@ -277,11 +360,20 @@ the account's, shared with every other Worker in it, **the website's included**.
 | 100,000 Worker requests, refused ones too | 1.2 requests a second. With the rate limiting rule, one address at one Cloudflare location needs 14 hours and ten need 84 minutes; without it, one address needs minutes, and nothing in the Worker stops it. The relay takes no new connects after 60,000, which one address reaches in 8 hours; what is refused after that still counts. |
 | 100,000 Durable Object requests: a connect that reaches its room, a question to an `AddressMeter`, an alarm, or 20 frames | No one address or room: their budgets end at a half and a quarter of it. An address reaches its own in 3 minutes at its limit of 5,120 frames a second, a room in 11 at 768. Two addresses close the relay to new connects. |
 | 13,000 GB-s of Durable Objects at work | 28 hours of one object that never pauses, or one hour of 28. A room that waits for the next frame may sleep and is not counted. |
-| 100,000 rows written | Typed codes at their limit for everyone, 20 a minute: at most some 35,000 a day. Connects into rooms that keep a list, a row each: 14 hours at the rule's 120 a minute. One address that adds and removes phones at its limit writes some 6,000 a day. |
+| 100,000 rows written | Typed codes at their limit for everyone, 20 a minute: at most some 35,000 a day. Connects into rooms that keep a list, a row each: 14 hours at the rule's 120 a minute. One address that adds and removes phones at its limit writes some 6,000 a day. Push at its limits for everyone: some 37,000 a day, three for a notice, ten for a registration and one more for a credential's first notice. |
 
 Ten addresses that leave typed codes, or twenty that guess them, at their limits keep
 everyone else from using one, and people scan instead. Connects do not go by those
 limits.
+
+Push is bounded by its own limits, far below the day: 5,000 notices and 2,000
+registrations are 7,000 requests. What is refused is a request too, and counts to the
+60,000 after which push is refused with everything else. Five addresses can use up a day's
+notices, and twenty its registrations; the sessions go on. Apple slows down whoever asks it
+for devices that do not exist, and anyone can register one: Apple is asked once for each,
+so at most 100 times a day for one address and 2,000 for everyone. Of what one address may
+send, it also pays for notices that it sends with one credential at the same moment and
+that are then refused.
 
 ### The day's budgets
 
@@ -294,7 +386,7 @@ Counted in frames, 20 to a request, from midnight to midnight UTC (`DAY` in `src
 | Everyone, frames | 1,400,000 | New connects end. The 600,000 left are for who is connected, but for an address that has used 500,000. |
 | Everyone, requests to the Worker | 60,000 | New connects end; the 40,000 left are for the website and for refusals, which count too. |
 
-People behind one address share its budget, because the relay cannot tell a home from
+A push request costs its address 60 frames, as a typed code does. People behind one address share its budget, because the relay cannot tell a home from
 a stranger with many keys. A room that has never listed a phone keeps nothing, so only its
 addresses are held to a day. No one computer can use up more than half of it, so a heavy
 user does not lock out the others. Somebody who means to can, in minutes, until
@@ -353,18 +445,22 @@ For the privacy page. The relay itself writes no log line.
 |---|---|---|
 | A room's storage | The relay keys of the phones a computer allowed; the nonces of the last two minutes' connects, and how many each key made; how much of its day the room used. Never a message, an address or a name. | Until the computer removes the phone, or 30 to 60 days after the computer was last there. Cloudflare can restore a Durable Object's storage to any point of the last 30 days, so what was deleted exists that much longer. |
 | The `CodeDesk`'s storage | Pairing invites sealed under typed codes, which it cannot read, each under an address derived from its code; and what each client address (an IPv6 one as its /48) that left one may still leave. | Up to six minutes, and then recoverable for 30 days as above. A code found by then pairs nothing: it shows the computer's name and public keys. |
+| The `PushDesk`'s storage | For each computer that a phone gave a credential: the credential's SHA-256, never itself; Apple's device token for the phone; the phone's relay key, and the computer's once it has sent; when it last sent, how many that day, whether Apple ever took one, and the nonces it last sent with. The nonces a phone registered with, with its key. How many notices and registrations there were today. The token Apple knows the relay by, good for an hour. Never a notice, an address or a name. | Until the phone takes it back or registers with another key, until Apple says the phone is gone, or 90 days after it was last used. Nonces and the day's numbers, some 24 hours at most: until shortly after midnight UTC. Then recoverable for 30 days as above. |
 | A room's sockets | The connected keys, each client's address (an IPv6 one as its /48), the open pairing's id, what each may still send. In memory, never in storage. | While they are connected. |
 | The filter on connects | The client's address (an IPv6 one as its /64 and /48), and the signing key with its room. | A counter for a minute. |
-| An `AddressMeter`, named by a client's address (an IPv6 one as its /48) | How many frames it sent, in memory. How much of its day it used, one number, in storage once it is some 16,000 frames. Once its computers add a phone to a list, how many they added, in storage. | Ten seconds after the last frames; until midnight UTC; an hour or less after the last phone. What was stored is then recoverable for 30 days as above. |
+| An `AddressMeter`, named by a client's address (an IPv6 one as its /48) | How many frames it sent, in memory. How much of its day it used, one number, in storage once it is some 16,000 frames. Once its computers add a phone to a list, how many they added, in storage. How many notices and registrations for push came from it today, in storage. | Ten seconds after the last frames; until midnight UTC; an hour or less after the last phone; until midnight UTC, or 20 minutes after the last registration. What was stored is then recoverable for 30 days as above. |
 | The `AddressMeter` named `everyone` | How many frames and requests the relay took today. Nothing about anyone. | Until the next day's are written over it. |
 | The front Worker's memory | The client addresses (an IPv6 one as its /48) that used up their day. | Until midnight UTC, or until Cloudflare ends that copy of the Worker. |
 | The `CodeDesk`'s memory | How many typed codes each client address asked for. | Ten to twenty seconds. |
-| The relay's own counts, in Analytics Engine | What happened and why (`connect`, `phone`), and the time. No key, room, address, size or content. | Three months. |
+| The relay's own counts, in Analytics Engine | What happened and why (`connect`, `phone`), Apple's word for why it refused a notice, and the time. No key, room, address, size or content. | Three months. |
 | Workers Logs | Nothing: it is turned off. Turned on, it would keep each request's headers, and so addresses and keys, for up to 7 days. | |
 | Cloudflare's metrics for the Worker and its rooms | Numbers of requests, statuses, errors, times, and the data center. Those of a room and of an `AddressMeter` are kept by the object's id, which is derived from the computer's relay key or from the address. | 32 days in the dashboard. |
 | Cloudflare's analytics for the zone | A sample of requests with the client's address, country, user agent, path and status. The site's visitors are in the same data. | 31 days. |
 | Cloudflare's security events | Each request a rule blocked or limited, with the same details. | 31 days. |
 | `wrangler tail`, or the dashboard's live view | Every request's headers, shown to whoever runs it, while they do. | Not stored. |
+
+Apple is sent, for each notice, the phone's device token, the sealed notice, a fixed text
+and an id that says which notices replace each other. What it keeps is in its own policy.
 
 What Cloudflare keeps for itself as the network's operator is in its own privacy
 policy and data processing addendum.

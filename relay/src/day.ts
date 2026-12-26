@@ -62,11 +62,11 @@ export const lotsFor = (amount: number, lot: number): number => Math.floor(amoun
 export const everyoneOf = (env: Env): DurableObjectStub<AddressMeter> => env.ADDRESS_METER.getByName('everyone');
 
 /**
- * What a connect, or a request about a typed code, costs its address: the objects
+ * What a connect, or a request about a typed code or push, costs its address: the objects
  * it is billed for, and a connect's first frames. Everyone's day is told of those
  * once they came (room.ts), or it would be over after 7,000 connects that send nothing.
  */
-export const PRICE = { connect: CONNECT_FRAMES + FIRST_FRAMES, code: CONNECT_FRAMES } as const;
+export const PRICE = { connect: CONNECT_FRAMES + FIRST_FRAMES, code: CONNECT_FRAMES, push: CONNECT_FRAMES } as const;
 
 // What this isolate was told, so that a flood of what is refused asks no object.
 let everyone = { full: false, day: 0, until: 0 };
