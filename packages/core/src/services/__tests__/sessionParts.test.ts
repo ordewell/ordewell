@@ -53,7 +53,7 @@ describe('a reading of the plan, and the difference that follows it', () => {
   const whole = (tasks: SurfaceTask[], live: Record<string, Partial<RunTask>>, reading: string, base?: { reading: string; ids: string[] }): SessionPlanPart => {
     const run = runOf(tasks, live);
     const rows = planRows(tasks, run.tasks)!.filter(({ task: { id } }) => !base || base.ids.includes(id));
-    const { tasks: _tasks, ...rest } = run;
+    const rest = Object.fromEntries(Object.entries(run).filter(([key]) => key !== 'tasks')) as Omit<RunView, 'tasks'>;
     return overTheWire({ ok: true, part: 'plan', position: { stream: 'd1', seq: 1 }, reading, rows, ...(base ? { since: base.reading } : {}), order: tasks.map(({ id }) => id), plan: { status: 'approved', runners: [], generatedAt: '', lastUpdated: '' } as never, run: rest });
   };
 
@@ -72,7 +72,8 @@ describe('a reading of the plan, and the difference that follows it', () => {
 
   it('keeps the order it holds when none is told', () => {
     const first = readPlanPart(null, whole(PLAN, LIVE, 'd1.1'))!;
-    const { order: _order, ...part } = whole([{ ...PLAN[0]!, title: 'Renamed' }, PLAN[1]!, PLAN[2]!], LIVE, 'd1.2', { reading: 'd1.1', ids: ['t1'] });
+    const part = whole([{ ...PLAN[0]!, title: 'Renamed' }, PLAN[1]!, PLAN[2]!], LIVE, 'd1.2', { reading: 'd1.1', ids: ['t1'] });
+    delete part.order;
     expect(readPlanPart(first, part)!.plan.tasks.map(({ title }) => title)).toEqual(['Renamed', 'Task t2', 'Task t3']);
   });
 

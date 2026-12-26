@@ -11,9 +11,11 @@ import { serializeTask, serializeTaskStatus, type RunTask, type RunView, type Se
 
 /** What the run says of a task as far as the task itself tells it. */
 function saidByTask(task: SurfaceTask): Record<string, unknown> {
-  const { subtasks: _subtasks, ...plan } = serializeTask(task);
   // Of a surface's task, which is a task but for what the daemon keeps to itself.
-  return { ...plan, ...serializeTaskStatus(task as unknown as Parameters<typeof serializeTaskStatus>[0]) };
+  const said: Record<string, unknown> = { ...serializeTask(task), ...serializeTaskStatus(task as unknown as Parameters<typeof serializeTaskStatus>[0]) };
+  // Told by the subtasks themselves.
+  delete said.subtasks;
+  return said;
 }
 
 const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
