@@ -1,6 +1,6 @@
 import {
   E2eStore, OFFICIAL_RELAY_URL, encodePairingUri, isDisplayName, makeTypedCode, relayUrlProblem, sealUnderCode, thisMachine,
-  type PairPhoneResponse, type PairingInvite, type PendingPairing, type PhonesResponse, type RelayLinkState, type TypedCodeResponse,
+  type PairPhoneResponse, type PairingInvite, type PendingPairing, type PhonesResponse, type PushHeldResponse, type RelayLinkState, type TypedCodeResponse,
 } from '@ordewell/core';
 import { LastActive } from './active';
 import { LastSeen } from './lastSeen';
@@ -126,16 +126,18 @@ export class Phones {
     return removed;
   }
 
-  /** Whether the phone `id` has handed over a push credential that is still good, as far as this computer knows; undefined for no such phone. */
-  holdsPush(id: string): boolean | undefined {
+  /** Whether the phone `id` has handed over a push credential that is still good, as far as this computer knows, and whether notices reach it; undefined for no such phone. */
+  push(id: string): PushHeldResponse | undefined {
     const phone = this.store.phones().find((listed) => listed.id === id);
-    return phone && phone.push !== undefined;
+    if (!phone) return undefined;
+    const wait = phone.push === undefined ? undefined : new NoticeTroubles(this.store.dir).wait(id);
+    return { held: phone.push !== undefined, ...(wait === undefined ? {} : { wait }) };
   }
 
   /** False when this computer holds no such phone. */
   setPush(id: string, credential: string): boolean {
     const kept = this.store.setPush(id, credential);
-    if (kept) new NoticeTroubles(this.store.dir).clear(id);
+    if (kept) new NoticeTroubles(this.store.dir).over(id);
     return kept;
   }
 

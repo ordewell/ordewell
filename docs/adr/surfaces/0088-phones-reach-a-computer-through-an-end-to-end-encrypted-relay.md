@@ -820,7 +820,8 @@ credential, with the endpoint's word for the refusal where it is one of those
 above, and never the phone or the credential. It keeps the reason in
 `notices.json`, so that whichever daemon is asked says beside the phone, in
 Desktop and in `ordewell pair list`, "Notices are not reaching this phone: the
-relay takes no more today." It says so until a 202, or until the wait is over and
+relay takes no more today." It tells the phone too, which asks when it connects and when its settings
+are opened (`wait`). It says so until a 202, or until the wait is over and
 nothing was tried again; of a lost credential until the phone hands over another
 or turns its notifications off. The app says under its switch which computers
 cannot notify it yet, or when it asks the endpoint again, or that its own clock is
@@ -833,7 +834,7 @@ credential over end to end with three calls of its own (ADR-0090), at
 
 | Call | Body | Answer |
 |---|---|---|
-| `phones.push`, GET | | 200 `{ held }`: whether this computer holds a credential of this phone |
+| `phones.push`, GET | | 200 `{ held, wait? }`: whether this computer holds a credential of this phone, and for how many more seconds it sends it nothing after a refusal |
 | `phones.setPush`, PUT | `{ credential }` | 200 `{ ok: true }`; 400 `refused` for what is no credential, and the last one stays |
 | `phones.dropPush`, DELETE | | 200 `{ ok: true }`, also when none was held |
 
@@ -854,7 +855,8 @@ here and at the endpoint, when notifications are turned off, and at the endpoint
 when it forgets a computer or a computer removed it. What is still to be taken
 back stays on a list until the endpoint has answered 204. *Start over* takes all
 of them back before it deletes the keys, where it still can. After a refusal the
-app waits as the computer does. One its computer says it has lost is taken back
+app waits as the computer does, but a minute each time for a clock of its own that is wrong, or
+until it next comes to the front. One its computer says it has lost is taken back
 first: nobody holds it. A build that cannot be notified tells its computers to
 forget theirs and asks the endpoint nothing, which may not be the one it was made
 for; what is left there goes after 90 days, or when a build that can is installed.

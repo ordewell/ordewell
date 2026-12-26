@@ -96,6 +96,13 @@ private final class FakeHolder: @unchecked Sendable {
     private let lock = NSLock()
     private var credential: String?
     private var failing: [String: (Int, String)?] = [:]
+    private var waiting: Int?
+
+    /// The relay asked it to send this phone nothing for so many seconds.
+    var wait: Int? {
+        get { lock.withLock { waiting } }
+        set { lock.withLock { waiting = newValue } }
+    }
 
     var held: String? {
         get { lock.withLock { credential } }
@@ -110,7 +117,7 @@ private final class FakeHolder: @unchecked Sendable {
             guard call.path == "/api/phones/self/push" else { return (200, "{}") }
             if let failure = failing[call.method.rawValue] { return failure.map { ($0.0, $0.1) } }
             switch call.method {
-            case .get: return (200, #"{"held":\#(credential != nil)}"#)
+            case .get: return (200, #"{"held":\#(credential != nil)\#(waiting.map { ",\"wait\":\($0)" } ?? "")}"#)
             case .put:
                 let body = try? JSONDecoder().decode([String: String].self, from: Data(call.body.utf8))
                 credential = body?["credential"]
@@ -539,15 +546,47 @@ struct PushNotificationsTests {
         let words = "This phone’s clock is wrong, so notifications are not working. Turn on Set Automatically in Settings > General > Date & Time."
         #expect(await waitUntil { said(push, links) == words && clock.asked.contains(60) })
         clock.pass(60)
-        #expect(await waitUntil { endpoint.requests.count == 2 && clock.asked.contains(120) })
+        #expect(await waitUntil { endpoint.requests.count == 2 && clock.asked.filter { $0 == 60 }.count == 2 })
         #expect(said(push, links) == words)
-        // It was three hours ahead: the wait is two minutes still, not three hours.
+        // Back from iOS Settings, where it was set right: nobody waits for what is over.
+        clock.set(by: -3 * 3600)
+        await push.refresh()
+        #expect(await waitUntil { holder.held != nil && said(push, links) == nil })
+    }
+
+    @Test func aClockPutBackMakesNoWaitLonger() async throws {
+        endpoint.refuseNext(503, retryAfter: "120", word: "push-off")
+        let (links, push) = await start()
+        try await pair(links)
+        await push.turn(on: true)
+        #expect(await waitUntil { clock.asked.contains(120) })
         clock.set(by: -3 * 3600)
         let waits = clock.asked.count
         await push.refresh()
+        reconnect(links)
         #expect(await waitUntil { clock.asked.count > waits && clock.asked.last == 120 })
         clock.pass(120)
-        #expect(await waitUntil { holder.held != nil && said(push, links) == nil })
+        #expect(await waitUntil { holder.held != nil })
+    }
+
+    /// The phone's own part is done, and only the computer hears what the relay says to it.
+    @Test func aComputerThatIsRefusedTellsThePhone() async throws {
+        let (links, push, _, credential) = try await notified()
+        holder.wait = 1800
+        push.askAgain()
+        let again = clockTime(in: 1800)
+        #expect(await waitUntil { said(push, links) == "Notifications are not working right now. Trying again at \(again)." })
+        #expect(holder.held == credential && endpoint.requests == ["register"])
+        // Asked again once it is over, on the same connection.
+        #expect(await waitUntil { clock.asked.contains(1800) })
+        holder.wait = nil
+        let asks = asksOfTheComputer
+        clock.pass(1800)
+        #expect(await waitUntil { asksOfTheComputer > asks && said(push, links) == nil })
+        // Whatever it says, no longer than the longest wait there is.
+        holder.wait = 900_000
+        push.askAgain()
+        #expect(await waitUntil { clock.asked.contains(4500) })
     }
 
     @Test func aTokenAppleDoesNotGiveIsSaid() async throws {
@@ -574,6 +613,11 @@ struct PushNotificationsTests {
         #expect(said(["a": .unfinished, "b": .unfinished]) == "Open Ordewell while Studio and Laptop are on to finish turning this on.")
         #expect(said(["a": .waiting, "b": .unfinished], ["a": .connected]) == "Open Ordewell while Laptop is on to finish turning this on.")
         #expect(said(["a": .waiting], ["a": .connecting]) == "Turning on for Studio.")
+        // The way to the computer is what is shut, and not the computer.
+        #expect(said(["a": .waiting, "b": .waiting], ["a": .retrying(.resting(until: until)), "b": .retrying(.resting(until: until))]) == "Notifications are not working right now. Trying again at \(clockTime(in: 600)).")
+        #expect(said(["a": .waiting], ["a": .retrying(.rateLimited)]) == "Notifications are not working right now. Open Ordewell again later.")
+        #expect(said(["a": .waiting], ["a": .retrying(.unreachable)]) == "Notifications are not working right now. Open Ordewell again later.")
+        #expect(said(["a": .waiting], ["a": .notAnswering]) == "Open Ordewell while Studio is on to finish turning this on.")
         #expect(said(["a": .waiting], ["a": .retrying(.clock)])?.hasPrefix("This phone’s clock is wrong") == true)
     }
 

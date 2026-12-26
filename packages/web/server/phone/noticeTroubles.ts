@@ -68,10 +68,33 @@ export class NoticeTroubles {
     this.write(all.set(phoneId, { ...all.get(phoneId), missed: Date.now() }));
   }
 
-  /** It is told again, or is not to be told. */
+  /** It is told again. What it missed meanwhile it never heard of. */
+  over(phoneId: string): void {
+    const all = this.all();
+    const entry = all.get(phoneId);
+    if (!entry?.trouble) return;
+    if (entry.missed === undefined) all.delete(phoneId);
+    else all.set(phoneId, { missed: entry.missed });
+    this.write(all);
+  }
+
+  /** It is not to be told any more. */
   clear(phoneId: string): void {
     const all = this.all();
     if (all.delete(phoneId)) this.write(all);
+  }
+
+  /** Whether its credential was refused, and it was not turned off since. */
+  lost(phoneId: string): boolean {
+    const entry = this.all().get(phoneId);
+    return entry?.trouble !== undefined && entry.until === undefined;
+  }
+
+  /** For how many more seconds nothing is tried. */
+  wait(phoneId: string): number | undefined {
+    const { at = 0, until = 0 } = this.all().get(phoneId) ?? {};
+    const now = Date.now();
+    return at <= now && now < until ? Math.ceil((until - now) / 1000) : undefined;
   }
 
   /** A sentence for the list of phones; undefined while nothing is known to be wrong. `holds` is whether the phone has a credential here. */

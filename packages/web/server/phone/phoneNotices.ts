@@ -209,10 +209,10 @@ export class PhoneNotices {
 
   /** The end of a run is no longer news, and those that were left alone meanwhile never heard of it. */
   private missed(of: Following, id: string): void {
-    for (const phone of this.listening()) {
-      const rest = this.rests.get(phone.id);
-      if (!rest || of.told.get(phone.id)?.has(id)) continue;
-      this.log(`a phone was not told that a run ended: ${rest.why}.`);
+    for (const phone of this.store.phones()) {
+      const why = phone.push === undefined ? (this.troubles.lost(phone.id) ? 'the relay no longer knows it' : undefined) : this.rests.get(phone.id)?.why;
+      if (why === undefined || of.told.get(phone.id)?.has(id)) continue;
+      this.log(`a phone was not told that a run ended: ${why}.`);
       this.troubles.missed(phone.id);
     }
   }
@@ -288,7 +288,7 @@ export class PhoneNotices {
       case 'told':
         this.rests.delete(phone.id);
         for (const { id, of } of items) of.told.set(phone.id, (of.told.get(phone.id) ?? new Set()).add(id));
-        this.troubles.clear(phone.id);
+        this.troubles.over(phone.id);
         return;
       case 'gone':
         // Turned off, or handed over anew, while this one was under way: nothing was lost.

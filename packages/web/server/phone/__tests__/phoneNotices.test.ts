@@ -663,9 +663,43 @@ describe('when notices do not reach a phone', () => {
     // It is no longer news, so it is not told, and that is said for a day.
     expect(sent).toHaveLength(1);
     expect(said()).toEqual(['This phone was not told that a run ended.']);
+    // Nor does the next notice tell of it.
+    session.now(wait('1'));
+    await pass(10 * S);
+    expect(sent).toHaveLength(2);
+    expect(said()).toEqual(['This phone was not told that a run ended.']);
     expect(log.mock.calls.at(-1)).toEqual(['a phone was not told that a run ended: it answered 503 (day-full).']);
     await pass(24 * HOUR);
     expect(said()).toEqual([undefined]);
+  });
+
+  it('says so too of a run that ended while the phone had lost its credential', async () => {
+    const phone = new NoticePhone(store, 'mine');
+    answers = [{ kind: 'gone', trouble: 'no-credential', why: 'it answered 410 (no-credential)' }];
+    const session = new Open();
+    session.starts();
+    session.ends();
+    await pass(65 * MIN);
+    expect(log.mock.calls.at(-1)).toEqual(['a phone was not told that a run ended: the relay no longer knows it.']);
+    expect(said()).toEqual(['Notices are not reaching this phone: the relay no longer knows it. Open Ordewell on it to turn them on again.']);
+    phones.setPush(phone.id, `${phone.credential}new`);
+    expect(said()).toEqual(['This phone was not told that a run ended.']);
+    phones.dropPush(phone.id);
+    phones.setPush(phone.id, phone.credential);
+    expect(said()).toEqual([undefined]);
+  });
+
+  it('tells the phone itself for how long, when it asks', async () => {
+    const phone = new NoticePhone(store, 'mine');
+    expect(phones.push(phone.id)).toEqual({ held: true });
+    answers = [refused('push-off')];
+    new Open().now(wait('1'));
+    await pass(5 * S);
+    await pass(10 * MIN);
+    expect(phones.push(phone.id)).toEqual({ held: true, wait: 50 * 60 });
+    await pass(51 * MIN);
+    expect(phones.push(phone.id)).toEqual({ held: true });
+    expect(phones.push('nobody')).toBeUndefined();
   });
 
   it('says nothing of a run\'s end its person came back to', async () => {

@@ -8,11 +8,11 @@ extension PushNotifications {
         case waiting
         /// The computer was there, and it did not come to an end.
         case unfinished
-        /// The endpoint refused or did not answer, and is asked again then.
+        /// The endpoint refused this phone or the computer, or did not answer, and is asked again then.
         case resting(until: Date)
         /// The endpoint takes a signature within a minute of its own clock.
         case clock
-        /// iOS did not give the device token or what the Keychain keeps. Asked again when the app next comes to the front.
+        /// The network is away, or iOS did not give the device token or what the Keychain keeps. Asked again when the app next comes to the front.
         case later
     }
 
@@ -22,10 +22,19 @@ extension PushNotifications {
     }
 
     static func problem(_ troubles: [String: Trouble], computers: [PairedComputer], links: [String: ComputerLink.State]) -> String? {
+        // Where the way to the computer is shut, that is why nothing is said with it.
+        let troubles = Dictionary(uniqueKeysWithValues: troubles.map { room, trouble -> (String, Trouble) in
+            guard trouble == .waiting, case .retrying(let failure)? = links[room] else { return (room, trouble) }
+            switch failure {
+            case .clock: return (room, .clock)
+            case .resting(let until): return (room, .resting(until: until))
+            default: return (room, .later)
+            }
+        })
         let troubled = computers.filter { troubles[$0.room] != nil }
         guard !troubled.isEmpty else { return nil }
         func names(_ which: [PairedComputer]) -> String { which.map(\.name).formatted(.list(type: .and)) }
-        if troubled.contains(where: { troubles[$0.room] == .clock || links[$0.room] == .retrying(.clock) }) {
+        if troubled.contains(where: { troubles[$0.room] == .clock }) {
             return "This phone’s clock is wrong, so notifications are not working. Turn on Set Automatically in Settings > General > Date & Time."
         }
         if troubled.contains(where: { troubles[$0.room] == .later }) { return "Notifications are not working right now. Open Ordewell again later." }

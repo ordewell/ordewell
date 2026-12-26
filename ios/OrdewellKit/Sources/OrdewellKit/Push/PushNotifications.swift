@@ -80,6 +80,8 @@ public final class PushNotifications: ObservableObject {
     /// How long that was when it began, whatever the clock did since, and whether the clock is what it is for.
     private var restSeconds = 0.0
     private var restsForClock = false
+    /// Until when a computer sends nothing, by its room: the endpoint refused it, which it says when it is asked.
+    private var computerRests: [String: Date] = [:]
     /// iOS did not give a token when it was last asked.
     private var lacksToken = false
     private var wake: Task<Void, Never>?
@@ -132,9 +134,17 @@ public final class PushNotifications: ObservableObject {
         }
         isKnown = true
         if setting != .on { token = nil }
+        // Whoever comes back may have set it right.
+        if restsForClock { restsUntil = nil }
         lookAgain()
         guard setting == .on else { return }
         await readToken()
+        lookAgain()
+    }
+
+    /// Asks every computer that is connected again: the person is looking.
+    public func askAgain() {
+        seenTo = []
         lookAgain()
     }
 
@@ -299,7 +309,9 @@ public final class PushNotifications: ObservableObject {
     private func trouble(of room: String, _ all: PushCredentials?) -> Trouble? {
         guard let all else { return .later }
         // The last one works until another has arrived, but not with another device token.
-        if let held = all.computers[room]?.held, token == nil || held.token == token { return nil }
+        if let held = all.computers[room]?.held, token == nil || held.token == token {
+            return computerRests[room].flatMap { $0 > now() ? .resting(until: $0) : nil }
+        }
         if token == nil, lacksToken { return .later }
         if let until = restsUntil, until > now() { return restsForClock ? .clock : .resting(until: until) }
         return seenTo.contains(room) ? .unfinished : .waiting
@@ -374,6 +386,7 @@ public final class PushNotifications: ObservableObject {
             return
         }
         tooOld.remove(room)
+        rests(room, for: Self.wait(body))
         if !holds, let lost = kept?.computers[room]?.held {
             kept?.retiring.append(lost.value)
             kept?.computers[room]?.held = nil
@@ -438,6 +451,24 @@ public final class PushNotifications: ObservableObject {
         ((try? JSONSerialization.jsonObject(with: body)) as? [String: Any])?["held"] as? Bool
     }
 
+    private static func wait(_ body: Data) -> Double? {
+        ((try? JSONSerialization.jsonObject(with: body)) as? [String: Any])?["wait"] as? Double
+    }
+
+    /// The computer is asked again when it has waited.
+    private func rests(_ room: String, for seconds: Double?) {
+        guard let seconds, seconds > 0 else { return computerRests[room] = nil }
+        let wait = min(seconds, RelayFailure.longestRest), until = now().addingTimeInterval(wait)
+        computerRests[room] = until
+        Task { [weak self, sleep] in
+            try? await sleep(wait)
+            guard let self, computerRests[room] == until else { return }
+            computerRests[room] = nil
+            seenTo.remove(room)
+            lookAgain()
+        }
+    }
+
     private func isOpen(_ room: String) -> Bool { watched[room]?.channel.state == .open }
 
     /// One of the phone's own calls, given up after a while: a computer that says nothing holds up no other.
@@ -477,14 +508,16 @@ public final class PushNotifications: ObservableObject {
 
     private func rest(after error: Error) {
         let wait: Double
+        restsForClock = error as? PushEndpoint.Failure == .clock
         if case PushEndpoint.Failure.asksToWait(let seconds) = error {
             wait = seconds
+        } else if restsForClock {
+            wait = 60
         } else {
             wait = min(60 * pow(2, Double(failures)), 3600)
             failures += 1
         }
         restSeconds = spread(wait)
-        restsForClock = error as? PushEndpoint.Failure == .clock
         restsUntil = now().addingTimeInterval(restSeconds)
         _ = mayAsk()
     }

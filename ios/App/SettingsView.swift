@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @Binding var path: [Route]
+    @EnvironmentObject private var push: PushNotifications
     @EnvironmentObject private var lock: AppLock
 
     var body: some View {
@@ -24,6 +25,7 @@ struct SettingsView: View {
                 LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
             }
         }
+        .task { push.askAgain() }
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
     }
