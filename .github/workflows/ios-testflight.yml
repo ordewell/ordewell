@@ -11,7 +11,7 @@ name: iOS TestFlight
 # No pull request starts this, and a fork has none of the secrets.
 #
 # The npm packages run in `page`, which holds no secret. `testflight` runs
-# only this repository's code, Xcode and a pinned XcodeGen.
+# only this repository's code, a pinned Xcode and a pinned XcodeGen.
 #
 # Not part of CI: nothing waits on it. scripts/ios-testflight.sh does the work.
 on:
@@ -89,6 +89,9 @@ jobs:
     permissions:
       contents: read
     env:
+      # The SDK the app ships with: pinned, so a new runner image cannot change it unseen.
+      # Apple takes uploads from Xcode 26 or later. Move it by hand (ios/README.md).
+      XCODE_VERSION: '26.6'
       # As in ci.yml's ios job.
       XCODEGEN_VERSION: 2.49.1
       XCODEGEN_SHA256: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
@@ -104,6 +107,9 @@ jobs:
           IOS_APP_STORE_ISSUER_ID: ${{ secrets.IOS_APP_STORE_ISSUER_ID }}
           IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
         run: scripts/ios-testflight.sh check-keys
+
+      - name: Choose Xcode
+        run: scripts/ios-testflight.sh select-xcode
 
       - name: Fetch the session page
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4

@@ -63,12 +63,12 @@ export class PhoneTransport implements DaemonTransport {
   }
 
   private async ask(route: string, params?: Readonly<Record<string, string>>, body?: unknown): Promise<DaemonCallResult> {
-    if (!isSessionRoute(route)) return { ok: false, error: 'That is done on the computer, not from this phone.' };
+    if (!isSessionRoute(route)) return { ok: false, error: 'That is done on the computer.' };
     let answer;
     try {
       answer = await this.bridge.call(route, params ? { ...params } : undefined, body === undefined ? undefined : JSON.stringify(body));
     } catch {
-      return { ok: false, error: 'This phone does not send that.' };
+      return { ok: false, error: 'The app does not send that.' };
     }
     return this.read(answer);
   }
@@ -80,7 +80,7 @@ export class PhoneTransport implements DaemonTransport {
       const result = this.read(await this.bridge.uploadFile(file));
       return result.ok ? { ok: true, data: result.data as T } : result;
     } catch {
-      return { ok: false, error: 'This file is no longer on the phone. Remove it and add it again.' };
+      return { ok: false, error: 'This file is gone. Remove it and add it again.' };
     } finally {
       this.uploads.delete(file);
     }

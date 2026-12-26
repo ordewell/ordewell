@@ -144,6 +144,10 @@ are these, and `SessionWebViewTests.swift` attacks each:
   file goes by an id the app gave it when the person picked it.
 - A link opens outside the app, after a tap, when it is `https`.
 
+On a screen wider than 740 pt, as a whole iPad is, the page and the app's own
+lists keep to a column of 700 pt in the middle (`--phone-side` in `phone.css`,
+`columnWidth` in `App/Notice.swift`). A swipe beside it still scrolls.
+
 To see a change to the page without a phone, draw it at iPhone sizes:
 
 ```sh
@@ -348,6 +352,10 @@ A required reviewer on the environment is worth having too: without one, a
 change merged to `main` can reach the key with nobody asked. The workflow stops
 and says what is wrong when the environment is missing or open to another
 branch, and when a secret is missing.
+
+The workflow builds with the Xcode its `XCODE_VERSION` names, whatever the runner
+image has made its default, and stops if the image no longer has it. Apple takes
+uploads from Xcode 26 or later.
 
 The work is in `scripts/ios-testflight.sh`. The archive is made without the key
 and signed ad hoc, so that it keeps its entitlements; only the export, which

@@ -105,6 +105,16 @@ describe('ios-testflight.yml', () => {
     }
   });
 
+  it('pins an Xcode Apple takes, and chooses it before anything is built', () => {
+    // Apple takes uploads from Xcode 26 on. A new runner image moves its default Xcode, never this.
+    assert.match(testflight.env.XCODE_VERSION, /^\d+(\.\d+)+$/);
+    assert.ok(Number(testflight.env.XCODE_VERSION.split('.')[0]) >= 26);
+    const names = testflight.steps.map(({ run: script = '' }) => script);
+    const chosen = names.findIndex((script) => script === 'scripts/ios-testflight.sh select-xcode');
+    assert.ok(chosen >= 0, 'a step chooses the pinned Xcode');
+    assert.ok(chosen < names.findIndex((script) => script.includes(' archive ')));
+  });
+
   it('builds on the runner and with the XcodeGen CI proves the app with', () => {
     assert.equal(testflight['runs-on'], ci.jobs.ios['runs-on']);
     assert.equal(testflight.env.XCODEGEN_VERSION, ci.jobs.ios.env.XCODEGEN_VERSION);
@@ -163,6 +173,43 @@ describe('ios-testflight.sh', { skip: posixOnly }, () => {
         assert.match(output, new RegExp(`${name} is a secret of the repository`));
       });
     }
+  });
+
+  describe('select-xcode', () => {
+    /** A runner with these Xcodes installed, each saying its own version. */
+    const runner = (...versions) => {
+      const apps = mkdtempSync(join(scratch, 'apps-'));
+      for (const version of versions) mkdirSync(join(apps, `Xcode_${version}.app/Contents/Developer`), { recursive: true });
+      const env = join(apps, 'github-env');
+      writeFileSync(env, '');
+      // Says which Xcode it was asked about, as the real one does.
+      const xcodebuild = `v=\${DEVELOPER_DIR%.app/Contents/Developer}; echo "Xcode \${v##*Xcode_}"; echo "Build version 17F113"`;
+      return { apps, env, select: (more = {}) => run(['select-xcode'], { XCODE_APPS: apps, XCODE_VERSION: '26.6', GITHUB_ENV: env, PATH: fakes({ xcodebuild }), ...more }) };
+    };
+
+    it('hands the steps after it the pinned Xcode, though the runner has a newer one', () => {
+      const { apps, env, select } = runner('26.6', '27.0');
+      const { status, output } = select();
+      assert.equal(status, 0, output);
+      assert.equal(readFileSync(env, 'utf8'), `DEVELOPER_DIR=${apps}/Xcode_26.6.app/Contents/Developer\n`);
+    });
+
+    it('stops and says what is there when the pinned one is missing, and chooses no other', () => {
+      const { env, select } = runner('26.5', '27.0');
+      const { status, output } = select();
+      assert.equal(status, 1);
+      assert.match(output, /Xcode 26\.6 is not on this runner/);
+      assert.match(output, /Xcode_26\.5\.app.*Xcode_27\.0\.app/);
+      assert.equal(readFileSync(env, 'utf8'), '');
+    });
+
+    it('stops when the pinned name holds another version', () => {
+      const { env, select } = runner('26.6');
+      const { status, output } = select({ PATH: fakes({ xcodebuild: 'echo "Xcode 27.0"' }) });
+      assert.equal(status, 1);
+      assert.match(output, /says Xcode 27\.0/);
+      assert.equal(readFileSync(env, 'utf8'), '');
+    });
   });
 
   describe('check-keys', () => {

@@ -539,7 +539,7 @@ struct PushNotificationsTests {
         let (links, push) = await start()
         try await pair(links)
         await push.turn(on: true)
-        let words = "This phone’s clock is wrong, so notifications are not working. Turn on Set Automatically in Settings > General > Date & Time."
+        let words = "This device’s clock is wrong, so notifications are not working. Turn on Set Automatically in Settings > General > Date & Time."
         #expect(await waitUntil { said(push, links) == words && clock.asked.contains(60) })
         clock.pass(60)
         #expect(await waitUntil { endpoint.requests.count == 2 && clock.asked.filter { $0 == 60 }.count == 2 })
@@ -618,7 +618,7 @@ struct PushNotificationsTests {
         #expect(said(["a": .waiting], ["a": .retrying(.rateLimited)]) == "Notifications are not working right now. Open Ordewell again later.")
         #expect(said(["a": .waiting], ["a": .retrying(.unreachable)]) == "Notifications are not working right now. Open Ordewell again later.")
         #expect(said(["a": .waiting], ["a": .notAnswering]) == "Open Ordewell while Studio is on to finish turning this on.")
-        #expect(said(["a": .waiting], ["a": .retrying(.clock)])?.hasPrefix("This phone’s clock is wrong") == true)
+        #expect(said(["a": .waiting], ["a": .retrying(.clock)])?.hasPrefix("This device’s clock is wrong") == true)
     }
 
     // MARK: - Taking it back

@@ -20,9 +20,29 @@ extension View {
         buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large)
     }
 
+    /// A list or form as a column on a wide screen, as the session page is. A swipe beside it still scrolls.
+    func readableColumn() -> some View { modifier(ReadableColumn()) }
+
     /// The ground every screen of the app stands on, the session's page included.
     func onGround() -> some View {
         background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+    }
+}
+
+/// The widest a column of rows or words gets: the session page's own (phone.css).
+let columnWidth: CGFloat = 700
+
+private struct ReadableColumn: ViewModifier {
+    /// Nil where the system's own margins do.
+    @State private var margin: CGFloat?
+
+    func body(content: Content) -> some View {
+        content
+            .contentMargins(.horizontal, margin, for: .scrollContent)
+            .onGeometryChange(for: CGFloat?.self) { proxy in
+                let spare = (proxy.size.width - columnWidth) / 2
+                return spare > 20 ? spare : nil
+            } action: { margin = $0 }
     }
 }
 
@@ -52,6 +72,7 @@ struct Notice<Actions: View>: View {
                 }
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 520)
                 .padding(24)
                 .frame(maxWidth: .infinity, minHeight: screen.size.height)
             }

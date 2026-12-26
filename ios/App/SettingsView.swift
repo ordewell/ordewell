@@ -10,25 +10,39 @@ struct SettingsView: View {
         Form {
             NotificationsSection()
             Section {
-                Toggle("Require Face ID", isOn: Binding(
+                Toggle("Require \(biometryName)", isOn: Binding(
                     get: { lock.isEnabled },
                     set: { enabled in Task { await lock.setEnabled(enabled) } }
                 ))
                 .disabled(!lock.isAvailable)
             } footer: {
                 Text(lock.isAvailable
-                    ? "Ordewell asks for it when it opens. If you change the faces or fingers on this phone, you pair your computers again."
+                    ? "Ordewell asks for it when it opens. If you change the faces or fingers on this \(deviceWord), you pair your computers again."
                     : "Set up Face ID or Touch ID on this device to use this.")
+            }
+            Section {
+                Link("Privacy", destination: Website.privacy)
+                Link("Support", destination: Website.support)
+                Link("Source code", destination: Website.source)
             }
             Section {
                 Button("Try the demo") { path.append(.demo) }
                 LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
             }
         }
+        .readableColumn()
+        .onGround()
         .task { push.askAgain() }
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
     }
+}
+
+/// The pages the app links to, all opened outside it.
+enum Website {
+    static let privacy = URL(string: "https://ordewell.ai/privacy")!
+    static let support = URL(string: "https://ordewell.ai/support")!
+    static let source = URL(string: "https://github.com/ordewell/ordewell")!
 }
 
 private struct NotificationsSection: View {
@@ -69,7 +83,7 @@ private struct NotificationsSection: View {
 
     private var about: String {
         "When something needs you, fails or finishes. " + (lock.isEnabled
-            ? "With Require Face ID on, a notification does not say what it is about."
+            ? "With Require \(biometryName) on, a notification does not say what it is about."
             : "A notification shows the session’s and the task’s name.")
     }
 }
@@ -85,7 +99,7 @@ struct LockView: View {
             Button("Unlock") { Task { await lock.unlock() } }
                 .mainAction()
             if !lock.isAvailable {
-                Text("Face ID is off or paused on this phone. Lock and unlock the phone with its passcode, or turn Face ID back on in Settings.")
+                Text("\(biometryName) is off or paused on this \(deviceWord). Lock and unlock it with its passcode, or turn \(biometryName) back on in Settings.")
                     .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 StartOverButton().font(.footnote)
             }

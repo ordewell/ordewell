@@ -439,7 +439,7 @@ public final class SessionWebView: NSObject {
         switch ready {
         case .failure(let refusal): return ["refused": refusal.sentence]
         case .success(let ready):
-            guard drafts.files.hold(ready, as: id, in: place) else { return ["refused": "\(file.name) does not fit beside the other files that wait on this phone. Send or remove some first."] }
+            guard drafts.files.hold(ready, as: id, in: place) else { return ["refused": "\(file.name) does not fit beside the other files that wait to be sent. Send or remove some first."] }
             return Self.shown(ready)
         }
     }

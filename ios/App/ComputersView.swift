@@ -6,6 +6,7 @@ struct ComputersView: View {
     @EnvironmentObject private var computers: ComputerStore
     @EnvironmentObject private var links: ComputerLinks
     @Binding var path: [Route]
+    @Environment(\.horizontalSizeClass) private var width
 
     var body: some View {
         if computers.computers.isEmpty && links.keyProblem == nil {
@@ -24,7 +25,11 @@ struct ComputersView: View {
                     }
                 }
             }
+            .readableColumn()
+            .onGround()
             .navigationTitle("Computers")
+            // A large title stays at the window's edge, far from a column in the middle of it.
+            .navigationBarTitleDisplayMode(width == .regular ? .inline : .automatic)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button { path.append(.settings) } label: { Label("Settings", systemImage: "gearshape") }
@@ -46,6 +51,7 @@ struct ComputersView: View {
 /// The first screen: what this is, the way in, and a look without a computer.
 private struct WelcomeView: View {
     @Binding var path: [Route]
+    @Environment(\.horizontalSizeClass) private var width
 
     var body: some View {
         GeometryReader { screen in
@@ -54,19 +60,28 @@ private struct WelcomeView: View {
                     Spacer(minLength: 32)
                     Image("Mark").accessibilityHidden(true)
                     Text("Ordewell").font(.largeTitle.bold()).padding(.top, 20).accessibilityAddTraits(.isHeader)
-                    Text("See what the coding agents on your computer are doing, answer their questions and start new work, from your phone.")
+                    Text("See what the coding agents on your computer are doing, answer their questions and start new work, from your \(deviceWord).")
                         .foregroundStyle(.secondary)
                         .padding(.top, 8)
                     Spacer(minLength: 32)
                     Button { path.append(.scan) } label: { Text("Pair a computer").frame(maxWidth: .infinity) }.mainAction()
                     Button("Try the demo") { path.append(.demo) }.buttonStyle(.borderless).padding(.vertical, 14)
-                    Text("You need Ordewell on your computer.").font(.footnote).foregroundStyle(.secondary)
+                    Text("You need Ordewell on your computer: ordewell.ai.").font(.footnote).foregroundStyle(.secondary)
+                    // Settings, where these are too, is reached only once a computer is paired.
+                    HStack(spacing: 24) {
+                        Link("Privacy", destination: Website.privacy)
+                        Link("Support", destination: Website.support)
+                    }
+                    .font(.footnote)
+                    .padding(.top, 14)
                 }
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 24)
                 .padding(.bottom, 12)
-                .frame(maxWidth: 480, minHeight: screen.size.height)
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: 480, minHeight: width == .regular ? nil : screen.size.height)
+                // On an iPad the spacers do not stretch: the buttons stay with the words, not a screen's height under them.
+                .fixedSize(horizontal: false, vertical: width == .regular)
+                .frame(maxWidth: .infinity, minHeight: screen.size.height)
             }
             .scrollBounceBehavior(.basedOnSize)
         }
@@ -94,7 +109,7 @@ struct StateLabel: View {
         case .connected: return "Connected"
         case .computerOffline: return "Offline"
         case .notAnswering: return "Not answering"
-        case .retrying(.clock): return "Check this phone’s clock"
+        case .retrying(.clock): return "Check this \(deviceWord)’s clock"
         case .retrying(.resting): return "Relay resting"
         case .retrying: return "No connection"
         case .removed: return "No longer paired"
@@ -141,18 +156,20 @@ struct ComputerView: View {
                     LabeledContent("Paired", value: computer.pairedAt.formatted(date: .abbreviated, time: .shortened))
                 }
                 Section {
-                    Button("Remove from this phone", role: .destructive) { asksToRemove = true }
-                        .confirmationDialog("Remove “\(computer.name)” from this phone?", isPresented: $asksToRemove, titleVisibility: .visible) {
+                    Button("Remove from this \(deviceWord)", role: .destructive) { asksToRemove = true }
+                        .confirmationDialog("Remove “\(computer.name)” from this \(deviceWord)?", isPresented: $asksToRemove, titleVisibility: .visible) {
                             Button("Remove", role: .destructive) { remove(computer) }
                         } message: {
-                            Text("Your computer still lists this phone until you remove it there too.")
+                            Text("Your computer still lists this \(deviceWord) until you remove it there too.")
                         }
                 }
             }
+            .readableColumn()
+            .onGround()
             .navigationTitle(computer.name)
             .navigationBarTitleDisplayMode(.inline)
             .alert("The computer was not removed", isPresented: $removeFailed) {} message: {
-                Text("This phone could not save the change. Try again.")
+                Text("This \(deviceWord) could not save the change. Try again.")
             }
         }
     }
@@ -176,16 +193,16 @@ struct ComputerView: View {
     private func explanation(_ state: ComputerLink.State) -> String {
         switch state {
         case .idle, .connecting: return ""
-        case .connected: return "Everything between this phone and the computer is end-to-end encrypted."
-        case .computerOffline: return "It is asleep, offline or not running Ordewell. This phone connects when it is back."
-        case .notAnswering: return "The computer is online but does not answer. This phone keeps trying."
+        case .connected: return "Everything between this \(deviceWord) and the computer is end-to-end encrypted."
+        case .computerOffline: return "It is asleep, offline or not running Ordewell. This \(deviceWord) connects when it is back."
+        case .notAnswering: return "The computer is online but does not answer. This \(deviceWord) keeps trying."
         case .retrying(.clock):
-            return "This phone’s clock is wrong, so it cannot connect. Turn on Set Automatically in Settings > General > Date & Time."
-        case .retrying(.rateLimited): return "This phone tried too often. It tries again in a minute."
-        case .retrying(.resting(let until)): return "The relay is resting. This phone tries again at \(until.formatted(date: .omitted, time: .shortened))."
-        case .retrying(.refused(let status)): return "The connection was refused (HTTP \(status)). This phone keeps trying."
-        case .retrying: return "Check this phone’s internet connection. It keeps trying."
-        case .removed: return "This phone was removed on the computer. Pair again to use it from here."
+            return "This \(deviceWord)’s clock is wrong, so it cannot connect. Turn on Set Automatically in Settings > General > Date & Time."
+        case .retrying(.rateLimited): return "This \(deviceWord) tried too often. It tries again in a minute."
+        case .retrying(.resting(let until)): return "The relay is resting. This \(deviceWord) tries again at \(until.formatted(date: .omitted, time: .shortened))."
+        case .retrying(.refused(let status)): return "The connection was refused (HTTP \(status)). This \(deviceWord) keeps trying."
+        case .retrying: return "Check this \(deviceWord)’s internet connection. It keeps trying."
+        case .removed: return "This \(deviceWord) was removed on the computer. Pair again to use it from here."
         }
     }
 }
@@ -205,12 +222,12 @@ private struct KeyProblemSection: View {
     }
 
     private var title: String {
-        problem == .lost ? "This phone’s keys are gone" : "This phone’s keys did not open"
+        problem == .lost ? "This \(deviceWord)’s keys are gone" : "This \(deviceWord)’s keys did not open"
     }
 
     private var detail: String {
         problem == .lost
-            ? "This happens when Face ID or Touch ID changes while Ordewell requires it, or on a new phone. Start over, then pair your computers again."
+            ? "This happens when Face ID or Touch ID changes while Ordewell requires it, or on a new \(deviceWord). Start over, then pair your computers again."
             : "The Keychain did not give Ordewell its keys. Try again before you start over."
     }
 }
@@ -224,15 +241,15 @@ struct StartOverButton: View {
 
     var body: some View {
         Button("Start over", role: .destructive) { asks = true }
-            .confirmationDialog("Forget all computers on this phone?", isPresented: $asks, titleVisibility: .visible) {
+            .confirmationDialog("Forget all computers on this \(deviceWord)?", isPresented: $asks, titleVisibility: .visible) {
                 Button("Start over", role: .destructive) {
                     Task { do { try await links.startOver(lock: lock) } catch { failed = true } }
                 }
             } message: {
-                Text("This phone makes new keys, and you pair each computer again. Remove the old entry for this phone on each computer.")
+                Text("This \(deviceWord) makes new keys, and you pair each computer again. Remove the old entry for this \(deviceWord) on each computer.")
             }
             .alert("Could not start over", isPresented: $failed) {} message: {
-                Text("The Keychain refused. Try again after restarting this phone.")
+                Text("The Keychain refused. Try again after restarting this \(deviceWord).")
             }
     }
 }

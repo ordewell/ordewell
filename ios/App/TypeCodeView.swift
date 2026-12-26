@@ -70,7 +70,7 @@ struct TypeCodeView: View {
             }
             .multilineTextAlignment(.center)
         } else {
-            Text("On your computer, open Settings > Phones > Pair a phone, or run `ordewell pair`. Type the code under the QR code.")
+            Text("In Ordewell on your computer, open Settings > Phones, turn on Remote access, then Pair a phone. Or run `ordewell pair`. Type the code under the QR code.")
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
         }
@@ -141,7 +141,7 @@ struct TypeCodeView: View {
             let wait = until.timeIntervalSinceNow <= 60 ? "Wait a minute, then try again" : "Try again at \(until.formatted(date: .omitted, time: .shortened))"
             return Problem(title: "Too many tries", detail: "\(wait), or scan the code.")
         case TypedCodeError.offline:
-            return Problem(title: "No connection", detail: "Check this phone’s internet connection, then try again.")
+            return Problem(title: "No connection", detail: "Check this \(deviceWord)’s internet connection, then try again.")
         case TypedCodeError.relayAway:
             return Problem(title: "The relay does not answer", detail: "Try again in a few minutes.")
         default:
