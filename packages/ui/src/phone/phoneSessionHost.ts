@@ -45,7 +45,8 @@ export class PhoneSessionHost extends DaemonSessionHost {
   private readonly offStatus: () => void;
 
   constructor(private readonly start: PhoneSessionStart, private readonly phone: PhoneTransport, private readonly bridge: PhoneBridge, options: DaemonSessionHostOptions = {}) {
-    super(start.workspace, phone, phoneEnv(bridge), { tellRestored: false, rereadOnRejoin: true, startOnce: true, ...(start.start ? { newSessionId: start.sessionId } : {}), ...options });
+    super(start.workspace, phone, phoneEnv(bridge), { tellRestored: false, rereadOnRejoin: true, inParts: true, startOnce: true, ...(start.start ? { newSessionId: start.sessionId } : {}), ...options });
+    this.memory = start.memory;
     this.offStatus = phone.onStatus((status) => { if (status.state === 'connected') void this.show(); });
   }
 
@@ -60,9 +61,15 @@ export class PhoneSessionHost extends DaemonSessionHost {
   }
 
   private lostBefore = 0;
+  /** Of the page before this one, until it was shown. */
+  private memory: string | undefined;
 
   /** Opens the page's session, unless it is already open: its own socket keeps it from then on. */
   async show(): Promise<void> {
+    const { memory } = this;
+    this.memory = undefined;
+    // Before a word from the computer, and with no way to it too: what it says since is read behind it.
+    if (memory !== undefined && !this.showing && this.recall(this.start.sessionId, memory)) return;
     if (this.showing || this.leftAlone || this.getSnapshot().opening !== undefined) return;
     if ((await this.phone.status()).state !== 'connected') return;
     await this.open(this.start.sessionId);

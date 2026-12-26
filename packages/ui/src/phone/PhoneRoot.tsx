@@ -16,7 +16,11 @@ export type OnSettings = (listener: () => void) => () => void;
  * Until then its project may change, each with a host of its own, since
  * what plans and runs there is that folder's.
  */
-export function PhoneRoot({ start, bridge, transport, navigation, onSettings }: { start: PhoneSessionStart; bridge: PhoneBridge; transport: PhoneTransport; navigation: PhoneNavigation; onSettings?: OnSettings }): JSX.Element {
+export function PhoneRoot({ start, bridge, transport, navigation, onSettings, onHost }: {
+  start: PhoneSessionStart; bridge: PhoneBridge; transport: PhoneTransport; navigation: PhoneNavigation; onSettings?: OnSettings;
+  /** The host the page draws, each time it is another. */
+  onHost?: (host: PhoneSessionHost) => void;
+}): JSX.Element {
   const [host, setHost] = useState(() => new PhoneSessionHost(start, transport, bridge));
   const [drafts] = useState(() => new PhoneDrafts((text) => { void bridge.drafts(text).catch(() => undefined); }, start.drafts));
   const [goal, setGoal] = useState(() => drafts.of(GOAL).read());
@@ -30,7 +34,7 @@ export function PhoneRoot({ start, bridge, transport, navigation, onSettings }: 
       host.tellStarted();
     }
   }, [host, started]);
-  useEffect(() => { void host.show(); }, [host]);
+  useEffect(() => { onHost?.(host); void host.show(); }, [host, onHost]);
 
   const moving = useRef(false);
   /** Whether the page is in that project now. */

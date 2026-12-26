@@ -130,6 +130,8 @@ function nativeHalf(page, daemon, project, scale) {
     if (!row || row.screen !== 'session') throw new Error(`the app refuses ${route}`);
     const url = new URL(row.path.replace(/:([A-Za-z]+)/g, (_, name) => encodeURIComponent(params[name] ?? '')), daemon.origin);
     for (const name of row.query ?? []) {
+      // What is laid over an answer below is laid over a whole session's: this computer is one that knows no parts.
+      if (['part', 'since', 'after'].includes(name)) continue;
       const value = name === 'workspace' ? project : params[name];
       if (value !== undefined) url.searchParams.set(name, value);
     }

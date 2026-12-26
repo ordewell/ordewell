@@ -22,7 +22,7 @@ import { barTitle, useScreen, type PhoneNavigation } from './navigation';
 import type { PhoneTransport } from './phoneTransport';
 import type { OnSettings } from './PhoneRoot';
 import { SettingsScreen, useConnected } from './SettingsScreen';
-import { ChildTaskScreen, TaskScreen } from './TaskScreen';
+import { ChildTaskScreen, PlanWait, TaskScreen } from './TaskScreen';
 import { Trail } from './Trail';
 import { useSession } from './useSession';
 
@@ -153,7 +153,8 @@ export function PhoneApp({ host, transport, navigation, onSettings, kept, drafts
   useEffect(() => onSettings?.(() => setSettings(true)), [onSettings]);
   const waiting = onPerson(state.run.escalations).length;
   const tasks = withRunStatus(state.plan?.tasks ?? [], state.run.tasks);
-  const { done, total } = planProgressCount(tasks);
+  // Until the plan is there its progress is known from the chat's read.
+  const { done, total } = session.progress ?? planProgressCount(tasks);
 
   // A session that waits on the person opens on what it waits for, until they choose for themselves: writing here is choosing.
   const chosen = useRef(was !== undefined);
@@ -303,13 +304,13 @@ export function PhoneApp({ host, transport, navigation, onSettings, kept, drafts
             <Surface host={host} layout="conversation" onOpenTask={openTask} />
           </section>
           <section className="phone-view" id="view-plan" role="tabpanel" aria-labelledby="tab-plan" hidden={view !== 'plan'}>
-            <FilteredPlan counts={planStatusCounts(tasks, state.run)} filter={main.filter} onFilter={(filter) => setLook(MAIN_PLAN, { ...main, filter })}>
+            {session.planRead ? <PlanWait what="plan" lost={session.planRead === 'lost'} onAgain={() => host.readPlanAgain()} /> : <FilteredPlan counts={planStatusCounts(tasks, state.run)} filter={main.filter} onFilter={(filter) => setLook(MAIN_PLAN, { ...main, filter })}>
               <div className="phone-waits">
                 <ChildQuestions tree={tree} onOpen={openWaiting} />
                 <UndeliveredAnswers named items={answers.stranded({ inTree: (childId) => tree.some(({ sessionId }) => sessionId === childId), offered: () => false })} onDismiss={answers.dismiss} />
               </div>
               <Surface host={host} layout="plan" onOpenTask={(id) => openRow(undefined, [...walkPlan(tasks)].find(({ task }) => task.id === id)?.task ?? { id, type: 'ai' })} />
-            </FilteredPlan>
+            </FilteredPlan>}
             <RunBar host={host} />
           </section>
           <section className="phone-view" id="view-needs" role="tabpanel" aria-labelledby="tab-needs" hidden={view !== 'needs'}>
