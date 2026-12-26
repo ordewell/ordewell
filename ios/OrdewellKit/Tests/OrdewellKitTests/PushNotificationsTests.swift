@@ -585,8 +585,8 @@ struct PushNotificationsTests {
         endpoint.down = false
         defaults.removeObject(forKey: PushNotifications.key)
         let (_, push) = await start()
-        #expect(await waitUntil { keychain.askedSilently })
         #expect(await waitUntil { endpoint.live.isEmpty && idle })
+        #expect(keychain.askedSilently)
         #expect(push.setting == .off)
     }
 
