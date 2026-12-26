@@ -204,9 +204,11 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
       {heldElsewhere && <p className="needs-hint">This session is open in another host: answer it there, or take it over from the banner.</p>}
       {refusals.filter((r) => !escalations.some((e) => e.id === r.escalationId)).map((refusal) => drawRefusal(refusal, 'list'))}
       <ul className="needs-items">
-        {escalations.map((escalation) => {
+        {escalations.map((wait) => {
+          const refused = refusals.filter((r) => r.escalationId === wait.id);
+          // A refusal held by the user's checkout brings the offer to clear it, so the card makes none of its own.
+          const escalation = refused.some((r) => r.heldBy) ? { ...wait, heldBy: undefined } : wait;
           const busy = sending.get(escalation.id);
-          const refused = refusals.filter((r) => r.escalationId === escalation.id);
           const writing = draft?.escalationId === escalation.id ? draft.option : null;
           const guide = escalation.guide;
           const { line, more } = waitWords(escalation);
@@ -239,14 +241,13 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
                 <span className="needs-item-title" title={taskLabel(escalation)}>{taskLabel(escalation)}</span>
                 <button type="button" className="needs-open" aria-label={`Open ${taskLabel(escalation)}`} onClick={() => open(escalation)}>Open</button>
               </div>
+              {refused.map((refusal) => drawRefusal(refusal, 'card'))}
               {escalation.plan && <p className="needs-origin">{escalationOrigin(escalation)}</p>}
               <p className="needs-reason">
                 <span className="needs-kind" data-tone={kindTone(escalation.kind)}>{KIND_WORDS[escalation.kind]}</span>
                 {line}
               </p>
-              {refused.map((refusal) => drawRefusal(refusal, 'card'))}
-              {/* A refusal held by the same checkout brings the offer itself. */}
-              {escalation.heldBy && busy === undefined && !refused.some((r) => r.heldBy) && (
+              {escalation.heldBy && busy === undefined && (
                 <StashAndMerge api={api} host={host} heldBy={escalation.heldBy} label={taskLabel(escalation)} />
               )}
               {busy !== undefined ? (
