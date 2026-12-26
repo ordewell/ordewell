@@ -61,6 +61,7 @@ struct RootView: View {
     @State private var path: [Route] = []
     @StateObject private var kept = ScreenKeeper<Route>()
     @StateObject private var drafts = SessionDrafts()
+    @StateObject private var memory = SessionMemory()
 
     var body: some View {
         ZStack {
@@ -87,8 +88,13 @@ struct RootView: View {
         .onChange(of: computers.computers) {
             if let gone = path.firstIndex(where: { route in route.room.map { paired($0) == nil } ?? false }) { path.removeSubrange(gone...) }
             drafts.keep(only: computers.computers.map(\.room))
+            memory.keep(only: computers.computers.map(\.room))
         }
-        .onChange(of: lock.isLocked) { connect() }
+        .onChange(of: lock.isLocked) { _, locked in
+            if locked { memory.empty() }
+            connect()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in memory.empty() }
         .onChange(of: lock.isEnabled) { connect() }
         .task {
             for await _ in NetworkChanges.stream() { links.networkChanged() }
@@ -114,10 +120,10 @@ struct RootView: View {
                     case .computerDetails(let room): ComputerView(room: room, path: $path)
                     case .session(let room, let session, let title):
                         if let computer = paired(room) {
-                            SessionScreen(computer: computer, session: session, title: title, channel: links.channel(to: computer), route: route, kept: kept, drafts: drafts, path: $path).id(session)
+                            SessionScreen(computer: computer, session: session, title: title, channel: links.channel(to: computer), route: route, kept: kept, drafts: drafts, memory: memory, path: $path).id(session)
                         }
                     case .newSession(let room):
-                        if let computer = paired(room) { NewSessionScreen(computer: computer, channel: links.channel(to: computer), kept: kept, drafts: drafts, path: $path) }
+                        if let computer = paired(room) { NewSessionScreen(computer: computer, channel: links.channel(to: computer), kept: kept, drafts: drafts, memory: memory, path: $path) }
                     case .scan: ScannerView(path: $path)
                     case .typeCode: TypeCodeView(path: $path)
                     // A second link is a new question, not the first one's answer.
