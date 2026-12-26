@@ -99,7 +99,7 @@ struct SessionWebViewTests {
     /// The same content in a web view with no walls does reach the site, so the silence above means something.
     @Test func theSameContentReachesTheSiteWithoutTheWalls() async throws {
         let site = try await Site()
-        let open = WKWebView(frame: .zero)
+        let open = BareWebView(port: site.port)
         open.loadHTMLString("<div id='root'></div>", baseURL: URL(string: "http://127.0.0.1:\(site.port)/"))
         #expect(await waitUntil { (try? await open.evaluateJavaScript("document.getElementById('root') !== null")) as? Bool == true })
         // Its image by itself first: once a link is tapped, the page may leave before it asks for one.
@@ -463,6 +463,26 @@ struct SessionWebViewTests {
         let web = web
         #expect(await waitUntil { (try? await Self.run("return String(globalThis.old)", in: web)) == "undefined" })
         #expect(phone.daemon.calls.isEmpty)
+    }
+}
+
+/// A web view with none of the app's walls that still goes nowhere but the test's site: WebKit hands an
+/// address it cannot load itself to the system, which on a Mac puts a window in front of whoever runs the tests.
+private final class BareWebView: WKWebView, WKNavigationDelegate {
+    private let port: Int
+
+    init(port: UInt16) {
+        self.port = Int(port)
+        super.init(frame: .zero, configuration: WKWebViewConfiguration())
+        // Its own delegate, so there is no moment when the view is there and nothing stands in the way.
+        navigationDelegate = self
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+        let url = action.request.url
+        return url?.scheme == "http" && url?.host == "127.0.0.1" && url?.port == port ? .allow : .cancel
     }
 }
 
