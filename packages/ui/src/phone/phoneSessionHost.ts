@@ -1,3 +1,4 @@
+import type { Attachment } from '@ordewell/core';
 import { isBuiltinSlashCommand, resolveSlashAlias } from '../shared/slashCommands';
 import type { WebviewToHost } from '../shared/protocol';
 import { lessAskingConfirmation } from '../host/confirmations';
@@ -128,8 +129,8 @@ export class PhoneSessionHost extends DaemonSessionHost {
    * second call while one is under way is the same start; so is one after the
    * connection was lost, since the computer takes each id once.
    */
-  begin(goal: string): Promise<boolean> {
-    this.beginning ??= super.handle({ type: 'sendMessage', text: goal }).then(() => this.started).finally(() => { this.beginning = null; });
+  begin(goal: string, files: readonly Attachment[] = []): Promise<boolean> {
+    this.beginning ??= super.handle({ type: 'sendMessage', text: goal, ...(files.length > 0 ? { attachments: files.map((kept) => ({ kept })) } : {}) }).then(() => this.started).finally(() => { this.beginning = null; });
     return this.beginning;
   }
 

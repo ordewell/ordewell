@@ -1,5 +1,5 @@
 import type {
-  AccountLimitSnapshot, AwaitingReason, AttemptUsage, DisplayBlock, ExecutionCommand, RepairWait, SessionMessage, StreamStamp, TaskLogEvent,
+  AccountLimitSnapshot, Attachment, AwaitingReason, AttemptUsage, DisplayBlock, ExecutionCommand, RepairWait, SessionMessage, StreamStamp, TaskLogEvent,
 } from '@ordewell/core';
 // The browser-safe entry: the desktop renderer runs this too.
 import {
@@ -72,6 +72,8 @@ export interface TaskLogViewPort {
   readAttempt(attempt: number): TaskLogRead | Promise<TaskLogRead>;
   /** One command at the seam as the user (ADR-0029). The seam's refusal is thrown, in its own words. */
   execute(command: ExecutionCommand): Promise<void>;
+  /** A message with files the session keeps; absent where the surface attaches none to a task. */
+  messageWithFiles?(text: string, attachments: readonly Attachment[]): Promise<unknown>;
   /** Runs one of the runner's own commands (ADR-0018, R1). */
   invokeTaskCommand(name: string, args: string): unknown;
   /** Open a workspace-relative file the handoff saved, such as its patch (ADR-0050). */
@@ -216,7 +218,13 @@ export class TaskLogViewHost {
         this.control(() => this.port.invokeTaskCommand(msg.name, msg.args));
         return;
       case 'sendTaskMessage':
-        this.control(() => this.port.execute(taskMessageCommand(this.taskId, msg)), { draft: msg.text });
+        if (msg.attachments?.length) {
+          const { text, attachments } = msg;
+          this.control(() => {
+            if (!this.port.messageWithFiles) throw new Error('This window cannot send files to a task.');
+            return this.port.messageWithFiles(text, attachments);
+          }, { draft: text, attachments });
+        } else this.control(() => this.port.execute(taskMessageCommand(this.taskId, msg)), { draft: msg.text });
         return;
       case 'removeQueuedTaskMessage':
         this.control(() => this.port.execute(taskMessageCommand(this.taskId, msg)), { takeBack: msg.id });
@@ -387,9 +395,9 @@ export class TaskLogViewHost {
     }
   }
 
-  private showError(err: unknown, { draft, takeBack }: TaskLogRefund = {}): void {
+  private showError(err: unknown, { draft, attachments, takeBack }: TaskLogRefund = {}): void {
     const error = err instanceof Error ? err.message : String(err);
     this.port.failed?.(error);
-    this.emit({ type: 'showError', error, ...(draft ? { draft } : {}), ...(takeBack ? { takeBack } : {}) });
+    this.emit({ type: 'showError', error, ...(draft ? { draft } : {}), ...(attachments ? { attachments } : {}), ...(takeBack ? { takeBack } : {}) });
   }
 }

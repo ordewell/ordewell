@@ -30,6 +30,8 @@ export const status: PhoneEvents['status'] = (connected) => events?.status(conne
 export const frame: PhoneEvents['frame'] = (stream, text) => events?.frame(stream, text);
 export const closed: PhoneEvents['closed'] = (stream, code, reason) => events?.closed(stream, code, reason);
 
+export const uploaded: PhoneEvents['uploaded'] = (file, share) => events?.uploaded(file, share);
+
 export const back: PhoneEvents['back'] = () => navigation?.goBack();
 export const settings: PhoneEvents['settings'] = () => { for (const listener of [...settingsListeners]) listener(); };
 

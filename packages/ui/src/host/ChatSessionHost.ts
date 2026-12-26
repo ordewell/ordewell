@@ -132,9 +132,9 @@ export class ChatSessionHost {
 
   /** Try Again: the message of a turn that failed, shown in the conversation already, sent as it was. */
   async sendAgain(text: string, runners?: readonly RunnerId[]): Promise<void> {
-    this.conversation.resend(text);
-    const outcome = await this.port.converse(text, { now: false, ...(runners ? { runners } : {}) });
-    if (!outcome.ok && outcome.unsent) this.conversation.unsent(text);
+    const attachments = this.conversation.resend(text);
+    const outcome = await this.port.converse(text, { now: false, ...(runners ? { runners } : {}), ...(attachments.length > 0 ? { attachments } : {}) });
+    if (!outcome.ok && outcome.unsent) this.conversation.unsent(text, attachments);
     else await this.turnEnded();
   }
 
@@ -284,7 +284,7 @@ export class ChatSessionHost {
     // Refused before any turn started, nothing was sent: the message, and what
     // was held behind it, go back to the composer. A turn that started and
     // then failed was sent, and keeps its place (ADR-0017 Q2).
-    if (shown && !outcome.ok && (outcome.unsent || outcome.code === 'planner_not_ready')) {
+    if (shown && !outcome.ok && (outcome.unsent || outcome.code === 'planner_not_ready' || outcome.code?.startsWith('attachment_'))) {
       this.conversation.unsent(text, attachments);
       return;
     }

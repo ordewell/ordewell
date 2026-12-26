@@ -14,6 +14,7 @@ import { Button } from '../design/Button';
 import { LoadingState } from '../design/LoadingState';
 import { ChildScreen } from './ChildScreen';
 import { ANSWERS, CHAT, childChat, NEEDS, PhoneDrafts, taskChat } from './drafts';
+import type { PhoneFiles } from './files';
 import { landOn, leaveLanding } from './landing';
 import { PHONE_COMMANDS, type PhoneSessionHost } from './phoneSessionHost';
 import { above, keptText, MAIN, MAIN_PLAN, pathTo, readKept, subplannersOf, type Place, type PlanLook } from './place';
@@ -127,22 +128,23 @@ function RunBar({ host }: { host: PhoneSessionHost }): JSX.Element | null {
  * conversation outlive a look further down. The app draws the title, the way
  * back and what the connection is doing (navigation.ts).
  */
-export function PhoneApp({ host, transport, navigation, onSettings, kept, drafts: given }: {
+export function PhoneApp({ host, transport, navigation, onSettings, kept, drafts: given, files }: {
   host: PhoneSessionHost; transport: PhoneTransport; navigation: PhoneNavigation; onSettings?: OnSettings;
   /** Where the page before this one was. */
   kept?: string;
   /** What was typed on it and not sent. */
   drafts?: PhoneDrafts;
+  files?: PhoneFiles;
 }): JSX.Element {
   const [drafts] = useState(() => given ?? new PhoneDrafts());
-  const touch = useMemo((): TouchSurface => ({ commands: PHONE_COMMANDS, draft: drafts.of(CHAT) }), [drafts]);
+  const touch = useMemo((): TouchSurface => ({ commands: PHONE_COMMANDS, draft: drafts.of(CHAT), files: files?.of(CHAT) }), [drafts, files]);
   const notes = useMemo(() => drafts.of(NEEDS), [drafts]);
   const session = useSession(host);
   const { state, children: tree } = session;
   const [was] = useState(() => readKept(kept));
   const [place, setPlace] = useState<Place>(was?.place ?? MAIN);
   const { taskId: onTask, childId: inChild } = place;
-  const taskTouch = useMemo((): TouchSurface => ({ commands: PHONE_COMMANDS, ...(onTask === undefined ? {} : { draft: drafts.of(taskChat(inChild, onTask)) }) }), [drafts, inChild, onTask]);
+  const taskTouch = useMemo((): TouchSurface => ({ commands: PHONE_COMMANDS, ...(onTask === undefined ? {} : { draft: drafts.of(taskChat(inChild, onTask)) }), ...(onTask === undefined || inChild !== undefined ? {} : { files: files?.of(taskChat(undefined, onTask)) }) }), [drafts, files, inChild, onTask]);
   const [looks, setLooks] = useState<Readonly<Record<string, PlanLook>>>(was?.looks ?? {});
   const setLook = useCallback((plan: string, look: PlanLook) => setLooks((now) => ({ ...now, [plan]: look })), []);
   const main = looks[MAIN_PLAN] ?? {};

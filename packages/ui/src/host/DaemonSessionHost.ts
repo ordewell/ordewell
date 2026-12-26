@@ -21,7 +21,7 @@ import { AgentDetection } from './AgentDetection';
 import { ChatRouter, type ChatHostPort } from './ChatRouter';
 import type { ChatSessionHost, ChatTurn, TurnOutcome } from './ChatSessionHost';
 import { runSettingRiskConfirmations } from './confirmations';
-import { daemonCall, LostCall, messageOf, type DaemonRouteParams, type DaemonTransport, type HolderView, type JoinRefusal, type JoinResult } from './daemonTransport';
+import { daemonCall, isUnknownRoute, LostCall, messageOf, type DaemonRouteParams, type DaemonTransport, type HolderView, type JoinRefusal, type JoinResult } from './daemonTransport';
 import { DaemonChildHost } from './DaemonChildHost';
 import { FollowedChild } from './FollowedChild';
 import { daemonWebviewSession } from './daemonWebviewSession';
@@ -904,6 +904,8 @@ export class DaemonSessionHost {
         attempts: () => this.call('sessions.taskLog', params),
         readAttempt: (attempt) => this.call('sessions.taskLogAttempt', { ...params, attempt: String(attempt) }),
         execute: async (command) => { await this.call('plans.executeCommand', { sessionId }, command); },
+        messageWithFiles: (message, attachments) => this.call('plans.taskMessage', { sessionId, taskId }, { message, attachments: [...attachments] })
+          .catch((error: unknown) => { throw isUnknownRoute(error) ? new Error('This computer cannot take files for a running task yet. Update Ordewell on the computer, then try again.') : error; }),
         invokeTaskCommand: (name, args) => this.call('plans.taskCommands', { sessionId, taskId }, { name, args }),
         openFile: (path) => this.navigator?.openFile(path),
       });

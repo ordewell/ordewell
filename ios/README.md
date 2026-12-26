@@ -63,8 +63,10 @@ OrdewellKit holds:
 - `Security/AppLock.swift`: the optional Face ID lock. A locked app takes its
   screens away; `Security/ScreenKeeper.swift` keeps what they hold, in memory
   alone, so a draft is there again once it is unlocked.
-  `Security/SessionDrafts.swift` keeps what was typed in a session and not sent
-  after its screen is left too, for as long as the app runs.
+  `Security/SessionDrafts.swift` keeps what was typed in a session and not sent,
+  with its photos and PDFs, after its screen is left too, for as long as the app
+  runs.
+- `Files/`: what a picked photo or PDF becomes before it is sent (below).
 
 ## Test OrdewellKit
 
@@ -133,8 +135,9 @@ are these, and `SessionWebViewTests.swift` attacks each:
   which alone has the bridge.
 - A content policy and a content rule list block every load but the page's own
   two files, and no navigation but the app's own is let through.
-- The bridge takes ten messages. A call names a route by its id, and
-  `SessionRoutes` holds it to the session on screen and to the table.
+- The bridge takes the few messages of `bridge.ts`. A call names a route by its
+  id, and `SessionRoutes` holds it to the session on screen and to the table. A
+  file goes by an id the app gave it when the person picked it.
 - A link opens outside the app, after a tap, when it is `https`.
 
 To see a change to the page without a phone, draw it at iPhone sizes:
@@ -149,6 +152,24 @@ size, over an Ordewell of its own in a throwaway home. It also names text that i
 off and controls too small to tap, and fails when an empty chat is shown while a
 session opens. It uses Chromium (`npx playwright install chromium` once), so WebKit's
 own controls and the keyboard are still to be looked at on a simulator or a phone.
+
+### Photos and PDFs
+
+The + in the planner's chat, a new session and a running task asks for Photos,
+Camera or Files, with the system's pickers (`App/FilePicker.swift`): the app sees
+only what is picked and asks for no access to the library. The kinds and caps are
+the computer's own (`packages/core/src/models/Attachment.ts`).
+
+A photo is drawn again before it leaves the phone: HEIC becomes JPEG, it is at most
+2000 pixels long and 5 MB, and its place, camera and every other word in it stay
+behind. A PDF goes as it is. The page never has the bytes: it knows a file by an id
+and a small picture. Nothing is uploaded before the message is sent, and the message
+goes after the last of its files. An upload the connection cut off is made again; a
+message never is (`packages/ui/src/chat/fileDraft.ts`).
+
+A message to a running task takes files by a route of its own, `plans.taskMessage`,
+which names each to the runner by its path. A computer before it refuses, and the page
+says to update Ordewell there. A subplanner's chat and tasks take words only.
 
 ### New session and settings
 
