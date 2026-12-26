@@ -22,6 +22,8 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
   nor on those a child plan holds. A long session was refused its ninth for
   good. Depth, budget, time and Parallel still apply. Subplanners, which take
   this work, are experimental and off by default (#812).
+- **Parallel tasks limits only the tasks at work.** A subplanner can open, answer
+  and finish while every slot is taken (#825).
 - **The one-time note asking for feedback or a star now comes after your first
   merged work**, not only after a run where every task passed (#813).
 - **Fewer words on screen.** `ordewell --help` is now a short overview, with
@@ -44,8 +46,6 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
   @FayazNoor).
 - **In a workspace of several repositories, subplanners and reviewers can read
   the folders it shares**, such as `docs` (#819).
-- **Sending a message takes you to it** when you had scrolled up in the chat
-  (#815).
 
 ## [0.18.9] - 2026-12-25
 
