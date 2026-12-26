@@ -1,5 +1,5 @@
-import type { DaemonCallResult, DaemonTransport, StreamEvent } from '../host/daemonTransport';
-import type { PhoneBridge, PhoneEvents, PhoneSessionStart } from './bridge';
+import type { DaemonCallResult, DaemonTransport, LostKind, StreamEvent } from '../host/daemonTransport';
+import type { PhoneBridge, PhoneCallAnswer, PhoneEvents, PhoneSessionStart } from './bridge';
 import { isSessionRoute } from './routes';
 
 /** A socket the stream's channel lost, as a browser codes one that closed with no word. */
@@ -14,6 +14,7 @@ const BROKEN = 1006;
 export class PhoneTransport implements DaemonTransport {
   private readonly streams = new Map<number, (event: StreamEvent) => void>();
   private readonly statusListeners = new Set<(status: { state: string }) => void>();
+  private readonly uploads = new Map<string, (share: number) => void>();
   private lastStream = 0;
   private broken = 0;
   private there: boolean;
@@ -30,7 +31,8 @@ export class PhoneTransport implements DaemonTransport {
   readonly onConnected = (changed: () => void): (() => void) => this.onStatus(changed);
 
   /** What the app calls. */
-  readonly events: Pick<PhoneEvents, 'status' | 'frame' | 'closed'> = {
+  readonly events: Pick<PhoneEvents, 'status' | 'frame' | 'closed' | 'uploaded'> = {
+    uploaded: (file, share) => this.uploads.get(file)?.(share),
     status: (connected) => {
       if (connected === this.connected) return;
       this.there = connected;
@@ -52,7 +54,8 @@ export class PhoneTransport implements DaemonTransport {
 
   async call(route: string, params?: Readonly<Record<string, string>>, body?: unknown): Promise<DaemonCallResult> {
     const answer = await this.ask(route, params, body);
-    if (route === 'sessions.load') {
+    // The plan, once the chat is there, keeps nothing from opening.
+    if (route === 'sessions.load' && params?.part !== 'plan') {
       if (answer.ok || answer.lost === undefined) this.broken = 0;
       else if (answer.lost === 'unanswered') this.broken += 1;
     }
@@ -67,6 +70,23 @@ export class PhoneTransport implements DaemonTransport {
     } catch {
       return { ok: false, error: 'This phone does not send that.' };
     }
+    return this.read(answer);
+  }
+
+  /** Uploads a file the app holds to the session; `sent` hears how much of it has gone. */
+  async upload<T>(file: string, sent: (share: number) => void): Promise<{ ok: true; data: T } | { ok: false; error: string; lost?: LostKind }> {
+    this.uploads.set(file, sent);
+    try {
+      const result = this.read(await this.bridge.uploadFile(file));
+      return result.ok ? { ok: true, data: result.data as T } : result;
+    } catch {
+      return { ok: false, error: 'This file is no longer on the phone. Remove it and add it again.' };
+    } finally {
+      this.uploads.delete(file);
+    }
+  }
+
+  private read(answer: PhoneCallAnswer): DaemonCallResult {
     if ('lost' in answer) return { ok: false, error: answer.error, lost: answer.lost };
     const { status } = answer;
     const data = parsed(answer.body);

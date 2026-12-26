@@ -89,13 +89,14 @@ public struct SessionRoutes: Decodable, Sendable {
         return Request(method: method, path: path + (query.isEmpty ? "" : "?\(query.joined(separator: "&"))"), body: try Self.checked(body, method, session, named: route.sessionInBody == true))
     }
 
+    /// The session's own socket says where it begins and no more: the page reads the session itself, in parts (ADR-0090).
     public static func streamPath(_ session: SessionRef, child: String?) throws -> String {
         var path = "/ws/session/\(escaped(session.id))"
         if let child {
             guard !child.isEmpty, child != ".", child != "..", child.utf8.count <= 1024 else { throw Refusal.badParameter("child") }
             path += "/child/\(escaped(child))"
         }
-        return "\(path)?workspace=\(escaped(session.workspace))"
+        return "\(path)?workspace=\(escaped(session.workspace))\(child == nil ? "&parts=1" : "")"
     }
 
     private static func checked(_ body: String?, _ method: ChannelMethod, _ session: SessionRef, named: Bool) throws -> Data {

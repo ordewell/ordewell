@@ -1,3 +1,4 @@
+import type { FilePort } from './fileDraft';
 import { createContext, useContext, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 
 /** What was typed in one place and not sent, kept by whoever outlives the surface. */
@@ -18,6 +19,8 @@ export interface TouchSurface {
   commands: ReadonlySet<string>;
   /** The composer's words, where leaving the screen ends the page they are typed in. */
   draft?: KeptDraft;
+  /** Photos and PDFs for the composer, where the surface picks and holds them itself. */
+  files?: FilePort;
 }
 
 /** Null on every surface with a keyboard and a pointer. */

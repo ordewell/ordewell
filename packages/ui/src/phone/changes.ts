@@ -1,6 +1,5 @@
 import type { TaskDiffResponse } from '@ordewell/core';
-import { DaemonRefusal } from '@ordewell/core/plan-utils';
-import { daemonCall, messageOf, type DaemonTransport } from '../host/daemonTransport';
+import { daemonCall, isUnknownRoute, messageOf, type DaemonTransport } from '../host/daemonTransport';
 import { parseTaskDiffList, taskFilePatch, type ChangedFile } from '../shared/taskDiff';
 
 export type TaskFiles = { files: ChangedFile[]; note?: string } | { nothing: string } | { error: string };
@@ -43,8 +42,7 @@ async function read(transport: DaemonTransport, { sessionId, childId, taskId }: 
   try {
     return await daemonCall(transport, 'children.taskDiff', { id: sessionId, childId, taskId, ...(file ?? {}) });
   } catch (error) {
-    // A computer without the route refuses it to a phone, as it does every path it does not know.
-    if (error instanceof DaemonRefusal && !error.code && (error.status === 403 || error.status === 404)) throw new Error(TOO_OLD);
+    if (isUnknownRoute(error)) throw new Error(TOO_OLD);
     throw error;
   }
 }

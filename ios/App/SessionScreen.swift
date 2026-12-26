@@ -14,13 +14,13 @@ struct SessionScreen: View {
     @ObservedObject private var channel: ComputerChannel
     @StateObject private var page: PageHolder
 
-    init(computer: PairedComputer, session: SessionRef, title: String, projects: [String]? = nil, channel: ComputerChannel, route: Route, kept: ScreenKeeper<Route>, drafts: SessionDrafts, path: Binding<[Route]>) {
+    init(computer: PairedComputer, session: SessionRef, title: String, projects: [String]? = nil, channel: ComputerChannel, route: Route, kept: ScreenKeeper<Route>, drafts: SessionDrafts, memory: SessionMemory, path: Binding<[Route]>) {
         self.computer = computer
         self.session = session
         self.route = route
         _path = path
         _channel = ObservedObject(wrappedValue: channel)
-        _page = StateObject(wrappedValue: kept.held(for: route) { PageHolder(session: session, room: computer.room, title: title, projects: projects, channel: channel, drafts: drafts) })
+        _page = StateObject(wrappedValue: kept.held(for: route) { PageHolder(session: session, room: computer.room, title: title, projects: projects, channel: channel, drafts: drafts, memory: memory) })
     }
 
     var body: some View {
@@ -56,6 +56,8 @@ struct SessionScreen: View {
                 }
             }
         }
+        // What is over the screen would stay over the lock.
+        .onDisappear { page.picker.close() }
         // The action alone: this view holds the page, and the page would hold it, long after both have left the screen.
         .onAppear { page.web?.openLink = { [openURL] in openURL($0) } }
         // A notice about this session was tapped, whether it was open or is only now.
@@ -90,11 +92,12 @@ private final class PageHolder: ObservableObject, KeptScreen {
     @Published var title: String
     @Published var isStarting: Bool
     private var answered: CheckedContinuation<String?, Never>?
+    let picker = FilePicker()
 
-    init(session: SessionRef, room: String, title: String, projects: [String]?, channel: ComputerChannel, drafts: SessionDrafts) {
+    init(session: SessionRef, room: String, title: String, projects: [String]?, channel: ComputerChannel, drafts: SessionDrafts, memory: SessionMemory) {
         self.title = title
         isStarting = projects != nil
-        web = SessionPage().map { SessionWebView(page: $0, session: session, room: room, channel: channel, drafts: drafts, projects: projects) }
+        web = SessionPage().map { SessionWebView(page: $0, session: session, room: room, channel: channel, drafts: drafts, memory: memory, projects: projects) }
         web?.onScreen = { [weak self] shown, inner in
             self?.isShown = shown
             self?.inner = inner
@@ -104,6 +107,10 @@ private final class PageHolder: ObservableObject, KeptScreen {
             self?.isStarting = false
         }
         web?.ask = { [weak self] in await self?.ask($0) }
+        web?.pickFiles = { [weak self] most, place in
+            guard let self, let view = web?.view else { return [] }
+            return await picker.pick(most, over: view, at: place)
+        }
     }
 
     deinit {
@@ -113,6 +120,7 @@ private final class PageHolder: ObservableObject, KeptScreen {
     }
 
     func close() {
+        picker.close()
         web?.close()
         answer(nil)
     }

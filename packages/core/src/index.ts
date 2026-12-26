@@ -319,6 +319,8 @@ export type {
 } from './services/SessionMessage';
 export type { TreeOverview, TreePlanRow, TreeTaskRow } from './models/TreeOverview';
 export { EMPTY_RUN, reduceRun } from './services/runView';
+// A session read in parts, put together by a client as the daemon took it apart.
+export { entryStart, joinConversation, planRows, readPlanPart, type PlanReading } from './services/sessionParts';
 export { CHILD_PLAN_ENDED, CHILD_PLAN_NOT_OPEN } from './services/childPlanText';
 export { ChildDirectory, type ChildFrame, type ChildPlanHandle } from './services/ChildDirectory';
 export { IDLE_ACTIVITY } from './services/SessionMessage';

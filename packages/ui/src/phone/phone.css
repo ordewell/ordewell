@@ -233,6 +233,8 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 /* The goal is the screen: the first thing on it, and nothing drawn around the words but their card. */
 .phone-goal { display: block; margin-bottom: var(--ow-space-5); }
 .phone-goal textarea.ow-input { display: block; width: 100%; max-width: none; padding: var(--phone-inset); border: 0; border-radius: var(--phone-card); outline: 0; box-shadow: none; background: var(--ow-surface-card); color: var(--ow-fg); font: inherit; resize: none; }
+.phone-goal-files { margin: calc(var(--ow-space-5) * -1 + var(--ow-space-2)) 0 var(--ow-space-5); }
+.phone-goal-files .draft-files { margin-bottom: var(--ow-space-2); }
 .phone-start-problem { margin: 0 0 var(--ow-space-3); padding: 0 var(--ow-space-3); color: var(--ow-status-failed); overflow-wrap: anywhere; }
 .phone-start .phone-empty { padding: var(--ow-space-3) 0; }
 
@@ -272,6 +274,27 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone .send-btn::after { content: ''; position: absolute; inset: -9px -5px 0; }
 .phone .send-btn:disabled { background: var(--phone-fill); color: var(--ow-fg-muted); }
 .phone :is(.slash-suggestion-item) { min-height: 44px; }
+
+/* Photos and PDFs. The button's 44 pt reach as the one that sends does: up and out, never down onto the keyboard's words. */
+.phone .add-files { flex: none; position: relative; display: grid; place-items: center; width: 28px; height: 28px; margin: 3px 0 3px 3px; padding: 0; border: 0; border-radius: 50%; background: var(--phone-fill); color: var(--ow-fg); }
+.phone .add-files::after { content: ''; position: absolute; inset: -9px -5px 0; }
+.phone .add-files:disabled { color: var(--ow-fg-muted); }
+.phone .add-files[aria-busy='true'] > svg { animation: phone-waits 900ms ease-in-out infinite alternate; }
+@keyframes phone-waits { to { opacity: .25; } }
+.phone .add-files + textarea, .phone .add-files + .chat-input-highlight-wrap :is(textarea, .chat-input-highlight-backdrop) { padding-inline-start: 8px; }
+/* Ten files are more than a small screen: they alone scroll, and what is said of them and the words stay in sight. */
+.phone .draft-files { padding: var(--ow-space-1) var(--ow-space-1) 0; }
+.phone .draft-files ul { max-height: 26vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.phone .draft-file { position: relative; display: flex; align-items: center; gap: var(--ow-space-2); min-height: max(36px, calc(48px / var(--phone-scale))); padding-inline-start: var(--ow-space-1); }
+.phone .draft-file-preview { flex: none; display: grid; place-items: center; width: 30px; height: 30px; overflow: hidden; border-radius: 8px; background: var(--phone-fill); color: var(--ow-fg-secondary); }
+.phone .draft-file-preview canvas { width: 100%; height: 100%; object-fit: cover; }
+.phone .draft-file-name { flex: 1; min-width: 0; overflow: hidden; font: var(--ow-type-body); text-overflow: ellipsis; white-space: nowrap; }
+.phone .draft-file progress { flex: none; width: 22%; height: 4px; accent-color: var(--ow-accent-fill); }
+.phone .draft-file-remove { flex: none; width: calc(44px / var(--phone-scale)); height: calc(44px / var(--phone-scale)); padding: 0; border: 0; background: none; color: var(--ow-fg-secondary); font: 400 18px/1 var(--ow-font-sans); }
+.phone .draft-files p { margin: 0; padding: var(--ow-space-1) var(--ow-space-2); font: var(--ow-type-small); overflow-wrap: anywhere; }
+.phone .draft-files-note { color: var(--ow-fg-secondary); }
+.phone .draft-files-problem { color: var(--ow-status-failed); }
+.phone .chat-msg-attachments-remove { min-height: calc(44px / var(--phone-scale)); }
 
 /* A queued message's controls, small as they look, and neither reaches the other. The stack scrolls, so it cuts a reach past its own edge. */
 .phone .pending-messages { padding-bottom: 4px; }

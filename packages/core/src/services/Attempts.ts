@@ -1599,7 +1599,8 @@ export class Attempts implements AttemptReads {
       attempt.skills = resolveTaskSkills(task, this.deps.skillsAt(this.skillRoots(cwd)), worktree ? (name) => this.uncommittedSkillFolder(name) : undefined);
     }
     const board = await this.deps.board?.() ?? null;
-    const place = task.attachments?.length ? this.deps.attachmentPlace?.() : undefined;
+    // Named to every attempt, handed a file or not: a person may send it one while it runs (`plans.taskMessage`).
+    const place = this.deps.attachmentPlace?.();
     // Remove attachments and a trim take the files and leave the task naming them.
     const handed = place && task.attachments ? turnFiles(place, task.attachments) : [];
     const files = handed.filter(fileOnDisk);

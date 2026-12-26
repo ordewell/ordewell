@@ -99,6 +99,7 @@ import { mintSessionId } from '../utils/sessionId';
 import { attachedFiles, copyAttachments, removeAttachments, storeAttachment, type AttachmentPlace, type AttachmentUpload } from '../utils/attachmentStore';
 import { hasSavedSession } from '../utils/sessionStore';
 import { attachmentsRemoved } from './conversationSummary';
+import { placeFiles, turnFiles } from './harness/turnFiles';
 import { savePrdMarkdown, extractPrdBlock } from '../utils/prdStore';
 import { takeUserActions } from '../utils/userActionLog';
 import { mergeLabels, type MachineLabel } from '../models/Machine';
@@ -3197,6 +3198,11 @@ export class Session {
   /** The files a message names (as a client sent them), as this session holds them; see `attachedFiles`. */
   attachedFiles(refs: unknown): Attachment[] {
     return attachedFiles(this.attachmentPlace, refs);
+  }
+
+  /** `text` as a running task reads it with the files it was sent with: each named after it by its path, since a runner takes words alone mid-turn. */
+  withFiles(text: string, refs: unknown): string {
+    return placeFiles(text, turnFiles(this.attachmentPlace, this.attachedFiles(refs))).text;
   }
 
   private get attachmentPlace(): AttachmentPlace {

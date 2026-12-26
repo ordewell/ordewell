@@ -72,7 +72,7 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        NSCameraUsageDescription: Ordewell uses the camera to scan the pairing code your computer shows.
+        NSCameraUsageDescription: Ordewell uses the camera to scan the pairing code your computer shows, and to take a photo you add to a message.
         NSFaceIDUsageDescription: Ordewell can ask for Face ID before it opens, so a lost phone cannot reach your computers.
         # ordewell://pair links open the app when scanned with the Camera app.
         CFBundleURLTypes:
