@@ -1,3 +1,5 @@
+import { selectedPlanRow } from '../planView';
+import { taskAt } from './onRow';
 import { execFileSync } from 'child_process';
 import { writeFileSync } from 'fs';
 import { join } from 'path';
@@ -184,7 +186,14 @@ const enterSelected = (tui: Tui) => {
 
 async function openSubplanner(tui: Tui, taskId = 'd') {
   await vi.waitFor(() => expect(entryOf(tui, taskId)).toBeDefined(), WAIT);
-  enterSelected(tui);
+  focus(tui, 'plan');
+  // Down to its row: what waits for the merge stands over it, and what is over under its fold.
+  for (let i = 0; i < 9 && taskAt(tui.state()) !== taskId; i++) {
+    const row = selectedPlanRow(tui.state());
+    if (row?.kind === 'fold' && !row.open) press(tui, 'enter');
+    press(tui, 'down');
+  }
+  press(tui, 'enter');
   await vi.waitFor(() => {
     expect(tui.state().child?.entry.taskId).toBe(taskId);
     expect(tui.state().child?.reading).toBe(false);

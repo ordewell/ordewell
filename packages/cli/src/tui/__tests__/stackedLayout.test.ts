@@ -14,7 +14,7 @@ beforeAll(() => {
 });
 
 /**
- * Below 70 columns the plan moves under the chat instead of disappearing. These
+ * Below 100 columns the plan moves under the chat instead of disappearing. These
  * tests drive it through `reduce` and `render` together, the way the terminal
  * does: a frame that looks right but whose reducers measure another height would
  * pass a render test and still lose the selection off the pane.
@@ -98,15 +98,15 @@ describe('stackRows', () => {
 });
 
 describe('the frame, side by side and stacked', () => {
-  it('keeps the plan beside the chat at 70 columns', () => {
-    const frame = render(screen(70, 28));
+  it('keeps the plan beside the chat at 100 columns', () => {
+    const frame = render(screen(100, 28));
 
     expect(frame.some((line) => line.includes('│'))).toBe(true);
     expect(frame.find((line) => line.includes('Plan 0/3'))!.indexOf('Plan')).toBeGreaterThan(30);
   });
 
-  it('puts the plan under the transcript and above the composer at 69 columns', () => {
-    const state = screen(69, 28);
+  it('puts the plan under the transcript and above the composer at 99 columns', () => {
+    const state = screen(99, 28);
     const frame = render(state);
     const header = rowOf(frame, 'Plan 0/3');
     const composer = frame.findIndex((line, i) => i > header && line.startsWith('❯')) + 1;
@@ -476,7 +476,7 @@ describe('resizing back and forth', () => {
     let state = screen(100, 24, { tasks: tasksOf(25), focus: 'plan', selectedTask: 17 });
     state = resize(state, 100, 24);
 
-    for (const [cols, rows, mode] of [[69, 24, 'stacked'], [40, 18, 'stacked'], [20, 30, 'stacked'], [70, 24, 'side'], [100, 24, 'side']] as const) {
+    for (const [cols, rows, mode] of [[99, 24, 'stacked'], [40, 18, 'stacked'], [20, 30, 'stacked'], [100, 24, 'side'], [140, 24, 'side']] as const) {
       state = resize(state, cols, rows);
       const frame = render(state);
       expect(bodyPanes(state).mode).toBe(mode);

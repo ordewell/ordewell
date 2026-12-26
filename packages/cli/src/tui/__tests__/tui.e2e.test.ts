@@ -27,7 +27,7 @@ class FakeInput extends EventEmitter {
 class FakeOutput extends EventEmitter {
   isTTY = true;
   rows = 24;
-  columns = 80;
+  columns = 100;
   writes: string[] = [];
   write = vi.fn((text: string) => {
     this.writes.push(text);
@@ -670,7 +670,12 @@ describe('TUI end to end', () => {
     expect(h.daemon.mocks.getSession).toHaveBeenCalled();
 
     // Same key, other direction: `m` on the now-completed task asks to un-mark it.
+    // It is done now, under the fold of what is over; the task to do stands first.
     h.type('\t');
+    await vi.waitFor(() => expect(h.screen()).toContain('DONE 1'));
+    h.type('\x1b[B');
+    h.type('\r');
+    h.type('\x1b[B');
     h.type('m');
     await vi.waitFor(() => expect(h.app.getState().overlay).toMatchObject({ kind: 'confirm', action: { kind: 'mark-override', direction: 'uncomplete' } }));
     h.type('\r');
@@ -842,7 +847,7 @@ describe('TUI end to end', () => {
   });
 
   it('routes a raw wheel report by the pointer column, chat or plan, all the way to a repainted frame', async () => {
-    // 80 cols: the plan pane lands at col 44 onward (geometry.ts), so col 10 is
+    // 100 cols: the plan pane lands at col 54 onward (geometry.ts), so col 10 is
     // over the chat and col 60 is over the plan — real bytes, real column math.
     const h = harness();
     // Wait out the startup refresh: its completion notice resets `scroll` via
@@ -997,14 +1002,14 @@ describe('TUI end to end', () => {
     h.type('\r');
     await vi.waitFor(() => expect(h.screen()).toContain('Add the login route'));
 
-    // 80 cols: the plan pane owns columns 45-80 (geometry.ts). Drag from the
+    // 100 cols: the plan pane owns columns 55-100 (geometry.ts). Drag from the
     // row the first task title is actually painted on.
     const taskRow = h.screen().split('\n').findIndex((line) => line.includes('Add the login route')) + 1;
     expect(taskRow).toBeGreaterThan(0);
 
-    h.type(`\x1b[<0;50;${taskRow}M`);
-    h.type(`\x1b[<32;70;${taskRow + 1}M`);
-    h.type(`\x1b[<0;70;${taskRow + 1}m`);
+    h.type(`\x1b[<0;56;${taskRow}M`);
+    h.type(`\x1b[<32;96;${taskRow + 1}M`);
+    h.type(`\x1b[<0;96;${taskRow + 1}m`);
 
     await vi.waitFor(() => expect(h.clipboard).toHaveLength(1));
     const copied = h.clipboard[0];

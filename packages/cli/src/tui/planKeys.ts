@@ -26,7 +26,7 @@ export const PLAN_KEYS = {
   move: { keys: 'up / down', meaning: 'move between tasks', group: 'Navigation' },
   scroll: { keys: 'pgup / pgdn', meaning: 'scroll', group: 'Navigation' },
   expand: { keys: '→', meaning: "unfold subtasks or subplanners, then the task's prompt to edit, script or goal", group: 'Navigation', hint: '→ expand' },
-  filter: { keys: 'v', meaning: 'filter: all tasks, one group of them, or the subplanners', group: 'Navigation', hint: 'v view' },
+  filter: { keys: 'v', meaning: 'filter: all tasks, one group of them, or the subplanners', group: 'Navigation', hint: 'v filter' },
   log: {
     keys: 'enter',
     meaning: "open the task's chat, script output or subplanner, or unfold Done",
@@ -172,12 +172,10 @@ function otherHints(row: Exclude<PlanRow, { kind: 'task' }>): string[] {
 }
 
 /** The plan footer's hints for the selected task, ending in the keys that are always there. */
-export function planFooterHints(task: TaskView | undefined, runActive: boolean, below?: BelowRoot, pane?: { grouped: boolean; row: PlanRow | null }): string[] {
-  const filter: PlanKeyId[] = pane?.grouped ? ['filter'] : [];
-  const { row } = pane ?? {};
+export function planFooterHints(task: TaskView | undefined, runActive: boolean, below?: BelowRoot, row?: PlanRow | null): string[] {
   // A row that is no task's opens, and has no other key of its own.
-  if (row && row.kind !== 'task') return [...otherHints(row), ...[...filter, 'keys' as const, 'chat' as const].map((id) => hintOf(id, undefined))];
+  if (row && row.kind !== 'task') return [...otherHints(row), hintOf('keys', undefined), hintOf('chat', undefined)];
   const ids = taskKeyIds(task, runActive).flatMap((id): PlanKeyId[] => (id === 'log' && task?.type === 'delegated' ? ['log', 'delegatedLog'] : [id]));
-  const all: PlanKeyId[] = [...ids, 'expand', ...filter, 'keys', 'chat'];
+  const all: PlanKeyId[] = [...ids, 'expand', 'keys', 'chat'];
   return below ? childHints(all, task, below) : all.map((id) => hintOf(id, task));
 }

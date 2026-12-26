@@ -102,7 +102,7 @@ describe('the filter', () => {
     let state = pane();
     const seen: string[] = [];
     for (let i = 0; i < 6; i++) {
-      seen.push(lines(state)[0]!.split(' · ')[1]!);
+      seen.push(lines(state)[0]!.replace(/ +v filter$/, '').split(' · ')[1]!);
       state = press(state, 'char', 'v');
     }
     expect(seen).toEqual(['All', 'Needs you 2', 'Running 1', 'Next 2', 'Done 1', 'All']);

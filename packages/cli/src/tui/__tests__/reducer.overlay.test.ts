@@ -503,7 +503,7 @@ describe('plan pane', () => {
     ];
     // Wide enough that the plan pane is actually rendered — at cols: 20 it is
     // suppressed entirely, so the wrap width under test would be degenerate.
-    const state = initialState({ sessionId: 's1', tasks: longTasks, focus: 'plan', cols: 80 });
+    const state = initialState({ sessionId: 's1', tasks: longTasks, focus: 'plan', cols: 100 });
     const expanded = press(state, 'right').state;
     const startCursor = expanded.taskEditor!.cursor;
     expect(startCursor).toBe(expanded.taskEditor!.text.length);
@@ -758,7 +758,7 @@ describe('the wheel reaches past an overlay', () => {
   /** Both panes with more content than fits, so either one has room to move. */
   const behindOverlay = (overlay: TuiState['overlay'], over: Partial<TuiState> = {}): TuiState => initialState({
     rows: 24,
-    cols: 80,
+    cols: 100,
     conversation: chatOf(...Array.from({ length: 40 }, (_, i): ['user', string] => ['user', `m${i}`])),
     tasks: Array.from({ length: 30 }, (_, i) => ({
       id: `t${i}`, order: i + 1, title: `Task ${i}`, type: 'ai' as const,

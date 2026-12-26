@@ -4,7 +4,6 @@ import { render } from '../render';
 import { stripAnsi } from '../ansi';
 import { footerHints, helpLayout, packHints } from '../layout';
 import { PLAN_KEYS } from '../planKeys';
-import { planView } from '../planView';
 import type { TaskView, TuiState } from '../state';
 import { onRow } from './onRow';
 
@@ -77,9 +76,7 @@ describe('plan footer — the keys that fit the selected task', () => {
     ],
   ])('lists exactly the hints of %s', (_name, over, stateOver, expected) => {
     const state = onRow(plan([task(over)], { cols: 200, ...stateOver }), 't1');
-    // A plan under way is in groups, and can be narrowed to one.
-    const [expand, ...tail] = SHARED_TAIL;
-    expect(footerHints(state)).toEqual([...expected, expand, ...(planView(state).grouped ? ['v view'] : []), ...tail]);
+    expect(footerHints(state)).toEqual([...expected, ...SHARED_TAIL]);
   });
 
   it('follows the cursor to another task', () => {

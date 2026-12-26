@@ -324,7 +324,7 @@ describe('reduce — the wheel scrolls the pane under the pointer', () => {
 
   const bothPanes = (over: Partial<TuiState> = {}): TuiState => initialState({
     rows: 24,
-    cols: 80,
+    cols: 100,
     conversation: chatOf(...Array.from({ length: 40 }, (_, i): ['user', string] => ['user', `m${i}`])),
     tasks: Array.from({ length: 30 }, (_, i) => ({
       id: `t${i}`, order: i + 1, title: `Task ${i}`, type: 'ai' as const,
@@ -352,7 +352,7 @@ describe('reduce — the wheel scrolls the pane under the pointer', () => {
   });
 
   it('treats the divider column as the plan pane, so its edge is not a dead strip', () => {
-    const after = wheel(bothPanes({ focus: 'chat' }), 'scrollup', 44);
+    const after = wheel(bothPanes({ focus: 'chat' }), 'scrollup', 54);
 
     expect(after.planScroll).not.toBeNull();
     expect(after.scroll).toBe(0);
@@ -375,7 +375,7 @@ describe('reduce — the wheel scrolls the pane under the pointer', () => {
   it('routes by focus when there is no plan pane to point at', () => {
     const noPlan = initialState({
       rows: 24,
-      cols: 80,
+      cols: 100,
       conversation: chatOf(...Array.from({ length: 40 }, (_, i): ['user', string] => ['user', `m${i}`])),
     });
 

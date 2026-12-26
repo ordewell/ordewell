@@ -939,7 +939,7 @@ function childRead(state: TuiState, view: ChildPlanView): TuiState {
   const status = { ...run, status: runStatus(run, run.tasks) };
   const shown = view.plannerCompaction ? adoptCompaction(status, view.plannerCompaction) : status;
   // A plan under way has what needs an eye at its top.
-  const placed = !state.child?.reading ? shown : planView(shown).grouped ? settlePlan({ ...shown, selectedTask: firstRow(shown), heldTask: null, planScroll: 0 }) : settlePlan({ ...shown, selectedTask: firstToSee(shown), planScroll: PAST_THE_END });
+  const placed = !state.child?.reading ? shown : planView(shown).grouped ? settlePlan({ ...shown, selectedTask: firstRow(shown), heldTask: null, planUsed: true, planScroll: 0 }) : settlePlan({ ...shown, selectedTask: firstToSee(shown), planScroll: PAST_THE_END });
   return back ? say(placed, 'system', 'Reconnected to this plan.') : placed;
 }
 

@@ -741,7 +741,7 @@ describe('plan pane run hints', () => {
   });
 
   it('shortens the Merge all pause to what the pane is wide enough for, keeping the command', () => {
-    expect(text({ tasks, status: 'executing', runMerge: mergePaused })).toContain('Plan 1/3 · All · paused · /merge');
+    expect(text({ cols: 50, tasks, planFilter: 'needs-you', status: 'executing', runMerge: mergePaused })).toMatch(/Plan 1\/3 · Needs you \d · paused · \/merge/);
   });
 
   it('carries the hint in the stacked plan\'s title where a narrow terminal puts the plan under the chat', () => {

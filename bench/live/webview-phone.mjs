@@ -294,7 +294,8 @@ async function draw(variant) {
   await page.locator('#view-plan .task-summary-row').nth(1).evaluate((row) => row.scrollIntoView());
   await shoot('Plan, its rows');
   for (const [number, label] of [[2, 'Task at work'], [3, 'Task that asks'], [4, 'Task on a limit'], [5, 'Failed task'], [7, 'Task not started']]) {
-    await page.locator('#view-plan .task-summary-row').nth(number - 1).tap();
+    // By its number: the list stands in groups, not in the plan's order.
+    await page.locator('#view-plan').getByRole('button', { name: new RegExp(`^#${number} `) }).first().tap();
     await page.locator('.phone-task').waitFor();
     await shoot(label);
     if (await tapIf(page.locator('button.phone-task-status'))) {

@@ -119,17 +119,8 @@ export function composerRows(state: TuiState): number {
  * it stays one row and the task list keeps the room.
  */
 export function footerHints(state: TuiState): string[] {
-  const hints = allHints(state);
-  if (state.focus !== 'plan') return hints;
-  // The filter's key is in the `?` sheet too, so it is named where that costs the list no row.
-  const without = hints.filter((hint) => hint !== PLAN_KEYS.filter.hint);
-  return packHints(without, state.cols).length < packHints(hints, state.cols).length ? without : hints;
-}
-
-function allHints(state: TuiState): string[] {
   const on = selectedPlanRow(state);
   const selected = on?.kind === 'task' ? on.task : undefined;
-  const pane = { grouped: planView(state).grouped, row: on };
   // A planning turn in flight owns ESC ahead of whatever the pane would
   // otherwise bind it to. What ESC does there depends on what is waiting: the
   // newest queued prompt it takes back into an empty composer (or drops beside
@@ -183,8 +174,8 @@ function allHints(state: TuiState): string[] {
     if (state.taskEditor) {
       return ['type to edit prompt', 'pgup/pgdn scroll', 'alt-enter newline', 'enter save', 'esc cancel'];
     }
-    if (state.child) return [...(planPaneOpen(state) ? [] : ['esc back']), ...planFooterHints(selected, rootFrame(state).status === 'executing', viewOnly(state) ? 'ended' : 'live', pane)];
-    return [...(escHint ? [escHint] : []), ...planFooterHints(selected, state.status === 'executing', undefined, pane)];
+    if (state.child) return [...(planPaneOpen(state) ? [] : ['esc back']), ...planFooterHints(selected, rootFrame(state).status === 'executing', viewOnly(state) ? 'ended' : 'live', on)];
+    return [...(escHint ? [escHint] : []), ...planFooterHints(selected, state.status === 'executing', undefined, on)];
   }
   // The detail-all toggle names the direction it will go, like `m done` does.
   // Shown only once the conversation holds something it can expand: the
@@ -1610,7 +1601,7 @@ function layPlanBody(state: PlanInputs, cols: number, minute: number): PlanBody 
   const hints = runHints(state);
   const hint = hints.find((h) => width(`Plan ${count} · ${h}`) <= cols) ?? hints.at(-1);
   const lines = [
-    truncate(`${style.bold(style.brand('Plan'))} ${style.grey(`${count}${hint ? ` · ${hint}` : ''}`)}`, cols),
+    paneTitle(`${count}${hint ? ` · ${hint}` : ''}`, view.grouped ? PLAN_KEYS.filter.hint : '', cols),
     totalUsage ? style.grey(truncate(totalUsage, cols)) : '',
   ];
   if (unmerged > 0) {
@@ -1658,6 +1649,12 @@ function layPlanBody(state: PlanInputs, cols: number, minute: number): PlanBody 
   const selected = rowSpans[state.selectedTask] ?? { start: firstRowLine, end: firstRowLine };
   const anchor = editorLine === undefined ? selected : { start: editorLine, end: editorLine };
   return { lines, rowSpans, anchor };
+}
+
+/** The pane's pinned line; the key that changes what it shows stands at its end, where there is room. */
+function paneTitle(said: string, keyHint: string, cols: number): string {
+  const left = cols - width(`Plan ${said}`) - width(keyHint);
+  return truncate(`${style.bold(style.brand('Plan'))} ${style.grey(said)}${keyHint && left >= 2 ? `${' '.repeat(left)}${style.grey(keyHint)}` : ''}`, cols);
 }
 
 /**

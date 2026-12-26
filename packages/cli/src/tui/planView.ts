@@ -134,7 +134,8 @@ function layRows(state: PlanViewInputs): PlanView {
   if (!list.started) return done([{ heading: null, rows: state.tasks.flatMap((task) => taskRows(task, null)) }]);
 
   const every = list.groups.flatMap(({ rows }) => rows);
-  const held = every.find(({ task }) => task.id === state.heldTask);
+  // The cursor's own task is drawn wherever it moved, since the next key acts on it, and so is what is open: it is being read.
+  const kept = every.filter(({ task }) => task.id === state.heldTask || open(task));
   const drawn = new Set<string>();
   const put = (rows: readonly PlanListRow<TaskView>[]): PlanRow[] => rows.flatMap((entry) => { drawn.add(entry.task.id); return taskRows(entry.task, null, entry); });
   const waits = list.waits.map((wait): PlanRow => ({ kind: 'wait', key: `wait:${wait.id}`, wait }));
@@ -147,10 +148,10 @@ function layRows(state: PlanViewInputs): PlanView {
     if (id !== 'done') return { heading: heading(id, count), rows: [...put(rows), ...loose] };
     const note = doneNote(list);
     const fold: PlanRow = { kind: 'fold', key: 'group:done', open: doneOpen, label: `${heading(id, count)}${note ? ` · ${note}` : ''}` };
-    // The cursor's own task is drawn, whatever it moved into: the next key acts on it.
-    return { heading: null, rows: [fold, ...put(doneOpen ? rows : held && rows.includes(held) ? [held] : [])] };
+    return { heading: null, rows: [fold, ...put(doneOpen ? rows : kept.filter((entry) => rows.includes(entry)))] };
   });
-  if (held && !drawn.has(held.task.id)) sections.push({ heading: null, rows: put([held]) });
+  const out = kept.filter(({ task }) => !drawn.has(task.id));
+  if (out.length > 0) sections.push({ heading: null, rows: put(out) });
   return done(sections);
 }
 
@@ -220,7 +221,8 @@ export function keepCursor(before: TuiState, after: TuiState): TuiState {
   const now = planRows(after);
   if (now === was) return after;
   const key = was[before.selectedTask]?.key;
-  if (key === undefined) return after.selectedTask === 0 ? { ...after, selectedTask: firstRow(after) } : after;
+  const unused = !before.planUsed && before.focus !== 'plan' && before.selectedTask === firstRow(before);
+  if (key === undefined || unused) return after.selectedTask === before.selectedTask && (unused || before.selectedTask === 0) ? { ...after, selectedTask: firstRow(after) } : after;
   const same = now.findIndex((row) => row.key === key);
   // Nothing is held that stands in the list by itself.
   if (same >= 0 && after.heldTask === null) return same === after.selectedTask ? after : { ...after, selectedTask: same };

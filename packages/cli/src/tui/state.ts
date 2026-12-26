@@ -637,6 +637,8 @@ export interface TuiState {
   doneOpen: boolean | null;
   /** The task the cursor stands on where the list would not draw it: folded away or filtered out while the cursor was there. */
   heldTask: string | null;
+  /** The person has used the plan pane: until then its cursor stays on the first row, whatever comes to stand there. */
+  planUsed: boolean;
   /** The row open in place, a task's or a subplanner's: what is inside it, and with `taskDetail` the task's complete specification. */
   expandedTaskId: string | null;
   /** The open row shows its specification, not only the rows inside it. */
@@ -1055,6 +1057,7 @@ export const STATE_SCOPE = {
   planFilter: 'session',
   doneOpen: 'session',
   heldTask: 'session',
+  planUsed: 'session',
   expandedTaskId: 'session',
   taskDetail: 'session',
   taskEditor: 'session',
@@ -1195,6 +1198,7 @@ export function initialState(overrides: Partial<TuiState> = {}): TuiState {
     planFilter: null,
     doneOpen: null,
     heldTask: null,
+    planUsed: false,
     expandedTaskId: null,
     taskDetail: true,
     taskEditor: null,

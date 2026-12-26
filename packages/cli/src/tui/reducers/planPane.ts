@@ -89,6 +89,13 @@ export function startPlan(state: TuiState, sessionId: string): Step {
 }
 
 export function handlePlanKey(state: TuiState, key: Key): Step {
+  if (state.planUsed) return planKey(state, key);
+  const used = { ...state, planUsed: true };
+  const out = planKey(used, key);
+  return out.state === used ? { ...out, state } : out;
+}
+
+function planKey(state: TuiState, key: Key): Step {
   // While a task's prompt editor is open, every key edits its draft instead of
   // moving the list cursor — otherwise up/down would collapse it out from
   // under the caret. `findTask` walks subtasks too: the editor opens on a
