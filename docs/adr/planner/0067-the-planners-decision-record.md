@@ -86,8 +86,32 @@ the summary alone.
   sent does. The user's constraints reach a child as pins, and need no entry there
   ([ADR-0057](../supervision/0057-information-moves-by-reference.md) R12).
 - **A constraint is the user's words (R1).** A `constraint` entry is refused
-  unless its text appears, whitespace aside, in one of the user's messages,
-  the open turn's included. A paraphrase must be recorded as a decision.
+  unless its text is, whitespace aside, one or more whole sentences or whole lines
+  of one of the user's messages, the open turn's included, with an ellipsis only
+  between whole sentences. A piece of a sentence can say its opposite: "skip the
+  review" is cut from "You must never skip the review." A paraphrase must be
+  recorded as a decision. What ends a sentence or a line is judged in
+  `wholeSentences.ts`, and in doubt nothing does, so the longer unit is asked for:
+  - A full stop, question or exclamation mark, or their like in other scripts,
+    ends a sentence only before a space (CJK ones need none), outside quotes and
+    brackets, and not after an abbreviation; with a small letter or a digit next,
+    nor after a word of under four letters, nor past a closing quote. A mark
+    standing alone ends one only before a capital. "..." ends none. A quote may
+    leave off a final full stop or exclamation mark, never a question mark.
+  - A line ends one, unless it ends at a comma, semicolon or dash, is a list item
+    that runs on, or looks wrapped: it has no stop, and it is 60 columns wide or
+    more, or a small letter follows it where it opens with a capital or the next
+    line ends in a stop, or a letter with no capital form follows and ends in one.
+  - A list mark may be left off, but not one that says something, "❌". A quote
+    starts no further in than what it is said under: a line ending with a colon,
+    a heading or bold title, or an unfinished line a list hangs from. That governs
+    the list or paragraph after it, and further lone unfinished lines. A quote
+    does not end on the lead-in either, which would leave out what qualifies it.
+  - The refusal names the whole sentences the quote is cut from, to send instead.
+  - The same holds for the quote that replaces a constraint. An entry recorded
+    before stays as it is, a piece of a sentence or not.
+  - A constraint holds up to 2,000 characters, other entries 600, since a sentence
+    cannot be shortened.
 - **A batch lands whole or not at all (R2).** One call may add several entries.
   If any one is refused, none is kept and the answer names each fault by its
   position, so the planner never reconciles a half-written batch.
@@ -250,3 +274,5 @@ the summary alone.
 - 2026-12-23 — a review's fixes: a correction that repeats its source as a line of its own can be quoted whole, and a message keeps one place before and after it lands, also after a rewind to a message a wake-up rode with.
 - 2026-12-25 — a compaction in the middle of a turn has the record said again in that turn, and a turn that fails after one no longer counts as having told it ([ADR-0002](0002-planner-as-conversation-loop.md)). Before it, the record came back only with the next turn, and not at all after a failed one.
 - 2026-12-25 — from review: a child plan's goal no longer passes for the user's words.
+- 2026-12-26 — a constraint, and the quote that replaces one, must be whole sentences or lines: a piece of a
+  sentence had passed for the user's words.

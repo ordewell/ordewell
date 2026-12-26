@@ -14,7 +14,8 @@ import { TurnStream } from './replyStream';
 import type { ForkedDialogue } from './conversationFork';
 import { compactionCut, condensedNotice, contextFloor, earlierWords, extractSummary, imagesAsText, filesSentWith, modelContext, seededRecord, summaryRequest } from './conversationSummary';
 import { changeRecord, heldOf, overBudget, recordBefore, recordBlock, type RecordChange } from './decisionRecord';
-import { squeeze, type UserWords } from './constraintSource';
+import type { UserWords } from './constraintSource';
+import { holdsWhole, squeeze } from './wholeSentences';
 import { cleanupRequest, runCleanup, type RecordCleanup } from './recordCleanup';
 import { PLANNER_RECORD } from './mcp/tools';
 import type { ContextCheckpoint, ConversationMessage, DecisionRecordEntry, LegacyPlanState, PlannerCompactionOutcome, PlannerContextPause, ReplyRun, ResearchLogEntry, ResearchProgress, RunnerId, SkillLoad, Task } from '../models/Task';
@@ -1041,8 +1042,10 @@ export class PlannerConversation {
   bindingRecord(): readonly DecisionRecordEntry[] {
     const record = this.host.plan()?.decisionRecord ?? [];
     if (!this.host.subplanner?.() || !record.some(({ kind }) => kind === 'constraint')) return record;
-    const heard = this.userWords().flatMap(({ text }) => [squeeze(text), squeeze(this.redactSummary(text))]);
-    return record.filter(({ kind, text }) => kind !== 'constraint' || heard.some((words) => words.includes(squeeze(text))));
+    const heard = this.userWords().flatMap(({ text }) => [text, this.redactSummary(text)]);
+    // An entry saved by an older Ordewell may be a piece of a sentence; one with an ellipsis is only ever found whole.
+    const holds = (words: string, kept: string) => squeeze(words).includes(squeeze(kept)) || holdsWhole(words, kept);
+    return record.filter(({ kind, text }) => kind !== 'constraint' || heard.some((words) => holds(words, text)));
   }
 
   /** See {@link ConversationCompactionHost.restate}. */
