@@ -23,6 +23,14 @@ function exclusionArgs(): string[] {
   return SEARCH_EXCLUSIONS.flatMap((dir) => ['--glob', `!**/${dir}/**`]);
 }
 
+/**
+ * A glob as ripgrep takes it. Its paths never begin with `./`, so a glob that
+ * does matches none of them; a leading `/` is how it anchors one to its cwd.
+ */
+function rgGlob(glob: string): string {
+  return glob.replace(/^(!?)(?:\.\/)+/, '$1/');
+}
+
 export interface GrepInvocation {
   args: string[];
   /** Rows beyond this are dropped by the caller — see `applyHeadLimit`. */
@@ -43,7 +51,7 @@ export function buildGrepArgs(pattern: string, opts: GrepOptions, root: string):
   // before the exclusions — otherwise `--glob '*.ts'` would override the
   // `!**/node_modules/**` negations and search build output.
   const args = ['--no-heading', '--color', 'never', ...SORT_BY_RECENCY];
-  if (opts.include) args.push('--glob', opts.include);
+  if (opts.include) args.push('--glob', rgGlob(opts.include));
   args.push(...exclusionArgs());
 
   if (opts.literal) args.push('--fixed-strings');
@@ -71,7 +79,7 @@ export function buildGrepArgs(pattern: string, opts: GrepOptions, root: string):
 export function buildGlobArgs(pattern: string, root: string): string[] {
   // Include before exclusions: ripgrep's `--glob` is last-wins, so the include
   // must precede the negations or it would override them.
-  return ['--files', ...SORT_BY_RECENCY, '--glob', pattern, ...exclusionArgs(), '--', root];
+  return ['--files', ...SORT_BY_RECENCY, '--glob', rgGlob(pattern), ...exclusionArgs(), '--', root];
 }
 
 /**
@@ -290,7 +298,7 @@ function buildGlob(parts: GlobPart[], next: number, states: GlobState[]): number
  * backtracked for seconds on repeated `**\/`, and the grep fallback runs this on every line it prints.
  */
 export function globMatcher(pattern: string): (path: string) => boolean {
-  const source = pattern.includes('/') ? pattern.replace(/^\.?\//, '') : `**/${pattern}`;
+  const source = pattern.includes('/') ? pattern.replace(/^(?:\/|(?:\.\/)+)/, '') : `**/${pattern}`;
   const close = new Map<number, number>();
   const open: number[] = [];
   for (let i = 0; i < source.length; i++) {

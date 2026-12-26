@@ -149,6 +149,16 @@ describe.skipIf(process.platform === 'win32')('grep and glob without ripgrep', (
 });
 
 describe.skipIf(!haveRg)('grep and glob with ripgrep', () => {
+  it('reads a glob that begins with ./ as one from the folder searched, as the fallback does', async () => {
+    const s = project();
+    put(s.worktree, 'top.ts', 'needle\n');
+    for (const context of process.platform === 'win32' ? [withRg(s)] : [withRg(s), withoutRg(s)]) {
+      expect((await runTool(globTool, { pattern: './src/**/*.ts' }, context)).text.split('\n').sort()).toEqual(['src/a.ts', 'src/b.ts']);
+      expect((await runTool(globTool, { pattern: './*.ts' }, context)).text).toBe('top.ts');
+      expect((await runTool(grepTool, { pattern: 'needle', glob: './src/*.ts' }, context)).text).toBe('src/a.ts:1: const needle = 1;');
+    }
+  });
+
   it('grep returns path:line: text rows, honouring .gitignore and skipping node_modules', async () => {
     expect(installed('rg'), 'rg is missing, and ORDEWELL_REQUIRE_TOOLS requires it').toBe(true);
     const s = project();

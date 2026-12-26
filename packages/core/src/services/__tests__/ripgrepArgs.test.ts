@@ -1,6 +1,6 @@
 import * as path from 'path';
 import { describe, it, expect } from 'vitest';
-import { buildGrepArgs, buildGlobArgs, buildFallbackGrepArgs, grepRegexFromProbe, toPosixClasses, filterFallbackByAnchoredInclude, applyHeadLimit, printedRows, formatSearchOutput, searchOutcome } from '../ripgrepArgs';
+import { buildGrepArgs, buildGlobArgs, buildFallbackGrepArgs, grepRegexFromProbe, toPosixClasses, filterFallbackByAnchoredInclude, globMatcher, applyHeadLimit, printedRows, formatSearchOutput, searchOutcome } from '../ripgrepArgs';
 import { SEARCH_EXCLUSIONS } from '../../interfaces/IFileSystem';
 
 describe('buildGrepArgs', () => {
@@ -95,6 +95,26 @@ describe('buildGlobArgs', () => {
     const includePos = args.indexOf('*.ts');
     const firstExclusionPos = args.indexOf(`!**/${SEARCH_EXCLUSIONS[0]}/**`);
     expect(includePos).toBeLessThan(firstExclusionPos);
+  });
+});
+
+describe('a glob that begins with ./', () => {
+  it('is anchored the way ripgrep reads it, which matches no path to a ./', () => {
+    expect(buildGlobArgs('./src/**/*.ts', '/repo')).toContain('/src/**/*.ts');
+    expect(buildGlobArgs('./*.ts', '/repo')).toContain('/*.ts');
+    expect(buildGrepArgs('TODO', { include: './src/*.ts' }, '/repo').args).toContain('/src/*.ts');
+    expect(buildGrepArgs('TODO', { include: '!./src/*.ts' }, '/repo').args).toContain('!/src/*.ts');
+  });
+
+  it('is anchored in the fallback too, however often the ./ is repeated', () => {
+    for (const glob of ['./a', '././a']) {
+      expect(buildGlobArgs(glob, '/repo')).toContain('/a');
+      expect(['a', 'b/a'].filter(globMatcher(glob))).toEqual(['a']);
+    }
+  });
+
+  it('leaves every other glob as it is', () => {
+    for (const glob of ['src/*.ts', '*.ts', '.github/**', '../src/*.ts', '**/./x']) expect(buildGlobArgs(glob, '/repo')).toContain(glob);
   });
 });
 
