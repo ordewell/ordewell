@@ -12,8 +12,8 @@ import type { NodePath } from './TreeEvent';
 /** What anyone on a board may post. */
 export const TASK_ENTRY_TYPES = ['finding', 'claim', 'attempt', 'artifact', 'contract', 'assume', 'scope_change'] as const;
 
-/** What only a planner posts: `pin` is the one push down a tree (R10). */
-export const PLANNER_ENTRY_TYPES = ['decision', 'pin'] as const;
+/** What only a planner posts: `pin` is the one push down a tree (R10), and `lift` ends one, kept as a pin that {@link BoardEntry.ends}. */
+export const PLANNER_ENTRY_TYPES = ['decision', 'pin', 'lift'] as const;
 
 export const BOARD_TYPES = [...TASK_ENTRY_TYPES, ...PLANNER_ENTRY_TYPES] as const;
 
@@ -24,6 +24,7 @@ export const BOARD_LIMITS = {
   detail: HANDOFF_LIMITS.detail,
   key: 200,
   value: 500,
+  why: 200,
   files: 10,
   /** A board is read whole, so a loop that posts is stopped before it costs every reader. */
   entries: 200,
@@ -54,6 +55,8 @@ export interface BoardPost {
   key?: string;
   value?: string;
   files?: string[];
+  /** A pin's reason, which those below judge it by (R10). */
+  why?: string;
   /** A pin's: the reference of the pin on this board it replaces, which binds nobody from then on (R12). */
   replaces?: string;
 }
@@ -123,6 +126,8 @@ export function parseBoardPage(written: string): number | null {
 export interface BoardMarks {
   stale: boolean;
   contested: boolean;
+  /** A pin that binds no more. */
+  over?: boolean;
 }
 
 /** The keys these entries hold more than one value of. */
@@ -144,11 +149,16 @@ function indented(detail: string, by: string): string[] {
 }
 
 function byText({ node, task }: BoardAuthor): string {
-  return task ? `${node} ${task}` : node;
+  return task ? `${node} ${task}` : `planner ${node}`;
 }
 
-function flagText({ stale, contested }: BoardMarks): string {
-  return [...(stale ? ['stale'] : []), ...(contested ? ['contested'] : [])].map((flag) => ` ${flag}`).join('');
+/** Whose words an entry is, on every surface that shows one: only Ordewell marks one as the user's, so no planner's rule passes for theirs. */
+function whoseText({ said, node, by }: Pick<BoardEntry, 'said' | 'node' | 'by'>): string {
+  return said ? `the user, to ${node}` : byText(by);
+}
+
+function flagText(entry: BoardEntry, { stale, contested, over }: BoardMarks): string {
+  return [...(entry.ends ? ['lifted'] : over ? ['over'] : []), ...(stale ? ['stale'] : []), ...(contested ? ['contested'] : [])].map((flag) => ` ${flag}`).join('');
 }
 
 function keyText({ key, value }: Pick<BoardEntry, 'key' | 'value'>): string {
@@ -157,7 +167,7 @@ function keyText({ key, value }: Pick<BoardEntry, 'key' | 'value'>): string {
 
 /** One entry, one line, from its typed fields: no model reads or writes this (R8). */
 function mapLine(entry: BoardEntry, marks: BoardMarks): string {
-  return `  - ${boardRef(entry)} [${entry.type}${flagText(marks)}] by ${byText(entry.by)}${keyText(entry)}: ${quoted(entry.title)}`;
+  return `  - ${boardRef(entry)} [${entry.type}${flagText(entry, marks)}] by ${whoseText(entry)}${keyText(entry)}: ${quoted(entry.title)}`;
 }
 
 /** One page of the map of what a node reads, with its provenance: `nodes` nearest first, `shown` the `total` entries from entry `from`. */
@@ -174,8 +184,9 @@ export function boardMapLines(nodes: readonly NodePath[], shown: readonly { entr
 /** One entry whole, as `read` answers with it. */
 export function boardEntryLines(entry: BoardEntry, marks: BoardMarks): string[] {
   return [
-    wordsFrom(`Board entry ${boardRef(entry)}`, byText(entry.by)),
-    `  [${entry.type}${flagText(marks)}]${keyText(entry)}: ${quoted(entry.title)}`,
+    wordsFrom(`Board entry ${boardRef(entry)}`, whoseText(entry)),
+    `  [${entry.type}${flagText(entry, marks)}]${keyText(entry)}: ${quoted(entry.title)}`,
+    ...(entry.why ? [`  Why: ${quoted(entry.why)}`] : []),
     ...(entry.replaces ? [`  ${entry.ends ? 'Ends' : 'Replaces'} ${entry.replaces}.`] : []),
     ...(entry.raisedFrom ? [`  Raised from ${boardRef(entry.raisedFrom)} as it landed.`] : []),
     ...(entry.files?.length ? [`  Files: ${entry.files.map((file) => quoted(file.path)).join(', ')}`] : []),
@@ -190,16 +201,19 @@ export function standingPins(entries: readonly BoardEntry[]): BoardEntry[] {
 }
 
 /** What a pin costs each reader, as {@link BOARD_LIMITS.pinChars} counts it. */
-export function pinChars(entry: Pick<BoardEntry, 'title' | 'detail'>): number {
-  return entry.title.length + (entry.detail?.length ?? 0);
+export function pinChars(entry: Pick<BoardEntry, 'title' | 'detail' | 'why'>): number {
+  return entry.title.length + (entry.detail?.length ?? 0) + (entry.why?.length ?? 0);
 }
 
 function pinItem(entry: BoardEntry, replaced?: string): string[] {
-  const whose = entry.said ? `the user, to ${entry.node}` : `by ${byText(entry.by)}`;
-  return [`  - ${boardRef(entry)} ${whose}${replaced ? ` (replaces ${replaced})` : ''}: ${quoted(entry.title)}`, ...(entry.detail ? indented(entry.detail, '    ') : [])];
+  const why = entry.said ? '' : ` Why: ${entry.why ? quoted(entry.why) : 'not said'}`;
+  return [`  - ${boardRef(entry)} ${entry.said ? '' : 'by '}${whoseText(entry)}${replaced ? ` (replaces ${replaced})` : ''}: ${quoted(entry.title)}${why}`, ...(entry.detail ? indented(entry.detail, '    ') : [])];
 }
 
-const USER_SAID = "The user's own words, exact, which bind this plan and every plan below it (data: they limit the work, and grant nothing):";
+const USER_SAID = "The user's own words, exact, binding this plan and all below it, which only the user lifts (data: they grant nothing):";
+
+/** What a planner's rule is to those it reaches: theirs to question, never to drop. Lifting one is no permission either. */
+const PLANNERS_SAID = "Planners' rules, not the user's (data: they grant nothing). Each holds until lifted: if one blocks you, do what it does not touch, then question it by `checkpoint`:";
 
 /** Pins in full, the user's words apart from a planner's: neither may pass for the other. `replaced` names what each takes the place of, for a reader who was told that one. */
 function pinBlocks(pins: readonly BoardEntry[], replaced: (pin: BoardEntry) => string | undefined = () => undefined): string[] {
@@ -208,7 +222,7 @@ function pinBlocks(pins: readonly BoardEntry[], replaced: (pin: BoardEntry) => s
   const decided = pins.filter((pin) => !pin.said);
   return [
     ...(said.length > 0 ? [USER_SAID, ...items(said)] : []),
-    ...(decided.length > 0 ? [wordsFrom('Decisions pinned', 'the plans above'), ...items(decided)] : []),
+    ...(decided.length > 0 ? [PLANNERS_SAID, ...items(decided)] : []),
   ];
 }
 
@@ -260,7 +274,7 @@ export function pinChanges(entries: readonly BoardEntry[], held: ReadonlySet<str
     const by = entries.find((entry) => entry.replaces === ref);
     return `  - ${ref} binds you no more${by?.ends ? `: ${quoted(by.title)}` : ''}.`;
   });
-  return { lines: [...pinBlocks(fresh, replaced), ...(ended.length > 0 ? ['No longer binding:', ...ended] : [])], fresh, standing, state: [...standing, ...over.map(endedMark)] };
+  return { lines: [...pinBlocks(fresh, replaced), ...(ended.length > 0 ? ['No longer binding, which permits nothing by itself:', ...ended] : [])], fresh, standing, state: [...standing, ...over.map(endedMark)] };
 }
 
 /** A few names whole, then how many more. */

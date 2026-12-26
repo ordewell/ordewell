@@ -94,7 +94,7 @@ describe('a planner\'s token', () => {
     const server = newServer();
     const post = vi.fn(async () => ({ text: 'Posted.' }));
     const client = await connect(await server.issuePlannerToken({ sessionId: 's', delegates: true }, { post }));
-    await client.callTool({ name: 'post', arguments: { type: 'pin', title: 'Keep the v1 routes' } });
+    await client.callTool({ name: 'post', arguments: { type: 'pin', title: 'Keep the v1 routes', why: 'So.' } });
     expect(post).toHaveBeenCalledOnce();
   });
 });
