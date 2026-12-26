@@ -17,6 +17,8 @@ export interface SessionPartsPorts {
   shown(): void;
   /** The plan is to be read: now, or once more behind the read that is out. */
   wantPlan(): void;
+  /** Whether the chat on screen may show what the computer does not have: words on their way, or a turn stopped here alone. */
+  unsure(): boolean;
   /** A frame that could not be told before its tasks were there. */
   tell(frame: SessionFrame): void;
 }
@@ -41,7 +43,12 @@ interface Memory {
   position?: StreamStamp;
   chat: HeldChat;
   view: ConversationView;
-  plan?: { reading: string; rows: PlanRow[]; plan: Omit<SurfacePlan, 'tasks'>; run: PlanReading['run'] };
+  /** As it was read, for the next to be the difference from. `stale`: it had changed, and that read was still out. */
+  plan?: { reading: string; rows: PlanRow[]; plan: Omit<SurfacePlan, 'tasks'>; run: PlanReading['run']; stale: boolean };
+  /** The run as the socket had moved it on since, to be drawn: a task by its id where it is as it was read. */
+  run?: Omit<PlanReading['run'], 'tasks'> & { tasks: (PlanReading['run']['tasks'][number] | string)[] };
+  /** What was told and could not be shown yet. */
+  told?: SessionFrame[];
 }
 
 interface HeldChat {
@@ -69,6 +76,9 @@ export class SessionParts {
   /** A plan ahead of the socket. */
   private ahead: { reading: PlanReading; position: StreamStamp } | null = null;
   private shown = false;
+  /** How often the plan was to be read, and up to which of those it was. */
+  private wanted = 0;
+  private got = 0;
   /** Counts chats read, so a plan asked for under an earlier one is not laid under this one. */
   private chats = 0;
 
@@ -84,8 +94,13 @@ export class SessionParts {
     return this.chat?.earlier;
   }
 
-  /** What to ask the chat with. `redraw`: what is on screen is not to be trusted, so it is not said to be held. */
-  chatQuery(redraw = false): Record<string, string> {
+  /** The plan changed: until a read of it from now on is there, the one held is not how it stands. */
+  planMoved(): void {
+    this.wanted += 1;
+  }
+
+  /** What to ask the chat with. What is on screen is not said to be held where it may not be the computer's. */
+  chatQuery(redraw = this.ports.unsure()): Record<string, string> {
     const after = this.chat && overlapOf(this.chat.conversation);
     return {
       part: 'chat',
@@ -96,18 +111,19 @@ export class SessionParts {
 
   /** A chat's answer as the stream draws it; null for the whole session of an older computer. */
   took(answer: PartAnswer): DaemonSessionState | null {
-    this.chats += 1;
-    this.ahead = null;
     if (!('part' in answer) || answer.part !== 'chat') {
       this.forget();
       return null;
     }
     const { position } = answer;
     if (answer.unchanged) {
-      // What was still owed is owed from where it was.
-      if (this.owed) this.ports.wantPlan();
+      // A plan still owed, or whose read was lost on the way, is no less so.
+      if (this.owed || this.wanted > this.got) this.ports.wantPlan();
       return { conversation: {}, position, unchanged: true };
     }
+    this.chats += 1;
+    this.ahead = null;
+    this.wanted += 1;
     const part = answer.conversation ?? {};
     const joined = this.chat && answer.joins !== undefined;
     const earlier = joined ? this.chat!.earlier : answer.earlier;
@@ -153,7 +169,7 @@ export class SessionParts {
 
   /** Reads the plan, or what changed of it since the last reading. */
   async readPlan(): Promise<void> {
-    const { chats, reading: held } = this;
+    const { chats, reading: held, wanted } = this;
     const answer = await this.ports.ask({ part: 'plan', ...(held ? { since: held.reading } : {}) });
     if (chats !== this.chats) return;
     if (!('part' in answer) || answer.part !== 'plan') {
@@ -168,6 +184,7 @@ export class SessionParts {
       return;
     }
     this.reading = reading;
+    this.got = Math.max(this.got, wanted);
     if (!this.owed) { this.ports.showPlan(reading.plan); return; }
     if (answer.position.stream === this.owed.since.stream && answer.position.seq < this.owed.since.seq) { this.ports.wantPlan(); return; }
     this.ahead = { reading, position: answer.position };
@@ -181,6 +198,8 @@ export class SessionParts {
     this.owed = null;
     this.ahead = null;
     this.shown = false;
+    this.wanted = 0;
+    this.got = 0;
     this.chats += 1;
   }
 
@@ -189,15 +208,19 @@ export class SessionParts {
     if (!this.chat) return null;
     const { view: seen, open } = this.ports.view.conversation.kept;
     // What a turn under way has shown cannot be gone on from: its start is asked for again.
-    const at = open ? undefined : this.at;
+    const redraw = open || this.ports.unsure();
+    const at = redraw ? undefined : this.at;
     const { reading } = this;
     const run = this.ports.view.run.current;
-    const rows = reading && !this.owed ? planRows(reading.plan.tasks, run.tasks) : null;
+    const rows = reading && !this.owed ? planRows(reading.plan.tasks, reading.run.tasks) : null;
+    const read = new Set(reading?.run.tasks);
+    const told = this.owed?.told.filter(({ type }) => type === 'execution_stopped') ?? [];
     const memory: Memory = {
       v: 1, sessionId, goal, ...(at ? { position: at } : {}), chat: this.chat, view: seen,
-      ...(reading && rows ? { plan: { reading: reading.reading, rows, plan: { ...reading.plan, tasks: undefined } as Omit<SurfacePlan, 'tasks'>, run: { ...run, tasks: [] } } } : {}),
+      ...(reading && rows ? { plan: { reading: reading.reading, rows, plan: { ...reading.plan, tasks: undefined } as Omit<SurfacePlan, 'tasks'>, run: { ...reading.run, tasks: [] }, stale: this.wanted > this.got }, run: { ...run, tasks: run.tasks.map((task) => (read.has(task) ? task.id : task)) } } : {}),
+      ...(told.length > 0 ? { told } : {}),
     };
-    return { text: JSON.stringify(memory), ask: this.chatQuery(open) };
+    return { text: JSON.stringify(memory), ask: this.chatQuery(redraw) };
   }
 
   /** What {@link remember} kept of that session, held again; the goal it had, or null for words that are no such memory. */
@@ -210,12 +233,16 @@ export class SessionParts {
     const { plan } = memory;
     this.reading = plan ? readPlanPart(null, { ok: true, part: 'plan', position: { stream: '', seq: 0 }, order: plan.rows.map(({ task }) => task.id), ...plan }) : null;
     // Its plan was not there yet: it is asked for again even if nothing else was said.
-    if (!this.reading) this.owed = { since: memory.position ?? { stream: '', seq: 0 }, told: [] };
+    if (!this.reading) this.owed = { since: memory.position ?? { stream: '', seq: 0 }, told: memory.told ?? [] };
+    if (plan?.stale) this.wanted = 1;
+    const { reading } = this;
+    const read = new Map(reading?.run.tasks.map((task) => [task.id, task]));
+    const run = memory.run && { ...memory.run, tasks: memory.run.tasks.flatMap((task) => (typeof task === 'string' ? read.get(task) ?? [] : task)) };
     return {
       goal: memory.goal,
       draw: () => {
         this.ports.view.conversation.restore(memory.view);
-        if (this.reading) this.show(this.reading);
+        if (reading) this.show({ ...reading, run: run ?? reading.run });
       },
     };
   }

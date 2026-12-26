@@ -30,6 +30,8 @@ export interface PartQuery {
 
 /** What is told of one session's plan so far: each part by its hash, and the number of the reading it last changed in. */
 interface Told {
+  /** Its first reading's number: an older one was of a count forgotten since. */
+  first: number;
   count: number;
   rows: Map<string, { hash: string; changed: number }>;
   order: { hash: string; changed: number };
@@ -39,6 +41,8 @@ interface Told {
 
 export class SessionParts {
   private readonly told = new Map<string, Told>();
+  /** One count for every session, so a session forgotten and read again never gives a number twice. */
+  private readings = 0;
 
   constructor(private readonly pool: OrchestratorPool) {}
 
@@ -84,28 +88,31 @@ export class SessionParts {
     const was = this.told.get(key);
     // Taken out and put back: what was read longest ago is what goes when there is no room.
     this.told.delete(key);
-    const now = was ?? { count: 0, rows: new Map(), order: NEVER, plan: NEVER, run: NEVER };
-    const count = now.count + 1;
+    const count = this.readings + 1;
+    const now = was ?? { first: count, count: 0, rows: new Map(), order: NEVER, plan: NEVER, run: NEVER };
     const mark = (before: { hash: string; changed: number } | undefined, value: unknown) => {
       const hash = createHash('sha1').update(JSON.stringify(value)).digest('base64');
       return before?.hash === hash ? before : { hash, changed: count };
     };
     const next: Told = {
+      first: now.first,
       count,
-      rows: new Map(rows.map((row) => [row.task.id, mark(now.rows.get(row.task.id), row)])),
+      // With whether its run is told in it: once it is again, every row says what none did.
+      rows: new Map(rows.map((row) => [row.task.id, mark(now.rows.get(row.task.id), [paired !== null, row])])),
       order: mark(now.order, rows.map(({ task }) => task.id)),
       plan: mark(now.plan, { ...rest, lastUpdated: undefined }),
       run: mark(now.run, paired ? run : { run, runTasks }),
     };
     const changed = [next.order, next.plan, next.run, ...next.rows.values()].some((one) => one.changed === count);
-    if (!changed) next.count = now.count;
+    if (changed) this.readings = count;
+    else next.count = now.count;
     this.told.set(key, next);
     if (this.told.size > REMEMBERED) this.told.delete(this.told.keys().next().value!);
 
     const read = { ok: true, part: 'plan', position, reading: `${position.stream}.${next.count}` } as const;
     const base = was && since?.startsWith(`${position.stream}.`) ? Number(since.slice(position.stream.length + 1)) : NaN;
     // No reading of this daemon's, or one it has not given yet.
-    if (!was || !Number.isInteger(base) || base < 1 || base > was.count) {
+    if (!was || !Number.isInteger(base) || base < was.first || base > was.count) {
       return { ...read, order: rows.map(({ task }) => task.id), rows, plan: rest, run, ...(paired ? {} : { runTasks }) };
     }
     const news = (one: { changed: number }): boolean => one.changed > base;

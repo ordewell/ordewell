@@ -27,6 +27,9 @@ public final class SessionMemory: ObservableObject {
     private var order: [Place] = []
     /// Counts what emptied it, so a page that was still being asked then adds nothing after.
     private(set) var emptied = 0
+    private var isLocked = false
+    /// The computers it may be of; every one until it is told.
+    private var rooms: Set<String>?
 
     public init() {}
 
@@ -34,7 +37,7 @@ public final class SessionMemory: ObservableObject {
 
     /// `asked`: how often this had been emptied when the page was asked for it.
     func keep(_ page: Page, for place: Place, asked: Int) {
-        guard asked == emptied else { return }
+        guard asked == emptied, !isLocked, rooms?.contains(place.room) ?? true else { return }
         drop(place)
         guard page.text.utf8.count <= Self.mostOfOne else { return }
         held[place] = page
@@ -47,7 +50,17 @@ public final class SessionMemory: ObservableObject {
         order.removeAll { $0 == place }
     }
 
-    /// Lets go of all of it: the app locks, or iOS wants the memory.
+    /// The app locks, and holds nothing of a session until it is unlocked, nor takes any: a page may still go meanwhile.
+    public func lock() {
+        isLocked = true
+        empty()
+    }
+
+    public func unlock() {
+        isLocked = false
+    }
+
+    /// Lets go of all of it: iOS wants the memory.
     public func empty() {
         emptied += 1
         held = [:]
@@ -57,6 +70,7 @@ public final class SessionMemory: ObservableObject {
     /// Lets go of what is of every other computer.
     public func keep(only rooms: some Sequence<String>) {
         let rooms = Set(rooms)
+        self.rooms = rooms
         emptied += 1
         held = held.filter { rooms.contains($0.key.room) }
         order.removeAll { !rooms.contains($0.room) }

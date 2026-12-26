@@ -20,6 +20,19 @@ struct SessionMemoryTests {
         #expect(memory[place("s2", "work")] == nil)
     }
 
+    /// A page that goes only after the lock, or after its computer was forgotten, asks with the newest count.
+    @Test func itTakesNothingWhileLockedNorOfAForgottenComputer() {
+        memory.lock()
+        keep(1, "s1")
+        #expect(memory[place("s1")] == nil)
+        memory.unlock()
+        memory.keep(only: ["work"])
+        keep(1, "s1")
+        keep(1, "s2", "work")
+        #expect(memory[place("s1")] == nil)
+        #expect(memory[place("s2", "work")] != nil)
+    }
+
     @Test func itHoldsNoMoreThanItsShareAndLetsTheOldestGo() {
         keep(SessionMemory.mostOfOne + 1, "large")
         #expect(memory[place("large")] == nil)

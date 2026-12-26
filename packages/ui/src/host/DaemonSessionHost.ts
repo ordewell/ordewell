@@ -559,6 +559,7 @@ export class DaemonSessionHost {
       showPlan: (plan) => this.showPlan(plan),
       shown: () => { for (const log of this.taskLogs.values()) log.refresh(); },
       wantPlan: () => this.reread.request(),
+      unsure: () => this.redraws.length > 0 || this.turnsIn(this.sessionId) > 0 || this.view.conversation.kept.stopped,
       tell: (frame) => this.stream?.tell(frame),
     }) : null;
     const subscribeChild = transport.subscribeChild?.bind(transport);
@@ -1295,7 +1296,9 @@ export class DaemonSessionHost {
 
   /** Re-read the plan now, as after a command whose result the socket may not carry. */
   refreshPlan(): void {
-    if (!this.fresh && !this.snapshot.readOnly) this.reread.request();
+    if (this.fresh || this.snapshot.readOnly) return;
+    this.parts?.planMoved();
+    this.reread.request();
   }
 
   /** What a held session's saved state draws: its conversation, the plan, its run if the file carries one, and no socket. */
@@ -2891,7 +2894,7 @@ export class DaemonSessionHost {
     const { firstRead } = this;
     this.firstRead = null;
     // What waits for the redraw is not told by a conversation that stays as it is.
-    const answer = firstRead ?? await this.askLoad(sessionId, parts.chatQuery(this.redraws.length > 0));
+    const answer = firstRead ?? await this.askLoad(sessionId, parts.chatQuery());
     if (sessionId !== this.sessionId) return { conversation: {} };
     const state = parts.took(answer);
     if (!state) return this.loadedWhole(sessionId, answer as AdoptSessionResponse);

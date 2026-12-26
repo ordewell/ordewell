@@ -91,7 +91,7 @@ struct RootView: View {
             memory.keep(only: computers.computers.map(\.room))
         }
         .onChange(of: lock.isLocked) { _, locked in
-            if locked { memory.empty() }
+            if locked { memory.lock() } else { memory.unlock() }
             connect()
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in memory.empty() }

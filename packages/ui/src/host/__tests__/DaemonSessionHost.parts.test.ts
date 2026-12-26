@@ -439,6 +439,119 @@ describe('a session remembered from a moment ago', () => {
   });
 });
 
+describe('what is not yet as the computer has it, when the connection breaks or the person leaves', () => {
+  const E = { id: 'e1', kind: 'failed', task: { id: 't1', ref: '#1', title: 'Task t1' }, reason: 'It failed.', options: [] };
+  const opened = async () => {
+    const there = computer();
+    there.say('user', 'Ship it');
+    const host = hostOn(there);
+    await host.open('s1');
+    await flush();
+    return { there, host };
+  };
+  const back = async (there: ReturnType<typeof computer>, host: DaemonSessionHost) => {
+    const memory = host.remember()!;
+    host.release();
+    return async () => {
+      const next = hostOn(there);
+      next.recall('s1', memory.text);
+      await flush();
+      return next;
+    };
+  };
+  const title = (host: DaemonSessionHost) => host.getSnapshot().state.plan?.tasks[0]?.title;
+  const rename = (there: ReturnType<typeof computer>) => { there.change('t1', { title: 'Renamed' } as never); there.tell({ type: 'task_updated', taskId: 't1', changes: { title: 'Renamed' } }); };
+
+  it('asks again for a plan whose read was lost with the connection, though nothing was said since', async () => {
+    const { there, host } = await opened();
+    there.hold();
+    rename(there);
+    await flush();
+    there.drop();
+    await there.release();
+    await there.restore();
+    expect(title(host)).toBe('Renamed');
+  });
+
+  it('asks again for a plan that was on its way when the person left', async () => {
+    const { there, host } = await opened();
+    there.hold();
+    rename(there);
+    await flush();
+    const come = await back(there, host);
+    await there.release();
+    expect(title(await come())).toBe('Renamed');
+  });
+
+  it('shows no question that was answered while the person was away, nor a status that went back', async () => {
+    const { there, host } = await opened();
+    there.session.escalations = [E];
+    there.status('t1', 'in_progress');
+    await flush();
+    const come = await back(there, host);
+    there.session.escalations = [];
+    there.change('t1', { status: 'pending' } as never);
+    // As it was when the plan was read, so the plan's difference has no word of it.
+    there.session.changed.clear();
+    there.session.reading = 1;
+    there.tell({ type: 'status_update', tasks: [{ id: 't1', status: 'pending', verdict: null }], escalations: [] });
+    const next = await come();
+    expect(next.getSnapshot().state.run.escalations).toEqual([]);
+    expect(statuses(next)).toEqual(['t1:pending', 't2:pending']);
+  });
+
+  it('shows at once what stood when the person left, not what the plan was last read with', async () => {
+    const { there, host } = await opened();
+    there.status('t1', 'in_progress');
+    await flush();
+    const memory = host.remember()!;
+    host.release();
+    there.hold();
+    const next = hostOn(there);
+    next.recall('s1', memory.text);
+    expect(statuses(next)).toEqual(['t1:in_progress', 't2:pending']);
+  });
+
+  it('does not show a message as sent that never arrived', async () => {
+    const { there, host } = await opened();
+    const { call } = there.transport;
+    there.transport.call = async (route, params, body) => (route === 'plans.converseMessage' ? new Promise(() => undefined) : call(route, params, body));
+    void host.handle({ type: 'sendMessage', text: 'Never arrives', typed: true } as never);
+    await vi.waitFor(() => expect(words(host)).toContain('Never arrives'));
+    expect(words(await (await back(there, host))())).toEqual(['Ship it']);
+  });
+
+  it('shows the rest of a reply whose Stop never arrived', async () => {
+    const { there, host } = await opened();
+    there.session.turn = { turnId: 'turn-1', transcriptFrom: 1, frames: [{ type: 'planner_turn_started', turnId: 'turn-1' }, { type: 'planner_text_delta', turnId: 'turn-1', segmentId: 's', text: 'Half ' }] };
+    for (const frame of there.session.turn.frames) there.tell(frame as Record<string, unknown>);
+    await flush();
+    const { call } = there.transport;
+    there.transport.call = async (route, params, body) => (route === 'plans.stopPlanning' ? { ok: false, error: 'It broke.', lost: 'unanswered' } : call(route, params, body));
+    await host.handle({ type: 'stopResearch' } as never);
+    there.drop();
+    await there.restore();
+    there.tell({ type: 'planner_text_delta', turnId: 'turn-1', segmentId: 's', text: 'and whole.' });
+    await vi.waitFor(() => expect(words(host)).toEqual(['Ship it', 'Half and whole.']));
+  });
+
+  it('still says that a run stopped when the person left before its tasks were there', async () => {
+    const there = computer();
+    there.say('user', 'Ship it');
+    there.hold();
+    const host = hostOn(there);
+    void host.open('s1');
+    await flush();
+    await there.pass('chat');
+    there.tell({ type: 'execution_stopped' });
+    await flush();
+    const come = await back(there, host);
+    await there.release();
+    const next = await come();
+    await vi.waitFor(() => expect(words(next)).toEqual(['Ship it', 'Execution stopped: 0/2 tasks complete.']));
+  });
+});
+
 describe('a computer that does not know the parts', () => {
   it('is read whole, and followed as before, whatever comes between', async () => {
     const there = computer({ knowsParts: false });

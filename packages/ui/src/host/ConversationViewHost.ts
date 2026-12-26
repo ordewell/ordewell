@@ -289,9 +289,9 @@ export class ConversationViewHost {
     if (saved.trimmedAt !== undefined) this.note('system', TRIMMED_LOGS_NOTE);
   }
 
-  /** The view as it stands, for a host that shows it again later; `open` when a turn still runs in it. */
-  get kept(): { view: ConversationView; open: boolean } {
-    return { view: this.view, open: this.gate.open !== null };
+  /** The view as it stands, for a host that shows it again later; `open` when a turn still runs in it, `stopped` when one was stopped here whose end the session has not told. */
+  get kept(): { view: ConversationView; open: boolean; stopped: boolean } {
+    return { view: this.view, open: this.gate.open !== null, stopped: this.gate.stopped !== null };
   }
 
   /** A view {@link kept} earlier: what it looked like, with nothing of the turn that may have run in it. */

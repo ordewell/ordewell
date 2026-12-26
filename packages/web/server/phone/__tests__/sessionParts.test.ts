@@ -29,8 +29,8 @@ function daemonWith(plan: LegacyPlanState) {
   const pool = new OrchestratorPool({ accountLimitCollectors: () => [] });
   pools.push(pool);
   const app = createApp(pool, { port: 1, token: 'token', tokenFile: 'token' });
-  const load = async <T>(query: Record<string, string> = {}) => {
-    const response = await app.request(`http://127.0.0.1:1/api/sessions/s1/load?${new URLSearchParams({ workspace: root, ...query })}`, {
+  const load = async <T>(query: Record<string, string> = {}, id = 's1') => {
+    const response = await app.request(`http://127.0.0.1:1/api/sessions/${id}/load?${new URLSearchParams({ workspace: root, ...query })}`, {
       method: 'POST', headers: { host: '127.0.0.1:1', authorization: 'Bearer token', [METERED_HEADER]: '1' },
     });
     const text = await response.text();
@@ -240,6 +240,30 @@ describe('the plan of a session, asked for by itself', () => {
     const read = readPlanPart(null, (await plan()).answer)!;
     expect(read.plan.tasks).toHaveLength(5);
     expect(read.run.tasks.map(({ id }) => id)).toEqual(['task-1', 'task-2', 'task-3', 'task-4']);
+  });
+
+  it('is whole for a reading that was forgotten since, though another was given its place', async () => {
+    const { root, plan, edit, load } = daemonWith(largeSession({ tasks: 4, messages: 2, steps: 0 }));
+    const held = readPlanPart(null, (await plan()).answer)!;
+    await edit('PUT', '/task-3', { title: 'Renamed' });
+    // As many other sessions as are remembered, and then this one again for another phone.
+    for (let i = 0; i < 16; i++) {
+      saveSession(largeSession({ tasks: 1, messages: 2, steps: 0 }), 'Goal', root, `o${i}`);
+      await load({ part: 'plan' }, `o${i}`);
+    }
+    await plan();
+    const read = readPlanPart(held, (await plan({ since: held.reading })).answer)!;
+    expect(read.plan.tasks[3]!.title).toBe('Renamed');
+  });
+
+  it('tells every task again once the run\'s tasks are the plan\'s after they were not', async () => {
+    const { pool, plan } = daemonWith(largeSession({ tasks: 3, messages: 2, steps: 0 }));
+    await plan();
+    const run = pool.runSnapshot('s1')!;
+    const apart = vi.spyOn(pool, 'runSnapshot').mockReturnValue({ ...run, tasks: run.tasks.slice(1) });
+    const held = readPlanPart(null, (await plan()).answer)!;
+    apart.mockRestore();
+    expect(readPlanPart(held, (await plan({ since: held.reading })).answer)!.run.tasks).toHaveLength(3);
   });
 
   it('is whole for a reading it does not know, another daemon\'s or one long gone', async () => {

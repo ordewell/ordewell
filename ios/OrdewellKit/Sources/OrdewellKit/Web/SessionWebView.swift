@@ -157,7 +157,8 @@ public final class SessionWebView: NSObject {
         let view = view, memory = memory, place = memoryPlace, asked = memory.emptied
         Task {
             let said = try? await view.callAsyncJavaScript("return ordewellPhone.remember()", arguments: [:], in: nil, contentWorld: Self.world)
-            guard let said = said as? [String: Any], let text = said["text"] as? String, let ask = said["ask"] as? [String: String] else { return }
+            guard let said = said as? [String: Any], let text = said["text"] as? String, let ask = said["ask"] as? [String: String],
+                  ask.reduce(0, { $0 + $1.key.utf8.count + $1.value.utf8.count }) <= 1024 else { return }
             memory.keep(.init(text: text, ask: ask), for: place, asked: asked)
         }
     }
