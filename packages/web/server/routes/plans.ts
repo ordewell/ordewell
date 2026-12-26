@@ -323,6 +323,19 @@ export function plansRoute(pool: OrchestratorPool) {
     }
   });
 
+  router.post('/:sessionId/tasks/:taskId/message', async (c) => {
+    try {
+      const { message, attachments } = await jsonObject<{ message?: unknown; attachments?: unknown }>(c);
+      if (typeof message !== 'string' || !Array.isArray(attachments) || attachments.length === 0) return refuse(c, 400, 'message and attachments are required', 'refused');
+      const session = pool.session(c.req.param('sessionId'), callerWorkspace(c));
+      const outcome = await session.execute({ command: 'message_task', task: c.req.param('taskId'), text: session.withFiles(message, attachments) }, userActor(callerMachine(c, pool)));
+      if (!outcome.ok) return refuse(c, 400, outcome.message, 'refused');
+      return c.json({ ok: true, message: outcome.message, ...(outcome.payload ? { payload: outcome.payload } : {}) } satisfies ExecuteCommandResponse);
+    } catch (err) {
+      return failure(c, err, 'message a task');
+    }
+  });
+
   router.get('/:sessionId/escalations', (c) => {
     try {
       return c.json({ escalations: pool.session(c.req.param('sessionId'), callerWorkspace(c)).escalations() } satisfies EscalationsResponse);

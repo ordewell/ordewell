@@ -51,6 +51,8 @@ export class ConversationViewHost {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private gate: TurnGate = NO_TURN;
   private held: PromptHold = EMPTY_HOLD;
+  /** The newest message drawn as the user's, with the files themselves, which its line only names. */
+  private noted: { text: string; attachments: readonly Attachment[] } | undefined;
   /** The queue the session's clients share, as last told; empty where the host holds prompts alone. */
   private shared: readonly QueuedPrompt[] = [];
   /** The queue as it stood before a Send now took from it, until the session says how it stands. */
@@ -92,6 +94,7 @@ export class ConversationViewHost {
 
   /** `attachments`: a user's prompt's files, named under it. */
   note(role: LocalEntry['role'], text: string, attachments: readonly Attachment[] = []): void {
+    if (role === 'user') this.noted = { text, attachments };
     this.fold({ type: 'local_entry', role, text, ...(attachments.length > 0 ? { attachments: attachedNames(attachments) } : {}) });
   }
 
@@ -243,9 +246,14 @@ export class ConversationViewHost {
    * Try Again: `text`, drawn already as the newest message, is sent again. The
    * failed turn that answered it lets the line go, with the skill loads drawn
    * under it, so the turn answering it now takes that line over instead of
-   * drawing it a second time.
+   * drawing it a second time. Answers the files it was sent with.
    */
-  resend(text: string): void {
+  resend(text: string): readonly Attachment[] {
+    this.redraw(text);
+    return this.noted?.text === text ? this.noted.attachments : [];
+  }
+
+  private redraw(text: string): void {
     const { blocks } = this.view;
     let at = blocks.length - 1;
     while (at >= 0 && !isUserMessage(blocks[at])) at--;

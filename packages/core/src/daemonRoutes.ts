@@ -221,6 +221,8 @@ interface MessageRequest { message: string }
  * `attachments`: the files sent with it, as the upload route answered them; with any, `message` may be empty.
  */
 interface PlannerMessageRequest { message: string; surface?: ClientSurface; client?: string; attachments?: Attachment[] }
+/** `attachments`: as the upload route answered them; `message` may then be empty. */
+interface TaskFilesRequest { message: string; attachments: Attachment[] }
 /** `queued`: everything in the planner queue goes along, ahead of `message`, which may then be empty. */
 interface SendNowRequest extends PlannerMessageRequest { queued?: boolean }
 interface StopPlanningRequest { client?: string }
@@ -299,6 +301,8 @@ export const DAEMON_ROUTES = {
   'plans.escalations': row<EscalationsResponse>()({ method: 'GET', path: '/api/plans/:sessionId/escalations', query: WS, live: 'sessionId', phone: 'in-project' }),
   'plans.answerEscalation': row<ExecuteCommandResponse, AnswerEscalationRequest>()({ method: 'POST', path: '/api/plans/:sessionId/escalations/answer', query: WS, live: 'sessionId', phone: 'in-project' }),
   'plans.taskCommands': row<TaskMessageResponse, { name: string; args?: string }>()({ method: 'POST', path: '/api/plans/:sessionId/tasks/:taskId/commands', query: WS, live: 'sessionId', phone: 'in-project' }),
+  // A running task's message with files. A route of its own: `plans.executeCommand` on an older daemon drops a field it does not know, and the message would go without them.
+  'plans.taskMessage': row<ExecuteCommandResponse, TaskFilesRequest>()({ method: 'POST', path: '/api/plans/:sessionId/tasks/:taskId/message', query: WS, live: 'sessionId', phone: 'in-project' }),
   'plans.mergeGate': row<MergeGateResponse>()({ method: 'GET', path: '/api/plans/:sessionId/tasks/:taskId/merge-gate', query: WS, live: 'sessionId', phone: 'in-project' }),
   'plans.revertPreview': row<TaskRevertPreviewResponse>()({ method: 'GET', path: '/api/plans/:sessionId/tasks/:taskId/revert-preview', query: WS, live: 'sessionId', phone: 'in-project' }),
   'plans.isolationDiff': row<IsolationDiffResponse>()({ method: 'GET', path: '/api/plans/:sessionId/isolation/diff', query: WS, live: 'sessionId', phone: 'in-project' }),

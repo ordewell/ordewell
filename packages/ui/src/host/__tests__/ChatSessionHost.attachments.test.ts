@@ -62,6 +62,25 @@ describe('ChatSessionHost attachments', () => {
     expect(h.conversation.blocks).toEqual([expect.objectContaining({ role: 'user', text, turnId: 'turn-1', attachments: [{ name: 'shot.png', kind: 'image' }] })]);
   });
 
+  it('gives a message back with its files when the session refuses one of them', async () => {
+    const h = harness();
+    h.state.outcome = { ok: false, code: 'attachment_missing' };
+    await h.chat.send('this breaks', true, undefined, [{ kept: kept('shot.png') }]);
+    expect(h.givenBack()).toEqual([{ text: 'this breaks', attachments: [kept('shot.png')] }]);
+    expect(h.conversation.blocks).toEqual([]);
+  });
+
+  it('tries a failed message again with the files it was sent with', async () => {
+    const h = harness();
+    h.state.outcome = { ok: false };
+    await h.chat.send('this breaks', true, undefined, [file('shot.png')]);
+    await h.chat.sendAgain('this breaks');
+    expect(h.turns[1]).toEqual({ text: 'this breaks', turn: { now: false, attachments: [kept('shot.png')] } });
+    await h.chat.send('and this', true);
+    await h.chat.sendAgain('and this');
+    expect(h.turns[3]).toEqual({ text: 'and this', turn: { now: false } });
+  });
+
   it('gives the words back to the composer when the upload is refused, sending nothing', async () => {
     const h = harness();
     h.state.refuseUpload = 'The file is not image/png.';

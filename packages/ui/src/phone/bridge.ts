@@ -20,6 +20,17 @@ export type PhoneRequest =
   | { type: 'screen'; title?: string; place?: string }
   /** What was typed and not sent, all of it each time, in words of the page's own: the session's next page is given it. */
   | { type: 'drafts'; text: string }
+  /** Asks the person for photos and PDFs, at most `most`, by the system's own pickers. `beside`: the button, in shares of the page. */
+  | { type: 'pickFiles'; most: number; beside: { x: number; y: number; width: number; height: number } }
+  /** One pasted, its bytes in base64. */
+  | { type: 'pasteFile'; name: string; data: string }
+  /** Makes one picked or pasted ready to send. From here on the app holds its bytes, until `dropFile`, and answers this again. */
+  | { type: 'takeFile'; file: string }
+  | { type: 'uploadFile'; file: string }
+  | { type: 'stopFile'; file: string }
+  | { type: 'dropFile'; file: string }
+  /** Every file a draft of this session still names: the app forgets the rest. */
+  | { type: 'keepFiles'; files: string[] }
   /** A new session is to start in another of the projects the app was given; refused once it has begun. */
   | { type: 'project'; workspace: string }
   /** The new session is there: the page is that session's from now on. */
@@ -53,6 +64,9 @@ export interface PhoneSessionStart {
 /** What `call` answers. `lost`: no answer came, and what is known of it. */
 export type PhoneCallAnswer = { status: number; body: string } | { lost: 'not-made' | 'unanswered'; error: string };
 
+/** What `takeFile` answers: what there is to draw, or a sentence saying why it cannot be sent. */
+export type PhoneFile = { name: string; kind: 'image' | 'pdf'; preview?: string } | { refused: string };
+
 /** What the app says, by the name it calls. */
 export interface PhoneEvents {
   status(connected: boolean): void;
@@ -69,6 +83,8 @@ export interface PhoneEvents {
    */
   remember(): { text: string; ask: Record<string, string> } | null;
   closed(stream: number, code: number, reason: string): void;
+  /** How much of a file's upload has gone, 0 to 1. */
+  uploaded(file: string, share: number): void;
 }
 
 export interface PhoneBridge {
@@ -80,6 +96,13 @@ export interface PhoneBridge {
   openLink(url: string): Promise<void>;
   screen(title?: string, place?: string): Promise<void>;
   drafts(text: string): Promise<void>;
+  pickFiles(most: number, beside: { x: number; y: number; width: number; height: number }): Promise<{ id: string; name: string }[]>;
+  pasteFile(name: string, data: string): Promise<{ id: string; name: string }>;
+  takeFile(file: string): Promise<PhoneFile>;
+  uploadFile(file: string): Promise<PhoneCallAnswer>;
+  stopFile(file: string): Promise<void>;
+  dropFile(file: string): Promise<void>;
+  keepFiles(files: string[]): Promise<void>;
   project(workspace: string): Promise<void>;
   started(goal: string): Promise<void>;
 }
@@ -99,6 +122,13 @@ export function phoneBridge(post: PostToApp): PhoneBridge {
     openLink: async (url) => { await post({ type: 'openLink', url }); },
     screen: async (title, place) => { await post({ type: 'screen', ...(title !== undefined ? { title } : {}), ...(place !== undefined ? { place } : {}) }); },
     drafts: async (text) => { await post({ type: 'drafts', text }); },
+    pickFiles: async (most, beside) => await post({ type: 'pickFiles', most, beside }) as { id: string; name: string }[],
+    pasteFile: async (name, data) => await post({ type: 'pasteFile', name, data }) as { id: string; name: string },
+    takeFile: async (file) => await post({ type: 'takeFile', file }) as PhoneFile,
+    uploadFile: async (file) => await post({ type: 'uploadFile', file }) as PhoneCallAnswer,
+    stopFile: async (file) => { await post({ type: 'stopFile', file }); },
+    dropFile: async (file) => { await post({ type: 'dropFile', file }); },
+    keepFiles: async (files) => { await post({ type: 'keepFiles', files }); },
     project: async (workspace) => { await post({ type: 'project', workspace }); },
     started: async (goal) => { await post({ type: 'started', goal }); },
   };
