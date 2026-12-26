@@ -42,7 +42,7 @@ extension PushNotifications {
         }
         func names(_ which: [PairedComputer]) -> String { which.map(\.name).formatted(.list(type: .and)) }
         if troubled.contains(where: { troubles[$0.room] == .clock }) {
-            return "This phone’s clock is wrong, so notifications are not working. Turn on Set Automatically in Settings > General > Date & Time."
+            return "This device’s clock is wrong, so notifications are not working. Turn on Set Automatically in Settings > General > Date & Time."
         }
         if troubled.contains(where: { troubles[$0.room] == .later }) { return "Notifications are not working right now. Open Ordewell again later." }
         let resting = troubled.compactMap { computer -> (computer: PairedComputer, until: Date)? in

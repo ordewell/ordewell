@@ -4,6 +4,7 @@
 #
 #   guard          the run is from main, and the environment that holds the key is closed to every other branch
 #   check-keys     every secret is there and has its shape; names the ones that are not
+#   select-xcode   the Xcode XCODE_VERSION pins, for the steps after it; stops if the runner has not got it
 #   archive <out>  the archive, with the session page already in ios/App/Web; needs only IOS_TEAM_ID
 #   check <ipa>    the signed app is the one meant to ship
 #   upload <out>   signs <out>'s archive in Apple's cloud, checks it and uploads it
@@ -55,6 +56,18 @@ check_keys() {
   [[ "$IOS_APP_STORE_KEY_ID" =~ ^[A-Z0-9]{10}$ ]] || fail 'IOS_APP_STORE_KEY_ID is not ten capital letters and digits.'
   [[ "$IOS_APP_STORE_ISSUER_ID" =~ ^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$ ]] || fail 'IOS_APP_STORE_ISSUER_ID is not a UUID.'
   [[ "$IOS_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]] || fail 'IOS_TEAM_ID is not ten capital letters and digits.'
+}
+
+select_xcode() {
+  local apps=${XCODE_APPS:-/Applications} developer said
+  [ -n "${XCODE_VERSION:-}" ] || fail 'XCODE_VERSION is not set: the workflow pins the Xcode to build with.'
+  developer="$apps/Xcode_$XCODE_VERSION.app/Contents/Developer"
+  [ -d "$developer" ] || fail "Xcode $XCODE_VERSION is not on this runner, which has: $(cd "$apps" && echo Xcode*.app). Pin one of those in .github/workflows/ios-testflight.yml."
+  said=$(DEVELOPER_DIR="$developer" xcodebuild -version)
+  said=${said%%$'\n'*}
+  [ "$said" = "Xcode $XCODE_VERSION" ] || fail "Xcode_$XCODE_VERSION.app on this runner says $said."
+  echo "DEVELOPER_DIR=$developer" >> "$GITHUB_ENV"
+  echo "Building with $said"
 }
 
 value() { plutil -extract "$2" raw -o - "$1"; }
@@ -214,8 +227,9 @@ upload() {
 case "${1:-}" in
   guard) guard ;;
   check-keys) check_keys ;;
+  select-xcode) select_xcode ;;
   archive) archive "${2:?the folder to build in}" ;;
   check) check "${2:?the .ipa}" ;;
   upload) upload "${2:?the folder archive built in}" ;;
-  *) echo "usage: $0 guard | check-keys | archive <out> | check <ipa> | upload <out>" >&2; exit 2 ;;
+  *) echo "usage: $0 guard | check-keys | select-xcode | archive <out> | check <ipa> | upload <out>" >&2; exit 2 ;;
 esac

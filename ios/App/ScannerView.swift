@@ -12,7 +12,7 @@ struct ScannerView: View {
         ScrollView {
             VStack(spacing: 20) {
                 VStack(spacing: 6) {
-                    Text("In Ordewell on your computer, open Settings > Phones > Pair a phone.")
+                    Text("In Ordewell on your computer (ordewell.ai), open Settings > Phones, turn on Remote access, then Pair a phone.")
                     Text("Or run `ordewell pair` in a terminal.").font(.subheadline).foregroundStyle(.secondary)
                 }
                 .multilineTextAlignment(.center)
