@@ -191,7 +191,8 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
             const who = taskLabel(escalation);
             const refused = refusals.filter((r) => r.escalationId === escalation.id);
             const guide = escalation.guide;
-            const { line, more } = waitWords(escalation);
+            const { line: words, more } = waitWords(escalation);
+            const line = escalation.question ? <span className="escalation-question" dir="auto">{words}</span> : words;
             const adviceId = `${listId}-advice-${escalation.id}`;
             const buttons = (
               <span className="escalation-entry-actions">
@@ -237,7 +238,7 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
                   )}
                 </div>
                 {escalation.plan && <div className="escalation-entry-origin">{escalationOrigin(escalation)}</div>}
-                <div className={`escalation-entry-reason${escalation.question ? ' escalation-question' : ''}`} dir={escalation.question && 'auto'}>{line}</div>
+                <div className="escalation-entry-reason">{line}</div>
                 {refused.map((refusal) => drawRefusal(refusal, 'card'))}
                 {/* A refusal held by the same checkout brings the offer itself. */}
                 {escalation.heldBy && busy === undefined && !refused.some((r) => r.heldBy) && mergeHeld?.({ heldBy: escalation.heldBy, label: who })}
