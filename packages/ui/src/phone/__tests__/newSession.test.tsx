@@ -95,6 +95,13 @@ function computer(start: PhoneSessionStart['start'] | null = { projects: ['/p/si
     project: vi.fn<PhoneBridge['project']>(async () => undefined),
     started: vi.fn<PhoneBridge['started']>(async () => undefined),
     drafts: vi.fn<PhoneBridge['drafts']>(async () => undefined),
+    pickFiles: vi.fn<PhoneBridge['pickFiles']>(async () => []),
+    pasteFile: vi.fn<PhoneBridge['pasteFile']>(),
+    takeFile: vi.fn<PhoneBridge['takeFile']>(),
+    uploadFile: vi.fn<PhoneBridge['uploadFile']>(),
+    stopFile: vi.fn<PhoneBridge['stopFile']>(async () => undefined),
+    dropFile: vi.fn<PhoneBridge['dropFile']>(async () => undefined),
+    keepFiles: vi.fn<PhoneBridge['keepFiles']>(async () => undefined),
   } satisfies PhoneBridge;
   const session: PhoneSessionStart = { sessionId: 's1', workspace: start ? start.projects[0]! : '/p/site', connected, scale: 1, ...(start ? { start } : {}) };
   const transport: PhoneTransport = new PhoneTransport(bridge, session);

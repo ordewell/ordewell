@@ -14,15 +14,17 @@ import { Button } from '../design/Button';
 import { LoadingState } from '../design/LoadingState';
 import { ChildScreen } from './ChildScreen';
 import { ANSWERS, CHAT, childChat, NEEDS, PhoneDrafts, taskChat } from './drafts';
+import type { PhoneFiles } from './files';
 import { landOn, leaveLanding } from './landing';
 import { PHONE_COMMANDS, type PhoneSessionHost } from './phoneSessionHost';
 import { above, keptText, MAIN, MAIN_PLAN, pathTo, readKept, subplannersOf, type Place, type PlanLook } from './place';
 import { FilteredPlan } from './PlanFilter';
 import { barTitle, useScreen, type PhoneNavigation } from './navigation';
 import type { PhoneTransport } from './phoneTransport';
+import type { ReadingBack } from '../shared/readingBack';
 import type { OnSettings } from './PhoneRoot';
 import { SettingsScreen, useConnected } from './SettingsScreen';
-import { ChildTaskScreen, TaskScreen } from './TaskScreen';
+import { ChildTaskScreen, PlanWait, TaskScreen } from './TaskScreen';
 import { Trail } from './Trail';
 import { useSession } from './useSession';
 
@@ -32,9 +34,10 @@ const LOADING = 'Loading the session…';
 type View = 'chat' | 'plan' | 'needs';
 
 /** One of ui's chat instances over the session, as Desktop mounts them: the conversation, or the plan's rows, whose tap opens the task. */
-function Surface({ host, layout, onOpenTask }: { host: PhoneSessionHost; layout: Exclude<ChatLayout, 'chat'>; onOpenTask: (taskId: string) => void }): JSX.Element {
+function Surface({ host, layout, onOpenTask, earlier }: { host: PhoneSessionHost; layout: Exclude<ChatLayout, 'chat'>; onOpenTask: (taskId: string) => void; earlier?: ReadingBack }): JSX.Element {
   const bridge = useMemo(() => host.port(layout), [host, layout]);
   const openLink = useCallback((url: string) => { bridge.post({ type: 'openLink', url }); }, [bridge]);
+  const readBack = useMemo(() => earlier && { state: earlier, onLoad: () => host.readOlder() }, [host, earlier]);
   const selection = useMemo(() => ({
     taskId: null,
     onChange: (taskId: string | null) => { if (taskId !== null) onOpenTask(taskId); },
@@ -50,7 +53,7 @@ function Surface({ host, layout, onOpenTask }: { host: PhoneSessionHost; layout:
           event.stopPropagation();
           onOpenTask(inner.dataset.subtaskId);
         }}>
-          <ChatApp layout={layout} selection={selection} />
+          <ChatApp layout={layout} selection={selection} readBack={readBack} />
         </div>
       </OpenLinkContext.Provider>
     </ChatBridgeContext.Provider>
@@ -127,22 +130,23 @@ function RunBar({ host }: { host: PhoneSessionHost }): JSX.Element | null {
  * conversation outlive a look further down. The app draws the title, the way
  * back and what the connection is doing (navigation.ts).
  */
-export function PhoneApp({ host, transport, navigation, onSettings, kept, drafts: given }: {
+export function PhoneApp({ host, transport, navigation, onSettings, kept, drafts: given, files }: {
   host: PhoneSessionHost; transport: PhoneTransport; navigation: PhoneNavigation; onSettings?: OnSettings;
   /** Where the page before this one was. */
   kept?: string;
   /** What was typed on it and not sent. */
   drafts?: PhoneDrafts;
+  files?: PhoneFiles;
 }): JSX.Element {
   const [drafts] = useState(() => given ?? new PhoneDrafts());
-  const touch = useMemo((): TouchSurface => ({ commands: PHONE_COMMANDS, draft: drafts.of(CHAT) }), [drafts]);
+  const touch = useMemo((): TouchSurface => ({ commands: PHONE_COMMANDS, draft: drafts.of(CHAT), files: files?.of(CHAT) }), [drafts, files]);
   const notes = useMemo(() => drafts.of(NEEDS), [drafts]);
   const session = useSession(host);
   const { state, children: tree } = session;
   const [was] = useState(() => readKept(kept));
   const [place, setPlace] = useState<Place>(was?.place ?? MAIN);
   const { taskId: onTask, childId: inChild } = place;
-  const taskTouch = useMemo((): TouchSurface => ({ commands: PHONE_COMMANDS, ...(onTask === undefined ? {} : { draft: drafts.of(taskChat(inChild, onTask)) }) }), [drafts, inChild, onTask]);
+  const taskTouch = useMemo((): TouchSurface => ({ commands: PHONE_COMMANDS, ...(onTask === undefined ? {} : { draft: drafts.of(taskChat(inChild, onTask)) }), ...(onTask === undefined || inChild !== undefined ? {} : { files: files?.of(taskChat(undefined, onTask)) }) }), [drafts, files, inChild, onTask]);
   const [looks, setLooks] = useState<Readonly<Record<string, PlanLook>>>(was?.looks ?? {});
   const setLook = useCallback((plan: string, look: PlanLook) => setLooks((now) => ({ ...now, [plan]: look })), []);
   const main = looks[MAIN_PLAN] ?? {};
@@ -153,7 +157,8 @@ export function PhoneApp({ host, transport, navigation, onSettings, kept, drafts
   useEffect(() => onSettings?.(() => setSettings(true)), [onSettings]);
   const waiting = onPerson(state.run.escalations).length;
   const tasks = withRunStatus(state.plan?.tasks ?? [], state.run.tasks);
-  const { done, total } = planProgressCount(tasks);
+  // Until the plan is there its progress is known from the chat's read.
+  const { done, total } = session.progress ?? planProgressCount(tasks);
 
   // A session that waits on the person opens on what it waits for, until they choose for themselves: writing here is choosing.
   const chosen = useRef(was !== undefined);
@@ -300,16 +305,16 @@ export function PhoneApp({ host, transport, navigation, onSettings, kept, drafts
             <p className="phone-notice" role="status">{session.disconnected}. <button type="button" className="phone-link" onClick={() => host.reconnectSession()}>Connect again</button></p>
           )}
           <section className="phone-view" id="view-chat" role="tabpanel" aria-labelledby="tab-chat" hidden={view !== 'chat'} onInput={() => { chosen.current = true; }}>
-            <Surface host={host} layout="conversation" onOpenTask={openTask} />
+            <Surface host={host} layout="conversation" onOpenTask={openTask} earlier={session.earlier} />
           </section>
           <section className="phone-view" id="view-plan" role="tabpanel" aria-labelledby="tab-plan" hidden={view !== 'plan'}>
-            <FilteredPlan counts={planStatusCounts(tasks, state.run)} filter={main.filter} onFilter={(filter) => setLook(MAIN_PLAN, { ...main, filter })}>
+            {session.planRead ? <PlanWait what="plan" lost={session.planRead === 'lost'} onAgain={() => host.readPlanAgain()} /> : <FilteredPlan counts={planStatusCounts(tasks, state.run)} filter={main.filter} onFilter={(filter) => setLook(MAIN_PLAN, { ...main, filter })}>
               <div className="phone-waits">
                 <ChildQuestions tree={tree} onOpen={openWaiting} />
                 <UndeliveredAnswers named items={answers.stranded({ inTree: (childId) => tree.some(({ sessionId }) => sessionId === childId), offered: () => false })} onDismiss={answers.dismiss} />
               </div>
               <Surface host={host} layout="plan" onOpenTask={(id) => openRow(undefined, [...walkPlan(tasks)].find(({ task }) => task.id === id)?.task ?? { id, type: 'ai' })} />
-            </FilteredPlan>
+            </FilteredPlan>}
             <RunBar host={host} />
           </section>
           <section className="phone-view" id="view-needs" role="tabpanel" aria-labelledby="tab-needs" hidden={view !== 'needs'}>

@@ -40,6 +40,7 @@ import { planCounts, planSummaryLabel, nextDock } from './planDock';
 import { OpenPatchContext } from './openPatch';
 import { useTouch } from './touch';
 import { useFollowOutput } from './followOutput';
+import { ReadBackSign, useReadBack, type ReadBack } from './readBack';
 import { INBOX_OFF_NOTE, useInboxPrefs } from './inboxView';
 import { useEscalationAnswers } from './components/escalationAnswers';
 import { ROOT_ANSWERS, useChildAnswers, useChildDrafts } from './childDrafts';
@@ -128,11 +129,13 @@ export interface TaskSelection {
   onOpen?(taskId: string, view: 'chat', options?: { preview?: boolean }): void;
 }
 
-export default function App({ layout = 'chat', selection, goal }: {
+export default function App({ layout = 'chat', selection, goal, readBack }: {
   layout?: ChatLayout;
   selection?: TaskSelection;
   /** The session's goal, named at the head of the `plan` layout. */
   goal?: string;
+  /** The messages before the oldest one here, where the session is read from its end. */
+  readBack?: ReadBack;
 } = {}) {
   const bridge = useChatBridge();
   const touch = useTouch();
@@ -288,6 +291,7 @@ export default function App({ layout = 'chat', selection, goal }: {
   // newest output ends up past the fold.
   // An error is drawn at the end too.
   const [sent, setSent] = useState(0);
+  const { shown: drawnBlocks, sign: readBackSign, list: readBackRef } = useReadBack<HTMLDivElement>(shownBlocks, readBack);
   const followRef = useFollowOutput<HTMLDivElement>([blocks, held, queue, plannerBusy, error], { follow: hasContent, sent });
   // On a phone the keyboard leaves no room to read it: it closes, and the words typed stay.
   useEffect(() => {
@@ -297,7 +301,8 @@ export default function App({ layout = 'chat', selection, goal }: {
   const messageListCallbackRef = useCallback((el: HTMLDivElement | null) => {
     messageListRef.current = el;
     followRef(el);
-  }, [followRef]);
+    readBackRef(el);
+  }, [followRef, readBackRef]);
 
   useEffect(() => {
     const handler = (msg: HostToWebview) => {
@@ -1705,9 +1710,10 @@ export default function App({ layout = 'chat', selection, goal }: {
           />
         )}
 
+        <ReadBackSign back={readBackSign} of="messages" />
         <ConversationBlocks
           key={host.conversationEpoch}
-          blocks={shownBlocks}
+          blocks={drawnBlocks}
           onShowPlan={handleShowPlan}
           onResolveApproval={handleResolveApproval}
         />

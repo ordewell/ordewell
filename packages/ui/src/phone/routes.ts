@@ -22,10 +22,10 @@ const LIST_ROUTES = ['workspaces.list', 'workspaces.projects', 'sessions.list', 
  * to do.
  */
 const SESSION_ROUTES = [
-  'sessions.get', 'sessions.load', 'sessions.open', 'sessions.taskLog', 'sessions.taskLogAttempt', 'sessions.uploadAttachment',
+  'sessions.get', 'sessions.load', 'sessions.open', 'sessions.taskLog', 'sessions.taskLogAttempt', 'sessions.uploadAttachment', 'sessions.removeAttachments',
   'children.list', 'children.get', 'children.taskLog', 'children.taskLogAttempt', 'children.message', 'children.taskMessage',
   'children.checkpointApprove', 'children.checkpointReject', 'children.tree', 'children.taskStop', 'children.taskDiff',
-  'plans.converseStart', 'plans.cardEdit', 'plans.execute', 'plans.stopPlanning', 'plans.executeCommand', 'plans.answerEscalation', 'plans.taskCommands',
+  'plans.converseStart', 'plans.cardEdit', 'plans.execute', 'plans.stopPlanning', 'plans.executeCommand', 'plans.answerEscalation', 'plans.taskCommands', 'plans.taskMessage',
   'plans.mergeGate', 'plans.revertPreview', 'plans.taskDiff',
   'plans.isolationMerge', 'plans.isolationDiscard', 'plans.isolationCleanup', 'plans.isolationStash', 'plans.isolationRunWithout',
   'plans.checkpointApprove', 'plans.checkpointReject', 'plans.resolveConflict',

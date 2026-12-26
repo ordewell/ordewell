@@ -1,7 +1,7 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import type { IncomingMessage } from 'http';
 import type { Duplex } from 'stream';
-import { DAEMON_SUBPROTOCOL, machineFromHeaders, type MachineIdentity, type RunSnapshotFrame, type SessionFrame } from '@ordewell/core';
+import { DAEMON_SUBPROTOCOL, machineFromHeaders, type ConnectedFrame, type MachineIdentity, type RunSnapshotFrame, type SessionFrame } from '@ordewell/core';
 import { OrchestratorPool } from '../pool/orchestratorPool';
 import { METERED_HEADER } from './metered';
 import { frameForPhone } from '../phone/lightCopy';
@@ -77,10 +77,13 @@ export function createWsHandler(pool: OrchestratorPool) {
       pool.unsubscribe(sessionId, ws);
     });
 
-    ws.send(JSON.stringify({ type: 'connected', sessionId }));
+    // A client that reads the session itself, in parts (ADR-0090), is told
+    // where this stream begins and no task: its read says what stands there.
+    const inParts = url.searchParams.get('parts') === '1';
+    ws.send(JSON.stringify({ type: 'connected', sessionId, ...(inParts ? pool.streamPosition(sessionId) : {}) } satisfies ConnectedFrame));
     // The stream reports changes only. Taken and subscribed in one turn, so no
     // broadcast can fall between the snapshot and the first message after it.
-    const view = pool.runSnapshot(sessionId);
+    const view = inParts ? null : pool.runSnapshot(sessionId);
     if (view) {
       const frame = {
         type: 'run_snapshot', sessionId, view, approvals: pool.announcedApprovals(sessionId), ...pool.streamPosition(sessionId),

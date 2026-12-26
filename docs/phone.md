@@ -28,6 +28,11 @@ delay or drop them. On Cloudflare, so can Cloudflare. The details are in
 runs, answer approvals and change run settings, and a run works as you, on your
 files. Pair only your own phone, and remove one you lose.
 
+You can send it photos (JPEG, PNG, WebP, HEIC) and PDFs with a message, a new
+session's goal or a message to a running task. The app takes the location and
+camera details out of a photo before it leaves the phone. **Remove attachments**
+under a message deletes every file sent in that session from the computer.
+
 A phone works only in folders this computer already has Ordewell sessions in. It
 cannot open another folder, or the files and git of your home folder itself.
 

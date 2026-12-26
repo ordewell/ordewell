@@ -17,6 +17,7 @@ import { useRunnerName } from '../design/runners';
 import { statusLineOf, statusOf } from '../design/status';
 import { childTaskStoppable, RESUMES_ITSELF, taskRefBelow } from '../host/childTask';
 import type { DaemonTransport } from '../host/daemonTransport';
+import type { TaskRead } from '../host/SessionParts';
 import type { TaskLogViewHost } from '../host/TaskLogViewHost';
 import type { ChangedFile } from '../shared/taskDiff';
 import TaskLogApp from '../tasklog/TaskLogApp';
@@ -58,17 +59,29 @@ export function TaskScreen({ taskId, host, transport, onAnswer, subplanner }: {
   /** Opens the subplanner that carries it out, for a delegated task that has one. */
   subplanner?: () => void;
 }): JSX.Element {
-  const { state, readOnly, sessionId } = useSession(host);
+  const { state, readOnly, sessionId, planRead } = useSession(host);
+  const read = planRead ? undefined : host.taskRead(taskId);
+  useEffect(() => { host.lookAtTask(taskId); return () => host.lookAtTask(undefined); }, [host, taskId]);
+  // The plan it is of may come after it, and a read lost with the connection is made again with it.
+  useEffect(() => { if (read === 'loading') host.lookAtTask(taskId); }, [host, taskId, read]);
+  if (planRead) return <PlanWait what="task" lost={planRead === 'lost'} onAgain={() => host.readPlanAgain()} />;
   const tasks = state.plan?.tasks ?? [];
   const task = [...walkPlan(tasks)].find((p) => p.task.id === taskId)?.task;
   return (
     <TaskView
       host={host} transport={transport} at={{ sessionId, taskId }} tasks={tasks} run={state.run.tasks} log={host.taskLog(taskId)} onAnswer={onAnswer}
+      read={read} onReadAgain={() => host.lookAtTask(taskId)}
       waits={!readOnly && (state.run.escalations ?? []).some((e) => !e.plan && e.task?.id === taskId)}
       actions={readOnly ? [] : rootTaskActions(state, taskId)} subplanner={subplanner}
       assignment={task?.type === 'ai' && <Assignment host={host} transport={transport} task={task as Task} />}
     />
   );
+}
+
+/** Where the plan would be, while it is on its way behind the chat, or when it did not come. */
+export function PlanWait({ what, lost, onAgain }: { what: 'plan' | 'task'; lost: boolean; onAgain: () => void }): JSX.Element {
+  if (!lost) return <LoadingState label={`Loading the ${what}…`} />;
+  return <div className="phone-empty" role="alert"><p>The plan did not arrive.</p><Button size="lg" onClick={onAgain}>Try again</Button></div>;
 }
 
 /** One task of a subplanner's plan: what a person can do there is send its runner words, and stop it (ADR-0055 D20). */
@@ -118,12 +131,15 @@ interface TaskViewProps {
   /** Why it is on hold, where the plan's own words for that would name a control it has not got. */
   hold?: string;
   subplanner?: () => void;
+  /** What it was asked and handed over is on its way, or did not come. */
+  read?: TaskRead;
+  onReadAgain?: () => void;
   /** Its number as the whole tree names it. */
   inPlan?: (label: string) => string;
 }
 
 /** One task: where it stands, what can be done to it, and its log, its changes or what it was asked and handed over. */
-function TaskView({ host, transport, at, tasks, run, log, waits, onAnswer, actions, assignment, note, hold, subplanner, inPlan = (label) => label }: TaskViewProps): JSX.Element {
+function TaskView({ host, transport, at, tasks, run, log, waits, onAnswer, actions, assignment, note, hold, subplanner, read, onReadAgain, inPlan = (label) => label }: TaskViewProps): JSX.Element {
   const runnerName = useRunnerName();
   const [view, setView] = useState<View>('log');
   const [attempts, setAttempts] = useState<HTMLElement | null>(null);
@@ -155,7 +171,7 @@ function TaskView({ host, transport, at, tasks, run, log, waits, onAnswer, actio
           </TaskLogBridgeContext.Provider>
         )}
         {view === 'changes' && <Changes transport={transport} at={at} settled={now.status} />}
-        {view === 'details' && <Details assignment={assignment} task={task} tasks={tasks} onReadFull={() => setView('log')} />}
+        {view === 'details' && <Details assignment={assignment} task={task} tasks={tasks} onReadFull={() => setView('log')} read={read} onReadAgain={onReadAgain} />}
       </div>
     </div>
   );
@@ -279,7 +295,15 @@ export function TaskFacts({ task, tasks, onReadFull }: { task: SurfaceTask; task
   );
 }
 
-function Details({ assignment, task, tasks, onReadFull }: { assignment: ReactNode; task: SurfaceTask; tasks: readonly SurfaceTask[]; onReadFull: () => void }): JSX.Element {
+function Details({ assignment, task, tasks, onReadFull, read, onReadAgain }: { assignment: ReactNode; task: SurfaceTask; tasks: readonly SurfaceTask[]; onReadFull: () => void; read?: TaskRead; onReadAgain?: () => void }): JSX.Element {
+  if (read) {
+    return (
+      <div className="phone-scroll phone-details">
+        {assignment}
+        {read === 'loading' ? <LoadingState label="Loading the details…" /> : <div className="phone-empty" role="alert"><p>The details did not arrive.</p><Button size="lg" onClick={onReadAgain}>Try again</Button></div>}
+      </div>
+    );
+  }
   return (
     <div className="phone-scroll phone-details">
       {assignment}

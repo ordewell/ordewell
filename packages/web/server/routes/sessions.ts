@@ -23,7 +23,6 @@ import {
   readTaskLog,
   surfacePlan,
   surfacePlanState,
-  taskLogForSurface,
   type AdoptSessionResponse,
   type LastGoalResponse,
   type LegacyPlanState,
@@ -37,6 +36,9 @@ import {
 import { failure, InvalidBodyError, jsonObject, refuse } from './errors';
 import { callerWorkspace, sameWorkspace } from './liveSession';
 import { answerPlan } from '../phone/lightCopy';
+import { SessionParts } from '../phone/sessionParts';
+import { taskLogAnswer } from '../phone/taskLogParts';
+import { METERED_HEADER } from '../ws/metered';
 
 /**
  * The meta a save of this plan writes (core's `sessionData`), for a session held
@@ -61,6 +63,7 @@ const MAX_PIN_SOURCE = 4200;
 
 export function sessionsRoute(pool: OrchestratorPool) {
   const router = new Hono();
+  const parts = new SessionParts(pool);
 
   router.get('/', async (c) => {
     try {
@@ -233,12 +236,21 @@ export function sessionsRoute(pool: OrchestratorPool) {
    * Adopt a saved session into the running server. `GET /:id` only reads the
    * file; until a session is registered with the pool there is no orchestrator
    * behind it, so execution and task control answer "Session not found".
+   *
+   * `part` names what a client that draws the chat before the plan wants of
+   * it now (ADR-0090). Any other value is a newer client's, and is answered as
+   * none is: whole, which such a client reads as an older daemon's answer.
    */
   router.post('/:id/load', (c) => {
     const ws = c.req.query('workspace') || process.cwd();
     try {
       const id = c.req.param('id');
       const plan = pool.adoptSavedSession(id, ws);
+      const part = c.req.query('part');
+      if (part === 'chat' || part === 'plan' || part === 'task') {
+        const query = { since: c.req.query('since'), after: c.req.query('after'), before: c.req.query('before'), light: c.req.query('light') === '1', task: c.req.query('task'), metered: c.req.header(METERED_HEADER) !== undefined };
+        return c.json(parts[part](id, ws, plan, query));
+      }
       const run = pool.runSnapshot(id);
       const plannerTurnId = pool.plannerTurnId(id);
       const plannerCompaction = pool.plannerCompaction(id);
@@ -282,7 +294,7 @@ export function sessionsRoute(pool: OrchestratorPool) {
       const ws = c.req.query('workspace') || process.cwd();
       const attempt = Number(c.req.param('attempt'));
       if (!Number.isInteger(attempt) || attempt < 1) return refuse(c, 400, 'attempt must be a positive integer');
-      return c.json({ attempt, events: taskLogForSurface(readTaskLog({ baseDir: ws, sessionId: c.req.param('id') }, c.req.param('taskId'), attempt)), ...position(c.req.param('id'), ws) } satisfies TaskLogResponse);
+      return c.json({ ...taskLogAnswer(c, attempt, readTaskLog({ baseDir: ws, sessionId: c.req.param('id') }, c.req.param('taskId'), attempt)), ...position(c.req.param('id'), ws) } satisfies TaskLogResponse);
     } catch (err) {
       return failure(c, err, 'read task log');
     }

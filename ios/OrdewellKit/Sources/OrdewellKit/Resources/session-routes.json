@@ -48,7 +48,13 @@
       "method": "POST",
       "path": "/api/sessions/:id/load",
       "query": [
-        "workspace"
+        "workspace",
+        "part",
+        "since",
+        "after",
+        "before",
+        "light",
+        "task"
       ],
       "session": "id",
       "screen": "session"
@@ -75,13 +81,24 @@
       "method": "GET",
       "path": "/api/sessions/:id/tasks/:taskId/log/:attempt",
       "query": [
-        "workspace"
+        "workspace",
+        "blocks",
+        "before"
       ],
       "session": "id",
       "screen": "session"
     },
     "sessions.uploadAttachment": {
       "method": "POST",
+      "path": "/api/sessions/:id/attachments",
+      "query": [
+        "workspace"
+      ],
+      "session": "id",
+      "screen": "session"
+    },
+    "sessions.removeAttachments": {
+      "method": "DELETE",
       "path": "/api/sessions/:id/attachments",
       "query": [
         "workspace"
@@ -120,7 +137,9 @@
       "method": "GET",
       "path": "/api/sessions/:id/children/:childId/tasks/:taskId/log/:attempt",
       "query": [
-        "workspace"
+        "workspace",
+        "blocks",
+        "before"
       ],
       "session": "id",
       "screen": "session"
@@ -251,6 +270,15 @@
     "plans.taskCommands": {
       "method": "POST",
       "path": "/api/plans/:sessionId/tasks/:taskId/commands",
+      "query": [
+        "workspace"
+      ],
+      "session": "sessionId",
+      "screen": "session"
+    },
+    "plans.taskMessage": {
+      "method": "POST",
+      "path": "/api/plans/:sessionId/tasks/:taskId/message",
       "query": [
         "workspace"
       ],

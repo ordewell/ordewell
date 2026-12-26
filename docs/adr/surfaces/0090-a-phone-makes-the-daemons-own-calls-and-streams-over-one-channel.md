@@ -180,15 +180,84 @@ header as fewer frames:
   number as the whole one the computer's own windows get.
 
 It is the shape every client reads, so an app that knows nothing of it draws it. A
-session under the limit is sent as it is. Not built: earlier messages fetched as
-the person scrolls to them, which needs a route that reads a part of a conversation,
-and an app that asks for it; and one read in place of the two that opening makes.
+session under the limit is sent as it is. It is what an app older than "Opening a
+session" is sent.
 
 **A read that breaks the connection is not repeated at every return of it.** The
 connection is every screen's, so one read that ends it each time keeps the list of
 sessions away too. A session that did not open for two in a row is no longer opened
 by itself, and says so: the person tries again. A session's page ends with
 its screen: it asks for nothing more, and what it was reading is given up.
+
+## Opening a session
+
+A person opens a session to read its end, so that comes first and alone. The app
+asks `sessions.load` for parts, and its socket for no snapshot (`?parts=1`):
+
+- **`part=chat`** is the newest of the conversation back to one moment, some 48 KiB
+  whatever the session's size, with what waits for the person, the running turn and
+  the plan's progress (`SessionChatPart`). `earlier` is that moment: what is
+  strictly older is still to be read ("Reading back").
+- **`part=plan`** is every task once, and of its run only what the task does not say
+  (`SessionPlanPart`, `planRows`). It is asked for when the chat is there, and the
+  plan and a task show a loading sign of their own until it is. With `light=1` a task is
+  what a list, its filters and Needs you show, and `long` names what was left out:
+  its prompt, script, handoff and verdict (`outlineTask`).
+- **`part=task`** is one task whole, asked for when a person opens it (`fillTask`). It
+  stands for as long as the row's `long` is the same word.
+- **Later only the difference.** `since` names what the client holds: a position for
+  the chat, which an unchanged session answers with that word alone, and a `reading`
+  for the plan, which is answered with the tasks that changed since. The daemon keeps
+  a hash for each task of the sessions read last, and no frames. `after` is a moment
+  a little behind the newest entry held; what began before it stays as it is held.
+  Words still on their way, and a turn stopped here whose end was not told, may not be
+  the computer's: until they are, the chat is asked for as if none were held.
+
+**One state, then the stream.** The socket and the chat are asked for together. A
+`parts` socket's `connected` carries its first position: a read older than that is
+drawn and read once more, since nothing later need show the gap (`DaemonStream`). A
+plan is shown only once the socket has told all it was read with, and what the
+socket told of the run since is laid over it (`SessionParts`).
+
+**The app asks ahead.** A web view takes longer to start than a computer to answer,
+so the app itself opens the stream and asks for the chat as the screen opens, and
+hands both to the page when it asks for the same.
+
+**Going back shows the last state at once.** The page hands the app what it showed,
+which the app gives its next page with nothing of it read, and the refresh is the
+difference. It is in memory alone, and goes when the app locks, when iOS asks for
+memory, and with its computer. The page itself is not kept alive.
+
+## Reading back
+
+The rest of a conversation, and of a task's log, is sent when somebody scrolls to it.
+
+- **`part=chat&before=<earlier>`** is the newest 48 KiB of what is drawn strictly before
+  that moment, with its own `earlier`; without one, it reaches the first message. A
+  moment is a place that stays: nothing said later, no reconnect and no compaction moves
+  it. A moment is never split, a reply told in runs is cut between them, and a
+  subagent's steps go with it, a line of each where they are very many
+  (`conversationWithin`). A summary that took the place of
+  an old transcript's beginning comes with the last page.
+- **A log is cut from what is drawn of it**, since an event may end what began long
+  before (`taskLogTail`, `taskLogPage`; `blocks=1`, and `before` a block's id). What is
+  still open goes with its end.
+- **The page keeps what it read back apart from the part it goes on from**, so a
+  reconnect joins the newest and touches nothing above it. When the newest does not join,
+  because too much came or messages were taken back, reading back starts over. Leaving
+  the session lets go of it.
+- **The text under the thumb stays** (`useReadBack`). A page is asked for two and a half
+  screens before the top, and drawn once neither a finger nor its momentum moves the
+  list, since setting the scroll place then would stop the one or be undone by the other.
+  A screen its end does not fill fetches two pages by itself, and more when it is pulled
+  at: a planner's hundred steps are one closed line.
+
+**Either side may be older.** A daemon with parts and no pages answers its newest part
+again, without the `before` it was asked: the app then says that the rest is on the
+computer. One without `light` or `blocks` sends all of it. An older daemon does not know `part` and answers the
+whole session, with no `part` in it, and its socket sends the snapshot: the app reads
+both as before. An older app names no part and is answered as before. No contract is
+raised. Desktop does not ask for parts (`inParts`), and nothing of it changes.
 
 ## Errors, close and cancel
 
@@ -253,8 +322,8 @@ it once the phone is listed, and the phone connects.
 iOS suspends the app, which closes its socket first when it can. On return it
 connects, handshakes, says HELLO and opens again each stream a screen still
 shows. **There is no resume.** A stream opened again begins as every daemon
-socket does, with `connected` and a `run_snapshot`, and the client reads the
-session over `sessions.get`, whose `position` says which numbered frames it
+socket does, with `connected` and a `run_snapshot` or its position alone, and the client reads the
+session, whole or as the difference, whose `position` says which numbered frames it
 already holds ([ADR-0017](0017-shared-conversation-view.md)). `DaemonStream`
 does this today for a dropped socket, and a native screen follows the same rule:
 open the stream, hold its frames, read, then apply those past `position`.
@@ -377,9 +446,8 @@ stream at once.
 
 - A route or socket frame added to the daemon reaches the phone with no change
   here, once its row is marked.
-- Waking costs a handshake, a HELLO and a read per session on screen. A session
-  whose transcript is large is read again each time, its recent part alone past
-  512 KiB.
+- Waking costs a handshake, a HELLO and a read per session on screen, which is of
+  what changed.
 - A change to the messages changes `channel.json`, and both implementations fail
   until they follow.
 - Whoever raises `DAEMON_CONTRACT` has one more question to answer, for phones.
@@ -407,3 +475,6 @@ stream at once.
   depth, back leads up one level, and the app keeps where the page is (`place`)
   for the page it makes anew. A child plan's task has a diff route of its own,
   marked as the root's is.
+- 2026-12-26: a session opens with its chat, reads its plan behind it, and later only
+  what changed of either ("Opening a session"). Older messages, a task's long fields and
+  the start of its log are read when somebody comes to them ("Reading back").

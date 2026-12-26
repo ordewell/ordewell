@@ -490,4 +490,16 @@ describe('a file attached in a surface that holds the session itself', () => {
     expect(session.attachedFiles([kept])).toEqual([kept]);
     expect(() => session.attachedFiles([{ ...kept, sha256: 'f'.repeat(64) }])).toThrow(/not in this session/);
   });
+
+  // A running task's message is words alone at every runner's seam, and each runner reads a file by its path.
+  it('is named with its path under a message to a running task', () => {
+    const session = makeSession({ workspaceRoot: () => workspace });
+    session.loadPlan(plannedDialogue(), GOAL, workspace, { sessionId: 'session-own', persist: false });
+    const kept = session.attach({ name: 'shot.png', mime: 'image/png', bytes: fs.readFileSync(path.join(FIXTURES, '3x2.png')) });
+    const file = path.join(workspace, '.ordewell', 'sessions', 'session-own', 'attachments', `${kept.sha256}.png`);
+
+    expect(session.withFiles('like this', [kept])).toBe(`like this\n\nAttached files, on disk for you to read:\n- shot.png (image, 3x2): ${file}`);
+    expect(session.withFiles('', [kept])).toBe(`Attached files, on disk for you to read:\n- shot.png (image, 3x2): ${file}`);
+    expect(() => session.withFiles('x', [{ ...kept, sha256: 'f'.repeat(64) }])).toThrow(/not in this session/);
+  });
 });

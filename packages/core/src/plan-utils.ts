@@ -91,6 +91,8 @@ export { PROVIDER_RUNNER_IDS, isProviderRunner, runnerHasNoModelList, providerRu
 // The run view is pure too: a surface seeds its state from the one empty run
 // rather than re-declaring the shape, and a host in a renderer folds it the same way.
 export { EMPTY_RUN, reduceRun } from './services/runView';
+// A session read in parts, put together by a client as the daemon took it apart.
+export { entryStart, fillTask, joinConversation, outlineTask, planRows, readPlanPart, type PlanReading } from './services/sessionParts';
 
 export * from './models/Usage';
 // An account's limits are worded once too, for the planner footer and each task log alike.

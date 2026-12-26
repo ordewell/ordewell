@@ -9,6 +9,8 @@ import { TaskLogViewHost } from './TaskLogViewHost';
 export interface FollowedChildPorts extends Pick<DaemonChildPorts, 'call' | 'subscribeChild' | 'rootId'> {
   accountLimits(): readonly AccountLimitSnapshot[];
   openFile(path: string): void;
+  /** Its tasks' logs are read from their end (`TaskLogViewPort.inPages`). */
+  inPages?: boolean;
 }
 
 /** The child plan as last read; `gone` is why it cannot be followed now, with what was read of it before still there. */
@@ -113,7 +115,8 @@ export class FollowedChild {
         },
         accountLimits: () => this.ports.accountLimits(),
         attempts: () => this.ports.call('children.taskLog', params()),
-        readAttempt: (attempt) => this.ports.call('children.taskLogAttempt', { ...params(), attempt: String(attempt) }),
+        readAttempt: (attempt, page) => this.ports.call('children.taskLogAttempt', { ...params(), attempt: String(attempt), ...page }),
+        ...(this.ports.inPages ? { inPages: true } : {}),
         execute: async (command) => {
           if (command.command !== 'message_task' || command.force) throw new Error('A child runner takes only a message.');
           try {
