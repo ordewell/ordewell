@@ -14,7 +14,7 @@ export type ExtensionHandlers = Pick<ChatHostPort,
   | 'ready' | 'refreshModels' | 'lookForAgents' | 'slashCommand' | 'loginPlanner'
   | 'setPlanner' | 'setPlannerModel' | 'setRunnerEnabled' | 'runnerOn' | 'runnersSettled'
   | 'runBlock' | 'saveRunBlock' | 'showRunBlock'
-  | 'openTaskLog' | 'openFile' | 'openLink' | 'setPlanDockHeight' | 'children'
+  | 'openTaskLog' | 'openFile' | 'lookAtAttachment' | 'openAttachment' | 'openLink' | 'setPlanDockHeight' | 'children'
 >;
 
 export interface WebviewRouterDeps extends PlanManagerDeps {

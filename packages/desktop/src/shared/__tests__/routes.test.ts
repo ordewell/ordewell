@@ -38,6 +38,14 @@ describe('buildRequest: the IPC allowlist', () => {
     expect(buildRequest('files.content', { workspace: '/w', path: 'a.png', mime: 'image/png' })).toEqual({ ok: false, error: 'files.content: unknown param mime' });
   });
 
+  it('fills every path parameter of every route: a name it does not read whole is left in the address', () => {
+    for (const [id, { path }] of Object.entries(ROUTES)) {
+      const names = path.split('/').filter((part) => part.startsWith(':')).map((part) => part.slice(1));
+      const built = buildRequest(id, Object.fromEntries(names.map((name) => [name, `value-${name}`])));
+      expect(built, id).toMatchObject({ ok: true, request: { path: path.replace(/:([^/]+)/g, 'value-$1') } });
+    }
+  });
+
   it('fills path parameters as encoded segments', () => {
     expect(buildRequest('sessions.taskLog', { id: 'a b', taskId: 't#1' })).toEqual({
       ok: true,

@@ -17,6 +17,7 @@ import type {
   ApprovalAnswerResponse,
   ApprovalsResponse,
   ApproveReviewResponse,
+  AttachmentContentResponse,
   AttachmentUploadRequest,
   AttachmentUploadResponse,
   CancelPlanningResponse,
@@ -274,6 +275,8 @@ export const DAEMON_ROUTES = {
   'sessions.disconnect': row<DisconnectResponse, DisconnectRequest>()({ method: 'POST', path: '/api/sessions/:id/presence/disconnect', query: WS, live: 'id', phone: 'in-project' }),
   // One attachment, kept in the session's attachments by its content; a message refers to it by the id this answers.
   'sessions.uploadAttachment': row<AttachmentUploadResponse, AttachmentUploadRequest>()({ method: 'POST', path: '/api/sessions/:id/attachments', query: WS, live: 'id', phone: 'in-project' }),
+  // One of them back, by its hash, and only for a hash one of this session's messages holds; `preview=1` is a picture's small version.
+  'sessions.attachment': row<AttachmentContentResponse>()({ method: 'GET', path: '/api/sessions/:id/attachments/:hash', query: [...WS, 'preview'], live: 'id', phone: 'in-project' }),
   // Every file the session's messages were sent with, deleted; each message then names what it was sent with.
   'sessions.removeAttachments': row<PlanResponse>()({ method: 'DELETE', path: '/api/sessions/:id/attachments', query: WS, live: 'id', phone: 'in-project' }),
 

@@ -33,6 +33,10 @@ export type PhoneRequest =
   | { type: 'dropFile'; file: string }
   /** Every file a draft of this session still names: the app forgets the rest. */
   | { type: 'keepFiles'; files: string[] }
+  /** A picture a message of this session was sent with, small: the app reads it and answers its pixels, never the file. */
+  | { type: 'lookAtFile'; sha256: string }
+  /** The person tapped a file a message was sent with: the app reads it and shows it over the page, which hears no more of it. */
+  | { type: 'showFile'; sha256: string; name: string }
   /** A new session is to start in another of the projects the app was given; refused once it has begun. */
   | { type: 'project'; workspace: string }
   /** The new session is there: the page is that session's from now on. */
@@ -68,6 +72,9 @@ export type PhoneCallAnswer = { status: number; body: string } | { lost: 'not-ma
 
 /** What `takeFile` answers: what there is to draw, or a sentence saying why it cannot be sent. */
 export type PhoneFile = { name: string; kind: 'image' | 'pdf'; preview?: string } | { refused: string };
+
+/** What `lookAtFile` answers: RGBA in base64, null where there is no small version, and `lost` where no answer came. */
+export type PhonePicture = { pixels: string; width: number; height: number } | { lost: true } | null;
 
 /** What the app says, by the name it calls. */
 export interface PhoneEvents {
@@ -108,6 +115,8 @@ export interface PhoneBridge {
   stopFile(file: string): Promise<void>;
   dropFile(file: string): Promise<void>;
   keepFiles(files: string[]): Promise<void>;
+  lookAtFile(sha256: string): Promise<PhonePicture>;
+  showFile(sha256: string, name: string): Promise<void>;
   project(workspace: string): Promise<void>;
   started(goal: string): Promise<void>;
 }
@@ -135,6 +144,8 @@ export function phoneBridge(post: PostToApp): PhoneBridge {
     stopFile: async (file) => { await post({ type: 'stopFile', file }); },
     dropFile: async (file) => { await post({ type: 'dropFile', file }); },
     keepFiles: async (files) => { await post({ type: 'keepFiles', files }); },
+    lookAtFile: async (sha256) => await post({ type: 'lookAtFile', sha256 }) as PhonePicture,
+    showFile: async (sha256, name) => { await post({ type: 'showFile', sha256, name }); },
     project: async (workspace) => { await post({ type: 'project', workspace }); },
     started: async (goal) => { await post({ type: 'started', goal }); },
   };

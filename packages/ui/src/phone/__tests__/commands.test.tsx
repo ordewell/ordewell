@@ -76,6 +76,7 @@ function computer({ fresh = false, connected = true }: { fresh?: boolean; connec
     stopFile: vi.fn<PhoneBridge['stopFile']>(async () => undefined),
     dropFile: vi.fn<PhoneBridge['dropFile']>(async () => undefined),
     keepFiles: vi.fn<PhoneBridge['keepFiles']>(async () => undefined),
+    lookAtFile: vi.fn(async () => null), showFile: vi.fn(async () => undefined),
   } satisfies PhoneBridge;
   const start: PhoneSessionStart = { sessionId: 's1', workspace: '/p/site', connected, scale: 1, ...(fresh ? { start: { projects: ['/p/site', '/p/app'], begun: false } } : {}) };
   const transport: PhoneTransport = new PhoneTransport(bridge, start);

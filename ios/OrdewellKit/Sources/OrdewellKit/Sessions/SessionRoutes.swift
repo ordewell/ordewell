@@ -17,7 +17,8 @@ public struct SessionRef: Hashable, Sendable {
 
 public struct SessionRoutes: Decodable, Sendable {
     struct Route: Decodable, Sendable {
-        enum Screen: String, Decodable, Sendable { case list, session }
+        /// `app`: about the session on screen, and the app's own to make: the page asks for what comes of it.
+        enum Screen: String, Decodable, Sendable { case list, session, app }
         var method: String
         var path: String
         var query: [String]?
@@ -62,7 +63,16 @@ public struct SessionRoutes: Decodable, Sendable {
     /// workspace is the screen's whatever it said, and a session it names in the
     /// path, the query or the body must be the screen's.
     public func request(_ id: String, _ params: [String: String], body: String?, for session: SessionRef) throws -> Request {
-        guard let route = routes[id], route.screen == .session, let method = ChannelMethod(rawValue: route.method) else { throw Refusal.unknownRoute }
+        try request(id, params, body: body, for: session, by: .session)
+    }
+
+    /// The app's own call about the session on screen, held to it as the page's are.
+    func appRequest(_ id: String, _ params: [String: String], for session: SessionRef) throws -> Request {
+        try request(id, params, body: nil, for: session, by: .app)
+    }
+
+    private func request(_ id: String, _ params: [String: String], body: String?, for session: SessionRef, by screen: Route.Screen) throws -> Request {
+        guard let route = routes[id], route.screen == screen, let method = ChannelMethod(rawValue: route.method) else { throw Refusal.unknownRoute }
         var left = params
         left["workspace"] = nil
         var path = ""

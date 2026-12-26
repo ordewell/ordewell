@@ -73,6 +73,8 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         NSCameraUsageDescription: Ordewell uses the camera to scan the pairing code your computer shows, and to take a photo you add to a message.
+        # The share sheet's own Save Image, on a photo opened from a message: it only adds, and asks as it does.
+        NSPhotoLibraryAddUsageDescription: Ordewell saves a photo from a message to your library when you choose Save Image.
         NSFaceIDUsageDescription: Ordewell can ask for Face ID before it opens, so a lost device cannot reach your computers.
         # ordewell://pair links open the app when scanned with the Camera app.
         CFBundleURLTypes:

@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { createHash, randomUUID } from 'crypto';
-import { ATTACHMENT_TYPES, AttachmentError, attachmentByteCap, attachmentName, checkAttachmentCount, inspectAttachment, isAttachmentMime, type Attachment } from '../models/Attachment';
+import { ATTACHMENT_TYPES, AttachmentError, attachmentByteCap, attachmentName, checkAttachmentCount, inspectAttachment, isAttachmentHash, isAttachmentMime, type Attachment } from '../models/Attachment';
 import { ensureStateDirIgnored, getStateDir } from './fsHelpers';
 import { ensurePrivateDir } from './privateFile';
 import { sessionDataDir } from './sessionStore';
@@ -20,7 +20,6 @@ export interface AttachmentUpload {
 }
 
 const ATTACHMENTS_SUBDIR = 'attachments';
-const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 /** `<session data dir>/attachments`, beside the session's task logs; it goes when the session does. */
 export function attachmentsDir({ baseDir, sessionId }: AttachmentPlace): string {
@@ -38,7 +37,7 @@ export function attachmentFile(where: AttachmentPlace, attachment: Pick<Attachme
  * a path is handed on only for a file that is there.
  */
 export function attachmentOnDisk(where: AttachmentPlace, attachment: Pick<Attachment, 'sha256' | 'mime'>): boolean {
-  return SHA256_HEX.test(attachment.sha256) && isAttachmentMime(attachment.mime) && fs.existsSync(attachmentFile(where, attachment));
+  return isAttachmentHash(attachment.sha256) && isAttachmentMime(attachment.mime) && fs.existsSync(attachmentFile(where, attachment));
 }
 
 /**
@@ -54,7 +53,7 @@ export function readAttachmentBytes(
 ): Uint8Array | null {
   let fd: number | undefined;
   try {
-    if (!SHA256_HEX.test(attachment.sha256) || !isAttachmentMime(attachment.mime)) return null;
+    if (!isAttachmentHash(attachment.sha256) || !isAttachmentMime(attachment.mime)) return null;
     // Nothing below the state folder may be a link; that folder and the workspace may.
     const stateDir = getStateDir(where.baseDir);
     const dir = attachmentsDir(where);
@@ -115,7 +114,7 @@ export function storeAttachment(where: AttachmentPlace, upload: AttachmentUpload
 export function copyAttachments(from: AttachmentPlace, to: AttachmentPlace, attachments: readonly Pick<Attachment, 'sha256' | 'mime'>[]): void {
   const seen = new Set<string>();
   for (const attachment of attachments) {
-    if (!SHA256_HEX.test(attachment.sha256) || !isAttachmentMime(attachment.mime)) continue;
+    if (!isAttachmentHash(attachment.sha256) || !isAttachmentMime(attachment.mime)) continue;
     const source = attachmentFile(from, attachment);
     if (seen.has(source)) continue;
     seen.add(source);
@@ -150,7 +149,7 @@ export function attachedFiles(where: AttachmentPlace, refs: unknown): Attachment
   checkAttachmentCount(refs.length);
   return refs.map((ref: unknown) => {
     const { id, sha256, name, mime } = (ref ?? {}) as Record<string, unknown>;
-    if (typeof id !== 'string' || id === '' || id.length > MAX_ID_LENGTH || typeof sha256 !== 'string' || !SHA256_HEX.test(sha256) || typeof name !== 'string') {
+    if (typeof id !== 'string' || id === '' || id.length > MAX_ID_LENGTH || !isAttachmentHash(sha256) || typeof name !== 'string') {
       throw new AttachmentError('attachment_unreadable', 'An attachment is named by its id, sha256, name and mime.');
     }
     if (!isAttachmentMime(mime)) throw new AttachmentError('attachment_type', `An attachment must be a PNG, JPEG or WebP image or a PDF, not ${JSON.stringify(mime)}.`);

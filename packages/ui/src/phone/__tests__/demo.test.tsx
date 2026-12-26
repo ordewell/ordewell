@@ -68,6 +68,7 @@ async function open(computer: DemoComputer, session: { id: string; workspace: st
     keepFiles: vi.fn<PhoneBridge['keepFiles']>(async () => undefined),
     project: vi.fn<PhoneBridge['project']>(async () => undefined),
     started: vi.fn<PhoneBridge['started']>(async () => undefined),
+    lookAtFile: vi.fn(async () => null), showFile: vi.fn(async () => undefined),
   } satisfies PhoneBridge;
   const told: PhoneSessionStart = { sessionId: id, workspace, connected: true, scale: 1, ...(start ? { start } : {}) };
   const transport: PhoneTransport = new PhoneTransport(bridge, told);

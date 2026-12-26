@@ -156,7 +156,7 @@ export function parseContent(data: unknown): FileContent | undefined {
 }
 
 /** Base64 to bytes, the decoder Chromium has when it has one: a preview's file can be tens of megabytes. */
-function decodeBase64(text: string): Uint8Array<ArrayBuffer> | undefined {
+export function decodeBase64(text: string): Uint8Array<ArrayBuffer> | undefined {
   const native = (Uint8Array as { fromBase64?: (text: string) => Uint8Array<ArrayBuffer> }).fromBase64;
   try {
     if (native) return native(text);
@@ -251,6 +251,20 @@ export const filesApi = {
     await call('files.save', {}, { workspace, repo, path, text, baseHash });
   },
 };
+
+/** A file one of the session's messages was sent with, whole, by its hash; the daemon's own sentence for one it does not give. */
+export async function attachmentBytes(workspace: string, sessionId: string, sha256: string): Promise<{ data: Uint8Array<ArrayBuffer>; contentType: string }> {
+  const result = await window.ordewell.daemon.call('sessions.attachment', { id: sessionId, hash: sha256, workspace });
+  // Its refusals of a file carry a code: a 404 with none is a daemon that has no such route.
+  if (!result.ok && result.status === 404 && !(isRecord(result.data) && typeof result.data.code === 'string')) {
+    throw new FilesError('The Ordewell that holds this session is older and cannot open attached files. Update it there.', undefined, 404);
+  }
+  if (!result.ok) throw failure(result);
+  const raw: unknown = result.data;
+  const data = isRecord(raw) && typeof raw.data === 'string' ? decodeBase64(raw.data) : undefined;
+  if (!isRecord(raw) || typeof raw.mime !== 'string' || data === undefined || data.length !== raw.bytes) return fail('a file');
+  return { data, contentType: raw.mime };
+}
 
 function fail(what: string): never {
   throw unreadable(what);

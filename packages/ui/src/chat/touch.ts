@@ -1,5 +1,6 @@
 import type { SlashCommandSpec } from '../shared/slashCommands';
 import type { FilePort } from './fileDraft';
+import type { SentFiles } from './sentFiles';
 import type { SkillEntry } from './slashSuggestions';
 import { createContext, useContext, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 
@@ -30,6 +31,8 @@ export interface TouchSurface {
   draft?: KeptDraft;
   /** Photos and PDFs for the composer, where the surface picks and holds them itself. */
   files?: FilePort;
+  /** What opens the files of messages already sent. */
+  sentFiles?: SentFiles;
   /** The messages in task logs whose files were removed, held as long as the page is: a log drawn again names them still. */
   removedFiles?: Set<string>;
 }

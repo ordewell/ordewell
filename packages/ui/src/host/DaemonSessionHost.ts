@@ -15,7 +15,7 @@ import { INITIAL_HOST_STATE, reduceHost, type HostState } from '../chat/hostStat
 import { runnerName } from '../design/runnerName';
 import {
   resolveSlashAlias, slashHelp,
-  type ComposerFile, type HostToWebview, type SentFile, type SettingsChange, type WebviewToHost,
+  type ComposerFile, type HostToWebview, type OpenableFile, type SentFile, type SettingsChange, type WebviewToHost,
 } from '../protocol';
 import { AgentDetection } from './AgentDetection';
 import { ChatRouter, type ChatHostPort } from './ChatRouter';
@@ -115,6 +115,8 @@ export interface SessionNavigator {
   /** Show the child plan `childId` on a screen of its own, at one of its tasks where one is named; only a surface whose chat has no pane for it. */
   openChild?(childId: string, taskId?: string): void;
   openFile(path: string): void;
+  /** Show an attached file: one a message of `sessionId` was sent with, or one still on the composer. Absent where the surface opens them itself. */
+  openAttachment?(sessionId: string, file: OpenableFile): void;
   /** Dock the plan panel, or open it as a drawer where the window is too narrow for it. */
   showPlan(): void;
   /** Bring the planner's conversation to the front: a child plan opens there, whichever surface asked for it. */
@@ -219,7 +221,7 @@ function mayHaveStarted(error: unknown): boolean {
 
 /** What a read-only view may still ask: local navigation, the catalog, and leaving for a new session. */
 const READ_ONLY_ALLOWED: ReadonlySet<WebviewToHost['type']> = new Set<WebviewToHost['type']>([
-  'ready', 'refreshModels', 'lookForAgents', 'openLink', 'openTaskLog', 'openFile', 'getTaskCommands', 'newSession',
+  'ready', 'refreshModels', 'lookForAgents', 'openLink', 'openTaskLog', 'openFile', 'lookAtAttachment', 'openAttachment', 'getTaskCommands', 'newSession',
 ]);
 
 /** Why a read-only view changes nothing: the chat's pickers and the Settings tab's say the same. */
@@ -1463,6 +1465,11 @@ export class DaemonSessionHost {
       loginPlanner: (runner) => this.loginPlanner(runner),
       openTaskLog: (taskId) => this.navigator?.openTask(taskId, 'chat'),
       openFile: (path) => this.navigator?.openFile(path),
+      lookAtAttachment: async (sha256) => {
+        const { mime, data } = await this.call('sessions.attachment', { id: this.sessionId, workspace: this.workspace, hash: sha256, preview: '1' });
+        return { mime, data };
+      },
+      openAttachment: (file) => this.navigator?.openAttachment?.(this.sessionId, file),
       openLink: (url) => this.env.openExternal(url),
       setPlanDockHeight: (height) => this.env.storage.set(PLAN_DOCK_HEIGHT_KEY, String(height)),
       children: this.childPort(this.children),

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Attachment, ModelsResponse, SerializedConversationMessage } from '@ordewell/core';
 import type { DemoCue, DemoPlan, DemoRecording, DemoSession, DemoTask } from '../demo/recording';
 
@@ -114,7 +115,12 @@ export class DemoComputer {
     if (rest === 'GET ') return ok({ meta: this.row(live), plan: this.planOf(live, true), run: this.runOf(live), position: this.position(live, '') });
     if (rest === 'POST open') return ok();
     if (rest === 'POST attachments') return ok(this.keep(said));
-    if (rest === 'DELETE attachments') return ok({ plan: this.planOf(live, true) });
+    if (rest === 'DELETE attachments') { this.held.clear(); return ok({ plan: this.planOf(live, true) }); }
+    if (parts[0] === 'attachments' && rest.startsWith('GET ')) {
+      // The app draws it small itself, so the whole does for both.
+      const file = this.held.get(parts[1] ?? '');
+      return file ? ok(file) : json(404, { error: 'This file is not part of the demo.', code: 'attachment_missing' });
+    }
     if (rest === 'GET children') return ok({ children: data.children.map(({ entry }) => entry) });
     if (rest === 'GET tree') return ok(this.overview(live));
     if (parts[0] === 'tasks' && rest.startsWith('GET ')) return ok(this.log(live, '', parts.slice(1)));
@@ -226,12 +232,15 @@ export class DemoComputer {
     return settings;
   }
 
+  /** What was added in the demo, by its hash, as it is read back. */
+  private readonly held = new Map<string, Json>();
+
   private keep({ name, mime, data }: Json): Attachment {
     this.count += 1;
-    return {
-      id: `file-${this.count}`, sha256: '0'.repeat(64), name: String(name), mime: mime as Attachment['mime'], bytes: Math.floor(String(data).length * 3 / 4),
-      kind: mime === 'application/pdf' ? 'pdf' : 'image',
-    };
+    const facts = { name: String(name), mime: mime as Attachment['mime'], bytes: Math.floor(String(data).length * 3 / 4), kind: mime === 'application/pdf' ? 'pdf' as const : 'image' as const };
+    const sha256 = createHash('sha256').update(Buffer.from(String(data), 'base64')).digest('hex');
+    this.held.set(sha256, { ...facts, data });
+    return { id: `file-${this.count}`, sha256, ...facts };
   }
 
   private edit(live: Live, id: string, said: Json): Answer {
@@ -287,7 +296,7 @@ export class DemoComputer {
   /** One turn of a planner: what it is told, then its words a few at a time, then its reply as it is kept. */
   private speak(live: Live, child: string, { to, about, text, files }: { to?: string; about?: string; text: string; files?: readonly Attachment[] }): void {
     const socket = this.socket(live, child);
-    const attachments = files?.length ? files.map(({ name, kind }) => ({ name, kind })) : undefined;
+    const attachments = files?.length ? files.map(({ name, kind, sha256 }) => ({ name, kind, sha256 })) : undefined;
     socket.last = socket.last.then(async () => {
       this.count += 1;
       const turn = { id: `turn-${this.count}`, frames: [] as Json[], stopped: false };

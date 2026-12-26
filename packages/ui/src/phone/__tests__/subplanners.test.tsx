@@ -69,6 +69,7 @@ function computer(place?: string, readMs = 0) {
     ask: vi.fn<PhoneBridge['ask']>(async () => null),
     openLink: vi.fn<PhoneBridge['openLink']>(async () => undefined),
     screen: vi.fn<PhoneBridge['screen']>(async () => undefined),
+    lookAtFile: vi.fn(async () => null), showFile: vi.fn(async () => undefined),
   } satisfies PhoneBridge;
   const start: PhoneSessionStart = { sessionId: 's1', workspace: '/w', connected: true, scale: 1, ...(place === undefined ? {} : { place }) };
   const transport: PhoneTransport = new PhoneTransport(bridge, start);

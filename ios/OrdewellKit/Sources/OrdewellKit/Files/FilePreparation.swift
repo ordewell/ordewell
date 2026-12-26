@@ -78,7 +78,7 @@ public enum FilePreparation {
     }
 
     /// Upright, at most `side` long and never larger than it was, with none of what the file said beside its pixels.
-    private static func drawn(_ source: CGImageSource, _ side: Int) -> CGImage? {
+    static func drawn(_ source: CGImageSource, _ side: Int) -> CGImage? {
         CGImageSourceCreateThumbnailAtIndex(source, CGImageSourceGetPrimaryImageIndex(source), [
             kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceThumbnailMaxPixelSize: side, kCGImageSourceShouldCacheImmediately: true,
@@ -99,7 +99,7 @@ public enum FilePreparation {
         return page.makeImage() ?? image
     }
 
-    private static func canvas(_ width: Int, _ height: Int) -> CGContext? {
+    static func canvas(_ width: Int, _ height: Int) -> CGContext? {
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let page = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
         page.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))

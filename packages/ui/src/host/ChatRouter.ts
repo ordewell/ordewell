@@ -1,5 +1,5 @@
 import type { RunnerId } from '@ordewell/core';
-import type { SentFile, WebviewToHost } from '../shared/protocol';
+import type { OpenableFile, SentFile, WebviewToHost } from '../shared/protocol';
 import { isBuiltinSlashCommand } from '../shared/slashCommands';
 import { ChatSessionHost, type SessionPort } from './ChatSessionHost';
 import type { ConversationViewHost } from './ConversationViewHost';
@@ -27,6 +27,10 @@ export interface ChatHostPort extends WebviewHandlerPort {
   loginPlanner(runner: string | undefined): Promise<void>;
   openTaskLog(taskId: string): void;
   openFile(path: string): void;
+  /** The small version of a picture a message was sent with; none where there is none. A read that fails is none too. */
+  lookAtAttachment(sha256: string): Promise<{ mime: string; data: string } | undefined>;
+  /** An attached file in the host's own preview, which says what is wrong with one it cannot show. */
+  openAttachment(file: OpenableFile): void;
   /** An https page; the host decides what it opens. */
   openLink(url: string): void;
   setPlanDockHeight(height: number): void;
@@ -192,6 +196,16 @@ export class ChatRouter {
         return;
       case 'openFile':
         port.openFile(msg.path);
+        return;
+      // Always answered: the chat asks for one picture after another.
+      case 'lookAtAttachment': {
+        const { sha256 } = msg;
+        const picture = await port.lookAtAttachment(sha256).catch(() => undefined);
+        port.post({ type: 'attachmentPicture', sha256, ...(picture ? { picture } : {}) });
+        return;
+      }
+      case 'openAttachment':
+        port.openAttachment(msg.file);
         return;
       case 'openLink':
         port.openLink(msg.url);

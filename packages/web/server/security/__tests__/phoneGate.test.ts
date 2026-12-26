@@ -43,7 +43,7 @@ const PHONE_ROUTES = {
   'in-project': [
     'workspaces.isolationPreview', 'workspaces.leftovers', 'workspaces.leftoverMerge', 'workspaces.leftoverDiscard', 'workspaces.leftoverRemove',
     'sessions.list', 'sessions.pins', 'sessions.migratePins', 'sessions.pin', 'sessions.unpin', 'sessions.open', 'sessions.get', 'sessions.load', 'sessions.close',
-    'sessions.delete', 'sessions.taskLog', 'sessions.taskLogAttempt', 'sessions.disconnect', 'sessions.uploadAttachment', 'sessions.removeAttachments',
+    'sessions.delete', 'sessions.taskLog', 'sessions.taskLogAttempt', 'sessions.disconnect', 'sessions.uploadAttachment', 'sessions.attachment', 'sessions.removeAttachments',
     'children.list', 'children.get', 'children.taskLog', 'children.taskLogAttempt', 'children.taskDiff', 'children.message', 'children.taskMessage', 'children.checkpointApprove', 'children.checkpointReject', 'children.taskStop', 'children.tree',
     'plans.execute', 'plans.stop', 'plans.stopPlanning', 'plans.executeCommand', 'plans.resumeRun', 'plans.escalations', 'plans.answerEscalation', 'plans.taskCommands', 'plans.taskMessage',
     'plans.mergeGate', 'plans.revertPreview', 'plans.isolationDiff', 'plans.taskDiff', 'plans.mergePreflight', 'plans.isolationMerge', 'plans.isolationDiscard',

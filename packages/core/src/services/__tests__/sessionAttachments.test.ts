@@ -138,7 +138,7 @@ describe('attachments carried with the message they were sent with', () => {
     const starts = broadcast.mock.calls.map(([m]) => m).filter((m) => m.type === 'planner_turn_started');
     expect(starts).toEqual([
       expect.not.objectContaining({ attachments: expect.anything() }),
-      expect.objectContaining({ prompt: 'look at this\nand this', attachments: [{ name: '3x2.png', kind: 'image' }, { name: 'one-page.pdf', kind: 'pdf' }] }),
+      expect.objectContaining({ prompt: 'look at this\nand this', attachments: [{ name: '3x2.png', kind: 'image', sha256: image.sha256 }, { name: 'one-page.pdf', kind: 'pdf', sha256: pdf.sha256 }] }),
     ]);
   });
 

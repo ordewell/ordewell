@@ -125,6 +125,7 @@ function fakeVscodeApi() {
       executeCommand: vi.fn(async (..._args: unknown[]) => undefined),
     },
     workspace: {
+      registerFileSystemProvider: vi.fn(() => ({ dispose: vi.fn() })),
       onDidChangeWorkspaceFolders: vi.fn((listener: () => void) => { folderListeners.push(listener); return { dispose: vi.fn() }; }),
     },
     QuickInputButtons: { Back: {} },

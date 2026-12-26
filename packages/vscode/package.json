@@ -47,7 +47,8 @@
   "activationEvents": [
     "onStartupFinished",
     "onWebviewPanel:ordewellTaskLog",
-    "onWebviewPanel:ordewellChildTaskLog"
+    "onWebviewPanel:ordewellChildTaskLog",
+    "onFileSystem:ordewell-attachment"
   ],
   "main": "./dist/extension.js",
   "capabilities": {

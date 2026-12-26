@@ -444,6 +444,7 @@ export { watchSessionList, type SessionListChange } from './utils/sessionListWat
 export { lastOpenedTimes, markSessionOpened } from './utils/sessionOpened';
 export * from './utils/taskLogStore';
 export * from './utils/attachmentStore';
+export { sentFile } from './services/sentFile';
 export { mintSessionId } from './utils/sessionId';
 export { extractPrdBlock, savePrdMarkdown, sanitizeSlug } from './utils/prdStore';
 export type { PrdBlock } from './utils/prdStore';

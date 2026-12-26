@@ -55,8 +55,12 @@ struct SessionScreen: View {
                 }
             }
         }
+        .sheet(item: $page.file) { FileViewer(file: $0) }
         // What is over the screen would stay over the lock.
-        .onDisappear { page.picker.close() }
+        .onDisappear {
+            page.picker.close()
+            page.file = nil
+        }
         // The action alone: this view holds the page, and the page would hold it, long after both have left the screen.
         .onAppear {
             page.web?.openLink = { [openURL] in openURL($0) }
@@ -103,6 +107,8 @@ private final class PageHolder: ObservableObject, KeptScreen {
     /// The session's goal, once it has one.
     @Published var title: String
     @Published var isStarting: Bool
+    /// The photo or PDF of a message the person looks at.
+    @Published var file: OpenedFile?
     private var answered: CheckedContinuation<String?, Never>?
     let picker = FilePicker()
 
@@ -119,6 +125,7 @@ private final class PageHolder: ObservableObject, KeptScreen {
             self?.isStarting = false
         }
         web?.ask = { [weak self] in await self?.ask($0) }
+        web?.showFile = { [weak self] in self?.file = $0 }
         web?.pickFiles = { [weak self] most, place in
             guard let self, let view = web?.view else { return [] }
             return await picker.pick(most, over: view, at: place)
@@ -133,6 +140,7 @@ private final class PageHolder: ObservableObject, KeptScreen {
 
     func close() {
         picker.close()
+        file = nil
         web?.close()
         answer(nil)
     }

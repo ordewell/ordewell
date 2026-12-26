@@ -22,6 +22,7 @@ import DecisionRecordPanel from './components/DecisionRecordPanel';
 import PlanApprovalCard from './components/PlanApprovalCard';
 import { SpeakerLabelsContext } from './speakerLabels';
 import { RemoveAttachmentsContext } from './removeAttachments';
+import { SentFilesContext, useHostFiles } from './sentFiles';
 import UsageLine from './components/UsageLine';
 import PendingMessages, { type PendingMessage } from './components/PendingMessages';
 import { PlanRevisionContext } from './planRevision';
@@ -773,6 +774,10 @@ export default function App({ layout = 'chat', selection, readBack }: {
   // The host asks before anything is deleted.
   const removeAttachments = useCallback(() => bridge.post({ type: 'removeAttachments' }), []);
 
+  // A touch surface reads and opens them itself, or not at all.
+  const hostFiles = useHostFiles(bridge);
+  const sentFiles = touch ? touch.sentFiles ?? null : hostFiles;
+
   // The held group's own Send all now sends only what is held; the composer's
   // draft stays where it is.
   const handleSendHeldNow = useCallback(() => {
@@ -1451,6 +1456,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
     {/* Hidden, not unmounted: the composer's draft and the scroll position are the root's own. */}
     <SpeakerLabelsContext.Provider value={layout === 'conversation'}>
     <RemoveAttachmentsContext.Provider value={removeAttachments}>
+    <SentFilesContext.Provider value={sentFiles}>
     <ErrorSignInContext.Provider value={errorSignIn}>
     <div className={`chat-container chat-layout-${layout}`} tabIndex={-1} hidden={inChild} ref={chatContainerRef}>
       {/* A phone says it on the subplanner's own screen. */}
@@ -1816,6 +1822,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
       />
     </div>
     </ErrorSignInContext.Provider>
+    </SentFilesContext.Provider>
     </RemoveAttachmentsContext.Provider>
     </SpeakerLabelsContext.Provider>
     </OpenPatchContext.Provider>

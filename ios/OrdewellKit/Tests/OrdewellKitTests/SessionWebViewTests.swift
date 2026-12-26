@@ -383,6 +383,66 @@ struct SessionWebViewTests {
         #expect(drawn == "255,true")
     }
 
+    // MARK: - Files of messages already sent
+
+    private static let sha = String(repeating: "a", count: 64)
+    private static func answer(_ data: Data) -> String { #"{"name":"x","kind":"image","mime":"image/png","bytes":\#(data.count),"data":"\#(data.base64EncodedString())"}"# }
+
+    /// The page may load no image: it is given a sent picture's pixels, drawn by the app, and never the file.
+    @Test func aSentPictureComesAsPixelsThePageDraws() async throws {
+        let picture = Pictures.made(.png, 800, 400)
+        phone.daemon.answers = { _ in (200, Self.answer(picture)) }
+        let drawn = try await Self.run("""
+        const { pixels, width, height, ...more } = await post({ type: 'lookAtFile', sha256 });
+        const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
+        const to = canvas.getContext('2d'); to.putImageData(new ImageData(Uint8ClampedArray.from(atob(pixels), (c) => c.charCodeAt(0)), width, height), 0, 0);
+        return JSON.stringify([width, height, [...to.getImageData(5, 5, 1, 1).data], Object.keys(more)]);
+        """, ["sha256": Self.sha], in: web)
+        #expect(drawn == "[360,180,[200,200,200,255],[]]")
+        #expect(phone.daemon.calls.map(\.path) == ["/api/sessions/s1/attachments/\(Self.sha)?workspace=%2Fwork&preview=1"])
+    }
+
+    @Test(arguments: [(404, #"{"error":"no","code":"attachment_no_preview"}"#), (200, "{}"), (200, #"{"data":"bm8gcGljdHVyZQ=="}"#), (200, #"{"data":"***"}"#)])
+    func aPictureThatCannotBeDrawnIsNone(status: Int, body: String) async throws {
+        phone.daemon.answers = { _ in (status, body) }
+        #expect(try await post("{ type: 'lookAtFile', sha256: '\(Self.sha)' }") == "null")
+    }
+
+    @Test func aPictureTheConnectionLostMayBeAskedForAgain() async throws {
+        phone.daemon.answers = { _ in nil }
+        async let lost = post("{ type: 'lookAtFile', sha256: '\(Self.sha)' }")
+        #expect(await waitUntil { phone.daemon.calls.count == 1 })
+        phone.relay.setComputerOnline(false)
+        #expect(try await lost == #"{"lost":true}"#)
+    }
+
+    @Test(arguments: ["lookAtFile", "showFile"])
+    func aFileGoesByItsHashAndByNothingElse(type: String) async throws {
+        var shown = 0
+        web.showFile = { _ in shown += 1 }
+        for hash in ["'\(Self.sha.uppercased())'", "'../../../settings'", "'\(Self.sha)/..'", "'\(Self.sha)?x=1'", "''", "7", "null", "'https://example.com/a.png'"] {
+            #expect(try await post("{ type: '\(type)', name: 'a.png', sha256: \(hash) }") == "refused")
+        }
+        #expect(try await post("{ type: 'call', route: 'sessions.attachment', params: { id: 's1', hash: '\(Self.sha)' } }") == "refused")
+        #expect(phone.daemon.calls.isEmpty && shown == 0)
+    }
+
+    @Test func aTappedFileIsReadAndShownByTheAppAndThePageHearsNothingOfIt() async throws {
+        let sha256 = SentFile.hash(Pictures.pdf)
+        phone.daemon.answers = { _ in (200, Self.answer(Pictures.pdf)) }
+        var shown: OpenedFile?
+        web.showFile = { shown = $0 }
+        #expect(try await post("{ type: 'showFile', sha256: '\(sha256)', name: 'spec.pdf' }") == "null")
+        let file = try #require(shown)
+        #expect(file.name == "spec.pdf")
+        #expect(await waitUntil { file.whole != nil })
+        guard case .pdf(let data) = file.state else { return #expect(Bool(false), "a PDF is shown as one") }
+        #expect(data == Pictures.pdf && file.whole?.type == .pdf)
+        #expect(phone.daemon.calls.map(\.path) == ["/api/sessions/s1/attachments/\(sha256)?workspace=%2Fwork"])
+        file.close()
+        #expect(file.whole == nil)
+    }
+
     // MARK: - Coming and going
 
     @Test func aConnectionThatGoesEndsTheStreamAndIsTold() async throws {

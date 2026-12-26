@@ -530,6 +530,16 @@
         "workspace"
       ],
       "screen": "session"
+    },
+    "sessions.attachment": {
+      "method": "GET",
+      "path": "/api/sessions/:id/attachments/:hash",
+      "query": [
+        "workspace",
+        "preview"
+      ],
+      "session": "id",
+      "screen": "app"
     }
   }
 }

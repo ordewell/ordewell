@@ -50,7 +50,7 @@ describe('ChatSessionHost attachments', () => {
 
     expect(h.attach).toHaveBeenCalledWith([file('shot.png')]);
     expect(h.turns).toEqual([{ text: 'this breaks', turn: { now: false, attachments: [kept('shot.png')] } }]);
-    expect(h.conversation.blocks).toEqual([expect.objectContaining({ role: 'user', text: 'this breaks', attachments: [{ name: 'shot.png', kind: 'image' }] })]);
+    expect(h.conversation.blocks).toEqual([expect.objectContaining({ role: 'user', text: 'this breaks', attachments: [{ name: 'shot.png', kind: 'image', sha256: 'a'.repeat(64) }] })]);
   });
 
   it.each([['this breaks'], ['']])('keeps naming the files under the message %j once the turn that answers it opens', async (text) => {
@@ -59,7 +59,7 @@ describe('ChatSessionHost attachments', () => {
 
     h.conversation.receive({ type: 'planner_turn_started', turnId: 'turn-1', prompt: text });
 
-    expect(h.conversation.blocks).toEqual([expect.objectContaining({ role: 'user', text, turnId: 'turn-1', attachments: [{ name: 'shot.png', kind: 'image' }] })]);
+    expect(h.conversation.blocks).toEqual([expect.objectContaining({ role: 'user', text, turnId: 'turn-1', attachments: [{ name: 'shot.png', kind: 'image', sha256: 'a'.repeat(64) }] })]);
   });
 
   it('gives a message back with its files when the session refuses one of them', async () => {
