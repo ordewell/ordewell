@@ -528,7 +528,11 @@ leave open, it settles so:
   started with only a few variables is one, if it outlives the agent. Such a process runs as
   you and can write the file itself (last row of *Threat model*). One that its runner's own
   sandbox keeps from writing there, as DeepSeek Harness's `workspace-write` does while it
-  leaves the network open, cannot, and for it this limit is not settled.
+  leaves the network open, cannot. The limit is accepted for it too: the check is an extra
+  barrier and not a wall, since a program running as you with the daemon's token is not told
+  apart from you
+  ([SECURITY.md](../../../SECURITY.md#what-a-tasks-agent-can-reach)), and a new phone still
+  needs a one-time code.
 - **One daemon.** The daemons agree in `link.json` before any connects: the
   holder writes its process and a heartbeat every 10 seconds, and another takes
   the link once that process is gone, 45 seconds pass without a beat, or the

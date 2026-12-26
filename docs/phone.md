@@ -25,7 +25,9 @@ disconnects. Paired phones stay listed and cannot reach it until it is on again.
 
 Only a person at the computer can turn it on or off: a phone, a task, a planner and
 a desktop window on another machine are refused. VS Code has no Phones section, so use
-the desktop app or a terminal.
+the desktop app or a terminal. The refusal is an extra barrier, not a wall: a program
+that runs as you, such as a helper a task's agent left running, may get past it
+([SECURITY.md](../SECURITY.md#remote-access-through-the-relay)).
 
 The relay is free and has a daily limit. When that is reached, Ordewell says so and
 phones connect again after 00:00 UTC. You can also [run your own](#run-your-own-relay).

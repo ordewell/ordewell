@@ -455,10 +455,11 @@ pairing code and another user on your computer can and cannot do. In short:
   the list for phones you did not pair.
 
 - A task and a planner are refused **Remote access** too, by the `ordewell` command and by
-  the daemon, which looks up which process asks and refuses one it cannot find. That stops an
-  agent that tries, not one that sets out to get round it: in Full and Guarded it runs as you,
-  and can write the file that holds the switch. On Windows only the command refuses. A desktop
-  window on another machine is refused as well.
+  the daemon, which looks up which process asks and refuses one it cannot find. This is an extra
+  barrier and not a wall: a program running as you that holds the daemon's token, such as a
+  helper an agent left running after it ended, may be taken for you, and in Full and Guarded an
+  agent can write the file that holds the switch itself. On Windows only the command refuses. A
+  desktop window on another machine is refused as well.
 
 In scope: reading or changing a session or push without a
 paired phone's keys, pairing without the code, a phone keeping access after
