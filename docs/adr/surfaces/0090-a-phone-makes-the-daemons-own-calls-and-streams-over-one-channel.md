@@ -206,6 +206,8 @@ asks `sessions.load` for parts, and its socket for no snapshot (`?parts=1`):
   for the plan, which is answered with the tasks that changed since. The daemon keeps
   a hash for each task of the sessions read last, and no frames. `after` is a moment
   a little behind the newest entry held; what began before it stays as it is held.
+  Words still on their way, and a turn stopped here whose end was not told, may not be
+  the computer's: until they are, the chat is asked for as if none were held.
 
 **One state, then the stream.** The socket and the chat are asked for together. A
 `parts` socket's `connected` carries its first position: a read older than that is
