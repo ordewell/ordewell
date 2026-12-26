@@ -43,7 +43,7 @@ export function GuideDetails({ guide, options, more, children }: GuideDetailsPro
   return (
     <details className="escalation-guide-effects">
       <summary>Details</summary>
-      {more && <p className="escalation-guide-more">{more}</p>}
+      {more && <p className="escalation-guide-more" dir="auto">{more}</p>}
       {described.length > 0 && (
         <dl>
           {described.map((o) => (

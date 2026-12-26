@@ -108,6 +108,25 @@ describe('the Needs you list', () => {
     expect(daemon.calls('plans.answerEscalation')).toEqual([]);
   });
 
+  it('shows what a runner asks, or the first step of a task that is theirs, in place of the sentence that says it waits', async () => {
+    const asks: Escalation = { id: 'input:t2:1', kind: 'input', task: { id: 't2', ref: '#2', title: 'Add SAML callback route' }, reason: 'Waiting for your input.', question: { ask: 'Okta or Entra?\n<b>Both</b> work.' }, options: [{ id: 'reply', label: 'Reply', note: 'required' }] };
+    const step: Escalation = { id: 'by-hand:t1:0', kind: 'by-hand', task: { id: 't1', ref: '#1', title: 'Register the app' }, reason: 'A manual task: it is yours to do, and to mark complete.', question: { ask: 'Open the console' }, options: [{ id: 'complete', label: 'Mark complete' }] };
+    await mount({}, { ...RUN, escalations: [asks, step] });
+    const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
+    expect([...sidebar.querySelectorAll('.escalation-question')].map((one) => one.textContent)).toEqual(['Okta or Entra?\n<b>Both</b> work.', 'Open the console']);
+    expect(sidebar.querySelector('.needs-item b')).toBeNull();
+    expect(sidebar.textContent).not.toMatch(/Waiting for your input|A manual task/);
+  });
+
+  it('keeps the rest of a question readable while its answer is written', async () => {
+    const guide: Escalation['guide'] = { why: 'It waits for your reply.', brief: true, recommended: { option: 'reply', reason: 'x' }, effects: { reply: 'Sends your message.' }, afterwards: { byItself: true, text: 'The run goes on.' } };
+    await mount({}, { ...RUN, escalations: [{ id: 'input:t2:1', kind: 'input', task: { id: 't2', ref: '#2', title: 'Add SAML callback route' }, reason: 'Waiting for your input.', question: { ask: 'A or B?', whole: 'B drops the table.\nA or B?' }, options: [{ id: 'reply', label: 'Reply', note: 'required' }], guide }] });
+    const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
+    fireEvent.click(within(sidebar).getByRole('button', { name: /^Reply:/ }));
+    expect(within(sidebar).getByRole('textbox')).toBeInTheDocument();
+    expect(sidebar.querySelector('details .escalation-guide-more')?.textContent).toBe('B drops the table.\nA or B?');
+  });
+
   it('says where a wait below the root comes from, and opens it in the plan that holds it', async () => {
     // Its task shares an id with one of the root's own.
     const below: Escalation = { id: 'checkpoint:below:1', kind: 'checkpoint', task: { id: 't1', ref: '1/2:#3', title: 'Quote the values' }, plan: { sessionId: 'nested', node: '1/2', titles: ['Reports', 'CSV writer'] }, reason: 'Checkpoint: Which separator?', options: [{ id: 'approve', label: 'Approve' }] };

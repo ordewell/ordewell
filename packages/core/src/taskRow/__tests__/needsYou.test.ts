@@ -44,6 +44,14 @@ describe('waitWords', () => {
     expect(waitWords({ kind: 'input', options: [{ id: 'reply', label: 'Reply' }], reason, guide: guide('It waits.') })).toEqual({ line: reason });
   });
 
+  it('says a question, or a person\'s first step, in place of the sentence that says there is one', () => {
+    const reply = [{ id: 'reply' as const, label: 'Reply' }];
+    expect(waitWords({ kind: 'input', options: reply, reason: 'Waiting for your input.', guide: guide('It waits.'), question: { ask: 'A or B?' } })).toEqual({ line: 'A or B?' });
+    expect(waitWords({ kind: 'by-hand', options: [], reason: 'A manual task.', guide: guide('This task is yours to do.'), question: { ask: 'Open it', whole: '1. Open it\n2. Close it' } }))
+      .toEqual({ line: 'Open it', more: '1. Open it\n2. Close it' });
+    expect(waitWords({ kind: 'input', options: reply, reason: 'Waiting for your input.', guide: guide('It waits.') })).toEqual({ line: 'Waiting for your input.' });
+  });
+
   it('says an older daemon\'s reason, whose guide does not stand for it or which sends none', () => {
     const older = { ...guide('#1 "Add" did not pass, so the tasks that need it cannot start.'), brief: undefined };
     expect(waitWords({ kind: 'failed', options: [], reason: 'Three tests fail.', guide: older })).toEqual({ line: 'Three tests fail.' });
