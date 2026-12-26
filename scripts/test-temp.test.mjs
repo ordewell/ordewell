@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
@@ -48,16 +48,21 @@ test('a run sweeps the folder a killed run left, and nothing else', () => {
   const live = join(parent, `ow-t${process.pid}-AbC123`);
   const other = join(parent, `ow-t${dead}-notes`);
   const elsewhere = join(parent, 'elsewhere');
-  for (const dir of [killed, live, other, elsewhere]) mkdirSync(dir);
+  // No process by that id as far as this one can see, yet written to just now: a
+  // sandbox with process ids of its own sees none of the host's.
+  const busy = join(parent, `ow-t${dead}-BuSy12`);
+  for (const dir of [killed, live, other, elsewhere, busy]) mkdirSync(dir);
   writeFileSync(join(killed, 'left'), '');
   writeFileSync(join(elsewhere, 'kept'), '');
   const link = join(parent, `ow-t${dead}-LiNk12`);
   symlinkSync(elsewhere, link, 'junction');
+  const hoursAgo = new Date(Date.now() - 2 * 3600 * 1000);
+  for (const path of [killed, live, other]) utimesSync(path, hoursAgo, hoursAgo);
 
   assert.equal(run('').status, 0);
 
   assert.equal(existsSync(killed), false);
-  assert.deepEqual(readdirSync(parent).sort(), [live, other, elsewhere, link].map((path) => path.slice(parent.length + 1)).sort());
+  assert.deepEqual(readdirSync(parent).sort(), [live, other, elsewhere, link, busy].map((path) => path.slice(parent.length + 1)).sort());
   assert.equal(existsSync(join(elsewhere, 'kept')), true);
 });
 

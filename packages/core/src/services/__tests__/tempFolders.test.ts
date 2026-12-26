@@ -21,12 +21,15 @@ function productSources(dir: string): string[] {
   });
 }
 
+const withoutComments = (source: string): string => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+
 describe('temp folders', () => {
   it('are made by the product only with scratchDir, which sweeps what a killed Ordewell left', () => {
     const calls = workspaces.workspaces
       .flatMap((workspace) => ['src', 'server'].flatMap((dir) => productSources(join(REPO_ROOT, workspace, dir))))
-      .flatMap((file) => readFileSync(file, 'utf8').split('\n')
-        .filter((line) => /\bmkdtemp(Sync)?\(/.test(line))
+      .flatMap((file) => withoutComments(readFileSync(file, 'utf8')).split('\n')
+        // A call by any of its names, or one taken under another name.
+        .filter((line) => /\bmkdtemp\w*\s*(<[^>]*>)?\(|\bmkdtemp\w*\s+as\s/.test(line))
         .map((line) => `${relative(REPO_ROOT, file).split(sep).join('/')}: ${line.trim()}`));
 
     expect(calls.sort()).toEqual([

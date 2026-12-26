@@ -16,6 +16,8 @@ import { fileURLToPath } from 'node:url';
 const VARS = ['TMPDIR', 'TMP', 'TEMP'];
 /** Short, since a test's unix socket path lies inside it and may not pass 104 bytes. */
 const RUN_FOLDER = /^ow-t(\d+)-[A-Za-z0-9]{6}$/;
+/** A live run writes in its folder with every test file; one untouched this long is nobody's. */
+const IDLE_MS = 60 * 60 * 1000;
 /** What Ordewell and its tests name outside their own folder, so what a run left there is worth a warning. */
 const OURS = /^(ordewell|ow)[-.]|^tmp\./;
 
@@ -89,7 +91,11 @@ function giveWriteBack(target) {
   }
 }
 
-/** The folders of runs that were killed: named as above, this user's, with no process by that id. */
+/**
+ * The folders of runs that were killed: named as above, this user's, with no
+ * process by that id and nothing written for a while. A process id alone would
+ * not do, since a run inside a sandbox with ids of its own sees no host run's.
+ */
 function sweepKilledRuns(parent) {
   const uid = process.getuid?.();
   for (const name of readdirSync(parent)) {
@@ -98,7 +104,7 @@ function sweepKilledRuns(parent) {
     const path = join(parent, name);
     try {
       const entry = lstatSync(path);
-      if (entry.isDirectory() && (uid === undefined || entry.uid === uid)) remove(path);
+      if (entry.isDirectory() && (uid === undefined || entry.uid === uid) && Date.now() - entry.mtimeMs > IDLE_MS) remove(path);
     } catch {
       // Another run's sweep got there first.
     }
