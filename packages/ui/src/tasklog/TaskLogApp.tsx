@@ -95,7 +95,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
   const blocks = useMemo(() => patchedBlocks(view), [view]);
   // The log keeps naming files that are gone, so Remove attachments stays away until a newer message names some.
   const [removedAt, setRemovedAt] = useState<string>();
-  const namedAt = useMemo(() => blocks.findLast((b) => b.type === 'message' && b.role === 'user' && b.text.includes(`${ATTACHED_FILES_HEADING}\n- `))?.id, [blocks]);
+  const namedAt = useMemo(() => [...blocks].reverse().find((b) => b.type === 'message' && b.role === 'user' && b.text.includes(`${ATTACHED_FILES_HEADING}\n- `))?.id, [blocks]);
   const namedAtRef = useRef(namedAt);
   namedAtRef.current = namedAt;
   const removeAttachments = useCallback(() => bridge.post({ type: 'removeAttachments' }), [bridge]);

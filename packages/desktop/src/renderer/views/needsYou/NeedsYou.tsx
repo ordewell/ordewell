@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Escalation, EscalationOption, IsolationMergeBlock } from '@ordewell/core';
 import { onPerson, waitWords } from '@ordewell/core/plan-utils';
 import { Advice, escalationOrigin, GuideDetails, isRecommended, taskLabel, WITH_PLANNER } from '@ordewell/ui';
@@ -66,10 +66,34 @@ interface Draft {
 
 interface Refusal {
   key: number;
+  escalationId: string;
+  /** The answer that was refused, as its button names it. */
+  option: string;
   title: string;
   message: string;
   /** A Merge all it stopped was held by the user's checkout. */
   heldBy?: IsolationMergeBlock[];
+}
+
+/** Where a refusal is drawn: on the card it is about, or above the list once that has gone. */
+type Place = 'card' | 'list';
+
+/** Said and brought into sight where it is first drawn, as the planner's inbox does; one whose card goes later moves without a word. */
+function Refused({ refusal, place, told, onDismiss, children }: { refusal: Refusal; place: Place; told: Map<number, Place>; onDismiss: () => void; children?: ReactNode }): JSX.Element {
+  const ref = useRef<HTMLDivElement>(null);
+  const first = (told.get(refusal.key) ?? place) === place;
+  useEffect(() => {
+    if (told.has(refusal.key)) return;
+    told.set(refusal.key, place);
+    ref.current?.scrollIntoView({ block: 'nearest' });
+  }, [told, refusal.key, place]);
+  return (
+    <div ref={ref} className="needs-refusal" role={first ? 'alert' : undefined}>
+      <span><strong>Not done — {place === 'card' ? refusal.option : refusal.title}.</strong> {refusal.message}</span>
+      <button type="button" onClick={onDismiss}>Dismiss</button>
+      {children}
+    </div>
+  );
 }
 
 /**
@@ -95,6 +119,7 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
   const prefix = useRef(Math.random().toString(36).slice(2));
   const nextRequest = useRef(0);
   const nextRefusal = useRef(0);
+  const told = useRef(new Map<number, Place>()).current;
   const bridge = useMemo(() => host.port('needs-you'), [host]);
   const idBase = useId();
 
@@ -112,6 +137,8 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
       if (msg.ok) return;
       setRefusals((prev) => [...prev, {
         key: nextRefusal.current++,
+        escalationId: request.escalation.id,
+        option: request.option.label,
         title: `${request.option.label}: ${taskLabel(request.escalation)}`,
         message: msg.message,
         ...(msg.heldBy ? { heldBy: msg.heldBy } : {}),
@@ -157,6 +184,15 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
     send(escalation, option, '');
   };
 
+  const drawRefusal = (refusal: Refusal, place: Place) => {
+    const dismiss = () => setRefusals((prev) => prev.filter((r) => r.key !== refusal.key));
+    return (
+      <Refused key={refusal.key} refusal={refusal} place={place} told={told} onDismiss={dismiss}>
+        {refusal.heldBy && <StashAndMerge api={api} host={host} heldBy={refusal.heldBy} listFiles onDone={dismiss} />}
+      </Refused>
+    );
+  };
+
   if (escalations.length === 0 && refusals.length === 0) {
     return <p className="frame-empty needs-empty">{heldElsewhere ? 'Another host holds this session, so its waits are not shown here.' : held ? 'Another host holds this session.' : 'Nothing needs you.'}</p>;
   }
@@ -166,19 +202,11 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
     <div className="needs-list" aria-label="Waiting on you">
       {waiting > 0 && <p className="needs-count" role="status">{waiting} {waiting === 1 ? 'item' : 'items'} waiting</p>}
       {heldElsewhere && <p className="needs-hint">This session is open in another host: answer it there, or take it over from the banner.</p>}
-      {refusals.map((refusal) => (
-        <div key={refusal.key} className="needs-refusal" role="alert">
-          <span><strong>Not done — {refusal.title}.</strong> {refusal.message}</span>
-          <button type="button" onClick={() => setRefusals((prev) => prev.filter((r) => r.key !== refusal.key))}>Dismiss</button>
-          {refusal.heldBy && (
-            <StashAndMerge api={api} host={host} heldBy={refusal.heldBy} listFiles
-              onDone={() => setRefusals((prev) => prev.filter((r) => r.key !== refusal.key))} />
-          )}
-        </div>
-      ))}
+      {refusals.filter((r) => !escalations.some((e) => e.id === r.escalationId)).map((refusal) => drawRefusal(refusal, 'list'))}
       <ul className="needs-items">
         {escalations.map((escalation) => {
           const busy = sending.get(escalation.id);
+          const refused = refusals.filter((r) => r.escalationId === escalation.id);
           const writing = draft?.escalationId === escalation.id ? draft.option : null;
           const guide = escalation.guide;
           const { line, more } = waitWords(escalation);
@@ -216,7 +244,9 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
                 <span className="needs-kind" data-tone={kindTone(escalation.kind)}>{KIND_WORDS[escalation.kind]}</span>
                 {line}
               </p>
-              {escalation.heldBy && busy === undefined && (
+              {refused.map((refusal) => drawRefusal(refusal, 'card'))}
+              {/* A refusal held by the same checkout brings the offer itself. */}
+              {escalation.heldBy && busy === undefined && !refused.some((r) => r.heldBy) && (
                 <StashAndMerge api={api} host={host} heldBy={escalation.heldBy} label={taskLabel(escalation)} />
               )}
               {busy !== undefined ? (
