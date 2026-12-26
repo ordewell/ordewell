@@ -1,3 +1,4 @@
+import type { PlanListFilter } from '@ordewell/core';
 import type { SavedLayout } from '../../shared/bridge';
 
 /** The four views the activity bar switches the sidebar between; Settings opens as a tab instead. */
@@ -95,8 +96,8 @@ export interface Layout {
   squeezed: { sidebar: boolean; plan: boolean };
   /** A squeezed panel opened over the centre: the sidebar from the activity bar, the plan from its rail. */
   drawer: 'sidebar' | 'plan' | undefined;
-  /** The status the rail's count asked the plan drawer to show. */
-  planFilter: string | undefined;
+  /** What the plan's list is narrowed to, docked or over the centre: chosen on the panel or by one of the rail's counts. */
+  planFilter: PlanListFilter | undefined;
   /** The session the tabs are shown for; undefined until a session is open. */
   session: string | undefined;
   /** Each other session's own tabs, put away by a switch until that session is open again. */
@@ -220,8 +221,9 @@ export type LayoutAction =
   | { type: 'toggleSidebar' }
   | { type: 'togglePlan'; open?: boolean }
   | { type: 'toggleTerminal'; open?: boolean }
-  /** Open a squeezed panel over the centre; `filter` is the status a rail count asked for. */
-  | { type: 'drawer'; drawer: 'sidebar' | 'plan'; filter?: string }
+  /** Open a squeezed panel over the centre; `filter` is what a rail count asked for. */
+  | { type: 'drawer'; drawer: 'sidebar' | 'plan'; filter?: PlanListFilter }
+  | { type: 'planFilter'; filter: PlanListFilter | undefined }
   | { type: 'closeDrawer' }
   | { type: 'viewport'; viewport: Viewport }
   | { type: 'reset' }
@@ -391,6 +393,8 @@ function reduce(layout: Layout, action: LayoutAction): Layout {
       return { ...layout, terminalOpen: action.open ?? !layout.terminalOpen };
     case 'drawer':
       return { ...layout, drawer: action.drawer, planFilter: action.drawer === 'plan' ? action.filter : layout.planFilter };
+    case 'planFilter':
+      return layout.planFilter === action.filter ? layout : { ...layout, planFilter: action.filter };
     case 'closeDrawer':
       return layout.drawer ? { ...layout, drawer: undefined, planFilter: undefined } : layout;
     case 'viewport':

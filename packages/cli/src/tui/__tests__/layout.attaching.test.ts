@@ -20,12 +20,12 @@ const joined = (task: RunTask): TuiState =>
   reduce(initialState({ sessionId: 's1', rows: 20, cols: 200, focus: 'plan' }), { type: 'runSnapshot', view: run(task), sessionId: 's1' }).state;
 
 describe('plan pane: a runner starting while Ordewell\'s tools attach (ADR-0025)', () => {
-  it('says the tools are connecting on the row, beside the runner', () => {
-    expect(plain(joined(runTask({ attaching: 1 })))).toContain('connecting Ordewell\'s tools · claude-code');
+  it('says the tools are connecting on the row', () => {
+    expect(plain(joined(runTask({ attaching: 1 })))).toMatch(/#1 Refactor PlanStore +connecting Ordewell/);
   });
 
   it('says so of the respawn', () => {
-    expect(plain(joined(runTask({ attaching: 2 })))).toContain('connecting Ordewell\'s tools, retry · claude-code');
+    expect(plain(joined(runTask({ attaching: 2 })))).toMatch(/#1 Refactor PlanStore +connecting Ordewell.s tools,/);
   });
 
   it('drops it once a status update no longer carries it', () => {
@@ -49,8 +49,8 @@ describe('plan pane: a runner starting while Ordewell\'s tools attach (ADR-0025)
 describe('plan pane: a running attempt that runs long (ADR-0018 W1)', () => {
   const runningLong = { reason: 'duration' as const, elapsedMs: 1_800_000, thresholdMs: 1_800_000, compactions: 1, attempt: 1 };
 
-  it('says so on the row, beside the runner', () => {
-    expect(plain(joined(runTask({ runningLong })))).toContain('running long, context compacted once · claude-code');
+  it('says so on the row', () => {
+    expect(plain(joined(runTask({ runningLong })))).toMatch(/#1 Refactor PlanStore +running long, context/);
   });
 
   it('drops it once a status update no longer carries it', () => {

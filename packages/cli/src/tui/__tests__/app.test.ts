@@ -276,7 +276,7 @@ describe('createApp', () => {
           },
         });
         h.app.start();
-        const timeOf = () => h.frames.at(-1)?.map(stripAnsi).join('\n').match(/~ Stalled (\S+ \S+)/)?.[1];
+        const timeOf = () => h.frames.at(-1)?.map(stripAnsi).join('\n').match(/~ Quiet (\S+ \S+)/)?.[1];
         expect(timeOf()).toBe('3m 05s');
 
         vi.advanceTimersByTime(5100);
@@ -301,7 +301,7 @@ describe('createApp', () => {
           },
         });
         h.app.start();
-        return { ...h, statusRow: () => h.frames.at(-1)?.map(stripAnsi).find((row) => row.includes('~ Stalled')) };
+        return { ...h, statusRow: () => h.frames.at(-1)?.map(stripAnsi).find((row) => row.includes('~ Quiet')) };
       };
 
       it('holds still while a start ahead of the clock leaves nothing to count', () => {
@@ -326,7 +326,7 @@ describe('createApp', () => {
 
           vi.advanceTimersByTime(3000);
 
-          expect(h.statusRow()).toContain('~ Stalled 1s');
+          expect(h.statusRow()).toContain('~ Quiet 1s');
         } finally {
           vi.useRealTimers();
         }
@@ -336,7 +336,7 @@ describe('createApp', () => {
         vi.useFakeTimers();
         try {
           const h = quietOn('2026-10-30T10:00:10.000Z');
-          expect(h.statusRow()).toContain('~ Stalled 10s');
+          expect(h.statusRow()).toContain('~ Quiet 10s');
 
           vi.setSystemTime(new Date('2026-10-30T09:59:00.000Z'));
           vi.advanceTimersByTime(300);
@@ -359,7 +359,7 @@ describe('createApp', () => {
           vi.advanceTimersByTime(4100);
 
           expect(h.frames.length - drawn).toBeLessThanOrEqual(4);
-          expect(h.statusRow()).toContain('~ Stalled 14s');
+          expect(h.statusRow()).toContain('~ Quiet 14s');
         } finally {
           vi.useRealTimers();
         }

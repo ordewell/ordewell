@@ -4,6 +4,7 @@ import { stripAnsi, width } from '../ansi';
 import { chatPaneWidth } from '../geometry';
 import { createInbound } from '../inbound';
 import { bodyRows, chatLayout } from '../layout';
+import { onRow } from './onRow';
 import { initialState, reduce } from '../reducer';
 import { render } from '../render';
 import { registerSkillCommands } from '../slash';
@@ -85,7 +86,7 @@ describe('opening and closing the task view', () => {
   });
 
   it.each(['completed', 'skipped'] as const)('does not open an empty chat for a never-run %s task', (status) => {
-    const before = planned({ tasks: [task({ status, attempted: undefined })] });
+    const before = onRow(planned({ tasks: [task({ status, attempted: undefined })] }), 't1');
     const { state, effects } = reduce(before, { type: 'key', key: key('enter') });
     expect(state.taskView).toBeNull();
     expect(effects).toEqual([]);
@@ -455,6 +456,7 @@ describe('the task view draws as a runner, not the planner', () => {
 
   it('says what an awaiting task waits on', () => {
     const waiting = opened({
+      cols: 160,
       tasks: [task({ status: 'awaiting_user', awaitingReason: 'input' })],
       taskView: loaded({ view: replayTaskLog([]) }),
     });
@@ -462,7 +464,7 @@ describe('the task view draws as a runner, not the planner', () => {
   });
 
   it('says why a skipped task was skipped', () => {
-    const skipped = opened({ tasks: [task({ status: 'skipped', skipReason: 'no GPU on this host' })] });
+    const skipped = opened({ expandedTaskId: 't1', tasks: [task({ status: 'skipped', skipReason: 'no GPU on this host' })] });
     expect(plain(skipped)).toContain('skipped: no GPU on this host');
   });
 

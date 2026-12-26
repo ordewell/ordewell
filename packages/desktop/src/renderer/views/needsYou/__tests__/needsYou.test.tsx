@@ -82,7 +82,7 @@ describe('the Needs you list', () => {
     host.setNavigator(navigator);
     act(() => store.api.setNeedsYouCount(2));
 
-    expect(screen.getByRole('button', { name: 'Needs you, 2' })).toBeInTheDocument();
+    expect(within(screen.getByRole('banner')).getByRole('button', { name: 'Needs you, 2' })).toBeInTheDocument();
     const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
     expect(within(sidebar).getByText('#2 Add SAML callback route')).toBeInTheDocument();
     expect(within(sidebar).getByText('Its runner asks: npm i saml2-js')).toBeInTheDocument();
@@ -101,7 +101,7 @@ describe('the Needs you list', () => {
     expect(navigator.openTask).toHaveBeenCalledTimes(1);
 
     // The popover draws the same list.
-    fireEvent.click(screen.getByRole('button', { name: 'Needs you, 2' }));
+    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Needs you, 2' }));
     const popover = screen.getByRole('dialog', { name: 'Needs you' });
     expect(within(popover).getByText('#2 Add SAML callback route')).toBeInTheDocument();
 
@@ -247,7 +247,7 @@ describe('the Needs you list', () => {
     act(() => store.api.setReadOnly(true));
 
     // The chip may still say how many wait, but the popover is drawn outside the inert body.
-    fireEvent.click(screen.getByRole('button', { name: 'Needs you, 2' }));
+    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Needs you, 2' }));
     const popover = screen.getByRole('dialog', { name: 'Needs you' });
     const allow = within(popover).getByRole('button', { name: 'Allow: #2 Add SAML callback route' });
     expect(allow).toBeDisabled();

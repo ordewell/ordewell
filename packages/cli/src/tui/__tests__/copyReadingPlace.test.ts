@@ -18,7 +18,7 @@ afterAll(() => {
   style.enabled = styled;
 });
 
-const ROWS = { rows: 24, cols: 80 };
+const ROWS = { rows: 24, cols: 100 };
 const painted = (state: TuiState): string => render(state).map(stripAnsi).join('\n');
 
 const mouse = (state: TuiState, name: string, col: number, row: number): Step =>
@@ -156,7 +156,7 @@ describe('a copy while the reader is scrolled back', () => {
   it('keeps the chat viewport when the copied text came from the plan pane', async () => {
     const back = history({ scroll: 12, tasks: PLAN_TASKS });
     const before = painted(back);
-    const released = drag(back, [45, 6], [78, 9]);
+    const released = drag(back, [55, 6], [98, 9]);
 
     expect(copiedText(released.effects)).toContain('PLANTASK');
     const after = await copyThrough(released);
@@ -205,7 +205,7 @@ describe('the release itself', () => {
     expect(chatRelease.state.scroll).toBe(12);
     expect(painted(chatRelease.state)).toBe(before);
 
-    const planRelease = drag(back, [45, 6], [78, 9]);
+    const planRelease = drag(back, [55, 6], [98, 9]);
     expect(planRelease.state.scroll).toBe(12);
     expect(painted(planRelease.state)).toBe(before);
     expect(planRelease.state.planScroll).toBe(back.planScroll);

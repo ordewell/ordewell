@@ -94,11 +94,11 @@ describe('task chat availability', () => {
     expect(container.querySelector('.task-card.expanded')).not.toBeNull();
   });
 
-  it('names the stacked control Open chat on two lines', () => {
+  it('says Open, and that it is the chat it opens', () => {
     render(<TaskCard task={makeTask({ status: 'in_progress', attempted: true })} models={[]} isExecuting onOpenLog={() => {}} />);
     const button = openChat();
     expect(button).not.toBeNull();
-    expect(Array.from(button!.querySelectorAll('span')).map((s) => s.textContent)).toEqual(['Open', 'chat']);
+    expect(button!.textContent).toBe('Open');
     expect(button!.getAttribute('title')).toBe("Open this task's chat in an editor tab");
   });
 });

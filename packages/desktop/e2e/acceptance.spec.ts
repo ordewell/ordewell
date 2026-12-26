@@ -173,7 +173,7 @@ test('a goal goes from the welcome window to a merge on the checkout\'s branch',
   });
 
   await test.step('Needs you: task #2\'s checkpoint is raised and answered', async () => {
-    const needsYou = win.getByRole('button', { name: 'Needs you, 1' });
+    const needsYou = win.locator('header.frame-title').getByRole('button', { name: 'Needs you, 1' });
     await expect(needsYou).toBeVisible({ timeout: 60_000 });
     await needsYou.click();
     await win.getByRole('dialog', { name: 'Needs you' }).getByRole('button', { name: 'Approve: #2 Add a farewell module' }).click();
@@ -182,7 +182,7 @@ test('a goal goes from the welcome window to a merge on the checkout\'s branch',
     // The landed run is the next thing that needs you: its Merge all row. Below Act the
     // planner's reply to the run's end waits on you too (ADR-0029), so the count is 1 or 2
     // depending on whether that reply has come yet.
-    const needsYouAtEnd = win.getByRole('button', { name: /^Needs you, [12]$/ });
+    const needsYouAtEnd = win.locator('header.frame-title').getByRole('button', { name: /^Needs you, [12]$/ });
     await expect(needsYouAtEnd).toBeVisible({ timeout: 60_000 });
     await needsYouAtEnd.click();
     await expect(win.getByRole('dialog', { name: 'Needs you' }).getByRole('button', { name: /Merge all: / })).toBeVisible({ timeout: 60_000 });
@@ -208,7 +208,7 @@ test('a goal goes from the welcome window to a merge on the checkout\'s branch',
     const mine = path.join(sandbox?.repo ?? '', 'src', 'farewell.ts');
     fs.mkdirSync(path.dirname(mine), { recursive: true });
     fs.writeFileSync(mine, 'export const mine = 1;\n');
-    await win.getByRole('button', { name: /^Needs you, [12]$/ }).click();
+    await win.locator('header.frame-title').getByRole('button', { name: /^Needs you, [12]$/ }).click();
     const popover = win.getByRole('dialog', { name: 'Needs you' });
     await popover.getByRole('button', { name: /^Merge all: / }).click();
     const notice = popover.getByRole('alert');

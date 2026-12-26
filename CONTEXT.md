@@ -4343,7 +4343,7 @@ runner or answer a checkpoint the plan holds, by the task's exact id, as that pl
 subplanner's own command: it can do nothing the subplanner could not, and nothing falls
 through to the root. One that has ended is view-only until its task is continued or
 retried. The TUI opens one with `enter` on its delegated task and `esc` goes back up a
-level. A Stop reaches all of it,
+level; `/plans` narrows its plan pane to the subplanners. A Stop reaches all of it,
 tombstone first, and resolves when it has gone (D16). A Continue reopens it and any
 fresh attempt discards its run, its state staying under the root (D15, D17).
 
@@ -4885,6 +4885,13 @@ title-bar badge and its popover, and the head of the Plan sidebar. Each entry is
 one *Escalation*, answered through `answerEscalation` like everywhere else.
 *Avoid:* "notifications", "alerts", "inbox" in the UI's own text (it is the
 word for the list, not the label).
+
+**Plan list** (`planList`, core's `taskRow`): how every surface shows a plan
+under way: four groups, *Needs you*, *Running*, *Next*, *Done*, each task in
+exactly one, a **Subplanner**'s row among them. *Needs you* is read off the
+run's *escalations*; *Running* counts every task and subtask that runs, also
+under a row that needs the person. Before anything has started a plan keeps its own order.
+*Avoid:* a surface's own ranking, "attention list".
 
 **View scope** (ADR-0064 R2) — which tree a host's file and git reads look at,
 per repository: `checkout` (the *user's checkout* on disk), `integration` (a

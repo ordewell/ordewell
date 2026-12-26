@@ -613,12 +613,9 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
     case 'readTree': {
       const { rootId, from } = effect;
       await latestOnly(api, 'tree', async () => {
-        try {
-          dispatch({ type: 'treeRead', sessionId: rootId, view: await api.getPlanTree(rootId, { from }) });
-        } catch (err) {
-          if (!(err instanceof DaemonRefusal)) throw err;
-          dispatch({ type: 'treeFailed', sessionId: rootId, message: err.status === 404 && !err.code ? NO_TREE : err.message });
-        }
+        // It only adds to rows whose names and states are on screen already, so any failure leaves them as they are.
+        const view = await api.getPlanTree(rootId, { from }).catch(() => undefined);
+        if (view) dispatch({ type: 'treeRead', sessionId: rootId, view });
       });
       return;
     }
@@ -1345,8 +1342,6 @@ function nextSettingsRead(api: object): number {
 function dispatchSettings(deps: EffectDeps, settings: Partial<SettingsAnswer>, sessionId?: string, read = nextSettingsRead(deps.api)): void {
   deps.dispatch({ type: 'settingsLoaded', settings, read, ...(sessionId ? { sessionId } : {}) });
 }
-
-const NO_TREE = 'The Ordewell server running here is an older version that cannot list every plan. Restart it to update it; Enter on a delegated task still opens its plan.';
 
 /** Per client and name, whether a read is out and the last one asked for meanwhile. */
 const reads = new WeakMap<object, Map<string, { next: (() => Promise<void>) | null }>>();
