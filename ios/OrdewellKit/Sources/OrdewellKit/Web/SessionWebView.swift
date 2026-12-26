@@ -1,7 +1,8 @@
 // One session in the shared web view, and the whole of its bridge. The page's
 // script may ask a few things (packages/ui/src/phone/bridge.ts): call a route
 // of this session, follow its stream or a child plan's, stop following, ask the
-// person a question, open a link outside, say it is ready and which of its
+// person a question, open a link outside, leave for the list of sessions or a
+// new one, say it is ready and which of its
 // screens it shows, hand over what is typed and not sent, have the person pick
 // photos and PDFs and upload one to this session, and for a session still to be
 // started, name another of the computer's projects for it and say it has
@@ -29,6 +30,9 @@ public final class SessionWebView: NSObject {
     public let view: WKWebView
     /// Opens an https address outside the app: the one kind the page may ask for.
     public var openLink: ((URL) -> Void)?
+    /// Leaves the session for another of the app's own screens of this computer.
+    public enum Exit: String, Sendable { case sessions, newSession }
+    public var goTo: ((Exit) -> Void)?
     /// Asks the person; nil is no answer.
     public var ask: ((Question) async -> String?)?
     /// A screen inside the session, such as a task or the settings: the app draws its title and the way back out of it.
@@ -292,6 +296,10 @@ public final class SessionWebView: NSObject {
         case "openLink":
             guard let text = message["url"] as? String, let url = Self.outsideLink(text) else { throw BridgeRefusal.malformed }
             openLink?(url)
+            return nil
+        case "goTo":
+            guard let screen = (message["screen"] as? String).flatMap(Exit.init) else { throw BridgeRefusal.malformed }
+            goTo?(screen)
             return nil
         case "screen":
             let title = message["title"] as? String

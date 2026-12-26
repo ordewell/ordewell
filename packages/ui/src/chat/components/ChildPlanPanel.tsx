@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChildPlanEntry, ChildPlanView, DisplayBlock, RunTask, SurfaceTask, Task, TreePlanRow } from '@ordewell/core';
 import { spendCount, planProgressCount } from '@ordewell/core/plan-utils';
 // By path, as the plan list draws it: chat stays free of Lucide.
@@ -6,7 +6,11 @@ import { StatusIndicator } from '../../design/status';
 import { patchedBlocks, type PatchedView } from '../../shared/conversationPatch';
 import type { WebviewToHost } from '../../shared/protocol';
 import type { ChildAnswers, ChildComposer, Undelivered, UndeliveredPart, UndeliveredWords } from '../childDrafts';
+import { isBuiltinSlashCommand } from '../../shared/slashCommands';
+import { MESSAGE_OR_COMMANDS, useFittingPlaceholder } from '../fittingPlaceholder';
+import { fromKeyboard, type SkillEntry } from '../slashSuggestions';
 import { useTouch } from '../touch';
+import { useCommandList } from './CommandList';
 import { childNames, type ChildOwner } from '../childAttempts';
 import { ConversationBlocks } from './ChatMessage';
 import ChildPlanTasks, { childPlanList, childPlanLooks, findTask, StopPlanButton } from './ChildPlanTasks';
@@ -140,14 +144,27 @@ export function PlanFacts({ row }: { row: TreePlanRow }) {
 /** The planner's composer, for a child: Enter sends and Shift+Enter takes a new line, and on a phone Return does. A child takes words alone, so no commands and no files. */
 export function ChildMessageBox({ composer, title }: { composer: ChildComposer; title: string }) {
   const touch = useTouch();
-  return <form className="chat-input child-plan-message" onSubmit={(event) => { event.preventDefault(); composer.send(); }}>
+  const field = useRef<HTMLTextAreaElement>(null);
+  const skills = touch?.childSkills ?? NO_SKILLS;
+  const { list, follow } = useCommandList({ text: composer.text, write: composer.write, field, skills });
+  const placeholder = useFittingPlaceholder(field, skills.length > 0 ? MESSAGE_OR_COMMANDS : undefined, 'Message this subplanner…');
+  const [refused, setRefused] = useState('');
+  const send = () => {
+    const typed = fromKeyboard(composer.text);
+    if (touch?.answerInChild && isBuiltinSlashCommand(typed)) setRefused(touch.answerInChild(typed));
+    else composer.send();
+  };
+  return <form className="chat-input child-plan-message" onSubmit={(event) => { event.preventDefault(); send(); }}>
+    {touch && list}
+    {refused && <p className="task-command-error" role="alert">{refused}</p>}
     <div className="chat-input-wrapper"><div className="chat-input-inner"><div className="chat-input-row">
-      <textarea aria-label="Message subplanner" placeholder={touch ? 'Message this subplanner…' : `Message ${title}…`} rows={touch ? 1 : 2} value={composer.text}
-        onChange={(event) => composer.write(event.target.value)}
+      <textarea ref={field} aria-label="Message subplanner" placeholder={touch ? placeholder : `Message ${title}…`} rows={touch ? 1 : 2} value={composer.text}
+        onChange={(event) => { setRefused(''); composer.write(event.target.value); follow(event.target); }}
+        onSelect={(event) => follow(event.currentTarget)}
         onKeyDown={(event) => {
           if (touch || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
           event.preventDefault();
-          composer.send();
+          send();
         }} />
       <button type="submit" className="send-btn" aria-label="Send" title="Send (Enter)" disabled={composer.sending || !composer.text.trim()}>
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -157,6 +174,8 @@ export function ChildMessageBox({ composer, title }: { composer: ChildComposer; 
     </div></div></div>
   </form>;
 }
+
+const NO_SKILLS: readonly SkillEntry[] = [];
 
 /** What to land on in a plan: the button of the child a person came back from, or a task they were sent to. */
 export interface PanelLanding { opens?: string; task?: string }

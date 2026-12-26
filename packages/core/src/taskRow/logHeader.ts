@@ -124,13 +124,13 @@ function usageOf(task: TaskLogHeaderTask, follow: TaskLogFollow, attempt: number
   return rows;
 }
 
-/** The commands the attempt on screen loaded (#66): the last `runner_loaded` block of its log. */
-export function taskLogCommands(view: Pick<TaskLogView, 'blocks'>): readonly RunnerCommand[] {
+/** The commands the attempt on screen loaded (#66): the last `runner_loaded` block of its log, or what was loaded `before` the part of it that is here. */
+export function taskLogCommands(view: Pick<TaskLogView, 'blocks'>, before: readonly RunnerCommand[] = []): readonly RunnerCommand[] {
   for (let i = view.blocks.length - 1; i >= 0; i--) {
     const block = view.blocks[i];
     if (block.type === 'runner_loaded') return block.commands;
   }
-  return [];
+  return before;
 }
 
 /** Whether an opened task's composer continues it rather than messaging its turn (ADR-0018, K1). */
@@ -160,6 +160,6 @@ export function taskLogHeaderView(task: TaskLogHeaderTask, follow: TaskLogFollow
     resumable: logResumes(task),
     working: follow.view.working,
     usage: usageOf(task, follow, attempt),
-    commands: taskLogCommands(follow.view),
+    commands: taskLogCommands(follow.view, follow.commands),
   };
 }

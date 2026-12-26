@@ -19,7 +19,7 @@ export function skillsRoute() {
       // The daemon's own config names a repo group, as its `/name` lookup reads it.
       const skills = createSkillsService(workspace, new WebConfig().workspaceRepos).listSkills();
       return c.json({
-        skills: skills.map((s) => ({ name: s.name, description: s.description, appliesTo: s.appliesTo, userInvocable: s.userInvocable })),
+        skills: skills.map((s) => ({ name: s.name, description: s.description, appliesTo: s.appliesTo, userInvocable: s.userInvocable, ...(s.modelInvocable ? {} : { userOnly: true as const }) })),
       } satisfies SkillsResponse);
     } catch (err) {
       return failure(c, err, 'list skills');

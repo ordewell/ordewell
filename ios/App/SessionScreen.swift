@@ -54,7 +54,12 @@ struct SessionScreen: View {
         // What is over the screen would stay over the lock.
         .onDisappear { page.picker.close() }
         // The action alone: this view holds the page, and the page would hold it, long after both have left the screen.
-        .onAppear { page.web?.openLink = { [openURL] in openURL($0) } }
+        .onAppear {
+            page.web?.openLink = { [openURL] in openURL($0) }
+            page.web?.goTo = { [path = $path, room = computer.room] screen in
+                path.wrappedValue = [.computer(room: room)] + (screen == .newSession ? [.newSession(room: room)] : [])
+            }
+        }
         .alert(page.question?.message ?? "", isPresented: $page.asks, presenting: page.question) { question in
             ForEach(question.choices, id: \.id) { choice in Button(choice.label) { page.answer(choice.id) } }
             if !question.choices.contains(where: { $0.id == "cancel" }) { Button("Cancel", role: .cancel) { page.answer(nil) } }

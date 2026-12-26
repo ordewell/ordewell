@@ -241,7 +241,8 @@ The rest of a conversation, and of a task's log, is sent when somebody scrolls t
   an old transcript's beginning comes with the last page.
 - **A log is cut from what is drawn of it**, since an event may end what began long
   before (`taskLogTail`, `taskLogPage`; `blocks=1`, and `before` a block's id). What is
-  still open goes with its end.
+  still open goes with its end, and so do the model it runs on and the commands its
+  agent offers, which only its beginning says.
 - **The page keeps what it read back apart from the part it goes on from**, so a
   reconnect joins the newest and touches nothing above it. When the newest does not join,
   because too much came or messages were taken back, reading back starts over. Leaving
@@ -362,6 +363,9 @@ that bug existed:
   session is there; the app then holds it to that session like any other. A
   start whose answer was lost is looked for under its id and never sent again by
   itself, and the computer takes each id once (ADR-0084).
+- **The page may leave for two screens of the app** (`goTo`): this computer's list
+  of sessions, or a new one, which a person asks for with `/sessions` and `/new`.
+  Nothing goes with it, and no session is stopped.
 - **A change of a setting names the session.** The app refuses one that does not,
   since it would change the computer's default.
 - **An answer that never came is told apart from a call never made.** What the
@@ -478,3 +482,7 @@ stream at once.
 - 2026-12-26: a session opens with its chat, reads its plan behind it, and later only
   what changed of either ("Opening a session"). Older messages, a task's long fields and
   the start of its log are read when somebody comes to them ("Reading back").
+- 2026-12-26: `/` offers on the phone what the computer offers there, each of
+  Ordewell's commands in one of three groups (`packages/ui/src/phone/commands.ts`).
+  `/fork` and `/rewind` stay on the computer: they need two calls that the app's
+  table has not got, and a page that may move to another session.

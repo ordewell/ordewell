@@ -17,7 +17,7 @@ const block = {
   byModel: [{ source: 'claude-code', model: 'opus', totals: { reportedCost: { usd: 1.5 } } }], bySubagent: { explorer: { reportedCost: { usd: 0.25 } } },
 } as unknown as UsageBlock;
 
-const onPhone = (line: JSX.Element) => render(<TouchContext.Provider value={{ commands: new Set() }}>{line}</TouchContext.Provider>);
+const onPhone = (line: JSX.Element) => render(<TouchContext.Provider value={{ commands: [] }}>{line}</TouchContext.Provider>);
 
 describe('the usage line under a finger', () => {
   it('says how full the context is and the limit closest to full, and nothing else', () => {
@@ -37,7 +37,7 @@ describe('the usage line under a finger', () => {
   it('falls back to the cost, and draws nothing when nothing is known', () => {
     const { rerender } = onPhone(<UsageLine block={{ ...block, contextFill: undefined, bySubagent: undefined } as UsageBlock} limits={[]} />);
     expect(screen.getByRole('button').textContent).toBe('$1.50');
-    rerender(<TouchContext.Provider value={{ commands: new Set() }}><UsageLine limits={[]} /></TouchContext.Provider>);
+    rerender(<TouchContext.Provider value={{ commands: [] }}><UsageLine limits={[]} /></TouchContext.Provider>);
     expect(screen.queryByRole('button')).toBeNull();
   });
 

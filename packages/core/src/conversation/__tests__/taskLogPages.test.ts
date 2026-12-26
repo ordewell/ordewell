@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import type { RunnerCommand } from '../../models/RunnerCommand';
 import type { TaskLogEvent } from '../../models/TaskLog';
+import { taskLogHeaderView, type TaskLogHeaderTask } from '../../taskRow';
 import type { DisplayBlock } from '../blocks';
 import { replayTaskLog } from '../taskLog';
 import { EMPTY_TASK_LOG_FOLLOW, followTaskLog } from '../taskLogFollow';
@@ -38,6 +40,26 @@ describe('a task log read from its end', () => {
     const { blocks, pages } = readBack(events);
     expect(blocks).toEqual(whole.blocks);
     expect(pages).toBeGreaterThan(5);
+  });
+
+  it('says which commands the agent loaded, which stand at the log\'s other end', () => {
+    const review = { name: 'review', kind: 'skill', description: 'Review the changes' } as const;
+    const loaded = (commands: RunnerCommand[]): TaskLogEvent => ({ type: 'runner_loaded', commands, mcpServers: [] });
+    const task = { type: 'ai', status: 'in_progress' } as TaskLogHeaderTask;
+    const offered = (events: TaskLogEvent[], then: TaskLogEvent[] = []) => {
+      const tail = taskLogTail(events, 48 * KB);
+      const follow = followTaskLog(followTaskLog(EMPTY_TASK_LOG_FOLLOW, { type: 'loaded', attempt: 1, attempts: [1], events: [], tail }), { type: 'live', attempt: 1, events: then });
+      return taskLogHeaderView(task, follow, 0, 1).commands;
+    };
+    expect(offered([loaded([]), loaded([review]), ...long()])).toEqual([review]);
+    // What it loaded since is what it has.
+    expect(offered([loaded([review]), ...long()], [loaded([])])).toEqual([]);
+    expect(offered([loaded([review]), ...long(), loaded([])])).toEqual([]);
+    expect(offered(long())).toEqual([]);
+    // Another attempt's agent says for itself what it has.
+    const tail = taskLogTail([loaded([review]), ...long()], 48 * KB);
+    const next = followTaskLog(followTaskLog(EMPTY_TASK_LOG_FOLLOW, { type: 'loaded', attempt: 1, attempts: [1], events: [], tail }), { type: 'live', attempt: 2, events: call(1) });
+    expect(taskLogHeaderView(task, next, 0, 2).commands).toEqual([]);
   });
 
   it('pages back the same while the log goes on', () => {

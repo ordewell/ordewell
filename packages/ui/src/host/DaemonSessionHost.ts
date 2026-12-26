@@ -123,6 +123,8 @@ export interface SessionNavigator {
   showSessions?(): void;
   /** Open the Settings tab, where the chat's /planner and /allowlist pick. */
   showSettings?(): void;
+  /** Show what waits on the person, where that has a screen to itself. */
+  showNeedsYou?(): void;
 }
 
 /** What the Changes view does for the session: show the run's review, and Merge all behind its preflight. */
@@ -470,7 +472,7 @@ export class DaemonSessionHost {
    */
   private readonly turns = new Map<string, number>();
   private catalogRead = false;
-  /** Set while a failed skills read waits for the daemon to be back. */
+  /** The latest skills read's status listener, set while it is in flight or failed and waits for the daemon to be back. */
   private skillsRetry: (() => void) | null = null;
   /** The latest isolation preview read's status listener, set while it is in flight or failed and waits for the daemon to be back. */
   private isolationRetry: (() => void) | null = null;
@@ -767,12 +769,24 @@ export class DaemonSessionHost {
    */
   private async sendSkills(): Promise<void> {
     this.skillsRetry?.();
-    this.skillsRetry = null;
+    // Listening from the start, as the isolation preview's read does: a phone's
+    // connection can be back before the read it broke is told so.
+    let inFlight = true;
+    let connectedMeanwhile = false;
+    const stop = this.transport.onStatus((status) => {
+      if (status.state !== 'connected') return;
+      if (inFlight) connectedMeanwhile = true;
+      else void this.sendSkills();
+    });
+    this.skillsRetry = stop;
     try {
       const { skills } = await this.call('skills.list', { workspace: this.workspace });
+      if (this.skillsRetry !== stop) return;
+      stop();
+      this.skillsRetry = null;
       this.emit({
         type: 'setSkills',
-        skills: skills.filter((s) => s.userInvocable).map((s) => ({ name: s.name, description: s.description, appliesTo: s.appliesTo })),
+        skills: skills.filter((s) => s.userInvocable).map((s) => ({ name: s.name, description: s.description, appliesTo: s.appliesTo, ...(s.userOnly ? { userOnly: true as const } : {}) })),
       });
       this.emit({
         type: 'setTaskSkills',
@@ -783,9 +797,9 @@ export class DaemonSessionHost {
       // ready, which can come before the daemon this app starts is up (a slow
       // start on Windows): once the transport says it is connected, it is asked again,
       // as a failed agent detection is.
-      this.skillsRetry = this.transport.onStatus((status) => {
-        if (status.state === 'connected') void this.sendSkills();
-      });
+      if (this.skillsRetry !== stop) return;
+      inFlight = false;
+      if (connectedMeanwhile) void this.sendSkills();
     }
   }
 
@@ -1357,6 +1371,8 @@ export class DaemonSessionHost {
 
   /** The workspace's host is let go (tests): its window hooks and the catalog's own re-reads stop. */
   release(): void {
+    this.skillsRetry?.();
+    this.skillsRetry = null;
     this.leaveFollowed();
     for (const gone of [...this.letGo]) gone(false);
     this.dispose();

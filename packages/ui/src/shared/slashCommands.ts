@@ -72,6 +72,6 @@ export function isBuiltinSlashCommand(text: string): boolean {
   return !!name && SLASH_COMMAND_NAMES.has(name);
 }
 
-export function slashHelp(): string {
-  return ALL_SLASH_COMMANDS.map((c) => `${c.label.trim()}: ${c.detail}`).join('\n');
+export function slashHelp(commands: readonly SlashCommandSpec[] = ALL_SLASH_COMMANDS): string {
+  return commands.map((c) => `${c.label.trim()}: ${c.detail}`).join('\n');
 }

@@ -157,6 +157,7 @@ struct SessionWebViewTests {
         // Nothing the person did not pick can be read or sent.
         "{ type: 'takeFile', file: '/etc/hosts' }", "{ type: 'uploadFile', file: '../../secret' }", "{ type: 'uploadFile', file: 7 }", "{ type: 'pickFiles', most: 0, beside: {} }",
         "{ type: 'pickFiles', most: 11, beside: {} }", "{ type: 'pasteFile', name: 'a.png' }", "{ type: 'keepFiles', files: 'all' }",
+        "{ type: 'goTo' }", "{ type: 'goTo', screen: 'settings' }", "{ type: 'goTo', screen: 'scan' }",
         "{ type: 'keys' }", "'ready'", "null", "[]",
     ])
     func aMessageThatIsNotOneOfItsOwnIsRefused(message: String) async throws {
@@ -171,6 +172,15 @@ struct SessionWebViewTests {
         web.openLink = { opened.append($0) }
         #expect(try await post("{ type: 'openLink', url: 'https://example.com/a?b=c' }") == "null")
         #expect(opened == [URL(string: "https://example.com/a?b=c")!])
+    }
+
+    @Test func aCommandLeavesForTheListOrANewSessionAndAsksTheComputerNothing() async throws {
+        var left: [SessionWebView.Exit] = []
+        web.goTo = { left.append($0) }
+        #expect(try await post("{ type: 'goTo', screen: 'sessions' }") == "null")
+        #expect(try await post("{ type: 'goTo', screen: 'newSession' }") == "null")
+        #expect(left == [.sessions, .newSession])
+        #expect(phone.daemon.calls.isEmpty)
     }
 
     @Test func aFrameArrivesAsTextWhateverItHolds() async throws {

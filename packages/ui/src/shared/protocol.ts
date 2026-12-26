@@ -403,7 +403,7 @@ export type HostToWebview =
   /** `/settings`: open the Settings panel at its Run block. */
   | { type: 'openSettings' }
   /** Discovered skills (global ~/.ordewell/skills/ + workspace .ordewell/skills/, global wins over workspace) for the /skill-name suggestion dropdown. */
-  | { type: 'setSkills'; skills: { name: string; description: string; appliesTo?: 'planner' | 'task' }[] }
+  | { type: 'setSkills'; skills: { name: string; description: string; appliesTo?: 'planner' | 'task'; userOnly?: true }[] }
   /** Every `applies-to: task` skill, user-only ones included: what a task card's skill chips can attach. */
   | { type: 'setTaskSkills'; skills: { name: string; description: string }[] }
   | { type: 'setConfiguredProviders'; providers: AiProvider[] }

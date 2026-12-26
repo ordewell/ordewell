@@ -451,6 +451,12 @@ export default function App({ layout = 'chat', selection, readBack }: {
     setSent((n) => n + 1);
     setSlashOutput('');
     const attachments = files ? { attachments: files } : {};
+    // Which of them there are, and what each opens, is the touch surface's host's to say.
+    if (touch && isBuiltinSlashCommand(text)) {
+      dispatch({ type: 'commandSent' });
+      bridge.post({ type: 'sendMessage', text, typed: true });
+      return;
+    }
     if (text === '/new') {
       const hasContent = blocksRef.current.length > 0 || planRef.current !== null;
       if ((hasContent || processingRef.current) && !showNewSessionConfirm) {
@@ -488,7 +494,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
     // moment to start it, and a second send in between would race the first.
     dispatch({ type: 'turnRequested' });
     bridge.post({ type: 'sendMessage', text, runners, typed: true, ...attachments });
-  }, [runners, handleNewSession, showNewSessionConfirm, plannerBusy, inboxView.enabled, updateInboxView]);
+  }, [runners, handleNewSession, showNewSessionConfirm, plannerBusy, inboxView.enabled, updateInboxView, touch]);
 
   // The pills are the open session's saved list, which its planner turns read
   // (ADR-0086), so a click asks the host to save it for that session. The

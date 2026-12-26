@@ -2,6 +2,8 @@ import React, { useState, useCallback, useEffect, useMemo, useReducer, useRef } 
 import { createPortal } from 'react-dom';
 import { ConversationBlocks } from '../chat/components/ChatMessage';
 import { OpenPatchContext } from '../chat/openPatch';
+import { MESSAGE_OR_COMMANDS, useFittingPlaceholder } from '../chat/fittingPlaceholder';
+import { fromKeyboard, plainArguments } from '../chat/slashSuggestions';
 import { useDraftText, useTouch } from '../chat/touch';
 import { AddFiles, DraftFiles, useFileDraft } from '../chat/components/FileDraftParts';
 import { withoutSent } from '../chat/fileDraft';
@@ -104,6 +106,8 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
   const child = status?.child;
   const commands = child ? [] : header?.commands ?? [];
   const completion = useRunnerCommands(text, setText, commands);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const messageHere = useFittingPlaceholder(field, touch && commands.length > 0 ? MESSAGE_OR_COMMANDS : undefined, 'Message');
   const attached = fileView.files.length > 0;
   const sending = fileView.sending !== undefined;
   // Esc takes back one message at a time, and the row only goes when the status
@@ -186,9 +190,9 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
       return;
     }
     try {
-      const command = taskCommand(value, commands);
+      const command = taskCommand(touch ? fromKeyboard(value) : value, commands);
       if (command && !continues) {
-        bridge.post({ type: 'invokeTaskCommand', ...command });
+        bridge.post({ type: 'invokeTaskCommand', ...command, ...(touch ? { args: plainArguments(command.args) } : {}) });
         setText('');
         return;
       }
@@ -421,8 +425,8 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
             {files && <DraftFiles draft={files} view={fileView} note={takesFiles ? undefined : 'This task is not running, so it takes no files. Remove them to send your words.'} />}
             <div className="chat-input-row">
               {files && takesFiles && <AddFiles draft={files} view={fileView} />}
-              <textarea className="task-log-input" value={text} rows={touch ? 1 : 2} aria-label={composerLabel}
-                placeholder={resumes ? 'Resume the task…' : continues ? 'Continue the task…' : touch ? 'Message' : 'Message the task…'}
+              <textarea ref={field} className="task-log-input" value={text} rows={touch ? 1 : 2} aria-label={composerLabel}
+                placeholder={resumes ? 'Resume the task…' : continues ? 'Continue the task…' : touch ? messageHere : 'Message the task…'}
                 readOnly={sending} onPaste={files && takesFiles ? (e) => {
                   const pasted = Array.from(e.clipboardData?.files ?? []);
                   if (pasted.length === 0) return;

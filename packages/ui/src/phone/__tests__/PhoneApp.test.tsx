@@ -147,9 +147,9 @@ describe('the session screen on a phone', () => {
 
   it('refuses a command that belongs to the computer', async () => {
     const phone = await show();
-    await act(async () => { await phone.host.handle({ type: 'sendMessage', text: '/planner', typed: true }); });
+    await act(async () => { await phone.host.handle({ type: 'sendMessage', text: '/login', typed: true }); });
     expect(phone.count('plans.converseMessage')).toBe(0);
-    expect(await screen.findByText('/planner is not available on the phone.')).toBeTruthy();
+    expect(await screen.findByText('Sign in on the computer: a phone cannot.')).toBeTruthy();
   });
 
   it('names a task to the app, which leads back from it to the plan and not out of the session', async () => {

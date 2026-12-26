@@ -277,7 +277,24 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 /* Its 44 pt reach up and to the sides, never down: under it are the keyboard's own words, and a tap meant for one of them must not send half a message. */
 .phone .send-btn::after { content: ''; position: absolute; inset: -9px -5px 0; }
 .phone .send-btn:disabled { background: var(--phone-fill); color: var(--ow-fg-muted); }
-.phone :is(.slash-suggestion-item) { min-height: 44px; }
+/* What `/` offers, over the field and never on it: two lines a row, and the rest a scroll away. The page ends at the keyboard, so its height is what is left. */
+/* On a small screen the list gives way, down to a row, and never the field. The quiet lines over it come back with it gone. */
+.phone :is(.chat-input, .task-log-composer):has(> .command-list) { flex: 0 1 auto; display: flex; flex-flow: column nowrap; min-height: 0; }
+.phone :is(.chat-input, .task-log-composer):has(> .command-list) > :not(.command-list) { flex: none; }
+.phone :is(.chat-container, .task-log-container):has(.command-list) > :is(.decision-record, .touch-usage) { display: none; }
+.phone .chat-container:has(.command-list) > .message-list { padding-block: 0; }
+/* The smallest screen at a large text size has room for a row and the field alone. */
+@media (max-height: 130px) { .phone :has(.command-list) > :is(.phone-tabs, .phone-trail, .phone-task-head) { display: none; } }
+.phone .command-list { flex: 0 1 auto; min-height: calc(44px / var(--phone-scale)); margin: 0 var(--phone-side); padding: 0; max-height: min(52vh, calc(300px / var(--phone-scale))); overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--ow-border); border-radius: var(--ow-space-3); background: var(--ow-surface-card); list-style: none; }
+.phone .command-list > li + li { border-top: 1px solid var(--ow-border); }
+.phone .command-list button { display: flex; flex-direction: column; justify-content: center; width: 100%; min-height: calc(44px / var(--phone-scale)); padding: 2px var(--ow-space-3); border: 0; background: none; color: var(--ow-fg); text-align: start; }
+.phone .command-list span { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.phone .command-name { color: var(--ow-fg-link); font: var(--ow-type-label); }
+.phone .command-detail { color: var(--ow-fg-secondary); font: var(--ow-type-small); }
+/* The goal's field is taller, and stays in sight over it. */
+.phone-start > .command-list { max-height: 40vh; margin-top: var(--ow-space-1); }
+.phone .task-log-composer > .command-list { margin: 0 0 var(--ow-space-1); }
+.phone .child-plan-message > .task-command-error { margin: 0; padding: var(--ow-space-1) calc(var(--phone-side) + var(--ow-space-1)) 0; }
 
 /* Its room is the same whatever it says, so the messages under it stay where they are; where a page is put above them, the app itself keeps their place. */
 .read-back { display: flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 44px; padding: 0 var(--phone-side); color: var(--ow-fg-secondary); font: var(--ow-type-small); text-align: center; }

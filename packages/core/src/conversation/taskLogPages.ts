@@ -1,5 +1,6 @@
 import { lastServedModel, type TaskLogEvent } from '../models/TaskLog';
-import type { DisplayBlock } from './blocks';
+import type { RunnerCommand } from '../models/RunnerCommand';
+import type { DisplayBlock, RunnerLoadedBlock } from './blocks';
 import { replayTaskLog, type TaskLogView } from './taskLog';
 
 /*
@@ -16,6 +17,8 @@ export interface TaskLogTail {
   earlier?: string;
   /** The model the attempt's own calls last ran on, which only the events say. */
   model?: string;
+  /** What the agent offers to run, where its block for that is older than the end. */
+  commands?: readonly RunnerCommand[];
 }
 
 /** The newest of the blocks before one. */
@@ -32,7 +35,8 @@ export function taskLogTail(events: readonly TaskLogEvent[], bytes: number): Tas
   const view = replayTaskLog(events);
   const model = lastServedModel(events);
   const page = newest(view.blocks, bytes, Math.max(view.blocks.findIndex(isOpen), 0), view.blocks.some(isOpen));
-  return { view: { ...view, blocks: page.blocks }, ...(page.earlier === undefined ? {} : { earlier: page.earlier }), ...(model === undefined ? {} : { model }) };
+  const loaded = page.blocks.some(isLoaded) ? undefined : view.blocks.filter(isLoaded).at(-1);
+  return { view: { ...view, blocks: page.blocks }, ...(loaded ? { commands: loaded.commands } : {}), ...(page.earlier === undefined ? {} : { earlier: page.earlier }), ...(model === undefined ? {} : { model }) };
 }
 
 /** `before` may be a line the log took back since, as one a failure repeated: then it is what was drawn before that. */
@@ -56,6 +60,8 @@ function newest(blocks: readonly DisplayBlock[], most: number, open = 0, anyOpen
   }
   return { blocks: blocks.slice(from), ...(from > 0 ? { earlier: blocks[from]!.id } : {}) };
 }
+
+const isLoaded = (block: DisplayBlock): block is RunnerLoadedBlock => block.type === 'runner_loaded';
 
 export function isOpen(block: DisplayBlock): boolean {
   switch (block.type) {

@@ -1,15 +1,14 @@
 import type { Attachment } from '@ordewell/core';
-import { isBuiltinSlashCommand, resolveSlashAlias } from '../shared/slashCommands';
+import { fromKeyboard } from '../chat/slashSuggestions';
+import { isBuiltinSlashCommand, slashHelp } from '../shared/slashCommands';
 import type { WebviewToHost } from '../shared/protocol';
 import { lessAskingConfirmation } from '../host/confirmations';
 import { DaemonSessionHost, type DaemonSessionHostOptions } from '../host/DaemonSessionHost';
 import type { Confirm, HostEnv } from '../host/hostEnv';
 import type { ChildPlanPort } from '../host/WebviewHandler';
 import type { PhoneBridge, PhoneSessionStart } from './bridge';
+import { NOT_ON_PHONE, PHONE_COMMANDS, phoneCommand } from './commands';
 import type { PhoneTransport } from './phoneTransport';
-
-/** The built-in commands that make sense in one session on a phone: the rest set something up on the computer or leave the session. */
-export const PHONE_COMMANDS: ReadonlySet<string> = new Set(['compact']);
 
 /**
  * How often a session is opened by itself in a row when no answer comes. The
@@ -97,10 +96,43 @@ export class PhoneSessionHost extends DaemonSessionHost {
     }
     if (msg.type === 'newSession') return this.say('Start a new session from the list of sessions.');
     if ((msg.type === 'sendMessage' || msg.type === 'sendMessageNow' || msg.type === 'holdPrompt') && isBuiltinSlashCommand(msg.text)) {
-      const command = resolveSlashAlias(msg.text.trim().split(/\s+/)[0]!.toLowerCase());
-      if (!PHONE_COMMANDS.has(command.slice(1))) return this.say(`${command} is not available on the phone.`);
+      if (await this.answered(msg.text)) return;
     }
     return super.handle(msg);
+  }
+
+  /** Whether a command is answered here: with a screen of the phone's own, or the sentence for one it has not got. */
+  private async answered(text: string): Promise<boolean> {
+    const command = phoneCommand(text);
+    const refusal = NOT_ON_PHONE[command];
+    if (refusal !== undefined) {
+      await this.say(refusal);
+      return true;
+    }
+    switch (command) {
+      case 'help':
+        await this.say(slashHelp(PHONE_COMMANDS));
+        return true;
+      case 'planner':
+        // With a planner named, it is picked as on the computer.
+        if (/\s\S/.test(text.trim())) return false;
+        this.navigator?.showSettings?.();
+        return true;
+      case 'settings':
+        this.navigator?.showSettings?.();
+        return true;
+      case 'inbox':
+        this.navigator?.showNeedsYou?.();
+        return true;
+      case 'sessions':
+        await this.bridge.goTo('sessions');
+        return true;
+      case 'new':
+        await this.bridge.goTo('newSession');
+        return true;
+      default:
+        return false;
+    }
   }
 
   /**
@@ -113,7 +145,7 @@ export class PhoneSessionHost extends DaemonSessionHost {
       refresh: () => pane.refresh(),
       open: async (childId, taskId) => { this.navigator?.openChild?.(childId, taskId); },
       close: () => undefined,
-      message: (childId, text) => this.childPlan(childId).message(text),
+      message: (childId, text) => this.childPlan(childId).message(fromKeyboard(text)),
       answer: (answer) => this.childPlan(answer.childId).answer(answer),
       plans: () => pane.plans(),
       tree: (query) => pane.tree(query),
@@ -137,7 +169,7 @@ export class PhoneSessionHost extends DaemonSessionHost {
    * connection was lost, since the computer takes each id once.
    */
   begin(goal: string, files: readonly Attachment[] = []): Promise<boolean> {
-    this.beginning ??= super.handle({ type: 'sendMessage', text: goal, ...(files.length > 0 ? { attachments: files.map((kept) => ({ kept })) } : {}) }).then(() => this.started).finally(() => { this.beginning = null; });
+    this.beginning ??= super.handle({ type: 'sendMessage', text: fromKeyboard(goal), ...(files.length > 0 ? { attachments: files.map((kept) => ({ kept })) } : {}) }).then(() => this.started).finally(() => { this.beginning = null; });
     return this.beginning;
   }
 
