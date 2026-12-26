@@ -289,6 +289,16 @@ export class ConversationViewHost {
     if (saved.trimmedAt !== undefined) this.note('system', TRIMMED_LOGS_NOTE);
   }
 
+  /** The view as it stands, for a host that shows it again later; `open` when a turn still runs in it, `stopped` when one was stopped here whose end the session has not told. */
+  get kept(): { view: ConversationView; open: boolean; stopped: boolean } {
+    return { view: this.view, open: this.gate.open !== null, stopped: this.gate.stopped !== null };
+  }
+
+  /** A view {@link kept} earlier: what it looked like, with nothing of the turn that may have run in it. */
+  restore(view: ConversationView): void {
+    this.replace(view);
+  }
+
   /**
    * The planner's requests the Session says are still waiting. A reload is
    * drawn from the transcript, which keeps no approval card, and a request is

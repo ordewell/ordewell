@@ -63,6 +63,10 @@ OrdewellKit holds:
 - `Security/AppLock.swift`: the optional Face ID lock. A locked app takes its
   screens away; `Security/ScreenKeeper.swift` keeps what they hold, in memory
   alone, so a draft is there again once it is unlocked.
+  `Security/SessionDrafts.swift` keeps what was typed in a session and not sent
+  after its screen is left too, for as long as the app runs.
+  `Security/SessionMemory.swift` keeps what a session looked like when it was left,
+  for the next time it is opened, until the app locks or iOS asks for memory.
 
 ## Test OrdewellKit
 
@@ -131,7 +135,7 @@ are these, and `SessionWebViewTests.swift` attacks each:
   which alone has the bridge.
 - A content policy and a content rule list block every load but the page's own
   two files, and no navigation but the app's own is let through.
-- The bridge takes nine messages. A call names a route by its id, and
+- The bridge takes ten messages. A call names a route by its id, and
   `SessionRoutes` holds it to the session on screen and to the table.
 - A link opens outside the app, after a tap, when it is `https`.
 

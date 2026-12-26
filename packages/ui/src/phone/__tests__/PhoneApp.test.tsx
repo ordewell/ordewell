@@ -1,9 +1,10 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createTask, RUN_SETTINGS_DEFAULTS, type Escalation, type RunView } from '@ordewell/core';
 import type { PhoneBridge, PhoneCallAnswer } from '../bridge';
 import { PhoneApp } from '../PhoneApp';
+import { PhoneDrafts } from '../drafts';
 import { PhoneNavigation } from '../navigation';
 import { PhoneSessionHost } from '../phoneSessionHost';
 import { PhoneTransport } from '../phoneTransport';
@@ -55,9 +56,9 @@ function computer(connected = true) {
 }
 
 let open: ReturnType<typeof computer>;
-async function show(phone = computer()): Promise<typeof open> {
+async function show(phone = computer(), drafts?: PhoneDrafts): Promise<typeof open> {
   open = phone;
-  render(<PhoneApp host={open.host} transport={open.transport} navigation={open.navigation} />);
+  render(<PhoneApp host={open.host} transport={open.transport} navigation={open.navigation} drafts={drafts} />);
   await act(async () => { await open.host.show(); await new Promise((resolve) => { setTimeout(resolve, 0); }); });
   return open;
 }
@@ -127,9 +128,11 @@ describe('the session screen on a phone', () => {
   it('gives a message that never left back to the composer, and does not offer to send it for the person', async () => {
     const phone = await show();
     phone.answers.set('plans.converseMessage', { lost: 'not-made', error: 'The computer is not connected.' });
-    type('hello');
+    type('hello').focus();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /send/i })); });
     await waitFor(() => expect((screen.getByRole('textbox', { name: /message/i }) as HTMLTextAreaElement).value).toBe('hello'));
+    // The keyboard goes with the focus: over it a small screen has no room for why.
+    expect(document.activeElement).toBe(document.body);
     expect(screen.queryByRole('button', { name: /try again/i })).toBeNull();
     expect(phone.count('plans.converseMessage')).toBe(1);
   });
@@ -182,6 +185,111 @@ describe('the session screen on a phone', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Parse the config/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
     expect(tab(/^Needs you/).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('answers a task on its own card, however many wait before it', async () => {
+    const shownCards: string[] = [];
+    window.HTMLElement.prototype.scrollIntoView = vi.fn(function (this: HTMLElement) { shownCards.push(this.textContent ?? ''); });
+    const phone = computer();
+    phone.held.run = runView([{ ...waits, id: 'failed:t0:1', task: { id: 't0', ref: '#0', title: 'Another one' } }, waits]);
+    await show(phone);
+    fireEvent.click(tab(/^Plan/));
+    fireEvent.click(await screen.findByRole('button', { name: /Parse the config/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
+    expect(shownCards).toHaveLength(1);
+    expect(shownCards[0]).toContain('#1 Parse the config');
+  });
+
+  it('gives the last cards the room to come to the top, and takes it back once they are answered', async () => {
+    const last: Escalation = { ...waits, id: 'failed:t1:1' };
+    const first: Escalation = { ...waits, id: 'failed:t0:1', task: { id: 't0', ref: '#0', title: 'Another one' } };
+    const phone = computer();
+    phone.held.run = runView([first, last]);
+    await show(phone);
+    const scroller = document.querySelector<HTMLElement>('.phone-needs')!;
+    // A list that ends 120 px before its last card is at the top.
+    const room = () => Number.parseInt(scroller.style.getPropertyValue('--phone-land-room') || '0', 10);
+    window.HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) { return { top: this.dataset.waitingTask === 't1' ? 220 - room() : 100 } as DOMRect; };
+    try {
+      fireEvent.click(tab(/^Plan/));
+      fireEvent.click(await screen.findByRole('button', { name: /Parse the config/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
+      expect(room()).toBe(120);
+      expect(window.HTMLElement.prototype.scrollIntoView).toHaveBeenCalledTimes(2);
+      await act(async () => { phone.transport.events.frame(phone.bridge.follow.mock.calls[0]![0], JSON.stringify({ type: 'run_snapshot', sessionId: 's1', view: runView([first]), stream: 'd1', seq: 1 })); });
+      await waitFor(() => expect(room()).toBe(0));
+    } finally {
+      // The one jsdom has is on Element.
+      delete (window.HTMLElement.prototype as Partial<HTMLElement>).getBoundingClientRect;
+    }
+  });
+
+  it('gives the app a note half written on a card, and finds it on the next page and after another card\'s', async () => {
+    const reply = (id: string, title: string): Escalation => ({ id: `input:${id}:1`, kind: 'input', task: { id, ref: `#${id}`, title }, attempt: 1, reason: 'Waiting for your input.', options: [{ id: 'reply', label: 'Reply', note: 'required' }] });
+    const asking = () => { const phone = computer(); phone.held.run = runView([reply('1', 'Name the store'), reply('2', 'Pick a colour')]); return phone; };
+    const note = () => screen.getByRole('textbox', { name: /Note/ }) as HTMLTextAreaElement;
+    const keep = vi.fn();
+    await show(asking(), new PhoneDrafts(keep));
+    fireEvent.click(await screen.findByRole('button', { name: 'Reply: #1 Name the store' }));
+    fireEvent.change(note(), { target: { value: 'Call it Shelf' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Reply: #2 Pick a colour' }));
+    expect(note().value).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: 'Reply: #1 Name the store' }));
+    expect(note().value).toBe('Call it Shelf');
+    // New words go on from the old ones.
+    expect(note().selectionStart).toBe('Call it Shelf'.length);
+    const kept = keep.mock.lastCall![0] as string;
+    cleanup();
+    open.host.release();
+
+    const phone = await show(asking(), new PhoneDrafts(keep, kept));
+    expect(note().value).toBe('Call it Shelf');
+    // Nobody tapped it on this page, so no keyboard comes up by itself.
+    expect(document.activeElement).not.toBe(note());
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(keep.mock.lastCall).toEqual(['']);
+    fireEvent.click(screen.getByRole('button', { name: 'Reply: #1 Name the store' }));
+    expect(note().value).toBe('');
+    fireEvent.change(note(), { target: { value: 'Shelf' } });
+    await act(async () => { fireEvent.click(within(note().closest('form')!).getByRole('button', { name: 'Reply' })); });
+    expect(JSON.stringify(phone.asked)).toContain('"note":"Shelf"');
+  });
+
+  it('leaves a failure the planner is on out of what needs the person', async () => {
+    const phone = computer();
+    phone.held.run = runView([{ ...waits, withPlanner: true }]);
+    await show(phone);
+    expect(tab(/^Chat/).getAttribute('aria-selected')).toBe('true');
+    expect(tab(/^Needs you/).getAttribute('aria-label')).toBe('Needs you');
+  });
+
+  it('gives the app a message not sent yet, finds it on the next page, and lets go of it once it is sent', async () => {
+    const keep = vi.fn();
+    await show(computer(), new PhoneDrafts(keep));
+    type('Half a thought');
+    const kept = keep.mock.lastCall![0] as string;
+    cleanup();
+    open.host.release();
+
+    const phone = await show(computer(), new PhoneDrafts(keep, kept));
+    expect((screen.getByRole('textbox', { name: /message/i }) as HTMLTextAreaElement).value).toBe('Half a thought');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /send/i })); });
+    expect(phone.count('plans.converseMessage')).toBe(1);
+    expect(keep.mock.lastCall).toEqual(['']);
+  });
+
+  it('shows the person their own message when they send it from further up the chat', async () => {
+    const phone = computer();
+    phone.held.history = [{ role: 'assistant', content: 'Here is the plan.', timestamp: '2026-01-01T00:00:00.000Z' }];
+    await show(phone);
+    const list = document.querySelector<HTMLElement>('#view-chat .message-list')!;
+    let top = 100;
+    Object.defineProperties(list, { clientHeight: { get: () => 100 }, scrollHeight: { get: () => 900 }, scrollTop: { get: () => top, set: (to: number) => { top = to; } } });
+    fireEvent.scroll(list);
+    type('hello');
+    expect(top).toBe(100);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /send/i })); });
+    expect(top).toBe(900);
   });
 
   it('gives the app a title it takes, however long the task\'s is', async () => {
@@ -261,32 +369,34 @@ describe('the session screen on a phone', () => {
 
   describe('until the conversation is drawn', () => {
     const settle = () => act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
-    /** The computer answers the first load, and each later one as `next` says. */
-    const second = (phone: typeof open, next: () => Promise<PhoneCallAnswer> | PhoneCallAnswer) => {
+    /** The computer answers a load as `next` says. */
+    const loads = (phone: typeof open, next: () => Promise<PhoneCallAnswer> | PhoneCallAnswer) => {
       const answer = phone.bridge.call.getMockImplementation()!;
-      let loads = 0;
       phone.bridge.call.mockImplementation(async (route, params, body) => {
         const said = await answer(route, params, body);
-        return route === 'sessions.load' && ++loads > 1 ? next() : said;
+        return route === 'sessions.load' ? next() : said;
       });
     };
+    const HERE = { role: 'assistant', content: 'Here is the plan.', timestamp: '2026-01-01T00:00:00.000Z' };
+    const whole = (phone: typeof open): PhoneCallAnswer => ({ status: 200, body: JSON.stringify({ ok: true, goal: 'Ship it', plan: { tasks: [TASK], generatedAt: '', lastUpdated: '', status: 'approved', runners: ['claude-code'], conversationHistory: [HERE] }, run: phone.held.run }) });
     const loading = () => screen.queryByText('Loading the session…');
 
     it('keeps the one loading sign, and tells the app nothing, until the messages are there', async () => {
       const phone = computer();
-      phone.held.history = [{ role: 'assistant', content: 'Here is the plan.', timestamp: '2026-01-01T00:00:00.000Z' }];
       let answer: (value: PhoneCallAnswer) => void = () => undefined;
-      second(phone, () => new Promise((resolve) => { answer = resolve; }));
-      await show(phone);
-      expect(phone.count('sessions.load')).toBe(2);
+      loads(phone, () => new Promise((resolve) => { answer = resolve; }));
+      render(<PhoneApp host={phone.host} transport={phone.transport} navigation={phone.navigation} />);
+      await act(async () => { void phone.host.show(); });
+      await settle();
       expect(loading()).toBeTruthy();
       expect(phone.bridge.screen).not.toHaveBeenCalled();
-      const plan = { tasks: [TASK], generatedAt: '', lastUpdated: '', status: 'approved', runners: ['claude-code'], conversationHistory: phone.held.history };
-      answer({ status: 200, body: JSON.stringify({ ok: true, goal: 'Ship it', plan, run: phone.held.run }) });
+      answer(whole(phone));
       await settle();
       expect(screen.getByText('Here is the plan.')).toBeTruthy();
       expect(loading()).toBeNull();
       expect(phone.bridge.screen).toHaveBeenCalledTimes(1);
+      // The one read there is: the socket beside it asks for no second.
+      expect(phone.count('sessions.load')).toBe(1);
     });
 
     it('ends for a session with no message yet', async () => {
@@ -309,24 +419,19 @@ describe('the session screen on a phone', () => {
 
     it('ends when the computer refuses the read, and says why', async () => {
       const phone = computer();
-      let refuse: () => void = () => undefined;
-      second(phone, () => new Promise((resolve) => { refuse = () => resolve({ status: 500, body: '{"error":"The session file is damaged"}' }); }));
+      loads(phone, () => ({ status: 500, body: '{"error":"The session file is damaged"}' }));
       await show(phone);
-      expect(loading()).toBeTruthy();
-      refuse();
-      await settle();
       expect(loading()).toBeNull();
-      expect(screen.getByText('The session file is damaged')).toBeTruthy();
+      expect(screen.getByRole('alert').textContent).toContain('The session file is damaged');
     });
 
     it('ends when the answer is lost, and reads it again when asked', async () => {
       const phone = computer();
       let lost = true;
-      second(phone, () => lost ? { lost: 'unanswered', error: 'The answer was too large.' } : { status: 200, body: JSON.stringify({ ok: true, goal: 'Ship it', plan: { tasks: [TASK], generatedAt: '', lastUpdated: '', status: 'approved', runners: [], conversationHistory: [{ role: 'assistant', content: 'Here is the plan.', timestamp: '2026-01-01T00:00:00.000Z' }] }, run: phone.held.run }) });
+      loads(phone, () => lost ? { lost: 'unanswered', error: 'The answer was too large.' } : whole(phone));
       await show(phone);
       expect(loading()).toBeNull();
-      expect(screen.getByRole('alert').textContent).toContain('conversation did not arrive');
-      expect(screen.queryByText('No messages yet.')).toBeNull();
+      expect(screen.getByRole('alert').textContent).toContain('The answer was too large.');
       lost = false;
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
       await settle();
@@ -336,47 +441,52 @@ describe('the session screen on a phone', () => {
 
     it('ends when the connection goes before anything is read, and goes on by itself when it is back', async () => {
       const phone = computer();
-      const greet = phone.bridge.follow.getMockImplementation()!;
-      phone.bridge.follow.mockImplementation(async (stream) => { phone.transport.events.status(false); phone.transport.events.closed(stream, 1006, ''); });
+      let away = true;
+      loads(phone, () => {
+        if (!away) return whole(phone);
+        phone.transport.events.status(false);
+        return { lost: 'unanswered', error: 'It broke.' };
+      });
       await show(phone);
-      await settle();
       expect(loading()).toBeNull();
-      expect(screen.getByRole('alert').textContent).toContain('when the connection is back');
-      expect(phone.bridge.screen).toHaveBeenCalled();
-      phone.bridge.follow.mockImplementation(greet);
+      expect(screen.getByRole('alert').textContent).toContain('It broke.');
+      away = false;
       await act(async () => { phone.transport.events.status(true); });
       await settle();
       expect(screen.queryByRole('alert')).toBeNull();
-      expect(loading()).toBeNull();
+      expect(screen.getByText('Here is the plan.')).toBeTruthy();
     });
 
-    it('ends when the computer keeps closing the session\'s stream, and starts again when asked', async () => {
+    it('is over once the messages are there, though the computer closes the session\'s stream', async () => {
       const phone = computer();
       const greet = phone.bridge.follow.getMockImplementation()!;
       phone.bridge.follow.mockImplementation(async (stream) => { phone.transport.events.closed(stream, 1006, ''); });
+      loads(phone, () => whole(phone));
       await show(phone);
-      await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('conversation did not arrive'));
-      phone.bridge.follow.mockImplementation(greet);
-      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
-      await settle();
-      expect(screen.queryByRole('alert')).toBeNull();
       expect(loading()).toBeNull();
+      expect(screen.getByText('Here is the plan.')).toBeTruthy();
+      expect(screen.queryByRole('alert')).toBeNull();
+      const follows = phone.bridge.follow.mock.calls.length;
+      phone.bridge.follow.mockImplementation(greet);
+      // Joined again by itself.
+      await waitFor(() => expect(phone.bridge.follow.mock.calls.length).toBeGreaterThan(follows));
     });
 
-    it('ends when the computer closes this phone\'s connection to the session', async () => {
+    it('is over when the computer closes this phone\'s connection to the session, which says so', async () => {
       const phone = computer();
       phone.bridge.follow.mockImplementation(async (stream) => { phone.transport.events.closed(stream, 4410, 'Disconnected by the computer'); });
+      loads(phone, () => whole(phone));
       await show(phone);
       expect(loading()).toBeNull();
-      expect(screen.getByRole('alert').textContent).toContain('Disconnected by the computer');
+      expect(screen.getByText('Here is the plan.')).toBeTruthy();
+      expect(screen.getByText(/Disconnected by the computer/)).toBeTruthy();
       const follows = phone.bridge.follow.mock.calls.length;
       // A computer that restarted meanwhile only greets: the read is this phone's to ask for.
       phone.bridge.follow.mockImplementation(async (stream) => { phone.transport.events.frame(stream, JSON.stringify({ type: 'connected', sessionId: 's1' })); });
-      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Connect again' })); });
       await settle();
       expect(phone.bridge.follow.mock.calls.length).toBe(follows + 1);
-      expect(loading()).toBeNull();
-      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.queryByText(/Disconnected by the computer/)).toBeNull();
     });
   });
 

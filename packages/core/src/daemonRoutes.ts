@@ -259,7 +259,8 @@ export const DAEMON_ROUTES = {
   // The user opened it: the one thing that moves its `lastOpenedAt`. A load does not, since a surface loads for other reasons.
   'sessions.open': row<SessionOpenedResponse>()({ method: 'POST', path: '/api/sessions/:id/open', query: WS, phone: 'in-project' }),
   'sessions.get': row<SessionResponse>()({ method: 'GET', path: '/api/sessions/:id', query: WS, live: 'id', phone: 'in-project' }),
-  'sessions.load': row<AdoptSessionResponse>()({ method: 'POST', path: '/api/sessions/:id/load', query: WS, phone: 'in-project' }),
+  // `part`, `since` and `after` ask for the session in parts (ADR-0090): `SessionChatPart` or `SessionPlanPart` is the answer then, from a daemon that knows them.
+  'sessions.load': row<AdoptSessionResponse>()({ method: 'POST', path: '/api/sessions/:id/load', query: [...WS, 'part', 'since', 'after'], phone: 'in-project' }),
   'sessions.close': row<OkResponse>()({ method: 'POST', path: '/api/sessions/:id/close', query: WS, phone: 'in-project' }),
   'sessions.delete': row<OkResponse>()({ method: 'DELETE', path: '/api/sessions/:id', query: [...WS, 'discardUnmerged'], phone: 'in-project' }),
   'sessions.taskLog': row<TaskLogAttemptsResponse>()({ method: 'GET', path: '/api/sessions/:id/tasks/:taskId/log', query: WS, live: 'id', phone: 'in-project' }),

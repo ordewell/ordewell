@@ -19,7 +19,7 @@ export function projectNames(projects: readonly string[]): string[] {
  * A new session: what, where, start. What it is planned and run with is the
  * last session's, said in one line that opens onto the choice.
  */
-export function StartScreen({ host, transport, navigation, projects, onProject, goal, onGoal }: {
+export function StartScreen({ host, transport, navigation, projects, onProject, goal, onGoal, onSent }: {
   host: PhoneSessionHost;
   transport: PhoneTransport;
   navigation: PhoneNavigation;
@@ -28,6 +28,8 @@ export function StartScreen({ host, transport, navigation, projects, onProject, 
   onProject: (workspace: string) => Promise<boolean>;
   goal: string;
   onGoal: (goal: string) => void;
+  /** The goal went to the computer, or, with false, started nothing it told of. */
+  onSent: (gone: boolean) => void;
 }): JSX.Element {
   const { state } = useSession(host);
   const connected = useConnected(transport);
@@ -60,8 +62,13 @@ export function StartScreen({ host, transport, navigation, projects, onProject, 
   const start = (): void => {
     setProblem('');
     setStarting(true);
+    onSent(true);
     // Left mounted when it started: the session takes this screen's place.
-    void host.begin(goal.trim()).then((started) => { if (!started) setStarting(false); });
+    void host.begin(goal.trim()).then((started) => {
+      if (started) return;
+      setStarting(false);
+      onSent(false);
+    });
   };
 
   if (choosing) {

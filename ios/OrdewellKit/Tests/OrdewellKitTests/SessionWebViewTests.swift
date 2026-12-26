@@ -46,6 +46,7 @@ struct SessionWebViewTests {
     globalThis.heard = [];
     globalThis.post = (message) => webkit.messageHandlers.ordewell.postMessage(message);
     globalThis.ordewellPhone = Object.fromEntries(['status', 'frame', 'closed', 'scale', 'settings', 'back'].map((name) => [name, (...values) => { heard.push([name, ...values]); }]));
+    globalThis.ordewellPhone.remember = () => globalThis.memory ?? null;
     post({ type: 'ready' }).then((start) => { globalThis.start = start; });
     """
 
@@ -58,10 +59,10 @@ struct SessionWebViewTests {
     }
 
     /// The page of session s1 in /work, ready; `projects` for one still to be started.
-    private static func page(on phone: PairedPhone, projects: [String]? = nil) async throws -> SessionWebView {
+    private static func page(on phone: PairedPhone, session: String = "s1", room: String = "home", drafts: SessionDrafts? = nil, memory: SessionMemory? = nil, projects: [String]? = nil) async throws -> SessionWebView {
         let web = SessionWebView(
-            page: SessionPage(script: script, style: Data("body { color: green }".utf8)), session: SessionRef(id: "s1", workspace: "/work"),
-            channel: phone.channel, projects: projects
+            page: SessionPage(script: script, style: Data("body { color: green }".utf8)), session: SessionRef(id: session, workspace: "/work"),
+            room: room, channel: phone.channel, drafts: drafts ?? SessionDrafts(), memory: memory ?? SessionMemory(), projects: projects
         )
         let channel = phone.channel
         #expect(await waitUntil { channel.state == .open })
@@ -171,7 +172,7 @@ struct SessionWebViewTests {
 
     @Test func aFrameArrivesAsTextWhateverItHolds() async throws {
         #expect(try await post("{ type: 'follow', stream: 7 }") == "null")
-        #expect(await waitUntil { phone.daemon.streams == ["/ws/session/s1?workspace=%2Fwork"] })
+        #expect(await waitUntil { phone.daemon.streams == ["/ws/session/s1?workspace=%2Fwork&parts=1"] })
         let frame = #"{"text":"'); post({ type: 'keys' }); (' </script>"}"#
         try phone.say(phone.daemon.frame(frame))
         let web = web
@@ -286,6 +287,124 @@ struct SessionWebViewTests {
         #expect(try await Self.run(isTold, in: web) == "the first task")
         _ = try await post("{ type: 'screen' }")
         #expect(try await Self.run(isTold, in: web) == "undefined")
+    }
+
+    private func typed(_ web: SessionWebView) async throws -> String? { try await Self.run("return String((await post({ type: 'ready' })).drafts)", in: web) }
+
+    /// Back to the list closes the page: the session's next one is given the words, and no other session's is.
+    @Test func whatWasTypedAndNotSentIsThereWhenTheSessionIsOpenedAgain() async throws {
+        let drafts = SessionDrafts()
+        let first = try await Self.page(on: phone, drafts: drafts)
+        #expect(try await typed(first) == "undefined")
+        #expect(try await post("{ type: 'drafts', text: 'half a thought' }", in: first) == "null")
+        for wrong in ["7", "undefined", "'x'.repeat(1048577)"] { #expect(try await post("{ type: 'drafts', text: \(wrong) }", in: first) == "refused") }
+        first.close()
+        #expect(try await typed(Self.page(on: phone, drafts: drafts)) == "half a thought")
+        #expect(try await typed(Self.page(on: phone, session: "s2", drafts: drafts)) == "undefined")
+        #expect(try await typed(Self.page(on: phone, room: "work", drafts: drafts)) == "undefined")
+        #expect(try await typed(Self.page(on: phone, drafts: drafts, projects: ["/work"])) == "undefined")
+
+        drafts.keep(only: ["work"])
+        #expect(try await typed(Self.page(on: phone, drafts: drafts)) == "undefined")
+    }
+
+    /// A goal is no session's until it is started, and the words after that are the session's own.
+    @Test func aGoalIsKeptForTheNextNewSessionUntilOneStarts() async throws {
+        let drafts = SessionDrafts()
+        let first = try await Self.page(on: phone, drafts: drafts, projects: ["/work"])
+        _ = try await post("{ type: 'drafts', text: 'a goal' }", in: first)
+        first.close()
+        let second = try await Self.page(on: phone, session: "s2", drafts: drafts, projects: ["/work"])
+        #expect(try await typed(second) == "a goal")
+        _ = try await post("{ type: 'drafts', text: '' }", in: second)
+        _ = try await post("{ type: 'started', goal: 'a goal' }", in: second)
+        _ = try await post("{ type: 'drafts', text: 'and then' }", in: second)
+        #expect(try await typed(Self.page(on: phone, session: "s3", drafts: drafts, projects: ["/work"])) == "undefined")
+        #expect(try await typed(Self.page(on: phone, session: "s2", drafts: drafts)) == "and then")
+    }
+
+    // MARK: - Asked ahead of the page, and remembered after it
+
+    private static let chat = "{ type: 'call', route: 'sessions.load', params: { id: 's1', workspace: '/work', part: 'chat' } }"
+    private static let chatPath = "/api/sessions/s1/load?workspace=%2Fwork&part=chat"
+
+    /// The chat and the stream are on their way while the page still starts, and each is asked for once.
+    @Test func theChatIsAskedForBeforeThePageIsThereAndAnswersIt() async throws {
+        phone.daemon.answers = { _ in (200, "the chat") }
+        let page = try await Self.page(on: phone)
+        #expect(await waitUntil { phone.daemon.calls.map(\.path) == [Self.chatPath] && phone.daemon.streams.count == 1 })
+        try phone.say(phone.daemon.frame("said before the page was there"))
+        #expect(try await post(Self.chat, in: page)?.contains("the chat") == true)
+        _ = try await post("{ type: 'follow', stream: 3 }", in: page)
+        try phone.say(phone.daemon.frame("and after"))
+        #expect(await waitUntil { (try? await Self.run("return heard.map((h) => h[2]).join()", in: page)) == "said before the page was there,and after" })
+        #expect(phone.daemon.calls.count == 1)
+        #expect(phone.daemon.streams.count == 1)
+        // A second time it is a question of its own, and another question always was.
+        _ = try await post(Self.chat, in: page)
+        #expect(phone.daemon.calls.count == 2)
+        page.close()
+        #expect(await waitUntil { phone.daemon.letGo == 1 })
+    }
+
+    @Test func aPageThatGoesBeforeItAskedLetsGoOfWhatWasAskedForIt() async throws {
+        phone.daemon.answers = { _ in nil }
+        let page = try await Self.page(on: phone)
+        #expect(await waitUntil { phone.daemon.calls.count == 1 && phone.daemon.streams.count == 1 })
+        page.close()
+        #expect(await waitUntil { phone.daemon.letGo == 2 })
+    }
+
+    @Test func nothingIsAskedAheadForASessionStillToBeStarted() async throws {
+        let page = try await Self.page(on: phone, projects: ["/work"])
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(phone.daemon.calls.isEmpty && phone.daemon.streams.isEmpty)
+        page.close()
+    }
+
+    private func remembered(_ page: SessionWebView) async throws -> String? { try await Self.run("return String(start.memory)", in: page) }
+
+    /// Going back to a session shows what its last page left, and asks as that page said; no other session is given it.
+    @Test func whatAPageShowedIsThereForTheNextOneOfItsSession() async throws {
+        let memory = SessionMemory()
+        let first = try await Self.page(on: phone, memory: memory)
+        #expect(try await remembered(first) == "undefined")
+        _ = try await Self.run("globalThis.memory = { text: 'how it looked', ask: { part: 'chat', since: 'd1.7' } }; return ''", in: first)
+        first.close()
+        let place = SessionMemory.Place(room: "home", session: "s1")
+        #expect(await waitUntil { memory[place] != nil })
+
+        let before = phone.daemon.calls.count
+        let second = try await Self.page(on: phone, memory: memory)
+        #expect(try await remembered(second) == "how it looked")
+        #expect(await waitUntil { phone.daemon.calls.count == before + 1 })
+        #expect(phone.daemon.calls.last?.path == Self.chatPath + "&since=d1.7")
+        #expect(try await remembered(Self.page(on: phone, session: "s2", memory: memory)) == "undefined")
+        #expect(try await remembered(Self.page(on: phone, room: "work", memory: memory)) == "undefined")
+    }
+
+    /// What a page says it will ask is as little trusted as anything else it says.
+    @Test(arguments: ["{ id: 's2' }", "{ workspace: '/etc' }", "{ part: 'chat', other: 'x' }", "{ part: 7 }", "7"])
+    func aMemoryAsksOnlyOfItsOwnSession(ask: String) async throws {
+        let memory = SessionMemory()
+        let first = try await Self.page(on: phone, memory: memory)
+        _ = try await Self.run("globalThis.memory = { text: 'x', ask: \(ask) }; return ''", in: first)
+        first.close()
+        try await Task.sleep(for: .milliseconds(200))
+        _ = try await Self.page(on: phone, memory: memory)
+        #expect(await waitUntil { phone.daemon.calls.count == 2 || phone.daemon.calls.count == 1 && phone.daemon.streams.count == 1 })
+        #expect(phone.daemon.calls.allSatisfy { $0.path.hasPrefix("/api/sessions/s1/load?workspace=%2Fwork") && !$0.path.contains("other") })
+    }
+
+    /// The app locks while the page is being asked: what it answers then is not kept.
+    @Test func aPageThatAnswersAfterTheAppLockedIsNotRemembered() async throws {
+        let memory = SessionMemory()
+        let page = try await Self.page(on: phone, memory: memory)
+        _ = try await Self.run("globalThis.memory = { text: 'x', ask: {} }; return ''", in: page)
+        page.close()
+        memory.empty()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(memory[.init(room: "home", session: "s1")] == nil)
     }
 
     /// iOS ends the page's process while the app is away: the page comes back, and asks nothing by itself.

@@ -1,10 +1,10 @@
 // One session in the shared web view, and the whole of its bridge. The page's
-// script may ask nine things (packages/ui/src/phone/bridge.ts): call a route
+// script may ask ten things (packages/ui/src/phone/bridge.ts): call a route
 // of this session, follow its stream or a child plan's, stop following, ask the
 // person a question, open a link outside, say it is ready and which of its
-// screens it shows, and for a session still to be started, name another of the
-// computer's projects for it and say it has started. Each is checked here as
-// something a stranger sent. Nothing tells the page where the computer is or
+// screens it shows, hand over what is typed and not sent, and for a session
+// still to be started, name another of the computer's projects for it and say
+// it has started. Each is checked here as something a stranger sent. Nothing tells the page where the computer is or
 // what key reaches it, and there is nothing here to ask.
 import Combine
 import Foundation
@@ -45,11 +45,18 @@ public final class SessionWebView: NSObject {
     /// Set until the session is known to have started: where it may, and whether a start was sent that may stand.
     private var starting: (projects: [String], begun: Bool)?
     private let channel: ComputerChannel
+    private let room: String
+    private let drafts: SessionDrafts
+    private let memory: SessionMemory
     private let routes = SessionRoutes.bundled
     /// The page's own number for each stream it follows.
     private var streams: [Int: ComputerChannel.StreamToken] = [:]
     /// What it is reading, given up with the page. What it told the computer to do is not.
     private var reads: [UUID: Task<ComputerChannel.Outcome, Never>] = [:]
+    /// The session's chat, asked for while the page still starts, until the page asks for the same.
+    private var ahead: (request: SessionRoutes.Request, outcome: Task<ComputerChannel.Outcome, Never>)?
+    /// Its stream, opened beside that, until the page follows it.
+    private var early: EarlyStream?
     /// Where the page last said it was, in words of its own that nothing here reads: a page iOS made it give up opens there again.
     private var place: String?
     /// Counts pages, so an event of one never reaches the page that replaced it.
@@ -60,9 +67,12 @@ public final class SessionWebView: NSObject {
     private var awaitsPage = false
     private var watch: AnyCancellable?
 
-    /// `projects` for a session still to be started, in one of them.
-    public init(page: SessionPage, session: SessionRef, channel: ComputerChannel, projects: [String]? = nil) {
+    /// `projects` for a session still to be started, in one of them. `drafts` and `memory` outlive the screen, by the computer's `room`.
+    public init(page: SessionPage, session: SessionRef, room: String, channel: ComputerChannel, drafts: SessionDrafts, memory: SessionMemory, projects: [String]? = nil) {
         self.session = session
+        self.room = room
+        self.drafts = drafts
+        self.memory = memory
         starting = projects.map { ($0, false) }
         self.channel = channel
         let configuration = WKWebViewConfiguration()
@@ -96,6 +106,21 @@ public final class SessionWebView: NSObject {
         #endif
         watch = channel.$state.map { $0 == .open }.removeDuplicates().dropFirst().sink { [weak self] _ in Task { self?.tellConnection() } }
         Task { await load() }
+        askAhead()
+    }
+
+    /// A web view takes longer to start than the computer to answer, so what
+    /// its page asks first is on its way by then: the stream, then the chat, as
+    /// the page itself would, whose words for it are the last page's (`remember`).
+    private func askAhead() {
+        guard starting == nil, channel.state == .open, let path = try? SessionRoutes.streamPath(session, child: nil),
+              let request = firstRequest(memory[memoryPlace]?.ask) ?? firstRequest(nil) else { return }
+        early = EarlyStream(channel, path)
+        ahead = (request, Task { await read(request) })
+    }
+
+    private func firstRequest(_ ask: [String: String]?) -> SessionRoutes.Request? {
+        try? routes.request(Self.loadRoute, (ask ?? ["part": "chat"]).merging(["id": session.id]) { $1 }, body: nil, for: session)
     }
 
     /// Draws everything `scale` times larger, wrapped to the same width: the page's
@@ -116,13 +141,26 @@ public final class SessionWebView: NSObject {
         send("back", [])
     }
 
-    /// Lets go of every stream: the screen is gone.
+    /// Lets go of every stream: the screen is gone. What it showed is kept for the next time, in the page's own words.
     public func close() {
+        rememberPage()
         endStreams()
         endReads()
         watch = nil
         view.configuration.userContentController.removeAllScriptMessageHandlers()
         view.stopLoading()
+    }
+
+    /// The page is asked as it goes, and is gone once it has answered.
+    private func rememberPage() {
+        guard ready, starting == nil else { return }
+        let view = view, memory = memory, place = memoryPlace, asked = memory.emptied
+        Task {
+            let said = try? await view.callAsyncJavaScript("return ordewellPhone.remember()", arguments: [:], in: nil, contentWorld: Self.world)
+            guard let said = said as? [String: Any], let text = said["text"] as? String, let ask = said["ask"] as? [String: String],
+                  ask.reduce(0, { $0 + $1.key.utf8.count + $1.value.utf8.count }) <= 1024 else { return }
+            memory.keep(.init(text: text, ask: ask), for: place, asked: asked)
+        }
     }
 
     private func load() async {
@@ -159,11 +197,14 @@ public final class SessionWebView: NSObject {
     private func endReads() {
         for read in reads.values { read.cancel() }
         reads = [:]
+        ahead = nil
     }
 
     private func endStreams() {
         for token in streams.values { channel.unfollow(token) }
         streams = [:]
+        early?.leave()
+        early = nil
     }
 
     // MARK: - To the page
@@ -188,12 +229,16 @@ public final class SessionWebView: NSObject {
         switch type {
         case "ready":
             // A page that says so again is a new page: the last one's streams are nobody's.
-            endStreams()
-            endReads()
+            if ready || page > 0 {
+                endStreams()
+                endReads()
+            }
             page += 1
             ready = true
             var start: [String: Any] = ["sessionId": session.id, "workspace": session.workspace, "connected": channel.state == .open, "scale": scale]
             if let place { start["place"] = place }
+            if let typed = drafts[draftPlace] { start["drafts"] = typed }
+            if starting == nil, let last = memory[memoryPlace] { start["memory"] = last.text }
             if let starting { start["start"] = ["projects": starting.projects, "begun": starting.begun] as [String: Any] }
             return start
         case "call": return try await call(message)
@@ -201,7 +246,7 @@ public final class SessionWebView: NSObject {
             guard let stream = message["stream"] as? Int, streams[stream] == nil, streams.count < 16 else { throw BridgeRefusal.malformed }
             let path = try SessionRoutes.streamPath(session, child: message["child"] as? String)
             let current = page
-            streams[stream] = channel.follow(path) { [weak self] event in
+            let heard: (ComputerChannel.StreamEvent) -> Void = { [weak self] event in
                 guard let self, current == page, streams[stream] != nil else { return }
                 switch event {
                 case .frame(let data): send("frame", [stream, String(decoding: data, as: UTF8.self)])
@@ -209,6 +254,13 @@ public final class SessionWebView: NSObject {
                     streams[stream] = nil
                     send("closed", [stream, code, reason])
                 }
+            }
+            if message["child"] == nil, let early {
+                self.early = nil
+                streams[stream] = early.token
+                early.hand(to: heard)
+            } else {
+                streams[stream] = channel.follow(path, heard)
             }
             return nil
         case "unfollow":
@@ -236,6 +288,10 @@ public final class SessionWebView: NSObject {
             self.place = place
             showing(true, title.map(Inner.init))
             return nil
+        case "drafts":
+            guard let text = message["text"] as? String, text.utf8.count <= Self.mostDrafted else { throw BridgeRefusal.malformed }
+            drafts[draftPlace] = text
+            return nil
         case "project":
             // One the computer listed, and none once a start may stand: its session is in the folder it was sent for.
             guard let folder = message["workspace"] as? String, let starting, !starting.begun, starting.projects.contains(folder) else { throw BridgeRefusal.malformed }
@@ -260,13 +316,20 @@ public final class SessionWebView: NSObject {
             guard starting != nil else { throw BridgeRefusal.malformed }
             starting?.begun = true
         }
-        let outcome = request.method == .get || id == Self.loadRoute ? await read(request) : await channel.call(request.method, request.path, body: request.body)
+        let outcome = id == Self.loadRoute || request.method == .get ? await asked(request) : await channel.call(request.method, request.path, body: request.body)
         if starts { starting?.begun = Self.mayStand(outcome, begunBefore) }
         switch outcome {
         case .answer(let status, let body): return ["status": status, "body": String(decoding: body, as: UTF8.self)]
         case .notMade(let why): return ["lost": "not-made", "error": why]
         case .unanswered(let why): return ["lost": "unanswered", "error": why]
         }
+    }
+
+    /// What was asked ahead is this answer when it is the same question, and is asked once.
+    private func asked(_ request: SessionRoutes.Request) async -> ComputerChannel.Outcome {
+        guard let ahead, ahead.request == request else { return await read(request) }
+        self.ahead = nil
+        return await ahead.outcome.value
     }
 
     private func read(_ request: SessionRoutes.Request) async -> ComputerChannel.Outcome {
@@ -278,6 +341,12 @@ public final class SessionWebView: NSObject {
         // Nothing was changed by it, so asking again is safe, and may do.
         return outcome == .unanswered(ComputerChannel.broke) ? .unanswered("\(ComputerChannel.broke) Trying again can work.") : outcome
     }
+
+    /// Far more than anyone types, and still nothing to the phone.
+    private static let mostDrafted = 1 << 20
+    private var draftPlace: SessionDrafts.Place { .init(room: room, session: starting == nil ? session.id : nil) }
+
+    private var memoryPlace: SessionMemory.Place { .init(room: room, session: session.id) }
 
     private static let startRoute = "plans.converseStart"
     /// A POST, since it opens the session, and still a read: nothing is lost with its answer.
@@ -339,6 +408,49 @@ extension SessionWebView: WKNavigationDelegate, WKUIDelegate {
         endStreams()
         endReads()
         loadPage()
+    }
+}
+
+/// A session's stream that is open before its page is there to hear it: what it says meanwhile waits here, in order.
+@MainActor
+private final class EarlyStream {
+    /// As much as a computer holds for a phone that reads slowly; past it the stream is over, and the page opens another.
+    private static let most = 1 << 20
+
+    private(set) var token: ComputerChannel.StreamToken!
+    private let channel: ComputerChannel
+    private var said: [ComputerChannel.StreamEvent] = []
+    private var size = 0
+    private var listener: ((ComputerChannel.StreamEvent) -> Void)?
+
+    init(_ channel: ComputerChannel, _ path: String) {
+        self.channel = channel
+        // Held by the channel for as long as the stream is: nobody else does once it is handed on.
+        token = channel.follow(path) { self.hear($0) }
+    }
+
+    func hand(to listener: @escaping (ComputerChannel.StreamEvent) -> Void) {
+        for event in said { listener(event) }
+        said = []
+        self.listener = listener
+    }
+
+    func leave() {
+        channel.unfollow(token)
+    }
+
+    private func hear(_ event: ComputerChannel.StreamEvent) {
+        if let listener { return listener(event) }
+        if case .frame(let data) = event {
+            guard size <= Self.most else { return }
+            size += data.count
+            if size > Self.most {
+                channel.unfollow(token)
+                said.append(.closed(code: 1006, reason: "behind"))
+                return
+            }
+        }
+        said.append(event)
     }
 }
 

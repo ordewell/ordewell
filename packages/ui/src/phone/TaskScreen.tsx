@@ -58,7 +58,8 @@ export function TaskScreen({ taskId, host, transport, onAnswer, subplanner }: {
   /** Opens the subplanner that carries it out, for a delegated task that has one. */
   subplanner?: () => void;
 }): JSX.Element {
-  const { state, readOnly, sessionId } = useSession(host);
+  const { state, readOnly, sessionId, planRead } = useSession(host);
+  if (planRead) return <PlanWait what="task" lost={planRead === 'lost'} onAgain={() => host.readPlanAgain()} />;
   const tasks = state.plan?.tasks ?? [];
   const task = [...walkPlan(tasks)].find((p) => p.task.id === taskId)?.task;
   return (
@@ -71,8 +72,18 @@ export function TaskScreen({ taskId, host, transport, onAnswer, subplanner }: {
   );
 }
 
+/** Where the plan would be, while it is on its way behind the chat, or when it did not come. */
+export function PlanWait({ what, lost, onAgain }: { what: 'plan' | 'task'; lost: boolean; onAgain: () => void }): JSX.Element {
+  if (!lost) return <LoadingState label={`Loading the ${what}…`} />;
+  return <div className="phone-empty" role="alert"><p>The plan did not arrive.</p><Button size="lg" onClick={onAgain}>Try again</Button></div>;
+}
+
 /** One task of a subplanner's plan: what a person can do there is send its runner words, and stop it (ADR-0055 D20). */
-export function ChildTaskScreen({ childId, taskId, host, transport, onAnswer }: { childId: string; taskId: string; host: PhoneSessionHost; transport: PhoneTransport; onAnswer: () => void }): JSX.Element {
+export function ChildTaskScreen({ childId, taskId, host, transport, onAnswer, onAsk }: {
+  childId: string; taskId: string; host: PhoneSessionHost; transport: PhoneTransport; onAnswer: () => void;
+  /** Opens the chat of the subplanner whose task it is. */
+  onAsk: () => void;
+}): JSX.Element {
   const { sessionId } = useSession(host);
   const child = host.childPlan(childId);
   const { view, gone } = useSyncExternalStore(child.subscribe, child.getSnapshot);
@@ -80,13 +91,18 @@ export function ChildTaskScreen({ childId, taskId, host, transport, onAnswer }: 
   const tasks = view.plan?.tasks ?? [];
   const placed = placedIn(taskId, tasks, view.run.tasks);
   const open = view.child.state !== 'ended';
+  const [why, restart] = placed?.row.holdReason?.split('; ') ?? [];
+  // The hold names the main plan's controls, which a task here has none of.
+  const stopped = why !== undefined && restart !== undefined && /\b(retry|force start|start it again)\b/.test(restart) ? why : undefined;
   return (
     <TaskView
       host={host} transport={transport} at={{ sessionId, childId, taskId }} tasks={tasks} run={view.run.tasks} log={child.log(taskId)} onAnswer={onAnswer}
       inPlan={(label) => taskRefBelow(view.child.node, label)}
       waits={open && placed?.live?.awaitingReason === 'checkpoint' && Boolean(placed.live.checkpoint)}
       actions={placed && childTaskStoppable(view.child, placed.row, { type: placed.task.type, status: placed.now.status }) ? [{ label: 'Stop', message: { type: 'stopChildTask', childId, taskId } }] : []}
-      note={gone ?? (open && placed?.row.actions.includes('cancel-resume') ? RESUMES_ITSELF : undefined)}
+      hold={stopped}
+      note={gone ?? (open && placed?.row.actions.includes('cancel-resume') ? RESUMES_ITSELF
+        : open && stopped !== undefined && <><span>Only its subplanner can start it again. Ask it to in its chat.</span> <button type="button" className="phone-link" onClick={onAsk}>Open its chat</button></>)}
       assignment={placed?.task.type === 'ai' && <section aria-label="Runner and model"><h3>Runner and model</h3><TaskAssignmentReadout task={placed.task as Task} /></section>}
     />
   );
@@ -105,14 +121,16 @@ interface TaskViewProps {
   onAnswer: () => void;
   actions: readonly TaskScreenAction[];
   assignment: ReactNode;
-  note?: string;
+  note?: ReactNode;
+  /** Why it is on hold, where the plan's own words for that would name a control it has not got. */
+  hold?: string;
   subplanner?: () => void;
   /** Its number as the whole tree names it. */
   inPlan?: (label: string) => string;
 }
 
 /** One task: where it stands, what can be done to it, and its log, its changes or what it was asked and handed over. */
-function TaskView({ host, transport, at, tasks, run, log, waits, onAnswer, actions, assignment, note, subplanner, inPlan = (label) => label }: TaskViewProps): JSX.Element {
+function TaskView({ host, transport, at, tasks, run, log, waits, onAnswer, actions, assignment, note, hold, subplanner, inPlan = (label) => label }: TaskViewProps): JSX.Element {
   const runnerName = useRunnerName();
   const [view, setView] = useState<View>('log');
   const [attempts, setAttempts] = useState<HTMLElement | null>(null);
@@ -128,7 +146,7 @@ function TaskView({ host, transport, at, tasks, run, log, waits, onAnswer, actio
   return (
     <div className="phone-task">
       <TaskHead
-        title={task.title} status={status} line={`${statusLineOf(row, status, live?.idleSince)}${task.type === 'ai' && runner ? ` · ${runnerName(runner)}` : ''}`}
+        title={task.title} status={status} line={`${statusLineOf(hold === undefined ? row : { ...row, holdReason: hold }, status, live?.idleSince)}${task.type === 'ai' && runner ? ` · ${runnerName(runner)}` : ''}`}
         onAnswer={waits ? onAnswer : undefined}
         actions={actions} onAction={(action) => { void host.handle(action.message); }} attemptsRef={setAttempts}
         views={<ViewTabs label="Task" views={VIEWS} shown={view} onShow={setView} />}
