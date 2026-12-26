@@ -1,4 +1,4 @@
-import { formatTokenCount, type TreeOverview, type TreePlanRow } from '@ordewell/core';
+import { spendCount, type TreeOverview, type TreePlanRow } from '@ordewell/core';
 import { sanitize, truncate, width } from '../ansi';
 import type { PickerItem, PickerState, TuiState } from '../state';
 import { say } from '../transcript';
@@ -71,8 +71,8 @@ function detailOf(state: TuiState, row: TreePlanRow, room: number): string {
   const over = row.state === 'ended';
   const lead = mine ? 'waits for you' : over ? ENDED[row.status] ?? 'ended' : '';
   const waits = !mine && row.waitsFor ? `waits for ${row.waitsFor}` : '';
-  const spent = row.tokens ? `${formatTokenCount(row.tokens.spent)} spent` : '';
-  const left = row.tokens && !over ? `${formatTokenCount(row.tokens.left)} left` : '';
+  const spent = row.tokens ? `${spendCount(row.tokens.spent, row.tokens.estimated)} spent` : '';
+  const left = row.tokens && !over ? `${spendCount(row.tokens.left, row.tokens.estimated)} left` : '';
   const said = (wait: string, ...spend: string[]): string => sanitize([lead, countsOf(row), spend.filter(Boolean).join(', '), wait].filter(Boolean).join(' · ')).replace(/\s+/g, ' ');
   const whole = [said(waits, spent, left), said(waits, left), said(waits)].find((line) => width(line) <= room);
   if (whole !== undefined) return whole;

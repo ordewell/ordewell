@@ -1,4 +1,4 @@
-import { formatTokenCount } from './Usage';
+import { spendCount } from './Usage';
 import { countChildTasks, type ChildTaskCounts } from './Delegation';
 import { severityLabel, nodeText } from './Handoff';
 import { onOneLine } from './lineBreaks';
@@ -36,8 +36,8 @@ export interface TreePlanRow {
   status: Task['status'];
   /** Its own plan's tasks, not those further down; absent where its plan cannot be read. */
   tasks?: ChildTaskCounts;
-  /** Everything under it spent, and what is left of what its task was granted. */
-  tokens?: { spent: number; budget: number; left: number };
+  /** Everything under it spent, and what is left of what its task was granted; `estimated` where part of that is Ordewell's estimate. */
+  tokens?: { spent: number; budget: number; left: number; estimated?: true };
   /** What it cannot go on without, in a few words; absent while it works or is over. */
   waitsFor?: string;
   /** The last thing in it worth knowing: a failure, a skip, a serious finding, a posted change, or its end. */
@@ -179,7 +179,7 @@ function planLine(plan: TreePlanRow, whole?: boolean): string {
   return [
     `- plan ${nodeFor(plan.node, whole)} (${plan.task}) ${plan.state === 'ended' ? `ended, ${plan.status}` : plan.state}: ${JSON.stringify(plan.goal)}`,
     plan.tasks ? countsLine(plan.tasks) : 'its plan cannot be read',
-    ...(plan.tokens ? [`${formatTokenCount(plan.tokens.spent)} tokens spent, ${formatTokenCount(plan.tokens.left)} left`] : []),
+    ...(plan.tokens ? [`${spendCount(plan.tokens.spent, plan.tokens.estimated)} tokens spent, ${spendCount(plan.tokens.left, plan.tokens.estimated)} left`] : []),
     ...(plan.below > 0 ? [`${plan.below} plan${plan.below === 1 ? '' : 's'} below it`] : []),
     ...(plan.waitsFor ? [`waits for ${plan.waitsFor}`] : []),
     ...(plan.news ? [`last: ${plan.news.text}`] : []),

@@ -186,6 +186,7 @@ abstract class Reading implements NodeReading {
       plan: { node, tasks: this.host.tasks(), logs: this.host.logs, numbers: () => this.host.numbers?.() },
       subtree: tree && this.subtreeOn(tree),
       tokens: tree?.taskSpent(node) ?? 0,
+      estimated: tree?.taskSpent(node, 'estimated') ?? 0,
     });
   }
 

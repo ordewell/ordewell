@@ -559,7 +559,7 @@ describe('OpenCodeAdapter task mode — when a turn ends', () => {
     await until(() => server.requests.some((r) => r.path === `/session/${SES}/prompt_async`));
     spawned.processes[0].exit(3);
     await turn;
-    expect(events).toEqual([{ type: 'error', message: 'The OpenCode task server exited.' }]);
+    expect(events).toEqual([{ type: 'error', message: 'The OpenCode task server exited.', died: true }]);
     expect(exits).toEqual([3]);
     adapter.dispose();
   });

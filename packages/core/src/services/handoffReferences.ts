@@ -2,7 +2,25 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import type { HandoffArtifact, HandoffDigest, HandoffEvidence } from '../models/Handoff';
-import { cleanEnv } from './gitExec';
+import { augmentedPath } from '../utils/shellPath';
+import { cleanEnv, defaultExecFile, isAncestor, type GitInvoker } from './gitExec';
+
+const INVOKER: GitInvoker = { exec: defaultExecFile, resolvePath: () => augmentedPath() };
+
+/**
+ * The commits among `artifacts` that are work beside what the checkout at
+ * `workspace` holds: one that is not there names nothing, and one its branch
+ * already has was not done for this task (ADR-0055 D6).
+ */
+export async function commitsBeside(artifacts: readonly HandoffArtifact[], workspace: string): Promise<HandoffArtifact[]> {
+  const { artifacts: read = [] } = resolveHandoffReferences({ summary: '', findings: [], findingCount: 0, artifacts: [...artifacts] }, workspace);
+  const beside: HandoffArtifact[] = [];
+  for (const ref of read) {
+    if (ref.kind !== 'commit' || ref.resolved !== true) continue;
+    if (await isAncestor(INVOKER, path.resolve(workspace, ref.repo ?? '.'), ref.sha, 'HEAD') === 'no') beside.push(ref);
+  }
+  return beside;
+}
 
 /** Resolve claims at the read, never on acceptance or in the saved handoff (ADR-0047). */
 export function resolveHandoffReferences<H extends HandoffDigest>(handoff: H, workspace: string): H {
