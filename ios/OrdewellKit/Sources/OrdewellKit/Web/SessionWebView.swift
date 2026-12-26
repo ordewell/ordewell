@@ -424,7 +424,8 @@ private final class EarlyStream {
 
     init(_ channel: ComputerChannel, _ path: String) {
         self.channel = channel
-        token = channel.follow(path) { [weak self] in self?.hear($0) }
+        // Held by the channel for as long as the stream is: nobody else does once it is handed on.
+        token = channel.follow(path) { self.hear($0) }
     }
 
     func hand(to listener: @escaping (ComputerChannel.StreamEvent) -> Void) {
