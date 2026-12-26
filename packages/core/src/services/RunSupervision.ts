@@ -5,12 +5,12 @@ import { actorAuthority, type ExecutionActor, type ExecutionCommandName, type Ex
 import type { IsolationHandoff } from '../interfaces/IWorktreeIsolation';
 import type { GlobalRunSettings } from './SettingsService';
 import type { RunOrigin } from './TaskOrchestrator';
-import type { ExecutionCommand, LoopGuard } from './ExecutionCommands';
+import type { ExecutionCommand, LoopGuard, RunPlanGuard } from './ExecutionCommands';
 import type { WakeUpTurn } from './PlannerConversation';
 import { namedFirst, Supervisor, WAKE_DEBOUNCE_MS, type DigestReader, type RunEventInput, type SupervisorHost, type SupervisorOptions } from './Supervisor';
 import { cut, endsUnaided, planWakeFacts, type WakeCacheClock } from './WakePolicy';
 import type { StartWait } from './readiness';
-import { stoppedByPerson, SupervisionMemory, type GuardTarget, type GuardTrip } from './LoopGuards';
+import { guarded, stoppedByPerson, SupervisionMemory, type GuardTarget, type GuardTrip } from './LoopGuards';
 import { SUPERVISOR_LEVEL_LABEL } from './runSettingsText';
 import { executionSummary } from './SessionMessage';
 import { blockingFailures, repeatingChecks } from './blocking';
@@ -136,6 +136,8 @@ export interface RunSupervisionHost extends Pick<SupervisorHost, 'deliver' | 'pu
   plannerCache(): WakeCacheClock;
   /** What a task waiting at a checkpoint asked, if it said. */
   checkpointQuestion(taskId: string): string | undefined;
+  /** The number of the task's latest attempt, by which the loop guards tell a start asked for from one that came; 0 where the host cannot say. */
+  latestAttempt?(task: Readonly<Task>): number;
   /** The id of the one wait the task is in now; undefined while it waits on nobody. */
   waitAsked?(taskId: string): string | undefined;
   /**
@@ -201,7 +203,7 @@ export class RunSupervision {
   /** The tasks stopped from above this plan and not started again; one reopened starts clear of them, as a Continue asks for them all. */
   private readonly stoppedAbove = new Map<string, { by: keyof typeof FROM_ABOVE; at: number }>();
   /** What the loop guards remember from the user's start of a run to their next. */
-  private readonly guards = new SupervisionMemory();
+  private readonly guards = new SupervisionMemory((task) => this.host.latestAttempt?.(task) ?? 0);
   /** The run's handoff went out marked as an Act supervisor's, and is owed unmarked unless it merges. */
   private handoffDeferred = false;
   /** What the planner was last told of the budgets it watches (ADR-0056 M5). */
@@ -593,7 +595,9 @@ export class RunSupervision {
   }
 
   /** A failed start put a task on hold and settled nothing: it may be the check a report waits for, or one that check waits on. */
-  startHeld(): void {
+  startHeld(taskId: string): void {
+    const task = flattenTasks([...this.host.tasks()]).find((t) => t.id === taskId);
+    if (task) this.guards.startHeld(task);
     this.reportChecked();
   }
 
@@ -860,11 +864,33 @@ export class RunSupervision {
   }
 
   /** The command seam's loop guard: a supervisor's call checked against what this run remembers, and a subplanner's start against a person's stop. */
-  readonly guard: LoopGuard = (actor, command: ExecutionCommand, target: GuardTarget | undefined) =>
-    (actor.kind === 'supervisor' ? this.guards.check(command, target, [...this.host.tasks()], this.retryLimit())
-      : actor.kind === 'subplanner' && target && STARTING_COMMANDS.has(command.command) && this.personHolds(target.task.id)
-        ? stoppedByPerson({ id: target.task.id, ref: target.ref, title: target.task.title })
-        : null);
+  readonly guard: LoopGuard = (actor, command: ExecutionCommand, target: GuardTarget | undefined) => {
+    if (actor.kind === 'subplanner' && target && STARTING_COMMANDS.has(command.command) && this.personHolds(target.task.id)) {
+      return stoppedByPerson({ id: target.task.id, ref: target.ref, title: target.task.title });
+    }
+    if (!guarded({ ...actor, actor: actor.kind })) return null;
+    // What waits as the run is stopped on it ended short of a pass; what is at work is only put off.
+    if (command.command === 'stop_run') this.guards.cutShort(flattenTasks([...this.host.tasks()]).filter((t) => t.status === 'awaiting_user'));
+    return this.guards.check(command, target, this.retryLimit(), actor.kind === 'subplanner');
+  };
+
+  /**
+   * The same guard on what a `run_plan` would start: a supervisor's, or a
+   * subplanner's, leaves the retries it refuses and counts the ones it starts.
+   */
+  readonly runPlanGuard: RunPlanGuard = {
+    leaves: (actor, starts) => (guarded({ ...actor, actor: actor.kind }) ? this.guards.leftByRun(starts, this.retryLimit(), actor.kind === 'subplanner') : []),
+    starts: (actor, starts) => { if (guarded({ ...actor, actor: actor.kind })) this.guards.startedByRun(starts); },
+  };
+
+  /**
+   * The plan above continues this child (ADR-0055 D17), which is to it what the
+   * user's start is to the root: what the guards remember begins afresh, since
+   * the plan above counts the Continue as its own retry.
+   */
+  continuedFromAbove(): void {
+    this.guards.forget();
+  }
 
   /** A call went through the seam: a supervisor's retry is counted, and a hold it left is told. */
   executed(record: ExecutionRecord): void {
@@ -880,19 +906,20 @@ export class RunSupervision {
     this.reportChecked();
   }
 
-  /** The oscillation guard on a supervisor's edit taking the plan from `before` to `after`; a trip is told to the user. */
-  checkEdit(before: readonly Task[], after: readonly Task[]): GuardTrip | null {
-    const trip = this.guards.checkEdit(before, after);
+  /** The guards on a supervisor's or a subplanner's edit taking the plan from `before` to `after`; a trip is told to the user. */
+  checkEdit(before: readonly Task[], after: readonly Task[], below = false, countsAgain = true): GuardTrip | null {
+    const trip = this.guards.checkEdit(before, after, this.retryLimit(), below, countsAgain);
     if (trip) this.guardTripped(trip);
     return trip;
   }
 
-  /** One of the supervisor's edits landed. */
-  edited(before: readonly Task[], after: readonly Task[]): void {
-    this.guards.edited(before, after);
+  /** An edit landed, the supervisor's, a subplanner's or another's. */
+  edited(before: readonly Task[], after: readonly Task[], byPlanner = true): void {
+    if (byPlanner) this.guards.edited(before, after);
+    else this.guards.editedByOthers(before, after);
   }
 
-  /** A loop guard stopped the supervisor: the user hears of it once, as the supervisor's message. */
+  /** A loop guard stopped the planner: said once in its transcript, to the user as the supervisor's message; a subplanner's asks nobody. */
   guardTripped(trip: GuardTrip): void {
     if (this.guards.firstReport(trip)) this.host.supervisorNote(trip.escalation);
   }

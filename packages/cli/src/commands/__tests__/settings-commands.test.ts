@@ -535,7 +535,7 @@ describe('ordewell parallel', () => {
     const d = await fakeDaemon({ settings: { maxParallel: 3, delegationOffered: true } });
     const { handleParallel } = await import('../parallel');
     const { stdout } = await capture(() => handleParallel([], new ApiClient(d.port)));
-    expect(stdout).toContain("Up to 3 tasks at once in each run. Its subplanners' tasks and planning turns count too; scripts that only wait outside the checkout don't. Change with: ordewell parallel <n>");
+    expect(stdout).toContain("Up to 3 tasks at once in each run. Its subplanners' tasks count too; their planning and scripts that only wait outside the checkout don't. Change with: ordewell parallel <n>");
     d.close();
   });
 

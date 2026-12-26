@@ -6,6 +6,7 @@
 
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { LeaseHost } from '../sessionLease';
+import { MAX_TURNS_AT_ONCE } from '../SlotPool';
 import { RUN_SETTINGS_DEFAULTS } from '../SettingsService';
 import type { IAiService } from '../AiService';
 import type { Session } from '../createSession';
@@ -15,7 +16,7 @@ import { createTask, type LegacyPlanState } from '../../models/Task';
 import { fakeConfig, FakeRunnerSession, patient, removeDir } from '../../testing';
 import { loadChildSession, loadSession, saveSession } from '../../utils/sessionStore';
 import { openTaskLog } from '../../utils/taskLogStore';
-import { closeSessions, fakeFs, makeSession, scriptedPlanner, type PlannerTurn as Turn } from './sessionTestKit';
+import { closeSessions, fakeFs, makeSession, scriptedPlanner, takeEveryTurn, type PlannerTurn as Turn } from './sessionTestKit';
 import { roots, repo, writingRunner, isolation, planOf, delegated, check, SUBMIT, childTask, DONE, CALL_BLOCKED, statusOf } from './delegatedTaskKit';
 
 const MINUTE = 60_000;
@@ -177,19 +178,21 @@ describe('a question passed up to a person', () => {
 
 describe('a person\'s answer on its way down', () => {
   it('is not lost to a busy tree: the question below waits until the plan above gets its turn', async () => {
-    const taker = slotTaker();
     const { parent, planners } = treeOf({
       d: [HANDS_TO('e'), ASK('Level two asks: which rate for uk?'), PASSES_DOWN('e'), DONE],
       e: [...FAR, ...FINISHES],
-    }, { runner: taker.runner, parallel: 1, plan: BUSY_PLAN() });
+    });
     await run(parent);
     await rootAsks(parent, 'Level two asks: which rate for uk?');
-    await vi.waitFor(() => expect(taker.busy()).toBe(true), WAIT);
+    // The levels' own turns are over once the question stands, or end within this wait.
+    const others = takeEveryTurn(parent);
+    await vi.waitFor(() => expect(others.taken()).toBe(MAX_TURNS_AT_ONCE), WAIT);
+    await minutes(5);
     await answers(parent, 'approve', 'The rate is 0.2');
-    await minutes(25);
+    await minutes(9);
     expect(planners.d.asked.length).toBe(2);
     expect(heard(planners.e)).not.toContain(UNANSWERED);
-    taker.release();
+    others.freeAll();
     await vi.waitFor(() => expect(statusOf(parent, 'd')).toBe('completed'), WAIT);
     expect(heard(planners.e)).toContain('rate is 0.2');
   }, patient(90_000));
@@ -262,32 +265,37 @@ describe('a question the plan above has had no turn to read', () => {
     const reply = await tools.answerCheckpoint!({ task: 'e', answer: 'approve', reason: 'The rate is 0.2', raiseTokens: undefined }, quiet());
     if (reply.isError) throw new Error(reply.text);
   };
-  /** The question goes up, and the only slot goes to the long task before the plan above has woken to it. */
+  /** The question goes up, and other subplanners take every place for a turn before the plan above has woken to it. */
   async function busyTree(d: Turn[], e: Turn[]) {
-    const taker = slotTaker();
-    const tree = treeOf({ d: [HANDS_TO('e'), ...d], e: [...FAR, ...e] }, { runner: taker.runner, parallel: 1, plan: BUSY_PLAN() });
+    const tree = treeOf({ d: [HANDS_TO('e'), ...d], e: [...FAR, ...e] });
     await run(tree.parent);
-    await vi.waitFor(() => expect(tree.planners.e.asked).toHaveLength(1), WAIT);
-    await vi.waitFor(async () => expect(await tree.parent.execute({ command: 'run_task', task: 'long' }, { kind: 'user' })).toMatchObject({ ok: true }), { timeout: 5_000, interval: 10 });
-    await vi.waitFor(() => expect(taker.busy()).toBe(true), { timeout: 5_000 });
+    await vi.waitFor(() => expect(tree.planners.e.asked).toHaveLength(1), { ...WAIT, interval: 5 });
+    const others = takeEveryTurn(tree.parent);
+    await vi.waitFor(() => expect(others.taken()).toBe(MAX_TURNS_AT_ONCE), { timeout: 5_000, interval: 5 });
     expect(tree.planners.d.asked).toHaveLength(1);
-    return { ...tree, taker };
+    return { ...tree, others };
   }
 
-  it('waits while the only slot is taken, and is answered in the turn that comes', async () => {
-    const { parent, planners, taker } = await busyTree([ANSWERS, DONE], [...FINISHES]);
-    await minutes(25);
+  it('waits while every place for a turn is taken, and is answered in the turn that comes', async () => {
+    const { parent, planners, others } = await busyTree([ANSWERS, DONE], [...FINISHES]);
+    await minutes(9);
     expect(planners.d.asked).toHaveLength(1);
     expect(heard(planners.e)).not.toContain(UNANSWERED);
-    taker.release();
+    others.freeAll();
     await vi.waitFor(() => expect(statusOf(parent, 'd')).toBe('completed'), WAIT);
     expect(heard(planners.e)).toContain('approved, so go on. The rate is 0.2');
   }, patient(90_000));
 
+  it('is answered though none of those turns ever ends', async () => {
+    const { planners } = await busyTree([ANSWERS, NOTHING], [NOTHING]);
+    await minutes(11);
+    await reaches(planners.d, 'Which rate for uk?');
+  }, patient(90_000));
+
   it('has ten minutes from when that turn runs, and then expires if it says nothing', async () => {
-    const { planners, taker } = await busyTree([NOTHING], [CALL_BLOCKED]);
-    await minutes(25);
-    taker.release();
+    const { planners, others } = await busyTree([NOTHING], [CALL_BLOCKED]);
+    await minutes(8);
+    others.freeAll();
     await reaches(planners.d, 'Which rate for uk?');
     await minutes(9);
     expect(planners.e.asked).toHaveLength(1);
@@ -318,11 +326,11 @@ describe('a question the plan above has had no turn to read', () => {
   }, patient(60_000));
 
   it('goes with the plan above when that one is stopped before its turn comes', async () => {
-    const { parent, planners, taker } = await busyTree([], []);
-    await minutes(15);
+    const { parent, planners, others } = await busyTree([], []);
+    await minutes(8);
     expect(await parent.execute({ command: 'stop_task', task: 'd' }, { kind: 'user' })).toMatchObject({ ok: true });
     await vi.waitFor(() => expect(parent.runSnapshot().tasks.find((t) => t.id === 'd')?.status).not.toBe('in_progress'), WAIT);
-    taker.release();
+    others.freeAll();
     await minutes(30);
     expect(planners.d.asked).toHaveLength(1);
     expect(planners.e.asked).toHaveLength(1);

@@ -1,13 +1,14 @@
+import { semaphore, type Semaphore } from '../utils/semaphore';
 import { ResetWaits } from './LimitPauses';
 
 /** What a Session hears from the pool of its tree. */
 export interface PoolNode {
   /** A slot freed in another Session: tick, as a Session's own events do. */
   tick(): Promise<void>;
-  /** A slot is free for the planner turn this Session was refused: ask again now, synchronously. */
+  /** There is a place for the planner turn this Session was refused: ask again now, synchronously. */
   openTurn(): void;
-  /** Whether this Session's attempt on `taskId` waits on its planner: a question it asked, or a turn that ended without a report. */
-  waitsOnPlanner(taskId: string): boolean;
+  /** Whether something of this Session's plan waits on its planner: a question it asked, or a turn that ended without a report. */
+  asked(): boolean;
   /** Another node found `runner`'s usage limit, which resets at `at`. */
   limitFound(runner: string, at: Date): void;
 }
@@ -26,15 +27,21 @@ export interface HeldSlot {
   free(): void;
 }
 
-interface Holder {
-  node: PoolNode;
-  taskId?: string;
-  /** The root's planner turn: counted only once the tree has a child, and never held. */
-  rootTurn: boolean;
-}
-
 /** What holds a node in the tree and no slot of it (ADR-0059 L1). A `wait` holds none either, under a bound of its own. */
 const SLOTLESS: ReadonlySet<SlotRequest['role']> = new Set<SlotRequest['role']>(['child-plan', 'merge']);
+
+/**
+ * How many subplanners' turns a tree runs at once: a bound on a runaway tree,
+ * not a setting, and apart from the slots. A planner's process took 150 to 550
+ * MB, idle or thinking alike, over the agents measured on macOS (ADR-0055 D18).
+ */
+export const MAX_TURNS_AT_ONCE = 8;
+
+/** How long the turns past that wait before one is let in all the same: no turn is held for ever by turns that do not end. */
+export const TURN_WAIT_MS = 10 * 60_000;
+
+/** How many commands subplanners run themselves at once across a tree: each is short, but a sealed one may hold 4 GiB (ADR-0036 S1). */
+export const MAX_COMMANDS_AT_ONCE = 4;
 
 /** How many `wait` scripts, those that work outside the checkout, a tree runs at once: a bound on a runaway plan, not a setting. */
 export const MAX_WAITS_AT_ONCE = 16;
@@ -46,8 +53,9 @@ export function waitsRefusal(live: number): string | null {
 
 /**
  * One pool of slots across a tree (ADR-0055 D18, ADR-0058 S4), the root's and
- * shared by every Session under it. A flat run has a pool of its own, with one
- * node: there it is the Parallel limit over attempts alone, and it ticks nobody.
+ * shared by every Session under it: the Parallel limit over the tree's working
+ * tasks. A planner's turn takes none, at any depth. A flat run has a pool of
+ * its own, with one node, and it ticks nobody.
  *
  * A claim is synchronous and so is everything here that grants one (ADR-0029);
  * a Session waiting on a slot in another Session is ticked from here, because a
@@ -56,19 +64,24 @@ export function waitsRefusal(live: number): string | null {
 export class SlotPool {
   private readonly nodes = new Set<PoolNode>();
   private root: PoolNode | null = null;
-  private readonly holders = new Set<Holder>();
+  /** How many tasks and scripts hold a slot. */
+  private slotsTaken = 0;
   /** How many `wait` scripts run. */
   private waits = 0;
-  /** Nodes whose subplanner turn was refused, oldest first. */
-  private readonly keptTurns: PoolNode[] = [];
+  /** How many subplanners' turns run; the root's is the user's conversation, and is not counted. */
+  private turns = 0;
+  /** Nodes whose turn was refused, oldest first, with when. */
+  private readonly keptTurns: { node: PoolNode; since: number }[] = [];
+  /** The turn let past {@link MAX_TURNS_AT_ONCE} now, when one last was, and the timer for the next. */
+  private overdue: PoolNode | null = null;
+  private lastOverdue = 0;
+  private overdueTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Runs a subplanner's own command once there is room for it across the tree. */
+  readonly command: Semaphore = semaphore(MAX_COMMANDS_AT_ONCE);
   /** Sessions a start was refused, oldest first. */
   private readonly keptStarts: PoolNode[] = [];
   /** Sessions a `wait` was refused, oldest first: the end of another is what they wait for, not a slot. */
   private readonly keptWaits: PoolNode[] = [];
-  /** The one turn past the limit: see {@link turnPasses}. */
-  private passing: Holder | null = null;
-  /** The turn being offered: out of {@link keptTurns}, so it would otherwise queue behind the turns it was chosen ahead of. */
-  private offered: PoolNode | null = null;
   private offering = false;
   /** Wakes the offer in flight once a slot goes: a tick's own spawn can take far longer than its claim. */
   private taken: (() => void) | null = null;
@@ -86,10 +99,11 @@ export class SlotPool {
     this.nodes.add(node);
     return () => {
       this.nodes.delete(node);
-      drop(this.keptTurns, node);
+      this.dropTurn(node);
       drop(this.keptStarts, node);
       drop(this.keptWaits, node);
-      this.offer();
+      this.offerTurns();
+      this.offerSlots();
     };
   }
 
@@ -98,23 +112,16 @@ export class SlotPool {
     return this.nodes.size > 1;
   }
 
-  private get counted(): Holder[] {
-    return [...this.holders].filter((h) => !h.rootTurn || this.shared);
-  }
-
   private get full(): boolean {
-    return this.counted.length >= this.limit();
+    return this.slotsTaken >= this.limit();
   }
 
   /** Why `node` may not take this now, or null. Changes nothing: a claim's refusal is also asked with no claim to follow. */
   refusal(node: PoolNode, request: SlotRequest): string | null {
     if (request.role === 'wait') return waitsRefusal(this.waits);
-    if (SLOTLESS.has(request.role) || (request.role === 'planner' && node === this.root) || !this.full) return null;
-    if (request.role === 'planner' && this.turnPasses(node)) return null;
-    const live = this.counted.length;
-    return this.shared
-      ? `${live} ${live === 1 ? 'session is' : 'sessions are'} already running, the most this tree runs at once. Wait for one to finish, or stop one first.`
-      : `${live} ${live === 1 ? 'task is' : 'tasks are'} already running, the most this session runs at once. Wait for one to finish, or stop one first.`;
+    if (request.role === 'planner') return this.turnRefusal(node);
+    if (SLOTLESS.has(request.role) || !this.full) return null;
+    return `${this.slotsTaken} ${this.slotsTaken === 1 ? 'task is' : 'tasks are'} already running, the most this ${this.shared ? 'tree' : 'session'} runs at once. Wait for one to finish, or stop one first.`;
   }
 
   /**
@@ -125,25 +132,60 @@ export class SlotPool {
   take(node: PoolNode, request: SlotRequest): HeldSlot | { refused: string } {
     const refused = this.refusal(node, request);
     if (refused) {
-      keep(request.role === 'planner' ? this.keptTurns : request.role === 'wait' ? this.keptWaits : this.keptStarts, node);
+      if (request.role === 'planner') this.keepTurn(node);
+      else keep(request.role === 'wait' ? this.keptWaits : this.keptStarts, node);
       return { refused };
     }
     if (request.role === 'wait') return this.takeWait();
     if (SLOTLESS.has(request.role)) return { holdsSlot: false, free: () => undefined };
-    const turn = request.role === 'planner';
-    if (turn) drop(this.keptTurns, node);
-    const holder: Holder = { node, ...(request.taskId !== undefined ? { taskId: request.taskId } : {}), rootTurn: turn && node === this.root };
-    if (this.full && !holder.rootTurn) this.passing = holder;
-    this.holders.add(holder);
+    if (request.role === 'planner') return this.takeTurn(node);
+    let live = true;
+    this.slotsTaken += 1;
     this.taken?.();
     return {
       holdsSlot: true,
       free: () => {
-        if (!this.holders.delete(holder)) return;
-        if (this.passing === holder) this.passing = null;
-        this.offer();
+        if (!live) return;
+        live = false;
+        this.slotsTaken -= 1;
+        this.offerSlots();
       },
     };
+  }
+
+  private turnRefusal(node: PoolNode): string | null {
+    if (node === this.root || this.overdue === node || this.turns < MAX_TURNS_AT_ONCE) return null;
+    return 'Its planner cannot open yet: others of this tree are still in their turns. Try again shortly.';
+  }
+
+  private takeTurn(node: PoolNode): HeldSlot {
+    if (node === this.root) return { holdsSlot: false, free: () => undefined };
+    let live = true;
+    this.turns += 1;
+    this.dropTurn(node);
+    return {
+      holdsSlot: false,
+      free: () => {
+        if (!live) return;
+        live = false;
+        this.turns -= 1;
+        this.offerTurns();
+        // Nothing says the user raised the limit: each end asks.
+        this.offerSlots();
+      },
+    };
+  }
+
+  private keepTurn(node: PoolNode): void {
+    if (this.keptTurns.some((kept) => kept.node === node)) return;
+    this.keptTurns.push({ node, since: Date.now() });
+    this.armOverdue();
+  }
+
+  private dropTurn(node: PoolNode): void {
+    const at = this.keptTurns.findIndex((kept) => kept.node === node);
+    if (at !== -1) this.keptTurns.splice(at, 1);
+    this.armOverdue();
   }
 
   private takeWait(): HeldSlot {
@@ -159,11 +201,6 @@ export class SlotPool {
         if (this.shared) for (const kept of this.keptWaits.splice(0)) void kept.tick().catch(() => undefined);
       },
     };
-  }
-
-  /** An attempt's wait on its planner began or ended: the test {@link turnPasses} reads has changed. */
-  waitsChanged(): void {
-    this.offer();
   }
 
   /**
@@ -202,41 +239,49 @@ export class SlotPool {
     return new Set(this.limits.armed());
   }
 
-  /**
-   * Everything that holds a slot waits on a planner, and `node`'s turn is the
-   * oldest one of them waits on: a limit that stopped the answer would stop
-   * the tree. One at a time: a turn waits on nothing (ADR-0056 M8), so when it
-   * ends this is read again, and nothing holds a slot for ever on a turn that
-   * waits for that slot.
-   */
-  private turnPasses(node: PoolNode): boolean {
-    return this.passing === null && (this.offered === node || this.waitedTurn([...this.keptTurns, node]) === node);
-  }
-
-  private waitedTurn(turns: readonly PoolNode[]): PoolNode | undefined {
-    const holding = this.counted;
-    if (holding.length === 0 || !holding.every((h) => h.taskId !== undefined && h.node.waitsOnPlanner(h.taskId))) return undefined;
-    return turns.find((turn) => holding.some((h) => h.node === turn));
-  }
-
-  private nextTurn(): PoolNode | undefined {
-    if (!this.full) return this.keptTurns[0];
-    return this.passing ? undefined : this.waitedTurn(this.keptTurns);
-  }
-
-  private offer(): void {
-    // A flat run's own events already do this (D18).
-    if (!this.shared) return;
-    // First and synchronously, so a turn queues ahead of every attempt: nothing can claim the slot it is offered.
-    for (let left = this.keptTurns.length; left > 0; left--) {
-      const turn = this.nextTurn();
-      if (!turn) break;
-      drop(this.keptTurns, turn);
-      this.offered = turn;
-      turn.openTurn();
-      this.offered = null;
+  /** A planner something below it asked goes first: a task may hold its slot on the answer. Then the oldest. */
+  private offerTurns(): void {
+    for (let left = this.keptTurns.length; left > 0 && this.turns < MAX_TURNS_AT_ONCE; left--) {
+      const next = this.keptTurns.find(({ node }) => node.asked()) ?? this.keptTurns[0];
+      if (!next) return;
+      this.dropTurn(next.node);
+      next.node.openTurn();
     }
-    void this.offerStarts();
+  }
+
+  /**
+   * The oldest that waits is let past the ceiling, one each time
+   * {@link TURN_WAIT_MS} has gone by: turns that never end, or questions that
+   * keep going first, hold nobody for ever, and a runaway tree grows no faster.
+   */
+  private openOverdue(): void {
+    for (let left = this.keptTurns.length; left > 0; left--) {
+      const before = this.turns;
+      const { node } = this.keptTurns[0];
+      this.overdue = node;
+      this.dropTurn(node);
+      node.openTurn();
+      this.overdue = null;
+      if (this.turns > before) {
+        this.lastOverdue = Date.now();
+        break;
+      }
+    }
+    this.armOverdue();
+  }
+
+  private armOverdue(): void {
+    if (this.overdueTimer) clearTimeout(this.overdueTimer);
+    this.overdueTimer = null;
+    const oldest = this.keptTurns[0];
+    if (!oldest) return;
+    this.overdueTimer = setTimeout(() => this.openOverdue(), Math.max(0, Math.max(oldest.since, this.lastOverdue) + TURN_WAIT_MS - Date.now()));
+    this.overdueTimer.unref?.();
+  }
+
+  private offerSlots(): void {
+    // A flat run's own events already do this (D18).
+    if (this.shared) void this.offerStarts();
   }
 
   private async offerStarts(): Promise<void> {

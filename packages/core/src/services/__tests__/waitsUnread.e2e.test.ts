@@ -8,7 +8,7 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { patient, removeDir } from '../../testing';
 import { Session } from '../createSession';
-import { closeSessions, type PlannerTurn } from './sessionTestKit';
+import { closeSessions, takeEveryTurn, type PlannerTurn } from './sessionTestKit';
 import { roots, heldTasks, childTask, deferred, SUBMIT, REPLY, DONE, tree, WAIT, type TreeOptions } from './childNavigationKit';
 
 /** Holds a planner in its turn; let go as the test ends, or its session would never close. */
@@ -45,7 +45,7 @@ async function askedAbove(above: PlannerTurn[]) {
 
 describe('a question its planner does not get to', () => {
   const cases: [string, Partial<TreeOptions>, PlannerTurn[], (built: Awaited<ReturnType<typeof running>>) => Promise<unknown>][] = [
-    ['the tree is full, so its turn gets no slot', { parallel: 2 }, [REPLY, DONE], async () => undefined],
+    ['every place for a turn is taken, so it gets none', {}, [REPLY, DONE], async ({ parent }) => { takeEveryTurn(parent); }],
     ['its planner cannot plan', {}, [REPLY, DONE], async () => {
       vi.spyOn(Session.prototype, 'assertPlannerReady').mockImplementation(() => { throw new Error('Claude Code is signed out.'); });
     }],

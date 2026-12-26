@@ -514,7 +514,7 @@ describe('/settings', () => {
 
   it('says what Parallel counts, naming subplanners only where the daemon offers them', () => {
     const shown = (state: TuiState) => render(walk(typed(state, '/settings').state, ...Array<string>(5).fill('tab'))).map((l) => stripAnsi(l).replace(/[│]/g, '').trim()).join(' ').replace(/ +/g, ' ');
-    expect(shown(base())).toContain("Tasks at once in a run, a live one included. Its subplanners' tasks and planning turns count too; scripts that only wait outside the checkout don't. Each run has its own limit.");
+    expect(shown(base())).toContain("Tasks at once in a run, a live one included. Its subplanners' tasks count too; their planning and scripts that only wait outside the checkout don't. Each run has its own limit.");
     expect(shown(base({ delegationOffered: false }))).toContain("a live one included. Scripts that only wait outside the checkout don't count. Each run has its own limit.");
   });
 

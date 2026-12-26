@@ -185,12 +185,12 @@ describe('a child plan ending (ADR-0057 R4)', () => {
       tasks.push(task('other', 3, { status: 'approved' }));
       supervision.taskSettled(tasks[0]);
       host.startWaits = () => new Map([['t1', [{ kind: 'started' as const }]], ['other', [{ kind: 'on-hold' as const }]]]);
-      supervision.startHeld();
+      supervision.startHeld('other');
       await vi.advanceTimersByTimeAsync(60_000);
       expect(host.deliver).not.toHaveBeenCalled();
 
       host.startWaits = () => new Map([['t1', [{ kind: 'started' as const }]], ['c', [{ kind: 'on-hold' as const }]]]);
-      supervision.startHeld();
+      supervision.startHeld('c');
       await vi.advanceTimersByTimeAsync(10);
       expect(digests(host)).toHaveLength(1);
       expect(digests(host)[0]).toContain('Handoff from #1');
@@ -431,7 +431,8 @@ describe('the user\'s change', () => {
     supervision.runStarted('user');
     supervision.executed(SUPERVISOR_RETRY);
     const retry = { command: 'retry_task', task: 't1', from: 'fresh' } as const;
-    const target = { task: tasks[0], ref: '#1' };
+    // The retry failed as well: the next is another attempt.
+    const target = { task: { ...tasks[0], status: 'failed' as const }, ref: '#1' };
     expect(supervision.guard({ kind: 'supervisor', level: 'act' }, retry, target)).toBeNull();
 
     supervision.apply({ supervisorRetryLimit: 1 });

@@ -301,7 +301,7 @@ ${HELP}`,
   parallel: () => `Usage: ordewell parallel [<n>]
 
 How many tasks run at once in a run, a live one included. Each open run has its
-own limit. Subplanners' tasks and planning turns count; scripts that only wait
+own limit. Subplanners' tasks count; their planning and scripts that only wait
 outside the checkout don't.
 
 Options:
