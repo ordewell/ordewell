@@ -18,7 +18,8 @@ import { ChildScreen } from './ChildScreen';
 import { ANSWERS, CHAT, childChat, NEEDS, PhoneDrafts, taskChat } from './drafts';
 import type { PhoneFiles } from './files';
 import { landOn, leaveLanding } from './landing';
-import { PHONE_COMMANDS, type PhoneSessionHost } from './phoneSessionHost';
+import { answerTo, PHONE_COMMANDS } from './commands';
+import type { PhoneSessionHost } from './phoneSessionHost';
 import { above, keptText, MAIN, MAIN_PLAN, pathTo, readKept, subplannersOf, type Place, type PlanLook } from './place';
 import { FilteredPlan } from './PlanFilter';
 import { barTitle, useScreen, type PhoneNavigation } from './navigation';
@@ -141,10 +142,11 @@ export function PhoneApp({ host, transport, navigation, onSettings, onWaiting, k
   files?: PhoneFiles;
 }): JSX.Element {
   const [drafts] = useState(() => given ?? new PhoneDrafts());
-  const touch = useMemo((): TouchSurface => ({ commands: PHONE_COMMANDS, draft: drafts.of(CHAT), files: files?.of(CHAT) }), [drafts, files]);
   const notes = useMemo(() => drafts.of(NEEDS), [drafts]);
   const session = useSession(host);
   const { state, children: tree } = session;
+  const { skills } = state;
+  const touch = useMemo((): TouchSurface => ({ commands: PHONE_COMMANDS, childSkills: skills.filter((skill) => !skill.userOnly), answerInChild: (command) => answerTo(command, 'in the main planner\'s chat'), draft: drafts.of(CHAT), files: files?.of(CHAT) }), [drafts, files, skills]);
   const [was] = useState(() => readKept(kept));
   const [place, setPlace] = useState<Place>(was?.place ?? MAIN);
   const { taskId: onTask, childId: inChild } = place;
@@ -208,9 +210,9 @@ export function PhoneApp({ host, transport, navigation, onSettings, onWaiting, k
   }, [go, setLook]);
   const openChildTask = useCallback((childId: string, taskId: string) => go({ childId, taskId }), [go]);
   useEffect(() => {
-    host.setNavigator({ openTask, openChild, openChildTask, openFile: () => undefined, showPlan: () => choose('plan'), showPlanner: () => toMain('chat') });
+    host.setNavigator({ openTask, openChild, openChildTask, openFile: () => undefined, showPlan: () => choose('plan'), showPlanner: () => toMain('chat'), showNeedsYou: openNeeds, showSettings: () => setSettings(true) });
     return () => host.setNavigator(null);
-  }, [host, openTask, openChild, openChildTask, choose, toMain]);
+  }, [host, openTask, openChild, openChildTask, choose, toMain, openNeeds]);
 
   /** A row of a plan: a delegated task is its subplanner, once it has one. */
   const openRow = (holder: string | undefined, task: { id: string; type: string }): void => {

@@ -56,6 +56,8 @@ const VARIANTS = [
   { name: '320-dark', width: 320, height: 504, scheme: 'dark', scale: BASE },
   { name: '320-large-text', width: 320, height: 504, scheme: 'dark', scale: BASE * 1.6 },
 ].filter(({ name }) => name.startsWith(only));
+/** The keyboard with its row of words and the bar over it, as an iPhone 17 and the smallest one draw them. */
+const keyboardOf = ({ width }) => (width > 320 ? 363 : 300);
 /** How long each load of the session is held, so a wait can be seen: a phone's are longer. */
 const LOAD_MS = 250;
 
@@ -70,6 +72,10 @@ function sandbox() {
   // Ordewell's own folder, older than the session and with no seal key yet: the daemon opens an unsealed file from after it as the person's own.
   fs.mkdirSync(path.join(home, '.ordewell'), { recursive: true });
   fs.mkdirSync(path.join(project, '.ordewell/sessions'), { recursive: true });
+  for (const [name, description] of [['release-notes', 'Write what changed for the people who use the shop, in plain words'], ['stock-check', 'Compare what the shop says it has with what is there']]) {
+    fs.mkdirSync(path.join(project, '.ordewell/skills', name), { recursive: true });
+    fs.writeFileSync(path.join(project, '.ordewell/skills', name, 'SKILL.md'), `---\nname: ${name}\ndescription: ${description}\n---\nDo it.\n`);
+  }
   execFileSync('git', ['init', '-q'], { cwd: project, env: { ...process.env, HOME: home } });
   fs.writeFileSync(path.join(project, '.ordewell/sessions', `2026-01-01T00-00-00_upload_${session.id.slice(8, 16)}.json`), JSON.stringify(session.saved));
   return { dir, home, project };
@@ -291,6 +297,21 @@ async function draw(variant) {
   await page.locator('.decision-record-summary').tap();
   await shoot('Decision record');
   await page.locator('.decision-record-summary').tap();
+  // With the height the keyboard leaves, which the app takes off the page.
+  const composer = page.getByRole('textbox', { name: 'Message the planner' });
+  await page.setViewportSize({ width: variant.width, height: variant.height - keyboardOf(variant) });
+  await composer.fill('/');
+  const rows = page.getByRole('list', { name: 'Commands' });
+  await rows.waitFor();
+  await shoot('Commands');
+  const [list, field, tabs, space] = [await rows.boundingBox(), await composer.boundingBox(), await page.locator('.phone-tabs').first().boundingBox(), page.viewportSize().height];
+  if (list.y < (tabs ? tabs.y + tabs.height : 0) || list.height * variant.scale < 60 || list.y + list.height > field.y || field.y + field.height > space) failures.push(`${variant.name}: the commands are not whole, over the field and above the keyboard`);
+  await composer.fill('/release');
+  await shoot('Commands, a skill');
+  await rows.getByRole('button').tap();
+  if (await composer.inputValue() !== '/release-notes ') failures.push(`${variant.name}: a skill tapped is not in the field`);
+  await composer.fill('');
+  await page.setViewportSize({ width: variant.width, height: variant.height });
   await tab(/^Plan/);
   await shoot('Plan');
   await page.locator('#view-plan .task-summary-row').nth(1).evaluate((row) => row.scrollIntoView());

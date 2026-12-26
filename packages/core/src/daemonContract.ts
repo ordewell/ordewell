@@ -733,6 +733,8 @@ export interface SkillEntry {
   description: string;
   appliesTo: 'planner' | 'task';
   userInvocable: boolean;
+  /** Only a person may load it: a planner that reads its name cannot. Absent otherwise, and from an older daemon. */
+  userOnly?: true;
 }
 
 export interface SkillsResponse {

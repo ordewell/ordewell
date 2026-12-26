@@ -1,4 +1,5 @@
 import type { StreamStamp } from '../daemonContract';
+import type { RunnerCommand } from '../models/RunnerCommand';
 import type { TaskLogEvent } from '../models/TaskLog';
 import { findLastIndex } from './lanes';
 import { EMPTY_TASK_LOG, reduceTaskLog, replayTaskLog, type TaskLogView } from './taskLog';
@@ -24,6 +25,8 @@ export interface TaskLogFollow {
   position?: StreamStamp;
   /** The oldest block of the view, while older ones were left with the daemon ({@link TaskLogTail}). */
   earlier?: string;
+  /** What the agent offered to run before the view begins ({@link TaskLogTail}). */
+  commands?: readonly RunnerCommand[];
 }
 
 export type TaskLogFollowInput =
@@ -48,7 +51,7 @@ function live(state: TaskLogFollow, batch: TaskLogBatch): TaskLogFollow {
   const attempts = state.attempts.includes(batch.attempt) ? state.attempts : [...state.attempts, batch.attempt].sort((a, b) => a - b);
   if (batch.attempt > state.attempt) {
     if (!state.followLatest) return attempts === state.attempts ? state : { ...state, attempts };
-    return { ...state, attempts, attempt: batch.attempt, position: undefined, earlier: undefined, view: batch.events.reduce(reduceTaskLog, EMPTY_TASK_LOG) };
+    return { ...state, attempts, attempt: batch.attempt, position: undefined, earlier: undefined, commands: undefined, view: batch.events.reduce(reduceTaskLog, EMPTY_TASK_LOG) };
   }
   if (covered(state.position, batch)) return state;
   return { ...state, attempts, view: batch.events.reduce(reduceTaskLog, state.view) };
@@ -77,7 +80,7 @@ export function followTaskLog(state: TaskLogFollow, input: TaskLogFollowInput): 
       const view = input.tail && kept.length > 0 ? { ...input.tail.view, blocks: [...kept, ...input.tail.view.blocks] } : input.tail?.view ?? replayTaskLog(input.events);
       let next: TaskLogFollow = {
         ...state, attempts, loaded: true, pending: [], loadingAttempt: undefined,
-        ...(input.abandoned ? {} : { attempt: input.attempt, view, position: input.position, earlier: kept.length === 0 ? input.tail?.earlier : open < 0 ? state.earlier : kept[0]!.id }),
+        ...(input.abandoned ? {} : { attempt: input.attempt, view, position: input.position, commands: input.tail?.commands, earlier: kept.length === 0 ? input.tail?.earlier : open < 0 ? state.earlier : kept[0]!.id }),
       };
       for (const batch of state.pending) {
         // A read of one attempt does not account for another attempt's file.

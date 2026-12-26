@@ -3,7 +3,11 @@ import type { Attachment } from '@ordewell/core';
 import { ChevronRight } from 'lucide-react';
 import { AddFiles, DraftFiles, useFileDraft } from '../chat/components/FileDraftParts';
 import type { FilePort } from '../chat/fileDraft';
+import { useCommandList } from '../chat/components/CommandList';
+import { fromKeyboard } from '../chat/slashSuggestions';
 import { Button } from '../design/Button';
+import { isBuiltinSlashCommand } from '../shared/slashCommands';
+import { answerTo, GOAL_COMMANDS, phoneCommand } from './commands';
 import { SelectField } from './fields';
 import type { PhoneSessionHost } from './phoneSessionHost';
 import { useScreen, type PhoneNavigation } from './navigation';
@@ -43,6 +47,9 @@ export function StartScreen({ host, transport, navigation, projects, onProject, 
   const [starting, setStarting] = useState(false);
   const [problem, setProblem] = useState('');
   const line = useRef<HTMLButtonElement>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const choosePlanner = (): void => { onGoal(''); setProblem(''); setChoosing(true); };
+  const { list, follow } = useCommandList({ text: goal, write: onGoal, field, commands: GOAL_COMMANDS, skills: state.skills, onCommand: choosePlanner });
   const leave = useCallback(() => { setChoosing(false); setTimeout(() => line.current?.focus(), 0); }, []);
   useScreen(navigation, true, choosing ? 'Planner and runners' : undefined, leave);
 
@@ -80,6 +87,13 @@ export function StartScreen({ host, transport, navigation, projects, onProject, 
   };
   const start = (): void => {
     setProblem('');
+    const typed = fromKeyboard(goal);
+    if (isBuiltinSlashCommand(typed)) {
+      const command = phoneCommand(typed);
+      if (GOAL_COMMANDS.some(({ label }) => phoneCommand(label) === command)) choosePlanner();
+      else setProblem(answerTo(typed, 'once the session has started'));
+      return;
+    }
     // They stay until it has started: a start that is refused is tried again with them, and none is uploaded twice.
     if (files) void files.send(begin, { keep: true });
     else begin([]);
@@ -99,7 +113,7 @@ export function StartScreen({ host, transport, navigation, projects, onProject, 
       <div className="phone-scroll phone-details">
         <label className="phone-goal">
           <span className="visually-hidden">Goal</span>
-          <textarea className="ow-input" rows={4} value={goal} disabled={starting} readOnly={sending} placeholder="What do you want done?" onChange={(event) => onGoal(event.target.value)} />
+          <textarea ref={field} className="ow-input" rows={4} value={goal} disabled={starting} readOnly={sending} placeholder="What do you want done?" onChange={(event) => { onGoal(event.target.value); follow(event.target); }} onSelect={(event) => follow(event.currentTarget)} />
         </label>
         {files && <div className="phone-goal-files"><DraftFiles draft={files} view={fileView} /><AddFiles draft={files} view={fileView} disabled={starting} /></div>}
         <section aria-label="Where and with what">
@@ -118,6 +132,7 @@ export function StartScreen({ host, transport, navigation, projects, onProject, 
         </section>
         {problem && <p className="phone-start-problem" role="alert">{problem}</p>}
       </div>
+      {!starting && !sending && list}
       <div className="phone-start-bar">
         {starting && !connected && <p className="phone-hint" role="status">Waiting for the computer, to see whether the session started.</p>}
         {sending ? <Button size="lg" onClick={() => files?.cancel()}>Cancel</Button> : <Button size="lg" variant="primary" aria-busy={starting} disabled={starting || !(files?.ready ?? true) || !connected || !known || !canPlan || goal.trim() === ''} onClick={start}>
