@@ -106,6 +106,7 @@ export function Phones({ host }: { host?: string }): JSX.Element | null {
               <span className="settings-phone-name">
                 <span>{phone.name}</span>
                 <span className="settings-hint">{lastSeenWords(phone)} · Paired {new Date(phone.pairedAt).toLocaleDateString()}</span>
+                {phone.notices && <span className="settings-hint">{phone.notices}</span>}
               </span>
               <Button size="sm" variant="ghost" icon={Trash2} disabled={removing !== undefined} aria-label={`Remove ${phone.name}`} onClick={() => { void remove(phone); }}>Remove</Button>
             </li>

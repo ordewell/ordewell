@@ -21,8 +21,8 @@ export class TestPush {
   readonly sent: Sent[] = [];
   /** Every request, taken or refused. */
   asked = 0;
-  /** What the next sends are answered, and `Retry-After`; 202 where it is empty. 0 answers nothing. */
-  answers: [status: number, retryAfter?: string][] = [];
+  /** What the next sends are answered, `Retry-After` and the relay's word for a refusal; 202 where it is empty. 0 answers nothing. */
+  answers: [status: number, retryAfter?: string, word?: string][] = [];
 
   private constructor(private readonly server: Server) {}
 
@@ -37,11 +37,11 @@ export class TestPush {
         const body = Buffer.concat(chunks);
         const header = String(request.headers[RELAY_AUTH_HEADER.toLowerCase()]);
         const refusal = judge(header, String(request.headers.host), `${request.method} ${request.url}`, body);
-        const [status, retryAfter] = refusal ? [refusal, undefined] : push.answers.shift() ?? [202, undefined];
+        const [status, retryAfter, word] = refusal ? [refusal] : push.answers.shift() ?? [202, undefined];
         if (status === 0) return;
         const message = decodePushMessage(body.toString('utf8'));
         if (!refusal && message.ok && message.value.type === 'push.send') push.sent.push({ message: message.value, text: `${JSON.stringify(request.headers)}\n${body.toString('utf8')}` });
-        response.writeHead(status, { ...(retryAfter === undefined ? {} : { 'Retry-After': retryAfter }), ...(status === 307 ? { Location: '/elsewhere' } : {}) }).end();
+        response.writeHead(status, { ...(retryAfter === undefined ? {} : { 'Retry-After': retryAfter }), ...(word === undefined ? {} : { 'Ordewell-Relay-Refusal': word }), ...(status === 307 ? { Location: '/elsewhere' } : {}) }).end();
       })();
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));

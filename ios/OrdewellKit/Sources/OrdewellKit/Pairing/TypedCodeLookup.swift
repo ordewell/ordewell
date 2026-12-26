@@ -7,7 +7,8 @@ import Foundation
 public enum TypedCodeError: Error, Equatable, Sendable {
     /// No computer shows this code: it is mistyped, or it expired. The relay cannot tell which.
     case unknown
-    case tooManyTries
+    /// The relay asks to be left alone until then.
+    case tooManyTries(until: Date)
     /// The relay is stopped, or something in front of it answers in its place.
     case relayAway
     /// A relay from before typed codes, or no relay.
@@ -16,15 +17,14 @@ public enum TypedCodeError: Error, Equatable, Sendable {
 }
 
 extension TypedCode {
-    /// One HTTP request, so a test can stand in for the relay.
-    public typealias Send = @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse)
-
     /// The pairing URI the computer sealed under this code and left at `relay`, a canonical base URL.
-    public func invite(from relay: String, now: Date = Date(), send: Send = TypedCode.overNetwork) async throws -> String {
+    public func invite(
+        from relay: String, now: Date = Date(), send: RelayRequest.Send = RelayRequest.overNetwork(seconds: 15)
+    ) async throws -> String {
         for day in Self.days(now: Int(now.timeIntervalSince1970)) {
             let keys = keys(day: day)
             try Task.checkCancellation()
-            guard let sealed = try await Self.take(Base64URL.encode(keys.address), from: relay, send: send) else { continue }
+            guard let sealed = try await Self.take(Base64URL.encode(keys.address), from: relay, now: now, send: send) else { continue }
             // Only this code finds the address, so what does not open there is no computer's.
             guard let uri = try? keys.open(sealed) else { throw TypedCodeError.notOffered }
             return uri
@@ -33,7 +33,7 @@ extension TypedCode {
     }
 
     /// Nil when the relay holds nothing under `address`.
-    private static func take(_ address: String, from relay: String, send: Send) async throws -> Data? {
+    private static func take(_ address: String, from relay: String, now: Date, send: RelayRequest.Send) async throws -> Data? {
         // ws becomes http, and wss https.
         var request = URLRequest(url: URL(string: "http" + relay.dropFirst(2) + "/v1/code")!)
         request.httpMethod = "POST"
@@ -53,29 +53,10 @@ extension TypedCode {
             return sealed
         // Another 404 is of a relay that knows no such path.
         case 404 where response.value(forHTTPHeaderField: "Ordewell-Relay-Refusal") == "no-code": return nil
-        case 429: throw TypedCodeError.tooManyTries
+        case 429: throw TypedCodeError.tooManyTries(until: now.addingTimeInterval(RelayRequest.askedWait(response)))
         case 500...: throw TypedCodeError.relayAway
         default: throw TypedCodeError.notOffered
         }
-    }
-
-    /// Keeps nothing, follows no redirect and reads no more than an answer can be.
-    public static let overNetwork: Send = { request in
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 15
-        let session = URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
-        defer { session.invalidateAndCancel() }
-        let (bytes, response) = try await session.bytes(for: request)
-        var body = Data()
-        for try await byte in bytes.prefix(4096) { body.append(byte) }
-        guard let response = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-        return (body, response)
-    }
-
-    private final class NoRedirect: NSObject, URLSessionTaskDelegate {
-        func urlSession(
-            _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest
-        ) async -> URLRequest? { nil }
     }
 }
 

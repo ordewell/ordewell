@@ -54,16 +54,27 @@ struct KeyStoreTests {
     /// none goes to the first group the app's keychain-access-groups lists
     /// (Apple, "Sharing access to keychain items among a collection of apps").
     /// So the app's own group must come first, ahead of the extension's shared
-    /// one. Read in place from ios/project.yml, which makes the entitlements.
+    /// one. Read in place from the two entitlements a build picks from.
     @Test func theAppsOwnGroupIsItsDefaultKeychainGroup() throws {
+        func entitlements(_ name: String) throws -> [String: Any] {
+            try #require(try PropertyListSerialization.propertyList(from: Fixtures.data("ios/App/\(name).entitlements"), format: nil) as? [String: Any])
+        }
+        let without = try entitlements("Ordewell")
+        var with = try entitlements("Ordewell-push")
+        #expect(without.keys.sorted() == ["keychain-access-groups"])
+        let own = "$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)"
+        #expect(without["keychain-access-groups"] as? [String] == [own, "\(own).shared"])
+        // An update from one to the other finds every key where it was.
+        #expect(with.removeValue(forKey: "aps-environment") as? String == "development")
+        #expect(NSDictionary(dictionary: with).isEqual(to: without))
+
+        // The group the app and its extension ask for is the one each is entitled to.
         let yaml = String(decoding: try Fixtures.data("ios/project.yml"), as: UTF8.self)
-        let lines = yaml.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
-        let start = try #require(lines.firstIndex(of: "keychain-access-groups:"))
-        let groups = lines[(start + 1)...].prefix { $0.hasPrefix("- ") }.map { String($0.dropFirst(2)) }
-        #expect(groups.first == "$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)")
-        #expect(groups.contains("$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER).shared"))
-        // The group the app asks for is the one it is entitled to.
-        #expect(yaml.contains("OrdewellSharedKeychainGroup: $(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER).shared\n"))
+        #expect(yaml.contains("OrdewellSharedKeychainGroup: \(own).shared\n"))
+        let shared = "$(AppIdentifierPrefix)$(ORDEWELL_BUNDLE_ID).shared"
+        #expect(yaml.contains("OrdewellSharedKeychainGroup: \(shared)\n"))
+        #expect(yaml.contains("keychain-access-groups:\n          - \(shared)\n"))
+        #expect(yaml.contains("PRODUCT_BUNDLE_IDENTIFIER: $(ORDEWELL_BUNDLE_ID)\n"))
     }
 
     @Test func forgettingTheIdentityDeletesBothKeys() throws {

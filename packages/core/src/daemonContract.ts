@@ -511,6 +511,8 @@ export interface PairedPhoneEntry {
   pairedAt: string;
   /** ISO time it was last connected, to about a minute; absent for one that has not connected since it was paired. */
   lastSeen?: string;
+  /** That its notices do not arrive and why, as a sentence to show; absent while nothing is known to be wrong. */
+  notices?: string;
 }
 
 export interface PhonesResponse {
@@ -551,6 +553,8 @@ export interface PushCredentialRequest {
 /** Whether the computer holds a credential of the phone that asks: false also once the push endpoint refused it, and the phone then gets a new one. */
 export interface PushHeldResponse {
   held: boolean;
+  /** For how many more seconds this phone is to expect no notice, because its last one was refused; absent while nothing is known to be wrong. */
+  wait?: number;
 }
 
 export interface EndInviteResponse {

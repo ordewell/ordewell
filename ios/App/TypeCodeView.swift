@@ -136,8 +136,10 @@ struct TypeCodeView: View {
         switch error {
         case TypedCodeError.unknown:
             return Problem(title: "No computer shows this code", detail: "Check each character. A code lasts five minutes, so your computer may show a new one by now.")
-        case TypedCodeError.tooManyTries:
-            return Problem(title: "Too many tries", detail: "Wait a minute, then try again, or scan the code.")
+        case TypedCodeError.tooManyTries(let until):
+            // The relay asks for a minute, or, with its day used up, for as much as an hour.
+            let wait = until.timeIntervalSinceNow <= 60 ? "Wait a minute, then try again" : "Try again at \(until.formatted(date: .omitted, time: .shortened))"
+            return Problem(title: "Too many tries", detail: "\(wait), or scan the code.")
         case TypedCodeError.offline:
             return Problem(title: "No connection", detail: "Check this phone’s internet connection, then try again.")
         case TypedCodeError.relayAway:
