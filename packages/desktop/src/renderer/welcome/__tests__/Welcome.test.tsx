@@ -224,7 +224,7 @@ describe('Welcome: recent projects', () => {
   it('shows the empty card when nothing was opened yet', async () => {
     installBridge({ recents: [] });
     render(<Welcome status={CONNECTED} />);
-    expect(await screen.findByText(/Open a folder to start/)).toBeInTheDocument();
+    expect(await screen.findByText(/Open any folder, usually a git repository/)).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /Open folder…/ })).toHaveLength(1);
   });
 
@@ -244,7 +244,7 @@ describe('Welcome: recent projects', () => {
     expect(alert).toHaveTextContent('The recent projects could not be read');
     expect(alert).toHaveTextContent('EACCES: recents.json');
     fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByText(/Open a folder to start/)).toBeInTheDocument();
+    expect(await screen.findByText(/Open any folder, usually a git repository/)).toBeInTheDocument();
   });
 
   it('draws a card from the store, then its branch, last session and Needs you from the daemon', async () => {
@@ -318,7 +318,7 @@ describe('Welcome: recent projects', () => {
 
     fireEvent.click(within(card).getByRole('button', { name: 'Forget gone' }));
     await waitFor(() => expect(bridge.app.forgetWorkspace).toHaveBeenCalledWith('/x/gone'));
-    expect(await screen.findByText(/Open a folder to start/)).toBeInTheDocument();
+    expect(await screen.findByText(/Open any folder, usually a git repository/)).toBeInTheDocument();
   });
 
   it('undoes a Forget from the toast', async () => {
@@ -481,7 +481,7 @@ describe('Welcome: runners', () => {
     render(<Welcome status={CONNECTED} />);
     const runners = section('Runners');
     await within(runners).findByText('Signed in');
-    const line = within(runners).getByText('An API key adds the built-in runner on that provider, unless it is marked planner only.').closest('p') as HTMLElement;
+    const line = within(runners).getByText('An API key adds a built-in runner on most providers.').closest('p') as HTMLElement;
     fireEvent.click(within(line).getByRole('button', { name: 'Set API key…' }));
     const dialog = await screen.findByRole('dialog');
     // No provider is chosen for the person: the entry asks which one.
@@ -515,7 +515,7 @@ describe('Welcome: runners', () => {
       const { unmount } = render(<Welcome status={CONNECTED} />);
       const runners = section('Runners');
       await within(runners).findByText('Signed in');
-      const line = within(runners).getByText('An API key adds the built-in runner on that provider, unless it is marked planner only.').closest('p') as HTMLElement;
+      const line = within(runners).getByText('An API key adds a built-in runner on most providers.').closest('p') as HTMLElement;
       fireEvent.click(within(line).getByRole('button', { name: 'Set API key…' }));
       const dialog = await screen.findByRole('dialog');
       fireEvent.change(within(dialog).getByRole('combobox', { name: 'Provider' }), { target: { value: 'openai' } });

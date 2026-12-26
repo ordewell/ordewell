@@ -33,7 +33,7 @@ const concluded = (summary: ExecutionSummary, feedbackDue = true) => ({ type: 'r
 const MERGED = { type: 'isolation_merge', result: { outcome: 'merged' } };
 
 const TITLE = 'How did it go?';
-const BODY = 'Ordewell is open source and built in the open, and feedback from a first run is what it needs most.';
+const BODY = 'Feedback from a first run is what Ordewell needs most.';
 
 let offs: Array<() => void> = [];
 afterEach(() => {

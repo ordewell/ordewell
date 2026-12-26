@@ -135,7 +135,7 @@ export function SetupDialog({ platform, onBack, onClose, onConnect }: {
         {!setup && (
           <>
             <p className="welcome-login-hint">
-              For a machine ssh cannot log into without a password yet. Ordewell sets up this computer's side: an SSH key if you have none, the key copied there, and a name in ~/.ssh/config.
+              For a machine that still asks for a password. Ordewell makes an SSH key if you have none, copies it there and saves a name in ~/.ssh/config.
             </p>
             <div className="welcome-setup-steps">
               <p className="welcome-login-hint">Do these first:</p>

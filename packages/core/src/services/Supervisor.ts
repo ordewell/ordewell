@@ -148,6 +148,8 @@ export interface DigestReader {
   blockedBy(taskId: string): string[];
   /** A task's role in the plan's fan-out, in a few words, read from its shape (ADR-0072 R5); undefined for a task with none. */
   role?(taskId: string): string | undefined;
+  /** What the plan and its children spent, where that moved enough to say again ({@link SpendNews}). */
+  spend?(): string | undefined;
 }
 
 export interface SupervisorOptions {
@@ -759,9 +761,9 @@ export class Supervisor {
    */
   private deliver(batch: WakeBatch): void {
     const { own, theirs } = turnsOf(batch);
-    const { describe, blockedBy, role } = this.host.digestReader();
+    const { describe, blockedBy, role, spend } = this.host.digestReader();
     const shows: string[] = [];
-    const digest = (part: WakeBatch) => wakeUpDigest(part, describe, blockedBy, role, (asked) => shows.push(asked));
+    const digest = (part: WakeBatch) => wakeUpDigest(part, describe, blockedBy, role, (asked) => shows.push(asked), spend?.());
     // A failure is the wake-up turn's to handle, in {@link turn}; the batch stays pending meanwhile.
     this.endTold = [...own, ...theirs].find((e) => e.kind === 'run_finished')?.detail ?? this.endTold;
     if (own.length > 0) {
@@ -993,6 +995,7 @@ export function wakeUpDigest(
   blockedBy: (taskId: string) => string[] = () => [],
   role: (taskId: string) => string | undefined = () => undefined,
   said: (asked: string) => void = () => undefined,
+  spend?: string,
 ): string {
   const name = (taskId: string) => {
     const whole = describe(taskId);
@@ -1011,7 +1014,7 @@ export function wakeUpDigest(
   const shown = new Set<DigestItem>();
   const advised = items.some((item) => item.kind === 'running_long');
   const fixable = items.some((item) => item.kind === 'landed_blocker');
-  let used = 'Run update:'.length + SINCE_LAST.length + OVERFLOW_ROOM + (advised ? RUNNING_LONG_ADVICE.length + 1 : 0) + (fixable ? LANDED_BLOCKER_ADVICE.length + 1 : 0);
+  let used = 'Run update:'.length + SINCE_LAST.length + OVERFLOW_ROOM + (spend ? spend.length + 1 : 0) + (advised ? RUNNING_LONG_ADVICE.length + 1 : 0) + (fixable ? LANDED_BLOCKER_ADVICE.length + 1 : 0);
   // By rank, each whole where the ones beside it still fit at their shortest, and else its head: one that is large takes no other's place.
   const ranked = [...items.keys()].sort((a, b) => items[a].rank - items[b].rank);
   const short = items.map((item) => shortened(item, name));
@@ -1035,6 +1038,8 @@ export function wakeUpDigest(
   return [
     'Run update:',
     ...items.filter((item) => item.kind !== 'task_passed' && shown.has(item)).map((item) => item.line),
+    // Not a "- " line: it is no event, and a wrap-up is told by its one event ({@link isWrapUpWakeUp}).
+    ...(spend ? [spend] : []),
     ...([...shown].some((item) => item.kind === 'running_long') ? [RUNNING_LONG_ADVICE] : []),
     ...([...shown].some((item) => item.kind === 'landed_blocker') ? [LANDED_BLOCKER_ADVICE] : []),
     ...(passes.length > 0 ? [SINCE_LAST, ...passes.map((item) => item.line)] : []),

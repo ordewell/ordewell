@@ -270,7 +270,7 @@ async function stopIdleDaemon(port: number, found: DaemonProbe): Promise<void> {
  */
 export function describeConnectionRefused(port: number): string {
   return `No Ordewell server is listening on port ${port}. `
-    + `It may have been stopped, or it may have crashed: check ${daemonLogPath()}. `
+    + `It may have stopped or crashed: check ${daemonLogPath()}. `
     + `Start one with \`ordewell web --daemon\`.`;
 }
 

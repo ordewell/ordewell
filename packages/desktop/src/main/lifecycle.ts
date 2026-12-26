@@ -95,7 +95,7 @@ function runPrompt(liveRuns: readonly LiveRun[] | undefined, owned: boolean): Qu
     const elsewhere = goesOn.length === 0 ? '' : `\n\nAnother host holds ${goesOn.length === 1 ? 'this one, so it goes' : 'these, so they go'} on:\n${named(goesOn)}`;
     return {
       message: `${inProgress(stops.length)} in progress. Quit and stop ${stops.length === 1 ? 'it' : 'them'}?`,
-      detail: `${named(stops)}\n\nThis app started the daemon these runs belong to, so quitting stops the daemon and the runs with it.${elsewhere}`,
+      detail: `${named(stops)}\n\nQuitting stops the daemon this app started, and its runs with it.${elsewhere}`,
       confirmLabel: 'Stop and quit',
     };
   }
@@ -137,7 +137,7 @@ function restartRuns(liveRuns: readonly LiveRun[] | undefined, owned: boolean): 
     const one = stops.length <= 1;
     return {
       message: `${inProgress(stops.length)} in progress. Stop ${one ? 'it' : 'them'} and restart to update?`,
-      detail: `${named(stops)}\n\nThis app started the daemon ${one ? 'this run belongs' : 'these runs belong'} to, so restarting stops the daemon, and its running tasks stop with it.`,
+      detail: `${named(stops)}\n\nRestarting stops the daemon this app started, and its running tasks stop with it.`,
       confirmLabel: 'Stop and restart',
     };
   }

@@ -29,6 +29,8 @@ export interface RunnerCatalogEntry {
    * repeats what the agent's key route says, which a renderer cannot load.
    */
   plansOnKey?: readonly AiProvider[];
+  /** False for an agent whose recorded sessions state no tokens, or only how large its context is; see {@link reportsTokens}. */
+  reportsTokens?: false;
   installDocs: string;
   /**
    * The vendor's documented one-line installers, each spelled so any shell of
@@ -67,15 +69,15 @@ export const RUNNER_CATALOG: readonly RunnerCatalogEntry[] = [
   { id: 'opencode', label: 'OpenCode', installDocs: 'https://opencode.ai/docs' },
   { id: 'pi', label: 'Pi', installDocs: 'https://pi.dev/docs/latest' },
   { id: 'copilot-cli', label: 'GitHub Copilot CLI', installDocs: 'https://docs.github.com/en/copilot/how-tos/set-up/install-copilot-cli' },
-  { id: 'qwen-code', label: 'Qwen Code', installDocs: 'https://github.com/QwenLM/qwen-code' },
-  { id: 'cline', label: 'Cline', installDocs: 'https://docs.cline.bot/getting-started/installing-cline' },
+  { id: 'qwen-code', label: 'Qwen Code', reportsTokens: false, installDocs: 'https://github.com/QwenLM/qwen-code' },
+  { id: 'cline', label: 'Cline', reportsTokens: false, installDocs: 'https://docs.cline.bot/getting-started/installing-cline' },
   { id: 'gemini-cli', label: 'Gemini CLI', installDocs: 'https://github.com/google-gemini/gemini-cli' },
-  { id: 'cursor-agent', label: 'Cursor', installDocs: `${RUNNERS_DOC}#supported-agents` },
+  { id: 'cursor-agent', label: 'Cursor', reportsTokens: false, installDocs: `${RUNNERS_DOC}#supported-agents` },
   { id: 'goose', label: 'goose', installDocs: 'https://goose-docs.ai/docs/getting-started/installation' },
   { id: 'antigravity-cli', label: 'Antigravity CLI', installDocs: 'https://antigravity.google/docs/cli' },
-  { id: 'deepseek-harness', label: 'DeepSeek Harness', plansOnKey: ['deepseek', 'openrouter'], installDocs: 'https://github.com/deepseek-ai/deepseek-harness' },
+  { id: 'deepseek-harness', label: 'DeepSeek Harness', plansOnKey: ['deepseek', 'openrouter'], reportsTokens: false, installDocs: 'https://github.com/deepseek-ai/deepseek-harness' },
   { id: 'grok-build', label: 'Grok Build', plansOnKey: ['openrouter'], installDocs: `${RUNNERS_DOC}#grok-build` },
-  { id: 'kimi-code', label: 'Kimi Code', plansOnKey: OPENAI_COMPATIBLE, installDocs: 'https://moonshotai.github.io/kimi-code/en/' },
+  { id: 'kimi-code', label: 'Kimi Code', plansOnKey: OPENAI_COMPATIBLE, reportsTokens: false, installDocs: 'https://moonshotai.github.io/kimi-code/en/' },
 ];
 
 export const RUNNER_IDS: readonly RunnerId[] = RUNNER_CATALOG.map((runner) => runner.id);
@@ -87,6 +89,16 @@ export const RUNNER_LABELS: Readonly<Record<string, string>> = Object.fromEntrie
 export const RUNNER_INSTALL_DOCS: Readonly<Record<string, string>> = Object.fromEntries(
   RUNNER_CATALOG.map((runner) => [runner.id, runner.installDocs]),
 );
+
+/**
+ * Whether a runner, or an account of it, says what its turns used. One that
+ * does not (or sizes only its context) is charged an estimate as it goes
+ * (`UsageEstimator`); one listed wrongly is only found out a turn later.
+ */
+export function reportsTokens(runner: string): boolean {
+  const base = runner.includes(':') ? runner.slice(0, runner.indexOf(':')) : runner;
+  return RUNNER_CATALOG.find((entry) => entry.id === base)?.reportsTokens !== false;
+}
 
 /** The vendors a runner, or an account of it, plans on the key of; undefined for one that plans with no API key. */
 export function plannerKeysOf(runner: string): readonly AiProvider[] | undefined {

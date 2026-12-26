@@ -353,7 +353,7 @@ describe('ordewell handoff', () => {
     srv.close();
 
     expect(exitCode).toBe(1);
-    expect(stderr).toMatch(/conflicted.*your tree is as it was/);
+    expect(stderr).toMatch(/conflicted, so nothing changed/);
   });
 
   it('cleanup needs no confirmation', async () => {

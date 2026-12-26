@@ -172,7 +172,7 @@ describe('the key sheet', () => {
 
   it('says f approves a task as well as starts it, since it starts once its dependencies finish', () => {
     const text = stripAnsi(helpLayout(200, 200, 'keys').lines.join('\n'));
-    expect(text).toMatch(/\bf\s+start the task, approving it if it waits for you; it starts once its dependencies finish/);
+    expect(text).toMatch(/\bf\s+approve and start the task once its dependencies finish/);
   });
 
   it('groups the keys under navigation, assign, run, status and other', () => {

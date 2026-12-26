@@ -2,7 +2,7 @@ import { createTask, reduceRun, serializePlan, type ChildPlanEntry, type ChildPl
 import { describe, expect, it } from 'vitest';
 import { reduce, initialState, type Action, type Effect, type RunMessage } from '../reducer';
 import type { TuiState } from '../state';
-import { style } from '../ansi';
+import { stripAnsi, style } from '../ansi';
 import type { Key } from '../keys';
 import { chatLayout, composerView, footerHints, helpLayout, planLayout } from '../layout';
 import { render } from '../render';
@@ -636,12 +636,12 @@ describe('stopping one task of a child plan', () => {
 
   it('the key sheet below the root lists only what works there', () => {
     const { state } = reduce(on(running(), 'r'), key('char', '?'));
-    const text = helpLayout(200, 100, 'keys', { resendPending: false }, true).lines.join('\n');
+    const text = helpLayout(200, 100, 'keys', { resendPending: false }, true).lines.map(stripAnsi).join('\n');
 
     expect(state.overlay).toMatchObject({ kind: 'help', sheet: 'keys' });
     expect(text).toMatch(/c +stop the task/);
     expect(text).toMatch(/S +stop this plan or the whole run/);
-    expect(text).not.toMatch(/remove the task|pick the task's model|run the whole plan|editing a task prompt/i);
+    expect(text).not.toMatch(/remove the task|^ +o +model|run the whole plan|editing a task prompt/im);
   });
 });
 
@@ -1206,6 +1206,9 @@ describe('what a child plan has spent and waits for', () => {
   it('follows the budget as the plan above hears of it, and the plan as it is read again', () => {
     const live = step(parked(), { type: 'runMessage', sessionId: 'root', message: { type: 'status_update', tasks: [{ id: 'd', status: 'in_progress', verdict: null, attempted: true, delegation: { tokens: { budget: 4_000_000, left: 1_000_000 } } }] } } as Action);
     expect(chatLayout(live, 30, 100).header[1]).toBe('3M tokens spent, 1M left · waits for #3 to end');
+    const guessed = structuredClone(parked());
+    guessed.child!.row!.tokens!.estimated = true;
+    expect(chatLayout(guessed, 30, 100).header[1]).toBe('≈1.2M tokens spent, ≈2.8M left · waits for #3 to end');
 
     const child = entry({ sessionId: 'c1', state: 'parked' });
     const again = step(parked(), { type: 'childOpened', sessionId: 'c1', view: { ...view(child), row: row({ waitsFor: '#4 to end' }) } });
@@ -1550,7 +1553,7 @@ describe('the help sheets', () => {
 
     expect(sheet).toContain('In a subplanner (enter on a delegated task)');
     expect(sheet).toContain('esc takes back the newest held message, then clears the draft, then goes back one plan');
-    expect(sheet).toContain('while the subplanner answers, enter holds a message until its turn ends · ctrl-s sends everything held at once, without interrupting it');
+    expect(sheet).toContain('enter holds a message until the subplanner\'s turn ends · ctrl-s sends all held, without interrupting it');
     expect(sheet).toContain('ended');
     expect(sheet).toContain('/stop asks whether to stop that plan or the whole run');
   });
