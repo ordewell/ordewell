@@ -43,7 +43,7 @@ export const LONG_RECORD_CLEANUP: RecordChange = {
   retire: [
     ...Array.from({ length: 40 }, (_, i) => ({ id: `D${i + 1}`, reason: 'finished work: the round has shipped' })),
     ...Array.from({ length: 20 }, (_, i) => ({ id: `Q${i + 1}`, reason: 'answered: the round it asks about has landed' })),
-    { id: 'C7', reason: 'they said "deploying on a Friday is fine again"', cause: 'replaced' },
+    { id: 'C7', reason: 'they said "The launch is over, so deploying on a Friday is fine again."', cause: 'replaced' },
   ],
   entries: AREAS.map((area, i) => ({
     kind: 'decision',

@@ -164,7 +164,7 @@ describe('the decision record', () => {
 });
 
 /** Words the user said, oldest first: a constraint, then what later replaced it. */
-const SAID = ['Never touch the billing schema.', 'Go on.', 'Fine, you may touch the billing schema now.'];
+const SAID = ['Never touch the billing schema.', 'Go on.', 'Fine. you may touch the billing schema now.'];
 
 function changed(record: readonly DecisionRecordEntry[], change: RecordChange, over: Said = {}): DecisionRecordEntry[] {
   const result = changeRecord(record, change, context(over));
@@ -300,7 +300,7 @@ describe('a constraint is closed only by the user', () => {
     const rule = 'Entry 1: C1 is the user\'s own words: it is never reworded or merged. Only a constraint quoting a later message of theirs supersedes it, alone; otherwise retire it.';
     expect(refusal(record, { entries: [{ kind: 'decision', text: 'Avoid billing', why: 'they asked', supersedes: 'C1' }] }, { userWords: SAID })).toEqual([rule]);
     expect(refusal(record, { entries: [{ kind: 'constraint', text: 'you may touch the billing schema now', supersedes: ['C1', 'D1'] }] }, { userWords: SAID })).toEqual([rule]);
-    expect(refusal(record, { entries: [{ kind: 'constraint', text: 'touch the billing schema.', supersedes: 'C1' }] }, { userWords: SAID.slice(0, 2) })).toEqual([rule]);
+    expect(refusal(record, { entries: [{ kind: 'constraint', text: 'Never touch the billing schema.', supersedes: 'C1' }] }, { userWords: SAID.slice(0, 2) })).toEqual([rule]);
   });
 
   it('is superseded by the words of a later message', () => {
@@ -352,13 +352,13 @@ describe('a constraint is closed only by the user', () => {
   });
 
   it('comes from the last message that held its words when it was recorded, which every message after replaces', () => {
-    const said = ['Keep it small. Log nothing.', 'It may grow.', 'Go on, and log errors.'];
+    const said = ['Keep it small. Log nothing.', 'It may grow.', 'Go on. Then log errors.'];
     const [kept] = added([], [{ kind: 'constraint', text: 'Keep it small.' }], { userWords: said, at: 2 });
     expect(kept).toMatchObject({ at: 2, source: { at: 0 } });
     const supersede = (text: string) => refusal([kept], { entries: [{ kind: 'constraint', text, supersedes: 'C1' }] }, { userWords: said });
     expect(supersede('Log nothing.')).toHaveLength(1);
     expect(supersede('It may grow.')).toEqual([]);
-    expect(supersede('log errors.')).toEqual([]);
+    expect(supersede('Then log errors.')).toEqual([]);
   });
 
   it('is not closed by its message joined with others, however the lines are broken, but by the words around it', () => {
@@ -370,9 +370,8 @@ describe('a constraint is closed only by the user', () => {
     // With words that are new, the quote is of what the user said now.
     expect(later(joined, 'First of all: Keep it small.')).toEqual([]);
     expect(later(joined, 'It may grow.')).toEqual([]);
-    expect(later(joined, 'First of all:')).toEqual([]);
     // Another message, though it holds the first one's words within a line.
-    expect(later('Not "Keep it small. Log nothing." but log errors.', 'but log errors.')).toEqual([]);
+    expect(later('Not "Keep it small. Log nothing." But log errors.', 'But log errors.')).toEqual([]);
   });
 
   it('is not closed by a quote across several messages of its turn, sent again together', () => {
@@ -442,5 +441,87 @@ describe('a long session\'s record', () => {
     expect(live(after).filter(({ kind }) => kind === 'constraint').map(({ text }) => text)).toEqual(LONG_RECORD_WORDS.slice(0, 8).filter((words) => !words.includes('Friday')));
     expect(after).toHaveLength(110);
     expect(recordBlock(after)).not.toMatch(/Shipped the|retry limit|Friday/);
+  });
+});
+
+describe('a constraint is whole sentences or lines of one message', () => {
+  const record = (text: string, said: string) => changeRecord([], { entries: [{ kind: 'constraint', text }] }, context({ userWords: [said] }));
+
+  it('is refused when cut out of a sentence, naming the sentence to send', () => {
+    expect(record('skip the review', 'You must never skip the review.')).toEqual({ ok: false, errors: [
+      'Entry 1: a constraint is whole sentences or lines of one message of the user\'s: "skip the review" is only part of one. Send this instead: "You must never skip the review."',
+    ] });
+    expect(record('You must never skip the review.', 'You must never skip the review.').ok).toBe(true);
+  });
+
+  it('holds for the quote that replaces one, which the refusal gives whole', () => {
+    const kept = added([], [{ kind: 'constraint', text: 'Run the review.' }], { userWords: ['Run the review.'], at: 0 });
+    const said = ['Run the review.', 'You must never say "skip the review".'];
+    const retire = (reason: string) => refusal(kept, { retire: [{ id: 'C1', cause: 'replaced', reason }] }, { userWords: said });
+
+    expect(retire('they said "skip the review"')).toEqual([
+      'Retirement 1: C1 is the user\'s own words, and the reason quotes only part of a sentence or line of theirs. Quote this in the reason instead: "You must never say "skip the review"."',
+    ]);
+    // What it asks for is taken, though the sentence has quotes of its own.
+    expect(retire('they said "You must never say "skip the review"."')).toEqual([]);
+  });
+
+  it('has a sentence too long for a reason supersede the constraint instead, which it has room for', () => {
+    const long = `${'Keep every one of these things in mind, '.repeat(8)}and skip the review.`;
+    const kept = added([], [{ kind: 'constraint', text: 'Run the review.' }], { userWords: ['Run the review.'], at: 0 });
+    const said = ['Run the review.', long];
+
+    expect(refusal(kept, { retire: [{ id: 'C1', cause: 'replaced', reason: 'they said "skip the review."' }] }, { userWords: said })).toEqual([
+      `Retirement 1: C1 is the user's own words, and the reason quotes only part of a sentence or line of theirs. Instead of retiring it, supersede it with a constraint: "${long}"`,
+    ]);
+    expect(refusal(kept, { entries: [{ kind: 'constraint', text: long, supersedes: 'C1' }] }, { userWords: said })).toEqual([]);
+  });
+
+  it('gives a sentence more room than any other entry, and says so where even that is too little', () => {
+    const sentence = (words: number) => `never ${'ever '.repeat(words)}skip the review`;
+    expect(record(sentence(200), sentence(200)).ok).toBe(true);
+    expect(record('skip the review', sentence(500))).toEqual({ ok: false, errors: [
+      'Entry 1: a constraint is whole sentences or lines of one message of the user\'s: "skip the review" is only part of one. That one is longer than an entry holds: record what you take from it as a decision.',
+    ] });
+    expect(changeRecord([], { entries: [{ kind: 'decision', text: 'x'.repeat(601), why: 'y' }] }, context())).toEqual({ ok: false, errors: ['Entry 1: it is over the 600 characters an entry holds.'] });
+  });
+
+  it('never offers to supersede with a sentence longer than an entry holds', () => {
+    const long = `${'Keep every one of these things in mind, '.repeat(60)}and skip the review.`;
+    const kept = added([], [{ kind: 'constraint', text: 'Run the review.' }], { userWords: ['Run the review.'], at: 0 });
+
+    expect(refusal(kept, { retire: [{ id: 'C1', cause: 'replaced', reason: 'they said "skip the review."' }] }, { userWords: ['Run the review.', long] })).toEqual([
+      "Retirement 1: C1 is the user's own words, and the reason quotes only part of a sentence or line of theirs. That one is longer than an entry holds: keep C1, and record what you take from their later words as a decision.",
+    ]);
+  });
+
+  it('judges a reason with many quote marks in good time', () => {
+    const kept = added([], [{ kind: 'constraint', text: 'Run the review.' }], { userWords: ['Run the review.'], at: 0 });
+    const paste = 'a line of a log, "quoted" here. '.repeat(3_000);
+
+    expect(refusal(kept, { retire: [{ id: 'C1', cause: 'replaced', reason: `they said ${'"no" '.repeat(20)}` }] }, { userWords: ['Run the review.', paste] })).toHaveLength(1);
+  }, 2_000);
+
+  it('keeps a secret out of the refusal', () => {
+    const redact = (text: string) => text.replaceAll('sk-live-123', '[secret]');
+    const over = { userWords: ['Never send sk-live-123 to staging.'], redact };
+    expect(refusal([], { entries: [{ kind: 'constraint', text: 'to staging' }] }, over)).toEqual([
+      'Entry 1: a constraint is whole sentences or lines of one message of the user\'s: "to staging" is only part of one. Send this instead: "Never send [secret] to staging." (a secret is masked there: take it from their message)',
+    ]);
+  });
+
+  it('leaves a constraint recorded before as it was, a piece of a sentence or not', () => {
+    const kept: DecisionRecordEntry = { id: 'C1', kind: 'constraint', text: 'skip the review', at: 0, timestamp: '2026-11-10T08:00:00.000Z' };
+    const said = ['You must never skip the review.', 'Skip it from now on.'];
+    expect(recordBlock([kept])).toContain('- C1: "skip the review"');
+    // And the message it came from still cannot replace it.
+    expect(refusal([kept], { entries: [{ kind: 'constraint', text: said[0], supersedes: 'C1' }] }, { userWords: said })).toHaveLength(1);
+    expect(refusal([kept], { entries: [{ kind: 'constraint', text: said[1], supersedes: 'C1' }] }, { userWords: said })).toEqual([]);
+  });
+
+  it('marks the last message that held it whole as where it came from', () => {
+    const said = ['Keep it small. Log nothing.', 'Do not tell me to keep it small. Log nothing.'];
+    expect(added([], [{ kind: 'constraint', text: 'Keep it small.' }], { userWords: said })[0]).toMatchObject({ source: { at: 0 } });
+    expect(added([], [{ kind: 'constraint', text: 'Keep it small. ... Log nothing.' }], { userWords: ['Keep it small. Go. Log nothing.'] })[0]).toMatchObject({ source: { at: 0 } });
   });
 });
