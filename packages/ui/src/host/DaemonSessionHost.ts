@@ -1466,7 +1466,7 @@ export class DaemonSessionHost {
       openTaskLog: (taskId) => this.navigator?.openTask(taskId, 'chat'),
       openFile: (path) => this.navigator?.openFile(path),
       lookAtAttachment: async (sha256) => {
-        const { mime, data } = await this.call('sessions.attachment', { id: this.sessionId, hash: sha256, preview: '1' });
+        const { mime, data } = await this.call('sessions.attachment', { id: this.sessionId, workspace: this.workspace, hash: sha256, preview: '1' });
         return { mime, data };
       },
       openAttachment: (file) => this.navigator?.openAttachment?.(this.sessionId, file),

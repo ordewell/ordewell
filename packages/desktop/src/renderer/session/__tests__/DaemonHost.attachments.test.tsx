@@ -156,7 +156,7 @@ describe('DaemonHost attachments', () => {
 
     await act(async () => { await host.handle({ type: 'lookAtAttachment', sha256: KEPT.sha256 }); await host.handle({ type: 'openAttachment', file }); });
 
-    expect(daemon.calls('sessions.attachment').map(([params]) => params)).toEqual([{ id: 's1', hash: KEPT.sha256, preview: '1' }]);
+    expect(daemon.calls('sessions.attachment').map(([params]) => params)).toEqual([{ id: 's1', workspace: WORKSPACE, hash: KEPT.sha256, preview: '1' }]);
     expect(seen).toContainEqual({ type: 'attachmentPicture', sha256: KEPT.sha256, picture: { mime: 'image/jpeg', data: 'AAAA' } });
     expect(openAttachment.mock.calls).toEqual([['s1', file]]);
   });

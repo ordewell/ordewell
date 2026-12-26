@@ -106,6 +106,11 @@ public final class OpenedFile: ObservableObject, Identifiable {
         }
     }
 
+    /// It is on screen, maybe again after something that covered it: asked for if it was let go of.
+    public func show() {
+        if reading == nil { read() }
+    }
+
     /// Lets go of its bytes: it has left the screen.
     public func close() {
         reading?.cancel()

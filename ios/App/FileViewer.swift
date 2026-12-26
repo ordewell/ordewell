@@ -34,6 +34,7 @@ struct FileViewer: View {
         }
         // The app's own cover is under this.
         .overlay { if lock.isCovered { CoverView() } }
+        .onAppear { file.show() }
         .onDisappear { file.close() }
     }
 }

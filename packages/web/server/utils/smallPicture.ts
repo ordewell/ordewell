@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm';
 import { inflateSync } from 'node:zlib';
 import { decode, encode } from 'jpeg-js';
 import { inspectAttachment, type AttachmentMime } from '@ordewell/core';
@@ -13,6 +14,8 @@ export const SMALL_SIDE = 360;
 const QUALITY = 72;
 /** No camera or editor writes more than a dozen; each costs a walk of the whole picture, and a file can hold thousands. */
 const MOST_SCANS = 32;
+/** Some five times what the largest photo an attachment may be takes: a file of a few KB can be made to take minutes. */
+const LONGEST_MS = 1_000;
 
 export interface SmallPicture {
   mime: AttachmentMime;
@@ -119,7 +122,9 @@ function upright(from: Pixels, orientation: number): Pixels {
 function readJpeg(bytes: Uint8Array): Pixels | undefined {
   let scans = 0;
   for (let at = 0; (at = bytes.indexOf(0xff, at)) !== -1; at++) if (bytes[at + 1] === 0xda && ++scans > MOST_SCANS) return undefined;
-  return decode(bytes, { useTArray: true, formatAsRGBA: true, tolerantDecoding: true, maxResolutionInMP: 5, maxMemoryUsageInMB: 128 });
+  const read = (): Pixels => decode(bytes, { useTArray: true, formatAsRGBA: true, tolerantDecoding: true, maxResolutionInMP: 5, maxMemoryUsageInMB: 128 });
+  // Not to keep the file in, which runs nothing: a script's time limit is what stops work that never lets go of the thread.
+  return runInNewContext('read()', { read }, { timeout: LONGEST_MS }) as Pixels;
 }
 
 /** A photo's EXIF orientation: the first directory's tag 0x0112, in the APP1 block that opens the file; 1, upright, for one that says none. */

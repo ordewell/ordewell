@@ -67,5 +67,8 @@ struct SentFileTests {
         file.close()
         try await Task.sleep(for: .milliseconds(300))
         #expect(file.whole == nil)
+        // Something had only covered it: back on screen, it is asked for again.
+        file.show()
+        #expect(await waitUntil { file.whole?.type == .pdf })
     }
 }

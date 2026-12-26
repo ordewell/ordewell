@@ -154,4 +154,24 @@ describe('the small version of a picture', () => {
     expect(smallPicture(scans, 'image/jpeg')).toBeUndefined();
     expect(performance.now() - began).toBeLessThan(500);
   });
+
+  it('gives up on a small JPEG made to take minutes', () => {
+    const segment = (marker: number, body: number[]) => Buffer.from([0xff, marker, (body.length + 2) >> 8, (body.length + 2) & 255, ...body]);
+    const none = Array<number>(15).fill(0);
+    // Each scan names its one component 255 times over, and says of every block that there is nothing in it: a run of 2^14 is 15 bits.
+    const eight = '011111110111111'.repeat(8).match(/.{8}/g)!.map((bits) => parseInt(bits, 2));
+    const run = Array.from({ length: 130 }, () => eight).flat();
+    const bytes = Buffer.concat([
+      Buffer.from([0xff, 0xd8]),
+      segment(0xdb, [0, ...Array<number>(64).fill(1)]),
+      segment(0xc2, [8, 2000 >> 8, 2000 & 255, 2000 >> 8, 2000 & 255, 1, 1, 0x11, 0]),
+      segment(0xc4, [0x00, 1, ...none, 0]),
+      segment(0xc4, [0x10, 1, ...none, 0xe0]),
+      ...Array.from({ length: 8 }, () => Buffer.concat([segment(0xda, [255, ...Array.from({ length: 255 }, () => [1, 0]).flat(), 1, 255, 0x10]), Buffer.from(run)])),
+      Buffer.from([0xff, 0xd9]),
+    ]);
+    const began = performance.now();
+    expect(smallPicture(bytes, 'image/jpeg')).toBeUndefined();
+    expect(performance.now() - began).toBeLessThan(5_000);
+  });
 });
