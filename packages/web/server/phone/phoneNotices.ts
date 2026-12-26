@@ -201,8 +201,7 @@ export class PhoneNotices {
     else if (now - ended.at > END_NEWS_MS) {
       of.ended = undefined;
       this.missed(of, ended.id);
-    }
-    else if (!ended.settled && !(of.session.plannerAtWork && now - ended.at < PLANNER_MS)) {
+    } else if (!ended.settled && !(of.session.plannerAtWork && now - ended.at < PLANNER_MS)) {
       if (list.some(({ kind }) => isTold(kind))) of.ended = undefined;
       else ended.settled = true;
     }
@@ -292,6 +291,11 @@ export class PhoneNotices {
         this.troubles.clear(phone.id);
         return;
       case 'gone':
+        // Turned off, or handed over anew, while this one was under way: nothing was lost.
+        if (!this.listening().some(({ id, push }) => id === phone.id && push === phone.push)) {
+          this.rests.delete(phone.id);
+          return;
+        }
         // First, for a list that cannot be written: the same one would be tried at every look.
         this.leaveAlone(phone, backoff(failures), failures + 1, answer.why, `a phone lost its notices: ${answer.why}. They go on once Ordewell is opened on it.`);
         this.store.dropPush(phone.id, phone.push);

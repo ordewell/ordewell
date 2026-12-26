@@ -618,6 +618,17 @@ describe('when notices do not reach a phone', () => {
     expect(said()).toEqual([undefined]);
   });
 
+  it('says nothing of one turned off while its notice was under way', async () => {
+    const phone = new NoticePhone(store, 'mine');
+    const slow = made({ send: async (notice) => { sent.push(notice); phones.dropPush(phone.id); return { kind: 'gone', trouble: 'no-credential', why: 'it answered 410' }; } });
+    new Open('s1', 'Add push', [], slow).now(wait('1'));
+    await pass(6 * S);
+    slow.stop();
+    expect(sent).toHaveLength(1);
+    expect(said()).toEqual([undefined]);
+    expect(log).not.toHaveBeenCalled();
+  });
+
   it('is said by every daemon, and of no other phone', async () => {
     new NoticePhone(store, 'one');
     new NoticePhone(store, 'two');
