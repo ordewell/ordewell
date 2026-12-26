@@ -74,6 +74,7 @@ export type HostToTaskLog =
    * the header.
    */
   | { type: 'accountLimits'; limits: readonly AccountLimitSnapshot[] }
+  | { type: 'attachmentsRemoved' }
   /**
    * A refused control. `draft` is what the box gave up to send, handed back;
    * `takeBack` names the queued message whose take-back the runner beat, so
@@ -90,6 +91,8 @@ export type TaskLogToHost =
   | { type: 'invokeTaskCommand'; name: string; args: string }
   /** `attachments`: files the session keeps already. */
   | { type: 'sendTaskMessage'; text: string; attachments?: Attachment[] }
+  /** Delete every file of the session, once asked: answered with `attachmentsRemoved` if they went. */
+  | { type: 'removeAttachments' }
   | { type: 'removeQueuedTaskMessage'; id: string }
   /** Force send (ADR-0023, F1): interrupt the running turn and deliver `text` next. */
   | { type: 'sendTaskMessageNow'; text: string }

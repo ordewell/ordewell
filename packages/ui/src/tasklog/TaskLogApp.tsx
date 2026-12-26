@@ -7,7 +7,8 @@ import { AddFiles, DraftFiles, useFileDraft } from '../chat/components/FileDraft
 import { withoutSent } from '../chat/fileDraft';
 import { useFollowOutput } from '../chat/followOutput';
 import { ReadBackSign, useReadBack } from '../chat/readBack';
-import { contextMeterText, contextMeterTitle, hasAccountLimits, taskActivity } from '@ordewell/core/plan-utils';
+import { ATTACHED_FILES_HEADING, contextMeterText, contextMeterTitle, hasAccountLimits, taskActivity } from '@ordewell/core/plan-utils';
+import { RemoveAttachmentsContext } from '../chat/removeAttachments';
 import { applyConversationPatch, EMPTY_PATCHED_VIEW, patchedBlocks, type PatchedView } from '../shared/conversationPatch';
 import type { HostToTaskLog, TaskLogStatus } from '../shared/taskLogProtocol';
 import { useTaskLogBridge } from '../bridge';
@@ -92,6 +93,12 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
   const [limits, setLimits] = useState<readonly AccountLimitSnapshot[]>([]);
 
   const blocks = useMemo(() => patchedBlocks(view), [view]);
+  // The log keeps naming files that are gone, so Remove attachments stays away until a newer message names some.
+  const [removedAt, setRemovedAt] = useState<string>();
+  const namedAt = useMemo(() => [...blocks].reverse().find((b) => b.type === 'message' && b.role === 'user' && b.text.includes(`${ATTACHED_FILES_HEADING}\n- `))?.id, [blocks]);
+  const namedAtRef = useRef(namedAt);
+  namedAtRef.current = namedAt;
+  const removeAttachments = useCallback(() => bridge.post({ type: 'removeAttachments' }), [bridge]);
   const earlier = status?.earlier;
   const readBack = useMemo(() => earlier && { state: earlier, onLoad: () => bridge.post({ type: 'loadEarlier' }) }, [earlier, bridge]);
   const { shown, sign, list } = useReadBack<HTMLDivElement>(blocks, readBack);
@@ -145,6 +152,9 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
           break;
         case 'accountLimits':
           setLimits(msg.limits);
+          break;
+        case 'attachmentsRemoved':
+          setRemovedAt(namedAtRef.current);
           break;
         case 'showError':
           setLoading(false);
@@ -380,8 +390,13 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
         {!loading && !loaded && <div className="task-log-empty">The task log could not be loaded.</div>}
         {blocks.length === 0 && loaded && !loading
           ? <div className="task-log-empty">{working ? 'Working…' : 'No output yet.'}</div>
-          : blocks.length > 0 && <ConversationBlocks blocks={shown} asRun={script} onShowPlan={noop}
-              onAnswerApproval={child ? undefined : (id, decision) => bridge.post({ type: 'answerApproval', id, decision })} />}
+          : blocks.length > 0 && (
+            // Only where a task is sent files, which is where no planner message may be under which to remove them.
+            <RemoveAttachmentsContext.Provider value={touch?.files && !child && namedAt !== removedAt ? removeAttachments : null}>
+              <ConversationBlocks blocks={shown} asRun={script} onShowPlan={noop}
+                onAnswerApproval={child ? undefined : (id, decision) => bridge.post({ type: 'answerApproval', id, decision })} />
+            </RemoveAttachmentsContext.Provider>
+          )}
       </div>
 
       {activity && (
@@ -418,7 +433,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
           {completion.palette}
           {/* The planner composer's box: the button sits inside the field, and the key hint under it. */}
           <div className="chat-input-inner">
-            {files && <DraftFiles draft={files} view={fileView} note={takesFiles ? undefined : 'This task is not running, so it takes no files. Remove them to send your words.'} />}
+            {files && <DraftFiles draft={files} view={fileView} sayTooMany note={takesFiles ? undefined :'This task is not running, so it takes no files. Remove them to send your words.'} />}
             <div className="chat-input-row">
               {files && takesFiles && <AddFiles draft={files} view={fileView} />}
               <textarea className="task-log-input" value={text} rows={touch ? 1 : 2} aria-label={composerLabel}

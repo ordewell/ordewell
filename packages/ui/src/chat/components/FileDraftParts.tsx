@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { FileText, Plus } from 'lucide-react';
+import { MAX_ATTACHMENTS_PER_MESSAGE } from '@ordewell/core/plan-utils';
 import { FileDraft, PREVIEW_SIDE, type DraftFile, type FileDraftView, type FilePort } from '../fileDraft';
+
+/** Why a composer holding `over` files more than a message takes cannot send. */
+export const tooManyToSend = (over: number): string => `A message takes at most ${MAX_ATTACHMENTS_PER_MESSAGE} files: remove ${over} to send.`;
 
 const NOTHING: FileDraftView = { files: [], problems: [], picking: false };
 const never = (): (() => void) => () => undefined;
@@ -24,8 +28,10 @@ export function AddFiles({ draft, view, disabled = false }: { draft: FileDraft; 
 }
 
 /** What is attached, each with its picture, how much of it has gone and a way to take it off, and what is said of them. */
-export function DraftFiles({ draft, view, note }: { draft: FileDraft; view: FileDraftView; note?: string }): JSX.Element | null {
-  const { files, problems, sending } = view;
+export function DraftFiles({ draft, view, note, sayTooMany = false }: { draft: FileDraft; view: FileDraftView; note?: string; /** For a composer that says nothing of too many files itself. */ sayTooMany?: boolean }): JSX.Element | null {
+  const { files, sending } = view;
+  const over = files.length - MAX_ATTACHMENTS_PER_MESSAGE;
+  const problems = sayTooMany && over > 0 ? [...view.problems, tooManyToSend(over)] : view.problems;
   if (files.length === 0 && problems.length === 0) return null;
   return (
     <div className="draft-files">

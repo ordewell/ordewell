@@ -968,6 +968,12 @@ export class DaemonSessionHost {
         execute: async (command) => { await this.call('plans.executeCommand', { sessionId }, command); },
         messageWithFiles: (message, attachments) => this.call('plans.taskMessage', { sessionId, taskId }, { message, attachments: [...attachments] })
           .catch((error: unknown) => { throw isUnknownRoute(error) ? new Error('This computer cannot take files for a running task yet. Update Ordewell on the computer, then try again.') : error; }),
+        removeAttachments: async () => {
+          // The files are the open session's, and a log kept from one since left removes none.
+          if (this.sessionId !== sessionId) return false;
+          if (this.snapshot.readOnly) throw new Error(READ_ONLY_REFUSAL);
+          return this.router.removeAttachments();
+        },
         invokeTaskCommand: (name, args) => this.call('plans.taskCommands', { sessionId, taskId }, { name, args }),
         openFile: (path) => this.navigator?.openFile(path),
       });

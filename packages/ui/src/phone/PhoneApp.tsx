@@ -3,6 +3,7 @@ import { onPerson, planProgressCount, titledTaskRefOf, walkPlan, withRunStatus }
 import ChatApp, { type ChatLayout } from '../chat/App';
 import { useChildAnswers, useChildDrafts } from '../chat/childDrafts';
 import { ChildQuestions, NO_CHILD_NOTICE, UndeliveredAnswers, type ChildNotice } from '../chat/components/ChildPlanPanel';
+import type { ReadingBack } from '../shared/readingBack';
 import EscalationInbox from '../chat/components/EscalationInbox';
 import { useEscalationAnswers } from '../chat/components/escalationAnswers';
 import { OpenLinkContext } from '../chat/openLink';
@@ -21,7 +22,6 @@ import { above, keptText, MAIN, MAIN_PLAN, pathTo, readKept, subplannersOf, type
 import { FilteredPlan } from './PlanFilter';
 import { barTitle, useScreen, type PhoneNavigation } from './navigation';
 import type { PhoneTransport } from './phoneTransport';
-import type { ReadingBack } from '../shared/readingBack';
 import type { OnAppSays } from './PhoneRoot';
 import { SettingsScreen, useConnected } from './SettingsScreen';
 import { ChildTaskScreen, PlanWait, TaskScreen } from './TaskScreen';
