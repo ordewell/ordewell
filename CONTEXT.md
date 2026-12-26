@@ -2690,21 +2690,19 @@ fast-forward); "resolver" (that names `resolveConflictAsTask`, the explicit
 `x` action a person asks for — a repair runs before anyone is asked); "auto-resolve" (implies the model's word stands in for the Verdict, which it never does).
 
 **Merge all** — the handoff's one merge, `merge_all` at the command seam
-(`TaskOrchestrator.mergeRun`): every repo's integration
-branch into what the user has checked out there, all or nothing, and only when
-every repo with work to merge is on its *base branch* (else
-`blocked`, reason `wrong-branch`, nothing merged; a repo mid-rebase is named as
-such). Each repo with
-work (commits ahead of its base ref) is preflighted without touching its tree —
-no merge of the user's in progress, `git merge-tree --write-tree` against HEAD
-shows no conflict, no uncommitted tracked edit to a file the integration branch
-changes — and if any fails, nothing is merged and the answer is `blocked`, with
-each repo, its reason and its files. A merge that still fails part-way is
-aborted where it failed, and the answer names the repos that landed before it,
-which stay merged. On git older than 2.38 there is no preflight: repo by repo,
-stopping at the first failure. A group of one needs none either, since its one
-merge lands or is aborted whole, so it answers `merged`, `conflict` or `failed`
-as it always has. `merged` on a settled run clears it up like a discard, except
+(`TaskOrchestrator.mergeRun`). It merges each repo's integration branch
+into the user's checkout. If the run recorded a *base branch* for a repo
+with work to merge, that repo must still be on it. A different branch
+blocks the group (`wrong-branch`), and a repo mid-rebase is named as such.
+On git 2.38 or newer a multi-repo run first checks every repo with work
+for a merge in progress, conflicts against HEAD and local changes in the
+way. If any repo fails preflight, nothing merges. A single-repo run and
+runs on older git skip this preflight.
+Merge all proceeds one repo at a time and stops at the first refusal or
+failure. Even a single repo can be `blocked` if git refuses to overwrite
+a local edit. Any repos already merged stay merged. The result names
+them in `landed`, even when the outcome is `blocked` (ADR-0014).
+`merged` on a settled run clears it up like a discard, except
 that each integration branch goes only where HEAD contains it, and the plan
 forgets it; any other answer deletes nothing. During a run, Merge all is available
 whenever landed work is not in the user's branch yet, including to open a
