@@ -7,6 +7,7 @@ import { registerCommands, type CommandDeps } from './commands/CommandRegistry';
 import { keepUnsavedDefault, seedSavedRunners, setRunnerEnabled, windowRunners } from './commands/enabledRunners';
 import { handleSlashCommand, type SlashDeps } from './commands/SlashParser';
 import { handleNewSession, handleSessionMessage, handleStartPlanning, type PlanManagerDeps } from './plan/PlanManager';
+import { AttachedFiles, ATTACHMENT_SCHEME } from './providers/AttachedFiles';
 import { ChildViewHost } from './providers/ChildViewHost';
 import { ChildTaskLogs } from './providers/ChildTaskLogs';
 import { routeWebviewMessage, sendNextHeldPrompt, type WebviewRouterDeps } from './plan/webviewRouter';
@@ -130,6 +131,7 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     return sessionCell.current;
   };
 
+  const attachedFiles = new AttachedFiles({ workspaceRoot: () => services.fsAdapter.getWorkspaceRoot(), session: requireSession }, vscodeApi);
   const rootId = (): string => requireSession().rootSessionId;
   const enabledHere = (): RunnerId[] => windowRunners({ session: requireSession(), config: services.config });
   const childDirectory = (): Session['children'] => requireSession().children;
@@ -431,6 +433,8 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
         }),
       },
       openFile: (path) => { void openWorkspaceFile(path); },
+      lookAtAttachment: (sha256) => attachedFiles.look(sha256),
+      openAttachment: (file) => { attachedFiles.open(file).catch((err: unknown) => { void vscodeApi.window.showErrorMessage(`Ordewell: ${file.name} could not be opened: ${err instanceof Error ? err.message : String(err)}`); }); },
       // Only a web page: the webview is not trusted to name a local file or a command URI.
       openLink: (url) => { if (url.startsWith('https://')) void vscodeApi.env.openExternal(vscodeApi.Uri.parse(url)); },
       setPlanDockHeight: (height) => { void services.context.globalState.update(PLAN_DOCK_HEIGHT_KEY, height); },
@@ -662,6 +666,7 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
 
     services.context.subscriptions.push(
       vscodeApi.window.registerWebviewViewProvider('ordewellChatView', services.chatProvider, { webviewOptions: { retainContextWhenHidden: true } }),
+      vscodeApi.workspace.registerFileSystemProvider(ATTACHMENT_SCHEME, attachedFiles, { isReadonly: true, isCaseSensitive: true }),
     );
 
     registerCommands(services.context, commandDeps);

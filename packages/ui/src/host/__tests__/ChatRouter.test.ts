@@ -92,6 +92,8 @@ function harness(options: { children?: boolean; answer?: (text: string, turn: Ch
     loginPlanner: recordAsync('loginPlanner'),
     openTaskLog: record('openTaskLog'),
     openFile: record('openFile'),
+    lookAtAttachment: async (sha256) => { calls.push(['lookAtAttachment', sha256]); return { mime: 'image/jpeg', data: 'AAAA' }; },
+    openAttachment: record('openAttachment'),
     openLink: record('openLink'),
     setPlanDockHeight: record('setPlanDockHeight'),
     ...(options.children ? { children } : {}),
@@ -104,6 +106,28 @@ function harness(options: { children?: boolean; answer?: (text: string, turn: Ch
   const held = () => posts.filter((m): m is Extract<HostToWebview, { type: 'heldPrompts' }> => m.type === 'heldPrompts').at(-1)?.prompts ?? [];
   return { router, calls, turns, executed, failures, state, posts, conversation, userLines, held, route: (msg: WebviewToHost) => router.route(msg) };
 }
+
+describe('ChatRouter: files of messages', () => {
+  const SHA = 'a'.repeat(64);
+
+  it('answers a look at a picture by its hash, and with none when the read fails', async () => {
+    const h = harness();
+    await h.route({ type: 'lookAtAttachment', sha256: SHA });
+    expect(h.posts.at(-1)).toEqual({ type: 'attachmentPicture', sha256: SHA, picture: { mime: 'image/jpeg', data: 'AAAA' } });
+
+    const away = harness({ port: { lookAtAttachment: async () => { throw new Error('The daemon is away.'); } } });
+    await away.route({ type: 'lookAtAttachment', sha256: SHA });
+    expect(away.posts).toEqual([{ type: 'attachmentPicture', sha256: SHA }]);
+    expect(away.failures).toEqual([]);
+  });
+
+  it('has the host open one', async () => {
+    const h = harness();
+    const file = { name: 'shot.png', kind: 'image' as const, sha256: SHA };
+    await h.route({ type: 'openAttachment', file });
+    expect(h.calls).toEqual([['openAttachment', file]]);
+  });
+});
 
 describe('ChatRouter: the chat\'s prompts', () => {
   it('sends a typed message to the planner and draws it as the user\'s', async () => {

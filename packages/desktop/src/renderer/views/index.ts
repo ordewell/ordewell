@@ -1,4 +1,5 @@
 import type { FrameApi, Unregister } from '../frame/api';
+import * as attachmentTab from './attachment/AttachmentTab';
 import * as changesSidebar from './changes/ChangesSidebar';
 import * as diffTab from './changes/DiffTab';
 import * as checkoutGroup from './checkout/CheckoutGroup';
@@ -31,7 +32,7 @@ import * as updateNotice from './update/UpdateNotice';
 const VIEWS: ReadonlyArray<{ register(api: FrameApi): Unregister }> = [
   planSidebar, leftovers, planTab, plannerPanel, taskTab,
   needsYou, connectionBanners, settingsTab, statusSlots,
-  explorerSidebar, fileTab, scopeSwitcher,
+  explorerSidebar, fileTab, attachmentTab, scopeSwitcher,
   changesSidebar, diffTab, checkoutGroup,
   gitSidebar, commitGraphTab, commitDiffTab,
   terminalPanel, liveWork, phoneNotice, updateNotice, firstRunFeedback, remoteControl,

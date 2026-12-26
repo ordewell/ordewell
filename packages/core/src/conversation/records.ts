@@ -2,7 +2,7 @@ import { shownMachine, type MachineLabel } from '../models/Machine';
 import type { ResearchStep, ResearchStepOutcome, SkillLoadNotice } from '../models/Task';
 import type { UsageLine } from '../models/Usage';
 import type { RunnerSignIn } from '../services/signInHint';
-import type { Attachment } from '../models/Attachment';
+import { isAttachmentHash, type Attachment } from '../models/Attachment';
 import type { AttachedName, CompactionBlock, MessageBlock, MessageRole, PlanMarkerStatus, SkillLoadBlock, SubagentBlock, ToolBlock, ToolStatus, UsageBlock } from './blocks';
 import { diffStat, outputLines, toolHeadline } from './format';
 import { isFileEditTool } from '../services/harness/agentTools';
@@ -43,9 +43,9 @@ export function userMessage(
   };
 }
 
-/** What a surface is told of a message's files: each one's name and kind. */
+/** What a surface is told of a message's files: each one's name and kind, and the hash it opens one by. */
 export function attachedNames(attachments: readonly (AttachedName | Attachment)[]): AttachedName[] {
-  return attachments.map(({ name, kind }) => ({ name, kind }));
+  return attachments.map(({ name, kind, sha256 }) => ({ name, kind, ...(isAttachmentHash(sha256) ? { sha256 } : {}) }));
 }
 
 /** What a surface is told of a load: everything but the body, which only the planner is sent. */

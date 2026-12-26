@@ -18,6 +18,7 @@ import { TaskChanges } from '../changes/ChangesSidebar';
 import { NodeMenu, type MenuAnchor } from '../graph/NodeMenu';
 import { CHILD_TASK_KIND, ChildTaskTab, childTaskTab } from './ChildTaskTab';
 import { taskTabActions, type TaskTabAction } from './taskActions';
+import { openAttachment } from '../attachment/AttachmentTab';
 import { assignmentOf, openFileTab, openTaskLogLink, TaskDetails, useAssignedRunnerName } from './taskParts';
 import { requestTaskView, useTaskViewRequest, type TaskView } from './taskView';
 
@@ -164,6 +165,7 @@ export function register(api: FrameApi): Unregister {
     openFile: (path) => {
       openFileTab(api, path);
     },
+    openAttachment: (sessionId, file) => openAttachment(api, sessionId, file),
     showPlan: () => api.showPlan(),
     showPlanner: () => api.openTab(PLANNER_TAB),
     showSessions: () => api.showActivity('sessions'),

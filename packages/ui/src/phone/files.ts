@@ -1,9 +1,13 @@
 import { MAX_ATTACHMENT_ORIGINAL_BYTES, type Attachment } from '@ordewell/core/plan-utils';
 import { FileRefused } from '../chat/composerFiles';
 import type { FilePort, FileUpload, HeldFile } from '../chat/fileDraft';
+import { Pictures, type SentFiles, type SmallPicture } from '../chat/sentFiles';
 import type { PhoneBridge } from './bridge';
 import type { PhoneDrafts } from './drafts';
 import type { PhoneTransport } from './phoneTransport';
+
+/** Asked again when the connection went in between, and not for ever: one answer may be what ends it. */
+const MOST_LOOKS = 2;
 
 /**
  * Photos and PDFs on the phone. The app has their bytes, in memory, from the
@@ -12,7 +16,31 @@ import type { PhoneTransport } from './phoneTransport';
  * keeps that with the words typed beside it, so both outlive the page.
  */
 export class PhoneFiles {
-  constructor(private readonly bridge: PhoneBridge, private readonly transport: PhoneTransport, private readonly drafts: PhoneDrafts, private readonly at: () => string) {}
+  /** Files already sent: the app reads them from the computer, draws a picture small and shows one large, and the page never has their bytes. */
+  readonly sent: SentFiles;
+
+  constructor(private readonly bridge: PhoneBridge, private readonly transport: PhoneTransport, private readonly drafts: PhoneDrafts, private readonly at: () => string) {
+    this.sent = {
+      look: new Pictures((sha256) => this.look(sha256)).look,
+      open: (file) => { if ('sha256' in file) void bridge.showFile(file.sha256, file.name).catch(() => undefined); },
+    };
+  }
+
+  /** A session drawn from memory is on screen before there is a connection: its pictures come when there is one. */
+  private async look(sha256: string): Promise<SmallPicture | undefined> {
+    const { bridge, transport } = this;
+    for (let tries = 0; tries < MOST_LOOKS; tries++) {
+      if (!transport.connected) {
+        await new Promise<void>((resolve) => {
+          const off = transport.onConnected(() => { if (transport.connected) { off(); resolve(); } });
+        });
+      }
+      const picture = await bridge.lookAtFile(sha256);
+      if (picture === null) return undefined;
+      if (!('lost' in picture)) return picture;
+    }
+    return undefined;
+  }
 
   /** Lets the app forget the bytes of every file that is in no draft: a page that ended in between left some. */
   keepDrafted(): void {

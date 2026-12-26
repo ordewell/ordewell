@@ -72,7 +72,8 @@ OrdewellKit holds:
   runs.
   `Security/SessionMemory.swift` keeps what a session looked like when it was left,
   for the next time it is opened, until the app locks or iOS asks for memory.
-- `Files/`: what a picked photo or PDF becomes before it is sent (below).
+- `Files/`: what a picked photo or PDF becomes before it is sent, and one a message was
+  sent with as it is opened again (below).
 
 ## Test OrdewellKit
 
@@ -176,6 +177,12 @@ behind. A PDF goes as it is. The page never has the bytes: it knows a file by an
 and a small picture. Nothing is uploaded before the message is sent, and the message
 goes after the last of its files. An upload the connection cut off is made again; a
 message never is (`packages/ui/src/chat/fileDraft.ts`).
+
+A file already sent is opened with a tap (`App/FileViewer.swift`): the app reads it from
+the computer, checks it against its hash and shows it from memory, with zoom and the
+share button. The chat draws a picture small from pixels the app hands it, since the
+page may load no image (`OrdewellKit/Files/SentFile.swift`). Closed, nothing of it is
+left on the phone.
 
 A message to a running task takes files by a route of its own, `plans.taskMessage`,
 which names each to the runner by its path. A computer before it refuses, and the page

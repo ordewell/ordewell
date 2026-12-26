@@ -1,5 +1,5 @@
 import { act } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Attachment } from '@ordewell/core';
 import type { ComposerFile, HostToWebview } from '@ordewell/ui/protocol';
 import type { ConfirmationRequest } from '@ordewell/ui/host';
@@ -144,6 +144,21 @@ describe('DaemonHost attachments', () => {
     await act(async () => { await host.handle({ type: 'stopResearch' }); });
 
     expect(seen).toContainEqual({ type: 'promptUnsent', text: 'look at this\nand this', attachments: [KEPT] });
+  });
+
+  it('reads a picture small from the open session, and has the frame open a file of it', async () => {
+    const { daemon, host } = await opened({ 'sessions.attachment': () => ok({ name: 'shot.png', kind: 'image', mime: 'image/jpeg', bytes: 3, width: 1, height: 1, data: 'AAAA' }) });
+    const seen: HostToWebview[] = [];
+    host.port('conversation').subscribe((msg) => seen.push(msg));
+    const openAttachment = vi.fn();
+    host.setNavigator({ openTask: vi.fn(), openFile: vi.fn(), showPlan: vi.fn(), openAttachment });
+    const file = { name: 'shot.png', kind: 'image' as const, sha256: KEPT.sha256 };
+
+    await act(async () => { await host.handle({ type: 'lookAtAttachment', sha256: KEPT.sha256 }); await host.handle({ type: 'openAttachment', file }); });
+
+    expect(daemon.calls('sessions.attachment').map(([params]) => params)).toEqual([{ id: 's1', hash: KEPT.sha256, preview: '1' }]);
+    expect(seen).toContainEqual({ type: 'attachmentPicture', sha256: KEPT.sha256, picture: { mime: 'image/jpeg', data: 'AAAA' } });
+    expect(openAttachment.mock.calls).toEqual([['s1', file]]);
   });
 
   it('removes nothing when the person says no', async () => {

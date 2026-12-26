@@ -354,6 +354,14 @@ that bug existed:
   content rule list, since a content world's script is not held to a page's
   policy. No navigation but the app's own goes through. A link goes to the app,
   which opens an `https` address outside, after a tap.
+- **A file of a message is shown by the app, not by the page.** `img-src` stays
+  `'none'`: a page that may load one image may be led to load another. The page names
+  a file by its hash. The app reads it from the computer (`sessions.attachment`, which
+  answers only a hash a message of that session holds), gives the page a picture's
+  pixels, at most 360 a side, to draw on a canvas, and shows the file itself over the
+  page after a tap: a picture in a scroll view, a PDF in PDFKit, whose links lead
+  nowhere. Quick Look was the other choice, and takes a file on the disk; this one is
+  in memory alone and gone when it is closed. It leaves the app only by the share button.
 - **It names a route, not a request.** The app holds the table of routes the
   screen needs, a small part of what a phone may call, and writes the path
   itself: the session and its folder are the screen's, whatever the page says.
@@ -486,3 +494,5 @@ stream at once.
   Ordewell's commands in one of three groups (`packages/ui/src/phone/commands.ts`).
   `/fork` and `/rewind` stay on the computer: they need two calls that the app's
   table has not got, and a page that may move to another session.
+- 2026-12-26: a picture or PDF sent with a message is opened again, small in the chat
+  and large over it.

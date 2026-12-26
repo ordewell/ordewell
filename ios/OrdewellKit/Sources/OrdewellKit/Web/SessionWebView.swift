@@ -7,7 +7,9 @@
 // photos and PDFs and upload one to this session, and for a session still to be
 // started, name another of the computer's projects for it and say it has
 // started. Each is checked here as something a stranger sent. A file goes by an
-// id: its bytes stay here, and what the person did not pick has none. Nothing
+// id: its bytes stay here, and what the person did not pick has none. A file a
+// message was sent with goes by its hash: the page is given a picture's pixels,
+// small, and the app shows the file itself. Nothing
 // tells the page where the computer is or what key reaches it, and there is
 // nothing here to ask.
 import Combine
@@ -45,6 +47,8 @@ public final class SessionWebView: NSObject {
     /// Asks the person for photos and PDFs, so many of them, by the system's own pickers; none when they changed their mind.
     /// The place is the page's button, in shares of the view.
     public var pickFiles: ((Int, CGRect) async -> [PickedFile])?
+    /// Shows a file a message was sent with, which is still on its way here.
+    public var showFile: ((OpenedFile) -> Void)?
     /// The new session is there, with its goal: the page is that session's from now on.
     public var onStarted: ((String) -> Void)?
 
@@ -351,6 +355,13 @@ public final class SessionWebView: NSObject {
             guard let ids = message["files"] as? [String] else { throw BridgeRefusal.malformed }
             drafts.files.keep(only: Set(ids), in: draftPlace)
             return nil
+        case "lookAtFile": return try await look(fileHash(message))
+        case "showFile":
+            guard let name = message["name"] as? String, name.utf8.count <= 1024 else { throw BridgeRefusal.malformed }
+            let sha256 = try fileHash(message)
+            let request = try routes.appRequest(Self.fileRoute, ["id": session.id, "hash": sha256], for: session)
+            showFile?(OpenedFile(name: name, sha256: sha256) { [channel] in await channel.call(request.method, request.path) })
+            return nil
         case "project":
             // One the computer listed, and none once a start may stand: its session is in the folder it was sent for.
             guard let folder = message["workspace"] as? String, let starting, !starting.begun, starting.projects.contains(folder) else { throw BridgeRefusal.malformed }
@@ -448,6 +459,21 @@ public final class SessionWebView: NSObject {
         var shown: [String: Any] = ["name": file.name, "kind": file.kind.rawValue]
         if let preview = file.preview { shown["preview"] = preview.base64EncodedString() }
         return shown
+    }
+
+    private static let fileRoute = "sessions.attachment"
+
+    private func fileHash(_ message: [String: Any]) throws -> String {
+        guard let sha256 = message["sha256"] as? String, SentFile.isHash(sha256) else { throw BridgeRefusal.malformed }
+        return sha256
+    }
+
+    /// A picture as pixels, drawn here from what the computer sent: the page may load no image, and is given no file.
+    private func look(_ sha256: String) async throws -> Any? {
+        let request = try routes.appRequest(Self.fileRoute, ["id": session.id, "hash": sha256, "preview": "1"], for: session)
+        guard case .answer(let status, let body) = await read(request) else { return ["lost": true] }
+        guard status == 200, let small = await Task.detached(priority: .userInitiated, operation: { SentFile.small(body) }).value else { return nil }
+        return ["pixels": small.pixels.base64EncodedString(), "width": small.width, "height": small.height] as [String: Any]
     }
 
     /// Uploads one it holds to the session on screen. Asking again is safe: the computer keeps the same bytes once.

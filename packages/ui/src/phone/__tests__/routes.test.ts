@@ -24,6 +24,11 @@ describe('what the iOS app asks of a computer', () => {
     }
   });
 
+  it('has the app itself read an attached file, and never the page', () => {
+    expect(phoneRouteTable().routes['sessions.attachment']).toEqual({ method: 'GET', path: '/api/sessions/:id/attachments/:hash', query: ['workspace', 'preview'], session: 'id', screen: 'app' });
+    expect(isSessionRoute('sessions.attachment')).toBe(false);
+  });
+
   it('names the session of every route that is one session\'s', () => {
     for (const [id, route] of Object.entries(phoneRouteTable().routes)) {
       const named = /^(sessions|children|plans|approvals)\./.test(id) && id !== 'sessions.list';

@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useId, useMemo } from 'react';
+import React, { useState, useRef, useContext, useEffect, useId, useMemo } from 'react';
 import type { Attachment } from '@ordewell/core';
 import { aheadOfDraft, composerTip, MAX_ATTACHMENTS_PER_MESSAGE, type ComposerTipContext } from '@ordewell/core/plan-utils';
 import type { SentFile } from '../../shared/protocol';
@@ -9,6 +9,7 @@ import { activeToken, fromKeyboard, slashTokens, spliceToken, suggestionsFor, ty
 import { CommandList, rowOf } from './CommandList';
 import { QUEUE_TITLE, SendKeyHint, isSendNowKey } from './PendingMessages';
 import { withoutSent } from '../fileDraft';
+import { SentFilesContext } from '../sentFiles';
 import { useDraftText, useTouch } from '../touch';
 import { AddFiles, DraftFiles, tooManyToSend, useFileDraft } from './FileDraftParts';
 
@@ -173,6 +174,8 @@ export default function ChatInput({
   // Where the surface holds the files itself, they are all here and `attached` stays empty.
   const { draft: held, view: heldFiles } = useFileDraft(touch?.files);
   const sending = heldFiles.sending !== undefined;
+  // One the session gave back is no message's now, so only one whose bytes are here opens.
+  const sentFiles = useContext(SentFilesContext);
   const [attached, setAttached] = useState<readonly AttachedEntry[]>([]);
   const [refusals, setRefusals] = useState<readonly string[]>([]);
   // The files on the composer by key, claimed as each is picked, before it is
@@ -625,7 +628,9 @@ export default function ChatInput({
             <ul className="chat-input-attachments" aria-label="Attached files">
               {attached.map((a) => (
                 <li key={a.key} className={`chat-input-attachment${a.ready ? '' : ' preparing'}`} aria-busy={!a.ready}>
-                  <span className="chat-input-attachment-name" title={a.name}>{a.name}</span>
+                  {sentFiles
+                    ? <button type="button" className="chat-input-attachment-name chat-input-attachment-open" title={a.name} aria-label={`Open ${a.name}`} disabled={!a.ready || 'kept' in a.ready} onClick={() => { if (a.ready && 'data' in a.ready) sentFiles.open(a.ready); }}>{a.name}</button>
+                    : <span className="chat-input-attachment-name" title={a.name}>{a.name}</span>}
                   <button type="button" className="chat-input-attachment-remove" aria-label={`Remove ${a.name}`} title="Remove" onClick={() => detach(a.key)}>×</button>
                 </li>
               ))}

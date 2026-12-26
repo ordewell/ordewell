@@ -324,6 +324,10 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone .draft-files p { margin: 0; padding: var(--ow-space-1) var(--ow-space-2); font: var(--ow-type-small); overflow-wrap: anywhere; }
 .phone .draft-files-note { color: var(--ow-fg-secondary); }
 .phone .draft-files-problem { color: var(--ow-status-failed); }
+/* A tap opens the file: each is a target, and a picture is as wide as three to a line on the smallest screen. */
+.phone .chat-msg-attachments { gap: var(--ow-space-1); }
+.phone .chat-msg-picture { width: 88px; height: 88px; border-color: transparent; background: var(--phone-fill); color: var(--ow-fg-secondary); }
+.phone .chat-msg-attachment-open { min-height: calc(44px / var(--phone-scale)); padding-inline: var(--ow-space-2); font: var(--ow-type-small); }
 .phone .chat-msg-attachments-remove { min-height: calc(44px / var(--phone-scale)); }
 
 /* A queued message's controls, small as they look, and neither reaches the other. The stack scrolls, so it cuts a reach past its own edge. */

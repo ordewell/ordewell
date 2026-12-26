@@ -60,7 +60,8 @@ export const ATTACHMENT_TYPES: Readonly<Record<AttachmentMime, { kind: Attachmen
  * - `attachment_too_large`: over the byte cap for its kind.
  * - `attachment_dimensions`: an image whose long side is over `MAX_IMAGE_LONG_SIDE`.
  * - `attachment_unreadable`: empty, not base64, an image whose header states no size, or a reference to one that is no reference.
- * - `attachment_missing`: a message names a file its session does not hold (removed, or never uploaded there).
+ * - `attachment_missing`: a message names a file its session does not hold (removed, or never uploaded there), or one read back is not in a message, or not as it was kept.
+ * - `attachment_no_preview`: there is no small version of it; the whole is there to read.
  * - `attachment_count`: a message names more than `MAX_ATTACHMENTS_PER_MESSAGE`.
  */
 export type AttachmentErrorCode =
@@ -70,6 +71,7 @@ export type AttachmentErrorCode =
   | 'attachment_dimensions'
   | 'attachment_unreadable'
   | 'attachment_missing'
+  | 'attachment_no_preview'
   | 'attachment_count';
 
 export class AttachmentError extends Error {
@@ -164,6 +166,13 @@ export function attachmentByteCap(mime: AttachmentMime): number {
 
 export function isAttachmentMime(mime: unknown): mime is AttachmentMime {
   return typeof mime === 'string' && Object.prototype.hasOwnProperty.call(ATTACHMENT_TYPES, mime);
+}
+
+const SHA256_HEX = /^[0-9a-f]{64}$/;
+
+/** Whether `value` is a hash an attachment may be kept by; anything else a transcript or a client says is one is refused. */
+export function isAttachmentHash(value: unknown): value is string {
+  return typeof value === 'string' && SHA256_HEX.test(value);
 }
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];

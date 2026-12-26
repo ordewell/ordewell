@@ -34,6 +34,9 @@ const SESSION_ROUTES = [
   'settings.get', 'settings.update', 'models.list', 'runners.list', 'runners.setEnabled', 'runners.judgePick', 'skills.list', 'workspaces.isolationPreview',
 ] as const satisfies readonly DaemonRouteId[];
 
+/** The app's own calls about the session on screen, held to it as the page's are: the page asks for a file to be shown, and is never given one. */
+const APP_ROUTES = ['sessions.attachment'] as const satisfies readonly DaemonRouteId[];
+
 export type SessionRouteId = (typeof SESSION_ROUTES)[number];
 
 const SESSION_ROUTE_IDS: ReadonlySet<string> = new Set(SESSION_ROUTES);
@@ -50,7 +53,7 @@ interface PhoneRoute {
   session?: string;
   /** Its body must name the session: without it the change would be the computer's default. */
   sessionInBody?: true;
-  screen: 'list' | 'session';
+  screen: 'list' | 'session' | 'app';
 }
 
 /** The table as the app's file holds it. */
@@ -60,5 +63,5 @@ export function phoneRouteTable(): { contract: number; since: number; routes: Re
     const session = /^\/api\/(?:sessions|plans|approvals)\/:([A-Za-z]+)/.exec(path)?.[1];
     return [id, { method, path, ...(query ? { query } : {}), ...(session ? { session } : {}), ...(sessionIn === 'body' ? { sessionInBody: true as const } : {}), screen }];
   });
-  return { contract: PHONE_CONTRACT, since: OLDEST_DAEMON_CONTRACT, routes: Object.fromEntries([...rows(LIST_ROUTES, 'list'), ...rows(SESSION_ROUTES, 'session')]) };
+  return { contract: PHONE_CONTRACT, since: OLDEST_DAEMON_CONTRACT, routes: Object.fromEntries([...rows(LIST_ROUTES, 'list'), ...rows(SESSION_ROUTES, 'session'), ...rows(APP_ROUTES, 'app')]) };
 }

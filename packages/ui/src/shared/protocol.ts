@@ -1,4 +1,4 @@
-import type { AccountLimitSnapshot, AttachedName, Attachment, AttachmentMime, GlobalRunSettings, IsolationPreview,
+import type { AccountLimitSnapshot, AttachedName, Attachment, AttachmentKind, AttachmentMime, GlobalRunSettings, IsolationPreview,
   AiProvider, RunnerAuth, RunnerCommand, RunnerReadiness, RunnerSignIn, DisplayBlock, DiscoveredModel, PromptHold, RunnerId, RunActivity, RunView, SurfacePlan,
   TaskModelAssignment, ChildPlanEntry, ChildPlanView, CardEdit, IsolationMergeBlock, TreeOverview,
 } from '@ordewell/core';
@@ -79,6 +79,12 @@ export interface KeptFile {
 
 /** A file as the composer sends it: new bytes to upload, or one the session keeps. */
 export type SentFile = ComposerFile | KeptFile;
+
+/**
+ * A file the chat asks to see: one a message of the session was sent with, by
+ * its hash, or one still on the composer, which has its bytes.
+ */
+export type OpenableFile = { name: string; kind: AttachmentKind; sha256: string } | ComposerFile;
 
 /** One message of the shared planner queue; `own` marks this client's. */
 export interface SharedPrompt {
@@ -223,6 +229,10 @@ export type WebviewToHost =
   | { type: 'sendMessageNow'; text: string; attachments?: SentFile[] }
   /** Remove attachments: delete every file the session's messages were sent with, leaving each one's name in its message. */
   | { type: 'removeAttachments' }
+  /** A picture a message was sent with, small, answered by the `attachmentPicture` of that hash. */
+  | { type: 'lookAtAttachment'; sha256: string }
+  /** Show an attached file in the host's own preview. */
+  | { type: 'openAttachment'; file: OpenableFile }
   | { type: 'ready' }
   /** The user's answer to an escalation in the inbox; the host asks the Session and replies with `escalationAnswered`. */
   | ({ type: 'answerEscalation' } & EscalationAnswer)
@@ -288,6 +298,8 @@ export interface SettingsChange {
 }
 
 export type HostToWebview =
+  /** Answers `lookAtAttachment`, always: no `picture` where there is none, or it could not be read. */
+  | { type: 'attachmentPicture'; sha256: string; picture?: { mime: string; data: string } }
   | { type: 'children'; children: ChildPlanEntry[]; rootId: string }
   /**
    * A child plan was asked for, by any surface of this host: the views that

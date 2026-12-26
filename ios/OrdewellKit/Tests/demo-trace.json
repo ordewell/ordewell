@@ -178,15 +178,23 @@
   {
    "call": "POST /api/sessions/demo-recipes/attachments?workspace=%2Fdemo%2Frecipe-box",
    "body": "{\"name\":\"Kitchen.jpg\",\"mime\":\"image/jpeg\",\"data\":\"QUJDRA==\"}",
-   "answer": "200 1e19c335103acce1"
+   "answer": "200 867205b18d3ecc32"
   },
   {
    "call": "POST /api/plans/demo-recipes/converse/message?workspace=%2Fdemo%2Frecipe-box",
-   "body": "{\"message\":\"Could the button be “blue”?\\nOr green, é?\",\"attachments\":[{\"id\":\"file-1\",\"name\":\"Kitchen.jpg\",\"kind\":\"image\"}]}",
+   "body": "{\"message\":\"Could the button be “blue”?\\nOr green, é?\",\"attachments\":[{\"id\":\"file-1\",\"name\":\"Kitchen.jpg\",\"kind\":\"image\",\"sha256\":\"e12e115acf4552b2568b55e93cbd39394c4ef81c82447fafc997882a02d23677\"}]}",
    "answer": "200 d70347c99265fb84",
    "told": [
-    "0 planner_turn_started fdcb51ccc15ea289"
+    "0 planner_turn_started 2aa0adf121c25821"
    ]
+  },
+  {
+   "call": "GET /api/sessions/demo-recipes/attachments/e12e115acf4552b2568b55e93cbd39394c4ef81c82447fafc997882a02d23677?workspace=%2Fdemo%2Frecipe-box&preview=1",
+   "answer": "200 6c014d9b9fcb027f"
+  },
+  {
+   "call": "GET /api/sessions/demo-recipes/attachments/0000000000000000000000000000000000000000000000000000000000000000?workspace=%2Fdemo%2Frecipe-box",
+   "answer": "404 b245450dbc24e427"
   },
   {
    "call": "POST /api/plans/demo-recipes/converse/queue?workspace=%2Fdemo%2Frecipe-box",

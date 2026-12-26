@@ -43,6 +43,7 @@
   "dependencies": {
     "@ordewell/core": "0.18.10",
     "hono": "^4.13.27",
+    "jpeg-js": "^0.4.4",
     "ws": "^8.23.4"
   },
   "devDependencies": {

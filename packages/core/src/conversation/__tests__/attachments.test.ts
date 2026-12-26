@@ -16,7 +16,20 @@ describe('a message sent with attachments, in the conversation a surface draws',
 
     const [sent] = fromTranscript(history, []).blocks;
 
-    expect(sent).toMatchObject({ type: 'message', role: 'user', text: 'this screen breaks', attachments: [{ name: 'shot.png', kind: 'image' }, { name: 'spec.pdf', kind: 'pdf' }] });
+    expect(sent).toMatchObject({ type: 'message', role: 'user', text: 'this screen breaks', attachments: [{ name: 'shot.png', kind: 'image', sha256: 'a'.repeat(64) }, { name: 'spec.pdf', kind: 'pdf', sha256: 'b'.repeat(64) }] });
+  });
+
+  it.each([
+    ['saved before a hash was kept', undefined],
+    ['whose hash is no hash', '../../../etc/passwd'],
+    ['whose hash is not text', 7],
+  ])('names a file %s without one', (_, sha256) => {
+    const saved = [{ role: 'user', content: 'look', timestamp: '2026-12-11T10:00:00.000Z', attachments: [{ name: 'shot.png', kind: 'image', sha256 }] }] as unknown as ConversationMessage[];
+
+    const [sent] = fromTranscript(saved, []).blocks;
+
+    expect(sent).toMatchObject({ text: 'look', attachments: [{ name: 'shot.png', kind: 'image' }] });
+    expect((sent as unknown as { attachments: object[] }).attachments[0]).not.toHaveProperty('sha256');
   });
 
   it('names each one under the message a surface drew as it sent it', () => {

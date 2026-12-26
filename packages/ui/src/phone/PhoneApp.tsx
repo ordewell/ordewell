@@ -146,7 +146,7 @@ export function PhoneApp({ host, transport, navigation, onSettings, onWaiting, k
   const session = useSession(host);
   const { state, children: tree } = session;
   const { skills } = state;
-  const touch = useMemo((): TouchSurface => ({ commands: PHONE_COMMANDS, childSkills: skills.filter((skill) => !skill.userOnly), answerInChild: (command) => answerTo(command, 'in the main planner\'s chat'), draft: drafts.of(CHAT), files: files?.of(CHAT) }), [drafts, files, skills]);
+  const touch = useMemo((): TouchSurface => ({ commands: PHONE_COMMANDS, childSkills: skills.filter((skill) => !skill.userOnly), answerInChild: (command) => answerTo(command, 'in the main planner\'s chat'), draft: drafts.of(CHAT), files: files?.of(CHAT), sentFiles: files?.sent }), [drafts, files, skills]);
   const [was] = useState(() => readKept(kept));
   const [place, setPlace] = useState<Place>(was?.place ?? MAIN);
   const { taskId: onTask, childId: inChild } = place;

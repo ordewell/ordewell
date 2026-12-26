@@ -11,6 +11,7 @@ function app(answer: PhoneCallAnswer | Error = { status: 200, body: '{"ok":true}
     unfollow: vi.fn<PhoneBridge['unfollow']>(async () => undefined),
     ask: vi.fn<PhoneBridge['ask']>(async () => null),
     openLink: vi.fn<PhoneBridge['openLink']>(async () => undefined),
+    lookAtFile: vi.fn(async () => null), showFile: vi.fn(async () => undefined),
   } satisfies PhoneBridge;
 }
 const over = (bridge: PhoneBridge, connected = true) => new PhoneTransport(bridge, { sessionId: 's1', workspace: '/w', connected, scale: 1 });

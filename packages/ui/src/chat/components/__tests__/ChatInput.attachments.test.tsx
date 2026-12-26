@@ -3,6 +3,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import type { Attachment } from '@ordewell/core';
 import ChatInput, { MAY_NOT_BE_READABLE } from '../ChatInput';
+import { SentFilesContext } from '../../sentFiles';
 
 /*
  * Files pasted or dropped on the composer: attached as the file itself (an
@@ -56,6 +57,15 @@ describe('ChatInput attachments', () => {
     fireEvent.keyDown(textarea, { key: 'Enter' });
     expect(onSend).toHaveBeenCalledWith('this breaks', [{ name: 'shot.png', mime: 'image/png', data: PNG_BASE64 }]);
     expect(screen.queryByText('shot.png')).toBeNull();
+  });
+
+  it('opens a file before it is sent, where the host has a preview', async () => {
+    const files = { look: vi.fn(), open: vi.fn() };
+    render(<SentFilesContext.Provider value={files}><ChatInput onSend={vi.fn()} disabled={false} /></SentFilesContext.Provider>);
+    paste(screen.getByRole('textbox'), [png()]);
+    await readyChip('shot.png');
+    fireEvent.click(screen.getByRole('button', { name: 'Open shot.png' }));
+    expect(files.open).toHaveBeenCalledWith({ name: 'shot.png', mime: 'image/png', data: PNG_BASE64 });
   });
 
   it('attaches a PDF dropped on the composer as it is, and sends it with no words', async () => {

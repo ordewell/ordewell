@@ -12,6 +12,8 @@ import type { AttachmentKind } from '../models/Attachment';
 export interface AttachedName {
   name: string;
   kind: AttachmentKind;
+  /** What a surface asks the session for it by (`sessions.attachment`); absent where it was never kept, and from an older daemon. */
+  sha256?: string;
 }
 
 /**

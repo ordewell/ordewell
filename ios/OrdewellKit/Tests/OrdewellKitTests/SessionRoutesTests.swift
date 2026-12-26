@@ -17,7 +17,7 @@ struct SessionRoutesTests {
         #expect(try path("sessions.load", ["id": "s 1", "workspace": "/etc"]) == "/api/sessions/s%201/load?workspace=%2FUsers%2Fa%20b%2Frepo")
     }
 
-    @Test(arguments: ["sessions.list", "sessions.remove", "settings.write", "phones.pair", "phones.setPush", "phones.dropPush", "accounts.list", "settings.updateContainers", "workspaces.projects", "", "../sessions.load"])
+    @Test(arguments: ["sessions.list", "sessions.remove", "settings.write", "phones.pair", "phones.setPush", "phones.dropPush", "accounts.list", "settings.updateContainers", "workspaces.projects", "sessions.attachment", "", "../sessions.load"])
     func aRouteThatIsNotTheScreensIsRefused(id: String) {
         #expect(throws: SessionRoutes.Refusal.unknownRoute) { try path(id, ["id": "s 1"]) }
     }
@@ -56,6 +56,16 @@ struct SessionRoutesTests {
         #expect(try path("sessions.taskLog", ["id": "s 1", "taskId": "../../settings?x=1#y"]).contains("..%2F..%2Fsettings%3Fx%3D1%23y"))
         #expect(throws: SessionRoutes.Refusal.badParameter("child")) { try SessionRoutes.streamPath(session, child: "..") }
         #expect(try SessionRoutes.streamPath(session, child: "a/b") == "/ws/session/s%201/child/a%2Fb?workspace=%2FUsers%2Fa%20b%2Frepo")
+    }
+
+    /// The page asks the app to show a file: only the app reads one, and only of the session on screen.
+    @Test func anAttachedFileIsTheAppsToReadAndOfThisSessionAlone() throws {
+        let sha256 = String(repeating: "a", count: 64)
+        #expect(try routes.appRequest("sessions.attachment", ["id": "s 1", "hash": sha256, "preview": "1"], for: session)
+            == .init(method: .get, path: "/api/sessions/s%201/attachments/\(sha256)?workspace=%2FUsers%2Fa%20b%2Frepo&preview=1", body: Data()))
+        #expect(throws: SessionRoutes.Refusal.anotherSession) { try routes.appRequest("sessions.attachment", ["id": "s2", "hash": sha256], for: session) }
+        #expect(throws: SessionRoutes.Refusal.unknownRoute) { try routes.appRequest("sessions.load", ["id": "s 1"], for: session) }
+        #expect(try path("sessions.taskLog", ["id": "s 1", "taskId": "x"]).hasPrefix("/api/sessions/s%201/tasks/"))
     }
 
     @Test func aBodyIsOneObjectAndNeverAReadsOwn() {

@@ -3,16 +3,22 @@ import {
   assertWorkspaceExists,
   AttachmentError,
   hasSavedSession,
+  inspectAttachment,
+  loadSession,
+  readAttachmentBytes,
   removeAttachments,
+  sentFile,
   storeAttachment,
   surfacePlan,
+  type AttachmentContentResponse,
   type AttachmentUploadRequest,
   type AttachmentUploadResponse,
   type OkResponse,
   type PlanResponse,
 } from '@ordewell/core';
 import type { OrchestratorPool } from '../pool/orchestratorPool';
-import { failure, InvalidBodyError, jsonObject } from './errors';
+import { SmallPictures } from '../utils/smallPicture';
+import { failure, InvalidBodyError, jsonObject, refuse } from './errors';
 import { callerWorkspace, sameWorkspace } from './liveSession';
 
 /** Standard base64 with its padding, as `AttachmentUploadRequest.data` is sent; Node's own decoder skips what it cannot read instead. */
@@ -34,6 +40,32 @@ function decodeBase64(data: string): Uint8Array {
  */
 export function attachmentsRoute(pool: OrchestratorPool) {
   const router = new Hono();
+  const pictures = new SmallPictures();
+
+  // Read back by the hash a surface was told with the message. What is said of
+  // one refused is the same whether another session has it or nobody does.
+  router.get('/:id/attachments/:hash', sameWorkspace(pool, 'id'), (c) => {
+    try {
+      const id = c.req.param('id');
+      const ws = c.req.query('workspace') || process.cwd();
+      assertWorkspaceExists(ws);
+      const session = pool.live(id, callerWorkspace(c))?.planState ?? loadSession(id, ws)?.plan;
+      const file = session && sentFile(session, c.req.param('hash'));
+      if (!file) return refuse(c, 404, 'No message of this session has that file.', 'attachment_missing');
+      const { name, mime, sha256 } = file;
+      // Read whole for the small version too: only what is still as it was sent is shown.
+      const whole = readAttachmentBytes({ baseDir: ws, sessionId: id }, file);
+      if (!whole) return refuse(c, 404, `"${name}" is missing or damaged on the computer.`, 'attachment_missing');
+      const { kind, ...sides } = inspectAttachment(whole, mime);
+      const shown = c.req.query('preview') ? pictures.of(sha256, whole, mime) : { ...sides, bytes: whole };
+      if (!shown) return refuse(c, 404, `"${name}" has no small version.`, 'attachment_no_preview');
+      c.header('Cache-Control', 'no-store');
+      const { bytes, ...facts } = shown;
+      return c.json({ name, kind, ...facts, bytes: bytes.length, data: Buffer.from(bytes).toString('base64') } satisfies AttachmentContentResponse);
+    } catch (err) {
+      return failure(c, err, 'read attachment');
+    }
+  });
 
   router.post('/:id/attachments', sameWorkspace(pool, 'id'), async (c) => {
     try {

@@ -1,5 +1,5 @@
 import type { ApprovalDecision } from './interfaces/IApproval';
-import type { Attachment, AttachmentErrorCode } from './models/Attachment';
+import type { Attachment, AttachmentErrorCode, AttachmentKind, AttachmentMime } from './models/Attachment';
 import type { ConnectedMachine } from './models/Machine';
 import type { AiProvider, PlannerBackendId } from './interfaces/IConfig';
 import type { IsolationMergeResult, IsolationPreview } from './interfaces/IWorktreeIsolation';
@@ -983,6 +983,26 @@ export interface AttachmentUploadRequest {
 
 /** The attachment as it was kept: a message refers to it by `id`. */
 export type AttachmentUploadResponse = Attachment;
+
+/**
+ * `GET /api/sessions/:id/attachments/:hash`: a file one of the session's
+ * messages was sent with, whole, or with `preview=1` a picture's small version,
+ * whose type, size and sides are its own. Refused with 404: `attachment_missing`
+ * for a hash no message of this session holds and for a file that is gone or
+ * changed, `attachment_no_preview` where there is no small version.
+ */
+export interface AttachmentContentResponse {
+  /** The name the message gives it, for display only. */
+  name: string;
+  kind: AttachmentKind;
+  mime: AttachmentMime;
+  /** How many bytes `data` holds. */
+  bytes: number;
+  width?: number;
+  height?: number;
+  /** Standard base64 with its padding. */
+  data: string;
+}
 
 /** `GET /api/sessions/:id/children`: every plan below the root, parents before their children. */
 export interface ChildListResponse {

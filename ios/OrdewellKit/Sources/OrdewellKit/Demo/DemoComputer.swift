@@ -32,6 +32,8 @@ public final class DemoComputer {
     private var followed = 0
     private var work: [UUID: Task<Void, Never>] = [:]
     private var isOver = false
+    /// What was added in the demo, by its hash, as it is read back.
+    private var held: [String: JSONValue] = [:]
 
     /// How many messages of a conversation are read at once.
     private static let page = 8
@@ -215,10 +217,17 @@ public final class DemoComputer {
         case "GET ": return Answer(body: ["meta": row(session), "plan": planOf(session), "run": runOf(session), "position": position(session, "")])
         case "POST open": return Answer()
         case "POST attachments": return Answer(body: keep(said))
-        case "DELETE attachments": return Answer(body: ["plan": planOf(session)])
+        case "DELETE attachments":
+            held = [:]
+            return Answer(body: ["plan": planOf(session)])
         case "GET children": return Answer(body: ["children": .array(session.children.compactMap { session.plans[$0]?.entry })])
         case "GET tree": return Answer(body: overview(session))
         default: break
+        }
+        if method == "GET", rest.count == 2, rest[0] == "attachments" {
+            // The app draws it small itself, so the whole does for both.
+            guard let file = held[rest[1]] else { return Answer(status: 404, body: ["error": "This file is not part of the demo.", "code": "attachment_missing"]) }
+            return Answer(body: file)
         }
         if method == "GET", rest.first == "tasks" { return Answer(body: log(session, "", Array(rest.dropFirst()))) }
         guard rest.first == "children", rest.count >= 2 else { return cannot }
@@ -326,11 +335,13 @@ public final class DemoComputer {
 
     private func keep(_ said: JSONValue) -> JSONValue {
         count += 1
-        let mime = said["mime"]?.string ?? ""
-        return [
-            "id": .string("file-\(count)"), "sha256": .string(String(repeating: "0", count: 64)), "name": .string(said["name"]?.string ?? ""), "mime": .string(mime),
-            "bytes": .number(Double((said["data"]?.string ?? "").utf8.count * 3 / 4)), "kind": mime == "application/pdf" ? "pdf" : "image",
+        let mime = said["mime"]?.string ?? "", data = said["data"]?.string ?? ""
+        let facts: JSONValue = [
+            "name": .string(said["name"]?.string ?? ""), "mime": .string(mime), "bytes": .number(Double(data.utf8.count * 3 / 4)), "kind": mime == "application/pdf" ? "pdf" : "image",
         ]
+        let sha256 = SentFile.hash(Data(base64Encoded: data) ?? Data())
+        held[sha256] = facts.with(["data": .string(data)])
+        return facts.with(["id": .string("file-\(count)"), "sha256": .string(sha256)])
     }
 
     private func edit(_ session: Session, _ id: String, _ said: JSONValue) -> Answer {
@@ -390,7 +401,7 @@ public final class DemoComputer {
     /// One turn of a planner: what it is told, then its words a few at a time, then its reply as it is kept.
     private func speak(_ session: Session, _ child: String, to: String? = nil, about: String? = nil, text: String, files: [JSONValue] = []) {
         let socket = session.socket(child), before = socket.last
-        let names: [JSONValue] = files.map { ["name": $0["name"] ?? "", "kind": $0["kind"] ?? ""] }
+        let names: [JSONValue] = files.map { ["name": $0["name"] ?? "", "kind": $0["kind"] ?? "", "sha256": $0["sha256"] ?? ""] }
         socket.last = begin { [self] in
             await before?.value
             count += 1

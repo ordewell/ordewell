@@ -66,6 +66,8 @@ function phone({ names = ['beach.jpg'], start, drafts, history = [], status = 'p
     stopFile: vi.fn<PhoneBridge['stopFile']>(async () => undefined),
     dropFile: vi.fn<PhoneBridge['dropFile']>(async () => undefined),
     keepFiles: vi.fn<PhoneBridge['keepFiles']>(async () => undefined),
+    lookAtFile: vi.fn<PhoneBridge['lookAtFile']>(async () => ({ pixels: btoa('\xff\x00\x00\xff'), width: 1, height: 1 })),
+    showFile: vi.fn<PhoneBridge['showFile']>(async () => undefined),
   } satisfies PhoneBridge;
   const session: PhoneSessionStart = { sessionId: 's1', workspace: '/p/site', connected: true, scale: 1, ...(start ? { start } : {}), ...(drafts ? { drafts } : {}) };
   const transport: PhoneTransport = new PhoneTransport(bridge, session);
@@ -85,6 +87,50 @@ const add = async (where = chat()) => { await act(async () => { fireEvent.click(
 const write = (text: string, where = chat()) => fireEvent.change(where.getByRole('textbox'), { target: { value: text } });
 const send = async () => { await act(async () => { fireEvent.click(chat().getByTitle('Send')); }); await settle(); };
 const names = () => screen.queryAllByRole('listitem').filter((li) => li.classList.contains('draft-file')).map((li) => li.textContent?.replace('×', ''));
+
+describe('files of messages already sent, on a phone', () => {
+  const said = [{ role: 'user', content: 'like this', timestamp: '2026-12-26T10:00:00.000Z', attachments: [kept('beach.jpg'), { ...kept('spec.pdf'), sha256: 'b'.repeat(64) }, { name: 'old.png', kind: 'image' }] }];
+  beforeEach(() => {
+    window.HTMLElement.prototype.scrollIntoView = vi.fn();
+    vi.stubGlobal('ImageData', class { constructor(readonly data: Uint8ClampedArray, readonly width: number, readonly height: number) {} });
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ putImageData: vi.fn() } as unknown as never);
+  });
+  afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it('asks the app for a picture small and to show a file large, and is never given a file', async () => {
+    const pc = await show(phone({ history: said }));
+    await waitFor(() => expect(chat().getByRole('button', { name: 'Open beach.jpg' }).querySelector('canvas')).toBeTruthy());
+    expect(pc.bridge.lookAtFile.mock.calls).toEqual([['a'.repeat(64)]]);
+    fireEvent.click(chat().getByRole('button', { name: 'Open beach.jpg' }));
+    fireEvent.click(chat().getByRole('button', { name: 'Open spec.pdf' }));
+    expect(pc.bridge.showFile.mock.calls).toEqual([['a'.repeat(64), 'beach.jpg'], ['b'.repeat(64), 'spec.pdf']]);
+    expect(pc.of('sessions.attachment')).toEqual([]);
+    expect(chat().queryByRole('button', { name: 'Open old.png' })).toBeNull();
+    expect(chat().getByText('old.png')).toBeTruthy();
+    expect(document.querySelector('img')).toBeNull();
+  });
+
+  it('keeps nothing of a picture in what it hands the app to remember', async () => {
+    const pc = await show(phone({ history: said }));
+    await waitFor(() => expect(document.querySelector('canvas')).toBeTruthy());
+    expect(pc.kit.drafts).not.toContain('pixels');
+  });
+
+  it('asks again for a picture the connection lost, once there is one, and leaves the name after that', async () => {
+    const pc = phone({ history: said });
+    pc.bridge.lookAtFile.mockImplementation(async () => { pc.transport.events.status(false); return { lost: true }; });
+    await show(pc);
+    await waitFor(() => expect(pc.bridge.lookAtFile).toHaveBeenCalledTimes(1));
+    await settle(20);
+    expect(pc.bridge.lookAtFile).toHaveBeenCalledTimes(1);
+    act(() => pc.transport.events.status(true));
+    await waitFor(() => expect(pc.bridge.lookAtFile).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(chat().getByRole('button', { name: 'Open beach.jpg' }).textContent).toBe('beach.jpg'));
+    act(() => pc.transport.events.status(true));
+    await settle(20);
+    expect(pc.bridge.lookAtFile).toHaveBeenCalledTimes(2);
+  });
+});
 
 describe('photos and PDFs from a phone', () => {
   beforeEach(() => { window.HTMLElement.prototype.scrollIntoView = vi.fn(); });

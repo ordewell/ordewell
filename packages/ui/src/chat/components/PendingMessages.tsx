@@ -98,7 +98,7 @@ export default function PendingMessages({ messages, onSendAllNow }: { messages: 
               onSendAllNow();
             }}>
             {m.text && <div className="pending-message-text" title={m.text}>{m.text}</div>}
-            {m.attachments && m.attachments.length > 0 && <SentWith attachments={m.attachments} removable={false} />}
+            {m.attachments && m.attachments.length > 0 && <SentWith attachments={m.attachments} removable={false} pictures={false} />}
             <div className="pending-message-meta">
               <span className="pending-message-state" title={`${STATE_TITLE[m.state]}${hurried?.title ?? ''}`}>{STATE_LABEL[m.state]}{hurried?.label}</span>
               <span className="pending-message-actions">
