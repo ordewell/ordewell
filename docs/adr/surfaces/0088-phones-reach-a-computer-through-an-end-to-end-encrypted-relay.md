@@ -522,10 +522,11 @@ leave open, it settles so:
   watch and its marker with it. And so is one where neither it nor any process above it shows
   its environment, as the system's `curl` that an agent's shell left behind on macOS. A
   person's own `curl` in Apple's Terminal looks the same and is refused too; the desktop app
-  and `ordewell pair` show theirs. It
-  goes by the token alone on Windows, and for a process that cut itself
-  loose from its runner. Such a process runs as you and can write the file itself (last
-  row of *Threat model*).
+  and `ordewell pair` show theirs. It goes by the token alone on Windows, and for a process
+  that cut itself loose from its runner: one in a session of its own, started without the
+  marker, whose runner was over before it asked. An agent need not mean to: a server it
+  started with only a few variables is one, if it outlives the agent. Such a process runs as
+  you and can write the file itself (last row of *Threat model*).
 - **One daemon.** The daemons agree in `link.json` before any connects: the
   holder writes its process and a heartbeat every 10 seconds, and another takes
   the link once that process is gone, 45 seconds pass without a beat, or the

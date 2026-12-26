@@ -66,15 +66,13 @@ const HOST_OF_ONE_THAT_ENDS = `
   const alone = () => (Number(parent) === process.ppid ? setTimeout(alone, 20) : run());
   alone();
 `;
-/** A `ps` that has the task ended, and its watch gone, once its ancestry was read and before the runners of this computer are. */
-const PS_THAT_ENDS_IT = `#!/bin/sh
+/** An `lsof` that has the task ended, and its watch gone, once it found who asks. */
+const LSOF_THAT_ENDS_IT = `#!/bin/sh
 cd "$(dirname "$0")"
 PATH="$REAL_PATH"
-case "$*" in *uid=*)
-  : > end
-  while [ ! -e ended ] || ps -A -ww -o args= | grep -q "^/bin/sh -c read.*TERM -- -$(cat task) "; do sleep 0.02; done;;
-esac
-exec ps "$@"
+lsof "$@"
+: > end
+while [ ! -e ended ] || ps -A -ww -o args= | grep -q "^/bin/sh -c read.*TERM -- -$(cat task) "; do sleep 0.02; done
 `;
 
 describe('turning remote access on or off with the daemon token', () => {
@@ -181,11 +179,17 @@ describe('turning remote access on or off with the daemon token', () => {
     });
   };
 
-  it.skipIf(process.platform === 'win32').each(['killed', 'stopped by a busy host'])('refuses it to a task that is %s during the lookup', async (how) => {
-    writeFileSync(join(dir, 'ps'), PS_THAT_ENDS_IT, { mode: 0o755 });
+  // Only macOS asks lsof, which is where these end the task.
+  it.runIf(process.platform === 'darwin').each([
+    ['a task that is killed', 'killed', () => asking(true)],
+    ['a task that is stopped by a busy host', 'stopped by a busy host', () => asking(true)],
+    // Some agents hand a server they start only a few variables, and so no marker.
+    ['a helper whose agent is killed', 'killed', () => ['-e', `require('node:child_process').spawn(process.execPath, ${JSON.stringify(asking(true))}, { detached: true, stdio: 'ignore', env: { HOME: ${JSON.stringify(dir)} } }); setInterval(() => {}, 1000)`]],
+  ])('refuses it to %s during the lookup', async (_who, how, args) => {
+    writeFileSync(join(dir, 'lsof'), LSOF_THAT_ENDS_IT, { mode: 0o755 });
     vi.stubEnv('REAL_PATH', process.env.PATH);
     vi.stubEnv('PATH', `${dir}:${process.env.PATH}`);
-    hostOf(how, [process.execPath, ...asking(true)]);
+    hostOf(how, [process.execPath, ...args()]);
     await vi.waitFor(() => expect(daemon.dealtWith).toHaveLength(1));
     await daemon.dealtWith[0];
     expect(existsSync(join(dir, 'ended'))).toBe(true);

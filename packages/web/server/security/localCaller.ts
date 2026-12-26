@@ -32,38 +32,38 @@ export type Asker = 'person' | 'runner' | 'unknown';
  *
  * A caller that waits for its answer is found, and is still there afterwards,
  * so one that is not is `unknown` and no person's. On Windows, which makes no
- * process groups, everybody is taken for a person, and so is a process that cut
- * itself loose from its runner on purpose. Such a process can also write
- * Ordewell's own files, so this is no wall against it (SECURITY.md, "What a
- * task's agent can reach").
+ * process groups, everybody is taken for a person, and so is a process with a
+ * session of its own and no marker once its runner is over, meant or not. Such
+ * a process can also write Ordewell's own files, so this is no wall against it
+ * (SECURITY.md, "What a task's agent can reach").
  */
 export async function whoAsked(request: Request, workspaces: () => Iterable<string>): Promise<Asker> {
   if (process.platform === 'win32' || !callers.has(request)) return 'person';
   const caller = callers.get(request);
+  // Read before the caller is looked for: all of its chain still running at the end was then there throughout, and so were the group, the watch and the marker of any runner in it.
+  const [table, watched] = await Promise.all([ps('-A', '-o', 'pid=,ppid=,pgid='), watchedRunnerGroups()]);
   const pids = caller ? await (process.platform === 'linux' ? linuxHolders(caller) : lsofHolders(caller)) : [];
-  const chains = await Promise.all(pids.map((pid) => callerAncestry({ pid })));
-  const watched = await watchedRunnerGroups();
+  const chains = await Promise.all(pids.map((pid) => callerAncestry({ pid, ps: () => Promise.resolve(table ?? '') })));
   const groups = [...liveRunnerGroups(workspaces()), ...(watched ?? [])];
   if (chains.some((chain) => callerInRunnerGroup(chain, groups))) return 'runner';
   if (!watched || chains.length === 0 || chains.some((chain) => chain.length === 0)) return 'unknown';
   const pidsAbove = [...new Set(chains.flat().map(({ pid }) => pid))];
   const marked = await anyMarked(pidsAbove);
   if (marked) return 'runner';
-  // A runner that ended since its chain was read took its group, its watch and its marker with it, so finding none of them says nothing.
   return marked === false && await allRunning(pidsAbove) ? 'person' : 'unknown';
 }
 
-/** What `ps` prints of `pids`, a line each; undefined when it does not answer. */
-function psOf(pids: number[], ...options: string[]): Promise<string | undefined> {
+/** What `ps` prints; undefined when it does not answer. */
+function ps(...args: string[]): Promise<string | undefined> {
   return new Promise((resolve) => {
-    execFile('ps', [...options, '-p', pids.join(',')], { timeout: 5_000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => resolve(err ? undefined : stdout));
+    execFile('ps', args, { timeout: 5_000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => resolve(err ? undefined : stdout));
   });
 }
 
-/** Whether every one of `pids` still runs: one that ended and was not collected yet has a pid, and nothing else left to know it by. */
+/** Whether every one of `pids` still runs: one that is ending, or ended and was not collected yet, has a pid, and nothing else left to know it by. */
 async function allRunning(pids: number[]): Promise<boolean> {
-  const states = (await psOf(pids, '-o', 'stat='))?.split('\n').map((line) => line.trim()).filter(Boolean);
-  return states?.length === pids.length && !states.some((state) => state.startsWith('Z'));
+  const states = (await ps('-o', 'stat=', '-p', pids.join(',')))?.split('\n').map((line) => line.trim()).filter(Boolean);
+  return states?.length === pids.length && !states.some((state) => /[ZE]/.test(state));
 }
 
 /** Whether one of `pids` was started with the runner marker; undefined when none of them shows its environment, or the system does not answer. */
@@ -72,7 +72,7 @@ async function anyMarked(pids: number[]): Promise<boolean | undefined> {
   if (process.platform === 'linux') {
     const shown = pids.flatMap((pid) => {
       try {
-        return [readFileSync(`/proc/${pid}/environ`, 'utf8')];
+        return [readFileSync(`/proc/${pid}/environ`, 'utf8')].filter(Boolean);
       } catch {
         // Another user's, or gone.
         return [];
@@ -81,7 +81,7 @@ async function anyMarked(pids: number[]): Promise<boolean | undefined> {
     return shown.length === 0 ? undefined : shown.some((environment) => environment.split('\0').some((entry) => entry.startsWith(mark)));
   }
   // Each line is a command and its arguments, and with -E then its environment, where that is shown.
-  const [bare, full] = await Promise.all([psOf(pids, '-ww', '-o', 'command='), psOf(pids, '-E', '-ww', '-o', 'command=')]);
+  const [bare, full] = await Promise.all([ps('-ww', '-o', 'command=', '-p', pids.join(',')), ps('-E', '-ww', '-o', 'command=', '-p', pids.join(','))]);
   if (bare === undefined || full === undefined) return undefined;
   if (full.split(/\s/).some((word) => word.startsWith(mark))) return true;
   return full.length > bare.length ? false : undefined;
