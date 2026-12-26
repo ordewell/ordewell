@@ -71,6 +71,27 @@ describe('StartLedger holds', () => {
     expect(ledger.holds.has('failed')).toBe(false);
   });
 
+  it('says which holds a run beginning leaves: a chosen one, no other, and none where none stands', () => {
+    const { ledger } = ledgerOf();
+    ledger.hold('chosen', 'cancelled', 'chosen');
+    ledger.hold('failed', 'spawn failed', 'failed-start');
+    ledger.hold('guarded', 'past its retry limit', 'guarded');
+    expect(['chosen', 'failed', 'guarded', 'free'].map((id) => ledger.outlastsRun(id))).toEqual([true, false, true, false]);
+  });
+
+  it('a loop guard\'s hold outlasts a run beginning and an edit, and goes as the user runs the plan', () => {
+    const { ledger } = ledgerOf();
+    ledger.hold('chosen', 'cancelled', 'chosen');
+    ledger.hold('guarded', 'past its retry limit', 'guarded');
+    ledger.stopped('restart');
+    ledger.planLoaded(planOf(() => true), { keepsChosen: true, edited: false });
+    expect(ledger.holds.has('guarded')).toBe(true);
+    expect(ledger.runByUser()).toBe(true);
+    expect(ledger.holds.has('guarded')).toBe(false);
+    expect(ledger.holds.has('chosen')).toBe(true);
+    expect(ledger.runByUser()).toBe(false);
+  });
+
   it('a later hold replaces the reason and the kind: a chosen hold over a failed start\'s survives a stop', () => {
     const { ledger } = ledgerOf();
     ledger.hold('a', 'spawn failed', 'failed-start');

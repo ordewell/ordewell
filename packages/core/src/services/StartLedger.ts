@@ -7,9 +7,14 @@ import type { Continuation } from './attemptKind';
  * user or supervisor stopped would run at the next Execute plan.
  * `failed-start`: a start that could not reach its runner, which a new run is
  * the "start it again" for. `out-of-budget`: its plan's budget paid for no more
- * of it, so a raise releases it as a new run does (ADR-0056 M5).
+ * of it, so a raise releases it as a new run does (ADR-0056 M5). `guarded`: a
+ * loop guard keeps the supervisor's runs from starting it, so the user's own
+ * Execute releases it, and no run of the supervisor's does (ADR-0029).
  */
-export type HoldKind = 'chosen' | 'failed-start' | 'out-of-budget';
+export type HoldKind = 'chosen' | 'failed-start' | 'out-of-budget' | 'guarded';
+
+/** The holds a run beginning, or an edit, does not release. */
+const OUTLASTS_A_RUN: ReadonlySet<HoldKind> = new Set<HoldKind>(['chosen', 'guarded']);
 
 /** The holds as the start rule reads them (`StartRuleInput.onHold`). */
 export interface HeldStarts {
@@ -103,6 +108,19 @@ export class StartLedger<Admission> {
 
   holdReason(taskId: string): string | null {
     return this.held.get(taskId)?.reason ?? null;
+  }
+
+  /** Whether a run beginning would leave the hold, where any other goes with the stop a run begins with. */
+  outlastsRun(taskId: string): boolean {
+    const held = this.held.get(taskId);
+    return held !== undefined && OUTLASTS_A_RUN.has(held.kind);
+  }
+
+  /** The user runs the plan: what only a loop guard held is theirs to start, and starts. True when it held any. */
+  runByUser(): boolean {
+    const guarded = [...this.held].filter(([, { kind }]) => kind === 'guarded');
+    for (const [id] of guarded) this.held.delete(id);
+    return guarded.length > 0;
   }
 
   /** Queue the task's start; one queued again replaces the earlier, what it said with it. */
@@ -289,7 +307,7 @@ export class StartLedger<Admission> {
    * (ADR-0034).
    */
   stopped(reason: StopReason): void {
-    for (const [id, { kind }] of this.held) if (kind !== 'chosen') this.held.delete(id);
+    for (const [id, { kind }] of this.held) if (!OUTLASTS_A_RUN.has(kind)) this.held.delete(id);
     this.repairs.clear();
     this.resumes.clear();
     this.runEnded();
@@ -310,7 +328,7 @@ export class StartLedger<Admission> {
    */
   planLoaded(plan: LoadedPlan, opts: { keepsChosen: boolean; edited: boolean }): void {
     for (const [id, { kind }] of this.held) {
-      if (!opts.keepsChosen || kind !== 'chosen' || !plan.has(id)) this.held.delete(id);
+      if (!opts.keepsChosen || !OUTLASTS_A_RUN.has(kind) || !plan.has(id)) this.held.delete(id);
     }
     for (const id of [...this.waiting.keys()]) if (!opts.edited || !plan.has(id)) this.waiting.delete(id);
     this.repairs.clear();

@@ -49,6 +49,12 @@ export interface GuardTarget {
   ref: string;
 }
 
+/** A task a supervisor's `run_plan` would have started, left as it is, and the guard that refused its retry. */
+export interface LeftByRun {
+  target: GuardTarget;
+  trip: GuardTrip;
+}
+
 /** What an attempt was told and who ran it: a retry after a failure has to change one of them. */
 export interface AttemptShape {
   prompt: string;
@@ -99,7 +105,25 @@ export interface SupervisionMemorySnapshot {
   told: string[];
   /** The tasks the user stopped and has not started again. Absent on saves before it. */
   stopped?: string[];
+  /** The starts asked for that have not come, by task id; see {@link AskedStart}. Absent when there are none, and on saves before it. */
+  asked?: Record<string, AskedStart>;
 }
+
+/**
+ * A start already asked for, of the attempt after number `after`: another call
+ * that finds the task still waiting for it asks for the same attempt, so it is
+ * not counted again. `rearmed`: the supervisor's edit put the task back to
+ * run, which the run may start by itself, so the edit counts; whether anything
+ * was changed is judged as the start is asked for. `let-through`: a start of
+ * it passed the guards, or somebody else asked for it.
+ */
+export interface AskedStart {
+  as: 'rearmed' | 'let-through';
+  after: number;
+}
+
+/** The number of a task's latest attempt, live or ended; 0 before any ran. */
+export type LatestAttempt = (task: Readonly<Task>) => number;
 
 /** What starts one task: a task the user stopped is theirs to start, as a run they stopped is (ADR-0029). */
 const STARTS_A_TASK: ReadonlySet<ExecutionCommandName> = new Set<ExecutionCommandName>(['run_task', 'retry_task', 'force_start']);
@@ -110,7 +134,7 @@ const STARTS_A_TASK: ReadonlySet<ExecutionCommandName> = new Set<ExecutionComman
  * budget, so once the task is escalated the supervisor cannot skip it either:
  * retrying and then giving up are both its attempts at that task.
  */
-export function retryLimit(task: GuardedTask, retried: number, limit: number, asked: 'retry' | 'skip' = 'retry', skipped = 0): GuardTrip | null {
+export function retryLimit(task: GuardedTask, retried: number, limit: number, asked: 'retry' | 'skip' | 'edit' = 'retry', skipped = 0): GuardTrip | null {
   if (retried + skipped < limit) return null;
   const times = (n: number): string => (n === 1 ? 'once' : `${n} times`);
   const spent = `${times(retried)}${skipped > 0 ? ` and skipped it ${times(skipped)}` : ''}`;
@@ -118,6 +142,7 @@ export function retryLimit(task: GuardedTask, retried: number, limit: number, as
     key: `retry-limit:${task.id}`,
     refusal: asked === 'skip'
       ? `Refused by the retry limit: you have retried ${named(task)} ${spent} this run, the most your settings allow, and a skip of a task you retried counts as one more. It is escalated to the user now: tell them what you tried, and leave skipping it to them.`
+      : asked === 'edit' ? `Edit refused by the retry limit: it puts ${named(task)} back to run, which you have retried ${spent} this run, the most your settings allow; nothing was changed. It is escalated to the user now: tell them what you tried, and make your other edits without it.`
       : `Refused by the retry limit: you have retried ${named(task)} ${spent} this run, the most your settings allow. It is escalated to the user now: tell them what you tried, and do not retry it again.`,
     escalation: `Loop guard, retry limit: I retried ${named(task)} ${spent} this run, the most your settings allow, and stopped. It needs you: retry it, change it or skip it.`,
   };
@@ -265,13 +290,16 @@ export class SupervisionMemory {
   private edits = noEdits();
   private told = new Set<string>();
   private userStopped = new Set<string>();
+  private asked = new Map<string, AskedStart>();
+
+  constructor(private readonly latestAttempt: LatestAttempt = () => 0) {}
 
   /**
-   * The command seam's check of a supervisor's call. A start of a task that
-   * failed in this stretch is a retry, however it is asked for — `run_plan`
-   * included, which would start every failed task again.
+   * The command seam's check of a supervisor's call on one task. A start of a
+   * task that failed in this stretch is a retry, however it is asked for; the
+   * tasks a `run_plan` starts are {@link leftByRun}'s.
    */
-  check(command: ExecutionCommand, target: GuardTarget | undefined, tasks: readonly Task[], limit: number): GuardTrip | null {
+  check(command: ExecutionCommand, target: GuardTarget | undefined, limit: number): GuardTrip | null {
     if (target && STARTS_A_TASK.has(command.command) && this.userStopped.has(target.task.id)) {
       return stoppedByUser({ id: target.task.id, ref: target.ref, title: target.task.title });
     }
@@ -286,18 +314,65 @@ export class SupervisionMemory {
     // The attempt a call would start carries the call's note, or none: a retry clears the last one's (ADR-0029).
     const text = command.command === 'retry_task' && from !== 'session' ? command.message?.trim() : undefined;
     const retryNote = text ? { by: 'supervisor' as const, text } : undefined;
-    for (const { task, ref, unchangedCounts } of this.retried(command.command, from, target, tasks)) {
-      const guarded = { id: task.id, ref, title: task.title };
-      const trip = retryLimit(guarded, this.retries.get(task.id) ?? 0, limit, 'retry', this.skips.get(task.id) ?? 0)
-        ?? (unchangedCounts ? identicalRetry(guarded, this.failedWith.get(task.id), attemptShape({ ...task, retryNote })) : null);
-      if (trip) return trip;
-    }
-    return null;
+    if (!target || !this.isRetry(command.command, target.task.id)) return null;
+    // A continue carries a new message, which is the change.
+    return this.retryTrip(target, limit, from !== 'session', retryNote);
+  }
+
+  /**
+   * Of the tasks a supervisor's `run_plan` would start, the retries a guard
+   * refuses. Each is left as it is, so what never failed starts beside it: one
+   * task past its limit is no reason to hold the rest of a long run.
+   */
+  leftByRun(starts: readonly GuardTarget[], limit: number): LeftByRun[] {
+    return starts.flatMap((target) => {
+      if (!this.failedWith.has(target.task.id)) return [];
+      const trip = this.retryTrip(target, limit, true, target.task.retryNote);
+      return trip ? [{ target, trip }] : [];
+    });
+  }
+
+  /** A supervisor's `run_plan` starts these: each that failed is a retry, counted once for the attempt it gets. */
+  startedByRun(starts: readonly GuardTarget[]): void {
+    for (const { task } of starts) if (this.failedWith.has(task.id)) this.countRetry(task);
+  }
+
+  /** Whether a call that starts the task retries it: `retry_task` always, any other once it has failed. */
+  private isRetry(command: ExecutionCommandName, taskId: string): boolean {
+    return command === 'retry_task' || (command === 'run_task' && this.failedWith.has(taskId));
+  }
+
+  private retryTrip({ task, ref }: GuardTarget, limit: number, unchangedCounts: boolean, retryNote: Task['retryNote']): GuardTrip | null {
+    const guarded = { id: task.id, ref, title: task.title };
+    const asked = this.askedFor(task);
+    if (asked === 'let-through') return null;
+    const limited = asked ? null : retryLimit(guarded, this.retries.get(task.id) ?? 0, limit, 'retry', this.skips.get(task.id) ?? 0);
+    return limited ?? (unchangedCounts ? identicalRetry(guarded, this.failedWith.get(task.id), attemptShape({ ...task, retryNote })) : null);
+  }
+
+  /** How the start the task still waits for was asked for; one that came, however its attempt ended, was another's. */
+  private askedFor(task: Readonly<Task>): AskedStart['as'] | undefined {
+    const asked = this.asked.get(task.id);
+    return asked && waitsToStart(task) && asked.after === this.latestAttempt(task) ? asked.as : undefined;
+  }
+
+  private ask(task: Readonly<Task>, as: AskedStart['as']): void {
+    this.asked.set(task.id, { as, after: this.latestAttempt(task) });
+  }
+
+  private countRetry(task: Readonly<Task>, as: AskedStart['as'] = 'let-through'): void {
+    if (this.askedFor(task) === undefined) this.retries.set(task.id, (this.retries.get(task.id) ?? 0) + 1);
+    this.ask(task, as);
   }
 
   /** A call at the seam went through: a supervisor's retry is counted, and its skip of a task it retried. */
   done(record: ExecutionRecord, tasks: readonly Task[]): void {
-    if (record.task && record.outcome === 'done' && actorAuthority(record.actor) === 'user' && STARTS_A_TASK.has(record.command)) this.userStopped.delete(record.task.id);
+    if (record.outcome === 'done' && actorAuthority(record.actor) === 'user') {
+      if (record.task && STARTS_A_TASK.has(record.command)) this.userStopped.delete(record.task.id);
+      // What the user has started, or a planner for them, is no retry of the supervisor's while it waits its turn.
+      const started = flattenTasks([...tasks]).filter((t) => (record.command === 'run_plan' ? this.failedWith.has(t.id) : STARTS_A_TASK.has(record.command) && t.id === record.task?.id));
+      for (const task of started) if (waitsToStart(task)) this.ask(task, 'let-through');
+    }
     if (record.actor !== 'supervisor' || record.outcome !== 'done') return;
     const { task: named } = record;
     if (record.command === 'skip_task') {
@@ -307,25 +382,77 @@ export class SupervisionMemory {
     const found = named ? flattenTasks([...tasks]).find((t) => t.id === named.id) : undefined;
     // A retry resets a check's round, so one past round 1 went on as its loop's next round (ADR-0045 L7).
     if (found?.loop && loopRoundOf(found) > 1) return;
-    const target = found && named ? { task: found, ref: named.ref } : undefined;
-    for (const { task } of this.retried(record.command, undefined, target, tasks)) {
-      this.retries.set(task.id, (this.retries.get(task.id) ?? 0) + 1);
-    }
+    if (!found || !this.isRetry(record.command, found.id)) return;
+    if (waitsToStart(found)) return this.countRetry(found);
+    // Started already: the attempt an edit or a run_plan asked for and counted, or one of its own. Its next start is another.
+    const counted = this.asked.get(found.id)?.after === this.latestAttempt(found) - 1;
+    if (!counted) this.retries.set(found.id, (this.retries.get(found.id) ?? 0) + 1);
+    this.asked.delete(found.id);
   }
 
-  /** A task's attempt settled: a failure is remembered as what it ran with, until the task passes. */
+  /**
+   * A task's attempt settled: a failure is remembered as what it ran with,
+   * until the task passes. A pass ends the trouble all of this counted, so a
+   * task armed again on purpose, an hourly watch, starts with none of it, and
+   * the user is told of new trouble as of any.
+   */
   settled(task: Readonly<Task>): void {
+    this.asked.delete(task.id);
     if (task.status === 'failed') this.failedWith.set(task.id, attemptShape(task));
-    else if (task.status === 'completed') this.failedWith.delete(task.id);
+    if (task.status !== 'completed') return;
+    this.failedWith.delete(task.id);
+    this.retries.delete(task.id);
+    this.skips.delete(task.id);
+    this.edits = { ...this.edits, changed: this.edits.changed.filter((c) => c.taskId !== task.id) };
+    for (const key of this.told) if (toldOfTrouble(key, task.id)) this.told.delete(key);
   }
 
-  checkEdit(before: readonly Task[], after: readonly Task[]): GuardTrip | null {
-    return oscillatingEdit(this.edits, before, after);
+  /** A start that never reached its runner left the task on hold: starting it again is another try. */
+  startHeld(taskId: string): void {
+    this.asked.delete(taskId);
+  }
+
+  checkEdit(before: readonly Task[], after: readonly Task[], limit: number): GuardTrip | null {
+    const oscillates = oscillatingEdit(this.edits, before, after);
+    if (oscillates) return oscillates;
+    const rearmed = new Set(this.rearmed(before, after).map((t) => t.id));
+    for (const { task, ref } of flattenTasksWithParents([...after])) {
+      if (!rearmed.has(task.id)) continue;
+      const trip = retryLimit({ id: task.id, ref, title: task.title }, this.retries.get(task.id) ?? 0, limit, 'edit', this.skips.get(task.id) ?? 0);
+      if (trip) return trip;
+    }
+    return null;
   }
 
   /** One of the supervisor's edits landed. */
   edited(before: readonly Task[], after: readonly Task[]): void {
     this.edits = recordEdit(this.edits, before, after);
+    const was = new Map(flattenTasks([...before]).map((t) => [t.id, t]));
+    for (const task of this.rearmed(before, after)) {
+      // Behind work it did not wait for before, it builds on something else: that is the change an identical retry lacks.
+      const waitsForMore = task.dependencies.some((id) => !was.get(task.id)?.dependencies.includes(id));
+      this.countRetry(task, waitsForMore ? 'let-through' : 'rearmed');
+    }
+  }
+
+  /** An edit that is not the supervisor's landed: what it re-arms is not the supervisor's retry. */
+  editedByOthers(before: readonly Task[], after: readonly Task[]): void {
+    for (const task of this.rearmed(before, after)) this.ask(task, 'let-through');
+  }
+
+  /**
+   * The tasks an edit puts back to run that were tried and did not pass, which
+   * a run under way starts by itself: a retry however they ended, as
+   * `retry_task` is, and one of a loop's check gives it its rounds again. One
+   * paused on a usage limit did not fail: an edit moves it to another runner.
+   */
+  private rearmed(before: readonly Task[], after: readonly Task[]): Task[] {
+    const was = new Map(flattenTasks([...before]).map((t) => [t.id, t]));
+    return flattenTasks([...after]).filter((now) => {
+      const prior = was.get(now.id);
+      if (!prior || !waitsToStart(now)) return false;
+      return prior.status === 'failed' || (prior.status === 'awaiting_user' && prior.awaitingReason !== 'usage-limit');
+    });
   }
 
   /** The user stopped this task; it is theirs to start again. */
@@ -354,6 +481,7 @@ export class SupervisionMemory {
       edits: { removed: [...this.edits.removed], changed: [...this.edits.changed] },
       told: [...this.told],
       ...(this.userStopped.size > 0 ? { stopped: [...this.userStopped] } : {}),
+      ...(this.asked.size > 0 ? { asked: Object.fromEntries(this.asked) } : {}),
     };
   }
 
@@ -370,6 +498,7 @@ export class SupervisionMemory {
     };
     this.told = new Set(snapshot.told ?? []);
     this.userStopped = new Set(snapshot.stopped ?? []);
+    this.asked = new Map(Object.entries(snapshot.asked ?? {}));
   }
 
   forget(): void {
@@ -379,20 +508,18 @@ export class SupervisionMemory {
     this.edits = noEdits();
     this.told.clear();
     this.userStopped.clear();
+    this.asked.clear();
   }
+}
 
-  /** The tasks a call would retry, and whether an unchanged retry of each is the identical retry the guard refuses. */
-  private retried(command: ExecutionCommandName, from: 'fresh' | 'session' | undefined, target: GuardTarget | undefined, tasks: readonly Task[]): (GuardTarget & { unchangedCounts: boolean })[] {
-    switch (command) {
-      // A continue carries a new message, which is the change.
-      case 'retry_task': return target ? [{ ...target, unchangedCounts: from !== 'session' }] : [];
-      case 'run_task': return target && this.failedWith.has(target.task.id) ? [{ ...target, unchangedCounts: true }] : [];
-      case 'run_plan': return flattenTasksWithParents([...tasks])
-        .filter(({ task }) => this.failedWith.has(task.id) && task.status !== 'completed' && task.status !== 'skipped')
-        .map(({ task, ref }) => ({ task, ref, unchangedCounts: true }));
-      default: return [];
-    }
-  }
+/** Not started yet, so whatever asks for its start asks for the same attempt. */
+function waitsToStart(task: Readonly<Task>): boolean {
+  return task.status === 'pending' || task.status === 'approved';
+}
+
+/** Whether a trip the user was told of is about trouble a pass of the task ends. */
+function toldOfTrouble(key: string, taskId: string): boolean {
+  return key === `retry-limit:${taskId}` || key === `identical-retry:${taskId}` || key.startsWith(`revert:${taskId}:`);
 }
 
 function named(task: GuardedTask): string {
