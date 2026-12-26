@@ -48,7 +48,7 @@ private struct NotificationsSection: View {
             }
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
-                if let problem = push.problem(links: links.states) { Text(problem).foregroundStyle(.primary) }
+                if let problem = push.problem(links: links.states) { Text(problem).foregroundStyle(Color.primary) }
                 Text(explanation)
             }
         }
