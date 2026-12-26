@@ -98,7 +98,8 @@ function explanationOf(e: Escalation, open: boolean, scroll?: number): PickerExp
     open,
     ...(scroll ? { scroll } : {}),
     lines: [
-      ...`${line}\n${more ?? ''}`.split(/\n+/).map(clean).filter(Boolean).map((text) => ({ text })),
+      // A question's whole text opens with, or holds, the line that stands for it.
+      ...(e.question && more ? more : `${line}\n${more ?? ''}`).split(/\n+/).map(clean).filter(Boolean).map((text) => ({ text })),
       ...(effects.length > 0 ? [{ text: 'What each choice does:' }, ...effects] : []),
       { text: clean(guide.afterwards.text) },
     ],
@@ -143,7 +144,7 @@ export function chooseAnswer(state: TuiState, escalationId: string, itemId: stri
       ...state,
       overlay: {
         kind: 'prompt',
-        title: `${option.label}: ${oneLine(state, e.reason)}`,
+        title: `${option.label}: ${oneLine(state, e.question ? waitWords(e).line : e.reason)}`,
         hint: option.note === 'required' ? 'A note is required. Enter sends it, esc cancels.' : 'A note is optional: enter alone sends none, esc cancels.',
         value: '',
         action: { kind: 'escalation-note', escalationId, option: option.id, required: option.note === 'required', ...(option.confirm ? { confirm: option.confirm } : {}) },

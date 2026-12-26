@@ -44,6 +44,29 @@ describe('an escalation without a guide (an older daemon)', () => {
   });
 });
 
+describe('a runner that waits for a reply', () => {
+  const asks: Escalation = { ...APPROVAL, id: 'input:t2:1', kind: 'input', approval: undefined, reason: 'Waiting for your input.', options: [{ id: 'reply', label: 'Reply', note: 'required' }], guide: { ...GUIDE, brief: true, why: 'It waits for your reply.' } };
+
+  it('shows its question in place of the sentence, the whole of it under Details, as text alone', () => {
+    const ask = '<img src=x onerror=alert(1)> ![x](https://evil.example/p.png) https://evil.example?\nA or B?';
+    const { container } = inbox([{ ...asks, question: { ask, whole: `First.\n${ask}` } }]);
+    expect(container.querySelector('.escalation-question')?.textContent).toBe(ask);
+    expect(container.querySelector('details .escalation-guide-more')?.textContent).toBe(`First.\n${ask}`);
+    expect(container.querySelector('img, a, iframe')).toBeNull();
+    expect(container.textContent).not.toContain('Waiting for your input.');
+  });
+
+  it('reads a question in the direction it is written in', () => {
+    const { container } = inbox([{ ...asks, question: { ask: 'أي قاعدة بيانات تريد؟' } }]);
+    expect(container.querySelector('.escalation-question')?.getAttribute('dir')).toBe('auto');
+  });
+
+  it('says today\'s sentence from a daemon that sends no question', () => {
+    inbox([asks]);
+    expect(screen.getByText('Waiting for your input.')).toBeTruthy();
+  });
+});
+
 describe('an escalation with a guide', () => {
   const guided = { ...APPROVAL, guide: GUIDE };
 

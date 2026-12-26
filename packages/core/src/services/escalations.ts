@@ -21,6 +21,7 @@ import { hiddenTargets } from './Replaces';
 import { snapshotWrittenWords, undeclaredWritesWords } from './plannerModes';
 import { checkpointCommand } from './checkpointAnswer';
 import { escalationGuide, type EscalationGuide, type StartHeld } from './escalationGuide';
+import { firstStepOf, questionOf, type EscalationQuestion } from './escalationQuestion';
 import { textHead } from '../utils/textCut';
 
 /**
@@ -135,6 +136,13 @@ export interface Escalation {
    */
   withPlanner?: true;
   reason: string;
+  /**
+   * What a runner that waits for a reply asks, or the step a person's own task
+   * starts with, which a surface shows in place of `reason`. Never in a
+   * notification: a locked screen may show one (ADR-0088). Absent when nothing
+   * was said, and from an older daemon.
+   */
+  question?: EscalationQuestion;
   options: EscalationOption[];
   /**
    * The same wait in plain words for a first-time user (#505): why, what to
@@ -205,6 +213,8 @@ export interface EscalationInput {
   withPlanner?: (taskId: string) => boolean;
   /** Why the task's live attempt's last turn failed, in its runner's words: what a wait for input follows from (ADR-0018 E1). */
   turnFailure: (taskId: string) => string | undefined;
+  /** What the task's live attempt said last, whole: what a wait for input asks. */
+  lastMessage?: (taskId: string) => string | undefined;
   /** Added since the user approved the plan, and left for them (ADR-0035). */
   waitsForApproval: (taskId: string) => boolean;
   /** Queued to start with no scheduler, once what holds it clears. */
@@ -273,7 +283,7 @@ function completeOption(row: TaskWithParent, run: EscalationRun): EscalationOpti
 }
 
 /** A wait of the task, before the id and task every escalation carries; `on` is what its id adds to tell it from a later one. */
-type Wait = Pick<Escalation, 'kind' | 'reason' | 'options' | 'resolver' | 'heldBy'> & { on?: string };
+type Wait = Pick<Escalation, 'kind' | 'reason' | 'options' | 'resolver' | 'heldBy' | 'question'> & { on?: string };
 
 function askedOf(row: TaskWithParent, pending: PendingApproval, attempt: number): Escalation {
   const { task, ref } = row;
@@ -416,13 +426,27 @@ function awaiting(row: TaskWithParent, input: EscalationInput, rows: Rows): Wait
     case 'input':
     case undefined:
       return live
-        ? { kind: 'input', reason: inputReason(input.turnFailure(task.id)), options: [{ id: 'reply', label: 'Reply', note: 'required' }, SKIP, ...completeOption(row, input.run)] }
+        ? { kind: 'input', ...inputWords(task.id, input), options: [{ id: 'reply', label: 'Reply', note: 'required' }, SKIP, ...completeOption(row, input.run)] }
         : { kind: 'input', ...ended(row, 'It was waiting for your input, and no runner is left to read a reply.', input, rows) };
   }
 }
 
 /** How much of a turn's error a reason repeats: a provider's can carry a whole response body. */
 const TURN_FAILURE_CLIP = 300;
+
+/** A failed turn is what its wait is about, not what its runner said before it. */
+function inputWords(taskId: string, input: EscalationInput): Pick<Wait, 'reason' | 'question'> {
+  const failure = input.turnFailure(taskId);
+  return { reason: inputReason(failure), ...(failure?.trim() ? {} : asking(questionOf(input.lastMessage?.(taskId)))) };
+}
+
+const asking = (question: EscalationQuestion | undefined): Pick<Wait, 'question'> => (question ? { question } : {});
+
+/** A manual task's wait: the first of what is there to do, where it says more than the title above it. */
+function byHand(kind: 'by-hand' | 'on-hold', row: TaskWithParent, input: EscalationInput): Wait {
+  const step = firstStepOf(row.task);
+  return { kind, reason: BY_HAND, ...asking(step?.ask === row.task.title.trim() && !step.whole ? undefined : step), options: completeOption(row, input.run) };
+}
 
 function inputReason(failure: string | undefined): string {
   // The runner's words, so redacted as all its text is, and before the cut, so no key is left half-shown.
@@ -545,7 +569,7 @@ function unstarted(row: TaskWithParent, input: EscalationInput, rows: Rows): Wai
   if (waitOf(waits, 'on-hold')) {
     if (heldForRefusal(row, input, rows)) return null;
     // No runner starts a user task, so its hold is the wait for it to be done.
-    if (task.type === 'user') return { kind: 'on-hold', reason: BY_HAND, options: completeOption(row, input.run) };
+    if (task.type === 'user') return byHand('on-hold', row, input);
     // The seam refuses a retry until they have finished; a force start goes past a failure, and queues behind what has yet to run.
     if (behind.length > 0) {
       const refs = behind.map((id) => rows.get(id)?.ref ?? id);
@@ -578,7 +602,7 @@ function unstarted(row: TaskWithParent, input: EscalationInput, rows: Rows): Wai
       ],
     };
   }
-  if (task.type === 'user') return waitOf(waits, 'by-hand') ? { kind: 'by-hand', reason: BY_HAND, options: completeOption(row, input.run) } : null;
+  if (task.type === 'user') return waitOf(waits, 'by-hand') ? byHand('by-hand', row, input) : null;
   if (waitOf(waits, 'unapproved')) {
     const merges = gate ? ' Automatic merging then merges the work it waits on.' : '';
     const held = startHeld(row, input, rows);
@@ -623,6 +647,7 @@ function ofTask(row: TaskWithParent, input: EscalationInput, rows: Rows, redone:
     ...(wait.heldBy ? { heldBy: wait.heldBy } : {}),
     ...((wait.kind === 'failed' || wait.kind === 'out-of-rounds') && input.withPlanner?.(task.id) ? { withPlanner: true as const } : {}),
     reason: wait.reason,
+    ...asking(wait.question),
     options: wait.options,
   }];
 }

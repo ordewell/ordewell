@@ -6,6 +6,7 @@ import { startAttemptUsage } from '../../models/Usage';
 import type { IRunner } from '../../interfaces/IRunner';
 import type { SessionMessage } from '../SessionMessage';
 import { EMPTY_RUN, reduceRun } from '../runView';
+import { openTaskLog } from '../../utils/taskLogStore';
 
 /**
  * The escalation list through a real Session (ADR-0053): what a run really
@@ -32,10 +33,10 @@ function plan(tasks: Task[], over: Partial<LegacyPlanState> = {}): LegacyPlanSta
   return { tasks, generatedAt: now, status: 'approved', runners: ['claude-code'], lastUpdated: now, ...over };
 }
 
-function setup(isolation?: FakeWorktreeIsolation) {
+function setup(isolation?: FakeWorktreeIsolation, openLog?: typeof openTaskLog) {
   const messages: SessionMessage[] = [];
   const r = runner();
-  const session = makeSession({ runner: r.runner, isolation, broadcast: (m) => messages.push(m) });
+  const session = makeSession({ runner: r.runner, isolation, openTaskLog: openLog, broadcast: (m) => messages.push(m) });
   const latest = (taskId: string) => r.sessions.filter((s) => s.taskId === taskId).at(-1)!;
   const load = (tasks: Task[], over: Partial<LegacyPlanState> = {}) => session.loadPlan(plan(tasks, over), 'goal', testWorkspace, { persist: false });
   const start = () => session.execute({ command: 'run_plan' }, { kind: 'user' });
@@ -50,6 +51,35 @@ function setup(isolation?: FakeWorktreeIsolation) {
   const expectStreamed = () => expect(streamed()).toEqual(session.escalations());
   return { session, messages, latest, load, start, ids, fail, timeline, streamed, expectStreamed, ...r };
 }
+
+describe('what a waiting runner asks', () => {
+  const waits = (env: ReturnType<typeof setup>) => vi.waitFor(() => expect(taskOf(env.session, 't1')?.status).toBe('awaiting_user'), { timeout: 15_000 });
+
+  it('is its own last message, redacted, on the list and the stream, and the next one after a reply', async () => {
+    // Its log on disk, where the question is read.
+    const env = setup(undefined, openTaskLog);
+    env.load([task('t1', 1)]);
+    await env.start();
+    const said = (text: string) => {
+      env.latest('t1').emitEvent({ type: 'assistant_text', runId: 'r', text });
+      // As a runner ends its turn: told to the log first, which writes it down at once.
+      env.latest('t1').emitEvent({ type: 'turn_end', reason: 'completed' });
+      env.latest('t1').waitForInput();
+    };
+    said('Postgres or SQLite? My key is sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789');
+    await waits(env);
+    const [asks] = env.session.escalations();
+    expect(asks).toMatchObject({ kind: 'input', reason: 'Waiting for your input.' });
+    expect(asks.question?.ask).toMatch(/^Postgres or SQLite\? My key is \[REDACTED/);
+    env.expectStreamed();
+
+    await env.session.answerEscalation(asks.id, 'reply', 'SQLite');
+    await vi.waitFor(() => expect(env.session.escalations()).toEqual([]));
+    said('Which port?');
+    await waits(env);
+    expect(env.session.escalations()[0].question).toEqual({ ask: 'Which port?' });
+  });
+});
 
 describe('answering what a run left waiting', () => {
   it('answers a runner approval, and the list and the stream both drop it', async () => {

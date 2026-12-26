@@ -214,8 +214,9 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
               {escalation.plan && <p className="needs-origin">{escalationOrigin(escalation)}</p>}
               <p className="needs-reason">
                 <span className="needs-kind" data-tone={kindTone(escalation.kind)}>{KIND_WORDS[escalation.kind]}</span>
-                {line}
+                {!escalation.question && line}
               </p>
+              {escalation.question && <p className="needs-reason escalation-question" dir="auto">{line}</p>}
               {escalation.heldBy && busy === undefined && (
                 <StashAndMerge api={api} host={host} heldBy={escalation.heldBy} label={taskLabel(escalation)} />
               )}

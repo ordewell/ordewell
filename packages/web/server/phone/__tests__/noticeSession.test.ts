@@ -81,6 +81,19 @@ it('tells the phone of a question a runner asks, sealed, and of nothing once it 
   expect(push.asked).toBe(1);
 });
 
+it('says that a runner waits for a reply, and nothing of what it asks, though the list holds it', async () => {
+  const session = await running();
+  runners[0].emitEvent({ type: 'assistant_text', runId: 'r', text: `May I run ${COMMAND}?` });
+  runners[0].waitForInput();
+  await vi.waitFor(() => expect(push.sent).toHaveLength(1), { timeout: 15_000 });
+
+  expect(session.escalations()[0].question?.ask).toContain('internal.example');
+  const [{ message, text }] = push.sent;
+  const opened = phone.open(message.ciphertext);
+  expect(opened).toMatchObject({ kind: 'needs-you', title: 'Rate limiting', body: '#1 Add the limiter: It waits for your reply.' });
+  expect(`${JSON.stringify(opened)} ${text}`).not.toMatch(/hunter2|internal\.example|May I/);
+});
+
 it('tells it that the run ended', async () => {
   await running();
   runners[0].reportComplete({ status: 'done', summary: 'It works.' });

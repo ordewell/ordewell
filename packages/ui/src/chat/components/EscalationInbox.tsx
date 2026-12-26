@@ -167,7 +167,7 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
                   )}
                 </div>
                 {escalation.plan && <div className="escalation-entry-origin">{escalationOrigin(escalation)}</div>}
-                <div className="escalation-entry-reason">{line}</div>
+                <div className={`escalation-entry-reason${escalation.question ? ' escalation-question' : ''}`} dir={escalation.question && 'auto'}>{line}</div>
                 {escalation.heldBy && busy === undefined && mergeHeld?.({ heldBy: escalation.heldBy, label: who })}
                 {busy !== undefined ? (
                   <div className="escalation-entry-sending" role="status">Sending: {busy}&hellip;</div>

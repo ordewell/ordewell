@@ -79,7 +79,7 @@ import { EMPTY_RUN, reduceRun } from './runView';
 import { SessionEventRelay } from './SessionEventRelay';
 import { SessionSaves, type RunControls } from './SessionSaves';
 import { SubagentRuns } from './SubagentRuns';
-import { listTaskLogAttempts, prepareTaskOutputFile, readTaskLog, readTaskPatch, saveTaskPatch, type TaskLogFile, type TaskLogLocation } from '../utils/taskLogStore';
+import { listTaskLogAttempts, prepareTaskOutputFile, readTaskLog, readTaskPatch, saveTaskPatch, taskLogSize, type TaskLogFile, type TaskLogLocation } from '../utils/taskLogStore';
 import { digestTaskLog, type TaskLogEvent } from '../models/TaskLog';
 import { TaskLogRecorder } from './TaskLogRecorder';
 import { ScriptRunner, type ScriptRunnerDeps } from './ScriptRunner';
@@ -1377,6 +1377,7 @@ export class Session {
       plannerAnswers: (taskId) => answers.running && answers.level === 'act' && this.questionWithPlanner(taskId),
       withPlanner: (taskId) => this.supervisorActs && this.turns.wokenFor(taskId) && !this.supervision.gathered(taskId),
       turnFailure: (taskId) => this.orchestrator.attemptReads.liveAttempt(taskId)?.turnFailure,
+      lastMessage: (taskId) => this.lastMessageNow(taskId),
       waitsForApproval: (taskId) => this.record.waitsForApproval(taskId),
       startQueued: (taskId) => this.orchestrator.startQueuedFor(taskId),
       resolvable: (taskId) => this.orchestrator.canResolveConflict(taskId),
@@ -1629,6 +1630,22 @@ export class Session {
     }
     const said = endings.filter(Boolean).join('\n\n');
     return said ? redactAgentText(said) : undefined;
+  }
+
+  private readonly lastMessages = new Map<string, { at: string; said: string | undefined }>();
+
+  /** {@link lastMessage} of the task's latest attempt, its log read again only once it grew: the list that asks is derived on every status update. */
+  private lastMessageNow(taskId: string): string | undefined {
+    const task = this.store.get(taskId);
+    if (!task) return undefined;
+    const attempt = this.orchestrator.attemptReads.latestAttempt(task);
+    const location = this.taskLogLocation;
+    const at = `${location.sessionId}:${attempt}:${taskLogSize(location, taskId, attempt)}`;
+    const held = this.lastMessages.get(taskId);
+    if (held?.at === at) return held.said;
+    const said = this.lastMessage(taskId, attempt);
+    this.lastMessages.set(taskId, { at, said });
+    return said;
   }
 
   /** The change task an ops task's put-back change moves into, as the user's own add; see {@link opsChangeTask}. */
