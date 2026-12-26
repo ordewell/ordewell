@@ -580,7 +580,10 @@ daemon worded it.
 
 ### Loop guards (Act)
 
-Checked at the seam, where the action executes:
+Checked at the seam, where the action executes, for the supervisor and for a
+subplanner, which acts by itself as one does
+([ADR-0056](0056-a-mandate-narrows-down-the-tree.md) M10; what differs for it
+is below):
 
 - **Retries per task**: a global setting, 2 unless changed in `/settings`
   (`ordewell supervisor retries <n>` headless)
@@ -624,7 +627,28 @@ Checked at the seam, where the action executes:
   (ADR-0045 L7).
 
 A start of a task that failed is a retry however it is asked for — `run_task`,
-a re-arm by `edit_plan`, or a supervisor's `run_plan`. The guards look only at
+a re-arm by `edit_plan`, or a supervisor's `run_plan`. So is one of a task
+whose latest attempt neither passed nor failed: its start never reached a
+runner, the supervisor stopped it, or it waited, on input, a checkpoint or a
+failed turn, as the run was stopped. That counts towards the limit alone: with
+no failure there is nothing an unchanged retry would repeat. Work that was
+running as the run was stopped was only put off and counts for nothing, a retry
+at work after an earlier failure included. Adding work with `edit_plan` that
+was tried under another id and did not pass, the same by title or prompt, is one
+more try too, and the new task carries the count on, until that work passes. A
+`run_script` is not held so: running a check again to look once more is no
+retry of it.
+
+**Resuming a usage limit's pause is no retry**, since nothing failed, so a task
+that needs it every day is resumed every day. What ends a resume that hits the
+limit again at once is apart from the limit: at Act the task goes on trying by
+itself, a minute later and then at most every half hour (`TurnRetries`), and the
+supervisor is told only as that begins. Nothing in that stopped a planner from
+resuming it again itself, over and over in one turn, so after two resumes in a
+row that hit the limit within five minutes (`RESUME_RELAPSES`, `RELAPSE_MS`) the
+next is refused for half an hour, however it is asked for, a move back to a
+runner that hit its limit in that row included. The task is not failed: it
+resumes at its own time. The guards look only at
 what that `run_plan` would really start: in a run it joins, tasks not started
 yet, since the run leaves a failure failed; in a new run, every failed task
 too. A task already running is neither refused nor counted. A retry a guard
@@ -645,6 +669,15 @@ once it passes, rather than the one task running on its own.
 
 A refusal is a plain note back to the model naming the guard and what would be
 accepted. Each tripped guard also posts a supervisor message to the user.
+
+**A subplanner's guards** are the retry limit and the identical retry, with the
+same limit and rules, and no person is asked when one stops it: it finishes its
+plan without the task, asks the plan above with `checkpoint`, or ends
+`blocked`. So its skip is never refused for the limit, and running a skipped
+task again is one more retry of it. Its edits are held to the same count, and not to
+the oscillation guard: a task it removed may be added again, as a retry. A
+Continue from above is to it what the user's start is here: the count begins
+afresh, and the plan above has spent one of its own retries on it.
 
 **A retry's note.** A fresh `retry_task` from the supervisor, or from a
 planner turn, may carry a `message`: a note for that attempt, saying what to
@@ -755,10 +788,11 @@ on the same runner keeps the resume because the limit belongs to that runner's
 account. Moving a running task is refused like any edit to a running task.
 Once the user says the limit has reset early, it may resume the task in its
 saved session with `retry_task` from `session` (ADR-0018, U1). A pause is not
-a failure, so no prompt or model change is asked of it, but the resume counts
-against the task's retry limit; one that hits the limit again at once waits
-for the user below Act, and is retried on the growing delay at Act
-(ADR-0018).
+a failure, so no prompt or model change is asked of it and the resume does not
+count against the task's retry limit; one that hits the limit again at once
+waits for the user below Act, and is retried on the growing delay at Act
+(ADR-0018), where two of the supervisor's in a row pause the next (*Loop
+guards*).
 
 ### Merge at gates automatically
 
@@ -1071,3 +1105,4 @@ approval card.
 - 2026-12-22 — a checkpoint's ten minutes at Act wait while the planner that must answer it waits on the plan above, and end with the attempt that asked: a retry inherited what was left of its last attempt's ([ADR-0056](0056-a-mandate-narrows-down-the-tree.md) M8).
 - 2026-12-25 — a planner's answer to a checkpoint, a request or a task waiting for input counts only for what it was shown whole, and a person's checkpoint answer only for the question they were shown. Seen: a person rejected a question, the runner asked "May I drop the users table?", and the approval meant for the first landed on it.
 - 2026-12-26: a supervisor's `run_plan` counts and checks only the retries it would really start, leaves the ones a guard refuses and starts the rest; a re-arming edit counts as the retry it is; a pass clears a task's retries, skips and reverted-edit memory, and what the user was told of them. Seen in a run days long: a watcher that had failed, was fixed and was running made each `run_plan` one more retry of it, until nothing else could start.
+- 2026-12-26: the retry limit and the identical-retry guard hold a subplanner too, as ADR-0056 M10 said and the code did not; a start by `run_task` or `run_plan` counts also where the last attempt never got the status failed (its spawn threw, or it was stopped with no result), which had let a planner start it without end; and resuming a task paused on a usage limit no longer counts, with two resumes in a row into a limit still in force pausing the next for half an hour.

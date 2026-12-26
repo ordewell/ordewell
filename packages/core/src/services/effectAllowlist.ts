@@ -1,6 +1,8 @@
 import * as os from 'os';
 import * as path from 'path';
-import type { ScriptBody } from '../models/ScriptTask';
+import { scriptBodyOf, type ScriptBody } from '../models/ScriptTask';
+import type { Task } from '../models/Task';
+import { excludedBy } from './commandPolicy';
 import { MUTATING_VERB, commandExcluded, commandExcludedBy, parseAllowlist, ruleWord, scopeExcluded, type PlannerAllowlist, type RuleWord } from './plannerAllowlist';
 
 /**
@@ -42,6 +44,8 @@ export interface EffectRules {
   exclusions: PlannerAllowlist;
   /** The exclusions the user wrote that a script can be held to, without the built-in ones, which only keep a read from writing. */
   written: PlannerAllowlist;
+  /** The entries behind {@link written}, as the user wrote them, to name them by. */
+  writtenEntries: string[];
   platform: NodeJS.Platform;
   /** The entries that are no rule, each with the warning that says why it is ignored. */
   ignored: { rule: string; warning: string }[];
@@ -124,7 +128,8 @@ export function parseEffectAllowlist(
   userEntries: readonly string[] = plannerEntries,
 ): EffectRules {
   const exclusionsOf = (list: readonly string[]) => parseAllowlist([...list, ...entries].filter((e) => e.trim().startsWith('!')));
-  const list: EffectRules = { rules: [], exclusions: exclusionsOf(plannerEntries), written: writtenExclusions([...userEntries, ...entries], platform), platform, ignored: [] };
+  const writtenEntries = scriptExclusionEntries([...userEntries, ...entries]);
+  const list: EffectRules = { rules: [], exclusions: exclusionsOf(plannerEntries), written: writtenExclusions(writtenEntries, platform), writtenEntries, platform, ignored: [] };
   for (const raw of entries) {
     const text = raw.trim();
     if (!text || text.startsWith('!')) continue;
@@ -221,13 +226,17 @@ export function userExclusions({ written }: EffectRules): boolean {
   return written.commandExclusions.length > 0 || written.scopeExclusions.length > 0;
 }
 
+/** The `!` entries a script can be held to. */
+function scriptExclusionEntries(entries: readonly string[]): string[] {
+  return [...new Set(entries.map((e) => e.trim()).filter((e) => e.startsWith('!') && !NOT_A_SCRIPTS.test(e)))];
+}
+
 /**
- * The exclusions a child's script is held to, read wider than a rule is: `~`
+ * The exclusions a script is held to, read wider than a rule is: `~`
  * as the home folder too, and in any case, since a disk may not tell two apart.
  */
-function writtenExclusions(entries: readonly string[], platform: NodeJS.Platform): PlannerAllowlist {
+function writtenExclusions(own: readonly string[], platform: NodeJS.Platform): PlannerAllowlist {
   const paths = platform === 'win32' ? path.win32 : path.posix;
-  const own = entries.map((e) => e.trim()).filter((e) => e.startsWith('!') && !NOT_A_SCRIPTS.test(e));
   const home = own.flatMap((e) => (/^!\s*~[\\/]/.test(e) ? [`!${paths.join(os.homedir(), e.replace(/^!\s*~/, ''))}`] : []));
   const list = parseAllowlist([...own, ...home]);
   return { ...list, scopeExclusions: list.scopeExclusions.map((re) => new RegExp(re.source, 'i')) };
@@ -268,6 +277,30 @@ export function userNames({ written, platform }: EffectRules, body: ScriptBody):
 export function userExcludes(list: EffectRules, body: ScriptBody): boolean {
   if (!userExclusions(list)) return false;
   return !('commands' in body) || !body.commands.every(isDirect) || userNames(list, body);
+}
+
+/**
+ * Why the user's own exclusions keep a script of the root planner's from
+ * running unasked (ADR-0035), as words that follow "the planner allowlist",
+ * or undefined where none does. It is read as a child's is (ADR-0056 M9): a
+ * body whose words do not say what it runs is held by any exclusion, and an
+ * effect rule still covers a command no exclusion names. A read-only script
+ * runs sealed, so as a sealed command does (ADR-0036 S3) it is held only to
+ * what an exclusion names in it.
+ */
+export function exclusionHold(list: EffectRules, task: Pick<Task, 'type' | 'commands' | 'script' | 'timeoutMs' | 'readOnly'>): string | undefined {
+  const body = scriptBodyOf(task);
+  if (!body || !userExclusions(list)) return undefined;
+  const rule = 'commands' in body
+    ? body.commands.map((argv) => commandExcludedBy(list.written, argv)).find((named) => named !== undefined)
+    : excludedBy(body.script, list.written);
+  const held = task.readOnly
+    ? rule !== undefined || userNames(list, body)
+    : userExcludes(list, body) && !(effectRuleFor(list, body) && !userNames(list, body));
+  if (!held) return undefined;
+  return rule
+    ? `excludes a command in it ("${rule}")`
+    : `has exclusions that cannot be checked against what it runs (${list.writtenEntries.map((e) => `"${e}"`).join(', ')})`;
 }
 
 function covers(rule: EffectRule, argv: readonly string[]): boolean {

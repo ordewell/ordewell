@@ -27,7 +27,7 @@ export interface NodeState {
   live: boolean;
   /** A planner turn holds the conversation, or waits for it. */
   plannerBusy: boolean;
-  /** A planner turn is under way, not one still waiting for a slot of the tree or for a usage limit's reset. */
+  /** A planner turn is under way, not one still waiting for a place in the tree or for a usage limit's reset. */
   plannerRunning: boolean;
   /** A usage limit cut its planner's turn, which goes again by itself at the reset. */
   limitWaits: boolean;

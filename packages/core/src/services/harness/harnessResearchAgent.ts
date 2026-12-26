@@ -1,3 +1,4 @@
+import { semaphore } from '../../utils/semaphore';
 import { v4 as uuidv4 } from 'uuid';
 import { CONFINED_RESEARCH_TOOLS, runResearchAgent, SUBAGENT_LIMITS } from '../ResearchSubagents';
 import { addUsage, type UsageRecord, type UsageTotals } from '../../models/Usage';
@@ -31,28 +32,6 @@ export interface HarnessResearchAgentDeps {
   /** Agents running at once across the planner's calls; later calls wait for a slot. */
   maxConcurrent?: number;
   newId?: () => string;
-}
-
-/** A counting semaphore: MCP calls arrive one by one, so the bound is held across them, not per batch. */
-export function semaphore(limit: number) {
-  let running = 0;
-  const waiting: (() => void)[] = [];
-  return async <T>(signal: AbortSignal, run: () => Promise<T>, onAbort: () => T): Promise<T> => {
-    if (running >= limit) {
-      await new Promise<void>((resolve) => {
-        const go = () => { signal.removeEventListener('abort', cancel); resolve(); };
-        const cancel = () => { const at = waiting.indexOf(go); if (at >= 0) waiting.splice(at, 1); resolve(); };
-        waiting.push(go);
-        signal.addEventListener('abort', cancel, { once: true });
-      });
-      if (signal.aborted) return onAbort();
-    }
-    running++;
-    try { return await run(); } finally {
-      running--;
-      waiting.shift()?.();
-    }
-  };
 }
 
 export const NO_TURN_OPEN = 'spawn_research_agent runs only inside your turn: no turn is open, so nothing it found could reach anyone.';
