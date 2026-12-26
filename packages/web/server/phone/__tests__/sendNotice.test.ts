@@ -58,17 +58,32 @@ it.each([['too long a folder', `/${'w'.repeat(600)}`], ['a folder with a line br
 });
 
 it.each([
-  [410, undefined, { kind: 'gone' }], [429, '120', { kind: 'wait', ms: 120_000 }], [503, '3600', { kind: 'wait', ms: 3_600_000 }],
-  [503, '86400', { kind: 'wait', ms: 3_600_000 }], [429, undefined, { kind: 'wait', ms: 60_000 }], [429, 'soon', { kind: 'wait', ms: 60_000 }],
-  [500, '7', { kind: 'failed', why: 'it answered 500' }], [401, undefined, { kind: 'failed', why: 'it answered 401' }],
-  [200, undefined, { kind: 'failed', why: 'it answered 200' }], [307, undefined, { kind: 'failed', why: 'it answered 307' }],
-] as const)('hears a %s with Retry-After %s', async (status, retryAfter, said) => {
-  push.answers = [[status, retryAfter]];
+  [410, undefined, 'no-credential', { kind: 'gone', trouble: 'no-credential', why: 'it answered 410 (no-credential)' }],
+  [429, '120', 'day-full', { kind: 'wait', ms: 120_000, trouble: 'day-full', why: 'it answered 429 (day-full)' }],
+  [503, '3600', 'push-off', { kind: 'wait', ms: 3_600_000, trouble: 'push-off', why: 'it answered 503 (push-off)' }],
+  [503, '86400', 'stopped', { kind: 'wait', ms: 3_600_000, trouble: 'stopped', why: 'it answered 503 (stopped)' }],
+  [429, undefined, undefined, { kind: 'wait', ms: 60_000, trouble: 'refused', why: 'it answered 429' }],
+  // The relay's word goes to the log and to a screen, so only one it is known to say does.
+  [429, 'soon', 'call this number', { kind: 'wait', ms: 60_000, trouble: 'refused', why: 'it answered 429' }],
+  [410, undefined, 'toString', { kind: 'gone', trouble: 'no-credential', why: 'it answered 410' }],
+  [500, '7', undefined, { kind: 'failed', trouble: 'refused', why: 'it answered 500' }],
+  [401, undefined, 'stale', { kind: 'failed', trouble: 'stale', why: 'it answered 401 (stale)' }],
+  [200, undefined, undefined, { kind: 'failed', trouble: 'refused', why: 'it answered 200' }],
+  [307, undefined, undefined, { kind: 'failed', trouble: 'refused', why: 'it answered 307' }],
+] as const)('hears a %s with Retry-After %s and the word %s', async (status, retryAfter, word, said) => {
+  push.answers = [[status, retryAfter, word]];
   expect(await send(new NoticePhone(store, 'one'))).toEqual(said);
   expect(push.asked).toBe(1);
 });
 
 it('gives up on an endpoint that does not answer', async () => {
   push.answers = [[0]];
-  expect(await send(new NoticePhone(store, 'one'), { timeoutMs: 50 })).toEqual({ kind: 'failed', why: 'it did not answer' });
+  expect(await send(new NoticePhone(store, 'one'), { timeoutMs: 50 })).toEqual({ kind: 'failed', trouble: 'no-answer', why: 'it did not answer' });
+});
+
+it.each(['séance', 'x'.repeat(129), ''])('leaves out the session "%s", which no notice can name, and its folder with it', async (session) => {
+  const phone = new NoticePhone(store, 'one');
+  expect(await send(phone, { words: { ...WORDS, session } })).toEqual({ kind: 'told' });
+  const { kind, title, body } = WORDS;
+  expect(phone.open(push.sent[0].message.ciphertext)).toEqual({ v: 1, id: expect.any(String), ts: expect.any(Number), kind, title, body });
 });

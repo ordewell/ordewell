@@ -6,6 +6,7 @@ import { E2eStore, type Escalation, type EscalationKind, type SessionMessage } f
 import { removeDir } from '@ordewell/core/testing';
 import { PhoneNotices } from '../phoneNotices';
 import { Phones } from '../phones';
+import type { NoticeTrouble } from '../noticeTroubles';
 import type { NoticeAnswer, NoticeToSend } from '../sendNotice';
 import { NoticePhone } from './testPush';
 
@@ -377,7 +378,7 @@ describe('silence', () => {
 
   it('not for as long as a clock was put back', async () => {
     new NoticePhone(store, 'mine');
-    answers = [{ kind: 'wait', ms: 2 * MIN }];
+    answers = [{ kind: 'wait', ms: 2 * MIN, trouble: 'push-limit', why: 'it answered 429 (push-limit)' }];
     const session = new Open();
     session.now(wait('1'));
     await pass(6 * S);
@@ -435,7 +436,7 @@ describe('silence', () => {
 describe('after an answer', () => {
   it('is quiet for as long as the relay asks, then tells what still waits, joined', async () => {
     new NoticePhone(store, 'mine');
-    answers = [{ kind: 'wait', ms: 10 * MIN }];
+    answers = [{ kind: 'wait', ms: 10 * MIN, trouble: 'push-limit', why: 'it answered 429 (push-limit)' }];
     const session = new Open();
     session.now(wait('1'), wait('2'));
     await pass(10 * S);
@@ -450,7 +451,7 @@ describe('after an answer', () => {
 
   it('waits up to a quarter longer than asked', async () => {
     new NoticePhone(store, 'mine');
-    answers = [{ kind: 'wait', ms: 8 * MIN }];
+    answers = [{ kind: 'wait', ms: 8 * MIN, trouble: 'push-limit', why: 'it answered 429 (push-limit)' }];
     const spread = made({ random: () => 0.999 });
     new Open('s1', 'Add push', [], spread).now(wait('1'));
     await pass(9 * MIN + 50 * S);
@@ -463,7 +464,7 @@ describe('after an answer', () => {
   it('lets another phone be told meanwhile', async () => {
     new NoticePhone(store, 'one');
     new NoticePhone(store, 'two');
-    answers = [{ kind: 'wait', ms: HOUR }];
+    answers = [{ kind: 'wait', ms: HOUR, trouble: 'push-limit', why: 'it answered 429 (push-limit)' }];
     const session = new Open();
     session.now(wait('1'));
     await pass(10 * S);
@@ -474,7 +475,7 @@ describe('after an answer', () => {
 
   it('tries longer and longer apart with one that does not answer, and says so once', async () => {
     const phone = new NoticePhone(store, 'mine');
-    answers = Array.from({ length: 12 }, () => ({ kind: 'failed', why: 'it did not answer' }));
+    answers = Array.from({ length: 12 }, () => ({ kind: 'failed', trouble: 'no-answer', why: 'it did not answer' }));
     new Open().now(wait('1'));
     const at: number[] = [];
     for (let i = 0; i < 6 * 60 * 2; i++) { const before = sent.length; await pass(30 * S); if (sent.length > before) at.push(i / 2); }
@@ -487,7 +488,7 @@ describe('after an answer', () => {
 
   it('forgets a credential Apple or the relay no longer knows, and tells what still waits once there is another', async () => {
     const phone = new NoticePhone(store, 'mine');
-    answers = [{ kind: 'gone' }];
+    answers = [{ kind: 'gone', trouble: 'no-credential', why: 'it answered 410 (no-credential)' }];
     new Open().now(wait('1'));
     await pass(10 * S);
     expect(store.phones()[0]).not.toHaveProperty('push');
@@ -501,7 +502,7 @@ describe('after an answer', () => {
   it('leaves a phone alone whose dead credential cannot be taken out', async () => {
     new NoticePhone(store, 'mine');
     vi.spyOn(store, 'dropPush').mockImplementation(() => { throw new Error('read-only'); });
-    answers = Array.from({ length: 50 }, () => ({ kind: 'gone' }));
+    answers = Array.from({ length: 50 }, () => ({ kind: 'gone', trouble: 'no-credential', why: 'it answered 410 (no-credential)' }));
     new Open().now(wait('1'));
     await pass(10 * MIN);
     expect(sent.length).toBeLessThan(6);
@@ -509,7 +510,7 @@ describe('after an answer', () => {
 
   it('replaces a notice whose answer was lost, whatever waits by then', async () => {
     new NoticePhone(store, 'mine');
-    answers = [{ kind: 'failed', why: 'it did not answer' }];
+    answers = [{ kind: 'failed', trouble: 'no-answer', why: 'it did not answer' }];
     const session = new Open();
     session.now(wait('1'), wait('2'));
     await pass(10 * S);
@@ -522,7 +523,7 @@ describe('after an answer', () => {
 
   it('keeps the credential the phone handed over while the old one was refused', async () => {
     const phone = new NoticePhone(store, 'mine');
-    const slow = made({ send: async (notice) => { sent.push(notice); store.setPush(phone.id, `${phone.credential}new`); return { kind: 'gone' }; } });
+    const slow = made({ send: async (notice) => { sent.push(notice); store.setPush(phone.id, `${phone.credential}new`); return { kind: 'gone', trouble: 'no-credential', why: 'it answered 410 (no-credential)' }; } });
     new Open('s1', 'Add push', [], slow).now(wait('1'));
     await pass(6 * S);
     slow.stop();
@@ -554,6 +555,129 @@ describe('after an answer', () => {
     await pass(6 * S);
     slow.stop();
     expect(bodies()[1]).toBe('#2 Task 2: It asks you a question.');
+  });
+});
+
+describe('when notices do not reach a phone', () => {
+  const said = () => phones.list().phones.map(({ notices }) => notices);
+  const refused = (trouble: NoticeTrouble, ms = HOUR): NoticeAnswer => ({ kind: 'wait', ms, trouble, why: `it answered 503 (${trouble})` });
+
+  it.each([
+    ['push-off', 'the relay does not send notices at the moment.'],
+    ['stopped', 'the relay is stopped for now.'],
+    ['address-limit', 'the relay takes no more from this network for now.'],
+    ['day-full', 'the relay takes no more today.'],
+    ['apple', 'Apple does not take them at the moment.'],
+  ] as const)('the list says why, and the log once, for %s', async (trouble, words) => {
+    const phone = new NoticePhone(store, 'mine');
+    answers = [refused(trouble), refused(trouble), refused(trouble)];
+    new Open().now(wait('1'));
+    expect(said()).toEqual([undefined]);
+    await pass(10 * S);
+    expect(said()).toEqual([`Notices are not reaching this phone: ${words}`]);
+    await pass(2 * HOUR + MIN);
+    expect(sent).toHaveLength(3);
+    expect(log.mock.calls).toEqual([[`a phone could not be sent a notice: it answered 503 (${trouble}). Trying again in 60 minutes.`]]);
+    expect(log.mock.calls[0][0]).not.toContain(phone.credential);
+    // The next one arrives.
+    await pass(HOUR);
+    expect(sent).toHaveLength(4);
+    expect(said()).toEqual([undefined]);
+  });
+
+  it('says so of a relay that does not answer, and of a clock that is wrong', async () => {
+    new NoticePhone(store, 'mine');
+    answers = [{ kind: 'failed', trouble: 'no-answer', why: 'it did not answer' }, { kind: 'failed', trouble: 'stale', why: 'it answered 401 (stale)' }];
+    new Open().now(wait('1'));
+    await pass(10 * S);
+    expect(said()).toEqual(['Notices are not reaching this phone: the relay does not answer.']);
+    await pass(65 * S);
+    expect(said()).toEqual(['Notices are not reaching this phone: this computer\'s clock is wrong.']);
+    // Another reason is news.
+    expect(log).toHaveBeenCalledTimes(2);
+  });
+
+  it('says that a lost credential takes the phone to come back, until it does', async () => {
+    const phone = new NoticePhone(store, 'mine');
+    answers = [{ kind: 'gone', trouble: 'no-credential', why: 'it answered 410 (no-credential)' }];
+    new Open().now(wait('1'));
+    await pass(10 * S);
+    expect(log.mock.calls).toEqual([['a phone lost its notices: it answered 410 (no-credential). They go on once Ordewell is opened on it.']]);
+    await pass(48 * HOUR);
+    expect(said()).toEqual(['Notices are not reaching this phone: the relay no longer knows it. Open Ordewell on it to turn them on again.']);
+    phones.setPush(phone.id, `${phone.credential}new`);
+    expect(said()).toEqual([undefined]);
+  });
+
+  it('says nothing of a phone whose notices were turned off since', async () => {
+    const phone = new NoticePhone(store, 'mine');
+    answers = [{ kind: 'gone', trouble: 'no-credential', why: 'it answered 410' }];
+    new Open().now(wait('1'));
+    await pass(10 * S);
+    phones.dropPush(phone.id);
+    expect(said()).toEqual([undefined]);
+  });
+
+  it('is said by every daemon, and of no other phone', async () => {
+    new NoticePhone(store, 'one');
+    new NoticePhone(store, 'two');
+    answers = [refused('day-full')];
+    new Open().now(wait('1'));
+    await pass(10 * S);
+    const other = new Phones({ relay: 'wss://relay.example', store: new E2eStore(store.dir) });
+    expect(other.list().phones.map(({ name, notices }) => [name, notices])).toEqual([['one', 'Notices are not reaching this phone: the relay takes no more today.'], ['two', undefined]]);
+  });
+
+  it('is not said for longer than it is known: nothing waits any more, and nothing is tried', async () => {
+    new NoticePhone(store, 'mine');
+    answers = [refused('push-off')];
+    const session = new Open();
+    session.now(wait('1'));
+    await pass(10 * S);
+    session.now();
+    await pass(HOUR + 2 * MIN);
+    expect(sent).toHaveLength(1);
+    expect(said()).toEqual([undefined]);
+  });
+
+  it('keeps no run\'s end to itself that a wait outlasted', async () => {
+    new NoticePhone(store, 'mine');
+    answers = [refused('day-full', 70 * MIN)];
+    const session = new Open();
+    session.starts();
+    session.ends();
+    await pass(69 * MIN);
+    expect(said()).toEqual(['Notices are not reaching this phone: the relay takes no more today.']);
+    await pass(10 * MIN);
+    // It is no longer news, so it is not told, and that is said for a day.
+    expect(sent).toHaveLength(1);
+    expect(said()).toEqual(['This phone was not told that a run ended.']);
+    expect(log.mock.calls.at(-1)).toEqual(['a phone was not told that a run ended: it answered 503 (day-full).']);
+    await pass(24 * HOUR);
+    expect(said()).toEqual([undefined]);
+  });
+
+  it('says nothing of a run\'s end its person came back to', async () => {
+    new NoticePhone(store, 'mine');
+    answers = [refused('day-full', 70 * MIN)];
+    const session = new Open();
+    session.starts();
+    session.ends();
+    await pass(50 * MIN);
+    phones.noteActive();
+    await pass(30 * MIN);
+    expect(said()).toEqual([undefined]);
+    expect(log).toHaveBeenCalledTimes(1);
+  });
+
+  it('says nothing over a file that is damaged', async () => {
+    new NoticePhone(store, 'mine');
+    writeFileSync(join(store.dir, 'notices.json'), '{"v":1,"phones":{"x":null');
+    expect(said()).toEqual([undefined]);
+    answers = [refused('stopped')];
+    new Open().now(wait('1'));
+    await pass(10 * S);
+    expect(said()).toEqual(['Notices are not reaching this phone: the relay is stopped for now.']);
   });
 });
 

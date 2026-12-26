@@ -35,14 +35,14 @@ private final class FakeEndpoint: @unchecked Sendable {
     private let lock = NSLock()
     private var made: [String: String] = [:]
     private var log: [String] = []
-    private var refusals: [(status: Int, retryAfter: String?)] = []
+    private var refusals: [(status: Int, retryAfter: String?, word: String?)] = []
     private var isDown = false
     private var held: [CheckedContinuation<Void, Never>]?
 
     /// The device token each live credential is for.
     var live: [String: String] { lock.withLock { made } }
     var requests: [String] { lock.withLock { log } }
-    func refuseNext(_ status: Int, retryAfter: String? = nil) { lock.withLock { refusals.append((status, retryAfter)) } }
+    func refuseNext(_ status: Int, retryAfter: String? = nil, word: String? = nil) { lock.withLock { refusals.append((status, retryAfter, word)) } }
     var down: Bool {
         get { lock.withLock { isDown } }
         set { lock.withLock { isDown = newValue } }
@@ -74,8 +74,8 @@ private final class FakeEndpoint: @unchecked Sendable {
                 (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: headers)!)
             }
             if !refusals.isEmpty {
-                let (status, wait) = refusals.removeFirst()
-                return answer(status, "", wait.map { ["Retry-After": $0] } ?? [:])
+                let (status, wait, word) = refusals.removeFirst()
+                return answer(status, "", ["Retry-After": wait, "Ordewell-Relay-Refusal": word].compactMapValues { $0 })
             }
             switch try PushMessage.decode(String(decoding: request.httpBody!, as: UTF8.self)).get() {
             case .register(let token, _):
@@ -141,6 +141,14 @@ private final class Clock: @unchecked Sendable {
             }
         }
         try Task.checkCancellation()
+    }
+
+    /// Somebody sets the phone's clock: nobody has waited for that long.
+    func set(by seconds: Double) {
+        lock.withLock {
+            time.addTimeInterval(seconds)
+            waits = waits.map { ($0.until.addingTimeInterval(seconds), $0.wake) }
+        }
     }
 
     func pass(_ seconds: Double) {
@@ -430,7 +438,163 @@ struct PushNotificationsTests {
         #expect(await waitUntil { holder.held != nil })
     }
 
+    // MARK: - What the person is told
+
+    private func said(_ push: PushNotifications, _ links: ComputerLinks) -> String? { push.problem(links: links.states) }
+    private func clockTime(in seconds: Double) -> String { clock.now.addingTimeInterval(seconds).formatted(date: .omitted, time: .shortened) }
+
+    @Test func nothingIsSaidWhileAllIsWell() async throws {
+        let (links, push, _, _) = try await notified()
+        #expect(await waitUntil { push.troubles.isEmpty })
+        #expect(said(push, links) == nil)
+        // The computer has it, and goes on without this phone.
+        relay.setComputerOnline(false)
+        #expect(await waitUntil { links.states.values.contains(.computerOffline) })
+        #expect(said(push, links) == nil)
+        links.setActive(false)
+        let (again, next) = await start()
+        #expect(await waitUntil { again.states.values.contains(.computerOffline) })
+        #expect(next.setting == .on && said(next, again) == nil)
+    }
+
+    /// Push off or without Apple's key, the relay stopped, an address's limit and a used-up day.
+    @Test(arguments: [(503, "3600", "push-off"), (503, "3600", "stopped"), (429, "60", "address-limit"), (429, "2400", "day-full")])
+    func aRefusalIsSaidUntilItIsOver(_ status: Int, _ wait: String, _ word: String) async throws {
+        endpoint.refuseNext(status, retryAfter: wait, word: word)
+        let (links, push) = await start()
+        try await pair(links)
+        await push.turn(on: true)
+        let again = clockTime(in: Double(wait)!)
+        #expect(await waitUntil { said(push, links) == "Notifications are not working right now. Trying again at \(again)." && clock.asked.contains(Double(wait)!) })
+        #expect(push.setting == .on && holder.held == nil)
+        // The screen is drawn again without being asked to.
+        var draws = 0
+        let watch = push.objectWillChange.sink { draws += 1 }
+        clock.pass(Double(wait)!)
+        #expect(await waitUntil { holder.held != nil && said(push, links) == nil })
+        #expect(draws > 0)
+        watch.cancel()
+    }
+
+    @Test func anEndpointThatIsAwayIsSaid() async throws {
+        endpoint.down = true
+        let (links, push) = await start()
+        try await pair(links)
+        await push.turn(on: true)
+        let again = clockTime(in: 60)
+        #expect(await waitUntil { said(push, links) == "Notifications are not working right now. Trying again at \(again)." })
+    }
+
+    @Test func aComputerThatIsOffWhenItIsTurnedOnIsNamed() async throws {
+        let (links, push) = await start()
+        try await pair(links)
+        relay.setComputerOnline(false)
+        #expect(await waitUntil { links.states.values.contains(.computerOffline) })
+        await push.turn(on: true)
+        #expect(await waitUntil { said(push, links) == "Open Ordewell while Alex’s Mac Studio is on to finish turning this on." })
+        relay.setComputerOnline(true)
+        #expect(await waitUntil { holder.held != nil && said(push, links) == nil })
+    }
+
+    @Test func aComputerThatDoesNotTakeItIsNamed() async throws {
+        holder.fail("PUT", (500, "{}"))
+        let (links, push) = await start()
+        try await pair(links)
+        await push.turn(on: true)
+        #expect(await waitUntil { said(push, links) == "Open Ordewell while Alex’s Mac Studio is on to finish turning this on." })
+    }
+
+    /// Apple or the relay forgot it, and so did the computer.
+    @Test func aLostOneIsSaidUntilAnotherIsHandedOver() async throws {
+        let (links, push, _, old) = try await notified()
+        holder.held = nil
+        endpoint.refuseNext(503, retryAfter: "3600", word: "push-off")
+        reconnect(links)
+        #expect(await waitUntil { said(push, links)?.hasPrefix("Notifications are not working right now. Trying again at") == true })
+        links.setActive(false)
+        // The next launch knows it, before the computer is there to be asked.
+        relay.setComputerOnline(false)
+        let (again, next) = await start()
+        #expect(await waitUntil { said(next, again) == "Open Ordewell while Alex’s Mac Studio is on to finish turning this on." })
+        relay.setComputerOnline(true)
+        clock.pass(3600)
+        #expect(await waitUntil { holder.held != nil && holder.held != old && said(next, again) == nil })
+    }
+
+    @Test func nothingIsSaidWhileTheOldOneStillWorks() async throws {
+        let (links, push, _, old) = try await notified()
+        clock.pass(60 * 86400)
+        endpoint.refuseNext(429, retryAfter: "3600", word: "day-full")
+        reconnect(links)
+        #expect(await waitUntil { endpoint.requests == ["register", "register"] && clock.asked.contains(3600) })
+        #expect(holder.held == old && said(push, links) == nil)
+    }
+
+    @Test func aWrongClockIsNamedAndSettingItRightEndsTheWait() async throws {
+        endpoint.refuseNext(401, word: "stale")
+        endpoint.refuseNext(401, word: "stale")
+        let (links, push) = await start()
+        try await pair(links)
+        await push.turn(on: true)
+        let words = "This phone’s clock is wrong, so notifications are not working. Turn on Set Automatically in Settings > General > Date & Time."
+        #expect(await waitUntil { said(push, links) == words && clock.asked.contains(60) })
+        clock.pass(60)
+        #expect(await waitUntil { endpoint.requests.count == 2 && clock.asked.contains(120) })
+        #expect(said(push, links) == words)
+        // It was three hours ahead: the wait is two minutes still, not three hours.
+        clock.set(by: -3 * 3600)
+        let waits = clock.asked.count
+        await push.refresh()
+        #expect(await waitUntil { clock.asked.count > waits && clock.asked.last == 120 })
+        clock.pass(120)
+        #expect(await waitUntil { holder.held != nil && said(push, links) == nil })
+    }
+
+    @Test func aTokenAppleDoesNotGiveIsSaid() async throws {
+        system.tokenFailure = URLError(.timedOut)
+        let (links, push) = await start()
+        try await pair(links)
+        await push.turn(on: true)
+        #expect(await waitUntil { said(push, links) == "Notifications are not working right now. Open Ordewell again later." })
+        system.tokenFailure = nil
+        await push.refresh()
+        #expect(await waitUntil { holder.held != nil && said(push, links) == nil })
+    }
+
+    @Test func severalComputersAreToldApart() throws {
+        let key = Base64URL.encode(Data(repeating: 1, count: 32))
+        let computers = ["a": "Studio", "b": "Laptop"].map { PairedComputer(room: $0, noise: key, relay: PairingInvite.officialRelay, name: $1, pairedAt: clock.now) }.sorted { $0.room < $1.room }
+        let until = clock.now.addingTimeInterval(600)
+        func said(_ troubles: [String: PushNotifications.Trouble], _ links: [String: ComputerLink.State] = [:]) -> String? {
+            PushNotifications.problem(troubles, computers: computers, links: links)
+        }
+        #expect(said([:]) == nil)
+        #expect(said(["b": .resting(until: until)]) == "Notifications from Laptop are not working right now. Trying again at \(clockTime(in: 600)).")
+        #expect(said(["a": .resting(until: until), "b": .resting(until: until)]) == "Notifications are not working right now. Trying again at \(clockTime(in: 600)).")
+        #expect(said(["a": .unfinished, "b": .unfinished]) == "Open Ordewell while Studio and Laptop are on to finish turning this on.")
+        #expect(said(["a": .waiting, "b": .unfinished], ["a": .connected]) == "Open Ordewell while Laptop is on to finish turning this on.")
+        #expect(said(["a": .waiting], ["a": .connecting]) == "Turning on for Studio.")
+        #expect(said(["a": .waiting], ["a": .retrying(.clock)])?.hasPrefix("This phone’s clock is wrong") == true)
+    }
+
     // MARK: - Taking it back
+
+    /// A build made without notifications has nothing to ask the endpoint, which may not even be its own.
+    @Test func aBuildThatCannotNotifyAsksTheEndpointNothing() async throws {
+        let (links, _, _, credential) = try await notified()
+        links.setActive(false)
+        let (without, _) = await start(environment: nil)
+        // The computer has it no more, so nobody sends with it.
+        #expect(await waitUntil { holder.held == nil && (try? pushStore.credentials().forgetting) == [] })
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(endpoint.requests == ["register"])
+        #expect(try pushStore.credentials().retiring == [credential])
+        without.setActive(false)
+        // One that can takes it back.
+        defaults.set(false, forKey: PushNotifications.key)
+        _ = await start()
+        #expect(await waitUntil { endpoint.live.isEmpty && idle })
+    }
 
     @Test func turnedOffItIsTakenBackHereAndAtTheComputer() async throws {
         let (_, push, _, _) = try await notified()

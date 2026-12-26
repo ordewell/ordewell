@@ -47,6 +47,8 @@ public final class PushNotifications: ObservableObject {
     @Published public var offers = false
     /// The rooms of the computers whose Ordewell is too old to notify.
     @Published public private(set) var tooOld: Set<String> = []
+    /// The rooms of the computers that cannot notify this phone yet, or now. Empty while the switch is off.
+    @Published public private(set) var troubles: [String: Trouble] = [:]
 
     private let environment: PushEnvironment?
     private let system: PushSystem
@@ -75,6 +77,11 @@ public final class PushNotifications: ObservableObject {
     private var worker: Task<Void, Never>?
     private var isStale = false
     private var restsUntil: Date?
+    /// How long that was when it began, whatever the clock did since, and whether the clock is what it is for.
+    private var restSeconds = 0.0
+    private var restsForClock = false
+    /// iOS did not give a token when it was last asked.
+    private var lacksToken = false
     private var wake: Task<Void, Never>?
     private var failures = 0
     private var watch: AnyCancellable?
@@ -134,6 +141,7 @@ public final class PushNotifications: ObservableObject {
     private func readToken() async {
         do {
             let read = try await system.deviceToken().map { String(format: "%02x", $0) }.joined()
+            lacksToken = false
             guard setting == .on, read != token else { return }
             token = read
             seenTo = []
@@ -142,6 +150,7 @@ public final class PushNotifications: ObservableObject {
             setting = .impossible
         } catch {
             // Apple is out of reach: asked again when the app next comes to the front.
+            lacksToken = true
         }
     }
 
@@ -175,7 +184,7 @@ public final class PushNotifications: ObservableObject {
     }
 
     /// Something is kept that may have to be taken back, which takes the phone's keys even with no computer left.
-    var owes: Bool { (kept ?? (try? store.credentials()))?.isEmpty == false }
+    var owes: Bool { environment != nil && (kept ?? (try? store.credentials()))?.isEmpty == false }
 
     /// Before the phone's keys are deleted: nothing signs for these credentials after that.
     func takeBackAll() async {
@@ -184,7 +193,7 @@ public final class PushNotifications: ObservableObject {
         era += 1
         system.forgetDevice()
         token = nil
-        guard let signer else { return }
+        guard let signer, environment != nil else { return }
         let lastWord = Task {
             // What the worker is in the middle of ends first, and takes back itself what it was just given.
             await worker?.value
@@ -222,7 +231,7 @@ public final class PushNotifications: ObservableObject {
     // MARK: - What the extension is left
 
     /// The computers a notice may come from. One that removed this phone is none of them.
-    private var paired: [PairedComputer] { computers.computers.filter { $0.removedAt == nil } }
+    var paired: [PairedComputer] { computers.computers.filter { $0.removedAt == nil } }
 
     private func computersChanged() {
         leaveKeys()
@@ -244,11 +253,13 @@ public final class PushNotifications: ObservableObject {
     private func lookAgain() {
         openChannels()
         isStale = true
+        tell()
         guard worker == nil else { return }
         worker = Task {
             while isStale {
                 isStale = false
                 await work()
+                tell()
             }
             worker = nil
         }
@@ -269,7 +280,29 @@ public final class PushNotifications: ObservableObject {
     }
 
     private func channelChanged(_ room: String, _ state: ComputerChannel.State) {
-        if state == .open { lookAgain() } else { seenTo.remove(room) }
+        if state == .open { lookAgain() } else {
+            seenTo.remove(room)
+            tell()
+        }
+    }
+
+    /// Says anew which computers cannot notify this phone.
+    private func tell() {
+        var next: [String: Trouble] = [:]
+        if setting == .on {
+            let all = kept ?? (try? store.credentials())
+            for room in paired.map(\.room) where !tooOld.contains(room) { next[room] = trouble(of: room, all) }
+        }
+        if next != troubles { troubles = next }
+    }
+
+    private func trouble(of room: String, _ all: PushCredentials?) -> Trouble? {
+        guard let all else { return .later }
+        // The last one works until another has arrived, but not with another device token.
+        if let held = all.computers[room]?.held, token == nil || held.token == token { return nil }
+        if token == nil, lacksToken { return .later }
+        if let until = restsUntil, until > now() { return restsForClock ? .clock : .resting(until: until) }
+        return seenTo.contains(room) ? .unfinished : .waiting
     }
 
     /// Goes through all there is to do once, and stops short when something changed meanwhile: it is then called again.
@@ -292,7 +325,8 @@ public final class PushNotifications: ObservableObject {
                 if isOver { return }
             }
         }
-        while let value = kept?.retiring.first, mayAsk() {
+        // A build that cannot be notified asks nothing there: it has told its computers, and one that can does the rest.
+        while environment != nil, let value = kept?.retiring.first, mayAsk() {
             do {
                 try await endpoint.unregister(value, signer: identity.relayKey)
                 guard current == era else { return }
@@ -340,6 +374,11 @@ public final class PushNotifications: ObservableObject {
             return
         }
         tooOld.remove(room)
+        if !holds, let lost = kept?.computers[room]?.held {
+            kept?.retiring.append(lost.value)
+            kept?.computers[room]?.held = nil
+            save()
+        }
         let unopened = store.marks().unopened
         func isGood(_ credential: PushCredential?) -> Bool {
             guard let credential else { return false }
@@ -424,8 +463,10 @@ public final class PushNotifications: ObservableObject {
 
     /// Whether the endpoint may be asked now. If not, the worker is woken when it may.
     private func mayAsk() -> Bool {
-        guard let until = restsUntil, until > now() else { return true }
-        let wait = until.timeIntervalSince(now())
+        guard let end = restsUntil, end > now() else { return true }
+        // A clock that was put back must not keep it for as long as that.
+        let wait = min(end.timeIntervalSince(now()), restSeconds)
+        restsUntil = now().addingTimeInterval(wait)
         wake?.cancel()
         wake = Task { [weak self, sleep] in
             guard (try? await sleep(wait)) != nil, !Task.isCancelled else { return }
@@ -442,7 +483,9 @@ public final class PushNotifications: ObservableObject {
             wait = min(60 * pow(2, Double(failures)), 3600)
             failures += 1
         }
-        restsUntil = now().addingTimeInterval(spread(wait))
+        restSeconds = spread(wait)
+        restsForClock = error as? PushEndpoint.Failure == .clock
+        restsUntil = now().addingTimeInterval(restSeconds)
         _ = mayAsk()
     }
 }

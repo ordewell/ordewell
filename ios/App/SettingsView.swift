@@ -32,6 +32,7 @@ struct SettingsView: View {
 private struct NotificationsSection: View {
     @EnvironmentObject private var push: PushNotifications
     @EnvironmentObject private var computers: ComputerStore
+    @EnvironmentObject private var links: ComputerLinks
     @EnvironmentObject private var lock: AppLock
     @Environment(\.openURL) private var openURL
 
@@ -46,7 +47,10 @@ private struct NotificationsSection: View {
                 Button("Open iOS Settings") { openURL(URL(string: UIApplication.openNotificationSettingsURLString)!) }
             }
         } footer: {
-            Text(explanation)
+            VStack(alignment: .leading, spacing: 6) {
+                if let problem = push.problem(links: links.states) { Text(problem).foregroundStyle(.primary) }
+                Text(explanation)
+            }
         }
     }
 
@@ -54,13 +58,17 @@ private struct NotificationsSection: View {
         switch push.setting {
         case .impossible: return "This build of Ordewell cannot notify you: see ios/README.md."
         case .refused: return "iOS does not let Ordewell notify you. Allow it in iOS Settings."
-        case .off: return "When something needs you, fails or finishes."
+        case .off: return about
         case .on:
             let old = computers.computers.filter { push.tooOld.contains($0.room) }.map(\.name)
-            return "When something needs you, fails or finishes."
-                + (lock.isEnabled ? " With Require Face ID on, a notification does not say what it is about." : "")
-                + (old.isEmpty ? "" : " Update Ordewell on \(old.formatted(.list(type: .and))) to hear from it.")
+            return about + (old.isEmpty ? "" : " Update Ordewell on \(old.formatted(.list(type: .and))) to hear from it.")
         }
+    }
+
+    private var about: String {
+        "When something needs you, fails or finishes. " + (lock.isEnabled
+            ? "With Require Face ID on, a notification does not say what it is about."
+            : "A notification shows the session’s and the task’s name.")
     }
 }
 

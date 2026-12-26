@@ -4986,6 +4986,11 @@ None without `ORDEWELL_RELAY_URL`.
 *Avoid:* "tunnel", "phone server" (the daemon dials out and listens on nothing
 new), "session lease" for the link's.
 
+**Push desk** (`PushDesk`, `relay/src/pushDesk.ts`; ADR-0088) — the relay's record of
+which computer may notify which phone, a row for each **push credential**. It holds the
+credential's hash and never a notice.
+*Avoid:* "notification server"; "push" alone, which in this file is git's.
+
 **Setup helper** (*Set up a new machine…*; `core/src/remote/setup.ts`): the
 connecting machine's side of SSH setup: a key, its copy at `ssh`'s own prompt, a
 `~/.ssh/config` alias and a test. For the other machine it shows steps only.

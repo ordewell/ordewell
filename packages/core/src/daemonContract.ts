@@ -510,6 +510,8 @@ export interface PairedPhoneEntry {
   pairedAt: string;
   /** ISO time it was last connected, to about a minute; absent for one that has not connected since it was paired. */
   lastSeen?: string;
+  /** That its notices do not arrive and why, as a sentence to show; absent while nothing is known to be wrong. */
+  notices?: string;
 }
 
 export interface PhonesResponse {

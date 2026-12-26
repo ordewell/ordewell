@@ -7,6 +7,8 @@ public struct PushEndpoint: Sendable {
     public enum Failure: Error, Equatable, Sendable {
         /// It asks to be left alone for this many seconds.
         case asksToWait(Double)
+        /// The phone's clock is not the relay's.
+        case clock
         /// No answer, or none that says what to do.
         case failed
     }
@@ -57,6 +59,7 @@ public struct PushEndpoint: Sendable {
         }
         switch response.statusCode {
         case status: return answer
+        case 401 where response.value(forHTTPHeaderField: "Ordewell-Relay-Refusal") == "stale": throw Failure.clock
         case 429, 503: throw Failure.asksToWait(RelayRequest.askedWait(response))
         default: throw Failure.failed
         }

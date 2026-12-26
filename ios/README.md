@@ -197,7 +197,8 @@ One switch in the app's settings, and one offer of it after the first pairing.
 Apple's question comes only from those two. `PushNotifications` does the rest: it
 registers with the push endpoint once for each paired computer, hands each its own
 credential inside its session, and takes back what is not wanted any more, at once
-or when there is a connection again. The rules are ADR-0088's (*Push*), and
+or when there is a connection again. While a computer cannot notify the phone, the
+switch says why under it (`PushTrouble.swift`). The rules are ADR-0088's (*Push*), and
 `protocol/vectors/push.json` holds the app to them.
 
 A notice arrives sealed. The extension opens it with the phone's Noise key and the
@@ -209,11 +210,12 @@ So does everything while *Require Face ID* is on. A tap opens the session at wha
 only a build with that bundle id and Apple's push permission can. `ORDEWELL_PUSH`
 in `Signing.xcconfig` says whether to sign for it, and is `NO`: a free team has no
 such permission, and Xcode would not sign the app. The switch then says that this
-build cannot notify. A TestFlight build is made with `YES`. If `ai.ordewell.app`
+build cannot notify, and the app asks the push endpoint nothing. A TestFlight build is made with `YES`. If `ai.ordewell.app`
 is your team's, put `ORDEWELL_PUSH = YES` in `Local.xcconfig`; the relay needs
 Apple's sandbox key for a build run from Xcode (`relay/README.md`).
 
-To try it on a simulator, with a relay of your own in place of Ordewell's:
+To try it on a simulator, with a relay of your own in place of Ordewell's,
+which is the default whenever `ORDEWELL_PUSH_URL` is not given:
 
 ```sh
 xcodebuild build -project Ordewell.xcodeproj -scheme Ordewell -destination 'generic/platform=iOS Simulator' \

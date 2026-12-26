@@ -5,6 +5,7 @@ import {
 import { LastActive } from './active';
 import { LastSeen } from './lastSeen';
 import { linkHolder } from './linkLease';
+import { NoticeTroubles } from './noticeTroubles';
 import { TypedCodeUnavailableError, leaveAtRelay } from './typedCodes';
 
 export const RELAY_ENV = 'ORDEWELL_RELAY_URL';
@@ -65,13 +66,15 @@ export class Phones {
   list(): PhonesResponse {
     const { url, link, problem } = this.reach();
     const seen = new LastSeen(this.store.dir).all();
+    const troubles = new NoticeTroubles(this.store.dir);
     return {
       relay: url ?? null,
       link,
       ...(problem ? { problem } : {}),
-      phones: this.store.phones().map(({ id, name, pairedAt }) => {
+      phones: this.store.phones().map(({ id, name, pairedAt, push }) => {
         const lastSeen = seen.get(id);
-        return { id, name, pairedAt, ...(lastSeen === undefined ? {} : { lastSeen }) };
+        const notices = troubles.words(id, push !== undefined);
+        return { id, name, pairedAt, ...(lastSeen === undefined ? {} : { lastSeen }), ...(notices === undefined ? {} : { notices }) };
       }),
     };
   }
@@ -116,7 +119,10 @@ export class Phones {
   /** False when this computer holds no such phone. */
   remove(id: string): boolean {
     const removed = this.store.phones().some((phone) => phone.id === id) && this.store.removePhone(id);
-    if (removed) this.changed();
+    if (removed) {
+      this.changed();
+      new NoticeTroubles(this.store.dir).clear(id);
+    }
     return removed;
   }
 
@@ -128,12 +134,16 @@ export class Phones {
 
   /** False when this computer holds no such phone. */
   setPush(id: string, credential: string): boolean {
-    return this.store.setPush(id, credential);
+    const kept = this.store.setPush(id, credential);
+    if (kept) new NoticeTroubles(this.store.dir).clear(id);
+    return kept;
   }
 
   /** False when this computer holds no such phone. */
   dropPush(id: string): boolean {
-    return this.store.dropPush(id);
+    const dropped = this.store.dropPush(id);
+    if (dropped) new NoticeTroubles(this.store.dir).clear(id);
+    return dropped;
   }
 
   /** Whether phones have a relay to come through, this daemon's or another's: without one nothing is sent for them either. */
