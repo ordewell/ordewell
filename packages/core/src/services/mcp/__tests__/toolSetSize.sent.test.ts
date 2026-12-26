@@ -34,11 +34,12 @@ describe('the tool list a runner is actually sent', () => {
     // `task_complete` names a summary's target, about 1,100 characters, beside its limit: 48 bytes, and the read-only ceilings raised by exactly that (the others had room). About three in ten first calls were refused a little over the limit, each re-sending the runner's context.
     ['READ_ONLY_TASK_TOOLS', READ_ONLY_TASK_TOOLS, 11_298],
     // A board's cost to a runner in a subtree (ADR-0057 R8, R11): `post` and nothing else, `read` taking "board" as it stands.
-    ['a task on a board', taskToolSet({ board: true }), 10_742],
-    ['a read-only task on a board', taskToolSet({ readOnly: true, board: true }), 12_398],
+    ['a task on a board', taskToolSet({ board: true }), 10_640],
+    ['a read-only task on a board', taskToolSet({ readOnly: true, board: true }), 12_296],
     // Delegation's cost, past the flat list (ADR-0057 R11): what `submit_plan` adds to take a delegated task, `read`, `post`, and a raise on `answer_checkpoint` (ADR-0056 M5).
     // `retry_task`'s raise (ADR-0056 M5), 214 bytes and both delegating ceilings raised by exactly that: a child that ended for its budget could be given more only by starting over.
     // `post`'s `replaces` (ADR-0057 R12), 96 bytes, the ceiling of each planner with a board raised by exactly that: a correction could only be pinned beside the pin it corrected.
+    // A pin's `why` and `lift` (ADR-0057 R10), paid for by shorter words in `post` itself: no ceiling raised.
     ['a delegating planner', plannerToolSet({ delegates: true }), 30_401],
     // A subplanner's `task_complete` and `checkpoint`, with `promote` and `open`, and that its question parks it (ADR-0056 M8), and its board's `read` and `post`.
     ['a subplanner', plannerToolSet({ subplanner: true }), 35_143],

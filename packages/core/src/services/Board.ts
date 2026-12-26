@@ -1,7 +1,7 @@
 import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
-import { BOARD_LIMITS, BOARD_REF, boardEntryLines, boardMapLines, boardRef, contestedKeys, namedFew, parseBoardPage, PASSED_UP, passedUpLine, parseBoardRef, pinChanges, pinChars, pinLines, pinReachLine, standingPins, type BoardAuthor, type BoardDraft, type BoardEntry, type BoardFile, type BoardMarks, type BoardPost, type PinReach } from '../models/Board';
+import { BOARD_LIMITS, BOARD_REF, boardEntryLines, boardMapLines, boardRef, contestedKeys, namedFew, parseBoardPage, PASSED_UP, passedUpLine, parseBoardRef, pinChanges, pinChars, pinLines, pinReachLine, pinsBefore, says, standingPins, type BoardAuthor, type BoardDraft, type BoardEntry, type BoardFile, type BoardMarks, type BoardPost, type PinReach } from '../models/Board';
 import type { CheckWord } from '../models/Delegation';
 import type { DecisionRecordEntry } from '../models/Task';
 import { isWithin, parentPath, type NodePath } from '../models/TreeEvent';
@@ -69,6 +69,9 @@ async function workBlob(cwd: string, file: string): Promise<string | undefined> 
 /** An author's files in a directory of this host. */
 export const blobsIn = (cwd: string): WorkBlobs => (file) => workBlob(cwd, file);
 
+/** A running task is told no pin after its start, so its planner tells it. */
+const OLD_PIN_HELD = 'A task already running holds to the old one until its own planner has it `read` that pin again.';
+
 /** How a text stands for a match: case and spacing are not what makes a check the same check. */
 const folded = (text: string): string => text.toLowerCase().replace(/\s+/g, ' ').trim();
 
@@ -117,22 +120,24 @@ export class NodeBoard {
   }
 
   /** Why this may not be posted, or null. */
-  private refusal({ type, title, detail, files, replaces }: BoardPost): string | null {
+  private refusal({ type, title, detail, files, why, replaces }: BoardPost): string | null {
     const unsafe = files?.find((file) => !allowedPath(file));
     if (unsafe !== undefined) return `files: ${JSON.stringify(unsafe)} is not a path in this workspace: give one relative to it, with no "..".`;
-    if (type !== 'pin') return replaces === undefined ? null : 'Only a "pin" replaces another entry. Nothing was posted.';
+    if (type !== 'pin' && type !== 'lift') return replaces === undefined ? null : 'Only a "pin" or a "lift" replaces another entry. Nothing was posted.';
+    if (type === 'lift' && replaces === undefined) return `A lift names the pin of yours it ends in "replaces", and why in its title: read "${BOARD_REF}". Nothing was posted.`;
+    if (type === 'pin' && !says(why)) return 'A pin needs "why", its reason in a few words: all below are held to it, and only its reason tells them, and you, when it is due to go. Nothing was posted.';
     const standing = standingPins(this.deps.log.board(this.deps.node));
     const replaced = standing.find((pin) => boardRef(pin) === replaces);
     if (replaces !== undefined && !replaced) return `replaces: ${JSON.stringify(replaces)} is no pin that stands on this plan's own board: read "${BOARD_REF}". Nothing was posted.`;
     if (replaced?.said) return `${replaces} is the user's own words, which no pin replaces: it ends as your decision record closes ${replaced.said}. Nothing was posted.`;
     const held = standing.filter((pin) => !pin.said && pin !== replaced).reduce((sum, pin) => sum + pinChars(pin), 0);
-    const asked = pinChars({ title, ...(detail !== undefined ? { detail } : {}) });
-    if (held + asked > BOARD_LIMITS.pinChars) {
+    const asked = pinChars({ title, why, ...(detail !== undefined ? { detail } : {}) });
+    if (type === 'pin' && held + asked > BOARD_LIMITS.pinChars) {
       return `Every plan and task below is told each pin whole, so a board's pins stop at ${BOARD_LIMITS.pinChars} characters: those standing hold ${held} and this one is ${asked}. Shorten it, or give "replaces" with a pin it takes the place of. Nothing was posted.`;
     }
-    const said = folded(`${title}\n${detail ?? ''}`);
-    return (this.deps.checks?.() ?? []).some((check) => holdsCheck(said, check))
-      ? 'A check never goes in a pin: a pin reaches the tasks a check judges, and a check they can read is one they can pass without the work. Nothing was posted.'
+    const said = [folded(`${title}\n${detail ?? ''}`), folded(why ?? '')];
+    return (this.deps.checks?.() ?? []).some((check) => said.some((text) => holdsCheck(text, check)))
+      ? 'A check never goes in a pin or a lift: both reach the tasks a check judges, and a check they can read is one they can pass without the work. Nothing was posted.'
       : null;
   }
 
@@ -140,15 +145,19 @@ export class NodeBoard {
   async post(entry: BoardPost, by: Omit<BoardAuthor, 'node'>, work?: WorkBlobs, tellAbove?: (line: string) => void): Promise<McpToolReply> {
     const refused = this.refusal(entry);
     if (refused) return { text: refused, isError: true };
-    const { files, ...fields } = entry;
+    // Named one by one: what only Ordewell writes, `said` first, is never taken from an author.
+    const { type, title, detail, key, value, why, replaces, files } = entry;
     const branch = this.deps.git.branch();
     const draft: BoardDraft = {
-      ...fields,
+      type: type === 'lift' ? 'pin' : type, title,
+      ...(detail !== undefined ? { detail } : {}), ...(key !== undefined ? { key } : {}), ...(value !== undefined ? { value } : {}),
+      ...(why !== undefined ? { why } : {}), ...(replaces !== undefined ? { replaces } : {}), ...(type === 'lift' ? { ends: true } : {}),
       by: { ...by, node: this.deps.node },
       ...(files?.length ? { files: await this.pinned(files, work, branch), ...(branch ? { branch } : {}) } : {}),
     };
     const posted = this.deps.log.post(this.deps.node, draft);
     if (!posted) return { text: `This board is full, at ${BOARD_LIMITS.entries} entries: nothing was posted.`, isError: true };
+    if (posted.ends) return { text: this.lifted(posted) };
     if (posted.type === 'pin') return { text: `Posted ${boardRef(posted)}. ${this.reaching(posted)}` };
     if (tellAbove && PASSED_UP.has(posted.type)) {
       tellAbove(passedUpLine(posted));
@@ -170,10 +179,18 @@ export class NodeBoard {
     return [...new Map(this.deps.log.below(this.deps.node).map((node) => [node.sessionId, node])).values()];
   }
 
+  /** What its author is answered of a pin it lifted: who still holds to it. */
+  private lifted({ replaces = '' }: BoardEntry): string {
+    const refs = pinsBefore(this.deps.log.board(this.deps.node), replaces);
+    const told = this.childrenBelow().filter(({ path: node, open }) => open && refs.some((ref) => this.deps.log.pinsTold(node).has(ref))).map((node) => node.path);
+    const running = told.length === 0 ? '' : ` Running now: ${namedFew(told)}. Each reads so with its planner's next turn, which this does not open, and before it can report done.`;
+    return `${replaces} binds nothing below from now on.${running} ${OLD_PIN_HELD}`;
+  }
+
   /** What its author is answered: how it gets there, since nothing here wakes anyone. */
   private reaching(pin: BoardEntry): string {
     const { waiting } = this.reach(pin);
-    const later = `Each plan${pin.said ? '' : ' and task'} that starts below is told it.`;
+    const later = `Each plan${pin.said ? '' : ' and task'} that starts below is told it.${pin.replaces && !pin.said ? ` ${OLD_PIN_HELD}` : ''}`;
     return waiting.length === 0 ? `${later} No plan below runs now.`
       : `${later} Running now: ${namedFew(waiting)}. Each reads it with its planner's next turn, which this does not open, and before it can report done; until then its new tasks are told it. If one must change course now, send it a message. Read "${boardRef(pin)}" to see who has read it.`;
   }
@@ -255,12 +272,13 @@ export class NodeBoard {
     return false;
   }
 
-  private async marked(entries: readonly BoardEntry[]): Promise<{ entry: BoardEntry; marks: BoardMarks }[]> {
+  private async marked(entries: readonly BoardEntry[], among: readonly BoardEntry[] = this.readable()): Promise<{ entry: BoardEntry; marks: BoardMarks }[]> {
     const contested = contestedKeys(this.readable());
+    const standing = new Set(standingPins(among));
     const blobs = new Map<string, Promise<string | null | undefined>>();
     return Promise.all(entries.map(async (entry) => ({
       entry,
-      marks: { stale: await this.stale(entry, blobs), contested: entry.key !== undefined && contested.has(entry.key) },
+      marks: { stale: await this.stale(entry, blobs), contested: entry.key !== undefined && contested.has(entry.key), over: entry.type === 'pin' && !standing.has(entry) },
     })));
   }
 
@@ -276,8 +294,8 @@ export class NodeBoard {
     const held = ref && isWithin(ref.node, this.node) && ref.node !== this.node ? this.deps.log.boardBelow?.(ref.node) ?? [] : this.readable();
     const entry = ref && held.find((one) => one.node === ref.node && one.id === ref.id);
     if (!entry) return { text: `${JSON.stringify(written)} names no entry of this board or the boards above it: read "${BOARD_REF}" for what they hold.`, isError: true };
-    const [{ marks }] = await this.marked([entry]);
-    const reach = entry.type === 'pin' && !entry.ends && this.deps.log.board(this.deps.node).includes(entry) ? [pinReachLine(this.reach(entry))] : [];
+    const [{ marks }] = await this.marked([entry], held || undefined);
+    const reach = entry.type === 'pin' && !marks.over && this.deps.log.board(this.deps.node).includes(entry) ? [pinReachLine(this.reach(entry))] : [];
     return { text: [...boardEntryLines(entry, marks), ...reach].join('\n') };
   }
 
