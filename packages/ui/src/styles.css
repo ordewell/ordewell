@@ -3811,6 +3811,8 @@ section.isolation-notice {
 
 /* The form is part of its row, not a card in it. */
 .task-row-item .task-row-card > .child-question { margin: 0; padding: 0 var(--ow-space-2) var(--ow-space-2) calc(var(--ow-space-3) + var(--ow-icon-secondary) + var(--ow-space-2)); border: 0; min-width: 0; }
+.task-card:not(.task-row-card) > .child-question { padding: 0 14px 14px; }
+.task-card > .child-question .checkpoint-panel,
 .task-row-item .child-question .checkpoint-panel { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
 
 /* A subtask in its task's group, under the closed row, and a wait that is no task's: lines of the same list. */
