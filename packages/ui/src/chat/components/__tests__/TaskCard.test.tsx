@@ -290,8 +290,8 @@ describe('TaskCard — a subtask on a different runner than its parent', () => {
   });
 });
 
-describe('TaskCard — Stalled state', () => {
-  it('renders Stalled instead of Running when idleSince is set on an in_progress task', () => {
+describe('TaskCard — Quiet state', () => {
+  it('renders Quiet instead of Running when idleSince is set on an in_progress task', () => {
     render(
       <TaskCard
         task={makeTask({ status: 'in_progress' })}
@@ -301,7 +301,7 @@ describe('TaskCard — Stalled state', () => {
       />,
     );
 
-    expect(screen.getByText('Stalled')).toBeTruthy();
+    expect(screen.getByText('Quiet')).toBeTruthy();
     expect(screen.queryByText('Running')).toBeNull();
     expect(document.querySelector('.task-status-badge.status-stalled')).toBeTruthy();
   });
@@ -316,7 +316,7 @@ describe('TaskCard — Stalled state', () => {
     );
 
     expect(screen.getByText('Running')).toBeTruthy();
-    expect(screen.queryByText('Stalled')).toBeNull();
+    expect(screen.queryByText('Quiet')).toBeNull();
   });
 
   it('reverts to Running the moment idleSince clears', () => {
@@ -328,7 +328,7 @@ describe('TaskCard — Stalled state', () => {
         run={{ idleSince: '2026-08-18T00:00:00.000Z' }}
       />,
     );
-    expect(screen.getByText('Stalled')).toBeTruthy();
+    expect(screen.getByText('Quiet')).toBeTruthy();
 
     rerender(
       <TaskCard
@@ -340,7 +340,7 @@ describe('TaskCard — Stalled state', () => {
     );
 
     expect(screen.getByText('Running')).toBeTruthy();
-    expect(screen.queryByText('Stalled')).toBeNull();
+    expect(screen.queryByText('Quiet')).toBeNull();
   });
 });
 

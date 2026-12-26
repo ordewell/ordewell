@@ -82,7 +82,7 @@ describe('DaemonHost', () => {
     });
     await waitFor(() => expect(host.getSnapshot().state.run.tasks.find((t) => t.id === 't1')?.status).toBe('in_progress'));
     expect(await screen.findByRole('img', { name: 'Running' })).toBeInTheDocument();
-    expect(screen.getAllByRole('img', { name: 'Not started' })).toHaveLength(1);
+    expect(screen.getAllByRole('img', { name: 'Waits for #1' })).toHaveLength(1);
   });
 
   it('posts a card\'s command to the daemon route that does it', async () => {

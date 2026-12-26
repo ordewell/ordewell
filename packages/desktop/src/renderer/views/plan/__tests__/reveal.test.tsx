@@ -93,16 +93,16 @@ describe('a task revealed from the graph', () => {
 });
 
 describe("a task tab's 'Approve or reject…'", () => {
-  it('scrolls to the checkpoint panel, not to the task card below it', async () => {
+  it('opens the task\'s card and scrolls to the question in it', async () => {
     const store = await mount();
     const host = daemonHost(WORKSPACE);
     await act(async () => {
       const tasks = PLAN.tasks.map((task) => task.id === 't2' ? { ...task, status: 'awaiting_user', awaitingReason: 'checkpoint', checkpoint: 'Keep the old route?' } : task);
       daemon.push('s1', { type: 'run_snapshot', sessionId: 's1', view: { tasks, runMerge: null, handoff: null, mergeResult: null }, stream: 'd2', seq: 0 });
     });
-    const approve = await screen.findByRole('button', { name: /Approve/ });
-    const panel = approve.closest<HTMLElement>('.checkpoint-panel')!;
-    expect(panel).not.toBeNull();
+    // Closed, the row offers its Answer; the question is not over the list any more.
+    expect(await screen.findByRole('button', { name: /^Answer / })).toBeTruthy();
+    expect(document.querySelector('.checkpoint-panel')).toBeNull();
     act(() => store.dispatch({ type: 'togglePlan', open: false }));
     scrolled = [];
 
@@ -112,20 +112,17 @@ describe("a task tab's 'Approve or reject…'", () => {
     expect(store.getSnapshot().layout.planOpen).toBe(true);
   });
 
-  it("with two tasks at checkpoints, the second's lands on the one panel drawn, not on its card", async () => {
+  it("with two tasks at checkpoints, the second's lands on its own question", async () => {
     await mount();
     const host = daemonHost(WORKSPACE);
     await act(async () => {
-      // The plan asks one checkpoint at a time: the first waiting task's.
       const tasks = PLAN.tasks.map((task) => ({ ...task, status: 'awaiting_user', awaitingReason: 'checkpoint', checkpoint: `Question of ${task.id}?` }));
       daemon.push('s1', { type: 'run_snapshot', sessionId: 's1', view: { tasks, runMerge: null, handoff: null, mergeResult: null }, stream: 'd2', seq: 0 });
     });
-    const panel = (await screen.findByRole('button', { name: /Approve/ })).closest<HTMLElement>('.checkpoint-panel')!;
-    expect(panel.dataset.checkpointTask).toBe('t1');
     scrolled = [];
 
     act(() => host.revealTask('t2', { checkpoint: true }));
-    await waitFor(() => expect(scrolled).toContain(panel));
+    await waitFor(() => expect(scrolled.some((el) => el.dataset.checkpointTask === 't2')).toBe(true));
     expect(scrolled.some((el) => el.dataset.taskId === 't2')).toBe(false);
   });
 });

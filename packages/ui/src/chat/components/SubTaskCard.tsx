@@ -11,6 +11,7 @@ import { AssignmentFlag, IsolationBadges, TaskCheck } from './TaskSummary';
 import type { RunnerMode, RunnerOption, RunnerSignInView, TaskCardRun } from './TaskCard';
 import { checkLabel, verdictSummary } from '../checkLabel';
 import { PlanRevisionContext } from '../planRevision';
+import { useRowQuestion } from './RowAnswer';
 
 interface SubTaskCardProps {
   task: Task;
@@ -70,6 +71,7 @@ const DEFAULT_MODES: RunnerMode[] = [
 
 export default function SubTaskCard({ task, parentTask, tasks, children, models, modes, runners, runnerScope, configuredProviders, modelApiMapping, isExecuting, runActive, run, onRunnerChange, onModelChange, onModelsRefreshNeeded, onModeChange, taskSkills, onSkillsChange, onRemoveTask, onPromptChange, onRetry, runnerSignIn, onSkip, onCancel, onCancelResume, onResumeNow, onForceStart, onMarkComplete, onMarkIncomplete, onRevert, onRunTask, onOpenLog }: SubTaskCardProps) {
   const [expanded, setExpanded] = useState(false);
+  const { form } = useRowQuestion(task, run, true);
   const [editingPrompt, setEditingPrompt] = useState<string | null>(null);
   const planRevision = useContext(PlanRevisionContext);
   const openedOn = useRef<{ revision: string | undefined; prompt: string }>({ revision: undefined, prompt: '' });
@@ -278,13 +280,15 @@ export default function SubTaskCard({ task, parentTask, tasks, children, models,
             <TaskRevertControl taskId={task.id} title={task.title} row={row} onRevert={onRevert} />
           </div>
         )}
+        {form}
       </div>
       <div className="task-footer-controls">
         {onOpenLog && chatAvailable && (
           <button type="button" className="task-log-open-btn"
+            aria-label="Open chat"
             onClick={(e) => { e.stopPropagation(); onOpenLog(task.id); }}
             title="Open this task's chat in an editor tab">
-            Open chat
+            Open
           </button>
         )}
 

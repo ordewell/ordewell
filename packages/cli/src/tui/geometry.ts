@@ -16,8 +16,8 @@ import { continuesTask, findTask, resumesTask, type Focus, type TuiState } from 
  * of assume.
  */
 
-/** Below this the plan pane is not worth showing beside the chat, and neither is the chat beside it. */
-export const PLAN_MIN_COLS = 32;
+/** Below this a row beside the chat has no room for a title and its state: the plan goes under the chat, at the full width. */
+export const PLAN_MIN_COLS = 46;
 export const PLAN_MAX_COLS = 64;
 
 /** Indent of every labelled block inside the plan pane (Prompt, Description, Depends on). */

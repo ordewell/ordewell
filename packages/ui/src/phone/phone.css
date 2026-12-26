@@ -119,17 +119,21 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone-tab[aria-selected='true'] .phone-tab-note { color: inherit; }
 .phone-tab[data-attention] .phone-tab-note { padding: .05em .5em; border-radius: var(--ow-radius-pill); background: var(--ow-status-attention); color: var(--ow-bg); font-weight: 600; }
 
-/* What the tasks are filtered by: as many rows as the statuses there are need, so none is a scroll away. */
-.phone-filters { flex: 0 1 auto; display: flex; flex-wrap: wrap; gap: calc(8px / var(--phone-scale)); max-height: 40%; overflow-y: auto; padding: calc(4px / var(--phone-scale)) var(--phone-side) var(--ow-space-2); }
-.phone-filter { position: relative; flex: none; display: inline-flex; align-items: center; gap: var(--ow-space-1); min-height: calc(36px / var(--phone-scale)); padding: 0 calc(12px / var(--phone-scale)); border: 0; border-radius: var(--ow-radius-pill); background: var(--phone-fill); color: var(--ow-fg); font: 500 var(--phone-bar-type)/1.3 var(--ow-font-sans); white-space: nowrap; }
-.phone-filter::after { content: ''; position: absolute; inset: calc(-4px / var(--phone-scale)) 0; }
-.phone-filter[aria-pressed='true'] { background: var(--ow-accent-fill); color: var(--ow-accent-on); font-weight: 600; }
-.phone-filter[aria-pressed='true'] .ow-status { color: inherit; }
-.phone-filter-count { color: var(--ow-fg-secondary); font-variant-numeric: tabular-nums; }
-.phone-filter[aria-pressed='true'] .phone-filter-count { color: inherit; }
-
-/* On a small screen at a large text size those rows would leave the plan a third of it: one row there, moved sideways. */
-@media (max-width: 240px) { .phone-filters { flex: none; flex-wrap: nowrap; overflow-x: auto; } }
+/* What the tasks are narrowed to, a menu of the system's, and beside it the bar of the whole plan: one line, whatever is chosen. */
+.phone-filter-line { flex: none; display: flex; align-items: center; gap: var(--ow-space-2); padding: 0 var(--phone-side); }
+.phone-filter { position: relative; flex: 0 1 auto; min-width: 0; display: flex; align-items: center; min-height: max(var(--phone-hit), calc(44px / var(--phone-scale))); }
+.phone-filter-shown { min-width: 0; display: flex; align-items: center; gap: var(--ow-space-1); min-height: calc(36px / var(--phone-scale)); padding: 0 calc(12px / var(--phone-scale)); border-radius: var(--ow-radius-pill); background: var(--phone-fill); color: var(--ow-fg); font: 500 var(--phone-bar-type)/1.3 var(--ow-font-sans); white-space: nowrap; }
+.phone-filter-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.phone-filter-count { flex: none; color: var(--ow-fg-secondary); font-variant-numeric: tabular-nums; }
+.phone-filter-shown > svg { flex: none; }
+.phone-filter[data-on] .phone-filter-shown { background: var(--ow-accent-fill); color: var(--ow-accent-on); font-weight: 600; }
+.phone-filter[data-on] .phone-filter-count { color: inherit; }
+/* Under 16 px the system would zoom the page to it. */
+.phone-filter select { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; border: 0; opacity: 0; font: 16px/1 var(--ow-font-sans); -webkit-appearance: none; appearance: none; }
+.phone-filter:focus-within .phone-filter-shown { outline: var(--ow-focus-width) solid var(--ow-focus-ring); outline-offset: var(--ow-focus-offset); }
+.phone .phone-filter-line > .plan-head { flex: 1 1 0; min-width: calc(48px / var(--phone-scale)); padding: 0; }
+.phone-filter-line .plan-head-segment { min-width: 0; }
+.phone-filter-line ~ .phone-scroll .plan-head { display: none; }
 
 /* The way down to this screen, on one line: the main planner whole, and the rest as much as fits. */
 .phone-trail { flex: none; display: flex; align-items: center; padding: 0 var(--phone-side); font: var(--ow-type-small); }
@@ -343,14 +347,14 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone .plan-list { padding: 0 var(--phone-side) var(--ow-space-4); }
 .phone .plan-head { padding: var(--ow-space-1) var(--ow-space-3) 0; }
 .phone .plan-head-segment.ow-status-idle { background: var(--ow-border); }
-.phone .plan-stage-head { margin: var(--ow-space-4) 0 var(--ow-space-1); padding: 0 var(--ow-space-3); font: 600 12px/18px var(--ow-font-sans); letter-spacing: normal; text-transform: none; }
+.phone :is(.plan-stage-head, .plan-group-head) { margin: var(--ow-space-4) 0 var(--ow-space-1); padding: 0 var(--ow-space-3); font: 600 12px/18px var(--ow-font-sans); letter-spacing: normal; text-transform: none; }
 .phone .task-list-rows { gap: 0; }
-.phone .task-list-rows > :not(.plan-stage-head) { flex: none; overflow: hidden; background: var(--ow-surface-card); }
-.phone .task-list-rows > :not(.plan-stage-head) + :not(.plan-stage-head) { border-top: 1px solid var(--ow-border); }
-.phone .task-list-rows > :is(:first-child, .plan-stage-head + *):not(.plan-stage-head) { border-start-start-radius: var(--phone-card); border-start-end-radius: var(--phone-card); }
-.phone .task-list-rows > :is(:last-child, :has(+ .plan-stage-head)) { border-end-start-radius: var(--phone-card); border-end-end-radius: var(--phone-card); }
+.phone .task-list-rows > :not(:is(.plan-stage-head, .plan-group-head)) { flex: none; overflow: hidden; background: var(--ow-surface-card); }
+.phone .task-list-rows > :not(:is(.plan-stage-head, .plan-group-head)) + :not(:is(.plan-stage-head, .plan-group-head)) { border-top: 1px solid var(--ow-border); }
+.phone .task-list-rows > :is(:first-child, :is(.plan-stage-head, .plan-group-head) + *):not(:is(.plan-stage-head, .plan-group-head)) { border-start-start-radius: var(--phone-card); border-start-end-radius: var(--phone-card); }
+.phone .task-list-rows > :is(:last-child, :has(+ :is(.plan-stage-head, .plan-group-head))) { border-end-start-radius: var(--phone-card); border-end-end-radius: var(--phone-card); }
 /* A filter is asked for its tasks: what else stands over them would push them down a small screen. */
-.phone [data-filter] :is(.plan-usage, .plan-head, .tree-plans), .phone [data-filter]:not([data-filter='needs-you']) .child-questions { display: none; }
+.phone [data-filter] .plan-usage { display: none; }
 /* Under a filter the rows left are one card, whichever of the stages they are from. */
 .phone [data-filter] .task-list-rows { margin-top: var(--ow-space-2); overflow: hidden; border-radius: var(--phone-card); }
 /* A tap opens the task, never the card in place, so its grid for that is not needed, and it cuts a wrapped title. */
@@ -365,27 +369,30 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone .task-row-head > .task-heading { height: auto; max-height: none; overflow: visible; }
 .phone .task-row-line { flex: none; }
 .phone .task-row-assignment { flex-wrap: wrap; white-space: normal; font: var(--ow-type-small); }
-.phone .task-row-status { min-height: 0; font: var(--ow-type-small); }
+.phone .task-row-status { flex-wrap: wrap; min-height: 0; font: var(--ow-type-small); }
 .phone .task-row-status-text { white-space: normal; }
-/* The ring says so, and the row opens the task. */
-.phone :is(.task-summary-row[data-status='not-started'] .task-row-status-text, .task-row-status > .task-row-action) { display: none; }
-/* The chips over the list say them. */
-.phone .plan-head-counts { display: none; }
+/* Alone on its line it wraps beside its button, where one line would push the button under it. */
+.phone .task-row-status-text:first-child { flex: 1 1 8em; }
+/* The row opens the task. */
+.phone .task-row-status > .task-row-action { display: none; }
+/* An answer and another try are one tap from the plan; whatever else a row offers is on its task's own screen. */
+.phone .task-list .task-row-status > :is(.task-row-answer, .task-row-retry), .phone .plan-run-wait > .task-row-answer { display: inline-flex; align-items: center; min-height: calc(36px / var(--phone-scale)); padding: 0 var(--ow-space-3); border-radius: var(--ow-radius-pill); font: var(--ow-type-label); }
+
+/* The plans under a subplanner's row, each a line a finger can take. */
+.phone .plan-group-fold { min-height: calc(44px / var(--phone-scale)); margin: calc(-1 * var(--ow-space-2)) 0; font: inherit; }
+.phone .plan-group-more > .task-row-action { width: 100%; min-height: calc(44px / var(--phone-scale)); border: 0; background: none; color: var(--ow-fg-link); font: var(--ow-type-label); }
+.phone .plan-branch { margin: 0 0 0 var(--ow-space-4); }
+.phone .plan-branch-open { min-height: calc(44px / var(--phone-scale)); padding-block: var(--ow-space-2); }
+.phone .plan-branch-title { white-space: normal; overflow: visible; overflow-wrap: anywhere; font: 500 13px/20px var(--ow-font-sans); }
+.phone .plan-branch-toggle { min-width: calc(44px / var(--phone-scale)); min-height: calc(44px / var(--phone-scale)); }
+.phone .plan-branch-words { padding: 0 var(--ow-space-3); border: 0; background: var(--phone-fill); color: var(--ow-fg-link); font: var(--ow-type-label); }
+.phone .plan-list-empty { padding: var(--ow-space-4) var(--ow-space-3); }
 .phone .task-row-item .task-type-badge { flex: none; }
 
 /* A question that waits in a subplanner, over the plan it is below. */
 .phone .child-questions { display: flex; flex-direction: column; gap: var(--ow-space-1); margin: 0; padding: 0; }
 .phone .child-waiting { display: flex; align-items: center; gap: var(--ow-space-2); width: 100%; min-height: calc(44px / var(--phone-scale)); margin: 0 0 var(--ow-space-2); padding: var(--ow-space-1) var(--phone-inset); border: 0; border-radius: var(--phone-card); background: var(--ow-surface-card); color: var(--ow-fg); font: var(--ow-type-label); text-align: start; white-space: normal; overflow-wrap: anywhere; }
 .phone-waits { padding: 0 var(--phone-side); }
-
-/* Every plan below, folded to its count. */
-.phone .tree-plans { margin: var(--ow-space-2) 0 0; padding: 0; overflow: hidden; border-radius: var(--phone-card); background: var(--ow-surface-card); }
-.phone .tree-plans-head { width: 100%; margin: 0; text-align: start; min-height: calc(44px / var(--phone-scale)); padding: 0 var(--ow-space-3); font: var(--ow-type-label); color: var(--ow-fg); }
-.phone .tree-plan { display: grid; grid-template-columns: auto 1fr; gap: 0 var(--ow-space-2); align-items: center; width: 100%; min-height: calc(44px / var(--phone-scale)); padding: var(--ow-space-2) var(--ow-space-3); border-top: 1px solid var(--ow-border); }
-.phone .tree-plan-node { display: none; }
-.phone :is(.tree-plan-title, .tree-plan-facts) { grid-column: 2; margin: 0; white-space: normal; overflow: visible; overflow-wrap: anywhere; text-align: start; }
-.phone .tree-plan-facts { color: var(--ow-fg-secondary); font: var(--ow-type-small); }
-.phone .tree-plans > .task-row-action { width: 100%; min-height: calc(44px / var(--phone-scale)); border: 0; background: none; color: var(--ow-fg-link); font: var(--ow-type-label); }
 
 /* A subplanner: the main planner's own screen, one level down. */
 .phone .phone-task .message-list { flex: 1; }
@@ -397,8 +404,6 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone .child-task .subtasks { margin: 0; padding: 0 0 0 var(--ow-space-4); }
 .phone .child-task .task-failure-peek, .phone .child-task-note { padding: 0 var(--ow-space-3) var(--ow-space-2); }
 .phone .child-question { padding: 0 var(--ow-space-3) var(--ow-space-3); }
-/* The row above it names the task, and that it waits. */
-.phone .child-question :is(.checkpoint-header, .checkpoint-task) { display: none; }
 .phone .child-question .checkpoint-panel { border: 0; padding: 0; background: none; box-shadow: none; }
 .phone .child-question textarea { width: 100%; padding: var(--ow-space-2) var(--ow-space-3); border: 0; border-radius: var(--ow-space-3); background: var(--ow-bg-code); color: var(--ow-fg); font: inherit; }
 .phone .child-undelivered { margin-top: var(--ow-space-2); padding: var(--phone-inset); border-radius: var(--phone-card); background: var(--ow-surface-card); overflow-wrap: anywhere; }

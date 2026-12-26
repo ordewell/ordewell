@@ -28,13 +28,20 @@ export function taskStatusKind(task: { status: string; idleSince?: string | null
   return task.status === 'in_progress' && task.idleSince ? 'quiet' : 'running';
 }
 
-/** The word for a running task whose runner has printed nothing for a while (`quiet`). */
-export const STALLED_LABEL = 'Stalled';
+/** The word for a running task whose runner has printed nothing for a while (`quiet`): most often long work, so it is no alarm. */
+export const QUIET_LABEL = 'Quiet';
+
+/** "quiet for 12 min", in whole minutes and then hours; '' where the clock cannot say. */
+export function quietFor(idleSince: string | null | undefined, now: number): string {
+  const minutes = idleSince ? Math.floor((now - Date.parse(idleSince)) / 60_000) : NaN;
+  if (!(minutes >= 0)) return '';
+  return minutes < 60 ? `quiet for ${Math.max(1, minutes)} min` : `quiet for ${Math.floor(minutes / 60)} h`;
+}
 
 const STATUS_LABELS: Record<TaskStatusKind, string> = {
   todo: 'Not started',
   running: 'Running',
-  quiet: STALLED_LABEL,
+  quiet: QUIET_LABEL,
   awaiting: 'Needs you',
   blocked: 'Blocked',
   failed: 'Failed',

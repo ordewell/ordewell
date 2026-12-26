@@ -28,6 +28,8 @@ const tasks = [
 function show(layout: ChatLayout): void {
   render(<PlanPanel layout={layout} />);
   post({ type: 'planUpdated', plan: { tasks, generatedAt: now, lastUpdated: now, status: 'approved', runners: ['claude-code'] } });
+  // What is over is folded to its count.
+  fireEvent.click(screen.getByRole('button', { name: /Done 1/ }));
   api.post.mockClear();
 }
 

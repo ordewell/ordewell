@@ -556,7 +556,8 @@ the child cannot reach follows it in the parent's plan.**
   and an `M` makes it millions. A subplanner is told its own limits, runner and paths last, beside its
   goal, so siblings' prompts share everything before them as a cached prefix.
 - **Surfaces (D20).** The root shows a delegated task as one row, of `kind`
-  `delegated`. Its status carries a `delegation` row, derived each time one goes out and
+  `delegated`, in the group of the plan's list it belongs to (core's `planList`), and it
+  unfolds to the plans below it. Its status carries a `delegation` row, derived each time one goes out and
   kept nowhere: where its child's tasks stand now, what is left of what the tree granted
   it, its budget and every raise, across every child the task has had (ADR-0056 M5, M10),
   or nothing on that until the ledger is read for a task that ran, since a restart has
@@ -937,3 +938,4 @@ the child cannot reach follows it in the parent's plan.**
 - 2026-12-25 — D20, from review: a stop that landed during a subplanner's turn was not named as its `done` was refused, so it could start the task again; the refusal names who stopped it, as an idle plan's wake now does, and a start of what a person stopped is refused until someone speaks to the subplanner.
 - 2026-12-25 — D19: the limits on delegated tasks per plan and tasks per child plan are gone, with their settings. They counted finished tasks too, so a long session was refused its ninth delegated task for good. A child plan holds at most 500 unfinished tasks instead, since from review a runner that reports no tokens is never stopped by its budget.
 - 2026-12-25 — D6: a delegated task may end `done` with its branch unchanged where its report says so on purpose and names the work. Refused, three subplanners whose work was in a pull request landed notes nobody needed.
+- 2026-12-26: D20: every surface shows a plan in the same four groups, a subplanner as a row that unfolds, where each had a list of plans and a ranking of its own.

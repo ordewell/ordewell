@@ -296,7 +296,8 @@ async function draw(variant) {
   await page.locator('#view-plan .task-summary-row').nth(1).evaluate((row) => row.scrollIntoView());
   await shoot('Plan, its rows');
   for (const [number, label] of [[2, 'Task at work'], [3, 'Task that asks'], [4, 'Task on a limit'], [5, 'Failed task'], [7, 'Task not started']]) {
-    await page.locator('#view-plan .task-summary-row').nth(number - 1).tap();
+    // By its number: the list stands in groups, not in the plan's order.
+    await page.locator('#view-plan').getByRole('button', { name: new RegExp(`^#${number} `) }).first().tap();
     await page.locator('.phone-task').waitFor();
     await shoot(label);
     if (await tapIf(page.locator('button.phone-task-status'))) {
@@ -314,13 +315,13 @@ async function draw(variant) {
   }
 
   // The plan under a filter, then down through a subplanner, the one inside it and a task of that.
+  const narrow = async (value) => { await page.locator('#view-plan').getByRole('combobox', { name: 'Show tasks' }).selectOption(value); };
   const inPlan = (name) => page.locator('#view-plan').getByRole('button', { name }).first();
-  await inPlan(/^Running,/).tap();
+  await narrow('running');
   await shoot('Plan, running');
-  await inPlan(/^All,/).tap();
-  await inPlan(/^Subplanners/).tap();
+  await narrow('subplanners');
   await shoot('Subplanners');
-  await inPlan(/^Subplanners/).tap();
+  await narrow('all');
   await inPlan(/#11 Rework the import screen/).tap();
   await page.locator('.phone-session:not([hidden]) .chat-msg').first().waitFor();
   await shoot('Subplanner');
@@ -335,7 +336,7 @@ async function draw(variant) {
   await shoot('Subplanner inside it, details');
   await onScreen.getByRole('button', { name: 'Answer' }).tap();
   await shoot('Subplanner inside it, its question');
-  await onScreen.getByRole('button', { name: /^All,/ }).tap();
+  await onScreen.getByRole('combobox', { name: 'Show tasks' }).selectOption('all');
   await onScreen.getByRole('button', { name: /#2 Check each field/ }).tap();
   await shoot('Task of a subplanner');
   await onScreen.getByRole('tab', { name: 'Changes' }).tap();

@@ -36,6 +36,8 @@ const state = (over: Partial<TuiState> = {}, overTask: Partial<TaskView> = {}): 
     cols: 120,
     focus: 'chat',
     tasks: [task(overTask)],
+    // The open row: a closed one is a line of its own.
+    expandedTaskId: 't1',
     ...over,
   });
 
@@ -45,13 +47,13 @@ const state = (over: Partial<TuiState> = {}, overTask: Partial<TaskView> = {}): 
  * columns cannot hide the row this test is about.
  */
 const metaLine = (cols: number, source: TuiState = state()): string => {
-  const line = planLayout(source, 60, cols).lines.find((candidate) => stripAnsi(candidate).includes('resea'));
+  const line = planLayout(source, 60, cols).lines.find((candidate) => /^ +(waiting|resea)/.test(stripAnsi(candidate)));
   if (line === undefined) throw new Error(`no research metadata row at ${cols} columns`);
   return line;
 };
 
 describe('a running research task paints its metadata consistently', () => {
-  it.each([120, 70, 69, 60])('keeps research cyan and the rest grey where the line fits at %i columns', (cols) => {
+  it.each([120, 70, 69])('keeps research cyan and the rest grey where the line fits at %i columns', (cols) => {
     const line = metaLine(cols);
 
     expect(inkOf(line, 'research')).toMatchObject({ fg: 'cyan' });
@@ -61,8 +63,8 @@ describe('a running research task paints its metadata consistently', () => {
   it.each([
     [50, ' · opencode'],
     [40, ' · opencode'],
-    [30, ' · opencod'],
-    [24, ' · o'],
+    [30, ' · open'],
+    [24, ' ·'],
   ])('keeps research cyan and the metadata grey when the line is cut at %i columns', (cols, tail) => {
     const line = metaLine(cols);
 
@@ -73,9 +75,9 @@ describe('a running research task paints its metadata consistently', () => {
   });
 
   it('keeps the visible part of research cyan when the cut falls inside the word', () => {
-    const line = metaLine(17);
+    const line = metaLine(20);
 
-    expect(width(line)).toBeLessThanOrEqual(17);
+    expect(width(line)).toBeLessThanOrEqual(20);
     expect(inkOf(line, 'resea')).toMatchObject({ fg: 'cyan' });
   });
 
