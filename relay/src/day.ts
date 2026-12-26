@@ -12,7 +12,7 @@
  */
 import type { AddressMeter } from './addressMeter';
 import type { Refusal } from './counts';
-import { CONNECT_FRAMES, DAY, FIRST_FRAMES, REMEMBER_DAY_MS, RETRY_AFTER } from './limits';
+import { CONNECT_FRAMES, DAY, FIRST_FRAMES, REMEMBER_DAY_MS, RETRY_AFTER, type Part } from './limits';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -40,17 +40,20 @@ export const usedToday = (kept: Used | undefined, now: number): Used => (kept?.d
 /** Seconds until midnight UTC, or an hour when it is further away: the longest that our clients wait. */
 export const untilTomorrow = (now: number): number => Math.min(RETRY_AFTER.closed, Math.max(1, Math.ceil((midnightAfter(now) - now) / 1000)));
 
+const partOf = (frames: number, { share, enough, most }: Part): number => Math.max(frames * share, Math.min(frames * most, enough));
+
 /** The parts of the day's requests that each may have, in what each is counted in. */
-export function budgets(env: Env): { room: number; address: number; everyone: { frames: number; requests: number }; lot: number; requestLot: number } {
+export function budgets(env: Env): { room: number; address: number; everyone: { frames: number; requests: number; notices: number }; lot: number; requestLot: number } {
   const set = String(env.RELAY_DAY_REQUESTS ?? '').trim();
   // Digits alone: `10M` must not be read as 10. In less than 1,000 not one connect fits.
   const requests = /^\d{4,12}$/.test(set) && Number(set) >= 1000 ? Number(set) : DAY.requests;
   const frames = requests * DAY.framesPerRequest;
+  const address = partOf(frames, DAY.address);
   return {
-    room: frames * DAY.room,
-    address: frames * DAY.address,
-    everyone: { frames: frames * DAY.everyoneFrames, requests: requests * DAY.everyoneRequests },
-    lot: Math.max(1, frames / DAY.lots),
+    room: partOf(frames, DAY.room),
+    address,
+    everyone: { frames: frames * DAY.everyoneFrames, requests: requests * DAY.everyoneRequests, notices: requests * DAY.notices },
+    lot: Math.max(1, address / DAY.addressLots),
     requestLot: Math.max(1, requests / DAY.requestLots),
   };
 }

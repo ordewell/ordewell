@@ -513,6 +513,19 @@ describe('the limits', () => {
     expect(answer(await register(phone))).toBe('200');
   });
 
+  it('let everyone send a twentieth of a larger day\'s requests, and register no more', async () => {
+    const [phone, computer] = [await identity(), await identity()];
+    const credential = await credentialOf(phone);
+    const larger = (sends: number) => runInDurableObject(pushDeskOf(env), (desk: PushDesk, state) => {
+      const held = desk as unknown as { env: Env };
+      held.env = { ...held.env, RELAY_DAY_REQUESTS: '500000' };
+      state.storage.kv.put('today', { day: Math.floor(Date.now() / DAY), sends, registrations: 2000 });
+    });
+    await larger(24_999);
+    expect(answer(await send(computer, credential))).toBe('202');
+    expect([answer(await send(computer, credential)), answer(await register(phone))]).toEqual(['429 day-full', '429 day-full']);
+  });
+
   it('refuse a send that is refused anyway before its address pays for it', async () => {
     const [phone, computer, stranger] = [await identity(), await identity(), await identity()];
     const from = freshAddress();

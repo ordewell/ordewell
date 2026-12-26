@@ -404,6 +404,7 @@ describe('the preview', () => {
     const html = readFileSync(join(out, 'index.html'), 'utf8');
     assert.ok(html.includes('Follow &lt;b&gt;&amp; more'));
     assert.ok(html.includes(readPage(root).texts.find(({ field }) => field === 'notes').value.split('\n')[0]));
+    assert.match(html, /<html[^>]* data-look="dark">/);
     assert.doesNotMatch(html, /(src|href)="(https?:)?\/\//);
     for (const [, file] of html.matchAll(/src="([^"?]+)/g)) assert.ok(readFileSync(join(out, file)).length > 0, file);
   });

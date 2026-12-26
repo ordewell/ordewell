@@ -4,6 +4,7 @@
 //   node scripts/app-store-screenshots.mjs             builds the app, walks its demo on three simulators, writes ios/store/screenshots
 //   node scripts/app-store-screenshots.mjs --frame     only draws the headlines and frames again, over the screens of the last walk
 //   node scripts/app-store-screenshots.mjs --no-build  walks the app as it was last built
+//   node scripts/app-store-screenshots.mjs --light     the app in light, not in dark; goes with either of the others
 //
 // macOS with Xcode alone. It makes three simulators of its own and keeps their
 // ids beside the build, so no other is ever started, changed or named. The
@@ -28,14 +29,15 @@ const SETS = [
 const headlines = Object.entries(JSON.parse(readFileSync(join(ios, 'store', 'headlines.json'), 'utf8')));
 
 const flags = process.argv.slice(2);
-const unknown = flags.filter((flag) => !['--frame', '--no-build'].includes(flag));
-if (unknown.length > 0) throw new Error(`I do not know ${unknown.join(' ')}: only --frame and --no-build`);
+const unknown = flags.filter((flag) => !['--frame', '--no-build', '--light'].includes(flag));
+if (unknown.length > 0) throw new Error(`I do not know ${unknown.join(' ')}: only --frame, --no-build and --light`);
+const look = flags.includes('--light') ? 'light' : 'dark';
 if (process.platform !== 'darwin') throw new Error('The pictures are taken on simulators, which need a Mac with Xcode.');
 
 const npm = (script) => run('npm', ['run', script], { cwd: root, maxBuffer: 1 << 26 });
 const simctl = async (...args) => (await run('xcrun', ['simctl', ...args], { maxBuffer: 1 << 26 })).stdout.trim();
 const xcodebuild = (cwd, args) => run('xcodebuild', ['-quiet', ...args], { cwd, maxBuffer: 1 << 26 });
-const raw = (set) => join(work, 'screens', set.folder);
+const raw = (set) => join(work, 'screens', look, set.folder);
 
 function xcodegen(cwd) {
   const own = join(ios, '.tools', 'xcodegen', 'xcodegen', 'bin', 'xcodegen');
@@ -83,7 +85,7 @@ function invite() {
 
 async function walk(set, udid) {
   await simctl('bootstatus', udid, '-b');
-  await simctl('ui', udid, 'appearance', 'light');
+  await simctl('ui', udid, 'appearance', look);
   await simctl('status_bar', udid, 'override', '--time', '9:41', '--dataNetwork', 'wifi', '--wifiBars', '3', '--cellularMode', 'active', '--cellularBars', '4', '--batteryState', 'discharging', '--batteryLevel', '100');
   await simctl('install', udid, join(ios, 'DerivedData', 'Build', 'Products', 'Debug-iphonesimulator', 'Ordewell.app'));
   mkdirSync(raw(set), { recursive: true });
@@ -103,7 +105,7 @@ async function frame() {
     // One of another order or name would be sent to the store too.
     for (const old of readdirSync(folder).filter((name) => name.endsWith('.png') && !files.includes(name))) rmSync(join(folder, old));
     for (const [index, [name, words]] of headlines.entries()) {
-      await run(tool, [join(folder, files[index]), `${set.width}`, `${set.height}`, set.kind, words, join(raw(set), `${name}.png`)]);
+      await run(tool, [join(folder, files[index]), `${set.width}`, `${set.height}`, set.kind, look, words, join(raw(set), `${name}.png`)]);
     }
     console.log(`ios/store/screenshots/${set.folder}: ${headlines.length} pictures, ${set.width} x ${set.height}`);
   }));

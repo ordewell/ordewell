@@ -55,14 +55,13 @@ export function writePreview(root, out) {
     </article>`;
 
   writeFileSync(join(out, 'index.html'), `<!doctype html>
-<html lang="en">
+<html lang="en" data-look="dark">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
 <title>Ordewell on the App Store: preview</title>
 <style>
   :root { color-scheme: light; --ground: #e9ecef; --page: #fff; --ink: #000; --dim: #6c6c72; --line: #d9d9de; --card: #f2f2f7; --blue: #0071e3; --rim: #1b1d20; }
-  @media (prefers-color-scheme: dark) { :root:not([data-look=light]) { color-scheme: dark; --ground: #16181b; --page: #000; --ink: #fff; --dim: #98989f; --line: #2f2f33; --card: #1c1c1e; --blue: #0a84ff; --rim: #3a3d42; } }
   :root[data-look=dark] { color-scheme: dark; --ground: #16181b; --page: #000; --ink: #fff; --dim: #98989f; --line: #2f2f33; --card: #1c1c1e; --blue: #0a84ff; --rim: #3a3d42; }
   * { box-sizing: border-box; margin: 0; }
   body { background: var(--ground); color: var(--ink); font: 17px/1.35 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; padding: 32px clamp(16px, 4vw, 56px) 80px; -webkit-font-smoothing: antialiased; }
@@ -142,10 +141,10 @@ export function writePreview(root, out) {
 </div>
 <script>
   const root = document.documentElement;
-  const buttons = [...document.querySelectorAll('[data-look]')];
+  const buttons = [...document.querySelectorAll('button[data-look]')];
   const show = (look) => { root.dataset.look = look; for (const one of buttons) one.setAttribute('aria-pressed', one.dataset.look === look); };
   for (const one of buttons) one.onclick = () => show(one.dataset.look);
-  show(matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  show('dark');
 </script>
 </html>
 `);

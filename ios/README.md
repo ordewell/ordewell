@@ -394,6 +394,7 @@ node scripts/app-store.mjs --check                # limits, words and pictures; 
 node scripts/app-store-preview.mjs <folder>       # the page as the store draws it, to look at first
 node scripts/app-store-screenshots.mjs            # takes the pictures again, after a change to a screen
 node scripts/app-store-screenshots.mjs --frame    # only draws headlines and frames again
+node scripts/app-store-screenshots.mjs --light    # the same with the app in light; the page has it in dark
 ```
 
 The pictures are the demo's own screens on three simulators the script makes for
