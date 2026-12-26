@@ -8,6 +8,7 @@ import { chatLayout, inboxHint, runHints } from '../layout';
 import { composerCompletions, listingContext, slashTokens } from '../slash';
 import { render } from '../render';
 import { messagesOf } from './chat';
+import { selectedPlanRow } from '../planView';
 import { onRow, taskAt } from './onRow';
 
 style.enabled = false;
@@ -199,6 +200,13 @@ describe('/plans', () => {
     expect(reduce(step(first.state, key('char', 'v')), moved).effects).toEqual([]);
   });
 
+  it('comes back to the row it was opened from, not to the task above it', () => {
+    const inside = read(reduce(step(step(listed(), key('down')), key('down')), key('enter')).state);
+    const up = step(step(inside, key('escape')), key('escape'));
+    expect(up.sessionId).toBe('root');
+    expect(selectedPlanRow(up)?.key).toBe('plan:c2');
+  });
+
   it('is of the plan on screen, below the root as well', () => {
     const { state } = command(inParser(), '/plans');
     expect(state).toMatchObject({ sessionId: 'c1', planFilter: 'subplanners' });
@@ -235,6 +243,22 @@ describe('a delegated task inside a child plan', () => {
     const tasks = Array.from({ length: 200 }, (_, i): Row => ({ id: `t${i + 1}`, title: `Step ${i + 1}`, status: i < 149 ? 'completed' : i < 152 ? 'in_progress' : 'pending' }));
     const opened = step(step(onRow({ ...root(), focus: 'plan' }, 'd'), key('enter')), { type: 'childOpened', sessionId: 'c1', view: view(parser, plan(...tasks)) });
     expect(screen(opened)).toMatch(/Step 150[\s\S]*Step 151[\s\S]*Step 152[\s\S]*Step 153/);
+  });
+});
+
+describe('the cursor in a child plan', () => {
+  const tasks = plan({ id: 'x', title: 'One', status: 'in_progress' }, { id: 'y', title: 'Two', status: 'failed' }, { id: 'z', title: 'Three', status: 'in_progress' });
+  const onZ = (): TuiState => onRow({ ...step(inParser(), { type: 'childOpened', sessionId: 'c1', view: view(parser, tasks) }), focus: 'plan' }, 'z');
+
+  it('stays on its task when the plan is read again with something new left to the person', () => {
+    expect(taskAt(step(onZ(), { type: 'childOpened', sessionId: 'c1', view: view({ ...parser, leftToPerson: ['z'] }, tasks) }))).toBe('z');
+    expect(taskAt(step(onZ(), { type: 'childOpened', sessionId: 'c1', view: view({ ...parser, leftToPerson: ['y'] }, tasks) }))).toBe('z');
+  });
+
+  it('stays on it when the plan turns out to have ended', () => {
+    const ended = step(onZ(), { type: 'childFailed', sessionId: 'c1', code: 'child_view_only', message: 'It has ended.' } as Action);
+    expect(ended.child?.entry.state).toBe('ended');
+    expect(taskAt(ended)).toBe('z');
   });
 });
 

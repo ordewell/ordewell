@@ -118,17 +118,16 @@ function layRows(state: PlanViewInputs): PlanView {
   // running the plan approves a script at any depth, so its row has to be
   // reachable (ADR-0035).
   const open = (task: TaskView): boolean => task.id === expandedTaskId || (task.subtasks ?? []).some(open);
-  const taskRows = (task: TaskView, parent: TaskView | null, entry?: PlanListRow<TaskView>): PlanRow[] => {
+  const taskRows = (task: TaskView, parent: TaskView | null, entry?: PlanListRow<TaskView>, shown: readonly string[] = entry?.within ?? []): PlanRow[] => {
     const plan = state.delegationOffered && task.type === 'delegated' ? planOfTask(state, task.id) : undefined;
     const hasPlans = plan !== undefined && plansUnder(plan.sessionId, childTree).length > 0;
     const plans = hasPlans && (filter === 'subplanners' || task.id === expandedTaskId || planHolds(plan)) ? plansIn(plan, 1) : [];
     const subsOpen = (task.subtasks?.length ?? 0) > 0 && open(task);
     const own: PlanRow = { kind: 'task', key: task.id, fold: foldOf(hasPlans || (task.subtasks?.length ?? 0) > 0, plans.length > 0 || subsOpen), task, parent, ...(entry ? { entry } : {}) };
-    if (task.subtasks?.length && subsOpen) return [own, ...plans, ...task.subtasks.flatMap((sub) => taskRows(sub, task))];
+    if (task.subtasks?.length && subsOpen) return [own, ...plans, ...task.subtasks.flatMap((sub) => taskRows(sub, task, undefined, shown))];
     // The ones its group is about are shown under it, folded as it is, and the one the cursor is on.
-    const shown = entry?.within ?? [];
     const held = state.heldTask !== null && !shown.includes(state.heldTask) && holds(task, state.heldTask) && task.id !== state.heldTask ? [state.heldTask] : [];
-    const within = (entry ? [...shown, ...held] : []).flatMap((id): PlanRow[] => {
+    const within = [...shown, ...held].flatMap((id): PlanRow[] => {
       const at = taskPlacement(task.subtasks ?? [], id);
       return at ? [{ kind: 'task', key: id, fold: foldOf((at.task.subtasks?.length ?? 0) > 0, false), task: at.task, parent: at.parent ?? task }] : [];
     });
@@ -205,7 +204,7 @@ function cursorOnKey(state: TuiState, key: string, top: string | null): TuiState
 }
 
 /** The cursor on none: the row that took its place is not the one the person chose, so no key acts on it. */
-const cursorOnNone = (state: TuiState, index: number): TuiState => {
+export const cursorOnNone = (state: TuiState, index: number): TuiState => {
   const loose = { ...state, heldTask: null, cursorLost: true };
   return { ...loose, selectedTask: Math.max(0, Math.min(index, planRows(loose).length - 1)) };
 };
@@ -247,8 +246,10 @@ export function keepCursor(before: TuiState, after: TuiState): TuiState {
 export function closeRow(before: TuiState, after: TuiState): TuiState {
   const rows = planRows(before);
   const key = selectedPlanRow(before)?.key;
-  if (key === undefined) return keepCursor(before, after);
+  const top = key === undefined ? null : topTaskOf(rows, before.selectedTask);
+  const open = before.expandedTaskId;
+  // One of another family is not folded away: it stays where it is.
+  const inside = top !== null && open !== null && (before.tasks.some((task) => task.id === top && holds(task, open)) || planOfTask(before, top)?.sessionId === open || before.childTree.some(({ sessionId }) => sessionId === open));
   const index = planRows({ ...after, heldTask: null }).findIndex((row) => row.key === key);
-  const top = topTaskOf(rows, before.selectedTask);
-  return index >= 0 || top === null ? keepCursor(before, after) : cursorOnTask(after, top) ?? keepCursor(before, after);
+  return index >= 0 || !inside ? keepCursor(before, after) : cursorOnTask(after, top) ?? keepCursor(before, after);
 }

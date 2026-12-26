@@ -3,7 +3,7 @@ import {
   topRowInView,
 } from '../layout';
 import { selectedText } from '../render';
-import { cursorAt, cursorOnTask } from '../planView';
+import { cursorAt, cursorOnNone, cursorOnTask } from '../planView';
 import { type Cell, type Focus, type Selection, type TuiState } from '../state';
 import { taskPlacement } from '@ordewell/core';
 import type { Key } from '../keys';
@@ -140,7 +140,7 @@ export function settlePanes(state: TuiState): TuiState {
  * cursor can walk inside the viewport without it scrolling. Scrolling instead
  * drags the selection along only as far as keeping it on screen needs: a page
  * key lands it on the row at the edge the reader is heading for, a wheel notch
- * leaves it be while any of it is still visible. An open prompt editor keeps
+ * leaves it be while any of it is still visible, and then takes it off its row. An open prompt editor keeps
  * its selection — moving that would collapse the task under the caret.
  */
 export function scrollPlan(state: TuiState, delta: number, paged: boolean): Step {
@@ -160,8 +160,8 @@ export function scrollPlan(state: TuiState, delta: number, paged: boolean): Step
 
 /** The cursor moved by a scroll: a row that was drawn for the cursor alone goes as it leaves, and the offset with it. */
 function leaving(state: TuiState, index: number, paged: boolean): TuiState {
-  // A wheel is no choice of a row: a cursor that is on none only stays where the reader looks.
-  if (state.cursorLost && !paged) return { ...state, selectedTask: index };
+  // A wheel is no choice of a row: once it has turned past the cursor's, the cursor is on none.
+  if (!paged && (state.cursorLost || index !== state.selectedTask)) return settlePlan(cursorOnNone(state, index));
   const next = cursorAt(state, index);
   return next.heldTask === state.heldTask ? next : settlePlan(next);
 }

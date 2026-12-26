@@ -85,6 +85,12 @@ describe('the groups', () => {
     expect(press(open, 'right').taskEditor?.text).toBe('Move it');
   });
 
+  it('draw what runs deep inside an unfolded parent too', () => {
+    const tasks = [task(1, 'Move it', { status: 'in_progress', attempted: true, subtasks: [task(1, 'Copy', { id: 'a', status: 'completed', subtasks: [task(1, 'Check', { id: 'deep', status: 'in_progress' })] })] })];
+    expect(outline(pane(tasks))).toEqual(['RUNNING 2', '#1', '#1.1.1']);
+    expect(outline(press(onRow(pane(tasks), 't1'), 'right'))).toEqual(['RUNNING 2', '#1', '#1.1', '#1.1.1']);
+  });
+
   it('draw what waits on the person and is no task\'s, and answer it with Enter', () => {
     const wait: Escalation = { id: 'm', kind: 'merge-all', reason: 'Two tasks wait to be merged.', options: [{ id: 'merge', label: 'Merge all' }] } as unknown as Escalation;
     const state = pane([task(1, 'One', { status: 'completed' })]);
@@ -215,6 +221,23 @@ describe('the cursor', () => {
     expect(outline(next)).toEqual(['RUNNING 4', '#1', '#1.1', '#2', '#3', '#3.1']);
   });
 
+  it('stays on a subtask of one family when another is folded', () => {
+    const tasks = [...family(), task(3, 'Last', { status: 'in_progress', attempted: true, subtasks: [task(1, 'Deep', { id: 'deep', status: 'in_progress', attempted: true })] })];
+    const opened = press(onRow(pane(tasks), 't1'), 'right');
+    const over = ran(onRow(opened, 'deep'), tasks.map((one) => (one.id === 't3' ? { ...one, subtasks: one.subtasks!.map((sub) => ({ ...sub, status: 'completed' })) } : one)));
+    expect(taskAt(press(over, 'escape'))).toBe('deep');
+  });
+
+  it('is on no task once the wheel has turned past its own', () => {
+    const many = pane(Array.from({ length: 60 }, (_, i) => task(i + 1, `Job ${i + 1}`, { status: 'in_progress', attempted: true })), { rows: 20 });
+    let turned = onRow(many, 't1');
+    for (let i = 0; i < 5; i++) turned = reduce(turned, { type: 'key', key: { name: 'scrolldown', row: 12, col: 5 } }).state;
+    expect(turned.planScroll).toBeGreaterThan(0);
+    expect(taskAt(turned)).toBeUndefined();
+    expect(effectsOf(turned, 'char', 'c')).toEqual([]);
+    expect(taskAt(press(turned, 'down'))).not.toBe('t1');
+  });
+
   it('never comes to a task by itself, whatever changes under it', () => {
     let seed = 11;
     const roll = (n: number): number => { seed = (seed * 48271) % 2147483647; return seed % n; };
@@ -300,7 +323,7 @@ describe('a subplanner', () => {
   it('has another colour for what runs than for what needs the person', () => {
     style.enabled = true;
     try {
-      const paint = (title: string) => planLayout(pane(), 60, 80).lines.find((line) => line.includes(title))!.match(/\u001b\[\d+m/)![0];
+      const paint = (title: string) => planLayout(pane(), 60, 80).lines.find((line) => line.includes(title))!.split('m')[0];
       expect(paint('Handle the webhooks')).not.toBe(paint('Delete the old records'));
     } finally { style.enabled = false; }
   });

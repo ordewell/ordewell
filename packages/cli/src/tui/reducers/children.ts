@@ -7,7 +7,7 @@ import { say } from '../transcript';
 import { cursorOn, scrollChat, scrollDelta, settlePanes } from './pointer';
 import { openInbox, waitsOnPerson } from './inbox';
 import { showSubplanners, treeReads } from './planList';
-import { keepCursor, selectedTaskRow } from '../planView';
+import { keepCursor, selectedPlanRow, selectedTaskRow } from '../planView';
 import { answerCheckpoint, openTaskView } from './taskView';
 import { answerWords, reportError, stale, step, type Action, type Effect, type Step } from './shared';
 
@@ -68,13 +68,16 @@ function pathTo(state: TuiState, sessionId: string): ChildPlanEntry[] | null {
 /**
  * Any plan below the root, opened from the root: every level on the way is
  * opened too, its cursor on the task that leads down, so Esc comes back up
- * through them. `taskId` is the task of that plan to land on.
+ * through them; opened from its own row, that is where it comes back to.
+ * `taskId` is the task of that plan to land on.
  */
 export function openPlan(root: TuiState, sessionId: string, taskId?: string): Step {
   const path = pathTo(root, sessionId);
   if (!path) return step(root, [{ type: 'listChildren', rootId: rootId(root), open: { plan: sessionId, ...(taskId ? { taskId } : {}) } }]);
   const [first] = path;
-  const from: TuiState = { ...(first?.taskId ? cursorOn(root, first.taskId) : root), taskView: null, focus: 'plan' };
+  const on = selectedPlanRow(root);
+  const fromItsRow = on?.kind === 'plan' && on.plan.sessionId === sessionId;
+  const from: TuiState = { ...(first?.taskId && !fromItsRow ? cursorOn(root, first.taskId) : root), taskView: null, focus: 'plan' };
   return path.reduce<Step>((above, entry, i) => {
     const next = path[i + 1]?.taskId;
     const opened = openChild(above.state, entry, next ? { taskId: next } : taskId ? { taskId, open: true } : undefined);
@@ -144,7 +147,7 @@ export function childrenListed(state: TuiState, action: Extract<Action, { type: 
 
 /** A read of the child is not the first any more: what it replaces is shown, and the socket's frames go on top of it. */
 export function readLanded(state: TuiState, view: ChildPlanView): TuiState {
-  return state.child ? { ...state, goal: view.goal ?? state.goal, child: { ...state.child, entry: view.child, row: view.row ?? state.child.row, reading: false, lost: false } } : state;
+  return state.child ? keepCursor(state, { ...state, goal: view.goal ?? state.goal, child: { ...state.child, entry: view.child, row: view.row ?? state.child.row, reading: false, lost: false } }) : state;
 }
 
 const heldAbove = (state: TuiState, sessionId: string): boolean => {
@@ -187,7 +190,7 @@ export function onParent(state: TuiState, act: (parent: TuiState) => Step, byKey
     // Closed first: the plan opened instead can be this same one again.
     return { state: left, effects: [{ type: 'closeChild', childId: state.sessionId }, ...out.effects] };
   }
-  return { state: { ...state, ...shared(out.state), child: { ...state.child, parent: out.state } }, effects: out.effects };
+  return { state: keepCursor(state, { ...state, ...shared(out.state), child: { ...state.child, parent: out.state } }), effects: out.effects };
 }
 
 function rawQuestion(tasks: readonly RunTask[], taskId: string): string | undefined {
@@ -517,7 +520,7 @@ function refused(state: TuiState, message: string, text: string | undefined): Tu
 }
 
 function endedRow(state: TuiState): TuiState {
-  return state.child ? { ...state, child: { ...state.child, entry: { ...state.child.entry, state: 'ended' } } } : state;
+  return state.child ? keepCursor(state, { ...state, child: { ...state.child, entry: { ...state.child.entry, state: 'ended' } } }) : state;
 }
 
 /** Never `executionLost`'s advice: a child is not loaded, its socket is what comes back. Any read under way went with it. */
