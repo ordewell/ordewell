@@ -4,7 +4,7 @@
 //   node scripts/app-store-preview.mjs <folder>     writes index.html there, with the pictures beside it
 //
 // A page of its own: it loads nothing from anywhere, and works opened as a file.
-import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readPage } from './app-store.mjs';
@@ -150,7 +150,8 @@ export function writePreview(root, out) {
 `);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+// Node resolves links in its own address and not in the argument: under one, macOS's temporary folder included, it would do nothing and exit 0.
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(resolve(process.argv[1]))).href) {
   if (!process.argv[2]) throw new Error('Name the folder to write the preview in.');
   writePreview(resolve(dirname(fileURLToPath(import.meta.url)), '..'), resolve(process.argv[2]));
   console.log(join(resolve(process.argv[2]), 'index.html'));

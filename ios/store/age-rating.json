@@ -1,11 +1,13 @@
 {
   "advertising": false,
   "ageAssurance": false,
+  "datingAndRelationships": false,
   "gambling": false,
   "healthOrWellnessTopics": false,
   "lootBox": false,
   "messagingAndChat": false,
   "parentalControls": false,
+  "sharedLocation": false,
   "socialMedia": false,
   "unrestrictedWebAccess": false,
   "userGeneratedContent": false,

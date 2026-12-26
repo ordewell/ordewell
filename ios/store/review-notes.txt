@@ -1,4 +1,6 @@
-Ordewell for iPhone and iPad is a companion to the free, open-source program of the same name on the user's own computer. It follows and controls the coding agents that program runs. It never shows or streams the computer's screen: it has its own interface and exchanges only Ordewell's session data. There is no account, no sign-in and no purchase.
+Ordewell for iPhone and iPad is a companion to the free, open-source program of the same name on the user's own computer. It follows and controls the coding agents that program runs. It never shows or streams the computer's screen: it has its own interface and exchanges only Ordewell's session data. There is no account, no sign-in and no purchase. This is version 0.19.0.
+
+The demo is built into the app and needs no computer: please use it for the review.
 
 WITHOUT A COMPUTER (about three minutes)
 1. Open the app and tap "Try the demo". It uses the same screens as a paired computer, plays a recording and needs no network. Its screens are marked "Demo".
@@ -6,19 +8,21 @@ WITHOUT A COMPUTER (about three minutes)
 3. Tap Plan to see the running and the next tasks. Scroll down, open Done, then "#2 Keep saved recipes in a local store". Tap Changes, then a file, to read what the task changed.
 4. Go back to the session. About 20 seconds after you opened it, "Needs you" shows 1. Tap it, tap Reply, write any answer and tap Reply again. The task goes on.
 5. About 10 seconds later "Needs you" shows 1 again: a task asks to run a command. Tap Allow. Or tap Deny, add a note if you like, and tap Deny again.
-6. Tap Plan. About 15 seconds after your answer all 8 tasks are done, and a card below them offers to merge the work: tap Merge.
+6. Tap Plan. About 15 seconds after your answer all 8 tasks are done, and a card below them offers to merge the work: tap Merge, then Merge again to confirm.
 7. Go back to the list and tap New session. Choose a project, write any goal and tap Start. After a few seconds the plan is ready: tap Plan, then Run. The demo gives every goal the same short plan.
-8. In Chat, the + beside the message field offers Photos, Camera and Files. In the demo nothing leaves the device.
+8. In Chat, the + beside the message field offers Photos, Camera and Files. Send a photo, then tap it in the chat to open it; Share there offers Save Image. In the demo nothing leaves the device.
 Stop, and the notification switch in the demo's settings, do nothing in the demo and say so. The real notification switch is in the app's settings once a computer is paired.
 
 WITH A COMPUTER
-1. Install Ordewell from https://ordewell.ai/download on a Mac, Windows or Linux computer, with one of the coding agents it supports, and start a session there once.
+The attached video, review-video.mp4 (53 seconds), shows it: turning on Remote access, pairing with a code, running a session, answering it and removing the phone. It is a screen recording of development builds, not of the released versions: the iPhone simulator beside the desktop app, with a test agent in place of an AI agent and a relay on the same computer in place of ours.
+1. Install Ordewell (now version 0.19.0) from https://ordewell.ai/download on a Mac, Windows or Linux computer, with one of the coding agents it supports, and start a session there once.
 2. In the desktop app open Settings > Phones, turn on Remote access and choose Pair a phone.
 3. In this app tap Pair a computer and scan the code, or tap "Type a code". A code works once, for five minutes.
 We can also set up a test computer for you. Because a code lasts five minutes, tell us a time and we will send one then.
+With Ordewell 0.19.0 on the computer, a photo or PDF already sent shows in the chat by its name only. Opening it, as in the demo, needs the next version on the computer.
 
 GOOD TO KNOW
 - Device and computer talk through our relay, end-to-end encrypted. The relay cannot read what they say.
 - Before pairing, the app says that what is sent goes to the computer and to the AI services its agents use, under the user's own accounts.
 - All of the app's interface code ships in the app. Agents and their code run on the user's computer, never on the device.
-- The camera scans the pairing code and takes photos the user adds. Notifications and Face ID are optional.
+- The camera scans the pairing code and takes photos the user adds. Save Image, on a photo sent in a session, is the only use of the photo library permission; picking photos needs none. Notifications and Face ID are optional.

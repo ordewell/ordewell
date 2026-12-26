@@ -424,9 +424,13 @@ The last one sends a build that is already in TestFlight to App Review, and only
 App Store Connect holds exactly this page. An approved version waits until a person
 releases it.
 
-Apple's website alone takes the rest, once: the app record with its bundle id, the
-price (free) and the countries, the EU trader status, the name, phone and email for
-App Review, and the privacy answers. Those are: *Device ID*, for *App Functionality*,
+The script leaves alone what is set once and stays: the price (free) and the countries,
+which are all but China mainland, where Apple asks for declarations and filings on AI
+content and encrypted messages; and the video that the review notes name, attached to
+the review information.
+
+Apple's website alone takes the rest, once: the app record with its bundle id, the EU
+trader status, the name, phone and email for App Review, and the privacy answers. Those are: *Device ID*, for *App Functionality*,
 not linked to the person, not used for tracking, as `App/PrivacyInfo.xcprivacy` says.
 
 ## CI
