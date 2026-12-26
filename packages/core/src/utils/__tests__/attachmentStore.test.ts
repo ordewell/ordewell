@@ -1,9 +1,15 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { execFileSync, spawn } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { attachedFiles, attachmentFile, copyAttachments, storeAttachment, type AttachmentPlace } from '../attachmentStore';
+import { attachedFiles, attachmentFile, copyAttachments, readAttachmentBytes, storeAttachment, type AttachmentPlace } from '../attachmentStore';
 import { AttachmentError } from '../../models/Attachment';
+
+vi.mock('fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('fs')>();
+  return { ...actual, fstatSync: vi.fn(actual.fstatSync) };
+});
 
 const FIXTURES = path.join(__dirname, '..', '..', 'models', '__tests__', 'fixtures', 'attachments');
 const fixture = (name: string) => new Uint8Array(fs.readFileSync(path.join(FIXTURES, name)));
@@ -71,6 +77,121 @@ describe('attachmentStore', () => {
     expect(() => storeAttachment(where, { name: 'a.png', mime: 'image/png', bytes: fixture('2001x1.png') })).toThrow(AttachmentError);
     expect(() => storeAttachment(where, { name: 'a.gif', mime: 'image/gif', bytes: fixture('3x2.png') })).toThrow(AttachmentError);
     expect(fs.existsSync(path.join(baseDir, '.ordewell'))).toBe(false);
+  });
+
+  it('reads a kept attachment back by its validated sha256 and mime', () => {
+    const png = storeAttachment(where, { name: 'screen.png', mime: 'image/png', bytes: fixture('3x2.png') });
+    expect(readAttachmentBytes(where, png)).toEqual(fixture('3x2.png'));
+
+    const pdf = storeAttachment(where, { name: 'spec.pdf', mime: 'application/pdf', bytes: fixture('one-page.pdf') });
+    expect(readAttachmentBytes(where, pdf)).toEqual(fixture('one-page.pdf'));
+  });
+
+  it('refuses invalid or missing references in readAttachmentBytes and never reads outside attachments', () => {
+    const outside = path.join(baseDir, '.ordewell', 'sessions', 'session-abc', 'secret.png');
+    fs.mkdirSync(path.dirname(outside), { recursive: true });
+    fs.writeFileSync(outside, 'secret');
+
+    expect(readAttachmentBytes(where, { sha256: '../secret', mime: 'image/png' })).toBeNull();
+    expect(readAttachmentBytes(where, { sha256: PNG_SHA, mime: 'text/html' as 'image/png' })).toBeNull();
+    expect(readAttachmentBytes(where, { sha256: PNG_SHA, mime: 'image/png' })).toBeNull();
+    // Parsed JSON may hold anything where a string belongs.
+    expect(readAttachmentBytes(where, { sha256: { toString: 1 } as unknown as string, mime: 'image/png' })).toBeNull();
+  });
+
+  it.each([
+    ['a symlink to a file outside the store', (file: string, outside: string) => fs.symlinkSync(outside, file)],
+    ['a file over the image cap', (file: string) => { fs.writeFileSync(file, fixture('3x2.png')); fs.truncateSync(file, 5 * 1024 * 1024 + 1); }],
+  ])('does not read %s', (_what, plant) => {
+    const attachment = { sha256: PNG_SHA, mime: 'image/png' as const };
+    const outside = path.join(baseDir, 'secret.txt');
+    fs.writeFileSync(outside, 'TOP SECRET');
+    const file = attachmentFile(where, attachment);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    plant(file, outside);
+    expect(readAttachmentBytes(where, attachment)).toBeNull();
+  });
+
+  // POSIX only: Windows has no FIFO to put at a path.
+  it.skipIf(process.platform === 'win32')('does not read a FIFO, or wait on one', () => {
+    const attachment = { sha256: PNG_SHA, mime: 'image/png' as const };
+    const file = attachmentFile(where, attachment);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    execFileSync('mkfifo', [file]);
+    // A writer with a good PNG, so a helper that opens the FIFO fails here rather than hang the suite.
+    const writer = spawn('sh', ['-c', 'exec cat "$1" > "$2"', 'sh', path.join(FIXTURES, '3x2.png'), file]);
+    try {
+      expect(readAttachmentBytes(where, attachment)).toBeNull();
+    } finally {
+      writer.kill('SIGKILL');
+    }
+  });
+
+  it('does not read a file that is not the one its name is the hash of', () => {
+    // A hard link to a file elsewhere is a plain file, and may be of the right type.
+    const attachment = { sha256: PNG_SHA, mime: 'application/pdf' as const };
+    const outside = path.join(baseDir, 'private.pdf');
+    fs.writeFileSync(outside, fixture('one-page.pdf'));
+    const file = attachmentFile(where, attachment);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.linkSync(outside, file);
+    expect(readAttachmentBytes(where, attachment)).toBeNull();
+  });
+
+  it('asks for a type that is taken, whatever is on disk', () => {
+    // What `constructor`'s missing extension would name.
+    const file = path.join(path.dirname(attachmentFile(where, { sha256: PNG_SHA, mime: 'image/png' })), `${PNG_SHA}.undefined`);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, fixture('3x2.png'));
+    expect(readAttachmentBytes(where, { sha256: PNG_SHA, mime: 'constructor' as 'image/png' })).toBeNull();
+  });
+
+  it('does not read through an attachments folder that is a symlink', () => {
+    const attachment = { sha256: PNG_SHA, mime: 'image/png' as const };
+    const elsewhere = path.join(baseDir, 'elsewhere');
+    fs.mkdirSync(elsewhere);
+    fs.writeFileSync(path.join(elsewhere, `${PNG_SHA}.png`), fixture('3x2.png'));
+    const dir = path.dirname(attachmentFile(where, attachment));
+    fs.mkdirSync(path.dirname(dir), { recursive: true });
+    fs.symlinkSync(elsewhere, dir, 'junction');
+    expect(readAttachmentBytes(where, attachment)).toBeNull();
+  });
+
+  it('does not read through a session folder that is a symlink', () => {
+    const other = storeAttachment({ baseDir, sessionId: 'session-other' }, { name: 'a.png', mime: 'image/png', bytes: fixture('3x2.png') });
+    const sessions = path.join(baseDir, '.ordewell', 'sessions');
+    fs.symlinkSync(path.join(sessions, 'session-other'), path.join(sessions, 'session-abc'), 'junction');
+    expect(readAttachmentBytes(where, other)).toBeNull();
+  });
+
+  it('reads for a workspace, or a state folder, that is reached through a link', () => {
+    const stored = storeAttachment(where, { name: 'a.png', mime: 'image/png', bytes: fixture('3x2.png') });
+    const workspace = path.join(baseDir, 'linked-workspace');
+    fs.mkdirSync(workspace);
+    fs.symlinkSync(path.join(baseDir, '.ordewell'), path.join(workspace, '.ordewell'), 'junction');
+    expect(readAttachmentBytes({ baseDir: workspace, sessionId: 'session-abc' }, stored)).toEqual(fixture('3x2.png'));
+  });
+
+  it('reads no more than the size it checked, however the file grows after', async () => {
+    const stored = storeAttachment(where, { name: 'a.png', mime: 'image/png', bytes: fixture('3x2.png') });
+    const file = attachmentFile(where, stored);
+    fs.chmodSync(file, 0o600);
+    const { fstatSync } = await vi.importActual<typeof import('fs')>('fs');
+    vi.mocked(fs.fstatSync).mockImplementationOnce((fd) => {
+      const checked = fstatSync(fd);
+      fs.appendFileSync(file, 'grown since');
+      return checked;
+    });
+    expect(readAttachmentBytes(where, stored)).toEqual(fixture('3x2.png'));
+  });
+
+  it('does not read a file whose contents are not the type asked for', () => {
+    // The PDF under its own hash, as a PNG: only the contents give it away.
+    const attachment = { sha256: PDF_SHA, mime: 'image/png' as const };
+    const file = attachmentFile(where, attachment);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, fixture('one-page.pdf'));
+    expect(readAttachmentBytes(where, attachment)).toBeNull();
   });
 
   it.each([

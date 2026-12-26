@@ -1,8 +1,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { createHash, randomUUID } from 'crypto';
-import { ATTACHMENT_TYPES, AttachmentError, attachmentName, checkAttachmentCount, inspectAttachment, isAttachmentMime, type Attachment } from '../models/Attachment';
-import { ensureStateDirIgnored } from './fsHelpers';
+import { ATTACHMENT_TYPES, AttachmentError, attachmentByteCap, attachmentName, checkAttachmentCount, inspectAttachment, isAttachmentMime, type Attachment } from '../models/Attachment';
+import { ensureStateDirIgnored, getStateDir } from './fsHelpers';
 import { ensurePrivateDir } from './privateFile';
 import { sessionDataDir } from './sessionStore';
 
@@ -39,6 +39,48 @@ export function attachmentFile(where: AttachmentPlace, attachment: Pick<Attachme
  */
 export function attachmentOnDisk(where: AttachmentPlace, attachment: Pick<Attachment, 'sha256' | 'mime'>): boolean {
   return SHA256_HEX.test(attachment.sha256) && isAttachmentMime(attachment.mime) && fs.existsSync(attachmentFile(where, attachment));
+}
+
+/**
+ * Read a kept attachment's bytes back from `where` by its `sha256` and `mime`.
+ * Returns `null` for an invalid reference, a file that is gone, and anything
+ * that is not what was stored: a link (the file, or a folder below the state
+ * folder), another kind of file, one over its type's cap, or contents of
+ * another hash or type.
+ */
+export function readAttachmentBytes(
+  where: AttachmentPlace,
+  attachment: Pick<Attachment, 'sha256' | 'mime'>,
+): Uint8Array | null {
+  let fd: number | undefined;
+  try {
+    if (!SHA256_HEX.test(attachment.sha256) || !isAttachmentMime(attachment.mime)) return null;
+    // Nothing below the state folder may be a link; that folder and the workspace may.
+    const stateDir = getStateDir(where.baseDir);
+    const dir = attachmentsDir(where);
+    if (fs.realpathSync(dir) !== path.join(fs.realpathSync(stateDir), path.relative(stateDir, dir))) return null;
+    const file = attachmentFile(where, attachment);
+    // Windows has no O_NOFOLLOW, so a link is refused here too.
+    if (!fs.lstatSync(file).isFile()) return null;
+    // For one swapped in since: follow no link, and never wait on a FIFO.
+    fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile() || stat.size > attachmentByteCap(attachment.mime)) return null;
+    // The size just checked and no more, however the file grows after.
+    const bytes = new Uint8Array(stat.size);
+    for (let at = 0, read = 0; at < bytes.length; at += read) {
+      read = fs.readSync(fd, bytes, at, bytes.length - at, at);
+      if (read === 0) return null;
+    }
+    // A hard link to a file elsewhere passes every check above: its hash does not.
+    if (createHash('sha256').update(bytes).digest('hex') !== attachment.sha256) return null;
+    inspectAttachment(bytes, attachment.mime);
+    return bytes;
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
 }
 
 /**
