@@ -58,10 +58,10 @@ struct SessionWebViewTests {
     }
 
     /// The page of session s1 in /work, ready; `projects` for one still to be started.
-    private static func page(on phone: PairedPhone, projects: [String]? = nil) async throws -> SessionWebView {
+    private static func page(on phone: PairedPhone, session: String = "s1", room: String = "home", drafts: SessionDrafts? = nil, projects: [String]? = nil) async throws -> SessionWebView {
         let web = SessionWebView(
-            page: SessionPage(script: script, style: Data("body { color: green }".utf8)), session: SessionRef(id: "s1", workspace: "/work"),
-            channel: phone.channel, projects: projects
+            page: SessionPage(script: script, style: Data("body { color: green }".utf8)), session: SessionRef(id: session, workspace: "/work"),
+            room: room, channel: phone.channel, drafts: drafts ?? SessionDrafts(), projects: projects
         )
         let channel = phone.channel
         #expect(await waitUntil { channel.state == .open })
@@ -286,6 +286,40 @@ struct SessionWebViewTests {
         #expect(try await Self.run(isTold, in: web) == "the first task")
         _ = try await post("{ type: 'screen' }")
         #expect(try await Self.run(isTold, in: web) == "undefined")
+    }
+
+    private func typed(_ web: SessionWebView) async throws -> String? { try await Self.run("return String((await post({ type: 'ready' })).drafts)", in: web) }
+
+    /// Back to the list closes the page: the session's next one is given the words, and no other session's is.
+    @Test func whatWasTypedAndNotSentIsThereWhenTheSessionIsOpenedAgain() async throws {
+        let drafts = SessionDrafts()
+        let first = try await Self.page(on: phone, drafts: drafts)
+        #expect(try await typed(first) == "undefined")
+        #expect(try await post("{ type: 'drafts', text: 'half a thought' }", in: first) == "null")
+        for wrong in ["7", "undefined", "'x'.repeat(1048577)"] { #expect(try await post("{ type: 'drafts', text: \(wrong) }", in: first) == "refused") }
+        first.close()
+        #expect(try await typed(Self.page(on: phone, drafts: drafts)) == "half a thought")
+        #expect(try await typed(Self.page(on: phone, session: "s2", drafts: drafts)) == "undefined")
+        #expect(try await typed(Self.page(on: phone, room: "work", drafts: drafts)) == "undefined")
+        #expect(try await typed(Self.page(on: phone, drafts: drafts, projects: ["/work"])) == "undefined")
+
+        drafts.keep(only: ["work"])
+        #expect(try await typed(Self.page(on: phone, drafts: drafts)) == "undefined")
+    }
+
+    /// A goal is no session's until it is started, and the words after that are the session's own.
+    @Test func aGoalIsKeptForTheNextNewSessionUntilOneStarts() async throws {
+        let drafts = SessionDrafts()
+        let first = try await Self.page(on: phone, drafts: drafts, projects: ["/work"])
+        _ = try await post("{ type: 'drafts', text: 'a goal' }", in: first)
+        first.close()
+        let second = try await Self.page(on: phone, session: "s2", drafts: drafts, projects: ["/work"])
+        #expect(try await typed(second) == "a goal")
+        _ = try await post("{ type: 'drafts', text: '' }", in: second)
+        _ = try await post("{ type: 'started', goal: 'a goal' }", in: second)
+        _ = try await post("{ type: 'drafts', text: 'and then' }", in: second)
+        #expect(try await typed(Self.page(on: phone, session: "s3", drafts: drafts, projects: ["/work"])) == "undefined")
+        #expect(try await typed(Self.page(on: phone, session: "s2", drafts: drafts)) == "and then")
     }
 
     /// iOS ends the page's process while the app is away: the page comes back, and asks nothing by itself.

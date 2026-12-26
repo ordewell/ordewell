@@ -10,6 +10,11 @@ export interface FollowOutputOptions {
    * until there is output to follow.
    */
   follow?: boolean;
+  /**
+   * How many messages the reader has sent from this surface. Each new one goes
+   * to the bottom, wherever they had scrolled: theirs and its answer are there.
+   */
+  sent?: number;
 }
 
 /**
@@ -23,10 +28,12 @@ export interface FollowOutputOptions {
  */
 export function useFollowOutput<T extends HTMLElement>(
   content: unknown[],
-  { follow = true }: FollowOutputOptions = {},
+  { follow = true, sent = 0 }: FollowOutputOptions = {},
 ): (el: T | null) => void {
   const elRef = useRef<T | null>(null);
   const pinnedRef = useRef(true);
+  /** Where we last put it. */
+  const stuckAtRef = useRef<number | null>(null);
   const followRef = useRef(follow);
   // Output arriving after a first screen follows again, whatever the reader
   // did with the screen that came before it.
@@ -34,13 +41,20 @@ export function useFollowOutput<T extends HTMLElement>(
     followRef.current = follow;
     if (follow) pinnedRef.current = true;
   }
+  const sentRef = useRef(sent);
+  if (sent !== sentRef.current) {
+    sentRef.current = sent;
+    pinnedRef.current = true;
+  }
   const detachRef = useRef<(() => void) | null>(null);
 
   // Instant, never smooth: a smooth scroll fires scroll events mid-animation
   // that read as "scrolled away" when a large block lands, which unpins it.
   const stick = useCallback(() => {
     const el = elRef.current;
-    if (el && followRef.current && pinnedRef.current) el.scrollTop = el.scrollHeight;
+    if (!el || !followRef.current || !pinnedRef.current) return;
+    el.scrollTop = el.scrollHeight;
+    stuckAtRef.current = el.scrollTop;
   }, []);
 
   const attach = useCallback((el: T | null) => {
@@ -50,8 +64,13 @@ export function useFollowOutput<T extends HTMLElement>(
     if (!el) return;
 
     pinnedRef.current = true;
-    const onScroll = (): void => {
+    const reread = (): void => {
       pinnedRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < PIN_SLACK_PX;
+    };
+    // The event of our own scroll can come after more has grown below it: a log
+    // still where we left it is no reader leaving the bottom.
+    const onScroll = (): void => {
+      if (!pinnedRef.current || el.scrollTop !== stuckAtRef.current) reread();
     };
     el.addEventListener('scroll', onScroll, { passive: true });
     // A disclosure opened at the bottom grows the log below the reader without
@@ -61,7 +80,7 @@ export function useFollowOutput<T extends HTMLElement>(
     const onClick = (event: MouseEvent): void => {
       if (!(event.target instanceof Element) || !event.target.closest('[aria-expanded]')) return;
       clearTimeout(disclosed);
-      disclosed = setTimeout(onScroll, 0);
+      disclosed = setTimeout(reread, 0);
     };
     el.addEventListener('click', onClick);
     // What shares the view with the log (a composer, a dock, a banner) takes
@@ -77,7 +96,7 @@ export function useFollowOutput<T extends HTMLElement>(
     stick();
   }, [stick]);
 
-  useLayoutEffect(stick, content);
+  useLayoutEffect(stick, [...content, sent]);
 
   return attach;
 }
