@@ -3,7 +3,7 @@ import type { SessionPlanPart } from '../../daemonContract';
 import type { ResearchStep, Task } from '../../models/Task';
 import type { RunTask, RunView, SerializedConversationMessage, SurfaceTask } from '../SessionMessage';
 import { EMPTY_RUN, reduceRun } from '../runView';
-import { joinConversation, planOfRows, planRows, readPlanPart, runOfRows } from '../sessionParts';
+import { fillTask, joinConversation, planOfRows, planRows, readPlanPart, runOfRows } from '../sessionParts';
 
 const overTheWire = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
@@ -119,5 +119,15 @@ describe('a newer part of the conversation joined to the one a screen holds', ()
   it('takes what is no list from the part', () => {
     const joined = joinConversation({ conversationHistory: [], pendingTurns: [{ text: 'old' }] as never }, { conversationHistory: [], pendingTurns: [{ text: 'new' }] as never }, 'x');
     expect(joined.pendingTurns).toEqual([{ text: 'new' }]);
+  });
+});
+
+describe('a task of the list filled with what was read of it whole', () => {
+  // A later attempt takes the last one's handoff and verdict with it, and the row says so before the task is read again.
+  it('takes no handoff nor verdict that the row has lost since', () => {
+    const filled = fillTask(task('t1', { status: 'in_progress' } as never), PLAN[0]!);
+    expect(filled.handoff).toBeUndefined();
+    expect(filled.verdict).toBeUndefined();
+    expect(filled.prompt).toBe('Do t1 with care.');
   });
 });

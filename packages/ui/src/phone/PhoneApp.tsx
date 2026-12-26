@@ -150,7 +150,8 @@ export function PhoneApp({ host, transport, navigation, onSettings, onWaiting, k
   const [was] = useState(() => readKept(kept));
   const [place, setPlace] = useState<Place>(was?.place ?? MAIN);
   const { taskId: onTask, childId: inChild } = place;
-  const taskTouch = useMemo((): TouchSurface => ({ commands: PHONE_COMMANDS, ...(onTask === undefined ? {} : { draft: drafts.of(taskChat(inChild, onTask)) }), ...(onTask === undefined || inChild !== undefined ? {} : { files: files?.of(taskChat(undefined, onTask)) }) }), [drafts, files, inChild, onTask]);
+  const [removedFiles] = useState(() => new Set<string>());
+  const taskTouch = useMemo((): TouchSurface => ({ commands: PHONE_COMMANDS, removedFiles, ...(onTask === undefined ? {} : { draft: drafts.of(taskChat(inChild, onTask)) }), ...(onTask === undefined || inChild !== undefined ? {} : { files: files?.of(taskChat(undefined, onTask)) }) }), [drafts, files, inChild, onTask, removedFiles]);
   const [looks, setLooks] = useState<Readonly<Record<string, PlanLook>>>(was?.looks ?? {});
   const setLook = useCallback((plan: string, look: PlanLook) => setLooks((now) => ({ ...now, [plan]: look })), []);
   const main = looks[MAIN_PLAN] ?? {};

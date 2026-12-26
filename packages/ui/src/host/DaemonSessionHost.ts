@@ -15,7 +15,7 @@ import { INITIAL_HOST_STATE, reduceHost, type HostState } from '../chat/hostStat
 import { runnerName } from '../design/runnerName';
 import {
   resolveSlashAlias, slashHelp,
-  type ComposerFile, type HostToWebview, type SettingsChange, type WebviewToHost,
+  type ComposerFile, type HostToWebview, type SentFile, type SettingsChange, type WebviewToHost,
 } from '../protocol';
 import { AgentDetection } from './AgentDetection';
 import { ChatRouter, type ChatHostPort } from './ChatRouter';
@@ -1373,6 +1373,18 @@ export class DaemonSessionHost {
       return;
     }
     await this.router.route(msg);
+  }
+
+  /**
+   * A message sent as words whatever its first one is, for a surface that has
+   * told a command from prose itself: the router would run `/settings page`.
+   */
+  protected async sendAsWritten(text: string, files: readonly SentFile[]): Promise<void> {
+    try {
+      await this.chat.send(text, false, undefined, files);
+    } catch (error) {
+      this.showError(error);
+    }
   }
 
   /** The workspace's host is let go (tests): its window hooks and the catalog's own re-reads stop. */
@@ -3001,7 +3013,7 @@ export class DaemonSessionHost {
     for (const listener of [...this.storeListeners]) listener();
   }
 
-  private call<Id extends DaemonRouteId>(route: Id, params?: DaemonRouteParams, body?: RouteBody<Id>): Promise<RouteResponse<Id>> {
+  protected call<Id extends DaemonRouteId>(route: Id, params?: DaemonRouteParams, body?: RouteBody<Id>): Promise<RouteResponse<Id>> {
     return daemonCall(this.transport, route, params, body);
   }
 }

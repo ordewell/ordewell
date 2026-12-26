@@ -30,6 +30,8 @@ export interface TouchSurface {
   draft?: KeptDraft;
   /** Photos and PDFs for the composer, where the surface picks and holds them itself. */
   files?: FilePort;
+  /** The messages in task logs whose files were removed, held as long as the page is: a log drawn again names them still. */
+  removedFiles?: Set<string>;
 }
 
 /** Null on every surface with a keyboard and a pointer. */

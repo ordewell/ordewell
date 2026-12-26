@@ -5,7 +5,7 @@ import type { AddressInfo } from 'net';
 import * as os from 'os';
 import * as path from 'path';
 import { Hono } from 'hono';
-import { bearerHeaderValue, type Attachment, type ErrorBody } from '@ordewell/core';
+import { bearerHeaderValue, createEmptyPlan, saveSession, SessionNotFoundError, type Attachment, type ErrorBody } from '@ordewell/core';
 import { attachmentsRoute } from '../attachments';
 import { createRequestListener } from '../../nodeAdapter';
 import { SessionOpenElsewhereError, type OrchestratorPool } from '../../pool/orchestratorPool';
@@ -29,6 +29,7 @@ function pool(held?: { id: string; workspace: string }): OrchestratorPool {
       if (held && id === held.id && workspace !== undefined && workspace !== held.workspace) throw new SessionOpenElsewhereError(id, held.workspace);
       return undefined;
     },
+    session: () => { throw new SessionNotFoundError(); },
   } as unknown as OrchestratorPool;
 }
 
@@ -109,6 +110,21 @@ describe('POST /api/sessions/:id/attachments', () => {
     const res = await upload({ name: 'a.png', mime: 'image/png', data: fixture('3x2.png').toString('base64') });
     expect(res.status).toBe(409);
     expect(fs.existsSync(attachmentsDir())).toBe(false);
+  });
+
+  const remove = () => app.request(`/api/sessions/session-1/attachments?workspace=${encodeURIComponent(workspace)}`, { method: 'DELETE' });
+
+  it('removes what was sent ahead of a conversation that never started', async () => {
+    await upload({ name: 'a.png', mime: 'image/png', data: fixture('3x2.png').toString('base64') });
+    expect((await remove()).status).toBe(200);
+    expect(fs.existsSync(attachmentsDir())).toBe(false);
+  });
+
+  it('keeps the files of a saved session that is not open here', async () => {
+    await upload({ name: 'a.png', mime: 'image/png', data: fixture('3x2.png').toString('base64') });
+    saveSession(createEmptyPlan(), 'An earlier goal', workspace, 'session-1');
+    expect((await remove()).status).toBe(404);
+    expect(fs.readdirSync(attachmentsDir())).toEqual([`${PNG_SHA}.png`]);
   });
 
   it('keeps an id that could climb out of the sessions folder inside it', async () => {

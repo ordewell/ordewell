@@ -2,10 +2,13 @@ import { Hono } from 'hono';
 import {
   assertWorkspaceExists,
   AttachmentError,
+  hasSavedSession,
+  removeAttachments,
   storeAttachment,
   surfacePlan,
   type AttachmentUploadRequest,
   type AttachmentUploadResponse,
+  type OkResponse,
   type PlanResponse,
 } from '@ordewell/core';
 import type { OrchestratorPool } from '../pool/orchestratorPool';
@@ -54,7 +57,14 @@ export function attachmentsRoute(pool: OrchestratorPool) {
   // Remove attachments: the files go, and each message says what it was sent with.
   router.delete('/:id/attachments', sameWorkspace(pool, 'id'), (c) => {
     try {
-      const plan = pool.session(c.req.param('id'), callerWorkspace(c)).removeAttachments();
+      const id = c.req.param('id');
+      const ws = callerWorkspace(c);
+      // Sent ahead of a goal that then did not go: no session will ever name them, and no sweep looks for them.
+      if (ws && !pool.live(id, ws) && !hasSavedSession(id, ws)) {
+        removeAttachments({ baseDir: ws, sessionId: id });
+        return c.json({ ok: true } satisfies OkResponse);
+      }
+      const plan = pool.session(id, ws).removeAttachments();
       return c.json({ plan: surfacePlan(plan) } satisfies PlanResponse);
     } catch (err) {
       return failure(c, err, 'remove attachments');

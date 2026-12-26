@@ -7,8 +7,11 @@ import { DaemonSessionHost, type DaemonSessionHostOptions } from '../host/Daemon
 import type { Confirm, HostEnv } from '../host/hostEnv';
 import type { ChildPlanPort } from '../host/WebviewHandler';
 import type { PhoneBridge, PhoneSessionStart } from './bridge';
-import { NOT_ON_PHONE, PHONE_COMMANDS, phoneCommand } from './commands';
+import { isBareCommand, NOT_ON_PHONE, PHONE_COMMANDS, phoneCommand } from './commands';
 import type { PhoneTransport } from './phoneTransport';
+
+/** Commands that open a screen and read no words. */
+const SCREEN_ONLY: ReadonlySet<string> = new Set(['settings', 'inbox', 'sessions', 'new']);
 
 /**
  * How often a session is opened by itself in a row when no answer comes. The
@@ -109,6 +112,12 @@ export class PhoneSessionHost extends DaemonSessionHost {
       await this.say(refusal);
       return true;
     }
+    // These only open a screen, which would take the words with it: the composer has let go of them already.
+    if (SCREEN_ONLY.has(command) && !isBareCommand(text)) {
+      this.askPlanner(text);
+      await this.say(`/${text.trim().slice(1).split(/\s+/)[0]} is a command only when it is typed alone, so nothing was sent.`);
+      return true;
+    }
     switch (command) {
       case 'help':
         await this.say(slashHelp(PHONE_COMMANDS));
@@ -162,6 +171,17 @@ export class PhoneSessionHost extends DaemonSessionHost {
   }
 
   private beginning: Promise<boolean> | null = null;
+  private goalSent = false;
+
+  /**
+   * Has the computer let go of what was uploaded for a start that was then
+   * cancelled: no session will name it. Never once a goal may have reached the
+   * computer, since what is uploaded may be that session's by then.
+   */
+  dropUploads(): void {
+    if (this.goalSent || this.started || this.start.start?.begun) return;
+    void this.call('sessions.removeAttachments', { id: this.start.sessionId, workspace: this.workspace }).catch(() => undefined);
+  }
 
   /**
    * Starts the session with its goal, and answers whether it is there. A
@@ -169,7 +189,9 @@ export class PhoneSessionHost extends DaemonSessionHost {
    * connection was lost, since the computer takes each id once.
    */
   begin(goal: string, files: readonly Attachment[] = []): Promise<boolean> {
-    this.beginning ??= super.handle({ type: 'sendMessage', text: fromKeyboard(goal), ...(files.length > 0 ? { attachments: files.map((kept) => ({ kept })) } : {}) }).then(() => this.started).finally(() => { this.beginning = null; });
+    this.goalSent = true;
+    // Not through `handle`: the start screen has told a command from a goal already.
+    this.beginning ??= this.sendAsWritten(fromKeyboard(goal), files.map((kept) => ({ kept }))).then(() => this.started).finally(() => { this.beginning = null; });
     return this.beginning;
   }
 

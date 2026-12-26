@@ -79,6 +79,21 @@ describe('a log read back a page at a time', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
+  // A log read again after a reconnect drops what has to be read once more, while what was said meanwhile comes in under it.
+  it('keeps the line under the thumb when what is above it is dropped', () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const at = [...(this.parentElement?.querySelectorAll(':scope > [data-line]') ?? [])].indexOf(this);
+      const from = at < 0 ? 0 : at * LINE - top;
+      return { top: from, bottom: at < 0 ? 0 : from + LINE } as DOMRect;
+    });
+    show(blocks(0, 40), 'more');
+    pass(200);
+    scrollTo(2030);
+    expect(under()).toBe('M20+30');
+    show(blocks(10, 41), 'more');
+    expect(under()).toBe('M20+30');
+  });
+
   it('does not name the beginning ahead of the page that has it, whichever is told first', () => {
     show(blocks(20, 40), 'loading');
     show(blocks(20, 40), 'start');

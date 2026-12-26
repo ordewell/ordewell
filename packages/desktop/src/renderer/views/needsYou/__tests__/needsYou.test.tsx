@@ -288,6 +288,26 @@ describe('the Needs you list', () => {
     expect(within(sidebar).queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it('keeps the note of a refused answer in its form, until the person cancels it', async () => {
+    await mount({
+      'plans.answerEscalation': { ok: false, status: 409, error: 'Wait for the planner to finish.', data: { error: 'Wait for the planner to finish.', code: 'refused' } },
+    });
+    const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
+    const deny = () => within(sidebar).getByRole('button', { name: 'Deny: #2 Add SAML callback route' });
+    const card = deny().closest('li')!;
+    const box = () => within(card).getByRole('textbox') as HTMLTextAreaElement;
+
+    fireEvent.click(deny());
+    fireEvent.change(box(), { target: { value: 'use the config file' } });
+    fireEvent.submit(box().closest('form')!);
+
+    await within(card).findByRole('alert');
+    await waitFor(() => expect(box().value).toBe('use the config file'));
+    fireEvent.click(within(card).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(deny());
+    expect(box().value).toBe('');
+  });
+
   it('names the wait in a refusal whose card has gone, above the list', async () => {
     const { daemon } = await mount({
       'plans.answerEscalation': { ok: false, status: 409, error: 'That wait has moved on.', data: { error: 'That wait has moved on.', code: 'refused' } },
