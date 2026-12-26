@@ -99,9 +99,11 @@ export function originalOf(modified: string, patch: FilePatch): string | undefin
       at++;
     }
   }
+  // The patch tells how the old file ends only where a hunk reaches the end; otherwise it ends as the new one does.
+  const endsOpen = at < lines.length ? !modified.endsWith('\n') : patch.noNewline.old;
   out.push(...lines.slice(at));
   if (out.length === 0) return '';
-  return out.join('\n') + (patch.noNewline.old ? '' : '\n');
+  return out.join('\n') + (endsOpen ? '' : '\n');
 }
 
 /** Two sides of a diff to draw, and which line of the file each drawn line is (0 for a separator). */
