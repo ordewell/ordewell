@@ -530,20 +530,14 @@ export interface IsolationMergeBlock {
 /**
  * How "Merge all" went.
  * - `merged`: every repo with work on its integration branch took it.
- * - `blocked`: a repo was on another branch than the run started on, or the
- *   preflight found repos that could not take their merge, so nothing was
- *   touched anywhere; `blocked` says which and why.
- * - `conflict` / `failed`: a merge stopped in `repo` — on git older than 2.38,
- *   which cannot preflight, or for a reason no preflight could foresee. That
- *   merge was aborted, leaving `repo` as it was; `landed` names the repos
- *   merged before it, which stay merged, and is absent when there are none.
- *   A `failed` merge git itself refused carries the first line it said as
- *   `error`; one that never started, for a merge of the user's already in
- *   progress, carries none.
+ * - `blocked` names the repos that could not take their merge and why.
+ *   If preflight blocks the group, nothing merges. A repo can also block
+ *   the merge itself, even in a group of one.
+ * - `conflict` and `failed` name the repo where merging stopped. A `failed`
+ *   result includes the first line of git's error when available.
  *
- * A group of one is blocked only by a partial landing or by being on the wrong
- * branch; otherwise its one merge lands or is aborted whole, so it reports as
- * it always has.
+ * On `blocked`, `conflict` or `failed`, check `landed` for the repos already
+ * merged. They stay merged. The field is absent if none merged (ADR-0014).
  */
 export type IsolationMergeResult =
   | { outcome: 'merged' }
@@ -983,15 +977,14 @@ export interface IWorktreeIsolation {
   restoreSince(workspaceRoot: string, snapshot: TreeSnapshot, paths: readonly string[]): Promise<string[]>;
 
   /**
-   * "Merge all": merge each repo's integration branch into whatever the user
-   * has checked out there. The one irreversible step, so it only ever happens
-   * when a caller asks for it. Every repo with work is preflighted first — no
-   * merge of the user's in progress, no conflict against their HEAD, no
-   * uncommitted edit to a file the merge changes — and unless all pass,
-   * nothing is merged anywhere. Only a merge Ordewell itself just started is
-   * ever aborted; nothing of the user's is reset. Waits for a landing in
-   * flight and holds the next back, so a merge during a run takes the
-   * integration branches between two landings, never part of one.
+   * "Merge all" merges each repo's integration branch into the user's
+   * checkout. On git 2.38 or newer a multi-repo run first preflights
+   * every repo with work. A block there stops the group before any merge.
+   * If a later merge stops the group, {@link IsolationMergeResult} names
+   * any repos already merged. Ordewell only aborts a merge it started
+   * and never resets a user's branch.
+   * Waits for a landing in flight and holds the next back, so a merge during
+   * a run takes the integration branches between two landings, never part of one.
    */
   mergeIntoCheckedOut(run: IsolationRun): Promise<IsolationMergeResult>;
 
