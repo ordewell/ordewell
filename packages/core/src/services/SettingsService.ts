@@ -577,7 +577,8 @@ export class SettingsService {
     }
     let raw: Record<string, unknown>;
     try {
-      const parsed: unknown = JSON.parse(text);
+      // Notepad and Windows PowerShell may save a UTF-8 file with a byte-order mark, which JSON.parse refuses.
+      const parsed: unknown = JSON.parse(text.replace(/^\uFEFF/, ''));
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
       raw = parsed as Record<string, unknown>;
     } catch {
