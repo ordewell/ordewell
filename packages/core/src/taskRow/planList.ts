@@ -5,12 +5,16 @@ import { taskRefsOf } from '../services/TaskRefs';
 import { walkPlan } from '../services/PlanTree';
 import { NOT_STARTED, type TaskStatusKind } from './status';
 import { taskRowView, type TaskRowSubject, type TaskRowView } from './view';
+import { onPerson } from './needsYou';
+import { planProgressCount } from './progress';
+import type { Escalation, EscalationKind } from '../services/escalations';
 
 /**
  * How a plan's list reads on every surface: four groups, a person's turn
  * first, then what works, what comes next and what is over. A task, or the
- * subplanner of a delegated one, stands in exactly one of them, so a heading,
- * a filter and a count never disagree.
+ * subplanner of a delegated one, stands in exactly one of them, with its
+ * subtasks. What needs the person is the run's own list of it (ADR-0053) and
+ * nothing else, so every number for it on a screen is the same one.
  */
 export type PlanGroupId = 'needs-you' | 'running' | 'next' | 'done';
 
@@ -54,7 +58,7 @@ export function groupOf(standing: PlanStanding): PlanGroupId {
   return STANDINGS[standing];
 }
 
-/** What waits on the person below a row: how much, and the plan and task to open for the first of it. */
+/** What waits on the person in the plans below a row: how much, and the plan and task to open for the first of it. */
 export interface AsksBelow { count: number; plan: ChildPlanEntry; taskId: string }
 
 export interface PlanListRow<T> {
@@ -70,10 +74,18 @@ export interface PlanListRow<T> {
   waitsFor: readonly string[];
   /** When it last moved, in epoch milliseconds: 0 where nothing says. */
   since: number;
+  /** How much of what waits on the person is here: its own, its subtasks' and what the plans below it left. */
+  waits: number;
+  /** "2 questions", where more than one waits. */
+  waitsText: string | null;
   /** What a plan below it left to the person. */
   asks?: AsksBelow;
-  /** It stands here for one of its subtasks and not for itself, so a surface shows them. */
+  /** It stands here for one of its subtasks and not for itself. */
   forSubtask: boolean;
+  /** Its unfinished subtasks that belong to this group too, at any depth: a surface shows them under the row. */
+  within: readonly string[];
+  /** "2 of 4": how far its subtasks are, or its subplanner's plan; null where it has neither. */
+  progress: string | null;
 }
 
 export interface PlanListGroup<T> { id: PlanGroupId; rows: readonly PlanListRow<T>[] }
@@ -83,6 +95,14 @@ export interface PlanList<T> {
   started: boolean;
   /** All four, in order, empty ones too. */
   groups: readonly PlanListGroup<T>[];
+  /** What waits on the person and belongs to no row: the merge, the planner's own question. A surface draws each as a line of the first group. */
+  waits: readonly Escalation[];
+  /**
+   * What each heading and filter says. `needs-you` is how much waits, so a row
+   * with two questions is two; `running` counts the subtasks shown running;
+   * `all` is every task and subtask, as the plan's "n of m" is
+   * ({@link planProgressCount}); `subplanners` those of every level.
+   */
   counts: Readonly<Record<PlanListFilter | 'all', number>>;
 }
 
@@ -153,25 +173,46 @@ export function asksBelow(plan: ChildPlanEntry, plans: readonly ChildPlanEntry[]
   return found;
 }
 
-/** An awaiting task's reasons that are a question to the person; any other is work of theirs. */
-const QUESTIONS: ReadonlySet<string | undefined> = new Set(['input', 'checkpoint', undefined]);
+/** The waits that are a question to the person; any other is work of theirs, or a failure. */
+const QUESTIONS: ReadonlySet<EscalationKind> = new Set<EscalationKind>(['approval', 'checkpoint', 'input']);
+const FAILURES: ReadonlySet<EscalationKind> = new Set<EscalationKind>(['failed', 'out-of-rounds']);
+/** Answered as a question is, though nothing has asked. */
+const ANSWERED: ReadonlySet<EscalationKind> = new Set<EscalationKind>([...QUESTIONS, 'unapproved']);
+
+function waitsText(kinds: readonly EscalationKind[]): string | null {
+  if (kinds.length < 2) return null;
+  const questions = kinds.filter((kind) => QUESTIONS.has(kind)).length;
+  const failures = kinds.filter((kind) => FAILURES.has(kind)).length;
+  const other = kinds.length - questions - failures;
+  return [questions > 0 && `${questions} question${questions === 1 ? '' : 's'}`, failures > 0 && `${failures} failed`, other > 0 && `${other} waiting`].filter(Boolean).join(', ');
+}
+
+/** What an older daemon, which sends no list, leaves to be read off the task itself. */
+function kindByStatus(task: TaskRowSubject, row: TaskRowView): EscalationKind | undefined {
+  if (row.approvals) return 'approval';
+  if (row.redoneBy || row.resumes) return undefined;
+  if (row.status === 'failed') return 'failed';
+  if (row.status !== 'awaiting') return undefined;
+  const why = task.awaitingReason;
+  return why === undefined || why === 'turn-failed' ? 'input' : why === 'question-lost' ? 'checkpoint' : why;
+}
 
 /** Where one task stands by its own word, its subtasks and any plan below it aside. */
-function standingOf(task: TaskRowSubject, row: TaskRowView, facts: { listed: boolean; withPlanner: boolean; childOver: boolean }): PlanStanding {
+function standingOf(row: TaskRowView, facts: { waits: readonly EscalationKind[]; withPlanner: boolean; planOver: boolean }): PlanStanding {
+  if (facts.waits.length > 0) return facts.waits.some((kind) => ANSWERED.has(kind)) ? 'asks' : 'stuck';
   if (row.status === 'done' || row.status === 'skipped') return 'over';
-  if (row.approvals) return 'asks';
-  // Being redone by another task, or resuming by itself: a wait, and nobody's to end.
+  const works = row.status === 'running' || row.status === 'quiet';
+  // A plan that is over has nobody left to answer, mend or start any of it.
+  if (facts.planOver && !works) return 'over';
   if (row.redoneBy || row.resumes) return 'waits';
-  if (row.status === 'failed' || row.status === 'awaiting') {
-    // A plan that is over has nobody left to answer it: its own task above says what became of it.
-    if (facts.childOver) return 'over';
-    if (facts.withPlanner) return 'with-planner';
-    return row.status === 'awaiting' && QUESTIONS.has(task.awaitingReason) ? 'asks' : 'stuck';
-  }
-  if (row.status === 'quiet') return 'quiet';
-  if (row.status === 'running') return 'runs';
-  if (facts.listed) return row.waitsForApproval ? 'asks' : 'stuck';
-  return 'waits';
+  if (facts.withPlanner) return 'with-planner';
+  // Failed or stopped, with nothing asked: another task is on it, and it goes on from there.
+  return works ? (row.status === 'quiet' ? 'quiet' : 'runs') : 'waits';
+}
+
+/** Nothing but a free place keeps it from starting. */
+function startable(task: TaskRowSubject, row: TaskRowView, waitsFor: readonly string[]): boolean {
+  return row.status === 'todo' && waitsFor.length === 0 && !row.holdReason && !row.mergeGate && !row.waitsForApproval && !row.redoneBy && task.roomWait !== 'budget';
 }
 
 const millis = (at: string | undefined): number => (at ? Date.parse(at) || 0 : 0);
@@ -183,15 +224,16 @@ function lastMoved(task: Pick<TaskRowSubject, 'attemptUsage'> & { verdict?: { de
 }
 
 /** Two rows of one group; what this leaves equal stays in the plan's own order. */
-function compare<T extends { order: number }>(a: PlanListRow<T>, b: PlanListRow<T>): number {
+function compare<T extends { id: string; order: number }>(a: PlanListRow<T>, b: PlanListRow<T>, ready: ReadonlySet<string>): number {
   switch (a.group) {
     case 'needs-you':
       if (a.standing !== b.standing) return rankOf(a.standing) - rankOf(b.standing);
       // Longest waiting first; one with no time known goes after those that have waited a known while.
       return a.since === b.since ? 0 : !a.since ? 1 : !b.since ? -1 : a.since - b.since;
     case 'running':
-      return Number(a.standing === 'quiet') - Number(b.standing === 'quiet') || Number(b.subplanner) - Number(a.subplanner);
-    case 'next': return 0;
+      // What went wrong first, though a planner has it: the one thing here worth a look.
+      return Number(b.row.status === 'failed') - Number(a.row.status === 'failed') || Number(a.standing === 'quiet') - Number(b.standing === 'quiet') || Number(b.subplanner) - Number(a.subplanner);
+    case 'next': return Number(ready.has(b.task.id)) - Number(ready.has(a.task.id));
     case 'done': return b.since - a.since || b.task.order - a.task.order;
   }
 }
@@ -199,10 +241,15 @@ function compare<T extends { order: number }>(a: PlanListRow<T>, b: PlanListRow<
 /** Only a delegated task's question goes to a planner first, and only the run's own list says who has it now. */
 const planned = (task: TaskRowSubject): boolean => task.type === 'delegated' && task.status === 'awaiting_user' && task.awaitingReason === 'checkpoint';
 
+/** Every plan below one, at any level. */
+const allUnder = (parent: string, plans: readonly ChildPlanEntry[]): ChildPlanEntry[] => plansUnder(parent, plans).flatMap((plan) => [plan, ...allUnder(plan.sessionId, plans)]);
+
 /**
  * A plan's list. Pure: what waits on the person is read off the run's own list
- * of it (ADR-0053) and off what each plan below left to them (ADR-0056 M8), so
- * a question a planner still has is that planner's work and nobody's alarm.
+ * of it (ADR-0053), which both adds a row to the first group and keeps one out
+ * of it, and for a plan below the root off what its subplanner left to them
+ * (ADR-0056 M8). So a question or a failure a planner still has is that
+ * planner's work and nobody's alarm.
  */
 export function planList<T extends PlanListTask<T>>({ tasks, run, plans: tree, child, context = {} }: PlanListInput<T>): PlanList<T> {
   const plans = tree ?? [];
@@ -211,62 +258,125 @@ export function planList<T extends PlanListTask<T>>({ tasks, run, plans: tree, c
   const current = (level: readonly T[]): T[] => level.map((task) => ({ ...withRunFacts(task, live.get(task.id)), subtasks: current(task.subtasks ?? []) }));
   const plan = current(tasks);
   const every = [...walkPlan<T>(plan)].map(({ task }) => task);
+  const top = child?.sessionId ?? plans.find(({ depth }) => depth === 1)?.parent;
+  const hanging = new Map(top === undefined ? [] : plansUnder(top, plans).map((entry) => [entry.taskId, entry]));
 
-  const own = (run.escalations ?? []).filter((wait) => !wait.plan);
-  const idsOf = (mine: boolean): Set<string> => new Set(own.flatMap(({ withPlanner, task }) => (task && !withPlanner === mine ? [task.id] : [])));
-  const listed = idsOf(true);
-  const planners = idsOf(false);
-  const childOver = child?.state === 'ended';
-  const withPlanner = (task: TaskRowSubject): boolean => {
-    // Below the root a failure is the subplanner's to deal with, and so is a question until it leaves it.
-    if (child) return child.leftToPerson?.includes(task.id) !== true && (task.status === 'failed' || child.checkpoints?.includes(task.id) === true);
-    return !listed.has(task.id) && (planners.has(task.id) || (run.escalations !== undefined && planned(task)));
+  const told = child ? undefined : run.escalations;
+  const known = new Map(every.map((task) => [task.id, [] as EscalationKind[]]));
+  const below = new Map<string, { kinds: EscalationKind[]; asks: AsksBelow }>();
+  const loose: Escalation[] = [];
+  const byId = new Map(plans.map((entry) => [entry.sessionId, entry]));
+  /** The task of this plan a plan of the tree hangs from, however far down. */
+  const holderOf = (sessionId: string): string | undefined => {
+    const seen = new Set<string>();
+    for (let at = byId.get(sessionId); at && !seen.has(at.sessionId); at = byId.get(at.parent)) {
+      if (at.parent === top) return at.taskId;
+      seen.add(at.sessionId);
+    }
+    return undefined;
   };
-  const read = (task: T, parent?: T): { row: TaskRowView; standing: PlanStanding } => {
+  for (const wait of onPerson(told)) {
+    const holder = wait.plan ? holderOf(wait.plan.sessionId) : wait.task?.id;
+    const own = holder === undefined ? undefined : known.get(holder);
+    if (!own || !wait.task) { loose.push(wait); continue; }
+    if (!wait.plan) { own.push(wait.kind); continue; }
+    const held = below.get(holder!);
+    if (held) { held.kinds.push(wait.kind); held.asks.count += 1; }
+    else below.set(holder!, { kinds: [wait.kind], asks: { count: 1, plan: byId.get(wait.plan.sessionId)!, taskId: wait.task.id } });
+  }
+  if (child?.state !== 'ended') for (const id of child?.leftToPerson ?? []) known.get(id)?.push('checkpoint');
+
+  const planners = new Set((told ?? []).flatMap(({ withPlanner, plan: of, task }) => (withPlanner && task && !of ? [task.id] : [])));
+  const planOver = child?.state === 'ended';
+  const withPlanner = (task: T, row: TaskRowView): boolean => {
+    // Below the root what failed or stopped is the subplanner's to deal with until it leaves it.
+    if (child) return row.status === 'failed' || row.status === 'awaiting' || row.approvals !== null;
+    return planners.has(task.id) || (told !== undefined && planned(task));
+  };
+  interface Read { task: T; row: TaskRowView; standing: PlanStanding; kinds: readonly EscalationKind[] }
+  const read = (task: T, parent?: T): Read => {
     const row = taskRowView(task, { ...context, tasks: plan, ...(parent ? { parent } : {}) });
-    return { row, standing: standingOf(task, row, { listed: listed.has(task.id), withPlanner: withPlanner(task), childOver }) };
+    const guessed = child || told ? undefined : kindByStatus(task, row);
+    const kinds = guessed ? [guessed] : known.get(task.id) ?? [];
+    return { task, row, kinds, standing: standingOf(row, { waits: kinds, withPlanner: withPlanner(task, row), planOver }) };
   };
 
   const over = new Set(every.filter(({ status }) => status === 'completed' || status === 'skipped').map(({ id }) => id));
   const refs = taskRefsOf(plan);
   const depsOf = afterAllReader(plan);
+  const unfinishedDeps = (task: T): string[] => depsOf(task).filter((id) => !over.has(id)).flatMap((id) => refs.get(id) ?? []);
   // A child's work lands in its parent's by itself (ADR-0055), so that merge is not the person's to make.
   const merges = !child && (!!run.handoff || (run.runMerge?.landed.length ?? 0) > 0);
-  const top = child?.sessionId ?? plans.find(({ depth }) => depth === 1)?.parent;
-  const hanging = new Map(top === undefined ? [] : plansUnder(top, plans).map((entry) => [entry.taskId, entry]));
+  const ready = new Set<string>();
+  let running = 0;
 
   const rows = plan.map((task, i): PlanListRow<T> => {
-    const { row, standing: mine } = read(task);
-    const subs = mine === 'over' ? [] : [...walkPlan<T>(task.subtasks ?? [])].map(({ task: sub }) => read(sub, task).standing).filter((of) => of !== 'over');
-    const urgent = byStanding([mine, ...subs], (of) => of)[0]!;
+    const own = read(task);
+    const { row, standing: mine } = own;
+    const subs = [...walkPlan<T>(task.subtasks ?? [])].map(({ task: sub }) => read(sub, task));
+    const urgent = byStanding([own, ...subs.filter(({ standing: of }) => of !== 'over')], ({ standing: of }) => of)[0]!.standing;
     const subplanner = tree !== undefined && task.type === 'delegated';
-    const below = subplanner && mine !== 'over' ? hanging.get(task.id) : undefined;
-    const asks = below && asksBelow(below, plans);
-    const standing = asks ? 'asks' : urgent;
+    const untold = subplanner && told === undefined && mine !== 'over' ? hanging.get(task.id) : undefined;
+    const guessed = untold && asksBelow(untold, plans);
+    const left = guessed ? { asks: guessed, kinds: Array<EscalationKind>(guessed.count).fill('checkpoint') } : below.get(task.id);
+    const standing = left ? 'asks' : urgent;
+    const group = groupOf(standing);
+    const here = subs.filter(({ standing: of }) => of !== 'over' && groupOf(of) === group);
+    const kinds = [...own.kinds, ...subs.flatMap((sub) => sub.kinds), ...(left?.kinds ?? [])];
+    const waitsFor = row.status === 'todo' && mine !== 'over' ? unfinishedDeps(task) : [];
+    if (group === 'running') running += Number(groupOf(mine) === 'running') + here.length;
+    if (mine === 'over' ? here.some((sub) => startable(sub.task, sub.row, unfinishedDeps(sub.task))) : startable(task, row, waitsFor)) ready.add(task.id);
     return {
-      task: tasks[i]!, row, standing, group: groupOf(standing), subplanner, since: lastMoved(task),
+      task: tasks[i]!, row, standing, group, subplanner, since: lastMoved(task), waitsFor,
       unmerged: merges && row.status === 'done' && task.isolation?.state === 'integrated',
-      waitsFor: row.status === 'todo' ? depsOf(task).filter((id) => !over.has(id)).flatMap((id) => refs.get(id) ?? []) : [],
-      forSubtask: standing !== mine && !asks,
-      ...(asks ? { asks } : {}),
+      waits: kinds.length, waitsText: waitsText(kinds),
+      forSubtask: standing !== mine && !left, within: here.map(({ task: sub }) => sub.id),
+      progress: row.delegated ? row.delegated.progress : subs.length > 0 ? `${subs.filter(({ row: of }) => of.status === 'done' || of.status === 'skipped').length} of ${subs.length}` : null,
+      ...(left ? { asks: left.asks } : {}),
     };
   });
 
-  const groups = PLAN_GROUPS.map((id): PlanListGroup<T> => ({ id, rows: rows.filter(({ group }) => group === id).sort(compare) }));
+  const groups = PLAN_GROUPS.map((id): PlanListGroup<T> => ({ id, rows: rows.filter(({ group }) => group === id).sort((a, b) => compare(a, b, ready)) }));
   const countOf = (id: PlanGroupId): number => rows.filter(({ group }) => group === id).length;
   return {
     started: every.some(({ status, attempted }) => attempted === true || !NOT_STARTED.has(status)),
-    groups,
-    counts: { all: rows.length, 'needs-you': countOf('needs-you'), running: countOf('running'), next: countOf('next'), done: countOf('done'), subplanners: rows.filter(({ subplanner }) => subplanner).length },
+    groups, waits: loose,
+    counts: {
+      all: planProgressCount<T>(plan).total,
+      'needs-you': rows.reduce((sum, { waits }) => sum + waits, loose.length),
+      running, next: countOf('next'), done: countOf('done'),
+      subplanners: rows.filter(({ subplanner }) => subplanner).length + rows.reduce((sum, { task, subplanner }) => {
+        const at = subplanner ? hanging.get(task.id) : undefined;
+        return at ? sum + allUnder(at.sessionId, plans).length : sum;
+      }, 0),
+    },
   };
 }
 
-/** The rows a filter leaves, by group; with none, all of them. An empty group is left out. */
-export function filterPlanList<T>(list: PlanList<T>, filter: PlanListFilter | undefined): PlanListGroup<T>[] {
+/** What stands beside the heading of what is over: the work that waits for merge, and what went wrong or never ran in it; null while there is none. */
+export function doneNote(list: Pick<PlanList<unknown>, 'groups'>): string | null {
+  const rows = list.groups.find(({ id }) => id === 'done')?.rows ?? [];
+  const count = (of: (entry: PlanListRow<unknown>) => boolean): number => rows.filter(of).length;
+  const unmerged = count((entry) => entry.unmerged);
+  const failed = count(({ row }) => row.status === 'failed');
+  const inside = rows.reduce((sum, { row }) => sum + (row.delegated?.failed ?? 0), 0);
+  const notRun = count(({ row }) => row.status !== 'failed' && row.status !== 'done' && row.status !== 'skipped');
+  return [
+    unmerged > 0 && `${unmerged} wait${unmerged === 1 ? 's' : ''} for merge`, failed > 0 && `${failed} failed`,
+    inside > 0 && `${inside} failed inside`, notRun > 0 && `${notRun} not run`,
+  ].filter(Boolean).join(', ') || null;
+}
+
+/** What a filter leaves, by group, each with the number its heading says; with none, all of them. A group with neither a row nor a wait of its own is left out. */
+export function filterPlanList<T>(list: PlanList<T>, filter: PlanListFilter | undefined): (PlanListGroup<T> & { count: number })[] {
   return list.groups
     .filter(({ id }) => filter === undefined || filter === 'subplanners' || filter === id)
-    .map(({ id, rows }) => ({ id, rows: filter === 'subplanners' ? rows.filter(({ subplanner }) => subplanner) : rows }))
-    .filter(({ rows }) => rows.length > 0);
+    .map(({ id, rows }) => {
+      if (filter !== 'subplanners') return { id, rows, count: list.counts[id] };
+      const left = rows.filter(({ subplanner }) => subplanner);
+      return { id, rows: left, count: id === 'needs-you' ? left.reduce((sum, { waits }) => sum + waits, 0) : left.length };
+    })
+    .filter(({ id, rows }) => rows.length > 0 || (id === 'needs-you' && filter !== 'subplanners' && list.waits.length > 0));
 }
 
 /** The filters a surface offers: always the same four, so none moves as work goes on, and subplanners where there are any. */

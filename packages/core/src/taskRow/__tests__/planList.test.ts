@@ -4,10 +4,12 @@ import type { ChildPlanEntry, RunTask, RunView } from '../../services/SessionMes
 import type { Escalation } from '../../services/escalations';
 import { EMPTY_RUN } from '../../services/runView';
 import {
-  asksBelow, byStanding, filterPlanList, groupOf, isPlanListFilter, planList, planListFilters, planStanding, plansUnder, waitsForLabel,
+  asksBelow, byStanding, doneNote, filterPlanList, groupOf, isPlanListFilter, planList, planListFilters, planStanding, plansUnder, waitsForLabel,
   type PlanGroupId, type PlanListInput,
 } from '../planList';
 import { progressText } from '../delegated';
+import { needsYou } from '../needsYou';
+import { planProgressCount } from '../progress';
 import { quietFor } from '../status';
 
 type Over = Partial<Task> & Partial<Pick<RunTask, 'idleSince' | 'awaitingApproval' | 'waitsForApproval' | 'isolation'>>;
@@ -20,9 +22,18 @@ const wait = (id: string, over: Partial<Escalation> = {}): Escalation => ({ id: 
 const entry = (sessionId: string, over: Partial<ChildPlanEntry> = {}): ChildPlanEntry => ({ sessionId, node: `root/${sessionId}`, parent: 'root', taskId: sessionId, title: sessionId, depth: 1, state: 'working', ...over });
 const delegated = (id: string, order: number, over: Over = {}): Task => task(id, order, { type: 'delegated', goal: id, status: 'in_progress', attempted: true, ...over });
 
+const deep = (tasks: readonly Task[]): Task[] => tasks.flatMap((one) => [one, ...deep(one.subtasks)]);
+/** What a daemon lists for a plan none of whose tasks anything else moves on. */
+const listed = (tasks: readonly Task[]): Escalation[] => deep(tasks).flatMap((one) => {
+  const { awaitingApproval } = one as Over;
+  if (awaitingApproval) return Array.from({ length: awaitingApproval }, (_, i) => wait(one.id, { id: `a:${one.id}:${i}`, kind: 'approval' }));
+  if (one.status === 'failed') return [wait(one.id, { kind: 'failed' })];
+  return one.status === 'awaiting_user' && !one.resumeAt ? [wait(one.id, { kind: one.awaitingReason === 'conflict' ? 'conflict' : one.awaitingReason === 'usage-limit' ? 'usage-limit' : 'checkpoint' })] : [];
+});
+
 /** The plan with a run that says the same of each task, as a live session's does. */
 const list = (tasks: Task[], over: Omit<Partial<PlanListInput<Task>>, 'run'> & { run?: Partial<RunView> } = {}) =>
-  planList<Task>({ plans: [], ...over, tasks, run: { ...EMPTY_RUN, tasks: tasks as unknown as RunTask[], ...over.run } });
+  planList<Task>({ plans: [], ...over, tasks, run: { ...EMPTY_RUN, tasks: tasks as unknown as RunTask[], escalations: over.child ? [] : listed(tasks), ...over.run } });
 const drawn = (view: ReturnType<typeof list>): Partial<Record<PlanGroupId, string[]>> =>
   Object.fromEntries(view.groups.filter(({ rows }) => rows.length > 0).map(({ id, rows }) => [id, rows.map((row) => row.task.id)]));
 const rowOf = (view: ReturnType<typeof list>, id: string) => view.groups.flatMap(({ rows }) => rows).find((row) => row.task.id === id)!;
@@ -57,9 +68,14 @@ describe('the four groups of a plan', () => {
     expect(drawn(list([task('quiet', 1, { status: 'in_progress', idleSince: at(0), awaitingApproval: 1 })]))).toEqual({ 'needs-you': ['quiet'] });
   });
 
-  it('keeps next in the plan\'s order, and says what a waiting row waits for', () => {
+  it('puts what can start now first in next, then the plan\'s order, and says what a waiting row waits for', () => {
     const view = list([done('a', 1, 1), task('c', 3, { dependencies: ['a', 'b'] }), task('b', 2, { status: 'in_progress' }), task('d', 4, { dependencies: ['a'] })]);
-    expect(drawn(view).next).toEqual(['c', 'd']);
+    expect(drawn(view).next).toEqual(['d', 'c']);
+    const held = list([
+      task('held', 1, { holdReason: 'you put it aside' } as Over), task('gated', 2, { mergeGate: ['held'] } as Over), task('approve', 3, { waitsForApproval: true }), task('poor', 4, { roomWait: 'budget' } as Over),
+      task('behind', 5, { dependencies: ['held'] }), task('placed', 6, { roomWait: 'place' } as Over), task('free', 7),
+    ]);
+    expect(drawn(held).next).toEqual(['placed', 'free', 'held', 'gated', 'approve', 'poor', 'behind']);
     expect(rowOf(view, 'c').waitsFor).toEqual(['#2']);
     expect(rowOf(view, 'd').waitsFor).toEqual([]);
   });
@@ -84,7 +100,7 @@ describe('the four groups of a plan', () => {
     const view = list([
       asking('limit', 1, 0, { awaitingReason: 'usage-limit', resumeAt: '2999-01-01T00:00:00.000Z' }), asking('limit-off', 2, 0, { awaitingReason: 'usage-limit' }),
       task('redone', 3, { status: 'failed' }), task('redo', 4, { replaces: ['redone'], status: 'in_progress' }),
-    ]);
+    ], { run: { escalations: [wait('limit-off', { kind: 'usage-limit' })] } });
     expect(drawn(view)).toEqual({ 'needs-you': ['limit-off'], running: ['redo'], next: ['limit', 'redone'] });
   });
 
@@ -93,13 +109,30 @@ describe('the four groups of a plan', () => {
     expect(drawn(list(tasks, { run: { escalations: [wait('gate', { kind: 'merge-gate' }), wait('added', { kind: 'unapproved' })] } }))).toEqual({ 'needs-you': ['added', 'gate'], next: ['other'] });
   });
 
-  it('finds a task by the most urgent of its subtasks, until it is over itself', () => {
+  it('finds a task by the most urgent of its unfinished subtasks, over itself or not', () => {
     const sub = (over: Over) => task('sub', 1, { subtasks: [task('deep', 1, over)] });
     const failing = list([task('p', 1, { status: 'in_progress', subtasks: [sub({ status: 'failed' })] })]);
     expect(rowOf(failing, 'p')).toMatchObject({ group: 'needs-you', standing: 'stuck', forSubtask: true });
     expect(rowOf(list([task('p', 1, { subtasks: [sub({ status: 'in_progress' })] })]), 'p')).toMatchObject({ group: 'running', forSubtask: true });
     expect(rowOf(list([task('p', 1, { status: 'in_progress', subtasks: [sub({ status: 'completed' })] })]), 'p')).toMatchObject({ group: 'running', forSubtask: false });
-    expect(rowOf(list([task('p', 1, { status: 'completed', subtasks: [sub({ status: 'failed' })] })]), 'p').group).toBe('done');
+    for (const status of ['completed', 'skipped'] as const) {
+      const under = (over: Over) => rowOf(list([task('p', 1, { status, subtasks: [sub(over)] })]), 'p');
+      expect(under({ status: 'failed' })).toMatchObject({ group: 'needs-you', waits: 1, forSubtask: true, within: ['deep'] });
+      expect(under({ status: 'awaiting_user', awaitingReason: 'checkpoint' })).toMatchObject({ group: 'needs-you', standing: 'asks', waits: 1 });
+      expect(under({ status: 'in_progress' })).toMatchObject({ group: 'running', forSubtask: true });
+      expect(under({ status: 'completed' })).toMatchObject({ group: 'next' });
+      expect(rowOf(list([task('p', 1, { status, subtasks: [task('s', 1, { status: 'completed' })] })]), 'p')).toMatchObject({ group: 'done', within: [] });
+    }
+  });
+
+  it('says how far a task with subtasks is, and counts and names the ones that run', () => {
+    const view = list([task('p', 1, { status: 'in_progress', subtasks: [task('a', 1, { status: 'completed' }), task('b', 2, { status: 'in_progress', subtasks: [task('c', 1, { status: 'in_progress' })] }), task('d', 3)] }), task('q', 2)]);
+    expect(rowOf(view, 'p')).toMatchObject({ progress: '1 of 4', within: ['b', 'c'], forSubtask: false });
+    expect(rowOf(view, 'q').progress).toBeNull();
+    // Every task and subtask once, as the plan's own header counts them.
+    expect(view.counts).toMatchObject({ all: planProgressCount([...view.groups.flatMap(({ rows }) => rows.map(({ task: one }) => one))]).total, running: 3, next: 1 });
+    expect(view.counts.all).toBe(6);
+    expect(list([task('p', 1, { subtasks: [task('a', 1, { status: 'in_progress' })] })]).counts.running).toBe(1);
   });
 
   it('reads the run over the plan, which is sent less often', () => {
@@ -134,7 +167,58 @@ describe('what a planner still has', () => {
 
   it('never takes a wait of a plan below for one of the root\'s', () => {
     const below = wait('a', { plan: { sessionId: 'c', node: '1', titles: ['c'] } });
-    expect(rowOf(list([task('a', 1)], { run: { escalations: [below, wait('x', { task: undefined })] } }), 'a').group).toBe('next');
+    const view = list([task('a', 1)], { run: { escalations: [below] } });
+    expect(rowOf(view, 'a').group).toBe('next');
+    expect(view.waits).toEqual([below]);
+  });
+});
+
+describe('one number for what needs the person', () => {
+  const plan = (id: string): Escalation['plan'] => ({ sessionId: id, node: '1', titles: [id] });
+  const same = (tasks: Task[], escalations: Escalation[], plans: ChildPlanEntry[] = []) => {
+    const view = list(tasks, { plans, run: { escalations } });
+    expect(view.counts['needs-you']).toBe(needsYou(escalations)?.count ?? 0);
+    // Nothing is counted that no row and no line of the group stands for.
+    expect(view.groups[0]!.rows.reduce((sum, row) => sum + row.waits, 0) + view.waits.length).toBe(view.counts['needs-you']);
+    return view;
+  };
+
+  it('has a line for each wait no task owns: the merge, the planner\'s question, a run that could not start', () => {
+    const own = [wait('', { kind: 'blocked-run', task: undefined }), wait('', { kind: 'merge-all', task: undefined }), wait('', { kind: 'planner', task: undefined })];
+    const view = same([done('a', 1, 1)], own);
+    expect(view.waits).toEqual(own);
+    expect(drawn(view)).toEqual({ done: ['a'] });
+    expect(same([done('a', 1, 1)], [wait('gone')]).waits).toHaveLength(1);
+  });
+
+  it('counts two waits of one row as two, and says so on the row', () => {
+    const parent = (over: Over, other: Over) => task('p', 1, { status: 'in_progress', subtasks: [task('a', 1, over), task('b', 2, other)] });
+    const failures = [parent({ status: 'failed' }, { status: 'failed' })];
+    expect(rowOf(same(failures, listed(failures)), 'p')).toMatchObject({ waits: 2, waitsText: '2 failed', standing: 'stuck' });
+    const mixed = [parent({ status: 'failed' }, { status: 'awaiting_user', awaitingReason: 'checkpoint' })];
+    expect(rowOf(same(mixed, listed(mixed)), 'p')).toMatchObject({ waits: 2, waitsText: '1 question, 1 failed', standing: 'asks' });
+    const approvals = [task('r', 1, { status: 'in_progress', awaitingApproval: 2 })];
+    expect(rowOf(same(approvals, listed(approvals)), 'r')).toMatchObject({ waits: 2, waitsText: '2 questions' });
+    expect(rowOf(same([asking('one', 1)], [wait('one')]), 'one')).toMatchObject({ waits: 1, waitsText: null });
+    const other = [wait('g', { kind: 'merge-gate' }), wait('g', { id: 'x', kind: 'on-hold' })];
+    expect(rowOf(same([task('g', 1)], other), 'g')).toMatchObject({ waits: 2, waitsText: '2 waiting', standing: 'stuck' });
+  });
+
+  it('finds the row of a question at any depth below it, and lets the list take one away too', () => {
+    const plans = [entry('one'), entry('two', { parent: 'one', depth: 2, leftToPerson: ['q', 'r'] }), entry('other', { leftToPerson: ['s'] })];
+    const tasks = [delegated('one', 1), delegated('other', 2)];
+    const view = same(tasks, [wait('q', { plan: plan('two') }), wait('r', { plan: plan('two') })], plans);
+    expect(rowOf(view, 'one')).toMatchObject({ group: 'needs-you', waits: 2, waitsText: '2 questions', asks: { count: 2, plan: { sessionId: 'two' }, taskId: 'q' } });
+    expect(rowOf(view, 'other').group).toBe('running');
+    // A plan the tree has not told of yet: its question is a line of its own.
+    expect(same(tasks, [wait('q', { plan: plan('unknown') })], plans).waits).toHaveLength(1);
+    expect(list(tasks, { plans: undefined, run: { escalations: [wait('q', { plan: plan('two') })] } }).waits).toHaveLength(1);
+  });
+
+  it('asks nobody for what another task is on: a conflict being resolved, a check whose fix failed', () => {
+    const conflict = asking('c', 1, 0, { awaitingReason: 'conflict', isolation: { state: 'conflict', resolver: 'r' } } as Over);
+    expect(drawn(same([conflict, task('r', 2, { status: 'in_progress' })], []))).toEqual({ running: ['r'], next: ['c'] });
+    expect(drawn(same([task('check', 1, { status: 'failed' }), task('fix', 2, { status: 'failed' })], [wait('fix', { kind: 'failed' })]))).toEqual({ 'needs-you': ['fix'], next: ['check'] });
   });
 });
 
@@ -142,7 +226,7 @@ describe('subplanners in the list', () => {
   const tree = [entry('one'), entry('two', { parent: 'one', depth: 2 }), entry('three', { parent: 'two', depth: 3, leftToPerson: ['q', 'r'] }), entry('other')];
 
   it('needs the person for what any plan below left to them, and names that plan', () => {
-    const view = list([delegated('other', 1), delegated('one', 2)], { plans: tree });
+    const view = list([delegated('other', 1), delegated('one', 2)], { plans: tree, run: { escalations: undefined } });
     expect(drawn(view)).toEqual({ 'needs-you': ['one'], running: ['other'] });
     expect(rowOf(view, 'one')).toMatchObject({ standing: 'asks', asks: { count: 2, plan: { sessionId: 'three' } }, forSubtask: false });
   });
@@ -167,6 +251,13 @@ describe('subplanners in the list', () => {
 
   it('is over with its task, whatever its plan last said', () => {
     expect(rowOf(list([delegated('one', 1, { status: 'completed' })], { plans: [entry('one', { leftToPerson: ['q'] })] }), 'one').group).toBe('done');
+    expect(rowOf(list([delegated('one', 1, { status: 'completed' })], { plans: [entry('one', { leftToPerson: ['q'] })], run: { escalations: undefined } }), 'one').group).toBe('done');
+  });
+
+  it('counts those of every level, and not the ones a retried task left behind', () => {
+    const plans = [entry('old', { taskId: 'one', state: 'ended' }), entry('one'), entry('two', { parent: 'one', depth: 2 }), entry('three', { parent: 'two', depth: 3 }), entry('stale', { parent: 'old', depth: 2 })];
+    expect(list([delegated('one', 1), delegated('later', 2, { status: 'pending', attempted: undefined })], { plans }).counts.subplanners).toBe(4);
+    expect(list([delegated('two', 1), task('a', 2)], { child: plans[1]!, plans }).counts.subplanners).toBe(2);
   });
 
   it('keeps the plan that stands for a retried task', () => {
@@ -178,11 +269,26 @@ describe('subplanners in the list', () => {
     const tasks = [asking('left', 1), asking('held', 2), task('failed', 3, { status: 'failed' }), asking('unsaid', 4), delegated('two', 5)];
     const child = entry('one', { checkpoints: ['left', 'held'], leftToPerson: ['left'] });
     const plans = [child, entry('two', { parent: 'one', depth: 2, leftToPerson: ['x'] })];
-    expect(drawn(list(tasks, { child, plans }))).toEqual({ 'needs-you': ['left', 'unsaid', 'two'], running: ['held', 'failed'] });
+    const view = list(tasks, { child, plans });
+    expect(drawn(view)).toEqual({ 'needs-you': ['left', 'two'], running: ['failed', 'held', 'unsaid'] });
+    expect(view.counts['needs-you']).toBe(2);
+    expect(rowOf(view, 'failed').standing).toBe('with-planner');
   });
 
-  it('asks nobody in a plan that is over', () => {
-    expect(drawn(list([asking('a', 1), task('f', 2, { status: 'failed' }), task('t', 3)], { child: entry('one', { state: 'ended' }) }))).toEqual({ next: ['t'], done: ['a', 'f'] });
+  it('puts all of a plan that is over under done, and says there what failed and what never ran', () => {
+    const over = list([asking('a', 1), task('f', 2, { status: 'failed' }), task('t', 3), task('b', 4, { dependencies: ['f'] }), task('ok', 5, { status: 'completed' })], { child: entry('one', { state: 'ended' }) });
+    expect(Object.keys(drawn(over))).toEqual(['done']);
+    expect(rowOf(over, 'b').waitsFor).toEqual([]);
+    expect(doneNote(over)).toBe('1 failed, 3 not run');
+  });
+
+  it('says beside done what waits for merge and what failed inside, and nothing while there is none', () => {
+    const integrated = { isolation: { state: 'integrated' } } as Over;
+    const open = { run: { runMerge: { landed: ['a'] } as unknown as RunView['runMerge'] } };
+    expect(doneNote(list([done('a', 1, 1, integrated), done('b', 2, 2, integrated)], open))).toBe('2 wait for merge');
+    const inside = done('s', 2, 2, { type: 'delegated', goal: 's', delegation: { tasks: { completed: 1, running: 0, waiting: 0, pending: 0, failed: 1, skipped: 0 } } } as Over);
+    expect(doneNote(list([done('a', 1, 1, integrated), inside], open))).toBe('1 waits for merge, 1 failed inside');
+    expect(doneNote(list([done('a', 1, 1)]))).toBeNull();
   });
 
   it('says how a plan below stands, before and after the tree is read', () => {
@@ -201,7 +307,7 @@ describe('subplanners in the list', () => {
 
 describe('the filter', () => {
   const view = list([asking('asks', 1), task('works', 2, { status: 'in_progress' }), delegated('sub-asks', 3), delegated('sub', 4), task('next', 5), task('sub-next', 6, { type: 'delegated', goal: 'g' }), done('done', 7, 1), delegated('sub-done', 8, { status: 'completed' })],
-    { plans: [entry('sub-asks', { leftToPerson: ['q'] })] });
+    { plans: [entry('sub-asks', { leftToPerson: ['q'] })], run: { escalations: [wait('asks'), wait('q', { plan: { sessionId: 'sub-asks', node: '1', titles: [] } })] } });
   const left = (filter?: Parameters<typeof filterPlanList>[1]) => filterPlanList(view, filter).flatMap(({ rows }) => rows.map((row) => row.task.id));
 
   it.each([

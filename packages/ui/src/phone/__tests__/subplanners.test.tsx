@@ -27,7 +27,8 @@ function computer(place?: string, readMs = 0) {
   const ok = (data: unknown): PhoneCallAnswer => ({ status: 200, body: JSON.stringify(data) });
   const said = (text: string) => ({ role: 'assistant', content: text, timestamp: '2026-01-01T00:00:00.000Z' });
   const plan = (tasks: Task[], history: unknown[] = []) => ({ tasks, generatedAt: '', lastUpdated: '', status: 'approved', runners: ['claude-code'], conversationHistory: history });
-  const run = (tasks: object[]): RunView => ({ tasks, runMerge: null, handoff: null, mergeResult: null, escalations: [] }) as unknown as RunView;
+  const LEFT = { id: 'checkpoint:g1:1', kind: 'checkpoint', task: { id: 'g1', ref: '1/2:#1', title: 'Split the form' }, plan: { sessionId: 's-two', node: '1/2', titles: ['Rework the import', 'Rework the form'] }, reason: 'May I drop the old field?', options: [] };
+  const run = (tasks: object[]): RunView => ({ tasks, runMerge: null, handoff: null, mergeResult: null, escalations: tasks === ROOT ? [LEFT] : [] }) as unknown as RunView;
   const held = { tree: [entry('s-one', 's1', 'd1', 1, 'Rework the import'), entry('s-two', 's-one', 'd2', 2, 'Rework the form', { leftToPerson: ['g1'] })] };
   const second = SECOND.map((one) => (one.id === 'g1' ? { ...one, attempted: true, awaitingReason: 'checkpoint', checkpoint: 'May I drop the old field?' } : { ...one, attempted: true }));
   const child = (id: string) => {
@@ -43,7 +44,7 @@ function computer(place?: string, readMs = 0) {
       if (route.startsWith('children.') && readMs > 0) await new Promise((resolve) => { setTimeout(resolve, readMs); });
       if (answer) return answer;
       if (route === 'sessions.load') return ok({ ok: true, goal: 'Ship it', plan: plan(ROOT), run: run(ROOT) });
-      if (route === 'settings.get') return ok({ run: RUN_SETTINGS_DEFAULTS });
+      if (route === 'settings.get') return ok({ delegationOffered: true, run: RUN_SETTINGS_DEFAULTS });
       if (route === 'children.list') return ok({ children: held.tree });
       if (route === 'children.get') return held.tree.some((one) => one.sessionId === params?.childId) ? ok(child(params!.childId!)) : { status: 404, body: JSON.stringify({ error: 'This tree has no such child plan.', code: 'child_not_found' }) };
       if (route === 'children.message') return ok({ status: 'queued' });
@@ -130,36 +131,36 @@ describe('subplanners on a phone', () => {
   it('filters the plan of any level, and finds the filter as it was left', async () => {
     await show();
     await tap(tab(/^Plan/));
-    expect(within(shown(screen.getAllByRole('group', { name: 'Show tasks' }))).getAllByRole('button').map((one) => one.getAttribute('aria-label'))).toEqual(['All, 3', 'Running, 2', 'Not started, 1']);
-    await tap(chip('Running, 2'));
-    expect(document.querySelector('#view-plan .phone-scroll')?.getAttribute('data-filter')).toBe('running');
+    expect(within(shown(screen.getAllByRole('group', { name: 'Show tasks' }))).getAllByRole('button').map((one) => one.getAttribute('aria-label'))).toEqual(['All, 3', 'Needs you, 1', 'Running, 1', 'Next, 1', 'Done, 0', 'Subplanners, 2']);
+    await tap(chip('Subplanners, 2'));
+    expect(document.querySelector('#view-plan .phone-scroll')?.getAttribute('data-filter')).toBe('subplanners');
     await tap(row(/Rework the import/));
     await tap(tab(/^Plan/));
-    await tap(chip('Passed, 1'));
+    await tap(chip('Done, 1'));
     await tap(row(/Rework the form/));
     await back();
-    expect(chip('Passed, 1').getAttribute('aria-pressed')).toBe('true');
+    expect(chip('Done, 1').getAttribute('aria-pressed')).toBe('true');
     await back();
-    expect(chip('Running, 2').getAttribute('aria-pressed')).toBe('true');
-    await tap(chip('Running, 2'));
+    expect(chip('Subplanners, 2').getAttribute('aria-pressed')).toBe('true');
+    await tap(chip('Subplanners, 2'));
     expect(document.querySelector('#view-plan .phone-scroll')?.hasAttribute('data-filter')).toBe(false);
   });
 
   it('says so when nothing is left under the filter', async () => {
     const phone = await show();
     await tap(tab(/^Plan/));
-    await tap(chip('Not started, 1'));
+    await tap(chip('Next, 1'));
     const all = ROOT.map((one) => ({ ...one, status: 'completed' }));
     act(() => phone.frame(1, { type: 'run_snapshot', sessionId: 's1', view: { tasks: all, runMerge: null, handoff: null, mergeResult: null, escalations: [] }, stream: 'd1', seq: 1 }));
-    await waitFor(() => expect(visible(/No task is under “Not started” now/)).toBe(true));
-    await tap(shown(screen.getAllByRole('button', { name: 'Show all tasks' })));
-    expect(chip('All, 3').getAttribute('aria-pressed')).toBe('true');
+    await waitFor(() => expect(visible('Nothing is next.')).toBe(true));
+    await tap(chip('All, 3'));
+    expect(visible('Nothing is next.')).toBe(false);
   });
 
   it('shows from the main plan which subplanner waits, and lands on its question, which is answered there', async () => {
     const phone = await show();
     await tap(tab(/^Plan/));
-    await tap(within(document.querySelector<HTMLElement>('#view-plan')!).getByRole('button', { name: /A question waits in Rework the form/ }));
+    await tap(within(document.querySelector<HTMLElement>('#view-plan')!).getByRole('button', { name: 'Answer in Rework the form' }));
     expect(phone.bar()).toBe('Rework the form');
     expect(tab(/^Plan/).getAttribute('aria-selected')).toBe('true');
     expect(visible('May I drop the old field?')).toBe(true);
@@ -207,7 +208,7 @@ describe('subplanners on a phone', () => {
   it('takes back the news of a refused answer once the next one lands', async () => {
     const phone = await show();
     await tap(tab(/^Plan/));
-    await tap(within(document.querySelector<HTMLElement>('#view-plan')!).getByRole('button', { name: /A question waits in Rework the form/ }));
+    await tap(within(document.querySelector<HTMLElement>('#view-plan')!).getByRole('button', { name: 'Answer in Rework the form' }));
     phone.answers.set('children.checkpointApprove', { status: 409, body: JSON.stringify({ error: 'It has moved on.', code: 'child_refused' }) });
     await tap(shown(screen.getAllByRole('button', { name: /^Approve/ })));
     expect(visible(/Not answered in Rework the form: It has moved on/)).toBe(true);
@@ -219,7 +220,7 @@ describe('subplanners on a phone', () => {
   it('goes to a question once, and not again when the subplanner is opened for itself', async () => {
     await show();
     await tap(tab(/^Plan/));
-    await tap(within(document.querySelector<HTMLElement>('#view-plan')!).getByRole('button', { name: /A question waits in Rework the form/ }));
+    await tap(within(document.querySelector<HTMLElement>('#view-plan')!).getByRole('button', { name: 'Answer in Rework the form' }));
     expect(window.HTMLElement.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
     await back();
     await tap(tab(/^Plan/));

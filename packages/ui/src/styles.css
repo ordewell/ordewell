@@ -493,8 +493,8 @@ body:is(.vscode-light, .vscode-high-contrast-light) .child-plan-view :is(.task-r
   cursor: pointer;
 }
 
-/* Under a row, its line starts where the title's order does. */
-.plan-branch-words { display: block; width: fit-content; margin-left: calc(var(--ow-space-3) + var(--ow-icon-secondary) + var(--ow-space-1)); }
+/* Under a row, its line starts where the title's order does; it is a way to go on, so it looks like one. */
+.plan-branch-words { display: flex; align-items: center; gap: var(--ow-space-1); width: fit-content; min-height: calc(var(--ow-hit) + var(--ow-space-1)); margin: 0 0 var(--ow-space-1) calc(var(--ow-space-3) + var(--ow-icon-secondary) + var(--ow-space-1)); padding: 0 var(--ow-space-2); border-radius: var(--ow-radius-pill); background: var(--ow-bg-hover); color: var(--ow-fg); font: var(--ow-type-body); }
 
 .plan-branch-toggle:hover { background: var(--ow-bg-hover); color: var(--ow-fg); }
 
@@ -3621,8 +3621,8 @@ section.isolation-notice {
   color: var(--ow-fg-muted);
 }
 
-.plan-group-head { list-style: none; }
-.plan-group-head > h3 { margin: 0; font: inherit; letter-spacing: inherit; }
+.plan-stage-head, .plan-group-head { list-style: none; }
+:is(.plan-stage-head, .plan-group-head) > h3 { margin: 0; font: inherit; letter-spacing: inherit; }
 .plan-group-head[data-group='needs-you'] { color: var(--ow-status-attention); }
 .plan-group-count { font-weight: 400; font-variant-numeric: tabular-nums; }
 
@@ -3734,8 +3734,7 @@ section.isolation-notice {
   min-width: 0;
 }
 
-/* The lines under the title start where the title's order does. */
-.task-row-assignment,
+/* The line under the title starts where the title's order does. */
 .task-row-status {
   padding-left: calc(var(--ow-icon-secondary) + var(--ow-space-2));
 }
@@ -3767,8 +3766,13 @@ section.isolation-notice {
   letter-spacing: normal;
 }
 
+/* Who runs it gives way before what its state has to say. */
 .task-row-assignment {
-  font: var(--ow-type-caption);
+  display: flex;
+  align-items: center;
+  gap: var(--ow-space-2);
+  flex: 0 1000 auto;
+  min-width: 0;
   color: var(--ow-fg-secondary);
   white-space: nowrap;
   overflow: hidden;
@@ -3813,8 +3817,27 @@ section.isolation-notice {
   white-space: nowrap;
 }
 
-/* Where the question is gives way before the two ways to it do. */
-.task-row-status:has(> .task-row-answer) > .task-row-status-text { flex-basis: 6em; }
+/* With nothing to say, the buttons keep to the row's end. */
+.task-row-status > .task-row-assignment:not(:has(~ .task-row-status-text)) { flex-grow: 1; }
+
+/* A subtask in its task's group, under the closed row, and a wait that is no task's: lines of the same list. */
+.task-row-subtasks { padding-left: var(--ow-space-4); }
+.task-row-subtask > .task-summary-row { min-height: 0; padding: 0 var(--ow-space-2) var(--ow-space-1) var(--ow-space-3); }
+
+.plan-run-wait-item { list-style: none; }
+.plan-run-wait {
+  display: flex;
+  align-items: center;
+  gap: var(--ow-space-2);
+  min-height: var(--ow-row-double);
+  padding: var(--ow-space-1) var(--ow-space-2) var(--ow-space-1) var(--ow-space-3);
+  border-radius: var(--ow-radius-md);
+  background: color-mix(in srgb, var(--ow-status-attention) 8%, transparent);
+  box-shadow: inset var(--ow-space-half) 0 0 var(--ow-status-attention);
+  color: var(--ow-fg);
+  font: var(--ow-type-body-strong);
+}
+.plan-run-wait-text { flex: 1; min-width: 0; }
 
 .task-row-running .task-row-status-text {
   color: var(--ow-fg-secondary);
@@ -6230,66 +6253,14 @@ body.vscode-high-contrast-light .task-card.expanded {
   animation: fadeIn 0.25s ease-out;
 }
 
-.checkpoint-panel.checkpoint-timeout {
-  border-color: var(--red);
-  background: var(--red-subtle);
-  box-shadow: 0 0 12px color-mix(in srgb, var(--red) 15%, transparent);
-}
 
-.checkpoint-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-}
 
-.checkpoint-icon {
-  font-size: 16px;
-  color: var(--orange);
-  flex-shrink: 0;
-}
 
-.checkpoint-timeout .checkpoint-icon {
-  color: var(--red);
-}
 
-.checkpoint-title {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--orange);
-  letter-spacing: -0.01em;
-}
 
-.checkpoint-timeout .checkpoint-title {
-  color: var(--red);
-}
 
-.checkpoint-elapsed {
-  margin-left: auto;
-  font-size: 11px;
-  color: var(--text-muted);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
 
-.checkpoint-timeout-badge {
-  padding: 1px 6px;
-  border-radius: var(--radius-sm);
-  background: var(--red);
-  color: #fff;
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  animation: pulse-dot 1.5s ease-in-out infinite;
-}
 
-.checkpoint-task {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-primary);
-  margin-bottom: 6px;
-}
 
 .checkpoint-summary-block {
   display: flex;
@@ -8333,7 +8304,7 @@ body.vscode-high-contrast-light .pending-message {
   /* Nothing loops. Each indicator rests in a state that still says busy: a
      spinner as its ring with the accent arc, a pulsing dot as the steady dot,
      the reply's cursor as a solid block, a pending command's icon at full
-     strength, the timeout badge lit. The words beside them (Working…, the
+     strength. The words beside them (Working…, the
      elapsed time, Pending) carry the rest. */
   .chat-msg-spinner,
   .plan-action-spinner,
@@ -8344,8 +8315,7 @@ body.vscode-high-contrast-light .pending-message {
   .rs-pulse,
   .rs-loading-dot,
   .plan-dot.active,
-  .queue-dot,
-  .checkpoint-timeout-badge {
+  .queue-dot {
     animation: none;
   }
 

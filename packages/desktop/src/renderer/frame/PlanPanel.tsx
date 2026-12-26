@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, type KeyboardEvent } from 'react';
 import { PanelRightClose, PanelRightOpen, Workflow, X } from 'lucide-react';
 import type { PlanListFilter } from '@ordewell/core';
 import { PLAN_FILTER_LABELS, planListFilters } from '@ordewell/core/plan-utils';
-import { LiftPlanFilterContext, PlanFilterBar, PlanFilterContext, SubplannerMark } from '@ordewell/ui';
+import { LiftPlanFilterContext, OpenNeedsYouContext, PlanFilterBar, PlanFilterContext, SubplannerMark } from '@ordewell/ui';
 import { EmptyState, IconButton, PlanGlyph, SectionHeader, StatusIndicator, type StatusId } from '@ordewell/ui/design';
 import type { PlanProgress } from './api';
 import { formatChord, isMac, parseChord } from './keys';
@@ -49,6 +49,7 @@ export function PlanPanel({ drawer = false, hidden = false }: { drawer?: boolean
   // Until something has started there is nothing to tell apart, and a filter left from another session narrows nothing.
   const filter = planProgress?.started ? layout.planFilter : undefined;
   const lift = useCallback(() => store.dispatch({ type: 'planFilter', filter: undefined }), [store]);
+  const openNeedsYou = useCallback(() => store.setOverlay('needsYou'), [store]);
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => { if (body.current) body.current.scrollTop = 0; }, [filter]);
 
@@ -79,6 +80,7 @@ export function PlanPanel({ drawer = false, hidden = false }: { drawer?: boolean
       />
       {planProgress?.started && <PlanFilterBar counts={planProgress.counts} filter={filter} onFilter={(next) => store.dispatch({ type: 'planFilter', filter: next })} />}
       <LiftPlanFilterContext.Provider value={lift}>
+      <OpenNeedsYouContext.Provider value={openNeedsYou}>
       <PlanFilterContext.Provider value={filter}>
         <div className="frame-plan-body" ref={body}>
           {views.length === 0
@@ -86,6 +88,7 @@ export function PlanPanel({ drawer = false, hidden = false }: { drawer?: boolean
             : views.map((view) => <div key={view.id} className="frame-plan-view">{view.render()}</div>)}
         </div>
       </PlanFilterContext.Provider>
+      </OpenNeedsYouContext.Provider>
       </LiftPlanFilterContext.Provider>
     </aside>
   );

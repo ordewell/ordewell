@@ -2,7 +2,6 @@ import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import PlanCardGroup from '../PlanCardGroup';
-import { PlanFilterActiveContext } from '../../planFilter';
 
 import type { Task, DiscoveredModel } from '@ordewell/core';
 import { EMPTY_RUN } from '@ordewell/core/plan-utils';
@@ -369,7 +368,7 @@ describe('PlanCardGroup — the plan panel\'s rows', () => {
     expect(plain.getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('carries a collapsed row\'s descendants in a folded block, each identified by status', () => {
+  it('shows under a closed row the subtasks that run, and not the ones that wait', () => {
     const { container } = render(
       <PlanCardGroup run={EMPTY_RUN} models={emptyModels} rows
         tasks={[
@@ -381,13 +380,8 @@ describe('PlanCardGroup — the plan panel\'s rows', () => {
       />,
     );
     const row = container.querySelector('[data-task-id="p"]')!;
-    // Collapse is preserved: no open editors. The frame's CSS hides the folded
-    // block until a filter points at a nested status; :has() can still see it.
     expect(row.querySelector('.task-card-body')).toBeNull();
-    const folded = row.querySelector('.task-row-subtasks-folded');
-    expect(folded).not.toBeNull();
-    expect(folded!.querySelector('[data-status="running"]')).not.toBeNull();
-    expect(folded!.querySelector('[data-status="not-started"]')).not.toBeNull();
+    expect([...row.querySelectorAll<HTMLElement>('.task-row-subtasks [data-subtask-id]')].map(({ dataset }) => dataset.subtaskId)).toEqual(['c1']);
   });
 
   it('shows an expanded row\'s subtasks in its body, with no duplicate folded block', () => {
@@ -401,10 +395,10 @@ describe('PlanCardGroup — the plan panel\'s rows', () => {
     fireEvent.click(heading(/^#1 Parent/));
     const row = container.querySelector('[data-task-id="p"]')!;
     expect(row.querySelector('.task-card-body [data-status="running"]')).not.toBeNull();
-    expect(row.querySelector('.task-row-subtasks-folded')).toBeNull();
+    expect(row.querySelector('.task-row-subtasks')).toBeNull();
   });
 
-  it('renders the whole descendant tree in nested subtasks with full dotted labels', () => {
+  it('shows a grandchild that runs under the closed row, by its full dotted number', () => {
     const { container } = render(
       <PlanCardGroup run={EMPTY_RUN} models={emptyModels} rows
         tasks={[
@@ -416,17 +410,7 @@ describe('PlanCardGroup — the plan panel\'s rows', () => {
         ]}
       />,
     );
-    const row = container.querySelector('[data-task-id="p"]')!;
-    const folded = row.querySelector('.task-row-subtasks-folded')!;
-    // The grandchild is a nested .subtasks inside its parent's card, still a
-    // descendant of the top-level row so :has() can find any status at depth.
-    const nested = folded.querySelector('.subtasks .subtasks');
-    expect(nested).not.toBeNull();
-    expect(nested!.querySelector('[data-status="running"]')).not.toBeNull();
-    // Labels follow the full path, not just the immediate parent's order.
-    const orders = [...folded.querySelectorAll('.subtask-order')].map((el) => el.textContent);
-    expect(orders).toContain('2.1.');
-    expect(orders).toContain('2.1.3.');
+    expect(container.querySelector('[data-subtask-id="g"] .task-order')?.textContent).toBe('2.1.3');
   });
 
   it('keeps the full deep tree in an expanded body, with no folded copy', () => {
@@ -444,32 +428,22 @@ describe('PlanCardGroup — the plan panel\'s rows', () => {
     fireEvent.click(heading(/^#2 Parent/));
     const row = container.querySelector('[data-task-id="p"]')!;
     expect(row.querySelector('.task-card-body .subtasks .subtasks [data-status="failed"]')).not.toBeNull();
-    expect(row.querySelector('.task-row-subtasks-folded')).toBeNull();
+    expect(row.querySelector('.task-row-subtasks')).toBeNull();
     expect(row.querySelectorAll('.subtask-order')).toHaveLength(2);
   });
 
-  it('keeps arrow-key folding of the body under a filter while aria-expanded stays truthful', () => {
+  it('opens and closes a row that holds subtasks with → and ←', () => {
     const { container } = render(
-      <PlanFilterActiveContext.Provider value={true}>
-        <PlanCardGroup run={EMPTY_RUN} models={emptyModels} rows
-          tasks={[
-            makeTask({ id: 'p', order: 1, title: 'Parent', subtasks: [makeTask({ id: 'c', order: 1, title: 'Child' })] }),
-          ]}
-        />
-      </PlanFilterActiveContext.Provider>,
+      <PlanCardGroup run={EMPTY_RUN} models={emptyModels} rows
+        tasks={[makeTask({ id: 'p', order: 1, title: 'Parent', subtasks: [makeTask({ id: 'c', order: 1, title: 'Child' })] })]} />,
     );
     const parent = heading(/^#1 Parent/);
     const row = container.querySelector('[data-task-id="p"]')!;
-    // The filter reveals the child while the editor body stays closed.
-    expect(parent.getAttribute('aria-expanded')).toBe('true');
-    expect(row.querySelector('.task-card-body')).toBeNull();
-    expect(row.querySelector('.task-row-subtasks-folded [data-status="not-started"]')).not.toBeNull();
-    // → and ← still open and close the body; the disclosure stays expanded.
     fireEvent.keyDown(parent, { key: 'ArrowRight' });
     expect(row.querySelector('.task-card-body')).not.toBeNull();
     expect(parent.getAttribute('aria-expanded')).toBe('true');
     fireEvent.keyDown(parent, { key: 'ArrowLeft' });
     expect(row.querySelector('.task-card-body')).toBeNull();
-    expect(parent.getAttribute('aria-expanded')).toBe('true');
+    expect(parent.getAttribute('aria-expanded')).toBe('false');
   });
 });

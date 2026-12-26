@@ -13,7 +13,7 @@ import { rowKeys, stagesOf } from './PlanCardGroup';
 import { cardRowView, firstLine, TaskFold } from './TaskCard';
 import TaskSummary from './TaskSummary';
 import { childTaskStoppable, RESUMES_ITSELF } from '../../host/childTask';
-import CheckpointPanel, { type CheckpointDraft } from './CheckpointPanel';
+import { AnswerableQuestion } from './RowAnswer';
 
 /** A task by id, its subtasks searched too. */
 export function findTask<T extends { id: string; subtasks: readonly NoInfer<T>[] }>(tasks: readonly T[], id: string): T | undefined {
@@ -23,30 +23,6 @@ export function findTask<T extends { id: string; subtasks: readonly NoInfer<T>[]
     if (found) return found;
   }
   return undefined;
-}
-
-interface AnswerableProps {
-  taskId: string;
-  title: string;
-  question: string;
-  delegated: boolean;
-  answering: boolean;
-  draft: CheckpointDraft;
-  onDraft: (draft: CheckpointDraft) => void;
-  onAnswer: (answer: 'approve' | 'reject', words?: string) => void;
-}
-
-/**
- * Disabled rather than replaced while the answer is out: a refusal has to find
- * the person's words where they left them. A raise is the parent's to give
- * (ADR-0056 M8), so the panel offers none here.
- */
-function AnswerableQuestion({ taskId, title, question, delegated, answering, draft, onDraft, onAnswer }: AnswerableProps) {
-  const [pausedAt] = useState(() => Date.now());
-  return <fieldset className="child-question" disabled={answering} aria-label={`Question on ${title}`}>
-    <CheckpointPanel taskId={taskId} taskTitle={title} summary={question} pausedAt={pausedAt} delegated={delegated} raisable={false} draft={draft} onDraft={onDraft}
-      onApprove={(words) => onAnswer('approve', words)} onReject={(reason) => onAnswer('reject', reason)} />
-  </fieldset>;
 }
 
 /** A child plan's own list, by the rule every plan's is. */
@@ -123,7 +99,7 @@ export default function ChildPlanTasks({ view, list, tree, answers, post, onOpen
     const names = childNames(descendants, live ?? task);
     return <li className="child-task" key={task.id} data-child-task={task.id} tabIndex={-1}>
       <div className="task-with-controls-top task-row-item"><div className={`task-card task-${task.type} task-row-card`}>
-        <TaskSummary task={task} row={row} density="row" idleSince={live?.idleSince} status={look} line={look && place && planRowLine(place, look, live?.idleSince)} chatLabel={`Open chat of #${row.orderLabel} ${task.title}, in ${child.title}`}
+        <TaskSummary task={task} row={row} density="row" idleSince={live?.idleSince} status={look} line={look && place && planRowLine(place, look, live?.idleSince)} progress={place?.progress} chatWord={task.type === 'delegated' ? 'Chat' : undefined} chatLabel={`Open chat of #${row.orderLabel} ${task.title}, in ${child.title}`}
           onToggle={onOpenTask && (() => onOpenTask(task))}
           onOpenChat={onOpenTask ? undefined : () => post({ type: 'openChildTaskLog', childId, taskId: task.id })}>
           {place?.asks && <button type="button" className="task-row-action task-row-answer" aria-label={`Answer in ${place.asks.plan.title}`} onClick={() => onAnswer(place.asks!.plan.sessionId, place.asks!.taskId)}>Answer</button>}
@@ -132,9 +108,9 @@ export default function ChildPlanTasks({ view, list, tree, answers, post, onOpen
           {descendants.map((entry, i) =>
             <button type="button" className="task-row-action" key={entry.sessionId} data-opens={entry.sessionId} aria-label={`Open subplanner: ${names[i]}`} onClick={() => onOpen(entry.sessionId)}>
               {/* One child needs no telling apart: the row beside it has its name and its state. */}
-              {descendants.length > 1 ? `Open subplanner: ${names[i]}` : 'Open subplanner'}
+              {descendants.length > 1 ? `Open ${names[i]}` : 'Open'}
             </button>)}
-          {task.type === 'delegated' && descendants.length === 0 && <button type="button" className="task-row-action" onClick={() => setUnstarted(task.id)}>Open subplanner</button>}
+          {task.type === 'delegated' && descendants.length === 0 && <button type="button" className="task-row-action" aria-label="Open subplanner" onClick={() => setUnstarted(task.id)}>Open</button>}
           {stoppable && <StopButton label={`Stop #${row.orderLabel} ${task.title}, in ${child.title}`} onStop={() => post({ type: 'stopChildTask', childId, taskId: task.id })}>
             {descendants.some((entry) => entry.state !== 'ended') ? 'Stop…' : 'Stop'}
           </StopButton>}
@@ -146,7 +122,7 @@ export default function ChildPlanTasks({ view, list, tree, answers, post, onOpen
         {/* Its subplanner's mandate approves it, not the user, so this is where the user can read it (ADR-0056 M9). */}
         {task.type === 'script' && <TaskFold label="Script" className="task-fold-script" preview={firstLine(scriptTaskText(task))}><pre className="task-script-body" aria-label="Script body">{scriptTaskText(task)}</pre></TaskFold>}
         {question && (answerable
-          ? <AnswerableQuestion key={question} taskId={task.id} title={task.title} question={question} delegated={task.type === 'delegated'} answering={answers.out(task.id)} draft={answers.draft(task.id, question)} onDraft={(draft) => answers.edit(task.id, question, draft)} onAnswer={(answer, words) => { answers.give(task.id, { question, answer, words }); }} />
+          ? <AnswerableQuestion key={question} taskId={task.id} title={task.title} question={question} delegated={task.type === 'delegated'} raisable={false} answering={answers.out(task.id)} draft={answers.draft(task.id, question)} onDraft={(draft) => answers.edit(task.id, question, draft)} onAnswer={(answer, words) => { answers.give(task.id, { question, answer, words }); }} />
           : <p className="child-task-note">{question}</p>)}
       </div></div>
       {below && <><BranchToggle plan={below} words /><PlanBranch plan={below} /></>}
@@ -160,21 +136,18 @@ export default function ChildPlanTasks({ view, list, tree, answers, post, onOpen
   const places = list.groups.flatMap(({ rows }) => rows);
   const place = new Map(places.map((one) => [one.task.id, one]));
   const stages = stagesOf(plan);
-  const byStage = [...new Set(stages.values())].sort((a, b) => a - b).map((stage) => ({ stage, tasks: plan.filter(({ id }) => stages.get(id) === stage) }));
+  const byStage = [...new Set(stages.values())].sort((a, b) => a - b).map((stage) => ({ stage, rows: plan.filter(({ id }) => stages.get(id) === stage).map(({ id }) => place.get(id)!) }));
   const some = long && !whole;
+  const asks = ({ task }: PlanListRow<Task>): boolean => holdsQuestion(findTask(view.run.tasks, task.id));
+  // What comes next has room only beside a few that need an eye.
+  const busy = places.filter(({ group }) => group === 'needs-you' || group === 'running').length >= SHORT;
+  const stagesShown = some ? [{ rows: byStage.flatMap(({ rows }) => rows).filter((row, i) => i < NEXT_TO || asks(row)) }] : byStage;
   const keys = (event: React.KeyboardEvent<HTMLElement>): void => rowKeys(event, [], () => undefined);
-  const rowsOf = (tasks: readonly Task[]) => <ul className="task-list task-list-rows" onKeyDown={keys}>{tasks.map((task) => drawTask(task, place.get(task.id)))}</ul>;
-  return <BranchProvider tree={tree} onOpen={(id, taskId) => { if (taskId === undefined) onOpen(id); else onAnswer(id, taskId); }}>
+  return <BranchProvider tree={tree} under={child.node} onOpen={(id, taskId) => { if (taskId === undefined) onOpen(id); else onAnswer(id, taskId); }}>
     {long && <div className="child-plan-tasks-head">
       <h3 className="plan-stage-head">Tasks</h3>
       <button type="button" className="task-row-action" aria-expanded={whole} onClick={() => setWhole(!whole)}>{whole ? 'Show fewer tasks' : `Show all ${total} tasks`}</button>
     </div>}
-    {list.started
-      ? <GroupedRows list={list} as="ul" open={null} whole={whole} onKeyDown={keys} draw={(one) => drawTask(one.task, one)} {...(some ? { limits: { next: NEXT_TO } } : {})} />
-      : some ? rowsOf(byStage.flatMap(({ tasks }) => tasks).filter(({ id }, i) => i < NEXT_TO || holdsQuestion(findTask(view.run.tasks, id))))
-        : byStage.map(({ stage, tasks }) => <React.Fragment key={stage}>
-          <h3 className="plan-stage-head">Stage {stage}</h3>
-          {rowsOf(tasks)}
-        </React.Fragment>)}
+    <GroupedRows list={list} as="ul" stages={stagesShown} open={null} whole={whole} keep={asks} onKeyDown={keys} draw={(one) => drawTask(one.task, one)} {...(some ? { limits: { running: SHORT, next: busy ? 0 : NEXT_TO } } : {})} />
   </BranchProvider>;
 }

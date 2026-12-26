@@ -8,10 +8,12 @@ const task = { id: 'd1', title: 'Import ledger', type: 'delegated', status: 'awa
 const view = { type: 'runView' as const, view: { tasks: [task], runMerge: null, handoff: null, mergeResult: null } };
 const plan = { tasks: [{ id: 'd1', order: 1, title: 'Import ledger', description: '', type: 'ai', status: 'pending', dependencies: [], subtasks: [], assignedRunner: 'claude-code', taskMode: 'build' }], generatedAt: new Date().toISOString(), status: 'draft' as const, runners: ['claude-code'], lastUpdated: new Date().toISOString() };
 
+const openForm = () => fireEvent.click(screen.getByRole('button', { name: 'Answer Import ledger' }));
 function asked() {
   render(<App />); hostOffersDelegation();
   send({ type: 'planUpdated', plan } as never);
   send(view as never);
+  openForm();
 }
 const card = () => document.querySelector('.checkpoint-panel');
 const refusal = (answerId = lastAnswerId()) => ({ type: 'checkpointResult', answerId, error: 'The budget is spent.' });

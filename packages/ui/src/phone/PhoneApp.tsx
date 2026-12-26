@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { SurfaceTask } from '@ordewell/core';
-import { planList, planProgressCount, titledTaskRefOf, walkPlan, withRunStatus } from '@ordewell/core/plan-utils';
+import { needsYou, planList, planProgressCount, titledTaskRefOf, walkPlan, withRunStatus } from '@ordewell/core/plan-utils';
 import ChatApp, { type ChatLayout } from '../chat/App';
 import { useChildAnswers, useChildDrafts } from '../chat/childDrafts';
 import { NO_CHILD_NOTICE, UndeliveredAnswers, type ChildNotice } from '../chat/components/ChildPlanPanel';
 import EscalationInbox from '../chat/components/EscalationInbox';
+import { OpenNeedsYouContext } from '../chat/planFilter';
 import { useEscalationAnswers } from '../chat/components/escalationAnswers';
 import { OpenLinkContext } from '../chat/openLink';
 import { runActions } from '../chat/runActions';
@@ -46,7 +47,8 @@ function Surface({ host, layout, onOpenTask }: { host: PhoneSessionHost; layout:
         {/* A task inside a task opens its own screen too, where its card here would only unfold in the list. */}
         <div className="phone-surface" onClickCapture={(event) => {
           const inner = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-subtask-id]') : null;
-          if (!inner?.dataset.subtaskId) return;
+          // Its own buttons, and the form one of them opens, do what they say.
+          if (!inner?.dataset.subtaskId || (event.target as Element).closest('.task-row-action, .child-question')) return;
           event.stopPropagation();
           onOpenTask(inner.dataset.subtaskId);
         }}>
@@ -119,7 +121,7 @@ export function PhoneApp({ host, transport, navigation, onSettings, kept }: { ho
   const atMain = place.childId === undefined && place.taskId === undefined;
   const [settings, setSettings] = useState(false);
   useEffect(() => onSettings?.(() => setSettings(true)), [onSettings]);
-  const waiting = state.run.escalations?.length ?? 0;
+  const waiting = needsYou(state.run.escalations)?.count ?? 0;
   const tasks = withRunStatus(state.plan?.tasks ?? [], state.run.tasks);
   const { done, total } = planProgressCount(tasks);
   const offered = state.runSettings?.delegationOffered === true;
@@ -132,6 +134,7 @@ export function PhoneApp({ host, transport, navigation, onSettings, kept }: { ho
     if (waiting > 0) chosen.current = true;
   }, [waiting, setView]);
   const choose = useCallback((next: View): void => { chosen.current = true; setView(next); }, [setView]);
+  const openNeeds = useCallback(() => choose('needs'), [choose]);
   const toMain = useCallback((next: View): void => { setPlace(MAIN); choose(next); }, [choose]);
 
   // The chat draws an error where it is read; on every other view it is said here.
@@ -274,7 +277,7 @@ export function PhoneApp({ host, transport, navigation, onSettings, kept }: { ho
               <div className="phone-waits">
                 <UndeliveredAnswers named items={answers.stranded({ inTree: (childId) => tree.some(({ sessionId }) => sessionId === childId), offered: () => false })} onDismiss={answers.dismiss} />
               </div>
-              <Surface host={host} layout="plan" onOpenTask={(id) => openRow(undefined, [...walkPlan(tasks)].find(({ task }) => task.id === id)?.task ?? { id, type: 'ai' })} />
+              <OpenNeedsYouContext.Provider value={openNeeds}><Surface host={host} layout="plan" onOpenTask={(id) => openRow(undefined, [...walkPlan(tasks)].find(({ task }) => task.id === id)?.task ?? { id, type: 'ai' })} /></OpenNeedsYouContext.Provider>
             </FilteredPlan>
             <RunBar host={host} />
           </section>

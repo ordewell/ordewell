@@ -1,15 +1,18 @@
-import React, { createContext, useContext, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import type { ChildPlanEntry, TreePlanRow } from '@ordewell/core';
 import { asksBelow, byStanding, planStanding, plansUnder, progressText } from '@ordewell/core/plan-utils';
 // By path, as the plan list draws it: chat stays free of Lucide.
 import { StatusIndicator, statusOf } from '../../design/status';
 import { useChatBridge } from '../../bridge';
+import { usePlanFilter } from '../planFilter';
 import { useTreePages } from '../treePages';
 
 interface Branches {
   tree: readonly ChildPlanEntry[];
-  /** The plans unfolded to show those below them, kept over a row that is folded away and drawn again. */
-  unfolded: ReadonlySet<string>;
+  /** Whether a plan shows those below it, kept over a row that is folded away and drawn again. */
+  unfolded: (planId: string) => boolean;
+  /** Under the Subplanners filter every plan is unfolded, and what is known of each is read once for all of them. */
+  known: ReadonlyMap<string, TreePlanRow> | undefined;
   toggle: (planId: string) => void;
   /** `taskId`: the question in it to land on. */
   open: (planId: string, taskId?: string) => void;
@@ -17,14 +20,35 @@ interface Branches {
 
 const BranchContext = createContext<Branches | null>(null);
 
-/** What the rows of one plan share: the tree, which of its plans are unfolded, and how one is opened. */
-export function BranchProvider({ tree, onOpen, children }: { tree: readonly ChildPlanEntry[] | undefined; onOpen: (planId: string, taskId?: string) => void; children: React.ReactNode }) {
-  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
+/** As many pages of the tree are read for the whole of it at once: past 300 plans a line says its name and state alone. */
+const PAGES = 10;
+
+/** Reads every plan below one, a page at a time: one read for all of the lines, where each branch would ask for its own. */
+function WholeTree({ tree, under, onRead }: { tree: readonly ChildPlanEntry[]; under: string | undefined; onRead: (rows: ReadonlyMap<string, TreePlanRow>) => void }) {
+  const { pages, more } = useTreePages(useChatBridge(), { ...(under === undefined ? {} : { under }), shown: true, moved: tree });
+  useEffect(() => {
+    onRead(new Map(pages.flatMap((page) => page.plans.map((row) => [row.sessionId, row] as const))));
+    if (pages.at(-1)?.next !== undefined && pages.length < PAGES) more();
+  }, [pages, more, onRead]);
+  return null;
+}
+
+const NONE: ReadonlySet<string> = new Set();
+
+/** What the rows of one plan share: the tree, which of its plans are unfolded, and how one is opened. `under` is the plan these are the rows of, where it is not the session's own. */
+export function BranchProvider({ tree, under, onOpen, children }: { tree: readonly ChildPlanEntry[] | undefined; under?: string; onOpen: (planId: string, taskId?: string) => void; children: React.ReactNode }) {
+  const all = usePlanFilter() === 'subplanners';
+  // What was turned from how it starts: folded, or open under the filter that shows them all.
+  const [turned, setTurned] = useState({ some: NONE, all: NONE });
+  const [known, setKnown] = useState<ReadonlyMap<string, TreePlanRow>>(new Map());
+  const mode = all ? 'all' : 'some';
   const value = useMemo<Branches | null>(() => (tree ? {
-    tree, unfolded, open: onOpen,
-    toggle: (id) => setUnfolded((was) => { const next = new Set(was); if (!next.delete(id)) next.add(id); return next; }),
-  } : null), [tree, unfolded, onOpen]);
-  return <BranchContext.Provider value={value}>{children}</BranchContext.Provider>;
+    tree, open: onOpen, known: all ? known : undefined,
+    unfolded: (id) => turned[mode].has(id) !== all,
+    toggle: (id) => setTurned((was) => { const next = new Set(was[mode]); if (!next.delete(id)) next.add(id); return { ...was, [mode]: next }; }),
+  } : null), [tree, turned, mode, all, known, onOpen]);
+  const nested = tree?.some(({ depth }) => depth > 1) === true;
+  return <BranchContext.Provider value={value}>{all && nested && <WholeTree tree={tree!} under={under} onRead={setKnown} />}{children}</BranchContext.Provider>;
 }
 
 export function useBranches(): Branches | null {
@@ -46,11 +70,11 @@ export function BranchToggle({ plan, words = false }: { plan: ChildPlanEntry; wo
   const branches = useBranches();
   const count = branches ? plansUnder(plan.sessionId, branches.tree).length : 0;
   if (!branches || count === 0) return null;
-  const open = branches.unfolded.has(plan.sessionId);
+  const open = branches.unfolded(plan.sessionId);
   const said = `${count} subplanner${count === 1 ? '' : 's'}`;
   return <button type="button" className={`plan-branch-toggle${words ? ' plan-branch-words' : ''}`} data-branch-toggle="" aria-expanded={open} aria-label={`Subplanners of ${plan.title}, ${count}`} title={said}
     onClick={(event) => { event.stopPropagation(); branches.toggle(plan.sessionId); }}>
-    <span aria-hidden="true">{open ? '▾' : '▸'}</span>{words && <> {said}</>}
+    <span aria-hidden="true">{open ? '▾' : '▸'}</span>{words && <> <SubplannerMark /> {said}</>}
   </button>;
 }
 
@@ -83,26 +107,30 @@ function BranchRow({ plan, row }: { plan: ChildPlanEntry; row: TreePlanRow | und
 /** The plans right below one, once it is unfolded, and each of theirs in turn: what needs an eye first, thirty read at a time (ADR-0055 D20). */
 export function PlanBranch({ plan }: { plan: ChildPlanEntry }) {
   const branches = useBranches();
-  if (!branches?.unfolded.has(plan.sessionId)) return null;
-  return <OpenBranch plan={plan} tree={branches.tree} />;
+  if (!branches?.unfolded(plan.sessionId)) return null;
+  return <OpenBranch plan={plan} tree={branches.tree} known={branches.known} />;
 }
 
 const PAGE = 30;
 
-function OpenBranch({ plan, tree }: { plan: ChildPlanEntry; tree: readonly ChildPlanEntry[] }) {
-  const { pages, error, more } = useTreePages(useChatBridge(), { under: plan.node, shown: true, moved: tree });
-  const read = new Map(pages.flatMap((page) => page.plans.map((row) => [row.sessionId, row] as const)));
+function OpenBranch({ plan, tree, known }: { plan: ChildPlanEntry; tree: readonly ChildPlanEntry[]; known: ReadonlyMap<string, TreePlanRow> | undefined }) {
+  const { pages, error, more } = useTreePages(useChatBridge(), { under: plan.node, shown: known === undefined, moved: tree });
+  const [limit, setLimit] = useState(PAGE);
+  const read = known ?? new Map(pages.flatMap((page) => page.plans.map((row) => [row.sessionId, row] as const)));
   const below = plansUnder(plan.sessionId, tree);
   // The tree has said their names already, so they are drawn at once and what was read of each comes in.
-  const shown = pages.at(-1)?.next === undefined ? below : below.filter(({ sessionId }) => read.has(sessionId));
-  const drawn = pages.length === 0 ? below.slice(0, PAGE) : shown;
+  const byPage = known === undefined && pages.length > 0;
+  const paged = !byPage ? new Set(below.slice(0, limit)) : pages.at(-1)?.next === undefined ? new Set(below) : new Set(below.filter(({ sessionId }) => read.has(sessionId)));
+  const asks = (one: ChildPlanEntry): boolean => asksBelow(one, tree) !== undefined;
+  // One that asks is never behind the button.
+  const drawn = below.filter((one) => paged.has(one) || asks(one));
   const left = below.length - drawn.length;
   if (below.length === 0) return null;
   return <div className="plan-branch">
     {error && <p className="plan-branch-note" role="status">{error}</p>}
     <ul aria-label={`Subplanners of ${plan.title}`}>
-      {byStanding(drawn, (one) => planStanding(one, read.get(one.sessionId), asksBelow(one, tree) !== undefined).standing).map((one) => <BranchRow key={one.sessionId} plan={one} row={read.get(one.sessionId)} />)}
+      {byStanding(drawn, (one) => planStanding(one, read.get(one.sessionId), asks(one)).standing).map((one) => <BranchRow key={one.sessionId} plan={one} row={read.get(one.sessionId)} />)}
     </ul>
-    {left > 0 && pages.length > 0 && <button type="button" className="task-row-action" onClick={more}>Show more: {left} left</button>}
+    {left > 0 && (byPage || known) && <button type="button" className="task-row-action" onClick={byPage ? more : () => setLimit(limit + PAGE)}>Show more: {left} left</button>}
   </div>;
 }

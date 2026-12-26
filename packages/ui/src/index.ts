@@ -22,7 +22,7 @@ export {
   type ChatBridge, type HostBridge, type TaskLogBridge,
 } from './bridge';
 // The plan list's filter: a host draws the bar where it has room for it and tells the list through the context.
-export { LiftPlanFilterContext, PlanFilterContext, usePlanFilter } from './chat/planFilter';
+export { LiftPlanFilterContext, OpenNeedsYouContext, PlanFilterContext, usePlanFilter } from './chat/planFilter';
 export { PlanFilterBar } from './chat/components/PlanFilterBar';
 export { SubplannerMark } from './chat/components/PlanBranch';
 // A chat link's open (#444): a host that opens links itself (VS Code's webview

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useId } from 'react';
+import React, { useState, useId } from 'react';
 import type { EscalationOption } from '@ordewell/core';
 import { truncateCheckpointSummary } from '@ordewell/core/plan-utils';
 import { Advice, type EscalationGuide, GuideDetails, isRecommended } from './EscalationGuideParts';
@@ -6,9 +6,7 @@ import { Advice, type EscalationGuide, GuideDetails, isRecommended } from './Esc
 interface CheckpointPanelProps {
   /** The paused task: a host that sends a person here finds the panel by it. */
   taskId?: string;
-  taskTitle: string;
   summary: string;
-  pausedAt: number;
   /** A delegated task's question: its approval can carry the answer's words and a raise of its budget (ADR-0056 M5, M8). */
   delegated?: boolean;
   /** Off for a person answering inside a child plan: no raise reaches a child's control (ADR-0055 D20). */
@@ -44,15 +42,14 @@ function raiseOf(text: string): number | undefined | null {
   return Number.isSafeInteger(tokens) && tokens >= 1 ? tokens : null;
 }
 
-const TIMEOUT_MINUTES = 3;
-
 /** The two answers the panel offers, as the escalation's options name them. */
 const OPTIONS: readonly EscalationOption[] = [
   { id: 'approve', label: 'Approve & Continue' },
   { id: 'reject', label: 'Reject' },
 ];
 
-export default function CheckpointPanel({ taskId, taskTitle, summary, pausedAt, delegated = false, raisable = true, draft, onDraft, guide, onApprove, onReject }: CheckpointPanelProps) {
+/** What a task asks and the ways to answer it: whose question it is, the row around it says. */
+export default function CheckpointPanel({ taskId, summary, delegated = false, raisable = true, draft, onDraft, guide, onApprove, onReject }: CheckpointPanelProps) {
   const [own, setOwn] = useState<CheckpointDraft>({ words: '', reason: '', rejecting: false });
   const { words, reason, rejecting: showRejectInput, raise = '' } = draft ?? own;
   const write = (patch: Partial<CheckpointDraft>) => {
@@ -60,35 +57,17 @@ export default function CheckpointPanel({ taskId, taskTitle, summary, pausedAt, 
     setOwn(next);
     onDraft?.(next);
   };
-  const [elapsed, setElapsed] = useState(0);
   // Whole until folded: what Approve would do may be the last thing it says.
   const [showFull, setShowFull] = useState(true);
   const raiseTokens = raiseOf(raise);
   const adviceId = useId();
 
-  useEffect(() => {
-    const tick = () => setElapsed(Math.floor((Date.now() - pausedAt) / 60000));
-    tick();
-    const interval = setInterval(tick, 10000);
-    return () => clearInterval(interval);
-  }, [pausedAt]);
-
-  const isTimeout = elapsed >= TIMEOUT_MINUTES;
   const fullSummary = summary.trim();
   const preview = truncateCheckpointSummary(summary);
   const truncated = preview !== fullSummary;
 
   return (
-    <div className={`checkpoint-panel ${isTimeout ? 'checkpoint-timeout' : ''}`} data-checkpoint-task={taskId}>
-      <div className="checkpoint-header">
-        <span className="checkpoint-icon">&#9878;</span>
-        <span className="checkpoint-title">HITL Checkpoint</span>
-        <span className="checkpoint-elapsed">
-          Paused {elapsed}m
-          {isTimeout && <span className="checkpoint-timeout-badge">AWAITING INPUT</span>}
-        </span>
-      </div>
-      <div className="checkpoint-task">Task: {taskTitle}</div>
+    <div className="checkpoint-panel" data-checkpoint-task={taskId}>
       <div className="checkpoint-summary-block">
         <div className="checkpoint-summary" title={summary}>
           {showFull ? fullSummary : preview}

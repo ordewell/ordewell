@@ -6,6 +6,7 @@ import type { Task, TaskRowView, TaskStatusKind } from '@ordewell/core';
 import { RunnerBadge, useRunnerName } from '../../design/runners';
 import { effortLabel, modelLabel } from '../../design/assignment';
 import { StatusIndicator, statusLineOf, statusOf, type StatusLook } from '../../design/status';
+import { rowWords } from '../planFilter';
 import TaskAssignment, { assignmentLabel } from './TaskAssignment';
 import { SubplannerMark } from './PlanBranch';
 
@@ -13,7 +14,7 @@ import { SubplannerMark } from './PlanBranch';
  * Comfortable is the two-line header a card opens from: the title, then the
  * runner, model and effort. Compact is one line, with the runner badge kept
  * and the model and effort in the tooltip. Row is the plan panel's: status and
- * title, then the assignment, then the status word with its reason
+ * title, then who runs it and what its state adds to its mark and its heading
  * (docs/desktop/design.md, Task row, card and header contents).
  */
 export type TaskSummaryDensity = 'compact' | 'comfortable' | 'row';
@@ -34,6 +35,8 @@ export interface TaskSummaryProps {
   onOpenChat?: () => void;
   /** The button's name where a row's own is not enough to tell it from the others. */
   chatLabel?: string;
+  /** The word on a row's chat button, where Open is already said for another thing on it. */
+  chatWord?: string;
   /**
    * The attention and loop badges, after the heading. A host that draws them
    * in a row of its own (the VS Code card's footer, with its actions) turns
@@ -47,6 +50,8 @@ export interface TaskSummaryProps {
   status?: StatusLook;
   /** A row's words on its state, where its list says more than the task alone: what it waits for, or who asks below it. */
   line?: string;
+  /** "2 of 4": how far a row's subtasks are, or its subplanner's plan. */
+  progress?: string | null;
   /** Since when a quiet task has been quiet, for a row's status line. */
   idleSince?: string | null;
 }
@@ -136,16 +141,16 @@ function rowAssignment(task: Task, row: TaskRowView): React.ReactNode {
 }
 
 /**
- * The plan panel's row: three lines in a tall, narrow panel, so the title gets
+ * The plan panel's row: two lines in a tall, narrow panel, so the title gets
  * the whole width of its line. The title button is the row's name for a screen
  * reader, worded as the graph names its node ("#2 Add the route, needs you"),
  * so the panel and the graph never describe one task differently.
  */
-function TaskSummaryRow({ task, row, expanded, ariaExpanded, onToggle, onOpenChat, chatLabel = 'Open chat', badges = true, children, className, status, line: said, idleSince }: TaskSummaryProps) {
+function TaskSummaryRow({ task, row, expanded, ariaExpanded, onToggle, onOpenChat, chatLabel = 'Open chat', chatWord = 'Open', badges = true, children, className, status, line: said, progress = null, idleSince }: TaskSummaryProps) {
   const look = status ?? statusOf(row.status);
   const line = [said ?? statusLineOf(row, look, idleSince), row.delegated?.failed ? `${row.delegated.failed} failed inside` : null].filter(Boolean).join(' · ');
-  const progress = row.delegated?.progress;
-  const name = `#${row.orderLabel} ${task.title}, ${row.kind === 'delegated' ? `subplanner, ${progress ? `${progress} done, ` : ''}` : ''}${line.charAt(0).toLowerCase()}${line.slice(1)}`;
+  const shown = rowWords(line);
+  const name = `#${row.orderLabel} ${task.title}, ${row.kind === 'delegated' ? 'subplanner, ' : ''}${progress ? `${progress} done, ` : ''}${line.charAt(0).toLowerCase()}${line.slice(1)}`;
   const expandedForAria = ariaExpanded ?? expanded;
   const openChat = onOpenChat && row.chatAvailable ? onOpenChat : undefined;
   const assignment = rowAssignment(task, row);
@@ -166,15 +171,15 @@ function TaskSummaryRow({ task, row, expanded, ariaExpanded, onToggle, onOpenCha
         )}
         {progress && <span className="plan-progress" aria-hidden="true">{progress}</span>}
       </div>
-      {assignment && <div className="task-row-line task-row-assignment">{assignment}</div>}
       <div className="task-row-line task-row-status">
-        <span className="task-row-status-text" title={line}>{line}</span>
+        {assignment && <span className="task-row-assignment">{assignment}</span>}
+        {shown && <span className="task-row-status-text" title={line}>{shown}</span>}
         {badges && <TaskSummaryBadges row={row} />}
         {children}
         {openChat && (
           <button type="button" className="task-row-action" aria-label={chatLabel} title="Open this task's chat in a tab"
             onClick={(e) => { e.stopPropagation(); openChat(); }}>
-            Open chat
+            {chatWord}
           </button>
         )}
       </div>

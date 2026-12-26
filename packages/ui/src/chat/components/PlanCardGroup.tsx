@@ -338,7 +338,13 @@ export default function PlanCardGroup({
     );
   };
   const keys = rows ? (e: React.KeyboardEvent<HTMLElement>): void => rowKeys(e, tasks, (id, open) => setExpandedTaskId(open ? id : null)) : undefined;
-  const places = new Map(list.groups.flatMap((group) => group.rows.map((place) => [place.task.id, place] as const)));
+  // A plan nothing of has started says what will happen: its order, and on the panel its stages.
+  const byStage = useMemo(() => {
+    const places = new Map(list.groups.flatMap((group) => group.rows.map((place) => [place.task.id, place] as const)));
+    const rowsOf = (of: readonly Task[]): PlanListRow<Task>[] => of.map(({ id }) => places.get(id)!);
+    if (!stages) return [{ rows: rowsOf(tasks) }];
+    return [...new Set(stages.values())].sort((a, b) => a - b).map((stage) => ({ stage, rows: rowsOf(tasks.filter(({ id }) => stages.get(id) === stage)) }));
+  }, [list, stages, tasks]);
 
   return (
     <div className="plan-card-group">
@@ -366,21 +372,7 @@ export default function PlanCardGroup({
         </div>
       )}
       <BranchProvider tree={tree} onOpen={openBelow}>
-        {list.started
-          ? <GroupedRows list={list} rows={rows} open={expandedTaskId} onLeaveOpen={() => setExpandedTaskId(null)} onKeyDown={keys} draw={draw} />
-          // A plan nothing of has started says what will happen: its order, and on the panel its stages.
-          : <div className={`task-list${rows ? ' task-list-rows' : ''}`} onKeyDown={keys}>
-            {sorted.map((task, index) => {
-              const stage = stages?.get(task.id);
-              const previous = index > 0 ? stages?.get(sorted[index - 1]!.id) : undefined;
-              return (
-                <React.Fragment key={task.id}>
-                  {stage !== undefined && stage !== previous && <h3 className="plan-stage-head">Stage {stage}</h3>}
-                  {draw(places.get(task.id)!)}
-                </React.Fragment>
-              );
-            })}
-          </div>}
+        <GroupedRows list={list} rows={rows} stages={byStage} open={expandedTaskId} onLeaveOpen={() => setExpandedTaskId(null)} onKeyDown={keys} draw={draw} />
       </BranchProvider>
       {!isExecuting && onAddTask && (
         <NewTaskCard tasks={sorted} runners={runners} models={models}

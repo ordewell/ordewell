@@ -9,16 +9,31 @@ const EDITS = 'input, textarea, select, [contenteditable="true"]';
 interface Group<R> { id: PlanGroupId; rows: readonly R[] }
 type Layout = readonly { id: PlanGroupId; ids: readonly string[] }[];
 
+const ROWS = '[data-task-id], [data-child-task]';
+const rowId = ({ dataset }: HTMLElement): string | undefined => dataset.taskId ?? dataset.childTask;
+
+/** `next` with one row where it stood in `was`. */
+function pinned(next: Layout, was: Layout, row: string | undefined): Layout {
+  const home = row === undefined ? undefined : was.find(({ ids }) => ids.includes(row));
+  if (row === undefined || !home) return next;
+  return next.map(({ id, ids }) => {
+    const rest = ids.filter((one) => one !== row);
+    const at = home.ids.indexOf(row);
+    return { id, ids: id === home.id ? [...rest.slice(0, at), row, ...rest.slice(at)] : rest };
+  });
+}
+
 /**
  * The groups with each row where it stood while the person's pointer, finger,
- * wheel or keys are on the list, or a field in it is being written in. The
+ * wheel or keys are on the list. While they write in a row only that row is
+ * held, for as long as they do: anything else may have come to need them. The
  * rows themselves are always the newest; only their places wait. `now` is what
  * the person changed themselves, which is never held back.
  */
 export function useHeldGroups<R extends { task: { id: string } }>(root: RefObject<HTMLElement>, groups: readonly Group<R>[], now: string): readonly Group<R>[] {
   const next: Layout = groups.map(({ id, rows }) => ({ id, ids: rows.map(({ task }) => task.id) }));
   const key = JSON.stringify(next);
-  const held = useRef({ key, layout: next, now });
+  const held = useRef({ layout: next, now });
   const until = useRef(0);
   const down = useRef(false);
   const [, look] = useState(0);
@@ -27,6 +42,7 @@ export function useHeldGroups<R extends { task: { id: string } }>(root: RefObjec
     const list = root.current;
     if (!list) return undefined;
     const touch = (): void => { until.current = Date.now() + HOLD_MS; };
+    const typed = (event: KeyboardEvent): void => { if (!(event.target instanceof Element && event.target.matches(EDITS))) touch(); };
     const press = (): void => { down.current = true; touch(); };
     const lift = (): void => { if (down.current) { down.current = false; touch(); } };
     const leave = (event: PointerEvent): void => { if (event.pointerType === 'mouse' && !down.current) until.current = 0; };
@@ -35,7 +51,7 @@ export function useHeldGroups<R extends { task: { id: string } }>(root: RefObjec
     list.addEventListener('pointermove', touch, on);
     list.addEventListener('pointerdown', press, on);
     list.addEventListener('pointerleave', leave, on);
-    list.addEventListener('keydown', touch, on);
+    list.addEventListener('keydown', typed, on);
     window.addEventListener('pointerup', lift, on);
     window.addEventListener('pointercancel', lift, on);
     document.addEventListener('scroll', scrolled, { capture: true, passive: true });
@@ -43,23 +59,24 @@ export function useHeldGroups<R extends { task: { id: string } }>(root: RefObjec
       list.removeEventListener('pointermove', touch);
       list.removeEventListener('pointerdown', press);
       list.removeEventListener('pointerleave', leave);
-      list.removeEventListener('keydown', touch);
+      list.removeEventListener('keydown', typed);
       window.removeEventListener('pointerup', lift);
       window.removeEventListener('pointercancel', lift);
       document.removeEventListener('scroll', scrolled, { capture: true });
     };
   }, [root]);
 
-  const busy = (): boolean => {
+  const members = (layout: Layout): string => layout.flatMap(({ ids }) => ids).sort().join('\n');
+  let layout = next;
+  if (now === held.current.now && members(next) === members(held.current.layout)) {
     const at = document.activeElement;
-    return down.current || Date.now() < until.current || Boolean(at?.matches(EDITS) && root.current?.contains(at));
-  };
-  if (key !== held.current.key) {
-    const members = (layout: Layout): string => layout.flatMap(({ ids }) => ids).sort().join('\n');
-    if (now !== held.current.now || !busy() || members(next) !== members(held.current.layout)) held.current = { key, layout: next, now };
-  } else held.current.now = now;
+    const written = at?.matches(EDITS) && root.current?.contains(at) ? at.closest<HTMLElement>(ROWS) : null;
+    if (down.current || Date.now() < until.current) layout = held.current.layout;
+    else if (written) layout = pinned(next, held.current.layout, rowId(written));
+  }
+  held.current = { layout, now };
 
-  const waiting = held.current.key !== key;
+  const waiting = JSON.stringify(layout) !== key;
   useEffect(() => {
     if (!waiting) return undefined;
     const timer = setInterval(() => look((n) => n + 1), HOLD_MS / 4);
@@ -68,10 +85,8 @@ export function useHeldGroups<R extends { task: { id: string } }>(root: RefObjec
 
   if (!waiting) return groups;
   const byId = new Map(groups.flatMap(({ rows }) => rows.map((row) => [row.task.id, row] as const)));
-  return held.current.layout.map(({ id, ids }) => ({ id, rows: ids.flatMap((one) => byId.get(one) ?? []) }));
+  return layout.map(({ id, ids }) => ({ id, rows: ids.flatMap((one) => byId.get(one) ?? []) }));
 }
-
-const ROWS = '[data-task-id], [data-child-task]';
 
 function scrollerOf(element: HTMLElement): HTMLElement | null {
   for (let at = element.parentElement; at; at = at.parentElement) {
@@ -114,7 +129,7 @@ export class SteadyList extends Component<SteadyProps> {
     const focused = active instanceof HTMLElement && active !== list && list.contains(active) ? active : null;
     const rows = [...list.querySelectorAll<HTMLElement>(ROWS)];
     const topOf = (row: HTMLElement): [HTMLElement, number] => [row, row.getBoundingClientRect().top];
-    const open = rows.find(({ dataset }) => (dataset.taskId ?? dataset.childTask) === this.props.open);
+    const open = rows.find((row) => rowId(row) === this.props.open);
     const own = [focused?.closest<HTMLElement>(ROWS), this.pointed, open].flatMap((row) => (row?.isConnected ? [topOf(row)] : []));
     if (!scroller) return { scroller, focused, own: [], seen: [] };
     const { top, bottom } = scroller.getBoundingClientRect();
