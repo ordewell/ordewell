@@ -120,6 +120,7 @@ const RENDERER_ROUTES = [
   'phones.typedCode',
   'phones.endInvite',
   'phones.remove',
+  'phones.setRemote',
 
   'files.tree',
   'files.content',

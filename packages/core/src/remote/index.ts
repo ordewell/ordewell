@@ -34,6 +34,6 @@ export * from './relay';
 export * from './noise';
 // What travels inside that session: calls and streams of the daemon's own (ADR-0090).
 export * from './channel';
-export { lastSeenWords } from './phoneWords';
+export { REMOTE_ACCESS_REFUSAL, REMOTE_ACCESS_WORDS, lastSeenWords, remoteAccessWords } from './phoneWords';
 export { SSH_OSES, folderWord, otherMachineGuide, remoteControlGuide, remoteGuideText, sshOsOf } from './controlGuide';
 export type { GuideLine, GuideSection, RemoteGuideInput, SshOs } from './controlGuide';

@@ -4982,9 +4982,15 @@ typed one alone (the QR code is one too).
 **Relay link** (`RelayLink`, `web/server/phone/`; ADR-0088): the computer's one
 connection to the relay, held by whichever of its daemons holds the **link
 lease** (`link.json`), and what each paired phone reaches that daemon through.
-None without `ORDEWELL_RELAY_URL`.
+None while **Remote access** is off.
 *Avoid:* "tunnel", "phone server" (the daemon dials out and listens on nothing
 new), "session lease" for the link's.
+
+**Remote access** (`RemoteAccess`, `web/server/phone/`; ADR-0088): the switch for
+whether this computer connects to Ordewell's relay, off until a person at it turns it
+on, and one for all its daemons (`remote-access.json`). `ORDEWELL_RELAY_URL`, where it is
+set, decides instead.
+*Avoid:* "relay setting"; for SSH, which is *remote control*.
 
 **Push desk** (`PushDesk`, `relay/src/pushDesk.ts`; ADR-0088): the relay's record of
 which computer may notify which phone, a row for each **push credential**. It holds the

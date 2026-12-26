@@ -75,6 +75,7 @@ import type {
   TypedCodeResponse,
   PhonesResponse,
   PushCredentialRequest,
+  RemoteAccessRequest,
   PushHeldResponse,
   PlanEditResponse,
   QueueMessageResponse,
@@ -366,7 +367,7 @@ export const DAEMON_ROUTES = {
   'accounts.remove': row<AccountChangeResponse>()({ method: 'DELETE', path: '/api/accounts/:id', query: WS, phone: 'computer-only' }),
   'accounts.login': row<AccountLoginResponse>()({ method: 'POST', path: '/api/accounts/:id/login', query: WS, phone: 'computer-only' }),
 
-  // Phones (ADR-0088): but for the last three the computer's own user alone, so no phone invites, lists or removes another. The relay itself is no route: only the computer's environment names it.
+  // Phones (ADR-0088): but for the last three the computer's own user alone, so no phone invites, lists or removes another. No route takes a relay's address: only the computer's environment names one.
   'phones.list': row<PhonesResponse>()({ method: 'GET', path: '/api/phones', phone: 'computer-only' }),
   // Answers the pairing code, which is a secret: to be shown, never kept or logged.
   'phones.pair': row<PairPhoneResponse>()({ method: 'POST', path: '/api/phones/pair', phone: 'computer-only' }),
@@ -375,6 +376,8 @@ export const DAEMON_ROUTES = {
   // Whoever showed the code puts it away once nobody watches for the phone that takes it.
   'phones.endInvite': row<EndInviteResponse>()({ method: 'DELETE', path: '/api/phones/pair/:id', phone: 'computer-only' }),
   'phones.remove': row<OkResponse>()({ method: 'DELETE', path: '/api/phones/:id', phone: 'computer-only' }),
+  // The switch: on or off, for Ordewell's own relay. Refused to a task's and a planner's process too.
+  'phones.setRemote': row<PhonesResponse, RemoteAccessRequest>()({ method: 'PUT', path: '/api/phones/remote', phone: 'computer-only' }),
   // A phone's own push credential, and for a phone alone: its path names no phone, so none can name another's. An older daemon
   // answers 403, as for any route it lacks, which tells the app that this computer sends no notices yet.
   'phones.push': row<PushHeldResponse>()({ method: 'GET', path: '/api/phones/self/push', phone: 'no-folder' }),

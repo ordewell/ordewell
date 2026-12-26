@@ -4,12 +4,10 @@ import {
   relayHostOf, sealPush, signEd25519, toBase64url, type ComputerIdentity, type PairedPhone, type PushNotice, type PushWait, type RelayAuth,
 } from '@ordewell/core';
 import { refusalWord, type NoticeTrouble } from './noticeTroubles';
-import { askedWait } from './relayConnection';
+import { REFUSAL_HEADER, askedWait } from './relayConnection';
 
 /** Past what the relay waits for Apple. */
 const ANSWER_MS = 20_000;
-/** What the endpoint says a refusal is for. */
-const REFUSAL_HEADER = 'ordewell-relay-refusal';
 /** A refusal that gives no time of its own. */
 const UNSAID_WAIT_MS = 60_000;
 

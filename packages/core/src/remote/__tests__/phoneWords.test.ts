@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lastSeenWords } from '../phoneWords';
+import { lastSeenWords, remoteAccessWords } from '../phoneWords';
 
 const NOW = Date.parse('2026-12-23T12:00:00.000Z');
 const seen = (ago: number) => lastSeenWords({ lastSeen: new Date(NOW - ago).toISOString() }, NOW);
@@ -23,4 +23,14 @@ describe('lastSeenWords', () => {
     expect(lastSeenWords({}, NOW)).toBe('Not seen since it was paired');
     expect(lastSeenWords({ lastSeen: 'nonsense' }, NOW)).toBe('Not seen since it was paired');
   });
+});
+
+describe('remoteAccessWords', () => {
+  const does = "Phones connect through Ordewell's relay, end-to-end encrypted: the relay cannot read what passes.";
+  it.each([
+    ['off', { relay: null, remote: { on: false } }, does],
+    ['on', { relay: 'wss://relay.ordewell.ai', remote: { on: true } }, does],
+    ['a relay of their own', { relay: 'wss://mine.example', remote: { on: true, setIn: '/home/me/.ordewell/.env' } }, 'Phones connect through wss://mine.example, set by ORDEWELL_RELAY_URL in /home/me/.ordewell/.env.'],
+    ['an address that is none', { relay: null, remote: { on: false, setIn: '/home/me/.ordewell/.env' } }, 'ORDEWELL_RELAY_URL is set in /home/me/.ordewell/.env.'],
+  ])('%s', (_what, state, words) => expect(remoteAccessWords(state)).toBe(words));
 });

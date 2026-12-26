@@ -1,12 +1,33 @@
-# Phone control (preview)
+# Phone control
 
-Follow and control this computer's Ordewell sessions from an iPhone. This is a
-preview: it may change, the iPhone app is not on the App Store yet, and there is
-no relay you can use without running one yourself.
+Follow and control this computer's Ordewell sessions from an iPhone. The app is
+not on the App Store yet.
 
 The phone and the computer do not connect to each other. Both connect out to a
 small server, the relay, which passes messages between them. Your computer opens
-no port. With no relay set, Ordewell connects to nothing.
+no port.
+
+## Turn on remote access
+
+It is off until you turn it on, and until then Ordewell does not contact the relay.
+In the desktop app: **Settings > Phones > Remote access**. In a terminal:
+
+```bash
+ordewell pair on
+```
+
+`ordewell pair` asks too, if it is off. Nothing has to be restarted. The computer
+then connects to Ordewell's relay, `wss://relay.ordewell.ai`, while a phone is paired
+or a pairing code is open.
+
+Turn it off in the same place, or with `ordewell pair off`. The computer
+disconnects. Paired phones stay listed and cannot reach it until it is on again.
+
+Only a person at the computer can turn it on or off: a phone, a task and a planner
+are refused. VS Code has no Phones section, so use the desktop app or a terminal.
+
+The relay is free and has a daily limit. When that is reached, Ordewell says so and
+phones connect again after 00:00 UTC. You can also [run your own](#run-your-own-relay).
 
 ## What the relay can and cannot see
 
@@ -37,12 +58,12 @@ A phone works only in folders this computer already has Ordewell sessions in. It
 cannot open another folder, or the files and git of your home folder itself.
 
 A phone cannot itself add or remove API keys or runner accounts, pair or remove
-phones, or stop or update Ordewell. A run it starts can do whatever a task's
+phones, turn remote access on or off, or stop or update Ordewell. A run it starts can do whatever a task's
 agent can do on your computer.
 
-## Run a relay
+## Run your own relay
 
-The relay runs on your own Cloudflare account. The free plan is enough to try it
+You do not need this to use Ordewell's. Yours runs on your own Cloudflare account. The free plan is enough to try it
 with a few computers; it stops for the day at Cloudflare's daily limit. You need
 Node 22.19 or newer and a copy of this repository:
 
@@ -65,7 +86,8 @@ ORDEWELL_RELAY_URL=wss://ordewell-relay.<your-subdomain>.workers.dev
 
 Then restart Ordewell's server, which reads it when it starts:
 `ordewell stop --server`, and open Ordewell again. This also stops runs in
-progress.
+progress. From then on that line decides, and **Remote access** shows which relay is
+in use and where it is set. Take the line out and restart to use the switch again.
 
 More about the relay is in [relay/README.md](../relay/README.md).
 

@@ -31,17 +31,39 @@ describe('the phones API', () => {
 
   function api(relay: string | undefined, changed = vi.fn()) {
     const app = createApp({} as OrchestratorPool, { port: 4711, token: TOKEN, tokenFile: 'token' }, undefined, undefined, undefined, new Phones({ relay, store, changed }));
-    const call = async (method: string, path: string, token = TOKEN) => {
-      const res = await app.fetch(new Request(`http://127.0.0.1:4711${path}`, { method, headers: { authorization: bearerHeaderValue(token) } }));
+    const call = async (method: string, path: string, token = TOKEN, body?: unknown) => {
+      const res = await app.fetch(new Request(`http://127.0.0.1:4711${path}`, {
+        method, headers: { authorization: bearerHeaderValue(token) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      }));
       return { status: res.status, body: await res.json() as Record<string, unknown> };
     };
-    return { call, changed };
+    const turn = (on: unknown) => call('PUT', '/api/phones/remote', TOKEN, { on });
+    return { call, changed, turn };
   }
+
+  it('turns remote access on and off, for every daemon of the computer and the next ones, and keeps the phones listed', async () => {
+    store.addPhone(phone('Mine'));
+    const [one, other] = [api(undefined), api(undefined)];
+    expect((await one.call('GET', '/api/phones')).body).toMatchObject({ relay: null, remote: { on: false } });
+
+    const on = await one.turn(true);
+    expect(on.status).toBe(200);
+    // Written out: this is the address a phone's app is built with, and nothing here dials it.
+    expect(on.body).toMatchObject({ relay: 'wss://relay.ordewell.ai', link: 'off', remote: { on: true }, phones: [{ name: 'Mine' }] });
+    expect(one.changed).toHaveBeenCalledTimes(1);
+    expect((await other.call('GET', '/api/phones')).body).toMatchObject({ relay: 'wss://relay.ordewell.ai', remote: { on: true } });
+    expect((await other.call('POST', '/api/phones/pair')).status).toBe(200);
+
+    expect((await other.turn(false)).body).toMatchObject({ relay: null, remote: { on: false }, phones: [{ name: 'Mine' }] });
+    expect((await one.call('GET', '/api/phones')).body).toMatchObject({ relay: null, remote: { on: false } });
+    expect((await one.call('POST', '/api/phones/pair')).status).toBe(409);
+    expect(store.pendingPairing(now())).toBeUndefined();
+  });
 
   it('says no relay is set and pairs nothing, touching no file', async () => {
     const { call } = api(undefined);
 
-    expect(await call('GET', '/api/phones')).toEqual({ status: 200, body: { relay: null, link: 'off', phones: [] } });
+    expect(await call('GET', '/api/phones')).toEqual({ status: 200, body: { relay: null, link: 'off', remote: { on: false }, phones: [] } });
     const refused = await call('POST', '/api/phones/pair');
     expect(refused.status).toBe(409);
     expect(refused.body.code).toBe('relay_not_set');

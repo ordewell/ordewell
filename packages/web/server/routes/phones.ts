@@ -1,9 +1,9 @@
 import { Hono, type Context } from 'hono';
 import {
-  isPushCredential, machineIdFromHeaders,
-  type EndInviteResponse, type OkResponse, type PairPhoneResponse, type PhonesResponse, type PushCredentialRequest, type PushHeldResponse, type TypedCodeResponse,
+  REMOTE_ACCESS_REFUSAL, isPushCredential, machineIdFromHeaders,
+  type EndInviteResponse, type OkResponse, type PairPhoneResponse, type PhonesResponse, type PushCredentialRequest, type PushHeldResponse, type RemoteAccessRequest, type TypedCodeResponse,
 } from '@ordewell/core';
-import { RelayNotSetError, type Phones } from '../phone/phones';
+import { RelayNamedError, RelayNotSetError, type Phones } from '../phone/phones';
 import { TypedCodeUnavailableError } from '../phone/typedCodes';
 import { isPhoneOrigin } from '../security/phoneOrigin';
 import { failure, jsonObject, refuse } from './errors';
@@ -24,8 +24,9 @@ const noSuchPhone = (c: Context) => refuse(c, 404, 'This computer has no such ph
  * Pairing and removing phones (ADR-0088), for the computer's own user: those
  * rows are computer-only, so a phone is refused before it reaches here. The
  * push credential is the other way round, a phone's own and nobody else's.
+ * `byRunner` tells a request a task or a planner sent: those turn no remote access on or off.
  */
-export function phonesRoute(phones: Phones) {
+export function phonesRoute(phones: Phones, byRunner: (request: Request) => Promise<boolean>) {
   const router = new Hono();
 
   router.get('/', (c) => {
@@ -33,6 +34,19 @@ export function phonesRoute(phones: Phones) {
       return c.json(phones.list() satisfies PhonesResponse);
     } catch (err) {
       return failure(c, err, 'list phones');
+    }
+  });
+
+  router.put('/remote', async (c) => {
+    try {
+      const { on } = await jsonObject<Partial<RemoteAccessRequest>>(c);
+      if (typeof on !== 'boolean') return refuse(c, 400, 'Remote access is turned on or off: send on as true or false.', 'refused');
+      if (await byRunner(c.req.raw)) return refuse(c, 403, REMOTE_ACCESS_REFUSAL, 'refused');
+      phones.turnRemote(on);
+      return c.json(phones.list() satisfies PhonesResponse);
+    } catch (err) {
+      if (err instanceof RelayNamedError) return refuse(c, 409, err.message, 'refused');
+      return failure(c, err, 'turn remote access on or off');
     }
   });
 

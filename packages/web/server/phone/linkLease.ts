@@ -21,6 +21,8 @@ export interface LinkRecord extends LinkWord {
   host: string;
   pid: number;
   relay: string;
+  /** It is on that relay by the switch *Remote access*, not because its user named one. */
+  bySwitch?: true;
   heartbeatAt: string;
 }
 
@@ -37,7 +39,7 @@ export class LinkLease {
   private word: LinkWord = { link: 'off' };
   private held = false;
 
-  constructor(private readonly dir: string, private readonly relay: string, private readonly pid: number = process.pid) {}
+  constructor(private readonly dir: string, private readonly relay: string, private readonly pid: number = process.pid, private readonly bySwitch = false) {}
 
   /** Takes the link, or keeps it: true while it is this daemon's. */
   take(): boolean {
@@ -78,7 +80,7 @@ export class LinkLease {
   }
 
   private write(): void {
-    const record: LinkRecord = { v: 1, host: this.host, pid: this.pid, relay: this.relay, ...this.word, heartbeatAt: new Date().toISOString() };
+    const record: LinkRecord = { v: 1, host: this.host, pid: this.pid, relay: this.relay, ...(this.bySwitch ? { bySwitch: true as const } : {}), ...this.word, heartbeatAt: new Date().toISOString() };
     writePrivateFile(linkFile(this.dir), `${JSON.stringify(record, null, 2)}\n`);
   }
 
@@ -103,10 +105,10 @@ function holds({ pid, heartbeatAt }: LinkRecord): boolean {
 
 function readLink(dir: string): LinkRecord | undefined {
   try {
-    const { v, host, pid, relay, link, problem, heartbeatAt } = JSON.parse(readFileSync(linkFile(dir), 'utf8')) as Partial<Record<keyof LinkRecord, unknown>>;
+    const { v, host, pid, relay, bySwitch, link, problem, heartbeatAt } = JSON.parse(readFileSync(linkFile(dir), 'utf8')) as Partial<Record<keyof LinkRecord, unknown>>;
     if (v !== 1 || typeof host !== 'string' || typeof pid !== 'number' || typeof relay !== 'string' || typeof heartbeatAt !== 'string') return undefined;
     if (link !== 'off' && link !== 'connecting' && link !== 'connected') return undefined;
-    return { v, host, pid, relay, link, heartbeatAt, ...(typeof problem === 'string' ? { problem } : {}) };
+    return { v, host, pid, relay, link, heartbeatAt, ...(bySwitch === true ? { bySwitch } : {}), ...(typeof problem === 'string' ? { problem } : {}) };
   } catch {
     // None yet, or a file no daemon wrote: the next holder writes over it.
     return undefined;

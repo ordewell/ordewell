@@ -7,16 +7,15 @@ import { startRelayLink } from '../start';
 
 const admission = { port: 1, token: 't', tokenFile: 'token' };
 const files = join(homedir(), '.ordewell', 'e2e');
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
-it.each([undefined, '', '  '])('does nothing with no relay set (%j): no link, no timer, no file', (value) => {
-  const timer = vi.spyOn(globalThis, 'setInterval');
+it.each([undefined, '', '  '])('does nothing with no relay set (%j): no link and no file, however long it runs', (value) => {
+  vi.useFakeTimers();
   const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-  const { link, phones } = startRelayLink(createServer(), admission, () => false, value);
+  const { phones } = startRelayLink(createServer(), admission, () => false, value);
 
-  expect(link).toBeUndefined();
-  expect(phones.list()).toEqual({ relay: null, link: 'off', phones: [] });
-  expect(timer).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(3_600_000);
+  expect(phones.list()).toEqual({ relay: null, link: 'off', remote: { on: false }, phones: [] });
   expect(said).not.toHaveBeenCalled();
   expect(existsSync(files)).toBe(false);
 });
@@ -28,9 +27,9 @@ it.each([
 ])(
   'connects to nothing for %s, and says why without repeating it', (value) => {
     const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const { link, phones } = startRelayLink(createServer(), admission, () => false, value);
+    const { phones } = startRelayLink(createServer(), admission, () => false, value);
 
-    expect(link).toBeUndefined();
+    expect(phones.list()).toMatchObject({ relay: null, link: 'off', remote: { on: false, setIn: 'the environment Ordewell was started in' } });
     expect(phones.list().problem).toMatch(/ORDEWELL_RELAY_URL/);
     expect(said.mock.calls.join(' ')).toMatch(/ORDEWELL_RELAY_URL/);
     expect(said.mock.calls.join(' ')).not.toMatch(/hunter2/);

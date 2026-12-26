@@ -199,6 +199,8 @@ describe('a paired phone', () => {
     ['inviting a phone', 'POST', '/api/phones/pair', undefined],
     ['listing the phones', 'GET', '/api/phones', undefined],
     ['removing a phone', 'DELETE', '/api/phones/x', undefined],
+    ['turning remote access on', 'PUT', '/api/phones/remote', { on: true }],
+    ['turning remote access off', 'PUT', '/api/phones/remote', { on: false }],
     ['a provider key', 'PATCH', '/api/settings', { env: { OPENAI_API_KEY: 'sk-x' } }],
     ['another relay', 'PATCH', '/api/settings', { env: { ORDEWELL_RELAY_URL: 'wss://mine.example' } }],
     ['a settings body that is not JSON', 'PATCH', '/api/settings', '{'],

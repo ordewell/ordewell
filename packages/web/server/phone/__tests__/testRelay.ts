@@ -27,6 +27,8 @@ export class TestRelay {
   dishonest = false;
   /** Answers every connect with this status instead of letting it in. */
   refuseWith: number | undefined;
+  /** What it says the refusal is for. */
+  refuseReason: string | undefined;
   /** The `Retry-After` such an answer carries. */
   retryAfter: string | undefined;
   /** Every upgrade asked of it, let in or not. */
@@ -56,7 +58,8 @@ export class TestRelay {
       const status = relay.refuseWith ?? (auth.ok ? relay.judge(auth.value, String(request.headers.host)) : 400);
       if (status !== 101 || !auth.ok) {
         const wait = relay.retryAfter === undefined ? '' : `Retry-After: ${relay.retryAfter}\r\n`;
-        socket.end(`HTTP/1.1 ${status} Refused\r\n${wait}Connection: close\r\nContent-Length: 0\r\n\r\n`);
+        const reason = relay.refuseReason === undefined ? '' : `Ordewell-Relay-Refusal: ${relay.refuseReason}\r\n`;
+        socket.end(`HTTP/1.1 ${status} Refused\r\n${wait}${reason}Connection: close\r\nContent-Length: 0\r\n\r\n`);
         return;
       }
       wss.handleUpgrade(request, socket, head, (ws) => relay.enter(ws, auth.value));

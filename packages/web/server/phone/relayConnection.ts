@@ -7,6 +7,11 @@ import {
 import { Allowance } from './allowance';
 import type { LinkWord } from './linkLease';
 
+/** What the relay says a refusal is for. */
+export const REFUSAL_HEADER = 'ordewell-relay-refusal';
+/** The ones for a day used up: this computer's or its address's, everyone's, and the free plan's. */
+const DAY_IS_OVER = ['day-limit', 'day-full', 'limit-reached'];
+
 const FIRST_RETRY_MS = 500;
 const LAST_RETRY_MS = 30_000;
 /** What the relay asks of one it finds too eager. */
@@ -215,7 +220,9 @@ export class RelayConnection {
     });
     socket.on('unexpected-response', (request, response) => {
       const asked = askedWait(response.headers['retry-after']);
-      problem = refusal(response.statusCode ?? 0, asked);
+      problem = DAY_IS_OVER.includes(String(response.headers[REFUSAL_HEADER]))
+        ? "The relay's daily limit is reached, so no phone can connect until 00:00 UTC."
+        : refusal(response.statusCode ?? 0, asked);
       wait = asked ?? (response.statusCode === 429 ? RATE_LIMITED_MS : undefined);
       response.resume();
       request.destroy();

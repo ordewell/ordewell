@@ -31,7 +31,7 @@ describe('a computer nobody reaches from a phone', () => {
   it('does not ask the relay for anything, and still names it', async () => {
     await settled(1_300);
     expect(relay.asked).toBe(0);
-    expect(computer.phones.list()).toEqual({ relay: relay.url, link: 'off', phones: [] });
+    expect(computer.phones.list()).toEqual({ relay: relay.url, link: 'off', remote: { on: true, setIn: 'the environment Ordewell was started in' }, phones: [] });
   });
 
   it('connects as soon as a code is open, and leaves when it is put away', async () => {

@@ -1,7 +1,7 @@
 # What Ordewell sends
 
 Ordewell checks for updates daily, sending its version and a random install ID
-to ordewell.ai after a one-time notice, and nothing else. The desktop app sends
+to ordewell.ai after a one-time notice. What else leaves your computer is below. The desktop app sends
 the same daily check. When the answer names a newer release, the desktop app,
 the terminal UI, VS Code and terminal commands say so until you update.
 `ordewell update` and `/update` run the update; they send nothing to
@@ -9,6 +9,15 @@ ordewell.ai. To turn the check off, set `ORDEWELL_NO_VERSION_CHECK=1` or
 `DO_NOT_TRACK=1`, turn off **Check for new versions** in the desktop app's
 Settings, or turn off VS Code's telemetry for the extension. See
 [version check details](https://ordewell.ai/docs#version-check).
+
+**Remote access**, which lets an iPhone reach this computer, is off until you turn
+it on, and until then Ordewell does not contact its relay or look it up. Once it is
+on, and while a phone is paired or a pairing code is open, the computer stays
+connected to `relay.ordewell.ai`. What passes is end-to-end encrypted. The relay sees
+which computer and phone keys connect, when, from which IP address, and how large the
+messages are. A phone with notifications on is sent its notices through it too, sealed
+in the same way, also when you run your own relay. To send nothing, leave it off. See
+[Phone control](phone.md).
 
 Only an installed copy sends that check. A copy run from a source checkout, the
 desktop app or the VS Code extension run for development, and any run with `CI`
