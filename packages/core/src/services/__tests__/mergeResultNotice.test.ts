@@ -113,7 +113,7 @@ describe('describeMergeResult — a repo off the branch the run started on', () 
     }, branch, true);
     expect(level).toBe('warn');
     expect(message).toBe(
-      'Merged nothing, so every tree is as it was: api is on feature-x; this run started on main. Check out main and press Merge all again.',
+      'Merged nothing: api is on feature-x; this run started on main. Check out main and press Merge all again.',
     );
   });
 
@@ -133,7 +133,7 @@ describe('describeMergeResult — a repo off the branch the run started on', () 
       blocked: [{ repo: '.', reason: 'wrong-branch', files: [], expected: 'main' }],
     }, branch, false);
     expect(message).toBe(
-      'Merged nothing, so every tree is as it was: your checkout is on a detached HEAD; this run started on main. Check out main and press Merge all again.',
+      'Merged nothing: your checkout is on a detached HEAD; this run started on main. Check out main and press Merge all again.',
     );
   });
 
@@ -143,7 +143,7 @@ describe('describeMergeResult — a repo off the branch the run started on', () 
       blocked: [{ repo: 'api', reason: 'wrong-branch', files: [], expected: 'main', rebasing: true }],
     }, branch, true);
     expect(message).toBe(
-      'Merged nothing, so every tree is as it was: api is in the middle of a rebase; this run started on main. Finish or abort the rebase in api, then press Merge all again.',
+      'Merged nothing: api is in the middle of a rebase; this run started on main. Finish or abort the rebase in api, then press Merge all again.',
     );
   });
 
@@ -156,7 +156,7 @@ describe('describeMergeResult — a repo off the branch the run started on', () 
       ],
     }, branch, true);
     expect(message).toBe(
-      'Merged nothing, so every tree is as it was: api is on x; this run started on main; web is on main; this run started on develop. Check out the branch each repository started on and press Merge all again.',
+      'Merged nothing: api is on x; this run started on main; web is on main; this run started on develop. Check out the branch each repository started on and press Merge all again.',
     );
   });
 });
@@ -189,7 +189,7 @@ describe('mergeOutcome — the next step every surface gives', () => {
   it('tells a lone repo with a conflict to merge it with git', () => {
     expect(mergeOutcome({ outcome: 'conflict', repo: '.', files: ['a.txt'] }, branch, false)).toEqual({
       ok: false,
-      message: `Merging ${branch} conflicted, so it was aborted: your tree is as it was. Merge it with git and resolve the conflict there.`,
+      message: `Merging ${branch} conflicted, so nothing changed. Merge it with git and resolve the conflict.`,
     });
   });
 
@@ -201,7 +201,7 @@ describe('mergeOutcome — the next step every surface gives', () => {
 
     expect(ok).toBe(false);
     expect(message).toBe(
-      `Merged nothing, so every tree is as it was: api would conflict in src/a.ts. Each repository's ${branch} is a plain branch you can merge by hand.`,
+      `Merged nothing: api would conflict in src/a.ts. Each repository's ${branch} is a plain branch you can merge by hand.`,
     );
   });
 
@@ -253,7 +253,7 @@ describe('a child plan\'s run, which merges into its delegated task\'s branch (A
 
   it('tells nobody to press Merge all, which no surface offers on a child', () => {
     expect(said({ outcome: 'blocked', blocked: [{ repo: '.', reason: 'wrong-branch', files: [], expected: 'ordewell/r1/d', actual: 'main' }] }))
-      .toBe('Merged nothing, so every tree is as it was: its delegated task\'s worktree is on main; this run started on ordewell/r1/d.');
+      .toBe('Merged nothing: its delegated task\'s worktree is on main; this run started on ordewell/r1/d.');
     expect(retriesWhen({ outcome: 'conflict', repo: 'web' }, true)).toBe('Ordewell tries again by itself once its delegated task\'s branch moves in web');
   });
 

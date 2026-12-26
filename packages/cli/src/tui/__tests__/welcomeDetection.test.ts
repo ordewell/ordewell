@@ -96,17 +96,17 @@ describe('the welcome while the coding agents are detected', () => {
       ? ['powershell -ExecutionPolicy ByPass -c "irm https://claude.ai/install.ps1 | iex"', 'powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"']
       : ['curl -fsSL https://claude.ai/install.sh | bash', 'curl -fsSL https://chatgpt.com/codex/install.sh | sh'];
     for (const expected of [
-      'No planner yet. Install a coding agent (no API key needed), then run /refresh to detect it again:',
+      'No planner yet. Install a coding agent (no API key needed), then run /refresh:',
       commands[0], 'https://code.claude.com/docs/en/setup',
       commands[1], 'https://github.com/openai/codex',
       'Signing in happens in the agent itself: run claude or codex once in a terminal and follow its sign-in prompt.',
-      'Or add an API key with /key-set, then pick its planner model.',
+      'Or add an API key with /key-set.',
     ]) expect(text).toContain(expected);
   });
 
   it('offers the demo for anyone who wants to see a run before installing an agent', () => {
     const text = rows(after(settings('openrouter'), runners(), models())).map((l) => l.trim()).join(' ').replace(/\s+/g, ' ');
-    expect(text).toContain('Just looking? Run `npx ordewell demo` in another terminal to watch a scripted run, no agent needed.');
+    expect(text).toContain('Just looking? Watch a scripted run: `npx ordewell demo` in another terminal.');
   });
 
   it('wraps an install command too long for the pane under its label, never cutting it', () => {

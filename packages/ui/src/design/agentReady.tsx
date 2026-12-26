@@ -78,9 +78,9 @@ export function InstallAgent({ platform, onOpenLink }: {
           </li>
         ))}
       </ul>
-      <p className="get-started-signin">Paste one into a terminal. This screen moves on by itself once the agent is installed.</p>
+      <p className="get-started-signin">Paste one into a terminal. This screen then moves on by itself.</p>
       <p className="get-started-signin">
-        Just looking? <WebLink href={FILM_URL} onOpenLink={onOpenLink}>Watch the film</WebLink>. With Node and git installed, <code>npx ordewell demo</code> plays a run in a terminal.
+        Just looking? <WebLink href={FILM_URL} onOpenLink={onOpenLink}>Watch the film</WebLink>, or run <code>npx ordewell demo</code> (needs Node and git).
       </p>
     </div>
   );

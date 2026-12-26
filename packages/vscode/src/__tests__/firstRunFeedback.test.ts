@@ -18,7 +18,7 @@ vi.mock('vscode', () => ({
   commands: { executeCommand: vi.fn() },
 }));
 
-const MESSAGE = 'How did it go? Ordewell is open source and built in the open, and feedback from a first run is what it needs most.';
+const MESSAGE = 'How did it go? Feedback from a first run is what Ordewell needs most.';
 
 /** VS Code's notification API, answering with the button the person picks, or none for the close button. */
 function fakeHost(choose?: string) {

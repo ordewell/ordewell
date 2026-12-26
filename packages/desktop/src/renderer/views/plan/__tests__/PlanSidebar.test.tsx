@@ -192,7 +192,7 @@ describe('Sessions', () => {
     const host = new DaemonHost('/work/acme');
     hosts.push(host);
     render(<Sessions host={host} />);
-    expect(await screen.findByText('No sessions yet. Describe a goal to the planner.')).toBeInTheDocument();
+    expect(await screen.findByText('No sessions yet.')).toBeInTheDocument();
   });
 
   it('keeps the last list, inert, while the daemon is away, and claims no wait of its own (W15)', async () => {

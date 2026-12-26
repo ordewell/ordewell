@@ -36,7 +36,7 @@ describe.each([
   it('names the repository and branch, and that code tasks get isolated worktrees', () => {
     const { container } = render(screen(preview('ready', [on('.', 'main')])));
 
-    expect(notice(container)?.textContent).toContain('Code tasks run in isolated git worktrees based on the repositories and branches below.');
+    expect(notice(container)?.textContent).toContain('Code tasks run in isolated git worktrees from the branches below.');
     expect(rows(container)).toEqual(['This workspace on main a1b2c3d']);
     expect(notice(container)?.textContent).toContain('Ops and script tasks use your checkout.');
   });
@@ -99,7 +99,7 @@ describe.each([
   it('marks a dirty tree as waiting on the start-time decision, with the dirty repository named', () => {
     const { container } = render(screen(preview('dirty', [on('api', 'main', { dirty: true }), on('web', 'main')])));
 
-    expect(notice(container)?.textContent).toContain('stash them or run without isolation');
+    expect(notice(container)?.textContent).toContain('asks: stash uncommitted changes, or run without isolation? Supervisor Act omits them without asking');
     expect(rows(container)[0]).toContain('uncommitted changes');
     expect(rows(container)[1]).not.toContain('uncommitted changes');
   });

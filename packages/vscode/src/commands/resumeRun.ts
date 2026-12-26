@@ -4,7 +4,7 @@ import type { ChatViewProvider } from '../providers/ChatViewProvider';
 import { admitWorkspaceFolder } from '../adapters/workspaceFolder';
 
 /** The terminal UI's note for a session opened from disk, naming this window's control. */
-const OWES_RESUME_NOTE = 'Work was left owed when it stopped: Resume run lands it, picks up what was cut off and lists what is left for you.';
+const OWES_RESUME_NOTE = 'Work was left when the run stopped. Resume run lands or continues it, and lists what is left for you.';
 const RESUME_RUN = 'Resume run';
 
 export interface ResumeRunDeps {
