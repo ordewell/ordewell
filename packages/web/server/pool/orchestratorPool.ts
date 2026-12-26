@@ -260,6 +260,13 @@ export interface OrchestratorPoolDeps {
   leftovers?: { isolation?: IWorktreeIsolation; delayMs?: number; forgetMs?: number };
 }
 
+/** Who hears what every session held here says, beside its sockets. Called from the middle of a run: it must neither throw nor wait. */
+export interface SessionFollower {
+  opened(sessionId: string, workspace: string, session: Session): void;
+  said(sessionId: string, message: SessionMessage): void;
+  closed(sessionId: string): void;
+}
+
 /** Long enough for a write and the file watch's report of it to be told once. */
 const SETTINGS_TELL_MS = 100;
 
@@ -299,6 +306,7 @@ export class OrchestratorPool {
   private readonly accountLimitCollectors: (workspace: string) => readonly AccountLimitCollector[];
   private limitsRevision = 0;
   private sessions = new Map<string, Session>();
+  private follower: SessionFollower | undefined;
   private clients = new Map<string, Set<WebSocket>>();
   /** The workspace each socket named when it subscribed, judged again whenever a session takes its id. */
   private readonly socketWorkspaces = new WeakMap<WebSocket, string>();
@@ -848,9 +856,15 @@ export class OrchestratorPool {
     }
   }
 
+  /** Set before any session is held. */
+  followSessions(follower: SessionFollower): void {
+    this.follower = follower;
+  }
+
   private registerSession(sessionId: string, workspace: string, session: Session): void {
     this.sessions.set(sessionId, session);
     this.sessionWorkspaces.set(sessionId, workspace);
+    this.follower?.opened(sessionId, workspace, session);
     // A socket subscribes to an id, which may be nobody's when it connects (a
     // surface opens it before adopting): the workspace taking the id now must
     // not reach a socket another one opened, through its limits or a broadcast.
@@ -1131,7 +1145,11 @@ export class OrchestratorPool {
     const held: { session?: Session } = {};
     const config = this.plannerConfig(modelOverride, workspace, undefined, () => held.session);
     const fsAdapter = new PoolFileSystem(workspace);
-    const broadcast = (msg: SessionMessage) => this.broadcast(sessionId, workspace, msg);
+    const broadcast = (msg: SessionMessage) => {
+      this.broadcast(sessionId, workspace, msg);
+      // One that was replaced may still be winding down under the same id.
+      if (held.session && this.sessions.get(sessionId) === held.session) this.follower?.said(sessionId, msg);
+    };
     const runner = new PoolAwareRunner(sessionId, broadcast, this.runner);
     const session = createSession({
       config,
@@ -2533,7 +2551,7 @@ export class OrchestratorPool {
     const workspace = this.sessionWorkspaces.get(sessionId);
     this.sessions.get(sessionId)?.destroy();
     this.held.end(sessionId);
-    this.sessions.delete(sessionId);
+    if (this.sessions.delete(sessionId)) this.follower?.closed(sessionId);
     this.sessionWorkspaces.delete(sessionId);
     this.releaseUnusedAccountLimits();
     // A root's socket outlives a replacement, its broadcasts arriving on it. A

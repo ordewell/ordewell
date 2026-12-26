@@ -8612,6 +8612,17 @@ body.vscode-high-contrast-light .pending-message {
   white-space: pre-wrap;
 }
 
+/* Another's own words: its lines are kept, and each reads in its own direction. */
+.escalation-question {
+  display: block;
+  white-space: pre-line;
+}
+
+.escalation-question,
+.escalation-guide-more {
+  unicode-bidi: plaintext;
+}
+
 .escalation-guide-effects {
   margin: 4px 0;
   color: var(--text-secondary);

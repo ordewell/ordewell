@@ -902,7 +902,10 @@ wireframes are drawn at about a 1512 px window. The sizes are the ones in
     daemon the app can reach: its own, or a joined one. The list comes from one
     `GET escalations` per live session. There is one card per escalation, with
     its reason, its task and the options it offers (ADR-0053), grouped under
-    the session's goal when more than one session has items.
+    the session's goal when more than one session has items. A task that waits
+    for a reply shows its question in place of the reason, and a task that is
+    the person's own its first step, each in at most four lines, as plain text,
+    with the rest under Details.
   - *The title bar button* counts the cards and turns `--ow-status-attention`
     when any wait.
   - *The Sessions sidebar* shows the same list at its head, as a collapsible
