@@ -632,7 +632,7 @@ function renderHandoff(
       style.grey(`Forked from ${handoffBaseLine(handoff, 12)}`),
       '',
       ...perRepo,
-      'Landed on it, in plan order:',
+      'Landed:',
       ...landed,
       '',
       ...actions,

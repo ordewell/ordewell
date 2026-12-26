@@ -12,14 +12,14 @@ describe('what the phone says', () => {
 
   it('of a task whose run is over, where its changes are now', async () => {
     const of = (reason: string) => readTaskFiles({ call: async () => ({ ok: true, status: 200, data: { available: false, cause: 'not-attributable', reason } }) } as unknown as DaemonTransport, { sessionId: 's1', taskId: 't1' });
-    expect(await of(TASK_DIFF_RUN_MERGED)).toEqual({ nothing: 'This run is merged, so its changes are in your branch on the computer.' });
+    expect(await of(TASK_DIFF_RUN_MERGED)).toEqual({ nothing: 'No changes kept for this task. What this run merged is in your branch on the computer.' });
     expect(await of(TASK_DIFF_RUN_CLOSED)).toEqual({ nothing: 'This run has ended. If its changes were merged, they are in your branch on the computer.' });
   });
 
   it('before Subplanners are turned on, once', () => {
     const [asked] = runSettingRiskConfirmations({ delegationTokens: 200_000_000 }, 0, true);
     expect(asked!.detail!.match(/no person reads it/g)).toHaveLength(1);
-    expect(asked!.detail).toMatch(/keep the network they have.*starts no container of its own/s);
+    expect(asked!.detail).toMatch(/keep their usual network access.*in a container only with the containers setting/s);
   });
 });
 

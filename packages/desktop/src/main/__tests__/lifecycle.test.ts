@@ -141,7 +141,7 @@ describe('quitPrompt (ADR-0063 H5)', () => {
     const prompt = quitPrompt([run], true);
     expect(prompt?.message).toBe('A run is in progress. Quit and stop it?');
     expect(prompt?.detail).toContain('• Ship it (/w)');
-    expect(prompt?.detail).toContain('quitting stops the daemon and the runs with it');
+    expect(prompt?.detail).toContain('Quitting stops the daemon this app started, and its runs with it.');
     expect(prompt?.confirmLabel).toBe('Stop and quit');
   });
 

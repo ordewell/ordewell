@@ -682,7 +682,7 @@ describe('TaskOrchestrator with worktree isolation', () => {
 
         expect(merged).toEqual(result);
         expect(said(notifications.warn)).toContain(
-          'Merged nothing, so every tree is as it was: api has uncommitted changes to api.txt, b.txt; web would conflict in web.txt; docs has a merge in progress.',
+          'Merged nothing: api has uncommitted changes to api.txt, b.txt; web would conflict in web.txt; docs has a merge in progress.',
         );
       });
 
@@ -929,7 +929,7 @@ describe('TaskOrchestrator with worktree isolation', () => {
 
     const warned = vi.mocked(notifications.warn).mock.calls.map((c) => String(c[0]));
     expect(warned).toContain('Task "Task t1" passed, but merging it into ordewell/run1/integration conflicted. Its worktree is kept: resolve it by hand and mark it complete, retry it, or resolve it as a task.');
-    expect(warned).toContain('Merging ordewell/run1/integration conflicted, so it was aborted: your tree is as it was.');
+    expect(warned).toContain('Merging ordewell/run1/integration conflicted, so nothing changed.');
     expect(vi.mocked(notifications.error).mock.calls.map((c) => String(c[0]))).toContain(
       'Could not merge ordewell/run1/integration: finish or abort the merge already in progress, then try again.',
     );

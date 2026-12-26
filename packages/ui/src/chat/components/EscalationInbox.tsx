@@ -1,7 +1,8 @@
 import React, { useContext, useEffect, useId, useRef, useState } from 'react';
 import type { Escalation, EscalationOption } from '@ordewell/core';
 import { onPerson, waitWords } from '@ordewell/core/plan-utils';
-import { escalationOrigin, escalationPlanTitle, taskLabel, type EscalationAnswers } from './escalationAnswers';
+import { escalationOrigin, escalationPlanTitle, taskLabel, type EscalationAnswers, type Refusal } from './escalationAnswers';
+import { caretAtEnd } from '../caret';
 import { MergeHeldContext, MergeRunningContext } from '../mergeHeld';
 import type { KeptDraft } from '../touch';
 import { Advice, GuideDetails, WITH_PLANNER, isRecommended } from './EscalationGuideParts';
@@ -42,6 +43,38 @@ function readNotes(kept: KeptDraft | undefined): Notes {
   return text ? JSON.parse(text) as Notes : NO_NOTES;
 }
 
+/** Where a refusal is drawn: on the card it is about, or above the list once that has gone. */
+type Place = 'card' | 'list';
+
+interface RefusedProps {
+  refusal: Refusal;
+  place: Place;
+  /** Where each was first drawn, by key. */
+  told: Map<number, Place>;
+  onDismiss: () => void;
+}
+
+/** Said and brought into sight where it is first drawn; one whose card goes later moves without a word. */
+function Refused({ refusal, place, told, onDismiss }: RefusedProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  const mergeHeld = useContext(MergeHeldContext);
+  const first = (told.get(refusal.key) ?? place) === place;
+  useEffect(() => {
+    if (told.has(refusal.key)) return;
+    told.set(refusal.key, place);
+    ref.current?.scrollIntoView({ block: 'nearest' });
+  }, [told, refusal.key, place]);
+  return (
+    <div ref={ref} className="escalation-refusal" role={first ? 'alert' : undefined}>
+      <span className="escalation-refusal-text"><strong>Not done — {place === 'card' ? refusal.option.label : refusal.title}.</strong> {refusal.message}</span>
+      <button type="button" className="task-log-open-btn" aria-label={`Dismiss: ${refusal.title}`} onClick={onDismiss}>
+        Dismiss
+      </button>
+      {refusal.heldBy && mergeHeld?.({ heldBy: refusal.heldBy, listFiles: true, onDone: onDismiss })}
+    </div>
+  );
+}
+
 /**
  * What waits on the user (ADR-0053): a small control at the right end of the
  * usage line, and the list as a dropdown upward from it, over the conversation,
@@ -53,8 +86,8 @@ function readNotes(kept: KeptDraft | undefined): Notes {
 export default function EscalationInbox({ escalations, answers, open, onToggle, onOpenTask, onOpenPlan, kept }: EscalationInboxProps) {
   const [notes, setNotes] = useState(() => readNotes(kept));
   const { drafting } = notes;
-  // A form found open was not asked for just now, so it takes no focus, and brings no keyboard up.
-  const [found] = useState(drafting);
+  // A form found open, or back after a refusal, was not asked for just now, so it takes no focus, and brings no keyboard up.
+  const [asked, setAsked] = useState<Drafting | null>(null);
   const change = (next: Notes): void => {
     setNotes(next);
     kept?.write(next.drafting || Object.keys(next.texts).length > 0 ? JSON.stringify(next) : '');
@@ -79,6 +112,17 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
     if (drafting && !escalations.some((e) => e.id === drafting.escalationId)) setDrafting(null);
   }, [escalations, drafting]);
 
+  // A refused note is back in its form, unless the person has another open by now.
+  const told = useRef(new Map<number, Place>()).current;
+  const latest = refusals.at(-1);
+  const seen = useRef(latest?.key);
+  useEffect(() => {
+    if (!latest || latest.key === seen.current) return;
+    seen.current = latest.key;
+    const { escalationId, option } = latest;
+    if (!drafting && notes.texts[noteKey(escalationId, option)] && escalations.some((e) => e.id === escalationId)) setDrafting({ escalationId, option });
+  }, [latest]);
+
   // Esc closes an open question first (the form marks its own), then the list.
   useEffect(() => {
     if (!open) return;
@@ -102,11 +146,17 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
 
   const choose = (escalation: Escalation, option: EscalationOption) => {
     if (option.confirm || option.note) {
-      setDrafting({ escalationId: escalation.id, option });
+      const next = { escalationId: escalation.id, option };
+      setAsked(next);
+      setDrafting(next);
       return;
     }
     send(escalation, option, '', false);
   };
+
+  const drawRefusal = (refusal: Refusal, place: Place) => (
+    <Refused key={refusal.key} refusal={refusal} place={place} told={told} onDismiss={() => answers.dismiss(refusal.key)} />
+  );
 
   const waiting = onPerson(escalations).length;
   // Only failures the planner is on: there to look at, with nothing asked.
@@ -132,26 +182,14 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
         </span>
       </button>
       <div id={listId} className="escalation-inbox-body" hidden={!open}>
-        {refusals.map((refusal) => (
-          <div key={refusal.key} className="escalation-refusal" role="alert">
-            <span className="escalation-refusal-text"><strong>Not done — {refusal.title}.</strong> {refusal.message}</span>
-            <button
-              type="button"
-              className="task-log-open-btn"
-              aria-label={`Dismiss: ${refusal.title}`}
-              onClick={() => answers.dismiss(refusal.key)}
-            >
-              Dismiss
-            </button>
-            {refusal.heldBy && mergeHeld?.({ heldBy: refusal.heldBy, listFiles: true, onDone: () => answers.dismiss(refusal.key) })}
-          </div>
-        ))}
+        {refusals.filter((r) => !escalations.some((e) => e.id === r.escalationId)).map((refusal) => drawRefusal(refusal, 'list'))}
         <ul className="escalation-list">
           {escalations.map((escalation) => {
             const busy = sending.get(escalation.id);
             const writing = drafting?.escalationId === escalation.id ? drafting.option : null;
             const note = writing ? notes.texts[noteKey(escalation.id, writing)] ?? '' : '';
             const who = taskLabel(escalation);
+            const refused = refusals.filter((r) => r.escalationId === escalation.id);
             const guide = escalation.guide;
             const { line, more } = waitWords(escalation);
             const adviceId = `${listId}-advice-${escalation.id}`;
@@ -200,7 +238,9 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
                 </div>
                 {escalation.plan && <div className="escalation-entry-origin">{escalationOrigin(escalation)}</div>}
                 <div className="escalation-entry-reason">{line}</div>
-                {escalation.heldBy && busy === undefined && mergeHeld?.({ heldBy: escalation.heldBy, label: who })}
+                {refused.map((refusal) => drawRefusal(refusal, 'card'))}
+                {/* A refusal held by the same checkout brings the offer itself. */}
+                {escalation.heldBy && busy === undefined && !refused.some((r) => r.heldBy) && mergeHeld?.({ heldBy: escalation.heldBy, label: who })}
                 {busy !== undefined ? (
                   <div className="escalation-entry-sending" role="status">Sending: {busy}&hellip;</div>
                 ) : writing ? (
@@ -222,11 +262,11 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
                     {writing.note && (
                       <label className="escalation-entry-note">
                         <span>{writing.note === 'required' ? 'Note (required)' : 'Note (optional)'}</span>
-                        <textarea value={note} rows={2} autoFocus={drafting !== found} onChange={(e) => write(escalation.id, writing, e.target.value)} />
+                        <textarea value={note} rows={2} autoFocus={drafting === asked} onFocus={caretAtEnd} onChange={(e) => write(escalation.id, writing, e.target.value)} />
                       </label>
                     )}
                     <span className="escalation-entry-actions">
-                      <button type="submit" className="task-action-btn run" autoFocus={!writing.note && drafting !== found} disabled={waits(writing) || (writing.note === 'required' && !note.trim())}>
+                      <button type="submit" className="task-action-btn run" autoFocus={!writing.note && drafting === asked} disabled={waits(writing) || (writing.note === 'required' && !note.trim())}>
                         {writing.confirm ? `Yes, ${writing.label}` : writing.label}
                       </button>
                       <button type="button" className="task-log-open-btn" onClick={() => cancel(escalation.id, writing)}>Cancel</button>

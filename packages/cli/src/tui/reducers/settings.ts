@@ -50,17 +50,17 @@ const IN_MILLIONS: NumberFormat = {
 export const SETTINGS: StepperDefinition = {
   title: 'Settings',
   afterSave: 'stay',
-  hint: 'Supervisor, automerge and autorun apply to this session; your last change is the default for new ones. Autonomy and Parallel tasks apply to every session.',
+  hint: 'Autonomy and Parallel: every session. Supervisor, automerge and autorun: this session, and the default for new ones.',
   steps: [
     {
       id: 'autonomy',
       label: 'Autonomy',
       items: (state) => [
-        { id: 'full', label: 'Full', detail: "New plans run tasks in each runner's autonomous mode", selected: state.autonomous },
+        { id: 'full', label: 'Full', detail: "New plans use each runner's autonomous mode", selected: state.autonomous },
         {
           id: 'guarded',
           label: 'Guarded',
-          detail: [`New plans run tasks in each runner's safer mode`, codexSandboxNotice(state.modesByRunner)?.line].filter(Boolean).join(' · '),
+          detail: [`New plans use each runner's safer mode`, codexSandboxNotice(state.modesByRunner)?.line].filter(Boolean).join(' · '),
           selected: !state.autonomous,
         },
       ],
@@ -75,7 +75,7 @@ export const SETTINGS: StepperDefinition = {
     {
       id: 'retries',
       label: 'Supervisor retries',
-      hint: 'How many times the supervisor may retry one task in a run',
+      hint: 'Retries the supervisor may make per task in a run',
       skip: supervisorOff,
       number: { min: 0, current: (state) => state.runSettings.supervisorRetryLimit },
     },
@@ -100,7 +100,7 @@ export const SETTINGS: StepperDefinition = {
     {
       id: 'parallel',
       label: 'Parallel',
-      hintFor: (state) => `How many tasks run at once in a run, a live one included. ${parallelScope(state.delegationOffered)}`,
+      hintFor: (state) => `Tasks at once in a run, a live one included. ${parallelScope(state.delegationOffered)}`,
       number: { min: 1, current: (state) => state.maxParallel },
     },
     {
@@ -147,7 +147,7 @@ export const SETTINGS: StepperDefinition = {
     {
       id: 'depth',
       label: 'Depth',
-      hint: `How many levels of child plans may open below your plan, at most ${DEPTH_LIMIT.hard}.`,
+      hint: `Levels of child plans below yours, at most ${DEPTH_LIMIT.hard}.`,
       skip: subplannersOff,
       number: { min: 1, max: DEPTH_LIMIT.hard, current: (state) => state.runSettings.delegationDepth },
     },

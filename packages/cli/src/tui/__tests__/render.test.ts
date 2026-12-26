@@ -221,9 +221,9 @@ describe('welcome mark', () => {
     for (const row of ['Setup', 'Planner', 'Runners', 'Autonomy', 'Run ']) {
       expect(lines.some((l) => l.trimStart().startsWith(row))).toBe(true);
     }
-    const helpLine = lines.findIndex((l) => l.includes('/help'));
-    expect(helpLine).toBeGreaterThanOrEqual(0);
-    expect(lines[helpLine + 1]).toContain('ordewell-tui');
+    // The footer's, the last line: the welcome does not say it a second time.
+    expect(lines.at(-1)).toContain('/help');
+    expect(lines.some((l) => l.includes('ordewell-tui'))).toBe(true);
   });
 
   it('still renders in a terminal narrower than the mark', () => {
@@ -1276,8 +1276,8 @@ describe('plan pane — runner and mode', () => {
   it('lists the runner and mode keys in the plan pane key sheet', () => {
     const out = render(initialState({ focus: 'plan', tasks: [task], rows: 40, cols: 200, overlay: { kind: 'help', sheet: 'keys' } })).join('\n');
 
-    expect(out).toMatch(/R +pick the task's runner/);
-    expect(out).toMatch(/M +pick the task's mode/);
+    expect(out).toMatch(/R +runner/);
+    expect(out).toMatch(/M +mode/);
   });
 
   it('lists runner and mode in the expanded task key hints', () => {

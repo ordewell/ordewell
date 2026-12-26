@@ -790,6 +790,7 @@ describe('Kimi Code\'s subscription notice (ADR-0060)', () => {
 
   it('quotes Moonshot\'s guidelines on subscriptions and links them', () => {
     expect(KIMI_SUBSCRIPTION_NOTICE).toContain('"Kimi Code subscriptions are for personal interactive use only.');
+    expect(KIMI_SUBSCRIPTION_NOTICE).toContain('Using it for non-interactive purposes, such as scripted batch execution or data annotation pipelines, goes beyond normal use."');
     expect(KIMI_SUBSCRIPTION_NOTICE).toContain(KIMI_COMMUNITY_GUIDELINES);
     expect(KIMI_COMMUNITY_GUIDELINES).toBe('https://www.kimi.com/code/docs/en/kimi-code/community-guidelines.html');
   });

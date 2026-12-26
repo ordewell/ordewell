@@ -70,9 +70,8 @@ again, and nothing is sent.**
   `yes`, read as the version check reads `ORDEWELL_NO_VERSION_CHECK`
   (ADR-0048): nothing is shown and nothing written.
 - **The words.** One table in core (`FIRST_RUN_FEEDBACK`), so every surface
-  says the same: "How did it go?" and "Ordewell is open source and built in the
-  open, and feedback from a first run is what it needs most.", with two
-  actions, "Tell us how it went", which opens
+  says the same: "How did it go?" and "Feedback from a first run is what
+  Ordewell needs most.", with two actions, "Tell us how it went", which opens
   https://github.com/ordewell/ordewell/discussions/115, and "Star on GitHub",
   which opens https://github.com/ordewell/ordewell. No exclamation, no claim.
 - **Nothing is sent.** Showing and recording it make no request; a browser
@@ -84,9 +83,8 @@ Each surface shows it where it shows the version check's notice (ADR-0048), in
 a form that takes no focus and holds nothing up:
 
 - **The TUI** adds a line to the conversation, held in place so a scrolled
-  transcript does not move: "How did it go? Ordewell is open source and built
-  in the open, and feedback from a first run is what it needs most. Tell us how
-  it went: /feedback · Star on GitHub: /star · Share this run: ordewell report". The last is core's `shareTip`, said by the TUI alone: the desktop app and VS Code have no shell to type it in. It names `ordewell report`, which prints a Markdown summary of the run from local state and sends nothing ([sharing a run](../../sharing-a-run.md)). `/feedback` and `/star` open the
+  transcript does not move: "How did it go? Feedback from a first run is what
+  Ordewell needs most. Tell us how it went: /feedback · Star on GitHub: /star · Share this run: ordewell report". The last is core's `shareTip`, said by the TUI alone: the desktop app and VS Code have no shell to type it in. It names `ordewell report`, which prints a Markdown summary of the run from local state and sends nothing ([sharing a run](../../sharing-a-run.md)). `/feedback` and `/star` open the
   pages with the platform's own opener (`open`, the Windows URL handler,
   `xdg-open`) and say which page opened; where none can start, as on a Linux
   terminal with no display over SSH, they name the page to open by hand. The

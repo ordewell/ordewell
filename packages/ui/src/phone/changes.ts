@@ -29,7 +29,7 @@ const NO_RUN = 'No changes to show: this session has no run to read them from.';
 
 /** One cause covers both, and a run that shares the checkout: only the words tell them apart (taskDiffRead.ts). */
 const OVER: ReadonlyArray<[RegExp, string]> = [
-  [/run was merged and closed/, 'This run is merged, so its changes are in your branch on the computer.'],
+  [/run was merged and closed/, 'No changes kept for this task. What this run merged is in your branch on the computer.'],
   [/run that landed this task has closed/, 'This run has ended. If its changes were merged, they are in your branch on the computer.'],
 ];
 
