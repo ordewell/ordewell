@@ -24,6 +24,13 @@ declare global {
 let events: PhoneTransport['events'] | undefined;
 let navigation: PhoneNavigation | undefined;
 const settingsListeners = new Set<() => void>();
+const waitingListeners = new Set<() => void>();
+const heardBy = (listeners: Set<() => void>) => (listener: () => void) => {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+};
+const onSettings = heardBy(settingsListeners);
+const onWaiting = heardBy(waitingListeners);
 
 /** What the app calls, by name; before the page is ready there is nothing to tell. */
 export const status: PhoneEvents['status'] = (connected) => events?.status(connected);
@@ -32,6 +39,7 @@ export const closed: PhoneEvents['closed'] = (stream, code, reason) => events?.c
 
 export const back: PhoneEvents['back'] = () => navigation?.goBack();
 export const settings: PhoneEvents['settings'] = () => { for (const listener of [...settingsListeners]) listener(); };
+export const waiting: PhoneEvents['waiting'] = () => { for (const listener of [...waitingListeners]) listener(); };
 
 /**
  * Everything larger, wrapped to the screen: the viewport is as many of ui's
@@ -71,10 +79,7 @@ async function begin(): Promise<void> {
   events = transport.events;
   navigation = new PhoneNavigation(bridge);
   createRoot(root).render(
-    <PhoneRoot start={start} bridge={bridge} transport={transport} navigation={navigation} onSettings={(listener) => {
-      settingsListeners.add(listener);
-      return () => { settingsListeners.delete(listener); };
-    }} />,
+    <PhoneRoot start={start} bridge={bridge} transport={transport} navigation={navigation} onSettings={onSettings} onWaiting={onWaiting} />,
   );
 }
 

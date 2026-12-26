@@ -45,7 +45,7 @@ struct SessionWebViewTests {
     private static let script = """
     globalThis.heard = [];
     globalThis.post = (message) => webkit.messageHandlers.ordewell.postMessage(message);
-    globalThis.ordewellPhone = Object.fromEntries(['status', 'frame', 'closed', 'scale', 'settings', 'back'].map((name) => [name, (...values) => { heard.push([name, ...values]); }]));
+    globalThis.ordewellPhone = Object.fromEntries(['status', 'frame', 'closed', 'scale', 'settings', 'waiting', 'back'].map((name) => [name, (...values) => { heard.push([name, ...values]); }]));
     post({ type: 'ready' }).then((start) => { globalThis.start = start; });
     """
 
@@ -247,6 +247,15 @@ struct SessionWebViewTests {
         web.showSettings()
         let web = web
         #expect(await waitUntil { (try? await Self.run("return heard.map((h) => h[0]).join()", in: web)) == "settings" })
+    }
+
+    /// A tap on a notice: the page goes there, and one iOS has to make anew is not sent back to where the last one was.
+    @Test func aTappedNoticeShowsWhatWaits() async throws {
+        _ = try await post("{ type: 'screen', title: 'Task 1', place: 'the first task' }")
+        web.showWaiting()
+        let web = web
+        #expect(await waitUntil { (try? await Self.run("return heard.map((h) => h[0]).join()", in: web)) == "waiting" })
+        #expect(try await Self.run("return String((await post({ type: 'ready' })).place)", in: web) == "undefined")
     }
 
     // MARK: - Coming and going

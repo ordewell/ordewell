@@ -45,16 +45,7 @@ targets:
         inputFiles: [$(SRCROOT)/App/Web/session.js]
     dependencies:
       - package: OrdewellKit
-    entitlements:
-      path: App/Ordewell.entitlements
-      properties:
-        # The first group is where an item stored with no access group goes, so
-        # the app's own comes first: the relay key lands there (PhoneKeyStore).
-        # The second is shared with the Notification Service Extension (a later
-        # task), which reads the push-decryption key.
-        keychain-access-groups:
-          - $(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)
-          - $(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER).shared
+      - target: OrdewellPush
     info:
       path: App/Info.plist
       properties:
@@ -66,8 +57,11 @@ targets:
         # the app's cryptography is iOS's own (CryptoKit, CommonCrypto, TLS), Noise's
         # included. A cryptographic library, or a cipher of our own, changes the answer.
         ITSAppUsesNonExemptEncryption: false
-        # The second group above, with the team id filled in, for PhoneKeyStore.
+        # The shared group of App/Ordewell.entitlements, with the team id filled in, for PhoneKeyStore.
         OrdewellSharedKeychainGroup: $(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER).shared
+        # Whether it was signed to be notified, and by whom (Signing.xcconfig).
+        OrdewellPush: $(ORDEWELL_PUSH)
+        OrdewellPushURL: $(ORDEWELL_PUSH_URL)
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
@@ -88,10 +82,46 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(ORDEWELL_BUNDLE_ID)
+        # Apple's push permission is in the second alone: a free team's profile has not got it, and would not sign the app.
+        ORDEWELL_ENTITLEMENTS_NO: App/Ordewell.entitlements
+        ORDEWELL_ENTITLEMENTS_YES: App/Ordewell-push.entitlements
+        CODE_SIGN_ENTITLEMENTS: $(ORDEWELL_ENTITLEMENTS_$(ORDEWELL_PUSH))
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+  # Opens a notice before iOS shows it (ADR-0088, "Push").
+  OrdewellPush:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Push
+      # A bundle of its own, so App Store Connect looks for one here too.
+      - App/PrivacyInfo.xcprivacy
+    dependencies:
+      - package: OrdewellKit
+    entitlements:
+      path: Push/Push.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)$(ORDEWELL_BUNDLE_ID).shared
+    info:
+      path: Push/Info.plist
+      properties:
+        CFBundleDisplayName: Ordewell
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        OrdewellSharedKeychainGroup: $(AppIdentifierPrefix)$(ORDEWELL_BUNDLE_ID).shared
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(ORDEWELL_BUNDLE_ID).push
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: NO
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
 schemes:
   Ordewell:
     build:

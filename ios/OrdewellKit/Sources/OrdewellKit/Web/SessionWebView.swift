@@ -115,6 +115,14 @@ public final class SessionWebView: NSObject {
         send("settings", [])
     }
 
+    /// A notice of this session was tapped: the page shows what waits on the
+    /// person. One iOS has still to make anew opens there by itself, once it is
+    /// not told where the last one was.
+    public func showWaiting() {
+        place = nil
+        send("waiting", [])
+    }
+
     /// The way back out of a screen inside the session: its button, or a swipe from the edge.
     public func goBack() {
         send("back", [])

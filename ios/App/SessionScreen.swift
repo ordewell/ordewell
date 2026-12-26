@@ -5,14 +5,17 @@ import WebKit
 /// One session, in the shared view that ships inside the app: one the computer has, or one still to be started there.
 struct SessionScreen: View {
     let computer: PairedComputer
+    private let session: SessionRef
     @Binding var path: [Route]
     @EnvironmentObject private var links: ComputerLinks
+    @EnvironmentObject private var system: SystemPush
     @Environment(\.openURL) private var openURL
     @ObservedObject private var channel: ComputerChannel
     @StateObject private var page: PageHolder
 
     init(computer: PairedComputer, session: SessionRef, title: String, projects: [String]? = nil, channel: ComputerChannel, route: Route, kept: ScreenKeeper<Route>, drafts: SessionDrafts, path: Binding<[Route]>) {
         self.computer = computer
+        self.session = session
         _path = path
         _channel = ObservedObject(wrappedValue: channel)
         _page = StateObject(wrappedValue: kept.held(for: route) { PageHolder(session: session, room: computer.room, title: title, projects: projects, channel: channel, drafts: drafts) })
@@ -53,6 +56,12 @@ struct SessionScreen: View {
         }
         // The action alone: this view holds the page, and the page would hold it, long after both have left the screen.
         .onAppear { page.web?.openLink = { [openURL] in openURL($0) } }
+        // A notice about this session was tapped, whether it was open or is only now.
+        .onChange(of: system.waiting, initial: true) { _, target in
+            guard let target, target.room == computer.room, target.session == session else { return }
+            system.waiting = nil
+            page.web?.showWaiting()
+        }
         .alert(page.question?.message ?? "", isPresented: $page.asks, presenting: page.question) { question in
             ForEach(question.choices, id: \.id) { choice in Button(choice.label) { page.answer(choice.id) } }
             if !question.choices.contains(where: { $0.id == "cancel" }) { Button("Cancel", role: .cancel) { page.answer(nil) } }

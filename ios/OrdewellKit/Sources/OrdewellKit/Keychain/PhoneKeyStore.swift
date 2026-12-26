@@ -69,9 +69,11 @@ public struct PhoneKeyStore: Sendable {
         self.sharedAccessGroup = sharedAccessGroup
     }
 
-    private var noiseItem: KeychainItem {
+    private var noiseItem: KeychainItem { Self.noiseItem(sharedAccessGroup: sharedAccessGroup) }
+
+    static func noiseItem(sharedAccessGroup: String?) -> KeychainItem {
         KeychainItem(
-            service: Self.service, account: Self.noiseAccount, accessGroup: sharedAccessGroup,
+            service: service, account: noiseAccount, accessGroup: sharedAccessGroup,
             accessibility: .afterFirstUnlockThisDeviceOnly, requiresBiometry: false
         )
     }
@@ -122,6 +124,19 @@ public struct PhoneKeyStore: Sendable {
             try backend.write(seed, as: relayItem(gated: !gated))
             throw error
         }
+    }
+
+    /// The same, with what a notice may say outside the app changed beside it.
+    /// It says less before the lock is on, and more only once it is off.
+    public func setConnectionKeyGated(_ gated: Bool, authentication: DeviceAuthentication? = nil, notices: PushStore) throws {
+        if gated { try notices.setHides(true) }
+        do {
+            try setConnectionKeyGated(gated, authentication: authentication)
+        } catch {
+            if gated { try? notices.setHides(false) }
+            throw error
+        }
+        if !gated { try? notices.setHides(false) }
     }
 
     public func deleteIdentity() throws {

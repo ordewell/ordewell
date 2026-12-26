@@ -88,6 +88,21 @@ describe('the session screen on a phone', () => {
     expect(phone.count('plans.answerEscalation')).toBe(1);
   });
 
+  it('goes to what waits when the person taps a notice about it, from wherever they were', async () => {
+    const phone = computer();
+    phone.held.run = runView([waits]);
+    let tapped = (): void => undefined;
+    open = phone;
+    render(<PhoneApp host={open.host} transport={open.transport} navigation={open.navigation} onWaiting={(listener) => { tapped = listener; return () => undefined; }} />);
+    await act(async () => { await open.host.show(); await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    fireEvent.click(tab(/^Plan/));
+    fireEvent.click(await screen.findByRole('button', { name: /Parse the config/ }));
+    expect(phone.bridge.screen.mock.lastCall?.[0]).toContain('Parse the config');
+    act(() => tapped());
+    expect(phone.bridge.screen.mock.lastCall?.[0]).toBe(undefined);
+    expect(tab(/^Needs you, 1 waiting/).getAttribute('aria-selected')).toBe('true');
+  });
+
   it('stays in the chat for someone writing there when something comes to wait', async () => {
     const phone = await show();
     type('half a tho');

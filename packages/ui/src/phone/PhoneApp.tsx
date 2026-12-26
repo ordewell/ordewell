@@ -20,7 +20,7 @@ import { above, keptText, MAIN, MAIN_PLAN, pathTo, readKept, subplannersOf, type
 import { FilteredPlan } from './PlanFilter';
 import { barTitle, useScreen, type PhoneNavigation } from './navigation';
 import type { PhoneTransport } from './phoneTransport';
-import type { OnSettings } from './PhoneRoot';
+import type { OnAppSays } from './PhoneRoot';
 import { SettingsScreen, useConnected } from './SettingsScreen';
 import { ChildTaskScreen, TaskScreen } from './TaskScreen';
 import { Trail } from './Trail';
@@ -127,8 +127,8 @@ function RunBar({ host }: { host: PhoneSessionHost }): JSX.Element | null {
  * conversation outlive a look further down. The app draws the title, the way
  * back and what the connection is doing (navigation.ts).
  */
-export function PhoneApp({ host, transport, navigation, onSettings, kept, drafts: given }: {
-  host: PhoneSessionHost; transport: PhoneTransport; navigation: PhoneNavigation; onSettings?: OnSettings;
+export function PhoneApp({ host, transport, navigation, onSettings, onWaiting, kept, drafts: given }: {
+  host: PhoneSessionHost; transport: PhoneTransport; navigation: PhoneNavigation; onSettings?: OnAppSays; onWaiting?: OnAppSays;
   /** Where the page before this one was. */
   kept?: string;
   /** What was typed on it and not sent. */
@@ -163,6 +163,7 @@ export function PhoneApp({ host, transport, navigation, onSettings, kept, drafts
   }, [waiting, setView]);
   const choose = useCallback((next: View): void => { chosen.current = true; setView(next); }, [setView]);
   const toMain = useCallback((next: View): void => { setPlace(MAIN); choose(next); }, [choose]);
+  useEffect(() => onWaiting?.(() => { setSettings(false); toMain('needs'); }), [onWaiting, toMain]);
 
   // The chat draws an error where it is read; on every other view it is said here.
   const [problem, setProblem] = useState('');

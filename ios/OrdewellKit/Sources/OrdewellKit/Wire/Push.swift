@@ -1,7 +1,6 @@
 // Push (ADR-0088, "Push"): the JSON bodies of the official push endpoint, and
 // the notice a computer seals to a phone with Noise K. A port of
-// packages/core/src/remote/relay/push.ts. Push itself is not built yet; the
-// codec is here so the app is held to the vectors from the start.
+// packages/core/src/remote/relay/push.ts.
 import Foundation
 
 public enum PushEnvironment: String, Sendable {
@@ -105,14 +104,18 @@ public struct PushNotice: Equatable, Sendable {
     public var body: String
     /// The session to open on tap.
     public var session: String?
+    /// The folder it is in, which every route of a session asks for. Left out
+    /// when it does not fit: a tap then opens the computer's list.
+    public var workspace: String?
 
-    public init(id: String, ts: Int, kind: PushKind, title: String, body: String, session: String?) {
+    public init(id: String, ts: Int, kind: PushKind, title: String, body: String, session: String?, workspace: String? = nil) {
         self.id = id
         self.ts = ts
         self.kind = kind
         self.title = title
         self.body = body
         self.session = session
+        self.workspace = workspace
     }
 
     public static func decode(_ json: String) -> WireResult<PushNotice> {
@@ -131,7 +134,10 @@ public struct PushNotice: Equatable, Sendable {
             let session = f.optionalString("session") {
                 isASCII($0, in: 1...RelayLimits.maxSessionBytes) { $0 >= 0x21 && $0 <= 0x7e }
             }
-            return f.result { PushNotice(id: id!, ts: ts!, kind: kind!, title: title!, body: body!, session: session) }
+            let workspace = f.optionalString("workspace") { isLine($0, maxBytes: RelayLimits.maxWorkspaceBytes) }
+            return f.result {
+                PushNotice(id: id!, ts: ts!, kind: kind!, title: title!, body: body!, session: session, workspace: workspace)
+            }
         }
     }
 
@@ -149,6 +155,7 @@ public struct PushNotice: Equatable, Sendable {
             "title": .string(title), "body": .string(body),
         ]
         if let session { members["session"] = .string(session) }
+        if let workspace { members["workspace"] = .string(workspace) }
         return .object(members)
     }
 }

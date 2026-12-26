@@ -7,6 +7,7 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            NotificationsSection()
             Section {
                 Toggle("Require Face ID", isOn: Binding(
                     get: { lock.isEnabled },
@@ -25,6 +26,41 @@ struct SettingsView: View {
         }
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct NotificationsSection: View {
+    @EnvironmentObject private var push: PushNotifications
+    @EnvironmentObject private var computers: ComputerStore
+    @EnvironmentObject private var lock: AppLock
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Section {
+            Toggle("Notifications", isOn: Binding(
+                get: { push.setting == .on },
+                set: { on in Task { await push.turn(on: on) } }
+            ))
+            .disabled(push.setting == .impossible)
+            if push.setting == .refused {
+                Button("Open iOS Settings") { openURL(URL(string: UIApplication.openNotificationSettingsURLString)!) }
+            }
+        } footer: {
+            Text(explanation)
+        }
+    }
+
+    private var explanation: String {
+        switch push.setting {
+        case .impossible: return "This build of Ordewell cannot notify you: it was signed without Apple’s push permission."
+        case .refused: return "iOS does not let Ordewell notify you. Allow it in iOS Settings."
+        case .off: return "When something needs you, fails or finishes."
+        case .on:
+            let old = computers.computers.filter { push.tooOld.contains($0.room) }.map(\.name)
+            return "When something needs you, fails or finishes."
+                + (lock.isEnabled ? " With Require Face ID on, a notification does not say what it is about." : "")
+                + (old.isEmpty ? "" : " Update Ordewell on \(old.formatted(.list(type: .and))) to hear from it.")
+        }
     }
 }
 

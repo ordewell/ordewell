@@ -1,0 +1,423 @@
+// The one switch, and what stands behind it (ADR-0088, "How a computer gets a
+// credential"): Apple's question, this phone's device token, and a credential
+// for each paired computer, handed over inside its session and taken back once
+// it is not wanted. All of it is one worker's: it looks at what is wanted and
+// what is kept, does the next thing, and looks again whenever either changed.
+import Combine
+import Foundation
+
+public enum PushPermission: Sendable {
+    case notAsked
+    case refused
+    case allowed
+}
+
+public enum PushSystemError: Error, Sendable {
+    /// iOS gives this build no device token: it was signed without the permission.
+    case notEntitled
+}
+
+/// iOS's side of it: UserNotifications and UIKit in the app, a stand-in in tests.
+@MainActor
+public protocol PushSystem: AnyObject {
+    func permission() async -> PushPermission
+    /// Shows Apple's question where it was not answered before.
+    func ask() async -> Bool
+    func deviceToken() async throws -> Data
+    /// iOS lets no notice through any more, until the next `deviceToken`.
+    func forgetDevice()
+}
+
+@MainActor
+public final class PushNotifications: ObservableObject {
+    public enum Setting: Equatable, Sendable {
+        case off
+        case on
+        /// Wanted here, and not allowed in iOS's own settings.
+        case refused
+        /// This build cannot be notified.
+        case impossible
+    }
+
+    static let key = "ordewell.notifications"
+    static let offeredKey = "ordewell.notificationsOffered"
+
+    @Published public private(set) var setting: Setting
+    /// The short offer after the first pairing is to be shown.
+    @Published public var offers = false
+    /// The rooms of the computers whose Ordewell is too old to notify.
+    @Published public private(set) var tooOld: Set<String> = []
+
+    private let environment: PushEnvironment?
+    private let system: PushSystem
+    private let store: PushStore
+    private let computers: ComputerStore
+    private let endpoint: PushEndpoint
+    private let defaults: UserDefaults
+    private let hides: @MainActor () -> Bool
+    private let sleep: @Sendable (Double) async throws -> Void
+    private let now: @Sendable () -> Date
+    private let spread: @Sendable (Double) -> Double
+
+    /// Whether iOS has been asked what is allowed: until then nothing is taken for turned off.
+    private var isKnown = false
+    private var isEntitled = true
+    private var token: String?
+    private var identity: PhoneIdentity?
+    private var kept: PushCredentials?
+    /// Counts starts over: what the last keys were given is nothing to the next ones.
+    private var era = 0
+    /// Gives a paired computer's channel, opening it if no screen has.
+    private var channel: ((String) -> ComputerChannel?)?
+    private var watched: [String: (channel: ComputerChannel, watch: AnyCancellable)] = [:]
+    /// The computers that have been seen to since they connected.
+    private var seenTo: Set<String> = []
+    private var worker: Task<Void, Never>?
+    private var isStale = false
+    private var restsUntil: Date?
+    private var wake: Task<Void, Never>?
+    private var failures = 0
+    private var watch: AnyCancellable?
+
+    /// How long a computer, or a last word to the endpoint, is waited for.
+    private static let callSeconds = 20.0
+    private static let lastWordSeconds = 5.0
+    private static let goodFor = 60.0 * 24 * 60 * 60
+
+    /// `environment` is nil for a build that cannot be notified, and `hides` whether the app is locked with Face ID.
+    public init(
+        environment: PushEnvironment?, system: PushSystem, store: PushStore, computers: ComputerStore, endpoint: PushEndpoint = PushEndpoint(),
+        defaults: UserDefaults = .standard, hides: @escaping @MainActor () -> Bool,
+        sleep: @escaping @Sendable (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) },
+        now: @escaping @Sendable () -> Date = { Date() }, spread: @escaping @Sendable (Double) -> Double = { RelayFailure.spread($0) }
+    ) {
+        self.environment = environment
+        self.system = system
+        self.store = store
+        self.computers = computers
+        self.endpoint = endpoint
+        self.defaults = defaults
+        self.hides = hides
+        self.sleep = sleep
+        self.now = now
+        self.spread = spread
+        setting = environment == nil ? .impossible : .off
+        // The new value, before the property holds it: the next turn of the main actor reads it.
+        watch = computers.$computers.dropFirst().sink { [weak self] _ in Task { self?.computersChanged() } }
+    }
+
+    // MARK: - The person
+
+    /// Turned on, Apple's question is asked if it never was.
+    public func turn(on: Bool) async {
+        guard setting != .impossible else { return }
+        defaults.set(on, forKey: Self.key)
+        if on { _ = await system.ask() } else { system.forgetDevice() }
+        await refresh()
+    }
+
+    /// Reads again what iOS allows and gives, which may change whenever the app is not in front.
+    public func refresh() async {
+        if environment != nil {
+            let permission = await system.permission()
+            let wanted = defaults.bool(forKey: Self.key)
+            setting = !isEntitled ? .impossible : !wanted ? .off : permission == .allowed ? .on : permission == .refused ? .refused : .off
+        }
+        isKnown = true
+        if setting != .on { token = nil }
+        lookAgain()
+        guard setting == .on else { return }
+        await readToken()
+        lookAgain()
+    }
+
+    private func readToken() async {
+        do {
+            let read = try await system.deviceToken().map { String(format: "%02x", $0) }.joined()
+            guard setting == .on, read != token else { return }
+            token = read
+            seenTo = []
+        } catch PushSystemError.notEntitled {
+            isEntitled = false
+            setting = .impossible
+        } catch {
+            // Apple is out of reach: asked again when the app next comes to the front.
+        }
+    }
+
+    /// The first computer is paired: the one time the app offers this by itself.
+    func pairedFirst() {
+        guard setting == .off, !defaults.bool(forKey: Self.offeredKey) else { return }
+        Task {
+            guard await system.permission() == .notAsked, setting == .off else { return }
+            defaults.set(true, forKey: Self.offeredKey)
+            offers = true
+        }
+    }
+
+    // MARK: - What the links have
+
+    func attach(channel: @escaping (String) -> ComputerChannel?) {
+        self.channel = channel
+    }
+
+    /// The phone's keys, while the app is in front and unlocked.
+    func identityChanged(_ identity: PhoneIdentity?) {
+        self.identity = identity
+        guard identity != nil else {
+            wake?.cancel()
+            wake = nil
+            return
+        }
+        leaveKeys()
+        if setting == .on, token == nil { Task { await readToken(); lookAgain() } }
+        lookAgain()
+    }
+
+    /// Something is kept that may have to be taken back, which takes the phone's keys even with no computer left.
+    var owes: Bool { (kept ?? (try? store.credentials()))?.isEmpty == false }
+
+    /// Before the phone's keys are deleted: nothing signs for these credentials after that.
+    func takeBackAll() async {
+        let signer = identity?.relayKey
+        identity = nil
+        era += 1
+        system.forgetDevice()
+        token = nil
+        guard let signer, let all = kept ?? (try? store.credentials()) else { return }
+        let endpoint = endpoint, sleep = sleep
+        let values = all.retiring + all.computers.values.flatMap { [$0.held, $0.next].compactMap { $0?.value } }
+        let work = Task { for value in values { guard (try? await endpoint.unregister(value, signer: signer)) != nil else { return } } }
+        let timer = Task {
+            try await sleep(Self.lastWordSeconds)
+            work.cancel()
+        }
+        await work.value
+        timer.cancel()
+    }
+
+    /// The phone's keys are gone, and with them what all this was for.
+    func forgetAll() throws {
+        kept = nil
+        seenTo = []
+        try store.deleteAll()
+    }
+
+    // MARK: - What the extension is left
+
+    /// The computers a notice may come from. One that removed this phone is none of them.
+    private var paired: [PairedComputer] { computers.computers.filter { $0.removedAt == nil } }
+
+    private func computersChanged() {
+        leaveKeys()
+        lookAgain()
+    }
+
+    /// Whether the app is locked with Face ID may have changed.
+    public func lockChanged() { leaveKeys() }
+
+    private func leaveKeys() {
+        let before = try? store.keys()
+        guard let relay = identity?.relayKey.publicKey ?? before?.relay else { return }
+        let keys = PushKeys(relay: relay, computers: paired.map { .init(room: $0.room, noise: $0.noise) }, hides: hides())
+        if keys != before { try? store.write(keys) }
+    }
+
+    // MARK: - The worker
+
+    private func lookAgain() {
+        openChannels()
+        isStale = true
+        guard worker == nil else { return }
+        worker = Task {
+            while isStale {
+                isStale = false
+                await work()
+            }
+            worker = nil
+        }
+    }
+
+    /// Only for a computer there is something to say to: a channel costs a ping every so often.
+    private func openChannels() {
+        for room in watched.keys where !paired.contains(where: { $0.room == room }) { watched[room] = nil }
+        guard identity != nil else { return }
+        for room in paired.map(\.room) where setting == .on || kept?.forgetting.contains(room) == true {
+            // A computer that was forgotten and paired again has another.
+            guard let channel = channel?(room), watched[room]?.channel !== channel else { continue }
+            seenTo.remove(room)
+            watched[room] = (channel, channel.$state.removeDuplicates().sink { [weak self] state in
+                Task { self?.channelChanged(room, state) }
+            })
+        }
+    }
+
+    private func channelChanged(_ room: String, _ state: ComputerChannel.State) {
+        if state == .open { lookAgain() } else { seenTo.remove(room) }
+    }
+
+    /// Goes through all there is to do once, and stops short when something changed meanwhile: it is then called again.
+    private func work() async {
+        guard isKnown, let identity else { return }
+        if kept == nil { kept = try? store.credentials() }
+        guard kept != nil else { return }
+        settle()
+        openChannels()
+        for room in kept!.forgetting.sorted() where isOpen(room) {
+            await tellToForget(room)
+            if isStale { return }
+        }
+        if setting == .on, let token, let environment {
+            for room in paired.map(\.room) where isOpen(room) && !seenTo.contains(room) {
+                await see(to: room, identity, token, environment)
+                if isStale { return }
+            }
+        }
+        while let value = kept?.retiring.first, mayAsk() {
+            do {
+                try await endpoint.unregister(value, signer: identity.relayKey)
+                failures = 0
+                kept?.retiring.removeAll { $0 == value }
+                save()
+            } catch {
+                rest(after: error)
+            }
+            if isStale { return }
+        }
+    }
+
+    /// Whatever is held for a computer that is not to notify is one to take back.
+    private func settle() {
+        let rooms = Set(paired.map(\.room)), wanted = setting == .on ? rooms : []
+        guard var next = kept else { return }
+        for (room, computer) in next.computers where !wanted.contains(room) {
+            next.retiring += [computer.held, computer.next].compactMap { $0?.value }
+            next.computers[room] = nil
+            next.forgetting.insert(room)
+        }
+        next.forgetting = next.forgetting.intersection(rooms).subtracting(wanted)
+        guard next != kept else { return }
+        kept = next
+        save()
+    }
+
+    private func tellToForget(_ room: String) async {
+        // A refusal is an answer too: it holds none, or never could.
+        guard case .answer(let status, _) = await call("phones.dropPush", room), status < 500 else { return }
+        kept?.forgetting.remove(room)
+        save()
+    }
+
+    /// Asks a computer that has just connected whether it holds a credential, and sees that it has a good one.
+    private func see(to room: String, _ identity: PhoneIdentity, _ token: String, _ environment: PushEnvironment) async {
+        let answer = await call("phones.push", room)
+        if isStale { return }
+        guard case .answer(let status, let body) = answer, status == 200, let holds = Self.held(body) else {
+            if case .answer(403, _) = answer { tooOld.insert(room) }
+            // Asked again when it next connects.
+            seenTo.insert(room)
+            return
+        }
+        tooOld.remove(room)
+        let unopened = store.marks().unopened
+        func isGood(_ credential: PushCredential?) -> Bool {
+            guard let credential else { return false }
+            return credential.token == token && credential.environment == environment.rawValue && credential.unopened == unopened
+                && now().timeIntervalSince(credential.madeAt) < Self.goodFor
+        }
+        if let next = kept?.computers[room]?.next, !isGood(next) {
+            kept?.retiring.append(next.value)
+            kept?.computers[room]?.next = nil
+            save()
+        }
+        if kept?.computers[room]?.next == nil {
+            if holds, isGood(kept?.computers[room]?.held) {
+                seenTo.insert(room)
+                return
+            }
+            guard mayAsk() else { return }
+            let current = era
+            do {
+                let madeAt = now()
+                let value = try await endpoint.register(token: token, environment: environment, signer: identity.relayKey)
+                failures = 0
+                guard current == era else { return }
+                kept?.computers[room, default: .init()].next = PushCredential(
+                    value: value, token: token, environment: environment.rawValue, madeAt: madeAt, unopened: unopened
+                )
+                // One that is not kept could never be taken back, so it is not handed over either.
+                guard save() else { return rest(after: PushEndpoint.Failure.failed) }
+            } catch {
+                return rest(after: error)
+            }
+            if isStale { return }
+        }
+        await handOver(to: room)
+    }
+
+    private func handOver(to room: String) async {
+        guard let next = kept?.computers[room]?.next else { return }
+        let outcome = await call("phones.setPush", room, body: Data(JSONValue.object(["credential": .string(next.value)]).jsonText.utf8))
+        seenTo.insert(room)
+        guard case .answer(let status, _) = outcome, status == 200 || status == 400, kept?.computers[room]?.next == next else { return }
+        if status == 200 {
+            if let old = kept?.computers[room]?.held { kept?.retiring.append(old.value) }
+            kept?.computers[room]?.held = next
+        } else {
+            kept?.retiring.append(next.value)
+        }
+        kept?.computers[room]?.next = nil
+        save()
+    }
+
+    private static func held(_ body: Data) -> Bool? {
+        ((try? JSONSerialization.jsonObject(with: body)) as? [String: Any])?["held"] as? Bool
+    }
+
+    private func isOpen(_ room: String) -> Bool { watched[room]?.channel.state == .open }
+
+    /// One of the phone's own calls, given up after a while: a computer that says nothing holds up no other.
+    private func call(_ route: String, _ room: String, body: Data = Data()) async -> ComputerChannel.Outcome {
+        guard let channel = watched[room]?.channel, let request = SessionRoutes.bundled.listRequest(route) else { return .notMade("") }
+        let sleep = sleep
+        let call = Task { await channel.call(request.method, request.path, body: body) }
+        let timer = Task {
+            try await sleep(Self.callSeconds)
+            call.cancel()
+        }
+        defer { timer.cancel() }
+        return await call.value
+    }
+
+    @discardableResult
+    private func save() -> Bool {
+        guard let kept else { return false }
+        return (try? store.write(kept)) != nil
+    }
+
+    // MARK: - Waiting, as the computer does
+
+    /// Whether the endpoint may be asked now. If not, the worker is woken when it may.
+    private func mayAsk() -> Bool {
+        guard let until = restsUntil, until > now() else { return true }
+        let wait = until.timeIntervalSince(now())
+        wake?.cancel()
+        wake = Task { [weak self, sleep] in
+            guard (try? await sleep(wait)) != nil, !Task.isCancelled else { return }
+            self?.lookAgain()
+        }
+        return false
+    }
+
+    private func rest(after error: Error) {
+        let wait: Double
+        if case PushEndpoint.Failure.asksToWait(let seconds) = error {
+            wait = seconds
+        } else {
+            wait = min(60 * pow(2, Double(failures)), 3600)
+            failures += 1
+        }
+        restsUntil = now().addingTimeInterval(spread(wait))
+        _ = mayAsk()
+    }
+}
