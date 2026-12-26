@@ -31,6 +31,7 @@ import { forkBundledDaemon, pidNamedIn } from './daemon/forkDaemon';
 import { findLiveRuns, type LiveRun } from './daemon/liveRuns';
 import { HolderConnections, type HolderSite } from './daemon/holders';
 import { DaemonProxy } from './daemon/proxy';
+import { Presence } from './presence';
 import { registerIpc } from './ipc';
 import { TerminalChannel } from './terminal/TerminalChannel';
 import { fileSystemPlacement } from './terminal/placement';
@@ -228,6 +229,18 @@ async function main(): Promise<void> {
     },
   });
   late.windows = wm;
+  const presence = new Presence(async (host, request) => {
+    if (host !== undefined) return remotes.isConnected(host) ? remotes.proxy(host).call(request) : undefined;
+    return daemon.isConnected() ? proxy.call(request) : undefined;
+  });
+  app.on('web-contents-created', (_event, contents) => {
+    contents.on('input-event', (_input, input) => {
+      const front = BrowserWindow.getFocusedWindow();
+      if (front?.webContents !== contents) return;
+      const context = wm.contextOf(contents);
+      presence.used(input, context?.kind === 'workspace' ? context.host : undefined);
+    });
+  });
   nativeTheme.on('updated', () => wm.retheme());
 
   const updater = new UpdateController({

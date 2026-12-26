@@ -245,8 +245,9 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
               {escalation.plan && <p className="needs-origin">{escalationOrigin(escalation)}</p>}
               <p className="needs-reason">
                 <span className="needs-kind" data-tone={kindTone(escalation.kind)}>{KIND_WORDS[escalation.kind]}</span>
-                {line}
+                {!escalation.question && line}
               </p>
+              {escalation.question && <p className="needs-reason escalation-question" dir="auto">{line}</p>}
               {escalation.heldBy && busy === undefined && (
                 <StashAndMerge api={api} host={host} heldBy={escalation.heldBy} label={taskLabel(escalation)} />
               )}
@@ -276,13 +277,12 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
                     <button type="button" onClick={() => setDraft(null)}>Cancel</button>
                   </span>
                 </form>
-              ) : (
-                <>
-                  {escalation.withPlanner ? <p className="needs-with-planner" role="status">{WITH_PLANNER}</p> : buttons}
-                  <GuideDetails guide={guide} options={escalation.options} more={more}>
-                    {escalation.withPlanner && buttons}
-                  </GuideDetails>
-                </>
+              ) : escalation.withPlanner ? <p className="needs-with-planner" role="status">{WITH_PLANNER}</p> : buttons}
+              {/* Beside an open form too where a question has more to it: it is read while its answer is written. */}
+              {busy === undefined && (!writing || (escalation.question && more)) && (
+                <GuideDetails guide={guide} options={escalation.options} more={more}>
+                  {escalation.withPlanner && !writing && buttons}
+                </GuideDetails>
               )}
             </li>
           );

@@ -1,7 +1,7 @@
 import { spawn } from 'child_process';
 import { hostname, userInfo } from 'os';
 import { resolve } from 'path';
-import { assertWorkspaceExists, augmentedPath, claimDaemon, claimFirstRunFeedback, claimShareHint, createSkillsService, delegationOffered, childEnv, EnvConfig, loginEndOf, mintSessionId, planDirectLaunch, SettingsService, systemSsh, workspaceEnvOf, type Ssh } from '@ordewell/core';
+import { activityTeller, assertWorkspaceExists, augmentedPath, claimDaemon, claimFirstRunFeedback, claimShareHint, createSkillsService, delegationOffered, childEnv, EnvConfig, loginEndOf, mintSessionId, planDirectLaunch, SettingsService, systemSsh, workspaceEnvOf, type Ssh } from '@ordewell/core';
 import { ensureDaemonOwned, findFreePort, resolvePort, stopDaemon, tuiDaemonOutlives } from '../daemon';
 import { daemonHasLiveRun, findLeftDaemon } from '../leftDaemon';
 import { ApiClient } from '../apiClient';
@@ -351,9 +351,13 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
     },
   });
 
+  const used = activityTeller(() => api.noteActive());
   terminal = openTerminal({
     mouse: mouseCapture,
-    onKey: (key) => app.dispatch({ type: 'key', key }),
+    onKey: (key) => {
+      used();
+      app.dispatch({ type: 'key', key });
+    },
     onResize: (rows, cols) => app.dispatch({ type: 'resize', rows, cols }),
     onRepaint: () => {
       if (terminal) app.dispatch({ type: 'resize', ...terminal.size() });

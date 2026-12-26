@@ -2,6 +2,7 @@ import {
   E2eStore, OFFICIAL_RELAY_URL, encodePairingUri, isDisplayName, makeTypedCode, relayUrlProblem, sealUnderCode, thisMachine,
   type PairPhoneResponse, type PairingInvite, type PendingPairing, type PhonesResponse, type RelayLinkState, type TypedCodeResponse,
 } from '@ordewell/core';
+import { LastActive } from './active';
 import { LastSeen } from './lastSeen';
 import { linkHolder } from './linkLease';
 import { TypedCodeUnavailableError, leaveAtRelay } from './typedCodes';
@@ -133,6 +134,21 @@ export class Phones {
   /** False when this computer holds no such phone. */
   dropPush(id: string): boolean {
     return this.store.dropPush(id);
+  }
+
+  /** Whether phones have a relay to come through, this daemon's or another's: without one nothing is sent for them either. */
+  hasRelay(): boolean {
+    return this.reach().url !== undefined;
+  }
+
+  /** Somebody is using Ordewell at this computer. Nothing is written while it has no phone to keep quiet for. */
+  noteActive(): void {
+    if (this.store.phones().length > 0) new LastActive(this.store.dir).note(Date.now());
+  }
+
+  /** When somebody last did, as any daemon here heard; see {@link LastActive.at}. */
+  lastActive(now: number): number | undefined {
+    return new LastActive(this.store.dir).at(now);
   }
 
   private invite(url: string, { id, secret, expires }: PendingPairing): PairingInvite {

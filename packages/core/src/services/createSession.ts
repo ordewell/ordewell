@@ -80,7 +80,7 @@ import { EMPTY_RUN, reduceRun } from './runView';
 import { SessionEventRelay } from './SessionEventRelay';
 import { SessionSaves, type RunControls } from './SessionSaves';
 import { SubagentRuns } from './SubagentRuns';
-import { listTaskLogAttempts, prepareTaskOutputFile, readTaskLog, readTaskPatch, saveTaskPatch, type TaskLogFile, type TaskLogLocation } from '../utils/taskLogStore';
+import { listTaskLogAttempts, prepareTaskOutputFile, readTaskLog, readTaskPatch, saveTaskPatch, taskLogSize, type TaskLogFile, type TaskLogLocation } from '../utils/taskLogStore';
 import { digestTaskLog, type TaskLogEvent } from '../models/TaskLog';
 import { TaskLogRecorder } from './TaskLogRecorder';
 import { ScriptRunner, type ScriptRunnerDeps } from './ScriptRunner';
@@ -131,6 +131,7 @@ import { PlanEditError } from './PlanEditError';
 import type { RunnerRegistry } from '../plugins/RunnerRegistry';
 import { ExecutionCommands, mergeStopped, type CommandOutcome, type ExecutionCommand, type ExecutionHost } from './ExecutionCommands';
 import { escalations, type Escalation } from './escalations';
+import { questionOf, type EscalationQuestion } from './escalationQuestion';
 import { EscalationNotifier, runNotifyCommand, type NotifyRun } from './escalationNotifier';
 import type { TaskRevertPreview } from './taskRevert';
 import { REPORT_TAIL_LINES, reportEnded } from './taskReport';
@@ -1382,6 +1383,7 @@ export class Session {
       plannerAnswers: (taskId) => answers.running && answers.level === 'act' && this.questionWithPlanner(taskId),
       withPlanner: (taskId) => this.supervisorActs && this.turns.wokenFor(taskId) && !this.supervision.gathered(taskId),
       turnFailure: (taskId) => this.orchestrator.attemptReads.liveAttempt(taskId)?.turnFailure,
+      question: (taskId) => this.questionNow(taskId),
       waitsForApproval: (taskId) => this.record.waitsForApproval(taskId),
       startQueued: (taskId) => this.orchestrator.startQueuedFor(taskId),
       resolvable: (taskId) => this.orchestrator.canResolveConflict(taskId),
@@ -1628,13 +1630,40 @@ export class Session {
    * reminder is not always asked again after it.
    */
   private lastMessage(taskId: string, attempt: number): string | undefined {
+    const said = this.endings(taskId, attempt).join('\n\n');
+    return said ? redactAgentText(said) : undefined;
+  }
+
+  /** The endings {@link lastMessage} joins, as they were written. */
+  private endings(taskId: string, attempt: number): string[] {
     let endings: string[] = [''];
     for (const event of this.taskLog(taskId, attempt)) {
       if (event.type === 'turn_start') endings = event.from ? [...endings, ''] : [''];
+      // Spoken to inside a turn, it has its answer: what it asked before is over.
+      else if (event.type === 'message_delivered' && event.from !== 'ordewell') endings = [''];
       else if (event.type === 'text') endings[endings.length - 1] = event.text.trim();
     }
-    const said = endings.filter(Boolean).join('\n\n');
-    return said ? redactAgentText(said) : undefined;
+    return endings.filter(Boolean);
+  }
+
+  private readonly questions = new Map<string, { at: string; question: EscalationQuestion | undefined }>();
+
+  /**
+   * What the task's latest attempt asks in what it said last. Its log is read
+   * again only once it grew: the list that asks is derived on every status update.
+   */
+  private questionNow(taskId: string): EscalationQuestion | undefined {
+    const task = this.store.get(taskId);
+    if (!task) return undefined;
+    const attempt = this.orchestrator.attemptReads.latestAttempt(task);
+    const location = this.taskLogLocation;
+    const at = `${location.sessionId}:${attempt}:${taskLogSize(location, taskId, attempt)}`;
+    const held = this.questions.get(taskId);
+    if (held?.at === at) return held.question;
+    // As it was written, not redacted yet: `questionOf` cleans it first. One asked again after a reminder is asked once.
+    const question = questionOf([...new Set(this.endings(taskId, attempt))].join('\n\n'));
+    this.questions.set(taskId, { at, question });
+    return question;
   }
 
   /** The change task an ops task's put-back change moves into, as the user's own add; see {@link opsChangeTask}. */
@@ -2791,6 +2820,9 @@ export class Session {
    * that read the wait as idle sent a follow-up as a new goal.
    */
   get isPlannerBusy(): boolean { return this.conversation.isTurnInFlight || this.gate.waiting; }
+
+  /** A planner turn is answering, or one the run's news woke is about to: what it says may change what the run waits for. */
+  get plannerAtWork(): boolean { return this.isPlannerBusy || this.turns.turnRunning || this.supervision.wakeOwed; }
 
   /**
    * The planner turn answering right now, if one is: a surface whose stream
