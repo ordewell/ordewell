@@ -139,7 +139,9 @@ function client(key, fetch) {
     const text = await answer.text();
     if (!answer.ok) {
       let said = [];
-      try { said = JSON.parse(text).errors.map(({ title, detail }) => detail ?? title); } catch { /* not Apple's own words: the status is all there is */ }
+      // What a version still lacks is listed under the refusal, by the resource it belongs to.
+      const words = ({ title, detail, meta }) => [detail ?? title, ...Object.values(meta?.associatedErrors ?? {}).flat().map(words)].join(' ');
+      try { said = JSON.parse(text).errors.map(words); } catch { /* not Apple's own words: the status is all there is */ }
       const wrong = new Stop(`App Store Connect answered ${answer.status} to ${method} ${url.pathname}${said.length > 0 ? `: ${said.join(' ')}` : ''}`.replaceAll(token, '(token)'));
       wrong.status = answer.status;
       throw wrong;
@@ -403,6 +405,7 @@ export async function main({ args, env, root, fetch = globalThis.fetch, say = co
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+// Node resolves links in its own address and not in the argument: under one, macOS's temporary folder included, it would do nothing and exit 0.
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(resolve(process.argv[1]))).href) {
   process.exitCode = await main({ args: process.argv.slice(2), env: process.env, root: resolve(dirname(fileURLToPath(import.meta.url)), '..') });
 }

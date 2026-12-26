@@ -4,7 +4,8 @@
 // `fetch` given to it here.
 import assert from 'node:assert/strict';
 import { createPublicKey, generateKeyPairSync, verify } from 'node:crypto';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, beforeEach, describe, it } from 'node:test';
@@ -202,6 +203,12 @@ describe('the page in ios/store', () => {
     assert.match(text, /13 texts and 15 pictures/);
     assert.equal(apple.calls.length, 0);
   });
+
+  it('is looked at under a linked folder too, rather than nothing done and nothing said', () => {
+    const link = join(folder(), 'linked');
+    symlinkSync(ROOT, link, 'junction');
+    assert.match(execFileSync(process.execPath, [join(link, 'scripts/app-store.mjs'), '--check'], { encoding: 'utf8' }), /13 texts and 15 pictures/);
+  });
 });
 
 describe('the token', () => {
@@ -387,6 +394,14 @@ describe('--submit-for-review', () => {
   refuses('with an expired build', () => { apple.builds = [build({ expired: true })]; }, /it is expired/);
   refuses('with a build Apple does not have', () => { apple.builds = []; }, /has 0 iOS builds numbered/);
   refuses('with no contact for App Review', () => { delete apple.review.attributes.contactPhone; }, /fill in contactPhone/);
+  it('says what Apple still misses in the version', async () => {
+    await uploaded();
+    apple.refuse = (_, url) => (url.pathname === '/v1/reviewSubmissionItems' ? new Response(JSON.stringify({ errors: [{ title: 'Not ready', detail: 'The version is not in a valid state.', meta: { associatedErrors: { '/v1/apps/app-1': [{ detail: 'Answers about privacy are required.' }] } } }] }), { status: 409 }) : undefined);
+    const { code, text } = await run(SUBMIT);
+    assert.equal(code, 1);
+    assert.match(text, /not in a valid state\. Answers about privacy are required\./);
+    assert.equal(apple.submissions[0].attributes.state, 'READY_FOR_REVIEW');
+  });
   refuses('beside one that is with App Review', () => { apple.submissions = [{ type: 'reviewSubmissions', id: 'sent', attributes: { state: 'UNRESOLVED_ISSUES' } }]; }, /with App Review already \(UNRESOLVED_ISSUES\)/);
   refuses('without the build\'s number', () => {}, /A submission names its build/, ['--submit-for-review']);
   refuses('together with an upload', () => {}, /One at a time/, ['--upload', ...SUBMIT]);
