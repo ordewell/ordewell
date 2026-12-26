@@ -1,10 +1,10 @@
 // One session in the shared web view, and the whole of its bridge. The page's
-// script may ask nine things (packages/ui/src/phone/bridge.ts): call a route
+// script may ask ten things (packages/ui/src/phone/bridge.ts): call a route
 // of this session, follow its stream or a child plan's, stop following, ask the
 // person a question, open a link outside, say it is ready and which of its
-// screens it shows, and for a session still to be started, name another of the
-// computer's projects for it and say it has started. Each is checked here as
-// something a stranger sent. Nothing tells the page where the computer is or
+// screens it shows, hand over what is typed and not sent, and for a session
+// still to be started, name another of the computer's projects for it and say
+// it has started. Each is checked here as something a stranger sent. Nothing tells the page where the computer is or
 // what key reaches it, and there is nothing here to ask.
 import Combine
 import Foundation
@@ -45,6 +45,8 @@ public final class SessionWebView: NSObject {
     /// Set until the session is known to have started: where it may, and whether a start was sent that may stand.
     private var starting: (projects: [String], begun: Bool)?
     private let channel: ComputerChannel
+    private let room: String
+    private let drafts: SessionDrafts
     private let routes = SessionRoutes.bundled
     /// The page's own number for each stream it follows.
     private var streams: [Int: ComputerChannel.StreamToken] = [:]
@@ -60,9 +62,11 @@ public final class SessionWebView: NSObject {
     private var awaitsPage = false
     private var watch: AnyCancellable?
 
-    /// `projects` for a session still to be started, in one of them.
-    public init(page: SessionPage, session: SessionRef, channel: ComputerChannel, projects: [String]? = nil) {
+    /// `projects` for a session still to be started, in one of them. `drafts` outlive the screen, by the computer's `room`.
+    public init(page: SessionPage, session: SessionRef, room: String, channel: ComputerChannel, drafts: SessionDrafts, projects: [String]? = nil) {
         self.session = session
+        self.room = room
+        self.drafts = drafts
         starting = projects.map { ($0, false) }
         self.channel = channel
         let configuration = WKWebViewConfiguration()
@@ -194,6 +198,7 @@ public final class SessionWebView: NSObject {
             ready = true
             var start: [String: Any] = ["sessionId": session.id, "workspace": session.workspace, "connected": channel.state == .open, "scale": scale]
             if let place { start["place"] = place }
+            if let typed = drafts[draftPlace] { start["drafts"] = typed }
             if let starting { start["start"] = ["projects": starting.projects, "begun": starting.begun] as [String: Any] }
             return start
         case "call": return try await call(message)
@@ -235,6 +240,10 @@ public final class SessionWebView: NSObject {
             guard place != nil || message["place"] == nil, (place?.utf8.count ?? 0) <= 2048 else { throw BridgeRefusal.malformed }
             self.place = place
             showing(true, title.map(Inner.init))
+            return nil
+        case "drafts":
+            guard let text = message["text"] as? String, text.utf8.count <= Self.mostDrafted else { throw BridgeRefusal.malformed }
+            drafts[draftPlace] = text
             return nil
         case "project":
             // One the computer listed, and none once a start may stand: its session is in the folder it was sent for.
@@ -278,6 +287,10 @@ public final class SessionWebView: NSObject {
         // Nothing was changed by it, so asking again is safe, and may do.
         return outcome == .unanswered(ComputerChannel.broke) ? .unanswered("\(ComputerChannel.broke) Trying again can work.") : outcome
     }
+
+    /// Far more than anyone types, and still nothing to the phone.
+    private static let mostDrafted = 1 << 20
+    private var draftPlace: SessionDrafts.Place { .init(room: room, session: starting == nil ? session.id : nil) }
 
     private static let startRoute = "plans.converseStart"
     /// A POST, since it opens the session, and still a read: nothing is lost with its answer.
