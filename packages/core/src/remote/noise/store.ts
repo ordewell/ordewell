@@ -96,6 +96,22 @@ export class E2eStore {
     return removed;
   }
 
+  /** Keeps `credential` as what a push to the phone with this id needs (ADR-0088, "Push"), in place of the last. False when none is paired. */
+  setPush(id: string, credential: string): boolean {
+    return this.changePhone(id, 'keep a push credential', (phone) => (phone.push === credential ? undefined : { ...phone, push: credential }));
+  }
+
+  /**
+   * Forgets that phone's push credential; false when no such phone is paired.
+   * With `credential`, only while it is still that one: the push endpoint may
+   * refuse the old one just as the phone hands over a new one.
+   */
+  dropPush(id: string, credential?: string): boolean {
+    return this.changePhone(id, 'forget a push credential', ({ push, ...phone }) => (
+      push === undefined || (credential !== undefined && push !== credential) ? undefined : phone
+    ));
+  }
+
   /**
    * Starts a pairing valid five minutes from `nowSeconds`, deleting every
    * pending one first, so a new pairing replaces the last whatever the relay
@@ -171,6 +187,18 @@ export class E2eStore {
     ensurePrivateDir(this.dir);
     ensurePrivateDir(dir);
     return withFileLock(dir, () => change(dir), doing);
+  }
+
+  /** Changes the one phone with this id, or nothing where `change` returns undefined. False when none is paired: a removed phone is never listed again. */
+  private changePhone(id: string, doing: string, change: (phone: PairedPhone) => PairedPhone | undefined): boolean {
+    let paired = false;
+    this.changePhones(doing, (phones) => {
+      const phone = phones.find((listed) => listed.id === id);
+      paired = phone !== undefined;
+      const changed = phone && change(phone);
+      return changed && phones.map((listed) => (listed === phone ? changed : listed));
+    });
+    return paired;
   }
 
   /**

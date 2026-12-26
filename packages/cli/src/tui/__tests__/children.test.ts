@@ -1206,6 +1206,9 @@ describe('what a child plan has spent and waits for', () => {
   it('follows the budget as the plan above hears of it, and the plan as it is read again', () => {
     const live = step(parked(), { type: 'runMessage', sessionId: 'root', message: { type: 'status_update', tasks: [{ id: 'd', status: 'in_progress', verdict: null, attempted: true, delegation: { tokens: { budget: 4_000_000, left: 1_000_000 } } }] } } as Action);
     expect(chatLayout(live, 30, 100).header[1]).toBe('3M tokens spent, 1M left · waits for #3 to end');
+    const guessed = structuredClone(parked());
+    guessed.child!.row!.tokens!.estimated = true;
+    expect(chatLayout(guessed, 30, 100).header[1]).toBe('≈1.2M tokens spent, ≈2.8M left · waits for #3 to end');
 
     const child = entry({ sessionId: 'c1', state: 'parked' });
     const again = step(parked(), { type: 'childOpened', sessionId: 'c1', view: { ...view(child), row: row({ waitsFor: '#4 to end' }) } });

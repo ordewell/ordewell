@@ -175,8 +175,8 @@ function crossed(finding: HandoffFinding, plan: NodePlan): HandoffFinding {
   return { ...finding, ...(finding.evidence ? { evidence: finding.evidence.map(cross) } : {}) };
 }
 
-function countsOf(plans: readonly NodePlan[], tokens: number): Pick<SubtreeReport, 'counts' | 'findings'> {
-  const counts = { done: 0, failed: 0, blocked: 0, skipped: 0, commits: 0, tokens };
+function countsOf(plans: readonly NodePlan[], { tokens, estimated }: Pick<ReportInput, 'tokens' | 'estimated'>): Pick<SubtreeReport, 'counts' | 'findings'> {
+  const counts = { done: 0, failed: 0, blocked: 0, skipped: 0, commits: 0, tokens, ...(estimated ? { estimatedTokens: estimated } : {}) };
   const findings: Record<FindingSeverity, number> = { blocker: 0, major: 0, minor: 0, info: 0 };
   for (const plan of plans) {
     for (const task of flattenTasks(plan.tasks)) {
@@ -235,6 +235,8 @@ export interface ReportInput {
   subtree: Subtree | null;
   /** What Ordewell counts as spent, the subtree's included. */
   tokens: number;
+  /** Of them, those no agent reported. */
+  estimated?: number;
 }
 
 const OWN_FINDING = /^F[1-9][0-9]*$/;
@@ -245,7 +247,7 @@ const OWN_FINDING = /^F[1-9][0-9]*$/;
  * parent reads is what the author wrote. The producer, the delegated task, is
  * in none of these plans, so nothing here names it.
  */
-export function takeReport<H extends Handoff & { promote?: string[]; open?: string[] }>(report: H, { plan, subtree, tokens }: ReportInput): HandoffCheck<H> {
+export function takeReport<H extends Handoff & { promote?: string[]; open?: string[] }>(report: H, { plan, subtree, ...spend }: ReportInput): HandoffCheck<H> {
   const all = new Set(flattenTasks(plan.tasks).map((t) => t.id));
   const pins: HandoffPins = { logs: handoffLogs(plan.logs), node: plan.node, readable: all, crossing: true, ...(plan.numbers ? { numbers: plan.numbers } : {}), ...(subtree ? { below: subtree.below } : {}) };
   const checked = checkHandoff(report, '', plan.tasks, pins);
@@ -277,7 +279,7 @@ export function takeReport<H extends Handoff & { promote?: string[]; open?: stri
   const open = (report.open ?? []).flatMap((written, i) => (OWN_FINDING.test(written) ? own(written, `open[${i}]`) : pin(written, `open[${i}]`)) ?? []);
   if (refusals.length > 0) return { ok: false, refusal: [...refusals, 'Fix or drop each reference named, then call task_complete again; nothing was recorded.'].join('\n') };
   const plans = [plan, ...below];
-  return { ok: true, handoff: { ...checked.handoff, subtree: { node: plan.node, ...countsOf(plans, tokens), open, promoted: report.byOrdewell ? seriousBelow(plans) : promoted, ...droppedOf(plans) } } };
+  return { ok: true, handoff: { ...checked.handoff, subtree: { node: plan.node, ...countsOf(plans, spend), open, promoted: report.byOrdewell ? seriousBelow(plans) : promoted, ...droppedOf(plans) } } };
 }
 
 /** How many findings one page of a listing holds. */

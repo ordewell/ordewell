@@ -74,6 +74,8 @@ import type {
   PairPhoneResponse,
   TypedCodeResponse,
   PhonesResponse,
+  PushCredentialRequest,
+  PushHeldResponse,
   PlanEditResponse,
   QueueMessageResponse,
   PlanResponse,
@@ -357,7 +359,7 @@ export const DAEMON_ROUTES = {
   'accounts.remove': row<AccountChangeResponse>()({ method: 'DELETE', path: '/api/accounts/:id', query: WS, phone: 'computer-only' }),
   'accounts.login': row<AccountLoginResponse>()({ method: 'POST', path: '/api/accounts/:id/login', query: WS, phone: 'computer-only' }),
 
-  // Phones (ADR-0088): the computer's own user alone, so no phone invites, lists or removes another. The relay itself is no route: only the computer's environment names it.
+  // Phones (ADR-0088): but for the last three the computer's own user alone, so no phone invites, lists or removes another. The relay itself is no route: only the computer's environment names it.
   'phones.list': row<PhonesResponse>()({ method: 'GET', path: '/api/phones', phone: 'computer-only' }),
   // Answers the pairing code, which is a secret: to be shown, never kept or logged.
   'phones.pair': row<PairPhoneResponse>()({ method: 'POST', path: '/api/phones/pair', phone: 'computer-only' }),
@@ -366,6 +368,11 @@ export const DAEMON_ROUTES = {
   // Whoever showed the code puts it away once nobody watches for the phone that takes it.
   'phones.endInvite': row<EndInviteResponse>()({ method: 'DELETE', path: '/api/phones/pair/:id', phone: 'computer-only' }),
   'phones.remove': row<OkResponse>()({ method: 'DELETE', path: '/api/phones/:id', phone: 'computer-only' }),
+  // A phone's own push credential, and for a phone alone: its path names no phone, so none can name another's. An older daemon
+  // answers 403, as for any route it lacks, which tells the app that this computer sends no notices yet.
+  'phones.push': row<PushHeldResponse>()({ method: 'GET', path: '/api/phones/self/push', phone: 'no-folder' }),
+  'phones.setPush': row<OkResponse, PushCredentialRequest>()({ method: 'PUT', path: '/api/phones/self/push', phone: 'no-folder' }),
+  'phones.dropPush': row<OkResponse>()({ method: 'DELETE', path: '/api/phones/self/push', phone: 'no-folder' }),
 
   'files.tree': row<FileTreeResponse>()({ method: 'GET', path: '/api/files/tree', query: [...AT, 'dir'], phone: 'project-files' }),
   // `encoding=base64` asks for the bytes, for a preview: added without a contract raise (ADR-0063 H3), since an

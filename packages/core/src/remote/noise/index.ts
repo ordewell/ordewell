@@ -8,6 +8,8 @@ export { NoiseError, generateEd25519, generateX25519, signEd25519, x25519PublicK
 export type { NoiseErrorCode, RawKeyPair } from './crypto';
 export { acceptConnect, acceptPairing, noisePrologue, openPush, sealPush, startConnect, startPairing } from './handshakes';
 export type { AcceptedConnection, AcceptedPairing, StartedHandshake } from './handshakes';
+export { pushCollapse } from './pushCollapse';
+export type { PushWait } from './pushCollapse';
 export { FRAME_KIND, MAX_FRAME_BODY, NoiseSession } from './session';
 export type { SessionOptions } from './session';
 export { E2eStore } from './store';

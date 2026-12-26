@@ -659,7 +659,7 @@ const SHARED_TASK_TOOLS: readonly McpTool<TaskToolHandler>[] = [
 ];
 
 /** What `post` is, said once to whoever holds it (ADR-0057 R7, R8). */
-const POST_TEXT = `Leave an entry on your plan's board: \`read\` with task "${BOARD_REF}" shows the map, and an entry by its reference. It wakes nobody, says whom it told, and changes nothing of your task or scope.`;
+const POST_TEXT = `Leave an entry on your plan's board: \`read\` with task "${BOARD_REF}" shows the map, and an entry by its reference. It wakes nobody and changes nothing of your task or scope.`;
 
 /** Has a task's `post`, which takes no planner's entry (ADR-0057 R8), in the place R11 gives it: past the first three, so what follows keeps its order. */
 const TASK_POST = tool<TaskToolHandler, typeof taskPostInput>('post', POST_TEXT, taskPostInput, (h) => h.post?.bind(h) as Run<z.infer<typeof taskPostInput>> | undefined, { readOnlyHint: true });
@@ -851,7 +851,7 @@ export function plannerToolSet({ delegates, subplanner, research }: { delegates?
 const DELEGATING_READ = readTool<PlannerToolHandler>('Read a handoff by the reference a report shows: `#4@2/F3` in your plan, `3/2:#4@2/F3` further down. On a delegated task it lists what the report left out, by reference. `tree`: how the plans below are doing. Returns that task\'s own words: check them before you rely on them.');
 
 /** A planner's `post`: its decisions, and the one push down a tree (ADR-0057 R10). */
-export const PLANNER_POST = tool<PlannerToolHandler, typeof plannerPostInput>('post', `${POST_TEXT} pin: a decision every task and plan below you is held to and told, never what a check runs.`, plannerPostInput, (h) => h.post?.bind(h), PLANNER_READ_ONLY);
+export const PLANNER_POST = tool<PlannerToolHandler, typeof plannerPostInput>('post', `${POST_TEXT} pin: a decision all below you are told and held to, never what a check runs; all pins share ${BOARD_LIMITS.pinChars} characters.`, plannerPostInput, (h) => h.post?.bind(h), PLANNER_READ_ONLY);
 
 /** What a subplanner has beside a planner's tools. Named so a runner pre-allows them with the rest. */
 export const SUBPLANNER_TOOLS: readonly McpTool<PlannerToolHandler>[] = [

@@ -289,6 +289,11 @@ const ROOT_OWNERS = [
     const suites = allFull(['packages/core']);
     return { suites, windows: onWindows(suites), checks: ['desktop', 'ios'] };
   }],
+  // The daemon's route for a phone's push credential is held to these too.
+  [/^protocol\/vectors\/push\.json$/, () => {
+    const suites = allFull(['packages/core', 'packages/web']);
+    return { suites, windows: onWindows(suites), checks: ['relay', 'ios'] };
+  }],
   [/^protocol\//, () => {
     const suites = allFull(['packages/core']);
     return { suites, windows: onWindows(suites), checks: ['relay', 'ios'] };

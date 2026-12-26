@@ -832,6 +832,8 @@ describe('a delegated task\'s row (ADR-0055 D16, D20)', () => {
   it('says its goal, where its child stands and what is left of its budget', () => {
     const row = taskRowView(subject({ type: 'delegated', goal: 'Write a and b', delegation: { tasks: counts, tokens: { budget: 2_000_000, left: 1_300_000 } } }));
     expect(row.delegated).toEqual({ goal: 'Write a and b', counts: '2 of 4 done, 1 running', tokens: '1.3M of 2M tokens left', stopping: null });
+    const guessed = taskRowView(subject({ type: 'delegated', delegation: { tokens: { budget: 2_000_000, left: 1_300_000, estimated: true } } }));
+    expect(guessed.delegated?.tokens).toBe('≈1.3M of 2M tokens left');
   });
 
   it('names what waits, failed and was skipped, and nothing that is none', () => {

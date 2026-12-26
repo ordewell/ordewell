@@ -13,7 +13,7 @@
 import { randomBytes } from 'node:crypto';
 import { RELAY_LIMITS, isDisplayName, parseObject, toBase64url } from '../relay/codec';
 import { NOISE_PROLOGUE_LABELS, NOISE_PROTOCOLS } from '../relay/noise';
-import { PUSH_NOTICE_BUCKET } from '../relay/push';
+import { PUSH_NOTICE_BYTES } from '../relay/push';
 import type { PairedPhone } from '../relay/records';
 import { NoiseError, fromKey, sameBytes } from './crypto';
 import { type SessionOptions, NoiseSession } from './session';
@@ -204,7 +204,7 @@ interface PushParties {
 /**
  * Seals a padded push notice for one phone: `e` and the ciphertext, which the
  * push endpoint carries as is. A notice over the 1792 bytes the phone reads is
- * refused, as is one not padded to {@link PUSH_NOTICE_BUCKET}, whose length
+ * refused, as is one not padded to {@link PUSH_NOTICE_BYTES}, whose length
  * would show to Apple and the endpoint (ADR-0088).
  */
 export function sealPush(push: PushParties & { computerNoise: Uint8Array; phoneNoise: Uint8Array; notice: Uint8Array; ephemeral?: Uint8Array }): Buffer {
@@ -212,8 +212,8 @@ export function sealPush(push: PushParties & { computerNoise: Uint8Array; phoneN
   if (length > RELAY_LIMITS.maxPushNoticeBytes || length + PUSH_OVERHEAD > RELAY_LIMITS.maxPushCiphertextBytes) {
     throw new NoiseError('too-large', `a notice of ${length} bytes`);
   }
-  if (length === 0 || length % PUSH_NOTICE_BUCKET !== 0) {
-    throw new NoiseError('unpadded', `a notice of ${length} bytes, not a multiple of ${PUSH_NOTICE_BUCKET}`);
+  if (length !== PUSH_NOTICE_BYTES) {
+    throw new NoiseError('unpadded', `a notice of ${length} bytes, not ${PUSH_NOTICE_BYTES}`);
   }
   const handshake = new HandshakeState({
     protocolName: NOISE_PROTOCOLS.push, initiator: true, prologue: noisePrologue('push', push.room, push.phoneRelay),
