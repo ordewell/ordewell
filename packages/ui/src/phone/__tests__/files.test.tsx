@@ -233,6 +233,27 @@ describe('photos and PDFs from a phone', () => {
     expect(names()).toEqual([]);
   });
 
+  it('says why a task message with too many files cannot be sent', async () => {
+    const pc = phone({ status: 'in_progress', names: Array.from({ length: 10 }, (_, i) => `${i}.jpg`) });
+    let refuse: (answer: PhoneCallAnswer) => void = () => undefined;
+    await show(pc);
+    const task = await openTask();
+    const call = pc.bridge.call.getMockImplementation()!;
+    pc.bridge.call.mockImplementation((route, params, body) => (route === 'plans.taskMessage' ? new Promise((resolve) => { refuse = resolve; }) : call(route, params, body)));
+    await add(task);
+    await act(async () => { fireEvent.click(task.getByRole('button', { name: 'Send' })); });
+    await settle();
+    pc.bridge.pickFiles.mockResolvedValueOnce([{ id: 'late.jpg', name: 'late.jpg' }]);
+    await add(task);
+    // The ten come back beside the one added since.
+    await act(async () => { refuse({ status: 400, body: '{"error":"Not now.","code":"refused"}' }); });
+    await waitFor(() => expect(names()).toHaveLength(11));
+    expect((task.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(task.getByText('A message takes at most 10 files: remove 1 to send.')).toBeTruthy();
+    await act(async () => { fireEvent.click(task.getByRole('button', { name: 'Remove late.jpg' })); });
+    expect(task.queryByText(/A message takes at most/)).toBeNull();
+  });
+
   it('offers no files to a task that is not running', async () => {
     await show(phone({ status: 'completed' }));
     const task = await openTask();

@@ -433,7 +433,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
           {completion.palette}
           {/* The planner composer's box: the button sits inside the field, and the key hint under it. */}
           <div className="chat-input-inner">
-            {files && <DraftFiles draft={files} view={fileView} note={takesFiles ? undefined : 'This task is not running, so it takes no files. Remove them to send your words.'} />}
+            {files && <DraftFiles draft={files} view={fileView} sayTooMany note={takesFiles ? undefined :'This task is not running, so it takes no files. Remove them to send your words.'} />}
             <div className="chat-input-row">
               {files && takesFiles && <AddFiles draft={files} view={fileView} />}
               <textarea className="task-log-input" value={text} rows={touch ? 1 : 2} aria-label={composerLabel}
