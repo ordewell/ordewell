@@ -174,7 +174,7 @@ describe.skipIf(!installed)('a phone, the real relay and real daemons', () => {
     const at = `?workspace=${encodeURIComponent(workspace)}`;
     await local(0, 'POST', `/api/plans/s1/converse/start${at}`, { goal: 'What does this project do?', workspace });
     // With no phone and no code the computer leaves the relay alone.
-    expect(await local<PhonesResponse>(0, 'GET', '/api/phones')).toEqual({ relay, link: 'off', phones: [] });
+    expect(await local<PhonesResponse>(0, 'GET', '/api/phones')).toEqual({ relay, link: 'off', remote: { on: true, setIn: 'the environment Ordewell was started in' }, phones: [] });
     expect(connects()).toBe(0);
 
     // Pairs, with the code a person would type: a wrong one finds nothing, and the right one the QR code's own invite.
@@ -258,7 +258,7 @@ describe.skipIf(!installed)('a phone, the real relay and real daemons', () => {
     await until(() => phone.socket?.closed === 4003, 'the relay to close the phone');
     await expect(phone.connect()).rejects.toThrow('refused with 403');
     // Nobody is left to reach it: the computer leaves, and the relay still tells the phone it was removed.
-    await expect.poll(() => local<PhonesResponse>(1, 'GET', '/api/phones')).toEqual({ relay, link: 'off', phones: [] });
+    await expect.poll(() => local<PhonesResponse>(1, 'GET', '/api/phones')).toMatchObject({ relay, link: 'off', phones: [] });
     await expect(phone.connect()).rejects.toThrow('refused with 403');
 
     // Neither daemon said a word of what passed.

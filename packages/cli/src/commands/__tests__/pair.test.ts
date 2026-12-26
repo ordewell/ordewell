@@ -279,7 +279,7 @@ describe('ordewell pair', () => {
     await expect(run(['--port', '4001'])).rejects.toThrow('exit 1');
 
     expect(err[0]).toBe("ORDEWELL_RELAY_URL is not a relay's address: not a WebSocket URL.");
-    expect(err[1]).toContain('`ordewell stop --server --port 4001`');
+    expect(err[1]).toBe(`Put ORDEWELL_RELAY_URL=wss://<your relay> in ${globalEnvFile()}, then run \`ordewell stop --server --port 4001\` and \`ordewell pair\` again.`);
   });
 
   // A computer with no phone connects only once there is a code (ADR-0088).
