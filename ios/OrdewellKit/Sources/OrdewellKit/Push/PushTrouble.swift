@@ -31,8 +31,15 @@ extension PushNotifications {
             default: return (room, .later)
             }
         })
+        func again(at time: Date) -> String { "Trying again at \(time.formatted(date: .omitted, time: .shortened))." }
         let troubled = computers.filter { troubles[$0.room] != nil }
-        guard !troubled.isEmpty else { return nil }
+        guard !troubled.isEmpty else {
+            // The relay that takes the notices is shut to this phone, and may be to the computer.
+            for computer in computers where computer.relay == PairingInvite.officialRelay {
+                if case .retrying(.resting(let until))? = links[computer.room] { return "Notifications may not arrive right now. \(again(at: until))" }
+            }
+            return nil
+        }
         func names(_ which: [PairedComputer]) -> String { which.map(\.name).formatted(.list(type: .and)) }
         if troubled.contains(where: { troubles[$0.room] == .clock }) {
             return "This phone’s clock is wrong, so notifications are not working. Turn on Set Automatically in Settings > General > Date & Time."
@@ -44,7 +51,7 @@ extension PushNotifications {
         }
         if let first = resting.first {
             let from = resting.count == computers.count ? "" : " from \(names(resting.map(\.computer)))"
-            return "Notifications\(from) are not working right now. Trying again at \(first.until.formatted(date: .omitted, time: .shortened))."
+            return "Notifications\(from) are not working right now. \(again(at: first.until))"
         }
         let away = troubled.filter { computer in
             guard troubles[computer.room] == .waiting else { return true }

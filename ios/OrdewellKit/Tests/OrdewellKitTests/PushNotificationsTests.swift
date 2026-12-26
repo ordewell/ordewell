@@ -613,6 +613,10 @@ struct PushNotificationsTests {
         #expect(said(["a": .unfinished, "b": .unfinished]) == "Open Ordewell while Studio and Laptop are on to finish turning this on.")
         #expect(said(["a": .waiting, "b": .unfinished], ["a": .connected]) == "Open Ordewell while Laptop is on to finish turning this on.")
         #expect(said(["a": .waiting], ["a": .connecting]) == "Turning on for Studio.")
+        // Set up already, over the relay that also takes the notices: it may be shut for the computer too, or for this phone alone.
+        #expect(said([:], ["a": .retrying(.resting(until: until))]) == "Notifications may not arrive right now. Trying again at \(clockTime(in: 600)).")
+        #expect(PushNotifications.problem([:], computers: [PairedComputer(room: "c", noise: key, relay: "wss://relay.example", name: "Own", pairedAt: clock.now)], links: ["c": .retrying(.resting(until: until))]) == nil)
+        #expect(said([:], ["a": .retrying(.unreachable)]) == nil)
         // The way to the computer is what is shut, and not the computer.
         #expect(said(["a": .waiting, "b": .waiting], ["a": .retrying(.resting(until: until)), "b": .retrying(.resting(until: until))]) == "Notifications are not working right now. Trying again at \(clockTime(in: 600)).")
         #expect(said(["a": .waiting], ["a": .retrying(.rateLimited)]) == "Notifications are not working right now. Open Ordewell again later.")

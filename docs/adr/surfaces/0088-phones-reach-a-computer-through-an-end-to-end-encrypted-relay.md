@@ -826,7 +826,8 @@ are opened (`wait`). It says so until a 202, or until the wait is over and
 nothing was tried again; of a lost credential until the phone hands over another
 or turns its notifications off. The app says under its switch which computers
 cannot notify it yet, or when it asks the endpoint again, or that its own clock is
-wrong (`PushNotifications.problem`).
+wrong (`PushNotifications.problem`). While the official relay is resting for the phone, a
+phone that is set up says that notifications may not arrive: it cannot know.
 
 **How a computer gets a credential.** The phone registers once for each computer
 it is paired with, so it can take one back and keep the others, and hands the
@@ -835,7 +836,7 @@ credential over end to end with three calls of its own (ADR-0090), at
 
 | Call | Body | Answer |
 |---|---|---|
-| `phones.push`, GET | | 200 `{ held, wait? }`: whether this computer holds a credential of this phone, and for how many more seconds it sends it nothing after a refusal |
+| `phones.push`, GET | | 200 `{ held, wait? }`: whether this computer holds a credential of this phone, and after a refusal, for how many more seconds no notice is to be expected: the wait, and a minute for the next try |
 | `phones.setPush`, PUT | `{ credential }` | 200 `{ ok: true }`; 400 `refused` for what is no credential, and the last one stays |
 | `phones.dropPush`, DELETE | | 200 `{ ok: true }`, also when none was held |
 

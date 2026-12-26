@@ -696,8 +696,12 @@ describe('when notices do not reach a phone', () => {
     new Open().now(wait('1'));
     await pass(5 * S);
     await pass(10 * MIN);
-    expect(phones.push(phone.id)).toEqual({ held: true, wait: 50 * 60 });
-    await pass(51 * MIN);
+    // And a minute more, in which the computer has tried again: the phone would else hear nothing in between.
+    expect(phones.push(phone.id)).toEqual({ held: true, wait: 51 * 60 });
+    answers = [refused('push-off')];
+    await pass(51 * MIN - S);
+    expect(phones.push(phone.id)?.wait).toBeGreaterThan(59 * 60);
+    await pass(62 * MIN);
     expect(phones.push(phone.id)).toEqual({ held: true });
     expect(phones.push('nobody')).toBeUndefined();
   });

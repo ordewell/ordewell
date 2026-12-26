@@ -90,11 +90,11 @@ export class NoticeTroubles {
     return entry?.trouble !== undefined && entry.until === undefined;
   }
 
-  /** For how many more seconds nothing is tried. */
+  /** For how many more seconds nothing is known to arrive: until the next try has its answer. */
   wait(phoneId: string): number | undefined {
-    const { at = 0, until = 0 } = this.all().get(phoneId) ?? {};
-    const now = Date.now();
-    return at <= now && now < until ? Math.ceil((until - now) / 1000) : undefined;
+    const { at = 0, until } = this.all().get(phoneId) ?? {};
+    const left = until === undefined ? 0 : until + GRACE_MS - Date.now();
+    return at <= Date.now() && left > 0 ? Math.ceil(left / 1000) : undefined;
   }
 
   /** A sentence for the list of phones; undefined while nothing is known to be wrong. `holds` is whether the phone has a credential here. */
