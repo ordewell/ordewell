@@ -3013,7 +3013,7 @@ export class DaemonSessionHost {
     for (const listener of [...this.storeListeners]) listener();
   }
 
-  private call<Id extends DaemonRouteId>(route: Id, params?: DaemonRouteParams, body?: RouteBody<Id>): Promise<RouteResponse<Id>> {
+  protected call<Id extends DaemonRouteId>(route: Id, params?: DaemonRouteParams, body?: RouteBody<Id>): Promise<RouteResponse<Id>> {
     return daemonCall(this.transport, route, params, body);
   }
 }

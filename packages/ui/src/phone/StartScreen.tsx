@@ -136,7 +136,7 @@ export function StartScreen({ host, transport, navigation, projects, onProject, 
       {!starting && !sending && list}
       <div className="phone-start-bar">
         {starting && !connected && <p className="phone-hint" role="status">Waiting for the computer, to see whether the session started.</p>}
-        {sending ? <Button size="lg" onClick={() => files?.cancel()}>Cancel</Button> : <Button size="lg" variant="primary" aria-busy={starting} disabled={starting || !(files?.ready ?? true) || !connected || !known || !canPlan || goal.trim() === ''} onClick={start}>
+        {sending ? <Button size="lg" onClick={() => { files?.cancel(); host.dropUploads(); }}>Cancel</Button> : <Button size="lg" variant="primary" aria-busy={starting} disabled={starting || !(files?.ready ?? true) || !connected || !known || !canPlan || goal.trim() === ''} onClick={start}>
           {starting && goal ? 'Starting…' : 'Start'}
         </Button>}
       </div>

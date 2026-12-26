@@ -207,6 +207,39 @@ describe('photos and PDFs from a phone', () => {
     await waitFor(() => expect(pc.bridge.dropFile.mock.calls).toEqual([['beach.jpg']]));
   });
 
+  const startWithFiles = async (pc: Phone) => {
+    await show(pc);
+    await add(within(document.body));
+    fireEvent.change(screen.getByLabelText('Goal'), { target: { value: 'Fix this screen' } });
+    const start = () => screen.getByRole('button', { name: 'Start' }) as HTMLButtonElement;
+    await waitFor(() => expect(start().disabled).toBe(false));
+    return async () => { await act(async () => { fireEvent.click(start()); }); await settle(); };
+  };
+  const cancel = async () => { await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel' })); }); await settle(); };
+
+  it('has the computer drop what was uploaded for a start that was cancelled', async () => {
+    const pc = phone({ names: ['beach.jpg', 'spec.pdf'], start: { projects: ['/p/site'], begun: false } });
+    const start = await startWithFiles(pc);
+    pc.bridge.uploadFile.mockImplementationOnce(async (id) => ok(kept(id))).mockImplementationOnce(() => new Promise(() => undefined));
+    await start();
+    await cancel();
+    expect(pc.of('sessions.removeAttachments').map((c) => c.params)).toEqual([{ id: 's1', workspace: '/p/site' }]);
+    expect(names()).toEqual(['beach.jpg', 'spec.pdf']);
+  });
+
+  it('asks for nothing to be dropped once a goal may have reached the computer', async () => {
+    const pc = phone({ start: { projects: ['/p/site'], begun: false } });
+    pc.answers['plans.converseStart'] = [{ lost: 'not-made', error: 'The computer is not connected.' }];
+    const start = await startWithFiles(pc);
+    await start();
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Nothing was started.'));
+    await add(within(document.body));
+    pc.bridge.uploadFile.mockImplementationOnce(() => new Promise(() => undefined));
+    await start();
+    await cancel();
+    expect(pc.of('sessions.removeAttachments')).toEqual([]);
+  });
+
   const openTask = async () => {
     fireEvent.click(screen.getByRole('tab', { name: /^Plan/ }));
     fireEvent.click(await screen.findByRole('button', { name: /Parse the config/ }));

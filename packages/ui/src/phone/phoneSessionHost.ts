@@ -171,6 +171,17 @@ export class PhoneSessionHost extends DaemonSessionHost {
   }
 
   private beginning: Promise<boolean> | null = null;
+  private goalSent = false;
+
+  /**
+   * Has the computer let go of what was uploaded for a start that was then
+   * cancelled: no session will name it. Never once a goal may have reached the
+   * computer, since what is uploaded may be that session's by then.
+   */
+  dropUploads(): void {
+    if (this.goalSent || this.started || this.start.start?.begun) return;
+    void this.call('sessions.removeAttachments', { id: this.start.sessionId, workspace: this.workspace }).catch(() => undefined);
+  }
 
   /**
    * Starts the session with its goal, and answers whether it is there. A
@@ -178,6 +189,7 @@ export class PhoneSessionHost extends DaemonSessionHost {
    * connection was lost, since the computer takes each id once.
    */
   begin(goal: string, files: readonly Attachment[] = []): Promise<boolean> {
+    this.goalSent = true;
     // Not through `handle`: the start screen has told a command from a goal already.
     this.beginning ??= this.sendAsWritten(fromKeyboard(goal), files.map((kept) => ({ kept }))).then(() => this.started).finally(() => { this.beginning = null; });
     return this.beginning;
