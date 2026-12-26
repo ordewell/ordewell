@@ -178,7 +178,7 @@ export default function App({ layout = 'chat', selection, goal }: {
     runnerList, enabledRunnerIds, pendingRunners, pendingPlanner, modelAllowlist, held, queue, planRevision, unsent, modesByRunner, runnerNotice, modelConfig,
     modelOptions, configuredProviders, providersKnown, planner, plannerKnown, plannerDetecting, runnersKnown, hostPlatform, detectionError, isReady, modelDiscoveryErrors, modelDiscoveryStale,
     runnerDiscoveryErrors, plannerDiscoveryErrors, modelDiscovery,
-    skills, taskSkills, checkpoint, answeredCheckpoint, taskOutput, run, activity, starting, dockExpanded, dockHeight, settingsRequest, accountLimits, plannerTurnStartedAt,
+    skills, taskSkills, checkpoint, taskOutput, run, activity, starting, dockExpanded, dockHeight, settingsRequest, accountLimits, plannerTurnStartedAt,
   } = host;
   const setPlan = useCallback((v: Updatable<HostState['plan']>) => dispatch({ type: 'patchPlan', plan: v }), []);
   const setError = useCallback((v: string) => dispatch({ type: 'patchError', error: v }), []);
@@ -855,20 +855,28 @@ export default function App({ layout = 'chat', selection, goal }: {
     return () => clearTimeout(timer);
   }, [stopArmed, plannerBusy]);
 
+  /** The questions the plan's rows have a form for. */
+  const offeredHere = useMemo(() => offeredQuestions(plan, run.tasks), [plan, run.tasks]);
+
   // Kept with the children's answers, not in the row: a refusal can come when
   // the row has moved on, or its question has.
   const rootAnswersFor = (taskId: string) => childAnswers.of({ sessionId: ROOT_ANSWERS, title: findTask(run.tasks, taskId)?.title ?? '' });
   const rootAnswers = rootAnswersFor('');
 
+  /** The questions answered here, until the run no longer carries them: what the host took is still in the last view it sent. */
+  const [answeredHere, setAnsweredHere] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => setAnsweredHere((now) => { const left = [...now].filter((key) => offeredHere.has(key)); return left.length === now.size ? now : new Set(left); }), [offeredHere]);
+
   const rowAnswers: RowAnswers = {
-    // The state keeps the first question's answer until the run moves on; of any other, only that it is on its way.
-    given: (taskId, question) => (answeredCheckpoint?.question.taskId === taskId ? answeredCheckpoint.question.summary === question : checkpoint?.taskId !== taskId && rootAnswers.out(taskId)),
+    given: (taskId, question) => answeredHere.has(JSON.stringify([taskId, question])) && rootAnswers.refusal(taskId, question) === undefined,
+    refusal: rootAnswers.refusal,
     delegated: (taskId) => delegationOffered && findTask(run.tasks, taskId)?.type === 'delegated',
     draft: rootAnswers.draft,
     edit: (taskId, question, draft) => rootAnswersFor(taskId).edit(taskId, question, draft),
     // Reject resumes the paused agent with the reason, rather than cancelling the task.
     give: (taskId, given) => {
       const answerId = rootAnswersFor(taskId).give(taskId, given);
+      setAnsweredHere((now) => new Set(now).add(JSON.stringify([taskId, given.question])));
       if (checkpoint?.taskId === taskId) dispatch({ type: 'checkpointAnswered', answerId });
     },
     // Only a checkpoint a runner still hears offers Approve: a reloaded one's guide is written for a fresh start, not for this form's buttons.
@@ -1169,9 +1177,6 @@ export default function App({ layout = 'chat', selection, goal }: {
 
   const counts = useMemo(() => planCounts(liveTasks), [liveTasks]);
 
-  /** The questions the plan's rows have a form for. */
-  const offeredHere = useMemo(() => offeredQuestions(plan, run.tasks), [plan, run.tasks]);
-
   /** The one usage block, drawn pinned below the conversation rather than scrolling in it. */
   const usageBlock = useMemo(() => blocks.find((b) => b.type === 'usage'), [blocks]);
 
@@ -1366,6 +1371,15 @@ export default function App({ layout = 'chat', selection, goal }: {
     onClose={() => { choiceOpener.current?.focus(); setChildChoice(null); }}
   />;
 
+  const undelivered = <UndeliveredAnswers
+    items={childAnswers.stranded({
+      inTree: (childId) => childTree.children.some((entry) => entry.sessionId === childId),
+      offered: (taskId, question) => offeredHere.has(JSON.stringify([taskId, question])),
+    })}
+    named
+    onDismiss={childAnswers.dismiss}
+  />;
+
   if (layout === 'plan') {
     return (
       <RunnerNamesContext.Provider value={runnerLabelMap}>
@@ -1375,6 +1389,7 @@ export default function App({ layout = 'chat', selection, goal }: {
       <DelegationOfferedContext.Provider value={delegationOffered}>
       <OpenPatchContext.Provider value={touch ? null : handleOpenPatch}>
       <div className="plan-list" ref={planListRef}>
+        {undelivered}
         {childChoiceList}
         {plan && plan.tasks.length > 0
           ? renderPlanBody()
@@ -1433,14 +1448,7 @@ export default function App({ layout = 'chat', selection, goal }: {
       {!inChild && !touch && childNotice.message && <p role="status">{childNotice.message}</p>}
       <ChildQuestions tree={childTree.children} {...(touch || inboxView.enabled || layout === 'conversation' ? { listed: listedPlans } : {})} onOpen={(childId) => openChild(childId)} />
       {/* A refusal can come after the child plan has closed, with no panel left to read the words in. */}
-      {!inChild && <UndeliveredAnswers
-        items={childAnswers.stranded({
-          inTree: (childId) => childTree.children.some((entry) => entry.sessionId === childId),
-          offered: (taskId, question) => offeredHere.has(JSON.stringify([taskId, question])),
-        })}
-        named
-        onDismiss={childAnswers.dismiss}
-      />}
+      {!inChild && undelivered}
       {childChoiceList}
       {!touch && <div className="setup-panel">
         <button

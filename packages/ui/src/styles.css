@@ -378,6 +378,7 @@ body:is(.vscode-light, .vscode-high-contrast-light) :is(.child-plan-view .task-r
 
 .child-question { border: 0; padding: 0; margin: 0; min-width: 0; }
 .child-question > .checkpoint-panel { margin: 0; }
+.child-question-refusal { margin: 0 0 var(--ow-space-2); color: var(--ow-status-failed); font: var(--ow-type-small); }
 
 /* Wide enough, a row is one line: the title, then who runs it, its state and its buttons. */
 @container child-plan (min-width: 840px) {

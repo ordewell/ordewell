@@ -76,7 +76,7 @@ export interface PlanListRow<T> {
   since: number;
   /** How much of what waits on the person is here: its own, its subtasks' and what the plans below it left. */
   waits: number;
-  /** "2 questions", where more than one waits. */
+  /** "2 questions", where more than one waits; of one, what nothing else on its row says: "yours to do". */
   waitsText: string | null;
   /** What a plan below it left to the person. */
   asks?: AsksBelow;
@@ -84,6 +84,8 @@ export interface PlanListRow<T> {
   forSubtask: boolean;
   /** Its unfinished subtasks that belong to this group too, at any depth: a surface shows them under the row. */
   within: readonly string[];
+  /** How many below it failed: in its subplanner's plan, or of its subtasks. */
+  failedInside: number;
   /** "2 of 4": how far its subtasks are, or its subplanner's plan; null where it has neither. */
   progress: string | null;
 }
@@ -179,8 +181,11 @@ const FAILURES: ReadonlySet<EscalationKind> = new Set<EscalationKind>(['failed',
 /** Answered as a question is, though nothing has asked. */
 const ANSWERED: ReadonlySet<EscalationKind> = new Set<EscalationKind>([...QUESTIONS, 'unapproved']);
 
+/** What a single wait wants, where neither the task's status nor a button on its row says it. */
+const ALONE: Partial<Record<EscalationKind, string>> = { 'by-hand': 'yours to do', 'no-prompt': 'nothing to run' };
+
 function waitsText(kinds: readonly EscalationKind[]): string | null {
-  if (kinds.length < 2) return null;
+  if (kinds.length < 2) return (kinds[0] && ALONE[kinds[0]]) ?? null;
   const questions = kinds.filter((kind) => QUESTIONS.has(kind)).length;
   const failures = kinds.filter((kind) => FAILURES.has(kind)).length;
   const other = kinds.length - questions - failures;
@@ -330,6 +335,7 @@ export function planList<T extends PlanListTask<T>>({ tasks, run, plans: tree, c
       task: tasks[i]!, row, standing, group, subplanner, since: lastMoved(task), waitsFor,
       unmerged: merges && row.status === 'done' && task.isolation?.state === 'integrated',
       waits: kinds.length, waitsText: waitsText(kinds),
+      failedInside: row.delegated ? row.delegated.failed ?? 0 : subs.filter(({ row: of }) => of.status === 'failed').length,
       forSubtask: standing !== mine && !left, within: here.map(({ task: sub }) => sub.id),
       progress: row.delegated ? row.delegated.progress : subs.length > 0 ? `${subs.filter(({ row: of }) => of.status === 'done' || of.status === 'skipped').length} of ${subs.length}` : null,
       ...(left ? { asks: left.asks } : {}),
@@ -338,12 +344,14 @@ export function planList<T extends PlanListTask<T>>({ tasks, run, plans: tree, c
 
   const groups = PLAN_GROUPS.map((id): PlanListGroup<T> => ({ id, rows: rows.filter(({ group }) => group === id).sort((a, b) => compare(a, b, ready)) }));
   const countOf = (id: PlanGroupId): number => rows.filter(({ group }) => group === id).length;
+  const waits = rows.reduce((sum, { waits: here }) => sum + here, loose.length);
   return {
-    started: every.some(({ status, attempted }) => attempted === true || !NOT_STARTED.has(status)),
+    // Only a run waits on the person, also one that could not get as far as its first task.
+    started: waits > 0 || every.some(({ status, attempted }) => attempted === true || !NOT_STARTED.has(status)),
     groups, waits: loose,
     counts: {
       all: planProgressCount<T>(plan).total,
-      'needs-you': rows.reduce((sum, { waits }) => sum + waits, loose.length),
+      'needs-you': waits,
       running, next: countOf('next'), done: countOf('done'),
       subplanners: rows.filter(({ subplanner }) => subplanner).length + rows.reduce((sum, { task, subplanner }) => {
         const at = subplanner ? hanging.get(task.id) : undefined;
@@ -359,7 +367,7 @@ export function doneNote(list: Pick<PlanList<unknown>, 'groups'>): string | null
   const count = (of: (entry: PlanListRow<unknown>) => boolean): number => rows.filter(of).length;
   const unmerged = count((entry) => entry.unmerged);
   const failed = count(({ row }) => row.status === 'failed');
-  const inside = rows.reduce((sum, { row }) => sum + (row.delegated?.failed ?? 0), 0);
+  const inside = rows.reduce((sum, { failedInside }) => sum + failedInside, 0);
   const notRun = count(({ row }) => row.status !== 'failed' && row.status !== 'done' && row.status !== 'skipped');
   return [
     unmerged > 0 && `${unmerged} wait${unmerged === 1 ? 's' : ''} for merge`, failed > 0 && `${failed} failed`,

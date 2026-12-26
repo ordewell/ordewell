@@ -119,8 +119,8 @@ export function stagesOf(tasks: readonly Task[]): Map<string, number> {
   return stages;
 }
 
-/** Every stop of the arrow keys, in the order they are drawn: a row, the fold of what is over, and a plan under a row. */
-const STOPS = '.task-row-item > .task-row-card > .task-summary-row .task-heading, .plan-group-fold, .plan-branch-open';
+/** Every stop of the arrow keys, in the order they are drawn: a row, a subtask shown under it, the fold of what is over, and a plan under a row. */
+const STOPS = '.task-row-item > .task-row-card > .task-summary-row .task-heading, .task-row-subtask > .task-summary-row .task-heading, .plan-group-fold, .plan-branch-open';
 
 /**
  * The plan panel's keys on a row heading (design.md, Keyboard): ↑ ↓ move to

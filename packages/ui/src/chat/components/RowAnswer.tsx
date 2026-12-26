@@ -5,7 +5,7 @@ import CheckpointPanel from './CheckpointPanel';
 import type { EscalationGuide } from './EscalationGuideParts';
 
 /** What the rows of the session's own plan answer with: the drafts and the answers on their way, kept above the rows so neither goes with one. */
-export interface RowAnswers extends Pick<ChildAnswers, 'draft' | 'edit'> {
+export interface RowAnswers extends Pick<ChildAnswers, 'draft' | 'edit' | 'refusal'> {
   give: (...given: Parameters<ChildAnswers['give']>) => void;
   /** Answered here, though the run still carries the question: its form stays shut, unless the answer is refused. */
   given: (taskId: string, question: string) => boolean;
@@ -32,6 +32,8 @@ interface AnswerableProps {
   raisable?: boolean;
   /** Its answer is out. */
   answering: boolean;
+  /** Why the last answer was not taken. */
+  refusal?: string;
   draft: AnswerDraft;
   onDraft: (draft: AnswerDraft) => void;
   guide?: EscalationGuide;
@@ -39,8 +41,9 @@ interface AnswerableProps {
 }
 
 /** A task's question with its answers, on its own row. Disabled rather than replaced while the answer is out: a refusal has to find the person's words where they left them. */
-export function AnswerableQuestion({ taskId, title, question, delegated, raisable = true, answering, draft, onDraft, guide, onAnswer }: AnswerableProps) {
+export function AnswerableQuestion({ taskId, title, question, delegated, raisable = true, answering, refusal, draft, onDraft, guide, onAnswer }: AnswerableProps) {
   return <fieldset className="child-question" disabled={answering} aria-label={`Question on ${title}`} onClick={(event) => event.stopPropagation()}>
+    {refusal && <p className="child-question-refusal" role="alert">Not answered: {refusal}</p>}
     <CheckpointPanel taskId={taskId} summary={question} delegated={delegated} raisable={raisable} draft={draft} onDraft={onDraft} guide={guide}
       onApprove={(words, raiseTokens) => onAnswer('approve', words, raiseTokens)} onReject={(reason) => onAnswer('reject', reason)} />
   </fieldset>;
@@ -57,8 +60,8 @@ export interface RowQuestion {
 
 /**
  * What a row of the session's own plan asks. The form opens on Answer, with
- * its card, and by itself where it holds words the person has not got through:
- * a refusal must not wait behind a button.
+ * its card, and by itself where it holds words the person has not got through
+ * or its answer was refused: that must not wait behind a button.
  */
 export function useRowQuestion(task: Pick<Task, 'id' | 'title' | 'awaitingReason' | 'status'>, run: Parameters<typeof questionOf>[1], expanded = false): RowQuestion {
   const answers = useContext(RowAnswersContext);
@@ -66,11 +69,13 @@ export function useRowQuestion(task: Pick<Task, 'id' | 'title' | 'awaitingReason
   const question = questionOf(task, run);
   if (!answers || question === undefined || answers.given(task.id, question)) return { question: undefined, open: false, onOpen, form: null };
   const draft = answers.draft(task.id, question);
-  const open = expanded || (chosen ?? Boolean(draft.words || draft.reason || draft.raise || draft.rejecting));
+  const refusal = answers.refusal(task.id, question);
+  const open = expanded || (chosen ?? Boolean(refusal || draft.words || draft.reason || draft.raise || draft.rejecting));
   return {
     question, open, onOpen,
-    form: open && <AnswerableQuestion key={question} taskId={task.id} title={task.title} question={question} delegated={answers.delegated(task.id)} answering={false} guide={answers.guide(task.id)}
+    form: open && <AnswerableQuestion key={question} taskId={task.id} title={task.title} question={question} delegated={answers.delegated(task.id)} answering={false} refusal={refusal} guide={answers.guide(task.id)}
       draft={draft} onDraft={(next) => answers.edit(task.id, question, next)}
-      onAnswer={(answer, words, raiseTokens) => answers.give(task.id, { question, answer, words, raiseTokens })} />,
+      // That it was shut once is over with this answer: its refusal opens it.
+      onAnswer={(answer, words, raiseTokens) => { if (chosen === false) onOpen(null); answers.give(task.id, { question, answer, words, raiseTokens }); }} />,
   };
 }

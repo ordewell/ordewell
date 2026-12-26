@@ -14,8 +14,9 @@ const rowId = ({ dataset }: HTMLElement): string | undefined => dataset.taskId ?
 
 /** `next` with one row where it stood in `was`. */
 function pinned(next: Layout, was: Layout, row: string | undefined): Layout {
-  const home = row === undefined ? undefined : was.find(({ ids }) => ids.includes(row));
-  if (row === undefined || !home) return next;
+  const home = was.find(({ ids }) => row !== undefined && ids.includes(row));
+  // It may have left the plan while it was written in.
+  if (row === undefined || !home || !next.some(({ ids }) => ids.includes(row))) return next;
   return next.map(({ id, ids }) => {
     const rest = ids.filter((one) => one !== row);
     const at = home.ids.indexOf(row);
@@ -68,10 +69,10 @@ export function useHeldGroups<R extends { task: { id: string } }>(root: RefObjec
 
   const members = (layout: Layout): string => layout.flatMap(({ ids }) => ids).sort().join('\n');
   let layout = next;
-  if (now === held.current.now && members(next) === members(held.current.layout)) {
+  if (now === held.current.now) {
     const at = document.activeElement;
     const written = at?.matches(EDITS) && root.current?.contains(at) ? at.closest<HTMLElement>(ROWS) : null;
-    if (down.current || Date.now() < until.current) layout = held.current.layout;
+    if ((down.current || Date.now() < until.current) && members(next) === members(held.current.layout)) layout = held.current.layout;
     else if (written) layout = pinned(next, held.current.layout, rowId(written));
   }
   held.current = { layout, now };
@@ -95,7 +96,7 @@ function scrollerOf(element: HTMLElement): HTMLElement | null {
   return null;
 }
 
-interface Place { scroller: HTMLElement | null; focused: HTMLElement | null; own: [HTMLElement, number][]; seen: [HTMLElement, number][] }
+interface Place { scroller: HTMLElement | null; focused: HTMLElement | null; /** The row the focus was in. */ at: HTMLElement | null; own: [HTMLElement, number][]; seen: [HTMLElement, number][] }
 
 interface SteadyProps extends Pick<HTMLAttributes<HTMLElement>, 'className' | 'onKeyDown'> {
   as: 'div' | 'ul';
@@ -123,32 +124,34 @@ export class SteadyList extends Component<SteadyProps> {
 
   override getSnapshotBeforeUpdate(before: SteadyProps): Place | null {
     const list = this.props.root.current;
-    if (!list || before.order === this.props.order || before.now !== this.props.now) return null;
-    const scroller = scrollerOf(list);
+    if (!list || before.now !== this.props.now) return null;
     const active = document.activeElement;
     const focused = active instanceof HTMLElement && active !== list && list.contains(active) ? active : null;
+    const at = focused?.closest<HTMLElement>(ROWS) ?? null;
+    if (before.order === this.props.order) return focused && { scroller: null, focused, at, own: [], seen: [] };
+    const scroller = scrollerOf(list);
     const rows = [...list.querySelectorAll<HTMLElement>(ROWS)];
     const topOf = (row: HTMLElement): [HTMLElement, number] => [row, row.getBoundingClientRect().top];
     const open = rows.find((row) => rowId(row) === this.props.open);
-    const own = [focused?.closest<HTMLElement>(ROWS), this.pointed, open].flatMap((row) => (row?.isConnected ? [topOf(row)] : []));
-    if (!scroller) return { scroller, focused, own: [], seen: [] };
+    const own = [at, this.pointed, open].flatMap((row) => (row?.isConnected ? [topOf(row)] : []));
+    if (!scroller) return { scroller, focused, at, own: [], seen: [] };
     const { top, bottom } = scroller.getBoundingClientRect();
-    const inView = ([row, at]: [HTMLElement, number]): boolean => at < bottom && at + row.offsetHeight > top;
-    return { scroller, focused, own: own.filter(inView), seen: scroller.scrollTop > 0 ? rows.map(topOf).filter(inView) : [] };
+    const inView = ([row, y]: [HTMLElement, number]): boolean => y < bottom && y + row.offsetHeight > top;
+    return { scroller, focused, at, own: own.filter(inView), seen: scroller.scrollTop > 0 ? rows.map(topOf).filter(inView) : [] };
   }
 
   override componentDidUpdate(_props: SteadyProps, _state: unknown, place: Place | null): void {
     if (!place) return;
-    const { scroller, focused, own, seen } = place;
-    const moved = ([row, at]: [HTMLElement, number]): number[] => (row.isConnected ? [row.getBoundingClientRect().top - at] : []);
+    const { scroller, focused, at, own, seen } = place;
+    const moved = ([row, y]: [HTMLElement, number]): number[] => (row.isConnected ? [row.getBoundingClientRect().top - y] : []);
     // Of all that was in view, what most of it did: one row that went far away takes nobody along.
     const drift = seen.flatMap(moved).sort((a, b) => a - b);
     const by = own.flatMap(moved)[0] ?? drift[drift.length >> 1] ?? 0;
     if (scroller && by !== 0) scroller.scrollTop += by;
     if (!focused || document.activeElement === focused) return;
-    // A moved node lets go of the focus; one folded away leaves it on the fold that took it.
+    // A moved node lets go of the focus; a button that has done its work leaves it on its row, and a row folded away on the fold that took it.
     if (focused.isConnected) focused.focus({ preventScroll: true });
-    else if (document.activeElement === null || document.activeElement === document.body) this.props.root.current?.querySelector<HTMLElement>('.plan-group-fold, .task-heading')?.focus({ preventScroll: true });
+    else if (document.activeElement === null || document.activeElement === document.body) (at?.isConnected ? at.querySelector<HTMLElement>('.task-heading') : this.props.root.current?.querySelector<HTMLElement>('.plan-group-fold, .task-heading'))?.focus({ preventScroll: true });
   }
 
   override render(): ReactNode {

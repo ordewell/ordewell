@@ -122,7 +122,9 @@ function OpenBranch({ plan, tree, known }: { plan: ChildPlanEntry; tree: readonl
   const below = plansUnder(plan.sessionId, tree);
   // The tree has said their names already, so they are drawn at once and what was read of each comes in.
   const byPage = known === undefined && pages.length > 0;
-  const paged = !byPage ? new Set(below.slice(0, limit)) : pages.at(-1)?.next === undefined ? new Set(below) : new Set(below.filter(({ sessionId }) => read.has(sessionId)));
+  const named = new Set(below.slice(0, limit));
+  // Names asked for before the first page came stay when it does.
+  const paged = !byPage ? named : pages.at(-1)?.next === undefined ? new Set(below) : new Set(below.filter((one) => read.has(one.sessionId) || (limit > PAGE && named.has(one))));
   const asks = (one: ChildPlanEntry): boolean => asksBelow(one, tree) !== undefined;
   // One that asks is never behind the button.
   const drawn = below.filter((one) => paged.has(one) || asks(one));
@@ -133,6 +135,6 @@ function OpenBranch({ plan, tree, known }: { plan: ChildPlanEntry; tree: readonl
     <ul aria-label={`Subplanners of ${plan.title}`}>
       {byStanding(drawn, (one) => planStanding(one, read.get(one.sessionId), asks(one)).standing).map((one) => <BranchRow key={one.sessionId} plan={one} row={read.get(one.sessionId)} />)}
     </ul>
-    {left > 0 && (byPage || known) && <button type="button" className="task-row-action" onClick={byPage ? more : () => setLimit(limit + PAGE)}>Show more: {left} left</button>}
+    {left > 0 && <button type="button" className="task-row-action" onClick={byPage ? more : () => setLimit(limit + PAGE)}>Show more: {left} left</button>}
   </div>;
 }

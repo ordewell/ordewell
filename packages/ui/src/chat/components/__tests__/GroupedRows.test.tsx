@@ -69,7 +69,7 @@ describe('one list under four headings', () => {
   });
 
   it('keeps a stage heading and the plan\'s order while nothing has started', () => {
-    render(<Plan tasks={[task('a', 1), task('b', 2, { dependencies: ['a'] })]} />);
+    render(<Plan tasks={[task('a', 1), task('b', 2, { dependencies: ['a'] })]} tree={[]} />);
     expect(heads()).toEqual(['Stage 1', 'Stage 2']);
   });
 
@@ -105,6 +105,57 @@ describe('one list under four headings', () => {
     act(() => { field.blur(); vi.advanceTimersByTime(2_000); });
     expect(heads()).toEqual(['Needs you 2', 'Next 1']);
     expect(drawn()).toEqual(['a', 'b', 'c']);
+  });
+
+  it('holds the row a person writes in while the plan gains a task', () => {
+    const before = [task('a', 1, { status: 'in_progress' }), task('b', 2, { status: 'in_progress' })];
+    const { rerender } = render(<Plan tasks={before} tree={[]} onSendMessage={() => undefined} />);
+    fireEvent.click(screen.getByRole('button', { name: /^#1 a/ }));
+    screen.getByPlaceholderText('Message the task…').focus();
+    rerender(<Plan tasks={[{ ...before[0]!, status: 'in_progress', idleSince: new Date(0).toISOString() } as Task, before[1]!, task('new', 3)]} tree={[]} onSendMessage={() => undefined} />);
+    expect(drawn()).toEqual(['a', 'b', 'new']);
+  });
+
+  it('leaves the focus on the row whose button has done its work', () => {
+    const plan = [task('f0', 1, { status: 'failed' }), task('f', 2, { status: 'failed' })];
+    const { rerender } = render(<Plan tasks={plan} tree={[]} onRetry={() => undefined} />);
+    screen.getByRole('button', { name: 'Retry f' }).focus();
+    rerender(<Plan tasks={[plan[0]!, { ...plan[1]!, status: 'in_progress' }]} tree={[]} onRetry={() => undefined} />);
+    expect(document.activeElement?.closest<HTMLElement>('[data-task-id]')?.dataset.taskId).toBe('f');
+    // The same where the row stays where it was.
+    const alone = [task('s', 1, { status: 'in_progress', subtasks: [task('s1', 1, { status: 'failed' }), task('s2', 2, { status: 'failed' })] })];
+    rerender(<Plan tasks={alone} tree={[]} onRetry={() => undefined} />);
+    screen.getByRole('button', { name: 'Retry s2' }).focus();
+    rerender(<Plan tasks={[{ ...alone[0]!, subtasks: [alone[0]!.subtasks[0]!, { ...alone[0]!.subtasks[1]!, status: 'completed' }] }]} tree={[]} onRetry={() => undefined} />);
+    expect(document.activeElement?.closest<HTMLElement>('[data-task-id]')?.dataset.taskId).toBe('s');
+  });
+
+  it('brings every plan of a long branch, also where the computer does not say more of them', () => {
+    const many = Array.from({ length: 45 }, (_, i) => entry(`n${i}`, { parent: 'sub-works', depth: 2 }));
+    render(<Plan tree={[entry('sub-works'), ...many]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Subplanners of sub-works, 45' }));
+    const lines = () => screen.getAllByRole('button', { name: /^Open subplanner n/ }).length;
+    expect(lines()).toBe(30);
+    fireEvent.click(screen.getByRole('button', { name: 'Show more: 15 left' }));
+    expect(lines()).toBe(45);
+  });
+
+  it('takes the arrow keys through the subtasks shown under a row', () => {
+    render(<Plan tasks={[task('p', 1, { status: 'in_progress', subtasks: [task('s', 1, { status: 'in_progress' })] }), task('q', 2, { status: 'in_progress' })]} tree={[]} />);
+    const [p, s, q] = [/^#1 p/, /^#1\.1 s/, /^#2 q/].map((name) => screen.getByRole('button', { name }));
+    p!.focus();
+    fireEvent.keyDown(p!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(s);
+    fireEvent.keyDown(s!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(q);
+    fireEvent.keyDown(q!, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(s);
+  });
+
+  it('says before anything ran that the run could not start, with the plan under it', () => {
+    render(<Plan tasks={[task('a', 1), task('b', 2, { dependencies: ['a'] })]} tree={[]} waits={[wait('', 'blocked-run', { task: undefined })]} />);
+    expect(heads()).toEqual(['Needs you 1', 'Next 2']);
+    expect(document.querySelector('.plan-run-wait')).toBeTruthy();
   });
 
   it('keeps an open card as it was when the plan starts', () => {
@@ -191,7 +242,7 @@ describe('answering on the row', () => {
   const asked = (id: string, order: number, over: Partial<Task> = {}): Task => task(id, order, { status: 'awaiting_user', awaitingReason: 'checkpoint', attempted: true, ...over, ...({ checkpoint: `May ${id}?` } as object) });
   const keep = (give = vi.fn()): RowAnswers => {
     const drafts = new Map<string, ReturnType<RowAnswers['draft']>>();
-    return { given: () => false, delegated: () => false, draft: (id) => drafts.get(id) ?? { words: '', reason: '', rejecting: false }, edit: (id, _question, draft) => { drafts.set(id, draft); }, give, guide: () => undefined };
+    return { given: () => false, refusal: () => undefined, delegated: () => false, draft: (id) => drafts.get(id) ?? { words: '', reason: '', rejecting: false }, edit: (id, _question, draft) => { drafts.set(id, draft); }, give, guide: () => undefined };
   };
 
   it.each([true, false])('opens the question under its own row, and sends approve or a rejection with its reason (rows: %s)', (rows) => {

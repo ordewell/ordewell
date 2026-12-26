@@ -148,6 +148,11 @@ describe('the four groups of a plan', () => {
     expect(list([task('a', 1, { attempted: true })]).started).toBe(true);
     expect(list([task('a', 1, { subtasks: [task('s', 1, { status: 'completed' })] })]).started).toBe(true);
   });
+
+  it('calls it started too once the run waits on the person, whatever has run', () => {
+    expect(list([task('a', 1)], { run: { escalations: [wait('', { kind: 'blocked-run', task: undefined })] } }).started).toBe(true);
+    expect(list([task('a', 1, { type: 'user' })], { run: { escalations: [wait('a', { kind: 'by-hand' })] } }).started).toBe(true);
+  });
 });
 
 describe('what a planner still has', () => {
@@ -200,6 +205,9 @@ describe('one number for what needs the person', () => {
     const approvals = [task('r', 1, { status: 'in_progress', awaitingApproval: 2 })];
     expect(rowOf(same(approvals, listed(approvals)), 'r')).toMatchObject({ waits: 2, waitsText: '2 questions' });
     expect(rowOf(same([asking('one', 1)], [wait('one')]), 'one')).toMatchObject({ waits: 1, waitsText: null });
+    // Nothing else on such a row says what it wants of the person.
+    expect(rowOf(same([task('hand', 1, { type: 'user' })], [wait('hand', { kind: 'by-hand' })]), 'hand')).toMatchObject({ waits: 1, waitsText: 'yours to do' });
+    expect(rowOf(same([task('empty', 1)], [wait('empty', { kind: 'no-prompt' })]), 'empty')).toMatchObject({ waits: 1, waitsText: 'nothing to run' });
     const other = [wait('g', { kind: 'merge-gate' }), wait('g', { id: 'x', kind: 'on-hold' })];
     expect(rowOf(same([task('g', 1)], other), 'g')).toMatchObject({ waits: 2, waitsText: '2 waiting', standing: 'stuck' });
   });
@@ -280,6 +288,8 @@ describe('subplanners in the list', () => {
     expect(Object.keys(drawn(over))).toEqual(['done']);
     expect(rowOf(over, 'b').waitsFor).toEqual([]);
     expect(doneNote(over)).toBe('1 failed, 3 not run');
+    const part = list([task('p', 1, { status: 'completed', subtasks: [task('s', 1, { status: 'failed' })] })], { child: entry('one', { state: 'ended' }) });
+    expect(doneNote(part)).toBe('1 failed inside');
   });
 
   it('says beside done what waits for merge and what failed inside, and nothing while there is none', () => {
