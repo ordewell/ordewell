@@ -257,6 +257,20 @@ describe('navigating a tree over the daemon', () => {
     expect(ofType<ChildTreeFrame>(root.frames, 'child_tree')[0]).toMatchObject({ sessionId: ROOT, children: [{ sessionId: child.sessionId }] });
     expect(root.frames.findIndex((f) => (f as { type: string }).type === 'child_tree')).toBeGreaterThan(root.frames.findIndex((f) => (f as { type: string }).type === 'account_limits'));
   });
+
+  it('tells the tree to a socket that was there before the session was loaded', async () => {
+    const { pool, session, workspace, spawned, connect, running } = await daemon({ d: [SUBMIT([aiTask('a', 1)]), DONE] });
+    await session.execute({ command: 'run_plan' }, { kind: 'user' });
+    await vi.waitFor(() => expect(spawned).toContain('a'), WAIT);
+    await running(1);
+    const root = connect(`/ws/session/${ROOT}`);
+    await root.saw('child_tree');
+    const told = ofType<ChildTreeFrame>(root.frames, 'child_tree').length;
+
+    // As a load registers what it read, with a phone's socket already open beside it.
+    (pool as unknown as { registerSession(id: string, workspace: string, session: Session): void }).registerSession(ROOT, workspace, session);
+    await vi.waitFor(() => expect(ofType<ChildTreeFrame>(root.frames, 'child_tree').length).toBe(told + 1), WAIT);
+  });
 });
 
 describe('the tree and its stops over the daemon', () => {

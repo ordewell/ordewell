@@ -65,6 +65,8 @@ OrdewellKit holds:
   alone, so a draft is there again once it is unlocked.
   `Security/SessionDrafts.swift` keeps what was typed in a session and not sent
   after its screen is left too, for as long as the app runs.
+  `Security/SessionMemory.swift` keeps what a session looked like when it was left,
+  for the next time it is opened, until the app locks or iOS asks for memory.
 
 ## Test OrdewellKit
 

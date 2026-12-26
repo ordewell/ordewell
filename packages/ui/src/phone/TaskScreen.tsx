@@ -58,7 +58,8 @@ export function TaskScreen({ taskId, host, transport, onAnswer, subplanner }: {
   /** Opens the subplanner that carries it out, for a delegated task that has one. */
   subplanner?: () => void;
 }): JSX.Element {
-  const { state, readOnly, sessionId } = useSession(host);
+  const { state, readOnly, sessionId, planRead } = useSession(host);
+  if (planRead) return <PlanWait what="task" lost={planRead === 'lost'} onAgain={() => host.readPlanAgain()} />;
   const tasks = state.plan?.tasks ?? [];
   const task = [...walkPlan(tasks)].find((p) => p.task.id === taskId)?.task;
   return (
@@ -69,6 +70,12 @@ export function TaskScreen({ taskId, host, transport, onAnswer, subplanner }: {
       assignment={task?.type === 'ai' && <Assignment host={host} transport={transport} task={task as Task} />}
     />
   );
+}
+
+/** Where the plan would be, while it is on its way behind the chat, or when it did not come. */
+export function PlanWait({ what, lost, onAgain }: { what: 'plan' | 'task'; lost: boolean; onAgain: () => void }): JSX.Element {
+  if (!lost) return <LoadingState label={`Loading the ${what}…`} />;
+  return <div className="phone-empty" role="alert"><p>The plan did not arrive.</p><Button size="lg" onClick={onAgain}>Try again</Button></div>;
 }
 
 /** One task of a subplanner's plan: what a person can do there is send its runner words, and stop it (ADR-0055 D20). */

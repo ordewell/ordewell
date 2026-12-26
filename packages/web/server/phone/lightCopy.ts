@@ -2,6 +2,7 @@ import type { Context } from 'hono';
 import type {
   AdoptSessionResponse, HandoffDigest, ResearchLogEntry, RunView, SerializedConversationMessage, SessionMessage, SessionNotice, SessionResponse, SurfacePlan,
 } from '@ordewell/core';
+import { entryStart } from '@ordewell/core';
 import { METERED_HEADER } from '../ws/metered';
 
 /**
@@ -21,7 +22,7 @@ import { METERED_HEADER } from '../ws/metered';
 /** Sent as it is up to here: under half a second at 10 Mbit/s. */
 export const WHOLE_BYTES = 512 * 1024;
 /** What is kept of a conversation, counted as JSON: some hundred messages with the work between them. */
-const CONVERSATION_BYTES = 192 * 1024;
+export const CONVERSATION_BYTES = 192 * 1024;
 /** What is kept of what one tool was asked or said. */
 const STEP_CHARS = 600;
 /** Settled tasks kept whole: the last to end, which a person comes to read. */
@@ -78,7 +79,11 @@ export function frameForPhone(frame: SessionMessage | SessionNotice | { type: 'r
 }
 
 function lightRun(run: RunView): RunView {
-  return { ...run, tasks: lightTasks(run.tasks, inRun) };
+  return { ...run, tasks: lightRunTasks(run.tasks) };
+}
+
+export function lightRunTasks(tasks: RunView['tasks']): RunView['tasks'] {
+  return lightTasks(tasks, inRun);
 }
 
 /** What of a task a list does not show. Of a plan's own task, a run's and a status alike: each has some of these. */
@@ -98,7 +103,7 @@ interface LongParts {
 }
 
 /** `tasks` with those settled before the last {@link RECENT_TASKS} as `shorten` leaves them. */
-function lightTasks<T extends LongParts>(tasks: readonly T[], shorten: (task: LongParts) => LongParts = inPlan): T[] {
+export function lightTasks<T extends LongParts>(tasks: readonly T[], shorten: (task: LongParts) => LongParts = inPlan): T[] {
   // What a loop goes over again runs again, however it stands between two rounds.
   const again = new Set(tasks.flatMap((task) => (isSettled(task) ? [] : task.loop?.body ?? [])));
   const endedAt = (task: T): string => task.attemptUsage?.at(-1)?.endedAt ?? '';
@@ -141,6 +146,26 @@ function shortHandoff({ commit: _commit, artifacts: _artifacts, subtree: _subtre
   return { ...handoff, summary: cut(handoff.summary, SUMMARY_CHARS), findings: [] };
 }
 
+/** One thing the conversation draws, by when it began: a transcript entry, by its place, or an entry of the research log. */
+export interface Piece { at: string; first?: number; entry?: ResearchLogEntry }
+
+/** A transcript and the research beside it as one line of pieces, newest first, and the steps drawn inside each subagent's. */
+export function piecesOf(history: readonly SerializedConversationMessage[], research: readonly ResearchLogEntry[]): { pieces: Piece[]; stepsOf: ReadonlyMap<string, ResearchLogEntry[]> } {
+  // A subagent is drawn as one row with its steps in it, which are its own only while its entry is there.
+  const subagents = new Set(research.flatMap((entry) => ('type' in entry && entry.type === 'subagent' ? [entry.subagentId] : [])));
+  const stepsOf = new Map<string, ResearchLogEntry[]>();
+  const pieces: Piece[] = history.map((entry, i) => ({ at: entryStart(entry), first: i }));
+  for (const entry of research) {
+    const owner = 'type' in entry ? undefined : entry.subagentId;
+    if (owner === undefined || !subagents.has(owner)) { pieces.push({ at: entry.timestamp, entry }); continue; }
+    const steps = stepsOf.get(owner);
+    if (steps) steps.push(entry);
+    else stepsOf.set(owner, [entry]);
+  }
+  pieces.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : (b.first ?? 0) - (a.first ?? 0)));
+  return { pieces, stepsOf };
+}
+
 /**
  * The newest of the transcript and of the research beside it, back to one
  * moment, under a line that says so. `dropped` counts the transcript entries
@@ -149,19 +174,9 @@ function shortHandoff({ commit: _commit, artifacts: _artifacts, subtree: _subtre
 function recentPart(from: Conversation | Pick<SurfacePlan, 'conversationHistory'>): { conversation: Conversation; dropped: number } {
   const history = from.conversationHistory ?? [];
   const research = ('researchLog' in from ? from.researchLog ?? [] : []).map(shortStep);
-  // A subagent is drawn as one row with its steps in it, which are its own only while its entry is there.
-  const subagents = new Set(research.flatMap((entry) => ('type' in entry && entry.type === 'subagent' ? [entry.subagentId] : [])));
-  const stepsOf = new Map<string, ResearchLogEntry[]>();
-  const parts: { at: string; first?: number; entries: ResearchLogEntry[] }[] = [];
   // A transcript that starts with its summary was condensed already, and is read by that first entry.
   const condensed = history[0]?.kind === 'compaction';
-  if (!condensed) history.forEach((entry, i) => parts.push({ at: startOf(entry), first: i, entries: [] }));
-  for (const entry of research) {
-    const owner = 'type' in entry ? undefined : entry.subagentId;
-    if (owner !== undefined && subagents.has(owner)) stepsOf.set(owner, [...(stepsOf.get(owner) ?? []), entry]);
-    else parts.push({ at: entry.timestamp, entries: [entry] });
-  }
-  parts.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : (b.first ?? 0) - (a.first ?? 0)));
+  const { pieces, stepsOf } = piecesOf(condensed ? [] : history, research);
 
   // The person's newest question stays, with what was said since, unless that alone is as long as all that is kept.
   const question = history.map((entry) => entry.role === 'user' && !entry.kind).lastIndexOf(true);
@@ -170,7 +185,7 @@ function recentPart(from: Conversation | Pick<SurfacePlan, 'conversationHistory'
   const keptResearch = new Set<ResearchLogEntry>();
   let bytes = 0;
   let whole = true;
-  for (const { first, entries: [entry] } of parts) {
+  for (const { first, entry } of pieces) {
     const size = JSON.stringify(first === undefined ? entry : history[first]).length;
     // The newest goes whatever its size: a conversation is never sent empty.
     if (bytes > 0 && bytes + size > CONVERSATION_BYTES) { whole = false; break; }
@@ -188,22 +203,17 @@ function recentPart(from: Conversation | Pick<SurfacePlan, 'conversationHistory'
   const conversationHistory = history.slice(kept);
   if (!('researchLog' in from)) return { conversation: { ...from, conversationHistory }, dropped: kept };
   const rest = research.filter((entry) => keptResearch.has(entry));
-  const note: ResearchLogEntry[] = whole ? [] : [{ id: 'earlier-on-the-computer', type: 'system', content: EARLIER_NOTE, timestamp: justBefore([...conversationHistory.map(startOf), ...rest.map(({ timestamp }) => timestamp)]) }];
+  const note: ResearchLogEntry[] = whole ? [] : [{ id: 'earlier-on-the-computer', type: 'system', content: EARLIER_NOTE, timestamp: justBefore([...conversationHistory.map(entryStart), ...rest.map(({ timestamp }) => timestamp)]) }];
   return { conversation: { ...from, conversationHistory, researchLog: [...note, ...rest] }, dropped: kept };
 }
 
-/** When the first of it is drawn: a reply told in runs stands where each began. */
-function startOf(entry: SerializedConversationMessage): string {
-  const [run] = entry.runs ?? [];
-  return run && run.startedAt < entry.timestamp ? run.startedAt : entry.timestamp;
-}
-
-function justBefore(times: readonly string[]): string {
+export function justBefore(times: readonly string[]): string {
   const first = Date.parse(times.reduce((a, b) => (b < a ? b : a)));
   return Number.isNaN(first) ? '' : new Date(first - 1).toISOString();
 }
 
-function shortStep(entry: ResearchLogEntry): ResearchLogEntry {
+/** A step with what its tool was asked and said cut to what is kept of each. */
+export function shortStep<T extends ResearchLogEntry>(entry: T): T {
   if ('type' in entry) return entry;
   return { ...entry, args: cut(entry.args, STEP_CHARS), result: cut(entry.result, STEP_CHARS) };
 }

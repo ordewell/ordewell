@@ -231,4 +231,68 @@ describe('DaemonStream', () => {
     await closing;
     await got.stream.now();
   });
+
+  describe('a socket that says only where it begins, for a client that reads the session itself', () => {
+    const joined = (seq: number, stream = 'd1'): DaemonFrame => ({ type: 'connected', sessionId: 's1', stream, seq });
+
+    it('reads once when nothing was told between the read and the socket', async () => {
+      const got = follow({ label: 'r1', position: { stream: 'd1', seq: 2 } });
+      void got.stream.now();
+      got.feed(joined(2), output(3));
+      await got.answer();
+
+      expect(got.stream.drawn).toEqual(['read:r1', 'task_output:3']);
+      expect(got.read).toHaveBeenCalledTimes(1);
+    });
+
+    it('draws the read it has, then reads again for what was told before the socket was there', async () => {
+      const got = follow({ label: 'r1', position: { stream: 'd1', seq: 2 } }, { label: 'r2', position: { stream: 'd1', seq: 5 } });
+      void got.stream.now();
+      // 3 and 4 went out before this socket was there to hear them.
+      got.feed(joined(4), output(5), output(6));
+      await got.answer();
+      expect(got.stream.drawn).toEqual(['read:r1']);
+      expect(got.read).toHaveBeenCalledTimes(2);
+
+      await got.answer();
+      expect(got.stream.drawn).toEqual(['read:r1', 'read:r2', 'task_output:6']);
+    });
+
+    it('says so when the read came first and the socket after it', async () => {
+      const got = follow({ label: 'r1', position: { stream: 'd1', seq: 2 } }, { label: 'r2', position: { stream: 'd1', seq: 4 } });
+      void got.stream.now();
+      await got.answer();
+      got.feed(joined(2));
+      expect(got.read).toHaveBeenCalledTimes(1);
+
+      // 3 and 4 went to nobody, and nothing after them says so.
+      got.feed(joined(4));
+      expect(got.read).toHaveBeenCalledTimes(2);
+      got.feed(output(5));
+      await got.answer();
+      expect(got.stream.drawn).toEqual(['read:r1', 'read:r2', 'task_output:5']);
+    });
+
+    it('asks once more, and not for ever, when the read is of a daemon that started since', async () => {
+      const got = follow({ label: 'r1', position: { stream: 'd2', seq: 0 } }, { label: 'r2', position: { stream: 'd2', seq: 0 } });
+      void got.stream.now();
+      got.feed(joined(9));
+      await got.answer();
+      await got.answer();
+
+      expect(got.read).toHaveBeenCalledTimes(2);
+      got.feed(output(1, 'd2'));
+      expect(got.stream.drawn).toEqual(['read:r1', 'read:r2', 'task_output:1']);
+    });
+
+    it('takes an older daemon\'s snapshot the same way, when the read went out beside the socket', async () => {
+      const got = follow({ label: 'r1', position: { stream: 'd1', seq: 2 } }, { label: 'r2', position: { stream: 'd1', seq: 4 } });
+      void got.stream.now();
+      got.feed({ type: 'connected', sessionId: 's1' }, snapshot(4), output(5));
+      await got.answer();
+      await got.answer();
+
+      expect(got.stream.drawn).toEqual(['read:r1', 'read:r2', 'task_output:5']);
+    });
+  });
 });

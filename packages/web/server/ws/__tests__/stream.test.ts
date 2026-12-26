@@ -120,6 +120,29 @@ describe('the session socket', () => {
     expect(frame.approvals).toEqual([]);
   });
 
+  it('tells a client that reads the session in parts only where the stream begins, and no task', async () => {
+    const meta = saveSession(savedPlan(), 'Rate limiting', workspace, 'session-saved');
+    pool.adoptSavedSession(meta.id, workspace);
+    const broadcast = (text: string) => (pool as unknown as { broadcast(id: string, ws: string, msg: unknown): void }).broadcast(meta.id, workspace, { type: 'notice', level: 'info', message: text });
+    broadcast('before');
+    const position = pool.streamPosition(meta.id);
+
+    const socket = joinSocket(port, `${meta.id}?parts=1`);
+    try {
+      expect((await socket.until(1))[0]).toEqual({ type: 'connected', sessionId: meta.id, ...position });
+      broadcast('after');
+      const frames = await vi.waitFor(async () => {
+        const all = await socket.until(2);
+        expect(all.some((frame) => (frame as { message?: string }).message === 'after')).toBe(true);
+        return all;
+      });
+      expect(frames.find((frame) => (frame as { message?: string }).message === 'after')).toMatchObject({ stream: position.stream, seq: position.seq + 1 });
+      expect(JSON.stringify(frames)).not.toContain('Add the limiter');
+    } finally {
+      socket.close();
+    }
+  });
+
   it('numbers every broadcast of a session, and greets with the number the snapshot accounts for', async () => {
     const meta = saveSession(savedPlan(), 'Rate limiting', workspace, 'session-saved');
     pool.adoptSavedSession(meta.id, workspace);
