@@ -3761,9 +3761,14 @@ section.isolation-notice {
   overflow: hidden;
 }
 
+/* The model gives way first; a runner wider than the line then ends in an ellipsis. */
 .task-row-assignment > .task-assignment-runner {
-  flex: none;
-  max-width: none;
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+
+.task-row-assignment > .task-row-model {
+  flex: 0 1000 auto;
 }
 
 .task-row-model,
