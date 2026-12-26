@@ -24,6 +24,12 @@ public final class SessionDrafts: ObservableObject {
         set { held[place] = newValue?.isEmpty == false ? newValue : nil }
     }
 
+    /// Lets go of what was typed for one computer.
+    public func forget(room: String) {
+        held = held.filter { $0.key.room != room }
+        files.forget(room: room)
+    }
+
     /// Lets go of what was typed for every other computer.
     public func keep(only rooms: some Sequence<String>) {
         let rooms = Set(rooms)

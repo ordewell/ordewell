@@ -4,8 +4,8 @@ The Ordewell iOS app (#376): a phone that reaches a computer's sessions through
 the end-to-end encrypted relay of
 [ADR-0088](../docs/adr/surfaces/0088-phones-reach-a-computer-through-an-end-to-end-encrypted-relay.md).
 It pairs with a computer, remembers it and stays connected to it, lists the
-computer's sessions, starts new ones, and follows and controls each one. Demo mode shows a
-recorded sample session with no computer needed. It needs a relay you set
+computer's sessions, starts new ones, and follows and controls each one. *Try the demo* opens
+the same screens over a recording, with no computer needed. It needs a relay you set
 yourself, and there is no public app yet.
 
 | Path | What |
@@ -61,7 +61,7 @@ OrdewellKit holds:
   written from `packages/ui/src/phone/routes.ts` (`npx vitest run src/phone -u`
   in `packages/ui`).
 - `Web/`: the session screen's web view and the walls around it (below).
-- `Demo/` and `Resources/demo-recording.json`: demo mode's recording and player.
+- `Demo/` and `Resources/demo-recording.json`: the demo (below).
 - `Security/AppLock.swift`: the optional Face ID lock. A locked app takes its
   screens away; `Security/ScreenKeeper.swift` keeps what they hold, in memory
   alone, so a draft is there again once it is unlocked.
@@ -217,6 +217,20 @@ Left to the computer on purpose:
 - The rest of what Desktop keeps under *Advanced* (log cleanup, the commit
   trailer, wake-up reads), the models each runner may offer, and typing a model
   id that is not listed.
+
+## The demo
+
+*Try the demo* opens the real list, session page and new session over
+`DemoComputer`, which answers their calls from `Resources/demo-recording.json` in
+place of a channel to a computer. It touches no network and no file, asks iOS for
+nothing, and is thrown away as it is left. A small *Demo* mark stands under every title.
+
+What it plays is `packages/ui/src/phone/demo/recording.ts`, in the daemon's own
+types. After a change there or to the player, run `npx vitest run src/phone -u` in
+`packages/ui`: it writes the recording, and `Tests/demo-trace.json`. That suite plays
+the whole demo in the real page over a player of its own
+(`src/phone/__tests__/demoComputer.ts`), and the trace holds `DemoComputer.swift` to
+the same answers, so a change to one player is a change to both.
 
 ## Notifications
 

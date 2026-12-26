@@ -43,7 +43,7 @@ struct OrdewellApp: App {
     }
 }
 
-/// Where the app is: the computers list, one computer's sessions, a session, a pairing in progress, or the demo.
+/// Where the app is: the computers list, one computer's sessions, a session or a pairing in progress. The demo is a computer too.
 enum Route: Hashable {
     case computer(room: String)
     case computerDetails(room: String)
@@ -53,15 +53,15 @@ enum Route: Hashable {
     case typeCode
     /// A pairing link; `typed` when a typed code stood for it.
     case invite(String, typed: Bool = false)
-    case demo
-    case demoSession(String)
+    case demoSettings
     case settings
 
     /// The computer it is of, if any.
     var room: String? {
         switch self {
         case .computer(let room), .computerDetails(let room), .session(let room, _, _), .newSession(let room): return room
-        case .scan, .typeCode, .invite, .demo, .demoSession, .settings: return nil
+        case .demoSettings: return DemoComputer.room
+        case .scan, .typeCode, .invite, .settings: return nil
         }
     }
 }
@@ -101,6 +101,7 @@ struct RootView: View {
         }
         .onChange(of: path) {
             kept.keep(only: path)
+            if !path.contains(where: { $0.room == DemoComputer.room }) { endDemo() }
             noteFront()
         }
         .onChange(of: system.tapped, initial: true) { openTapped() }
@@ -152,8 +153,15 @@ struct RootView: View {
         system.begun = system.begun.filter { room, _ in path.contains(.newSession(room: room)) }
     }
 
+    /// What was typed in it goes with it.
+    private func endDemo() {
+        links.endDemo()
+        drafts.forget(room: DemoComputer.room)
+        memory.forget(room: DemoComputer.room)
+    }
+
     private func paired(_ room: String) -> PairedComputer? {
-        computers.computers.first { $0.room == room }
+        room == DemoComputer.room ? links.demo?.computer : computers.computers.first { $0.room == room }
     }
 
     private var screens: some View {
@@ -168,7 +176,7 @@ struct RootView: View {
                 .navigationDestination(for: Route.self) { route in
                     switch route {
                     case .computer(let room):
-                        if let computer = paired(room) { SessionsView(computer: computer, channel: links.channel(to: computer), path: $path).id(room) }
+                        if let computer = paired(room) { SessionsView(computer: computer, channel: links.channel(to: computer), path: $path).id(ObjectIdentifier(links.channel(to: computer))) }
                     case .computerDetails(let room): ComputerView(room: room, path: $path)
                     case .session(let room, let session, let title):
                         if let computer = paired(room) {
@@ -180,8 +188,13 @@ struct RootView: View {
                     case .typeCode: TypeCodeView(path: $path)
                     // A second link is a new question, not the first one's answer.
                     case .invite(let uri, let typed): InviteView(uri: uri, typed: typed, path: $path).id(uri)
-                    case .demo: DemoSessionsView(path: $path)
-                    case .demoSession(let id): DemoSessionView(sessionID: id)
+                    case .demoSettings:
+                        if let demo = paired(DemoComputer.room) {
+                            DemoSettingsView(computer: demo) {
+                                endDemo()
+                                path = [.demo]
+                            }
+                        }
                     case .settings: SettingsView(path: $path)
                     }
                 }

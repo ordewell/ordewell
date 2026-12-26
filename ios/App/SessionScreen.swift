@@ -39,8 +39,7 @@ struct SessionScreen: View {
                 Notice("The session screen is missing", symbol: "exclamationmark.triangle", text: "This build was made without it: see ios/README.md.")
             }
         }
-        .navigationTitle(page.inner?.title ?? page.title)
-        .navigationBarTitleDisplayMode(.inline)
+        .barTitle(page.inner?.title ?? page.title, on: computer)
         // One way back at a time: from a task or the settings to the session, and from there to the list.
         .navigationBarBackButtonHidden(page.inner != nil && !connection.isFinal)
         .toolbar {

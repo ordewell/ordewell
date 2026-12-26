@@ -5,6 +5,14 @@
 // and nothing is ever sent again from here.
 import Foundation
 
+/// What answers a channel that no computer is behind: the demo.
+@MainActor
+protocol ChannelStandIn: AnyObject {
+    func call(_ method: ChannelMethod, _ path: String, body: Data) async -> ComputerChannel.Outcome
+    func follow(_ path: String, _ token: ComputerChannel.StreamToken, _ listener: @escaping (ComputerChannel.StreamEvent) -> Void)
+    func unfollow(_ token: ComputerChannel.StreamToken)
+}
+
 @MainActor
 public final class ComputerChannel: ObservableObject {
     public enum State: Equatable, Sendable {
@@ -42,6 +50,7 @@ public final class ComputerChannel: ObservableObject {
     private let answerDeadline: Double
     private let pingInterval: Double
     private var link: ComputerLink?
+    private var standIn: ChannelStandIn?
     private var channel: PhoneChannel?
     /// Counts sessions, so nothing of one is acted on in the next.
     private var generation = 0
@@ -67,12 +76,24 @@ public final class ComputerChannel: ObservableObject {
         self.sleep = sleep
     }
 
+    /// Open from the start and for good, with no link under it: `standIn` answers everything.
+    convenience init(standIn: ChannelStandIn) {
+        self.init()
+        self.standIn = standIn
+        state = .open
+    }
+
     // MARK: - What a screen asks
 
     /// One daemon route. Answered once: with what the daemon said, or with what is known of a call that got no answer.
     /// A cancelled task gives it up: its answer is not sent, or stops coming, and what the computer already took it still does.
     /// `sent` hears how much of the body has gone, 0 to 1.
     public func call(_ method: ChannelMethod, _ path: String, body: Data = Data(), sent: ((Double) -> Void)? = nil) async -> Outcome {
+        if let standIn {
+            let outcome = await standIn.call(method, path, body: body)
+            sent?(1)
+            return outcome
+        }
         guard let channel, state == .open else { return .notMade(Self.away) }
         let id: UInt32
         do {
@@ -107,6 +128,10 @@ public final class ComputerChannel: ObservableObject {
     /// Follows one of the daemon's sockets until it closes, which is always told, or `unfollow`.
     public func follow(_ path: String, _ listener: @escaping (StreamEvent) -> Void) -> StreamToken {
         let token = StreamToken()
+        if let standIn {
+            standIn.follow(path, token, listener)
+            return token
+        }
         guard let channel, state == .open, let id = try? channel.stream(path) else {
             // Told later, as every other close is: the caller has no token yet.
             Task { listener(.closed(code: Self.broken, reason: Self.away)) }
@@ -118,6 +143,7 @@ public final class ComputerChannel: ObservableObject {
     }
 
     public func unfollow(_ token: StreamToken) {
+        standIn?.unfollow(token)
         guard let id = streams.first(where: { $0.value.token == token })?.key else { return }
         streams[id] = nil
         channel?.close(id, ChannelClose(code: ChannelClose.cancelled))

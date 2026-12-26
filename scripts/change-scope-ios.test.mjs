@@ -35,7 +35,7 @@ describe('ios/', () => {
   for (const path of [
     'ios/App/OrdewellApp.swift',
     'ios/OrdewellKit/Sources/OrdewellKit/Noise/HandshakeState.swift', 'ios/OrdewellKit/Tests/OrdewellKitTests/Fixtures.swift',
-    'ios/OrdewellKit/Sources/OrdewellKit/Resources/demo-recording.json', 'ios/.gitignore',
+    'ios/.gitignore',
   ]) {
     it(`owes the ios job alone for ${path}, and no workspace's suite`, () => {
       const scope = selectScope([path], workspaces);
@@ -54,11 +54,13 @@ describe('ios/', () => {
     });
   }
 
-  it('owes ui\'s suite too for the routes file, which a test there writes and compares', () => {
-    const scope = selectScope(['ios/OrdewellKit/Sources/OrdewellKit/Resources/session-routes.json'], workspaces);
-    assert.deepEqual(scope.suites, { 'packages/ui': 'full' });
-    assert.deepEqual(onChecks(scope).filter((check) => check !== 'suites'), ['ios']);
-  });
+  for (const file of ['Sources/OrdewellKit/Resources/session-routes.json', 'Sources/OrdewellKit/Resources/demo-recording.json', 'Tests/demo-trace.json']) {
+    it(`owes ui's suite too for ${file}, which a test there writes and compares`, () => {
+      const scope = selectScope([`ios/OrdewellKit/${file}`], workspaces);
+      assert.deepEqual(scope.suites, { 'packages/ui': 'full' });
+      assert.deepEqual(onChecks(scope).filter((check) => check !== 'suites'), ['ios']);
+    });
+  }
 
   it('owes nothing for its README, which no test reads', () => {
     const scope = selectScope(['ios/README.md'], workspaces);

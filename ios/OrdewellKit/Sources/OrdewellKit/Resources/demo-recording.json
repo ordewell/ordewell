@@ -1,53 +1,3138 @@
 {
-  "v": 1,
-  "computer": { "name": "Demo MacBook Pro" },
-  "sessions": [
-    {
-      "id": "demo-rate-limit",
-      "title": "Rate-limit the public API",
-      "goal": "Add per-key rate limiting to the public API, with a 429 and a Retry-After header, and document it.",
-      "workspace": "~/code/acme-api",
-      "tasks": [
-        { "order": 1, "title": "Find where requests are authenticated", "runner": "Claude Code", "status": "todo" },
-        { "order": 2, "title": "Add a token-bucket limiter keyed by API key", "runner": "Codex", "status": "todo" },
-        { "order": 3, "title": "Return 429 with Retry-After", "runner": "Claude Code", "status": "todo" },
-        { "order": 4, "title": "Document the limits in docs/api.md", "runner": "OpenCode", "status": "todo" }
+ "v": 2,
+ "computer": "Home computer",
+ "projects": [
+  "/demo/recipe-box",
+  "/demo/trail-map"
+ ],
+ "settings": {
+  "orchestratorModel": "opus",
+  "aiProvider": "claude-code",
+  "plannerThinkingEffort": "high",
+  "autonomousMode": false,
+  "maxParallel": 3,
+  "modelAllowlist": {},
+  "plannerModels": {},
+  "run": {
+   "supervisorLevel": "watch",
+   "mergeAtGatesAutomatically": false,
+   "plannedWithTrailer": true,
+   "tasksUseClaudeAiConnectors": false,
+   "logCleanupDays": 60,
+   "sessionDeletionDays": 0,
+   "autorun": false,
+   "supervisorRetryLimit": 2,
+   "wakeUpReadBudget": 12,
+   "delegationTokens": 6000000,
+   "delegationBudget": 6000000,
+   "delegationDepth": 2
+  },
+  "delegationOffered": true
+ },
+ "runners": {
+  "runners": [
+   {
+    "id": "claude-code",
+    "name": "Claude Code",
+    "enabled": true,
+    "usable": true,
+    "plans": true,
+    "version": "1.0.0",
+    "auth": {
+     "state": "signed-in"
+    },
+    "readiness": {
+     "kind": "ready"
+    }
+   },
+   {
+    "id": "codex",
+    "name": "Codex",
+    "enabled": true,
+    "usable": true,
+    "plans": true,
+    "version": "1.0.0",
+    "auth": {
+     "state": "signed-in"
+    },
+    "readiness": {
+     "kind": "ready"
+    }
+   },
+   {
+    "id": "opencode",
+    "name": "OpenCode",
+    "enabled": true,
+    "usable": true,
+    "plans": true,
+    "version": "1.0.0",
+    "auth": {
+     "state": "signed-in"
+    },
+    "readiness": {
+     "kind": "ready"
+    }
+   }
+  ],
+  "orchestratorModel": "opus"
+ },
+ "fixed": {
+  "GET /api/models": {
+   "models": [],
+   "modelsByRunner": {
+    "claude-code": [
+     {
+      "modelId": "opus",
+      "modelLabel": "Opus",
+      "variants": [
+       {
+        "id": "low",
+        "label": "Low"
+       },
+       {
+        "id": "medium",
+        "label": "Medium"
+       },
+       {
+        "id": "high",
+        "label": "High"
+       }
       ],
-      "events": [
-        { "at": 0, "kind": "user", "text": "Add per-key rate limiting to the public API, with a 429 and a Retry-After header, and document it." },
-        { "at": 2, "kind": "planner", "text": "I'll find the auth middleware first, then add a limiter behind it, then the 429 path, then the docs. Four tasks." },
-        { "at": 4, "kind": "task", "task": 1, "status": "running", "text": "Task 1 started on Claude Code." },
-        { "at": 8, "kind": "task", "task": 1, "status": "done", "text": "Auth happens in src/middleware/apiKey.ts; the key id is on req.apiKey." },
-        { "at": 9, "kind": "task", "task": 2, "status": "running", "text": "Task 2 started on Codex." },
-        { "at": 14, "kind": "task", "task": 2, "status": "done", "text": "Added src/middleware/rateLimit.ts: 60 requests a minute per key, burst 20. 12 tests pass." },
-        { "at": 15, "kind": "task", "task": 3, "status": "running", "text": "Task 3 started on Claude Code." },
-        { "at": 18, "kind": "needs-you", "task": 3, "status": "awaiting", "text": "Should a request with no API key share one anonymous bucket, or be refused before the limiter?" },
-        { "at": 22, "kind": "user", "text": "Refuse it before the limiter, with 401." },
-        { "at": 23, "kind": "task", "task": 3, "status": "running", "text": "Carrying on with your answer." },
-        { "at": 27, "kind": "task", "task": 3, "status": "done", "text": "429 responses carry Retry-After in seconds; keyless requests get 401 first." },
-        { "at": 28, "kind": "task", "task": 4, "status": "running", "text": "Task 4 started on OpenCode." },
-        { "at": 31, "kind": "task", "task": 4, "status": "done", "text": "docs/api.md has a Rate limits section with the numbers and an example." },
-        { "at": 32, "kind": "planner", "text": "All four tasks passed their checks. The branch is ready to review." }
-      ]
+      "readsImages": true
+     }
+    ],
+    "codex": [
+     {
+      "modelId": "gpt-5.5",
+      "modelLabel": "GPT-5.5",
+      "variants": [
+       {
+        "id": "low",
+        "label": "Low"
+       },
+       {
+        "id": "medium",
+        "label": "Medium"
+       },
+       {
+        "id": "high",
+        "label": "High"
+       }
+      ],
+      "readsImages": true
+     }
+    ],
+    "opencode": [
+     {
+      "modelId": "kimi-k2.6",
+      "modelLabel": "Kimi K2.6",
+      "variants": [
+       {
+        "id": "low",
+        "label": "Low"
+       },
+       {
+        "id": "medium",
+        "label": "Medium"
+       },
+       {
+        "id": "high",
+        "label": "High"
+       }
+      ],
+      "readsImages": true
+     }
+    ]
+   },
+   "modesByRunner": {},
+   "orchestratorModel": "opus",
+   "providers": [],
+   "orchestratorModels": [],
+   "providerErrors": {},
+   "runnerErrors": {}
+  },
+  "GET /api/skills": {
+   "skills": [
+    {
+     "name": "release-notes",
+     "description": "Write what changed in plain words",
+     "appliesTo": "planner",
+     "userInvocable": true
     },
     {
-      "id": "demo-flaky-test",
-      "title": "Fix the flaky checkout test",
-      "goal": "Find why checkout.e2e fails one run in ten on CI and fix the cause, not the symptom.",
-      "workspace": "~/code/storefront",
-      "tasks": [
-        { "order": 1, "title": "Reproduce the failure locally", "runner": "Claude Code", "status": "todo" },
-        { "order": 2, "title": "Fix the race in the cart store", "runner": "Claude Code", "status": "todo" }
-      ],
-      "events": [
-        { "at": 0, "kind": "user", "text": "Find why checkout.e2e fails one run in ten on CI and fix the cause, not the symptom." },
-        { "at": 2, "kind": "planner", "text": "Two tasks: reproduce it under load, then fix what the reproduction shows." },
-        { "at": 3, "kind": "task", "task": 1, "status": "running", "text": "Task 1 started on Claude Code." },
-        { "at": 9, "kind": "task", "task": 1, "status": "done", "text": "Reproduced 7 times in 50 runs with CPU throttled: the cart total is read before the discount request resolves." },
-        { "at": 10, "kind": "task", "task": 2, "status": "running", "text": "Task 2 started on Claude Code." },
-        { "at": 15, "kind": "task", "task": 2, "status": "failed", "text": "The fix passed 50 runs, but the verifier found an unrelated lint error it introduced." },
-        { "at": 16, "kind": "planner", "text": "Task 2 failed verification. It can retry with the lint error in its brief." }
-      ]
+     "name": "recipe-style",
+     "description": "How this project writes a recipe",
+     "appliesTo": "planner",
+     "userInvocable": true
     }
+   ]
+  },
+  "GET /api/workspaces/isolation-preview": {
+   "preview": {
+    "status": "ready",
+    "repos": [
+     {
+      "path": ".",
+      "head": {
+       "kind": "branch",
+       "branch": "main",
+       "commit": "4f1c2ab"
+      },
+      "dirty": false
+     }
+    ],
+    "shared": []
+   }
+  }
+ },
+ "sessions": [
+  {
+   "id": "demo-recipes",
+   "workspace": "/demo/recipe-box",
+   "goal": "Let people save recipes and read them without a connection",
+   "at": -1,
+   "plan": {
+    "status": "running",
+    "runners": [
+     "claude-code",
+     "codex",
+     "opencode"
+    ],
+    "generatedAt": "{-45}",
+    "lastUpdated": "{-1}"
+   },
+   "run": {
+    "runMerge": null,
+    "handoff": null,
+    "mergeResult": null,
+    "activity": {
+     "starting": false,
+     "running": true,
+     "scheduled": true,
+     "resumable": false,
+     "advancesOnItsOwn": true
+    }
+   },
+   "asks": [],
+   "tasks": [
+    {
+     "id": "r1",
+     "order": 1,
+     "title": "Read how recipes are loaded today",
+     "description": "Read how recipes are loaded today",
+     "type": "ai",
+     "status": "completed",
+     "dependencies": [],
+     "subtasks": [],
+     "prompt": "Find every place the app loads a recipe, and say what would have to change to read one with no connection. Change nothing.",
+     "assignedRunner": "claude-code",
+     "assignedModel": {
+      "modelId": "opus",
+      "modelLabel": "Opus"
+     },
+     "taskMode": "auto",
+     "attempted": true,
+     "verdict": {
+      "outcome": "pass",
+      "reason": "It reported that its work is done.",
+      "decidedAt": "{-42}",
+      "reported": "done",
+      "checks": [
+       {
+        "name": "task_complete",
+        "passed": true,
+        "skipped": false,
+        "detail": ""
+       }
+      ]
+     },
+     "handoff": {
+      "summary": "Recipes are loaded in one place, src/recipes/load.ts, and every page goes through it. Pictures come from there too, so nothing else has to change.",
+      "findings": [],
+      "findingCount": 0,
+      "attempt": 1
+     }
+    },
+    {
+     "id": "r2",
+     "order": 2,
+     "title": "Keep saved recipes in a local store",
+     "description": "Keep saved recipes in a local store",
+     "type": "ai",
+     "status": "completed",
+     "dependencies": [
+      "r1"
+     ],
+     "subtasks": [],
+     "prompt": "Add a small store for saved recipes, with its tests. It keeps the recipe, its pictures and the time it was saved.",
+     "assignedRunner": "codex",
+     "assignedModel": {
+      "modelId": "gpt-5.5",
+      "modelLabel": "GPT-5.5"
+     },
+     "taskMode": "auto",
+     "attempted": true,
+     "verdict": {
+      "outcome": "pass",
+      "reason": "It reported that its work is done.",
+      "decidedAt": "{-20}",
+      "reported": "done",
+      "checks": [
+       {
+        "name": "task_complete",
+        "passed": true,
+        "skipped": false,
+        "detail": ""
+       }
+      ]
+     },
+     "handoff": {
+      "summary": "Saved recipes are kept by src/saved/store.ts. It has save, remove and list, and 9 tests.",
+      "findings": [
+       {
+        "id": "F1",
+        "severity": "info",
+        "title": "Pictures take the most room",
+        "detail": "A recipe with six pictures takes about 2 MB, so the page that lists them should show how much is used."
+       }
+      ],
+      "findingCount": 1,
+      "attempt": 1,
+      "commit": {
+       "subject": "Keep saved recipes in a local store"
+      },
+      "change": {
+       "files": 2,
+       "added": 39,
+       "removed": 0,
+       "binary": 0
+      }
+     }
+    },
+    {
+     "id": "r3",
+     "order": 3,
+     "title": "Add a Save button to the recipe page",
+     "description": "Add a Save button to the recipe page",
+     "type": "ai",
+     "status": "in_progress",
+     "dependencies": [
+      "r2"
+     ],
+     "subtasks": [],
+     "prompt": "Put a Save button on the recipe page. It says Saved once the recipe is in the store, and takes it out again on a second tap.",
+     "assignedRunner": "opencode",
+     "assignedModel": {
+      "modelId": "kimi-k2.6",
+      "modelLabel": "Kimi K2.6"
+     },
+     "taskMode": "auto",
+     "attempted": true
+    },
+    {
+     "id": "r4",
+     "order": 4,
+     "title": "Rework the shopping list",
+     "description": "Rework the shopping list",
+     "type": "delegated",
+     "status": "in_progress",
+     "dependencies": [
+      "r1"
+     ],
+     "subtasks": [],
+     "assignedRunner": "claude-code",
+     "assignedModel": {
+      "modelId": "opus",
+      "modelLabel": "Opus"
+     },
+     "taskMode": "auto",
+     "goal": "Let the shopping list add up what several recipes need.",
+     "attempted": true
+    },
+    {
+     "id": "r5",
+     "order": 5,
+     "title": "Show saved recipes without a connection",
+     "description": "Show saved recipes without a connection",
+     "type": "ai",
+     "status": "pending",
+     "dependencies": [
+      "r2",
+      "r3"
+     ],
+     "subtasks": [],
+     "prompt": "With no connection, open a saved recipe from the store, pictures included.",
+     "assignedRunner": "claude-code",
+     "assignedModel": {
+      "modelId": "opus",
+      "modelLabel": "Opus"
+     },
+     "taskMode": "auto"
+    },
+    {
+     "id": "r6",
+     "order": 6,
+     "title": "Clear out old copies",
+     "description": "Clear out old copies",
+     "type": "ai",
+     "status": "pending",
+     "dependencies": [
+      "r5"
+     ],
+     "subtasks": [],
+     "prompt": "Remove what the store no longer needs, and show how much room saved recipes take.",
+     "assignedRunner": "codex",
+     "assignedModel": {
+      "modelId": "gpt-5.5",
+      "modelLabel": "GPT-5.5"
+     },
+     "taskMode": "auto"
+    },
+    {
+     "id": "r7",
+     "order": 7,
+     "title": "Try it all in a browser",
+     "description": "Try it all in a browser",
+     "type": "ai",
+     "status": "pending",
+     "dependencies": [
+      "r4",
+      "r5",
+      "r6"
+     ],
+     "subtasks": [],
+     "prompt": "Save a recipe, turn the connection off, open it, and take it out again. Say what you saw.",
+     "assignedRunner": "opencode",
+     "assignedModel": {
+      "modelId": "kimi-k2.6",
+      "modelLabel": "Kimi K2.6"
+     },
+     "taskMode": "auto"
+    },
+    {
+     "id": "r8",
+     "order": 8,
+     "title": "Write the help page",
+     "description": "Write the help page",
+     "type": "ai",
+     "status": "pending",
+     "dependencies": [
+      "r5"
+     ],
+     "subtasks": [],
+     "prompt": "Explain in a few lines how to save a recipe and read it without a connection.",
+     "assignedRunner": "claude-code",
+     "assignedModel": {
+      "modelId": "opus",
+      "modelLabel": "Opus"
+     },
+     "taskMode": "auto"
+    }
+   ],
+   "children": [
+    {
+     "entry": {
+      "sessionId": "demo-shopping-list",
+      "node": "root/1",
+      "parent": "demo-recipes",
+      "taskId": "r4",
+      "title": "Rework the shopping list",
+      "depth": 1,
+      "state": "parked"
+     },
+     "said": [
+      {
+       "role": "user",
+       "content": "Let the shopping list add up what several recipes need.",
+       "timestamp": "{-30}"
+      },
+      {
+       "role": "assistant",
+       "content": "Three tasks: read units out of the ingredients, add up the same ones, then show each with the recipes that need it.",
+       "timestamp": "{-29}"
+      }
+     ],
+     "tasks": [
+      {
+       "id": "s1",
+       "order": 1,
+       "title": "Read amounts and units",
+       "description": "Read amounts and units",
+       "type": "ai",
+       "status": "completed",
+       "dependencies": [],
+       "subtasks": [],
+       "prompt": "Read \"200 g flour\" and \"2 eggs\" into an amount, a unit and a name.",
+       "assignedRunner": "codex",
+       "assignedModel": {
+        "modelId": "gpt-5.5",
+        "modelLabel": "GPT-5.5"
+       },
+       "taskMode": "auto",
+       "attempted": true,
+       "verdict": {
+        "outcome": "pass",
+        "reason": "It reported that its work is done.",
+        "decidedAt": "{-12}",
+        "reported": "done",
+        "checks": [
+         {
+          "name": "task_complete",
+          "passed": true,
+          "skipped": false,
+          "detail": ""
+         }
+        ]
+       },
+       "handoff": {
+        "summary": "Amounts, units and names are read by src/list/parse.ts. What it cannot read stays as it was written.",
+        "findings": [],
+        "findingCount": 0,
+        "attempt": 1
+       }
+      },
+      {
+       "id": "s2",
+       "order": 2,
+       "title": "Add up the same ingredients",
+       "description": "Add up the same ingredients",
+       "type": "ai",
+       "status": "in_progress",
+       "dependencies": [
+        "s1"
+       ],
+       "subtasks": [],
+       "prompt": "Add up ingredients with the same name, across recipes and units.",
+       "assignedRunner": "claude-code",
+       "assignedModel": {
+        "modelId": "opus",
+        "modelLabel": "Opus"
+       },
+       "taskMode": "auto",
+       "attempted": true
+      },
+      {
+       "id": "s3",
+       "order": 3,
+       "title": "Show what each line is for",
+       "description": "Show what each line is for",
+       "type": "ai",
+       "status": "pending",
+       "dependencies": [
+        "s2"
+       ],
+       "subtasks": [],
+       "prompt": "Under each line, name the recipes that need it.",
+       "assignedRunner": "opencode",
+       "assignedModel": {
+        "modelId": "kimi-k2.6",
+        "modelLabel": "Kimi K2.6"
+       },
+       "taskMode": "auto"
+      }
+     ]
+    }
+   ],
+   "said": [
+    {
+     "role": "user",
+     "content": "Let people save recipes and read them without a connection",
+     "timestamp": "{-60}"
+    },
+    {
+     "role": "assistant",
+     "content": "Two things to settle first. Should a saved recipe keep its pictures? And does this need an account, or is it kept on the device alone?",
+     "timestamp": "{-59}"
+    },
+    {
+     "role": "user",
+     "content": "With pictures, and on the device alone. No accounts.",
+     "timestamp": "{-58}"
+    },
+    {
+     "role": "assistant",
+     "content": "Good, that keeps it small. I read the project: recipes are loaded in one place, so saving can sit right behind it.",
+     "timestamp": "{-57}"
+    },
+    {
+     "role": "user",
+     "content": "Can the shopping list add up what several recipes need while we are at it?",
+     "timestamp": "{-50}"
+    },
+    {
+     "role": "assistant",
+     "content": "Yes. It is a piece of its own, so I give it to a subplanner with its own small plan. It does not hold up the rest.",
+     "timestamp": "{-49}"
+    },
+    {
+     "role": "user",
+     "content": "Great. Show me the plan.",
+     "timestamp": "{-47}"
+    },
+    {
+     "role": "assistant",
+     "content": "Eight tasks:\n\n1. Read how recipes are loaded today\n2. Keep saved recipes in a local store\n3. Add a Save button to the recipe page\n4. Rework the shopping list, with a subplanner\n5. Show saved recipes without a connection\n6. Clear out old copies\n7. Try it all in a browser\n8. Write the help page",
+     "timestamp": "{-45}"
+    },
+    {
+     "role": "user",
+     "content": "Looks right. Go.",
+     "timestamp": "{-44}"
+    },
+    {
+     "role": "user",
+     "kind": "wake_up",
+     "content": "#1 Read how recipes are loaded today is done.",
+     "timestamp": "{-42}"
+    },
+    {
+     "role": "assistant",
+     "content": "Everything goes through `src/recipes/load.ts`, as I hoped. The store and the shopping list start now.",
+     "timestamp": "{-41}"
+    },
+    {
+     "role": "user",
+     "kind": "wake_up",
+     "content": "#2 Keep saved recipes in a local store is done.",
+     "timestamp": "{-20}"
+    },
+    {
+     "role": "assistant",
+     "content": "The store is in, with its tests. The Save button is being added now.",
+     "timestamp": "{-19}"
+    }
+   ],
+   "logs": {
+    "r1": [
+     {
+      "type": "turn_start",
+      "message": "Find every place the app loads a recipe, and say what would have to change to read one with no connection. Change nothing.",
+      "startedAt": "{-44}"
+     },
+     {
+      "type": "tool_call",
+      "id": "r1a",
+      "name": "Bash",
+      "args": "{\"command\":\"grep -rn \\\"loadRecipe\\\" src\"}"
+     },
+     {
+      "type": "tool_result",
+      "id": "r1a",
+      "output": "src/recipes/load.ts:12\nsrc/pages/recipe.tsx:8\nsrc/pages/home.tsx:21",
+      "success": true
+     },
+     {
+      "type": "text",
+      "text": "Every page asks `loadRecipe`, and nothing else reads a recipe. A store can stand right behind it."
+     },
+     {
+      "type": "turn_end",
+      "reason": "completed"
+     }
+    ],
+    "r2": [
+     {
+      "type": "turn_start",
+      "message": "Add a small store for saved recipes, with its tests. It keeps the recipe, its pictures and the time it was saved.",
+      "startedAt": "{-41}"
+     },
+     {
+      "type": "tool_call",
+      "id": "r2a",
+      "name": "Edit",
+      "args": "{\"file_path\":\"src/saved/store.ts\"}"
+     },
+     {
+      "type": "tool_result",
+      "id": "r2a",
+      "output": "src/saved/store.ts updated",
+      "success": true
+     },
+     {
+      "type": "tool_call",
+      "id": "r2b",
+      "name": "Edit",
+      "args": "{\"file_path\":\"src/saved/store.test.ts\"}"
+     },
+     {
+      "type": "tool_result",
+      "id": "r2b",
+      "output": "src/saved/store.test.ts updated",
+      "success": true
+     },
+     {
+      "type": "tool_call",
+      "id": "r2c",
+      "name": "Bash",
+      "args": "{\"command\":\"npm test -- src/saved\"}"
+     },
+     {
+      "type": "tool_result",
+      "id": "r2c",
+      "output": "Test Files  1 passed (1)\n     Tests  9 passed (9)",
+      "success": true
+     },
+     {
+      "type": "text",
+      "text": "The store keeps each recipe with its pictures, and lists them newest first. 9 tests pass."
+     },
+     {
+      "type": "turn_end",
+      "reason": "completed"
+     }
+    ],
+    "r3": [
+     {
+      "type": "turn_start",
+      "message": "Put a Save button on the recipe page. It says Saved once the recipe is in the store, and takes it out again on a second tap.",
+      "startedAt": "{-19}"
+     },
+     {
+      "type": "text",
+      "text": "The recipe page has room beside the title. I put the button there, with the word and not only a picture."
+     },
+     {
+      "type": "tool_call",
+      "id": "r3a",
+      "name": "Edit",
+      "args": "{\"file_path\":\"src/pages/recipe.tsx\"}"
+     },
+     {
+      "type": "tool_result",
+      "id": "r3a",
+      "output": "src/pages/recipe.tsx updated",
+      "success": true
+     }
+    ],
+    "demo-shopping-list/s1": [
+     {
+      "type": "turn_start",
+      "message": "Read \"200 g flour\" and \"2 eggs\" into an amount, a unit and a name.",
+      "startedAt": "{-28}"
+     },
+     {
+      "type": "tool_call",
+      "id": "s1a",
+      "name": "Edit",
+      "args": "{\"file_path\":\"src/list/parse.ts\"}"
+     },
+     {
+      "type": "tool_result",
+      "id": "s1a",
+      "output": "src/list/parse.ts updated",
+      "success": true
+     },
+     {
+      "type": "tool_call",
+      "id": "s1b",
+      "name": "Bash",
+      "args": "{\"command\":\"npm test -- src/list\"}"
+     },
+     {
+      "type": "tool_result",
+      "id": "s1b",
+      "output": "Test Files  1 passed (1)\n     Tests  14 passed (14)",
+      "success": true
+     },
+     {
+      "type": "text",
+      "text": "What it cannot read stays as it was written, so nothing is lost from a list."
+     },
+     {
+      "type": "turn_end",
+      "reason": "completed"
+     }
+    ],
+    "demo-shopping-list/s2": [
+     {
+      "type": "turn_start",
+      "message": "Add up ingredients with the same name, across recipes and units.",
+      "startedAt": "{-11}"
+     },
+     {
+      "type": "text",
+      "text": "Grams and kilograms add up. Cups and grams do not, so those stay on two lines."
+     },
+     {
+      "type": "tool_call",
+      "id": "s2a",
+      "name": "Edit",
+      "args": "{\"file_path\":\"src/list/total.ts\"}"
+     },
+     {
+      "type": "tool_result",
+      "id": "s2a",
+      "output": "src/list/total.ts updated",
+      "success": true
+     }
+    ]
+   },
+   "changes": {
+    "r2": [
+     {
+      "path": "src/saved/store.ts",
+      "added": 25,
+      "removed": 0,
+      "patch": "diff --git a/src/saved/store.ts b/src/saved/store.ts\n@@ -0,0 +1,25 @@\n+import { openStore } from '../lib/openStore';\n+import type { Recipe } from '../recipes/load';\n+\n+/** A recipe as it was when it was saved, with its pictures. */\n+export interface SavedRecipe {\n+  recipe: Recipe;\n+  pictures: Blob[];\n+  savedAt: number;\n+}\n+\n+const store = openStore<SavedRecipe>('saved-recipes');\n+\n+export async function save(recipe: Recipe, pictures: Blob[]): Promise<void> {\n+  await store.put(recipe.id, { recipe, pictures, savedAt: Date.now() });\n+}\n+\n+export async function remove(id: string): Promise<void> {\n+  await store.delete(id);\n+}\n+\n+/** The newest first. */\n+export async function list(): Promise<SavedRecipe[]> {\n+  const all = await store.values();\n+  return all.sort((a, b) => b.savedAt - a.savedAt);\n+}\n"
+     },
+     {
+      "path": "src/saved/store.test.ts",
+      "added": 14,
+      "removed": 0,
+      "patch": "diff --git a/src/saved/store.test.ts b/src/saved/store.test.ts\n@@ -0,0 +1,14 @@\n+import { expect, test } from 'vitest';\n+import { list, remove, save } from './store';\n+import { soup, bread } from '../test/recipes';\n+\n+test('lists what was saved, the newest first', async () => {\n+  await save(soup, []);\n+  await save(bread, []);\n+  expect((await list()).map(({ recipe }) => recipe.id)).toEqual(['bread', 'soup']);\n+});\n+\n+test('forgets what was taken out', async () => {\n+  await remove('soup');\n+  expect(await list()).toHaveLength(1);\n+});\n"
+     }
+    ],
+    "r3": [
+     {
+      "path": "src/pages/recipe.tsx",
+      "added": 7,
+      "removed": 1,
+      "patch": "diff --git a/src/pages/recipe.tsx b/src/pages/recipe.tsx\n@@ -14,5 +14,11 @@\n   const recipe = useRecipe(id);\n+  const { saved, toggle } = useSaved(recipe);\n   return (\n     <article>\n-      <h1>{recipe.title}</h1>\n+      <header>\n+        <h1>{recipe.title}</h1>\n+        <button type=\"button\" aria-pressed={saved} onClick={toggle}>\n+          {saved ? 'Saved' : 'Save'}\n+        </button>\n+      </header>\n       <Ingredients of={recipe} />\n"
+     }
+    ],
+    "r5": [
+     {
+      "path": "src/recipes/load.ts",
+      "added": 4,
+      "removed": 1,
+      "patch": "diff --git a/src/recipes/load.ts b/src/recipes/load.ts\n@@ -12,3 +12,6 @@\n export async function loadRecipe(id: string): Promise<Recipe> {\n-  return fetchRecipe(id);\n+  const saved = await savedRecipe(id);\n+  if (!navigator.onLine && saved) return saved.recipe;\n+  const newest = await fetchRecipe(id);\n+  return choose(saved, newest);\n }\n"
+     }
+    ],
+    "r6": [
+     {
+      "path": "src/saved/room.tsx",
+      "added": 4,
+      "removed": 0,
+      "patch": "diff --git a/src/saved/room.tsx b/src/saved/room.tsx\n@@ -0,0 +1,4 @@\n+/** How much room the saved recipes take, in words. */\n+export function RoomUsed({ bytes }: { bytes: number }) {\n+  return <p>Saved recipes take {Math.round(bytes / 1e6)} MB.</p>;\n+}\n"
+     }
+    ],
+    "r8": [
+     {
+      "path": "docs/help/saved-recipes.md",
+      "added": 4,
+      "removed": 0,
+      "patch": "diff --git a/docs/help/saved-recipes.md b/docs/help/saved-recipes.md\n@@ -0,0 +1,4 @@\n+# Saved recipes\n+\n+Tap **Save** on a recipe to keep it on this device, with its pictures.\n+You can open it with no connection. Tap **Saved** to take it out again.\n"
+     }
+    ],
+    "demo-shopping-list/s1": [
+     {
+      "path": "src/list/parse.ts",
+      "added": 9,
+      "removed": 0,
+      "patch": "diff --git a/src/list/parse.ts b/src/list/parse.ts\n@@ -0,0 +1,9 @@\n+const LINE = /^(\\d+(?:[.,]\\d+)?)\\s*(g|kg|ml|l|cups?)?\\s+(.+)$/;\n+\n+/** What cannot be read stays as it was written. */\n+export function parse(line: string): Item {\n+  const found = LINE.exec(line.trim());\n+  if (!found) return { name: line.trim() };\n+  const [, amount, unit, name] = found;\n+  return { amount: Number(amount.replace(',', '.')), unit, name };\n+}\n"
+     }
+    ],
+    "demo-shopping-list/s2": [
+     {
+      "path": "src/list/total.ts",
+      "added": 5,
+      "removed": 0,
+      "patch": "diff --git a/src/list/total.ts b/src/list/total.ts\n@@ -0,0 +1,5 @@\n+export function addUp(items: Item[]): Item[] {\n+  const byName = new Map<string, Item>();\n+  for (const item of items) merge(byName, item);\n+  return [...byName.values()];\n+}\n"
+     }
+    ]
+   },
+   "cues": [
+    {
+     "after": 2,
+     "logs": {
+      "r3": [
+       {
+        "type": "text",
+        "text": "It says Saved once the recipe is in the store. Running the tests of the page now."
+       }
+      ]
+     }
+    },
+    {
+     "after": 3,
+     "logs": {
+      "r3": [
+       {
+        "type": "tool_call",
+        "id": "r3b",
+        "name": "Bash",
+        "args": "{\"command\":\"npm test -- src/pages\"}"
+       },
+       {
+        "type": "tool_result",
+        "id": "r3b",
+        "output": "Test Files  3 passed (3)\n     Tests  22 passed (22)",
+        "success": true
+       },
+       {
+        "type": "turn_end",
+        "reason": "completed"
+       }
+      ]
+     },
+     "tasks": {
+      "r3": {
+       "status": "completed",
+       "attempted": true,
+       "verdict": {
+        "outcome": "pass",
+        "reason": "It reported that its work is done.",
+        "decidedAt": "{now}",
+        "reported": "done",
+        "checks": [
+         {
+          "name": "task_complete",
+          "passed": true,
+          "skipped": false,
+          "detail": ""
+         }
+        ]
+       },
+       "handoff": {
+        "summary": "The recipe page has a Save button. It says Saved once the recipe is kept, and a second tap takes it out.",
+        "findings": [],
+        "findingCount": 0,
+        "attempt": 1,
+        "commit": {
+         "subject": "Add a Save button to the recipe page"
+        },
+        "change": {
+         "files": 1,
+         "added": 7,
+         "removed": 1,
+         "binary": 0
+        }
+       }
+      }
+     }
+    },
+    {
+     "after": 1,
+     "says": {
+      "about": "#3 Add a Save button to the recipe page is done.",
+      "text": "The Save button is in. Next is the page that opens a saved recipe with no connection."
+     }
+    },
+    {
+     "after": 2,
+     "tasks": {
+      "r5": {
+       "status": "in_progress",
+       "attempted": true
+      }
+     },
+     "tells": [
+      {
+       "type": "task_started",
+       "taskId": "r5",
+       "order": 5,
+       "title": "Show saved recipes without a connection",
+       "runner": "claude-code"
+      }
+     ],
+     "logs": {
+      "r5": [
+       {
+        "type": "turn_start",
+        "message": "With no connection, open a saved recipe from the store, pictures included.",
+        "startedAt": "{now}"
+       },
+       {
+        "type": "text",
+        "text": "I look in the store first when there is no connection, and ask the site when there is one."
+       }
+      ]
+     }
+    },
+    {
+     "after": 3,
+     "logs": {
+      "demo-shopping-list/s2": [
+       {
+        "type": "tool_call",
+        "id": "s2b",
+        "name": "Bash",
+        "args": "{\"command\":\"npm test -- src/list\"}"
+       },
+       {
+        "type": "tool_result",
+        "id": "s2b",
+        "output": "Test Files  2 passed (2)\n     Tests  21 passed (21)",
+        "success": true
+       },
+       {
+        "type": "turn_end",
+        "reason": "completed"
+       }
+      ]
+     },
+     "tasks": {
+      "demo-shopping-list/s2": {
+       "status": "completed",
+       "attempted": true,
+       "verdict": {
+        "outcome": "pass",
+        "reason": "It reported that its work is done.",
+        "decidedAt": "{now}",
+        "reported": "done",
+        "checks": [
+         {
+          "name": "task_complete",
+          "passed": true,
+          "skipped": false,
+          "detail": ""
+         }
+        ]
+       },
+       "handoff": {
+        "summary": "The same ingredients are added up across recipes. Units that do not fit together stay on two lines.",
+        "findings": [],
+        "findingCount": 0,
+        "attempt": 1
+       }
+      }
+     }
+    },
+    {
+     "after": 2,
+     "tasks": {
+      "demo-shopping-list/s3": {
+       "status": "in_progress",
+       "attempted": true
+      }
+     },
+     "logs": {
+      "demo-shopping-list/s3": [
+       {
+        "type": "turn_start",
+        "message": "Under each line, name the recipes that need it.",
+        "startedAt": "{now}"
+       },
+       {
+        "type": "text",
+        "text": "Each line can open to show its recipes, so the list stays short."
+       }
+      ]
+     },
+     "says": {
+      "child": "demo-shopping-list",
+      "about": "#2 Add up the same ingredients is done.",
+      "text": "Adding up works. The last task shows which recipes each line is for."
+     }
+    },
+    {
+     "after": 4,
+     "logs": {
+      "r5": [
+       {
+        "type": "tool_call",
+        "id": "r5a",
+        "name": "Edit",
+        "args": "{\"file_path\":\"src/recipes/load.ts\"}"
+       },
+       {
+        "type": "tool_result",
+        "id": "r5a",
+        "output": "src/recipes/load.ts updated",
+        "success": true
+       },
+       {
+        "type": "text",
+        "text": "Opening a saved recipe with no connection works, pictures included."
+       }
+      ]
+     }
+    },
+    {
+     "after": 4,
+     "tasks": {
+      "r5": {
+       "status": "awaiting_user",
+       "awaitingReason": "input"
+      }
+     },
+     "asks": {
+      "id": "input:r5:1",
+      "kind": "input",
+      "task": {
+       "id": "r5",
+       "ref": "#5",
+       "title": "Show saved recipes without a connection"
+      },
+      "attempt": 1,
+      "reason": "Waiting for your input.",
+      "question": {
+       "ask": "A saved recipe has changed on the site since. With a connection, should I show the new one, or keep the saved one and say that there is a newer one?"
+      },
+      "options": [
+       {
+        "id": "reply",
+        "label": "Reply",
+        "note": "required"
+       }
+      ],
+      "guide": {
+       "why": "It waits for your reply.",
+       "brief": true,
+       "recommended": {
+        "option": "reply",
+        "reason": "It cannot go on without your answer."
+       },
+       "effects": {
+        "reply": "Sends your message, and the task goes on."
+       },
+       "afterwards": {
+        "byItself": true,
+        "text": "The run then carries on by itself."
+       }
+      }
+     },
+     "logs": {
+      "r5": [
+       {
+        "type": "text",
+        "text": "A saved recipe has changed on the site since. With a connection, should I show the new one, or keep the saved one and say that there is a newer one?"
+       },
+       {
+        "type": "turn_end",
+        "reason": "completed"
+       }
+      ]
+     }
+    },
+    {
+     "after": 0,
+     "once": "input:r5:1",
+     "tasks": {
+      "r5": {
+       "status": "in_progress",
+       "awaitingReason": null
+      }
+     },
+     "logs": {
+      "r5": [
+       {
+        "type": "turn_start",
+        "message": "{note}",
+        "startedAt": "{now}"
+       }
+      ]
+     }
+    },
+    {
+     "after": 2,
+     "logs": {
+      "r5": [
+       {
+        "type": "text",
+        "text": "Thank you, that settles it. I build it that way."
+       },
+       {
+        "type": "tool_call",
+        "id": "r5b",
+        "name": "Edit",
+        "args": "{\"file_path\":\"src/recipes/load.ts\"}"
+       },
+       {
+        "type": "tool_result",
+        "id": "r5b",
+        "output": "src/recipes/load.ts updated",
+        "success": true
+       },
+       {
+        "type": "tool_call",
+        "id": "r5c",
+        "name": "Bash",
+        "args": "{\"command\":\"npm test -- src/recipes\"}"
+       },
+       {
+        "type": "tool_result",
+        "id": "r5c",
+        "output": "Test Files  2 passed (2)\n     Tests  17 passed (17)",
+        "success": true
+       },
+       {
+        "type": "turn_end",
+        "reason": "completed"
+       }
+      ]
+     }
+    },
+    {
+     "after": 2,
+     "tasks": {
+      "r5": {
+       "status": "completed",
+       "attempted": true,
+       "verdict": {
+        "outcome": "pass",
+        "reason": "It reported that its work is done.",
+        "decidedAt": "{now}",
+        "reported": "done",
+        "checks": [
+         {
+          "name": "task_complete",
+          "passed": true,
+          "skipped": false,
+          "detail": ""
+         }
+        ]
+       },
+       "handoff": {
+        "summary": "A saved recipe opens with no connection, pictures included. For one that changed on the site since, it does what you answered.",
+        "findings": [],
+        "findingCount": 0,
+        "attempt": 1,
+        "commit": {
+         "subject": "Show saved recipes without a connection"
+        },
+        "change": {
+         "files": 1,
+         "added": 4,
+         "removed": 1,
+         "binary": 0
+        }
+       }
+      }
+     }
+    },
+    {
+     "after": 1,
+     "tasks": {
+      "r6": {
+       "status": "in_progress",
+       "attempted": true
+      },
+      "r8": {
+       "status": "in_progress",
+       "attempted": true
+      }
+     },
+     "tells": [
+      {
+       "type": "task_started",
+       "taskId": "r6",
+       "order": 6,
+       "title": "Clear out old copies",
+       "runner": "codex"
+      },
+      {
+       "type": "task_started",
+       "taskId": "r8",
+       "order": 8,
+       "title": "Write the help page",
+       "runner": "claude-code"
+      }
+     ],
+     "logs": {
+      "r6": [
+       {
+        "type": "turn_start",
+        "message": "Remove what the store no longer needs, and show how much room saved recipes take.",
+        "startedAt": "{now}"
+       },
+       {
+        "type": "text",
+        "text": "Copies older than 30 days that nobody saved can go. There is a command for that in the project."
+       }
+      ],
+      "r8": [
+       {
+        "type": "turn_start",
+        "message": "Explain in a few lines how to save a recipe and read it without a connection.",
+        "startedAt": "{now}"
+       }
+      ]
+     },
+     "says": {
+      "about": "#5 Show saved recipes without a connection is done.",
+      "text": "Saved recipes open with no connection now. Two tasks go on side by side: clearing out old copies, and the help page."
+     }
+    },
+    {
+     "after": 4,
+     "tasks": {
+      "r6": {
+       "awaitingApproval": 1
+      }
+     },
+     "asks": {
+      "id": "approval:r6:1:a1",
+      "kind": "approval",
+      "task": {
+       "id": "r6",
+       "ref": "#6",
+       "title": "Clear out old copies"
+      },
+      "attempt": 1,
+      "approval": "a1",
+      "reason": "Its runner asks: Bash(npm run clear-cache -- --older-than 30d)",
+      "options": [
+       {
+        "id": "allow",
+        "label": "Allow"
+       },
+       {
+        "id": "deny",
+        "label": "Deny",
+        "note": "optional"
+       }
+      ],
+      "guide": {
+       "why": "Its runner asks for your permission.",
+       "brief": true,
+       "recommended": {
+        "option": null,
+        "reason": "Only you can tell whether it is safe."
+       },
+       "effects": {
+        "allow": "Lets its runner do this once.",
+        "deny": "Refuses it, and the task goes on without it."
+       },
+       "afterwards": {
+        "byItself": true,
+        "text": "The run then carries on by itself."
+       }
+      }
+     },
+     "logs": {
+      "r6": [
+       {
+        "type": "approval_requested",
+        "approvalId": "a1",
+        "tool": "Bash",
+        "args": "{\"command\":\"npm run clear-cache -- --older-than 30d\"}",
+        "allowForTask": false,
+        "toolCallId": "r6a"
+       }
+      ]
+     }
+    },
+    {
+     "after": 0,
+     "once": "approval:r6:1:a1",
+     "if": "allow",
+     "tasks": {
+      "r6": {
+       "awaitingApproval": null
+      }
+     },
+     "logs": {
+      "r6": [
+       {
+        "type": "approval_decided",
+        "approvalId": "a1",
+        "decision": "allow"
+       }
+      ]
+     }
+    },
+    {
+     "after": 0,
+     "once": "approval:r6:1:a1",
+     "if": "deny",
+     "tasks": {
+      "r6": {
+       "awaitingApproval": null
+      }
+     },
+     "logs": {
+      "r6": [
+       {
+        "type": "approval_decided",
+        "approvalId": "a1",
+        "decision": "deny"
+       }
+      ]
+     }
+    },
+    {
+     "after": 2,
+     "once": "approval:r6:1:a1",
+     "if": "allow",
+     "logs": {
+      "r6": [
+       {
+        "type": "tool_call",
+        "id": "r6a",
+        "name": "Bash",
+        "args": "{\"command\":\"npm run clear-cache -- --older-than 30d\"}"
+       },
+       {
+        "type": "tool_result",
+        "id": "r6a",
+        "output": "Removed 3 old copies, 11 MB.",
+        "success": true
+       },
+       {
+        "type": "tool_call",
+        "id": "r6b",
+        "name": "Edit",
+        "args": "{\"file_path\":\"src/saved/room.tsx\"}"
+       },
+       {
+        "type": "tool_result",
+        "id": "r6b",
+        "output": "src/saved/room.tsx updated",
+        "success": true
+       },
+       {
+        "type": "text",
+        "text": "Three old copies are gone, and the page says how much room is used."
+       },
+       {
+        "type": "turn_end",
+        "reason": "completed"
+       }
+      ]
+     },
+     "tasks": {
+      "r6": {
+       "status": "completed",
+       "attempted": true,
+       "verdict": {
+        "outcome": "pass",
+        "reason": "It reported that its work is done.",
+        "decidedAt": "{now}",
+        "reported": "done",
+        "checks": [
+         {
+          "name": "task_complete",
+          "passed": true,
+          "skipped": false,
+          "detail": ""
+         }
+        ]
+       },
+       "handoff": {
+        "summary": "Three old copies are gone, 11 MB in all. The page of saved recipes says how much room they take.",
+        "findings": [],
+        "findingCount": 0,
+        "attempt": 1,
+        "commit": {
+         "subject": "Show how much room saved recipes take"
+        },
+        "change": {
+         "files": 1,
+         "added": 4,
+         "removed": 0,
+         "binary": 0
+        }
+       }
+      }
+     }
+    },
+    {
+     "after": 2,
+     "once": "approval:r6:1:a1",
+     "if": "deny",
+     "logs": {
+      "r6": [
+       {
+        "type": "text",
+        "text": "All right, I leave the old copies alone. The page still says how much room is used, so people can take recipes out themselves."
+       },
+       {
+        "type": "tool_call",
+        "id": "r6b",
+        "name": "Edit",
+        "args": "{\"file_path\":\"src/saved/room.tsx\"}"
+       },
+       {
+        "type": "tool_result",
+        "id": "r6b",
+        "output": "src/saved/room.tsx updated",
+        "success": true
+       },
+       {
+        "type": "turn_end",
+        "reason": "completed"
+       }
+      ]
+     },
+     "tasks": {
+      "r6": {
+       "status": "completed",
+       "attempted": true,
+       "verdict": {
+        "outcome": "pass",
+        "reason": "It reported that its work is done.",
+        "decidedAt": "{now}",
+        "reported": "done",
+        "checks": [
+         {
+          "name": "task_complete",
+          "passed": true,
+          "skipped": false,
+          "detail": ""
+         }
+        ]
+       },
+       "handoff": {
+        "summary": "No old copy was removed, as you asked. The page of saved recipes says how much room they take.",
+        "findings": [],
+        "findingCount": 0,
+        "attempt": 1,
+        "commit": {
+         "subject": "Show how much room saved recipes take"
+        },
+        "change": {
+         "files": 1,
+         "added": 4,
+         "removed": 0,
+         "binary": 0
+        }
+       }
+      }
+     }
+    },
+    {
+     "after": 2,
+     "logs": {
+      "r8": [
+       {
+        "type": "tool_call",
+        "id": "r8a",
+        "name": "Edit",
+        "args": "{\"file_path\":\"docs/help/saved-recipes.md\"}"
+       },
+       {
+        "type": "tool_result",
+        "id": "r8a",
+        "output": "docs/help/saved-recipes.md updated",
+        "success": true
+       },
+       {
+        "type": "turn_end",
+        "reason": "completed"
+       }
+      ],
+      "demo-shopping-list/s3": [
+       {
+        "type": "tool_call",
+        "id": "s3a",
+        "name": "Edit",
+        "args": "{\"file_path\":\"src/list/line.tsx\"}"
+       },
+       {
+        "type": "tool_result",
+        "id": "s3a",
+        "output": "src/list/line.tsx updated",
+        "success": true
+       },
+       {
+        "type": "turn_end",
+        "reason": "completed"
+       }
+      ]
+     },
+     "tasks": {
+      "r8": {
+       "status": "completed",
+       "attempted": true,
+       "verdict": {
+        "outcome": "pass",
+        "reason": "It reported that its work is done.",
+        "decidedAt": "{now}",
+        "reported": "done",
+        "checks": [
+         {
+          "name": "task_complete",
+          "passed": true,
+          "skipped": false,
+          "detail": ""
+         }
+        ]
+       },
+       "handoff": {
+        "summary": "The help page says how to save a recipe and how to take it out, in four lines.",
+        "findings": [],
+        "findingCount": 0,
+        "attempt": 1,
+        "commit": {
+         "subject": "Explain saved recipes"
+        },
+        "change": {
+         "files": 1,
+         "added": 4,
+         "removed": 0,
+         "binary": 0
+        }
+       }
+      },
+      "demo-shopping-list/s3": {
+       "status": "completed",
+       "attempted": true,
+       "verdict": {
+        "outcome": "pass",
+        "reason": "It reported that its work is done.",
+        "decidedAt": "{now}",
+        "reported": "done",
+        "checks": [
+         {
+          "name": "task_complete",
+          "passed": true,
+          "skipped": false,
+          "detail": ""
+         }
+        ]
+       },
+       "handoff": {
+        "summary": "Each line of the list opens to show the recipes that need it.",
+        "findings": [],
+        "findingCount": 0,
+        "attempt": 1
+       }
+      }
+     }
+    },
+    {
+     "after": 1,
+     "says": {
+      "child": "demo-shopping-list",
+      "about": "#3 Show what each line is for is done.",
+      "text": "All three tasks are done, so I report back: the list adds up, and says what each line is for."
+     }
+    },
+    {
+     "after": 3,
+     "children": {
+      "demo-shopping-list": {
+       "state": "ended"
+      }
+     },
+     "tasks": {
+      "r4": {
+       "status": "completed",
+       "attempted": true,
+       "verdict": {
+        "outcome": "pass",
+        "reason": "It reported that its work is done.",
+        "decidedAt": "{now}",
+        "reported": "done",
+        "checks": [
+         {
+          "name": "task_complete",
+          "passed": true,
+          "skipped": false,
+          "detail": ""
+         }
+        ]
+       },
+       "handoff": {
+        "summary": "The shopping list adds up what several recipes need, and each line says which recipes it is for.",
+        "findings": [],
+        "findingCount": 0,
+        "attempt": 1,
+        "change": {
+         "files": 6,
+         "added": 128,
+         "removed": 37,
+         "binary": 0
+        }
+       }
+      }
+     }
+    },
+    {
+     "after": 1,
+     "tasks": {
+      "r7": {
+       "status": "in_progress",
+       "attempted": true
+      }
+     },
+     "tells": [
+      {
+       "type": "task_started",
+       "taskId": "r7",
+       "order": 7,
+       "title": "Try it all in a browser",
+       "runner": "opencode"
+      }
+     ],
+     "logs": {
+      "r7": [
+       {
+        "type": "turn_start",
+        "message": "Save a recipe, turn the connection off, open it, and take it out again. Say what you saw.",
+        "startedAt": "{now}"
+       },
+       {
+        "type": "text",
+        "text": "I save the soup, turn the connection off and open it again."
+       }
+      ]
+     }
+    },
+    {
+     "after": 4,
+     "logs": {
+      "r7": [
+       {
+        "type": "text",
+        "text": "It opens with its pictures, and Saved takes it out again. Nothing else to report."
+       },
+       {
+        "type": "turn_end",
+        "reason": "completed"
+       }
+      ]
+     },
+     "tasks": {
+      "r7": {
+       "status": "completed",
+       "attempted": true,
+       "verdict": {
+        "outcome": "pass",
+        "reason": "It reported that its work is done.",
+        "decidedAt": "{now}",
+        "reported": "done",
+        "checks": [
+         {
+          "name": "task_complete",
+          "passed": true,
+          "skipped": false,
+          "detail": ""
+         }
+        ]
+       },
+       "handoff": {
+        "summary": "Saving, opening with no connection and taking out again all work, on a narrow screen too.",
+        "findings": [],
+        "findingCount": 0,
+        "attempt": 1
+       }
+      }
+     }
+    },
+    {
+     "after": 1,
+     "plan": {
+      "status": "approved"
+     },
+     "run": {
+      "activity": {
+       "starting": false,
+       "running": false,
+       "scheduled": false,
+       "resumable": false,
+       "advancesOnItsOwn": false
+      },
+      "handoff": {
+       "repos": [
+        {
+         "path": ".",
+         "integrationBranch": "ordewell/demo/integration",
+         "baseRef": "4f1c2ab",
+         "baseBranch": "main",
+         "landed": [
+          {
+           "taskId": "r2",
+           "order": 2,
+           "title": "Keep saved recipes in a local store"
+          },
+          {
+           "taskId": "r3",
+           "order": 3,
+           "title": "Add a Save button to the recipe page"
+          },
+          {
+           "taskId": "r4",
+           "order": 4,
+           "title": "Rework the shopping list"
+          },
+          {
+           "taskId": "r5",
+           "order": 5,
+           "title": "Show saved recipes without a connection"
+          },
+          {
+           "taskId": "r6",
+           "order": 6,
+           "title": "Clear out old copies"
+          },
+          {
+           "taskId": "r8",
+           "order": 8,
+           "title": "Write the help page"
+          }
+         ]
+        }
+       ],
+       "landed": [
+        {
+         "taskId": "r2",
+         "order": 2,
+         "title": "Keep saved recipes in a local store"
+        },
+        {
+         "taskId": "r3",
+         "order": 3,
+         "title": "Add a Save button to the recipe page"
+        },
+        {
+         "taskId": "r4",
+         "order": 4,
+         "title": "Rework the shopping list"
+        },
+        {
+         "taskId": "r5",
+         "order": 5,
+         "title": "Show saved recipes without a connection"
+        },
+        {
+         "taskId": "r6",
+         "order": 6,
+         "title": "Clear out old copies"
+        },
+        {
+         "taskId": "r8",
+         "order": 8,
+         "title": "Write the help page"
+        }
+       ]
+      }
+     },
+     "tells": [
+      {
+       "type": "execution_complete",
+       "summary": {
+        "total": 8,
+        "completed": 8,
+        "failed": 0,
+        "blocked": 0,
+        "skipped": 0
+       }
+      }
+     ],
+     "says": {
+      "about": "The run is over: 8 of 8 tasks are done.",
+      "text": "All eight tasks are done. Read the changes under each task, then merge them into your branch from the plan."
+     }
+    }
+   ]
+  },
+  {
+   "id": "demo-trails",
+   "workspace": "/demo/trail-map",
+   "goal": "Let people choose a dark map",
+   "at": -180,
+   "asks": [],
+   "children": [],
+   "tasks": [
+    {
+     "id": "n1",
+     "order": 1,
+     "title": "Find where this belongs",
+     "description": "Find where this belongs",
+     "type": "ai",
+     "status": "pending",
+     "dependencies": [],
+     "subtasks": [],
+     "prompt": "Read the project and say where this change belongs. Change nothing.",
+     "assignedRunner": "claude-code",
+     "assignedModel": {
+      "modelId": "opus",
+      "modelLabel": "Opus"
+     },
+     "taskMode": "auto"
+    },
+    {
+     "id": "n2",
+     "order": 2,
+     "title": "Make the change",
+     "description": "Make the change",
+     "type": "ai",
+     "status": "pending",
+     "dependencies": [
+      "n1"
+     ],
+     "subtasks": [],
+     "prompt": "Make the change where the first task says it belongs, and keep it small.",
+     "assignedRunner": "codex",
+     "assignedModel": {
+      "modelId": "gpt-5.5",
+      "modelLabel": "GPT-5.5"
+     },
+     "taskMode": "auto"
+    },
+    {
+     "id": "n3",
+     "order": 3,
+     "title": "Write its tests",
+     "description": "Write its tests",
+     "type": "ai",
+     "status": "pending",
+     "dependencies": [
+      "n2"
+     ],
+     "subtasks": [],
+     "prompt": "Cover the change with tests that say what a person would notice.",
+     "assignedRunner": "opencode",
+     "assignedModel": {
+      "modelId": "kimi-k2.6",
+      "modelLabel": "Kimi K2.6"
+     },
+     "taskMode": "auto"
+    },
+    {
+     "id": "n4",
+     "order": 4,
+     "title": "Try it and report",
+     "description": "Try it and report",
+     "type": "ai",
+     "status": "pending",
+     "dependencies": [
+      "n2",
+      "n3"
+     ],
+     "subtasks": [],
+     "prompt": "Start the app, try the change, and say what you saw.",
+     "assignedRunner": "claude-code",
+     "assignedModel": {
+      "modelId": "opus",
+      "modelLabel": "Opus"
+     },
+     "taskMode": "auto"
+    }
+   ],
+   "changes": {
+    "n2": [
+     {
+      "path": "src/settings/theme.ts",
+      "added": 2,
+      "removed": 0,
+      "patch": "diff --git a/src/settings/theme.ts b/src/settings/theme.ts\n@@ -3,3 +3,5 @@\n export interface Settings {\n   language: string;\n+  /** The system's own until a person chooses. */\n+  theme: 'light' | 'dark' | 'system';\n }\n"
+     }
+    ],
+    "n3": [
+     {
+      "path": "src/settings/theme.test.ts",
+      "added": 3,
+      "removed": 0,
+      "patch": "diff --git a/src/settings/theme.test.ts b/src/settings/theme.test.ts\n@@ -0,0 +1,3 @@\n+test('follows the system until a person chooses', () => {\n+  expect(read({}).theme).toBe('system');\n+});\n"
+     }
+    ]
+   },
+   "cues": [
+    {
+     "after": 0,
+     "once": "run",
+     "plan": {
+      "status": "running"
+     },
+     "run": {
+      "activity": {
+       "starting": false,
+       "running": true,
+       "scheduled": true,
+       "resumable": false,
+       "advancesOnItsOwn": true
+      }
+     },
+     "tasks": {
+      "n1": {
+       "status": "in_progress",
+       "attempted": true
+      }
+     },
+     "tells": [
+      {
+       "type": "task_started",
+       "taskId": "n1",
+       "order": 1,
+       "title": "Find where this belongs",
+       "runner": "claude-code"
+      }
+     ],
+     "logs": {
+      "n1": [
+       {
+        "type": "turn_start",
+        "message": "Read the project and say where this change belongs. Change nothing.",
+        "startedAt": "{now}"
+       },
+       {
+        "type": "text",
+        "text": "I start with the folders, then follow the names."
+       }
+      ]
+     }
+    },
+    {
+     "after": 4,
+     "logs": {
+      "n1": [
+       {
+        "type": "tool_call",
+        "id": "n1a",
+        "name": "Bash",
+        "args": "{\"command\":\"ls src\"}"
+       },
+       {
+        "type": "tool_result",
+        "id": "n1a",
+        "output": "app\nlib\nsettings\ntest",
+        "success": true
+       },
+       {
+        "type": "text",
+        "text": "It belongs in `src/settings`: everything a person can choose is there."
+       },
+       {
+        "type": "turn_end",
+        "reason": "completed"
+       }
+      ]
+     },
+     "tasks": {
+      "n1": {
+       "status": "completed",
+       "attempted": true,
+       "verdict": {
+        "outcome": "pass",
+        "reason": "It reported that its work is done.",
+        "decidedAt": "{now}",
+        "reported": "done",
+        "checks": [
+         {
+          "name": "task_complete",
+          "passed": true,
+          "skipped": false,
+          "detail": ""
+         }
+        ]
+       },
+       "handoff": {
+        "summary": "The change belongs in src/settings, where everything a person can choose is.",
+        "findings": [],
+        "findingCount": 0,
+        "attempt": 1
+       }
+      }
+     }
+    },
+    {
+     "after": 1,
+     "tasks": {
+      "n2": {
+       "status": "in_progress",
+       "attempted": true
+      }
+     },
+     "tells": [
+      {
+       "type": "task_started",
+       "taskId": "n2",
+       "order": 2,
+       "title": "Make the change",
+       "runner": "codex"
+      }
+     ],
+     "logs": {
+      "n2": [
+       {
+        "type": "turn_start",
+        "message": "Make the change where the first task says it belongs, and keep it small.",
+        "startedAt": "{now}"
+       }
+      ]
+     }
+    },
+    {
+     "after": 5,
+     "logs": {
+      "n2": [
+       {
+        "type": "tool_call",
+        "id": "n2a",
+        "name": "Edit",
+        "args": "{\"file_path\":\"src/settings/theme.ts\"}"
+       },
+       {
+        "type": "tool_result",
+        "id": "n2a",
+        "output": "src/settings/theme.ts updated",
+        "success": true
+       },
+       {
+        "type": "text",
+        "text": "One field and its default. Nothing else had to move."
+       },
+       {
+        "type": "turn_end",
+        "reason": "completed"
+       }
+      ]
+     },
+     "tasks": {
+      "n2": {
+       "status": "completed",
+       "attempted": true,
+       "verdict": {
+        "outcome": "pass",
+        "reason": "It reported that its work is done.",
+        "decidedAt": "{now}",
+        "reported": "done",
+        "checks": [
+         {
+          "name": "task_complete",
+          "passed": true,
+          "skipped": false,
+          "detail": ""
+         }
+        ]
+       },
+       "handoff": {
+        "summary": "One new setting with a default, in one file.",
+        "findings": [],
+        "findingCount": 0,
+        "attempt": 1,
+        "commit": {
+         "subject": "Add a setting for the theme"
+        },
+        "change": {
+         "files": 1,
+         "added": 2,
+         "removed": 0,
+         "binary": 0
+        }
+       }
+      }
+     }
+    },
+    {
+     "after": 1,
+     "tasks": {
+      "n3": {
+       "status": "in_progress",
+       "attempted": true
+      }
+     },
+     "tells": [
+      {
+       "type": "task_started",
+       "taskId": "n3",
+       "order": 3,
+       "title": "Write its tests",
+       "runner": "opencode"
+      }
+     ],
+     "logs": {
+      "n3": [
+       {
+        "type": "turn_start",
+        "message": "Cover the change with tests that say what a person would notice.",
+        "startedAt": "{now}"
+       }
+      ]
+     }
+    },
+    {
+     "after": 4,
+     "logs": {
+      "n3": [
+       {
+        "type": "tool_call",
+        "id": "n3a",
+        "name": "Edit",
+        "args": "{\"file_path\":\"src/settings/theme.test.ts\"}"
+       },
+       {
+        "type": "tool_result",
+        "id": "n3a",
+        "output": "src/settings/theme.test.ts updated",
+        "success": true
+       },
+       {
+        "type": "tool_call",
+        "id": "n3b",
+        "name": "Bash",
+        "args": "{\"command\":\"npm test -- src/settings\"}"
+       },
+       {
+        "type": "tool_result",
+        "id": "n3b",
+        "output": "Test Files  1 passed (1)\n     Tests  4 passed (4)",
+        "success": true
+       },
+       {
+        "type": "turn_end",
+        "reason": "completed"
+       }
+      ]
+     },
+     "tasks": {
+      "n3": {
+       "status": "completed",
+       "attempted": true,
+       "verdict": {
+        "outcome": "pass",
+        "reason": "It reported that its work is done.",
+        "decidedAt": "{now}",
+        "reported": "done",
+        "checks": [
+         {
+          "name": "task_complete",
+          "passed": true,
+          "skipped": false,
+          "detail": ""
+         }
+        ]
+       },
+       "handoff": {
+        "summary": "Four tests, and all pass.",
+        "findings": [],
+        "findingCount": 0,
+        "attempt": 1,
+        "commit": {
+         "subject": "Test the theme setting"
+        },
+        "change": {
+         "files": 1,
+         "added": 3,
+         "removed": 0,
+         "binary": 0
+        }
+       }
+      }
+     }
+    },
+    {
+     "after": 1,
+     "tasks": {
+      "n4": {
+       "status": "in_progress",
+       "attempted": true
+      }
+     },
+     "tells": [
+      {
+       "type": "task_started",
+       "taskId": "n4",
+       "order": 4,
+       "title": "Try it and report",
+       "runner": "claude-code"
+      }
+     ],
+     "logs": {
+      "n4": [
+       {
+        "type": "turn_start",
+        "message": "Start the app, try the change, and say what you saw.",
+        "startedAt": "{now}"
+       }
+      ]
+     }
+    },
+    {
+     "after": 4,
+     "logs": {
+      "n4": [
+       {
+        "type": "text",
+        "text": "It works, and stays as chosen after a restart."
+       },
+       {
+        "type": "turn_end",
+        "reason": "completed"
+       }
+      ]
+     },
+     "tasks": {
+      "n4": {
+       "status": "completed",
+       "attempted": true,
+       "verdict": {
+        "outcome": "pass",
+        "reason": "It reported that its work is done.",
+        "decidedAt": "{now}",
+        "reported": "done",
+        "checks": [
+         {
+          "name": "task_complete",
+          "passed": true,
+          "skipped": false,
+          "detail": ""
+         }
+        ]
+       },
+       "handoff": {
+        "summary": "It works, and stays as chosen after a restart.",
+        "findings": [],
+        "findingCount": 0,
+        "attempt": 1
+       }
+      }
+     }
+    },
+    {
+     "after": 1,
+     "plan": {
+      "status": "approved"
+     },
+     "run": {
+      "activity": {
+       "starting": false,
+       "running": false,
+       "scheduled": false,
+       "resumable": false,
+       "advancesOnItsOwn": false
+      }
+     },
+     "tells": [
+      {
+       "type": "execution_complete",
+       "summary": {
+        "total": 4,
+        "completed": 4,
+        "failed": 0,
+        "blocked": 0,
+        "skipped": 0
+       }
+      }
+     ],
+     "says": {
+      "about": "The run is over: 4 of 4 tasks are done.",
+      "text": "All four tasks are done. Open one in the plan to read what it did and what it changed."
+     }
+    }
+   ],
+   "logs": {},
+   "run": {
+    "runMerge": null,
+    "handoff": null,
+    "mergeResult": null,
+    "activity": {
+     "starting": false,
+     "running": false,
+     "scheduled": false,
+     "resumable": false,
+     "advancesOnItsOwn": false
+    }
+   },
+   "plan": {
+    "status": "draft",
+    "runners": [
+     "claude-code",
+     "codex",
+     "opencode"
+    ],
+    "generatedAt": "{-181}",
+    "lastUpdated": "{-180}"
+   },
+   "said": [
+    {
+     "role": "user",
+     "content": "Let people choose a dark map",
+     "timestamp": "{-184}"
+    },
+    {
+     "role": "assistant",
+     "content": "Should it follow the phone, or be a choice of its own?",
+     "timestamp": "{-183}"
+    },
+    {
+     "role": "user",
+     "content": "Follow the phone until someone chooses.",
+     "timestamp": "{-182}"
+    },
+    {
+     "role": "assistant",
+     "content": "Four small tasks. Tap **Run** in the plan when you are ready.",
+     "timestamp": "{-181}"
+    }
+   ]
+  },
+  {
+   "id": "demo-photos",
+   "workspace": "/demo/trail-map",
+   "goal": "Open the photo page without the wait",
+   "at": -1440,
+   "asks": [],
+   "children": [],
+   "tasks": [
+    {
+     "id": "p1",
+     "order": 1,
+     "title": "Measure the photo page",
+     "description": "Measure the photo page",
+     "type": "ai",
+     "status": "completed",
+     "dependencies": [],
+     "subtasks": [],
+     "prompt": "Say what the page waits for as it opens. Change nothing.",
+     "assignedRunner": "claude-code",
+     "assignedModel": {
+      "modelId": "opus",
+      "modelLabel": "Opus"
+     },
+     "taskMode": "auto",
+     "attempted": true,
+     "verdict": {
+      "outcome": "pass",
+      "reason": "It reported that its work is done.",
+      "decidedAt": "{-1500}",
+      "reported": "done",
+      "checks": [
+       {
+        "name": "task_complete",
+        "passed": true,
+        "skipped": false,
+        "detail": ""
+       }
+      ]
+     },
+     "handoff": {
+      "summary": "The page waits for every picture at full size before it shows one.",
+      "findings": [],
+      "findingCount": 0,
+      "attempt": 1
+     }
+    },
+    {
+     "id": "p2",
+     "order": 2,
+     "title": "Load each photo in the size it is shown",
+     "description": "Load each photo in the size it is shown",
+     "type": "ai",
+     "status": "completed",
+     "dependencies": [
+      "p1"
+     ],
+     "subtasks": [],
+     "prompt": "Ask for each photo in the size it is drawn at.",
+     "assignedRunner": "codex",
+     "assignedModel": {
+      "modelId": "gpt-5.5",
+      "modelLabel": "GPT-5.5"
+     },
+     "taskMode": "auto",
+     "attempted": true,
+     "verdict": {
+      "outcome": "pass",
+      "reason": "It reported that its work is done.",
+      "decidedAt": "{-1470}",
+      "reported": "done",
+      "checks": [
+       {
+        "name": "task_complete",
+        "passed": true,
+        "skipped": false,
+        "detail": ""
+       }
+      ]
+     },
+     "handoff": {
+      "summary": "Each photo is asked for in the size it is shown, and those further down only once they come near.",
+      "findings": [],
+      "findingCount": 0,
+      "attempt": 1,
+      "commit": {
+       "subject": "Load each photo in the size it is shown"
+      }
+     }
+    },
+    {
+     "id": "p3",
+     "order": 3,
+     "title": "Keep the page still while photos arrive",
+     "description": "Keep the page still while photos arrive",
+     "type": "ai",
+     "status": "completed",
+     "dependencies": [
+      "p2"
+     ],
+     "subtasks": [],
+     "prompt": "Give every photo its place before it is there.",
+     "assignedRunner": "opencode",
+     "assignedModel": {
+      "modelId": "kimi-k2.6",
+      "modelLabel": "Kimi K2.6"
+     },
+     "taskMode": "auto",
+     "attempted": true,
+     "verdict": {
+      "outcome": "pass",
+      "reason": "It reported that its work is done.",
+      "decidedAt": "{-1450}",
+      "reported": "done",
+      "checks": [
+       {
+        "name": "task_complete",
+        "passed": true,
+        "skipped": false,
+        "detail": ""
+       }
+      ]
+     },
+     "handoff": {
+      "summary": "Every photo has its place from the start, so nothing jumps.",
+      "findings": [],
+      "findingCount": 0,
+      "attempt": 1,
+      "commit": {
+       "subject": "Give every photo its place"
+      }
+     }
+    }
+   ],
+   "cues": [],
+   "run": {
+    "runMerge": null,
+    "handoff": null,
+    "mergeResult": null,
+    "activity": {
+     "starting": false,
+     "running": false,
+     "scheduled": false,
+     "resumable": false,
+     "advancesOnItsOwn": false
+    }
+   },
+   "plan": {
+    "status": "approved",
+    "runners": [
+     "claude-code",
+     "codex",
+     "opencode"
+    ],
+    "generatedAt": "{-1510}",
+    "lastUpdated": "{-1440}"
+   },
+   "said": [
+    {
+     "role": "user",
+     "content": "Open the photo page without the wait",
+     "timestamp": "{-1520}"
+    },
+    {
+     "role": "assistant",
+     "content": "I measure first, so we change what takes the time. Three tasks.",
+     "timestamp": "{-1510}"
+    },
+    {
+     "role": "user",
+     "content": "Go.",
+     "timestamp": "{-1505}"
+    },
+    {
+     "role": "assistant",
+     "content": "Done. The page shows its first photos at once, and nothing jumps while the rest arrive.",
+     "timestamp": "{-1440}"
+    }
+   ],
+   "logs": {
+    "p1": [
+     {
+      "type": "turn_start",
+      "message": "Say what the page waits for as it opens. Change nothing.",
+      "startedAt": "{-1504}"
+     },
+     {
+      "type": "text",
+      "text": "All 40 photos are asked for at full size, and the page waits for the last one."
+     },
+     {
+      "type": "turn_end",
+      "reason": "completed"
+     }
+    ],
+    "p2": [
+     {
+      "type": "turn_start",
+      "message": "Ask for each photo in the size it is drawn at.",
+      "startedAt": "{-1499}"
+     },
+     {
+      "type": "tool_call",
+      "id": "p2a",
+      "name": "Edit",
+      "args": "{\"file_path\":\"src/photos/photo.tsx\"}"
+     },
+     {
+      "type": "tool_result",
+      "id": "p2a",
+      "output": "src/photos/photo.tsx updated",
+      "success": true
+     },
+     {
+      "type": "turn_end",
+      "reason": "completed"
+     }
+    ],
+    "p3": [
+     {
+      "type": "turn_start",
+      "message": "Give every photo its place before it is there.",
+      "startedAt": "{-1469}"
+     },
+     {
+      "type": "tool_call",
+      "id": "p3a",
+      "name": "Edit",
+      "args": "{\"file_path\":\"src/photos/photo.tsx\"}"
+     },
+     {
+      "type": "tool_result",
+      "id": "p3a",
+      "output": "src/photos/photo.tsx updated",
+      "success": true
+     },
+     {
+      "type": "turn_end",
+      "reason": "completed"
+     }
+    ]
+   },
+   "changes": {
+    "p2": [
+     {
+      "path": "src/photos/photo.tsx",
+      "added": 3,
+      "removed": 1,
+      "patch": "diff --git a/src/photos/photo.tsx b/src/photos/photo.tsx\n@@ -9,1 +9,3 @@\n-  return <img src={photo.full} alt={photo.title} />;\n+  return (\n+    <img src={photo.at(width)} alt={photo.title} loading=\"lazy\" />\n+  );\n"
+     }
+    ],
+    "p3": [
+     {
+      "path": "src/photos/photo.tsx",
+      "added": 2,
+      "removed": 1,
+      "patch": "diff --git a/src/photos/photo.tsx b/src/photos/photo.tsx\n@@ -10,1 +10,2 @@\n-    <img src={photo.at(width)} alt={photo.title} loading=\"lazy\" />\n+    <img src={photo.at(width)} alt={photo.title} loading=\"lazy\"\n+      style={{ aspectRatio: photo.shape }} />\n"
+     }
+    ]
+   }
+  }
+ ],
+ "started": {
+  "id": "",
+  "workspace": "",
+  "goal": "{goal}",
+  "at": 0,
+  "asks": [],
+  "children": [],
+  "tasks": [],
+  "changes": {
+   "n2": [
+    {
+     "path": "src/settings/theme.ts",
+     "added": 2,
+     "removed": 0,
+     "patch": "diff --git a/src/settings/theme.ts b/src/settings/theme.ts\n@@ -3,3 +3,5 @@\n export interface Settings {\n   language: string;\n+  /** The system's own until a person chooses. */\n+  theme: 'light' | 'dark' | 'system';\n }\n"
+    }
+   ],
+   "n3": [
+    {
+     "path": "src/settings/theme.test.ts",
+     "added": 3,
+     "removed": 0,
+     "patch": "diff --git a/src/settings/theme.test.ts b/src/settings/theme.test.ts\n@@ -0,0 +1,3 @@\n+test('follows the system until a person chooses', () => {\n+  expect(read({}).theme).toBe('system');\n+});\n"
+    }
+   ]
+  },
+  "logs": {},
+  "run": {
+   "runMerge": null,
+   "handoff": null,
+   "mergeResult": null,
+   "activity": {
+    "starting": false,
+    "running": false,
+    "scheduled": false,
+    "resumable": false,
+    "advancesOnItsOwn": false
+   }
+  },
+  "said": [],
+  "plan": {
+   "status": "draft",
+   "runners": [
+    "claude-code",
+    "codex",
+    "opencode"
+   ],
+   "generatedAt": "{now}",
+   "lastUpdated": "{now}"
+  },
+  "cues": [
+   {
+    "after": 0,
+    "says": {
+     "to": "{goal}",
+     "text": "This is the demo, so every goal gets the same short plan, which adds a setting for the theme. With your own computer, the plan is made for your goal.\n\nTap **Run** in the plan when you are ready."
+    }
+   },
+   {
+    "after": 5,
+    "plan": {
+     "tasks": [
+      {
+       "id": "n1",
+       "order": 1,
+       "title": "Find where this belongs",
+       "description": "Find where this belongs",
+       "type": "ai",
+       "status": "pending",
+       "dependencies": [],
+       "subtasks": [],
+       "prompt": "Read the project and say where this change belongs. Change nothing.",
+       "assignedRunner": "claude-code",
+       "assignedModel": {
+        "modelId": "opus",
+        "modelLabel": "Opus"
+       },
+       "taskMode": "auto"
+      },
+      {
+       "id": "n2",
+       "order": 2,
+       "title": "Make the change",
+       "description": "Make the change",
+       "type": "ai",
+       "status": "pending",
+       "dependencies": [
+        "n1"
+       ],
+       "subtasks": [],
+       "prompt": "Make the change where the first task says it belongs, and keep it small.",
+       "assignedRunner": "codex",
+       "assignedModel": {
+        "modelId": "gpt-5.5",
+        "modelLabel": "GPT-5.5"
+       },
+       "taskMode": "auto"
+      },
+      {
+       "id": "n3",
+       "order": 3,
+       "title": "Write its tests",
+       "description": "Write its tests",
+       "type": "ai",
+       "status": "pending",
+       "dependencies": [
+        "n2"
+       ],
+       "subtasks": [],
+       "prompt": "Cover the change with tests that say what a person would notice.",
+       "assignedRunner": "opencode",
+       "assignedModel": {
+        "modelId": "kimi-k2.6",
+        "modelLabel": "Kimi K2.6"
+       },
+       "taskMode": "auto"
+      },
+      {
+       "id": "n4",
+       "order": 4,
+       "title": "Try it and report",
+       "description": "Try it and report",
+       "type": "ai",
+       "status": "pending",
+       "dependencies": [
+        "n2",
+        "n3"
+       ],
+       "subtasks": [],
+       "prompt": "Start the app, try the change, and say what you saw.",
+       "assignedRunner": "claude-code",
+       "assignedModel": {
+        "modelId": "opus",
+        "modelLabel": "Opus"
+       },
+       "taskMode": "auto"
+      }
+     ]
+    }
+   },
+   {
+    "after": 0,
+    "once": "run",
+    "plan": {
+     "status": "running"
+    },
+    "run": {
+     "activity": {
+      "starting": false,
+      "running": true,
+      "scheduled": true,
+      "resumable": false,
+      "advancesOnItsOwn": true
+     }
+    },
+    "tasks": {
+     "n1": {
+      "status": "in_progress",
+      "attempted": true
+     }
+    },
+    "tells": [
+     {
+      "type": "task_started",
+      "taskId": "n1",
+      "order": 1,
+      "title": "Find where this belongs",
+      "runner": "claude-code"
+     }
+    ],
+    "logs": {
+     "n1": [
+      {
+       "type": "turn_start",
+       "message": "Read the project and say where this change belongs. Change nothing.",
+       "startedAt": "{now}"
+      },
+      {
+       "type": "text",
+       "text": "I start with the folders, then follow the names."
+      }
+     ]
+    }
+   },
+   {
+    "after": 4,
+    "logs": {
+     "n1": [
+      {
+       "type": "tool_call",
+       "id": "n1a",
+       "name": "Bash",
+       "args": "{\"command\":\"ls src\"}"
+      },
+      {
+       "type": "tool_result",
+       "id": "n1a",
+       "output": "app\nlib\nsettings\ntest",
+       "success": true
+      },
+      {
+       "type": "text",
+       "text": "It belongs in `src/settings`: everything a person can choose is there."
+      },
+      {
+       "type": "turn_end",
+       "reason": "completed"
+      }
+     ]
+    },
+    "tasks": {
+     "n1": {
+      "status": "completed",
+      "attempted": true,
+      "verdict": {
+       "outcome": "pass",
+       "reason": "It reported that its work is done.",
+       "decidedAt": "{now}",
+       "reported": "done",
+       "checks": [
+        {
+         "name": "task_complete",
+         "passed": true,
+         "skipped": false,
+         "detail": ""
+        }
+       ]
+      },
+      "handoff": {
+       "summary": "The change belongs in src/settings, where everything a person can choose is.",
+       "findings": [],
+       "findingCount": 0,
+       "attempt": 1
+      }
+     }
+    }
+   },
+   {
+    "after": 1,
+    "tasks": {
+     "n2": {
+      "status": "in_progress",
+      "attempted": true
+     }
+    },
+    "tells": [
+     {
+      "type": "task_started",
+      "taskId": "n2",
+      "order": 2,
+      "title": "Make the change",
+      "runner": "codex"
+     }
+    ],
+    "logs": {
+     "n2": [
+      {
+       "type": "turn_start",
+       "message": "Make the change where the first task says it belongs, and keep it small.",
+       "startedAt": "{now}"
+      }
+     ]
+    }
+   },
+   {
+    "after": 5,
+    "logs": {
+     "n2": [
+      {
+       "type": "tool_call",
+       "id": "n2a",
+       "name": "Edit",
+       "args": "{\"file_path\":\"src/settings/theme.ts\"}"
+      },
+      {
+       "type": "tool_result",
+       "id": "n2a",
+       "output": "src/settings/theme.ts updated",
+       "success": true
+      },
+      {
+       "type": "text",
+       "text": "One field and its default. Nothing else had to move."
+      },
+      {
+       "type": "turn_end",
+       "reason": "completed"
+      }
+     ]
+    },
+    "tasks": {
+     "n2": {
+      "status": "completed",
+      "attempted": true,
+      "verdict": {
+       "outcome": "pass",
+       "reason": "It reported that its work is done.",
+       "decidedAt": "{now}",
+       "reported": "done",
+       "checks": [
+        {
+         "name": "task_complete",
+         "passed": true,
+         "skipped": false,
+         "detail": ""
+        }
+       ]
+      },
+      "handoff": {
+       "summary": "One new setting with a default, in one file.",
+       "findings": [],
+       "findingCount": 0,
+       "attempt": 1,
+       "commit": {
+        "subject": "Add a setting for the theme"
+       },
+       "change": {
+        "files": 1,
+        "added": 2,
+        "removed": 0,
+        "binary": 0
+       }
+      }
+     }
+    }
+   },
+   {
+    "after": 1,
+    "tasks": {
+     "n3": {
+      "status": "in_progress",
+      "attempted": true
+     }
+    },
+    "tells": [
+     {
+      "type": "task_started",
+      "taskId": "n3",
+      "order": 3,
+      "title": "Write its tests",
+      "runner": "opencode"
+     }
+    ],
+    "logs": {
+     "n3": [
+      {
+       "type": "turn_start",
+       "message": "Cover the change with tests that say what a person would notice.",
+       "startedAt": "{now}"
+      }
+     ]
+    }
+   },
+   {
+    "after": 4,
+    "logs": {
+     "n3": [
+      {
+       "type": "tool_call",
+       "id": "n3a",
+       "name": "Edit",
+       "args": "{\"file_path\":\"src/settings/theme.test.ts\"}"
+      },
+      {
+       "type": "tool_result",
+       "id": "n3a",
+       "output": "src/settings/theme.test.ts updated",
+       "success": true
+      },
+      {
+       "type": "tool_call",
+       "id": "n3b",
+       "name": "Bash",
+       "args": "{\"command\":\"npm test -- src/settings\"}"
+      },
+      {
+       "type": "tool_result",
+       "id": "n3b",
+       "output": "Test Files  1 passed (1)\n     Tests  4 passed (4)",
+       "success": true
+      },
+      {
+       "type": "turn_end",
+       "reason": "completed"
+      }
+     ]
+    },
+    "tasks": {
+     "n3": {
+      "status": "completed",
+      "attempted": true,
+      "verdict": {
+       "outcome": "pass",
+       "reason": "It reported that its work is done.",
+       "decidedAt": "{now}",
+       "reported": "done",
+       "checks": [
+        {
+         "name": "task_complete",
+         "passed": true,
+         "skipped": false,
+         "detail": ""
+        }
+       ]
+      },
+      "handoff": {
+       "summary": "Four tests, and all pass.",
+       "findings": [],
+       "findingCount": 0,
+       "attempt": 1,
+       "commit": {
+        "subject": "Test the theme setting"
+       },
+       "change": {
+        "files": 1,
+        "added": 3,
+        "removed": 0,
+        "binary": 0
+       }
+      }
+     }
+    }
+   },
+   {
+    "after": 1,
+    "tasks": {
+     "n4": {
+      "status": "in_progress",
+      "attempted": true
+     }
+    },
+    "tells": [
+     {
+      "type": "task_started",
+      "taskId": "n4",
+      "order": 4,
+      "title": "Try it and report",
+      "runner": "claude-code"
+     }
+    ],
+    "logs": {
+     "n4": [
+      {
+       "type": "turn_start",
+       "message": "Start the app, try the change, and say what you saw.",
+       "startedAt": "{now}"
+      }
+     ]
+    }
+   },
+   {
+    "after": 4,
+    "logs": {
+     "n4": [
+      {
+       "type": "text",
+       "text": "It works, and stays as chosen after a restart."
+      },
+      {
+       "type": "turn_end",
+       "reason": "completed"
+      }
+     ]
+    },
+    "tasks": {
+     "n4": {
+      "status": "completed",
+      "attempted": true,
+      "verdict": {
+       "outcome": "pass",
+       "reason": "It reported that its work is done.",
+       "decidedAt": "{now}",
+       "reported": "done",
+       "checks": [
+        {
+         "name": "task_complete",
+         "passed": true,
+         "skipped": false,
+         "detail": ""
+        }
+       ]
+      },
+      "handoff": {
+       "summary": "It works, and stays as chosen after a restart.",
+       "findings": [],
+       "findingCount": 0,
+       "attempt": 1
+      }
+     }
+    }
+   },
+   {
+    "after": 1,
+    "plan": {
+     "status": "approved"
+    },
+    "run": {
+     "activity": {
+      "starting": false,
+      "running": false,
+      "scheduled": false,
+      "resumable": false,
+      "advancesOnItsOwn": false
+     }
+    },
+    "tells": [
+     {
+      "type": "execution_complete",
+      "summary": {
+       "total": 4,
+       "completed": 4,
+       "failed": 0,
+       "blocked": 0,
+       "skipped": 0
+      }
+     }
+    ],
+    "says": {
+     "about": "The run is over: 4 of 4 tasks are done.",
+     "text": "All four tasks are done. Open one in the plan to read what it did and what it changed."
+    }
+   }
   ]
+ },
+ "words": {
+  "chat": "This is the demo, so I cannot take that on here. With your own computer I answer, change the plan and start new work.",
+  "subplanner": "This is the demo, so my plan stays as it is. With your own computer I take your words into account.",
+  "task": "This is the demo, so I go on as I was. With your own computer I would read this now and act on it.",
+  "compact": "This conversation is short, so I have nothing to condense.",
+  "cannot": "The demo cannot do that. With your own computer, it works.",
+  "cannotBy": {
+   "stop": "The demo does not stop a run. Leave the demo and open it again to start from the beginning."
+  }
+ }
 }

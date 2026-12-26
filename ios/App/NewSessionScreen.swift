@@ -31,7 +31,7 @@ struct NewSessionScreen: View {
                 route: .newSession(room: computer.room), kept: kept, drafts: drafts, memory: memory, path: $path
             )
         } else {
-            before.navigationTitle("New session").navigationBarTitleDisplayMode(.inline)
+            before.barTitle("New session", on: computer)
         }
     }
 
