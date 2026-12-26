@@ -4,6 +4,7 @@ import {
   checkAuthTime,
   decodeAuth,
   decodeFrame,
+  decodePushRequest,
   encodeFrame,
   fromBase64url,
   signingString,
@@ -29,6 +30,7 @@ const wire = vectors as unknown as {
   version: number;
   auth: { valid: AuthValid[]; invalid: AuthInvalid[]; stale: AuthStale[] };
   frames: { valid: FrameValid[]; invalid: FrameInvalid[] };
+  push: { valid: { name: string; json: string; decoded: { type: string } }[]; invalid: { name: string; json: string; error: string }[] };
 };
 
 const hex = (bytes: Uint8Array) => [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -95,6 +97,19 @@ describe('frames', () => {
   it.each(wire.frames.invalid.map((v) => [v.name, v] as const))('refuses %s', (_name, v) => {
     const frame = decodeFrame(bytesOf(v.hex, v.fill), v.sender);
     expect(frame.ok ? 'accepted' : frame.error).toBe(v.error);
+  });
+});
+
+describe('the push requests', () => {
+  // The credential is what the relay answers with, and never reads.
+  const read = wire.push.valid.filter(({ decoded }) => decoded.type !== 'push.credential');
+
+  it.each(read.map((v) => [v.name, v] as const))('%s: decodes', (_name, v) => {
+    expect(decodePushRequest(v.json)).toEqual({ ok: true, value: v.decoded });
+  });
+
+  it.each(wire.push.invalid.map((v) => [v.name, v] as const))('refuses %s', (_name, v) => {
+    expect(decodePushRequest(v.json)).toMatchObject({ ok: false, error: v.error });
   });
 });
 

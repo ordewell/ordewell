@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers';
-import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
+import { createExecutionContext, evictDurableObject, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import vectors from '../../protocol/vectors/code.json';
 import worker from '../src/index';
@@ -17,7 +17,7 @@ function ask(body: unknown, { from = freshAddress(), bindings = {}, method = 'PO
   const text = typeof body === 'string' ? body : JSON.stringify(body);
   return worker.fetch(new Request(`https://${HOST}/v1/code`, {
     method, headers: { 'CF-Connecting-IP': from, ...headers }, ...(method === 'POST' ? { body: text } : {}),
-  }), { ...env, ...bindings });
+  }), { ...env, ...bindings }, createExecutionContext());
 }
 const leave = (address: string, from?: string, sealed = SEALED) => ask({ type: 'code.leave', address, sealed }, { from });
 const take = (address: string, from?: string) => ask({ type: 'code.take', address }, { from });
@@ -111,7 +111,7 @@ describe('a sealed invite', () => {
 describe('the front Worker, asked for a code', () => {
   it('takes a POST to one path and nothing else', async () => {
     expect(reason(await ask('', { method: 'GET' }))).toBe('404 not-found');
-    expect((await worker.fetch(new Request(`https://${HOST}/v1/code/${ADDRESS}`, { method: 'POST', body: '{}' }), env)).status).toBe(404);
+    expect((await worker.fetch(new Request(`https://${HOST}/v1/code/${ADDRESS}`, { method: 'POST', body: '{}' }), env, createExecutionContext())).status).toBe(404);
   });
 
   it('refuses a body it cannot read, or one too long, before it asks the desk', async () => {
