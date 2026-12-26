@@ -53,7 +53,7 @@ describe('the whole tree', () => {
     expect(lines()).toEqual([
       'CSV writer0 of 1Waits for the plan above to answer: "Which separator?"',
       'Charts1 of 2Failed · 1 failed inside',
-      'Docs4 of 4Passed',
+      'Docs4 of 4',
     ]);
   });
 
@@ -81,7 +81,7 @@ describe('the whole tree', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show more: 1 left' }));
     expect(asked().at(-1)).toMatchObject({ from: 2 });
     answer(page([row('bad', 'root/1/3', 'Charts')], { from: 2, total: 2 }));
-    expect(lines()).toEqual(['CSV writerRunning', 'ChartsRunning']);
+    expect(lines()).toEqual(['CSV writer', 'Charts']);
     expect(screen.queryByRole('button', { name: /Show more/ })).toBeNull();
   });
 
@@ -110,7 +110,7 @@ describe('the whole tree', () => {
     fireEvent.click(toggle(/^Subplanners of Reports/));
     post({ type: 'treePage', requestId: asked()[0]!.requestId, error: 'This daemon is older than this window and cannot list its subplanners.' });
     expect(screen.getByText('This daemon is older than this window and cannot list its subplanners.')).toBeTruthy();
-    expect(lines()).toEqual(['CSV writerRunning']);
+    expect(lines()).toEqual(['CSV writer']);
   });
 
   it('lists the plans below a child on its own rows, and nothing where there are none', () => {

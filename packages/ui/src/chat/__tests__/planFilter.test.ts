@@ -35,6 +35,6 @@ describe('a row\'s mark and words agree with its group', () => {
   });
 
   it('leaves out only the word a heading or the mark has said', () => {
-    expect(['Running', 'Running · quiet for 12 min', 'Needs you · in Card form', 'Not started', 'Passed', 'Failed', 'Waits for #2'].map(rowWords)).toEqual(['', 'quiet for 12 min', 'in Card form', '', '', 'Failed', 'Waits for #2']);
+    expect(['Running', 'Running · quiet for 12 min', 'Needs you · in Card form', 'Needs you · Checkpoint', 'Not started', 'Passed', 'Failed', 'Waits for #2'].map(rowWords)).toEqual(['', 'quiet for 12 min', 'in Card form', '', '', '', 'Failed', 'Waits for #2']);
   });
 });

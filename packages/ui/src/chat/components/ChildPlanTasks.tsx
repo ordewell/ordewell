@@ -99,7 +99,7 @@ export default function ChildPlanTasks({ view, list, tree, answers, post, onOpen
     const names = childNames(descendants, live ?? task);
     return <li className="child-task" key={task.id} data-child-task={task.id} tabIndex={-1}>
       <div className="task-with-controls-top task-row-item"><div className={`task-card task-${task.type} task-row-card`}>
-        <TaskSummary task={task} row={row} density="row" idleSince={live?.idleSince} status={look} line={look && place && planRowLine(place, look, live?.idleSince)} progress={place?.progress} chatWord={task.type === 'delegated' ? 'Chat' : undefined} chatLabel={`Open chat of #${row.orderLabel} ${task.title}, in ${child.title}`}
+        <TaskSummary task={task} row={row} density="row" idleSince={live?.idleSince} status={look} line={look && place && planRowLine(place, look, live?.idleSince)} progress={place?.progress} branch={below && <BranchToggle plan={below} words />} chatWord={task.type === 'delegated' ? 'Chat' : undefined} chatLabel={`Open chat of #${row.orderLabel} ${task.title}, in ${child.title}`}
           onToggle={onOpenTask && (() => onOpenTask(task))}
           onOpenChat={onOpenTask ? undefined : () => post({ type: 'openChildTaskLog', childId, taskId: task.id })}>
           {place?.asks && <button type="button" className="task-row-action task-row-answer" aria-label={`Answer in ${place.asks.plan.title}`} onClick={() => onAnswer(place.asks!.plan.sessionId, place.asks!.taskId)}>Answer</button>}
@@ -125,7 +125,7 @@ export default function ChildPlanTasks({ view, list, tree, answers, post, onOpen
           ? <AnswerableQuestion key={question} taskId={task.id} title={task.title} question={question} delegated={task.type === 'delegated'} raisable={false} answering={answers.out(task.id)} draft={answers.draft(task.id, question)} onDraft={(draft) => answers.edit(task.id, question, draft)} onAnswer={(answer, words) => { answers.give(task.id, { question, answer, words }); }} />
           : <p className="child-task-note">{question}</p>)}
       </div></div>
-      {below && <><BranchToggle plan={below} words /><PlanBranch plan={below} /></>}
+      {below && <PlanBranch plan={below} />}
       {task.subtasks.length > 0 && <ul className="subtasks">
         {task.subtasks.map((sub) => drawTask(sub, undefined, { order: task.order, label: row.orderLabel }))}
       </ul>}

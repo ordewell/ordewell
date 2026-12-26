@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { createTask, RUN_SETTINGS_DEFAULTS, type ChildPlanEntry, type RunView, type Task } from '@ordewell/core';
 import type { PhoneBridge, PhoneCallAnswer, PhoneSessionStart } from '../bridge';
 import { PhoneApp } from '../PhoneApp';
+import { PhoneDrafts } from '../drafts';
 import { PhoneNavigation } from '../navigation';
 import { PhoneSessionHost } from '../phoneSessionHost';
 import { PhoneTransport } from '../phoneTransport';
@@ -21,7 +22,11 @@ const ROOT = [task('t1', 1, 'Parse the config', { status: 'in_progress' }), task
 const FIRST = [task('c1', 1, 'List the fields', { status: 'completed' }), task('d2', 2, 'Rework the form', { type: 'delegated', goal: 'Rework the form', status: 'in_progress' })];
 const SECOND = [task('g1', 1, 'Split the form', { status: 'awaiting_user' }), task('g2', 2, 'Check each field', { status: 'in_progress' })];
 
+/** Why the last subplanner's second task is held, when it is. */
+let onHold: string | undefined;
+
 function computer(place?: string, readMs = 0) {
+  const stopped = onHold;
   const asked: { route: string; params?: Record<string, string>; body?: unknown }[] = [];
   const answers = new Map<string, PhoneCallAnswer>();
   const ok = (data: unknown): PhoneCallAnswer => ({ status: 200, body: JSON.stringify(data) });
@@ -30,7 +35,7 @@ function computer(place?: string, readMs = 0) {
   const LEFT = { id: 'checkpoint:g1:1', kind: 'checkpoint', task: { id: 'g1', ref: '1/2:#1', title: 'Split the form' }, plan: { sessionId: 's-two', node: '1/2', titles: ['Rework the import', 'Rework the form'] }, reason: 'May I drop the old field?', options: [] };
   const run = (tasks: object[]): RunView => ({ tasks, runMerge: null, handoff: null, mergeResult: null, escalations: tasks === ROOT ? [LEFT] : [] }) as unknown as RunView;
   const held = { tree: [entry('s-one', 's1', 'd1', 1, 'Rework the import'), entry('s-two', 's-one', 'd2', 2, 'Rework the form', { leftToPerson: ['g1'] })] };
-  const second = SECOND.map((one) => (one.id === 'g1' ? { ...one, attempted: true, awaitingReason: 'checkpoint', checkpoint: 'May I drop the old field?' } : { ...one, attempted: true }));
+  const second = SECOND.map((one) => (one.id === 'g1' ? { ...one, attempted: true, awaitingReason: 'checkpoint', checkpoint: 'May I drop the old field?' } : stopped ? { ...one, attempted: true, status: 'pending', holdReason: stopped } : { ...one, attempted: true }));
   const child = (id: string) => {
     const [tasks, live, words] = id === 's-one' ? [FIRST, FIRST, 'The form is with a subplanner.'] : [SECOND, second, 'One question is left.'];
     return { child: held.tree.find((one) => one.sessionId === id), goal: `Goal of ${id}`, plan: plan(tasks, [said(words)]), run: run(live), position: { stream: 'c', seq: 0 } };
@@ -50,6 +55,7 @@ function computer(place?: string, readMs = 0) {
       if (route === 'children.message') return ok({ status: 'queued' });
       if (route === 'children.taskLog') return ok({ attempts: [1], position: { stream: 'c', seq: 0 } });
       if (route === 'children.taskLogAttempt') return ok({ attempt: 1, events: [{ type: 'text', runId: 'r', text: 'Splitting the form now.' }], position: { stream: 'c', seq: 0 } });
+      if (route === 'children.tree') return ok({ plans: [], from: 1, total: 0, states: { working: 0, parked: 0, ended: 0 } });
       if (route.startsWith('children.')) return ok({ message: 'Done.' });
       return ok({ ok: true });
     }),
@@ -76,9 +82,9 @@ function computer(place?: string, readMs = 0) {
 
 let open: ReturnType<typeof computer>;
 const settle = () => act(async () => { await new Promise((resolve) => { setTimeout(resolve, 5); }); });
-async function show(place?: string, readMs = 0) {
+async function show(place?: string, readMs = 0, drafts?: PhoneDrafts) {
   open = computer(place, readMs);
-  render(<PhoneApp host={open.host} transport={open.transport} navigation={open.navigation} kept={open.start.place} />);
+  render(<PhoneApp host={open.host} transport={open.transport} navigation={open.navigation} kept={open.start.place} drafts={drafts} />);
   await act(async () => { await open.host.show(); });
   await settle();
   return open;
@@ -100,7 +106,7 @@ async function toSecond() {
 }
 
 describe('subplanners on a phone', () => {
-  beforeEach(() => { window.HTMLElement.prototype.scrollIntoView = vi.fn(); });
+  beforeEach(() => { onHold = undefined; window.HTMLElement.prototype.scrollIntoView = vi.fn(); });
   afterEach(() => { cleanup(); open.host.release(); });
 
   it('opens a subplanner from its row, one inside it, and a task of that, and Back goes up one level each time', async () => {
@@ -136,10 +142,10 @@ describe('subplanners on a phone', () => {
     expect(document.querySelector('#view-plan .phone-scroll')?.getAttribute('data-filter')).toBe('subplanners');
     await tap(row(/Rework the import/));
     await tap(tab(/^Plan/));
-    await tap(chip('Done, 1'));
+    await tap(chip('Subplanners, 1'));
     await tap(row(/Rework the form/));
     await back();
-    expect(chip('Done, 1').getAttribute('aria-pressed')).toBe('true');
+    expect(chip('Subplanners, 1').getAttribute('aria-pressed')).toBe('true');
     await back();
     expect(chip('Subplanners, 2').getAttribute('aria-pressed')).toBe('true');
     await tap(chip('Subplanners, 2'));
@@ -273,6 +279,58 @@ describe('subplanners on a phone', () => {
     await tap(tab(/^Log/));
     await tap(tab(/^Changes/));
     expect(visible(/Update Ordewell on the computer/)).toBe(true);
+  });
+
+  it('says who starts a stopped task of a subplanner again, and leads to its chat', async () => {
+    onHold = 'cancelled; retry or force start to run it again';
+    const phone = await show();
+    await toSecond();
+    await tap(tab(/^Plan/));
+    await tap(row(/Check each field/));
+    expect(visible(/retry or force start/)).toBe(false);
+    const note = screen.getByText(/only its subplanner can start it again/i);
+    await tap(within(note.parentElement!).getByRole('button', { name: 'Open its chat' }));
+    expect(phone.bar()).toBe('Rework the form');
+    expect(tab(/^Chat/).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('gives the app the words not sent to a subplanner and to its task, and finds them on the next page', async () => {
+    const drafts = vi.fn();
+    const write = (name: RegExp | string, value: string) => fireEvent.change(shown(screen.getAllByRole('textbox', { name })), { target: { value } });
+    await show(undefined, 0, new PhoneDrafts(drafts));
+    await toSecond();
+    write('Message subplanner', 'Half a thought');
+    await tap(tab(/^Plan/));
+    await tap(row(/Check each field/));
+    write(/^Message/, 'Half a hint');
+    const kept = drafts.mock.lastCall![0] as string;
+    cleanup();
+    open.host.release();
+
+    await show(undefined, 0, new PhoneDrafts(drafts, kept));
+    await toSecond();
+    const words = (name: RegExp | string) => (shown(screen.getAllByRole('textbox', { name })) as HTMLTextAreaElement).value;
+    expect(words('Message subplanner')).toBe('Half a thought');
+    await tap(tab(/^Plan/));
+    await tap(row(/Check each field/));
+    expect(words(/^Message/)).toBe('Half a hint');
+  });
+
+  it('gives the app an answer half written to a subplanner\'s question, and finds it on the next page', async () => {
+    const drafts = vi.fn();
+    const answer = () => shown(screen.getAllByRole('textbox').filter((one) => one.closest('.child-question'))) as HTMLTextAreaElement;
+    await show(undefined, 0, new PhoneDrafts(drafts));
+    await toSecond();
+    await tap(tab(/^Plan/));
+    await tap(shown(screen.getAllByRole('button', { name: /Reject/ })));
+    fireEvent.change(answer(), { target: { value: 'Keep it for a year' } });
+    const kept = drafts.mock.lastCall![0] as string;
+    const place = open.kept();
+    cleanup();
+    open.host.release();
+
+    await show(place, 0, new PhoneDrafts(drafts, kept));
+    expect(answer().value).toBe('Keep it for a year');
   });
 
   it('says that a subplanner has ended, and takes no words for it', async () => {

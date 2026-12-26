@@ -615,7 +615,7 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
   const openSubplanner = delegated && onOpenChild && (
     <button type="button" className={asRow ? 'task-row-action' : 'task-log-open-btn'} aria-label="Open subplanner" title="Open subplanner"
       onClick={(e) => { e.stopPropagation(); onOpenChild(task.id); }}>
-      {asRow ? 'Open' : 'Open subplanner'}
+      Open
     </button>
   );
   // Approvals arrive mid-turn and leave the status alone (ADR-0018, A1), so on
@@ -634,7 +634,7 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
     {asks && <button type="button" className={`${buttonClass} task-row-answer`} aria-label={`Answer in ${asks.plan.title}`}
       onClick={(e) => { e.stopPropagation(); branches!.open(asks.plan.sessionId, asks.taskId); }}>Answer</button>}
     {!expanded && <RowAskButtons task={task} row={row} className={buttonClass} question={asksHere ? question : undefined} answering={answering} onAnswering={setAnswering}
-      onOpenLog={answersInChat ? onOpenLog : undefined} onRetry={asRow && place?.group === 'needs-you' ? onRetry : undefined} />}
+      onOpenLog={answersInChat ? onOpenLog : undefined} onRetry={place?.group === 'needs-you' ? onRetry : undefined} />}
   </>;
   // Run Task starts a task that has not run yet, or runs a passed one again
   // only through Retry: never one already running, stalled, done or skipped.
@@ -648,7 +648,7 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
         <TaskSummary task={task} row={row} expanded={expanded} onToggle={() => setExpanded(!expanded)}
           // A subplanner's row opens its plan; the log of what its tasks became is a step further, on the open card.
           onOpenChat={onOpenLog && !answersInChat && !(asRow && openSubplanner && !expanded) ? () => onOpenLog(task.id) : undefined}
-          chatWord={openSubplanner ? 'Chat' : undefined} badges={asRow} progress={place?.progress}
+          chatWord={openSubplanner ? 'Chat' : undefined} badges={asRow} progress={place?.progress} branch={asRow && delegated && plan && <BranchToggle plan={plan} words />}
           density={asRow ? 'row' : undefined} idleSince={idleSince} status={look} line={look && place && planRowLine(place, look, idleSince)}>
           {asRow && askButtons}
           {asRow && openSubplanner}
@@ -970,7 +970,7 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
         )}
       </div>}
     </div>
-    {delegated && plan && <><BranchToggle plan={plan} words /><PlanBranch plan={plan} /></>}
+    {delegated && plan && <>{!asRow && <BranchToggle plan={plan} words />}<PlanBranch plan={plan} /></>}
     </>
   );
 }

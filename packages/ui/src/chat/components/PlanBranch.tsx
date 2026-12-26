@@ -4,7 +4,7 @@ import { asksBelow, byStanding, planStanding, plansUnder, progressText } from '@
 // By path, as the plan list draws it: chat stays free of Lucide.
 import { StatusIndicator, statusOf } from '../../design/status';
 import { useChatBridge } from '../../bridge';
-import { usePlanFilter } from '../planFilter';
+import { rowWords, usePlanFilter } from '../planFilter';
 import { useTreePages } from '../treePages';
 
 interface Branches {
@@ -90,13 +90,15 @@ function BranchRow({ plan, row }: { plan: ChildPlanEntry; row: TreePlanRow | und
     asks ? `${look.label}${asks.plan === plan ? '' : ` · in ${asks.plan.title}`}` : standing === 'waits' ? `Waits for ${row!.waitsFor}` : look.label,
     failed > 0 && `${failed} failed inside`,
   ].filter(Boolean).join(' · ');
+  // Which one asks is worth its words among those that do not; that one runs, its mark says.
+  const shown = asks ? line : rowWords(line);
   return <li>
     <div className={`plan-branch-row task-row-${look.tone}`} data-status={look.id}>
       <button type="button" className="plan-branch-open" aria-label={`Open subplanner ${[plan.title, line, progress && `${progress} done`].filter(Boolean).join(', ')}`} onClick={() => open(plan.sessionId, asks?.plan === plan ? asks.taskId : undefined)}>
         <span aria-hidden="true" className="plan-branch-status"><StatusIndicator status={look.id} size={14} label={look.label} /></span>
         <span className="plan-branch-title" title={plan.title}>{plan.title}</span>
         {progress && <span className="plan-progress">{progress}</span>}
-        <span className="plan-branch-line task-row-status-text" title={line}>{line}</span>
+        {shown && <span className="plan-branch-line task-row-status-text" title={line}>{shown}</span>}
       </button>
       <BranchToggle plan={plan} />
     </div>

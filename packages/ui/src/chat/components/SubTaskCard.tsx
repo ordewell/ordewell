@@ -285,9 +285,10 @@ export default function SubTaskCard({ task, parentTask, tasks, children, models,
       <div className="task-footer-controls">
         {onOpenLog && chatAvailable && (
           <button type="button" className="task-log-open-btn"
+            aria-label="Open chat"
             onClick={(e) => { e.stopPropagation(); onOpenLog(task.id); }}
             title="Open this task's chat in an editor tab">
-            Open chat
+            Open
           </button>
         )}
 

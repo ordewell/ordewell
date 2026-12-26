@@ -52,6 +52,8 @@ export interface TaskSummaryProps {
   line?: string;
   /** "2 of 4": how far a row's subtasks are, or its subplanner's plan. */
   progress?: string | null;
+  /** Unfolds the plans below a subplanner's row: beside its buttons where it has nothing else to say, on a line of its own where it has. */
+  branch?: React.ReactNode;
   /** Since when a quiet task has been quiet, for a row's status line. */
   idleSince?: string | null;
 }
@@ -81,7 +83,7 @@ function headerClick(onToggle: (() => void) | undefined): React.MouseEventHandle
 export default function TaskSummary(props: TaskSummaryProps) {
   const nameOf = useRunnerName();
   if (props.density === 'row') return <TaskSummaryRow {...props} />;
-  const { task, row, density = 'comfortable', expanded, ariaExpanded, onToggle, onOpenChat, badges = true, children, className } = props;
+  const { task, row, density = 'comfortable', expanded, ariaExpanded, onToggle, onOpenChat, chatLabel = 'Open chat', chatWord = 'Open', badges = true, children, className } = props;
   const compact = density === 'compact';
   const expandedForAria = ariaExpanded ?? expanded;
   const openChat = onOpenChat && row.chatAvailable ? onOpenChat : undefined;
@@ -109,12 +111,11 @@ export default function TaskSummary(props: TaskSummaryProps) {
           : <TaskAssignment task={task} />}
         {children}
         {openChat && (
-          <button type="button" className="task-log-open-btn task-log-open-btn-stacked"
-            aria-label="Open chat"
+          <button type="button" className="task-log-open-btn"
+            aria-label={chatLabel}
             onClick={(e) => { e.stopPropagation(); openChat(); }}
             title="Open this task's chat in an editor tab">
-            <span>Open</span>
-            <span>chat</span>
+            {chatWord}
           </button>
         )}
       </div>
@@ -146,14 +147,17 @@ function rowAssignment(task: Task, row: TaskRowView): React.ReactNode {
  * reader, worded as the graph names its node ("#2 Add the route, needs you"),
  * so the panel and the graph never describe one task differently.
  */
-function TaskSummaryRow({ task, row, expanded, ariaExpanded, onToggle, onOpenChat, chatLabel = 'Open chat', chatWord = 'Open', badges = true, children, className, status, line: said, progress = null, idleSince }: TaskSummaryProps) {
+function TaskSummaryRow({ task, row, expanded, ariaExpanded, onToggle, onOpenChat, chatLabel = 'Open chat', chatWord = 'Open', badges = true, children, className, status, line: said, progress = null, branch, idleSince }: TaskSummaryProps) {
   const look = status ?? statusOf(row.status);
   const line = [said ?? statusLineOf(row, look, idleSince), row.delegated?.failed ? `${row.delegated.failed} failed inside` : null].filter(Boolean).join(' · ');
-  const shown = rowWords(line);
+  // Why it failed stands right under the row, and says that it did.
+  const words = rowWords(line);
+  const shown = row.failure && words === taskStatusLabel('failed') ? '' : words;
   const name = `#${row.orderLabel} ${task.title}, ${row.kind === 'delegated' ? 'subplanner, ' : ''}${progress ? `${progress} done, ` : ''}${line.charAt(0).toLowerCase()}${line.slice(1)}`;
   const expandedForAria = ariaExpanded ?? expanded;
   const openChat = onOpenChat && row.chatAvailable ? onOpenChat : undefined;
   const assignment = rowAssignment(task, row);
+  const beside = !shown && !assignment;
   const classes = ['task-card-header', 'task-summary', 'task-summary-row', `task-row-${look.tone}`, className].filter(Boolean).join(' ');
   return (
     <div className={classes} data-status={look.id} onClick={headerClick(onToggle)}>
@@ -174,6 +178,7 @@ function TaskSummaryRow({ task, row, expanded, ariaExpanded, onToggle, onOpenCha
       <div className="task-row-line task-row-status">
         {assignment && <span className="task-row-assignment">{assignment}</span>}
         {shown && <span className="task-row-status-text" title={line}>{shown}</span>}
+        {beside && branch}
         {badges && <TaskSummaryBadges row={row} />}
         {children}
         {openChat && (
@@ -183,6 +188,7 @@ function TaskSummaryRow({ task, row, expanded, ariaExpanded, onToggle, onOpenCha
           </button>
         )}
       </div>
+      {!beside && branch}
     </div>
   );
 }

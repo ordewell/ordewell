@@ -166,7 +166,7 @@ body:is(.vscode-dark, .vscode-light, .vscode-high-contrast, .vscode-high-contras
 }
 
 /* Its light themes' attention colour is an icon's; the words take the one made to be read (--warning-text, above). */
-body:is(.vscode-light, .vscode-high-contrast-light) .child-plan-view :is(.task-row-attention .task-row-status-text, .plan-head-needs) {
+body:is(.vscode-light, .vscode-high-contrast-light) :is(.child-plan-view .task-row-attention .task-row-status-text, .plan-group-head[data-group='needs-you']) {
   color: var(--warning-text);
 }
 
@@ -493,8 +493,8 @@ body:is(.vscode-light, .vscode-high-contrast-light) .child-plan-view :is(.task-r
   cursor: pointer;
 }
 
-/* Under a row, its line starts where the title's order does; it is a way to go on, so it looks like one. */
-.plan-branch-words { display: flex; align-items: center; gap: var(--ow-space-1); width: fit-content; min-height: calc(var(--ow-hit) + var(--ow-space-1)); margin: 0 0 var(--ow-space-1) calc(var(--ow-space-3) + var(--ow-icon-secondary) + var(--ow-space-1)); padding: 0 var(--ow-space-2); border-radius: var(--ow-radius-pill); background: var(--ow-bg-hover); color: var(--ow-fg); font: var(--ow-type-body); }
+/* A way to go on, so it looks like one. On a line of its own in a row, it starts where the title's order does. */
+.plan-branch-words { display: flex; align-items: center; gap: var(--ow-space-1); width: fit-content; padding: 0 var(--ow-space-2); border: 1px solid color-mix(in srgb, currentColor 45%, transparent); border-radius: var(--ow-radius-pill); color: var(--ow-fg); font: var(--ow-type-caption); }
 
 .plan-branch-toggle:hover { background: var(--ow-bg-hover); color: var(--ow-fg); }
 
@@ -3798,12 +3798,14 @@ section.isolation-notice {
 }
 
 .task-row-status {
-  flex-wrap: wrap;
   row-gap: var(--ow-space-1);
   min-height: var(--ow-hit);
   font: var(--ow-type-caption);
   color: var(--ow-fg-muted);
 }
+
+/* A badge says something of its own, so a row with one may take another line for it. */
+.task-row-status:has(> .task-isolation-badge) { flex-wrap: wrap; }
 
 .task-row-status > .task-summary-badges {
   flex: 0 1 auto;
@@ -3817,11 +3819,20 @@ section.isolation-notice {
   white-space: nowrap;
 }
 
-/* With nothing to say, the buttons keep to the row's end. */
+/* On a card, under it; in a row, in it. */
+.task-with-controls-top + .plan-branch-words, .task-summary-row > .plan-branch-words { margin: var(--ow-space-1) 0 var(--ow-space-1) calc(var(--ow-icon-secondary) + var(--ow-space-2)); }
+
+/* The buttons keep to the row's end, whatever else is on the line. */
+.task-row-status > .plan-branch-words { margin-right: auto; }
 .task-row-status > .task-row-assignment:not(:has(~ .task-row-status-text)) { flex-grow: 1; }
+
+/* The form is part of its row, not a card in it. */
+.task-row-item .task-row-card > .child-question { margin: 0; padding: 0 var(--ow-space-2) var(--ow-space-2) calc(var(--ow-space-3) + var(--ow-icon-secondary) + var(--ow-space-2)); border: 0; min-width: 0; }
+.task-row-item .child-question .checkpoint-panel { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
 
 /* A subtask in its task's group, under the closed row, and a wait that is no task's: lines of the same list. */
 .task-row-subtasks { padding-left: var(--ow-space-4); }
+.task-row-subtask > .child-question { padding-bottom: var(--ow-space-2); padding-left: calc(var(--ow-space-3) + var(--ow-icon-secondary) + var(--ow-space-2)); }
 .task-row-subtask > .task-summary-row { min-height: 0; padding: 0 var(--ow-space-2) var(--ow-space-1) var(--ow-space-3); }
 
 .plan-run-wait-item { list-style: none; }
@@ -4286,10 +4297,6 @@ body.vscode-high-contrast-light .task-card.expanded {
   grid-template-areas: "title meta actions";
 }
 
-.task-summary-compact .task-log-open-btn-stacked {
-  flex-direction: row;
-  gap: 0.25em;
-}
 
 .task-with-controls-top > .task-footer-controls > .task-remove-btn {
   margin-left: auto;
@@ -7672,14 +7679,6 @@ body.vscode-high-contrast-light .pending-message {
   border: 1px solid color-mix(in srgb, var(--purple) 40%, transparent);
 }
 
-.task-log-open-btn-stacked {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  line-height: 1.15;
-  white-space: nowrap;
-  text-align: center;
-}
 
 .task-log-open-btn:hover {
   background: color-mix(in srgb, var(--purple) 22%, transparent);
@@ -8585,6 +8584,7 @@ body.vscode-high-contrast-light .pending-message {
 /* The refusal leads with words, not colour: the border only echoes them. */
 .escalation-refusal {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
@@ -8594,11 +8594,18 @@ body.vscode-high-contrast-light .pending-message {
   border-radius: var(--radius-md);
   background: var(--red-subtle);
   font-size: 12px;
+  scroll-margin: 8px;
 }
 
+/* Dismiss goes below before the words are squeezed beside it. */
 .escalation-refusal-text {
+  flex: 1 1 16em;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.escalation-refusal > .task-log-open-btn {
+  margin-left: auto;
 }
 
 /* What a card says beyond its one line and its buttons (#505): muted text behind

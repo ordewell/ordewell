@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ChildPlanEntry, Task } from '@ordewell/core';
 import { planProgressCount, planStanding, walkPlan, withRunStatus } from '@ordewell/core/plan-utils';
 import { ChatBridgeContext } from '../bridge';
@@ -16,6 +16,7 @@ import { patchedBlocks } from '../shared/conversationPatch';
 import { rootTaskActions, TaskFacts } from './TaskScreen';
 import { TaskHead, ViewTabs } from './TaskHead';
 import { FilteredPlan } from './PlanFilter';
+import { landOn } from './landing';
 import { subplannersOf, type PlanLook } from './place';
 import type { PhoneSessionHost } from './phoneSessionHost';
 import { useSession } from './useSession';
@@ -41,13 +42,14 @@ export function ChildScreen({ childId, host, look, onLook, land, composer, answe
   const conversation = useSyncExternalStore(child.conversation.subscribe, child.conversation.getSnapshot);
   const bridge = useMemo(() => host.port(`child-${childId}`), [host, childId]);
   const blocks = useMemo(() => withGoal(patchedBlocks(conversation), view?.goal), [conversation, view?.goal]);
-  const follow = useFollowOutput<HTMLDivElement>([blocks, look.view]);
+  const [sent, setSent] = useState(0);
+  const follow = useFollowOutput<HTMLDivElement>([blocks, look.view], { sent });
   const list = useRef<HTMLDivElement>(null);
 
   const drawn = view !== undefined;
   useEffect(() => {
     if (!land || !drawn) return;
-    [...list.current?.querySelectorAll<HTMLElement>('[data-child-task]') ?? []].find(({ dataset }) => dataset.childTask === land.taskId)?.scrollIntoView({ block: 'start' });
+    landOn([...list.current?.querySelectorAll<HTMLElement>('[data-child-task]') ?? []].find(({ dataset }) => dataset.childTask === land.taskId));
   }, [land, drawn]);
 
   if (!view) return gone ? <p className="phone-empty" role="status">{gone}</p> : <LoadingState label="Loading the subplanner…" />;
@@ -60,6 +62,7 @@ export function ChildScreen({ childId, host, look, onLook, land, composer, answe
   // An ended child offers no form, so what was refused to it has none to return to.
   const offered = ended ? new Set<string>() : offeredQuestions(view.plan, run.tasks);
   const own = answers.of(entry);
+  const words = composer(entry);
   const shows = look.view === 'plan' || look.view === 'details' ? look.view : 'chat';
   const status = statusOf(planStanding(entry, view.row, Boolean(entry.leftToPerson?.length)).kind);
   const { all: tries, current } = subplannersOf(entry.parent, entry.taskId ?? '', tree);
@@ -92,7 +95,7 @@ export function ChildScreen({ childId, host, look, onLook, land, composer, answe
               {entry.state === 'working' && <div className="chat-msg-working"><span className="chat-msg-spinner" aria-hidden="true" /> Working&hellip;</div>}
               {ended ? <p className="child-plan-closed"><strong>View only</strong><span>: this subplanner has ended.</span></p>
                 : entry.refused ? <p className="child-plan-closed">{entry.refused}</p>
-                  : <ChildMessageBox composer={composer(entry)} title={entry.title} />}
+                  : <ChildMessageBox composer={{ ...words, send: () => { setSent((n) => n + 1); words.send(); } }} title={entry.title} />}
             </div>
           </div>
           <div className="phone-view" hidden={shows !== 'plan'}>

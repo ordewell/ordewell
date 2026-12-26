@@ -95,6 +95,8 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone-covered > :not(.phone-cover) { visibility: hidden; }
 .phone-cover { position: absolute; inset: 0; z-index: 1; display: flex; }
 .phone-scroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+/* What the last cards lack to reach the top, where a person was sent to one (landing.ts). */
+.phone-scroll::after { content: ''; display: block; height: var(--phone-land-room, 0); }
 .phone ::-webkit-scrollbar { display: none; }
 
 /* A screen inside the session comes and goes as the app's own do. */
@@ -125,6 +127,9 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone .plan-filter[data-empty]:not([aria-pressed='true']) { color: var(--ow-fg-secondary); }
 .phone .plan-filter-count { color: var(--ow-fg-secondary); font-variant-numeric: tabular-nums; }
 .phone .plan-filter[aria-pressed='true'] .plan-filter-count { color: inherit; }
+
+/* On a small screen at a large text size those rows would leave the plan a third of it: one row there, moved sideways. */
+@media (max-width: 240px) { .phone .plan-filters { flex: none; flex-wrap: nowrap; overflow-x: auto; } }
 
 /* The way down to this screen, on one line: the main planner whole, and the rest as much as fits. */
 .phone-trail { flex: none; display: flex; align-items: center; padding: 0 var(--phone-side); font: var(--ow-type-small); }
@@ -195,7 +200,7 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone-details > section:first-child:has(> h3) { margin-top: 28px; }
 .phone-details h3 { margin: 0; padding: 0 0 6px; height: 0; transform: translateY(-24px); color: var(--ow-fg-secondary); font: 600 12px/18px var(--ow-font-sans); white-space: nowrap; }
 .phone-details h3 + * { margin-top: -6px; }
-.phone-details section > :is(p, pre, ul, div:not([class])) { padding-block: var(--ow-space-2); }
+.phone-details section > :is(p, pre, ul, div:not([class]), .task-assignment-readonly) { padding-block: var(--ow-space-2); }
 .phone-details ul { padding-inline-start: var(--ow-space-4); }
 .phone-prompt { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--ow-type-body); }
 .phone-details .task-assignment-label { display: none; }
@@ -206,11 +211,11 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone-field > label, .phone-row, .phone-switch { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--ow-space-3); min-height: var(--phone-hit); }
 .phone-field-label { flex: 0 1 auto; color: var(--ow-fg); }
 .phone-field .ow-select.ow-select { flex: 1 1 7em; min-width: 0; max-width: 100%; min-height: var(--phone-hit); padding-block: 0; padding-inline-start: 0; border: 0; border-radius: 0; background-color: transparent; color: var(--ow-fg-secondary); font: inherit; text-align: end; text-align-last: end; text-overflow: ellipsis; }
-.phone-row { width: 100%; padding: var(--ow-space-1) 0; border: 0; background: none; color: var(--ow-fg); font: inherit; text-align: start; }
-.phone-row-value { flex: 1 1 0; min-width: 6em; color: var(--ow-fg-secondary); text-align: end; overflow-wrap: anywhere; }
+.phone-row { flex-wrap: nowrap; width: 100%; padding: var(--ow-space-1) 0; border: 0; background: none; color: var(--ow-fg); font: inherit; text-align: start; }
+.phone-row-value { flex: 1 1 0; min-width: 0; color: var(--ow-fg-secondary); text-align: end; overflow-wrap: anywhere; }
 .phone-row > svg { flex: none; color: var(--ow-fg-muted); margin-inline-start: calc(-1 * var(--ow-space-2)); }
 .phone-switch > span:first-child { flex: 1 1 8em; min-width: 0; overflow-wrap: anywhere; }
-.phone-switch input { flex: none; margin: 0; min-width: 22px; min-height: 22px; accent-color: var(--ow-accent-fill);
+.phone-switch input[type='checkbox'] { flex: none; margin: 0; min-width: 22px; min-height: 22px; accent-color: var(--ow-accent-fill);
   /* Its row takes the touch: WebKit's switch follows a drag, so a scroll that begins on one would flip it. */
   pointer-events: none; }
 .phone-step { display: inline-flex; align-items: center; gap: var(--ow-space-2); }
@@ -268,6 +273,15 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone .send-btn:disabled { background: var(--phone-fill); color: var(--ow-fg-muted); }
 .phone :is(.slash-suggestion-item) { min-height: 44px; }
 
+/* A queued message's controls, small as they look, and neither reaches the other. The stack scrolls, so it cuts a reach past its own edge. */
+.phone .pending-messages { padding-bottom: 4px; }
+.phone .pending-message-remove, .phone .pending-messages-now { position: relative; }
+.phone .pending-message-remove::after { content: ''; position: absolute; inset: -12px -4px -4px -12px; }
+.phone .pending-messages-now { min-height: 26px; }
+.phone .pending-messages-now::after { content: ''; position: absolute; inset: -4px; }
+/* What went wrong is read whole, and answered, above the keyboard. */
+.phone .error-state { flex: none; padding: var(--ow-space-3) var(--phone-side); }
+
 .phone .activity-group-toggle { position: relative; }
 .phone .activity-group-toggle::after { content: ''; position: absolute; inset: -6px 0; }
 
@@ -323,8 +337,10 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone .task-row-head > .task-heading { height: auto; max-height: none; overflow: visible; }
 .phone .task-row-line { flex: none; }
 .phone .task-row-assignment { flex-wrap: wrap; white-space: normal; font: var(--ow-type-small); }
-.phone .task-row-status { min-height: 0; font: var(--ow-type-small); }
+.phone .task-row-status { flex-wrap: wrap; min-height: 0; font: var(--ow-type-small); }
 .phone .task-row-status-text { white-space: normal; }
+/* Alone on its line it wraps beside its button, where one line would push the button under it. */
+.phone .task-row-status-text:first-child { flex: 1 1 8em; }
 /* The row opens the task. */
 .phone .task-row-status > .task-row-action { display: none; }
 /* An answer and another try are one tap from the plan; whatever else a row offers is on its task's own screen. */
@@ -337,7 +353,7 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone .plan-branch-open { min-height: calc(44px / var(--phone-scale)); padding-block: var(--ow-space-2); }
 .phone .plan-branch-title { white-space: normal; overflow: visible; overflow-wrap: anywhere; font: 500 13px/20px var(--ow-font-sans); }
 .phone .plan-branch-toggle { min-width: calc(44px / var(--phone-scale)); min-height: calc(44px / var(--phone-scale)); }
-.phone .plan-branch-words { margin: 0 0 var(--ow-space-2) calc(var(--ow-space-3) + var(--ow-icon-secondary) + var(--ow-space-1)); padding: 0 var(--ow-space-3); background: var(--phone-fill); color: var(--ow-fg-link); font: var(--ow-type-label); }
+.phone .plan-branch-words { padding: 0 var(--ow-space-3); border: 0; background: var(--phone-fill); color: var(--ow-fg-link); font: var(--ow-type-label); }
 .phone .plan-list-empty { padding: var(--ow-space-4) var(--ow-space-3); }
 .phone .task-row-item .task-type-badge { flex: none; }
 
@@ -382,6 +398,8 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone-needs .escalation-entry-task { flex: 1 1 8em; white-space: normal; overflow: visible; color: var(--ow-fg-secondary); font: var(--ow-type-small); }
 .phone-needs .escalation-entry-head .task-log-open-btn { padding: 0; background: none; }
 .phone-needs .escalation-entry-reason { color: var(--ow-fg); font: var(--ow-type-body); }
+/* At its end too where it goes below the words. */
+.phone-needs .escalation-refusal > .task-log-open-btn { margin-left: auto; }
 .phone-needs .escalation-entry-actions { display: flex; flex-direction: column; gap: var(--ow-space-2); padding-top: var(--ow-space-2); }
 .phone-needs .escalation-entry-actions button { min-height: 38px; }
 .phone-needs .escalation-entry textarea { width: 100%; padding: var(--ow-space-2) var(--ow-space-3); border: 0; border-radius: var(--ow-space-3); background: var(--ow-bg-code); color: var(--ow-fg); font: inherit; }
@@ -408,7 +426,7 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 
 /* Subplanners' settings: a box for a number, what is wrong with it, and its buttons. */
 .phone-number { display: inline-flex; margin-inline-start: auto; align-items: center; gap: var(--ow-space-2); color: var(--ow-fg-secondary); }
-.phone-number input { width: 5.5em; min-height: var(--phone-hit); padding: 0 var(--ow-space-2); border: 0; border-radius: var(--ow-space-2); background: var(--phone-fill); color: var(--ow-fg); font: inherit; text-align: end; }
+.phone-number input { margin: 0; width: 5.5em; min-height: var(--phone-hit); padding: 0 var(--ow-space-2); border: 0; border-radius: var(--ow-space-2); background: var(--phone-fill); color: var(--ow-fg); font: inherit; text-align: end; }
 .phone-number input[aria-invalid='true'] { box-shadow: inset 0 0 0 1px var(--ow-status-failed); }
 .phone-number input:disabled { opacity: .6; }
 .phone-number-error:not(:empty) { padding-bottom: var(--ow-space-1); }

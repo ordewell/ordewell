@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react';
 import type { PlanListFilter, PlanListRow } from '@ordewell/core';
-import { taskStatusLabel, waitsForLabel } from '@ordewell/core/plan-utils';
+import { awaitingLabel, taskStatusLabel, waitsForLabel } from '@ordewell/core/plan-utils';
 // By path, as the rows draw it: chat stays free of Lucide.
 import { STATUSES, statusLineOf, statusOf, type StatusLook } from '../design/status';
 
@@ -35,11 +35,13 @@ export function planRowLine(entry: PlanListRow<{ id: string }>, look: StatusLook
 
 /** The words a heading over the row, or the row's own mark, has said already. */
 const SAID: ReadonlySet<string> = new Set([STATUSES['needs-you'].label, STATUSES.running.label, STATUSES['not-started'].label, STATUSES.passed.label]);
+/** That it asks something: its Answer says so. */
+const ASKS = awaitingLabel({ status: 'awaiting_user', awaitingReason: 'checkpoint' });
 
 /** What a row still has to say of its state: its line less a word that adds nothing. */
 export function rowWords(line: string): string {
   const [first = '', ...more] = line.split(' · ');
-  return SAID.has(first) ? more.join(' · ') : line;
+  return SAID.has(first) ? more.filter((word) => word !== ASKS).join(' · ') : line;
 }
 
 /** What the plan's list is narrowed to, told by the host that draws the filter: the desktop's panel or the phone's screen. */
