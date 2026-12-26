@@ -237,7 +237,7 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
                   )}
                 </div>
                 {escalation.plan && <div className="escalation-entry-origin">{escalationOrigin(escalation)}</div>}
-                <div className="escalation-entry-reason">{line}</div>
+                <div className={`escalation-entry-reason${escalation.question ? ' escalation-question' : ''}`} dir={escalation.question && 'auto'}>{line}</div>
                 {refused.map((refusal) => drawRefusal(refusal, 'card'))}
                 {/* A refusal held by the same checkout brings the offer itself. */}
                 {escalation.heldBy && busy === undefined && !refused.some((r) => r.heldBy) && mergeHeld?.({ heldBy: escalation.heldBy, label: who })}
@@ -272,13 +272,12 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
                       <button type="button" className="task-log-open-btn" onClick={() => cancel(escalation.id, writing)}>Cancel</button>
                     </span>
                   </form>
-                ) : (
-                  <>
-                    {escalation.withPlanner ? <p className="escalation-with-planner" role="status">{WITH_PLANNER}</p> : buttons}
-                    <GuideDetails guide={guide} options={escalation.options} more={more}>
-                      {escalation.withPlanner && buttons}
-                    </GuideDetails>
-                  </>
+                ) : escalation.withPlanner ? <p className="escalation-with-planner" role="status">{WITH_PLANNER}</p> : buttons}
+                {/* Beside an open form too where a question has more to it: it is read while its answer is written. */}
+                {busy === undefined && (!writing || (escalation.question && more)) && (
+                  <GuideDetails guide={guide} options={escalation.options} more={more}>
+                    {escalation.withPlanner && !writing && buttons}
+                  </GuideDetails>
                 )}
               </li>
             );

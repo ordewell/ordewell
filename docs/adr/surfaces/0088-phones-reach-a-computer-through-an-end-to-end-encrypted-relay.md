@@ -760,7 +760,7 @@ for in its own turn, which its person is there for, Merge all (`merge-all`), whi
 end of the run says, a run a person stopped, or what already waited when a
 session was opened. The title is the session's goal, cut to fit; the body names
 the task and says its guide's line (`Escalation.guide.why`), "Its runner asks
-for your permission." It is never `reason` or `waitWords`, which hold the
+for your permission." It is never `reason`, `question` or `waitWords`, which hold the
 command a runner asks to run and the text of a question: a locked screen may
 show it. For `failed` and `out-of-rounds` the guide's line opens with the
 runner's own words too, so the notice says only "It failed." and "Its loop ran

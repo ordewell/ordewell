@@ -12,9 +12,12 @@ export function onPerson<T extends Pick<Escalation, 'withPlanner'>>(waits: reado
  * A wait as a surface says it at rest: `line` always, and `more` behind its
  * Details. What a runner asks to do and what a task asks are read whole before
  * they are answered, so theirs is the reason itself; any other wait is its
- * guide's one line, and `more` what that line leaves out of the reason. An older daemon's guide does not stand for it, or is not there, and the reason is all.
+ * guide's one line, and `more` what that line leaves out of the reason. A
+ * question, or the step of a person's own task, stands for all of it, and
+ * `more` is then its whole text. An older daemon's guide does not stand for it, or is not there, and the reason is all.
  */
-export function waitWords({ kind, options, reason, guide }: Pick<Escalation, 'kind' | 'options' | 'reason' | 'guide'>): { line: string; more?: string } {
+export function waitWords({ kind, options, reason, guide, question }: Pick<Escalation, 'kind' | 'options' | 'reason' | 'guide' | 'question'>): { line: string; more?: string } {
+  if (question) return { line: question.ask, ...(question.whole ? { more: question.whole } : {}) };
   const asks = kind === 'approval' || kind === 'checkpoint' || options.some(({ id }) => id === 'reply');
   if (!guide?.brief || asks) return { line: reason };
   const more = reason.slice(shared(guide.why, reason)).trim();

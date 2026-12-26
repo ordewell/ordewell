@@ -214,6 +214,15 @@ export function readTaskPatch(location: TaskLogLocation, taskId: string, attempt
   }
 }
 
+/** How long one attempt's log is, in bytes, 0 when it has none. A log only grows, so one as long as before holds what it held. */
+export function taskLogSize(location: TaskLogLocation, taskId: string, attempt: number): number {
+  try {
+    return fs.statSync(path.join(taskDir(location, taskId), `${attempt}${EXTENSION}`)).size;
+  } catch {
+    return 0;
+  }
+}
+
 function isEvent(value: unknown): value is TaskLogEvent {
   return typeof value === 'object' && value !== null && typeof (value as { type?: unknown }).type === 'string';
 }
