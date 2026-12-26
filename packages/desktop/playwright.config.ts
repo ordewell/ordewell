@@ -15,6 +15,8 @@ import { defineConfig } from '@playwright/test';
  */
 export default defineConfig({
   testDir: 'e2e',
+  // The whole run's temp folder, removed as it ends, whatever its specs left there.
+  globalSetup: '../../scripts/test-temp.mjs',
   outputDir: 'test-results',
   fullyParallel: false,
   workers: 1,

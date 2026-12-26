@@ -22,6 +22,8 @@ export {
 } from './utils/daemonProcess';
 export type { DaemonHttpResponse, DaemonIdentity, DaemonProbe, DaemonStopOutcome } from './utils/daemonProcess';
 export { ACTIVE_EVERY_MS, activityTeller } from './utils/activityTeller';
+// The terminal host's word link makes a temp directory of its own.
+export { scratchDir } from './utils/privateTempDir';
 export {
   daemonTokenPath,
   readDaemonToken,

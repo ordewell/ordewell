@@ -2,7 +2,6 @@ import { changeNames, landedFiles, readLandedDiff, readTaskDiff, type TaskDiffRe
 import { randomBytes } from 'crypto';
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import type { IConfig } from '../interfaces/IConfig';
 import type {
@@ -65,6 +64,7 @@ import { childDirs, groupPaths, hasGitEntry, workspaceRepoGroup } from './repoGr
 import { runnerConfigFromTop } from './repositoryRunnerConfig';
 import { declaredWrites, snapshotWritesError, undeclaredWritesError } from './plannerModes';
 import { dropSnapshot, isSnapshotsEntry, removeSnapshots, snapshotAtOf, snapshotOf, snapshotsDirOf, snapshotWritten, takeSnapshot } from './repoSnapshot';
+import { scratchDir } from '../utils/privateTempDir';
 
 export type { GitExecFn } from './gitExec';
 
@@ -1812,7 +1812,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
    * the user's own is never touched. Null when git cannot build it.
    */
   private async snapshotTreeOf(root: string, before: Record<string, string>, files: readonly string[]): Promise<string | null> {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-snapshot-index-'));
+    const dir = scratchDir('snapshot-index');
     try {
       const env = { ...withPath(cleanEnv(), await this.resolvePath()), GIT_INDEX_FILE: path.join(dir, 'index') };
       const run = async (args: string[], input?: string): Promise<string | null> => {

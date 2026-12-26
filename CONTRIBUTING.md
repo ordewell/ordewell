@@ -228,7 +228,8 @@ the run in progress:
   judged there. A change to what core exports (an entry in its `tsup` build,
   `daemonContract.ts` or `SessionMessage.ts`) runs its dependents in full too.
 - A path outside the workspaces owes what reads it: `.eslintrc.js` owes lint,
-  `vitest.setup.ts` and `vitest.shared.ts` the suites that load them,
+  `vitest.setup.ts`, `vitest.shared.ts` and `scripts/test-temp.mjs` the suites
+  that load them,
   `.gitattributes` the Windows jobs, a fake under `bench/` the suites and
   harnesses that start it, a doc under `bench/` nothing, and an installer, a
   Homebrew or winget template or a release script under `scripts/` or

@@ -58,7 +58,7 @@ struct RealRelayTests {
     @Test func itPairsConnectsSeesTheComputerLeaveAndHearsThatItWasRemoved() async throws {
         let relayURL = try #require(realRelay)
         let keys = PhoneKeyStore(backend: MockKeychain(), sharedAccessGroup: nil)
-        let store = ComputerStore(file: FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)/c.json"))
+        let store = ComputerStore(file: scratchFile("\(UUID().uuidString)/c.json"))
         let links = ComputerLinks(store: store, keys: keys)
         links.setActive(true)
 
@@ -72,7 +72,7 @@ struct RealRelayTests {
 
         // The used code is refused at the upgrade (403), as a removed phone is.
         let stranger = ComputerLinks(
-            store: ComputerStore(file: FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)/c.json")),
+            store: ComputerStore(file: scratchFile("\(UUID().uuidString)/c.json")),
             keys: PhoneKeyStore(backend: MockKeychain(), sharedAccessGroup: nil)
         )
         await #expect(throws: PairingError.codeUsed) { try await stranger.pair(invite, name: "Mac", phoneName: "Other", gated: false) }

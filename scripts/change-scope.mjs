@@ -117,6 +117,7 @@ export const GUARD_TESTS = [
   'src/services/__tests__/fakeSecretsGuard.test.ts',
   'src/services/__tests__/gitExec.test.ts',
   'src/services/__tests__/plannerAdrInventories.test.ts',
+  'src/services/__tests__/tempFolders.test.ts',
 ];
 
 /**
@@ -268,6 +269,13 @@ const ROOT_OWNERS = [
     const suites = allFull(workspaces.filter((w) => w.sharedTestConfig).map((w) => w.dir));
     return { suites, windows: onWindows(suites), checks: ['lint', 'sandbox', 'engine'] };
   }],
+  // The temp folder of a test run: those suites' and the desktop e2e's global
+  // setup, what runs the bench tests, and what the harness scripts take.
+  [/^scripts\/test-temp\.mjs$/, (workspaces) => {
+    const suites = allFull(workspaces.filter((w) => w.sharedTestConfig).map((w) => w.dir));
+    return { suites, windows: onWindows(suites), checks: ['bench', 'harness', 'planner', 'desktop', 'sandbox', 'engine'] };
+  }],
+  [/^scripts\/test-temp\.test\.mjs$/, owes('bench')],
   // `* text=auto eol=lf` is what a Linux checkout has already, so only a
   // Windows checkout can change under it, and `eol=crlf` touches only the
   // .cmd and .bat shims that only Windows runs.

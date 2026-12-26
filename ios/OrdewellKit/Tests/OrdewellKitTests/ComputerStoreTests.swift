@@ -6,7 +6,7 @@ import Testing
 @Suite("the computers list")
 struct ComputerStoreTests {
     private func file() -> URL {
-        FileManager.default.temporaryDirectory.appendingPathComponent("computers-\(UUID().uuidString).json")
+        scratchFile("computers-\(UUID().uuidString).json")
     }
 
     private func computer(_ room: String, _ name: String) -> PairedComputer {

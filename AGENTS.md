@@ -190,7 +190,10 @@ Patch by default; never publish, tag or bump minor or major unless asked.
   8.3 short name, the drive letter's case or its slashes. A test that needs a
   home of its own sets one with `setEnv(homeEnv(dir))` from
   `@ordewell/core/testing`, since HOME alone moves no home on Windows, and every
-  test file already starts under a throwaway one. A fake CLI is a Node script
+  test file already starts under a throwaway one. Each run also has a temp
+  folder of its own, removed as it ends (`scripts/test-temp.mjs`), so a test
+  makes what it needs under `os.tmpdir()`; product code makes a temp folder
+  with `scratchDir`, which sweeps what a killed Ordewell left. A fake CLI is a Node script
   with a `.cmd` and a `.ps1` shim beside its POSIX one, put on PATH with
   `pathWithFake`. Skip on Windows (`it.skipIf(process.platform === 'win32')`,
   with the reason) only a test whose subject is POSIX-only: bubblewrap,
