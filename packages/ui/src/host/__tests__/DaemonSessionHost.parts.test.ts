@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AdoptSessionResponse, RunTask, SessionChatPart, SessionPlanPart, SurfaceTask } from '@ordewell/core';
-import { EMPTY_RUN, planRows, reduceRun } from '@ordewell/core/plan-utils';
+import type { AdoptSessionResponse, RunTask, SessionChatPart, SessionPlanPart, SessionTaskPart, SurfaceTask } from '@ordewell/core';
+import { EMPTY_RUN, outlineTask, planRows, reduceRun } from '@ordewell/core/plan-utils';
 import { DaemonSessionHost } from '../DaemonSessionHost';
 import type { DaemonCallResult, DaemonTransport, StreamEvent } from '../daemonTransport';
 import type { HostEnv } from '../hostEnv';
@@ -8,14 +8,14 @@ import type { HostEnv } from '../hostEnv';
 const at = (minute: number): string => new Date(Date.UTC(2026, 0, 1) + minute * 60_000).toISOString();
 const flush = async (): Promise<void> => { for (let i = 0; i < 6; i++) await new Promise((resolve) => { setTimeout(resolve, 0); }); };
 
-interface Entry { role: 'user' | 'assistant'; content: string; timestamp: string }
+interface Entry { role: 'user' | 'assistant'; content: string; timestamp: string; kind?: string; checkpoint?: unknown }
 
 /**
  * A computer that holds one session and numbers what it tells, as the daemon
  * does. Its answers and its socket are two roads: each is let through when the
  * test says so, so either can come first.
  */
-function computer({ knowsParts = true, stream = 'd1', tasks = ['t1', 't2'] } = {}) {
+function computer({ knowsParts = true, knowsPages = true, page = Infinity, stream = 'd1', tasks = ['t1', 't2'] } = {}) {
   const session = {
     stream, seq: 0, history: [] as Entry[], steps: [] as unknown[],
     tasks: tasks.map((id, i) => ({ id, order: i + 1, title: `Task ${id}`, type: 'ai', status: 'pending', description: '', dependencies: [], subtasks: [], assignedRunner: 'codex', prompt: `Do ${id}` })) as unknown as SurfaceTask[],
@@ -32,8 +32,8 @@ function computer({ knowsParts = true, stream = 'd1', tasks = ['t1', 't2'] } = {
   const run = () => ({ ...reduceRun(EMPTY_RUN, { type: 'plan_snapshot', plan: { tasks: session.tasks, taskNumbers: {}, runners: [], generatedAt: '', lastUpdated: '', status: 'approved' } as never }), escalations: session.escalations as never });
   const position = () => ({ stream: session.stream, seq: session.seq });
   const plan = { status: 'approved', runners: ['codex'], generatedAt: '', lastUpdated: '' };
-  const load = (params: Record<string, string>): AdoptSessionResponse | SessionChatPart | SessionPlanPart => {
-    const { part, since, after } = params;
+  const load = (params: Record<string, string>): AdoptSessionResponse | SessionChatPart | SessionPlanPart | SessionTaskPart => {
+    const { part, since, after, before } = params;
     const history = session.turn?.transcriptFrom === undefined ? session.history : session.history.slice(0, session.turn.transcriptFrom);
     const turn = session.turn ? { plannerTurnId: session.turn.turnId, plannerTurn: { turnId: session.turn.turnId, frames: [...session.turn.frames] } } : {};
     if (!knowsParts || part === undefined) {
@@ -42,14 +42,26 @@ function computer({ knowsParts = true, stream = 'd1', tasks = ['t1', 't2'] } = {
     if (part === 'chat') {
       const head = { ok: true, part: 'chat', goal: 'Ship it', position: position() } as const;
       if (since === `${session.stream}.${session.seq}`) return { ...head, unchanged: true };
+      if (knowsPages && before !== undefined) {
+        const older = history.filter(({ timestamp }) => timestamp < before);
+        const from = Math.max(older.length - page, 0);
+        return JSON.parse(JSON.stringify({ ...head, before, conversation: { conversationHistory: older.slice(from), researchLog: [] }, ...(from > 0 ? { earlier: older[from]!.timestamp } : {}) })) as SessionChatPart;
+      }
+      const from = after === undefined || !history.some(({ timestamp }) => timestamp === after) ? Math.max(history.length - page, 0) : undefined;
       return JSON.parse(JSON.stringify({
-        ...head, conversation: { conversationHistory: history.filter(({ timestamp }) => after === undefined || timestamp >= after), researchLog: [] }, ...(after === undefined ? {} : { joins: after }), ...turn,
+        ...head, conversation: { conversationHistory: from === undefined ? history.filter(({ timestamp }) => timestamp >= after!) : history.slice(from), researchLog: [] }, ...(from === undefined ? { joins: after } : from > 0 ? { earlier: history[from]!.timestamp } : {}), ...turn,
         approvals: [], run: { activity: EMPTY_RUN.activity, escalations: session.escalations }, progress: { done: 0, total: session.tasks.length },
       })) as SessionChatPart;
     }
+    const longOf = (task: SurfaceTask): string => JSON.stringify(outlineTask(task).left ?? '');
+    if (part === 'task') {
+      const task = session.tasks.find(({ id }) => id === params.task);
+      return JSON.parse(JSON.stringify({ ok: true, part: 'task', position: position(), ...(task ? { task, long: longOf(task) } : {}) })) as SessionTaskPart;
+    }
     const { tasks: runTasks, ...rest } = run();
     const base = since?.startsWith(`${session.stream}.`) ? Number(since.split('.')[1]) : undefined;
-    const rows = planRows(session.tasks, runTasks)!.filter(({ task }) => base === undefined || (session.changed.get(task.id) ?? 0) > base);
+    const rows = planRows(session.tasks, runTasks)!.filter(({ task }) => base === undefined || (session.changed.get(task.id) ?? 0) > base)
+      .map((row) => { const { task, left } = outlineTask(row.task); return params.light === '1' && knowsPages && left !== undefined ? { ...row, task, long: longOf(row.task) } : row; });
     return JSON.parse(JSON.stringify({ ok: true, part: 'plan', position: position(), reading: `${session.stream}.${session.reading}`, ...(base === undefined ? {} : { since }), order: session.tasks.map(({ id }) => id), rows, plan, run: rest })) as SessionPlanPart;
   };
 
@@ -590,5 +602,324 @@ describe('a computer that does not know the parts', () => {
     await there.restore();
     expect(words(host)).toEqual(['Ship it', 'From the older one.']);
     expect(statuses(host)).toHaveLength(3);
+  });
+});
+
+describe('reading back through a conversation', () => {
+  /** A session of `n` messages, open on its newest five. */
+  async function long(n = 23, more: Parameters<typeof computer>[0] = {}) {
+    const there = computer({ page: 5, ...more });
+    for (let i = 0; i < n; i++) there.say(i % 2 ? 'assistant' : 'user', `M${i}`);
+    const host = hostOn(there);
+    await host.open('s1');
+    await flush();
+    return { there, host };
+  }
+  const M = (from: number, to: number): string[] => Array.from({ length: to - from }, (_, i) => `M${from + i}`);
+  const older = async (host: DaemonSessionHost): Promise<void> => { host.readOlder(); await flush(); };
+  const ids = (host: DaemonSessionHost): readonly string[] => host.getSnapshot().state.conversation.order;
+
+  it('lays each page before the one it follows, up to the first message, and says where it is', async () => {
+    const { host, there } = await long();
+    expect(words(host)).toEqual(M(18, 23));
+    expect(host.getSnapshot().earlier).toBe('more');
+    const shown = ids(host);
+    there.hold();
+    host.readOlder();
+    host.readOlder();
+    await flush();
+    expect(host.getSnapshot().earlier).toBe('loading');
+    await there.release();
+    expect(words(host)).toEqual(M(13, 23));
+    // What was on screen is what it was: a view keeps its place by it.
+    expect(ids(host).slice(-5)).toEqual(shown);
+    expect(there.asked.filter(({ before }) => before !== undefined)).toHaveLength(1);
+
+    for (let i = 0; i < 6; i++) await older(host);
+    expect(words(host)).toEqual(M(0, 23));
+    expect(host.getSnapshot().earlier).toBe('start');
+    expect(new Set(ids(host)).size).toBe(ids(host).length);
+    expect(there.asked.filter(({ before }) => before !== undefined)).toHaveLength(4);
+  });
+
+  it('has nothing above a conversation that is all there', async () => {
+    const { host, there } = await long(4);
+    expect(host.getSnapshot().earlier).toBeUndefined();
+    await older(host);
+    expect(there.asked.filter(({ before }) => before !== undefined)).toHaveLength(0);
+  });
+
+  it('keeps its place while a reply streams, and the reply goes on', async () => {
+    const { host, there } = await long();
+    there.tell({ type: 'planner_turn_started', turnId: 'turn-1' });
+    there.tell({ type: 'planner_text_delta', turnId: 'turn-1', segmentId: 's', text: 'Half ' });
+    there.hold();
+    host.readOlder();
+    await flush();
+    there.tell({ type: 'planner_text_delta', turnId: 'turn-1', segmentId: 's', text: 'and whole.' });
+    await there.release();
+    await vi.waitFor(() => expect(words(host)).toEqual([...M(13, 23), 'Half and whole.']));
+    expect(host.getSnapshot().state.isResearchActive).toBe(true);
+  });
+
+  it('keeps what was read over a reconnect, joined by what was missed, and goes on from there', async () => {
+    const { host, there } = await long();
+    await older(host);
+    there.drop();
+    there.say('user', 'M23');
+    there.session.seq += 1;
+    await there.restore();
+    expect(words(host)).toEqual(M(13, 24));
+    expect(host.getSnapshot().earlier).toBe('more');
+    await older(host);
+    expect(words(host)).toEqual(M(8, 24));
+    for (let i = 0; i < 4; i++) await older(host);
+    there.drop();
+    await there.restore();
+    expect(words(host)).toEqual(M(0, 24));
+    expect(host.getSnapshot().earlier).toBe('start');
+  });
+
+  it('says that a page did not come, and reads it when asked again or once there is a connection', async () => {
+    const { host, there } = await long();
+    there.hold();
+    host.readOlder();
+    await flush();
+    there.drop();
+    await there.release();
+    expect(host.getSnapshot().earlier).toBe('failed');
+    expect(words(host)).toEqual(M(18, 23));
+    await older(host);
+    expect(host.getSnapshot().earlier).toBe('failed');
+    await there.restore();
+    expect(host.getSnapshot().earlier).toBe('more');
+    await older(host);
+    expect(words(host)).toEqual(M(13, 23));
+  });
+
+  it('goes on across a compaction made while it reads', async () => {
+    const { host, there } = await long();
+    await older(host);
+    there.tell({ type: 'planner_compaction', compaction: { id: 'c1', origin: 'ordewell', trigger: 'manual', status: 'condensed' } });
+    there.session.history.push({ role: 'assistant', kind: 'compaction', content: 'In short.', timestamp: at(23), checkpoint: { id: 'c1', keptFrom: 20, trigger: 'manual' } });
+    await older(host);
+    expect(words(host)).toEqual(M(8, 23));
+    there.drop();
+    await there.restore();
+    for (let i = 0; i < 3; i++) await older(host);
+    expect(words(host)).toEqual(M(0, 23));
+    const { order, byId } = host.getSnapshot().state.conversation;
+    expect(order.filter((id) => byId[id]?.type === 'compaction')).toEqual([order.at(-1)]);
+  });
+
+  it('shows what a transcript was condensed into above its first page, not above a gap', async () => {
+    const there = computer({ page: 5 });
+    there.say('assistant', 'In short.');
+    Object.assign(there.session.history[0]!, { kind: 'compaction' });
+    for (let i = 1; i < 9; i++) there.say('user', `M${i}`);
+    const { call } = there.transport;
+    // The newest part always has it: an app that has no pages reads the rest by it.
+    there.transport.call = async (route, params, body) => {
+      const answer = await call(route, params, body);
+      const data = answer.ok ? answer.data as Partial<SessionChatPart> : {};
+      if (route === 'sessions.load' && data.part === 'chat' && data.before === undefined && data.earlier) data.conversation!.conversationHistory!.unshift(there.session.history[0] as never);
+      return answer;
+    };
+    const host = hostOn(there);
+    await host.open('s1');
+    await flush();
+    const kinds = () => { const { order, byId } = host.getSnapshot().state.conversation; return order.map((id) => byId[id]!.type); };
+    expect(kinds()).not.toContain('compaction');
+    await older(host);
+    expect(kinds()[0]).toBe('compaction');
+    expect(words(host)).toEqual(M(1, 9));
+    expect(host.getSnapshot().earlier).toBe('start');
+  });
+
+  it('starts over when the conversation was taken back past what is held, and drops a page asked before that', async () => {
+    const { host, there } = await long();
+    await older(host);
+    there.hold();
+    host.readOlder();
+    await flush();
+    there.session.history.splice(9);
+    there.session.seq += 1;
+    const late = there.pass;
+    there.drop();
+    await there.restore();
+    await there.release();
+    await late().catch(() => undefined);
+    expect(words(host)).toEqual(M(4, 9));
+    await older(host);
+    expect(words(host)).toEqual(M(0, 9));
+  });
+
+  it('goes back to the end of a session that was left while reading far up, with the rest a scroll away', async () => {
+    const { host, there } = await long();
+    await older(host);
+    await older(host);
+    const memory = host.remember()!;
+    expect(memory.text).not.toContain('M12');
+    host.release();
+    const next = hostOn(there);
+    next.recall('s1', memory.text);
+    expect(words(next)).toEqual(M(18, 23));
+    expect(next.getSnapshot().earlier).toBe('more');
+    await flush();
+    await older(next);
+    expect(words(next)).toEqual(M(13, 23));
+  });
+
+  it('says where the rest is for a computer that has the parts and no pages, and asks it once', async () => {
+    const { host, there } = await long(23, { knowsPages: false });
+    await older(host);
+    expect(words(host)).toEqual(M(18, 23));
+    expect(host.getSnapshot().earlier).toBe('elsewhere');
+    await older(host);
+    expect(there.asked.filter(({ before }) => before !== undefined)).toHaveLength(1);
+  });
+
+  it('asks a computer for its pages again once it is another build', async () => {
+    const { host, there } = await long(23, { knowsPages: false });
+    await older(host);
+    expect(host.getSnapshot().earlier).toBe('elsewhere');
+    there.drop();
+    there.session.stream = 'd2';
+    await there.restore();
+    expect(host.getSnapshot().earlier).toBe('more');
+  });
+
+  it('has nothing to read back for a computer without the parts, which sent all it sends', async () => {
+    const { host } = await long(23, { knowsParts: false });
+    expect(words(host)).toEqual(M(0, 23));
+    expect(host.getSnapshot().earlier).toBeUndefined();
+  });
+});
+
+describe('a task that is opened from the list', () => {
+  const PROMPT = `Do it. ${'With care. '.repeat(60)}`;
+  async function listed(more: Parameters<typeof computer>[0] = {}) {
+    const there = computer(more);
+    there.say('user', 'Ship it');
+    there.session.tasks[0]!.prompt = PROMPT;
+    const host = hostOn(there);
+    await host.open('s1');
+    await flush();
+    return { there, host };
+  }
+  const prompt = (host: DaemonSessionHost): string | undefined => host.getSnapshot().state.plan?.tasks[0]?.prompt;
+
+  it('is read whole then, once, and stays so while only its status moves', async () => {
+    const { there, host } = await listed();
+    expect(prompt(host)).toBeUndefined();
+    expect(host.taskRead('t1')).toBe('loading');
+    // One the list has whole is not asked for.
+    expect(host.taskRead('t2')).toBeUndefined();
+    host.lookAtTask('t2');
+    host.lookAtTask('t1');
+    host.lookAtTask('t1');
+    await flush();
+    expect(prompt(host)).toBe(PROMPT);
+    expect(host.taskRead('t1')).toBeUndefined();
+    there.status('t1', 'in_progress');
+    host.refreshPlan();
+    await flush();
+    expect(host.getSnapshot().state.plan?.tasks[0]).toMatchObject({ status: 'in_progress', prompt: PROMPT });
+    host.lookAtTask('t1');
+    await flush();
+    expect(there.asked.filter(({ part }) => part === 'task')).toEqual([expect.objectContaining({ task: 't1' })]);
+  });
+
+  it('is read again by itself once its long fields are others, and shows those it has until then', async () => {
+    const { there, host } = await listed();
+    host.lookAtTask('t1');
+    await flush();
+    there.change('t1', { prompt: `${PROMPT}And more.` });
+    there.hold();
+    host.refreshPlan();
+    await flush();
+    await there.pass('plan');
+    expect(host.taskRead('t1')).toBeUndefined();
+    expect(prompt(host)).toBe(PROMPT);
+    await there.release();
+    expect(prompt(host)).toBe(`${PROMPT}And more.`);
+
+    // Nobody looks at it any more: what changes of it is read when somebody does.
+    host.lookAtTask(undefined);
+    there.change('t1', { prompt: `${PROMPT}And more again.` });
+    host.refreshPlan();
+    await flush();
+    expect(there.asked.filter(({ part }) => part === 'task')).toHaveLength(2);
+  });
+
+  it('is not left out of date when its newer fields were lost with the connection and nothing else was said', async () => {
+    const { there, host } = await listed();
+    host.lookAtTask('t1');
+    await flush();
+    there.change('t1', { prompt: `${PROMPT}And more.` });
+    there.hold();
+    host.refreshPlan();
+    await flush();
+    await there.pass('plan');
+    there.drop();
+    await there.release();
+    expect(host.taskRead('t1')).toBe('lost');
+    await there.restore();
+    expect(host.taskRead('t1')).toBeUndefined();
+    expect(prompt(host)).toBe(`${PROMPT}And more.`);
+  });
+
+  it('arrives though the conversation started over while it was read', async () => {
+    const { there, host } = await listed({ page: 1 });
+    there.say('user', 'And this');
+    there.hold();
+    host.lookAtTask('t1');
+    await flush();
+    there.session.history.splice(0, 2, { role: 'user', content: 'Another', timestamp: at(50) });
+    there.session.seq += 2;
+    there.tell({ type: 'notice', level: 'info', message: 'x' });
+    await flush();
+    await there.pass('chat');
+    expect(words(host)).toContain('Another');
+    await there.pass('task');
+    await there.release();
+    expect(host.taskRead('t1')).toBeUndefined();
+    expect(prompt(host)).toBe(PROMPT);
+  });
+
+  it('is still there when the session is opened again with no way to the computer', async () => {
+    const { there, host } = await listed();
+    host.lookAtTask('t1');
+    await flush();
+    const memory = host.remember()!;
+    host.release();
+    there.drop();
+    const next = hostOn(there);
+    next.recall('s1', memory.text);
+    expect(next.taskRead('t1')).toBeUndefined();
+    expect(prompt(next)).toBe(PROMPT);
+  });
+
+  it('says that it did not come, and reads it once there is a connection', async () => {
+    const { there, host } = await listed();
+    there.hold();
+    host.lookAtTask('t1');
+    await flush();
+    there.drop();
+    await there.release();
+    expect(host.taskRead('t1')).toBe('lost');
+    await there.restore();
+    // The person is still on it.
+    expect(host.taskRead('t1')).toBeUndefined();
+    expect(prompt(host)).toBe(PROMPT);
+  });
+
+  it('is whole in the list of a computer that sends it so', async () => {
+    const { there, host } = await listed({ knowsPages: false });
+    expect(prompt(host)).toBe(PROMPT);
+    expect(host.taskRead('t1')).toBeUndefined();
+    host.lookAtTask('t1');
+    await flush();
+    expect(there.asked.some(({ part }) => part === 'task')).toBe(false);
   });
 });

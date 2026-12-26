@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useMemo, useReducer, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { ConversationBlocks } from '../chat/components/ChatMessage';
 import { OpenPatchContext } from '../chat/openPatch';
 import { useDraftText, useTouch } from '../chat/touch';
 import { useFollowOutput } from '../chat/followOutput';
+import { ReadBackSign, useReadBack } from '../chat/readBack';
 import { contextMeterText, contextMeterTitle, hasAccountLimits, taskActivity } from '@ordewell/core/plan-utils';
 import { applyConversationPatch, EMPTY_PATCHED_VIEW, patchedBlocks, type PatchedView } from '../shared/conversationPatch';
 import type { HostToTaskLog, TaskLogStatus } from '../shared/taskLogProtocol';
@@ -88,7 +89,11 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
   const [limits, setLimits] = useState<readonly AccountLimitSnapshot[]>([]);
 
   const blocks = useMemo(() => patchedBlocks(view), [view]);
-  const followRef = useFollowOutput<HTMLDivElement>([blocks], { sent });
+  const earlier = status?.earlier;
+  const readBack = useMemo(() => earlier && { state: earlier, onLoad: () => bridge.post({ type: 'loadEarlier' }) }, [earlier, bridge]);
+  const { shown, sign, list } = useReadBack<HTMLDivElement>(blocks, readBack);
+  const followRef = useFollowOutput<HTMLDivElement>([shown], { sent });
+  const bodyRef = useCallback((el: HTMLDivElement | null) => { followRef(el); list(el); }, [followRef, list]);
   const header = status?.header;
   const shownLimits = limits.filter(hasAccountLimits);
   const state = header?.state;
@@ -353,12 +358,13 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
       )}
 
       {/* Keyed by attempt so a switched-to attempt opens at its newest output, with nothing of another attempt's open. */}
-      <div className="task-log-body" tabIndex={-1} key={status?.attempt} ref={followRef}>
+      <div className="task-log-body" tabIndex={-1} key={status?.attempt} ref={bodyRef}>
+        {loaded && !loading && <ReadBackSign back={sign} of="log" />}
         {loading && <LoadingState label="Loading task log…" />}
         {!loading && !loaded && <div className="task-log-empty">The task log could not be loaded.</div>}
         {blocks.length === 0 && loaded && !loading
           ? <div className="task-log-empty">{working ? 'Working…' : 'No output yet.'}</div>
-          : blocks.length > 0 && <ConversationBlocks blocks={blocks} asRun={script} onShowPlan={noop}
+          : blocks.length > 0 && <ConversationBlocks blocks={shown} asRun={script} onShowPlan={noop}
               onAnswerApproval={child ? undefined : (id, decision) => bridge.post({ type: 'answerApproval', id, decision })} />}
       </div>
 

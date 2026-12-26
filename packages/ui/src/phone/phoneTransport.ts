@@ -52,8 +52,8 @@ export class PhoneTransport implements DaemonTransport {
 
   async call(route: string, params?: Readonly<Record<string, string>>, body?: unknown): Promise<DaemonCallResult> {
     const answer = await this.ask(route, params, body);
-    // The plan, once the chat is there, keeps nothing from opening.
-    if (route === 'sessions.load' && params?.part !== 'plan') {
+    // What is read once the chat is there keeps nothing from opening.
+    if (route === 'sessions.load' && (params?.part === undefined || (params.part === 'chat' && params.before === undefined))) {
       if (answer.ok || answer.lost === undefined) this.broken = 0;
       else if (answer.lost === 'unanswered') this.broken += 1;
     }

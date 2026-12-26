@@ -1,4 +1,5 @@
 import type { AccountLimitSnapshot, ApprovalDecision, DisplayBlock, StructuredTurnEnd, TaskLogHeaderView, TaskMessageFrom } from '@ordewell/core';
+import type { ReadingBack } from './readingBack';
 
 /*
  * The messages between the extension host and a task-log panel (ADR-0018, V1).
@@ -55,6 +56,8 @@ export interface TaskLogStatus {
   attempts: readonly number[];
   /** Which attempt the blocks below belong to. */
   attempt: number;
+  /** What is above the first of them, where the log is read from its end; `loadEarlier` asks for more. */
+  earlier?: ReadingBack;
 }
 
 export type HostToTaskLog =
@@ -83,6 +86,7 @@ export type TaskLogRefund = Pick<Extract<HostToTaskLog, { type: 'showError' }>, 
 
 export type TaskLogToHost =
   | { type: 'ready' }
+  | { type: 'loadEarlier' }
   | { type: 'invokeTaskCommand'; name: string; args: string }
   | { type: 'sendTaskMessage'; text: string }
   | { type: 'removeQueuedTaskMessage'; id: string }
