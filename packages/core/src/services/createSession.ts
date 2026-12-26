@@ -2777,6 +2777,9 @@ export class Session {
    */
   get isPlannerBusy(): boolean { return this.conversation.isTurnInFlight || this.gate.waiting; }
 
+  /** A planner turn is answering, or one the run's news woke is about to: what it says may change what the run waits for. */
+  get plannerAtWork(): boolean { return this.isPlannerBusy || this.turns.turnRunning || this.supervision.wakeOwed; }
+
   /**
    * The planner turn answering right now, if one is: a surface whose stream
    * lost that turn's end reads this back to tell a stale gate from a live one.
