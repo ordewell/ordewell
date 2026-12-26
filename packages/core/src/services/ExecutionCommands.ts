@@ -1171,7 +1171,7 @@ export class ExecutionCommands {
         return { refusal: `${this.refusals().notApprovedYet} Tasks started with run_task are not a scheduled run, so their dependents start only once the user runs the plan.` };
       }
       return {
-        ...(actor.kind === 'supervisor' ? { starts: this.startedByRun(all, true, unattended) } : {}),
+        ...(actor.kind === 'supervisor' || actor.kind === 'subplanner' ? { starts: this.startedByRun(all, true, unattended) } : {}),
         act: async (_stopped, leaves) => {
           for (const id of leaves ?? []) this.orchestrator.holdGuarded(id);
           await (unattended ? this.host.joinRun(waiting.length, 0, actor) : this.host.joinRun(0, waiting.length, actor));
@@ -1202,7 +1202,7 @@ export class ExecutionCommands {
     }
     return {
       ...(approves.length > 0 ? { approves } : {}),
-      ...(actor.kind === 'supervisor' ? { starts: this.startedByRun(all, false, true) } : {}),
+      ...(actor.kind === 'supervisor' || actor.kind === 'subplanner' ? { starts: this.startedByRun(all, false, true) } : {}),
       act: async (_stopped, leaves) => {
         for (const id of leaves ?? []) this.orchestrator.holdGuarded(id);
         await this.host.runPlan(actor, ...(leaves?.size ? [leaves] : []));
@@ -1220,7 +1220,7 @@ export class ExecutionCommands {
 
   /** What a supervisor's `run_plan` leaves failed in the run it joins, where a new run would have retried it. */
   private failuresJoined(actor: ExecutionActor): string {
-    const failed = actor.kind === 'supervisor' ? this.all().filter(({ task }) => task.status === 'failed') : [];
+    const failed = actor.kind === 'supervisor' || actor.kind === 'subplanner' ? this.all().filter(({ task }) => task.status === 'failed') : [];
     return failed.length === 0 ? '' : ` ${capitalize(named(failed))} failed and ${failed.length === 1 ? 'stays' : 'stay'} failed: joining a run retries nothing.`;
   }
 

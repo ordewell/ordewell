@@ -639,7 +639,7 @@ describe('the command seam: a task paused on a usage limit', () => {
       .toBe('Task #1 "Task t1" is paused on its runner\'s usage limit. Resume it in its saved session with retry_task from "session".');
   });
 
-  it('lets a supervisor at Act resume it unchanged after an earlier failure, counting each resume against the retry limit', async () => {
+  it('lets a supervisor at Act resume it unchanged after an earlier failure, and pauses it once two resumes in a row hit the limit at once', async () => {
     const env = await running({ autonomous: false });
     env.latest('t1').reportComplete({ status: 'failed', summary: '', reason: 'broke' });
     await vi.waitFor(() => expect(taskOf(env.session, 't1')!.status).toBe('failed'));
@@ -655,7 +655,7 @@ describe('the command seam: a task paused on a usage limit', () => {
     hitLimit(env.latest('t1'));
     await vi.waitFor(() => expect(taskOf(env.session, 't1')!.awaitingReason).toBe('usage-limit'));
 
-    expect(await env.run({ command: 'message_task', task: 't1', text: 'go on' }, ACT)).toMatchObject({ ok: false, message: expect.stringMatching(/^Refused by the retry limit/) });
+    expect(await env.run({ command: 'message_task', task: 't1', text: 'go on' }, ACT)).toMatchObject({ ok: false, message: expect.stringMatching(/hit its usage limit again right after each of its last 2 resumes/) });
     expect(env.spawned('t1')).toHaveLength(4);
   });
 });

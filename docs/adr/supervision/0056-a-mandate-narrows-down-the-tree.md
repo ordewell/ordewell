@@ -512,7 +512,8 @@ Judgment stays the planner's.
   | saved sessions and private files | closed, as to a flat task | the same |
 - **Retries and revocation (M10).** Retries multiply across levels: three at each of three
   levels is twenty-seven times the work. Budgets bound that, and each node keeps its own
-  loop guards (ADR-0029), so a parent's retry of a delegated task, a Continue
+  loop guards (ADR-0029): a subplanner has the root's retry limit and may not retry unchanged,
+  and one that is stopped goes on without the task or asks the plan above, never a person. So a parent's retry of a delegated task, a Continue
   (ADR-0055 D17) or a fresh retry (D15), spends what is left, and no retry mints
   budget. It is carved from what the tree granted the task, its stated tokens and every
   raise (M5), less what every child of that task spent, closed ones included. A raise was
@@ -690,3 +691,4 @@ Judgment stays the planner's.
 - 2026-12-25 — from joining M9 with what reaches a running child since: `grants` are not edited under a child parked at its question, where the edit read as though it sealed the child's scripts and held nobody (M2). A person's message, answer or stop inside a child, and a script it adds in a turn a run update opened, leave its scripts to the settings as they stand (M9).
 - 2026-12-25 — a mandate no longer limits how many tasks a plan holds (M3, M4), as ADR-0055 D19 says.
 - 2026-12-25 — M5: an agent that reports no tokens is charged an estimate, marked as one, where it was charged nothing and only its time bounded it; and run updates say what a plan and its children have spent.
+- 2026-12-26: M10: a subplanner's retries are held by the retry limit and the identical-retry guard. The guards checked the actor `supervisor` alone, so only a child's budget had bounded them.

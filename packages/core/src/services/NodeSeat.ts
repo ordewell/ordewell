@@ -72,6 +72,8 @@ export interface ChildSeatHost {
   limitWaits(): boolean;
   /** Who stopped this task of its plan from above it, while it has not been started again. */
   stopperAbove(taskId: string): string | undefined;
+  /** The plan above continues this one: its loop guards begin afresh (ADR-0029). */
+  continuedFromAbove(): void;
   /** Its conversation is under way, or opening. */
   opened(): boolean;
   turns(): SeatTurns;
@@ -341,13 +343,15 @@ export class ChildSeat implements NodeSeat {
    */
   private async goOn(text: string, goal: string, sent: readonly string[]): Promise<unknown> {
     const { host } = this;
+    host.continuedFromAbove();
     // The first waits behind that opening, as a message sent during one does.
     if (host.tasks().length === 0) return Promise.all([host.startPlanning(goal), ...sent.map((message) => host.continueConversation(message))]);
     const said = [text, ...sent].join('\n\n');
     const left = flattenTasks(host.tasks()).some((task) => task.type !== 'user' && task.status !== 'completed' && task.status !== 'skipped');
     if (!left) return host.continueConversation(said);
     const held = host.owesChildren(text);
-    const run = await host.execute({ command: 'run_plan' }, host.actor());
+    // As the plan above, whose retry this is: no guard of this node holds what it runs again.
+    const run = await host.execute({ command: 'run_plan' }, { kind: 'subplanner', depth: host.depth, above: true });
     if (!run.ok) throw new Error(run.message);
     return host.continueConversation([said, ...held].join('\n\n'));
   }

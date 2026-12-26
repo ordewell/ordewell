@@ -180,10 +180,13 @@ is no sibling chat, lock tool, wait tool or broadcast.**
     wake early. A prefix already cold has nothing to save, so the age then runs from the event.
 
   When the two advisory events fire is set so that a task waiting by design is seldom news and a
-  stuck one always is. A script has no tool call to say that it waits, so one that works outside the
-  checkout, or whose `timeoutMs` is over the ten-minute quiet watch, raises `task_idle` only once it
-  has printed nothing for two hours (`SCRIPT_SILENCE_MS`), and its line says how long; a shorter
-  `timeoutMs` ends it first, and its end, failure or timeout wakes as any task's does. An AI task's
+  stuck one always is. A script has no tool call to say that it waits, so one whose `timeoutMs` is
+  over the ten-minute quiet watch raises `task_idle` only once it has printed nothing for two hours
+  (`SCRIPT_SILENCE_MS`), and its line says how long; a shorter `timeoutMs` ends it first. One that
+  works outside the checkout never raises it: it waits by design, for CI or a release, often for
+  many hours, and woke the supervisor for nothing, over and over. It holds no slot, and its own time
+  limit ends one that hangs, which is the price: a hung watcher is heard of only then. The end,
+  failure or timeout of either wakes as any task's does. An AI task's
   running-long clock counts the first three minutes of a tool call (`OPEN_CALL_COUNTED_MS`) and then
   pauses until the call returns. A call still open at an hour (`OPEN_CALL_CEILING_MS`) raises
   `running_long` with the reason `open_call`, whose line names the call and how long it has been
@@ -652,3 +655,4 @@ is no sibling chat, lock tool, wait tool or broadcast.**
 - 2026-12-25 — from a review and a first real trial: a question goes whole (R5), a large report no longer takes others out of a wake (R5), what a child gave up is open by name (R2), an end Ordewell wrote is told once with the serious findings below (R2), a done child with a blocker of its own or a task given up wakes at once and no longer waits for its check (R4), a subplanner's change of scope or contract goes up in a line (R8), and a path that names two plans is refused with the form that names one, `root/1/2:#3` (R1). A quiet child counts work anywhere below it as life, and its flag says what still runs there (ADR-0018 W1).
 - 2026-12-25 — R11: `read` takes `tree`, how the plans below are doing (ADR-0055 D20), with no new tool.
 - 2026-12-25 — R12, from review: a constraint of the user's reached a plan below only as its parent paraphrased it, and a pin never reached a running planner though its new tasks held it. Both now reach every running and later planner once, with no wake. R10: a pin past the ceiling is refused where the newest was dropped, and a pin can replace another.
+- 2026-12-26: R4: a script outside the checkout raises no `task_idle`: such a watcher woke the supervisor for nothing, over and over, and its own time limit ends it. Every other script with a long limit keeps the two hours.

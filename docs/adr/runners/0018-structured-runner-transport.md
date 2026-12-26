@@ -93,8 +93,9 @@ and completion evidence.
   quiet while one with no call in flight and no output still is. Each flag in
   an attempt doubles the silence the next one needs, and a new attempt starts
   over, so a long run that prints now and then does not wake its reader again
-  after every line. A script that waits by design is quiet only after two hours
-  of silence (ADR-0057 R4). An AI task's attempt is also flagged
+  after every line. A script with a time limit over ten minutes is quiet
+  only after two hours of silence, and one outside the checkout never
+  (ADR-0057 R4). An AI task's attempt is also flagged
   **running long**, as advice and never a verdict: once its running time
   passes the larger of 30 minutes and three times the longest running time of
   an AI task that passed in its plan (its attempt's, kept as it ends; an attempt
@@ -563,8 +564,9 @@ and completion evidence.
   it sweeps along that cannot start keeps its resume time and waits for the
   reset; only at the reset does one that cannot start wait for the user. The planner and
   the supervisor ask for it with `retry_task` from `session`, or `message_task`;
-  a pause is not a failure, so the supervisor's identical-retry guard does not
-  apply, though it counts against its retry limit. A task with no saved session
+  a pause is not a failure, so the supervisor's retry guards do not
+  apply, but for a pause of half an hour once two of its resumes in a row hit the
+  limit again at once (ADR-0029). A task with no saved session
   is not resumed this way; a fresh retry starts it over. A resumed attempt,
   automatic or asked for, that hits the limit again within five minutes waits
   for a manual retry, and says so. At Act no limit waits for a person: one with
@@ -920,3 +922,4 @@ transport is retained for take-over.
 - 2026-12-23 — W1: a long tool call pauses the running-long clock for at most an hour and is then flagged by name, and a script that waits by design is quiet after two hours, not ten minutes ([ADR-0057](../supervision/0057-information-moves-by-reference.md) R4).
 - 2026-12-23 — W1: from review: those pauses add up to an hour at most between two flags, over all calls.
 - 2026-12-25 — C2: an attempt's standing rules moved from its first message into its runner's instructions; an ACP agent told by prompt is told again after a compaction. C3: the reminder says everything that binds the attempt, names its job in hand and keeps a check's verdict rule, reaches Claude Code in the first request after a compaction, waits at most once and never after `task_complete`; `read` answers `brief`. C4: ACP's own compaction updates are read, and a fall of 35% infers one.
+- 2026-12-26: W1: a script outside the checkout is never flagged quiet (ADR-0057 R4).

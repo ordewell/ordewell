@@ -1293,8 +1293,8 @@ its wake line names the tasks it blocks. The
 supervisor weighs it as it weighs a quiet task (`task_idle`); it never stops or
 fails anything. A quiet task is silent, and a task running long may be busy.
 A task is quiet after ten minutes with no output and no tool call open; a
-script that waits by design (outside the checkout, or with a `timeoutMs` over
-ten minutes) after two hours.
+script with a `timeoutMs` over ten minutes after two hours, and one outside the
+checkout never, since it waits by design and its own limit ends it.
 *Avoid:* "stuck", "slow", "timeout" (a script task's limit, which does end it).
 
 **Completion reminder** (ADR-0018, W1) — the one message Ordewell sends a
@@ -4648,11 +4648,11 @@ record, never stored as a status.
 *Avoid:* "awaiting approval" — that is a *Runner approval* a running task
 waits on.
 
-**Loop guard** — a check that stops an Act supervisor spinning, made where the
+**Loop guard** — a check that stops an Act supervisor, or a subplanner, spinning, made where the
 action executes (`services/LoopGuards.ts`): a retry limit per task
 (`supervisorRetryLimit`, default 2) and no retry with the failed attempt's
 prompt and model unchanged, at the Command seam — a start of a failed task is a
-retry however it is asked for, a re-arming edit included, and a skip of a task
+retry however it is asked for, a re-arming edit included, as is one of a task whose last attempt neither passed nor failed, while resuming a usage limit's pause is none, and a skip of a task
 it retried counts against the same limit, which a pass of the task clears; no skip of a task its own edit adds in the same reply; no run,
 retry or re-arming edit of a skipped task; no re-adding a task it removed or
 reverting its own edit, on the edit path; and a wake-up-rate limit (`WAKE_UP_RATE`) in the
@@ -4662,7 +4662,8 @@ hours while no task passes, and resumes it at its level. What they remember
 of a run to their next, and is saved on the plan (`supervision`, beside the
 wake policy's undelivered events) so a daemon restart picks it up where it
 was. Each refusal is a note to the model naming the guard and what would be
-accepted; each tripped guard posts a supervisor message to the user, once.
+accepted; each tripped guard posts a supervisor message to the user, once. A subplanner is
+held by the two retry guards, and asks the plan above, never a person.
 *Avoid:* "rate limit" for the set — only one guard is about rate.
 
 ---

@@ -970,7 +970,7 @@ export class Session {
   private turnEffects = new TurnEffects();
   private unlistenApprovals: (() => void) | null;
   /** The one check of a planner's change to the plan; an Act supervisor's edits meet its guard. */
-  private readonly planChanges = new PlanChangeCheck({ ...this.changeScope(() => this.supervisorEditing()), child: () => this.position.heldAuthority() });
+  private readonly planChanges = new PlanChangeCheck({ ...this.changeScope(() => this.guardedEditor()), child: () => this.position.heldAuthority() });
   private readonly plannerTools: PlannerToolHandler = plannerToolHandler({
     skills: () => this.workspaceSkills().listSkills(),
     turnId: () => this.conversation.currentTurnId,
@@ -1576,7 +1576,7 @@ export class Session {
       guardTripped: (trip) => this.supervision.guardTripped(trip),
       turnHandle: (name) => this.conversation.turnHandle(name),
       draftScript: (call, actor) => this.draftScript(call, actor),
-      addScript: (task, actor) => this.addScript(task, actor),
+      addScript: (task) => this.addScript(task),
       awaitEnd: (taskId, ms, signal) => this.awaitEnd(taskId, ms, signal),
       owe: (taskId, to) => this.oweReport(taskId, to),
       reportTail: (taskId) => this.reportTail(taskId),
@@ -1669,7 +1669,8 @@ export class Session {
    * The script task a `run_script` call would add (ADR-0035), checked as the
    * planner's own add is, against the plan as it stands, the turn's committed
    * edits included. A supervisor's is held to the oscillation guard its edits
-   * are held to, and marked as its own.
+   * are held to, not to the count of work added again, since a check it runs
+   * again to look once more is no retry; and it is marked as its own.
    */
   private draftScript(call: Extract<ExecutionCommand, { command: 'run_script' }>, actor: ExecutionActor): { ok: true; task: Task } | { ok: false; errors: string[] } {
     const spec: Partial<Task> = {
@@ -1681,7 +1682,7 @@ export class Session {
       ...(call.dependencies !== undefined ? { dependencies: call.dependencies } : {}),
     };
     // A script attaches no skill, so nothing waits between the check and the start that follows it.
-    const checked = new PlanChangeCheck(this.changeScope(() => actor.kind === 'supervisor')).checkNow({ kind: 'ops', ops: [{ op: 'add', task: spec }] }, 'land');
+    const checked = new PlanChangeCheck(this.changeScope(() => (actor.kind === 'supervisor' ? 'supervisor' : undefined), false)).checkNow({ kind: 'ops', ops: [{ op: 'add', task: spec }] }, 'land');
     if (!checked.ok) return { ok: false, errors: checked.errors.map((e) => e.message) };
     const known = new Set(this.store.allTasks.map((t) => t.id));
     const task = flattenTasks(checked.tasks).find((t) => !known.has(t.id));
@@ -1690,13 +1691,11 @@ export class Session {
   }
 
   /** A drafted script task into the plan now, unapproved: the seam approves it once its start is consented to. */
-  private addScript(task: Task, actor: ExecutionActor): void {
-    const before = this.store.planTasks;
+  private addScript(task: Task): void {
     this.mutatePlan(() => {
       this.store.add(task);
       return true;
     });
-    if (actor.kind === 'supervisor') this.supervision.edited(before, this.store.planTasks);
   }
 
   /** Settles once the task's attempt is over — it ended, was stopped or left the plan — or after `ms`, or as `signal` aborts. */
@@ -1737,6 +1736,12 @@ export class Session {
     return actor.kind === 'supervisor' && actor.level === 'act';
   }
 
+  /** Whose edits the loop guards hold in the open turn: an Act supervisor's, and every one of a subplanner's (ADR-0056 M10). */
+  private guardedEditor(): 'supervisor' | 'subplanner' | undefined {
+    if (this.supervisorEditing()) return 'supervisor';
+    return this.turnActor().kind === 'subplanner' ? 'subplanner' : undefined;
+  }
+
   /**
    * What every planner change is checked against (`PlanChangeCheck`), as it
    * is submitted and as it commits: the live catalog and plan, and the
@@ -1744,10 +1749,10 @@ export class Session {
    * only on the runners enabled now (`assignableRunners`), one set at both
    * ends, so what was accepted cannot be refused at commit unless the catalog
    * moved; the plan's own runners' modes are read too, for a task left on one
-   * switched off since. `guarded`: the change meets the supervisor's
-   * oscillation guard.
+   * switched off since. `guardedBy`: whose loop guards the
+   * change meets, if any.
    */
-  private changeScope(guarded: () => boolean): PlanChangeScope {
+  private changeScope(guardedBy: () => 'supervisor' | 'subplanner' | undefined, countsAgain = true): PlanChangeScope {
     return {
       tasks: () => this.store.planTasks,
       numbers: () => this.store.numbers,
@@ -1755,7 +1760,10 @@ export class Session {
       catalog: (runners) => this.catalog.edit([...new Set([...(this.plan?.runners ?? []), ...runners])]),
       skills: () => this.workspaceSkills(),
       handles: () => this.conversation.turnHandles(),
-      guard: (before, after) => (guarded() ? this.supervision.checkEdit(before, after)?.refusal : undefined),
+      guard: (before, after) => {
+        const by = guardedBy();
+        return by && this.supervision.checkEdit(before, after, by === 'subplanner', countsAgain)?.refusal;
+      },
       // A flat root's change still meets what it always met, since its refusal and limits are a delegated task's alone (ADR-0055 D21).
       node: () => {
         const budget = this.funds.held();
@@ -2182,6 +2190,7 @@ export class Session {
         limitWaits: () => this.plan?.plannerResend?.at !== undefined,
         opened: () => this.plan !== null || this.opening !== null,
         stopperAbove: (taskId) => this.supervision.stopperAbove(taskId),
+        continuedFromAbove: () => this.supervision.continuedFromAbove(),
         turns: () => this.turns,
         follow: (input) => this.behindOpening(input) ?? this.turns.follow(input),
         startPlanning: (goal) => this.startPlanning(goal),
@@ -3414,7 +3423,7 @@ export class Session {
     coerced = this.preparePlannerTaskUpdates(stamped);
     // Below the root nobody presses Execute on what an edit adds, so it starts as a submitted plan does (ADR-0056 M7).
     if (how === 'edit' && this.position.answersToParent && this.addsTasks(before, coerced)) this.turnEffects.landed('commit', this.orchestrator.admittedNow());
-    this.supervision.edited(before, coerced, bySupervisor);
+    this.supervision.edited(before, coerced, this.guardedEditor() !== undefined);
     // Consent is to a body (ADR-0035): a script that will run something else
     // than what was approved waits for approval again, read before any rule
     // below approves what this edit wrote.
