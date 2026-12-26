@@ -380,7 +380,7 @@ export interface TaskOrchestratorOptions {
   sessionId?: () => string;
   /** Its tree's root's, when it is a child; absent, it is a root. */
   treeId?: () => string;
-  /** The pool has a slot for the planner turn it refused this Session. */
+  /** The pool has a place for the planner turn it refused this Session. */
   openTurn?: () => void;
   /** A child's side of the tree's ledger (ADR-0056 M5). */
   budget?: NodeBudget;
@@ -600,8 +600,6 @@ export class TaskOrchestrator {
     });
 
     this.store.onMutate = () => this.emit('onTaskChanged');
-    // What an attempt waits on decides whether a planner turn may pass the limit (ADR-0055 D18).
-    this.subscribe({ onTaskSettled: () => this.pool.waitsChanged() });
   }
 
   /**
@@ -662,7 +660,7 @@ export class TaskOrchestrator {
     const node: PoolNode = {
       tick: () => orchestrator.offered(),
       openTurn: () => options.openTurn?.(),
-      waitsOnPlanner: (taskId) => orchestrator.waitsOnPlanner(taskId),
+      asked: () => orchestrator.plannerAsked(),
       limitFound: (runner, at) => orchestrator.limitFoundElsewhere(runner, at),
     };
     const orchestrator = new TaskOrchestrator({
@@ -2208,8 +2206,8 @@ export class TaskOrchestrator {
   }
 
   /** What this Session's own attempts take of the limit, for {@link selectReadyTasks}. */
-  private slotCount(): Pick<ReadinessInput, 'active' | 'activeWaits' | 'maxParallel'> {
-    return { active: this.attempts.slotsHeld, activeWaits: this.attempts.waits, maxParallel: this.config.maxParallelSessions };
+  private slotCount(): Pick<ReadinessInput, 'active' | 'activeWaits' | 'maxParallel' | 'opensPlan'> {
+    return { active: this.attempts.slotsHeld, activeWaits: this.attempts.waits, maxParallel: this.config.maxParallelSessions, opensPlan: (task) => this.startsChildPlan(task) };
   }
 
   private mergesAutomatically(): boolean {
@@ -2799,7 +2797,7 @@ export class TaskOrchestrator {
       const now = this.store.get(taskId);
       const resumable = now && continuability(now);
       if (this.attempts.has(taskId) || !resumable?.ok) return;
-      this.refuseClaim(taskId, admission, { revives });
+      this.refuseClaim(taskId, admission, { revives, continues: true });
 
       this.retryCounts.set(taskId, (this.retryCounts.get(taskId) ?? 0) + 1);
       // Its prepare restores the old worktree's work for the session it continues.
@@ -3217,10 +3215,9 @@ export class TaskOrchestrator {
     await this.tick().catch((err: unknown) => this.tell('error', `Could not start what waited for a slot: ${err instanceof Error ? err.message : String(err)}`));
   }
 
-  /** The task's live attempt waits on this Session's planner: what lets a turn pass the limit (ADR-0055 D18). */
-  waitsOnPlanner(taskId: string): boolean {
-    const task = this.store.get(taskId);
-    return !!task && waitsMidAttempt(task) && this.attempts.has(taskId);
+  /** A live attempt waits on this Session's planner, a child plan's question among them: its turn goes ahead of openings (ADR-0055 D18). */
+  plannerAsked(): boolean {
+    return this.store.allTasks.some((task) => waitsMidAttempt(task) && this.attempts.has(task.id));
   }
 
   /** A subplanner's turn found its runner's limit, the account's and so the tree's (ADR-0055 D18). */
@@ -3233,7 +3230,7 @@ export class TaskOrchestrator {
     this.emit('onTaskChanged');
   }
 
-  /** A planner turn's lease (ADR-0059 L1): a subplanner's waits its turn for a slot, and a root's is never held (ADR-0055 D18). */
+  /** A planner turn's lease (ADR-0059 L1), which holds no slot: a subplanner's may wait for a place among the tree's turns, and a root's is never held (ADR-0055 D18). */
   reserveTurn(): { lease: ReservedLease } | { refused: string } {
     return this.leases.reserve(this.leaseRequest('planner'));
   }
@@ -3280,14 +3277,13 @@ export class TaskOrchestrator {
     return { node: { sessionId: this.sessionId(), ...(taskId !== undefined ? { taskId } : {}) }, role };
   }
 
-  /** What a start of `task` reserves: a delegated task takes a node and no slot, or a parent at its limit deadlocks on the children that need them (ADR-0055 D18). */
-  /** Whether a start of `task` is its child plan's: a delegated task's repair is a plain runner's, which holds a slot and spends tokens (ADR-0055 D14). */
-  private startsChildPlan(task: Readonly<Task>): boolean {
-    return task.type === 'delegated' && this.landing.nextRepair(task.id) === null;
+  /** Whether a start of `task` is its child plan's, which takes no slot: a delegated task's repair is a plain runner's, which holds one and spends tokens (ADR-0055 D14, D18). One continued goes on in its child, a repair left or not. */
+  startsChildPlan(task: Readonly<Task>, continues = false): boolean {
+    return task.type === 'delegated' && (continues || this.starts.owesReopen(task.id) || this.landing.nextRepair(task.id) === null);
   }
 
-  private attemptRequest(task: Readonly<Task>): LeaseRequest {
-    const role = takesNoSlot(task, this.store) ? 'wait' : task.type === 'script' ? 'script' : this.startsChildPlan(task) ? 'child-plan' : 'task';
+  private attemptRequest(task: Readonly<Task>, continues = false): LeaseRequest {
+    const role = takesNoSlot(task, this.store) ? 'wait' : task.type === 'script' ? 'script' : this.startsChildPlan(task, continues) ? 'child-plan' : 'task';
     return { ...this.leaseRequest(role, task.id), runner: this.store.resolveTaskRunner(task) };
   }
 
@@ -3752,7 +3748,7 @@ export class TaskOrchestrator {
     const task = this.store.get(id);
     if (!task || this.attempts.has(id)) return false;
     const { active, activeWaits, maxParallel } = this.slotCount();
-    if (takesNoSlot(task, this.store) ? activeWaits >= MAX_WAITS_AT_ONCE : active >= maxParallel) return false;
+    if (takesNoSlot(task, this.store) ? activeWaits >= MAX_WAITS_AT_ONCE : !this.startsChildPlan(task) && active >= maxParallel) return false;
     return this.startWaits(task).length === 0;
   }
 
@@ -3786,8 +3782,8 @@ export class TaskOrchestrator {
    * reserved, every slot being taken (ADR-0059 L1). Read in the same
    * synchronous step as the claim it guards, so nothing can change in between.
    */
-  private claimRefusal(taskId: string, admission: Admitted, opts: { revives?: boolean } = {}): string | null {
-    return this.startRefusal(taskId, admission, opts) ?? this.leases.refusal(this.attemptRequest(this.store.get(taskId)!));
+  private claimRefusal(taskId: string, admission: Admitted, opts: { revives?: boolean; continues?: boolean } = {}): string | null {
+    return this.startRefusal(taskId, admission, opts) ?? this.leases.refusal(this.attemptRequest(this.store.get(taskId)!, opts.continues));
   }
 
   /**
@@ -3797,7 +3793,7 @@ export class TaskOrchestrator {
    * start or a continue may be: only that runs one again. A retry has made it
    * pending by the time it claims.
    */
-  private startRefusal(taskId: string, admission: Admitted, { revives = false }: { revives?: boolean } = {}): string | null {
+  private startRefusal(taskId: string, admission: Admitted, { revives = false, continues = false }: { revives?: boolean; continues?: boolean } = {}): string | null {
     if (!admission.current()) return STOPPED_BEFORE_START;
     const refused = this.deps.nodeRefusal?.();
     if (refused) return refused;
@@ -3812,11 +3808,11 @@ export class TaskOrchestrator {
     if (this.merging && mergeExcludes(this.attempts.nextKind(taskId))) return `A Merge all is under way: ops task "${task.title}" can start once it has finished.`;
     // A script spends no tokens (ADR-0035), so a node out of them can still run its checks.
     // Nor does a delegated task's own attempt: what it spends is carved, and its carve answers for it.
-    return task.type === 'script' || this.startsChildPlan(task) ? null : this.deps.attempt.budget?.refusal() ?? null;
+    return task.type === 'script' || this.startsChildPlan(task, continues) ? null : this.deps.attempt.budget?.refusal() ?? null;
   }
 
   /** An explicit start's refusal, before it changes anything: its caller's answer, as a {@link TaskControlError}. */
-  private refuseClaim(taskId: string, admission: Admitted, opts: { revives?: boolean } = {}): void {
+  private refuseClaim(taskId: string, admission: Admitted, opts: { revives?: boolean; continues?: boolean } = {}): void {
     const refused = this.claimRefusal(taskId, admission, opts);
     if (refused) throw new TaskControlError(refused);
   }
@@ -3841,10 +3837,10 @@ export class TaskOrchestrator {
    */
   private claim(taskId: string, admission: Admitted, continuation: Continuation | null = null, opts: { autoResumed?: boolean; revives?: boolean; decision?: IsolationDecision | 'checkout' } = {}): Claim {
     if (this.attempts.has(taskId)) return { spawned: Promise.resolve() };
-    const refused = this.startRefusal(taskId, admission, opts);
+    const refused = this.startRefusal(taskId, admission, { ...opts, continues: continuation !== null });
     if (refused) return { refused };
     const task = this.store.get(taskId)!;
-    const reserved = this.leases.reserve(this.attemptRequest(task));
+    const reserved = this.leases.reserve(this.attemptRequest(task, continuation !== null));
     if ('refused' in reserved) return { refused: reserved.refused };
     // Taken whichever way it continues: a reopen a claim passed over would continue a later, unrelated start.
     const owed = this.starts.claimed(taskId);

@@ -143,6 +143,11 @@ export class StartLedger<Admission> {
     this.reopens.set(taskId, continuation);
   }
 
+  /** Whether the task's next claim continues what a Continue reopens. */
+  owesReopen(taskId: string): boolean {
+    return this.reopens.has(taskId);
+  }
+
   /** What a Continue from above may not start over (a child it could not reopen, a script or an ops task a restart cut): held, and kept as it is by the run the Continue begins. */
   keepBack(taskId: string, reason: string): void {
     this.kept.add(taskId);

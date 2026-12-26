@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { onRow } from './onRow';
 import { initialState, reduce, type Step } from '../reducer';
 import type { PickerState, TaskView, TuiState } from '../state';
 import { lastMessage } from './chat';
@@ -127,7 +128,7 @@ describe('plan pane — new keys do not disturb the existing ones', () => {
   });
 
   it('m on a completed task asks to un-mark it — one key for both directions', () => {
-    const done = planPane({ tasks: [task({ status: 'completed' })] });
+    const done = onRow(planPane({ tasks: [task({ status: 'completed' })] }), 't1');
 
     const asked = press(done, 'char', 'm');
 

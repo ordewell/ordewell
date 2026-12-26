@@ -59,3 +59,12 @@ describe('the chat column keeps the composer in the panel', () => {
     expect(declared('.run-setting-hint > .planner-pill', 'white-space')).toBe('normal');
   });
 });
+
+describe('a plan row in a narrow panel', () => {
+  it('shortens the model first, then the runner, and never cuts either off', () => {
+    const shrink = (selector: string) => Number(declared(selector, 'flex')?.split(' ')[1]);
+    const runner = shrink('.task-row-assignment > .task-assignment-runner');
+    expect(runner).toBeGreaterThan(0);
+    expect(shrink('.task-row-assignment > .task-row-model')).toBeGreaterThan(runner);
+  });
+});

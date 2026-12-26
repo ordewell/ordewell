@@ -99,15 +99,18 @@ export const FAILURES_AND_PASSES: ReplayScenario = {
   ],
 };
 
-/** A script that should wait on CI and hangs without a line, until its own time limit ends it at five hours. */
+/** A long script that hangs without a line, until its own time limit ends it at five hours. */
 export const HUNG_SCRIPT: ReplayScenario = {
-  tasks: [{ id: 'wait', script: true, outsideCheckout: true }],
+  tasks: [{ id: 'wait', script: true, timeoutMs: 300 * 60_000 }],
   steps: [
     { atMin: 0, do: 'start', task: 'wait' },
     { atMin: 300, do: 'fail', task: 'wait', reason: 'timed out' },
     finished(300, '0 of 1 tasks completed, 1 failed'),
   ],
 };
+
+/** The same, waiting on CI outside the checkout. */
+export const HUNG_WATCHER: ReplayScenario = { ...HUNG_SCRIPT, tasks: [{ id: 'wait', script: true, outsideCheckout: true, timeoutMs: 300 * 60_000 }] };
 
 /** An AI task whose one tool call never returns, stopped at four hours. */
 export const HUNG_CALL: ReplayScenario = {

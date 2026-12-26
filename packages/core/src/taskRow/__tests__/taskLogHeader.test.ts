@@ -29,7 +29,7 @@ describe('what a task log header says the task is doing (ADR-0018, V1)', () => {
     ['pending', {}, 'todo', 'Not started'],
     ['approved', {}, 'todo', 'Not started'],
     ['in_progress', {}, 'running', 'Running'],
-    ['in_progress', { idleSince: '2026-10-24T12:00:00Z' }, 'quiet', 'Stalled'],
+    ['in_progress', { idleSince: '2026-10-24T12:00:00Z' }, 'quiet', 'Quiet'],
     ['awaiting_user', {}, 'awaiting', 'Needs you'],
     ['awaiting_user', { awaitingReason: 'input' }, 'awaiting', 'Waiting for your input'],
     ['awaiting_user', { awaitingReason: 'checkpoint' }, 'checkpoint', 'Checkpoint'],

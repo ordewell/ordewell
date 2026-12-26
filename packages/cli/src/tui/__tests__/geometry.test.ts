@@ -32,7 +32,7 @@ function taskState(over: Partial<TuiState> = {}, prompt = LONG_PROMPT): TuiState
   const tasks: TaskView[] = [
     { id: 'a', order: 1, title: 'Long task', type: 'ai', status: 'pending', dependencies: [], prompt },
   ];
-  return initialState({ sessionId: 's1', tasks, focus: 'plan', rows: 24, cols: 80, ...over });
+  return initialState({ sessionId: 's1', tasks, focus: 'plan', rows: 24, cols: 100, ...over });
 }
 
 describe('pane geometry', () => {
@@ -42,7 +42,7 @@ describe('pane geometry', () => {
     expect(planPaneWidth(state)).toBeGreaterThan(0);
     expect(taskEditorRoom(state)).toBe(planPaneWidth(state) - 4);
     // The defect this replaces: the reducer used the full terminal width here,
-    // wrapping at 76 columns inside a 36-column pane.
+    // wrapping at the terminal's columns inside a narrower pane.
     expect(taskEditorRoom(state)).toBeLessThan(state.cols - 4);
   });
 
@@ -149,28 +149,28 @@ describe('task editor caret, through the rendered frame', () => {
 describe('the body at the side-by-side cutoff', () => {
   const at = (cols: number, over: Partial<TuiState> = {}): TuiState => taskState({ cols, rows: 30, ...over });
 
-  it('stays side by side at 70 columns, with the plan beside the chat', () => {
-    const state = at(70);
+  it('stays side by side at 100 columns, with the plan beside the chat', () => {
+    const state = at(100);
     const panes = bodyPanes(state);
 
     expect(panes.mode).toBe('side');
-    expect(panes.chat).toEqual({ row: 1, col: 1, rows: bodyRows(state), cols: 37 });
-    expect(panes.plan).toEqual({ row: 1, col: 39, rows: bodyRows(state), cols: 32 });
+    expect(panes.chat).toEqual({ row: 1, col: 1, rows: bodyRows(state), cols: 53 });
+    expect(panes.plan).toEqual({ row: 1, col: 55, rows: bodyRows(state), cols: 46 });
   });
 
-  it('stacks the plan under the chat at 69 columns, both at the full width', () => {
-    const state = at(69);
+  it('stacks the plan under the chat at 99 columns, both at the full width', () => {
+    const state = at(99);
     const { mode, chat, plan } = bodyPanes(state);
 
     expect(mode).toBe('stacked');
-    expect(chat).toMatchObject({ row: 1, col: 1, cols: 69 });
-    expect(plan).toMatchObject({ col: 1, cols: 69 });
+    expect(chat).toMatchObject({ row: 1, col: 1, cols: 99 });
+    expect(plan).toMatchObject({ col: 1, cols: 99 });
     expect(plan!.row).toBe(chat.rows + 1);
     expect(chat.rows + plan!.rows).toBe(bodyRows(state));
   });
 
   it('keeps the chat alone, whatever the width, while there is no plan', () => {
-    for (const cols of [20, 69, 70, 120]) {
+    for (const cols of [20, 99, 100, 120]) {
       const state = at(cols, { tasks: [] });
       expect(bodyPanes(state)).toEqual({ mode: 'chat', chat: { row: 1, col: 1, rows: bodyRows(state), cols }, plan: null });
     }

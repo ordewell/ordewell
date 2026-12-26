@@ -204,11 +204,11 @@ describe('the plan panel', () => {
   it('is a rail with counts in a narrow window, whose count opens the plan over the centre', () => {
     sizeWindow(900, 800);
     const { store } = mount();
-    act(() => store.api.setPlanProgress({ done: 1, total: 4, counts: { passed: 1, running: 1, 'not-started': 2 } }));
+    act(() => store.api.setPlanProgress({ done: 1, total: 4, started: true, counts: { all: 4, 'needs-you': 0, running: 1, next: 2, done: 1, subplanners: 0 } }));
     expect(screen.queryByRole('complementary', { name: 'Plan' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '1 running' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Running, 1' }));
     const drawer = screen.getByRole('complementary', { name: 'Plan' });
-    expect(drawer).toHaveAttribute('data-filter', 'running');
+    expect(within(drawer).getByRole('button', { name: 'Running, 1' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(within(drawer).getByRole('button', { name: 'Close the plan' }));
     expect(screen.queryByRole('complementary', { name: 'Plan' })).not.toBeInTheDocument();
   });

@@ -40,7 +40,8 @@ describe('a loop on the plan cards (ADR-0045)', () => {
     const run = runOf({ id: 'c', verdict: found, loopRound: undefined }, { id: 'f' });
     render(<PlanCardGroup run={run} tasks={[check({ status: 'failed' }), fix({ status: 'in_progress' })]} models={[]} isExecuting />);
 
-    expect(loopBadges()).toEqual(['Loop · Round 1 of 3: fixing', 'Runs if #1 fails (round 1 of 3)']);
+    // The fix runs, and the check comes next.
+    expect(loopBadges()).toEqual(['Runs if #1 fails (round 1 of 3)', 'Loop · Round 1 of 3: fixing']);
     expect(document.querySelector('.task-isolation-badge.loop.repeating')?.getAttribute('title'))
       .toBe('Round 1 of 3: fixing. Found problems: runs again once #2 has landed');
     expect(document.querySelector('.status-failed')).toBeNull();
@@ -67,7 +68,7 @@ describe('a loop on the plan cards (ADR-0045)', () => {
     const run = runOf({ id: 'c', verdict: { ...found, outcome: 'pass', reported: 'done' }, loopRound: 2 }, { id: 'f' });
     render(<PlanCardGroup run={run} tasks={[check({ status: 'completed' }), fix({ status: 'skipped' })]} models={[]} isExecuting />);
 
-    expect(loopBadges()[0]).toBe('Loop · Passed in round 2 of 3');
+    expect(loopBadges()).toContain('Loop · Passed in round 2 of 3');
   });
 
   it('draws no loop badge on a plan without one', () => {

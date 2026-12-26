@@ -88,7 +88,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
 
   // Sessions
   { name: 'sessions', usage: '/sessions', description: 'Open a saved session', category: 'session' },
-  { name: 'plans', usage: '/plans', description: "List every subplanner's plan and open one", category: 'session', listedWhen: 'delegated-tasks' },
+  { name: 'plans', usage: '/plans', description: "Show the plan's subplanners and nothing else", category: 'session', listedWhen: 'delegated-tasks' },
   { name: 'fork', usage: '/fork', description: 'Continue in a copy; original stays', category: 'session' },
   { name: 'compact', usage: '/compact [retry]', description: 'Summarize older exchanges for the planner; your conversation and tasks stay. retry: when it paused', category: 'session' },
   { name: 'rewind', usage: '/rewind [<message>]', description: 'Fork before a message; original stays', category: 'session' },

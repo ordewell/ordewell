@@ -86,7 +86,7 @@ describe('subplanner navigation', () => {
       const child = entry();
       post({ type: 'children', rootId: 'root', children: [child, ...tries('child', 'n', 2)] });
       post({ type: 'childView', view: { child, plan: planned('n'), run: noRun } });
-      expect(screen.getAllByRole('button', { name: /Open subplanner/ }).map((button) => button.textContent)).toEqual(NAMES.map((name) => `Open subplanner: ${name}`));
+      expect(screen.getAllByRole('button', { name: /Open subplanner/ }).map((button) => button.textContent)).toEqual(NAMES.map((name) => `Open ${name}`));
       fireEvent.click(screen.getByRole('button', { name: 'Open subplanner: Nested · attempt 3, stopped' }));
       expect(api.post).toHaveBeenCalledWith({ type: 'openChild', childId: 'n2' });
     });

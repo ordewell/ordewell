@@ -1,9 +1,11 @@
 import {
   E2eStore, OFFICIAL_RELAY_URL, encodePairingUri, isDisplayName, makeTypedCode, relayUrlProblem, sealUnderCode, thisMachine,
-  type PairPhoneResponse, type PairingInvite, type PendingPairing, type PhonesResponse, type RelayLinkState, type TypedCodeResponse,
+  type PairPhoneResponse, type PairingInvite, type PendingPairing, type PhonesResponse, type PushHeldResponse, type RelayLinkState, type TypedCodeResponse,
 } from '@ordewell/core';
+import { LastActive } from './active';
 import { LastSeen } from './lastSeen';
 import { linkHolder } from './linkLease';
+import { NoticeTroubles } from './noticeTroubles';
 import { TypedCodeUnavailableError, leaveAtRelay } from './typedCodes';
 
 export const RELAY_ENV = 'ORDEWELL_RELAY_URL';
@@ -64,13 +66,15 @@ export class Phones {
   list(): PhonesResponse {
     const { url, link, problem } = this.reach();
     const seen = new LastSeen(this.store.dir).all();
+    const troubles = new NoticeTroubles(this.store.dir);
     return {
       relay: url ?? null,
       link,
       ...(problem ? { problem } : {}),
-      phones: this.store.phones().map(({ id, name, pairedAt }) => {
+      phones: this.store.phones().map(({ id, name, pairedAt, push }) => {
         const lastSeen = seen.get(id);
-        return { id, name, pairedAt, ...(lastSeen === undefined ? {} : { lastSeen }) };
+        const notices = troubles.words(id, push !== undefined);
+        return { id, name, pairedAt, ...(lastSeen === undefined ? {} : { lastSeen }), ...(notices === undefined ? {} : { notices }) };
       }),
     };
   }
@@ -115,24 +119,48 @@ export class Phones {
   /** False when this computer holds no such phone. */
   remove(id: string): boolean {
     const removed = this.store.phones().some((phone) => phone.id === id) && this.store.removePhone(id);
-    if (removed) this.changed();
+    if (removed) {
+      this.changed();
+      new NoticeTroubles(this.store.dir).clear(id);
+    }
     return removed;
   }
 
-  /** Whether the phone `id` has handed over a push credential that is still good, as far as this computer knows; undefined for no such phone. */
-  holdsPush(id: string): boolean | undefined {
+  /** Whether the phone `id` has handed over a push credential that is still good, as far as this computer knows, and whether notices reach it; undefined for no such phone. */
+  push(id: string): PushHeldResponse | undefined {
     const phone = this.store.phones().find((listed) => listed.id === id);
-    return phone && phone.push !== undefined;
+    if (!phone) return undefined;
+    const wait = phone.push === undefined ? undefined : new NoticeTroubles(this.store.dir).wait(id);
+    return { held: phone.push !== undefined, ...(wait === undefined ? {} : { wait }) };
   }
 
   /** False when this computer holds no such phone. */
   setPush(id: string, credential: string): boolean {
-    return this.store.setPush(id, credential);
+    const kept = this.store.setPush(id, credential);
+    if (kept) new NoticeTroubles(this.store.dir).over(id);
+    return kept;
   }
 
   /** False when this computer holds no such phone. */
   dropPush(id: string): boolean {
-    return this.store.dropPush(id);
+    const dropped = this.store.dropPush(id);
+    if (dropped) new NoticeTroubles(this.store.dir).clear(id);
+    return dropped;
+  }
+
+  /** Whether phones have a relay to come through, this daemon's or another's: without one nothing is sent for them either. */
+  hasRelay(): boolean {
+    return this.reach().url !== undefined;
+  }
+
+  /** Somebody is using Ordewell at this computer. Nothing is written while it has no phone to keep quiet for. */
+  noteActive(): void {
+    if (this.store.phones().length > 0) new LastActive(this.store.dir).note(Date.now());
+  }
+
+  /** When somebody last did, as any daemon here heard; see {@link LastActive.at}. */
+  lastActive(now: number): number | undefined {
+    return new LastActive(this.store.dir).at(now);
   }
 
   private invite(url: string, { id, secret, expires }: PendingPairing): PairingInvite {

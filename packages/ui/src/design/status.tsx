@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { TaskRowView } from '@ordewell/core';
-import { blockedByLabel, elapsedSince, holdLabel, redoneByLabel, skippedLabel, taskStatusLabel, type TaskStatusKind } from '@ordewell/core/plan-utils';
+import { blockedByLabel, holdLabel, quietFor, redoneByLabel, skippedLabel, taskStatusLabel, type TaskStatusKind } from '@ordewell/core/plan-utils';
 import { strokeFor, NeedsYouGlyph, type IconSize } from './glyphs';
 
 /**
@@ -101,7 +101,7 @@ export interface StatusIndicatorProps {
   status: StatusId;
   /** 14 in rows and cards, 16 in the task tab's header, 12 in chips and the rail. */
   size?: IconSize;
-  /** Words that say more than the status's own, such as "Stalled · quiet for 4m". */
+  /** Words that say more than the status's own, such as "Running · quiet for 4 min". */
   label?: string;
   /** Show the words beside the shape; without them they are still the shape's name for a screen reader. */
   showLabel?: boolean;
@@ -136,7 +136,7 @@ export function StatusIndicator({ status, size = 16, label, showLabel = false, c
 function qualifierOf(row: TaskRowView): string | null {
   if (row.status === 'skipped') return row.skipReason ? skippedLabel(row.skipReason) : null;
   if (row.redoneBy) return redoneByLabel(row.redoneBy);
-  return row.awaiting ?? row.approvals ?? row.receipt ?? row.attaching ?? row.runningLong
+  return row.awaiting ?? row.approvals ?? row.receipt ?? row.attaching ?? row.runningLong ?? row.waitsForApproval
     ?? (row.holdReason ? holdLabel(row.holdReason) : null)
     ?? row.roomWait
     ?? (row.blockedBy ? blockedByLabel(row.blockedBy) : null);
@@ -149,7 +149,7 @@ function qualifierOf(row: TaskRowView): string | null {
  */
 export function statusLineOf(row: TaskRowView, look: StatusLook, idleSince?: string | null, now: Date = new Date()): string {
   const qualifier = qualifierOf(row);
-  const quiet = row.status === 'quiet' ? elapsedSince(idleSince ?? undefined, now.getTime()) : '';
-  const line = qualifier ? (qualifier.startsWith(look.label) ? qualifier : `${look.label} · ${qualifier}`) : look.label;
-  return quiet ? `${line} · quiet for ${quiet}` : line;
+  // Most often long work: it runs, and has said nothing for a while.
+  if (row.status === 'quiet') return [STATUSES.running.label, qualifier, quietFor(idleSince, now.getTime()) || 'quiet'].filter(Boolean).join(' · ');
+  return qualifier ? (qualifier.startsWith(look.label) ? qualifier : `${look.label} · ${qualifier}`) : look.label;
 }

@@ -29,7 +29,8 @@ const rootTask = (q: string) => ({ id: 'd1', title: 'Import ledger', type: 'dele
 const rootView = (q: string | null) => ({ type: 'runView' as const, view: { tasks: q ? [rootTask(q)] : [], runMerge: null, handoff: null, mergeResult: null } });
 const plan = { tasks: [{ id: 'd1', order: 1, title: 'Import ledger', description: '', type: 'ai', status: 'pending', dependencies: [], subtasks: [], assignedRunner: 'claude-code', taskMode: 'build' }], generatedAt: new Date().toISOString(), status: 'draft' as const, runners: ['claude-code'], lastUpdated: new Date().toISOString() };
 const card = () => document.querySelector('.checkpoint-panel');
-const rootAsked = (q = 'Round half up?') => { render(<App />); hostOffersDelegation(); post({ type: 'planUpdated', plan } as never); post(rootView(q) as never); };
+const openForm = () => fireEvent.click(screen.getByRole('button', { name: 'Answer Import ledger' }));
+const rootAsked = (q = 'Round half up?') => { render(<App />); hostOffersDelegation(); post({ type: 'planUpdated', plan } as never); post(rootView(q) as never); openForm(); };
 const rootRefused = (answerId = lastAnswerId()) => ({ type: 'checkpointResult', answerId, error: 'The budget is spent.' });
 const rootApprove = () => fireEvent.click(document.querySelector('.checkpoint-approve-btn')!);
 

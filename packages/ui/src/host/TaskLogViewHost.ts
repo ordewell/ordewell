@@ -1,5 +1,5 @@
 import type {
-  AccountLimitSnapshot, AwaitingReason, AttemptUsage, DisplayBlock, ExecutionCommand, RepairWait, SessionMessage, StreamStamp, TaskLogEvent,
+  AccountLimitSnapshot, Attachment, AwaitingReason, AttemptUsage, DisplayBlock, ExecutionCommand, RepairWait, SessionMessage, StreamStamp, TaskLogEvent, TaskLogPage, TaskLogTail,
 } from '@ordewell/core';
 // The browser-safe entry: the desktop renderer runs this too.
 import {
@@ -7,6 +7,7 @@ import {
   type TaskLogFollow,
 } from '@ordewell/core/plan-utils';
 import { diffConversation } from '../shared/conversationPatch';
+import type { ReadingBack } from '../shared/readingBack';
 import type { HostToTaskLog, TaskLogRefund, TaskLogStatus, TaskLogToHost } from '../shared/taskLogProtocol';
 import { taskMessageCommand } from './taskMessages';
 
@@ -54,6 +55,10 @@ export interface TaskLogListing {
 export interface TaskLogRead {
   events: TaskLogEvent[];
   position?: StreamStamp;
+  /** The log's end, from a host that was asked for it and has it; `events` is empty then. */
+  tail?: TaskLogTail;
+  /** What came before the block it was asked `before`. */
+  page?: TaskLogPage;
 }
 
 /**
@@ -69,9 +74,16 @@ export interface TaskLogViewPort {
   /** Every runner's account limits; the log shows only those of the runner its task is assigned to. */
   accountLimits?(): readonly AccountLimitSnapshot[];
   attempts(): TaskLogListing | Promise<TaskLogListing>;
-  readAttempt(attempt: number): TaskLogRead | Promise<TaskLogRead>;
+  /** `page` asks for the log's end alone, or the page before a block: only where {@link inPages}. */
+  readAttempt(attempt: number, page?: { blocks: '1'; before?: string }): TaskLogRead | Promise<TaskLogRead>;
+  /** The log is read from its end, a page at a time (ADR-0090): what is not looked at is not sent. */
+  inPages?: boolean;
   /** One command at the seam as the user (ADR-0029). The seam's refusal is thrown, in its own words. */
   execute(command: ExecutionCommand): Promise<void>;
+  /** A message with files the session keeps; absent where the surface attaches none to a task. */
+  messageWithFiles?(text: string, attachments: readonly Attachment[]): Promise<unknown>;
+  /** Asks, then deletes the session's files; false when the person said no. */
+  removeAttachments?(): Promise<boolean>;
   /** Runs one of the runner's own commands (ADR-0018, R1). */
   invokeTaskCommand(name: string, args: string): unknown;
   /** Open a workspace-relative file the handoff saved, such as its patch (ADR-0050). */
@@ -85,7 +97,7 @@ export interface TaskLogViewPort {
 const NO_LIMITS = JSON.stringify([]);
 
 // A child's seam takes a person's message and nothing that forces (ADR-0056 M8).
-const CHILD_MESSAGES: ReadonlySet<TaskLogToHost['type']> = new Set(['ready', 'selectAttempt', 'openFile', 'sendTaskMessage']);
+const CHILD_MESSAGES: ReadonlySet<TaskLogToHost['type']> = new Set(['ready', 'loadEarlier', 'selectAttempt', 'openFile', 'sendTaskMessage']);
 
 // A plan event that can change what the header says; anything else, a planner's text deltas included, costs the log nothing.
 const TASK_STATE_EVENTS: ReadonlySet<SessionMessage['type']> = new Set([
@@ -125,6 +137,9 @@ export class TaskLogViewHost {
   private served: { attempt: number; model?: string; assignment?: string } = { attempt: 0 };
   private readonly listeners = new Set<(message: HostToTaskLog) => void>();
   private saved: unknown;
+  private paging: 'idle' | 'loading' | 'failed' = 'idle';
+  /** The attempt older pages were read of. */
+  private pagedBack: number | undefined;
   /** The last read again, when it failed. */
   private failedRead: (() => void) | undefined;
 
@@ -172,6 +187,9 @@ export class TaskLogViewHost {
     const failed = this.failedRead;
     this.failedRead = undefined;
     failed?.();
+    if (this.paging !== 'failed') return;
+    this.paging = 'idle';
+    this.pushStatus();
   }
 
   /** Its live batches were missed for a while: what it shows is read again, a later attempt included unless an earlier one was picked. */
@@ -209,6 +227,9 @@ export class TaskLogViewHost {
         this.lastLimits = NO_LIMITS;
         this.pushAccountLimits();
         return;
+      case 'loadEarlier':
+        void this.readOlder();
+        return;
       case 'selectAttempt':
         if (this.follow.attempts.includes(msg.attempt)) this.load(msg.attempt);
         return;
@@ -216,7 +237,16 @@ export class TaskLogViewHost {
         this.control(() => this.port.invokeTaskCommand(msg.name, msg.args));
         return;
       case 'sendTaskMessage':
-        this.control(() => this.port.execute(taskMessageCommand(this.taskId, msg)), { draft: msg.text });
+        if (msg.attachments?.length) {
+          const { text, attachments } = msg;
+          this.control(() => {
+            if (!this.port.messageWithFiles) throw new Error('This window cannot send files to a task.');
+            return this.port.messageWithFiles(text, attachments);
+          }, { draft: text, attachments });
+        } else this.control(() => this.port.execute(taskMessageCommand(this.taskId, msg)), { draft: msg.text });
+        return;
+      case 'removeAttachments':
+        this.control(async () => { if (await this.port.removeAttachments?.()) this.emit({ type: 'attachmentsRemoved' }); });
         return;
       case 'removeQueuedTaskMessage':
         this.control(() => this.port.execute(taskMessageCommand(this.taskId, msg)), { takeBack: msg.id });
@@ -285,6 +315,7 @@ export class TaskLogViewHost {
       queued: this.follow.view.queued,
       attempts: this.follow.attempts,
       attempt: this.follow.attempt,
+      ...(this.back ? { earlier: this.back } : {}),
     };
   }
 
@@ -294,9 +325,13 @@ export class TaskLogViewHost {
 
   /** Whether the latest attempt's own calls now name another model than before. */
   private observeServed(attempt: number, events: readonly TaskLogEvent[]): boolean {
+    return this.observeModel(attempt, attempt >= this.served.attempt ? lastServedModel(events) : undefined);
+  }
+
+  private observeModel(attempt: number, served: string | undefined): boolean {
     const before = this.served;
     if (attempt > this.served.attempt) this.served = { attempt };
-    const model = attempt === this.served.attempt ? lastServedModel(events) : undefined;
+    const model = attempt === this.served.attempt ? served : undefined;
     const task = model ? this.port.subject().task : undefined;
     if (model && task) this.served = { attempt, model, assignment: assignmentKey(task) };
     return this.served.model !== before.model || this.served.assignment !== before.assignment;
@@ -320,11 +355,37 @@ export class TaskLogViewHost {
 
   private load(attempt: number): void {
     this.follow = followTaskLog(this.follow, { type: 'picked', attempt });
-    this.whenRead(() => this.port.readAttempt(attempt), (read) => {
+    this.whenRead(() => (this.port.inPages ? this.port.readAttempt(attempt, { blocks: '1' }) : this.port.readAttempt(attempt)), (read) => {
       // What served a saved attempt the log did not hear live comes from this read, never from a second one.
-      this.observeServed(attempt, read.events);
-      this.settle(attempt, read.events, read.position);
+      if (read.tail) this.observeModel(attempt, read.tail.model);
+      else this.observeServed(attempt, read.events);
+      this.settle(attempt, read.events, read.position, read.tail);
     });
+  }
+
+  private get back(): ReadingBack | undefined {
+    if (this.follow.earlier === undefined) return this.pagedBack === this.follow.attempt ? 'start' : undefined;
+    return this.paging === 'idle' ? 'more' : this.paging;
+  }
+
+  /** The page before the first block shown; one at a time. */
+  private async readOlder(): Promise<void> {
+    const { attempt, earlier: before } = this.follow;
+    if (before === undefined || this.paging === 'loading') return;
+    this.paging = 'loading';
+    this.pushStatus();
+    let page: TaskLogPage | undefined;
+    try {
+      ({ page } = await this.port.readAttempt(attempt, { blocks: '1', before }));
+    } catch {
+      // Said where the page would be, which offers it again.
+    }
+    this.paging = page || this.follow.attempt !== attempt ? 'idle' : 'failed';
+    const was = this.follow;
+    if (page) this.follow = followTaskLog(was, { type: 'older', attempt, before, ...page });
+    if (this.follow !== was) this.pagedBack = attempt;
+    this.push();
+    this.pushStatus();
   }
 
   /** A read answered at once settles at once, so nothing can land between them; a later one when it comes. A failed one is shown either way. */
@@ -345,11 +406,12 @@ export class TaskLogViewHost {
     }
   }
 
-  private settle(attempt: number, events: TaskLogEvent[], position: StreamStamp | undefined): void {
+  private settle(attempt: number, events: TaskLogEvent[], position: StreamStamp | undefined, tail?: TaskLogTail): void {
     const before = this.follow;
-    this.follow = followTaskLog(this.follow, { type: 'loaded', attempt, events, ...(position ? { position } : {}) });
+    this.follow = followTaskLog(this.follow, { type: 'loaded', attempt, events, ...(position ? { position } : {}), ...(tail ? { tail } : {}) });
     // A read another pick overtook changes nothing, and draws nothing.
     if (this.follow === before) return;
+    if (this.paging === 'failed') this.paging = 'idle';
     this.sent = [];
     if (this.ready) this.postInit();
   }
@@ -387,9 +449,9 @@ export class TaskLogViewHost {
     }
   }
 
-  private showError(err: unknown, { draft, takeBack }: TaskLogRefund = {}): void {
+  private showError(err: unknown, { draft, attachments, takeBack }: TaskLogRefund = {}): void {
     const error = err instanceof Error ? err.message : String(err);
     this.port.failed?.(error);
-    this.emit({ type: 'showError', error, ...(draft ? { draft } : {}), ...(takeBack ? { takeBack } : {}) });
+    this.emit({ type: 'showError', error, ...(draft ? { draft } : {}), ...(attachments ? { attachments } : {}), ...(takeBack ? { takeBack } : {}) });
   }
 }

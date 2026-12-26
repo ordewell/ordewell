@@ -41,7 +41,7 @@ describe('plan pane — idle indicator', () => {
     expect(idle).toContain('~');
     expect(idle).not.toContain('terminal');
     expect(idle).not.toContain('working');
-    expect(idle).not.toContain('quiet');
+    expect(idle).toContain('quiet');
   });
 
   it('reverts to the spinner once idleSince clears', () => {

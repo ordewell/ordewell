@@ -1,10 +1,11 @@
 // The signed iOS build (.github/workflows/ios-testflight.yml) and the script it
 // runs, scripts/ios-testflight.sh. What a key could leak through is held here:
 // who may start it, which job and step sees which secret, and what is left on
-// the runner. The archive itself needs Xcode (ios/README.md).
+// the runner. The archive itself needs Xcode (ios/README.md), so what is signed
+// here is a stand-in for one, by the codesign a Mac has.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -231,6 +232,131 @@ describe('ios-testflight.sh', { skip: posixOnly }, () => {
       assert.match(options, /<key>manageAppVersionAndBuildNumber<\/key><false\/>/);
       assert.match(options, /<key>teamID<\/key><string>TEAM123456<\/string>/);
     });
+  });
+});
+
+describe('the signature of an app that holds an extension', { skip: process.platform === 'darwin' ? false : 'codesign, plutil and PlistBuddy are a Mac\'s' }, () => {
+  const TEAM = KEYS.IOS_TEAM_ID;
+  const APP = 'ai.ordewell.app';
+  const plist = (file, value) => {
+    const { status, stderr } = spawnSync('plutil', ['-convert', 'xml1', '-o', file, '-'], { input: JSON.stringify(value), encoding: 'utf8' });
+    assert.equal(status, 0, stderr);
+  };
+  const read = (args) => {
+    const { status, stdout, stderr } = spawnSync('plutil', ['-convert', 'json', '-o', '-', '-'], { input: spawnSync('codesign', args).stdout, encoding: 'utf8' });
+    assert.equal(status, 0, stderr);
+    return JSON.parse(stdout);
+  };
+  const entitlements = (bundle) => read(['-d', '--entitlements', '-', '--xml', bundle]);
+
+  /** A checkout with the script, the two entitlements it reads and a made-up session page, and what the build left: an app with its extension. */
+  const checkout = () => {
+    const root = mkdtempSync(join(scratch, 'root-'));
+    for (const dir of ['scripts', 'ios/App/Web', 'ios/Push', 'built/PlugIns/OrdewellPush.appex', 'built/Web']) mkdirSync(join(root, dir), { recursive: true });
+    copyFileSync(SCRIPT, join(root, 'scripts/ios-testflight.sh'));
+    copyFileSync('ios/App/Ordewell-push.entitlements', join(root, 'ios/App/Ordewell-push.entitlements'));
+    // XcodeGen writes this one, from project.yml.
+    const { targets } = yaml.load(readFileSync('ios/project.yml', 'utf8'));
+    plist(join(root, 'ios/Push/Push.entitlements'), targets.OrdewellPush.entitlements.properties);
+    writeFileSync(join(root, 'package.json'), '{"version":"1.2.3"}');
+    for (const file of ['session.js', 'session.css']) for (const dir of ['ios/App/Web', 'built/Web']) writeFileSync(join(root, dir, file), `/* ${file} */`);
+    const both = { CFBundleShortVersionString: '1.2.3', CFBundleVersion: '7', OrdewellSharedKeychainGroup: `${TEAM}.${APP}.shared`, CFBundlePackageType: 'APPL' };
+    plist(join(root, 'built/Info.plist'), {
+      ...both, CFBundleIdentifier: APP, CFBundleExecutable: 'Ordewell', ITSAppUsesNonExemptEncryption: false, OrdewellPush: 'YES', OrdewellPushURL: 'https://relay.ordewell.ai',
+    });
+    plist(join(root, 'built/PlugIns/OrdewellPush.appex/Info.plist'), { ...both, CFBundleIdentifier: `${APP}.push`, CFBundleExecutable: 'OrdewellPush', CFBundlePackageType: 'XPC!' });
+    copyFileSync('/usr/bin/true', join(root, 'built/Ordewell'));
+    copyFileSync('/usr/bin/true', join(root, 'built/PlugIns/OrdewellPush.appex/OrdewellPush'));
+    return root;
+  };
+  const script = (root, args, env = {}) => {
+    const { status, stdout, stderr } = spawnSync('bash', [join(root, 'scripts/ios-testflight.sh'), ...args], { encoding: 'utf8', env: { PATH: process.env.PATH, TMPDIR: scratch, IOS_TEAM_ID: TEAM, ...env } });
+    return { status, output: stdout + stderr };
+  };
+  /** Archives it, with an xcodebuild that hands over what is built already and notes its settings. */
+  const archive = (root) => {
+    const out = join(root, 'out');
+    const xcodebuild = `echo "$@" > '${root}/settings'; mkdir -p '${out}/Ordewell.xcarchive/Products/Applications'; cp -R '${root}/built' '${out}/Ordewell.xcarchive/Products/Applications/Ordewell.app'`;
+    return { app: join(out, 'Ordewell.xcarchive/Products/Applications/Ordewell.app'), result: script(root, ['archive', out], { PATH: fakes({ xcodegen: 'exit 0', xcodebuild }) }) };
+  };
+
+  it('signs the extension with the shared group alone, and the app with its own, the push permission included', () => {
+    const root = checkout();
+    const { app, result } = archive(root);
+    assert.equal(result.status, 0, result.output);
+    assert.match(readFileSync(join(root, 'settings'), 'utf8'), /\bORDEWELL_PUSH=YES\b/);
+    assert.deepEqual(entitlements(app), {
+      'application-identifier': `${TEAM}.${APP}`, 'com.apple.developer.team-identifier': TEAM, 'aps-environment': 'production',
+      'keychain-access-groups': [`${TEAM}.${APP}`, `${TEAM}.${APP}.shared`],
+    });
+    assert.deepEqual(entitlements(join(app, 'PlugIns/OrdewellPush.appex')), {
+      'application-identifier': `${TEAM}.${APP}.push`, 'com.apple.developer.team-identifier': TEAM, 'keychain-access-groups': [`${TEAM}.${APP}.shared`],
+    });
+    // The extension first: signed after the app, it would break the app's own signature.
+    assert.equal(spawnSync('codesign', ['--verify', '--strict', '--deep', app]).status, 0);
+  });
+
+  for (const [what, change] of [
+    ['a framework', (root) => mkdirSync(join(root, 'built/Frameworks'))], ['another extension', (root) => mkdirSync(join(root, 'built/PlugIns/Other.appex'))],
+    ['no extension', (root) => rmSync(join(root, 'built/PlugIns'), { recursive: true })],
+  ]) {
+    it(`stops at an app with ${what}, which it has no signature for`, () => {
+      const root = checkout();
+      change(root);
+      const { result } = archive(root);
+      assert.equal(result.status, 1);
+      assert.match(result.output, /the notification extension and nothing else/);
+    });
+  }
+
+  /** The archive as an .ipa, and codesign's word that a distribution certificate made both signatures. */
+  const exported = (change = () => undefined) => {
+    const root = checkout();
+    const { app } = archive(root);
+    change(app, root);
+    const payload = join(root, 'ipa/Payload/Ordewell.app');
+    cpSync(app, payload, { recursive: true });
+    assert.equal(spawnSync('ditto', ['-c', '-k', join(root, 'ipa'), join(root, 'Ordewell.ipa')]).status, 0);
+    return root;
+  };
+  const check = (root, signer = `printf 'Authority=Apple Distribution: x\\nTeamIdentifier=${TEAM}\\n'`) => script(root, ['check', join(root, 'Ordewell.ipa')], {
+    PATH: fakes({ codesign: `case "$1" in -dvv) ${signer} ;; *) exec /usr/bin/codesign "$@" ;; esac` }),
+  });
+  const again = (bundle, change) => {
+    const file = `${bundle}.entitlements`;
+    const next = entitlements(bundle);
+    change(next);
+    plist(file, next);
+    assert.equal(spawnSync('codesign', ['--force', '--sign', '-', '--entitlements', file, bundle]).status, 0);
+    rmSync(file);
+  };
+
+  it('passes the export of that archive', () => {
+    const { status, output } = check(exported());
+    assert.equal(status, 0, output);
+    assert.match(output, /1\.2\.3 \(7\)/);
+  });
+
+  for (const [what, change, says] of [
+    ['an app with no push permission', (app) => again(app, (e) => { delete e['aps-environment']; }), /production push permission/],
+    ['an app for the other of Apple\'s two services', (app) => again(app, (e) => { e['aps-environment'] = 'development'; }), /production push permission/],
+    ['an extension with a group of its own', (app) => { again(join(app, 'PlugIns/OrdewellPush.appex'), (e) => { e['keychain-access-groups'].push(`${TEAM}.${APP}`); }); again(app, () => undefined); }, /another keychain group/],
+    ['an extension without the shared group', (app) => { again(join(app, 'PlugIns/OrdewellPush.appex'), (e) => { e['keychain-access-groups'] = [`${TEAM}.${APP}.push`]; }); again(app, () => undefined); }, /not the shared one/],
+  ]) {
+    it(`refuses ${what}`, () => {
+      const { status, output } = check(exported(change));
+      assert.equal(status, 1);
+      assert.match(output, says);
+    });
+  }
+
+  it('refuses one Apple\'s certificate did not sign, the extension as much as the app', () => {
+    const root = exported();
+    assert.match(check(root, 'echo Signature=adhoc').output, /the app is not signed with a distribution certificate/);
+    const half = `case "$3$2" in *appex) echo Signature=adhoc ;; *) printf 'Authority=Apple Distribution: x\\nTeamIdentifier=${TEAM}\\n' ;; esac`;
+    const { status, output } = check(root, half);
+    assert.equal(status, 1);
+    assert.match(output, /the extension is not signed with a distribution certificate/);
   });
 });
 

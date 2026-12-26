@@ -1,6 +1,5 @@
-import type { ChildPlanEntry } from '@ordewell/core';
-import type { StatusId } from '../design/status';
-import { PLAN_FILTERS } from '../chat/planFilter';
+import type { ChildPlanEntry, PlanListFilter } from '@ordewell/core';
+import { isPlanListFilter } from '@ordewell/core/plan-utils';
 
 /**
  * Where the person is in the session: the main planner with neither, one of
@@ -20,7 +19,7 @@ export type PlanView = 'chat' | 'plan' | 'needs' | 'details';
 /** How one plan's screen was left: which of its views, and what its tasks are filtered by. */
 export interface PlanLook {
   view?: PlanView;
-  filter?: StatusId;
+  filter?: PlanListFilter;
 }
 
 /** The main plan's key in {@link Kept.looks}: no session has an empty id. */
@@ -80,7 +79,7 @@ export function readKept(text: string | undefined): Kept | undefined {
   const kept: Record<string, PlanLook> = {};
   for (const [id, look] of Object.entries(record(looks))) {
     const { view, filter } = record(look);
-    kept[id] = { ...(typeof view === 'string' && VIEWS.has(view) ? { view: view as PlanView } : {}), ...((PLAN_FILTERS as readonly unknown[]).includes(filter) ? { filter: filter as StatusId } : {}) };
+    kept[id] = { ...(typeof view === 'string' && VIEWS.has(view) ? { view: view as PlanView } : {}), ...(isPlanListFilter(filter) ? { filter } : {}) };
   }
   return { place: { ...(typeof childId === 'string' ? { childId } : {}), ...(typeof taskId === 'string' ? { taskId } : {}) }, looks: kept };
 }

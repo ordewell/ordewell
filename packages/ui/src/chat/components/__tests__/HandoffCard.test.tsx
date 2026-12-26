@@ -36,7 +36,7 @@ describe('HandoffCard (ADR-0013)', () => {
   // A phone cannot ask for the run's diff: the button only answered that it is done on the computer.
   it('offers a phone the merge, and no diff it cannot open', () => {
     const onAction = vi.fn();
-    render(<TouchContext.Provider value={{ commands: new Set() }}><HandoffCard {...handoff} onAction={onAction} /></TouchContext.Provider>);
+    render(<TouchContext.Provider value={{ commands: [] }}><HandoffCard {...handoff} onAction={onAction} /></TouchContext.Provider>);
     expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Merge', 'Clean up', 'Discard']);
     fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
     expect(onAction).toHaveBeenCalledExactlyOnceWith('merge');

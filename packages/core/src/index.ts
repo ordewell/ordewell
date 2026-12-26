@@ -320,11 +320,11 @@ export type {
 export type { TreeOverview, TreePlanRow, TreeTaskRow } from './models/TreeOverview';
 export { EMPTY_RUN, reduceRun } from './services/runView';
 // A session read in parts, put together by a client as the daemon took it apart.
-export { entryStart, joinConversation, planRows, readPlanPart, type PlanReading } from './services/sessionParts';
+export { conversationWithin, entryMoments, entryStart, fillTask, joinConversation, outlineTask, planRows, readPlanPart, researchMoments, type PlanReading } from './services/sessionParts';
 export { CHILD_PLAN_ENDED, CHILD_PLAN_NOT_OPEN } from './services/childPlanText';
 export { ChildDirectory, type ChildFrame, type ChildPlanHandle } from './services/ChildDirectory';
 export { IDLE_ACTIVITY } from './services/SessionMessage';
-export { beforeOpenTurn, serializeTask, serializeTaskStatus, serializePlan, surfacePlan, surfacePlanState, executionSummary, everyTaskPassed, truncateCheckpointSummary, CHECKPOINT_TRUNCATE_LENGTH, type ExecutionSummary } from './services/SessionMessage';
+export { beforeOpenTurn, serializeTask, serializeTaskStatus, serializePlan, surfacePlan, surfacePlanState, surfaceTask, executionSummary, everyTaskPassed, truncateCheckpointSummary, CHECKPOINT_TRUNCATE_LENGTH, type ExecutionSummary } from './services/SessionMessage';
 export { blockingFailures, repeatingChecks, planBlocks, type BlockingSubject, type PlanBlocks } from './services/blocking';
 export { AFTER_ALL, AFTER_ALL_TEXT, afterAllReader, resolveAfterAll, waitsOnAll, type AfterAllSubject } from './services/AfterAll';
 export { notifyCommandOf } from './services/escalationNotifier';
@@ -485,3 +485,4 @@ export type { TreeTask, TaskPlacement } from './services/PlanTree';
 export { confinedRead } from './services/ResearchSubagents';
 export { loginResearchAgent, startResearchServe, lazyServe, openCodeResearchAgent, researchToolNames } from './services/harness/openCodeResearchAgent';
 export * from './remote';
+export { activityTeller } from './utils/activityTeller';

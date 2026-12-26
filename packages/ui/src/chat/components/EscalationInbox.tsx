@@ -191,7 +191,8 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
             const who = taskLabel(escalation);
             const refused = refusals.filter((r) => r.escalationId === escalation.id);
             const guide = escalation.guide;
-            const { line, more } = waitWords(escalation);
+            const { line: words, more } = waitWords(escalation);
+            const line = escalation.question ? <span className="escalation-question" dir="auto">{words}</span> : words;
             const adviceId = `${listId}-advice-${escalation.id}`;
             const buttons = (
               <span className="escalation-entry-actions">
@@ -272,13 +273,12 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
                       <button type="button" className="task-log-open-btn" onClick={() => cancel(escalation.id, writing)}>Cancel</button>
                     </span>
                   </form>
-                ) : (
-                  <>
-                    {escalation.withPlanner ? <p className="escalation-with-planner" role="status">{WITH_PLANNER}</p> : buttons}
-                    <GuideDetails guide={guide} options={escalation.options} more={more}>
-                      {escalation.withPlanner && buttons}
-                    </GuideDetails>
-                  </>
+                ) : escalation.withPlanner ? <p className="escalation-with-planner" role="status">{WITH_PLANNER}</p> : buttons}
+                {/* Beside an open form too where a question has more to it: it is read while its answer is written. */}
+                {busy === undefined && (!writing || (escalation.question && more)) && (
+                  <GuideDetails guide={guide} options={escalation.options} more={more}>
+                    {escalation.withPlanner && !writing && buttons}
+                  </GuideDetails>
                 )}
               </li>
             );

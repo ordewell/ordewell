@@ -196,7 +196,8 @@ describe('the files a task was handed', () => {
     expect(env.spawned('c3')[0].prompt).not.toContain('Attached files');
     // The runner may read that folder, for a runner whose own rules would ask of a read outside its worktree.
     expect(env.spawned('c2')[0].attachments).toBe(folder);
-    expect(env.spawned('c3')[0].attachments).toBeUndefined();
+    // Handed none, and still let to read them: a person may send it one while it runs.
+    expect(env.spawned('c3')[0].attachments).toBe(folder);
     const cwd = env.spawned('r1')[0].cwd;
     expect(env.sites).toEqual([{ cwd, writable: cwd, worktrees: [cwd], attachments: folder }]);
   });

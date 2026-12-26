@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import {
-  entryStart, planProgressCount, planRows, sessionTrimmedAt, surfacePlan,
-  type ConversationPart, type LegacyPlanState, type PlannerTurnFrame, type PlannerTurnReplay, type PlanRow, type ResearchLogEntry, type SessionChatPart, type SessionPlanPart, type StreamStamp,
+  condensedInto, conversationWithin, entryMoments, entryStart, outlineTask, planProgressCount, planRows, researchMoments, sessionTrimmedAt, surfacePlan, surfaceTask,
+  type ConversationPart, type LegacyPlanState, type PlannerTurnFrame, type PlannerTurnReplay, type PlanRow, type ResearchLogEntry, type SerializedConversationMessage, type SessionChatPart, type SessionPlanPart, type SessionTaskPart, type StreamStamp, type SurfaceTask,
 } from '@ordewell/core';
 import type { OrchestratorPool } from '../pool/orchestratorPool';
-import { CONVERSATION_BYTES, WHOLE_BYTES, lightRunTasks, lightTasks, piecesOf, shortStep } from './lightCopy';
+import { CONVERSATION_BYTES, WHOLE_BYTES, lightRunTasks, lightTasks, shortStep } from './lightCopy';
 
 /*
  * A session answered in parts (ADR-0090, "Opening a session"), for a client
@@ -15,6 +15,8 @@ import { CONVERSATION_BYTES, WHOLE_BYTES, lightRunTasks, lightTasks, piecesOf, s
 
 /** How far back the first picture of a conversation goes, as JSON: half a second at 1 Mbit/s, and some screens of a phone. */
 const CHAT_BYTES = 48 * 1024;
+/** What is kept of what a tool was asked, and of what it said, in a subagent of very many steps. */
+const LINE_CHARS = 80;
 /** What a turn under way is told by at most, beside its words. */
 const TURN_BYTES = 32 * 1024;
 /** Sessions whose last reading of the plan is remembered, by a hash for each task. */
@@ -24,6 +26,12 @@ const REMEMBERED = 16;
 export interface PartQuery {
   since?: string;
   after?: string;
+  /** The chat's older page: what is drawn before this moment. */
+  before?: string;
+  /** The plan as a list draws it (`outlineTask`). */
+  light?: boolean;
+  /** The task that was opened. */
+  task?: string;
   /** Asked for a phone: a very large plan goes as `lightCopy.ts` cuts it. */
   metered: boolean;
 }
@@ -47,12 +55,12 @@ export class SessionParts {
   constructor(private readonly pool: OrchestratorPool) {}
 
   /** The chat of a session the pool holds, all of it read in one tick with its position. */
-  chat(id: string, workspace: string, plan: LegacyPlanState, { since, after }: PartQuery): SessionChatPart {
+  chat(id: string, workspace: string, plan: LegacyPlanState, { since, after, before }: PartQuery): SessionChatPart {
     const { pool } = this;
     const turn = pool.plannerTurn(id);
     const position = pool.streamPosition(id);
     const head = { ok: true, part: 'chat', goal: pool.getGoal(id), position } as const;
-    if (since === stampText(position)) return { ...head, unchanged: true };
+    if (before === undefined && since === stampText(position)) return { ...head, unchanged: true };
     const plannerTurnId = pool.plannerTurnId(id);
     const plannerCompaction = pool.plannerCompaction(id);
     const run = pool.runSnapshot(id);
@@ -60,6 +68,7 @@ export class SessionParts {
     // What a turn wrote while it runs is told by its frames: the client would leave it out again (`beforeOpenTurn`).
     const history = turn?.transcriptFrom === undefined ? plan.conversationHistory : plan.conversationHistory?.slice(0, turn.transcriptFrom);
     const { conversationHistory, researchLog, plannerUsage, pendingTurns } = surfacePlan({ ...plan, tasks: [], conversationHistory: history });
+    if (before !== undefined) return { ...head, before, ...olderPage({ conversationHistory, researchLog }, before) };
     return {
       ...head,
       ...newestPart({ conversationHistory, researchLog, plannerUsage, pendingTurns }, after),
@@ -72,26 +81,44 @@ export class SessionParts {
     };
   }
 
+  /** One task of the plan whole, for the list that has it without its long fields; of a subtask, the plan's task that holds it. */
+  task(id: string, _workspace: string, plan: LegacyPlanState, { task: taskId }: PartQuery): SessionTaskPart {
+    const read = { ok: true, part: 'task', position: this.pool.streamPosition(id) } as const;
+    const within = (tasks: LegacyPlanState['tasks']): boolean => tasks.some((task) => task.id === taskId || within(task.subtasks ?? []));
+    const found = plan.tasks.find((task) => within([task]));
+    if (!found) return read;
+    const task = surfaceTask(found);
+    const { left } = outlineTask(task);
+    return { ...read, task, ...(left === undefined ? {} : { long: wordFor(left) }) };
+  }
+
   /** The plan of a session the pool holds with its run, or what changed since the reading `since` names. */
-  plan(id: string, workspace: string, plan: LegacyPlanState, { since, metered }: PartQuery): SessionPlanPart {
+  plan(id: string, workspace: string, plan: LegacyPlanState, { since, metered, light = false }: PartQuery): SessionPlanPart {
     const { tasks: allRun, ...run } = this.pool.runSnapshot(id) ?? { tasks: [], runMerge: null, handoff: null, mergeResult: null };
     const position = this.pool.streamPosition(id);
     const { tasks: whole, ...rest } = surfacePlan({ ...plan, conversationHistory: undefined, researchLog: undefined, plannerUsage: undefined, pendingTurns: undefined });
-    const cut = metered && JSON.stringify(whole).length > WHOLE_BYTES;
-    const tasks = cut ? lightTasks(whole) : whole;
+    const cut = !light && metered && JSON.stringify(whole).length > WHOLE_BYTES;
+    const long = new Map<string, string>();
+    const listed = (task: SurfaceTask): SurfaceTask => {
+      const { task: outline, left } = outlineTask(task);
+      if (left !== undefined) long.set(task.id, wordFor(left));
+      return outline;
+    };
+    const tasks = light ? whole.map(listed) : cut ? lightTasks(whole) : whole;
     const shortened = new Set(tasks.filter((task, i) => task !== whole[i]));
-    const paired = planRows(tasks, allRun, (task) => (shortened.has(task) ? SHORTENED : NONE));
+    const partsOf = (task: SurfaceTask): ReadonlySet<string> => (!shortened.has(task) ? NONE : light ? OUTLINED : SHORTENED);
+    const paired = planRows(tasks, allRun, partsOf, light ? partsOf : undefined);
     const runTasks = cut && !paired ? lightRunTasks(allRun) : allRun;
-    const rows: PlanRow[] = paired ?? tasks.map((task) => ({ task }));
+    const rows = (paired ?? tasks.map((task): PlanRow => ({ task }))).map((row): PlanRow => { const left = long.get(row.task.id); return left === undefined ? row : { ...row, long: left }; });
 
-    const key = `${workspace}\n${id}\n${metered}`;
+    const key = `${workspace}\n${id}\n${light ? 'light' : metered}`;
     const was = this.told.get(key);
     // Taken out and put back: what was read longest ago is what goes when there is no room.
     this.told.delete(key);
     const count = this.readings + 1;
     const now = was ?? { first: count, count: 0, rows: new Map(), order: NEVER, plan: NEVER, run: NEVER };
     const mark = (before: { hash: string; changed: number } | undefined, value: unknown) => {
-      const hash = createHash('sha1').update(JSON.stringify(value)).digest('base64');
+      const hash = hashOf(value);
       return before?.hash === hash ? before : { hash, changed: count };
     };
     const next: Told = {
@@ -128,14 +155,71 @@ export class SessionParts {
   }
 }
 
+function hashOf(value: unknown): string {
+  return createHash('sha1').update(JSON.stringify(value)).digest('base64');
+}
+
+/** What names a task's long fields: it is sent with every row, and is only ever compared with one of the same task. */
+function wordFor(left: unknown): string {
+  return hashOf(left).slice(0, 12);
+}
+
 const NEVER = { hash: '', changed: 0 };
 const NONE: ReadonlySet<string> = new Set();
 /** What `lightTasks` shortens of a task: there the run, which has it whole, says what the task does. */
 const SHORTENED: ReadonlySet<string> = new Set(['prompt', 'script', 'commands', 'handoff', 'verdict', 'attemptUsage']);
 
+/** The same of `outlineTask`. */
+const OUTLINED: ReadonlySet<string> = new Set([...SHORTENED, 'description']);
+
 /** A position as a client names it back. */
 export function stampText({ stream, seq }: StreamStamp): string {
   return `${stream}.${seq}`;
+}
+
+/** What a conversation draws, by when: a transcript entry or a run of one, or an entry of the research log. */
+interface Piece {
+  at: string;
+  bytes: number;
+  /** The person's own message. */
+  question?: boolean;
+}
+
+interface Conversation {
+  from: ConversationPart;
+  /** The entry the transcript was condensed into, which everything after it is read by. */
+  condensed: SerializedConversationMessage[];
+  /** Newest first. */
+  pieces: Piece[];
+  /** When its entries begin, and each run of one: a client may hold the end of a reply alone. */
+  starts: ReadonlySet<string>;
+}
+
+function read(from: ConversationPart): Conversation {
+  const history = from.conversationHistory ?? [];
+  const condensed = condensedInto(history[0]) ? [history[0]!] : [];
+  const rest = history.slice(condensed.length);
+  // The steps of the turns that were condensed went with them, though the log still has them.
+  const kept = condensed.length > 0 && rest[0] ? entryStart(rest[0]) : '';
+  const research = shortSteps((from.researchLog ?? []).filter(({ timestamp }) => timestamp >= kept));
+  const momentOf = researchMoments(research);
+  const pieces = [
+    ...rest.flatMap((entry): Piece[] => {
+      const moments = entryMoments(entry);
+      const bytes = JSON.stringify(entry).length / moments.length;
+      return moments.map((at) => ({ at, bytes, question: entry.role === 'user' && !entry.kind }));
+    }),
+    ...research.map((entry): Piece => ({ at: momentOf(entry), bytes: JSON.stringify(entry).length })),
+  ].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+  return { from: { ...from, conversationHistory: history, researchLog: research }, condensed, pieces, starts: new Set(rest.flatMap((entry) => [entryStart(entry), ...entryMoments(entry)])) };
+}
+
+/** Each step cut to what a phone is sent of one; to a line where one subagent, whose steps are never parted from it, took too many. */
+function shortSteps(research: readonly ResearchLogEntry[]): ResearchLogEntry[] {
+  const inside = new Map<string, number>();
+  const short = research.map((entry) => shortStep(entry));
+  for (const entry of short) if (!('type' in entry) && entry.subagentId !== undefined) inside.set(entry.subagentId, (inside.get(entry.subagentId) ?? 0) + JSON.stringify(entry).length);
+  return short.map((entry) => (!('type' in entry) && entry.subagentId !== undefined && inside.get(entry.subagentId)! > CHAT_BYTES ? shortStep(entry, LINE_CHARS) : entry));
 }
 
 /**
@@ -143,53 +227,49 @@ export function stampText({ stream, seq }: StreamStamp): string {
  * moment: with `after`, everything since then where that is no more than a
  * phone is sent of a conversation, which joins what the client holds; else
  * one picture's worth, and on to the person's own newest message where that is
- * near. A moment is never split, so what is older is what began strictly
+ * near. A moment is never split, so what is older is what is drawn strictly
  * before `earlier`.
  */
-function newestPart(from: ConversationPart, after: string | undefined): Pick<SessionChatPart, 'conversation' | 'joins' | 'earlier'> {
-  const history = from.conversationHistory ?? [];
-  const research = (from.researchLog ?? []).map(shortStep);
-  // One condensed into its first entry is read by it, so it goes with any part.
-  const condensed = history[0]?.kind === 'compaction' ? [history[0]] : [];
-  const rest = history.slice(condensed.length);
-  const { pieces, stepsOf } = piecesOf(rest, research);
-  const inside = (entry: ResearchLogEntry | undefined): readonly ResearchLogEntry[] => (entry && 'type' in entry && entry.type === 'subagent' ? stepsOf.get(entry.subagentId) ?? [] : []);
-  const sizeOf = (i: number): number => {
-    const { first, entry } = pieces[i]!;
-    return JSON.stringify(first === undefined ? entry : rest[first]).length + (entry ? JSON.stringify(inside(entry)).length : 0);
+function newestPart(whole: ConversationPart, after: string | undefined): Pick<SessionChatPart, 'conversation' | 'joins' | 'earlier'> {
+  const { from, condensed, pieces, starts } = read(whole);
+  const since = (at: string): ConversationPart => {
+    const { conversationHistory, researchLog } = conversationWithin(from, { from: at });
+    return { ...from, conversationHistory: [...condensed, ...conversationHistory], researchLog };
   };
-  const part = (end: number): ConversationPart => {
-    const cut = pieces[end - 1]?.at ?? '';
-    const kept = new Set(pieces.slice(0, end).flatMap(({ entry }) => (entry ? [entry, ...inside(entry)] : [])));
-    return { ...from, conversationHistory: [...condensed, ...rest.filter((entry) => end > 0 && entryStart(entry) >= cut)], researchLog: research.filter((entry) => kept.has(entry)) };
-  };
-
-  if (after !== undefined) {
-    let bytes = 0;
-    let end = 0;
-    while (end < pieces.length && pieces[end]!.at >= after && bytes <= CONVERSATION_BYTES) bytes += sizeOf(end++);
-    if (bytes <= CONVERSATION_BYTES) return { conversation: part(end), joins: after };
+  // An entry the client counts from that is there no more was taken back, and so may be others it holds.
+  if (after !== undefined && starts.has(after) && sum(pieces.filter(({ at }) => at >= after)) <= CONVERSATION_BYTES) return { conversation: since(after), joins: after };
+  const question = pieces.findIndex((piece) => piece.question);
+  let end = endOfPage(pieces);
+  if (question >= end && sum(pieces.slice(0, question + 1)) <= 2 * CHAT_BYTES) {
+    end = question + 1;
+    while (end < pieces.length && pieces[end]!.at === pieces[question]!.at) end++;
   }
-  const question = pieces.findIndex(({ first }) => first !== undefined && rest[first]!.role === 'user' && !rest[first]!.kind);
-  let bytes = 0;
-  let end = 0;
-  let far = false;
-  for (; end < pieces.length; end++) {
-    const size = sizeOf(end);
-    // The newest goes whatever its size, and with a piece all that began when it did.
-    if (end > 0 && bytes + size > CHAT_BYTES && pieces[end]!.at !== pieces[end - 1]!.at) {
-      far ||= end > question || bytes + sum(sizeOf, end, question + 1) > 2 * CHAT_BYTES;
-      if (far || end > question) break;
-    }
-    bytes += size;
-  }
-  return { conversation: part(end), ...(end < pieces.length ? { earlier: pieces[end - 1]!.at } : {}) };
+  return { conversation: pieces.length > 0 ? since(pieces[end - 1]!.at) : { ...from }, ...(end < pieces.length ? { earlier: pieces[end - 1]!.at } : {}) };
 }
 
-function sum(sizeOf: (i: number) => number, from: number, to: number): number {
+/** The newest page of what is drawn before a moment: that of a transcript that was condensed ends with what it was condensed into. */
+function olderPage(whole: ConversationPart, before: string): Pick<SessionChatPart, 'conversation' | 'earlier'> {
+  const { from, condensed, pieces } = read(whole);
+  const older = pieces.filter(({ at }) => at < before);
+  const end = endOfPage(older);
+  const last = end === older.length;
+  const { conversationHistory, researchLog } = conversationWithin(from, { from: older[end - 1]?.at, before });
+  return { conversation: { conversationHistory: [...(last ? condensed : []), ...conversationHistory], researchLog }, ...(last ? {} : { earlier: older[end - 1]!.at }) };
+}
+
+/** How many pieces, newest first, make one picture: the newest whatever its size, and with the last all that is of its moment. */
+function endOfPage(pieces: readonly Piece[]): number {
   let bytes = 0;
-  for (let i = from; i < to; i++) bytes += sizeOf(i);
-  return bytes;
+  let end = 0;
+  for (; end < pieces.length; end++) {
+    bytes += pieces[end]!.bytes;
+    if (end > 0 && bytes > CHAT_BYTES && pieces[end]!.at !== pieces[end - 1]!.at) break;
+  }
+  return end;
+}
+
+function sum(pieces: readonly Piece[]): number {
+  return pieces.reduce((bytes, piece) => bytes + piece.bytes, 0);
 }
 
 /** What of a turn there may be hundreds of, and no word of the reply nor anything that waits. */

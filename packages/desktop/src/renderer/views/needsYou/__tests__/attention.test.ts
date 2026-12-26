@@ -180,6 +180,23 @@ describe('startAttention', () => {
     expect(notify.show).toHaveBeenLastCalledWith(expect.objectContaining({ taskId: 't1', childId: 'nested', body: 'In plan 1/2: Reports › CSV writer. Checkpoint: Which separator?' }));
   });
 
+  it('says that a runner waits, and never its question, which a locked screen would show', async () => {
+    const daemon = fakeDaemon({ 'sessions.load': ok({ ok: true, plan: RUNNING_PLAN, goal: 'Add SSO login' }) });
+    const notify = attachNotify();
+    const store = new FrameStore({ workspace: WORKSPACE, platform: 'linux' });
+    const host = daemonHost(WORKSPACE);
+    offs.push(startAttention(store.api, host));
+    await host.open('s1');
+    daemon.push('s1', { type: 'connected', sessionId: 's1' }, { type: 'run_snapshot', sessionId: 's1', view: LIVE_RUN, stream: 'd1', seq: 0 });
+    await tick();
+    notify.show.mockClear();
+    const asks: Escalation = { ...NEW_WAIT, id: 'input:t1:1', kind: 'input', reason: 'Waiting for your input.', question: { ask: 'Is hunter2 right?', whole: 'I read hunter2. Is hunter2 right?' } };
+    daemon.push('s1', { type: 'run_snapshot', sessionId: 's1', view: { ...LIVE_RUN, escalations: [asks] }, stream: 'd1', seq: 1 });
+    await tick();
+    expect(notify.show).toHaveBeenCalledWith(expect.objectContaining({ id: 'input:t1:1', body: 'Waiting for your input.' }));
+    expect(JSON.stringify(notify.show.mock.calls)).not.toContain('hunter2');
+  });
+
   it('leaves a failure the planner is on out of the count, and notifies of it once, when it is left to the person', async () => {
     const daemon = fakeDaemon({ 'sessions.load': ok({ ok: true, plan: RUNNING_PLAN, goal: 'Add SSO login' }) });
     const notify = attachNotify();

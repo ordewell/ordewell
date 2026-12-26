@@ -372,7 +372,6 @@ export type Action =
   /** A child plan as the daemon holds it, on opening and on every read after. */
   | { type: 'childOpened'; sessionId: string; view: ChildPlanView }
   | { type: 'treeRead'; sessionId: string; view: TreeOverview }
-  | { type: 'treeFailed'; sessionId: string; message: string }
   | { type: 'planRow'; sessionId: string; row: TreePlanRow }
   /** The subplanner has the message: `queued`, it reads it when its turn ends. */
   | { type: 'childMessaged'; sessionId: string; status: 'woken' | 'queued' }

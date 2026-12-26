@@ -30,7 +30,7 @@ export const taskConnectorsSummary = (run: GlobalRunSettings): string => `${TASK
  */
 const parallelCounts = (subplanners: boolean): string =>
   subplanners
-    ? "Its subplanners' tasks and planning turns count too; scripts that only wait outside the checkout don't."
+    ? "Its subplanners' tasks count too; their planning and scripts that only wait outside the checkout don't."
     : "Scripts that only wait outside the checkout don't count.";
 export const parallelScope = (subplanners: boolean): string => `${parallelCounts(subplanners)} Each run has its own limit.`;
 export const parallelHint = (limit: number, subplanners: boolean): string =>

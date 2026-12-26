@@ -29,10 +29,10 @@ describe('plan pane — a research task (ADR-0037)', () => {
     expect(frame(plan([task()]))).toMatch(/ 1 AI Why does the cache/);
   });
 
-  it('keeps the mark on a running row, whose tag says RUN', () => {
-    const out = frame(plan([task({ research: true, status: 'in_progress' })]));
-    expect(out).toMatch(/ 1 RUN Why does the cache/);
-    expect(out).toContain('research · claude-code');
+  it('keeps the mark on a running row', () => {
+    const running = [task({ research: true, status: 'in_progress' })];
+    expect(frame(plan(running))).toMatch(/#1 RES Why does the cache/);
+    expect(frame(plan(running, { expandedTaskId: 't1' }))).toContain('research · claude-code');
   });
 
   it('says in the expanded row what makes it research', () => {

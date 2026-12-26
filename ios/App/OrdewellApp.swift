@@ -3,21 +3,32 @@ import SwiftUI
 
 @main
 struct OrdewellApp: App {
+    @UIApplicationDelegateAdaptor private var delegate: AppDelegate
     @StateObject private var computers: ComputerStore
     @StateObject private var links: ComputerLinks
     @StateObject private var lock: AppLock
+    @StateObject private var push: PushNotifications
 
     init() {
         // The group project.yml entitles the app to, filled in with the team that signed it.
         let group = Bundle.main.object(forInfoDictionaryKey: "OrdewellSharedKeychainGroup") as? String
         let keys = PhoneKeyStore(sharedAccessGroup: group)
         let store = ComputerStore.standard()
-        _computers = StateObject(wrappedValue: store)
-        _links = StateObject(wrappedValue: ComputerLinks(store: store, keys: keys))
-        _lock = StateObject(wrappedValue: AppLock { gated, passed in
+        let links = ComputerLinks(store: store, keys: keys)
+        let lock = AppLock { gated, passed in
             // Off the main thread: the Keychain may wait for Face ID.
-            try await Task.detached { try keys.setConnectionKeyGated(gated, authentication: passed) }.value
-        })
+            try await Task.detached { try keys.setConnectionKeyGated(gated, authentication: passed, notices: .app) }.value
+        }
+        let push = PushNotifications(
+            environment: PushBuild.environment, system: SystemPush.shared, store: .app, computers: store, endpoint: PushBuild.endpoint,
+            hides: { lock.isEnabled }
+        )
+        links.attach(push)
+        SystemPush.shared.tokenCame = { Task { await push.refresh() } }
+        _computers = StateObject(wrappedValue: store)
+        _links = StateObject(wrappedValue: links)
+        _lock = StateObject(wrappedValue: lock)
+        _push = StateObject(wrappedValue: push)
     }
 
     var body: some Scene {
@@ -26,6 +37,8 @@ struct OrdewellApp: App {
                 .environmentObject(computers)
                 .environmentObject(links)
                 .environmentObject(lock)
+                .environmentObject(push)
+                .environmentObject(SystemPush.shared)
         }
     }
 }
@@ -57,6 +70,8 @@ struct RootView: View {
     @EnvironmentObject private var computers: ComputerStore
     @EnvironmentObject private var links: ComputerLinks
     @EnvironmentObject private var lock: AppLock
+    @EnvironmentObject private var push: PushNotifications
+    @EnvironmentObject private var system: SystemPush
     @Environment(\.scenePhase) private var scenePhase
     @State private var path: [Route] = []
     @StateObject private var kept = ScreenKeeper<Route>()
@@ -78,12 +93,17 @@ struct RootView: View {
             case .active:
                 lock.appDidBecomeActive()
                 Task { await lock.unlockOnReturn() }
+                Task { await push.refresh() }
             case .background: lock.appDidEnterBackground()
             default: lock.appDidBecomeInactive()
             }
             connect()
         }
-        .onChange(of: path) { kept.keep(only: path) }
+        .onChange(of: path) {
+            kept.keep(only: path)
+            noteFront()
+        }
+        .onChange(of: system.tapped, initial: true) { openTapped() }
         // Started over from the lock screen: nothing of a forgotten computer stays open.
         .onChange(of: computers.computers) {
             if let gone = path.firstIndex(where: { route in route.room.map { paired($0) == nil } ?? false }) { path.removeSubrange(gone...) }
@@ -93,9 +113,15 @@ struct RootView: View {
         .onChange(of: lock.isLocked) { _, locked in
             if locked { memory.lock() } else { memory.unlock() }
             connect()
+            noteFront()
+            openTapped()
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in memory.empty() }
-        .onChange(of: lock.isEnabled) { connect() }
+        .onChange(of: lock.isEnabled) {
+            connect()
+            push.lockChanged()
+            if lock.isEnabled { system.removeShown() }
+        }
         .task {
             for await _ in NetworkChanges.stream() { links.networkChanged() }
         }
@@ -106,6 +132,26 @@ struct RootView: View {
         links.setActive(scenePhase != .background && !lock.isLocked, authentication: lock.authentication)
     }
 
+    /// Goes where a tapped notice leads, once the app is unlocked.
+    private func openTapped() {
+        guard !lock.isLocked, let target = system.tapped else { return }
+        system.tapped = nil
+        guard paired(target.room) != nil else { return }
+        guard let session = target.session else { return path = [.computer(room: target.room)] }
+        // One already open stays as it is, with what was typed in it.
+        if let at = path.lastIndex(where: { system.isOpen(target, on: $0) }) {
+            path.removeSubrange((at + 1)...)
+        } else {
+            path = [.computer(room: target.room), .session(room: target.room, session, title: target.title)]
+        }
+        if target.waits { system.waiting = target }
+    }
+
+    private func noteFront() {
+        system.front = lock.isLocked ? nil : path.last
+        system.begun = system.begun.filter { room, _ in path.contains(.newSession(room: room)) }
+    }
+
     private func paired(_ room: String) -> PairedComputer? {
         computers.computers.first { $0.room == room }
     }
@@ -113,6 +159,12 @@ struct RootView: View {
     private var screens: some View {
         NavigationStack(path: $path) {
             ComputersView(path: $path)
+                .alert("Get notified?", isPresented: $push.offers) {
+                    Button("Turn on") { Task { await push.turn(on: true) } }
+                    Button("Not now", role: .cancel) {}
+                } message: {
+                    Text("Ordewell tells you when something needs you, fails or finishes.")
+                }
                 .navigationDestination(for: Route.self) { route in
                     switch route {
                     case .computer(let room):
