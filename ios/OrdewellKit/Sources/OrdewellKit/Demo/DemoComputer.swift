@@ -11,7 +11,7 @@ import Foundation
 @MainActor
 public final class DemoComputer {
     /// The room of no computer: a real one's is a key.
-    public static let room = "demo"
+    public nonisolated static let room = "demo"
 
     /// How the app lists it. It was never paired, and its keys are nobody's.
     public let computer: PairedComputer
