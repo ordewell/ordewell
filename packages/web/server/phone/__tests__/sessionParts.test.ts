@@ -193,7 +193,7 @@ describe('the plan of a session, asked for by itself', () => {
     const { bytes, answer } = await plan();
     const read = readPlanPart(null, answer)!;
 
-    const { conversationHistory: _c, researchLog: _r, plannerUsage: _u, pendingTurns: _t, ...expected } = whole.plan;
+    const expected = Object.fromEntries(Object.entries(whole.plan).filter(([key]) => !['conversationHistory', 'researchLog', 'plannerUsage', 'pendingTurns'].includes(key)));
     expect(read.plan).toEqual(expected);
     expect(read.run).toEqual(whole.run);
     expect(answer.position).toEqual(whole.position);

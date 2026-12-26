@@ -72,7 +72,7 @@ export class SessionParts {
   plan(id: string, workspace: string, plan: LegacyPlanState, { since, metered }: PartQuery): SessionPlanPart {
     const { tasks: allRun, ...run } = this.pool.runSnapshot(id) ?? { tasks: [], runMerge: null, handoff: null, mergeResult: null };
     const position = this.pool.streamPosition(id);
-    const { tasks: whole, conversationHistory: _history, researchLog: _research, plannerUsage: _usage, pendingTurns: _pending, ...rest } = surfacePlan({ ...plan, conversationHistory: [], researchLog: [] });
+    const { tasks: whole, ...rest } = surfacePlan({ ...plan, conversationHistory: undefined, researchLog: undefined, plannerUsage: undefined, pendingTurns: undefined });
     const cut = metered && JSON.stringify(whole).length > WHOLE_BYTES;
     const tasks = cut ? lightTasks(whole) : whole;
     const shortened = new Set(tasks.filter((task, i) => task !== whole[i]));
