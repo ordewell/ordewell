@@ -4,8 +4,13 @@ import type {
 import type { SessionMessage, SessionNotice } from '../services/SessionMessage';
 import { StreamOrder, stampOf, type Placement } from './streamOrder';
 
-/** The greeting a daemon socket opens with. */
-export interface ConnectedFrame {
+/**
+ * The greeting a daemon socket opens with. Its stamp is the last broadcast
+ * before this socket was there to hear any: sent in place of a run snapshot to
+ * a client that reads the session itself (`parts` on the socket), and never
+ * otherwise.
+ */
+export interface ConnectedFrame extends Partial<StreamStamp> {
   type: 'connected';
   sessionId: string;
 }
@@ -54,6 +59,8 @@ export abstract class DaemonStream<L> {
   /** A gap opened while a load was out: what it returns may not cover it. */
   private again = false;
   private held: Ordered[] = [];
+  /** Where the socket began, while the read out now may be of an earlier moment. */
+  private began: StreamStamp | null = null;
   private closed = false;
   /** Callers of {@link reload} waiting for a load to finish. */
   private waiting: Array<() => void> = [];
@@ -65,8 +72,9 @@ export abstract class DaemonStream<L> {
   receive(frame: DaemonFrame): void {
     if (this.closed) return;
     switch (frame.type) {
-      // The snapshot after it says what this socket accounts for.
+      // Without a stamp, the snapshot after it says what this socket accounts for.
       case 'connected':
+        this.begins(frame);
         return;
       case 'child_tree':
         this.tree(frame);
@@ -77,6 +85,7 @@ export abstract class DaemonStream<L> {
         this.limits(frame);
         return;
       case 'run_snapshot':
+        if (this.loading) this.began = stampOf(frame);
         this.ordered(frame, placeSnapshot(this.order, frame));
         return;
       default:
@@ -128,6 +137,16 @@ export abstract class DaemonStream<L> {
    */
   protected abstract loaded(state: L): StreamStamp | undefined;
 
+  /** What went out before the socket was there reached nobody, and no later frame need come to show it. */
+  private begins(frame: ConnectedFrame): void {
+    const stamp = stampOf(frame);
+    if (!stamp) return;
+    // Placed as a snapshot is: the frames after it follow on from here, and leave no gap of their own.
+    const placed = this.order.adopt(stamp);
+    if (this.loading) this.began = stamp;
+    else if (!this.whole || (placed.keep && placed.jump)) this.load();
+  }
+
   private ordered(frame: Ordered, judgement: Placement): void {
     if (!judgement.keep) return;
     if (this.loading) {
@@ -154,6 +173,11 @@ export abstract class DaemonStream<L> {
       if (this.again) { this.load(); return; }
       const position = this.loaded(state);
       if (position) this.order.cover(position);
+      // The read went out beside the socket and came first: what was told between the two is in neither.
+      // Asked once: where the socket began is no longer a question after a read that followed it.
+      const { began } = this;
+      this.began = null;
+      if (began && position && !coveredBy(position, began)) { this.load(); return; }
       this.whole = true;
       const held = this.held;
       this.held = [];
