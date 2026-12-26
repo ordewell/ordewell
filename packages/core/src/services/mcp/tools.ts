@@ -7,7 +7,7 @@ import type { McpCaller } from './mcpCaller';
 import { HANDOFF_LIMITS, SUMMARY_TARGET_CHARS } from '../../models/Handoff';
 import { ONE_LINE } from '../../models/lineBreaks';
 import { DECISION_RECORD_KINDS, type TurnAuthority } from '../../models/Task';
-import { RECORD_LIMIT } from '../decisionRecord';
+import { CONSTRAINT_CHARS, RECORD_LIMIT } from '../decisionRecord';
 import { BOARD_LIMITS, BOARD_REF, BOARD_TYPES, TASK_ENTRY_TYPES, type BoardEntryType } from '../../models/Board';
 
 /**
@@ -213,7 +213,7 @@ const taskDiffInput = z.object({
 const recordInput = z.object({
   entries: z.array(z.object({
     kind: z.enum(DECISION_RECORD_KINDS),
-    text: z.string().max(600).describe('At most 600 characters. A constraint is the user\'s exact words, or an excerpt, with no speaker or date prefix.'),
+    text: z.string().max(CONSTRAINT_CHARS).describe('At most 600 characters, a constraint 2000: whole sentences or lines of one message, "..." only between.'),
     why: z.string().max(400).optional().describe('At most 400 characters.'),
     supersedes: z.union([z.string(), z.array(z.string()).min(1).max(50)]).optional().describe('The id this one replaces, as Q1, or several it merges.'),
   })).min(1).max(20).optional(),

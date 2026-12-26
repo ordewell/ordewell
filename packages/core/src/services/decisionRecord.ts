@@ -1,6 +1,7 @@
 import type { DecisionRecordEntry, DecisionRecordKind } from '../models/Task';
 import { estimateTokens } from '../utils/tokenEstimate';
-import { saidLater, sourceOf, squeeze, type UserWords } from './constraintSource';
+import { saidLater, sourceOf, type UserWords } from './constraintSource';
+import { holdsWhole, squeeze, wholeOf } from './wholeSentences';
 
 /**
  * The planner's decision record (ADR-0067): what it decided and why, the
@@ -64,6 +65,12 @@ const NEEDS_WHY: Partial<Record<DecisionRecordKind, string>> = { decision: 'a de
 
 const unquoted = (text: string) => text.replace(/^["'“‘](.*)["'”’]$/s, '$1').trim();
 
+/** The most an entry holds; a constraint more, since a whole sentence cannot be shortened. */
+const ENTRY_CHARS = 600;
+export const CONSTRAINT_CHARS = 2_000;
+/** What a retirement's reason has room to quote. */
+const QUOTE_CHARS = 280;
+
 /** Every id an entry supersedes. */
 function supersededBy(entry: DecisionRecordEntry): string[] {
   return entry.supersedes ? [entry.supersedes, ...(entry.alsoSupersedes ?? [])] : [];
@@ -77,7 +84,14 @@ function supersededBy(entry: DecisionRecordEntry): string[] {
 export function changeRecord(record: readonly DecisionRecordEntry[], change: RecordChange, context: RecordContext): RecordResult {
   const inputs = change.entries ?? [];
   const retirements = change.retire ?? [];
-  const heard = context.userWords.map(({ text }) => squeeze(text));
+  const said = (quote: string) => context.userWords.some(({ text }) => holdsWhole(text, quote));
+  /** What the messages hold `quote` as a piece of, newest first. */
+  const around = (quote: string) => context.userWords.map(({ text }) => wholeOf(text, quote)).filter((whole) => whole !== undefined).reverse();
+  /** Redacted as anything kept is, since a refusal is kept with the turn. */
+  const toSend = (whole: string) => {
+    const shown = context.redact(whole);
+    return `"${shown}"${shown === whole ? '' : ' (a secret is masked there: take it from their message)'}`;
+  };
   const saidAfter = (constraint: DecisionRecordEntry, quote: string) => saidLater(quote, constraint, context.userWords, context.redact);
   const next = [...record];
   const errors: string[] = [];
@@ -90,7 +104,12 @@ export function changeRecord(record: readonly DecisionRecordEntry[], change: Rec
     const why = squeeze(reason);
     if (!why) return fail(`retiring ${id} needs its reason.`);
     if (entry.kind === 'constraint' && !(cause === 'ended' || (cause === 'replaced' && quotes(why).some((quote) => saidAfter(entry, quote))))) {
-      return fail(`${id} is the user's own words. Retire it with cause "replaced", quoting in double quotes in the reason the later message of theirs that replaces it, or with cause "ended", naming the work it governed that has ended.`);
+      const whole = cause === 'replaced' ? quotes(why).flatMap(around).find((sentences) => saidAfter(entry, sentences)) : undefined;
+      if (whole === undefined) return fail(`${id} is the user's own words. Retire it with cause "replaced", quoting in double quotes in the reason the later message of theirs that replaces it, or with cause "ended", naming the work it governed that has ended.`);
+      const instead = whole.length > CONSTRAINT_CHARS ? `That one is longer than an entry holds: keep ${id}, and record what you take from their later words as a decision.`
+        : whole.length > QUOTE_CHARS ? `Instead of retiring it, supersede it with a constraint: ${toSend(whole)}`
+          : `Quote this in the reason instead: ${toSend(whole)}`;
+      return fail(`${id} is the user's own words, and the reason quotes only part of a sentence or line of theirs. ${instead}`);
     }
     next[next.indexOf(entry)] = { ...entry, retired: { reason: context.redact(why), at: context.at, timestamp: context.timestamp } };
     retired.push(id);
@@ -99,9 +118,12 @@ export function changeRecord(record: readonly DecisionRecordEntry[], change: Rec
   const added: DecisionRecordEntry[] = [];
   inputs.forEach((input, index) => {
     const fail = (message: string) => errors.push(`Entry ${index + 1}: ${message}`);
-    const text = input.kind === 'constraint' ? unquoted(input.text.trim()) : input.text.trim();
+    const sent = input.text.trim();
+    // Quotes around it are the planner's, unless they are part of what the user wrote.
+    const text = input.kind === 'constraint' && !said(sent) ? unquoted(sent) : sent;
     const why = input.why?.trim() || undefined;
     if (!text) return fail('the text is empty.');
+    if (input.kind !== 'constraint' && text.length > ENTRY_CHARS) return fail(`it is over the ${ENTRY_CHARS} characters an entry holds.`);
     const needs = NEEDS_WHY[input.kind];
     if (needs && !why) return fail(`${needs} needs its why.`);
     const targets = input.supersedes === undefined ? [] : [input.supersedes].flat();
@@ -112,8 +134,12 @@ export function changeRecord(record: readonly DecisionRecordEntry[], change: Rec
     const twice = targets.find((id, i) => targets.indexOf(id) !== i);
     if (twice !== undefined) return fail(`it names ${twice} twice.`);
     const quoted = squeeze(text);
-    if (input.kind === 'constraint' && !heard.some((words) => words.includes(quoted))) {
-      return fail(`a constraint is the user's words, verbatim: "${text}" is not in any of their messages. ${context.below ? 'Your goal and what the plan above answers are that plan\'s words: record a decision. What the user said that binds you is told you as theirs, and needs no entry.' : 'Quote them, or record a decision.'}`);
+    if (input.kind === 'constraint' && !said(quoted)) {
+      const [whole] = around(quoted);
+      if (whole === undefined) return fail(`a constraint is the user's words, verbatim: "${text}" is not in any of their messages. ${context.below ? 'Your goal and what the plan above answers are that plan\'s words: record a decision. What the user said that binds you is told you as theirs, and needs no entry.' : 'Quote them, or record a decision.'}`);
+      return fail(`a constraint is whole sentences or lines of one message of the user's: "${context.redact(text)}" is only part of one. ${whole.length > CONSTRAINT_CHARS
+        ? 'That one is longer than an entry holds: record what you take from it as a decision.'
+        : `Send this instead: ${toSend(whole)}`}`);
     }
     const constraint = standing.find((entry) => entry.kind === 'constraint' && targets.includes(entry.id));
     if (constraint && !(input.kind === 'constraint' && targets.length === 1 && saidAfter(constraint, quoted))) {
@@ -143,9 +169,14 @@ export function changeRecord(record: readonly DecisionRecordEntry[], change: Rec
   return { ok: true, record: next, added, retired };
 }
 
-/** What a reason quotes, in straight or curly double quotes. */
+/**
+ * What a reason quotes, in straight or curly double quotes: each pair, and all
+ * from the first mark to the last, since what the user said may have quotes of its own.
+ */
 function quotes(reason: string): string[] {
-  return [...reason.matchAll(/["“]([^"“”]+)["”]/g)].map((match) => match[1].trim()).filter(Boolean);
+  const pairs = [...reason.matchAll(/["“]([^"“”]+)["”]/g)].map((match) => match[1]);
+  const widest = /["“](.*)["”]/s.exec(reason)?.[1];
+  return [...pairs, ...(widest ? [widest] : [])].map((quote) => quote.trim()).filter(Boolean);
 }
 
 /** Each superseded entry's id, with the id of the one that superseded it, merged ones included. */

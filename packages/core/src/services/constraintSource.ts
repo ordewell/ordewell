@@ -1,5 +1,6 @@
 import type { ConstraintSource, DecisionRecordEntry } from '../models/Task';
 import { fingerprint } from './planRevision';
+import { holdsWhole, squeeze, wholeMatches, type Span } from './wholeSentences';
 
 /**
  * Which of the user's messages a constraint came from, and so which came
@@ -20,12 +21,9 @@ export interface UserWords {
   messages?: readonly string[];
 }
 
-export const squeeze = (text: string) => text.replace(/\s+/g, ' ').trim();
-
-/** The mark of the message a constraint came from: the last to hold its words, as it is recorded. */
+/** The mark of the message a constraint came from: the last to hold it whole, as it is recorded. */
 export function sourceOf(constraint: string, said: readonly UserWords[]): ConstraintSource | undefined {
-  const words = squeeze(constraint);
-  const from = said.filter(({ text }) => squeeze(text).includes(words)).at(-1);
+  const from = said.filter(({ text }) => holdsWhole(text, constraint)).at(-1);
   if (!from) return undefined;
   const messages = (from.messages ?? [from.text]).map(squeeze).filter(Boolean);
   return { at: from.at, messages: messages.map((text) => ({ chars: text.length, hash: fingerprint(text) })) };
@@ -34,13 +32,13 @@ export function sourceOf(constraint: string, said: readonly UserWords[]): Constr
 /** Whether the user said `quote` after the message a constraint came from: only such words can replace it. */
 export function saidLater(quote: string, constraint: DecisionRecordEntry, said: readonly UserWords[], redact: (text: string) => string): boolean {
   const { source } = constraint;
-  if (!source) return unmarkedLater(constraint, said, redact).some((words) => words.includes(quote));
+  if (!source) return unmarkedLater(constraint, said, redact).some((text) => holdsWhole(text, quote));
   // Another message in the source's own place took it from one its turn dropped.
   return said.some(({ at, text }) => at >= source.at && holdsAnew(quote, text, source));
 }
 
 /**
- * Whether a message holds the quote other than wholly within the source sent
+ * Whether a message holds the quote whole other than wholly within the source sent
  * again in it: alone, or joined with what else waited. Messages are joined by
  * line breaks, whose number may differ from one sending to the next, so whole
  * lines are compared.
@@ -54,13 +52,10 @@ function holdsAnew(quote: string, text: string, { messages }: ConstraintSource):
       for (let line = from; line < end; line++) again.add(line);
     }
   }
-  const words = lines.join(' ');
-  // One character for each of `words`: '+' where a line says something new.
+  // One character for each of the squeezed message: '+' where a line says something new.
   const anew = lines.map((line, i) => (again.has(i) ? '-' : '+').repeat(line.length)).join('-');
-  for (let start = words.indexOf(quote); start !== -1; start = words.indexOf(quote, start + 1)) {
-    if (anew.slice(start, start + quote.length).includes('+')) return true;
-  }
-  return false;
+  const isNew = ({ start, end }: Span) => anew.slice(start, end).includes('+');
+  return wholeMatches(text, quote).some((spans) => spans.some(isNew));
 }
 
 /** The line after the message, where it starts at line `from`. */
@@ -83,5 +78,5 @@ function unmarkedLater(constraint: DecisionRecordEntry, said: readonly UserWords
   const source = said.filter(({ at, text }) => at <= constraint.at && (squeeze(text).includes(kept) || squeeze(redact(text)).includes(kept))).at(-1);
   return said
     .filter(({ at, timestamp }) => (source ? at > source.at : at > constraint.at || timestamp > constraint.timestamp))
-    .map(({ text }) => squeeze(text));
+    .map(({ text }) => text);
 }
