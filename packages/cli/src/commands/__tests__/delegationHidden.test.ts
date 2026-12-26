@@ -27,31 +27,34 @@ const withBudget = (over: Partial<TuiState> = {}): TuiState => {
   return reduce(state, action).state;
 };
 
-async function helpWith(env: string | undefined): Promise<{ commands: string[]; help: string }> {
+async function helpWith(env: string | undefined): Promise<{ commands: string[]; help: string; checkpoint: string }> {
   vi.resetModules();
   if (env === undefined) vi.stubEnv('ORDEWELL_DELEGATION', ''); else vi.stubEnv('ORDEWELL_DELEGATION', env);
   const { COMMANDS } = await import('../registry');
-  const { printHelp } = await import('../../help');
+  const { printCommandHelp, printHelp } = await import('../../help');
   const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
   printHelp();
   const help = log.mock.calls.flat().join('\n');
+  log.mockClear();
+  printCommandHelp('checkpoint');
+  const checkpoint = log.mock.calls.flat().join('\n');
   log.mockRestore();
-  return { commands: Object.keys(COMMANDS), help };
+  return { commands: Object.keys(COMMANDS), help, checkpoint };
 }
 
 describe('delegation in the CLI', () => {
   it('is an `ordewell` command in --help, with no variable set', async () => {
-    const { commands, help } = await helpWith(undefined);
+    const { commands, help, checkpoint } = await helpWith(undefined);
     expect(commands).toContain('delegation');
     expect(help).toContain('ordewell delegation [on|off|<tokens>]');
-    expect(help).toContain('--raise <tokens> and --answer <words>');
+    for (const option of ['--raise <tokens>', '--answer <words>']) expect(checkpoint).toContain(option);
   });
 
   it('is in --help under this shell\'s kill switch too: only its daemon says whether it is offered', async () => {
-    const { commands, help } = await helpWith('0');
+    const { commands, help, checkpoint } = await helpWith('0');
     expect(commands).toContain('delegation');
     expect(help).toContain('ordewell delegation [on|off|<tokens>]');
-    expect(help).toContain('--raise <tokens> and --answer <words>');
+    for (const option of ['--raise <tokens>', '--answer <words>']) expect(checkpoint).toContain(option);
   });
 
   it('names its flags in the usage of merge, handoff and checkpoint whatever this shell\'s kill switch says', async () => {

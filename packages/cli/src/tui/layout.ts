@@ -1196,7 +1196,7 @@ const CHECKING_REPOSITORIES = 'Checking repositories…';
  */
 function isolationPreviewLines(state: TuiState, cols: number): string[] {
   const room = Math.max(1, cols - 1);
-  const head = style.bold('Repositories and branches');
+  const head = style.bold('Repositories');
   const preview = state.isolationPreview;
   if (!preview) {
     // `undefined` is before the first read, `null` while one is in flight:
@@ -1268,15 +1268,15 @@ function noPlannerNotice(cols: number): string[] {
   const hanging = (text: string, lead: string): string[] =>
     wrap(text, Math.max(1, room - indent.length)).map((line, i) => `${i === 0 ? lead : indent}${line}`);
   return [
-    ...wrap(style.yellow('No planner yet. Install a coding agent (no API key needed), then run /refresh to detect it again:'), room),
+    ...wrap(style.yellow('No planner yet. Install a coding agent (no API key needed), then run /refresh:'), room),
     ...routes.flatMap((route) => [
       ...hanging(route.command, `  ${pad(route.label, labelCols)}`),
       ...hanging(style.grey(route.docs), indent),
     ]),
     ...wrap(style.grey(AGENT_SIGN_IN_NOTE), room),
-    ...wrap(style.grey(`Any agent /planner lists plans once installed: ${plannerNamesOr()}.`), room),
-    ...wrap(style.yellow('Or add an API key with /key-set, then pick its planner model.'), room),
-    ...wrap(style.grey('Just looking? Run `npx ordewell demo` in another terminal to watch a scripted run, no agent needed.'), room),
+    ...wrap(style.grey(`Can plan once installed: ${plannerNamesOr()}.`), room),
+    ...wrap(style.yellow('Or add an API key with /key-set.'), room),
+    ...wrap(style.grey('Just looking? Watch a scripted run: `npx ordewell demo` in another terminal.'), room),
     '',
   ];
 }
@@ -1329,7 +1329,7 @@ function exampleLines(state: TuiState, rows: number, cols: number): string[] {
   const room = Math.max(1, cols - 1);
   const all = [
     '',
-    ...wrap(style.grey('Or try one of these: Tab fills it in, Enter sends it.'), room),
+    ...wrap(style.grey('Or try one: Tab fills it in.'), room),
     ...goals.flatMap((goal) => wrap(goal, Math.max(1, room - 2)).map((line, i) => `${i === 0 && goal === state.editor.text ? '›' : ' '} ${line}`)),
   ];
   const short = ['', ...wrap(style.grey('Tab fills in an example goal.'), room)];
@@ -1409,7 +1409,6 @@ function welcomeLines(state: TuiState, rows: number, cols: number): string[] {
     ...keyPassedOver,
     ...versionCheck,
     ...update,
-    style.grey('/help   all commands'),
     workspaceLine(state.workspace, cols),
     ...signedOutPlannerLines(state, cols),
   ];
@@ -2085,31 +2084,31 @@ function commandSheetBody(cols: number, listing: ListingContext): string[] {
     body.push('');
   }
   body.push(
-    style.grey('tab switches panes · pgup/pgdn scroll · ctrl-o toggles full detail · esc takes back the newest queued prompt (drops it beside a draft), otherwise esc twice stops · ctrl-l clears · ctrl-c quits'),
-    style.grey('alt-enter inserts a newline · ? lists the plan pane\'s keys, once tab has put you there'),
-    style.grey('in /inbox, ? explains the open item: why it stopped, what each choice does, and whether the run goes on by itself · ↑↓ scroll it, ? or esc goes back'),
-    style.grey('  in the planner chat, ctrl-s sends all now: stops the running planner turn and sends every queued message, then the composer text, as one message'),
-    style.grey('  queued messages show on every client of the session; esc takes back your own, ctrl-r removes the newest of any'),
+    style.grey('tab switches panes · pgup/pgdn scroll · ctrl-o toggles full detail · ctrl-l clears · ctrl-c quits'),
+    style.grey('alt-enter inserts a newline · ? lists the plan pane\'s keys, once there'),
+    style.grey('in /inbox, ? explains the open item'),
+    style.grey('  in the planner chat, ctrl-s sends all now: stops the turn and sends every queued message with your text'),
+    style.grey('  esc takes back your newest queued message (drops it beside a draft), else esc twice stops · ctrl-r removes any client\'s newest'),
   );
   // One line each: the sheet clips every line to the frame, and the task
   // view's keys run far past any width on a single one.
   body.push(
     '',
     style.bold('In a task chat (enter on a started task)'),
-    style.grey('  ctrl-s sends all now: interrupts the running step, then delivers every queued message and the composer text at once, in the order typed'),
-    style.grey('  esc takes back the newest queued message, into the composer when it is empty, then clears the draft, then returns'),
-    style.grey('  ctrl-n/ctrl-p pick a pending message · ctrl-r removes the picked one'),
-    style.grey('  ctrl-x stops the runner\'s running turn, and it then waits for your next message: on a task paused on a usage limit, it keeps it from resuming'),
-    style.grey('  ctrl-y allows a tool request (its keys sit under it) · ctrl-t allows it for the task · ctrl-g denies it, with the composer text as the note'),
-    style.grey('  at a checkpoint, enter replies with what you typed, ctrl-y approves, ctrl-g rejects (the text is its reason) · /checkpoint <id> approve|reject [reason] from anywhere'),
+    style.grey('  ctrl-s sends all now: interrupts the step and delivers every queued message with your text'),
+    style.grey('  esc takes back the newest queued message (drops it beside a draft), then clears the draft, then returns'),
+    style.grey('  ctrl-n/ctrl-p pick a pending message · ctrl-r removes it'),
+    style.grey('  ctrl-x stops the runner\'s turn, which then waits for you · on a usage-limit pause, it cancels the resume'),
+    style.grey('  at a tool request, ctrl-y allows, ctrl-t allows for the task, ctrl-g denies with your text'),
+    style.grey('  at a checkpoint, enter replies, ctrl-y approves, ctrl-g rejects with your text · or /checkpoint <id> approve|reject [reason]'),
     style.grey('  alt←/→ changes attempt'),
     '',
     style.bold('In a subplanner (enter on a delegated task)'),
-    style.grey('  its chat and tasks replace the plan\'s · enter on a delegated task goes deeper · l opens a delegated task\'s own log'),
+    style.grey('  l opens a delegated task\'s own log'),
     style.grey('  esc takes back the newest held message, then clears the draft, then goes back one plan'),
-    style.grey('  while the subplanner answers, enter holds a message until its turn ends · ctrl-s sends everything held at once, without interrupting it'),
-    style.grey('  the composer messages the subplanner, or the runner in a task chat · at a question, enter replies, ctrl-y approves, ctrl-g rejects (the text is its reason)'),
-    style.grey('  a plan that ended is read-only: continue or retry its task from the plan above · /stop asks whether to stop that plan or the whole run · c in its plan stops one task'),
+    style.grey('  enter holds a message until the subplanner\'s turn ends · ctrl-s sends all held, without interrupting it'),
+    style.grey('  a question takes the same keys as a checkpoint'),
+    style.grey('  an ended plan is read-only: continue or retry its task from the plan above · /stop asks whether to stop that plan or the whole run · c stops one task'),
   );
   return body;
 }

@@ -19,7 +19,7 @@ describe('what the phone says', () => {
   it('before Subplanners are turned on, once', () => {
     const [asked] = runSettingRiskConfirmations({ delegationTokens: 200_000_000 }, 0, true);
     expect(asked!.detail!.match(/no person reads it/g)).toHaveLength(1);
-    expect(asked!.detail).toMatch(/keep the network they have.*starts no container of its own/s);
+    expect(asked!.detail).toMatch(/keep their usual network access.*in a container only with the containers setting/s);
   });
 });
 

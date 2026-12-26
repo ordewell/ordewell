@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, fireEvent, screen, within, act } from '@testing-library/react';
-import type { DisplayBlock } from '@ordewell/core';
+import { RUN_SETTINGS_DEFAULTS, type DisplayBlock } from '@ordewell/core';
 import App, { type ChatLayout, type TaskSelection } from '../App';
 import { ChatBridgeContext } from '../../bridge';
 import type { HostToWebview, WebviewToHost } from '../../shared/protocol';
@@ -167,6 +167,19 @@ describe('App — the desktop planner tab (docs/desktop/design.md, W2/W3)', () =
 
     fireEvent.click(within(card).getByRole('button', { name: /Run plan/ }));
     expect(api.post).toHaveBeenCalledWith(expect.objectContaining({ type: 'sendSystemCommand', command: 'executePlan' }));
+  });
+
+  it('says on the run card that nothing runs until Run plan while autorun is off, and warns while it is on', () => {
+    mount('conversation');
+    converse();
+    post({ type: 'planUpdated', plan: plan('draft') });
+    const card = screen.getByRole('region', { name: 'Plan ready to run' });
+    post({ type: 'setRunSettings', autonomous: false, run: { ...RUN_SETTINGS_DEFAULTS, autorun: false }, maxParallel: 5 });
+    expect(card).toHaveTextContent('Nothing runs until Run plan.');
+
+    post({ type: 'setRunSettings', autonomous: false, run: { ...RUN_SETTINGS_DEFAULTS, autorun: true }, maxParallel: 5 });
+    expect(card).toHaveTextContent('Autorun is on. A plan starts as soon as the planner submits it.');
+    expect(card).not.toHaveTextContent('Nothing runs');
   });
 
   it('offers no run card once the plan is approved', () => {

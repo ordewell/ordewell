@@ -68,10 +68,15 @@ export function preflightModel(response: MergePreflightResponse, handoff: Handof
   const target = handoff ? mergeTarget(handoff) : 'the branch you have checked out';
   const merge = mergeAllConfirmation(target, handoff ? checkoutRule(handoff) : '', midRun);
   const detail: string[] = [];
-  if (handoff && handoff.repos.length > 0) detail.push(`The integration branch ${handoffBranchName(handoff)} is merged, then the task worktrees are cleaned up.`);
+  if (handoff && handoff.repos.length > 0) {
+    // Once the run is over the question itself says what is removed; mid-run it does not.
+    detail.push(midRun
+      ? `The integration branch ${handoffBranchName(handoff)} is merged, then the task worktrees are cleaned up.`
+      : `The integration branch is ${handoffBranchName(handoff)}.`);
+  }
   const stashing = overlapping && opsRunning.length === 0;
   if (stashing) {
-    detail.push('You have uncommitted changes to files the run also changed. Commit them, or stash them to merge now and restore them after.');
+    detail.push('You have uncommitted changes to files the run also changed. Commit them first, or stash them and restore them after.');
   } else if (overlapping) {
     const named = opsRunning.join(', ');
     detail.push(`You have uncommitted changes to files the run also changed. Commit them first. Stash is not offered while ops task ${named} ${opsRunning.length === 1 ? 'is' : 'are'} running in your checkout: it would take your files out from under ${opsRunning.length === 1 ? 'it' : 'them'}.`);

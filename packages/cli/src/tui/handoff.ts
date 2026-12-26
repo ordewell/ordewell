@@ -13,9 +13,9 @@ import type { HandoffView, Overlay, PickerItem, TuiState } from './state';
  * effect each choice becomes. Nothing in it merges without a confirm.
  */
 export const HANDOFF_ACTIONS = [
-  { id: 'review', label: 'Review diff', hint: 'the branch against the commit it forked from' },
-  { id: 'merge', label: 'Merge', hint: 'into the branch you have checked out (asks first)' },
-  { id: 'discard', label: 'Discard', hint: 'the run, its worktrees and this branch (asks first)' },
+  { id: 'review', label: 'Review diff', hint: 'what the branch changed' },
+  { id: 'merge', label: 'Merge', hint: 'into the branch you have checked out' },
+  { id: 'discard', label: 'Discard', hint: 'the run, its worktrees and this branch' },
   { id: 'cleanup', label: 'Clean up', hint: 'remove worktrees and task branches, keep this branch' },
 ] as const;
 
@@ -25,9 +25,9 @@ export type HandoffActionId = (typeof HANDOFF_ACTIONS)[number]['id'];
 export function handoffActions(handoff: HandoffView): ReadonlyArray<{ id: HandoffActionId; label: string; hint: string }> {
   if (!isRepoGroup(handoff)) return HANDOFF_ACTIONS;
   return [
-    { id: 'review', label: 'Review diff', hint: "each repository's branch against the commit it forked from" },
-    { id: 'merge', label: 'Merge all', hint: "every repository's branch into what you have checked out there (asks first)" },
-    { id: 'discard', label: 'Discard', hint: "the run, its worktrees and every repository's branch (asks first)" },
+    { id: 'review', label: 'Review diff', hint: "what each repository's branch changed" },
+    { id: 'merge', label: 'Merge all', hint: "every repository's branch into what you have checked out there" },
+    { id: 'discard', label: 'Discard', hint: "the run, its worktrees and every repository's branch" },
     { id: 'cleanup', label: 'Clean up', hint: 'remove worktrees and task branches everywhere, keep the integration branches' },
   ];
 }
@@ -130,7 +130,7 @@ export function runHandoffAction(state: TuiState, id: HandoffActionId): Step {
             overlay: {
               kind: 'confirm',
               title: isRepoGroup(handoff) ? 'Merge what has landed into your branches?' : 'Merge what has landed into your branch?',
-              message: `Merge ${handoffBranchName(handoff)} as it stands now into ${mergeTarget(handoff)}.${checkoutRule(handoff)} The run goes on: tasks waiting for Merge all start once it has merged, and later tasks land on the same branch for the next Merge all. A merge that conflicts is aborted, and your ${isRepoGroup(handoff) ? 'trees stay' : 'tree stays'} as ${isRepoGroup(handoff) ? 'they were' : 'it was'}.${repairedNotice(handoff)}${trailerSaid(state)}`,
+              message: `Merge ${handoffBranchName(handoff)} as it stands now into ${mergeTarget(handoff)}.${checkoutRule(handoff)} The run goes on: tasks waiting for this merge then start, and later ones land on the same branch for the next. A conflict aborts the merge and leaves your ${isRepoGroup(handoff) ? 'trees as they were' : 'tree as it was'}.${repairedNotice(handoff)}${trailerSaid(state)}`,
               action: { kind: 'merge-run' },
             },
           },
@@ -144,13 +144,13 @@ export function runHandoffAction(state: TuiState, id: HandoffActionId): Step {
             ? {
               kind: 'confirm',
               title: 'Merge all into your branches?',
-              message: `Merge ${handoffBranchName(handoff)} into ${mergeTarget(handoff)}.${checkoutRule(handoff)} It checks every repository first and merges none unless every repository can take it; on git older than 2.38 it goes repository by repository and stops at the first that fails. A merge that conflicts is aborted, and your trees stay as they were. Once every repository has merged, the run's worktrees and branches are removed unless a task still has work in its worktree that has not landed: then the run stays, and so does that work.${repairedNotice(handoff)}${trailerSaid(state)}`,
+              message: `Merge ${handoffBranchName(handoff)} into ${mergeTarget(handoff)}.${checkoutRule(handoff)} It merges none unless every repository can take it; on git older than 2.38 it goes one by one and stops at the first that fails. A conflict aborts the merge and leaves your trees as they were. Once all have merged, the run's worktrees and branches are removed; if a task's worktree holds unlanded work, the run and that work stay.${repairedNotice(handoff)}${trailerSaid(state)}`,
               action: { kind: 'merge-run' },
             }
             : {
               kind: 'confirm',
               title: 'Merge into your branch?',
-              message: `Merge ${handoffBranchName(handoff)} into ${mergeTarget(handoff)}.${checkoutRule(handoff)} If it conflicts the merge is aborted and your tree stays as it was. Once it has merged, the run's worktrees and branches are removed unless a task still has work in its worktree that has not landed: then the run stays, and so does that work.${repairedNotice(handoff)}${trailerSaid(state)}`,
+              message: `Merge ${handoffBranchName(handoff)} into ${mergeTarget(handoff)}.${checkoutRule(handoff)} A conflict aborts the merge and leaves your tree as it was. Once merged, the run's worktrees and branches are removed; if a task's worktree holds unlanded work, the run and that work stay.${repairedNotice(handoff)}${trailerSaid(state)}`,
               action: { kind: 'merge-run' },
             },
         },

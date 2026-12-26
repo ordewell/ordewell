@@ -353,7 +353,7 @@ describe('the help sheet footer', () => {
     expect(footer).toContain('tab switches panes');
     expect(footer).toContain('pgup/pgdn scroll');
     expect(footer).toContain('ctrl-o toggles full detail');
-    expect(footer).toContain('esc takes back the newest queued prompt');
+    expect(footer).toContain('esc takes back your newest queued message (drops it beside a draft), else esc twice stops');
   });
 
   it('keeps the newline key the chat footer no longer names', () => {
@@ -361,7 +361,7 @@ describe('the help sheet footer', () => {
   });
 
   it('lists /update among the system commands, saying to restart after it and that it waits for a live run', () => {
-    expect(helpFooter()).toMatch(/\/update\s+Update Ordewell as it was installed.*restart it \(not during a run\)/);
+    expect(helpFooter()).toMatch(/\/update\s+Update Ordewell and exit; restart it \(not during a run\)/);
   });
 
   it('drops the arrow keys and the removed per-block expansion mentions', () => {

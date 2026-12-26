@@ -391,7 +391,7 @@ wireframes are drawn at about a 1512 px window. The sizes are the ones in
 │   └────────────────────────────┘  └────────────────────────────┘                           │
 │   ▸ More agents (9)                                                                        │
 │                                                                                            │
-│              ⌘O Open folder     ⌘K Command palette     ⌘, Settings     ⌘Q Quit             │
+│                      ⌘K Command palette     ⌘, Settings     ⌘Q Quit                        │
 ├────────────────────────────────────────────────────────────────────────────────────────────┤
 │ Ordewell 0.13.0                                          ● daemon :3742 · owned · 0.13.0   │
 └────────────────────────────────────────────────────────────────────────────────────────────┘
@@ -441,7 +441,7 @@ wireframes are drawn at about a 1512 px window. The sizes are the ones in
     on a neutral badge, reading *Key set* and "The built-in runner, on your
     OpenRouter key." It has no Log in and nothing to do. A provider with no
     key has no card (ADR-0070), so under the cards one line, "An API key adds
-    the built-in runner on that provider.", carries *Set API key…*, which
+    a built-in runner on most providers.", carries *Set API key…*, which
     opens the key entry with every provider to choose from.
 
     A runner that is off in Settings says "Off in Settings", with a link to
@@ -492,9 +492,9 @@ wireframes are drawn at about a 1512 px window. The sizes are the ones in
   - *Footer* reads "daemon: starting …" or "daemon: connecting …".
 - **Empty.**
   - *Recent projects:* no workspaces opened yet. In place of the grid is one
-    wide card with a dashed `--ow-border-control` border, reading "Open a
-    folder to start. A workspace is a folder, usually a git repository or a
-    folder of them." It is itself a drop target.
+    wide card with a dashed `--ow-border-control` border, reading "Open any
+    folder, usually a git repository or a folder of them." It is itself a drop
+    target.
   - *Runners:* none enabled. "No runners are on. Turn one on in Settings."
 - **Error.**
   - *A recent folder that is missing:* its card is drawn at `--ow-fg-muted`
@@ -1508,8 +1508,8 @@ The holder has gone
 A VS Code holder
 │ ┌───────────────────────────────────────────────────────────────────────┐ │
 │ │ ⊡ This session is open in a VS Code window                             │ │
-│ │   (extension host pid 51234, since 10:02).                            │ │
-│ │   VS Code runs it inside its own window, so the app can't join it.    │ │
+│ │   Since 10:02 (extension host pid 51234).                             │ │
+│ │   The app can't join it there.                                        │ │
 │ │                                                                       │ │
 │ │          [Start a new session here]    [Watch read-only]              │ │
 │ └───────────────────────────────────────────────────────────────────────┘ │
@@ -1662,8 +1662,7 @@ A VS Code holder
     goal.
   - Cmd/Ctrl+K finds a session by its goal.
 - **Loading.** Rows as skeletons, at their final height.
-- **Empty.** "No sessions yet. Describe a goal to the planner." The planner
-  tab is already a new session.
+- **Empty.** "No sessions yet." The planner tab is already a new session.
 - **Error.** The shared banner, over the list.
 
 ## Task row, card and header contents

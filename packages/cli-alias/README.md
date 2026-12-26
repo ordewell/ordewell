@@ -8,7 +8,7 @@ and records each task's reported outcome.
 npm install -g ordewell
 
 ordewell          # full-screen terminal UI
-ordewell --help   # every subcommand and option
+ordewell --help   # every subcommand; ordewell <command> --help for its options
 ```
 
 Or without installing:
