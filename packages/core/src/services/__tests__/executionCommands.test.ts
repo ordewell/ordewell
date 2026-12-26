@@ -1220,7 +1220,7 @@ describe('the command seam\'s extension points', () => {
     const tasks = [task('t1', 1)];
     const host: ExecutionHost = {
       tasks: () => tasks, autonomous: () => true, userControls: () => SURFACE_CONTROLS.tui, mergesByThemselves: () => false, autorun: () => false,
-      submittedStartWaits: () => false, maxParallel: () => 3, runBlocked: () => false, heldRefusal: () => null, waitingRequests: () => [], waitAsked: () => undefined, unread: () => false,
+      submittedStartWaits: () => false, maxParallel: () => 3, runBlocked: () => false, wakeUp: () => false, heldRefusal: () => null, waitingRequests: () => [], waitAsked: () => undefined, unread: () => false,
       runPlan: vi.fn(), joinRun: vi.fn(async () => ''), startTask: vi.fn(), stopTask: vi.fn(async () => {}), stopRun: vi.fn(), stopAsked: vi.fn(), startAsked: vi.fn(),
       requestShape: () => undefined, answerRequest: vi.fn(), noteDenial: vi.fn(), mergeAll: vi.fn(), runMerged: () => false, record: vi.fn(), guardTripped: vi.fn(), turnHandle: () => undefined,
       draftScript: () => ({ ok: false, errors: ['not here'] }), addScript: vi.fn(), awaitEnd: vi.fn(async () => {}), owe: vi.fn(), reportTail: () => undefined,

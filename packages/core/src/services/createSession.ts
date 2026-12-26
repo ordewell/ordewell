@@ -35,7 +35,7 @@ import type { OpenLease } from './executionLease';
 import { PlanStore } from './PlanStore';
 import { ApprovalPolicy, effectiveApprovalMode } from './ApprovalPolicy';
 import { DEFAULT_PLANNER_ALLOWLIST } from './plannerAllowlist';
-import { effectRuleFor, parseEffectAllowlist, type EffectRules } from './effectAllowlist';
+import { effectRuleFor, exclusionHold, parseEffectAllowlist, type EffectRules } from './effectAllowlist';
 import { delegationStance, type DelegationStance, type Mandate, type MandateRequest, type NodeAuthority, type RootSettings } from './Mandate';
 import type { Carved, NodeBudget, TreeLedger } from './TreeLedger';
 import type { NodeFunding } from './NodeFunding';
@@ -1346,6 +1346,7 @@ export class Session {
         }
         return effectRuleFor(rules, body);
       },
+      holds: (task) => exclusionHold(this.effectRules(), task),
     });
 
     this.unsubObserver = this.orchestrator.subscribe(this.observer());
@@ -1527,6 +1528,7 @@ export class Session {
       mergesByThemselves: () => this.automaticMerging() === 'on',
       autorun: () => this.userRunSettings().autorun,
       submittedStartWaits: () => this.turnEffects.startWaits && this.userRunSettings().autorun,
+      wakeUp: () => this.conversation.currentWakeUp !== undefined,
       maxParallel: () => this.config.maxParallelSessions,
       runBlocked: () => this.runs.blocked,
       heldRefusal: () => {
@@ -3429,9 +3431,9 @@ export class Session {
     // below approves what this edit wrote.
     const rewritten = rewrittenScripts(before, coerced);
     this.orchestrator.adoptEdit(coerced, runners, numbers);
-    this.record.withdraw(rewritten);
+    this.record.withdraw([...rewritten, ...this.commands.newlyHeld(before, coerced)]);
     // Once they are in the plan: approval is only ever of a task the plan holds.
-    if (bySupervisor) this.record.approve(added);
+    if (bySupervisor) this.record.approve(this.commands.unheld(added));
     // With autorun on the user said they need not approve what the planner writes; read as it lands, so turning it off first holds the task.
     this.record.approve(this.commands.autorunApproves(this.turnActor(), writtenTasks(before, coerced)));
     this.adoptResearch(before);
