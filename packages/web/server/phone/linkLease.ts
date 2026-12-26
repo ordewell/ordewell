@@ -31,8 +31,9 @@ export interface LinkRecord extends LinkWord {
  * room takes one computer connection, and a second would replace the first, so
  * the daemons agree here first, in the folder they share. The holder beats; one
  * that stopped, or whose process is gone, is replaced by whichever daemon looks
- * next. A holder that finds another's record in place of its own has lost the
- * link and must drop it.
+ * next. So is one that is on it by the switch, by a daemon whose user named a
+ * relay: that decides, also for a daemon that was started before. A holder that
+ * finds another's record in place of its own has lost the link and must drop it.
  */
 export class LinkLease {
   private readonly host = randomUUID();
@@ -45,18 +46,28 @@ export class LinkLease {
   take(): boolean {
     // Read without the lock first: a daemon that only waits its turn asks often.
     const seen = readLink(this.dir);
-    if (seen && seen.host !== this.host && holds(seen)) {
+    if (seen && this.yieldsTo(seen)) {
       this.held = false;
       return false;
     }
     ensurePrivateDir(this.dir);
     this.held = this.locked(() => {
       const now = readLink(this.dir);
-      if (now && now.host !== this.host && holds(now)) return false;
+      if (now && this.yieldsTo(now)) return false;
       this.write();
       return true;
     });
     return this.held;
+  }
+
+  /** Whether another daemon took the link since this one did. */
+  lost(): boolean {
+    const now = this.held ? readLink(this.dir) : undefined;
+    return now !== undefined && now.host !== this.host;
+  }
+
+  private yieldsTo(other: LinkRecord): boolean {
+    return other.host !== this.host && holds(other) && (this.bySwitch || !other.bySwitch);
   }
 
   /** What the other daemons answer their own users about the link. Nothing, from a daemon that does not hold it. */

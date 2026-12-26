@@ -122,6 +122,35 @@ describe('the switch Remote access, on daemons that keep running', () => {
     }
   });
 
+  it('gives way to a relay named for a daemon started later, while the one on the switch still runs', async () => {
+    const own = await TestRelay.start();
+    try {
+      const old = await daemon();
+      old.phones.turnRemote(true);
+      old.phones.pair();
+      await until(() => relay.computer !== undefined, 'the first to connect');
+
+      const restarted = await daemon(own.url);
+      expect(restarted.phones.list()).toMatchObject({ relay: own.url, remote: { on: true, setIn: 'the environment Ordewell was started in' } });
+      await pairAt(restarted);
+      await until(() => relay.computer === undefined, "the first to leave Ordewell's relay");
+      expect(own.computer).toBeDefined();
+      expect(old.phones.list()).toMatchObject({ relay: own.url, remote: { on: true, setIn: 'the environment of another Ordewell server' } });
+    } finally {
+      await Promise.all(running.splice(0).map((one) => one.end()));
+      await own.stop();
+    }
+  });
+
+  it("pairs nobody through Ordewell's relay for a user who named one that cannot be used", async () => {
+    const old = await daemon();
+    old.phones.turnRemote(true);
+    const restarted = await daemon('https://mine.example');
+    expect(restarted.phones.list()).toMatchObject({ relay: null, remote: { on: false, setIn: 'the environment Ordewell was started in' } });
+    expect(() => restarted.phones.pair()).toThrow('ORDEWELL_RELAY_URL is not a relay');
+    expect(() => restarted.phones.turnRemote(false)).toThrow('ORDEWELL_RELAY_URL is set in');
+  });
+
   it.each(['', '{', '{"v":1,"on":"yes"}', '{"v":2,"on":true}', 'null'])('is off for a file that does not plainly say on: %j', async (text) => {
     mkdirSync(files, { recursive: true });
     writeFileSync(join(files, 'remote-access.json'), text);

@@ -45,6 +45,18 @@ describe('which daemon holds the relay link', () => {
     expect(next.take()).toBe(false);
   });
 
+  it('goes from a daemon that is on it by the switch to one whose user named a relay, and never back', () => {
+    const [bySwitch, named] = [new LinkLease(dir, 'wss://official.example', process.pid, true), new LinkLease(dir, 'wss://mine.example')];
+    expect(bySwitch.take()).toBe(true);
+    expect(new LinkLease(dir, 'wss://official.example', process.pid, true).take()).toBe(false);
+    expect(bySwitch.lost()).toBe(false);
+    expect(named.take()).toBe(true);
+    expect(bySwitch.lost()).toBe(true);
+    expect(bySwitch.take()).toBe(false);
+    expect(new LinkLease(dir, 'wss://other.example').take()).toBe(false);
+    expect(linkHolder(dir)).toMatchObject({ relay: 'wss://mine.example' });
+  });
+
   it('is nobody while the file says nothing a daemon wrote', () => {
     const lease = new LinkLease(dir, 'wss://one.example');
     lease.take();

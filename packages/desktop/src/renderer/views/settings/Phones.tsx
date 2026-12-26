@@ -36,7 +36,8 @@ const endInvite = (id: string): void => { void callDaemon('phones.endInvite', { 
  * pairing and removing one (ADR-0088). While remote access is off it is the
  * switch alone, with any phones still paired. Every call goes to the window's
  * own daemon, so in a window on another machine all of it is that machine's and
- * nothing here acts on this one (ADR-0084 M10). An Ordewell there from before
+ * nothing here acts on this one (ADR-0084 M10); the switch is only shown there,
+ * since nobody turns it but at that machine. An Ordewell there from before
  * the switch is shown only where a relay is set, as it was then.
  */
 export function Phones({ host }: { host?: string }): JSX.Element | null {
@@ -78,6 +79,7 @@ export function Phones({ host }: { host?: string }): JSX.Element | null {
   const computer = host ?? 'this computer';
   const { remote } = answer;
   const off = answer.relay === null;
+  const other = remote?.on ? 'off' : 'on';
 
   const turn = async (on: boolean): Promise<void> => {
     setProblem(undefined);
@@ -112,9 +114,10 @@ export function Phones({ host }: { host?: string }): JSX.Element | null {
       </div>
       {remote && (
         <label className="settings-toggle">
-          <input type="checkbox" checked={remote.on} disabled={turning || remote.setIn !== undefined} onChange={(event) => { void turn(event.target.checked); }} />
+          <input type="checkbox" checked={remote.on} disabled={turning || host !== undefined || remote.setIn !== undefined} onChange={(event) => { void turn(event.target.checked); }} />
           <span>Remote access</span>
           <span className="settings-hint">{remoteAccessWords(answer)}</span>
+          {host !== undefined && remote.setIn === undefined && <span className="settings-hint">{`To turn it ${other}, run \`ordewell pair ${other}\` on ${host}.`}</span>}
         </label>
       )}
       {answer.problem && <p className="settings-hint" role="status">{answer.problem}</p>}

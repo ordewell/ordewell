@@ -76,12 +76,15 @@ export async function startDaemon() {
     if (!isPhoneOrigin(request)) local.push(`${request.method} ${request.url}`);
   });
   server.on('upgrade', (request) => { if (!isPhoneOrigin(request)) local.push(`UPGRADE ${request.url}`); });
+  /** Each request's own promise, settled once it was dealt with, also for a client that did not wait. */
+  const dealtWith: Promise<void>[] = [];
   const listen = (phones?: Phones) => {
-    server.on('request', createRequestListener(createApp(fake.pool as unknown as OrchestratorPool, admission, undefined, undefined, stop, phones), admission));
+    const answer = createRequestListener(createApp(fake.pool as unknown as OrchestratorPool, admission, undefined, undefined, stop, phones), admission);
+    server.on('request', (request, response) => { dealtWith.push(answer(request, response)); });
     attachWsHandler(server, fake.pool as unknown as OrchestratorPool, admission);
   };
   const close = () => new Promise<void>((resolve) => { server.close(() => resolve()); server.closeAllConnections(); });
-  return { ...fake, server, port, token: TOKEN, requests, local, stop, listen, close };
+  return { ...fake, server, port, token: TOKEN, requests, local, dealtWith, stop, listen, close };
 }
 
 /** A computer: its files, a daemon and that daemon's link to `relay`, which connects once a phone is paired or invited. */

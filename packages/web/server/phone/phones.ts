@@ -170,8 +170,8 @@ export class Phones {
   private reach(): { url?: string; link: RelayLinkState; problem?: string; remote: RemoteAccessState } {
     const { relay, setIn } = this.access;
     const holder = linkHolder(this.store.dir);
-    // One that is on it by the switch is leaving once that is off.
-    if (holder && (!holder.bySwitch || this.access.isOn())) {
+    // One that is on it by the switch is leaving once that is off, or once this daemon, whose user named a relay, takes the link.
+    if (holder && (!holder.bySwitch || (setIn === undefined && this.access.isOn()))) {
       const where = holder.bySwitch ? undefined : relay && 'url' in relay && relay.url === holder.relay && setIn ? setIn : 'the environment of another Ordewell server';
       return { url: holder.relay, link: holder.link, problem: holder.problem, remote: { on: true, ...(where === undefined ? {} : { setIn: where }) } };
     }

@@ -498,16 +498,24 @@ leave open, it settles so:
   phones stay in `devices.json` and connect again once it is on.
 - **A named relay decides.** `ORDEWELL_RELAY_URL`, in the daemon's environment or
   `~/.ordewell/.env`, read when the daemon starts, goes before the switch, which then
-  changes nothing and says which relay is in use and where that is set. No route writes
+  changes nothing and says which relay is in use and where that is set. It also goes before
+  a daemon that was started without it and still holds the link by the switch: the one with
+  the named relay takes the link from it and pairs through its own. No route writes
   it. An address that is not a relay's is named as the reason and connects to nothing.
 - **Only a person at the computer turns it.** `phones.setRemote` is computer-only, so a
-  phone is refused, twice. A window on another machine turns that machine's (ADR-0084 M10). No
+  phone is refused, twice. A Desktop window on another machine shows that machine's switch and
+  does not turn it: the daemon refuses a request that names another machine than its own, and
+  whoever may use that machine runs `ordewell pair on` in a terminal there. No
   tool of a planner's or a task's does it. `ordewell pair on` and `off` are refused in a run
   (`ORDEWELL_RUNNER`) and without a terminal. The daemon also asks the system which
   process holds the other end of the request's connection and refuses one that descends
   from a live runner or planner, as `start_plan` does by the chain its caller sends
-  (ADR-0083 S4): a planner's wake-up turn is its process's too. Where it cannot tell, it
-  goes by the token: on Windows, for another user's process, and for one that cut itself
+  (ADR-0083 S4): a planner's wake-up turn is its process's too. A runner of a host whose
+  session lease it does not find, in a folder it does not list or before that host's next
+  heartbeat, it knows by `ORDEWELL_RUNNER` in the environment of the process or of one above
+  it. A process it cannot find is refused as well, another user's included: one that hung up
+  before the lookup, or any while `lsof` or `ps` does not answer. It
+  goes by the token alone on Windows, and for a process that cut itself
   loose from its runner. Such a process runs as you and can write the file itself (last
   row of *Threat model*).
 - **One daemon.** The daemons agree in `link.json` before any connects: the
@@ -1094,3 +1102,6 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
   leaves out the session.
 - 2026-12-26: *Remote access*, the switch for the official relay, off by default, and who may
   turn it (*The daemon's link*). The relay's daily limit is said in a sentence of its own.
+  Its security review: a runner is also known by its marker, a caller that cannot be found is
+  refused, a window on another machine only shows the switch, and a named relay takes the link
+  from a daemon that holds it by the switch.

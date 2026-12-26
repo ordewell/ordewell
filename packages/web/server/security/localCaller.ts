@@ -1,38 +1,68 @@
 import { execFile } from 'node:child_process';
 import { readFileSync, readdirSync, readlinkSync } from 'node:fs';
 import type { Socket } from 'node:net';
-import { callerAncestry, callerInRunnerGroup, liveRunnerGroups } from '@ordewell/core';
+import { RUNNER_MARKER_VARIABLE, callerAncestry, callerInRunnerGroup, liveRunnerGroups } from '@ordewell/core';
 
 /** The two ports of the connection a request came over. */
 interface Caller { from: number; to: number }
 
-const callers = new WeakMap<object, Caller>();
+/** The connection each request was read from; undefined for one that had closed by then. */
+const callers = new WeakMap<object, Caller | undefined>();
 
-/** Remembers which connection `request` was read from. One made in memory, as a phone's is, has no ports. */
+/** Remembers which connection `request` was read from. One made in this process, as a phone's is, is never noted. */
 export function noteCaller(request: Request, { remotePort, localPort }: Socket): void {
-  if (remotePort !== undefined && localPort !== undefined) callers.set(request, { from: remotePort, to: localPort });
+  callers.set(request, remotePort === undefined || localPort === undefined ? undefined : { from: remotePort, to: localPort });
 }
+
+/** `runner` is a process of a run, `unknown` one the system could not name. */
+export type Asker = 'person' | 'runner' | 'unknown';
 
 /**
  * Whether a request comes from a process of a run: a task's agent or a planner,
  * or anything one started. The daemon's token cannot say, since those may read
  * it too. So the system is asked which process holds the other end of the
- * connection, and that one's ancestors are looked for among the runners the
- * live hosts of `workspaces` record (ADR-0083 S4).
+ * connection, and that one and its ancestors are looked for among the runners
+ * the live hosts of `workspaces` record (ADR-0083 S4). A host elsewhere, or one
+ * that started a runner since its last heartbeat, is not among those: its
+ * runners are known by the marker each was started with.
  *
- * It answers false where it cannot tell: on Windows, which makes no process
- * groups, for a process of another user, and for one that cut itself loose from
- * its runner on purpose. Such a process can also write Ordewell's own files, so
- * this is no wall against it (SECURITY.md, "What a task's agent can reach").
+ * A caller that waits for its answer is found, so one that is not is `unknown`
+ * and no person's. On Windows, which makes no process groups, everybody is
+ * taken for a person, and so is a process that cut itself loose from its runner
+ * on purpose. Such a process can also write Ordewell's own files, so this is no
+ * wall against it (SECURITY.md, "What a task's agent can reach").
  */
-export async function askedByRunner(request: Request, workspaces: () => Iterable<string>): Promise<boolean> {
+export async function whoAsked(request: Request, workspaces: () => Iterable<string>): Promise<Asker> {
+  if (process.platform === 'win32' || !callers.has(request)) return 'person';
   const caller = callers.get(request);
-  if (!caller || process.platform === 'win32') return false;
-  const pids = await (process.platform === 'linux' ? linuxHolders(caller) : lsofHolders(caller));
-  if (pids.length === 0) return false;
+  const pids = caller ? await (process.platform === 'linux' ? linuxHolders(caller) : lsofHolders(caller)) : [];
+  const chains = await Promise.all(pids.map((pid) => callerAncestry({ pid })));
   const groups = liveRunnerGroups(workspaces());
-  for (const pid of pids) if (callerInRunnerGroup(await callerAncestry({ pid }), groups)) return true;
-  return false;
+  if (chains.some((chain) => callerInRunnerGroup(chain, groups))) return 'runner';
+  if (chains.length === 0 || chains.some((chain) => chain.length === 0)) return 'unknown';
+  const marked = await anyMarked([...new Set(chains.flat().map(({ pid }) => pid))]);
+  if (marked === undefined) return 'unknown';
+  return marked ? 'runner' : 'person';
+}
+
+/** Whether one of `pids` was started with the runner marker; undefined when the system does not say. One whose environment is not ours to read, as another user's, has none. */
+async function anyMarked(pids: number[]): Promise<boolean | undefined> {
+  const mark = `${RUNNER_MARKER_VARIABLE}=`;
+  if (process.platform === 'linux') {
+    return pids.some((pid) => {
+      try {
+        return readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').some((entry) => entry.startsWith(mark));
+      } catch {
+        return false;
+      }
+    });
+  }
+  return new Promise((resolve) => {
+    // Each line is a command, its arguments and then its environment.
+    execFile('ps', ['-E', '-ww', '-o', 'command=', '-p', pids.join(',')], { timeout: 5_000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
+      resolve(err ? undefined : stdout.split(/\s/).some((word) => word.startsWith(mark)));
+    });
+  });
 }
 
 function lsofHolders({ from, to }: Caller): Promise<number[]> {

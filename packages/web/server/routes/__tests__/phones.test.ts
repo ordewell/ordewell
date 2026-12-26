@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { E2eStore, bearerHeaderValue, decodePairingUri, generateEd25519, generateX25519, toBase64url, type PairedPhone } from '@ordewell/core';
+import { E2eStore, bearerHeaderValue, decodePairingUri, generateEd25519, generateX25519, machineHeaders, thisMachine, toBase64url, type PairedPhone } from '@ordewell/core';
 import { removeDir } from '@ordewell/core/testing';
 import { createApp } from '../../app';
 import { Phones } from '../../phone/phones';
@@ -58,6 +58,24 @@ describe('the phones API', () => {
     expect((await one.call('GET', '/api/phones')).body).toMatchObject({ relay: null, remote: { on: false } });
     expect((await one.call('POST', '/api/phones/pair')).status).toBe(409);
     expect(store.pendingPairing(now())).toBeUndefined();
+  });
+
+  it('is turned by no window on another machine, and by one here', async () => {
+    const phones = new Phones({ relay: undefined, store });
+    const app = createApp({} as OrchestratorPool, { port: 4711, token: TOKEN, tokenFile: 'token' }, undefined, undefined, undefined, phones);
+    const from = (machine: { id: string; name: string }, on: boolean) => app.fetch(new Request('http://127.0.0.1:4711/api/phones/remote', {
+      method: 'PUT', headers: { authorization: bearerHeaderValue(TOKEN), ...machineHeaders(machine) }, body: JSON.stringify({ on }),
+    }));
+    const elsewhere = { id: 'some-other-laptop', name: 'Laptop' };
+
+    const refused = await from(elsewhere, true);
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toEqual({ error: 'Remote access is turned on or off on the computer itself, not from another machine. Run `ordewell pair on` or `ordewell pair off` there.', code: 'refused' });
+    expect(phones.list().remote).toEqual({ on: false });
+
+    expect((await from(thisMachine(), true)).status).toBe(200);
+    expect((await from(elsewhere, false)).status).toBe(403);
+    expect(phones.list().remote).toEqual({ on: true });
   });
 
   it('says no relay is set and pairs nothing, touching no file', async () => {

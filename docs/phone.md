@@ -23,8 +23,9 @@ or a pairing code is open.
 Turn it off in the same place, or with `ordewell pair off`. The computer
 disconnects. Paired phones stay listed and cannot reach it until it is on again.
 
-Only a person at the computer can turn it on or off: a phone, a task and a planner
-are refused. VS Code has no Phones section, so use the desktop app or a terminal.
+Only a person at the computer can turn it on or off: a phone, a task, a planner and
+a desktop window on another machine are refused. VS Code has no Phones section, so use
+the desktop app or a terminal.
 
 The relay is free and has a daily limit. When that is reached, Ordewell says so and
 phones connect again after 00:00 UTC. You can also [run your own](#run-your-own-relay).
@@ -34,9 +35,14 @@ phones connect again after 00:00 UTC. You can also [run your own](#run-your-own-
 Messages between your phone and your computer are end-to-end encrypted. The
 relay cannot read them, and it stores none. A changed message is refused.
 
-The one thing it holds for you is a pairing code you may type: for five minutes, the
-same details as in the QR code, encrypted with a key made from the twelve characters
-on your screen, which the relay does not have.
+It keeps the public keys of the phones you paired, to know which to let in, until you
+remove the phone, or 30 to 60 days after your computer last connected. A pairing code
+you may type it holds for five minutes: the same details as in the QR code, encrypted
+with a key made from the twelve characters on your screen, which the relay does not
+have. For a phone with notifications on, Ordewell's relay also keeps what it needs to
+send them. It counts connections too, to hold everyone to its limits. The full list,
+with how long each is kept, is in
+[What is logged, and where](../relay/README.md#what-is-logged-and-where).
 
 The relay can see which computer and phone keys connect, when, from which IP
 address, and how large the messages are and when they are sent. It can also

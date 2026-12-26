@@ -307,4 +307,23 @@ describe("Settings' Phones", () => {
     await mount('devbox');
     expect(screen.getByText('A paired iPhone has full control of the sessions on devbox.')).toBeInTheDocument();
   });
+
+  it.each([true, false])("shows another machine's switch and turns it for nobody: on is %s", async (on) => {
+    state = { ...state, relay: on ? 'wss://relay.ordewell.ai' : null, remote: { on } };
+    const { daemon } = await mount('devbox');
+    const box = screen.getByRole<HTMLInputElement>('checkbox', { name: /^Remote access/ });
+    expect(box.checked).toBe(on);
+    expect(box).toBeDisabled();
+    expect(screen.getByText(`To turn it ${on ? 'off' : 'on'}, run \`ordewell pair ${on ? 'off' : 'on'}\` on devbox.`)).toBeInTheDocument();
+    // The browser's own click, which a disabled box ignores.
+    act(() => { box.click(); });
+    await pass(0);
+    expect(daemon.call).not.toHaveBeenCalledWith('phones.setRemote', undefined, expect.anything());
+  });
+
+  it('says no such thing where a relay named on the other machine decides', async () => {
+    state = { ...state, relay: 'wss://mine.example', remote: { on: true, setIn: '/home/ada/.ordewell/.env' } };
+    await mount('devbox');
+    expect(screen.queryByText(/^To turn it/)).not.toBeInTheDocument();
+  });
 });

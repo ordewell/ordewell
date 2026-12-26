@@ -214,7 +214,7 @@ describe('a remote window', () => {
     await invoke(CHANNELS.daemonCall, 'phones.pair');
     await invoke(CHANNELS.daemonCall, 'phones.typedCode', { id: 'EBESExQVFhcYGRobHB0eHw' });
     await invoke(CHANNELS.daemonCall, 'phones.remove', { id: 'ICEiIyQlJicoKSorLC0uLw' });
-    // Turning remote access on or off too: that machine's, and never this one's (ADR-0084 M10).
+    // Settings draws no working switch there and that machine's daemon refuses the call (ADR-0088): sent anyway, it never turns this one's.
     await invoke(CHANNELS.daemonCall, 'phones.setRemote', undefined, { on: true });
     expect(remoteCalls.splice(-1)).toEqual([{ host: 'me@devbox', path: '/api/phones/remote' }]);
     expect(remoteCalls).toEqual(['/api/phones', '/api/phones/pair', '/api/phones/pair/EBESExQVFhcYGRobHB0eHw/code', '/api/phones/ICEiIyQlJicoKSorLC0uLw'].map((path) => ({ host: 'me@devbox', path })));
