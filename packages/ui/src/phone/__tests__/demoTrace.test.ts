@@ -12,7 +12,8 @@ import { DemoComputer } from './demoComputer';
  * frame is there by its kind and a hash of its JSON, its keys in order.
  */
 
-const KIT = resolve(__dirname, '../../../../../ios/OrdewellKit');
+const RECORDING = resolve(__dirname, '../../../../../ios/OrdewellKit/Sources/OrdewellKit/Resources/demo-recording.json');
+const TRACE = resolve(__dirname, '../../../../../ios/OrdewellKit/Tests/demo-trace.json');
 const START = Date.parse('2026-03-02T10:00:00.000Z');
 const NEW = 'session-0123456789abcdef0123456789abcdef';
 const RECIPES = 'workspace=%2Fdemo%2Frecipe-box';
@@ -110,7 +111,7 @@ afterEach(() => { vi.useRealTimers(); });
 
 // `vitest run -u` in packages/ui writes it after a change to the recording or its player.
 it('answers and tells what the app\'s player is held to', async () => {
-  const recording = JSON.parse(readFileSync(resolve(KIT, 'Sources/OrdewellKit/Resources/demo-recording.json'), 'utf8')) as DemoRecording;
+  const recording = JSON.parse(readFileSync(RECORDING, 'utf8')) as DemoRecording;
   const computer = new DemoComputer(recording);
   let told: string[] = [];
   let sockets = 0;
@@ -133,5 +134,5 @@ it('answers and tells what the app\'s player is held to', async () => {
     trace.push({ ...asked, ...(answer === undefined ? {} : { answer }), ...(told.length > 0 ? { told } : {}) });
   }
   expect(trace.flatMap((step) => (step as { told?: string[] }).told ?? []).length).toBeGreaterThan(100);
-  await expect(`${JSON.stringify({ start: START, steps: trace }, null, 1)}\n`).toMatchFileSnapshot(resolve(KIT, 'Tests/demo-trace.json'));
+  await expect(`${JSON.stringify({ start: START, steps: trace }, null, 1)}\n`).toMatchFileSnapshot(TRACE);
 });
