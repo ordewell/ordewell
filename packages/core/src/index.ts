@@ -97,7 +97,7 @@ export { PendingApprovals } from './services/PendingApprovals';
 export type { AskOptions, PendingApproval, PendingApprovalsOptions } from './services/PendingApprovals';
 export { RunnerApprovals } from './services/RunnerApprovals';
 export { SYMBOL_LANGUAGES, definitionPattern, referencePattern, languageForId, includeGlobFor } from './services/symbolPatterns';
-export { buildGrepArgs, buildGlobArgs, buildFallbackGrepArgs, GREP_PCRE_PROBE_ARGS, grepRegexFromProbe, filterFallbackByAnchoredInclude, applyHeadLimit, formatSearchOutput } from './services/ripgrepArgs';
+export { buildGrepArgs, buildGlobArgs, buildFallbackGrepArgs, GREP_PCRE_PROBE_ARGS, grepRegexFromProbe, filterFallbackByAnchoredInclude, applyHeadLimit, printedRows, formatSearchOutput, searchOutcome } from './services/ripgrepArgs';
 export type { GrepInvocation, CappedRows, GrepRegex } from './services/ripgrepArgs';
 export * from './interfaces/IConfig';
 export { BaseConfig, isAgentPick, isVendorModelFor, normalizeGeminiModel } from './interfaces/BaseConfig';

@@ -592,6 +592,20 @@ describe('BaseFileSystem — findSymbol', () => {
     expect(result.output).toContain('fall back to grep');
   });
 
+  it('says a search failed rather than that no definition matched', async () => {
+    const fs = new TestFileSystem();
+    const stopped = { success: false, output: 'The search was stopped at its time limit.', truncated: true };
+    fs.grepResponses = [stopped, { success: true, output: 'src/a.ts:2', truncated: false }];
+
+    const one = await fs.findSymbol('Slow');
+    expect(one.output).toContain(stopped.output);
+    expect(one.output).toContain('src/a.ts:2');
+    expect(one.output).not.toContain('None matched');
+
+    fs.grepResponses = [stopped, stopped];
+    expect(await fs.findSymbol('Slow')).toEqual(stopped);
+  });
+
   it('rejects an empty symbol rather than searching for everything', async () => {
     const fs = new TestFileSystem();
     const result = await fs.findSymbol('   ');
