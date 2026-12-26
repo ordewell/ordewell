@@ -119,17 +119,21 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone-tab[aria-selected='true'] .phone-tab-note { color: inherit; }
 .phone-tab[data-attention] .phone-tab-note { padding: .05em .5em; border-radius: var(--ow-radius-pill); background: var(--ow-status-attention); color: var(--ow-bg); font-weight: 600; }
 
-/* What the tasks are filtered by: as many rows as the statuses there are need, so none is a scroll away. */
-.phone .plan-filters { flex: 0 1 auto; display: flex; flex-wrap: wrap; gap: calc(8px / var(--phone-scale)); max-height: 40%; overflow-y: auto; padding: calc(4px / var(--phone-scale)) var(--phone-side) var(--ow-space-2); }
-.phone .plan-filter { position: relative; flex: none; display: inline-flex; align-items: center; gap: var(--ow-space-1); min-height: calc(36px / var(--phone-scale)); padding: 0 calc(12px / var(--phone-scale)); border: 0; border-radius: var(--ow-radius-pill); background: var(--phone-fill); color: var(--ow-fg); font: 500 var(--phone-bar-type)/1.3 var(--ow-font-sans); white-space: nowrap; }
-.phone .plan-filter::after { content: ''; position: absolute; inset: calc(-4px / var(--phone-scale)) 0; }
-.phone .plan-filter[aria-pressed='true'] { background: var(--ow-accent-fill); color: var(--ow-accent-on); font-weight: 600; }
-.phone .plan-filter[data-empty]:not([aria-pressed='true']) { color: var(--ow-fg-secondary); }
-.phone .plan-filter-count { color: var(--ow-fg-secondary); font-variant-numeric: tabular-nums; }
-.phone .plan-filter[aria-pressed='true'] .plan-filter-count { color: inherit; }
-
-/* On a small screen at a large text size those rows would leave the plan a third of it: one row there, moved sideways. */
-@media (max-width: 240px) { .phone .plan-filters { flex: none; flex-wrap: nowrap; overflow-x: auto; } }
+/* What the tasks are narrowed to, a menu of the system's, and beside it the bar of the whole plan: one line, whatever is chosen. */
+.phone-filter-line { flex: none; display: flex; align-items: center; gap: var(--ow-space-2); padding: 0 var(--phone-side); }
+.phone-filter { position: relative; flex: 0 1 auto; min-width: 0; display: flex; align-items: center; min-height: max(var(--phone-hit), calc(44px / var(--phone-scale))); }
+.phone-filter-shown { min-width: 0; display: flex; align-items: center; gap: var(--ow-space-1); min-height: calc(36px / var(--phone-scale)); padding: 0 calc(12px / var(--phone-scale)); border-radius: var(--ow-radius-pill); background: var(--phone-fill); color: var(--ow-fg); font: 500 var(--phone-bar-type)/1.3 var(--ow-font-sans); white-space: nowrap; }
+.phone-filter-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.phone-filter-count { flex: none; color: var(--ow-fg-secondary); font-variant-numeric: tabular-nums; }
+.phone-filter-shown > svg { flex: none; }
+.phone-filter[data-on] .phone-filter-shown { background: var(--ow-accent-fill); color: var(--ow-accent-on); font-weight: 600; }
+.phone-filter[data-on] .phone-filter-count { color: inherit; }
+/* Under 16 px the system would zoom the page to it. */
+.phone-filter select { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; border: 0; opacity: 0; font: 16px/1 var(--ow-font-sans); -webkit-appearance: none; appearance: none; }
+.phone-filter:focus-within .phone-filter-shown { outline: var(--ow-focus-width) solid var(--ow-focus-ring); outline-offset: var(--ow-focus-offset); }
+.phone .phone-filter-line > .plan-head { flex: 1 1 0; min-width: calc(48px / var(--phone-scale)); padding: 0; }
+.phone-filter-line .plan-head-segment { min-width: 0; }
+.phone-filter-line ~ .phone-scroll .plan-head { display: none; }
 
 /* The way down to this screen, on one line: the main planner whole, and the rest as much as fits. */
 .phone-trail { flex: none; display: flex; align-items: center; padding: 0 var(--phone-side); font: var(--ow-type-small); }
@@ -322,7 +326,7 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone .task-list-rows > :is(:first-child, :is(.plan-stage-head, .plan-group-head) + *):not(:is(.plan-stage-head, .plan-group-head)) { border-start-start-radius: var(--phone-card); border-start-end-radius: var(--phone-card); }
 .phone .task-list-rows > :is(:last-child, :has(+ :is(.plan-stage-head, .plan-group-head))) { border-end-start-radius: var(--phone-card); border-end-end-radius: var(--phone-card); }
 /* A filter is asked for its tasks: what else stands over them would push them down a small screen. */
-.phone [data-filter] :is(.plan-usage, .plan-head) { display: none; }
+.phone [data-filter] .plan-usage { display: none; }
 /* Under a filter the rows left are one card, whichever of the stages they are from. */
 .phone [data-filter] .task-list-rows { margin-top: var(--ow-space-2); overflow: hidden; border-radius: var(--phone-card); }
 /* A tap opens the task, never the card in place, so its grid for that is not needed, and it cuts a wrapped title. */

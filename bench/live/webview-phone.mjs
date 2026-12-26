@@ -313,13 +313,13 @@ async function draw(variant) {
   }
 
   // The plan under a filter, then down through a subplanner, the one inside it and a task of that.
+  const narrow = async (value) => { await page.locator('#view-plan').getByRole('combobox', { name: 'Show tasks' }).selectOption(value); };
   const inPlan = (name) => page.locator('#view-plan').getByRole('button', { name }).first();
-  await inPlan(/^Running,/).tap();
+  await narrow('running');
   await shoot('Plan, running');
-  await inPlan(/^All,/).tap();
-  await inPlan(/^Subplanners/).tap();
+  await narrow('subplanners');
   await shoot('Subplanners');
-  await inPlan(/^Subplanners/).tap();
+  await narrow('all');
   await inPlan(/#11 Rework the import screen/).tap();
   await page.locator('.phone-session:not([hidden]) .chat-msg').first().waitFor();
   await shoot('Subplanner');
@@ -334,7 +334,7 @@ async function draw(variant) {
   await shoot('Subplanner inside it, details');
   await onScreen.getByRole('button', { name: 'Answer' }).tap();
   await shoot('Subplanner inside it, its question');
-  await onScreen.getByRole('button', { name: /^All,/ }).tap();
+  await onScreen.getByRole('combobox', { name: 'Show tasks' }).selectOption('all');
   await onScreen.getByRole('button', { name: /#2 Check each field/ }).tap();
   await shoot('Task of a subplanner');
   await onScreen.getByRole('tab', { name: 'Changes' }).tap();

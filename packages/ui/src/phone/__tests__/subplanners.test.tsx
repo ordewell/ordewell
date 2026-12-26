@@ -94,7 +94,10 @@ const tap = async (element: HTMLElement) => { await act(async () => { fireEvent.
 const back = async () => { act(() => open.navigation.goBack()); await settle(); };
 const tab = (name: RegExp) => shown(screen.getAllByRole('tab', { name }));
 const row = (name: RegExp) => shown(screen.getAllByRole('button', { name }).filter((one) => one.classList.contains('task-heading')));
-const chip = (name: string) => shown(within(shown(screen.getAllByRole('group', { name: 'Show tasks' }))).getAllByRole('button', { name }));
+const menu = () => shown(screen.getAllByRole<HTMLSelectElement>('combobox', { name: 'Show tasks' })) as HTMLSelectElement;
+/** What the filter says is chosen. */
+const chosen = () => menu().selectedOptions[0]?.textContent;
+const choose = async (name: string) => { const option = [...menu().options].find(({ textContent }) => textContent === name); if (!option) throw new Error(`no choice ${name}`); await act(async () => { fireEvent.change(menu(), { target: { value: option.value } }); await Promise.resolve(); }); };
 const crumbs = () => within(shown(screen.getAllByRole('navigation', { name: 'Where you are' }))).getAllByRole('button').map((one) => one.textContent);
 const visible = (text: string | RegExp) => screen.queryAllByText(text).some((one) => !one.closest('[hidden]'));
 
@@ -137,29 +140,33 @@ describe('subplanners on a phone', () => {
   it('filters the plan of any level, and finds the filter as it was left', async () => {
     await show();
     await tap(tab(/^Plan/));
-    expect(within(shown(screen.getAllByRole('group', { name: 'Show tasks' }))).getAllByRole('button').map((one) => one.getAttribute('aria-label'))).toEqual(['All, 3', 'Needs you, 1', 'Running, 2', 'Next, 1', 'Done, 0', 'Subplanners, 2']);
-    await tap(chip('Subplanners, 2'));
+    expect([...menu().options].map(({ textContent }) => textContent)).toEqual(['All 3', 'Needs you 1', 'Running 2', 'Next 1', 'Done 0', 'Subplanners 2']);
+    expect(chosen()).toBe('All 3');
+    expect(document.querySelector('#view-plan .phone-filter')?.hasAttribute('data-on')).toBe(false);
+    await choose('Subplanners 2');
     expect(document.querySelector('#view-plan .phone-scroll')?.getAttribute('data-filter')).toBe('subplanners');
+    // It stands out, and says what is chosen.
+    expect(document.querySelector('#view-plan .phone-filter[data-on] .phone-filter-shown')?.textContent).toBe('Subplanners 2');
     await tap(row(/Rework the import/));
     await tap(tab(/^Plan/));
-    await tap(chip('Subplanners, 1'));
+    await choose('Subplanners 1');
     await tap(row(/Rework the form/));
     await back();
-    expect(chip('Subplanners, 1').getAttribute('aria-pressed')).toBe('true');
+    expect(chosen()).toBe('Subplanners 1');
     await back();
-    expect(chip('Subplanners, 2').getAttribute('aria-pressed')).toBe('true');
-    await tap(chip('Subplanners, 2'));
+    expect(chosen()).toBe('Subplanners 2');
+    await choose('All 3');
     expect(document.querySelector('#view-plan .phone-scroll')?.hasAttribute('data-filter')).toBe(false);
   });
 
   it('says so when nothing is left under the filter', async () => {
     const phone = await show();
     await tap(tab(/^Plan/));
-    await tap(chip('Next, 1'));
+    await choose('Next 1');
     const all = ROOT.map((one) => ({ ...one, status: 'completed' }));
     act(() => phone.frame(1, { type: 'run_snapshot', sessionId: 's1', view: { tasks: all, runMerge: null, handoff: null, mergeResult: null, escalations: [] }, stream: 'd1', seq: 1 }));
     await waitFor(() => expect(visible('Nothing is next.')).toBe(true));
-    await tap(chip('All, 3'));
+    await choose('All 3');
     expect(visible('Nothing is next.')).toBe(false);
   });
 
@@ -346,7 +353,7 @@ describe('subplanners on a phone', () => {
     const phone = await show();
     await toSecond();
     await tap(tab(/^Plan/));
-    await tap(chip('Running, 1'));
+    await choose('Running 1');
     await tap(row(/Check each field/));
     act(() => { phone.transport.events.status(false); phone.transport.events.closed(1, 1006, ''); });
     await settle();
@@ -362,6 +369,6 @@ describe('subplanners on a phone', () => {
     expect(again.bar()).toBe('#2 Check each field');
     expect(crumbs()).toEqual(['Main planner', 'Rework the import', 'Rework the form']);
     await back();
-    expect(chip('Running, 1').getAttribute('aria-pressed')).toBe('true');
+    expect(chosen()).toBe('Running 1');
   });
 });
