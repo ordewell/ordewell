@@ -1355,8 +1355,8 @@ test('the visual tour', async () => {
 
   await state(win, 'needs-you', 'Needs you popover with an approval', async () => {
     const page = need(win);
-    await expect(page.getByRole('button', { name: 'Needs you, 1' })).toBeVisible({ timeout: 90_000 });
-    await page.getByRole('button', { name: 'Needs you, 1' }).click();
+    await expect(page.locator('header.frame-title').getByRole('button', { name: 'Needs you, 1' })).toBeVisible({ timeout: 90_000 });
+    await page.locator('header.frame-title').getByRole('button', { name: 'Needs you, 1' }).click();
     await expect(page.getByRole('dialog', { name: 'Needs you' })).toBeVisible();
   }, {
     ensure: async () => {
@@ -1843,6 +1843,9 @@ test('the visual tour', async () => {
     const page = need(win);
     const panel = need(planPanel);
     // A finished task: its handoff, its badges and Open chat.
+    // What is over is folded to its count while anything is left.
+    const doneFold = panel.getByRole('button', { name: /^[▸▾]? ?Done \d/ });
+    if ((await doneFold.count()) > 0 && (await doneFold.getAttribute('aria-expanded')) === 'false') await doneFold.click();
     const farewell = panel.getByRole('button', { name: /^#2 Add a farewell module, / });
     if (await farewell.getAttribute('aria-expanded') !== 'true') await farewell.click();
     // A `has` locator is resolved inside each card, so it is rooted at the page, not at the panel.

@@ -173,7 +173,7 @@ test('a goal goes from the welcome window to a merge on the checkout\'s branch',
   });
 
   await test.step('Needs you: task #2\'s checkpoint is raised and answered', async () => {
-    const needsYou = win.getByRole('button', { name: 'Needs you, 1' });
+    const needsYou = win.locator('header.frame-title').getByRole('button', { name: 'Needs you, 1' });
     await expect(needsYou).toBeVisible({ timeout: 60_000 });
     await needsYou.click();
     await win.getByRole('dialog', { name: 'Needs you' }).getByRole('button', { name: 'Approve: #2 Add a farewell module' }).click();
