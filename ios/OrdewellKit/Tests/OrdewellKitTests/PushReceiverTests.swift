@@ -88,6 +88,25 @@ struct PushReceiverTests {
         #expect(receiver.target(of: payload(ended.ciphertext), arrived: now) == PushTarget(room: room, session: nil, title: "Ordne die Prüfungen 🧪", waits: false))
     }
 
+    /// Several sessions due at once come as one notice that names none: a line for each, and the computer's list on a tap.
+    @Test func oneNoticeOfSeveralSessionsOpensTheComputersList() throws {
+        let keys = try PushVectors.keys()
+        let notice = PushNotice(
+            id: "0NHS09TV1tfY2drb3N3e3w", ts: vectors.notices.now, kind: .needsYou, title: "2 sessions",
+            body: "Add push to the relay\nRework the import screen", session: nil
+        )
+        // As the computer seals it.
+        let phoneNoise = try NoiseCrypto.publicKey(of: #require(Base64URL.decode(keys.phoneNoise.private)))
+        let sealing = try HandshakeState(
+            protocolName: NoiseUse.push.protocolName, initiator: true,
+            prologue: noisePrologue(.push, room: #require(Base64URL.decode(room)), bound: #require(Base64URL.decode(keys.phoneRelay.public))),
+            staticKey: #require(Base64URL.decode(keys.computerNoise.private)), remoteStatic: phoneNoise
+        )
+        let sealed = payload(Base64URL.encode(try sealing.writeMessage(Data(notice.encoded().utf8))))
+        #expect(receiver.text(of: sealed, now: now) == PushText(title: "2 sessions", body: "Add push to the relay\nRework the import screen"))
+        #expect(receiver.target(of: sealed, arrived: now) == PushTarget(room: room, session: nil, title: "2 sessions", waits: true))
+    }
+
     @Test func anIdIsRememberedForAsLongAsItsTimeWouldDo() throws {
         _ = try receiver.text(of: payload(failure), now: now)
         #expect(store.marks().seen == ["0tPU1dbX2Nna29zd3t_g4Q": vectors.notices.now])
