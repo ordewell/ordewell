@@ -352,6 +352,20 @@ describe('/inbox: the plain-words guide', () => {
     expect(rowsOf(digit(listed, 1).state).map((r) => r.id)).toContain('retry');
   });
 
+  it('says what a runner asks in place of the sentence that it waits, whole on ?, and over the reply being written', () => {
+    const asks: Escalation = { ...guideOf(failed), id: 'input:task-a:1', kind: 'input', reason: 'Waiting for your input.', question: { ask: 'Postgres\u001b[2J or SQLite?', whole: 'I read it all.\n\nPostgres or SQLite?' }, options: [{ id: 'reply', label: 'Reply', note: 'required' }] };
+    const listed = type(waiting([asks]), '/inbox').state;
+    expect(rowsOf(listed)[0].detail).toBe('Postgres or SQLite?');
+    const opened = digit(listed, 1).state;
+    expect(hintOf(opened)).toBe('Postgres or SQLite?');
+    const lines = question(opened).state.overlay;
+    expect(lines?.kind === 'picker' ? lines.picker.explain?.lines.slice(0, 2).map((l) => l.text) : []).toEqual(['I read it all.', 'Postgres or SQLite?']);
+    const replying = digit(opened, 1).state.overlay;
+    expect(replying?.kind === 'prompt' ? replying.title : '').toBe('Reply: Postgres or SQLite?');
+    const older = type(waiting([{ ...asks, question: undefined }]), '/inbox').state;
+    expect(rowsOf(older)[0].detail).toBe('Waiting for your input.');
+  });
+
   it('draws nothing of a guide that an older daemon did not send', () => {
     const opened = digit(type(waiting([failed]), '/inbox').state, 1).state;
     expect(hintOf(opened)).toBe('The build failed.');

@@ -28,6 +28,8 @@ interface Setup {
   plannerAnswers?: string[];
   /** Task id → why its live attempt's last turn failed, in its runner's words. */
   turnFailures?: Record<string, string>;
+  /** Task id → what its runner said last. */
+  said?: Record<string, string>;
   added?: string[];
   onHold?: Record<string, string>;
   unmerged?: string[];
@@ -83,6 +85,7 @@ function listFor(tasks: Task[], setup: Setup = {}): Escalation[] {
     checkpoint: (id) => setup.checkpoints?.[id],
     ...(setup.plannerAnswers ? { plannerAnswers: (id: string) => setup.plannerAnswers!.includes(id) } : {}),
     turnFailure: (id) => setup.turnFailures?.[id],
+    question: (id) => (setup.said?.[id] ? { ask: setup.said[id] } : undefined),
     waitsForApproval: (id) => (setup.added ?? []).includes(id),
     startQueued: (id) => (setup.startsAlone ?? []).includes(id),
     resolvable: (id) => !(setup.unresolvable ?? []).includes(id),
@@ -586,6 +589,26 @@ describe('an escalation\'s other fields', () => {
     expect(failed.reason).toBe('Waiting for your input. Its turn failed: API Error: 502 Bad Gateway');
     const [plain] = listFor([waiting], { live: ['t1'], run: { advancing: true } });
     expect(plain.reason).toBe('Waiting for your input.');
+  });
+
+  it('holds what a runner that waits for a reply asks, in a field of its own beside the sentence an older surface shows', () => {
+    const waiting = task('t1', 1, { status: 'awaiting_user', awaitingReason: 'input' });
+    const [asks] = listFor([waiting], { live: ['t1'], said: { t1: 'Postgres or SQLite?' }, run: { advancing: true } });
+    expect(asks).toMatchObject({ reason: 'Waiting for your input.', question: { ask: 'Postgres or SQLite?' }, guide: { why: 'It waits for your reply.' } });
+    const [failed] = listFor([waiting], { live: ['t1'], said: { t1: 'Postgres or SQLite?' }, turnFailures: { t1: '502 Bad Gateway' }, run: { advancing: true } });
+    expect(failed).not.toHaveProperty('question');
+    const [gone] = listFor([waiting], { said: { t1: 'Postgres or SQLite?' }, run: { advancing: true } });
+    expect(gone).not.toHaveProperty('question');
+  });
+
+  it('holds the first step of a task that is the person\'s own, on hold or not, where it says more than the title', () => {
+    const mine = (over: Partial<Task> = {}) => task('t1', 1, { type: 'user', userSteps: [{ order: 1, instruction: 'Open the console', completed: false }, { order: 2, instruction: 'Copy the key', completed: false }], ...over });
+    const question = { ask: 'Open the console', whole: '1. Open the console\n2. Copy the key' };
+    const [own] = listFor([mine()]);
+    expect(own).toMatchObject({ kind: 'by-hand', reason: 'A manual task: it is yours to do, and to mark complete.', question });
+    expect(own.guide?.why).toBe('This task is yours to do.');
+    expect(listFor([mine()], { onHold: { t1: 'you stopped it' } })[0]).toMatchObject({ kind: 'on-hold', question });
+    expect(listFor([mine({ title: 'Open the console', userSteps: [{ order: 1, instruction: 'Open the console', completed: false }] })])[0]).not.toHaveProperty('question');
   });
 
   it('redacts a key the turn error carries, as any text a runner wrote', () => {

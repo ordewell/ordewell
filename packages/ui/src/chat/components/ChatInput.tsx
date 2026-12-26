@@ -3,22 +3,16 @@ import type { Attachment } from '@ordewell/core';
 import { aheadOfDraft, composerTip, MAX_ATTACHMENTS_PER_MESSAGE, type ComposerTipContext } from '@ordewell/core/plan-utils';
 import type { SentFile } from '../../shared/protocol';
 import { FileRefused, prepareFile, type ImageResize } from '../composerFiles';
-import { ALL_SLASH_COMMANDS, SLASH_COMMAND_NAMES, isBuiltinSlashCommand } from '../../shared/slashCommands';
+import { ALL_SLASH_COMMANDS, SLASH_COMMAND_NAMES, isBuiltinSlashCommand, resolveSlashAlias } from '../../shared/slashCommands';
+import { MESSAGE_OR_COMMANDS, useFittingPlaceholder } from '../fittingPlaceholder';
+import { activeToken, fromKeyboard, slashTokens, spliceToken, suggestionsFor, type SkillEntry, type SlashSuggestion } from '../slashSuggestions';
+import { CommandList, rowOf } from './CommandList';
 import { QUEUE_TITLE, SendKeyHint, isSendNowKey } from './PendingMessages';
+import { withoutSent } from '../fileDraft';
 import { useDraftText, useTouch } from '../touch';
+import { AddFiles, DraftFiles, useFileDraft } from './FileDraftParts';
 
-interface SlashSuggestion {
-  label: string;
-  detail: string;
-  insertText: string;
-  kind?: 'skill';
-}
-
-export interface SkillEntry {
-  name: string;
-  description: string;
-  appliesTo?: 'planner' | 'task';
-}
+export { activeToken, slashTokens, type SkillEntry, type SlashToken } from '../slashSuggestions';
 
 /** A file on the composer: its chip shows at once, and it can be sent once it is `ready`. */
 interface AttachedEntry {
@@ -76,10 +70,6 @@ interface ChatInputProps {
 
 const COMMAND_SUGGESTIONS: readonly SlashSuggestion[] = ALL_SLASH_COMMANDS;
 
-function toSkillSuggestion(skill: SkillEntry): SlashSuggestion {
-  return { label: `/${skill.name}`, detail: skill.appliesTo === 'task' ? `task skill · ${skill.description}` : skill.description, insertText: `/${skill.name}`, kind: 'skill' };
-}
-
 /**
  * The leading `/word` of `text`, if `word` (case-insensitive) is a recognized
  * command or skill name — otherwise null. Used to highlight a matched
@@ -92,51 +82,8 @@ export function getLeadingSlashToken(text: string, knownNames: Set<string>): str
   return knownNames.has(match[1].toLowerCase()) ? match[0] : null;
 }
 
-/** A `/word` token found anywhere in the prompt, whitespace- (or string-edge-) bounded. */
-export interface SlashToken {
-  /** Offset of this token's leading `/` in the text. */
-  start: number;
-  /** Offset immediately after the raw non-whitespace run following the `/`. */
-  end: number;
-  /** Lower-cased, with trailing `, . ! ? ; :` peeled off — what actually gets matched. */
-  name: string;
-  /** Offset immediately after `name`, before any trailing punctuation. */
-  nameEnd: number;
-}
-
 /** The composer's tallest; past it the text scrolls. The one cap: styles.css sets none. */
 const MAX_HEIGHT_PX = 180;
-
-const TRAILING_PUNCT = /[,.!?;:]+$/;
-
-/**
- * Every `/word` token in `text`, bounded by whitespace or the string edges —
- * the same shape core's `resolveSkillInvocation` resolves, so a token offered
- * here for completion or highlighting is exactly one that loads a skill.
- */
-export function slashTokens(text: string): SlashToken[] {
-  const tokens: SlashToken[] = [];
-  const re = /(^|\s)\/(\S*)/g;
-  let match: RegExpExecArray | null;
-  while ((match = re.exec(text))) {
-    const start = match.index + match[1].length;
-    const raw = match[2];
-    const punct = raw.match(TRAILING_PUNCT)?.[0] ?? '';
-    const nameLen = raw.length - punct.length;
-    tokens.push({
-      start,
-      end: start + 1 + raw.length,
-      name: raw.slice(0, nameLen).toLowerCase(),
-      nameEnd: start + 1 + nameLen,
-    });
-  }
-  return tokens;
-}
-
-/** The token the caret is actively composing — immediately after it, nothing typed past it yet. */
-export function activeToken(text: string, cursor: number): SlashToken | null {
-  return slashTokens(text).find((t) => t.end === cursor) ?? null;
-}
 
 /**
  * Whether `name` names a discovered skill exactly, or is a live prefix of one.
@@ -201,15 +148,6 @@ function markSpans(text: string, spans: Array<{ start: number; end: number }>): 
   return parts;
 }
 
-/** `text` with the token at `[token.start, token.end)` replaced by `/name ` in place. */
-function spliceToken(text: string, token: SlashToken, name: string): { text: string; cursor: number } {
-  const completed = `/${name} `;
-  return {
-    text: text.slice(0, token.start) + completed + text.slice(token.end),
-    cursor: token.start + completed.length,
-  };
-}
-
 export default function ChatInput({
   onSend,
   disabled,
@@ -232,6 +170,9 @@ export default function ChatInput({
 }: ChatInputProps) {
   const touch = useTouch();
   const [text, setText] = useDraftText();
+  // Where the surface holds the files itself, they are all here and `attached` stays empty.
+  const { draft: held, view: heldFiles } = useFileDraft(touch?.files);
+  const sending = heldFiles.sending !== undefined;
   const [attached, setAttached] = useState<readonly AttachedEntry[]>([]);
   const [refusals, setRefusals] = useState<readonly string[]>([]);
   // The files on the composer by key, claimed as each is picked, before it is
@@ -267,9 +208,10 @@ export default function ChatInput({
   // What the empty composer says: a live status or disabled reason when there
   // is one, the command tip otherwise (#137). The placeholder draws it, and a
   // visually hidden description exposes the same words to assistive technology.
+  const messageHere = useFittingPlaceholder(textareaRef, touch ? MESSAGE_OR_COMMANDS : undefined, 'Message');
   const placeholderText = disabled && disabledReason
     ? disabledReason
-    : placeholder || (touch ? 'Message' : undefined) || composerTip(tipSeq, SLASH_COMMAND_NAMES, tipContext) || 'Type / for commands or describe what you want to build...';
+    : placeholder || (touch ? messageHere : undefined) || composerTip(tipSeq, SLASH_COMMAND_NAMES, tipContext) || 'Type / for commands or describe what you want to build...';
   // A hint belongs where the tip does: an empty composer. Typing is its own
   // answer, and the cue would only compete with the draft.
   const shownHint = text === '' ? hint : undefined;
@@ -287,24 +229,15 @@ export default function ChatInput({
   // going through the unchanged leading-command branch below, combined-list
   // and all.
   const midToken = useMemo(
-    () => (text.startsWith('/') ? null : activeToken(text, cursor)),
+    () => (/^[/／]/.test(text) ? null : activeToken(text, cursor)),
     [text, cursor],
   );
 
   const suggestions = useMemo<SlashSuggestion[]>(() => {
-    if (!text.startsWith('/')) {
-      // Anywhere else in the message, only a discovered skill can ever be
-      // loaded (see resolveSkillInvocation in core) — never a built-in.
-      if (!midToken) return [];
-      return skills.map(toSkillSuggestion).filter((s) => s.label.slice(1).toLowerCase().startsWith(midToken.name));
-    }
-    const lower = text.toLowerCase();
-
-    // A leading skill a built-in or alias already names is never invoked (the built-in wins), so it is not listed.
-    const reachable = skills.filter((skill) => !SLASH_COMMAND_NAMES.has(skill.name.toLowerCase()));
-    const commands = touch ? COMMAND_SUGGESTIONS.filter((s) => touch.commands.has(s.label.trim().slice(1))) : COMMAND_SUGGESTIONS;
-    const all = [...commands, ...reachable.map(toSkillSuggestion)];
-    return all.filter((s) => s.label.toLowerCase().startsWith(lower));
+    const typed = touch ? fromKeyboard(text) : text;
+    // An alias shows once a letter asks for it: under a bare slash it is a second row for the same thing.
+    const commands = touch ? touch.commands.filter(({ label }) => typed.length > 1 || resolveSlashAlias(label) === label) : COMMAND_SUGGESTIONS;
+    return suggestionsFor(typed, midToken, commands, skills);
   }, [text, midToken, skills, touch]);
 
   // Command names (without the leading slash) plus discovered skill names —
@@ -322,7 +255,7 @@ export default function ChatInput({
     [text, knownNames, skillNames],
   );
 
-  const showSuggestions = suggestions.length > 0 && (text.startsWith('/') || midToken !== null);
+  const showSuggestions = suggestions.length > 0 && (/^[/／]/.test(text) || midToken !== null);
 
   useEffect(() => {
     setSelectedIdx(0);
@@ -436,6 +369,10 @@ export default function ChatInput({
     }
     // Its files come back ahead of any attached since, as its words do; all of
     // them, even past the cap, which then holds the send until some are removed.
+    if (held) {
+      if (unsent.attachments?.length) held.give(unsent.attachments);
+      return;
+    }
     const given = (unsent.attachments ?? []).map((kept): AttachedEntry => ({ key: nextKeyRef.current++, name: kept.name, ready: { kept } }));
     if (given.length > 0) {
       for (const { key } of given) claimedRef.current.add(key);
@@ -447,14 +384,14 @@ export default function ChatInput({
 
   const preparing = attached.some((a) => !a.ready);
   const files = attached.flatMap((a) => (a.ready ? [a.ready] : []));
-  const overCap = Math.max(0, attached.length - MAX_ATTACHMENTS_PER_MESSAGE);
-  const canSend = !disabled && !preparing && overCap === 0 && (text.trim().length > 0 || files.length > 0);
+  const overCap = Math.max(0, attached.length + heldFiles.files.length - MAX_ATTACHMENTS_PER_MESSAGE);
+  const canSend = !disabled && !preparing && overCap === 0 && (held?.ready ?? true) && (text.trim().length > 0 || files.length > 0 || heldFiles.files.length > 0);
   const canSubmit = isTurnRunning || canSend;
   // A live planner turn and something to send: Enter queues what is typed for
   // the turn's end, Ctrl+Enter stops the turn and sends everything held with
   // the typed text last. Held prompts alone are enough, so the chord still
   // works on an empty composer.
-  const canSendNow = !!onSendNow && isTurnRunning && !disabled && overCap === 0 && (canSend || heldCount > 0);
+  const canSendNow = !!onSendNow && isTurnRunning && !disabled && !sending && overCap === 0 && (canSend || heldCount > 0);
   // A built-in command is the host's either way, never held, so neither key
   // the hint names would apply to it.
   const queues = canSendNow && canSend && !isBuiltinSlashCommand(text.trim());
@@ -479,11 +416,24 @@ export default function ChatInput({
     return [files];
   };
 
-  const sendNow = () => {
-    if (!canSendNow) return;
-    const sent = text.trim();
-    onSendNow!(sent, ...takeFiles(sent));
+  // Files on their way take a while: the message goes to whom it would go to by then.
+  const senders = useRef({ onSend, onSendNow });
+  senders.current = { onSend, onSendNow };
+  const post = (typed: string, by: 'onSend' | 'onSendNow') => {
+    const sent = touch ? fromKeyboard(typed) : typed;
+    if (held && heldFiles.files.length > 0 && !isBuiltinSlashCommand(sent)) {
+      void held.send((kept) => {
+        senders.current[by]?.(sent, ...(kept.length > 0 ? [kept.map((file) => ({ kept: file }))] : []));
+        setText((now) => withoutSent(now, text));
+      }, { words: sent !== '' });
+      return;
+    }
+    senders.current[by]?.(sent, ...takeFiles(sent));
     setText('');
+  };
+
+  const sendNow = () => {
+    if (canSendNow) post(text.trim(), 'onSendNow');
   };
 
   const attach = (picked: readonly File[]) => {
@@ -520,7 +470,8 @@ export default function ChatInput({
     const pasted = Array.from(e.clipboardData?.files ?? []);
     if (pasted.length === 0) return;
     e.preventDefault();
-    attach(pasted);
+    if (held) void held.paste(pasted);
+    else attach(pasted);
   };
 
   const carriesFiles = (e: React.DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
@@ -535,7 +486,8 @@ export default function ChatInput({
     const dropped = Array.from(e.dataTransfer?.files ?? []);
     if (dropped.length === 0 || disabled) return;
     e.preventDefault();
-    attach(dropped);
+    if (held) void held.paste(dropped);
+    else attach(dropped);
   };
 
   // Splices a chosen skill into the token being composed mid-prompt, leaving
@@ -556,17 +508,20 @@ export default function ChatInput({
       applyMidPromptSkill(s);
       return;
     }
-    onSend(s.insertText, ...takeFiles(s.insertText));
-    setText('');
+    if (sending) return;
+    // A finger opens the list and picks from it in one go, and has said nothing yet of what the skill is for.
+    if (touch && s.kind === 'skill') {
+      pendingCursorRef.current = s.insertText.length + 1;
+      setText(`${s.insertText} `);
+      return;
+    }
+    post(s.insertText, 'onSend');
   };
 
   // `canSubmit` is also true for a Stop button with nothing typed; the button
   // stops on click, but Enter comes here and must not send an empty prompt.
   const handleSubmit = () => {
-    if (!canSend) return;
-    const sent = text.trim();
-    onSend(sent, ...takeFiles(sent));
-    setText('');
+    if (canSend) post(text.trim(), 'onSend');
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -653,17 +608,15 @@ export default function ChatInput({
 
   return (
     <div className={`chat-input ${disabled ? 'disabled' : ''}`} onDragOver={handleDragOver} onDrop={handleDrop}>
-      {showSuggestions && (
+      {touch ? <CommandList rows={showSuggestions ? suggestions.map(rowOf) : []} onChoose={(at) => selectSuggestion(suggestions[at])} /> : showSuggestions && (
         <div className="slash-suggestions" ref={suggestionsRef}>
           <div className="slash-suggestions-header">
             {midToken ? 'Skills: type / to filter' : 'Commands: type / to filter'}
           </div>
           {renderedSuggestions()}
-          {!touch && (
-            <div className="slash-suggestions-footer">
-              ↑↓ navigate  {midToken ? 'Tab · Enter insert' : 'Tab complete · Enter run'}  Esc cancel
-            </div>
-          )}
+          <div className="slash-suggestions-footer">
+            ↑↓ navigate  {midToken ? 'Tab · Enter insert' : 'Tab complete · Enter run'}  Esc cancel
+          </div>
         </div>
       )}
       <div className="chat-input-wrapper">
@@ -679,12 +632,14 @@ export default function ChatInput({
             </ul>
           )}
           {attached.length > 0 && readsImages !== true && <div className="chat-input-attachment-note">{MAY_NOT_BE_READABLE}</div>}
+          {held && <DraftFiles draft={held} view={heldFiles} note={readsImages === true ? undefined : MAY_NOT_BE_READABLE} />}
           {(refusals.length > 0 || overCap > 0) && (
             <div className="chat-input-attachment-refused" role="status">
               {[...refusals, ...(overCap > 0 ? [`A message takes at most ${MAX_ATTACHMENTS_PER_MESSAGE} files: remove ${overCap} to send.`] : [])].join(' ')}
             </div>
           )}
           <div className="chat-input-row">
+            {held && <AddFiles draft={held} view={heldFiles} disabled={disabled} />}
             <div className="chat-input-highlight-wrap">
               <div className="chat-input-highlight-backdrop" ref={backdropRef} aria-hidden="true">
                 {markSpans(text, highlightRanges)}
@@ -705,17 +660,18 @@ export default function ChatInput({
                 aria-label="Message the planner"
                 aria-describedby={descriptionText ? descriptionId : undefined}
                 disabled={disabled}
+                readOnly={sending}
                 rows={1}
               />
             </div>
             <button
-              className={`send-btn${stops ? ' processing' : ''}`}
-              onClick={stops && onStop ? onStop : handleSubmit}
-              disabled={!canSubmit}
-              title={disabled && disabledReason && !stops ? disabledReason : touch ? (stops ? 'Stop' : queues ? 'Queue' : 'Send') : stops ? 'Stop (Esc Esc)' : queues ? QUEUE_TITLE : 'Send (Enter)'}
+              className={`send-btn${stops || sending ? ' processing' : ''}`}
+              onClick={sending ? () => held?.cancel() : stops && onStop ? onStop : handleSubmit}
+              disabled={!canSubmit && !sending}
+              title={sending ? 'Do not send' : disabled && disabledReason && !stops ? disabledReason : touch ? (stops ? 'Stop' : queues ? 'Queue' : 'Send') : stops ? 'Stop (Esc Esc)' : queues ? QUEUE_TITLE : 'Send (Enter)'}
               type="button"
             >
-              {stops ? (
+              {stops || sending ? (
                 <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
                   <rect x="0" y="0" width="12" height="12" rx="2" />
                 </svg>

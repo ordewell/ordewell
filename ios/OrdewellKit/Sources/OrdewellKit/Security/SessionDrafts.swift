@@ -14,6 +14,8 @@ public final class SessionDrafts: ObservableObject {
 
     /// In the page's own words, which nothing here reads.
     private var held: [Place: String] = [:]
+    /// The files those words are to be sent with.
+    let files = HeldFiles()
 
     public init() {}
 
@@ -26,5 +28,6 @@ public final class SessionDrafts: ObservableObject {
     public func keep(only rooms: some Sequence<String>) {
         let rooms = Set(rooms)
         held = held.filter { rooms.contains($0.key.room) }
+        files.keep(only: rooms)
     }
 }

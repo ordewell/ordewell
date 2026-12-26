@@ -226,7 +226,7 @@ struct StartOverButton: View {
         Button("Start over", role: .destructive) { asks = true }
             .confirmationDialog("Forget all computers on this phone?", isPresented: $asks, titleVisibility: .visible) {
                 Button("Start over", role: .destructive) {
-                    do { try links.startOver(lock: lock) } catch { failed = true }
+                    Task { do { try await links.startOver(lock: lock) } catch { failed = true } }
                 }
             } message: {
                 Text("This phone makes new keys, and you pair each computer again. Remove the old entry for this phone on each computer.")

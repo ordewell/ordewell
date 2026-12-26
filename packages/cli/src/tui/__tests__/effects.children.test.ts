@@ -129,11 +129,11 @@ describe('reading the tree', () => {
     expect(h.actions).toEqual([{ type: 'treeRead', sessionId: ROOT, view: PAGE }]);
   });
 
-  it('says in plain words that the daemon is too old for it', async () => {
+  it('leaves the rows as they are when it fails: their names and states are on screen without it', async () => {
     const h = harness({ getPlanTree: vi.fn().mockRejectedValue(new DaemonRefusal('Not Found', 404)) });
     await runEffect({ type: 'readTree', rootId: ROOT, from: 1 }, h.deps);
 
-    expect(h.actions).toEqual([{ type: 'treeFailed', sessionId: ROOT, message: expect.stringMatching(/older version that cannot list every plan/) }]);
+    expect(h.actions).toEqual([]);
   });
 
   it('reads one at a time however often the tree moves, and once more for what moved meanwhile', async () => {

@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import OrdewellKit
 
-private struct PushVectors: Decodable {
+private struct PushWireVectors: Decodable {
     struct Valid: Decodable {
         let name: String
         let json: String
@@ -23,10 +23,10 @@ private struct PushVectors: Decodable {
 
 @Suite("push bodies and notices (wire.json push, pushNotice)")
 struct WirePushTests {
-    private let vectors: PushVectors
+    private let vectors: PushWireVectors
 
     init() throws {
-        vectors = try Fixtures.load(PushVectors.self, "protocol/vectors/wire.json")
+        vectors = try Fixtures.load(PushWireVectors.self, "protocol/vectors/wire.json")
     }
 
     @Test func pushBodiesDecodeAndRoundTrip() throws {
@@ -63,7 +63,7 @@ struct WirePushTests {
         let largest = PushNotice(
             id: "0NHS09TV1tfY2drb3N3e3w", ts: 1_797_500_000, kind: .needsYou,
             title: String(repeating: "x", count: 120), body: String(repeating: "\"", count: 400),
-            session: String(repeating: "s", count: 128)
+            session: String(repeating: "s", count: 128), workspace: "/" + String(repeating: "w", count: 511)
         )
         let text = try largest.encoded()
         #expect(text.utf8.count <= RelayLimits.maxPushNoticeBytes)
@@ -73,6 +73,18 @@ struct WirePushTests {
             title: String(repeating: "\u{0}", count: 120), body: String(repeating: "\u{0}", count: 400), session: nil
         )
         #expect(throws: WireFailure.self) { try escaped.encoded() }
+    }
+
+    /// The folder is one line, as `isLine` in core's codec has it: 1 to 512 bytes, with no control or direction character.
+    @Test func aFolderIsOneLine() {
+        func json(_ folder: String) -> String {
+            #"{"v":1,"id":"0NHS09TV1tfY2drb3N3e3w","ts":1797500000,"kind":"failed","title":"t","body":"b","session":"s","workspace":"\#(folder)"}"#
+        }
+        #expect(refusal(PushNotice.decode(json("/Users/ada/projects/Prüfung 🧪"))) == "accepted")
+        #expect(refusal(PushNotice.decode(json(String(repeating: "w", count: 512)))) == "accepted")
+        for bad in ["", String(repeating: "w", count: 513), #"/a\nb"#, "/a\u{202e}b"] {
+            #expect(refusal(PushNotice.decode(json(bad))) == "bad-field", "\(bad)")
+        }
     }
 
     @Test func aKeyTwiceIsFoundAtAnyDepthItsSpellingUnescaped() {

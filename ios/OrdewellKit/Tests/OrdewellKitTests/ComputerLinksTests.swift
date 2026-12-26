@@ -242,7 +242,7 @@ struct ComputerLinksTests {
         #expect(store.computers == [paired])
 
         let lock = AppLock(defaults: UserDefaults(suiteName: "links-\(UUID().uuidString)")!, gateKey: { _, _ in })
-        try links.startOver(lock: lock)
+        try await links.startOver(lock: lock)
         #expect(links.keyProblem == nil && store.computers.isEmpty && keychain.items.isEmpty)
         try await links.pair(invite, name: "Mac", phoneName: "iPhone", gated: false)
         #expect(try phone != before)

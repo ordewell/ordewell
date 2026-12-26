@@ -99,6 +99,7 @@ function seated(over: Partial<ChildSeatHost> = {}) {
     limitWaits: () => false,
     opened: () => state.plan !== null,
     stopperAbove: () => undefined,
+    continuedFromAbove: vi.fn(),
     turns: () => turns,
     follow: (input) => state.follow(input),
     unread: () => null,
@@ -345,8 +346,16 @@ describe('ChildSeat', () => {
       const { node, host, tasks, executed } = seated();
       tasks.push(task('a', { status: 'failed' }));
       await node.goOn('go on', 'the goal');
-      expect(executed).toEqual([{ command: { command: 'run_plan' }, actor: { kind: 'subplanner', depth: 2 } }]);
+      // As the plan above, which counted its retry: this node's guards hold none of what it runs again.
+      expect(executed).toEqual([{ command: { command: 'run_plan' }, actor: { kind: 'subplanner', depth: 2, above: true } }]);
       expect(host.continueConversation).toHaveBeenCalledWith('go on\n\nA child is owed this.');
+    });
+
+    it('has its loop guards begin afresh, with nothing left to run too', async () => {
+      const { node, host, tasks } = seated();
+      tasks.push(task('a', { status: 'skipped' }));
+      await node.goOn('do a after all', 'the goal');
+      expect(host.continuedFromAbove).toHaveBeenCalledOnce();
     });
 
     it('throws what refused its run', async () => {

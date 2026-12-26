@@ -5,26 +5,27 @@ import { join } from 'path';
 import type { LegacyPlanState, RunnerId, Task } from '../../models/Task';
 import type { Session, ChildPlacement } from '../createSession';
 import { RUN_SETTINGS_DEFAULTS } from '../SettingsService';
+import { MAX_TURNS_AT_ONCE } from '../SlotPool';
 import type { TurnGate } from '../TurnGate';
 import { FakeWorktreeIsolation } from '../../testing';
 import { LEASE_STALE_MS, LeaseHost } from '../sessionLease';
 import { openTaskLog } from '../../utils/taskLogStore';
 import { saveSession } from '../../utils/sessionStore';
-import { fakeConfig, makeSession, memoryTaskLogs } from './sessionTestKit';
+import { fakeConfig, makeSession, memoryTaskLogs, takeEveryTurn } from './sessionTestKit';
 import { heldPlanner, recordingRunner, plan, task, settled, until } from './supervisorTestKit';
 
 beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] }));
 afterEach(() => vi.useRealTimers());
 
 /**
- * A child's planner turn is let in by a slot of the tree's pool before any
+ * A child's planner turn is let in by a place among the tree's turns before any
  * conversation owns it (ADR-0059 L1, ADR-0055 D18). A goal refused in between
  * — no requested runner enabled, or a root another host has taken over — must
- * give that slot back: nothing later ends a turn that never opened, so the
- * reservation holds a slot of the whole tree until the child closes. A flat
+ * give that place back: nothing later ends a turn that never opened, so the
+ * reservation holds a place of the whole tree until the child closes. A flat
  * root's turn is counted by nobody, so only a tree shows it.
  */
-describe('a planner goal refused after its turn took a slot', () => {
+describe('a planner goal refused after its turn took a place', () => {
   async function tree() {
     const config = fakeConfig({ maxParallelSessions: 1, worktreeIsolation: true, conflictRepairAttempts: 1 });
     const isolation = new FakeWorktreeIsolation();
@@ -56,7 +57,7 @@ describe('a planner goal refused after its turn took a slot', () => {
   it.each<[string, (session: Session) => Promise<unknown>]>([
     ['startPlanning', (session) => session.startPlanning('a new goal', ['opencode'])],
     ['generatePlan', (session) => session.generatePlan('a new goal', ['opencode'])],
-  ])('gives the slot back when %s refuses the goal, so a sibling of the tree starts', async (_name, refusedGoal) => {
+  ])('gives the place back when %s refuses the goal, for a sibling of the tree', async (_name, refusedGoal) => {
     const { root, childOf } = await tree();
     const a = childOf('a', [task('a1', 1)]);
     const b = childOf('b', [task('b1', 1)]);
@@ -66,9 +67,7 @@ describe('a planner goal refused after its turn took a slot', () => {
       // No turn opened, so nothing ever released what the opening reserved.
       expect((a.session as unknown as { gate: TurnGate }).gate.holding).toBe(false);
 
-      await b.session.execute({ command: 'run_plan' }, { kind: 'user' });
-      await until(() => b.runner.spawnedIds().includes('b1'));
-      expect(b.runner.spawnedIds()).toContain('b1');
+      expect(takeEveryTurn(b.session).taken()).toBe(MAX_TURNS_AT_ONCE);
     } finally {
       a.session.destroy();
       b.session.destroy();
@@ -76,7 +75,7 @@ describe('a planner goal refused after its turn took a slot', () => {
     }
   });
 
-  it('gives the slot back when a compaction is refused before it takes the conversation', async () => {
+  it('gives the place back when a compaction is refused before it takes the conversation', async () => {
     const { root, childOf } = await tree();
     const a = childOf('a', [task('a1', 1)]);
     try {
@@ -88,7 +87,7 @@ describe('a planner goal refused after its turn took a slot', () => {
     }
   });
 
-  it('leaves the slot with the live turn a refused goal came in beside', async () => {
+  it('leaves the place with the live turn a refused goal came in beside', async () => {
     const { root, childOf } = await tree();
     const a = childOf('a', [task('a1', 1)]);
     const b = childOf('b', [task('b1', 1)]);
@@ -100,9 +99,7 @@ describe('a planner goal refused after its turn took a slot', () => {
       await expect(a.session.startPlanning('a new goal', ['opencode'])).rejects.toThrow('None of the requested runners are enabled');
       expect((a.session as unknown as { gate: TurnGate }).gate.holding).toBe(true);
 
-      await b.session.execute({ command: 'run_plan' }, { kind: 'user' });
-      await settled();
-      expect(b.runner.spawnedIds()).toEqual([]);
+      expect(takeEveryTurn(b.session).taken()).toBe(MAX_TURNS_AT_ONCE - 1);
       a.session.abortPlannerTurn();
       await live;
     } finally {
@@ -112,7 +109,7 @@ describe('a planner goal refused after its turn took a slot', () => {
     }
   });
 
-  it('gives the slot back when the root was taken over before the goal opened', async () => {
+  it('gives the place back when the root was taken over before the goal opened', async () => {
     const stateRoot = realpathSync(mkdtempSync(join(tmpdir(), 'ordewell-turn-leak-')));
     const config = fakeConfig({ maxParallelSessions: 1, worktreeIsolation: true, conflictRepairAttempts: 1 });
     const isolation = new FakeWorktreeIsolation();

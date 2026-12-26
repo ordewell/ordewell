@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, useReducer, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useReducer, useRef, useContext } from 'react';
 import EmptyState, { type SignedOutPlannerRow } from './components/EmptyState';
 import ErrorSignIn, { ErrorSignInContext, type ErrorSignInActions } from './components/ErrorSignIn';
 import GetStarted, { type RedetectState } from './components/GetStarted';
@@ -13,10 +13,10 @@ import EscalationInbox from './components/EscalationInbox';
 import DockResizeHandle from './components/DockResizeHandle';
 import { ConversationBlocks } from './components/ChatMessage';
 import { findTask } from './components/ChildPlanTasks';
-import ChildPlanPanel, { ChildChoice, ChildQuestions, NO_CHILD_NOTICE, UndeliveredAnswers, type ChildNotice, type PanelLanding } from './components/ChildPlanPanel';
-import TreePlans, { standingPlans } from './components/TreePlans';
+import ChildPlanPanel, { ChildChoice, ChildQuestions, NO_CHILD_NOTICE, offeredQuestions, UndeliveredAnswers, type ChildNotice, type PanelLanding } from './components/ChildPlanPanel';
 import { reduceHost, runnersOn, INITIAL_HOST_STATE, type HostState } from './hostState';
 import ModelSelector, { API_PROVIDER_LABELS } from './components/ModelSelector';
+import { OpenNeedsYouContext } from './planFilter';
 import PlanCardGroup from './components/PlanCardGroup';
 import DecisionRecordPanel from './components/DecisionRecordPanel';
 import PlanApprovalCard from './components/PlanApprovalCard';
@@ -26,20 +26,21 @@ import UsageLine from './components/UsageLine';
 import PendingMessages, { type PendingMessage } from './components/PendingMessages';
 import { PlanRevisionContext } from './planRevision';
 import HandoffCard from './components/HandoffCard';
-import CheckpointPanel from './components/CheckpointPanel';
+import { RowAnswersContext, type RowAnswers } from './components/RowAnswer';
 import RunSettingsBlock from './components/RunSettingsBlock';
 import type { RunnerSignInView } from './components/TaskCard';
 import type { TaskDraft } from './components/NewTaskCard';
 import type { ChildPlanEntry, ChildPlanView, CompactionBlock, DisplayBlock, GlobalRunSettings, MessageBlock, RunSettings, Task, TaskModelAssignment, RunnerId, RunnerAuth, SurfaceTask } from '@ordewell/core';
-import { accountLimitsOf, AGENT_DEFAULT_MODEL, attachedNames, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRunnerSignIn, describeUnusedPlanningKey, exampleGoalsFor, isAccountRunnerId, noModelListMessage, NO_PLANNER_MODEL, keyTipContext, orderByChoice, typedPlannerModelId, runnerHasNoModelList, setsUpKey, signInAction, vendorHasNoModelList, withRunStatus, signInOfVerdict, SUBPLANNER_PENDING, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
+import { accountLimitsOf, AGENT_DEFAULT_MODEL, attachedNames, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRunnerSignIn, describeUnusedPlanningKey, exampleGoalsFor, isAccountRunnerId, needsYou, noModelListMessage, NO_PLANNER_MODEL, keyTipContext, orderByChoice, planList, planProgressCount, typedPlannerModelId, runnerHasNoModelList, setsUpKey, signInAction, vendorHasNoModelList, withRunStatus, signInOfVerdict, SUBPLANNER_PENDING, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
 import { plannerModelsOf, READY_CHOICE, runnerChoicesOf, taskRunnerOptionsOf } from './plannerView';
 import RunnerChoiceNote, { type RunnerRecoveryView } from './components/RunnerChoiceNote';
 import { DelegationOfferedContext, useDelegationOffered } from './delegationOffered';
 import { useShortWindow } from './shortWindow';
-import { planCounts, planSummaryLabel, nextDock } from './planDock';
+import { planSummaryLabel, nextDock } from './planDock';
 import { OpenPatchContext } from './openPatch';
 import { useTouch } from './touch';
 import { useFollowOutput } from './followOutput';
+import { ReadBackSign, useReadBack, type ReadBack } from './readBack';
 import { INBOX_OFF_NOTE, useInboxPrefs } from './inboxView';
 import { useEscalationAnswers } from './components/escalationAnswers';
 import { ROOT_ANSWERS, useChildAnswers, useChildDrafts } from './childDrafts';
@@ -128,11 +129,11 @@ export interface TaskSelection {
   onOpen?(taskId: string, view: 'chat', options?: { preview?: boolean }): void;
 }
 
-export default function App({ layout = 'chat', selection, goal }: {
+export default function App({ layout = 'chat', selection, readBack }: {
   layout?: ChatLayout;
   selection?: TaskSelection;
-  /** The session's goal, named at the head of the `plan` layout. */
-  goal?: string;
+  /** The messages before the oldest one here, where the session is read from its end. */
+  readBack?: ReadBack;
 } = {}) {
   const bridge = useChatBridge();
   const touch = useTouch();
@@ -288,6 +289,7 @@ export default function App({ layout = 'chat', selection, goal }: {
   // newest output ends up past the fold.
   // An error is drawn at the end too.
   const [sent, setSent] = useState(0);
+  const { shown: drawnBlocks, sign: readBackSign, list: readBackRef } = useReadBack<HTMLDivElement>(shownBlocks, readBack);
   const followRef = useFollowOutput<HTMLDivElement>([blocks, held, queue, plannerBusy, error], { follow: hasContent, sent });
   // On a phone the keyboard leaves no room to read it: it closes, and the words typed stay.
   useEffect(() => {
@@ -297,7 +299,8 @@ export default function App({ layout = 'chat', selection, goal }: {
   const messageListCallbackRef = useCallback((el: HTMLDivElement | null) => {
     messageListRef.current = el;
     followRef(el);
-  }, [followRef]);
+    readBackRef(el);
+  }, [followRef, readBackRef]);
 
   useEffect(() => {
     const handler = (msg: HostToWebview) => {
@@ -448,6 +451,12 @@ export default function App({ layout = 'chat', selection, goal }: {
     setSent((n) => n + 1);
     setSlashOutput('');
     const attachments = files ? { attachments: files } : {};
+    // Which of them there are, and what each opens, is the touch surface's host's to say.
+    if (touch && isBuiltinSlashCommand(text)) {
+      dispatch({ type: 'commandSent' });
+      bridge.post({ type: 'sendMessage', text, typed: true });
+      return;
+    }
     if (text === '/new') {
       const hasContent = blocksRef.current.length > 0 || planRef.current !== null;
       if ((hasContent || processingRef.current) && !showNewSessionConfirm) {
@@ -485,7 +494,7 @@ export default function App({ layout = 'chat', selection, goal }: {
     // moment to start it, and a second send in between would race the first.
     dispatch({ type: 'turnRequested' });
     bridge.post({ type: 'sendMessage', text, runners, typed: true, ...attachments });
-  }, [runners, handleNewSession, showNewSessionConfirm, plannerBusy, inboxView.enabled, updateInboxView]);
+  }, [runners, handleNewSession, showNewSessionConfirm, plannerBusy, inboxView.enabled, updateInboxView, touch]);
 
   // The pills are the open session's saved list, which its planner turns read
   // (ADR-0086), so a click asks the host to save it for that session. The
@@ -855,21 +864,32 @@ export default function App({ layout = 'chat', selection, goal }: {
     return () => clearTimeout(timer);
   }, [stopArmed, plannerBusy]);
 
-  // Kept with the children's answers, not in the card: the card closes when an
-  // answer is given, and a refusal can come when the question has moved on.
-  const rootAnswers = childAnswers.of({ sessionId: ROOT_ANSWERS, title: checkpoint?.taskTitle ?? '' });
+  /** The questions the plan's rows have a form for. */
+  const offeredHere = useMemo(() => offeredQuestions(plan, run.tasks), [plan, run.tasks]);
 
-  const handleApproveCheckpoint = (words?: string, raiseTokens?: number) => {
-    if (!checkpoint) return;
-    dispatch({ type: 'checkpointAnswered', answerId: rootAnswers.give(checkpoint.taskId, { question: checkpoint.summary, answer: 'approve', words, raiseTokens }) });
-  };
+  // Kept with the children's answers, not in the row: a refusal can come when
+  // the row has moved on, or its question has.
+  const rootAnswersFor = (taskId: string) => childAnswers.of({ sessionId: ROOT_ANSWERS, title: findTask(run.tasks, taskId)?.title ?? '' });
+  const rootAnswers = rootAnswersFor('');
 
-  const handleRejectCheckpoint = (reason: string) => {
-    if (!checkpoint) return;
-    // Reject resumes the paused agent with the reason (rather than cancelling
-    // the task), and the panel is torn down immediately — leaving a decision
-    // box on screen after the decision is made asks the user to answer twice.
-    dispatch({ type: 'checkpointAnswered', answerId: rootAnswers.give(checkpoint.taskId, { question: checkpoint.summary, answer: 'reject', words: reason }) });
+  /** The questions answered here, until the run no longer carries them: what the host took is still in the last view it sent. */
+  const [answeredHere, setAnsweredHere] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => setAnsweredHere((now) => { const left = [...now].filter((key) => offeredHere.has(key)); return left.length === now.size ? now : new Set(left); }), [offeredHere]);
+
+  const rowAnswers: RowAnswers = {
+    given: (taskId, question) => answeredHere.has(JSON.stringify([taskId, question])) && rootAnswers.refusal(taskId, question) === undefined,
+    refusal: rootAnswers.refusal,
+    delegated: (taskId) => delegationOffered && findTask(run.tasks, taskId)?.type === 'delegated',
+    draft: rootAnswers.draft,
+    edit: (taskId, question, draft) => rootAnswersFor(taskId).edit(taskId, question, draft),
+    // Reject resumes the paused agent with the reason, rather than cancelling the task.
+    give: (taskId, given) => {
+      const answerId = rootAnswersFor(taskId).give(taskId, given);
+      setAnsweredHere((now) => new Set(now).add(JSON.stringify([taskId, given.question])));
+      if (checkpoint?.taskId === taskId) dispatch({ type: 'checkpointAnswered', answerId });
+    },
+    // Only a checkpoint a runner still hears offers Approve: a reloaded one's guide is written for a fresh start, not for this form's buttons.
+    guide: (taskId) => (run.escalations ?? []).find((e) => e.kind === 'checkpoint' && !e.plan && e.task?.id === taskId && e.options.some((o) => o.id === 'approve'))?.guide,
   };
 
   // The host owns every isolation action: opening the diff, and the merge,
@@ -1157,9 +1177,15 @@ export default function App({ layout = 'chat', selection, goal }: {
   /** The plans below whose waits the list of what needs the person already holds. */
   const listedPlans = useMemo(() => new Set((run.escalations ?? []).flatMap(({ plan: below }) => (below ? [below.sessionId] : []))), [run.escalations]);
 
+  // An older daemon sends no list: then it is what the plan's own heading counts.
+  const listed = useMemo(() => (plan ? planList<SurfaceTask>({ tasks: plan.tasks, run, plans: delegationOffered ? childTree.children : undefined }).counts : undefined), [plan, run, delegationOffered, childTree.children]);
+  const waiting = run.escalations || !listed ? needsYou(run.escalations)?.count ?? 0 : listed['needs-you'];
+  // The desktop and the phone have a place for it; here it is the list over the composer.
+  const hostOpensNeedsYou = useContext(OpenNeedsYouContext);
+  const openInbox = useCallback(() => updateInboxView({ open: true }), [updateInboxView]);
   const liveTasks = useMemo(() => (plan ? withRunStatus(plan.tasks, run.tasks) : []), [plan, run.tasks]);
 
-  const counts = useMemo(() => planCounts(liveTasks), [liveTasks]);
+  const counts = useMemo(() => ({ ...planProgressCount(liveTasks), running: listed?.running ?? 0 }), [liveTasks, listed]);
 
   /** The one usage block, drawn pinned below the conversation rather than scrolling in it. */
   const usageBlock = useMemo(() => blocks.find((b) => b.type === 'usage'), [blocks]);
@@ -1169,22 +1195,6 @@ export default function App({ layout = 'chat', selection, goal }: {
     if (!plan) return null;
     return (
       <>
-      {/* A phone asks it under Needs you, a tab away, and shows the plan here. */}
-      {checkpoint && !touch && (
-        <CheckpointPanel
-          taskId={checkpoint.taskId}
-          taskTitle={checkpoint.taskTitle}
-          summary={checkpoint.summary}
-          pausedAt={checkpoint.pausedAt}
-          delegated={delegationOffered && checkpoint.delegated}
-          // Only a checkpoint a runner still hears offers Approve: a reloaded one's guide is written for a fresh start, not for this card's buttons.
-          guide={(run.escalations ?? []).find((e) => e.kind === 'checkpoint' && !e.plan && e.task?.id === checkpoint.taskId && e.options.some((o) => o.id === 'approve'))?.guide}
-          draft={rootAnswers.draft(checkpoint.taskId, checkpoint.summary)}
-          onDraft={(draft) => rootAnswers.edit(checkpoint.taskId, checkpoint.summary, draft)}
-          onApprove={handleApproveCheckpoint}
-          onReject={handleRejectCheckpoint}
-        />
-      )}
       {run.runMerge && !run.runMerge.waitingAtGate && isExecuting && (
         <div className="plan-merge-actions">
           <span>{run.runMerge.landed.length} landed task{run.runMerge.landed.length === 1 ? '' : 's'} not merged</span>
@@ -1196,6 +1206,8 @@ export default function App({ layout = 'chat', selection, goal }: {
           {runnerNotice.line}: <a href={runnerNotice.docs}>how to fix it</a>
         </div>
       )}
+      <RowAnswersContext.Provider value={rowAnswers}>
+      <OpenNeedsYouContext.Provider value={hostOpensNeedsYou ?? (layout === 'chat' && inboxView.enabled ? openInbox : null)}>
       <PlanCardGroup
         expandedTaskId={expandedTaskId}
         onExpandedTaskChange={setExpandedTaskId}
@@ -1246,12 +1258,12 @@ export default function App({ layout = 'chat', selection, goal }: {
         onOpenChild={chooseChild}
         // The tall panel beside the conversation: the title bar holds Run and Stop, and the header its progress.
         rows={layout === 'plan'}
-        goal={goal}
         runControls={layout !== 'plan'}
-        subplanners={delegationOffered && childTree.children.length > 0
-          ? <TreePlans key={childTree.rootId} heading="Subplanners" count={standingPlans(childTree.children)} tree={childTree.children} onOpen={(childId) => openChild(childId)} />
-          : undefined}
+        tree={delegationOffered ? childTree.children : undefined}
+        onOpenPlan={(childId, task) => openChild(childId, task === undefined ? {} : { task })}
       />
+      </OpenNeedsYouContext.Provider>
+      </RowAnswersContext.Provider>
       {run.handoff && !isExecuting && !run.runMerge?.waitingAtGate && (
         <HandoffCard
           repos={run.handoff.repos}
@@ -1315,12 +1327,12 @@ export default function App({ layout = 'chat', selection, goal }: {
             </svg>
           </span>
           <span className="plan-dock-title">Plan</span>
-          <span className="plan-dock-summary">{planSummaryLabel(liveTasks)}</span>
+          <span className="plan-dock-summary">{planSummaryLabel(liveTasks, counts.running)}</span>
           {runSettingsSummary(host.runSettings, plan.runSettings, isExecuting, delegationOffered)}
           {/* A collapse is always honoured, including mid-run — so the bar has to
               say when a task is blocked on the user, or the approval would sit
               unseen behind it. */}
-          {checkpoint && <span className="plan-dock-approval">1 awaiting approval</span>}
+          {waiting > 0 && <span className="plan-dock-approval">{waiting} need{waiting === 1 ? 's' : ''} you</span>}
           {run.runMerge && <span className="plan-dock-summary">{run.runMerge.landed.length} unmerged</span>}
         </button>
         <div
@@ -1338,7 +1350,7 @@ export default function App({ layout = 'chat', selection, goal }: {
   const openChild = (childId: string, on: PanelLanding = {}) => {
     expectChild();
     setLand({ childId, ...on });
-    bridge.post({ type: 'openChild', childId });
+    bridge.post({ type: 'openChild', childId, ...(on.task === undefined ? {} : { taskId: on.task }) });
   };
   const leaveChild = () => {
     childLeft.current = true;
@@ -1368,6 +1380,15 @@ export default function App({ layout = 'chat', selection, goal }: {
     onClose={() => { choiceOpener.current?.focus(); setChildChoice(null); }}
   />;
 
+  const undelivered = <UndeliveredAnswers
+    items={childAnswers.stranded({
+      inTree: (childId) => childTree.children.some((entry) => entry.sessionId === childId),
+      offered: (taskId, question) => offeredHere.has(JSON.stringify([taskId, question])),
+    })}
+    named
+    onDismiss={childAnswers.dismiss}
+  />;
+
   if (layout === 'plan') {
     return (
       <RunnerNamesContext.Provider value={runnerLabelMap}>
@@ -1377,6 +1398,7 @@ export default function App({ layout = 'chat', selection, goal }: {
       <DelegationOfferedContext.Provider value={delegationOffered}>
       <OpenPatchContext.Provider value={touch ? null : handleOpenPatch}>
       <div className="plan-list" ref={planListRef}>
+        {undelivered}
         {childChoiceList}
         {plan && plan.tasks.length > 0
           ? renderPlanBody()
@@ -1416,14 +1438,15 @@ export default function App({ layout = 'chat', selection, goal }: {
       // Beside a list of what needs the person, the strip would only say it again.
       rootQuestion={layout === 'conversation' && (run.escalations ?? []).some((e) => !e.plan && e.task?.id === checkpoint?.taskId) ? undefined : checkpoint?.taskTitle}
       post={bridge.post}
-      rootGoal={goal ?? blocks.find((block): block is MessageBlock => block.type === 'message' && block.role === 'user')?.text}
+      rootGoal={blocks.find((block): block is MessageBlock => block.type === 'message' && block.role === 'user')?.text}
       {...(land ? { land } : {})}
       {...(layout === 'conversation' ? { listed: listedPlans } : {})}
       onOpen={(childId, from) => openChild(childId, from === undefined ? {} : { opens: from })}
+      onAnswer={(childId, task) => openChild(childId, { task })}
       onRoot={leaveChild}
       // The depth, not the root id: the tree may not have been told yet.
       onBack={() => { if (childView.child.depth <= 1) leaveChild(); else openChild(childView.child.parent, { opens: childView.child.sessionId }); }}
-      onRootQuestion={() => { leaveChild(); setDockExpanded(true); }}
+      onRootQuestion={() => { leaveChild(); setDockExpanded(true); if (checkpoint) setExpandedTaskId(checkpoint.taskId); }}
     />}
     {/* Hidden, not unmounted: the composer's draft and the scroll position are the root's own. */}
     <SpeakerLabelsContext.Provider value={layout === 'conversation'}>
@@ -1434,14 +1457,7 @@ export default function App({ layout = 'chat', selection, goal }: {
       {!inChild && !touch && childNotice.message && <p role="status">{childNotice.message}</p>}
       <ChildQuestions tree={childTree.children} {...(touch || inboxView.enabled || layout === 'conversation' ? { listed: listedPlans } : {})} onOpen={(childId) => openChild(childId)} />
       {/* A refusal can come after the child plan has closed, with no panel left to read the words in. */}
-      {!inChild && <UndeliveredAnswers
-        items={childAnswers.stranded({
-          inTree: (childId) => childTree.children.some((entry) => entry.sessionId === childId),
-          offered: (taskId, question) => checkpoint?.taskId === taskId && checkpoint.summary === question,
-        })}
-        named
-        onDismiss={childAnswers.dismiss}
-      />}
+      {!inChild && undelivered}
       {childChoiceList}
       {!touch && <div className="setup-panel">
         <button
@@ -1705,9 +1721,10 @@ export default function App({ layout = 'chat', selection, goal }: {
           />
         )}
 
+        <ReadBackSign back={readBackSign} of="messages" />
         <ConversationBlocks
           key={host.conversationEpoch}
-          blocks={shownBlocks}
+          blocks={drawnBlocks}
           onShowPlan={handleShowPlan}
           onResolveApproval={handleResolveApproval}
         />

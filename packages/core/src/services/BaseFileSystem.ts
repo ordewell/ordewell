@@ -258,13 +258,15 @@ export abstract class BaseFileSystem implements IFileSystem {
       this.grepImpl(referencePattern(name), auth.abs, { include, outputMode: 'count', headLimit: 40 }),
     ]);
 
+    // What a failed search says goes in its section: "none matched" would be an answer it does not have.
+    if (!defs.success && !refs.success) return defs;
     const sections: string[] = [];
-    const foundDefs = defs.success && defs.output.trim() && !/^No matches/i.test(defs.output.trim());
-    sections.push(foundDefs
+    const foundDefs = defs.output.trim() && !/^No matches/i.test(defs.output.trim());
+    sections.push(foundDefs || !defs.success
       ? `=== Definitions of "${name}" ===\n${defs.output.trim()}`
       : `=== Definitions of "${name}" ===\nNone matched the definition patterns. The symbol may be generated, re-exported, or defined in a language find_symbol does not cover — fall back to grep.`);
 
-    if (refs.success && refs.output.trim() && !/^No matches/i.test(refs.output.trim())) {
+    if (refs.output.trim() && !/^No matches/i.test(refs.output.trim())) {
       sections.push(`=== References by file (match count) ===\n${refs.output.trim()}`);
     }
 

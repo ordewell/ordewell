@@ -23,12 +23,12 @@ describe('plan pane: a report received while its attempt winds down (ADR-0018, L
   it('says so on the row of a terminal that joins mid wind-down, and never as done', () => {
     const frame = plain(joined(runTask({ completionReceived: 'done' })));
 
-    expect(frame).toContain('completion received · claude-code');
-    expect(frame).toContain('1 RUN Refactor PlanStore');
+    expect(frame).toMatch(/#1 Refactor.* completion received/);
+    expect(frame).toContain('RUNNING 1');
   });
 
   it('words a failed report as received, not passed', () => {
-    expect(plain(joined(runTask({ completionReceived: 'failed' })))).toContain('failure report received');
+    expect(plain(joined(runTask({ completionReceived: 'failed' })))).toMatch(/failure report rec/);
   });
 
   it('drops the receipt once a status update no longer carries it', () => {

@@ -223,16 +223,20 @@ describe('a retry is counted once for the attempt it asks for', () => {
     reloaded.startedByRun([target(waiting)]);
     expect(reloaded.snapshot().retries).toEqual({ t1: 1 });
 
-    reloaded.startHeld('t1');
+    reloaded.startHeld(waiting);
     expect(reloaded.leftByRun([target(waiting)], 1).map(({ trip }) => trip.key)).toEqual(['retry-limit:t1']);
   });
 
-  it('and again once the attempt came and was cut short, by a stop or a restart, with no end told', () => {
+  it('and again once the attempt came and the planner cut it short, but not where only its run was stopped', () => {
     let attempts = 1;
     const memory = new SupervisionMemory(() => attempts);
     memory.settled(failed);
     memory.startedByRun([target(waiting)]);
     attempts = 2;
+    memory.startedByRun([target(waiting)]);
+    expect(memory.snapshot().retries).toEqual({ t1: 1 });
+
+    memory.cutShort([waiting]);
     memory.startedByRun([target(waiting)]);
     expect(memory.snapshot().retries).toEqual({ t1: 2 });
   });

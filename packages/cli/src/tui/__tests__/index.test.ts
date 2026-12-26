@@ -26,9 +26,11 @@ const apiClient = vi.hoisted(() => ({
   accountLogin: vi.fn(),
   listSkills: vi.fn(async () => ({ skills: [] as Array<Record<string, unknown>> })),
   updateSettings: vi.fn(async (_changes: Record<string, unknown>): Promise<Record<string, unknown>> => ({})),
+  noteActive: vi.fn(async () => ({ ok: true })),
   adoptSession: vi.fn(async (_sessionId: string) => ({ goal: 'The run left behind', plan: { tasks: [] } })),
   ApiClient: vi.fn(function stub() {
     return {
+      noteActive: () => apiClient.noteActive(),
       adoptSession: (id: string) => apiClient.adoptSession(id),
       followSession: () => ({ ready: Promise.resolve(true), ended: new Promise(() => {}), close() {} }),
       accountLogin: (id: string) => apiClient.accountLogin(id),
@@ -403,6 +405,18 @@ describe('handleTui', () => {
 
     await vi.waitFor(() => expect(fakeTerminal.reset).toHaveBeenCalled());
     expect(fakeTerminal.draw).toHaveBeenCalled();
+  });
+
+  it('says that somebody is at the keyboard, once for many keys, and draws them when the daemon will not hear it', async () => {
+    apiClient.noteActive.mockClear();
+    apiClient.noteActive.mockRejectedValueOnce(new Error('Not found'));
+    void handleTui([]);
+    await vi.waitFor(() => expect(fakeTerminal.onKey).toBeDefined());
+    expect(apiClient.noteActive).not.toHaveBeenCalled();
+
+    for (const char of 'hello') fakeTerminal.onKey!({ name: 'char', char });
+    await vi.waitFor(() => expect(apiClient.noteActive).toHaveBeenCalled());
+    expect(apiClient.noteActive).toHaveBeenCalledTimes(1);
   });
 
   it('ctrl-c tears down: terminal restored, owned daemon stopped, process exits 0', async () => {

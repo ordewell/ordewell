@@ -1,9 +1,11 @@
 # XcodeGen writes the project, the Info.plist and the entitlements from
-# project.yml: none of them is committed.
+# project.yml: none of them is committed. The app's own entitlements are, since
+# a build picks one of two (ORDEWELL_PUSH).
 *.xcodeproj
 *.xcworkspace
 App/Info.plist
-App/Ordewell.entitlements
+Push/Info.plist
+Push/Push.entitlements
 # SwiftPM and Xcode build output.
 .build
 .swiftpm

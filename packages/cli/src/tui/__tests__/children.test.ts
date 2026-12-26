@@ -2,6 +2,7 @@ import { createTask, reduceRun, serializePlan, type ChildPlanEntry, type ChildPl
 import { describe, expect, it } from 'vitest';
 import { reduce, initialState, type Action, type Effect, type RunMessage } from '../reducer';
 import type { TuiState } from '../state';
+import { onRow, taskAt } from './onRow';
 import { stripAnsi, style } from '../ansi';
 import type { Key } from '../keys';
 import { chatLayout, composerView, footerHints, helpLayout, planLayout } from '../layout';
@@ -51,7 +52,7 @@ const tree = (state: TuiState, ...children: ChildPlanEntry[]): TuiState => step(
 const inChild = (...more: ChildPlanEntry[]): TuiState => {
   const child = entry({ sessionId: 'c1' });
   const opened = step(tree(atRoot(), child, ...more), key('enter'));
-  const read = step(opened, { type: 'childOpened', sessionId: 'c1', view: view(child, { goal: 'Do Delegated', plan: plan({ id: 'n', title: 'Nested', delegated: true }, { id: 'r', title: 'Runner task', status: 'running', attempted: true }) }) });
+  const read = step(opened, { type: 'childOpened', sessionId: 'c1', view: view(child, { goal: 'Do Delegated', plan: plan({ id: 'n', title: 'Nested', delegated: true, status: 'in_progress' }, { id: 'r', title: 'Runner task', status: 'running', attempted: true }) }) });
   // On the first row, where the tests walk down from: a plan opens on what runs.
   return { ...read, selectedTask: 0 };
 };
@@ -1234,7 +1235,7 @@ describe('what a child plan has spent and waits for', () => {
   });
 
   it('leaves a task\'s log its rows, and says nothing to an older daemon\'s view', () => {
-    const list = step(parked(), key('tab'));
+    const list = step(step(parked(), key('tab')), key('down'));
     expect(chatLayout(step(list, key('enter')), 30, 100).header).toHaveLength(3);
     expect(chatLayout(inChild(), 30, 100).header).toHaveLength(1);
   });
@@ -1254,18 +1255,18 @@ describe('where the cursor starts in a child\'s plan', () => {
     const child = entry({ sessionId: 'c1' });
     return step(step(tree(atRoot(), child), key('enter')), { type: 'childOpened', sessionId: 'c1', view: view(child, { plan: plan(...tasks) }) });
   };
-  const at = (state: TuiState) => state.tasks[state.selectedTask]?.id;
+  const at = taskAt;
 
   it.each(['in_progress', 'awaiting_user', 'failed'])('on the first task that is %s', (status) => {
-    expect(at(opened({ id: 'a', title: 'A', status: 'completed' }, { id: 'b', title: 'B' }, { id: 'c', title: 'C', status }, { id: 'e', title: 'E', status: 'failed' }))).toBe('c');
+    expect(at(opened({ id: 'a', title: 'A', status: 'completed' }, { id: 'b', title: 'B' }, { id: 'c', title: 'C', status }, { id: 'e', title: 'E' }))).toBe('c');
   });
 
   it('on the first row where nothing does, and stays put when the plan is read again', () => {
     const first = opened({ id: 'a', title: 'A', status: 'completed' }, { id: 'b', title: 'B' });
-    expect(at(first)).toBe('a');
+    expect(at(first)).toBe('b');
 
-    const again = step(first, { type: 'childOpened', sessionId: 'c1', view: view(entry({ sessionId: 'c1' }), { plan: plan({ id: 'a', title: 'A', status: 'completed' }, { id: 'b', title: 'B', status: 'failed' }) }) });
-    expect(at(again)).toBe('a');
+    const again = step(first, { type: 'childOpened', sessionId: 'c1', view: view(entry({ sessionId: 'c1' }), { plan: plan({ id: 'a', title: 'A', status: 'completed' }, { id: 'b', title: 'B' }, { id: 'c', title: 'C', status: 'failed' }) }) });
+    expect(at(again)).toBe('b');
   });
 
   it('shows that row in a plan of 200 tasks', () => {
@@ -1440,7 +1441,7 @@ describe('the keys a child plan offers', () => {
   });
 
   it('leaves a plain task\'s keys as they were', () => {
-    const state = step(step(atRoot(), statuses('root', { id: 'a', status: 'running' })), key('down'));
+    const state = onRow(step(atRoot(), statuses('root', { id: 'a', status: 'running' })), 'a');
 
     expect(footerHints(state)).toContain('enter chat');
     expect(footerHints(state).join(' ')).not.toContain('subplanner');
@@ -1533,9 +1534,11 @@ describe('a question left in a plan that ended', () => {
 
 describe('what the plan above says of the plans below', () => {
   it('counts the questions left to the person below a delegated task', () => {
-    const state = tree(atRoot(), entry({ sessionId: 'c1', checkpoints: ['a', 'b', 'c'], leftToPerson: ['a', 'b'] }), entry({ sessionId: 'c2', parent: 'c1', taskId: 'x', depth: 2, checkpoints: ['z'], leftToPerson: ['z'] }));
+    // A daemon that sends no list of what waits: the tree says it.
+    const root = atRoot();
+    const state = tree({ ...root, run: { ...root.run, escalations: undefined } }, entry({ sessionId: 'c1', checkpoints: ['a', 'b', 'c'], leftToPerson: ['a', 'b'] }), entry({ sessionId: 'c2', parent: 'c1', taskId: 'x', depth: 2, checkpoints: ['z'], leftToPerson: ['z'] }));
 
-    expect(screen(state)).toContain('3 questions below: enter');
+    expect(screen(state)).toMatch(/#1 ⑂ Delegated +3 questions/);
   });
 
   it('says nothing of a question the subplanner is on', () => {

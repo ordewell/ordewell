@@ -44,13 +44,15 @@ interface Over {
   noPlan?: boolean;
   node?: NodeAuthority;
   answer?: boolean;
+  /** Every slot is held, and the plan's task opens a child plan or does not. */
+  full?: { opensPlan: boolean };
 }
 
 function seam(over: Over = {}) {
   const tasks: Task[] = over.noPlan ? [] : [aiTask('t1', 1)];
   const host = {
     tasks: () => (over.noPlan ? undefined : tasks), autonomous: () => over.autonomous ?? true, autorun: () => over.autorun ?? false, userControls: () => SURFACE_CONTROLS.tui, mergesByThemselves: () => false,
-    submittedStartWaits: () => false, maxParallel: () => 3, runBlocked: () => false, heldRefusal: () => null, waitingRequests: () => [], waitAsked: () => undefined, unread: () => false,
+    submittedStartWaits: () => false, maxParallel: () => (over.full ? 0 : 3), runBlocked: () => false, heldRefusal: () => null, waitingRequests: () => [], waitAsked: () => undefined, unread: () => false,
     runPlan: vi.fn(), joinRun: vi.fn(async () => 'Joined.'), startTask: vi.fn(), stopTask: vi.fn(async () => {}), stopRun: vi.fn(), stopAsked: vi.fn(), startAsked: vi.fn(),
     answerRequest: vi.fn(), noteDenial: vi.fn(), mergeAll: vi.fn(), runMerged: () => false, record: vi.fn(), guardTripped: vi.fn(), turnHandle: () => undefined,
     draftScript: () => ({ ok: true, task: scriptDraft }), addScript: vi.fn((t: Task) => { tasks.push(t); }), awaitEnd: vi.fn(async () => {}), owe: vi.fn(), reportTail: () => undefined,
@@ -59,7 +61,7 @@ function seam(over: Over = {}) {
   const orchestrator = {
     isScheduling: false, startsHeld: false, hasLiveWork: over.working ?? false, runHeld: false, scheduledRun: false, startsPending: false, loopCarried: false, awaitsResume: false, advancesOnItsOwn: false,
     repairWait: () => null, loopRunsOn: () => false, startWaits: () => [], revertScope: () => ({ taskIds: [] }),
-    admitStart: () => ({ current: () => true, release: vi.fn() }), readyFailed: vi.fn(), startAtGate: vi.fn(), parkedNow: () => false, freshStartOf: () => null, gatesMergeByThemselves: false,
+    admitStart: () => ({ current: () => true, release: vi.fn() }), readyFailed: vi.fn(), startAtGate: vi.fn(), parkedNow: () => false, freshStartOf: () => null, startsChildPlan: () => over.full?.opensPlan ?? false, gatesMergeByThemselves: false,
   } as unknown as RunReads;
   const approvals = {
     planApproved: over.planApproved ?? true, isApproved: () => over.approved ?? false, waitsForApproval: () => over.waiting ?? false, approve: vi.fn(), approvePlan: vi.fn(),
@@ -133,6 +135,16 @@ describe('supervisorConsent: the level\'s grants alone, whatever autonomy and au
       });
     }
   }
+});
+
+describe('run_task with every slot held (ADR-0055 D18)', () => {
+  it('starts a task that opens its child plan, which takes no slot, and refuses any other', async () => {
+    const opens = seam({ approved: true, full: { opensPlan: true } });
+    expect(await opens.run({ command: 'run_task', task: 't1' }, ACT)).toMatchObject({ ok: true });
+    expect(opens.host.startTask).toHaveBeenCalled();
+    const works = seam({ approved: true, full: { opensPlan: false } });
+    expect(await works.run({ command: 'run_task', task: 't1' }, ACT)).toMatchObject({ ok: false, message: expect.stringContaining('already running') });
+  });
 });
 
 describe('run_task on a task the user has not approved (the start approves, the plan too when nobody is asked)', () => {

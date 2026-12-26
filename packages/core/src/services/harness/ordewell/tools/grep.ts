@@ -1,8 +1,8 @@
 import path from 'node:path';
-import { buildFallbackGrepArgs, buildGrepArgs, filterFallbackByAnchoredInclude, GREP_PCRE_PROBE_ARGS, grepRegexFromProbe, applyHeadLimit } from '../../../ripgrepArgs';
+import { buildFallbackGrepArgs, buildGrepArgs, filterFallbackByAnchoredInclude, GREP_PCRE_PROBE_ARGS, grepRegexFromProbe, applyHeadLimit, printedRows, SEARCH_TIMED_OUT } from '../../../ripgrepArgs';
 import { resolveResearchShell } from '../../../researchShell';
 import { display, PathRefusal, resolveReadable } from './paths';
-import { hasRipgrep, runSearch, searchTarget } from './search';
+import { hasRipgrep, runSearch, searchTarget, type ExecResult } from './search';
 import { buildToolEnv } from './shellEnv';
 import type { OrdewellTool, ToolContext } from './types';
 
@@ -54,32 +54,36 @@ export const grepTool: OrdewellTool = {
     const run = { cwd: target.anchor, env, signal: context.signal };
 
     const useRg = await hasRipgrep(env, target.anchor);
-    let stdout: string;
+    let result: ExecResult;
+    let anchored: string | undefined;
     let engine: string;
     if (useRg) {
       engine = 'ripgrep';
       // --with-filename: rg leaves the name off when it is given exactly one file. --hidden/--no-require-git: dotfiles are code, and .gitignore means something outside a git checkout too.
       const built = buildGrepArgs(pattern, { ...options, outputMode: 'content' }, target.root);
-      const result = await runSearch('rg', ['--with-filename', '--hidden', '--no-require-git', ...built.args], run);
+      result = await runSearch('rg', ['--with-filename', '--hidden', '--no-require-git', ...built.args], run);
       // 1 is "no match" for rg and grep alike.
       if (result.code !== 0 && result.code !== 1 && !result.stdout) return { text: `Search failed: ${result.stderr.trim() || 'ripgrep error'}`, isError: true };
-      stdout = result.stdout;
     } else {
       engine = 'grep (ripgrep is not installed)';
       const probe = await runSearch('grep', GREP_PCRE_PROBE_ARGS, run);
       // GNU grep's --include matches a basename only, so an anchored glob is filtered afterwards.
-      const anchored = options.include?.includes('/') ? options.include : undefined;
+      anchored = options.include?.includes('/') ? options.include : undefined;
       const fallback = buildFallbackGrepArgs(pattern, anchored ? { ...options, include: undefined } : options, target.root, grepRegexFromProbe(probe.code));
-      const result = await runSearch('grep', ['-H', ...fallback], run);
+      result = await runSearch('grep', ['-H', ...fallback], run);
       if (result.code === null) return { text: 'Neither ripgrep (rg) nor grep could be started, so the search cannot run. Use the shell tool or read the files directly.', isError: true };
       if (result.code !== 0 && result.code !== 1 && !result.stdout) return { text: `Search failed: ${result.stderr.trim() || 'grep error'}`, isError: true };
-      stdout = anchored ? filterFallbackByAnchoredInclude(result.stdout, anchored, target.anchor) : result.stdout;
     }
 
-    const capped = applyHeadLimit(stdout, MAX_ROWS);
+    const printed = printedRows(result);
+    const capped = applyHeadLimit(anchored ? filterFallbackByAnchoredInclude(printed, anchored, target.anchor) : printed, MAX_ROWS, result.timedOut);
+    if (capped.rows.length === 0 && capped.timedOut) return { text: `${SEARCH_TIMED_OUT} Narrow with path or glob.`, isError: true };
     if (capped.rows.length === 0) return { text: 'No matches found.', isError: false, details: { matches: 0, engine } };
     const rows = formatRows(capped.rows, context);
-    const note = capped.truncated ? `\n(Showing the first ${MAX_ROWS} of ${capped.total} matches. Narrow with path or glob.)` : '';
+    const count = capped.timedOut
+      ? `${capped.rows.length} of the ${capped.total} matches found before the search was stopped at its time limit; there may be more`
+      : `the first ${MAX_ROWS} of ${capped.total} matches`;
+    const note = capped.truncated ? `\n(Showing ${count}. Narrow with path or glob.)` : '';
     return { text: rows.join('\n') + note, isError: false, details: { matches: capped.total, engine } };
   },
 };

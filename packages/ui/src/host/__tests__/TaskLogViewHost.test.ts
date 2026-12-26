@@ -1,6 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { AccountLimitSnapshot, ExecutionCommand, StreamStamp, TaskLogEvent } from '@ordewell/core';
 import { TaskLogViewHost, type TaskLogSubject, type TaskLogViewPort } from '../TaskLogViewHost';
+import { taskLogPage, taskLogTail } from '@ordewell/core/plan-utils';
+import { applyConversationPatch, EMPTY_PATCHED_VIEW, patchedBlocks } from '../../shared/conversationPatch';
 import type { HostToTaskLog } from '../../protocol';
 
 const attemptOne: TaskLogEvent[] = [
@@ -379,3 +381,75 @@ function limit(harness: string): AccountLimitSnapshot {
   return { harness, label: harness, status: 'fresh', buckets: [{ id: harness, windows: [{ slot: 'primary', usedPercent: 10, durationMinutes: 300, resetsAt: null }] }], readAt: '2026-03-02T10:00:00.000Z' };
 }
 
+describe('a log that is read from its end', () => {
+  const said = (i: number): TaskLogEvent => ({ type: 'text', runId: `r${i}`, text: `Said ${i}. ${'x'.repeat(900)}` }) as TaskLogEvent;
+  const EVENTS = Array.from({ length: 150 }, (_, i) => said(i));
+  /** A computer's log, whose answers wait until they are let through. */
+  function paged({ knows = true } = {}) {
+    const asked: ({ blocks: '1'; before?: string } | undefined)[] = [];
+    const waiting: (() => void)[] = [];
+    let fails = false;
+    const host = new TaskLogViewHost('t1', {
+      subject: () => ({ idleSince: null, continuable: false, approvals: 0 }), inPages: true,
+      attempts: () => ({ attempts: [1] }),
+      readAttempt: (_attempt, page) => {
+        asked.push(page);
+        const read = !knows ? { events: EVENTS } : page?.before === undefined ? { events: [], tail: taskLogTail(EVENTS, 48 * 1024) } : { events: [], page: taskLogPage(EVENTS, page.before, 48 * 1024) };
+        if (page?.before === undefined) return read;
+        return new Promise((resolve, reject) => { waiting.push(() => { if (fails) reject(new Error('It broke.')); else resolve(read); }); });
+      },
+      execute: async () => undefined, invokeTaskCommand: () => undefined, openFile: () => undefined,
+    });
+    const messages: HostToTaskLog[] = [];
+    let view = EMPTY_PATCHED_VIEW;
+    host.subscribe((message) => {
+      messages.push(message);
+      if (message.type === 'init') view = applyConversationPatch(EMPTY_PATCHED_VIEW, { type: 'conversationPatch', order: message.blocks.map(({ id }) => id), changed: message.blocks });
+      if (message.type === 'patch') view = applyConversationPatch(view, { type: 'conversationPatch', order: message.order, changed: message.changed });
+    });
+    host.post({ type: 'ready' });
+    return {
+      host, asked,
+      numbers: () => patchedBlocks(view).map((block) => Number(/^Said (\d+)/.exec(block.type === 'message' ? block.text : '')?.[1])),
+      pass: async (how: 'comes' | 'fails' = 'comes') => { fails = how === 'fails'; for (const go of waiting.splice(0)) go(); await new Promise((resolve) => { setTimeout(resolve, 0); }); },
+      errors: () => messages.filter(({ type }) => type === 'showError'),
+    };
+  }
+
+  it('has its newest first and each page before it when that is asked for, up to its start', async () => {
+    const { host, asked, numbers, pass } = paged();
+    expect(numbers().at(-1)).toBe(149);
+    expect(numbers().length).toBeLessThan(60);
+    expect(host.status().earlier).toBe('more');
+    host.post({ type: 'loadEarlier' });
+    host.post({ type: 'loadEarlier' });
+    expect(host.status().earlier).toBe('loading');
+    host.receive({ type: 'task_log', taskId: 't1', attempt: 1, events: [said(150)] });
+    await pass();
+    expect(asked.filter((page) => page?.before !== undefined)).toHaveLength(1);
+    while (host.status().earlier === 'more') { host.post({ type: 'loadEarlier' }); await pass(); }
+    expect(numbers()).toEqual(Array.from({ length: 151 }, (_, i) => i));
+    expect(host.status().earlier).toBe('start');
+  });
+
+  it('says that a page did not come where it would be, and reads it when asked again', async () => {
+    const { host, numbers, pass, errors } = paged();
+    const before = numbers();
+    host.post({ type: 'loadEarlier' });
+    await pass('fails');
+    expect(host.status().earlier).toBe('failed');
+    expect(errors()).toEqual([]);
+    expect(numbers()).toEqual(before);
+    host.followedAgain();
+    expect(host.status().earlier).toBe('more');
+    host.post({ type: 'loadEarlier' });
+    await pass();
+    expect(numbers().length).toBeGreaterThan(before.length);
+  });
+
+  it('is whole from a computer that has no pages', () => {
+    const { host, numbers } = paged({ knows: false });
+    expect(numbers()).toHaveLength(150);
+    expect(host.status().earlier).toBeUndefined();
+  });
+});

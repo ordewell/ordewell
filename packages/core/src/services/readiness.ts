@@ -104,6 +104,8 @@ export interface ReadinessInput extends StartRuleInput {
   maxParallel: number;
   /** Live scripts that work outside the checkout, which hold none ({@link takesNoSlot}). */
   activeWaits: number;
+  /** Whether a start of the task opens its child plan, which takes no slot (ADR-0055 D18). */
+  opensPlan?: (task: Readonly<Task>) => boolean;
   /** The tasks to pick from; the whole plan unless set. */
   within?: ReadonlySet<string>;
 }
@@ -143,7 +145,8 @@ export function planStartWaits(input: StartRuleInput): Map<string, StartWait[]> 
 /**
  * The scheduler's pick: what nothing holds back, first in the list first, no more
  * than the free slots of `maxParallel` with `active` taken. A script that only
- * waits outside the checkout takes none of them (ADR-0059 L1).
+ * waits outside the checkout takes none of them (ADR-0059 L1), nor does a child
+ * plan's opening (ADR-0055 D18).
  */
 export function selectReadyTasks(input: ReadinessInput): Readiness {
   const plan = judgeOnce(input.store);
@@ -154,7 +157,7 @@ export function selectReadyTasks(input: ReadinessInput): Readiness {
   let slots = input.maxParallel - input.active;
   let waits = MAX_WAITS_AT_ONCE - input.activeWaits;
   return {
-    ready: candidates.filter((task) => (takesNoSlot(task, input.store) ? waits-- > 0 : slots-- > 0)),
+    ready: candidates.filter((task) => (takesNoSlot(task, input.store) ? waits-- > 0 : input.opensPlan?.(task) || slots-- > 0)),
     candidateCount: candidates.length,
     excluded: judged.filter(({ task, waits }) => (task.type === 'script' || task.type === 'delegated' || (task.type === 'ai' && task.prompt)) && waits.length > 0),
     gated: judged.filter(({ waits }) => onlyAtGate(waits)).map(({ task }) => task),

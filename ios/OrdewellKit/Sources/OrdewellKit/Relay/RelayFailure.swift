@@ -62,7 +62,7 @@ public enum RelayFailure: Error, Equatable, Sendable {
     }
 
     /// A wait the relay asked for, up to a quarter longer and never shorter: it asked many phones at once.
-    static func spread(_ seconds: Double, random: Double = .random(in: 0...1)) -> Double {
+    public static func spread(_ seconds: Double, random: Double = .random(in: 0...1)) -> Double {
         seconds * (1 + random / 4)
     }
 }

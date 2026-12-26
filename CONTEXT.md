@@ -308,15 +308,15 @@ one replaced only by a new sign-in, and it has no default.
 *Avoid:* "login" for an API key held here, except as the setting names it.
 
 **Slot pool** (`services/SlotPool.ts`, ADR-0055 D18) — the Parallel limit across a
-tree, the root's and shared by every Session under it. It counts every attempt and
-every running subplanner turn, and the root's planner turn once the tree has a
-child, which it never holds. A delegated task, a merge and a script that
+tree, the root's and shared by every Session under it. It counts every working
+task and no planner's turn. A delegated task, a merge and a script that
 works outside the checkout hold no slot; a tree runs at most 16 such scripts at
 once (`MAX_WAITS_AT_ONCE`). A flat run
 has a pool of its own with one node, which is the Parallel limit over attempts
-alone. Refused, a Session is kept and ticked when a slot frees in another, and a
-subplanner's turn goes ahead of attempts; if everything that holds a slot waits on
-a planner, the oldest turn one of them waits on passes the limit, one at a time.
+alone. Refused, a Session is kept and ticked when a slot frees in another. Apart
+from the slots it runs at most 8 subplanners' turns at once (`MAX_TURNS_AT_ONCE`),
+a planner that was asked something first, and 4 of the commands they run
+themselves (`MAX_COMMANDS_AT_ONCE`).
 *Avoid:* "semaphore", "queue" (readiness stays each Session's own, and a task the
 pool refused stays ready).
 
@@ -1294,8 +1294,8 @@ its wake line names the tasks it blocks. The
 supervisor weighs it as it weighs a quiet task (`task_idle`); it never stops or
 fails anything. A quiet task is silent, and a task running long may be busy.
 A task is quiet after ten minutes with no output and no tool call open; a
-script that waits by design (outside the checkout, or with a `timeoutMs` over
-ten minutes) after two hours.
+script with a `timeoutMs` over ten minutes after two hours, and one outside the
+checkout never, since it waits by design and its own limit ends it.
 *Avoid:* "stuck", "slow", "timeout" (a script task's limit, which does end it).
 
 **Completion reminder** (ADR-0018, W1) — the one message Ordewell sends a
@@ -4343,7 +4343,7 @@ runner or answer a checkpoint the plan holds, by the task's exact id, as that pl
 subplanner's own command: it can do nothing the subplanner could not, and nothing falls
 through to the root. One that has ended is view-only until its task is continued or
 retried. The TUI opens one with `enter` on its delegated task and `esc` goes back up a
-level. A Stop reaches all of it,
+level; `/plans` narrows its plan pane to the subplanners. A Stop reaches all of it,
 tombstone first, and resolves when it has gone (D16). A Continue reopens it and any
 fresh attempt discards its run, its state staying under the root (D15, D17).
 
@@ -4651,11 +4651,11 @@ record, never stored as a status.
 *Avoid:* "awaiting approval" — that is a *Runner approval* a running task
 waits on.
 
-**Loop guard** — a check that stops an Act supervisor spinning, made where the
+**Loop guard** — a check that stops an Act supervisor, or a subplanner, spinning, made where the
 action executes (`services/LoopGuards.ts`): a retry limit per task
 (`supervisorRetryLimit`, default 2) and no retry with the failed attempt's
 prompt and model unchanged, at the Command seam — a start of a failed task is a
-retry however it is asked for, a re-arming edit included, and a skip of a task
+retry however it is asked for, a re-arming edit included, as is one of a task whose last attempt neither passed nor failed, while resuming a usage limit's pause is none, and a skip of a task
 it retried counts against the same limit, which a pass of the task clears; no skip of a task its own edit adds in the same reply; no run,
 retry or re-arming edit of a skipped task; no re-adding a task it removed or
 reverting its own edit, on the edit path; and a wake-up-rate limit (`WAKE_UP_RATE`) in the
@@ -4665,7 +4665,8 @@ hours while no task passes, and resumes it at its level. What they remember
 of a run to their next, and is saved on the plan (`supervision`, beside the
 wake policy's undelivered events) so a daemon restart picks it up where it
 was. Each refusal is a note to the model naming the guard and what would be
-accepted; each tripped guard posts a supervisor message to the user, once.
+accepted; each tripped guard posts a supervisor message to the user, once. A subplanner is
+held by the two retry guards, and asks the plan above, never a person.
 *Avoid:* "rate limit" for the set — only one guard is about rate.
 
 ---
@@ -4885,6 +4886,13 @@ one *Escalation*, answered through `answerEscalation` like everywhere else.
 *Avoid:* "notifications", "alerts", "inbox" in the UI's own text (it is the
 word for the list, not the label).
 
+**Plan list** (`planList`, core's `taskRow`): how every surface shows a plan
+under way: four groups, *Needs you*, *Running*, *Next*, *Done*, each task in
+exactly one, a **Subplanner**'s row among them. *Needs you* is read off the
+run's *escalations*; *Running* counts every task and subtask that runs, also
+under a row that needs the person. Before anything has started a plan keeps its own order.
+*Avoid:* a surface's own ranking, "attention list".
+
 **View scope** (ADR-0064 R2) — which tree a host's file and git reads look at,
 per repository: `checkout` (the *user's checkout* on disk), `integration` (a
 run's integration branch, read from git objects) or `task` (a task's worktree
@@ -4988,6 +4996,11 @@ lease** (`link.json`), and what each paired phone reaches that daemon through.
 None without `ORDEWELL_RELAY_URL`.
 *Avoid:* "tunnel", "phone server" (the daemon dials out and listens on nothing
 new), "session lease" for the link's.
+
+**Push desk** (`PushDesk`, `relay/src/pushDesk.ts`; ADR-0088): the relay's record of
+which computer may notify which phone, a row for each **push credential**. It holds the
+credential's hash and never a notice.
+*Avoid:* "notification server"; "push" alone, which in this file is git's.
 
 **Setup helper** (*Set up a new machine…*; `core/src/remote/setup.ts`): the
 connecting machine's side of SSH setup: a key, its copy at `ssh`'s own prompt, a

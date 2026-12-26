@@ -269,6 +269,16 @@ describe('ordewell pair list and remove', () => {
     expect(lines).toMatch(/BBBBBBBBBBBBBBBBBBBBBB {2}Ada's iPhone · Not seen since it was paired/);
   });
 
+  it('says under a phone that its notices do not arrive', async () => {
+    const words = 'Notices are not reaching this phone: the relay takes no more today.';
+    await world({ 0: { phones: [{ ...OLD, notices: words }, NEW] } }).run(['list']);
+    const lines = out.join('\n').split('\n');
+    const at = lines.findIndex((line) => line.includes(words));
+    expect(lines[at - 1]).toContain('Old iPhone');
+    expect(lines[at + 1]).toContain("Ada's iPhone");
+    expect(lines.filter((line) => line.includes('Notices'))).toHaveLength(1);
+  });
+
   it('says how to pair one when there are none', async () => {
     await world({}).run(['list']);
     expect(out).toEqual(['No phones are paired with this computer. Pair one with `ordewell pair`.']);

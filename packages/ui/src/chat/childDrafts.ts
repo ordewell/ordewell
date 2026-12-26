@@ -133,6 +133,8 @@ export type UndeliveredPart = 'refused' | 'unsent';
 export interface ChildAnswers {
   /** Whether an answer on this task is out with the host. */
   out: (taskId: string) => boolean;
+  /** Why the last answer to this very question was not taken, until another is given. */
+  refusal: (taskId: string, question: string) => string | undefined;
   /** What is typed to this very question, however many times the panel has come and gone. */
   draft: (taskId: string, question: string) => AnswerDraft;
   edit: (taskId: string, question: string, draft: AnswerDraft) => void;
@@ -354,6 +356,7 @@ export function useChildAnswers(
     dismiss: (item, part) => discard(item.childId, item.taskId, item.question, part),
     of: ({ sessionId: childId, title }) => ({
       out: (taskId) => Object.values(answers).some((kept) => kept.childId === childId && kept.taskId === taskId && kept.deliveries.some(isOut)),
+      refusal: (taskId, question) => { const kept = answers[answerKey(childId, taskId, question)]; return kept && refusals(kept).at(-1)?.error; },
       draft: (taskId, question) => answers[answerKey(childId, taskId, question)]?.draft ?? EMPTY_ANSWER_DRAFT,
       edit: (taskId, question, draft) => change((current) => {
         const key = answerKey(childId, taskId, question);

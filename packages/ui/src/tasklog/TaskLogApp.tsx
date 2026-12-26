@@ -1,9 +1,14 @@
-import React, { useState, useEffect, useMemo, useReducer, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { ConversationBlocks } from '../chat/components/ChatMessage';
 import { OpenPatchContext } from '../chat/openPatch';
+import { MESSAGE_OR_COMMANDS, useFittingPlaceholder } from '../chat/fittingPlaceholder';
+import { fromKeyboard, plainArguments } from '../chat/slashSuggestions';
 import { useDraftText, useTouch } from '../chat/touch';
+import { AddFiles, DraftFiles, useFileDraft } from '../chat/components/FileDraftParts';
+import { withoutSent } from '../chat/fileDraft';
 import { useFollowOutput } from '../chat/followOutput';
+import { ReadBackSign, useReadBack } from '../chat/readBack';
 import { contextMeterText, contextMeterTitle, hasAccountLimits, taskActivity } from '@ordewell/core/plan-utils';
 import { applyConversationPatch, EMPTY_PATCHED_VIEW, patchedBlocks, type PatchedView } from '../shared/conversationPatch';
 import type { HostToTaskLog, TaskLogStatus } from '../shared/taskLogProtocol';
@@ -79,6 +84,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
   const [view, setView] = useState<PatchedView>(EMPTY_PATCHED_VIEW);
   const [status, setStatus] = useState<TaskLogStatus | null>(null);
   const [text, setText] = useDraftText();
+  const { draft: files, view: fileView } = useFileDraft(touch?.files);
   // The person's own messages, counted: each is gone to.
   const [sent, setSent] = useState(0);
   const [error, setError] = useState('');
@@ -88,7 +94,11 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
   const [limits, setLimits] = useState<readonly AccountLimitSnapshot[]>([]);
 
   const blocks = useMemo(() => patchedBlocks(view), [view]);
-  const followRef = useFollowOutput<HTMLDivElement>([blocks], { sent });
+  const earlier = status?.earlier;
+  const readBack = useMemo(() => earlier && { state: earlier, onLoad: () => bridge.post({ type: 'loadEarlier' }) }, [earlier, bridge]);
+  const { shown, sign, list } = useReadBack<HTMLDivElement>(blocks, readBack);
+  const followRef = useFollowOutput<HTMLDivElement>([shown], { sent });
+  const bodyRef = useCallback((el: HTMLDivElement | null) => { followRef(el); list(el); }, [followRef, list]);
   const header = status?.header;
   const shownLimits = limits.filter(hasAccountLimits);
   const state = header?.state;
@@ -96,7 +106,10 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
   const child = status?.child;
   const commands = child ? [] : header?.commands ?? [];
   const completion = useRunnerCommands(text, setText, commands);
-  const canSend = text.trim().length > 0;
+  const field = useRef<HTMLTextAreaElement>(null);
+  const messageHere = useFittingPlaceholder(field, touch && commands.length > 0 ? MESSAGE_OR_COMMANDS : undefined, 'Message');
+  const attached = fileView.files.length > 0;
+  const sending = fileView.sending !== undefined;
   // Esc takes back one message at a time, and the row only goes when the status
   // says so: an id waiting on that is skipped by the next Esc. The value is the
   // text put in the composer for it, kept to undo the fill if the runner had it first.
@@ -140,6 +153,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
         case 'showError':
           setLoading(false);
           setError(msg.error);
+          if (msg.attachments) files?.give(msg.attachments);
           if (msg.draft) { const draft = msg.draft; setText((current) => current.trim() ? current : draft); }
           if (msg.takeBack) {
             const filled = takingBack.current.get(msg.takeBack);
@@ -160,14 +174,25 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
   const resumes = !child && header?.resumable === true;
   // A script task runs no model (ADR-0035): its log is output only.
   const script = status?.script === true;
+  // Only a turn there is reads one: a finished task is continued with words, as a paused one is resumed.
+  const takesFiles = files !== undefined && !child && !script && !continues && !resumes && !['done', 'failed', 'skipped', 'todo'].includes(state?.kind ?? 'todo');
+  const canSend = (files?.ready ?? true) && (text.trim().length > 0 || attached) && (takesFiles || !attached);
 
   const send = (): void => {
     const value = text.trim();
-    if (!value) return;
+    if (!canSend) return;
+    if (attached) {
+      void files?.send((kept) => {
+        bridge.post({ type: 'sendTaskMessage', text: value, ...(kept.length > 0 ? { attachments: kept } : {}) });
+        setText((now) => withoutSent(now, text));
+        setSent((n) => n + 1);
+      }, { words: value !== '' });
+      return;
+    }
     try {
-      const command = taskCommand(value, commands);
+      const command = taskCommand(touch ? fromKeyboard(value) : value, commands);
       if (command && !continues) {
-        bridge.post({ type: 'invokeTaskCommand', ...command });
+        bridge.post({ type: 'invokeTaskCommand', ...command, ...(touch ? { args: plainArguments(command.args) } : {}) });
         setText('');
         return;
       }
@@ -191,7 +216,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
   const forceTarget = removable[0] ?? (child ? undefined : status?.queued.find((m) => m.handedOver && !m.forced && !m.from));
   // Force send needs a turn to interrupt; a finished task's box continues it instead.
   // An empty box sends the queue, so it needs a message to name.
-  const canSendNow = !child && working && !continues && (canSend ? !(commands.length > 0 && text.trim().startsWith('/')) : forceTarget !== undefined);
+  const canSendNow = !child && working && !continues && !attached && (canSend ? !(commands.length > 0 && text.trim().startsWith('/')) : forceTarget !== undefined);
 
   // The group's own control sends what is queued only: a draft stays where it is, as in the planner chat.
   const sendQueuedNow = (): void => {
@@ -353,12 +378,13 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
       )}
 
       {/* Keyed by attempt so a switched-to attempt opens at its newest output, with nothing of another attempt's open. */}
-      <div className="task-log-body" tabIndex={-1} key={status?.attempt} ref={followRef}>
+      <div className="task-log-body" tabIndex={-1} key={status?.attempt} ref={bodyRef}>
+        {loaded && !loading && <ReadBackSign back={sign} of="log" />}
         {loading && <LoadingState label="Loading task log…" />}
         {!loading && !loaded && <div className="task-log-empty">The task log could not be loaded.</div>}
         {blocks.length === 0 && loaded && !loading
           ? <div className="task-log-empty">{working ? 'Working…' : 'No output yet.'}</div>
-          : blocks.length > 0 && <ConversationBlocks blocks={blocks} asRun={script} onShowPlan={noop}
+          : blocks.length > 0 && <ConversationBlocks blocks={shown} asRun={script} onShowPlan={noop}
               onAnswerApproval={child ? undefined : (id, decision) => bridge.post({ type: 'answerApproval', id, decision })} />}
       </div>
 
@@ -396,15 +422,23 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
           {completion.palette}
           {/* The planner composer's box: the button sits inside the field, and the key hint under it. */}
           <div className="chat-input-inner">
+            {files && <DraftFiles draft={files} view={fileView} note={takesFiles ? undefined : 'This task is not running, so it takes no files. Remove them to send your words.'} />}
             <div className="chat-input-row">
-              <textarea className="task-log-input" value={text} rows={touch ? 1 : 2} aria-label={composerLabel}
-                placeholder={resumes ? 'Resume the task…' : continues ? 'Continue the task…' : touch ? 'Message' : 'Message the task…'}
+              {files && takesFiles && <AddFiles draft={files} view={fileView} />}
+              <textarea ref={field} className="task-log-input" value={text} rows={touch ? 1 : 2} aria-label={composerLabel}
+                placeholder={resumes ? 'Resume the task…' : continues ? 'Continue the task…' : touch ? messageHere : 'Message the task…'}
+                readOnly={sending} onPaste={files && takesFiles ? (e) => {
+                  const pasted = Array.from(e.clipboardData?.files ?? []);
+                  if (pasted.length === 0) return;
+                  e.preventDefault();
+                  void files.paste(pasted);
+                } : undefined}
                 onChange={(e) => completion.change(e.target.value)} onKeyDown={onComposerKeyDown} />
-              <button type="button" className={`send-btn${stops ? ' processing' : ''}`}
-                disabled={!stops && !canSend}
-                title={touch ? undefined : stops ? 'Interrupt (Esc Esc)' : canSendNow ? QUEUE_TITLE : `${sendLabel} (Enter)`} aria-label={stops ? 'Interrupt' : sendLabel}
-                onClick={stops ? () => bridge.post({ type: 'interruptTask' }) : send}>
-                {stops ? (
+              <button type="button" className={`send-btn${stops || sending ? ' processing' : ''}`}
+                disabled={!stops && !canSend && !sending}
+                title={touch ? undefined : stops ? 'Interrupt (Esc Esc)' : canSendNow ? QUEUE_TITLE : `${sendLabel} (Enter)`} aria-label={sending ? 'Do not send' : stops ? 'Interrupt' : sendLabel}
+                onClick={sending ? () => files?.cancel() : stops ? () => bridge.post({ type: 'interruptTask' }) : send}>
+                {stops || sending ? (
                   <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
                     <rect x="0" y="0" width="12" height="12" rx="2" />
                   </svg>

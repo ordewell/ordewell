@@ -71,6 +71,18 @@ describe("Settings' Phones", () => {
     expect(screen.queryByRole('button', { name: 'Pair a phone' })).not.toBeInTheDocument();
   });
 
+  it('says beside a phone that its notices do not arrive, and nothing beside another', async () => {
+    const words = 'Notices are not reaching this phone: the relay takes no more today.';
+    state = { ...state, phones: [{ ...MINE, notices: words }, NEW] };
+    await mount();
+    const [mine, other] = screen.getAllByRole('listitem');
+    expect(within(mine).getByText(words)).toBeInTheDocument();
+    expect(other).not.toHaveTextContent('Notices');
+    state = { ...state, phones: [MINE, NEW] };
+    await pass(10_000);
+    expect(screen.queryByText(words)).not.toBeInTheDocument();
+  });
+
   it('lists each phone with its name and when it was last seen, and keeps that current', async () => {
     await mount();
     const row = within(screen.getByRole('list', { name: 'Paired phones' })).getByRole('listitem');

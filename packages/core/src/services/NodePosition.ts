@@ -326,11 +326,11 @@ export abstract class NodePosition {
   }
 
   /**
-   * A child's planner turn takes one of its tree's slots, and between turns its
-   * row is parked with no process; the limit it meets is its account's, and so
-   * the tree's (ADR-0055 D18). A root's turn holds no slot.
+   * A child's planner turn takes a place among its tree's turns, and between
+   * turns its row is parked with no process; the limit it meets is its
+   * account's, and so the tree's (ADR-0055 D18). No turn holds a task's slot.
    */
-  abstract readonly turnsTakeTreeSlots: boolean;
+  abstract readonly turnsPlaced: boolean;
 
   /** Why nothing may start here, what is in flight finishing first (ADR-0056 M10). */
   withdrawn(): string | null {
@@ -476,7 +476,7 @@ export class RootPosition extends NodePosition {
   readonly save: SaveSession;
   readonly budget = undefined;
   readonly isolation = undefined;
-  readonly turnsTakeTreeSlots = false;
+  readonly turnsPlaced = false;
   private directory: ChildDirectory | undefined;
 
   constructor(private readonly deps: RootPositionDeps) {
@@ -549,7 +549,7 @@ export interface ChildPositionDeps extends NodeGiven {
 export class ChildPosition extends NodePosition {
   readonly save: SaveSession;
   readonly budget: NodeBudget | undefined;
-  readonly turnsTakeTreeSlots = true;
+  readonly turnsPlaced = true;
   private readonly placement: ChildPlacement;
 
   constructor({ placement, link, workspace, saveSession: save, ...given }: ChildPositionDeps) {

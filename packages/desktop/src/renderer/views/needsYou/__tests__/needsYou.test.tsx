@@ -82,7 +82,7 @@ describe('the Needs you list', () => {
     host.setNavigator(navigator);
     act(() => store.api.setNeedsYouCount(2));
 
-    expect(screen.getByRole('button', { name: 'Needs you, 2' })).toBeInTheDocument();
+    expect(within(screen.getByRole('banner')).getByRole('button', { name: 'Needs you, 2' })).toBeInTheDocument();
     const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
     expect(within(sidebar).getByText('#2 Add SAML callback route')).toBeInTheDocument();
     expect(within(sidebar).getByText('Its runner asks: npm i saml2-js')).toBeInTheDocument();
@@ -101,11 +101,30 @@ describe('the Needs you list', () => {
     expect(navigator.openTask).toHaveBeenCalledTimes(1);
 
     // The popover draws the same list.
-    fireEvent.click(screen.getByRole('button', { name: 'Needs you, 2' }));
+    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Needs you, 2' }));
     const popover = screen.getByRole('dialog', { name: 'Needs you' });
     expect(within(popover).getByText('#2 Add SAML callback route')).toBeInTheDocument();
 
     expect(daemon.calls('plans.answerEscalation')).toEqual([]);
+  });
+
+  it('shows what a runner asks, or the first step of a task that is theirs, in place of the sentence that says it waits', async () => {
+    const asks: Escalation = { id: 'input:t2:1', kind: 'input', task: { id: 't2', ref: '#2', title: 'Add SAML callback route' }, reason: 'Waiting for your input.', question: { ask: 'Okta or Entra?\n<b>Both</b> work.' }, options: [{ id: 'reply', label: 'Reply', note: 'required' }] };
+    const step: Escalation = { id: 'by-hand:t1:0', kind: 'by-hand', task: { id: 't1', ref: '#1', title: 'Register the app' }, reason: 'A manual task: it is yours to do, and to mark complete.', question: { ask: 'Open the console' }, options: [{ id: 'complete', label: 'Mark complete' }] };
+    await mount({}, { ...RUN, escalations: [asks, step] });
+    const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
+    expect([...sidebar.querySelectorAll('.escalation-question')].map((one) => one.textContent)).toEqual(['Okta or Entra?\n<b>Both</b> work.', 'Open the console']);
+    expect(sidebar.querySelector('.needs-item b')).toBeNull();
+    expect(sidebar.textContent).not.toMatch(/Waiting for your input|A manual task/);
+  });
+
+  it('keeps the rest of a question readable while its answer is written', async () => {
+    const guide: Escalation['guide'] = { why: 'It waits for your reply.', brief: true, recommended: { option: 'reply', reason: 'x' }, effects: { reply: 'Sends your message.' }, afterwards: { byItself: true, text: 'The run goes on.' } };
+    await mount({}, { ...RUN, escalations: [{ id: 'input:t2:1', kind: 'input', task: { id: 't2', ref: '#2', title: 'Add SAML callback route' }, reason: 'Waiting for your input.', question: { ask: 'A or B?', whole: 'B drops the table.\nA or B?' }, options: [{ id: 'reply', label: 'Reply', note: 'required' }], guide }] });
+    const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
+    fireEvent.click(within(sidebar).getByRole('button', { name: /^Reply:/ }));
+    expect(within(sidebar).getByRole('textbox')).toBeInTheDocument();
+    expect(sidebar.querySelector('details .escalation-guide-more')?.textContent).toBe('B drops the table.\nA or B?');
   });
 
   it('says where a wait below the root comes from, and opens it in the plan that holds it', async () => {
@@ -228,7 +247,7 @@ describe('the Needs you list', () => {
     act(() => store.api.setReadOnly(true));
 
     // The chip may still say how many wait, but the popover is drawn outside the inert body.
-    fireEvent.click(screen.getByRole('button', { name: 'Needs you, 2' }));
+    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Needs you, 2' }));
     const popover = screen.getByRole('dialog', { name: 'Needs you' });
     const allow = within(popover).getByRole('button', { name: 'Allow: #2 Add SAML callback route' });
     expect(allow).toBeDisabled();

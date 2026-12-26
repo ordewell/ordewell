@@ -5,7 +5,9 @@ import { cursorInLines, type CursorPosition } from './editor';
 import { assignmentFlagText, checkpointCardLines, conversationLength, conversationTail, subplannerCardLines, tokenLine } from './blocks';
 import { bodyMode, chatEditorRoomFor, chatPaneWidth, planPaneWidth, stackRows, type BodyMode, type PaneRect } from './geometry';
 import { listedNow, listingContext, slashCommandTable, type ListingContext, type SlashCategory } from './slash';
-import { continuesTask, taskUnderWay, findTask, isTaskRunning, newestRemovable, sendNowTarget, planPaneOpen, planRows, plannerInFlight, questionAbove, queuedTarget, refFor, rootFrame, scriptTaskView, runnerSignInLine, selectedPlanRow, signedOutWithWayIn, viewOnly, waitingApproval, waitingCheckpoint, type ApprovalRequestView, type Focus, type ModelView, type PickerExplain, type PlanRow, type RunnerView, type TaskView, type TuiState, draftStarted, onStartScreen, startExamples, leftToPersonBelow } from './state';
+import { continuesTask, taskUnderWay, findTask, isTaskRunning, newestRemovable, sendNowTarget, planPaneOpen, plannerInFlight, questionAbove, queuedTarget, refFor, rootFrame, scriptTaskView, runnerSignInLine, signedOutWithWayIn, viewOnly, waitingApproval, waitingCheckpoint, type ApprovalRequestView, type Focus, type ModelView, type PickerExplain, type RunnerView, type TaskView, type TuiState, draftStarted, onStartScreen, startExamples, leftToPersonBelow } from './state';
+import { filterLabel, filterOf, planView, PLAN_VIEW_INPUTS, selectedPlanRow, type Fold, type PlanRow, type TaskPlanRow } from './planView';
+import { inRow, listRowWords, planRowWords, subRowWords, type RowWords } from './planRowWords';
 import { runnerRowChoice } from './runnerChoice';
 import { AGENT_DEFAULT_MODEL, AGENT_SIGN_IN_NOTE, agentInstallRoutes, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_COMMANDS, describeUnusedPlanningKey, isCliProvider, NO_PLANNER_MODEL, type DecisionRecordEntry, type DiscoveredModel, onMachine } from '@ordewell/core';
 import { closedTag, RECORD_EMPTY, recordView } from '../decisionRecordView';
@@ -14,9 +16,9 @@ import { DEFAULT_EFFORT, plannerEffortItems } from './reducers/pickers';
 import { cliVersion } from '../version';
 import { pulseActivity } from './plannerPulse';
 import { plannerNamesOr } from '../runnerNames';
-import { TASK_EDITOR_KEYS, planFooterHints, planKeysByGroup } from './planKeys';
+import { PLAN_KEYS, TASK_EDITOR_KEYS, planFooterHints, planKeysByGroup } from './planKeys';
 import { plannerRefusalOf } from '../plannerModelSwitch';
-import { accountLimitsText, attachingLabel, contextMeterText, accountLimitsOf, assignedRunnerOf, describeIsolationPreview, elapsedSince, spendCount, scriptTaskText, taskPlacement, getProviderMeta, isApiProvider, blockedByLabel, handoffPeekParts, holdLabel, redoneByLabel, skippedLabel, hasHiddenDetail, loopRowParts, needsYou, planProgressCount, resumeTime, runnerForProvider, taskLogHeaderView, taskActivity, taskRowView, taskStatusKind, taskStatusLabel, tasksTotalText, type ApprovalBlock, type DisplayBlock, type QueuedTaskMessage, type TaskLogHeaderTask, type TaskLogHeaderView, type TaskRowLoop, type LoopCheckState, type TaskStatusKind, lastGoalFacts } from '@ordewell/core';
+import { accountLimitsText, attachingLabel, contextMeterText, accountLimitsOf, assignedRunnerOf, describeIsolationPreview, elapsedSince, spendCount, scriptTaskText, taskPlacement, getProviderMeta, isApiProvider, blockedByLabel, handoffPeekParts, holdLabel, redoneByLabel, waitWords, skippedLabel, hasHiddenDetail, loopRowParts, needsYou, planProgressCount, PLAN_FILTER_EMPTY, resumeTime, runnerForProvider, taskLogHeaderView, taskActivity, taskRowView, taskStatusKind, taskStatusLabel, tasksTotalText, type ApprovalBlock, type DisplayBlock, type QueuedTaskMessage, type TaskLogHeaderTask, type TaskLogHeaderView, type TaskRowLoop, type TaskRowView, type LoopCheckState, type TaskStatusKind, lastGoalFacts } from '@ordewell/core';
 
 /**
  * What each pane's content actually is, and therefore how far it can scroll.
@@ -117,7 +119,8 @@ export function composerRows(state: TuiState): number {
  * it stays one row and the task list keeps the room.
  */
 export function footerHints(state: TuiState): string[] {
-  const selected = selectedPlanRow(state)?.task;
+  const on = selectedPlanRow(state);
+  const selected = on?.kind === 'task' ? on.task : undefined;
   // A planning turn in flight owns ESC ahead of whatever the pane would
   // otherwise bind it to. What ESC does there depends on what is waiting: the
   // newest queued prompt it takes back into an empty composer (or drops beside
@@ -171,8 +174,9 @@ export function footerHints(state: TuiState): string[] {
     if (state.taskEditor) {
       return ['type to edit prompt', 'pgup/pgdn scroll', 'alt-enter newline', 'enter save', 'esc cancel'];
     }
-    if (state.child) return [...(planPaneOpen(state) ? [] : ['esc back']), ...planFooterHints(selected, rootFrame(state).status === 'executing', viewOnly(state) ? 'ended' : 'live')];
-    return [...(escHint ? [escHint] : []), ...planFooterHints(selected, state.status === 'executing')];
+    if (state.cursorLost) return [...(escHint ? [escHint] : []), 'up/down pick a task', PLAN_KEYS.filter.hint, PLAN_KEYS.keys.hint, PLAN_KEYS.chat.hint];
+    if (state.child) return [...(planPaneOpen(state) ? [] : ['esc back']), ...planFooterHints(selected, rootFrame(state).status === 'executing', viewOnly(state) ? 'ended' : 'live', on)];
+    return [...(escHint ? [escHint] : []), ...planFooterHints(selected, state.status === 'executing', undefined, on)];
   }
   // The detail-all toggle names the direction it will go, like `m done` does.
   // Shown only once the conversation holds something it can expand: the
@@ -1431,7 +1435,7 @@ export const SPINNER = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', 
 
 const STATUS_PAINT: Record<TaskStatusKind, (text: string) => string> = {
   done: style.green,
-  running: style.yellow,
+  running: style.cyan,
   quiet: style.brand,
   failed: style.red,
   blocked: style.red,
@@ -1455,8 +1459,11 @@ const STATUS_ICON: Record<Exclude<TaskStatusKind, 'running'>, string> = {
 /** The static glyph of a task whose runner has gone quiet, in the plan pane and on the status row. */
 export const QUIET_MARK = STATUS_ICON.quiet;
 
-/** A row's annotations run on inside a sentence, so core's sentence-case labels lose their capital. */
-const inRow = (label: string): string => label.charAt(0).toLowerCase() + label.slice(1);
+/** A plan at work further down, which is only looked at now and then: it does not spin. */
+const RUNNING_MARK = '●';
+
+/** The marks of a plan under way, told apart by shape alone: what needs the person stands out of the column. */
+const LIST_ICON: typeof STATUS_ICON = { ...STATUS_ICON, awaiting: '◆', todo: '○', blocked: '○' };
 
 /** Inclusive indices into `PlanLayout.lines`. */
 export interface LineSpan {
@@ -1496,10 +1503,13 @@ export interface PlanLayout {
  * frame: add it here and it joins the key.
  */
 const PLAN_INPUTS = [
-  'tasks', 'expandedTaskId', 'selectedTask', 'focus', 'spinnerFrame', 'taskEditor', 'runners', 'allowlist', 'models',
-  'modesByRunner', 'childTree', 'sessionId', 'status', 'run', 'runMerge', 'child', 'delegationOffered',
+  ...PLAN_VIEW_INPUTS, 'taskDetail', 'selectedTask', 'cursorLost', 'focus', 'spinnerFrame', 'taskEditor', 'runners', 'allowlist', 'models',
+  'modesByRunner', 'sessionId', 'status', 'runMerge',
 ] as const;
 type PlanInputs = Pick<TuiState, (typeof PLAN_INPUTS)[number]>;
+
+/** The clock as the pane reads it: how long a task has been quiet is said in minutes, so only a new one draws it again. */
+const minuteOf = ({ now }: Pick<TuiState, 'now'>): number => Math.floor(now / 60_000);
 
 /** The paint switches the pane's rows are written with: a test or a setting can flip them under the same state. */
 const paintKey = (): string => `${+style.enabled}${+style.attributes}${+palette.truecolor}`;
@@ -1524,6 +1534,13 @@ const bodies: BodyEntry[] = [];
 const BODIES_HELD = 3;
 
 interface RowEntry {
+  /** What the list says of a top-level task of a plan under way: made anew only when it may say something else. */
+  entry: TaskPlanRow['entry'];
+  grouped: boolean;
+  /** For a quiet row only: the minute its silence was counted to. */
+  minute: number | undefined;
+  detail: boolean;
+  fold: Fold;
   task: TaskView;
   parent: TaskView | null;
   /** The plan it was laid out in: its dependency and loop references are read off it. */
@@ -1556,13 +1573,14 @@ export function planLayout(state: TuiState, rows: number, cols: number): PlanLay
   return { ...body, rows, maxScroll: Math.max(0, body.lines.length - rows) };
 }
 
-function planBody(state: PlanInputs, cols: number): PlanBody {
-  if (!planRowCache.enabled) return layPlanBody(state, cols);
-  const inputs = PLAN_INPUTS.map((field) => state[field]);
+function planBody(state: PlanInputs & Pick<TuiState, 'now'>, cols: number): PlanBody {
+  const minute = minuteOf(state);
+  if (!planRowCache.enabled) return layPlanBody(state, cols, minute);
+  const inputs: unknown[] = [...PLAN_INPUTS.map((field) => state[field]), minute];
   const paint = paintKey();
   const at = bodies.findIndex((entry) => entry.cols === cols && entry.paint === paint && entry.inputs.every((value, i) => value === inputs[i]));
   if (at >= 0) return bodies[at].body;
-  const body = layPlanBody(state, cols);
+  const body = layPlanBody(state, cols, minute);
   // A plan the pane no longer shows is let go of, task views and all: the
   // memo is for one plan read at several widths, and the rows laid out just
   // now replaced every entry of this plan that was still current.
@@ -1575,15 +1593,17 @@ function planBody(state: PlanInputs, cols: number): PlanBody {
   return body;
 }
 
-function layPlanBody(state: PlanInputs, cols: number): PlanBody {
+function layPlanBody(state: PlanInputs, cols: number, minute: number): PlanBody {
   const { done, total } = planProgressCount(state.tasks);
   const totalUsage = tasksTotalText(state.tasks);
   const unmerged = state.runMerge?.handoff.landed.length ?? 0;
-  const count = `${done}/${total}`;
-  const hints = runHints(state);
+  const view = planView(state);
+  const count = `${done}/${total}${view.grouped ? ` · ${filterLabel(filterOf(state), view.list.counts)}` : ''}`;
+  // The heading of what needs the person has its number.
+  const hints = view.grouped ? runHold(state) : runHints(state);
   const hint = hints.find((h) => width(`Plan ${count} · ${h}`) <= cols) ?? hints.at(-1);
   const lines = [
-    truncate(`${style.bold(style.brand('Plan'))} ${style.grey(`${count}${hint ? ` · ${hint}` : ''}`)}`, cols),
+    paneTitle(`${count}${hint ? ` · ${hint}` : ''}`, view.grouped ? PLAN_KEYS.filter.hint : '', cols),
     totalUsage ? style.grey(truncate(totalUsage, cols)) : '',
   ];
   if (unmerged > 0) {
@@ -1602,21 +1622,41 @@ function layPlanBody(state: PlanInputs, cols: number): PlanBody {
   // prompt, keeping only the task heading visible makes edits appear to do
   // nothing because the caret is below the viewport.
   let editorLine: number | undefined;
-  planRows(state).forEach((row, i) => {
-    // A blank line between top-level tasks; a subtask stays tight to its parent.
-    if (i > 0 && !row.parent) lines.push('');
-    const taskStart = lines.length;
-    const renderedTask = cachedTaskLines(state, row, i, cols, runnerScope);
-    if (row.task.id === state.expandedTaskId && renderedTask.editorLine !== undefined) {
-      editorLine = taskStart + renderedTask.editorLine;
+  const widest = `#${state.tasks.reduce((most, { order }) => Math.max(most, order), 0)}`.length;
+  const drawRow = (row: PlanRow, from: number): void => {
+    const i = rowSpans.length;
+    if (row.kind !== 'task') {
+      lines.push(otherLine(state, row, i, cols));
+    } else {
+      const taskStart = lines.length;
+      const renderedTask = cachedTaskLines(state, row, i, cols, { runnerScope, grouped: view.grouped, minute, widest });
+      if (row.task.id === state.expandedTaskId && renderedTask.editorLine !== undefined) editorLine = taskStart + renderedTask.editorLine;
+      for (const line of renderedTask.lines) lines.push(line);
     }
-    for (const line of renderedTask.lines) lines.push(line);
-    rowSpans.push({ start: taskStart, end: lines.length - 1 });
-  });
+    rowSpans.push({ start: from, end: lines.length - 1 });
+  };
+  for (const { heading, rows } of view.sections) {
+    let from = lines.length;
+    // The heading comes into view with its first row.
+    if (heading !== null) lines.push(style.bold(truncate(heading, cols)));
+    for (const row of rows) {
+      // A plan read before it starts has a blank line between its tasks; a subtask stays tight to its parent.
+      if (!view.grouped && rowSpans.length > 0 && row.kind === 'task' && !row.parent) { lines.push(''); from = lines.length; }
+      drawRow(row, from);
+      from = lines.length;
+    }
+  }
+  if (view.grouped && view.rows.length === 0) lines.push(style.grey(truncate(PLAN_FILTER_EMPTY[filterOf(state) ?? 'needs-you'], cols)));
 
   const selected = rowSpans[state.selectedTask] ?? { start: firstRowLine, end: firstRowLine };
   const anchor = editorLine === undefined ? selected : { start: editorLine, end: editorLine };
   return { lines, rowSpans, anchor };
+}
+
+/** The pane's pinned line; the key that changes what it shows stands at its end, where there is room. */
+function paneTitle(said: string, keyHint: string, cols: number): string {
+  const left = cols - width(`Plan ${said}`) - width(keyHint);
+  return truncate(`${style.bold(style.brand('Plan'))} ${style.grey(said)}${keyHint && left >= 2 ? `${' '.repeat(left)}${style.grey(keyHint)}` : ''}`, cols);
 }
 
 /**
@@ -1626,26 +1666,30 @@ function layPlanBody(state: PlanInputs, cols: number): PlanBody {
  * a delegated row counts questions in, and its own selection, expansion,
  * editor and spinner.
  */
-function cachedTaskLines(state: PlanInputs, planRow: PlanRow, index: number, cols: number, runnerScope: RunnerScope | undefined): TaskLines {
-  if (!planRowCache.enabled) return taskLines(state, planRow, index, cols, runnerScope);
-  const { task, parent } = planRow;
-  const context = [state.modesByRunner, state.runners, state.allowlist, state.models, state.childTree, state.sessionId];
-  const selected = state.focus === 'plan' && index === state.selectedTask;
-  const editor = state.expandedTaskId === task.id ? state.taskEditor : undefined;
+function cachedTaskLines(state: PlanInputs, planRow: TaskPlanRow, index: number, cols: number, pane: PaneFacts): TaskLines {
+  if (!planRowCache.enabled) return taskLines(state, planRow, index, cols, pane);
+  const { task, parent, entry, fold } = planRow;
+  const { grouped, widest } = pane;
+  const context = [state.modesByRunner, state.runners, state.allowlist, state.models, state.childTree, state.sessionId, widest];
+  const selected = state.focus === 'plan' && !state.cursorLost && index === state.selectedTask;
+  const open = state.expandedTaskId === task.id;
+  const detail = open && state.taskDetail;
+  const editor = open ? state.taskEditor : undefined;
   const frame = state.spinnerFrame % SPINNER.length;
   const paint = paintKey();
   const key = `${cols}\u0000${parent?.id ?? ''}\u0000${task.id}`;
   const held = rowCache.get(key);
   if (
     held && held.task === task && held.parent === parent && held.tasks === state.tasks && held.selected === selected && held.editor === editor
+    && held.entry === entry && held.grouped === grouped && held.fold === fold && held.detail === detail && (held.minute === undefined || held.minute === pane.minute)
     && (held.spinner === undefined || held.spinner === frame) && held.paint === paint
     && held.context.every((value, i) => value === context[i])
   ) {
     return held.lines;
   }
-  const lines = taskLines(state, planRow, index, cols, runnerScope);
+  const lines = taskLines(state, planRow, index, cols, pane);
   rowCache.delete(key);
-  rowCache.set(key, { task, parent, tasks: state.tasks, context, selected, editor, spinner: lines.spins ? frame : undefined, paint, lines });
+  rowCache.set(key, { task, parent, entry, grouped, fold, detail, minute: task.idleSince ? pane.minute : undefined, tasks: state.tasks, context, selected, editor, spinner: lines.spins ? frame : undefined, paint, lines });
   if (rowCache.size > ROWS_HELD) {
     const oldest = rowCache.keys().next().value;
     if (oldest !== undefined) rowCache.delete(oldest);
@@ -1756,36 +1800,112 @@ interface RunnerScope {
   models: Record<string, DiscoveredModel[]>;
 }
 
-function taskLines(state: PlanInputs, planRow: PlanRow, index: number, cols: number, runnerScope: RunnerScope | undefined): TaskLines {
-  const { task, parent } = planRow;
+/** What a task is, in three letters. */
+function kindTag(row: TaskRowView): string {
+  switch (row.kind) {
+    case 'user': return style.yellow('MAN');
+    case 'script': return style.cyan('SCR');
+    case 'ops': return style.magenta('OPS');
+    case 'delegated': return style.cyan('SUB');
+    case 'ai': return row.research ? style.cyan('RES') : style.grey(' AI');
+  }
+}
+
+/** What every row of one pane is drawn with. */
+interface PaneFacts {
+  runnerScope: RunnerScope | undefined;
+  /** The plan is under way: a row is one line under its group's heading. */
+  grouped: boolean;
+  minute: number;
+  /** Columns the longest reference takes, so the titles line up. */
+  widest: number;
+}
+
+/** From here a pane has room for a column of states; under it each stands at the end of its line. */
+const STATE_COLUMN_FROM = 72;
+
+const caretOf = (selected: boolean): string => (selected ? style.brand('❯') : ' ');
+
+/** One line: the head, the title, and at the end how far it is and how it stands. */
+function columnLine(cols: number, head: string, title: string, { progress, text }: RowWords, paint: (text: string) => string, selected: boolean, aside = ''): string {
+  const room = Math.max(1, cols - width(head));
+  const column = cols >= STATE_COLUMN_FROM ? Math.min(40, Math.floor(cols * 0.3)) : 0;
+  // Who does it is said only where nothing else is, and never at the title's cost.
+  const plain = !text && !progress && aside && width(title) + 2 + Math.max(column, width(aside)) <= room;
+  const said = text || (plain ? aside : '');
+  // A state too long for its place takes what a short title leaves.
+  const spare = room - width(title) - 1 - (progress ? width(progress) + 1 : 0);
+  const state = truncate(said, Math.max(column || Math.max(8, Math.floor(cols * 0.42)), spare));
+  const end = [progress && style.grey(progress), state && (text ? paint(state) : style.grey(state)) + ' '.repeat(Math.max(0, column - width(state)))].filter(Boolean).join(' ');
+  const ends = progress && !state && column > 0 ? `${end} ${' '.repeat(column)}` : end;
+  if (!ends) return head + (selected ? style.bold(truncate(title, room)) : truncate(title, room));
+  const left = Math.max(1, room - width(ends) - 1);
+  const shown = truncate(title, left);
+  return `${head}${selected ? style.bold(shown) : shown}${' '.repeat(Math.max(0, left - width(shown)))} ${ends}`;
+}
+
+/** The fold mark of a row with others inside it. */
+const FOLD_MARK: Readonly<Record<Fold, string>> = { none: ' ', closed: '▸', open: '▾' };
+
+/** A row that is no task's: the fold of what is over, a wait of the run, or a subplanner inside another. */
+function otherLine(state: PlanInputs, row: Exclude<PlanRow, { kind: 'task' }>, index: number, cols: number): string {
+  const selected = state.focus === 'plan' && !state.cursorLost && index === state.selectedTask;
+  const caret = caretOf(selected);
+  if (row.kind === 'fold') return truncate(`${caret} ${style.bold(`${FOLD_MARK[row.open ? 'open' : 'closed']} ${row.label}`)}`, cols);
+  if (row.kind === 'wait') {
+    const words = sanitize(waitWords(row.wait).line).replace(/\s+/g, ' ').trim();
+    const line = truncate(`${caret} ${STATUS_PAINT.awaiting(LIST_ICON.awaiting)}   ${words}`, cols);
+    return selected ? style.bold(line) : line;
+  }
+  const words = planRowWords(row.plan, state.childTree, row.read);
+  const icon = STATUS_PAINT[words.mark](words.mark === 'running' ? RUNNING_MARK : LIST_ICON[words.mark]);
+  const head = `${caret} ${icon} ${FOLD_MARK[row.fold]} ${'  '.repeat(row.depth)}└ `;
+  return columnLine(cols, head, sanitize(row.plan.title).replace(/\s+/g, ' ').trim(), words, STATUS_PAINT[words.mark], selected);
+}
+
+/** What only the person can mend is said in full under its row: a word in a column is not enough to act on. */
+function needsLines(row: TaskRowView, cols: number, pad: string): string[] {
+  const lines: string[] = [];
+  if (row.conflict && !row.conflict.resolver) lines.push(...conflictLines(row.conflict, cols, pad));
+  if (row.opsChangedFiles) lines.push(...statusLines(style.yellow, '⚠', OPS_CHANGED, cols, pad));
+  return lines;
+}
+
+const OPS_CHANGED = 'an ops task changed tracked files: check them, then m done or /retry';
+
+function conflictLines(conflict: NonNullable<TaskRowView['conflict']>, cols: number, pad: string): string[] {
+  const where = conflict.repo ? ` in ${conflict.repo}` : '';
+  const files = conflict.files ? ` (${conflict.files})` : '';
+  const held = conflict.resolver ? `task ${conflict.resolver} is resolving it` : 'its work is kept on its own branch';
+  return statusLines(style.red, '⚠', `merge conflict${where}${files}: ${held}`, cols, pad);
+}
+
+function taskLines(state: PlanInputs, planRow: TaskPlanRow, index: number, cols: number, { runnerScope, grouped, minute, widest }: PaneFacts): TaskLines {
+  const { task, parent, entry } = planRow;
   // A parent that is itself a subtask lends its whole path, so the row reads "2.1.1".
   const labelled = parent && { ...parent, label: taskPlacement(state.tasks, parent.id)?.label };
   const row = taskRowView(task, { parent: labelled, tasks: state.tasks, modes: modesForTask(state.modesByRunner, task), runnerScope });
-  const selected = state.focus === 'plan' && index === state.selectedTask;
-  const expanded = state.expandedTaskId === task.id;
+  const selected = state.focus === 'plan' && !state.cursorLost && index === state.selectedTask;
+  const expanded = state.expandedTaskId === task.id && state.taskDetail;
   const rawIcon = row.status === 'running' ? SPINNER[state.spinnerFrame % SPINNER.length] : STATUS_ICON[row.status];
   const spins = row.status === 'running';
   const icon = STATUS_PAINT[row.status](rawIcon);
-  const kind = row.running
-    ? style.yellow('RUN')
-    : row.kind === 'user'
-      ? style.yellow('MAN')
-      : row.kind === 'script'
-        ? style.cyan('SCR')
-        : row.kind === 'ops'
-          ? style.magenta('OPS')
-          : row.kind === 'delegated'
-            ? style.cyan('SUB')
-            : row.research
-              ? style.cyan('RES')
-              : style.grey(' AI');
-  const caret = selected ? style.brand('❯') : ' ';
+  const kind = row.running ? style.cyan('RUN') : kindTag(row);
+  const caret = caretOf(selected);
 
   // A subtask row names itself by its dotted order ("2.1") and steps in under
   // its parent; the top-level order number keeps its two-wide pad.
   const orderLabel = parent ? row.orderLabel : row.orderLabel.padStart(2);
   const indent = parent ? '  ' : '';
-  const head = `${indent}${caret} ${icon} ${orderLabel} ${kind} `;
+  const now = minute * 60_000;
+  const words = !grouped ? null : entry ? listRowWords(entry, row, now) : subRowWords(row, task, now);
+  const head = words ? listHead(state, planRow, words, row, caret, widest) : `${indent}${caret} ${icon} ${orderLabel} ${kind} `;
+  if (words && !expanded) {
+    const mark = STATUS_PAINT[words.mark];
+    const aside = words.mark === 'running' ? [row.runner, task.assignedModel?.modelLabel].filter(Boolean).join(' · ') : '';
+    const line = columnLine(cols, head, task.title.replace(/\s+/g, ' '), words, words.mark === 'todo' ? style.grey : mark, selected, aside);
+    return { lines: [line, ...(entry?.group === 'needs-you' || parent ? needsLines(row, cols, '      ') : [])], spins: words.mark === 'running' };
+  }
   const titleRoom = Math.max(1, cols - width(head));
   const wrappedTitle = wrap(task.title, titleRoom);
   const shownTitle = expanded ? wrappedTitle : wrappedTitle.slice(0, 2);
@@ -1842,12 +1962,7 @@ function taskLines(state: PlanInputs, planRow: PlanRow, index: number, cols: num
   if (delegated?.stopping) lines.push(...statusLines(style.yellow, '⏸', inRow(delegated.stopping), cols, bodyPad));
   // The one isolation state that needs the user; every other stays out of the
   // row and shows only in the expanded detail below.
-  if (row.conflict) {
-    const where = row.conflict.repo ? ` in ${row.conflict.repo}` : '';
-    const files = row.conflict.files ? ` (${row.conflict.files})` : '';
-    const held = row.conflict.resolver ? `task ${row.conflict.resolver} is resolving it` : 'its work is kept on its own branch';
-    lines.push(...statusLines(style.red, '⚠', `merge conflict${where}${files}: ${held}`, cols, bodyPad));
-  }
+  if (row.conflict) lines.push(...conflictLines(row.conflict, cols, bodyPad));
   // It starts by itself, so it is no warning; `c` withdraws it.
   if (row.repairWaiting) {
     const files = row.repairWaiting.files ? ` (${row.repairWaiting.files})` : '';
@@ -1894,7 +2009,7 @@ function taskLines(state: PlanInputs, planRow: PlanRow, index: number, cols: num
     lines.push(...statusLines(style.yellow, '⏸', task.awaitingReason === 'turn-failed' ? 'its turn failed, with no retry scheduled: r resume now' : 'waits for the usage limit to reset: r resume now', cols, bodyPad));
   }
   if (row.opsChangedFiles) {
-    lines.push(...statusLines(style.yellow, '⚠', 'an ops task changed tracked files: check them, then m done or /retry', cols, bodyPad));
+    lines.push(...statusLines(style.yellow, '⚠', OPS_CHANGED, cols, bodyPad));
   }
   if (row.repaired?.landed) {
     lines.push(...statusLines(style.grey, '↻', `landed after repairing conflict in ${row.repaired.files}`, cols, bodyPad));
@@ -1974,6 +2089,16 @@ function taskLines(state: PlanInputs, planRow: PlanRow, index: number, cols: num
   }
 
   return { lines, editorLine, spins };
+}
+
+/** The marks before a title: the cursor, how it stands, whether it unfolds, its reference, and whose plan it is. */
+function listHead(state: PlanInputs, planRow: TaskPlanRow, words: RowWords, row: TaskRowView, caret: string, widest: number): string {
+  const { parent } = planRow;
+  const icon = STATUS_PAINT[words.mark](words.mark === 'running' ? SPINNER[state.spinnerFrame % SPINNER.length] : LIST_ICON[words.mark]);
+  const ref = `#${row.orderLabel}`;
+  // What a runner does with a prompt is the rule: only the others are named.
+  const tag = row.kind === 'delegated' ? style.cyan('⑂') : row.kind === 'ai' && !row.research ? '' : kindTag(row);
+  return `${caret} ${icon} ${FOLD_MARK[planRow.fold]} ${parent ? '  '.repeat(row.orderLabel.split('.').length - 1) : ''}${ref.padEnd(parent ? 0 : widest)} ${tag ? `${tag} ` : ''}`;
 }
 
 /**

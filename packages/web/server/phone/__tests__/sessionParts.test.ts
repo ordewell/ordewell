@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  fromTranscript, joinConversation, readPlanPart, saveSession, type AdoptSessionResponse, type LegacyPlanState, type PlannerTurnFrame, type SessionChatPart, type SessionPlanPart,
+  entryStart, fillTask, fromTranscript, joinConversation, readPlanPart, saveSession, type AdoptSessionResponse, type LegacyPlanState, type PlannerTurnFrame, type SessionChatPart, type SessionPlanPart, type SessionTaskPart,
 } from '@ordewell/core';
 import { removeDir } from '@ordewell/core/testing';
 import { createApp } from '../../app';
@@ -151,6 +151,147 @@ describe('the chat of a session, asked for before its plan', () => {
   });
 });
 
+/** Every page of a conversation, from its end to its beginning, as a client asks for them. */
+async function pages(chat: (query?: Record<string, string>) => Promise<{ bytes: number; answer: SessionChatPart }>, between: () => void = () => undefined) {
+  const first = await chat();
+  const all = [first];
+  for (let { earlier } = first.answer; earlier !== undefined;) {
+    between();
+    const next = await chat({ before: earlier });
+    expect(next.answer.before).toBe(earlier);
+    expect(next.answer.earlier === undefined || next.answer.earlier < earlier).toBe(true);
+    all.push(next);
+    earlier = next.answer.earlier;
+  }
+  return all;
+}
+const steps = ({ conversation }: SessionChatPart): string[] => (conversation!.researchLog ?? []).map((entry) => entry.id as string);
+const drawnText = (part: SessionChatPart): string[] => fromTranscript(part.conversation!.conversationHistory, part.conversation!.researchLog).blocks.flatMap((block) => (block.type === 'message' ? [block.text] : block.type === 'tool' ? [block.toolCallId!] : [block.type]));
+
+describe('the older messages of a session, a page at a time', () => {
+  it('reach its very first message, each message and step once and in order, and every page is small', async () => {
+    const plan = largeSession({ tasks: 3 });
+    const { chat } = daemonWith(plan);
+    const all = await pages(chat);
+    const parts = [...all].reverse().map(({ answer }) => answer);
+    expect(parts.flatMap(messages)).toEqual(Array.from({ length: 1700 }, (_, i) => i));
+    expect(parts.flatMap(steps)).toEqual(plan.researchLog!.map(({ id }) => id));
+    for (const { bytes } of all) expect(bytes).toBeLessThan(64 * KB);
+    expect(all.length).toBeGreaterThan(20);
+    // A page is the older messages and nothing else: what waits and what runs is not told again.
+    expect(Object.keys(all[1]!.answer).sort()).toEqual(['before', 'conversation', 'earlier', 'goal', 'ok', 'part', 'position']);
+  });
+
+  it('are not moved by what is said meanwhile', async () => {
+    const { chat, live } = daemonWith(largeSession({ tasks: 3, messages: 400, steps: 100 }));
+    let n = 400;
+    const all = await pages(chat, () => { live().conversationHistory!.push({ role: 'user', content: `Message ${n}.`, timestamp: at(9000 + n++) }); });
+    expect([...all].reverse().flatMap(({ answer }) => messages(answer))).toEqual(Array.from({ length: 400 }, (_, i) => i));
+  });
+
+  it('never split a moment, so nothing of one is lost between two pages', async () => {
+    const plan = largeSession({ tasks: 3, messages: 300, steps: 0 });
+    // Ten at a time in one moment.
+    for (const [i, entry] of plan.conversationHistory!.entries()) entry.timestamp = at(Math.floor(i / 10));
+    const all = await pages(daemonWith(plan).chat);
+    expect([...all].reverse().flatMap(({ answer }) => messages(answer))).toEqual(Array.from({ length: 300 }, (_, i) => i));
+  });
+
+  it('go past a compaction where it was made, which stays one line in its place', async () => {
+    const plan = largeSession({ tasks: 3, messages: 300, steps: 0 });
+    plan.conversationHistory!.splice(150, 0, { role: 'assistant', kind: 'compaction', content: 'In short.', timestamp: plan.conversationHistory![149]!.timestamp, checkpoint: { id: 'c1', keptFrom: 140, trigger: 'manual' } } as never);
+    const { chat, live } = daemonWith(plan);
+    let compacted = false;
+    const all = await pages(chat, () => {
+      if (compacted) return;
+      compacted = true;
+      live().conversationHistory!.push({ role: 'assistant', kind: 'compaction', content: 'Again.', timestamp: at(9000), checkpoint: { id: 'c2', keptFrom: 290, trigger: 'manual' } } as never);
+    });
+    const parts = [...all].reverse().map(({ answer }) => answer);
+    expect(parts.flatMap(messages)).toEqual(Array.from({ length: 300 }, (_, i) => i));
+    expect(parts.flatMap(({ conversation }) => conversation!.conversationHistory!).filter(({ kind }) => kind === 'compaction').map(({ content }) => content)).toEqual(['In short.']);
+  });
+
+  it('of a transcript condensed into its first entry end with that entry, sent once with its last page', async () => {
+    const plan = largeSession({ tasks: 3, messages: 400, steps: 100 });
+    plan.conversationHistory!.splice(0, 200, { role: 'assistant', kind: 'compaction', content: 'What was said before, in short.', timestamp: at(0) } as never);
+    const all = await pages(daemonWith(plan).chat);
+    const older = all.slice(1).map(({ answer }) => answer.conversation!.conversationHistory!.filter(({ kind }) => kind === 'compaction').length);
+    expect(older).toEqual([...older.slice(1).map(() => 0), 1]);
+    expect([...all].reverse().flatMap(({ answer }) => messages(answer))).toEqual(Array.from({ length: 200 }, (_, i) => 200 + i));
+    // What the summary took the place of is gone with it, its steps too.
+    expect(all.flatMap(({ answer }) => answer.conversation!.researchLog!).every(({ timestamp }) => timestamp >= all.at(-1)!.answer.conversation!.conversationHistory![1]!.timestamp)).toBe(true);
+  });
+
+  it('have a long reply run by run, each on the page it was said in, and its end on the first', async () => {
+    const plan = largeSession({ tasks: 3, messages: 4, steps: 0 });
+    const step = (i: number) => ({ ...largeSession({ tasks: 1, messages: 1, steps: 1 }).researchLog![0]!, id: `s${i}`, toolCallId: `s${i}`, timestamp: at(100 + i) });
+    plan.researchLog = Array.from({ length: 300 }, (_, i) => step(i)) as never;
+    plan.conversationHistory!.push({ role: 'user', content: 'Do it all.', timestamp: at(99) });
+    plan.conversationHistory!.push({
+      role: 'assistant', content: 'First.\n\nHalfway.\n\nAll done.', timestamp: at(401),
+      runs: [{ segmentId: 'a', text: 'First.', startedAt: at(99.5) }, { segmentId: 'b', text: 'Halfway.', startedAt: at(250.5) }, { segmentId: 'c', text: 'All done.', startedAt: at(401) }],
+    });
+    const all = await pages(daemonWith(plan).chat);
+    expect(drawnText(all[0]!.answer).at(-1)).toBe('All done.');
+    const whole = fromTranscript(plan.conversationHistory as never, plan.researchLog).blocks.flatMap((block) => (block.type === 'message' ? [block.text] : block.type === 'tool' ? [block.toolCallId!] : []));
+    expect([...all].reverse().flatMap(({ answer }) => drawnText(answer))).toEqual(whole);
+  });
+
+  it('keep a subagent\'s steps and the call that started it on the subagent\'s own page', async () => {
+    const plan = largeSession({ tasks: 3, messages: 200, steps: 0 });
+    const base = largeSession({ tasks: 1, messages: 1, steps: 1 }).researchLog![0]!;
+    const long = Array.from({ length: 5 }, (_, i) => ({ ...base, id: `in-${i}`, toolCallId: `in-${i}`, subagentId: 'call-x', timestamp: at(50 + i * 20) }));
+    // The call's own record is written once the subagent is done, long after it began.
+    plan.researchLog = [{ type: 'subagent', id: 'sub', subagentId: 'call-x', brief: 'Look.', outcome: 'done', digest: 'Seen.', timestamp: at(49.5) }, ...long, { ...base, id: 'spawn', tool: 'agent_tool', toolCallId: 'call-x', timestamp: at(180.5) }] as never;
+    const all = await pages(daemonWith(plan).chat);
+    const with_ = all.filter(({ answer }) => answer.conversation!.researchLog!.length > 0);
+    expect(with_).toHaveLength(1);
+    expect(steps(with_[0]!.answer)).toEqual(['sub', 'in-0', 'in-1', 'in-2', 'in-3', 'in-4', 'spawn']);
+  });
+
+  it('are none before the first of them', async () => {
+    const { answer } = await daemonWith(largeSession({ tasks: 3, messages: 6, steps: 0 })).chat({ before: at(0) });
+    expect(answer).toMatchObject({ part: 'chat', before: at(0), conversation: { conversationHistory: [], researchLog: [] } });
+    expect(answer.earlier).toBeUndefined();
+  });
+});
+
+it('joins a client whose oldest entry is the end of a long reply', async () => {
+  const plan = largeSession({ tasks: 1, messages: 40, steps: 0 });
+  const step = largeSession({ tasks: 1, messages: 1, steps: 1 }).researchLog![0]!;
+  plan.researchLog = Array.from({ length: 300 }, (_, i) => ({ ...step, id: `s${i}`, toolCallId: `s${i}`, timestamp: at(100 + i) })) as never;
+  plan.conversationHistory!.push({ role: 'user', content: 'Do it all.', timestamp: at(99) }, {
+    role: 'assistant', content: 'First.\n\nAll done.', timestamp: at(401), runs: [{ segmentId: 'a', text: 'First.', startedAt: at(99.5) }, { segmentId: 'c', text: 'All done.', startedAt: at(400.5) }],
+  });
+  const { chat, live } = daemonWith(plan);
+  const after = entryStart((await chat()).answer.conversation!.conversationHistory![0]!);
+  expect(after).toBe(at(400.5));
+  live().conversationHistory!.push({ role: 'user', content: 'Thanks.', timestamp: at(402) });
+  expect((await chat({ after })).answer.joins).toBe(after);
+});
+
+it('has every step of a subagent that took hundreds, each in a line, and stays small', async () => {
+  const plan = largeSession({ tasks: 1, messages: 40, steps: 0 });
+  const step = largeSession({ tasks: 1, messages: 1, steps: 1 }).researchLog![0]!;
+  plan.researchLog = [
+    { type: 'subagent', id: 'sub', subagentId: 'sub', brief: 'Look.', outcome: 'done', digest: 'Seen.', timestamp: at(100) },
+    ...Array.from({ length: 400 }, (_, i) => ({ ...step, args: 'a'.repeat(900), result: 'r'.repeat(900), id: `s${i}`, toolCallId: `s${i}`, subagentId: 'sub', timestamp: at(100 + i / 100) })),
+  ] as never;
+  const { bytes, answer } = await daemonWith(plan).chat();
+  expect(steps(answer)).toHaveLength(401);
+  expect(bytes).toBeLessThan(200 * KB);
+});
+
+it('stands alone for a client whose newest messages were taken back since', async () => {
+  const { chat, live } = daemonWith(largeSession({ tasks: 3, messages: 60, steps: 0 }));
+  await chat();
+  live().conversationHistory!.splice(40);
+  const { answer } = await chat({ after: at(50) });
+  expect(answer.joins).toBeUndefined();
+  expect(messages(answer).at(-1)).toBe(39);
+});
+
 describe('the chat of a session whose planner is in a turn', () => {
   const STEP = { id: 'x', tool: 'read_file', args: 'a', success: true, outcome: 'success', timestamp: at(5000) };
   const turn = (frames: PlannerTurnFrame[], transcriptFrom: number) => ({ turnId: 'turn-1', transcriptFrom, frames: [{ type: 'planner_turn_started', turnId: 'turn-1', prompt: 'Go on' } as PlannerTurnFrame, ...frames] });
@@ -273,6 +414,77 @@ describe('the plan of a session, asked for by itself', () => {
       expect(answer.since).toBeUndefined();
       expect(answer.rows).toHaveLength(5);
     }
+  });
+});
+
+describe('the plan as a list, and a task when it is opened', () => {
+  const light = (plan: ReturnType<typeof daemonWith>['plan'], query: Record<string, string> = {}) => plan({ light: '1', ...query });
+
+  it('has of every task what a list shows and none of its long fields, whatever the session\'s size', async () => {
+    const { plan, live } = daemonWith(largeSession({ tasks: 500 }));
+    await plan();
+    live().tasks[499]!.type = 'script' as never;
+    Object.assign(live().tasks[499]!, { script: `npm test\n${'# a long line\n'.repeat(100)}`, timeoutMs: 60_000 });
+    Object.assign(live().tasks[498]!, { status: 'failed', verdict: { outcome: 'fail', reason: `It failed. ${'And why. '.repeat(200)}`, checks: [], decidedAt: at(1) } });
+    const whole = await plan();
+    const { bytes, answer } = await light(plan);
+    expect(bytes).toBeLessThan(whole.bytes * 0.6);
+    expect(bytes / 500).toBeLessThan(650);
+    const read = readPlanPart(null, answer)!;
+    expect(read.plan.tasks.map(({ title, status, dependencies }) => ({ title, status, dependencies }))).toEqual(live().tasks.map(({ title, status, dependencies }) => ({ title, status, dependencies })));
+    expect(JSON.stringify(answer)).not.toMatch(/Do this with care|What task|It is done\. It is done|A finding/);
+    expect(read.plan.tasks[499]).toMatchObject({ script: 'npm test' });
+    expect(read.run.tasks[498]!.verdict).toMatchObject({ outcome: 'fail', reason: 'It failed.' });
+    expect(read.plan.tasks[3]!.handoff).toMatchObject({ findingCount: 1 });
+    expect(Object.keys(read.long!)).toHaveLength(500);
+  });
+
+  it('gives a task whole when it is opened, and says with the same word that what is held of it still stands', async () => {
+    const { plan, load, live, edit } = daemonWith(largeSession({ tasks: 30, messages: 2, steps: 0 }));
+    const held = readPlanPart(null, (await light(plan)).answer)!;
+    const opened = (await load<SessionTaskPart>({ part: 'task', task: 'task-3' })).answer;
+    expect(opened).toMatchObject({ ok: true, part: 'task', long: held.long!['task-3'] });
+    expect(opened.task!.prompt).toBe(live().tasks[3]!.prompt);
+    expect(fillTask(held.plan.tasks[3]!, opened.task!)).toMatchObject({ prompt: live().tasks[3]!.prompt, description: 'What task 3 is for.', handoff: live().tasks[3]!.handoff, verdict: live().tasks[3]!.verdict });
+
+    // Its title is no long field: what was read of those still stands.
+    await edit('PUT', '/task-28', { title: 'Renamed' });
+    let next = readPlanPart(held, (await light(plan, { since: held.reading })).answer)!;
+    expect(next.plan.tasks[28]!.title).toBe('Renamed');
+    expect(next.long!['task-28']).toBe(held.long!['task-28']);
+    // A prompt is, though the list shows nothing of it.
+    await edit('PUT', '/task-28', { prompt: `Another. ${'Do that. '.repeat(100)}` });
+    next = readPlanPart(next, (await light(plan, { since: next.reading })).answer)!;
+    expect(next.long!['task-28']).not.toBe(held.long!['task-28']);
+    expect(next.long!['task-3']).toBe(held.long!['task-3']);
+  });
+
+  it('opens a subtask with the task that holds it, and says so of one that is gone', async () => {
+    const session = largeSession({ tasks: 3, messages: 2, steps: 0 });
+    session.tasks[1]!.subtasks = [{ ...session.tasks[2]!, id: 'inner', title: 'Inner', prompt: `Inner. ${'Do it. '.repeat(100)}` }];
+    const { plan, load } = daemonWith(session);
+    const { answer } = await light(plan);
+    expect(JSON.stringify(answer)).not.toContain('Inner. Do it.');
+    const opened = (await load<SessionTaskPart>({ part: 'task', task: 'inner' })).answer;
+    expect(opened.task!.id).toBe('task-1');
+    expect(fillTask(readPlanPart(null, answer)!.plan.tasks[1]!, opened.task!).subtasks[0]!.prompt).toContain('Inner. Do it.');
+    const gone = (await load<SessionTaskPart>({ part: 'task', task: 'never-there' })).answer;
+    expect(gone).toMatchObject({ ok: true, part: 'task' });
+    expect(gone.task).toBeUndefined();
+  });
+
+  it('leaves a short task whole, with nothing to open it for', async () => {
+    const session = largeSession({ tasks: 1, messages: 2, steps: 0 });
+    session.tasks[0]!.prompt = 'Do it.';
+    const read = readPlanPart(null, (await light(daemonWith(session).plan)).answer)!;
+    expect(read.plan.tasks[0]!.prompt).toBe('Do it.');
+    expect(read.long).toEqual({});
+  });
+
+  it('is told an app that does not ask for the list as before', async () => {
+    const { answer } = await daemonWith(largeSession({ tasks: 3, messages: 2, steps: 0 })).plan();
+    expect(answer.rows[2]!.task.prompt).toContain('Do this with care.');
+    expect(answer.rows.every((row) => row.long === undefined)).toBe(true);
   });
 });
 

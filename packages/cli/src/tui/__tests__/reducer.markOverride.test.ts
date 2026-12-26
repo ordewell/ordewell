@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { onRow } from './onRow';
 import { initialState, reduce, type Step } from '../reducer';
 import type { TaskView, TuiState } from '../state';
 import { EMPTY_RUN } from '@ordewell/core';
@@ -55,7 +56,7 @@ describe('m, and /complete and /uncomplete, on an AI or script task', () => {
   });
 
   it('says what Mark not done leaves alone', () => {
-    const asked = press(pane([task({ status: 'completed' })]), 'm');
+    const asked = press(onRow(pane([task({ status: 'completed' })]), 't1'), 'm');
 
     expect(asked.state.overlay).toMatchObject({ message: expect.stringContaining('The work it did stays where it is') });
     expect(enter(asked.state).effects).toEqual([{ type: 'taskAction', sessionId: 's1', taskId: 't1', action: 'uncomplete', confirmed: { seen: 'completed' } }]);

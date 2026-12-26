@@ -408,13 +408,20 @@ final class MockKeychain: KeychainBackend, @unchecked Sendable {
     private var stored: [String: (item: KeychainItem, data: Data)] = [:]
     private var deleted: [String] = []
     private var refusesGated = false
+    private var refused: Set<String> = []
+    private var silently = false
+    /// Whether it was read in a way that shows the person nothing.
+    var askedSilently: Bool { lock.withLock { silently } }
 
     var items: [String: (item: KeychainItem, data: Data)] { lock.withLock { stored } }
     var deletes: [String] { lock.withLock { deleted } }
+    /// Every write of these accounts fails, and leaves what was there.
+    func refuseWrites(of accounts: Set<String>) { lock.withLock { refused = accounts } }
     func refuseGatedWrites() { lock.withLock { refusesGated = true } }
 
     func write(_ data: Data, as item: KeychainItem) throws {
         try lock.withLock {
+            if refused.contains(item.account) { throw KeyStoreError.keychain(-34018) }
             // As the system one: it deletes, then adds.
             stored[item.account] = nil
             if refusesGated && item.requiresBiometry { throw KeyStoreError.keychain(-25293) }
@@ -424,6 +431,7 @@ final class MockKeychain: KeychainBackend, @unchecked Sendable {
 
     func read(_ item: KeychainItem, authentication: DeviceAuthentication?) throws -> Data? {
         lock.withLock {
+            if authentication?.isSilent == true { silently = true }
             guard let found = stored[item.account], found.item.accessGroup == item.accessGroup else { return nil }
             return found.data
         }

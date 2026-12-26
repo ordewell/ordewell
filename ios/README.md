@@ -11,8 +11,9 @@ yourself, and there is no public app yet.
 | Path | What |
 |---|---|
 | `Signing.xcconfig` | The team and bundle id the app is signed with, and where your own go (below). |
-| `project.yml` | The Xcode project, for [XcodeGen](https://github.com/yonaskolb/XcodeGen). `Ordewell.xcodeproj`, `App/Info.plist` and `App/Ordewell.entitlements` are generated from it and never committed. |
+| `project.yml` | The Xcode project, for [XcodeGen](https://github.com/yonaskolb/XcodeGen). `Ordewell.xcodeproj`, both `Info.plist`s and the extension's entitlements are generated from it and never committed. The app's entitlements are two files, of which a build takes one (*Notifications*, below). |
 | `App/` | The SwiftUI app: the computers list, a computer's sessions, one session, the QR scanner, the code to type and pairing, demo mode and settings, with the icon and the privacy manifest. |
+| `Push/` | The Notification Service Extension, `ai.ordewell.app.push`: it opens a notice before iOS shows it. |
 | `OrdewellKit/` | A SwiftPM package with everything testable without a UI. It builds for iOS and macOS, so `swift test` runs with no iOS SDK. |
 
 OrdewellKit holds:
@@ -27,7 +28,7 @@ OrdewellKit holds:
   opening a push.
 - `Keychain/`: the phone's keys. The Noise static key also decrypts pushes, so
   it is readable after first unlock, never biometry-gated, and stored in an
-  access group the Notification Service Extension will share; the relay key
+  access group the Notification Service Extension shares; the relay key
   signs connects, stays in the app, and is Face ID-gated while *Require Face ID*
   is on. It is stored in the app's default group, the first
   `keychain-access-groups` lists, so `project.yml` keeps the app's own group
@@ -46,6 +47,7 @@ OrdewellKit holds:
   answered. `ComputerLink.send` and `onMessage` carry whole messages inside the
   session. `ComputerLinks` holds them all, and the phone's keys, only while the
   app is in front and unlocked.
+- `Push/`: notifications (below).
 - `Channel/`: the phone's end of
   [ADR-0090](../docs/adr/surfaces/0090-a-phone-makes-the-daemons-own-calls-and-streams-over-one-channel.md).
   `PhoneChannel` is its messages and state, a port of
@@ -63,10 +65,12 @@ OrdewellKit holds:
 - `Security/AppLock.swift`: the optional Face ID lock. A locked app takes its
   screens away; `Security/ScreenKeeper.swift` keeps what they hold, in memory
   alone, so a draft is there again once it is unlocked.
-  `Security/SessionDrafts.swift` keeps what was typed in a session and not sent
-  after its screen is left too, for as long as the app runs.
+  `Security/SessionDrafts.swift` keeps what was typed in a session and not sent,
+  with its photos and PDFs, after its screen is left too, for as long as the app
+  runs.
   `Security/SessionMemory.swift` keeps what a session looked like when it was left,
   for the next time it is opened, until the app locks or iOS asks for memory.
+- `Files/`: what a picked photo or PDF becomes before it is sent (below).
 
 ## Test OrdewellKit
 
@@ -135,8 +139,9 @@ are these, and `SessionWebViewTests.swift` attacks each:
   which alone has the bridge.
 - A content policy and a content rule list block every load but the page's own
   two files, and no navigation but the app's own is let through.
-- The bridge takes ten messages. A call names a route by its id, and
-  `SessionRoutes` holds it to the session on screen and to the table.
+- The bridge takes the few messages of `bridge.ts`. A call names a route by its
+  id, and `SessionRoutes` holds it to the session on screen and to the table. A
+  file goes by an id the app gave it when the person picked it.
 - A link opens outside the app, after a tap, when it is `https`.
 
 To see a change to the page without a phone, draw it at iPhone sizes:
@@ -151,6 +156,24 @@ size, over an Ordewell of its own in a throwaway home. It also names text that i
 off and controls too small to tap, and fails when an empty chat is shown while a
 session opens. It uses Chromium (`npx playwright install chromium` once), so WebKit's
 own controls and the keyboard are still to be looked at on a simulator or a phone.
+
+### Photos and PDFs
+
+The + in the planner's chat, a new session and a running task asks for Photos,
+Camera or Files, with the system's pickers (`App/FilePicker.swift`): the app sees
+only what is picked and asks for no access to the library. The kinds and caps are
+the computer's own (`packages/core/src/models/Attachment.ts`).
+
+A photo is drawn again before it leaves the phone: HEIC becomes JPEG, it is at most
+2000 pixels long and 5 MB, and its place, camera and every other word in it stay
+behind. A PDF goes as it is. The page never has the bytes: it knows a file by an id
+and a small picture. Nothing is uploaded before the message is sent, and the message
+goes after the last of its files. An upload the connection cut off is made again; a
+message never is (`packages/ui/src/chat/fileDraft.ts`).
+
+A message to a running task takes files by a route of its own, `plans.taskMessage`,
+which names each to the runner by its path. A computer before it refuses, and the page
+says to update Ordewell there. A subplanner's chat and tasks take words only.
 
 ### New session and settings
 
@@ -190,6 +213,40 @@ Left to the computer on purpose:
 - The rest of what Desktop keeps under *Advanced* (log cleanup, the commit
   trailer, wake-up reads), the models each runner may offer, and typing a model
   id that is not listed.
+
+## Notifications
+
+One switch in the app's settings, and one offer of it after the first pairing.
+Apple's question comes only from those two. `PushNotifications` does the rest: it
+registers with the push endpoint once for each paired computer, hands each its own
+credential inside its session, and takes back what is not wanted any more, at once
+or when there is a connection again. While a computer cannot notify the phone, the
+switch says why under it (`PushTrouble.swift`). The rules are ADR-0088's (*Push*), and
+`protocol/vectors/push.json` holds the app to them.
+
+A notice arrives sealed. The extension opens it with the phone's Noise key and the
+computers' public keys, which the app leaves in the shared Keychain group, and
+puts its words in place of Apple's fixed text. Whatever it cannot open, or has shown before, stays the fixed text.
+So does everything while *Require Face ID* is on. A tap opens the session at what waits, after Face ID where it is on.
+
+**Which builds can be notified.** The relay sends to one app, `ai.ordewell.app`, so
+only a build with that bundle id and Apple's push permission can. `ORDEWELL_PUSH`
+in `Signing.xcconfig` says whether to sign for it, and is `NO`: a free team has no
+such permission, and Xcode would not sign the app. The switch then says that this
+build cannot notify, and the app asks the push endpoint nothing. A TestFlight build is made with `YES`. If `ai.ordewell.app`
+is your team's, put `ORDEWELL_PUSH = YES` in `Local.xcconfig`; the relay needs
+Apple's sandbox key for a build run from Xcode (`relay/README.md`).
+
+To try it on a simulator, with a relay of your own in place of Ordewell's,
+which is the default whenever `ORDEWELL_PUSH_URL` is not given:
+
+```sh
+xcodebuild build -project Ordewell.xcodeproj -scheme Ordewell -destination 'generic/platform=iOS Simulator' \
+  ORDEWELL_PUSH=YES 'ORDEWELL_PUSH_URL=http:/$()/127.0.0.1:8787'
+```
+
+`xcrun simctl push` shows what it is given and never starts a service extension
+(seen on iOS 27.3), so it tests the tap and the fixed text, not the opening.
 
 ## Build and run the app
 
@@ -246,7 +303,7 @@ above: Xcode stops and says so without it.
    Device Management*.
 
 With a free Apple ID the app stops opening after 7 days: press Run again.
-The app needs one capability, Keychain Sharing, which Apple's
+The app and its extension need one capability, Keychain Sharing, which Apple's
 [table of capabilities](https://developer.apple.com/help/account/reference/supported-capabilities-ios/)
 lists for free teams too.
 
@@ -270,7 +327,9 @@ process a build before testers see it.
 It needs, once:
 
 1. The app in App Store Connect, under the bundle id in `Signing.xcconfig`. The
-   export makes certificates and profiles, but registers no app id.
+   export makes certificates and profiles, but registers no app id: under
+   *Identifiers*, tick *Push Notifications* on `ai.ordewell.app`, and register
+   `ai.ordewell.app.push` for the extension.
 2. A **team** key for the App Store Connect API (*Users and Access >
    Integrations*). Apple documents cloud signing for the Admin role; whether a
    key with a lesser role can sign is not documented.
@@ -292,8 +351,9 @@ branch, and when a secret is missing.
 
 The work is in `scripts/ios-testflight.sh`. The archive is made without the key
 and signed ad hoc, so that it keeps its entitlements; only the export, which
-runs none of our code, gets the key. An app extension needs its own signature
-there: the script stops until it has one.
+runs none of our code, gets the key. The notification extension is signed first,
+with entitlements of its own; the script stops at anything else in the app that
+would need a signature.
 
 `project.yml` answers App Store Connect's encryption question with
 `ITSAppUsesNonExemptEncryption: false`, because all the cryptography is iOS's
@@ -315,5 +375,4 @@ unverified: run them by hand as above.
 
 ## Not here yet
 
-Push and the Notification Service Extension, and the App Store release, are
-later tasks.
+The App Store release is a later task.

@@ -20,6 +20,7 @@ describe('GET /api/skills', () => {
     dirs.push(root);
     skill(root, 'zz-route-open', '');
     skill(root, 'zz-route-quiet', 'user-invocable: false\n');
+    skill(root, 'zz-route-person', 'disable-model-invocation: true\n');
     const app = new Hono().route('/api/skills', skillsRoute());
 
     const res = await app.request(`/api/skills?workspace=${encodeURIComponent(root)}`);
@@ -30,6 +31,7 @@ describe('GET /api/skills', () => {
     const { skills } = JSON.parse(text) as { skills: { name: string; description: string; appliesTo: string; userInvocable: boolean }[] };
     expect(skills.find((s) => s.name === 'zz-route-open')).toEqual({ name: 'zz-route-open', description: 'zz-route-open does a thing', appliesTo: 'planner', userInvocable: true });
     expect(skills.find((s) => s.name === 'zz-route-quiet')?.userInvocable).toBe(false);
+    expect(skills.find((s) => s.name === 'zz-route-person')).toMatchObject({ userInvocable: true, userOnly: true });
   });
 
   it('refuses a workspace that is not there', async () => {

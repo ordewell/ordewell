@@ -320,6 +320,11 @@ export class ApiClient {
     return machineHeaders(this.identity);
   }
 
+  /** Somebody is using this client, so no phone of the daemon's computer is told meanwhile (ADR-0088). */
+  noteActive(): Promise<unknown> {
+    return this.call('server.active', 'Could not say that somebody is here', {});
+  }
+
   /** Close every connection another machine holds on the daemon that has this session. */
   disconnectMachine(sessionId: string, machine: string): Promise<DisconnectResponse> {
     return this.call('sessions.disconnect', 'Could not disconnect it', { params: { id: sessionId }, body: { machine } });
