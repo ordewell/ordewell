@@ -337,9 +337,9 @@ export class DemoComputer {
     if (whole) data.tasks = whole;
     Object.assign(data.run, cue.run);
     for (const frame of cue.tells ?? []) this.tell(live, '', frame as unknown as Json);
-    for (const [key, events] of Object.entries(cue.logs ?? {})) this.write(live, key, events as unknown as Json[]);
+    for (const [key, events] of inOrder(cue.logs)) this.write(live, key, events as unknown as Json[]);
     const moved = new Set<string>();
-    for (const [key, change] of Object.entries(cue.tasks ?? {})) {
+    for (const [key, change] of inOrder(cue.tasks)) {
       const task = this.taskOf(live, key) as unknown as Json | undefined;
       if (!task) continue;
       moved.add(key.includes('/') ? key.slice(0, key.indexOf('/')) : '');
@@ -500,6 +500,11 @@ export class DemoComputer {
     if (typeof value === 'object' && value !== null) return Object.fromEntries(Object.entries(value).map(([key, one]) => [key, this.fill<unknown>(one, words)])) as T;
     return value;
   }
+}
+
+/** By name, since the app's JSON keeps no other order. */
+function inOrder<T>(named: Record<string, T> | undefined): [string, T][] {
+  return Object.entries(named ?? {}).sort(([a], [b]) => (a < b ? -1 : 1));
 }
 
 /** The turn under way, for a page that comes in the middle of it. */
