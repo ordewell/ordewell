@@ -173,10 +173,6 @@ private final class Clock: @unchecked Sendable {
 private final class Running {
     var links: [ComputerLinks] = []
     var hides = false
-    /// This test's own, gone when it is over.
-    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("push-\(UUID().uuidString)")
-
-    deinit { try? FileManager.default.removeItem(at: folder) }
 }
 
 @MainActor
@@ -203,7 +199,7 @@ struct PushNotificationsTests {
         relay = FakeRelay(computer: computer)
         keys = PhoneKeyStore(backend: keychain, sharedAccessGroup: "shared")
         pushStore = PushStore(backend: keychain, sharedAccessGroup: "shared")
-        store = ComputerStore(file: running.folder.appendingPathComponent("computers.json"))
+        store = ComputerStore(file: scratchFile("push-\(UUID().uuidString)/computers.json"))
         defaults = try #require(UserDefaults(suiteName: "push-\(UUID().uuidString)"))
         let holder = holder
         daemon.answers = { holder.answer($0) }

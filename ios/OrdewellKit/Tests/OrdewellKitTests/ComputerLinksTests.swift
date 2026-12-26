@@ -16,7 +16,7 @@ struct ComputerLinksTests {
         computer = try FakeComputer()
         relay = FakeRelay(computer: computer)
         keys = PhoneKeyStore(backend: keychain, sharedAccessGroup: nil)
-        store = ComputerStore(file: FileManager.default.temporaryDirectory.appendingPathComponent("links-\(UUID().uuidString)/computers.json"))
+        store = ComputerStore(file: scratchFile("links-\(UUID().uuidString)/computers.json"))
     }
 
     private func links(sleeps other: Sleeps? = nil) -> ComputerLinks {
@@ -70,7 +70,7 @@ struct ComputerLinksTests {
         let used = relay.showCode()
         _ = relay.showCode()
         let other = ComputerLinks(
-            store: ComputerStore(file: FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).json")),
+            store: ComputerStore(file: scratchFile("\(UUID().uuidString).json")),
             keys: PhoneKeyStore(backend: MockKeychain(), sharedAccessGroup: nil), sockets: relay
         )
         await #expect(throws: PairingError.codeUsed) { try await other.pair(used, name: "Mac", phoneName: "Other", gated: false) }

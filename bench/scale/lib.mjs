@@ -5,6 +5,9 @@ import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { useRunTemp } from '../../scripts/test-temp.mjs';
+
+useRunTemp();
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const core = await import(pathToFileURL(path.join(here, '.build', 'core.mjs')).href).catch((err) => {

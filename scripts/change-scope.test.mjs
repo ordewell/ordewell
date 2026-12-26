@@ -620,6 +620,8 @@ describe('a path outside the workspaces that only some checks read', () => {
     ['.eslintrc.js', { [UI]: 'quick' }, {}, ['lint', 'suites']],
     ['vitest.shared.ts', ALL, WINDOWS_ALL, ['engine', 'lint', 'merge', 'sandbox', 'suites', 'windows']],
     ['vitest.setup.ts', ALL, WINDOWS_ALL, ['engine', 'lint', 'merge', 'sandbox', 'suites', 'windows']],
+    ['scripts/test-temp.mjs', ALL, WINDOWS_ALL, ['bench', 'desktop', 'engine', 'harness', 'merge', 'planner', 'sandbox', 'suites', 'windows']],
+    ['scripts/test-temp.test.mjs', {}, {}, ['bench', 'harness']],
     ['.gitattributes', {}, WINDOWS_ALL, ['harness', 'windows']],
     ['bench/README.md', {}, {}, []],
     ['bench/scale/README.md', {}, {}, []],
@@ -1261,6 +1263,7 @@ describe('the repository-wide guards', () => {
       ['packages/core/src/services/__tests__/fakeSecretsGuard.test.ts', 'guard'],
       ['packages/core/src/services/__tests__/gitExec.test.ts', 'guard'],
       ['packages/core/src/services/__tests__/plannerAdrInventories.test.ts', 'guard'],
+      ['packages/core/src/services/__tests__/tempFolders.test.ts', 'guard'],
       ['packages/core/src/services/__tests__/worktreeLinksIgnored.test.ts', '.gitignore is a full fallback'],
       ['packages/ui/src/__tests__/webviewImports.lint.test.ts', '.eslintrc.js owes ui\'s suite'],
       // Its Docker legs run only in real-engine, which every fake it reads owes.

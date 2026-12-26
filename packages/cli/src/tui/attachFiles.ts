@@ -1,9 +1,10 @@
 import { execFileSync, spawn } from 'child_process';
-import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync, statSync } from 'fs';
-import { homedir, tmpdir } from 'os';
+import { closeSync, existsSync, openSync, readFileSync, rmSync, statSync } from 'fs';
+import { homedir } from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import {
+  scratchDir,
   ATTACHMENT_TYPES, AttachmentError, MAX_ATTACHMENT_ORIGINAL_BYTES, MAX_IMAGE_BYTES, MAX_IMAGE_LONG_SIDE,
   attachmentName, inspectAttachment, isAttachmentMime,
   type Attachment, type AttachmentInspection, type AttachmentKind, type AttachmentMime,
@@ -253,7 +254,7 @@ function clipboardHelper({ platform, env, hasBin }: ClipboardHelpers): Helper | 
 export async function readClipboardImage(helpers: ClipboardHelpers): Promise<ClipboardImage> {
   const helper = clipboardHelper(helpers);
   if (typeof helper === 'string') return { message: helper };
-  const scratch = mkdtempSync(path.join(helpers.scratchRoot ?? tmpdir(), 'ordewell-paste-'));
+  const scratch = scratchDir('paste', helpers.scratchRoot);
   const out = path.join(scratch, 'clipboard.png');
   try {
     let status: number;

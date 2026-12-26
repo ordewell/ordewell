@@ -5,6 +5,9 @@ import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { useRunTemp } from '../../scripts/test-temp.mjs';
+
+useRunTemp();
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const core = await import(
