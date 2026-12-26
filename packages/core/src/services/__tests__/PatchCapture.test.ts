@@ -21,7 +21,7 @@ const git = (cwd: string, ...args: string[]) => {
 };
 
 /** A shell held for the capture, its sealed runs a plain `sh` in the worktree with scratch as `$TMPDIR` and `$HOME`. */
-function plainShell(runs: Partial<OwnSealedRuns> & Pick<OwnSealedRuns, 'scratch'>): TaskShell & { scripts: number; hold: NonNullable<TaskShell['hold']> } {
+function plainShell(runs: Partial<OwnSealedRuns> & Pick<OwnSealedRuns, 'scratch'>, env: NodeJS.ProcessEnv = {}): TaskShell & { scripts: number; hold: NonNullable<TaskShell['hold']> } {
   const shell = {
     scripts: 0,
     run: async () => ({ success: false, output: 'not used', truncated: false }),
@@ -30,7 +30,7 @@ function plainShell(runs: Partial<OwnSealedRuns> & Pick<OwnSealedRuns, 'scratch'
       touched: true,
       async run(script, cwd) {
         shell.scripts += 1;
-        const ran = spawnSync('/bin/sh', ['-c', script], { cwd, encoding: 'utf8', env: { PATH: process.env.PATH ?? '', HOME: runs.scratch, TMPDIR: runs.scratch } });
+        const ran = spawnSync('/bin/sh', ['-c', script], { cwd, encoding: 'utf8', env: { PATH: process.env.PATH ?? '', HOME: runs.scratch, TMPDIR: runs.scratch, ...env } });
         return { success: ran.status === 0, output: `${ran.stdout}${ran.stderr}`, truncated: false };
       },
       ...runs,
@@ -194,6 +194,17 @@ describe.skipIf(process.platform === 'win32')('capturePatch', () => {
     } finally {
       chmodSync(join(repo, 'unread.txt'), 0o644);
     }
+  });
+
+  it('saves a patch of a change in mid file where the repository or the environment asks for no context lines', async () => {
+    shell = plainShell({ worktrees: [repo], scratch }, { GIT_DIFF_OPTS: '--unified=0' });
+    writeFileSync(join(repo, 'long.txt'), '1\n2\n3\n4\n5\n6\n7\n');
+    git(repo, 'add', 'long.txt');
+    git(repo, 'commit', '-qm', 'long');
+    git(repo, 'config', 'diff.context', '0');
+    writeFileSync(join(repo, 'long.txt'), '1\n2\n3\nFOUR\n5\n6\n7\n');
+
+    expect(saved(await capture()).patch.toString('utf8')).toContain('@@ -1,7 +1,7 @@\n 1\n 2\n 3\n-4\n+FOUR\n 5\n 6\n 7\n');
   });
 
   it('flags a file git normalizes on the way in, whose bytes in the patch are not those the task left', async () => {

@@ -1,6 +1,6 @@
 // Part of GitWorktreeIsolation: split by describe so CI's shards (vitest splits by file) balance. Helpers: gitWorktreeIsolationKit.ts
 
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { execFileSync } from 'child_process';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
@@ -8,6 +8,8 @@ import { join } from 'path';
 import { type GitExecFn } from '../GitWorktreeIsolation';
 import { fakeConfig, removeDir } from '../../testing';
 import { landingMessage, messageArgs } from '../landingMessage';
+import { IsolationRunController } from '../IsolationRunController';
+import { fakeNotification } from './sessionTestKit';
 import { realpath, hasGit, create, git, initRepo, task, worktreePaths, replaceGitFile, linksTo, lexists, branches, execFileAsync, subcommand, roots, setupCommand, repo } from './gitWorktreeIsolationKit';
 
 afterEach(async () => {
@@ -793,6 +795,33 @@ describe.skipIf(!hasGit)('WorktreeIsolation for merge gates and ops tasks (ADR-0
     writeFileSync(join(dir, 'web', 'w.txt'), 'changed\n');
 
     expect(await iso.changedSince(dir, snapshot!)).toEqual(['api/a.txt']);
+  });
+
+  // The saved patch is the only copy of what a revert takes back, and the user's diff settings shape what `git diff` writes.
+  it.each([
+    ['diff.conv.textconv', 'od -c'],
+    ['diff.context', '0'],
+  ])('saves a revert patch that puts every file back byte for byte, with %s set', async (key, value) => {
+    const committed = { 'text.conv': Buffer.from('1\n2\n3\n4\n5\n6\n7\n'), 'blob.conv': Buffer.from('old\0bytes\n') };
+    const edited = { 'text.conv': Buffer.from('1\n2\n3\nFOUR\n5\n6\n7\n'), 'blob.conv': Buffer.from([0, 255, 13, 10, 1]) };
+    const root = repo({ '.gitattributes': '*.conv diff=conv\n' });
+    git(root, 'config', 'core.autocrlf', 'false');
+    for (const [file, bytes] of Object.entries(committed)) writeFileSync(join(root, file), bytes);
+    git(root, 'add', '-A');
+    git(root, 'commit', '-q', '-m', 'files');
+    git(root, 'config', key, value);
+    const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+    const listener = { changed: vi.fn(), blocked: vi.fn(), handoff: vi.fn(), closed: vi.fn(), ended: vi.fn(), notice: vi.fn(), resolversEnded: vi.fn() };
+    const runs = new IsolationRunController({ isolation: iso, config: fakeConfig(), notifications: fakeNotification(), workspaceRoot: () => root, listener, liveTasks: () => new Set(), landedOn: () => [] });
+    const snapshot = await iso.snapshotTree(root, []);
+    for (const [file, bytes] of Object.entries(edited)) writeFileSync(join(root, file), bytes);
+
+    const reverted = await runs.revertSince(snapshot!, Object.keys(edited), 't1-1');
+
+    expect(reverted!.left).toEqual([]);
+    for (const [file, bytes] of Object.entries(committed)) expect(readFileSync(join(root, file))).toEqual(bytes);
+    git(root, 'apply', reverted!.patch);
+    for (const [file, bytes] of Object.entries(edited)) expect(readFileSync(join(root, file))).toEqual(bytes);
   });
 });
 describe.skipIf(!hasGit)('task diff reads', () => {

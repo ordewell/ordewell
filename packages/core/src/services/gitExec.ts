@@ -147,12 +147,18 @@ export function withGitConfig(env: NodeJS.ProcessEnv, entries: ReadonlyArray<rea
 }
 
 /**
- * What a patch is asked for with. The user's own settings would otherwise
- * shape it: `diff.noprefix` leaves out the `a/` and `b/` that `git apply`
- * strips, and `color.diff=always` or an external diff tool writes lines no
- * reader of a patch knows.
+ * `diff` asked for a patch, or for counts and names beside one. The user's own
+ * settings would otherwise shape it: `diff.noprefix` leaves out the `a/` and
+ * `b/` that `git apply` strips, `color.diff=always`, an external diff tool or a
+ * textconv driver writes what no `git apply` takes, `diff.context=0` leaves it
+ * nothing to place a hunk by, and `diff.suppressBlankEmpty` drops the mark of a
+ * blank context line. The last two go as `-c`: there is no option for the
+ * blank mark, and `--unified` would add a patch to a `--numstat`.
  */
-export const PLAIN_PATCH = ['--no-ext-diff', '--no-color', '--src-prefix=a/', '--dst-prefix=b/'];
+export const plainDiff = (...options: string[]): string[] => [
+  '-c', 'diff.context=3', '-c', 'diff.suppressBlankEmpty=false',
+  'diff', '--no-ext-diff', '--no-textconv', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', ...options,
+];
 
 /** The subcommands that write the commits a landing makes, which run the user's commit hooks as the user's own commit would. */
 const COMMIT_WRITERS = new Set(['commit', 'merge', 'revert', 'cherry-pick']);
@@ -205,6 +211,8 @@ function timedOut(err: unknown): err is Error & { stderr?: unknown } {
 const INHERITED_GIT_VARS = [
   'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_PREFIX', 'GIT_OBJECT_DIRECTORY',
   'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT', 'GIT_EXEC_PATH',
+  // It overrides the context lines a patch is asked for with, down to none.
+  'GIT_DIFF_OPTS',
 ];
 
 export function cleanEnv(): NodeJS.ProcessEnv {
