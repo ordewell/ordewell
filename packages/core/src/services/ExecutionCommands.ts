@@ -937,15 +937,15 @@ export class ExecutionCommands {
   }
 
   /**
-   * The scripts an edit brought under an exclusion, one no longer read-only
-   * among them: an approval given without the user being asked about that is
-   * no consent to it.
+   * The scripts an edit brought under an exclusion, and those it lifted out of
+   * the seal while one holds them: an earlier approval, the user's of a sealed
+   * run among them, is no consent to that.
    */
   newlyHeld(before: readonly Task[], after: readonly Task[]): string[] {
     const stood = new Map(flattenTasks([...before]).map((t) => [t.id, t]));
     return flattenTasks([...after]).filter((t) => {
       const was = stood.get(t.id);
-      return was !== undefined && this.held(t) !== undefined && this.held(was) === undefined;
+      return was !== undefined && this.held(t) !== undefined && (this.held(was) === undefined || (was.readOnly === true && !t.readOnly));
     }).map((t) => t.id);
   }
 

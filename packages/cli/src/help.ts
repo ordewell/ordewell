@@ -334,6 +334,7 @@ Environment variables in detail (\`ordewell --help\` lists them all):
                              opencode, duckduckgo, openrouter, google, brave or searxng;
                              !web_search:* turns every search off. To turn web reads off:
                              !web_search:*, !https://*, !http://*, or ORDEWELL_WEB_READ_BUDGET=0.
+                             A planner script a ! entry names, or cannot check, asks first.
                              "mcp-server:<name>@<hash>" starts one exact MCP server a repository
                              declares; !mcp-server:* starts none
   ORDEWELL_WEB_SEARCH        duckduckgo (default), native (the planner provider's own search,

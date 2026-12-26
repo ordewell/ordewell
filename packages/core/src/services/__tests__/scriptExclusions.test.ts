@@ -280,6 +280,26 @@ describe('a read-only script, which runs sealed', () => {
     expect(env.session.waitsForApproval(byTitle(env, 'Peek').id)).toBe(true);
   });
 
+  it('loses the user\'s approval of a sealed run when a whole plan writes an excluded command unsealed', async () => {
+    const env = await supervised([
+      task('t1', 1),
+      task('s2', 2, { type: 'script', prompt: undefined, taskMode: undefined, commands: PUSH, readOnly: true, dependencies: ['t1'] }),
+    ], DELEGATING);
+    expect(env.session.isApproved('s2')).toBe(true);
+    env.session.stopExecution();
+    await settled();
+    await userTurn(env);
+
+    const submit = await env.planner.tools().submitPlan!({ tasks: [
+      { id: 't1', title: 'Task t1', prompt: 'do t1', sliceType: 'AFK', autonomy: 'AFK' },
+      { id: 's2', title: 'Task s2', type: 'script', commands: PUSH, sliceType: 'AFK', dependencies: ['t1'] },
+    ] }, ctx);
+    expect(submit.isError, submit.text).toBeFalsy();
+
+    expect(byTitle(env, 'Task s2').readOnly).not.toBe(true);
+    expect(env.session.waitsForApproval(byTitle(env, 'Task s2').id)).toBe(true);
+  });
+
   it('loses autorun\'s approval when an edit lifts it out of the seal', async () => {
     const env = await supervised([task('t1', 1)], { ...DELEGATING, plan: { status: 'draft' }, execute: false });
     await userTurn(env);
