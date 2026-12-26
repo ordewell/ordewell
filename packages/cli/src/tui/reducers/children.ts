@@ -2,11 +2,12 @@ import { EMPTY_HOLD, aheadOfDraft, holdPrompt, parseCount, resumeLabel, taskRowV
 import { sanitize, truncate } from '../ansi';
 import type { Key } from '../keys';
 import { commit } from '../editor';
-import { andBelow, findTask, initialState, livePlansBelow, plannerInFlight, questionAbove, refFor, rootFrame, selectedPlanRow, taskUnderWay, viewOnly, type ConfirmOption, type StopBelow, type TaskView, type TuiState } from '../state';
+import { andBelow, findTask, initialState, livePlansBelow, plannerInFlight, questionAbove, refFor, rootFrame, taskUnderWay, viewOnly, type ConfirmOption, type StopBelow, type TaskView, type TuiState } from '../state';
 import { say } from '../transcript';
 import { cursorOn, scrollChat, scrollDelta, settlePanes } from './pointer';
 import { openInbox, waitsOnPerson } from './inbox';
-import { openPlans, plansMoved } from './plans';
+import { showSubplanners, treeReads } from './planList';
+import { keepCursor, selectedTaskRow } from '../planView';
 import { answerCheckpoint, openTaskView } from './taskView';
 import { answerWords, reportError, stale, step, type Action, type Effect, type Step } from './shared';
 
@@ -21,7 +22,7 @@ const SHARED_FIELDS = [
   'maxParallel', 'configuredProviders', 'customEndpoint', 'allowlist', 'autonomous', 'runSettings', 'runSettingsKnown', 'settingsRead',
   'runSettingsRead', 'plannerKnown', 'runnersKnown', 'providersKnown', 'isolationPreview', 'isolationPreviewRead', 'lastGoal', 'lastGoalHeld',
   'versionCheckNotice', 'knownUpdate', 'mouseCapture', 'selection', 'workspace', 'overlay', 'overlaysBehind', 'pendingApprovals', 'toast', 'rows', 'cols',
-  'exiting', 'remoteHost', 'reachedAs', 'quitAsks', 'delegationOffered', 'keepRunOnExit', 'spinnerFrame', 'now', 'childTree',
+  'exiting', 'remoteHost', 'reachedAs', 'quitAsks', 'delegationOffered', 'keepRunOnExit', 'spinnerFrame', 'now', 'childTree', 'treeRows',
 ] as const satisfies ReadonlyArray<keyof TuiState>;
 
 type SharedState = Pick<TuiState, (typeof SHARED_FIELDS)[number]>;
@@ -36,9 +37,6 @@ const QUESTION_MOVED = 'That question has moved on: reading the plan again.';
 const WORDS_KEPT = 'Your words are kept: Esc takes them to the composer of the plan above.';
 const GONE = 'That plan is no longer in this session.';
 const COMMANDS_HERE = new Set(['help', 'decisions', 'stop', 'quit']);
-/** Lists of the whole session, opened over whichever plan is on screen. */
-const SESSION_LISTS = new Set(['inbox', 'plans']);
-
 /** Whose stream a plan's frame came down: the root, whichever plan is viewed. */
 export const rootId = (state: TuiState): string => rootFrame(state).sessionId ?? '';
 
@@ -111,9 +109,9 @@ export function leaveChild(state: TuiState): Step {
 
 /** Every frame's row comes from the same list; a child it leaves out keeps its row, since its socket says if it is gone. */
 function withTree(state: TuiState, children: ChildPlanEntry[]): TuiState {
-  if (!state.child) return { ...state, childTree: children };
+  if (!state.child) return keepCursor(state, { ...state, childTree: children });
   const entry = children.find((child) => child.sessionId === state.sessionId) ?? state.child.entry;
-  return { ...state, childTree: children, child: { ...state.child, entry, parent: withTree(state.child.parent, children) } };
+  return keepCursor(state, { ...state, childTree: children, child: { ...state.child, entry, parent: withTree(state.child.parent, children) } });
 }
 
 function childTreeArrived(state: TuiState, sessionId: string, children: ChildPlanEntry[]): TuiState {
@@ -127,7 +125,7 @@ export function treeMoved(state: TuiState, sessionId: string, children: ChildPla
   const next = childTreeArrived(state, sessionId, children);
   if (next === state) return step(state);
   const moved = state.child?.row && next.child && !same(state.child.entry, next.child.entry);
-  return step(next, [...plansMoved(next, sessionId), ...(moved ? rowRead(next) : [])]);
+  return step(next, [...treeReads(next), ...(moved ? rowRead(next) : [])]);
 }
 
 const rowRead = (state: TuiState): Effect[] => (state.child ? [{ type: 'readPlanRow', rootId: rootId(state), childId: state.child.entry.sessionId, node: state.child.entry.node }] : []);
@@ -289,7 +287,7 @@ function answerKey(state: TuiState, key: Key): Step | null {
   return answerAbove(raiseTokens === undefined ? state : emptied(state), 'approve', '', raiseTokens);
 }
 
-const PLAN_LETTERS = new Set(['?', 'l']);
+const PLAN_LETTERS = new Set(['?', 'l', 'v']);
 const NO_ROUTE_KEYS = new Set<Key['name']>(['ctrl-s', 'ctrl-x', 'ctrl-r', 'ctrl-t']);
 const ATTEMPT_KEYS = new Set<Key['name']>(['alt-left', 'alt-right']);
 
@@ -397,7 +395,7 @@ function askStop(state: TuiState, title: string, message: string, options: Confi
 
 /** `c` on a task of the viewed plan: it stops there, a delegated one once it is asked about. */
 function stopTaskHere(state: TuiState): Step {
-  const task = selectedPlanRow(state)?.task;
+  const task = selectedTaskRow(state)?.task;
   if (!state.child || !state.sessionId || !task) return step(state);
   if (viewOnly(state)) return step(reportError(state, VIEW_ONLY));
   const ref = refFor(state, task);
@@ -478,11 +476,10 @@ export function confirmMoved(state: TuiState, key: Key): Step | null {
   return state.editor.text.trim() ? step(say(settled, 'system', 'These words were written to another plan. Enter again sends them to this one.')) : null;
 }
 
-/** The list opens on the root, whose it is; what it says instead of opening is said here. */
-function sessionList(state: TuiState, name: string): Step {
-  const root = rootFrame(state);
-  if (name === 'inbox' && !waitsOnPerson(root)) return openInbox(state);
-  const open = (at: TuiState): Step => (at.child ? onParent(at, open) : name === 'inbox' ? openInbox(at) : openPlans(at));
+/** The inbox opens on the root, whose it is; what it says instead of opening is said here. */
+function sessionInbox(state: TuiState): Step {
+  if (!waitsOnPerson(rootFrame(state))) return openInbox(state);
+  const open = (at: TuiState): Step => (at.child ? onParent(at, open) : openInbox(at));
   return open(state);
 }
 
@@ -491,7 +488,8 @@ export function commandInChild(state: TuiState, name: string): Step | null {
   if (!state.child || !state.sessionId) return null;
   // Not `stopPlanning`: a subplanner's turn is not this surface's to cancel, and the run's stop reaches it.
   if (name === 'stop') return askStopRun(state);
-  if (SESSION_LISTS.has(name)) return sessionList(state, name);
+  if (name === 'inbox') return sessionInbox(state);
+  if (name === 'plans') return showSubplanners(state);
   return COMMANDS_HERE.has(name) ? null : step(reportError(state, `/${name} acts on a whole session: Esc goes back to the root to run it.`));
 }
 

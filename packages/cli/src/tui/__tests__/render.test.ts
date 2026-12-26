@@ -578,9 +578,9 @@ describe('transcript', () => {
 
 describe('plan pane', () => {
   it('lists the tasks with their numbers', () => {
-    const out = text({ tasks });
-    expect(out).toContain('Add the login route');
-    expect(out).toContain('Write the tests');
+    const out = text({ tasks, doneOpen: true });
+    expect(out).toMatch(/#1 Add the log/);
+    expect(out).toMatch(/#2 Write/);
   });
 
   it('distinguishes a manual task from an AI one', () => {
@@ -714,13 +714,13 @@ describe('plan pane run hints', () => {
   };
 
   it('carries how much needs the user in its title, in either chat', () => {
-    expect(text({ tasks, run: waits('failed', 'planner') })).toContain('Plan 1/3 · 2 need you');
-    expect(text({ tasks, run: waits('failed', 'planner'), ...taskChat })).toContain('Plan 1/3 · 2 need you');
+    expect(text({ tasks, run: waits('failed', 'planner') })).toContain('Plan 1/3 · All · 2 need you');
+    expect(text({ tasks, run: waits('failed', 'planner'), ...taskChat })).toContain('Plan 1/3 · All · 2 need you');
   });
 
   it('says a start is starting in the plan title and the status row', () => {
     const out = text({ tasks, status: 'starting' });
-    expect(out).toContain('Plan 1/3 · starting…');
+    expect(out).toContain('Plan 1/3 · All · starting…');
     expect(out).toContain('Starting the plan…');
   });
 
@@ -732,7 +732,7 @@ describe('plan pane run hints', () => {
   it('says the Merge all pause while only a merge waits, and the count once anything else does', () => {
     const paused = (run: RunView) => text({ cols: 140, tasks, status: 'executing', run, runMerge: mergePaused });
     expect(paused(waits('merge-gate', 'merge-all'))).toContain('paused for Merge all: /merge');
-    expect(paused(waits('merge-gate', 'input'))).toContain('Plan 1/3 · 2 need you');
+    expect(paused(waits('merge-gate', 'input'))).toContain('Plan 1/3 · All · 2 need you');
   });
 
   it('counts the plan as core does: subtasks included, and a skipped task as done', () => {
@@ -741,12 +741,12 @@ describe('plan pane run hints', () => {
   });
 
   it('shortens the Merge all pause to what the pane is wide enough for, keeping the command', () => {
-    expect(text({ tasks, status: 'executing', runMerge: mergePaused })).toContain('Plan 1/3 · paused · /merge');
+    expect(text({ tasks, status: 'executing', runMerge: mergePaused })).toContain('Plan 1/3 · All · paused · /merge');
   });
 
   it('carries the hint in the stacked plan\'s title where a narrow terminal puts the plan under the chat', () => {
     const out = text({ cols: 60, tasks, run: waits('input') });
-    expect(out).toContain('Plan 1/3 · 1 needs you');
+    expect(out).toContain('Plan 1/3 · All · 1 needs you');
     expect(out.match(/1 needs you/g)).toHaveLength(1);
   });
 });
@@ -1044,7 +1044,7 @@ describe('footer', () => {
   });
 
   it('does not offer a start on a task that has already finished', () => {
-    const out = text({ tasks, focus: 'plan', cols: 140 });
+    const out = text({ tasks, focus: 'plan', cols: 140, planFilter: 'done' });
     expect(out).toMatch(/m undone/);
     expect(out).not.toMatch(/f start/);
   });

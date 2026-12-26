@@ -3,7 +3,8 @@ import {
   topRowInView,
 } from '../layout';
 import { selectedText } from '../render';
-import { planRows, type Cell, type Focus, type Selection, type TuiState } from '../state';
+import { cursorAt, cursorOnTask } from '../planView';
+import { type Cell, type Focus, type Selection, type TuiState } from '../state';
 import { taskPlacement } from '@ordewell/core';
 import type { Key } from '../keys';
 import { clamp, step, type Step } from './shared';
@@ -120,9 +121,9 @@ export function settlePlan(state: TuiState): TuiState {
 /** The plan's cursor on `taskId`, its parent revealed so that a subtask has a row to land on; unchanged for a task the plan does not hold. */
 export function cursorOn(state: TuiState, taskId: string): TuiState {
   const parent = taskPlacement(state.tasks, taskId)?.parent;
-  const revealed = parent ? { ...state, expandedTaskId: parent.id, taskEditor: null } : state;
-  const index = planRows(revealed).findIndex((row) => row.task.id === taskId);
-  return index < 0 ? state : settlePlan({ ...revealed, selectedTask: index });
+  const revealed = parent ? { ...state, expandedTaskId: parent.id, taskDetail: false, taskEditor: null } : state;
+  const on = cursorOnTask(revealed, taskId);
+  return on ? settlePlan(on) : state;
 }
 
 /**
@@ -151,10 +152,16 @@ export function scrollPlan(state: TuiState, delta: number, paged: boolean): Step
 
   const back = delta > 0;
   if (!paged) {
-    return step({ ...scrolled, selectedTask: rowNearestView(layout, to, state.selectedTask) });
+    return step(leaving(scrolled, rowNearestView(layout, to, state.selectedTask)));
   }
-  if (to === from) return step({ ...scrolled, selectedTask: back ? 0 : layout.rowSpans.length - 1 });
-  return step({ ...scrolled, selectedTask: back ? bottomRowInView(layout, to) : topRowInView(layout, to) });
+  if (to === from) return step(leaving(scrolled, back ? 0 : layout.rowSpans.length - 1));
+  return step(leaving(scrolled, back ? bottomRowInView(layout, to) : topRowInView(layout, to)));
+}
+
+/** The cursor moved by a scroll: a row that was drawn for the cursor alone goes as it leaves, and the offset with it. */
+function leaving(state: TuiState, index: number): TuiState {
+  const next = cursorAt(state, index);
+  return next.heldTask === state.heldTask ? next : settlePlan(next);
 }
 
 // ── Selection ────────────────────────────────────────────────────────────────

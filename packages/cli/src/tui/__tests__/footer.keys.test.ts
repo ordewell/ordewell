@@ -4,7 +4,9 @@ import { render } from '../render';
 import { stripAnsi } from '../ansi';
 import { footerHints, helpLayout, packHints } from '../layout';
 import { PLAN_KEYS } from '../planKeys';
+import { planView } from '../planView';
 import type { TaskView, TuiState } from '../state';
+import { onRow } from './onRow';
 
 const task = (over: Partial<TaskView> = {}): TaskView => ({
   id: 't1', order: 1, title: 'Add the route', type: 'ai', status: 'pending', dependencies: [], ...over,
@@ -74,13 +76,17 @@ describe('plan footer — the keys that fit the selected task', () => {
       ['c stop repair', 'enter chat'],
     ],
   ])('lists exactly the hints of %s', (_name, over, stateOver, expected) => {
-    expect(footerHints(plan([task(over)], stateOver))).toEqual([...expected, ...SHARED_TAIL]);
+    const state = onRow(plan([task(over)], { cols: 200, ...stateOver }), 't1');
+    // A plan under way is in groups, and can be narrowed to one.
+    const [expand, ...tail] = SHARED_TAIL;
+    expect(footerHints(state)).toEqual([...expected, expand, ...(planView(state).grouped ? ['v view'] : []), ...tail]);
   });
 
   it('follows the cursor to another task', () => {
     const state = plan([task(), task({ id: 't2', order: 2, status: 'failed' })]);
-    expect(footerHints(state)).toContain('f start');
-    expect(footerHints(press(state, 'down'))).toContain('/retry');
+    // What failed needs the person, so it stands first.
+    expect(footerHints(state)).toContain('/retry');
+    expect(footerHints(press(state, 'down'))).toContain('f start');
   });
 
   it('keeps the esc hint first while a planning turn is in flight', () => {

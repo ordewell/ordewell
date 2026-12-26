@@ -21,7 +21,7 @@ describe('what an awaiting task waits on, on its row', () => {
     ['checkpoint', 'checkpoint'],
     ['conflict', 'merge conflict'],
   ] as const)('%s reads "%s"', (awaitingReason, label) => {
-    expect(plain(planState({ tasks: [task({ awaitingReason })] }))).toContain(`${label} · claude-code`);
+    expect(plain(planState({ tasks: [task({ awaitingReason })] }))).toMatch(new RegExp(`Refactor PlanStore +${label}`));
   });
 
   it('shows none for a wait with no saved reason', () => {

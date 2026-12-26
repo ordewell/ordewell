@@ -5,7 +5,7 @@ import { activeToken, argCompletions, argContext, composerCompletions, findComma
 import { applyKey, commit } from './editor';
 import { endRunningCompactions, hear, say, sayPrompt, wiped } from './transcript';
 import { announceMerge, askMergeHeld, blockedPicker, handoffArrived, showDiff } from './handoff';
-import { continuesTask, findTask, isTaskRunning, planPaneOpen, planRows, plannerInFlight, rootFrame, scriptTaskView, viewOnly, waitingApproval, waitingCheckpoint, taskUnderWay, type RunStatus, type TaskView, type TuiState, draftStarted, startExamples } from './state';
+import { continuesTask, findTask, isTaskRunning, planPaneOpen, plannerInFlight, rootFrame, scriptTaskView, viewOnly, waitingApproval, waitingCheckpoint, taskUnderWay, type RunStatus, type TaskView, type TuiState, draftStarted, startExamples } from './state';
 import type { Key } from './keys';
 import { handleOverlayKey } from './reducers/overlays';
 import { syncApprovals } from './reducers/approvals';
@@ -16,7 +16,7 @@ import { refillAccounts } from './reducers/accounts';
 import { revertPreviewed } from './reducers/revert';
 import { adoptCompaction, followCompaction } from './reducers/compaction';
 import { disarmStop, drainQueue, forceSendPlanner, giveBackToEditor, giveBackUnsent, plannerEscape, queueToEditor, restoreForced, shareHeld, takenBack, unqueueNewest } from './reducers/turnQueue';
-import { applySettings, foldRun, followSession, keptRow, leaveSession, planSnapshot, withRun } from './reducers/incoming';
+import { applySettings, foldRun, followSession, leaveSession, planSnapshot, withRun } from './reducers/incoming';
 import { pulseAfter } from './plannerPulse';
 import { foldSavedFailure, reportTurnFailure } from './reducers/turnFailure';
 import { refillPicker, refillSessionPicker, reseedRunnerChoice, SESSION_PICKERS } from './reducers/pickers';
@@ -29,7 +29,9 @@ import {
 } from './reducers/pointer';
 import { clamp, clampSelection, clearNotice, exit, reportError, requestQuit, stale, staleFailure, step, type Action, type Effect, type RunMessage, type Step } from './reducers/shared';
 import { belongsAbove, childFailed, childGone, childKey, childLost, childMessaged, treeMoved, aimed, childrenListed, commandInChild, confirmMoved, holdStopQuestion, leaveChild, onParent, readLanded, routeChild, sendAllToChild, speakToChild, takeBackHeld } from './reducers/children';
-import { treeFailed, treeRead } from './reducers/plans';
+import { treeRead } from './reducers/planList';
+import { rootId } from './reducers/children';
+import { firstRow, keepCursor, planRows, planView } from './planView';
 import { dropNewestFile, filesBack, filesTaken, overCap, pasteFiles } from './reducers/composerFiles';
 
 export { initialState } from './state';
@@ -122,7 +124,7 @@ function namePlanEdited(before: TuiState, result: Step): Step {
 /** A session with no child plan sends no tree, so the last session's must not outlive it. */
 function forgetTree(before: TuiState, result: Step): Step {
   if (before.child || result.state.child || result.state.sessionId === before.sessionId || before.childTree.length === 0) return result;
-  return { ...result, state: { ...result.state, childTree: [] } };
+  return { ...result, state: { ...result.state, childTree: [], treeRows: {} } };
 }
 
 function heldInPlace(state: TuiState, action: Action, result: Step): Step {
@@ -737,10 +739,7 @@ function reduceAction(state: TuiState, action: Action): Step {
       return treeMoved(state, action.sessionId, action.children);
 
     case 'treeRead':
-      return stale(state, action.sessionId) ? step(state) : step(treeRead(state, action.view));
-
-    case 'treeFailed':
-      return stale(state, action.sessionId) ? step(state) : step(treeFailed(state, action.message));
+      return rootId(state) === action.sessionId ? treeRead(state, action.view) : step(state);
 
     case 'planRow':
       return stale(state, action.sessionId) || !state.child ? step(state) : step({ ...state, child: { ...state.child, row: action.row } });
@@ -874,7 +873,7 @@ function showPlan(state: TuiState, plan: unknown): TuiState {
   // `findTask` walks subtasks too — the expanded id is a subtask's as often
   // as a top-level task's.
   const expandedTaskId =
-    state.expandedTaskId && findTask(tasks, state.expandedTaskId) ? state.expandedTaskId : null;
+    state.expandedTaskId && (findTask(tasks, state.expandedTaskId) || state.childTree.some(({ sessionId }) => sessionId === state.expandedTaskId)) ? state.expandedTaskId : null;
   const next: TuiState = {
     ...folded,
     plannerResend: plannerResendOf(plan),
@@ -883,9 +882,10 @@ function showPlan(state: TuiState, plan: unknown): TuiState {
     expandedTaskId,
     taskEditor: expandedTaskId !== null ? state.taskEditor : null,
   };
+  const kept = keepCursor(state, next);
   return settlePlan({
-    ...next,
-    selectedTask: clampSelection(keptRow(state, next), planRows(next).length),
+    ...kept,
+    selectedTask: clampSelection(kept.selectedTask, planRows(kept).length),
     focus: tasks.length === 0 ? 'chat' : state.focus,
   });
 }
@@ -938,7 +938,8 @@ function childRead(state: TuiState, view: ChildPlanView): TuiState {
   const run = plan ? showPlan(replayed, plan) : withRun(replayed, view.run);
   const status = { ...run, status: runStatus(run, run.tasks) };
   const shown = view.plannerCompaction ? adoptCompaction(status, view.plannerCompaction) : status;
-  const placed = state.child?.reading ? settlePlan({ ...shown, selectedTask: firstToSee(shown), planScroll: PAST_THE_END }) : shown;
+  // A plan under way has what needs an eye at its top.
+  const placed = !state.child?.reading ? shown : planView(shown).grouped ? settlePlan({ ...shown, selectedTask: firstRow(shown), heldTask: null, planScroll: 0 }) : settlePlan({ ...shown, selectedTask: firstToSee(shown), planScroll: PAST_THE_END });
   return back ? say(placed, 'system', 'Reconnected to this plan.') : placed;
 }
 
@@ -952,7 +953,7 @@ const NEEDS_EYES = new Set(['awaiting_user', 'failed']);
 /** The row a plan just opened starts on: the first task that runs, waits or failed, a subtask's by its parent. */
 function firstToSee(state: TuiState): number {
   const shows = (task: TaskView): boolean => isTaskRunning(task) || NEEDS_EYES.has(task.status) || (task.subtasks ?? []).some(shows);
-  return Math.max(0, planRows(state).findIndex(({ task }) => shows(task)));
+  return Math.max(0, planRows(state).findIndex((row) => row.kind === 'task' && shows(row.task)));
 }
 
 function runStatus(state: TuiState, tasks: TaskView[]): RunStatus {

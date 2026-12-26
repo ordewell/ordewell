@@ -1,16 +1,19 @@
 import { manualOverrideConfirmation, manualOverrideStopFirst, markAction, overrideNeedsConfirmation, resumeLabel, taskRowActions, type OverrideDirection, type TaskStatus } from '@ordewell/core';
 import { applyKey, emptyEditor, type EditorState } from '../editor';
 import { taskEditorRoom } from '../geometry';
-import { findTask, planRows, refFor, selectedPlanRow, titledRefFor, type TaskView, type TuiState } from '../state';
+import { cursorAt, keepCursor, selectedPlanRow, type PlanRow } from '../planView';
+import { findTask, refFor, titledRefFor, type TaskView, type TuiState } from '../state';
 import type { Key } from '../keys';
 import { scrollDelta, scrollPlan, settlePlan } from './pointer';
-import { askStopDelegated, openDelegated } from './children';
+import { askStopDelegated, openDelegated, openPlan } from './children';
+import { chooseEscalation } from './inbox';
+import { nextFilter, treeReads } from './planList';
 import { openTaskView } from './taskView';
 import {
   addTask, confirmForceStartPastGate, confirmRemoveTask, openTaskDepsPicker, openTaskEffortPicker, openTaskModePicker, openTaskModelPicker,
   openTaskRunnerPicker, openTaskSkillsPicker, toggleTaskOps,
 } from './taskEdits';
-import { clampSelection, fail, step, type Effect, type Step, type TaskAction } from './shared';
+import { fail, step, type Effect, type Step, type TaskAction } from './shared';
 
 const PLAN_SHORTCUTS: Record<string, TaskAction> = {
   c: 'cancel',
@@ -97,17 +100,17 @@ export function handlePlanKey(state: TuiState, key: Key): Step {
   // open — a parent's revealed subtask rows here, the prompt editor above —
   // before it means anything to the task chat or hands focus to it.
   if (key.name === 'escape') {
-    if (state.expandedTaskId) return step(settlePlan({ ...state, expandedTaskId: null }));
+    if (state.expandedTaskId) return step(folded(state));
     return step({ ...state, focus: 'chat' });
   }
   // The cursor walks the visible rows, subtasks included, and an expanded
   // parent stays open so its rows do not vanish under the step. The viewport
   // only follows once the cursor would leave it.
   if (key.name === 'up') {
-    return step(settlePlan({ ...state, selectedTask: Math.max(0, state.selectedTask - 1) }));
+    return step(settlePlan(cursorAt(state, state.selectedTask - 1)));
   }
   if (key.name === 'down') {
-    return step(settlePlan({ ...state, selectedTask: clampSelection(state.selectedTask + 1, planRows(state).length) }));
+    return step(settlePlan(cursorAt(state, state.selectedTask + 1)));
   }
 
   // pageup/pagedown only — a wheel notch is routed by the pointer well above
@@ -119,9 +122,12 @@ export function handlePlanKey(state: TuiState, key: Key): Step {
   if (key.name === 'char' && key.char === 'a') return addTask(state, '');
   // The footer names only the keys that fit the selected task; this lists them all.
   if (key.name === 'char' && key.char === '?') return step({ ...state, overlay: { kind: 'help', scroll: 0, sheet: 'keys' } });
+  // `f` starts the task, so the filter is `v`: what to view.
+  if (key.name === 'char' && key.char === 'v') return nextFilter(state);
 
   const row = selectedPlanRow(state);
   if (!row) return step(state);
+  if (row.kind !== 'task') return rowKey(state, row, key);
   const task = row.task;
   if (key.name === 'enter' && state.sessionId) {
     return task.type === 'delegated' ? openDelegated(state, state.sessionId, task.id) : openTaskView(state, state.sessionId, task.id);
@@ -134,27 +140,22 @@ export function handlePlanKey(state: TuiState, key: Key): Step {
     // to the editor would trap the cursor before it ever reaches them. Right
     // again on the still-selected parent, or on any row without subtasks,
     // opens the editor as before.
-    const hasSubtasks = (task.subtasks?.length ?? 0) > 0;
-    if (hasSubtasks && state.expandedTaskId !== task.id) {
-      return step(settlePlan({ ...state, expandedTaskId: task.id, taskEditor: null }));
-    }
+    // A subplanner's row reveals the ones inside it the same way, unless the
+    // filter shows them all already.
+    if (row.fold !== 'none' && state.expandedTaskId !== task.id && !(task.type === 'delegated' && row.fold === 'open')) return unfolded(state, task.id);
     // A script's body and a delegated task's goal are the planner's to write: the row opens to show it, and nothing in it edits.
-    if (task.type === 'script' || task.type === 'delegated' || state.child) return step(settlePlan({ ...state, expandedTaskId: task.id, taskEditor: null }));
+    if (task.type === 'script' || task.type === 'delegated' || state.child) return step(settlePlan({ ...state, expandedTaskId: task.id, taskDetail: true, taskEditor: null }));
     const text = task.prompt ?? task.description ?? task.title;
     return step(settlePlan({
       ...state,
       expandedTaskId: task.id,
+      taskDetail: true,
       taskEditor: { ...emptyEditor(), text, cursor: text.length },
     }));
   }
   if (!state.sessionId || key.name !== 'char') return step(state);
-
-  // `E` is the plan pane's equivalent of /run: it starts the whole plan, not
-  // the selected task, hence the uppercase.
-  if (key.char === 'E') return startPlan(state, state.sessionId);
-
-  // The run's explicit stop, matching /stop and the uppercase of `E`.
-  if (key.char === 'S') return step(state, [{ type: 'stopExecution', sessionId: state.sessionId }]);
+  const ofRun = runKey(state, state.sessionId, key);
+  if (ofRun) return ofRun;
 
   // A task paused on a usage limit has no runner to cancel; `c` cancels its resume instead.
   const shortcut = key.char === 'c' && resumeLabel(task) ? 'cancel-resume' : PLAN_SHORTCUTS[key.char ?? ''];
@@ -185,10 +186,40 @@ export function handlePlanKey(state: TuiState, key: Key): Step {
   return step(state);
 }
 
+/** The keys that act on the whole plan, whatever row the cursor is on. */
+function runKey(state: TuiState, sessionId: string, key: Key): Step | null {
+  // `E` is the plan pane's equivalent of /run: it starts the whole plan, not
+  // the selected task, hence the uppercase.
+  if (key.char === 'E') return startPlan(state, sessionId);
+  // The run's explicit stop, matching /stop and the uppercase of `E`.
+  return key.char === 'S' ? step(state, [{ type: 'stopExecution', sessionId }]) : null;
+}
+
+/** The rows inside one, shown under it; what is read of the plans among them is asked for as they come up. */
+function unfolded(state: TuiState, id: string): Step {
+  const open = settlePlan({ ...state, expandedTaskId: id, taskDetail: false, taskEditor: null });
+  return step(open, treeReads(open));
+}
+
+/** What is open closed again; a cursor inside it goes to the row it was opened from. */
+const folded = (state: TuiState): TuiState => settlePlan(keepCursor(state, { ...state, expandedTaskId: null, taskEditor: null }));
+
+/** A key on a row that is no task's: it opens, and no task's shortcut means anything there. */
+function rowKey(state: TuiState, row: Exclude<PlanRow, { kind: 'task' }>, key: Key): Step {
+  const opens = key.name === 'enter';
+  if (row.kind === 'fold' && (opens || key.name === 'right')) return step(settlePlan({ ...state, doneOpen: opens ? !row.open : true }));
+  if (row.kind === 'plan') {
+    if (opens) return openPlan(state, row.plan.sessionId);
+    if (key.name === 'right') return row.fold === 'closed' ? unfolded(state, row.plan.sessionId) : step(state);
+  }
+  if (row.kind === 'wait' && opens) return chooseEscalation(state, row.wait.id);
+  return (state.sessionId && key.name === 'char' ? runKey(state, state.sessionId, key) : null) ?? step(state);
+}
+
 /** Enter commits the prompt edit and collapses; escape discards it and collapses. */
 function handleTaskEditKey(state: TuiState, task: TaskView, editor: EditorState, key: Key): Step {
   if (key.name === 'enter') return commitTaskEdit(state, task, editor);
-  if (key.name === 'escape') return step(settlePlan({ ...state, expandedTaskId: null, taskEditor: null }));
+  if (key.name === 'escape') return step(folded(state));
   // The page keys still scroll the pane rather than move through the text,
   // same as when nothing is expanded.
   const scroll = scrollDelta(key, state, 'plan');
@@ -197,7 +228,7 @@ function handleTaskEditKey(state: TuiState, task: TaskView, editor: EditorState,
 }
 
 function commitTaskEdit(state: TuiState, task: TaskView, editor: EditorState): Step {
-  const collapsed = settlePlan({ ...state, expandedTaskId: null, taskEditor: null });
+  const collapsed = folded(state);
   const prompt = editor.text.trim();
   const original = task.prompt ?? task.description ?? task.title;
   if (!prompt || prompt === original || !state.sessionId) return step(collapsed);

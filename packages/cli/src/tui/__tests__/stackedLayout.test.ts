@@ -21,9 +21,12 @@ beforeAll(() => {
  */
 
 const task = (i: number, title = `Task number ${i + 1}`): TaskView => ({
-  id: `t${i}`, order: i + 1, title, type: 'ai', status: 'pending', dependencies: [], attempted: true,
+  id: `t${i}`, order: i + 1, title, type: 'ai', status: 'pending', dependencies: [],
 });
 const tasksOf = (n: number): TaskView[] => Array.from({ length: n }, (_, i) => task(i));
+
+/** Tasks that have a chat to open. */
+const startedTasks = tasksOf(3).map((t) => ({ ...t, attempted: true }));
 
 const talk = (lines: number): TuiState['conversation'] =>
   chatOf(...Array.from({ length: lines }, (_, i): ['user' | 'planner', string] => [i % 2 ? 'planner' : 'user', `CHATLINE ${i} of the planner conversation`]));
@@ -402,7 +405,7 @@ describe('focus and the keyboard', () => {
   });
 
   it('opens the selected task\'s log into the chat with the plan still beneath it, then returns', () => {
-    const state = screen(50, 30, { focus: 'plan' });
+    const state = screen(50, 30, { focus: 'plan', tasks: startedTasks });
     const opened = press(state, 'enter');
     expect(opened.effects).toEqual([expect.objectContaining({ type: 'openTaskLog', taskId: 't0' })]);
 
@@ -418,7 +421,7 @@ describe('focus and the keyboard', () => {
 
   it('keeps the open task log\'s pinned header and a few log rows in a short stacked chat', () => {
     const log = { ...EMPTY_TASK_LOG, blocks: talk(30).blocks };
-    const opened = press(withBody(8, 50, { focus: 'plan' }), 'enter').state;
+    const opened = press(withBody(8, 50, { focus: 'plan', tasks: startedTasks }), 'enter').state;
     const viewing: TuiState = { ...opened, taskView: { ...opened.taskView!, view: log, loaded: true } };
     const { chat, plan } = bodyPanes(viewing);
     const frame = render(viewing);

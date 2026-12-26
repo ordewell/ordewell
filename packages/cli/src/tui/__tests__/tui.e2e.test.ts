@@ -497,7 +497,7 @@ describe('TUI end to end', () => {
     });
     h.daemon.emit({ type: 'task_started', taskId: 't1', order: 1, title: 'Add the login route', runner: 'claude-code' });
 
-    await vi.waitFor(() => expect(h.screen()).toContain('Write the tests'));
+    await vi.waitFor(() => expect(h.screen()).toMatch(/NEXT 1[\s\S]*#2 Write the/));
     expect(h.app.getState().tasks.map((t) => t.status)).toEqual(['in_progress', 'pending']);
     expect(h.app.getState().planner).toBe('planning');
 

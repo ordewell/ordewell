@@ -402,7 +402,7 @@ describe('walking a delegated tree over the real daemon', () => {
     expect(tui.state().child?.entry.taskId).toBe('d');
   });
 
-  it('lists every plan of the tree, opens the deepest one from it, and stops one task there', async () => {
+  it('jumps to the subplanners with /plans, opens the deepest one from there, and stops one task in it', async () => {
     const { tui, sessions } = await tree({
       d: [SUBMIT([nested('n', 1), check(2, ['n'])]), REPLY, REPLY, DONE],
       n: [SUBMIT([aiTask('a', 1)]), REPLY, REPLY, DONE],
@@ -411,10 +411,11 @@ describe('walking a delegated tree over the real daemon', () => {
     focus(tui, 'chat');
     for (const char of '/plans') press(tui, 'char', char);
     press(tui, 'enter');
-    await seesOnScreen(tui, '2 plans below');
-    expect(screen(tui)).toMatch(/1\/1 Nested n/);
-
-    while (!/❯ 1\/1 Nested n/.test(screen(tui))) press(tui, 'down');
+    await seesOnScreen(tui, 'Subplanners 2');
+    // How it is doing is read from the daemon, and comes in after its name.
+    await vi.waitFor(() => expect(screen(tui)).toMatch(/└ Nested n.*0 of 1/), WAIT);
+    press(tui, 'down');
+    expect(screen(tui)).toMatch(/❯ .*└ Nested n/);
     press(tui, 'enter');
     await vi.waitFor(() => expect(taskIds(tui)).toEqual(['a']), WAIT);
     expect(tui.state().child?.entry.taskId).toBe('n');

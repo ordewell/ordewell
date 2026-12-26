@@ -141,7 +141,7 @@ describe('waiting for approval, from the daemon', () => {
     const base = initialState({ sessionId: 's1', focus: 'plan', rows: 20, cols: 180, tasks: [task()] });
     const waiting = reduce(base, update!).state;
     expect(waiting.tasks[0]).toMatchObject({ status: 'in_progress', awaitingApproval: 2 });
-    expect(plain(waiting)).toContain('waiting for approval (2): enter opens it');
+    expect(plain(waiting)).toMatch(/waiting for approval \(2\)/);
 
     const answered = reduce(waiting, { type: 'runMessage', message: { type: 'status_update', tasks: [{ id: 't1', status: 'in_progress', verdict: null }] }, sessionId: 's1' }).state;
     expect(answered.tasks[0].awaitingApproval).toBeUndefined();
