@@ -1362,7 +1362,7 @@ test('the visual tour', async () => {
     ensure: async () => {
       const page = need(win);
       if (await page.getByRole('dialog', { name: 'Needs you' }).isVisible()) return;
-      await page.getByRole('button', { name: /^Needs you/ }).click();
+      await page.locator('header.frame-title').getByRole('button', { name: /^Needs you/ }).click();
     },
   });
 
