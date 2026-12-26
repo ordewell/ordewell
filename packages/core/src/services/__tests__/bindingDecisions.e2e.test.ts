@@ -95,6 +95,36 @@ describe('a constraint the user states while three levels run (ADR-0057 R12)', (
   }, patient(120_000));
 });
 
+describe('a pin lifted while a plan told it runs (ADR-0057 R12)', () => {
+  it('reaches that plan with its next turn, marked a planner\'s with its reason before, and no later task', async () => {
+    const RULE = 'Delete no temporary folder';
+    const said: string[] = [];
+    const post = (entry: object): Turn => async (tools) => { said.push((await tools.post!(entry as never, quiet())).text); };
+    const held = heldTasks({ a: ['a.txt'], b: ['b.txt'] }, ['a']);
+    const d = scriptedPlanner([SUBMIT([childTask('a', 1), childTask('b', 2, ['a'])]), DONE]);
+    const { parent } = threeLevels([
+      post({ type: 'pin', title: RULE, why: 'Others keep work there.' }),
+      post({ type: 'lift', title: 'That work is in.', replaces: 'board:root:E1' }),
+    ], { d }, held.runner);
+    await parent.continueConversation('Mind the temporary folders.');
+    await parent.execute({ command: 'run_plan' }, { kind: 'user' });
+    await vi.waitFor(() => expect(held.runner.spawned).toContain('a'), { timeout: 60_000 });
+    expect(d.asked[0]).toContain(`by planner root: "${RULE}" Why: "Others keep work there."`);
+
+    await parent.continueConversation('They may go now.');
+    expect(said[1]).toContain('Running now: root/1.');
+    expect(d.asked).toHaveLength(1);
+    held.release('a');
+    await vi.waitFor(() => expect(statusOf(parent, 'c')).toBe('completed'), { timeout: 90_000 });
+
+    expect(d.asked[1]).toContain('board:root:E1 binds you no more, lifted by planner root: "That work is in."');
+    const prompts = Object.fromEntries((held.runner.spawn as ReturnType<typeof vi.fn>).mock.calls.map(([opts]) => [opts.taskId, opts.prompt as string]));
+    expect(prompts.a).toContain(`by planner root: "${RULE}" Why: "Others keep work there."`);
+    expect(prompts.b).not.toContain(RULE);
+    parent.destroy();
+  }, patient(120_000));
+});
+
 describe('what a planner has not read when it reports (ADR-0057 R12)', () => {
   it('is told it in place of its done being taken, and once', async () => {
     const said: string[] = [];
@@ -418,7 +448,7 @@ describe('what goes down a tree and what comes up it, in one child plan (ADR-005
       async (tools, text) => {
         await SUBMIT([childTask('a', 1), childTask('b', 2)])(tools, text);
         await post(tools, { type: 'contract', key: 'users-api', title: CONTRACT });
-        await post(tools, { type: 'pin', title: PIN });
+        await post(tools, { type: 'pin', title: PIN, why: 'So.' });
       },
       EDIT([{ op: 'add', task: childTask('n', 3) }]),
       EDIT([{ op: 'remove', taskId: 'b' }]),
