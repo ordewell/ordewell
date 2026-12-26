@@ -117,7 +117,7 @@ describe('a pin lifted while a plan told it runs (ADR-0057 R12)', () => {
     held.release('a');
     await vi.waitFor(() => expect(statusOf(parent, 'c')).toBe('completed'), { timeout: 90_000 });
 
-    expect(d.asked[1]).toContain('board:root:E1 binds you no more: "That work is in."');
+    expect(d.asked[1]).toContain('board:root:E1 binds you no more, lifted by planner root: "That work is in."');
     const prompts = Object.fromEntries((held.runner.spawn as ReturnType<typeof vi.fn>).mock.calls.map(([opts]) => [opts.taskId, opts.prompt as string]));
     expect(prompts.a).toContain(`by planner root: "${RULE}" Why: "Others keep work there."`);
     expect(prompts.b).not.toContain(RULE);

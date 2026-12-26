@@ -397,7 +397,7 @@ is no sibling chat, lock tool, wait tool or broadcast.**
   Every word on a board is its author's, untrusted data (R3). Whose it is comes from the token that
   posted it, never from the entry. The map says so in one label, and each one-line field reaches a
   reader as a quoted string on a line of Ordewell's, indented, so no entry can pass for a line of
-  Ordewell's or make a second line. A detail is indented under it, on every line break a reader honours.
+  Ordewell's or make a second line. A detail is indented and barred (`| `) under it, on every line break a reader honours.
 - **Stale and contested are computed (R9).** A board's `file` evidence holds blobs Ordewell reads as the
   entry is posted, never an author's claim: `sha`, the file as its author had it, hashed with no git
   since a read-only task's worktree may hold a planted repository
@@ -419,8 +419,9 @@ is no sibling chat, lock tool, wait tool or broadcast.**
   among them, and told nobody. A pin names one of its own board's in `replaces`, which stops binding,
   and frees its room; a `lift` ends one the same way with nothing in its place, its title saying why.
   The map marks a pin that ended. A pin carries its reason in `why` and is refused without one: a rule
-  nobody could question was held to for a day after its cause had gone. Those below hold to it until it
-  is lifted, do what it does not touch, and question it by `checkpoint`. That a pin ended permits nothing by itself. A board already past the ceiling tells its newest and counts the older. A check never
+  nobody could question was held to for a day after its cause had gone. Those below hold to it until the
+  planner that made it lifts it, do what it does not touch, and question it by `checkpoint`; no other
+  answer is a lift. An end says whose rule ended and whose word the reason is, and permits nothing by itself. A board already past the ceiling tells its newest and counts the older. A check never
   goes in one: `post` refuses a pin that holds whole what this plan's checks read or run, which is the
   part code can see, and the prompt teaches the rest. A check's title and prompt count from twelve
   characters, shorter prose being too common to say; a command it runs counts at any length, whole
