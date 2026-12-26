@@ -2,6 +2,9 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { useRunTemp } from './test-temp.mjs';
+
+useRunTemp();
 
 let failures = 0;
 function check(cond, message) {

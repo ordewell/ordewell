@@ -1,6 +1,4 @@
-import { mkdtemp, rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { rm } from 'fs/promises';
 import type { DiscoveredModel } from '../../models/Task';
 import type { AcpSignInCheck, RunnerEnv } from '../../plugins/types';
 import { openAppServer } from './appServerModels';
@@ -8,6 +6,7 @@ import { currentValue, findOption, optionValues } from './acpOptions';
 import { ACP_INITIALIZE_PARAMS, isAuthRequired, newSessionResponseSchema, parseAcp, type AcpSessionState } from './acpSchema';
 import { METHOD_NOT_FOUND } from './jsonRpc';
 import { settleWithin } from './settleWithin';
+import { scratchDir } from '../../utils/privateTempDir';
 
 const DEFAULT_TIMEOUT_MS = 20_000;
 
@@ -109,7 +108,7 @@ export async function discoverAcpModels(command: string, args: string[], options
   if (options.signal?.aborted) return null;
   let scratch: string;
   try {
-    scratch = await mkdtemp(join(tmpdir(), 'ordewell-acp-models-'));
+    scratch = scratchDir('acp-models');
   } catch {
     return null;
   }

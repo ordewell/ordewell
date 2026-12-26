@@ -21,6 +21,8 @@ export {
   stopDaemonAt,
 } from './utils/daemonProcess';
 export type { DaemonHttpResponse, DaemonIdentity, DaemonProbe, DaemonStopOutcome } from './utils/daemonProcess';
+// The terminal host's word link makes a temp directory of its own.
+export { scratchDir } from './utils/privateTempDir';
 export {
   daemonTokenPath,
   readDaemonToken,

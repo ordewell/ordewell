@@ -1,9 +1,9 @@
 import { spawnSync } from 'child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { basename, dirname, join } from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { privateTempDir } from '../privateTempDir';
+import { privateTempDir, scratchDir } from '../privateTempDir';
 import { ownerOnlyConfigFile } from '../../services/mcp';
 
 /**
@@ -62,5 +62,32 @@ describe('privateTempDir', () => {
     expect(readdirSync(temp).sort()).toEqual([basename(dirname(config.path)), basename(other)].sort());
     config.remove();
     expect(existsSync(dirname(config.path))).toBe(false);
+  });
+});
+
+describe('scratchDir', () => {
+  it('makes a folder named by kind and maker where it is told, sweeping first what a dead Ordewell left of that kind there', () => {
+    const elsewhere = join(temp, 'elsewhere');
+    const kept = join(temp, 'kept');
+    for (const dir of [elsewhere, kept]) mkdirSync(dir);
+    writeFileSync(join(kept, 'mine'), 'mine');
+    // A process that has exited, so its id is one no running Ordewell holds.
+    const dead = spawnSync(process.execPath, ['-e', '']).pid;
+    const leftover = join(elsewhere, `ordewell-paste-${dead}-AbC123`);
+    const running = join(elsewhere, `ordewell-paste-${process.pid}-AbC123`);
+    const otherKind = join(elsewhere, `ordewell-login-${dead}-AbC123`);
+    const unnamed = join(elsewhere, `ordewell-paste-${dead}-notes-of-mine`);
+    for (const dir of [leftover, running, otherKind, unnamed]) mkdirSync(dir);
+    // A link with a leftover's name is not one: what it points to is someone else's.
+    const link = join(elsewhere, `ordewell-paste-${dead}-LiNk12`);
+    symlinkSync(kept, link, 'junction');
+
+    const made = scratchDir('paste', elsewhere);
+
+    expect(dirname(made)).toBe(elsewhere);
+    expect(basename(made)).toMatch(new RegExp(`^ordewell-paste-${process.pid}-[A-Za-z0-9]{6}$`));
+    expect(existsSync(leftover)).toBe(false);
+    expect(readdirSync(elsewhere).sort()).toEqual([made, running, otherKind, unnamed, link].map((path) => basename(path)).sort());
+    expect(readdirSync(kept)).toEqual(['mine']);
   });
 });

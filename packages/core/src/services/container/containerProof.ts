@@ -1,5 +1,5 @@
 import { randomBytes } from 'crypto';
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs';
+import { realpathSync, rmSync, writeFileSync } from 'fs';
 import { createServer, type AddressInfo } from 'net';
 import { release, tmpdir, type as osType } from 'os';
 import { join } from 'path';
@@ -10,6 +10,7 @@ import type { DockerCli } from './dockerCli';
 import type { EgressPath, EgressRoute } from './egressSidecar';
 import { judgeProbe, METADATA, PROBE_SCRIPT, type ProbeAsked, type ProbeExpected, type ProbeFindings, type ProbeNetwork } from './guaranteeProbe';
 import { MIRROR_ROOT, TASK_ROOT } from './taskWorkspace';
+import { scratchDir } from '../../utils/privateTempDir';
 
 /** What was measured to reach this host's loopback from a bridge container, on each engine that has a name for it. */
 const HOST_NAMES = ['host.docker.internal', 'host.lima.internal', 'host.containers.internal'];
@@ -29,7 +30,7 @@ export interface Canaries {
 }
 
 function plantFile(): { file: string; remove: () => void } {
-  const dir = mkdtempSync(join(realpathSync(tmpdir()), 'ordewell-canary-'));
+  const dir = scratchDir('canary', realpathSync(tmpdir()));
   const file = join(dir, 'canary');
   writeFileSync(file, randomBytes(16).toString('hex'));
   return { file, remove: () => rmSync(dir, { recursive: true, force: true }) };
