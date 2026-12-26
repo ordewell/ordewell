@@ -125,7 +125,12 @@ function line(text: string): string {
 /** A task of the list with the long fields of the same task read whole; where it stands, and all else the list shows, is the list's. */
 export function fillTask(task: SurfaceTask, whole: SurfaceTask): SurfaceTask {
   const inside = new Map(whole.subtasks.map((one) => [one.id, one]));
-  return { ...task, ...longFields(whole), subtasks: task.subtasks.map((one) => { const read = inside.get(one.id); return read ? fillTask(one, read) : one; }) };
+  // A row keeps that a task has a handoff and a verdict: one without lost it since `whole` was read.
+  const { handoff, verdict, ...long } = longFields(whole);
+  return {
+    ...task, ...long, ...(task.handoff && handoff ? { handoff } : {}), ...(task.verdict && verdict ? { verdict } : {}),
+    subtasks: task.subtasks.map((one) => { const read = inside.get(one.id); return read ? fillTask(one, read) : one; }),
+  };
 }
 
 export function planOfRows(rows: readonly PlanRow[]): SurfaceTask[] {

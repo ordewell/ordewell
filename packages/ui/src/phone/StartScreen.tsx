@@ -7,7 +7,7 @@ import { useCommandList } from '../chat/components/CommandList';
 import { fromKeyboard } from '../chat/slashSuggestions';
 import { Button } from '../design/Button';
 import { isBuiltinSlashCommand } from '../shared/slashCommands';
-import { answerTo, GOAL_COMMANDS, phoneCommand } from './commands';
+import { answerTo, GOAL_COMMANDS, isBareCommand, NOT_ON_PHONE, phoneCommand } from './commands';
 import { SelectField } from './fields';
 import type { PhoneSessionHost } from './phoneSessionHost';
 import { useScreen, type PhoneNavigation } from './navigation';
@@ -88,7 +88,8 @@ export function StartScreen({ host, transport, navigation, projects, onProject, 
   const start = (): void => {
     setProblem('');
     const typed = fromKeyboard(goal);
-    if (isBuiltinSlashCommand(typed)) {
+    // With words behind it, it is a goal. One a phone never runs is refused all the same: a key may follow `/key-set`.
+    if (isBuiltinSlashCommand(typed) && (isBareCommand(typed) || phoneCommand(typed) in NOT_ON_PHONE)) {
       const command = phoneCommand(typed);
       if (GOAL_COMMANDS.some(({ label }) => phoneCommand(label) === command)) choosePlanner();
       else setProblem(answerTo(typed, 'once the session has started'));
@@ -135,7 +136,7 @@ export function StartScreen({ host, transport, navigation, projects, onProject, 
       {!starting && !sending && list}
       <div className="phone-start-bar">
         {starting && !connected && <p className="phone-hint" role="status">Waiting for the computer, to see whether the session started.</p>}
-        {sending ? <Button size="lg" onClick={() => files?.cancel()}>Cancel</Button> : <Button size="lg" variant="primary" aria-busy={starting} disabled={starting || !(files?.ready ?? true) || !connected || !known || !canPlan || goal.trim() === ''} onClick={start}>
+        {sending ? <Button size="lg" onClick={() => { files?.cancel(); host.dropUploads(); }}>Cancel</Button> : <Button size="lg" variant="primary" aria-busy={starting} disabled={starting || !(files?.ready ?? true) || !connected || !known || !canPlan || goal.trim() === ''} onClick={start}>
           {starting && goal ? 'Starting…' : 'Start'}
         </Button>}
       </div>

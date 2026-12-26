@@ -62,7 +62,11 @@ export function kindTone(kind: Escalation['kind']): KindTone {
 interface Draft {
   escalationId: string;
   option: EscalationOption;
+  /** Back after a refusal, not asked for just now: it takes no focus. */
+  restored?: true;
 }
+
+const noteKey = (escalationId: string, option: EscalationOption): string => `${escalationId}\n${option.id}`;
 
 interface Refusal {
   key: number;
@@ -113,9 +117,12 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
   const escalations = state.run.escalations ?? [];
   const [draft, setDraft] = useState<Draft | null>(null);
   const [note, setNote] = useState('');
+  const [restore, setRestore] = useState<Draft | null>(null);
   const [sending, setSending] = useState<ReadonlyMap<string, string>>(new Map());
   const [refusals, setRefusals] = useState<Refusal[]>([]);
   const requests = useRef(new Map<string, { escalation: Escalation; option: EscalationOption }>());
+  // A note sent and not yet taken: a refused one is there to be answered again, as on the phone.
+  const notes = useRef(new Map<string, string>()).current;
   const prefix = useRef(Math.random().toString(36).slice(2));
   const nextRequest = useRef(0);
   const nextRefusal = useRef(0);
@@ -134,7 +141,12 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
         next.delete(request.escalation.id);
         return next;
       });
-      if (msg.ok) return;
+      const key = noteKey(request.escalation.id, request.option);
+      if (msg.ok) {
+        notes.delete(key);
+        return;
+      }
+      if (notes.has(key)) setRestore({ escalationId: request.escalation.id, option: request.option, restored: true });
       setRefusals((prev) => [...prev, {
         key: nextRefusal.current++,
         escalationId: request.escalation.id,
@@ -152,6 +164,21 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
     if (draft && !escalations.some((e) => e.id === draft.escalationId)) setDraft(null);
   }, [escalations, draft]);
 
+  // A refused note is back in its form, unless the person has another open by now.
+  useEffect(() => {
+    if (!restore) return;
+    setRestore(null);
+    if (draft || !escalations.some((e) => e.id === restore.escalationId)) return;
+    setNote(notes.get(noteKey(restore.escalationId, restore.option)) ?? '');
+    setDraft(restore);
+  }, [restore]);
+
+  /** Left on purpose, so its note goes with it. */
+  const cancel = (): void => {
+    if (draft) notes.delete(noteKey(draft.escalationId, draft.option));
+    setDraft(null);
+  };
+
   const open = (escalation: Escalation): void => {
     // A child's plan takes the focus as it opens, so the popover would stay over it, out of the keyboard's reach.
     if (escalation.plan) frame.setOverlay(undefined);
@@ -162,6 +189,8 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
   const send = (escalation: Escalation, option: EscalationOption, text: string): void => {
     const requestId = `${prefix.current}-${nextRequest.current++}`;
     requests.current.set(requestId, { escalation, option });
+    if (text.trim()) notes.set(noteKey(escalation.id, option), text);
+    else notes.delete(noteKey(escalation.id, option));
     setSending((prev) => new Map(prev).set(escalation.id, option.label));
     setDraft(null);
     setNote('');
@@ -177,7 +206,7 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
 
   const choose = (escalation: Escalation, option: EscalationOption): void => {
     if (option.confirm || option.note) {
-      setNote('');
+      setNote(notes.get(noteKey(escalation.id, option)) ?? '');
       setDraft({ escalationId: escalation.id, option });
       return;
     }
@@ -256,7 +285,7 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
               ) : writing ? (
                 <form
                   className="needs-form"
-                  onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); setDraft(null); } }}
+                  onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); cancel(); } }}
                   onSubmit={(e) => {
                     e.preventDefault();
                     if (writing.note === 'required' && !note.trim()) return;
@@ -267,14 +296,14 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
                   {writing.note && (
                     <label className="needs-note">
                       <span>{writing.note === 'required' ? 'Note (required)' : 'Note (optional)'}</span>
-                      <textarea value={note} rows={2} autoFocus onChange={(e) => setNote(e.target.value)} />
+                      <textarea value={note} rows={2} autoFocus={!draft?.restored} onChange={(e) => setNote(e.target.value)} />
                     </label>
                   )}
                   <span className="needs-actions">
                     <button type="submit" className="needs-primary" autoFocus={!writing.note} disabled={readOnly || waits(writing) || (writing.note === 'required' && !note.trim())}>
                       {writing.confirm ? `Yes, ${writing.label}` : writing.label}
                     </button>
-                    <button type="button" onClick={() => setDraft(null)}>Cancel</button>
+                    <button type="button" onClick={cancel}>Cancel</button>
                   </span>
                 </form>
               ) : escalation.withPlanner ? <p className="needs-with-planner" role="status">{WITH_PLANNER}</p> : buttons}

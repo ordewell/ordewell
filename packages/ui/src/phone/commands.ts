@@ -36,6 +36,9 @@ const wordOf = (command: string): string => command.trim().slice(1).split(/\s+/)
 /** The name a command goes by in the groups: its alias's target. */
 export const phoneCommand = (command: string): string => resolveSlashAlias(`/${wordOf(command)}`).slice(1);
 
+/** Whether the command is all that was typed. */
+export const isBareCommand = (text: string): boolean => !/\s\S/.test(text.trim());
+
 const HERE: Readonly<Record<string, string>> = { ...WORKS_ON_PHONE, ...OPENS_ON_PHONE };
 
 /** What `/` offers in the chat, as the computer lists it: an alias after its target. */

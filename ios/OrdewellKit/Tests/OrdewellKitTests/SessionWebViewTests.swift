@@ -304,8 +304,11 @@ struct SessionWebViewTests {
         #expect(sent[1].data == pdf)
         #expect(Pictures.said(sent[0].data).type == "public.jpeg")
         #expect(!String(decoding: sent[0].data, as: UTF8.self).contains("Invented"))
-        // The page heard how much had gone, up to all of it.
-        let told = try #require(try await Self.run("return heard.filter((h) => h[0] === 'uploaded' && h[1] === id).map((h) => h[2]).join()", ["id": ids[1]], in: web)).split(separator: ",").compactMap { Double($0) }
+        // The page heard how much had gone, up to all of it. It is told beside the answer, so the last may follow it.
+        let heard = "return heard.filter((h) => h[0] === 'uploaded' && h[1] === id).map((h) => h[2]).join()"
+        let web = web, last = ids[1]
+        #expect(await waitUntil { (try? await Self.run(heard, ["id": last], in: web))?.split(separator: ",").last == "1" })
+        let told = try #require(try await Self.run(heard, ["id": last], in: web)).split(separator: ",").compactMap { Double($0) }
         #expect(told.count > 3 && told == told.sorted() && told.last == 1)
     }
 

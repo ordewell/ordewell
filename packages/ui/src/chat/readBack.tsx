@@ -20,6 +20,16 @@ const AT_END_PX = 50;
 /** Pages fetched for a screen that is not full, with nobody asking: a planner's hundred steps are one closed line, and may be all there is for many. */
 const MOST_UNASKED = 2;
 
+/** The elements from the top edge of a log down, the innermost first: one of them outlives a redraw. */
+function linesUnder(list: Element): Element[] {
+  const edge = list.getBoundingClientRect().top;
+  const found: Element[] = [];
+  for (let at: Element | undefined = list; (at = [...at.children].find((child) => child.getBoundingClientRect().bottom > edge));) {
+    found.unshift(at, ...(at.nextElementSibling ? [at.nextElementSibling] : []));
+  }
+  return found;
+}
+
 /**
  * Reads a log back a page at a time under the person's thumb. The next page is
  * asked for before they reach the top, and is drawn only once nothing moves:
@@ -40,6 +50,18 @@ export function useReadBack<T extends HTMLElement>(blocks: readonly DisplayBlock
   const from = back && top.current !== undefined ? Math.max(blocks.findIndex(({ id }) => id === top.current), 0) : 0;
   const shown = useMemo(() => (from > 0 ? blocks.slice(from) : blocks), [blocks, from]);
   const waits = from > 0;
+
+  // What was drawn first is gone: a log read again dropped it, and what stood under it keeps its place.
+  // Measured here, while the screen still has what is being dropped.
+  const marks = useRef<readonly (readonly [Element, number])[]>([]);
+  if (back && el.current && top.current !== undefined && !blocks.some(({ id }) => id === top.current)) {
+    marks.current = linesUnder(el.current).map((line) => [line, line.getBoundingClientRect().top] as const);
+  }
+  useLayoutEffect(() => {
+    const [line, at] = marks.current.find(([one]) => one.isConnected) ?? [];
+    marks.current = [];
+    if (line && el.current) el.current.scrollTop += line.getBoundingClientRect().top - at!;
+  });
   useLayoutEffect(() => { if (!waits) top.current = first; }, [waits, first]);
 
   // The page and the word that it came are told apart: until both had time to be here, it is on its way.

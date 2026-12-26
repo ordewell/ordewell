@@ -181,6 +181,18 @@ describe('the chat', () => {
     expect(pc.of('plans.executeCommand')).toEqual([]);
   });
 
+  it.each(['/new website for the club', '/sessions from last week', '/resume where we stopped', '/settings page: add a dark mode switch', '/inbox is empty, why?'])('keeps %j in the field, and goes nowhere', async (words) => {
+    const pc = await show();
+    type(chat(), words);
+    await send();
+    expect(chat().value).toBe(words);
+    expect(await screen.findByText(`${words.split(' ')[0]} is a command only when it is typed alone, so nothing was sent.`)).toBeTruthy();
+    expect(pc.bridge.goTo).not.toHaveBeenCalled();
+    expect(screen.queryByRole('heading', { name: 'Session settings' })).toBeNull();
+    expect(tab(/^Needs you/).getAttribute('aria-selected')).toBe('false');
+    expect(pc.of('plans.converseMessage')).toEqual([]);
+  });
+
   it('lists in /help what is offered here, and only that', async () => {
     await show();
     type(chat(), '/help');
@@ -308,6 +320,14 @@ describe('a new session\'s goal', () => {
     expect(screen.getByRole('heading', { name: 'Planner and runners' })).toBeTruthy();
     act(() => pc.navigation.goBack());
     expect(goal().value).toBe('');
+  });
+
+  it.each(['/settings page: add a dark mode switch', '/planner for the garden', '/model the data of the shop'])('starts a session with %j, which only begins like a command', async (words) => {
+    const pc = await show(computer({ fresh: true }));
+    type(goal(), words);
+    await tap(screen.getByRole('button', { name: 'Start' }));
+    expect(screen.queryByRole('heading', { name: 'Planner and runners' })).toBeNull();
+    expect(pc.of('plans.converseStart').map(({ body }) => body?.goal)).toEqual([words]);
   });
 
   it.each(['/compact', '/Login', '/fork'])('starts nothing for %s, and says why', async (command) => {
