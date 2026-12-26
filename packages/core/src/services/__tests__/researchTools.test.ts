@@ -58,7 +58,7 @@ describe('researchTools', () => {
   });
 
   it('declares `post`\'s entry types and required fields', () => {
-    const types = ['finding', 'claim', 'attempt', 'artifact', 'contract', 'assume', 'scope_change', 'decision', 'pin'];
+    const types = ['finding', 'claim', 'attempt', 'artifact', 'contract', 'assume', 'scope_change', 'decision', 'pin', 'lift'];
     const post = plannerToolDefinitions(true, true).at(-1)!.parameters as { properties: { type: { enum: string[] }; files: { items: unknown } }; required: string[] };
 
     expect([...post.properties.type.enum].sort()).toEqual([...types].sort());

@@ -534,7 +534,7 @@ describe('OpenAiService execution tools (ADR-0029)', () => {
   });
 
   it('declares `post` to a planner delegation reaches, and answers it through the offered handler (ADR-0057 R11)', async () => {
-    const postCall = { type: 'pin', title: 'Use v2' };
+    const postCall = { type: 'pin', title: 'Use v2', why: 'So.' };
     createSpy
       .mockReturnValueOnce(streamOf([{ choices: [{ delta: { tool_calls: [{ index: 0, id: 'call-1', function: { name: 'post', arguments: JSON.stringify(postCall) } }] }, finish_reason: 'tool_calls' }] }]))
       .mockReturnValueOnce(streamOf([{ choices: [{ delta: { content: 'Pinned.' }, finish_reason: 'stop' }] }]));

@@ -177,9 +177,9 @@ describe('the memory round-trips through a snapshot', () => {
     restored.restore(memory.snapshot());
 
     const target = { task: { ...plan[0], status: 'failed' as const }, ref: '#1' };
-    expect(restored.check({ command: 'retry_task', task: 't1', from: 'fresh' }, target, plan, 1)?.key).toBe('retry-limit:t1');
-    expect(restored.check({ command: 'run_task', task: 't1' }, target, plan, 5)?.key).toBe('identical-retry:t1');
-    expect(restored.checkEdit([plan[0]], [plan[0], task('n1', { title: 'write the docs ', prompt: 'something new' })])?.key).toBe('re-add:write the docs');
+    expect(restored.check({ command: 'retry_task', task: 't1', from: 'fresh' }, target, 1)?.key).toBe('retry-limit:t1');
+    expect(restored.check({ command: 'run_task', task: 't1' }, target, 5)?.key).toBe('identical-retry:t1');
+    expect(restored.checkEdit([plan[0]], [plan[0], task('n1', { title: 'write the docs ', prompt: 'something new' })], 5)?.key).toBe('re-add:write the docs');
     expect(restored.firstReport(trip)).toBe(false);
   });
 
@@ -188,9 +188,9 @@ describe('the memory round-trips through a snapshot', () => {
     memory.settled({ ...plan[0], status: 'failed' });
     const target = { task: { ...plan[0], status: 'failed' as const }, ref: '#1' };
 
-    expect(memory.check({ command: 'retry_task', task: 't1', from: 'fresh' }, target, plan, 5)?.key).toBe('identical-retry:t1');
-    expect(memory.check({ command: 'retry_task', task: 't1', from: 'fresh', message: '  ' }, target, plan, 5)?.key).toBe('identical-retry:t1');
-    expect(memory.check({ command: 'retry_task', task: 't1', from: 'fresh', message: 'Import from ./lib.' }, target, plan, 5)).toBeNull();
+    expect(memory.check({ command: 'retry_task', task: 't1', from: 'fresh' }, target, 5)?.key).toBe('identical-retry:t1');
+    expect(memory.check({ command: 'retry_task', task: 't1', from: 'fresh', message: '  ' }, target, 5)?.key).toBe('identical-retry:t1');
+    expect(memory.check({ command: 'retry_task', task: 't1', from: 'fresh', message: 'Import from ./lib.' }, target, 5)).toBeNull();
   });
 
   it('restores nothing from a plan saved before the snapshot existed', () => {
@@ -203,6 +203,58 @@ describe('the memory round-trips through a snapshot', () => {
     memory.restore(undefined);
 
     expect(memory.snapshot()).toEqual({ retries: {}, skips: {}, failedWith: {}, edits: noEdits(), told: [] });
+  });
+});
+
+describe('a retry is counted once for the attempt it asks for', () => {
+  const failed = task('t1', { status: 'failed' });
+  const waiting = task('t1', { status: 'pending', prompt: 'do t1 better' });
+  const retried = (outcome: ExecutionRecord['command'] = 'retry_task'): ExecutionRecord => ({ command: outcome, actor: 'supervisor', task: { id: 't1', ref: '#1', title: 'Task t1' }, outcome: 'done', at: '2026-12-26T10:00:00Z' });
+  const failedOnce = () => { const memory = new SupervisionMemory(); memory.settled(failed); return memory; };
+  const target = (t: Task) => ({ task: t, ref: '#1' });
+
+  it('across a reload, and again once a failed start ended it', () => {
+    const memory = failedOnce();
+    memory.done(retried(), [waiting]);
+    const reloaded = new SupervisionMemory();
+    reloaded.restore(JSON.parse(JSON.stringify(memory.snapshot())));
+
+    expect(reloaded.leftByRun([target(waiting)], 1)).toEqual([]);
+    reloaded.startedByRun([target(waiting)]);
+    expect(reloaded.snapshot().retries).toEqual({ t1: 1 });
+
+    reloaded.startHeld('t1');
+    expect(reloaded.leftByRun([target(waiting)], 1).map(({ trip }) => trip.key)).toEqual(['retry-limit:t1']);
+  });
+
+  it('and again once the attempt came and was cut short, by a stop or a restart, with no end told', () => {
+    let attempts = 1;
+    const memory = new SupervisionMemory(() => attempts);
+    memory.settled(failed);
+    memory.startedByRun([target(waiting)]);
+    attempts = 2;
+    memory.startedByRun([target(waiting)]);
+    expect(memory.snapshot().retries).toEqual({ t1: 2 });
+  });
+
+  it('reads a plan saved by an older version: its counts hold, and a pass clears them', () => {
+    const old = { retries: { t1: 4 }, skips: { t1: 1 }, failedWith: { t1: attemptShape(failed) }, edits: { removed: [], changed: [{ taskId: 't1', field: 'prompt', from: '"do t1"' }] }, told: ['retry-limit:t1', 're-add:other'] };
+    const memory = new SupervisionMemory();
+    memory.restore(old);
+    expect(memory.check({ command: 'retry_task', task: 't1', from: 'session', message: 'go' }, target(failed), 2)?.key).toBe('retry-limit:t1');
+
+    memory.settled(task('t1', { status: 'completed' }));
+
+    expect(memory.snapshot()).toEqual({ retries: {}, skips: {}, failedWith: {}, edits: noEdits(), told: ['re-add:other'] });
+  });
+
+  it('is not the supervisor\'s when somebody else\'s edit re-armed the task', () => {
+    const memory = failedOnce();
+    memory.editedByOthers([failed], [waiting]);
+
+    expect(memory.leftByRun([target(waiting)], 0)).toEqual([]);
+    memory.startedByRun([target(waiting)]);
+    expect(memory.snapshot().retries).toEqual({});
   });
 });
 
@@ -231,8 +283,8 @@ describe('a task the user stopped (ADR-0029)', () => {
     const reloaded = new SupervisionMemory();
     reloaded.restore(memory.snapshot());
 
-    expect(reloaded.check({ command: 'retry_task', task: 't1', from: 'fresh' }, target, [stopped], 2)?.key).toBe('user-stopped:t1');
-    expect(reloaded.check({ command: 'run_task', task: 't1' }, target, [stopped], 2)?.key).toBe('user-stopped:t1');
+    expect(reloaded.check({ command: 'retry_task', task: 't1', from: 'fresh' }, target, 2)?.key).toBe('user-stopped:t1');
+    expect(reloaded.check({ command: 'run_task', task: 't1' }, target, 2)?.key).toBe('user-stopped:t1');
     expect(reloaded.allStopped(['t1'])).toBe(true);
     expect(reloaded.allStopped(['t1', 't2'])).toBe(false);
     expect(reloaded.allStopped([])).toBe(false);
@@ -240,6 +292,6 @@ describe('a task the user stopped (ADR-0029)', () => {
     reloaded.done(record('retry_task', 'supervisor'), [stopped]);
     expect(reloaded.allStopped(['t1'])).toBe(true);
     reloaded.done(record('retry_task', 'user'), [stopped]);
-    expect(reloaded.check({ command: 'run_task', task: 't1' }, target, [stopped], 2)).toBeNull();
+    expect(reloaded.check({ command: 'run_task', task: 't1' }, target, 2)).toBeNull();
   });
 });

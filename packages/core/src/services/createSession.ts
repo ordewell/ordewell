@@ -1267,6 +1267,7 @@ export class Session {
       plannerCache: () => ({ ttlMs: this.backend.current().promptCacheTtlMs?.(), requestAt: this.conversation.lastRequestAt }),
       checkpointQuestion: (taskId) => this.orchestrator.attemptReads.liveAttempt(taskId)?.facts.checkpoint,
       waitAsked: (taskId) => this.waitAsked(taskId)?.asked,
+      latestAttempt: (task) => this.orchestrator.attemptReads.latestAttempt(task),
       landedWork: () => (this.runMergeView() ? 'pending' : this.runs.mergedRun ? 'merged' : null),
       mergeTarget: () => this.position.mergeTarget(),
       landingError: (taskId) => this.runs.landingErrorOf(taskId),
@@ -1333,6 +1334,7 @@ export class Session {
       // A Guarded start asks on the card the planner's other requests use.
       consent: { request: (request) => this.approvals.ask(request) },
       guards: [this.supervision.guard],
+      runPlanGuard: this.supervision.runPlanGuard,
       authority: this.authority,
       // Read per request, like the planner allowlist, so an edited rule applies to the next script (ADR-0035).
       effects: (body) => {
@@ -2438,7 +2440,7 @@ export class Session {
         this.supervision.observe({ kind: 'running_long', taskId, runningLong });
       },
       onRunClosed: () => { this.closedUnannounced = true; },
-      onStartHeld: () => this.supervision.startHeld(),
+      onStartHeld: ({ taskId }) => this.supervision.startHeld(taskId),
       onWaitingOnUser: () => this.supervision.runIdle(),
       onIsolationHandoff: (handoff) => this.broadcast({ type: 'isolation_handoff', ...this.supervision.handoff(handoff) }),
       onExecutionComplete: () => {
@@ -3410,7 +3412,7 @@ export class Session {
     coerced = this.preparePlannerTaskUpdates(stamped);
     // Below the root nobody presses Execute on what an edit adds, so it starts as a submitted plan does (ADR-0056 M7).
     if (how === 'edit' && this.position.answersToParent && this.addsTasks(before, coerced)) this.turnEffects.landed('commit', this.orchestrator.admittedNow());
-    if (bySupervisor) this.supervision.edited(before, coerced);
+    this.supervision.edited(before, coerced, bySupervisor);
     // Consent is to a body (ADR-0035): a script that will run something else
     // than what was approved waits for approval again, read before any rule
     // below approves what this edit wrote.

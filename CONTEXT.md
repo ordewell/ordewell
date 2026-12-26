@@ -1994,7 +1994,9 @@ above declared rises.
 hold to, and the one thing pushed down a tree: each new descendant is told it whole
 as it starts, nearest ancestor first, and a running planner with its next turn, once
 to a context, waking none (R12). A board's standing pins hold 2,000 characters; one
-past that is refused, and one may replace another (`replaces`). Only a planner posts
+past that is refused, as is one without its reason (`why`), and one may replace another
+(`replaces`) or be ended by a `lift`. Those below hold to it until then, and may
+question it at a *Checkpoint*. Only a planner posts
 one, and it never holds a check. Ordewell keeps the user's own constraints of the
 *Decision record* as pins too, marked `said`, which no planner can write or replace.
 It is told as data, with whose decision it is. *Avoid:* "instruction", "rule": a pin says what was decided; "pinned reference"
@@ -4652,8 +4654,8 @@ waits on.
 action executes (`services/LoopGuards.ts`): a retry limit per task
 (`supervisorRetryLimit`, default 2) and no retry with the failed attempt's
 prompt and model unchanged, at the Command seam — a start of a failed task is a
-retry however it is asked for, and a skip of a task it retried counts against
-the same limit; no skip of a task its own edit adds in the same reply; no run,
+retry however it is asked for, a re-arming edit included, and a skip of a task
+it retried counts against the same limit, which a pass of the task clears; no skip of a task its own edit adds in the same reply; no run,
 retry or re-arming edit of a skipped task; no re-adding a task it removed or
 reverting its own edit, on the edit path; and a wake-up-rate limit (`WAKE_UP_RATE`) in the
 `Supervisor`, which pauses an Act supervisor for 30 minutes, doubling to four
