@@ -399,7 +399,7 @@ test('stills: every view, at both sizes, in both themes', async () => {
     h.release('docs');
     await expect(needsYou(page)).toBeVisible({ timeout: 60_000 });
     await openChat(page, 3);
-    await expect(planPanel(page).getByText('HITL Checkpoint')).toBeVisible({ timeout: 30_000 });
+    await expect(planPanel(page).getByRole('button', { name: /^Answer / })).toBeVisible({ timeout: 30_000 });
     await shoot(s, page, 'checkpoint', async (size) => {
       await arrange(page, size, runLayout(size));
       await openActivity(page);

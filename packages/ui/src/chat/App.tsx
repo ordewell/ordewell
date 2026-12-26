@@ -31,7 +31,7 @@ import RunSettingsBlock from './components/RunSettingsBlock';
 import type { RunnerSignInView } from './components/TaskCard';
 import type { TaskDraft } from './components/NewTaskCard';
 import type { ChildPlanEntry, ChildPlanView, CompactionBlock, DisplayBlock, GlobalRunSettings, MessageBlock, RunSettings, Task, TaskModelAssignment, RunnerId, RunnerAuth, SurfaceTask } from '@ordewell/core';
-import { accountLimitsOf, AGENT_DEFAULT_MODEL, attachedNames, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRunnerSignIn, describeUnusedPlanningKey, exampleGoalsFor, isAccountRunnerId, needsYou, noModelListMessage, NO_PLANNER_MODEL, keyTipContext, orderByChoice, typedPlannerModelId, runnerHasNoModelList, setsUpKey, signInAction, vendorHasNoModelList, withRunStatus, signInOfVerdict, SUBPLANNER_PENDING, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
+import { accountLimitsOf, AGENT_DEFAULT_MODEL, attachedNames, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRunnerSignIn, describeUnusedPlanningKey, exampleGoalsFor, isAccountRunnerId, needsYou, noModelListMessage, NO_PLANNER_MODEL, keyTipContext, orderByChoice, planList, typedPlannerModelId, runnerHasNoModelList, setsUpKey, signInAction, vendorHasNoModelList, withRunStatus, signInOfVerdict, SUBPLANNER_PENDING, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
 import { plannerModelsOf, READY_CHOICE, runnerChoicesOf, taskRunnerOptionsOf } from './plannerView';
 import RunnerChoiceNote, { type RunnerRecoveryView } from './components/RunnerChoiceNote';
 import { DelegationOfferedContext, useDelegationOffered } from './delegationOffered';
@@ -1160,7 +1160,8 @@ export default function App({ layout = 'chat', selection, goal }: {
   /** The plans below whose waits the list of what needs the person already holds. */
   const listedPlans = useMemo(() => new Set((run.escalations ?? []).flatMap(({ plan: below }) => (below ? [below.sessionId] : []))), [run.escalations]);
 
-  const waiting = needsYou(run.escalations)?.count ?? 0;
+  // An older daemon sends no list: then it is what the plan's own heading counts.
+  const waiting = useMemo(() => (run.escalations || !plan ? needsYou(run.escalations)?.count ?? 0 : planList<SurfaceTask>({ tasks: plan.tasks, run, plans: delegationOffered ? childTree.children : undefined }).counts['needs-you']), [plan, run, delegationOffered, childTree.children]);
   // The desktop and the phone have a place for it; here it is the list over the composer.
   const hostOpensNeedsYou = useContext(OpenNeedsYouContext);
   const openInbox = useCallback(() => updateInboxView({ open: true }), [updateInboxView]);

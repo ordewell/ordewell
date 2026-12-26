@@ -379,35 +379,17 @@ body:is(.vscode-light, .vscode-high-contrast-light) :is(.child-plan-view .task-r
 .child-question { border: 0; padding: 0; margin: 0; min-width: 0; }
 .child-question > .checkpoint-panel { margin: 0; }
 
-/* Wide enough, a row is one line: the title, who runs it, then its state and its buttons. */
+/* Wide enough, a row is one line: the title, then who runs it, its state and its buttons. */
 @container child-plan (min-width: 840px) {
   .child-task .task-with-controls-top > .task-card > .task-card-header.task-summary-row {
     display: grid;
-    grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) minmax(0, 6fr);
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
     column-gap: var(--ow-space-4);
     align-items: start;
     min-height: 0;
   }
 
-  .child-task :is(.task-row-assignment, .task-row-status) {
-    min-height: var(--ow-hit);
-    padding-left: 0;
-  }
-
-  .child-task .task-row-status {
-    grid-column: 3;
-  }
-
-  /* A subplanner's row has no runner to name: its counts take that column. */
-  .child-task .task-row-status:has(> .task-delegated-meta) {
-    grid-column: 2 / -1;
-  }
-
-  .child-task .task-delegated-meta {
-    order: -1;
-    flex: 0 0 calc((100% - var(--ow-space-4)) * 0.4);
-    margin-right: var(--ow-space-2);
-  }
+  .child-task .task-row-status { padding-left: 0; }
 }
 
 .child-plan-conversation {
