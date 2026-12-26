@@ -383,7 +383,7 @@ is no sibling chat, lock tool, wait tool or broadcast.**
   `scope_change` or `contract`, which goes to the plan above as one line on its next turn and opens
   none, with a reference that plan reads the entry by. Types: `finding`, `claim`,
   `attempt` (tried and failed, so others skip it), `artifact`, `contract`, `assume`, `scope_change`,
-  and for planners `decision` and `pin`, which a runner's `post` does not take. A node reads its own
+  and for planners `decision`, `pin` and `lift`, which a runner's `post` does not take. A node reads its own
   board and its ancestors', through `read` with `board` for the map and an entry's reference,
   `board:root/1:E3`, for that entry: a word `read` takes only where there is a board, so a runner's
   `read` does not change by a byte. A map, one line per entry, is kept by code from the entries'
@@ -400,7 +400,7 @@ is no sibling chat, lock tool, wait tool or broadcast.**
   Every word on a board is its author's, untrusted data (R3). Whose it is comes from the token that
   posted it, never from the entry. The map says so in one label, and each one-line field reaches a
   reader as a quoted string on a line of Ordewell's, indented, so no entry can pass for a line of
-  Ordewell's or make a second line. A detail is indented under it, on every line break a reader honours.
+  Ordewell's or make a second line. A detail is indented and barred (`| `) under it, on every line break a reader honours.
 - **Stale and contested are computed (R9).** A board's `file` evidence holds blobs Ordewell reads as the
   entry is posted, never an author's claim: `sha`, the file as its author had it, hashed with no git
   since a read-only task's worktree may hold a planted repository
@@ -420,7 +420,11 @@ is no sibling chat, lock tool, wait tool or broadcast.**
   decision it is. A board's standing pins hold 2,000 characters in all: a pin past that is refused to
   its author, who can shorten it, where cutting the list as it was read lost the newest, a correction
   among them, and told nobody. A pin names one of its own board's in `replaces`, which stops binding,
-  and frees its room. A board already past the ceiling tells its newest and counts the older. A check never
+  and frees its room; a `lift` ends one the same way with nothing in its place, its title saying why.
+  The map marks a pin that ended. A pin carries its reason in `why` and is refused without one: a rule
+  nobody could question was held to for a day after its cause had gone. Those below hold to it until the
+  planner that made it lifts it, do what it does not touch, and question it by `checkpoint`; no other
+  answer is a lift. An end says whose rule ended and whose word the reason is, and permits nothing by itself. A board already past the ceiling tells its newest and counts the older. A check never
   goes in one: `post` refuses a pin that holds whole what this plan's checks read or run, which is the
   part code can see, and the prompt teaches the rest. A check's title and prompt count from twelve
   characters, shorter prose being too common to say; a command it runs counts at any length, whole
@@ -429,7 +433,8 @@ is no sibling chat, lock tool, wait tool or broadcast.**
   decision record ([ADR-0067](../planner/0067-the-planners-decision-record.md)), which is the user's own
   words, and a pin. A constraint needs no one to pass it on: Ordewell keeps it as a pin of that node's
   board, marked as the user's, and it changes only as the record does, so it is replaced or ended there
-  and nowhere else. No `post` can mark a pin so, and the two are told under separate labels. The rest of
+  and nowhere else. No `post` can mark a pin so, and the two are told under separate labels, each entry
+  saying whose it is, the user's or planner `root/1`'s, in the map and an entry's own reading too. The rest of
   the record stays where it is: a decision binds below only once its planner pins it.
 
   Each reaches a planner once per context, word for word, with its reference and whose it is, in the
@@ -655,4 +660,5 @@ is no sibling chat, lock tool, wait tool or broadcast.**
 - 2026-12-25 — from a review and a first real trial: a question goes whole (R5), a large report no longer takes others out of a wake (R5), what a child gave up is open by name (R2), an end Ordewell wrote is told once with the serious findings below (R2), a done child with a blocker of its own or a task given up wakes at once and no longer waits for its check (R4), a subplanner's change of scope or contract goes up in a line (R8), and a path that names two plans is refused with the form that names one, `root/1/2:#3` (R1). A quiet child counts work anywhere below it as life, and its flag says what still runs there (ADR-0018 W1).
 - 2026-12-25 — R11: `read` takes `tree`, how the plans below are doing (ADR-0055 D20), with no new tool.
 - 2026-12-25 — R12, from review: a constraint of the user's reached a plan below only as its parent paraphrased it, and a pin never reached a running planner though its new tasks held it. Both now reach every running and later planner once, with no wake. R10: a pin past the ceiling is refused where the newest was dropped, and a pin can replace another.
+- 2026-12-26 — R10, R12: a rule says whose it is wherever it is shown, a pin carries its `why`, and a `lift` ends one with no new pin: a planner's rule read like the user's, and was obeyed long after its reason was gone.
 - 2026-12-26: R4: a script outside the checkout raises no `task_idle`: such a watcher woke the supervisor for nothing, over and over, and its own time limit ends it. Every other script with a long limit keeps the two hours.
