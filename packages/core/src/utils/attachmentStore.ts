@@ -42,6 +42,23 @@ export function attachmentOnDisk(where: AttachmentPlace, attachment: Pick<Attach
 }
 
 /**
+ * Read a kept attachment's bytes back from `where` by its validated `sha256`
+ * and `mime`. Returns `null` when the reference is invalid (never reads
+ * outside the session's attachments directory) or the file is gone.
+ */
+export function readAttachmentBytes(
+  where: AttachmentPlace,
+  attachment: Pick<Attachment, 'sha256' | 'mime'>,
+): Uint8Array | null {
+  if (!SHA256_HEX.test(attachment.sha256) || !isAttachmentMime(attachment.mime)) return null;
+  try {
+    return new Uint8Array(fs.readFileSync(attachmentFile(where, attachment)));
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Check an upload (`inspectAttachment`) and keep its bytes in the session's
  * attachments. Throws `AttachmentError` for one refused, and writes nothing.
  */
