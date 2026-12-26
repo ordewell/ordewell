@@ -264,6 +264,8 @@ export interface OrchestratorPoolDeps {
 export interface SessionFollower {
   opened(sessionId: string, workspace: string, session: Session): void;
   said(sessionId: string, message: SessionMessage): void;
+  /** A phone opened it. */
+  phoneOpened(sessionId: string): void;
   closed(sessionId: string): void;
 }
 
@@ -509,6 +511,7 @@ export class OrchestratorPool {
     }
     if (!this.clients.has(sessionId)) this.clients.set(sessionId, new Set());
     this.clients.get(sessionId)!.add(ws);
+    if (this.metered.has(ws)) this.follower?.phoneOpened(sessionId);
     this.greetWithPresence(ws);
     this.tellPresence(sessionId);
     this.connectAccountLimits(sessionId, ws);
@@ -875,6 +878,8 @@ export class OrchestratorPool {
       ws.close(4409, 'Session open for another workspace');
     }
     if (clients?.size === 0) this.clients.delete(sessionId);
+    // A phone's screen opens its socket before it has the session opened.
+    if (this.someSocket(sessionId, workspace, (ws) => this.metered.has(ws))) this.follower?.phoneOpened(sessionId);
     for (const ws of this.clients.get(sessionId) ?? []) this.connectAccountLimits(sessionId, ws);
     session.children.onChange(() => void this.tellTree(sessionId, session));
     session.onQueueChange(() => this.tellQueue(sessionId, session));

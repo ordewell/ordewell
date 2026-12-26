@@ -44,10 +44,10 @@ describe('one thing', () => {
 });
 
 describe('a question', () => {
-  it.each(['input', 'by-hand', 'on-hold', 'checkpoint'] as const)('never reaches a notice of a wait (%s), alone, beside another or across sessions', (kind) => {
+  it.each(['input', 'by-hand', 'on-hold', 'checkpoint'] as const)('never reaches a notice of a wait (%s), alone or beside another', (kind) => {
     const asks = wait({ kind, question: { ask: `May I use hunter2 at internal.example? ${SECRET}`, whole: `I read hunter2. ${SECRET}` } }, 'It waits for your reply.');
     const other = wait({ id: 'w2', kind: 'input', question: { ask: 'hunter2?' }, guide: undefined });
-    for (const news of [[asks], [asks, other], [other], [asks, { ...other, session: 's2' }]]) expect(JSON.stringify(noticeOf(news))).not.toMatch(/hunter2|internal\.example|abcdefghijkl|May I/);
+    for (const news of [[asks], [asks, other], [other]]) expect(JSON.stringify(noticeOf(news))).not.toMatch(/hunter2|internal\.example|abcdefghijkl|May I/);
     expect(noticeOf([asks]).body).toBe('#2 Build the endpoint: It waits for your reply.');
   });
 });
@@ -64,12 +64,6 @@ describe('several at once', () => {
 
   it('name the run\'s own wait too', () => {
     expect(noticeOf([wait(), wait({ kind: 'planner', task: undefined })])).toMatchObject({ body: '2 things wait for you: #2 Build the endpoint, the planner' });
-  });
-
-  it('of several sessions name each and open none', () => {
-    expect(noticeOf([wait({ kind: 'failed' }), second, { ...ended(), session: 's2', goal: 'Tidy the docs' }])).toEqual({
-      kind: 'needs-you', title: '2 sessions', body: 'Add push to the relay: 2 things wait for you.\nTidy the docs: The run ended.',
-    });
   });
 });
 

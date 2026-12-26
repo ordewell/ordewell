@@ -11,7 +11,7 @@ FROM YOUR IPHONE OR IPAD
 - Read the changes a task made, file by file
 - Start a session in a project you already use with Ordewell
 - Send photos and PDFs with your message
-- Be notified when something needs you, fails or finishes
+- Be notified when a run needs you or has ended
 
 PAIRING
 Turn on Remote access in Ordewell on your computer, then scan the code it shows, or type it. The computer has to be awake and running Ordewell. A paired device has full control of the Ordewell sessions on that computer, so pair only your own. You can have the app ask for Face ID or Touch ID.

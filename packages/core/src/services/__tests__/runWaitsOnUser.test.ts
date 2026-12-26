@@ -97,6 +97,7 @@ describe('a pending manual task that everything left needs', () => {
     expect(outcome).toMatchObject({ ok: true, message: 'The plan is running; nothing could start yet. Read the plan to see what each task waits on.' });
     expect(env.spawn).not.toHaveBeenCalled();
     expect(env.session.activity).toMatchObject({ running: false, starting: false, scheduled: true, waitsOnUser: true });
+    expect(env.session.waitsForPerson).toBe(true);
     await vi.waitFor(() => expect(env.lastUpdate()?.activity?.waitsOnUser).toBe(true));
     expect(env.lastUpdate()?.escalations?.map((e) => [e.kind, e.task?.id])).toEqual([['by-hand', 'u1']]);
     // What a second follower joining the run reads first.
@@ -311,6 +312,7 @@ describe('a task whose own wait only a person moves on', () => {
     expect(env.lastUpdate()?.escalations?.map((e) => [e.kind, e.task?.id])).toContainEqual([kind, 't1']);
     expect(env.session.escalations().map((e) => [e.kind, e.task?.id])).toContainEqual([kind, 't1']);
     expect(env.session.runSnapshot()).toMatchObject({ activity: { waitsOnUser: true } });
+    expect(env.session.waitsForPerson).toBe(true);
     // Nothing concludes the run: its waiting task is no failure (TaskOrchestrator's settleRun).
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(env.session.activity.scheduled).toBe(true);

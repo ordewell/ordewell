@@ -27,24 +27,19 @@ const OWN_WORDS: { readonly [K in EscalationKind]?: string } = {
 const TITLE_BYTES = 120;
 const BODY_BYTES = 400;
 const READ_CHARS = 4_000;
-/** What one session's goal gets of a notice that is about several. */
-const GOAL_BYTES = 60;
+/** What a task's name keeps, however long what is said of it. */
+const NAME_BYTES = 60;
 /** Which of several kinds a notice is, the first that is in it. */
 const FIRST: readonly PushKind[] = ['needs-you', 'failed', 'blocked', 'finished'];
 
 /**
- * The words of one notice for everything in `news`, which is not empty. Never a
+ * The words of one notice for everything in `news`, which is one session's and not empty. Never a
  * wait's `reason`: it holds the command a runner asks to run, and the text of a
  * question.
  */
 export function noticeOf(news: readonly News[]): Pick<PushNotice, 'kind' | 'title' | 'body' | 'session'> {
   const kinds = new Set(news.map((one) => (one.kind === 'ended' ? 'finished' : TOLD[one.wait.kind] ?? 'needs-you')));
   const kind = FIRST.find((first) => kinds.has(first)) ?? 'needs-you';
-  const sessions = [...new Set(news.map(({ session }) => session))].map((id) => news.filter(({ session }) => session === id));
-  if (sessions.length > 1) {
-    const lines = sessions.map((of) => `${cut(plain(of[0].goal) || 'Ordewell', GOAL_BYTES)}: ${of.length > 1 ? `${counted(of)}.` : lineOf(of[0], BODY_BYTES)}`);
-    return { kind, title: `${sessions.length} sessions`, body: cut(lines.join('\n'), BODY_BYTES) };
-  }
   const [{ goal, session }] = news;
   const body = news.length > 1 ? cut(`${counted(news)}: ${news.map(nameOf).join(', ')}`, BODY_BYTES) : lineOf(news[0], BODY_BYTES);
   return { kind, title: cut(plain(goal), TITLE_BYTES) || 'Ordewell', body, session };
@@ -57,7 +52,7 @@ function lineOf(one: News, most: number): string {
   if (!task) return cut(why, most);
   // The task's name gives way, never what is wanted of the person.
   const rest = `: ${why}`;
-  return cut(`${cut(nameOf(one), Math.max(most - bytes(rest), GOAL_BYTES))}${rest}`, most);
+  return cut(`${cut(nameOf(one), Math.max(most - bytes(rest), NAME_BYTES))}${rest}`, most);
 }
 
 function counted(news: readonly News[]): string {

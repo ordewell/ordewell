@@ -171,7 +171,7 @@ struct RootView: View {
                     Button("Turn on") { Task { await push.turn(on: true) } }
                     Button("Not now", role: .cancel) {}
                 } message: {
-                    Text("Ordewell tells you when something needs you, fails or finishes.")
+                    Text("Ordewell tells you when a run needs you or has ended.")
                 }
                 .navigationDestination(for: Route.self) { route in
                     switch route {
