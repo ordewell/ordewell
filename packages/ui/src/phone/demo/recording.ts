@@ -2,7 +2,7 @@ import type {
   ChildPlanEntry, Escalation, HandoffDigest, IsolationPreviewResponse, ModelsResponse, RunnersResponse, RunTaskStatus, RunView, SerializedConversationMessage, SessionMessage, SettingsResponse, SkillsResponse,
   SurfacePlan, SurfaceTask, TaskLogEvent,
 } from '@ordewell/core';
-import { RUN_SETTINGS_DEFAULTS } from '@ordewell/core/plan-utils';
+import { RUN_SETTINGS_DEFAULTS, runnerToolSubject } from '@ordewell/core/plan-utils';
 
 /**
  * What the iPhone app's demo plays, in place of a computer: the answers of a
@@ -30,7 +30,7 @@ export interface DemoRecording {
   /** What a new session becomes, whatever its goal: its id and folder are the app's to fill in. */
   started: DemoSession;
   /** What answers a person's own words, and what is asked of it that a recording cannot do. */
-  words: { chat: string; subplanner: string; task: string; cannot: string; cannotBy: Record<string, string> };
+  words: { chat: string; subplanner: string; task: string; compact: string; cannot: string; cannotBy: Record<string, string> };
 }
 
 /** A task of the plan and of its run at once: both are drawn from it. */
@@ -152,10 +152,10 @@ const TRAILS = '/demo/trail-map';
 /** The session to look at: under way as it is opened, with a question and a command to answer. */
 function recipes(): DemoSession {
   const list = 'demo-shopping-list';
-  const read = task('r1', 1, 'Read how recipes are loaded today', 'claude', 'Find every place the app loads a recipe, and say what would have to change to read one with no connection. Change nothing.', done('Recipes are loaded in one place, `src/recipes/load.ts`, and every page goes through it. Pictures come from there too, so nothing else has to change.', {}, at(-42)));
+  const read = task('r1', 1, 'Read how recipes are loaded today', 'claude', 'Find every place the app loads a recipe, and say what would have to change to read one with no connection. Change nothing.', done('Recipes are loaded in one place, src/recipes/load.ts, and every page goes through it. Pictures come from there too, so nothing else has to change.', {}, at(-42)));
   const store = task('r2', 2, 'Keep saved recipes in a local store', 'codex', 'Add a small store for saved recipes, with its tests. It keeps the recipe, its pictures and the time it was saved.', {
-    dependencies: ['r1'], ...done('Saved recipes are kept by `src/saved/store.ts`. It has `save`, `remove` and `list`, and 9 tests.', {
-      commit: { subject: 'Keep saved recipes in a local store' }, change: { files: 2, added: 41, removed: 0, binary: 0 },
+    dependencies: ['r1'], ...done('Saved recipes are kept by src/saved/store.ts. It has save, remove and list, and 9 tests.', {
+      commit: { subject: 'Keep saved recipes in a local store' }, change: { files: 2, added: 39, removed: 0, binary: 0 },
       findings: [{ id: 'F1', severity: 'info', title: 'Pictures take the most room', detail: 'A recipe with six pictures takes about 2 MB, so the page that lists them should show how much is used.' }],
     }, at(-20)),
   });
@@ -170,7 +170,7 @@ function recipes(): DemoSession {
     entry: { sessionId: list, node: 'root/1', parent: 'demo-recipes', taskId: 'r4', title: shopping.title, depth: 1, state: 'parked' },
     said: [asked('Let the shopping list add up what several recipes need.', -30), says('Three tasks: read units out of the ingredients, add up the same ones, then show each with the recipes that need it.', -29)],
     tasks: [
-      task('s1', 1, 'Read amounts and units', 'codex', 'Read "200 g flour" and "2 eggs" into an amount, a unit and a name.', done('Amounts, units and names are read by `src/list/parse.ts`. What it cannot read stays as it was written.', {}, at(-12))),
+      task('s1', 1, 'Read amounts and units', 'codex', 'Read "200 g flour" and "2 eggs" into an amount, a unit and a name.', done('Amounts, units and names are read by src/list/parse.ts. What it cannot read stays as it was written.', {}, at(-12))),
       task('s2', 2, 'Add up the same ingredients', 'claude', 'Add up ingredients with the same name, across recipes and units.', { dependencies: ['s1'], ...RUNS }),
       task('s3', 3, 'Show what each line is for', 'opencode', 'Under each line, name the recipes that need it.', { dependencies: ['s2'] }),
     ],
@@ -184,7 +184,7 @@ function recipes(): DemoSession {
   };
   const command = 'npm run clear-cache -- --older-than 30d';
   const permission: Escalation = {
-    id: 'approval:r6:1:a1', kind: 'approval', task: { id: 'r6', ref: '#6', title: tidy.title }, attempt: 1, approval: 'a1', reason: `Its runner asks: Bash ${command}`,
+    id: 'approval:r6:1:a1', kind: 'approval', task: { id: 'r6', ref: '#6', title: tidy.title }, attempt: 1, approval: 'a1', reason: `Its runner asks: ${runnerToolSubject('Bash', JSON.stringify({ command }))}`,
     options: [{ id: 'allow', label: 'Allow' }, { id: 'deny', label: 'Deny', note: 'optional' }],
     guide: { why: 'Its runner asks for your permission.', brief: true, recommended: { option: null, reason: 'Only you can tell whether it is safe.' }, effects: { allow: 'Lets its runner do this once.', deny: 'Refuses it, and the task goes on without it.' }, afterwards: { byItself: true, text: 'The run then carries on by itself.' } },
   };
@@ -378,7 +378,7 @@ function short(id: string, workspace: string, goal: string): { tasks: DemoTask[]
     },
     run: [
       { after: 0, once: 'run', plan: { status: 'running' }, run: { activity: ACTIVE }, tasks: { n1: RUNS }, tells: [started(find)], logs: { n1: [begins(find.prompt!), writes('I start with the folders, then follow the names.')] } },
-      { after: 4, logs: { n1: [...runs('n1a', 'ls src', 'app\nlib\nsettings\ntest'), writes('It belongs in `src/settings`: everything a person can choose is there.'), ENDS] }, tasks: { n1: done('The change belongs in `src/settings`, where everything a person can choose is.') } },
+      { after: 4, logs: { n1: [...runs('n1a', 'ls src', 'app\nlib\nsettings\ntest'), writes('It belongs in `src/settings`: everything a person can choose is there.'), ENDS] }, tasks: { n1: done('The change belongs in src/settings, where everything a person can choose is.') } },
       { after: 1, tasks: { n2: RUNS }, tells: [started(make)], logs: { n2: [begins(make.prompt!)] } },
       { after: 5, logs: { n2: [...edits('n2a', 'src/settings/theme.ts'), writes('One field and its default. Nothing else had to move.'), ENDS] }, tasks: { n2: done('One new setting with a default, in one file.', { commit: { subject: 'Add a setting for the theme' }, change: { files: 1, added: 2, removed: 0, binary: 0 } }) } },
       { after: 1, tasks: { n3: RUNS }, tells: [started(test)], logs: { n3: [begins(test.prompt!)] } },
@@ -451,7 +451,7 @@ const variants = [{ id: 'low', label: 'Low' }, { id: 'medium', label: 'Medium' }
 
 export function demoRecording(): DemoRecording {
   const runners = Object.values(RUNNERS);
-  const modelsByRunner = Object.fromEntries(runners.map(({ id, model }) => [id, [{ ...model, variants }]]));
+  const modelsByRunner = Object.fromEntries(runners.map(({ id, model }) => [id, [{ ...model, variants, readsImages: true }]]));
   return {
     v: 2,
     computer: 'Home computer',
@@ -469,7 +469,7 @@ export function demoRecording(): DemoRecording {
           { name: 'recipe-style', description: 'How this project writes a recipe', appliesTo: 'planner', userInvocable: true },
         ],
       },
-      'GET /api/workspaces/isolation-preview': { preview: { status: 'ready', repos: [], shared: [] } },
+      'GET /api/workspaces/isolation-preview': { preview: { status: 'ready', repos: [{ path: '.', head: { kind: 'branch', branch: 'main', commit: '4f1c2ab' }, dirty: false }], shared: [] } },
     },
     sessions: [recipes(), trails(), photos()],
     started: newSession(),
@@ -477,10 +477,10 @@ export function demoRecording(): DemoRecording {
       chat: 'This is the demo, so I cannot take that on here. With your own computer I answer, change the plan and start new work.',
       subplanner: 'This is the demo, so my plan stays as it is. With your own computer I take your words into account.',
       task: 'This is the demo, so I go on as I was. With your own computer I would read this now and act on it.',
+      compact: 'This conversation is short, so I have nothing to condense.',
       cannot: 'The demo cannot do that. With your own computer, it works.',
       cannotBy: {
         stop: 'The demo does not stop a run. Leave the demo and open it again to start from the beginning.',
-        compact: 'This conversation is short, so the demo has nothing to condense.',
       },
     },
   };

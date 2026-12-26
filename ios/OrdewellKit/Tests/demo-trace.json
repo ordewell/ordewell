@@ -27,7 +27,7 @@
   },
   {
    "call": "GET /api/models?workspace=%2Fdemo%2Frecipe-box",
-   "answer": "200 f02c186452cd1c7d"
+   "answer": "200 f644350154b518fc"
   },
   {
    "call": "GET /api/skills?workspace=%2Fdemo%2Frecipe-box",
@@ -46,7 +46,7 @@
   },
   {
    "call": "POST /api/sessions/demo-recipes/load?workspace=%2Fdemo%2Frecipe-box&part=plan&light=1",
-   "answer": "200 fe8d7aabdc80b2b0"
+   "answer": "200 c41af152bf3c74f4"
   },
   {
    "call": "POST /api/sessions/demo-recipes/load?workspace=%2Fdemo%2Frecipe-box&part=chat&before=2026-03-02T09%3A11%3A00.000Z",
@@ -58,7 +58,7 @@
   },
   {
    "call": "POST /api/sessions/demo-recipes/load?workspace=%2Fdemo%2Frecipe-box&part=task&task=r2",
-   "answer": "200 c1e6d159cf31b8e9"
+   "answer": "200 f26be27bf25d77e6"
   },
   {
    "call": "GET /api/sessions/demo-recipes/tasks/r3/log",
@@ -100,7 +100,7 @@
   },
   {
    "call": "GET /api/sessions/demo-recipes/children/demo-shopping-list?workspace=%2Fdemo%2Frecipe-box",
-   "answer": "200 5e6e57e9f6c4e029"
+   "answer": "200 7cae6d8613e4a91b"
   },
   {
    "call": "GET /api/sessions/demo-recipes/children/demo-shopping-list/tasks/s2/log/1",
@@ -115,7 +115,7 @@
    "told": [
     "0 task_log f41aed15a34f295f",
     "0 task_log f0b7cad1b3b73a28",
-    "0 status_update ffa7d96bfb3ac3b4",
+    "0 status_update de28c7985164aa30",
     "0 task_updated 42f09830e60e546b",
     "0 planner_turn_started 7cb9d29296b424a0",
     "0 planner_text_delta 336417191bccf5ee",
@@ -159,7 +159,7 @@
     "1 planner_text_delta 34f11cb74dbc7370",
     "0 task_started 9d84ea5264bc3ff3",
     "0 task_log 0d2b8da9b86872ff",
-    "0 status_update 698200c5d1d1713e",
+    "0 status_update 5767dbf27eb22aa9",
     "0 task_updated cd6800734779a527",
     "1 planner_text_delta a9caec352aa3b44c",
     "1 planner_text_delta b53b0aae07571a7f",
@@ -169,9 +169,9 @@
     "1 planner_message adfce752f3f49fff",
     "1 planner_turn_ended d51159dbea67b9cd",
     "1 task_log e5ef533e7de32d1a",
-    "1 status_update 513ff8e5b06a526f",
+    "1 status_update b78c1419d788ad35",
     "1 task_log 8693b2791df5ed59",
-    "1 status_update a48f9c06c39b110d",
+    "1 status_update 8d0f48958b9dba1a",
     "1 planner_turn_started 72c59f4ddffc9d5c"
    ]
   },
@@ -183,7 +183,7 @@
   {
    "call": "POST /api/plans/demo-recipes/converse/message?workspace=%2Fdemo%2Frecipe-box",
    "body": "{\"message\":\"Could the button be “blue”?\\nOr green, é?\",\"attachments\":[{\"id\":\"file-1\",\"name\":\"Kitchen.jpg\",\"kind\":\"image\"}]}",
-   "answer": "200 16c5b145b31c98db",
+   "answer": "200 d70347c99265fb84",
    "told": [
     "0 planner_turn_started fdcb51ccc15ea289"
    ]
@@ -234,7 +234,7 @@
    "body": "{\"kind\":\"runner\",\"runner\":\"codex\"}",
    "answer": "200 4062edaf750fb807",
    "told": [
-    "0 status_update 8931339e1c3d3b5e",
+    "0 status_update 55e03557b0681bd7",
     "0 task_updated 54566203de21687c"
    ]
   },
@@ -268,7 +268,7 @@
     "0 planner_turn_ended 49eaebc414ea5659",
     "0 task_log 893e05018fa14ce9",
     "0 task_log c50e2bcb3d13eddf",
-    "0 status_update 912e919352e0a405",
+    "0 status_update eb037f3c09947daa",
     "0 task_updated ec933c1057e5b9b5"
    ]
   },
@@ -281,9 +281,9 @@
    "body": "{\"id\":\"input:r5:1\",\"option\":\"reply\",\"note\":\"Keep the saved one\"}",
    "answer": "200 27a85400ca71bf03",
    "told": [
-    "0 status_update b4bb3afc7f57b6b6",
+    "0 status_update f9f0a018254bb288",
     "0 task_log e220c3c1042280b6",
-    "0 status_update ee79ec8e3ebd68a4",
+    "0 status_update 6905e4059f57074c",
     "0 task_updated ce5577a4674f8901"
    ]
   },
@@ -296,13 +296,13 @@
    "wait": 12,
    "told": [
     "0 task_log 47394648bba7dcbe",
-    "0 status_update f7e4383c6b149631",
+    "0 status_update 0370254980eb0aca",
     "0 task_updated b8f3f1bb0481a358",
     "0 task_started dd1125554941d67f",
     "0 task_started 5d7b7befa2db125a",
     "0 task_log 6c06538e4b8068a3",
     "0 task_log d7d090d1756d75cd",
-    "0 status_update 2db17d5378ec7564",
+    "0 status_update a44246eff07d3298",
     "0 task_updated d5b42fa92f345aa5",
     "0 planner_turn_started b0bbf9fe34edbe88",
     "0 planner_text_delta dd507d03318171b2",
@@ -314,7 +314,7 @@
     "0 planner_message ad58abc624102e2e",
     "0 planner_turn_ended 3254a20b32a09c84",
     "0 task_log 7eb69ceb1e6b859e",
-    "0 status_update e68434b297decfe9",
+    "0 status_update d1fad773cee8bb70",
     "0 task_updated 0754be35a256913b"
    ]
   },
@@ -331,69 +331,77 @@
   {
    "call": "POST /api/plans/demo-recipes/conversation/compact?workspace=%2Fdemo%2Frecipe-box",
    "body": "{}",
-   "answer": "409 d0869e69e8e303b0"
+   "answer": "200 a2c48426f9d46a19",
+   "told": [
+    "0 planner_turn_started 4735a62dcfa188aa"
+   ]
   },
   {
    "call": "POST /api/plans/demo-recipes/execute-command?workspace=%2Fdemo%2Frecipe-box",
    "body": "{\"command\":\"answer_approval\",\"task\":\"r6\",\"approval\":\"a1\",\"answer\":\"deny\",\"note\":\"Leave them\"}",
    "answer": "200 27a85400ca71bf03",
    "told": [
-    "0 status_update 7fea62a740e16e0a",
-    "0 task_log 269dc2448ac29700",
-    "0 status_update d783e3a91ef30527",
-    "0 task_updated bcc38e10ec6889b0"
+    "0 status_update 9ac8a0435bb600bd",
+    "0 task_log 08ecf1e86ea1f43a",
+    "0 status_update cd89e7a3dd4d1a4a",
+    "0 task_updated 4d52677f9bb5a3fd"
    ]
   },
   {
    "wait": 40,
    "told": [
-    "0 task_log 0f8f9d0808d95cc1",
-    "0 status_update 6a03fa0ed21901a3",
-    "0 task_updated bb24b43749d876d6",
+    "0 planner_text_delta d1e6da65dd6ec01e",
+    "0 planner_text_delta deba8594730da98e",
+    "0 planner_text_delta a6214378d20fb389",
+    "0 planner_message 4aef8dbafc37cedd",
+    "0 planner_turn_ended 69bb90c603b450f0",
+    "0 task_log c42e7fa36d7cfdd2",
+    "0 status_update 479c0365a54e45b0",
+    "0 task_updated 278ec70fd2cf316c",
     "1 task_log 0caabe211af11a58",
-    "0 task_log a9147424698309b6",
-    "0 status_update 2f60f67438cd1da6",
-    "0 task_updated fd20a6df14b29437",
-    "1 status_update 8c04e953ac884088",
-    "1 planner_turn_started 9c9dd368a03f14f9",
-    "1 planner_text_delta a7b31ea2187bd041",
-    "1 planner_text_delta 6bbb0c73ebde48ab",
-    "1 planner_text_delta 41d61df14145efb0",
-    "1 planner_text_delta 1eb529555c72713a",
-    "1 planner_text_delta 3b7db8f3c3de845c",
-    "1 planner_message e10b1b5b712564b6",
-    "1 planner_turn_ended 7cd7fe728f3c50a7",
-    "0 status_update cceb23630f2769b8",
-    "0 task_updated efc4518942347f3c",
-    "0 child_tree d6e92bcbff8d6505",
-    "0 task_started 86ed6e819ffb70ed",
-    "0 task_log 1d84c5275e6eae1d",
-    "0 status_update 2572209cfe8dca90",
+    "0 task_log 130cb45778534862",
+    "0 status_update dd008839e7ddd7b9",
     "0 task_updated a7a349d0d2291354",
-    "0 task_log 15e2731f6a790a0d",
-    "0 status_update 0780c1f2520f46f1",
-    "0 task_updated 4651c4f2b81e7f2d",
-    "0 execution_complete bc5e265c80ae5992",
-    "0 status_update f314849b6e0c2599",
-    "0 isolation_handoff b07b6f8450071b99",
-    "0 task_updated b97d947342ffe466",
-    "0 planner_turn_started 732d7674a52b7248",
-    "0 planner_text_delta fba2348d123355f7",
-    "0 planner_text_delta ca63cd9461150b45",
-    "0 planner_text_delta 022dc155f2d6d3c5",
-    "0 planner_text_delta 1a520075cd0ee7dc",
-    "0 planner_text_delta e44248ee4afbf86c",
-    "0 planner_message 5f5a5e515a64a822",
-    "0 planner_turn_ended 52e9f795aaab5634"
+    "1 status_update 01a3374dbf4f737b",
+    "1 planner_turn_started 9aab477ffca3ab2b",
+    "1 planner_text_delta 443a875f70808d2a",
+    "1 planner_text_delta 3df7a2e12b9f2cad",
+    "1 planner_text_delta c190030ca3eb0aa5",
+    "1 planner_text_delta a8667d0f1edbd733",
+    "1 planner_text_delta 0fa50086cb2b9ecc",
+    "1 planner_message 1c999752dc8db0b4",
+    "1 planner_turn_ended 854c9b08d7d2212f",
+    "0 status_update a74d2b76befdff5f",
+    "0 task_updated 57fced54c53bdc76",
+    "0 child_tree d6e92bcbff8d6505",
+    "0 task_started a06a3cb65a7ed917",
+    "0 task_log 004ad34be41e91a9",
+    "0 status_update 50e7f02d9b2921c2",
+    "0 task_updated 6a2b7a3b6ab5ced8",
+    "0 task_log 0ca1528cd618a41d",
+    "0 status_update 8208ffb9ed0a942d",
+    "0 task_updated 0529f0dad84254d2",
+    "0 execution_complete f2956f56cd5d0a0f",
+    "0 status_update 75f86fc977ba71e8",
+    "0 isolation_handoff 3582c92b6ab5336e",
+    "0 task_updated 7681f0e0c9f8fc18",
+    "0 planner_turn_started f6211a50099b903d",
+    "0 planner_text_delta f47e103706b84ad4",
+    "0 planner_text_delta 9e312b24adc7c7d1",
+    "0 planner_text_delta 84d8b5e676aa4215",
+    "0 planner_text_delta ff8fe4795ea664a0",
+    "0 planner_text_delta f69a1c23d4744c0e",
+    "0 planner_message 3a334a4799bdff46",
+    "0 planner_turn_ended 4a1cdbab4bd983c1"
    ]
   },
   {
    "call": "POST /api/sessions/demo-recipes/load?workspace=%2Fdemo%2Frecipe-box",
-   "answer": "200 fb623d3b037dbb3d"
+   "answer": "200 6a31a466bc596553"
   },
   {
    "call": "GET /api/sessions/demo-recipes?workspace=%2Fdemo%2Frecipe-box",
-   "answer": "200 cfef2b91b348c982"
+   "answer": "200 acce2ec6052f29d7"
   },
   {
    "call": "POST /api/sessions/demo-recipes/children/demo-shopping-list/message?workspace=%2Fdemo%2Frecipe-box",
@@ -405,7 +413,7 @@
    "body": "{}",
    "answer": "200 d48928902bda1cf6",
    "told": [
-    "0 isolation_merge 131ac110588b5a8c"
+    "0 isolation_merge 826f4e7562238268"
    ]
   },
   {
@@ -425,7 +433,7 @@
    "body": "{\"goal\":\"Add a dark theme\"}",
    "answer": "200 5317c2d06b8e1f8c",
    "told": [
-    "2 planner_turn_started 99a275066540abc1"
+    "2 planner_turn_started 7192eb39896dcb01"
    ]
   },
   {
@@ -440,18 +448,18 @@
   {
    "wait": 9,
    "told": [
-    "2 planner_text_delta 91d0c33095afecd0",
-    "2 planner_text_delta 2124a48d11d5971a",
-    "2 planner_text_delta 17815f081802cdef",
-    "2 planner_text_delta b04b7a9202ffa69b",
-    "2 planner_text_delta bd05a000f67cddf8",
-    "2 planner_text_delta c7a12ed1d4e02b0c",
-    "2 planner_text_delta ba5ec88fe35f8e8d",
-    "2 planner_text_delta 45dc585aa9abb583",
-    "2 planner_text_delta b4a82740476565be",
-    "2 planner_text_delta c2438e5a12f3cf06",
-    "2 planner_message e6392242ebeb7811",
-    "2 planner_turn_ended 3714369ca18caeda",
+    "2 planner_text_delta 035e7b835d2b1b25",
+    "2 planner_text_delta 23d5892b091abbfe",
+    "2 planner_text_delta f36a3152d404b2f0",
+    "2 planner_text_delta 00652b198fcbba71",
+    "2 planner_text_delta d5ef1fc4232f58c3",
+    "2 planner_text_delta 95b9f6a4b75cfb03",
+    "2 planner_text_delta adc2c602fe5a139e",
+    "2 planner_text_delta b5d9232771c3b698",
+    "2 planner_text_delta 460eeab498e32099",
+    "2 planner_text_delta 421ba1691277c6f6",
+    "2 planner_message c432deaeb1e68f4c",
+    "2 planner_turn_ended 7fc217eb46d43ba1",
     "2 status_update 643698af075f34ba",
     "2 task_updated b83f27059893b331"
    ]
@@ -470,40 +478,40 @@
    "wait": 40,
    "told": [
     "2 task_log cae710591ed1285b",
-    "2 status_update ef2339fb979ef464",
+    "2 status_update c1ab9db8dd6db5a8",
     "2 task_updated 78bfe65278ba20a5",
     "2 task_started b942c6d81c92e859",
     "2 task_log 87f643897c9819cc",
-    "2 status_update 5025cec5922e6925",
+    "2 status_update ed956bab38d76818",
     "2 task_updated 083e7ce545584011",
     "2 task_log 8eee0d9c59e7dc4c",
-    "2 status_update 4377a2dc489632d3",
+    "2 status_update daf0c89afdd76e71",
     "2 task_updated 02c9a563d2b8b42f",
     "2 task_started 3a768d8c557feef6",
     "2 task_log 7651d853f5ca120e",
-    "2 status_update 81ad3f290ca5502f",
+    "2 status_update d22798dbe2da5f7f",
     "2 task_updated dbcc8772b0f53fb8",
     "2 task_log cb44013fa509c962",
-    "2 status_update e48b8d2b7e06f48a",
+    "2 status_update 4101ce3e43d2bdc9",
     "2 task_updated 8305e3770597554a",
     "2 task_started 8dd83ddcfdbe9e53",
     "2 task_log e915b4d016f31879",
-    "2 status_update a3714534f75895f7",
+    "2 status_update 37ffab4d5c2d0648",
     "2 task_updated 8eb5f572f7e87e66",
     "2 task_log 43f600c389a7bd07",
-    "2 status_update 9828358626bd8afa",
+    "2 status_update e3b3e2af3cf01630",
     "2 task_updated 2b9c6149528ff73a",
     "2 execution_complete 8e179c664304b76f",
-    "2 status_update b64e4a93a1f8faa6",
+    "2 status_update c306acc80a83ae9b",
     "2 task_updated 89844f02bec8d586",
-    "2 planner_turn_started 548cb6ebaadab90f",
-    "2 planner_text_delta 8a8f68fadc2bf3ff",
-    "2 planner_text_delta c082081ec0947cfa",
-    "2 planner_text_delta 5484dc77217ad794",
-    "2 planner_text_delta 83499f67b6417c02",
-    "2 planner_text_delta 1822a04c6e35ae84",
-    "2 planner_message df0a3e57cfed3bdb",
-    "2 planner_turn_ended d8e140534623bf6d"
+    "2 planner_turn_started 4faf56ad991f5a77",
+    "2 planner_text_delta 94ee53b198b6639c",
+    "2 planner_text_delta 1b124a5cd0b9dc92",
+    "2 planner_text_delta df4905b945acac76",
+    "2 planner_text_delta 26e3da12b7403ab1",
+    "2 planner_text_delta ce5db99dbe4d5490",
+    "2 planner_message 65376417b7af6388",
+    "2 planner_turn_ended 03a025e1730405c0"
    ]
   },
   {

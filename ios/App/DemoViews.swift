@@ -30,7 +30,7 @@ private struct DemoTitle: View {
         VStack(spacing: 1) {
             Text(title).font(.headline).lineLimit(1)
             Text("Demo")
-                .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                .font(.caption2.weight(.semibold))
                 .padding(.horizontal, 7).padding(.vertical, 1)
                 .background(.quaternary, in: .capsule)
         }
@@ -58,6 +58,7 @@ struct DemoSettingsView: View {
                 Text("Nothing you do here is kept or sent anywhere.")
             }
         }
+        .readableColumn()
         .barTitle("Settings", on: computer)
     }
 }

@@ -166,7 +166,9 @@ export class DemoComputer {
       case 'POST escalations/answer': return this.answer(live, String(said.id), String(said.option), String(said.note ?? ''));
       case 'POST execute-command': return this.command(live, said);
       case 'POST isolation/merge': return this.merge(live);
-      case 'POST conversation/compact': return refuse(words.cannotBy.compact!);
+      case 'POST conversation/compact':
+        this.speak(live, '', { to: '/compact', text: words.compact });
+        return ok({ plan: this.planOf(live, true) });
     }
     const [, taskId = '', what] = parts;
     if (parts[0] !== 'tasks') return refuse(words.cannot);

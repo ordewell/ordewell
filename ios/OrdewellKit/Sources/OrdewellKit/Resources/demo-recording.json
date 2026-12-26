@@ -97,7 +97,8 @@
         "id": "high",
         "label": "High"
        }
-      ]
+      ],
+      "readsImages": true
      }
     ],
     "codex": [
@@ -117,7 +118,8 @@
         "id": "high",
         "label": "High"
        }
-      ]
+      ],
+      "readsImages": true
      }
     ],
     "opencode": [
@@ -137,7 +139,8 @@
         "id": "high",
         "label": "High"
        }
-      ]
+      ],
+      "readsImages": true
      }
     ]
    },
@@ -167,7 +170,17 @@
   "GET /api/workspaces/isolation-preview": {
    "preview": {
     "status": "ready",
-    "repos": [],
+    "repos": [
+     {
+      "path": ".",
+      "head": {
+       "kind": "branch",
+       "branch": "main",
+       "commit": "4f1c2ab"
+      },
+      "dirty": false
+     }
+    ],
     "shared": []
    }
   }
@@ -234,7 +247,7 @@
       ]
      },
      "handoff": {
-      "summary": "Recipes are loaded in one place, `src/recipes/load.ts`, and every page goes through it. Pictures come from there too, so nothing else has to change.",
+      "summary": "Recipes are loaded in one place, src/recipes/load.ts, and every page goes through it. Pictures come from there too, so nothing else has to change.",
       "findings": [],
       "findingCount": 0,
       "attempt": 1
@@ -274,7 +287,7 @@
       ]
      },
      "handoff": {
-      "summary": "Saved recipes are kept by `src/saved/store.ts`. It has `save`, `remove` and `list`, and 9 tests.",
+      "summary": "Saved recipes are kept by src/saved/store.ts. It has save, remove and list, and 9 tests.",
       "findings": [
        {
         "id": "F1",
@@ -290,7 +303,7 @@
       },
       "change": {
        "files": 2,
-       "added": 41,
+       "added": 39,
        "removed": 0,
        "binary": 0
       }
@@ -472,7 +485,7 @@
         ]
        },
        "handoff": {
-        "summary": "Amounts, units and names are read by `src/list/parse.ts`. What it cannot read stays as it was written.",
+        "summary": "Amounts, units and names are read by src/list/parse.ts. What it cannot read stays as it was written.",
         "findings": [],
         "findingCount": 0,
         "attempt": 1
@@ -1248,7 +1261,7 @@
       },
       "attempt": 1,
       "approval": "a1",
-      "reason": "Its runner asks: Bash npm run clear-cache -- --older-than 30d",
+      "reason": "Its runner asks: Bash(npm run clear-cache -- --older-than 30d)",
       "options": [
        {
         "id": "allow",
@@ -1987,7 +2000,7 @@
         ]
        },
        "handoff": {
-        "summary": "The change belongs in `src/settings`, where everything a person can choose is.",
+        "summary": "The change belongs in src/settings, where everything a person can choose is.",
         "findings": [],
         "findingCount": 0,
         "attempt": 1
@@ -2817,7 +2830,7 @@
        ]
       },
       "handoff": {
-       "summary": "The change belongs in `src/settings`, where everything a person can choose is.",
+       "summary": "The change belongs in src/settings, where everything a person can choose is.",
        "findings": [],
        "findingCount": 0,
        "attempt": 1
@@ -3116,10 +3129,10 @@
   "chat": "This is the demo, so I cannot take that on here. With your own computer I answer, change the plan and start new work.",
   "subplanner": "This is the demo, so my plan stays as it is. With your own computer I take your words into account.",
   "task": "This is the demo, so I go on as I was. With your own computer I would read this now and act on it.",
+  "compact": "This conversation is short, so I have nothing to condense.",
   "cannot": "The demo cannot do that. With your own computer, it works.",
   "cannotBy": {
-   "stop": "The demo does not stop a run. Leave the demo and open it again to start from the beginning.",
-   "compact": "This conversation is short, so the demo has nothing to condense."
+   "stop": "The demo does not stop a run. Leave the demo and open it again to start from the beginning."
   }
  }
 }

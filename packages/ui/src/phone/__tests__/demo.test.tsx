@@ -3,6 +3,8 @@ import { resolve } from 'node:path';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import type { HandoffDigest } from '@ordewell/core';
+import { MAY_NOT_BE_READABLE } from '../../chat/components/ChatInput';
 import type { PhoneBridge, PhoneSessionStart } from '../bridge';
 import { demoRecording, type DemoRecording } from '../demo/recording';
 import { PhoneNavigation } from '../navigation';
@@ -231,6 +233,45 @@ describe('the demo the app ships', () => {
     await wait(1);
     expect(screen.getByRole('switch', { name: /Autorun/ }).getAttribute('aria-checked') ?? String((screen.getByRole('switch', { name: /Autorun/ }) as HTMLInputElement).checked)).toBe('true');
     expect(page.refused).toEqual([]);
+  });
+
+  it('takes a photo, and shows where a plan would run', async () => {
+    const page = await open(computer, recording.sessions[1]!);
+    await tap(within(chat()).getByText('Where it runs'));
+    expect(text(chat())).toContain('on main');
+    await tap(within(chat()).getByRole('button', { name: 'Add photos or files' }));
+    await wait(1);
+    expect(text(chat())).toContain('Kitchen.jpg');
+    expect(text(chat())).not.toContain(MAY_NOT_BE_READABLE);
+    expect(page.refused).toEqual([]);
+  });
+
+  it('answers /compact as the planner, with no fault', async () => {
+    const page = await open(computer, recording.sessions[2]!);
+    fireEvent.change(within(chat()).getByRole('textbox', { name: /message/i }), { target: { value: '/compact' } });
+    await tap(within(chat()).getByRole('button', { name: /send/i }));
+    await wait(8);
+    expect(text(chat())).toContain(recording.words.compact);
+    expect(text(chat())).not.toContain('Could not condense');
+    expect(page.refused).toEqual([]);
+  });
+
+  it('counts the lines it shows, and writes a handoff in plain words', () => {
+    for (const session of [...recording.sessions, recording.started]) {
+      const told: [string, HandoffDigest | null | undefined][] = [
+        ...session.tasks.map((task): [string, HandoffDigest | null | undefined] => [task.id, task.handoff]),
+        ...session.children.flatMap((child) => child.tasks.map((task): [string, HandoffDigest | null | undefined] => [`${child.entry.sessionId}/${task.id}`, task.handoff])),
+        ...session.cues.flatMap((cue) => Object.entries(cue.tasks ?? {}).map(([id, change]): [string, HandoffDigest | null | undefined] => [id, change.handoff])),
+      ];
+      for (const [id, handoff] of told) {
+        // A card draws a handoff as it is written, marks and all.
+        expect(handoff?.summary ?? '', id).not.toContain('`');
+        const files = session.changes[id];
+        if (!files || !handoff?.change) continue;
+        const sum = (of: 'added' | 'removed') => files.reduce((all, file) => all + file[of], 0);
+        expect(handoff.change, id).toMatchObject({ files: files.length, added: sum('added'), removed: sum('removed') });
+      }
+    }
   });
 
   it('never says what it must not', () => {

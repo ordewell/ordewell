@@ -268,7 +268,9 @@ public final class DemoComputer {
         case "POST escalations/answer": return reply(session, said["id"]?.string ?? "", said["option"]?.string ?? "", said["note"]?.string ?? "")
         case "POST execute-command": return command(session, said)
         case "POST isolation/merge": return merge(session)
-        case "POST conversation/compact": return cannot("compact")
+        case "POST conversation/compact":
+            speak(session, "", to: "/compact", text: words["compact"]?.string ?? "", files: [])
+            return Answer(body: ["plan": planOf(session)])
         default: break
         }
         guard rest.first == "tasks", rest.count >= 3 else { return cannot }
