@@ -311,6 +311,30 @@ describe('photos and PDFs from a phone', () => {
     expect(task.queryByRole('button', { name: 'Remove attachments' })).toBeNull();
   });
 
+  it('does not offer to remove them again after another tab, or on the task opened again', async () => {
+    const pc = phone({ status: 'in_progress' });
+    const message = 'use this\n\nAttached files, on disk for you to read:\n- beach.jpg (image): /p/site/.ordewell/s/attachments/a.jpg';
+    pc.answers['sessions.taskLogAttempt'] = [ok({ events: [{ type: 'turn_start', message }] })];
+    pc.bridge.ask.mockResolvedValueOnce('remove');
+    await show(pc);
+    const task = await openTask();
+    await act(async () => { fireEvent.click(task.getByRole('button', { name: 'Remove attachments' })); });
+    await settle();
+    const tab = async (name: string) => { await act(async () => { fireEvent.click(screen.getByRole('tab', { name })); }); await settle(); };
+    const offered = () => document.querySelector('.task-log-container') !== null
+      && within(document.querySelector<HTMLElement>('.task-log-container')!).queryByRole('button', { name: 'Remove attachments' }) !== null;
+    await tab('Details');
+    await tab('Log');
+    await waitFor(() => expect(screen.getByText(/Attached files, on disk/)).toBeTruthy());
+    expect(offered()).toBe(false);
+    await act(async () => { pc.navigation.goBack(); });
+    await settle();
+    expect(document.querySelector('.task-log-container')).toBeNull();
+    await openTask();
+    await waitFor(() => expect(screen.getByText(/Attached files, on disk/)).toBeTruthy());
+    expect(offered()).toBe(false);
+  });
+
   it('says on the task screen why its attachments were not removed, and keeps the button', async () => {
     const pc = phone({ status: 'in_progress' });
     pc.answers['sessions.taskLogAttempt'] = [ok({ events: [{ type: 'turn_start', message: 'Attached files, on disk for you to read:\n- a.pdf (PDF): /p/a.pdf' }] })];

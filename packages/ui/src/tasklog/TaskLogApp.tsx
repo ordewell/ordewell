@@ -97,9 +97,13 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
   const blocks = useMemo(() => patchedBlocks(view), [view]);
   // The log keeps naming files that are gone, so Remove attachments stays away until a newer message names some.
   const [removedAt, setRemovedAt] = useState<string>();
-  const namedAt = useMemo(() => [...blocks].reverse().find((b) => b.type === 'message' && b.role === 'user' && b.text.includes(`${ATTACHED_FILES_HEADING}\n- `))?.id, [blocks]);
+  const namedAt = useMemo(() => {
+    const named = [...blocks].reverse().find((b) => b.type === 'message' && b.role === 'user' && b.text.includes(`${ATTACHED_FILES_HEADING}\n- `));
+    return named?.type === 'message' ? `${named.id} ${named.text}` : undefined;
+  }, [blocks]);
   const namedAtRef = useRef(namedAt);
   namedAtRef.current = namedAt;
+  const removed = namedAt === removedAt || (namedAt !== undefined && touch?.removedFiles?.has(namedAt) === true);
   const removeAttachments = useCallback(() => bridge.post({ type: 'removeAttachments' }), [bridge]);
   const earlier = status?.earlier;
   const readBack = useMemo(() => earlier && { state: earlier, onLoad: () => bridge.post({ type: 'loadEarlier' }) }, [earlier, bridge]);
@@ -158,6 +162,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
           setLimits(msg.limits);
           break;
         case 'attachmentsRemoved':
+          if (namedAtRef.current !== undefined) touch?.removedFiles?.add(namedAtRef.current);
           setRemovedAt(namedAtRef.current);
           break;
         case 'showError':
@@ -396,7 +401,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
           ? <div className="task-log-empty">{working ? 'Working…' : 'No output yet.'}</div>
           : blocks.length > 0 && (
             // Only where a task is sent files, which is where no planner message may be under which to remove them.
-            <RemoveAttachmentsContext.Provider value={touch?.files && !child && namedAt !== removedAt ? removeAttachments : null}>
+            <RemoveAttachmentsContext.Provider value={touch?.files && !child && !removed ? removeAttachments : null}>
               <ConversationBlocks blocks={shown} asRun={script} onShowPlan={noop}
                 onAnswerApproval={child ? undefined : (id, decision) => bridge.post({ type: 'answerApproval', id, decision })} />
             </RemoveAttachmentsContext.Provider>
