@@ -50,7 +50,13 @@ const MISSING_PATH = 'This path is not on disk, and the agent would read a near 
  * Unicode-whitespace, NFD and apostrophe variants), and that entry can be a
  * link out of the workspace, so the path as written proves nothing.
  */
-export function acpAsk(call: AcpToolCall, site: { profile: Pick<AcpProfile, 'askedPaths'>; cwd: string }): PlannerAsk {
+export function acpAsk(
+  call: AcpToolCall,
+  site: { profile: Pick<AcpProfile, 'askedPaths' | 'mcpTool'>; cwd: string; report?: AcpToolCall },
+): PlannerAsk {
+  // Scoped as Claude Code and Codex name an MCP tool, so a grant reads the same whichever runner asked.
+  const mcp = site.profile.mcpTool?.(site.report ? { request: call, report: site.report } : { request: call });
+  if (mcp) return { kind: 'mcp', scope: `mcp__${mcp.server}__${mcp.tool}`, tool: mcp.tool, server: mcp.server };
   if (call.kind === 'read' || call.kind === 'search') {
     const derived = (site.profile.askedPaths?.(call) ?? []).map((path) => resolveWithin(site.cwd, path).abs);
     if (derived.some((path) => !existsSync(path))) return { kind: 'other', note: MISSING_PATH };
@@ -104,6 +110,8 @@ export function decideRestricted(
   const delegation = profile.delegation;
   const tool = delegation?.toolOf(asked);
   if (tool && delegation?.tools.includes(tool)) return deny(DELEGATION_REFUSED);
+  // The kind is the agent's guess at what an MCP tool does: the call is decided as the MCP request it is.
+  if (ask.kind === 'mcp') return start.kind === 'task' ? decideReadOnlyTaskPermission(ask, start) : undefined;
   const refused = [request.kind, report?.kind, profile.kindOf?.(asked)].map((kind) => (kind ? REFUSED[kind] : undefined)).find((note) => note !== undefined);
   if (refused) return deny(refused);
   if (request.kind === 'think') return { decision: 'allow' };
