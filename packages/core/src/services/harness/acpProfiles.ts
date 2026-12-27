@@ -473,8 +473,8 @@ export interface AcpProfile {
    * servers through a tool of its own whose kind says nothing of it (agy's
    * lazy `call_mcp_tool` is `execute`), or null. A restricted start puts such
    * a call to the planner's envelope as an MCP request, as Claude Code's are
-   * (ADR-0026), in place of refusing it by its kind; it is never allowed
-   * unasked. None when absent.
+   * (ADR-0026), in place of refusing it by its kind; the planner's usual
+   * approval rules then decide it. None when absent.
    */
   mcpTool?(call: AcpAskedCall): { server: string; tool: string } | null;
   /**

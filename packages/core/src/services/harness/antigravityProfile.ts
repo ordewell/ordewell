@@ -1,6 +1,6 @@
 import { join } from 'path';
 import { ANTIGRAVITY_ACP_ARGS, ANTIGRAVITY_CLI_MANIFEST } from '../../plugins/builtin/antigravity-cli.manifest';
-import { ORDEWELL_MCP_SERVER_NAME } from '../mcp/clientConfig';
+import { MCP_SURFACE_SERVER_NAME, ORDEWELL_MCP_SERVER_NAME } from '../mcp/clientConfig';
 import type { AcpAskedCall, AcpProfile } from './acpProfiles';
 import type { AcpToolCall } from './acpSchema';
 import { levelFilesRepoConfig } from './repoConfig';
@@ -170,7 +170,12 @@ export const ANTIGRAVITY_CLI_PROFILE: AcpProfile = {
   // which alone is eager, so only a lazy one is read as another server's tool.
   mcpTool: (call) => {
     const target = askedTarget(call);
-    return target?.kind === 'lazy' ? { server: target.server, tool: target.tool } : null;
+    // The user's own `ordewell mcp` stays off in a planner (ADR-0083 S4.3).
+    if (target?.kind !== 'lazy' || target.server === MCP_SURFACE_SERVER_NAME) return null;
+    // The card shows `rawInput`: a call it cannot show is not put to the person.
+    const shown = call.request.rawInput;
+    if (typeof shown !== 'object' || shown === null) return null;
+    return { server: target.server, tool: target.tool };
   },
   toolName: (tool) => `${SERVER_PREFIX}${tool}`,
   // Started in its worktree, agy loads the repository's AGENTS.md, GEMINI.md

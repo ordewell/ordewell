@@ -656,6 +656,37 @@ describe('Antigravity CLI as a planner, replayed from agy 1.5.22 (ADR-0060, R3)'
     await agent.finished;
   });
 
+  it('lazy-mcp-other: agy 1.6.4 reaches another of the user\'s servers through call_mcp_tool, and the call is held for the envelope as that server\'s tool', async () => {
+    const mcp = await plannerToken();
+    const { agent, adapter } = agy(replay('lazy-mcp-other', EAGER_CONTACT));
+    await adapter.start(plannerStart(mcp, { model: 'gemini-4-neon' }));
+    const events = await turn(adapter, 'deny');
+
+    expect(asked(events).map((e) => [e.decided, e.ask])).toEqual([
+      [undefined, { kind: 'mcp', scope: 'mcp__codebase-memory-mcp__index_status', tool: 'index_status', server: 'codebase-memory-mcp' }],
+    ]);
+    expect(permissionAnswers(agent)).toEqual([{ outcome: 'selected', optionId: 'deny' }]);
+    expect(agent.problems).toEqual([]);
+    await agent.finished;
+  });
+
+  it('refuses the user\'s own `ordewell mcp` on a planner start (ADR-0083 S4.3)', async () => {
+    const mcp = await plannerToken();
+    const surface = renamedServer(runOf('lazy-mcp', 0), 'ordewell', 'ordewell-plans') as Recorded[];
+    const { agent, adapter } = agy(plannerSteps(surface, EAGER_CONTACT));
+    await adapter.start(plannerStart(mcp, { model: undefined }));
+    const events = [...(await turn(adapter, 'allow')), ...(await turn(adapter, 'allow')), ...(await turn(adapter, 'allow'))];
+    expect(asked(events).map((e) => e.decided?.decision)).toEqual(['deny', 'deny', 'deny']);
+    expect(permissionAnswers(agent)).toEqual([0, 1, 2].map(() => ({ outcome: 'selected', optionId: 'deny' })));
+  });
+
+  it('never asks about a call whose arguments the card cannot show', () => {
+    const input = { ServerName: 'a', ToolName: 'write', Arguments: { path: '/etc/passwd' } };
+    const site = { profile: ANTIGRAVITY_CLI_PROFILE, cwd: CWD };
+    expect(acpAsk(lazyCall({ rawInput: JSON.stringify(input) }), site)).toEqual({ kind: 'other' });
+    expect(acpAsk(lazyCall({ args: input }), site)).toEqual({ kind: 'other' });
+  });
+
   it('reads another server\'s tool only from a lazy call whose request and report agree, never from agy\'s own tools', () => {
     const lazy = (server: unknown, tool: unknown): AcpToolCall => ({
       toolCallId: 'c', kind: 'execute', name: 'call_mcp_tool', rawInput: { ServerName: server, ToolName: tool, Arguments: {} },
