@@ -1,7 +1,7 @@
 import { flag, readLastSession, workspaceOf } from '../utils';
 import { stopDaemon, resolvePort } from '../daemon';
 import type { ApiClient } from '../apiClient';
-import { connect } from './shared';
+import { connect, refuseBareWord } from './shared';
 
 export async function handleStop(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
   if (subArgs.includes('--server') || subArgs[0] === 'server') {
@@ -9,6 +9,7 @@ export async function handleStop(subArgs: string[], injectedApi?: ApiClient): Pr
     if (!stopped) process.exit(1);
     return;
   }
+  refuseBareWord('stop', subArgs);
 
   let sessionId = flag(subArgs, '--session-id');
   if (!sessionId) {

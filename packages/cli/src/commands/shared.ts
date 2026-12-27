@@ -5,7 +5,7 @@ import { ApiClient, deliveryOf } from '../apiClient';
 import { DaemonRefusal, readSession, scriptTaskText, sessionRunnerListOf, type RunnersResponse } from '@ordewell/core';
 import { normalizeCatalog, type Catalog } from '../catalog';
 import { saveEnvVar } from '../utils/env';
-import { workspaceOf } from '../utils';
+import { positionals, workspaceOf } from '../utils';
 import { allTasksOf } from '../utils/tasks';
 import type { TaskView } from '../tui/state';
 import { describePlannerNotReady, HEADLESS_CLI_COMMANDS, rewordSignIn, TERMINAL_UI_COMMANDS, type SerializedPlan, type SerializedTask, type SettingsUpdateResponse } from '@ordewell/core';
@@ -24,6 +24,16 @@ export async function fetchCatalog(api: ApiClient, options?: { refresh?: boolean
 export function fail(...lines: string[]): never {
   for (const line of lines) console.error(line);
   process.exit(1);
+}
+
+/**
+ * Refuse a bare word where a command would act on the last session. It is not
+ * read as a session id: ids match on any ending, so `ordewell stop 2`, meant as
+ * task 2, could stop a session whose id ends in 2.
+ */
+export function refuseBareWord(command: string, subArgs: string[]): void {
+  const [word] = positionals(subArgs);
+  if (word) fail(`Usage: ordewell ${command} [--session-id <id>]. To name a session: --session-id ${word}`);
 }
 
 /**

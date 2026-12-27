@@ -3,7 +3,7 @@ import { iconFor, screenRows, sessionGoalPreview } from '../utils/output';
 import type { ApiClient } from '../apiClient';
 import { CLOSING_TURN_BOUND_MS, WAKE_DEBOUNCE_MS, handoffBranchName, holdLabel, isRepoGroup, loopBodyLabel, loopBodyRound, loopCheckLabel, loopCheckState, repairWaitLabel, repoResultLines, skippedLabel, SUPERVISOR_LEVEL_LABEL, taskStartedNotice, truncateCheckpointSummary, WAITS_FOR_APPROVAL_LABEL, walkPlan, type Escalation, type EscalationKind, type ExecutionSummary, type SerializedTaskStatus, type SupervisorLevel, type Task } from '@ordewell/core';
 import { allTasksOf } from '../utils/tasks';
-import { connect, headlessSignedOut, scriptBodyLines } from './shared';
+import { connect, headlessSignedOut, refuseBareWord, scriptBodyLines } from './shared';
 import { taskHandoffLines } from './taskHandoff';
 
 const inLine = (label: string): string => label.charAt(0).toLowerCase() + label.slice(1);
@@ -593,6 +593,7 @@ function printScriptBodies(tasks: readonly Task[]): void {
 }
 
 export async function handleRun(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
+  refuseBareWord('run', subArgs);
   const sessionId = resolveSessionId(subArgs);
   const workspace = workspaceOf(subArgs);
   const api = await connect(subArgs, injectedApi);
