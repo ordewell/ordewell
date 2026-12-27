@@ -449,7 +449,7 @@ main() {
   fi
 
   if [ "$os" = linux ] && is_musl; then
-    die "the standalone binary needs a glibc-based Linux, and this system uses musl (Alpine, for example). Install with npm instead: npm install -g ordewell (Node.js 20.3 or newer)"
+    die "the standalone binary needs a glibc-based Linux, and this system uses musl (Alpine, for example). Install with npm instead: npm install -g ordewell (Node.js 20.6 or newer)"
   fi
 
   if [ -n "$version" ]; then

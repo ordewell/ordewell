@@ -37,14 +37,14 @@ export function rememberRoot(file: string, ref: Ref) {
   writes.set(file, entry);
   entry.done = (async () => {
     await mkdir(dirname(file), { recursive: true });
+    let latest: Ref;
     do {
-      const latest = entry.latest;
+      latest = entry.latest;
       const temp = file + '.' + latest.spanId + '.tmp';
       await writeFile(temp, JSON.stringify(latest), { flag: 'wx', mode: 0o600 });
       try { await rename(temp, file); }
       catch { await unlink(temp); }
-      if (latest === entry.latest) break;
-    } while (true);
+    } while (latest !== entry.latest);
   })().catch(() => {}).finally(() => { writes.delete(file); });
 }
 

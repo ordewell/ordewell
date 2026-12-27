@@ -550,7 +550,7 @@ describe('WIN_PUBLISHER_NAME with several names', () => {
 // builder-util's log writes to process.stdout, where node:test reads this
 // file's messages, and a stray line there crashes the run (test-stdout.test.mjs).
 // Swapped by hand, not with t.mock.property, which Node 22 lacks before 22.20
-// while the repository supports Node from 20.3.
+// while the repository supports Node from 20.6.
 function silenceBuilderLog(t, require) {
   const { log } = createRequire(require.resolve('app-builder-lib/package.json'))('builder-util');
   const { stream } = log;

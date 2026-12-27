@@ -97,6 +97,7 @@ import { PlannerUsageLedger } from './PlannerUsage';
 import { plannerContextFill } from '../models/Usage';
 import { TurnBudgets, contextLine, taskReadsLine, webReadsLine } from './PlannerBudgets';
 import { mintSessionId } from '../utils/sessionId';
+import { observe, type TelemetryEvent } from '../telemetry';
 import { attachedFiles, copyAttachments, removeAttachments, storeAttachment, type AttachmentPlace, type AttachmentUpload } from '../utils/attachmentStore';
 import { hasSavedSession } from '../utils/sessionStore';
 import { attachmentsRemoved } from './conversationSummary';
@@ -454,7 +455,20 @@ export function createSession(deps: SessionDeps): Session {
   // Hears every broadcast as it goes out, so what a read takes of the open turn is in step with the stream (ADR-0017 R1).
   // The transcript is read as a turn starts: a joining surface draws it to there, and the turn's frames after it.
   const turnRecord = new OpenTurnRecord(undefined, () => session.planState?.conversationHistory?.length ?? 0);
+  // What still arrives once the session is destroyed would open a trace nothing ends: with no id it is dropped.
+  const trace = (event: TelemetryEvent): void => observe(() => session.destroyed ? '' : session.sessionId, event, () => ({
+    location: session.taskLogLocation,
+    provider: deps.config.aiProvider, model: deps.config.orchestratorModel,
+    held: outboundSecrets,
+    task: (id) => {
+      const live = orchestrator.attemptReads.liveAttempt(id);
+      const task = store.get(id);
+      return { attempt: live?.attempt, runner: live?.runner ?? task?.assignedRunner, model: task?.assignedModel?.modelId };
+    },
+  }));
   const broadcast: SessionBroadcaster = (msg) => {
+    // A task's log is traced entry by entry, where it is recorded.
+    if (msg.type !== 'task_log') trace(msg);
     turnRecord.observe(msg);
     deps.broadcast(msg);
   };
@@ -508,6 +522,7 @@ export function createSession(deps: SessionDeps): Session {
   const childPlans = new ChildPlanRunner(childHost);
   const taskLogs: TaskLogRecorder = new TaskLogRecorder({
     broadcast,
+    trace,
     // Read through the Session, whose id and workspace are the ones it saves
     // under and can change with a plan. Only read once a task spawns.
     location: () => session.taskLogLocation,
@@ -627,7 +642,10 @@ export function createSession(deps: SessionDeps): Session {
   });
   const events = new SessionEventRelay({
     broadcast, onNotice: deps.onNotice, store, orchestrator, attempts: orchestrator.attemptReads, usage,
-    ...(position.budget ? { spent: position.budget.turnSpent } : {}),
+    spent: (record) => {
+      trace({ type: 'usage', record });
+      position.budget?.turnSpent(record);
+    },
     awaitingApproval: (taskId) => runnerApprovals.waiting(taskId),
     waitsForApproval: (taskId): boolean => session.waitsForApproval(taskId),
     delegation: (taskId) => session.delegatedRow(taskId),
@@ -721,6 +739,7 @@ export function createSession(deps: SessionDeps): Session {
     workspace: deps.workspaceRoot(),
     fsAdapter: deps.fsAdapter,
     broadcast,
+    trace,
     turnRecord,
     notifications: deps.notifications,
     onNotice: deps.onNotice,
@@ -791,6 +810,8 @@ export interface SessionParts {
   workspace: string;
   fsAdapter: IFileSystem;
   broadcast: SessionBroadcaster;
+  /** Tells the session's own telemetry of what no message says; nothing while it is off. */
+  trace: (event: TelemetryEvent) => void;
   notifications: INotification;
   onNotice?: (notice: SessionNotice) => void;
   onDeletedElsewhere?: () => void;
@@ -870,6 +891,7 @@ export class Session {
   /** The code root: what its planner and runners read and git works in. See {@link stateRoot} for Ordewell's own files. */
   private workspace: string;
   private readonly broadcast: SessionBroadcaster;
+  private readonly trace: SessionParts['trace'];
   /**
    * The handoff the surfaces hold, folded from what this Session sent them as
    * they fold it, for one that joins late: the run record's own would also
@@ -1029,6 +1051,7 @@ export class Session {
       }
       parts.broadcast(msg);
     };
+    this.trace = parts.trace;
     this.notifications = parts.notifications;
     this.onNotice = parts.onNotice;
     this.onDeletedElsewhere = parts.onDeletedElsewhere;
@@ -1160,6 +1183,7 @@ export class Session {
       },
       usageLimit: (said, answered) => {
         const limit = this.turns.usageLimit(said, answered);
+        this.trace({ type: 'planner_limit', waiting: limit.resendAt !== null, resumeAt: limit.resendAt?.toISOString() });
         const runner = runnerForProvider(this.config.aiProvider);
         if (this.position.turnsPlaced && limit.resendAt && runner) this.orchestrator.plannerLimited(runner, limit.resendAt);
         return limit;
@@ -2432,6 +2456,7 @@ export class Session {
     return this.saves.observe({
       ...relay,
       onRunStarted: () => {
+        this.trace({ type: 'run_start' });
         if (this.plan) this.announcePlan();
       },
       onAutoMerge: ({ trigger, result, waitedOut, endFollows }) => {
@@ -2462,6 +2487,7 @@ export class Session {
         relay.onCheckpoint(data);
       },
       onUsageLimitWait: ({ taskId, runner, resumeAt, cancelled, retried }) => {
+        this.trace({ type: 'runner_limit', taskId, runner, resumeAt, cancelled, retried });
         // A later try of a wait the supervisor heard of as it began is no news to it.
         if (!cancelled && !retried) this.supervision.observe({ kind: 'usage_limit', taskId, runner, resumeAt });
       },
@@ -2546,6 +2572,7 @@ export class Session {
 
   private remintSessionId(): void {
     if (this.hostSessionId) return;
+    this.trace({ type: 'session_closed' });
     this.currentSessionId = mintSessionId();
     // The session left is no longer open here; the new one is claimed at its first save.
     this.lease.release();
@@ -2978,7 +3005,11 @@ export class Session {
 
   /** The planner's one-shot generation of a plan for `goal`, adopted as the session's plan. */
   private generateFor(goal: string, chosenRunners: RunnerId[], signal: AbortSignal | undefined): Promise<LegacyPlanState> {
+    // Undefined until it began: a turn the conversation refused has no trace to end.
+    let failed: boolean | undefined;
     return this.conversation.hold(signal, async (turn) => {
+      this.trace({ type: 'generation', prompt: goal });
+      failed = true;
       const { modelsByRunner, runnerModes } = await this.catalog.planning(chosenRunners);
       const modes = { ...plannerModesFrom(this.autonomous()), isolatedExecution: await this.runs.plannerLayout(), taskSkills: this.workspaceSkills(), parallelLimit: this.config.maxParallelSessions };
       const subagents = new SubagentRuns();
@@ -3012,8 +3043,9 @@ export class Session {
         return true;
       });
       for (const warning of skillWarnings) this.notice('warn', warning);
+      failed = false;
       return plan;
-    });
+    }).finally(() => { if (failed !== undefined) this.trace({ type: 'generation_end', failed }); });
   }
 
   /**
@@ -4100,7 +4132,10 @@ export class Session {
     }
     // Adopting the saved session's id keeps subsequent persists writing to the
     // same file instead of forking the session under a fresh identity.
-    if (opts?.sessionId) this.currentSessionId = opts.sessionId;
+    if (opts?.sessionId && opts.sessionId !== this.currentSessionId) {
+      this.trace({ type: 'session_closed' });
+      this.currentSessionId = opts.sessionId;
+    }
     // A plan saved before a task kept its attempted mark is read against the
     // attempt logs it left, so upgrading keeps the chats it already had. A
     // manual task's handoff log is not an attempt, and stays no chat.
@@ -4178,11 +4213,14 @@ export class Session {
   /** See {@link leaveAsItStands}. */
   private leaving = false;
 
+  get destroyed(): boolean { return this.closed; }
+
   destroy(): void {
     this.scopeLines.dispose();
     // Planning research runs on a separate conduit from task execution — a
     // live spawn_research_agent/bash tool call would otherwise keep running
     // server-side after the client has already moved on to a new session.
+    this.trace({ type: 'session_closed' });
     this.closed = true;
     this.dropPlanScope();
     this.unlistenApprovals?.();

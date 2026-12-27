@@ -18,6 +18,8 @@ const FLUSHED_AT_ONCE: ReadonlySet<TaskLogEvent['type']> = new Set(['turn_end', 
 
 export interface TaskLogRecorderDeps {
   broadcast: SessionBroadcaster;
+  /** Hears each entry as it happens: a batch can hold both ends of a tool call, and hides how long it took. */
+  trace?: SessionBroadcaster;
   /** Where the session's logs go, read as each attempt starts: a session's id can change between plans. */
   location: () => TaskLogLocation;
   /** Opens an attempt's file, under the attempt's number when the spawn named one; tests pass one that never touches the disk. */
@@ -112,6 +114,7 @@ export class TaskLogRecorder {
     } finally {
       file?.close?.();
     }
+    this.deps.trace?.({ type: 'task_log', taskId, attempt: file?.attempt ?? 0, events: entries });
     this.deps.broadcast({ type: 'task_log', taskId, attempt: file?.attempt ?? 0, events: taskLogForSurface(entries) });
     return saved;
   }
@@ -133,6 +136,8 @@ export class TaskLogRecorder {
     if (file) this.running.add(file);
     const attempt = file?.attempt ?? 0;
     let pending: TaskLogEvent[] = skills.length > 0 ? [{ type: 'task_skills', skills: [...skills] }] : [];
+    const trace = (events: TaskLogEvent[]): void => this.deps.trace?.({ type: 'task_log', taskId, attempt: attemptNumber ?? attempt, events });
+    trace(pending);
     let timer: ReturnType<typeof setTimeout> | null = null;
     let writeFailed = false;
     // Matched by the text, not by being first: a runner may open a turn of its own before it delivers the message.
@@ -159,7 +164,7 @@ export class TaskLogRecorder {
     };
 
     // Past the session's exit too: a note can settle after the process ended.
-    this.latest.set(taskId, { sessionId: session.id, note: (entries) => { pending.push(...entries); return flush(); } });
+    this.latest.set(taskId, { sessionId: session.id, note: (entries) => { trace(entries); pending.push(...entries); return flush(); } });
 
     session.onEvent((event) => {
       const logged = toTaskLogEvent(event);
@@ -172,6 +177,7 @@ export class TaskLogRecorder {
         firstMessage = undefined;
         if (parts) entry = { ...entry, parts };
       }
+      trace([entry]);
       pending.push(entry);
       // A turn's end is what a surface shows "waiting for input" on, an
       // approval is someone's to answer, and a script step's end settles its
@@ -183,6 +189,7 @@ export class TaskLogRecorder {
       }
     });
     session.onExit(() => {
+      trace([{ type: 'runner_ended' }]);
       pending.push({ type: 'runner_ended' });
       flush();
       if (file) this.ended(file);
