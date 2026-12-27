@@ -45,6 +45,7 @@
 | ডেস্কটপ অ্যাপ | [macOS, Windows বা Linux-এর জন্য ডাউনলোড করুন](https://ordewell.ai/download) |
 | টার্মিনাল | `curl -fsSL https://ordewell.ai/install.sh \| sh` (macOS ও Linux; Windows-এ [npm ব্যবহার করুন](#টার্মিনাল-অ্যাপ-ইনস্টল-করুন)) |
 | VS Code | `code --install-extension ordewell.ordewell` |
+| iPhone | [App Store](https://apps.apple.com/app/id6852482132): আপনার নিজের কম্পিউটারের এজেন্টদের অনুসরণ ও পরিচালনা করুন |
 
 **যা লাগবে:** আপনি আগে থেকেই ব্যবহার করেন এমন একটি কোডিং এজেন্ট, যেমন Claude Code বা
 Codex, ইনস্টল ও সাইন ইন করা অবস্থায়; অথবা কোনো প্রোভাইডারের API কী। Ordewell-এর কোনো

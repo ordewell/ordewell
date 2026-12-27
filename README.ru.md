@@ -44,6 +44,7 @@
 | Настольное приложение | [Скачать для macOS, Windows или Linux](https://ordewell.ai/download) |
 | Терминал | `curl -fsSL https://ordewell.ai/install.sh \| sh` (macOS и Linux, для Windows [используйте npm](#установка-в-терминале)) |
 | VS Code | `code --install-extension ordewell.ordewell` |
+| iPhone | [App Store](https://apps.apple.com/app/id6852482132): следите за агентами на своём компьютере и управляйте ими |
 
 **Для работы нужен** установленный агент, например Claude Code или Codex, с активным
 входом в учётную запись либо API-ключ провайдера. Учётная запись и ключ Ordewell не нужны.

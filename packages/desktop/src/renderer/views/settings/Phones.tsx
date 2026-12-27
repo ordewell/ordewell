@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Smartphone, Trash2 } from 'lucide-react';
 import { Button } from '@ordewell/ui/design';
-import { DaemonRefusal, groupTypedCode, lastSeenWords, qrCode, RELAY_LIMITS, remoteAccessWords } from '@ordewell/core/plan-utils';
+import { DaemonRefusal, groupTypedCode, IPHONE_APP_URL, lastSeenWords, qrCode, RELAY_LIMITS, remoteAccessWords } from '@ordewell/core/plan-utils';
 import type { PairedPhoneEntry, PhonesResponse, TypedCodeResponse } from '@ordewell/core';
 import { confirm } from '../../session/ConfirmDialog';
 import { callDaemon, messageOf } from '../../session/daemon';
@@ -266,11 +266,11 @@ function PairDialog({ computer, answer, read, onClose }: {
           if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); return; }
           // A modal keeps Tab inside it: the window behind cannot be acted on until it is answered.
           if (event.key !== 'Tab') return;
-          const buttons = [...(panel.current?.querySelectorAll<HTMLElement>('button') ?? [])];
-          const at = buttons.indexOf(document.activeElement as HTMLElement);
-          const next = event.shiftKey ? (at <= 0 ? buttons.length - 1 : at - 1) : (at + 1) % buttons.length;
+          const stops = [...(panel.current?.querySelectorAll<HTMLElement>('a[href], button') ?? [])];
+          const at = stops.indexOf(document.activeElement as HTMLElement);
+          const next = event.shiftKey ? (at <= 0 ? stops.length - 1 : at - 1) : (at + 1) % stops.length;
           event.preventDefault();
-          buttons[next]?.focus();
+          stops[next]?.focus();
         }}
       >
         <p id={titleId} className="session-confirm-message" role="status">{title}</p>
@@ -283,6 +283,7 @@ function PairDialog({ computer, answer, read, onClose }: {
         ) : (
           <>
             <p id={detailId} className="session-confirm-detail">In the Ordewell app on your iPhone, choose Pair a computer and scan this code.</p>
+            <a className="phone-pair-app" href={IPHONE_APP_URL} onClick={(event) => { event.preventDefault(); void window.ordewell.shell.openExternal(IPHONE_APP_URL); }}>Get the iPhone app</a>
             {code ? <QrCode text={code.uri} label="Pairing code" /> : <div className="phone-pair-code" aria-hidden="true" />}
             <TypedCode typed={typed} />
             <p className="settings-hint phone-pair-left">

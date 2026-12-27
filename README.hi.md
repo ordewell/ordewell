@@ -45,6 +45,7 @@
 | डेस्कटॉप ऐप | [macOS, Windows या Linux के लिए डाउनलोड करें](https://ordewell.ai/download) |
 | टर्मिनल | `curl -fsSL https://ordewell.ai/install.sh \| sh` (macOS और Linux के लिए। Windows पर [npm इस्तेमाल करें](#टर्मिनल-ऐप-इंस्टॉल-करें)) |
 | VS Code | `code --install-extension ordewell.ordewell` |
+| iPhone | [App Store](https://apps.apple.com/app/id6852482132): अपने कंप्यूटर के एजेंटों का काम देखें और उन्हें निर्देश दें |
 
 **शुरू करने के लिए** Claude Code या Codex जैसा कोई कोडिंग एजेंट इंस्टॉल करके
 उसमें साइन इन करें। आप किसी प्रोवाइडर की API कुंजी भी इस्तेमाल कर सकते हैं।

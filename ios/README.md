@@ -6,7 +6,11 @@ the end-to-end encrypted relay of
 It pairs with a computer, remembers it and stays connected to it, lists the
 computer's sessions, starts new ones, and follows and controls each one. *Try the demo* opens
 the same screens over a recording, with no computer needed. It reaches a computer
-through Ordewell's relay or one you run, and there is no public app yet.
+through Ordewell's relay or one you run.
+
+To use the app, [install it from the App Store](https://apps.apple.com/app/id6852482132);
+the computer needs Ordewell 0.19.0 or newer. The rest of this page is for
+developers who build it.
 
 | Path | What |
 |---|---|
@@ -309,6 +313,7 @@ packages: such an app says the page is missing when a session is opened.
 
 ## Run it on your own iPhone
 
+For a change to the app: to only use it, install it from the App Store (above).
 A free Apple ID is enough. Build the session page first, with the `npm` line
 above: Xcode stops and says so without it.
 
@@ -447,7 +452,3 @@ for one it cannot judge, such as to the workflow or the scope scripts; a change
 to this README runs nothing.
 `npm run ci` skips its steps, and `npm run test:changed` names them as
 unverified: run them by hand as above.
-
-## Not here yet
-
-The app is not in the App Store yet.

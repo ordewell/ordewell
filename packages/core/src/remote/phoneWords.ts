@@ -13,6 +13,9 @@ export function lastSeenWords({ lastSeen }: Pick<PairedPhoneEntry, 'lastSeen'>, 
   return `Last seen ${count(Math.floor(hours / 24), 'day')} ago`;
 }
 
+/** Where the app is had, offered where a phone is paired. */
+export const IPHONE_APP_URL = 'https://apps.apple.com/app/id6852482132';
+
 /** What turning remote access on does, wherever it is offered. */
 export const REMOTE_ACCESS_WORDS = "Phones connect through Ordewell's relay, end-to-end encrypted: the relay cannot read what passes.";
 

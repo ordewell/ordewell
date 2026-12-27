@@ -1,9 +1,9 @@
 # Phone control
 
-Follow and control this computer's Ordewell sessions from an iPhone. The app is
-not on the App Store yet: until it is, you can
-[run it on your own iPhone](../ios/README.md#run-it-on-your-own-iphone) with
-Xcode and a free Apple ID.
+Follow and control this computer's Ordewell sessions from an iPhone. Install
+[Ordewell from the App Store](https://apps.apple.com/app/id6852482132) on the
+phone. The computer needs Ordewell 0.19.0 or newer. Developers can also
+[build the app and run it on their own iPhone](../ios/README.md#run-it-on-your-own-iphone).
 
 The phone and the computer do not connect to each other. Both connect out to a
 small server, the relay, which passes messages between them. Your computer opens
