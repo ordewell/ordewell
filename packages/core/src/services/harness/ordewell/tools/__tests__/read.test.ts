@@ -32,6 +32,19 @@ describe('read', () => {
     expect(result.text).toContain('offset=3');
   });
 
+  it('says an empty file is empty, rather than failing', async () => {
+    const { context, worktree } = scratch();
+    writeFileSync(path.join(worktree, '__init__.py'), '');
+    const result = await runTool(readTool, { path: '__init__.py' }, context);
+    expect(result.isError).toBe(false);
+    expect(result.text).toBe('(Empty file)');
+
+    writeFileSync(path.join(worktree, 'a.txt'), 'one\n');
+    const past = await runTool(readTool, { path: 'a.txt', offset: 2 }, context);
+    expect(past.isError).toBe(true);
+    expect(past.text).toContain('offset 2 is past the end of the file (1 lines)');
+  });
+
   it('lists a directory, directories first with a trailing slash', async () => {
     const { context, worktree } = scratch();
     mkdirSync(path.join(worktree, 'src'));
