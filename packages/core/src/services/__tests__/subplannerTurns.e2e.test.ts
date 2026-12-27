@@ -82,11 +82,14 @@ describe('Parallel tasks counts the working tasks of a whole tree, and nothing e
         const session = new FakeRunnerSession(`s-${opts.taskId}`, opts.taskId);
         atWork.add(opts.taskId);
         most = Math.max(most, atWork.size);
-        setTimeout(() => {
+        // Not before two have been at work: where readying the next worktree outlasts a task, two would never meet.
+        const finish = (): void => {
+          if (most < 2) { setTimeout(finish, 50); return; }
           atWork.delete(opts.taskId);
           done.push(opts.taskId);
           session.reportComplete({ status: 'done', summary: 'Done.' });
-        }, 600);
+        };
+        setTimeout(finish, 600);
         return session;
       }),
       stop: vi.fn(), stopAll: vi.fn(), activeCount: 0,
