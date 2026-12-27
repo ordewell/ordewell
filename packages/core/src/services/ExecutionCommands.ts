@@ -29,7 +29,7 @@ import { manualOverrideConfirmation, manualOverrideStopFirst, type OverrideDirec
 import { actionPhrase, type SurfaceControls, type UserAction } from './surfaceControls';
 import { actsForUser, asksToApprove, startsUnattended } from './autonomy';
 import { snapshotWrittenWords, undeclaredWritesWords } from './plannerModes';
-import { integrationGoneNotice } from './mergeResultNotice';
+import { integrationGoneNotice, landedNotice } from './mergeResultNotice';
 import { checkpointNotWaiting } from './checkpointAnswer';
 import { runsSealed } from './PlanChangeCheck';
 import { parsePlanPath } from '../models/Handoff';
@@ -2035,7 +2035,8 @@ export class ExecutionCommands {
         if (result.outcome !== 'merged') {
           const voice = this.voiceOf(actor);
           const changes = result.outcome === 'blocked' && result.blocked.some((b) => b.reason === 'uncommitted-changes');
-          throw new Stopped(`Merge all stopped: ${mergeStopped(result)}. ${changes ? voice.changesInTheWay : voice.notMerged}`, payload);
+          const after = voice.afterMergeStop(result.landed ?? [], changes);
+          throw new Stopped(`Merge all stopped: ${mergeStopped(result)}. ${after}`, payload);
         }
         return {
           message: `Merged the run's landed work into ${users ? 'your' : 'the user\'s'} branch. Tasks waiting at a merge gate for it can start.`,
@@ -2309,10 +2310,8 @@ interface Voice {
   goOnStopped: string;
   /** How a stopped run starts again. */
   startAgain: string;
-  /** A Merge all that stopped, after why. */
-  notMerged: string;
-  /** A Merge all the user's uncommitted changes stopped, after why. */
-  changesInTheWay: string;
+  /** What merged before Merge all stopped, and who can clear the stop. */
+  afterMergeStop(landed: string[], changesInTheWay: boolean): string;
   /** A start a dirty checkout held back. */
   blockedRun: string;
   /** What answers a task waiting at a checkpoint, which a message does not. */
@@ -2337,9 +2336,14 @@ function modelVoice(controls: SurfaceControls, mergesByThemselves: boolean): Voi
     startOver: 'A fresh retry (from "fresh") starts it over from its prompt.',
     goOnStopped: 'retry_task from "session" goes on in its saved session with the work it kept; from "fresh" starts it over from its prompt.',
     startAgain: 'Start again with run_plan or run_task.',
-    notMerged: 'Nothing was merged; tell the user, who resolves it.',
-    // The user's files are theirs: a model that commits them to free a merge puts its words in their history.
-    changesInTheWay: `Nothing was merged: the user clears their changes (${controls.clearMergeBlock}). Never commit, stash or discard the user's changes yourself.`,
+    afterMergeStop(landed, changesInTheWay) {
+      // The user's files are theirs: a model that commits them to free a merge puts its words in their history.
+      const next = changesInTheWay
+        ? `the user clears their changes (${controls.clearMergeBlock}). Never commit, stash or discard the user's changes yourself.`
+        : 'tell the user, who resolves it.';
+      if (landed.length > 0) return `${landedNotice(landed)} ${capitalize(next)}`;
+      return `Nothing was merged${changesInTheWay ? ':' : ';'} ${next}`;
+    },
     blockedRun: 'Nothing started: the user\'s checkout has uncommitted changes, and the run waits for them to stash them or run without isolation. Tell them.',
     atCheckpoint: `the user answers it themselves (${controls.answerCheckpoint}). Tell them what the runner asks and what you would answer, with why.`,
   };
@@ -2366,8 +2370,7 @@ const USER_VOICE: Voice = {
   startOver: 'Retry starts it over from its prompt.',
   goOnStopped: 'Continue goes on in its saved session with the work it kept; Retry starts it over from its prompt.',
   startAgain: 'Run the plan or a task to start again.',
-  notMerged: 'Nothing was merged.',
-  changesInTheWay: 'Nothing was merged.',
+  afterMergeStop: landedNotice,
   blockedRun: 'Nothing started: your checkout has uncommitted changes. Stash them, or run without isolation.',
   atCheckpoint: 'approve or reject it instead.',
 };
@@ -2679,6 +2682,7 @@ export function mergeStopped(result: IsolationMergeResult): string {
       const clauses = result.blocked.map((b) => {
         const where = b.repo === SELF_REPO ? 'the user\'s checkout' : b.repo;
         switch (b.reason) {
+          case 'uncommitted-changes': return result.landed?.length ? `${where} has uncommitted changes` : overlap;
           case 'index-locked': return `another git process held the index lock (.git/index.lock) of ${where}`;
           case 'merge-in-progress': return `${where} has a merge in progress`;
           case 'partial-landing': return `${where} holds part of a task whose landing could not be rolled back`;

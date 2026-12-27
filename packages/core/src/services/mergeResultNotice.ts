@@ -88,7 +88,7 @@ function branchFix(blocked: IsolationMergeBlock[]): string {
 }
 
 /** Which repos a "Merge all" that stopped part-way had merged already; merges into the user's branches are never undone. */
-function landedNotice(landed: string[]): string {
+export function landedNotice(landed: string[]): string {
   if (landed.length === 0) return 'Nothing was merged.';
   return landed.length === 1 ? `${landed[0]} was merged already and stays merged.` : `${landed.join(', ')} were merged already and stay merged.`;
 }
