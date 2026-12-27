@@ -322,6 +322,18 @@ function wasKilled(err: unknown): boolean {
   return !!err && typeof err === 'object' && (err as { killed?: unknown }).killed === true;
 }
 
+/**
+ * How often one pass asks a command that answers while its server loads. A cold
+ * OpenCode 2.5.1 named its free models alone for about a tenth of a second
+ * before a keyed provider's joined them, and each ask takes longer than that.
+ */
+const LOADING_ASKS = 5;
+
+function sameModels(a: DiscoveredModel[], b: DiscoveredModel[]): boolean {
+  const ids = new Set(a.map((m) => m.modelId));
+  return a.length === b.length && b.every((m) => ids.has(m.modelId));
+}
+
 async function discoverFromCommand(manifest: RunnerManifest, execImpl: ExecImpl, env: RunnerEnv, workspaceVars: WorkspaceLayer, signal: AbortSignal): Promise<{ models: DiscoveredModel[]; fromFallback: boolean; degraded: boolean }> {
   const discovery = manifest.modelDiscovery;
   const commands: DiscoveryCommand[] = discovery.discoveryCommands ?? [
@@ -341,8 +353,19 @@ async function discoverFromCommand(manifest: RunnerManifest, execImpl: ExecImpl,
       try {
         // Generous timeout: a cold runner CLI may spawn its server, install
         // extensions, and fetch its catalog on first invocation after boot.
-        const { stdout } = await execImpl(`${cmd.command} ${cmd.args.join(' ')}`, { timeout: 45000, env, ...layer(workspaceVars, env), signal });
-        const models = parseModelOutput(stdout, cmd.parser, manifest);
+        const ask = async () => {
+          const { stdout } = await execImpl(`${cmd.command} ${cmd.args.join(' ')}`, { timeout: 45000, env, ...layer(workspaceVars, env), signal });
+          return parseModelOutput(stdout, cmd.parser, manifest);
+        };
+        let models = await ask();
+        // An empty answer is left to the next command, which waits for the server.
+        let settled = !cmd.answersWhileLoading || models.length === 0;
+        for (let asks = 1; !settled && asks < LOADING_ASKS && !signal.aborted; asks++) {
+          const next = await ask();
+          settled = sameModels(models, next);
+          models = next;
+        }
+        if (!settled) degraded = true;
         if (models.length > 0) return { models: applyVariants(mergeCanonicalAliases(models, manifest), manifest), timedOut, degraded };
         if (index > 0) degraded = true;
       } catch (err) {

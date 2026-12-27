@@ -4,6 +4,7 @@ import { ModelCatalog } from '../ModelCatalog';
 import type { RunnerRegistry } from '../../plugins/RunnerRegistry';
 import { CLAUDE_CODE_MANIFEST } from '../../plugins/builtin/claude-code.manifest';
 import { OPENCODE_MANIFEST } from '../../plugins/builtin/opencode.manifest';
+import openCodeModelList from './fixtures/opencodeModelList.json';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -947,8 +948,64 @@ describe('ModelDiscovery — OpenCode', () => {
     expect(byId.get('opencode/claude-sonnet-5')!.variants.map((v) => v.id)).toEqual(['low', 'high']);
     expect(byId.get('opencode/claude-sonnet-5')!.runnerProvider).toBe('opencode');
     expect(byId.get('openrouter/~anthropic/claude-fable-latest')!.modelLabel).toBe('~anthropic/claude-fable-latest');
-    // A rejected flag is an answer, not a cold start: one pass, no retry.
-    expect(exec).toHaveBeenCalledTimes(2);
+    // A rejected flag is an answer, not a cold start: one pass, no retry, and
+    // the api asked twice, since a server still loading answers too.
+    expect(exec).toHaveBeenCalledTimes(3);
+  });
+
+  // Recorded from the real CLIs, each with a server of its own started cold and
+  // one keyed provider with a model named in its config; trimmed and cleaned.
+  // 2.5.1's server answers with what it has loaded so far, and exits 0 with it:
+  // nothing, then the free models alone, then the whole catalog.
+  const recorded = openCodeModelList;
+
+  function openCodeAnswering(answers: unknown[]) {
+    let asked = 0;
+    return vi.fn<ExecImpl>(async (cmd) => {
+      if (cmd.includes('--verbose')) throw Object.assign(new Error('Unrecognized flag: --verbose'), { code: 1 });
+      if (cmd.includes('api model.list')) return { stdout: JSON.stringify(answers[Math.min(asked++, answers.length - 1)]) };
+      return { stdout: recorded['2.5.1'].loaded.data.map((m) => `${m.providerID}/${m.id}`).join('\n') };
+    });
+  }
+
+  it('waits for the whole catalog of an OpenCode server that is still loading its providers', async () => {
+    const { loading, loaded } = recorded['2.5.1'];
+    const discovery = new ModelDiscovery(registryWith(OPENCODE_MANIFEST), openCodeAnswering([loading, loaded]));
+
+    const models = await discovery.discover('opencode');
+
+    expect(models.filter((m) => m.runnerProvider === 'deepseek').map((m) => m.modelLabel).sort())
+      .toEqual(['DeepSeek V4 Pro', 'DeepSeek V4.1 Flash 1017', 'My Flash']);
+  });
+
+  it.each([
+    ['2.2.6', [recorded['2.2.6'].cold]],
+    ['2.5.1', [recorded['2.5.1'].cold, recorded['2.5.1'].loaded]],
+  ])('offers what a cold OpenCode %s lists, under the names it takes, with efforts and windows', async (_version, answers) => {
+    const models = await new ModelDiscovery(registryWith(OPENCODE_MANIFEST), openCodeAnswering(answers)).discover('opencode');
+
+    expect(Object.fromEntries(models.map((m) => [m.modelId, [m.variants.map((v) => v.id).join(' '), m.contextWindow]]))).toEqual({
+      'deepseek/deepseek-flash': ['none low high max', 1048576],
+      'deepseek/deepseek-v4-pro': ['none low high max', 1048576],
+      // Named in the config over the provider's deepseek-v4-flash: OpenCode knows it by this name only.
+      'deepseek/my-flash': ['low high max', 200000],
+      'opencode/big-pickle': ['', 200000],
+      'opencode/deepseek-v4.1-flash-free': ['low high max', 200000],
+    });
+  });
+
+  it('does not keep a catalog that never settled', async () => {
+    const { loading, loaded } = recorded['2.5.1'];
+    let clock = 0;
+    // Both passes of the first lookup end on the free models alone.
+    const pass = [loading, loaded, loading, loaded, loading];
+    const discovery = new ModelDiscovery(registryWith(OPENCODE_MANIFEST), openCodeAnswering([...pass, ...pass, loaded]), undefined, undefined, undefined, () => clock);
+    expect((await discovery.discover('opencode')).map((m) => m.modelId)).not.toContain('deepseek/deepseek-v4-pro');
+
+    clock += 61_000;
+    const later = await discovery.discover('opencode');
+
+    expect(later.map((m) => m.modelId)).toContain('deepseek/deepseek-v4-pro');
   });
 
   it('reads each model\'s window from the limit.context `api model.list` reports', async () => {
