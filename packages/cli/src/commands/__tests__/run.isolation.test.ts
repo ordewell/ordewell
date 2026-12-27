@@ -16,7 +16,7 @@ const TERMINAL = new Set(['run_concluded', 'execution_stopped']);
  * Like the daemon: an event reaches only a stream already subscribed when it
  * is broadcast. Each call that starts or resumes work broadcasts its script.
  */
-function liveDaemon(scripts: { execute?: Event[]; approve?: Event[]; stash?: Event[]; shared?: Event[] }) {
+function liveDaemon(scripts: { execute?: Event[]; approve?: Event[]; stash?: Event[]; shared?: Event[]; lastCommit?: Event[] }) {
   const subscribers = new Set<(event: Event) => void>();
   const settlers = new Set<() => void>();
   // Below Act the run's end stands at once: `run_concluded` follows `execution_complete`.
@@ -40,6 +40,7 @@ function liveDaemon(scripts: { execute?: Event[]; approve?: Event[]; stash?: Eve
     stopExecution: vi.fn().mockResolvedValue({ status: 'stopped' }),
     continueWithStash: vi.fn(async () => { broadcast(scripts.stash); }),
     continueWithoutIsolation: vi.fn(async () => { broadcast(scripts.shared); }),
+    continueFromLastCommit: vi.fn(async () => { broadcast(scripts.lastCommit); }),
   };
   return { api, client: api as unknown as ApiClient };
 }
@@ -88,6 +89,36 @@ describe('ordewell run on a tree that blocks isolation', () => {
     expect(api[method]).toHaveBeenCalledWith('s1');
     expect(api.stopExecution).not.toHaveBeenCalled();
     expect(stdout).toMatch(/Done\. 1 completed/);
+  });
+
+  it('--from-last-commit: continues the run from the last commit and follows it to the end', async () => {
+    const { api, client } = liveDaemon({ execute: [{ ...blocked, fromLastCommit: true }], lastCommit: [handoff, complete] });
+
+    const { stdout, exit } = await capture(() => handleRun(['--session-id', 's1', '--from-last-commit'], client));
+
+    expect(exit).toBeNull();
+    expect(api.continueFromLastCommit).toHaveBeenCalledWith('s1');
+    expect(api.stopExecution).not.toHaveBeenCalled();
+    expect(stdout).toMatch(/Done\. 1 completed/);
+  });
+
+  it('names --from-last-commit among the choices only where the run can start from it', async () => {
+    const offered = await capture(() => handleRun(['--session-id', 's1'], liveDaemon({ execute: [{ ...blocked, fromLastCommit: true }] }).client));
+    expect(offered.stderr).toMatch(/--stash.*--from-last-commit.*--without-isolation/);
+    const not = await capture(() => handleRun(['--session-id', 's1'], liveDaemon({ execute: [blocked] }).client));
+    expect(not.stderr).not.toContain('--from-last-commit');
+  });
+
+  it('--from-last-commit starts nothing where a repository has no commit yet, and says so', async () => {
+    const { api, client } = liveDaemon({ execute: [blocked] });
+
+    const { stderr, exit } = await capture(() => handleRun(['--session-id', 's1', '--from-last-commit'], client));
+
+    expect(exit).toBe('exit:1');
+    expect(api.continueFromLastCommit).not.toHaveBeenCalled();
+    expect(api.stopExecution).toHaveBeenCalledWith('s1');
+    expect(stderr).toContain('This run cannot start from your last commit');
+    expect(stderr).toMatch(/--stash.*--without-isolation/);
   });
 
   it('ordewell approve reports a block the same way', async () => {

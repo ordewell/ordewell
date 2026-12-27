@@ -380,6 +380,15 @@ describe('isolation_blocked', () => {
     ]);
   });
 
+  it('offers the last commit second where the run can start from it, with what becomes of the edits', () => {
+    const { state } = apply(session(), { type: 'isolationBlocked', message: 'You have uncommitted changes.', fromLastCommit: true, sessionId: 's1' });
+
+    const { items } = (state.overlay as { picker: { items: { label: string; detail?: string }[] } }).picker;
+    expect(items.map((i) => i.label)).toEqual(['Stash and continue', 'Start from my last commit', 'Run without isolation', 'Cancel']);
+    expect(items[1]!.detail).toBe('your edits stay as they are, and the agents do not see them');
+    expect(press(press(state, 'down').state, 'enter').effects).toEqual([{ type: 'isolationContinue', sessionId: 's1', mode: 'last-commit' }]);
+  });
+
   it('Stash and continue replays the run after stashing', () => {
     const { state, effects } = press(blocked(), 'enter');
 

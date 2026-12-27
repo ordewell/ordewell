@@ -200,7 +200,10 @@ are not held (ADR-0020). With the supervisor at Act nothing is held: the whole
 group isolates from each repo's committed HEAD, one notice names the dirty
 repos and how many tracked files each has uncommitted, and the user's edits stay
 as they are ([ADR-0013](0013-worktree-isolation.md)). Below Act, "Stash" stashes every dirty
-repo through one call; there is no per-repo stash. "Run without isolation" turns
+repo through one call; there is no per-repo stash. "Start from my last commit"
+isolates the whole group from each repo's committed HEAD, as at Act, and is
+offered only where every repo has a commit: one without is shared live, so a
+task could write its files. "Run without isolation" turns
 isolation off for the whole group. A group whose repos all lack commits reports
 `no-commits` naming them; `not-git` is left for a folder with no repository in
 it.
@@ -373,10 +376,14 @@ Core, daemon, TUI, CLI and VS Code.
 - **Isolating per repo.** Rejected: isolating the clean repos and running in the
   dirty ones brings back exactly the collision isolation exists to prevent, in a
   group where tasks span repos.
-- **Isolating from HEAD anyway, below Act.** Rejected: tasks would start from a
+- **Isolating from HEAD anyway, below Act, without asking.** Rejected: tasks would start from a
   tree that omits the user's uncommitted work, so the agents would build on
   code the user is no longer looking at, and the handoff would land against
-  edits it never saw. At Act this is what happens, because the other choice is
+  edits it never saw. Both are reasons against doing it unasked, not against
+  offering it: since 2026-12-27 the user may choose it, told that the agents do
+  not see their edits, and neither costs them work, since no change task
+  writes in their checkout before Merge all, which stops on every file of theirs it would
+  change ([ADR-0013](0013-worktree-isolation.md)). At Act this is what happens, because the other choice is
   a run that waits for someone who has left: the notice names the dirty repos,
   a landing that brings a file the user is editing says so, and Merge all still
   refuses to merge over those edits
@@ -438,3 +445,4 @@ Core, daemon, TUI, CLI and VS Code.
 - 2026-12-12 — a task reads a sibling's landed work in a repo it only reads when it depends on that sibling, directly or not (D20). Seen: with a declared list, a dependent read the run's start of the repo its dependency had just landed in, so a chain such as "change api, then use it from web" handed the web task the old api. A repo it does not declare where a task it depends on landed is now a read-only snapshot of the integration tip as the task is cut, under `snapshots/<repo>@<commit>`, one per repo and tip and shared by the tasks cut at it; every other reading stays the run's start, which does not change during the run. It is checked, re-taken and removed as the start's is, and a write to it holds only the tasks given that snapshot. Its cost on disk is one checkout of the repo's tracked files and an index per tip a dependent is cut at, its objects read through alternates, until the run is discarded.
 - 2026-12-24 — a `node_modules` in the group's folder is mirrored, not linked whole: a task's `pnpm run` rewrote the user's through the link (#756, ADR-0013).
 - 2026-12-25 — a task given snapshots is told which repositories they are and that git there shows no local branches: a snapshot names no ref of the user's repo on purpose, and a task that listed its worktrees there took the empty answer for the user's.
+- 2026-12-27 — below Act the user may start a dirty group from its last commits, all repos with the one choice, where each has a commit (ADR-0013, which adds the rule for a lone repo's nested ones).

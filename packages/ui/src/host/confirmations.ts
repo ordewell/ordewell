@@ -86,18 +86,22 @@ export function revertConfirmation(preview: { tasks: readonly RevertPreviewTask[
   );
 }
 
-export type IsolationBlockedChoice = 'stash' | 'shared_root' | 'cancel';
+export type IsolationBlockedChoice = 'stash' | 'last_commit' | 'shared_root' | 'cancel';
 
 /**
  * A dirty tree parked an isolated run. Stashing changes the user's real tree,
- * so the question names the alternative rather than offering only a yes.
+ * so the question names the alternatives rather than offering only a yes.
+ * `fromLastCommit` is the daemon's word that the run can start there: an older
+ * one, and a repository whose edits tasks would share live, leave the other two.
  */
-export function isolationBlockedConfirmation(message: string): ConfirmationRequest<IsolationBlockedChoice> {
+export function isolationBlockedConfirmation(message: string, fromLastCommit = false): ConfirmationRequest<IsolationBlockedChoice> {
   return {
     kind: 'isolation_blocked',
     message,
+    ...(fromLastCommit ? { detail: 'Start from my last commit: your edits stay as they are, and the agents do not see them.' } : {}),
     choices: [
       { id: 'stash', label: 'Stash and continue' },
+      ...(fromLastCommit ? [{ id: 'last_commit' as const, label: 'Start from my last commit' }] : []),
       { id: 'shared_root', label: 'Run without isolation' },
       { id: 'cancel', label: 'Cancel' },
     ],

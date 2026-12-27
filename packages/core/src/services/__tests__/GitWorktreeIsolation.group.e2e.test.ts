@@ -99,7 +99,7 @@ describe.skipIf(!hasGit)('WorktreeIsolation over a repo group', () => {
       const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
       expect(await iso.isActive(dir)).toEqual({
         active: false, reason: 'dirty', repos: ['api', 'web'],
-        fromHead: { layout: { repos: ['api', 'infra', 'web'], shared: expect.any(Array) }, dirtyFiles: { api: 1, web: 1 } },
+        fromHead: { layout: { repos: ['api', 'infra', 'web'], shared: expect.any(Array) }, dirtyFiles: { api: 1, web: 1 }, live: ['scratch'] },
       });
     });
 

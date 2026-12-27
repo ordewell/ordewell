@@ -95,7 +95,7 @@ describe('what moved out of the global help', () => {
   it.each<[string, string[]]>([
     ['tui', ['--workspace', '--port', '--ssh <host> [path]', 'ctrl-s', 'esc', 'ctrl-n / ctrl-p', 'ctrl-r', 'ctrl-x']],
     ['plan', ['--goal', '--runner', '--workspace', '--no-chat', '--yes', '--verbose']],
-    ['run', ['--session-id', '--workspace', '--stash', '--without-isolation', '--unattended', '\n  0 ', '\n  1 ', '\n  2 ', '\n  3 ']],
+    ['run', ['--session-id', '--workspace', '--stash', '--from-last-commit', '--without-isolation', '--unattended', '\n  0 ', '\n  1 ', '\n  2 ', '\n  3 ']],
     ['status', ['--session-id', '--json', '--output']],
     ['report', ['--run <id>|latest', '--output']],
     ['sessions', ['--workspace', '--json', '--discard-unmerged', '--list', '--from', '--dry-run', '--yes']],

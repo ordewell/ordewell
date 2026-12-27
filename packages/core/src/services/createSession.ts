@@ -1414,7 +1414,7 @@ export class Session {
         mergeHold: this.mergeHold(),
         opsInCheckout: this.opsInCheckout(),
         id: this.runs.planIsolation?.run.id ?? null,
-        blocked: this.runs.blocked ? { start: this.runs.blockedStarts, repos: this.runs.blockedIn } : null,
+        blocked: this.runs.blocked ? { start: this.runs.blockedStarts, repos: this.runs.blockedIn, fromLastCommit: this.runs.offersLastCommit } : null,
         ...this.plannerWaits(),
       },
     });
@@ -1563,6 +1563,7 @@ export class Session {
       wakeUp: () => this.conversation.currentWakeUp !== undefined,
       maxParallel: () => this.config.maxParallelSessions,
       runBlocked: () => this.runs.blocked,
+      offersLastCommit: () => this.runs.offersLastCommit,
       heldRefusal: () => {
         const held = this.heldElsewhere();
         return held && describeHeld(held);
@@ -1616,7 +1617,13 @@ export class Session {
       reportTail: (taskId) => this.reportTail(taskId),
       escalations: () => this.escalations(),
       resolveConflict: async (taskId) => (await this.resolveConflictAsTask(taskId)) !== null,
-      continueRun: (how) => (how === 'stash' ? this.continueWithStash() : this.continueWithoutIsolation()),
+      continueRun: (how) => {
+        switch (how) {
+          case 'stash': return this.continueWithStash();
+          case 'last-commit': return this.continueFromLastCommit();
+          case 'shared': return this.continueWithoutIsolation();
+        }
+      },
       switchMode: (taskId) => this.switchRefusedMode(taskId),
       moveOpsChange: (taskId) => this.moveOpsChange(taskId),
       stopBelow: (written, by) => this.children.stopTask(written, this.funds.path, by),
@@ -3773,6 +3780,13 @@ export class Session {
   /** Replay a run a dirty tree blocked, after stashing the tracked changes. */
   async continueWithStash(): Promise<void> {
     await this.saves.control(() => this.orchestrator.continueBlockedRun('stash'));
+  }
+
+  /** Replay a run a dirty tree blocked, from each repository's last commit, leaving the user's changes as they are, for this run only. */
+  async continueFromLastCommit(): Promise<void> {
+    // Refused here, with the choice still parked, as without isolation: nothing is stashed first that would ask.
+    this.refuseHeld();
+    await this.saves.control(() => this.orchestrator.continueBlockedRun('last-commit'));
   }
 
   /** Replay a run a dirty tree blocked, in the workspace root, for this run only. */

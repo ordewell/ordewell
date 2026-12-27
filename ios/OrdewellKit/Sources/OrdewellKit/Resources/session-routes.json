@@ -351,6 +351,15 @@
       "session": "sessionId",
       "screen": "session"
     },
+    "plans.isolationFromLastCommit": {
+      "method": "POST",
+      "path": "/api/plans/:sessionId/isolation/from-last-commit",
+      "query": [
+        "workspace"
+      ],
+      "session": "sessionId",
+      "screen": "session"
+    },
     "plans.isolationRunWithout": {
       "method": "POST",
       "path": "/api/plans/:sessionId/isolation/run-without",

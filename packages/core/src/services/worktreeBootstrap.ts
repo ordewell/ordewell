@@ -21,12 +21,17 @@ const SETUP_TIMEOUT_MS = 10 * 60 * 1000;
 export const LINKED_ARTIFACTS = new Set(['node_modules', 'vendor', '.venv', '.claude', '.opencode', '.codegraph', '.envrc']);
 export const isEnvFile = (name: string) => name.startsWith('.env');
 
+/** Whether `name` is linked whole into every task worktree; an install is mirrored instead. */
+export const isDefaultLink = (name: string) => name !== 'node_modules' && (LINKED_ARTIFACTS.has(name) || isEnvFile(name));
+
 export const NEVER_SCANNED = new Set(['.git', STATE_DIR, 'node_modules']);
 
 export interface BootstrapOptions {
   setupCommand?: string;
   /** The `worktreeLinks` patterns. */
   links: string[];
+  /** Default artifacts not to link; `worktreeLinks` and the setup command are the user's own word. */
+  leaveOut?: ReadonlySet<string>;
   platform: NodeJS.Platform;
   resolvePath: () => Promise<string>;
 }
@@ -158,7 +163,7 @@ export async function bootstrap(repo: IsolationRepo, cwd: string, opts: Bootstra
 
   if (!setup) {
     for (const name of fs.readdirSync(repo.root)) {
-      if (name !== STATE_DIR && name !== 'node_modules' && (LINKED_ARTIFACTS.has(name) || isEnvFile(name))) link(name);
+      if (isDefaultLink(name) && !opts.leaveOut?.has(name)) link(name);
     }
     for (const dir of installDirs(repo.root)) mirror(dir);
   }

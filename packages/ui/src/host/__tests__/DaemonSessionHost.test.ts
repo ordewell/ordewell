@@ -163,6 +163,23 @@ describe('DaemonSessionHost', () => {
     expect(host.getSnapshot().state.isResearchActive).toBe(false);
   });
 
+  it.each([
+    [true, ['stash', 'last_commit', 'shared_root', 'cancel'], 'last_commit', 'plans.isolationFromLastCommit'],
+    // An older daemon says nothing of the last commit, and has no route for it.
+    [undefined, ['stash', 'shared_root', 'cancel'], 'stash', 'plans.isolationStash'],
+  ] as const)('answers a start a dirty checkout turned away, last commit offered: %s', async (fromLastCommit, offered, choice, route) => {
+    const daemon = fakeTransport({ 'sessions.load': ok({ ok: true, plan: PLAN, goal: 'Ship the parser' }), [route]: ok({ ok: true }) });
+    const { env, asked } = fakeEnv(() => choice);
+    const host = hostOn(daemon.transport, env);
+    await opened(daemon, host);
+
+    daemon.push('s1', { type: 'isolation_blocked', reason: 'dirty', ...(fromLastCommit ? { fromLastCommit } : {}), message: 'You have uncommitted changes.', stream: 'd1', seq: 1 });
+    await settle();
+
+    expect(asked.map((request) => request.choices.map((c) => c.id))).toEqual([offered]);
+    expect(daemon.calls(route).map(([params]) => params)).toEqual([expect.objectContaining({ sessionId: 's1' })]);
+  });
+
   it('tells the chat which system the daemon runs its agents on', async () => {
     const daemon = fakeTransport({
       'runners.list': ok({ runners: [], orchestratorModel: '', platform: 'linux' }),

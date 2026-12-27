@@ -221,6 +221,7 @@ describe.each([
   ['isolation/discard', 'discardRun'],
   ['isolation/cleanup', 'cleanupRun'],
   ['isolation/stash-and-continue', 'continueWithStash'],
+  ['isolation/from-last-commit', 'continueFromLastCommit'],
   ['isolation/run-without', 'continueWithoutIsolation'],
 ] as const)('POST /:sessionId/%s', (path, method) => {
   it(`calls Session.${method}`, async () => {

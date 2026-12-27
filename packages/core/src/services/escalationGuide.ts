@@ -262,6 +262,7 @@ function effectOf(option: EscalationOption, escalation: Omit<Escalation, 'guide'
     case 'resolve-conflict': return 'Adds a task that settles the clash, so this work can land.';
     case 'start-resolver': return `Starts ${facts.resolver ?? 'the resolver task'}, which settles the clash.`;
     case 'stash': return 'Puts your changes in a git stash, for you to take back later, and starts the run.';
+    case 'from-last-commit': return 'Your edits stay as they are, and the agents do not see them.';
     case 'run-without-isolation': return 'Runs every task in your checkout, beside your uncommitted changes.';
     case 'switch-mode': return `Changes its mode${option.label.includes(' for all ') ? ', and that of the tasks on hold with it,' : ''} to one its runner can start in, then starts over.`;
     case 'move-change': return 'Moves the change into a task of its own, then retries this one after it.';

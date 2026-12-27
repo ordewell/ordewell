@@ -102,7 +102,7 @@ export class SessionView {
       case 'execution_stopped':
         return { type: 'settled', dock: 'draft' };
       case 'isolation_blocked':
-        return { type: 'confirm', request: isolationBlockedConfirmation(msg.message) };
+        return { type: 'confirm', request: isolationBlockedConfirmation(msg.message, msg.fromLastCommit) };
       case 'task_log':
         return msg.events.some((event) => event.type === 'runner_loaded') ? { type: 'commands', taskId: msg.taskId } : null;
       // After `execution_complete`, once no closing turn can continue the run.

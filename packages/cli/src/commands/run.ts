@@ -218,7 +218,7 @@ export async function followExecution(
   api: ApiClient,
   sessionId: string,
   start: (above: (print: () => void) => void) => Promise<unknown>,
-  onBlocked?: 'stash' | 'shared',
+  onBlocked?: OnBlocked,
   unattended = false,
   tasks: readonly Task[] = [],
 ): Promise<void> {
@@ -232,6 +232,9 @@ export async function followExecution(
   else if (summary && (summary.failed > 0 || blockedOf(summary) > 0)) process.exitCode = RUN_FAILED_EXIT;
 }
 
+/** What a dirty tree's block is answered with, from the flag given. */
+type OnBlocked = 'stash' | 'last-commit' | 'shared';
+
 /** Older summaries left blocked out: what neither completed nor failed nor was skipped. */
 const blockedOf = (summary: ExecutionSummary): number => summary.blocked ?? (summary.total - (summary.completed || 0) - (summary.failed || 0) - (summary.skipped || 0));
 
@@ -244,7 +247,7 @@ async function followRun(
   api: ApiClient,
   sessionId: string,
   start: (above: (print: () => void) => void) => Promise<unknown>,
-  onBlocked: 'stash' | 'shared' | undefined,
+  onBlocked: OnBlocked | undefined,
   startLevel: SupervisorLevel | null,
   unattended: boolean,
   tasks: readonly Task[],
@@ -295,6 +298,7 @@ async function followRun(
   let pauseSaid: string | null = null;
   let blocked: string | null = null;
   let dirtyRepos: string[] = [];
+  let fromLastCommit = false;
   const taskStates = new Map<string, TaskLine>();
   let lastPrinted = '';
   /** The task lines while nothing is written below them on a terminal, so they can be redrawn in place. */
@@ -521,6 +525,7 @@ async function followRun(
     if (event.type === 'isolation_blocked') {
       blocked = event.message;
       dirtyRepos = event.repos ?? [];
+      fromLastCommit = event.fromLastCommit === true;
       noteBlocked();
     }
     if (event.type === 'isolation_handoff') {
@@ -568,14 +573,21 @@ async function followRun(
 
   // The daemon parked the start and will hold it until it hears a choice, and a
   // parked start swallows a re-run — so without a choice, release it.
-  if (!onBlocked) {
+  const cannot = onBlocked === 'last-commit' && !fromLastCommit;
+  if (!onBlocked || cannot) {
     await api.stopExecution(sessionId);
     console.error(blocked);
+    if (cannot) console.error('This run cannot start from your last commit: a repository here has no commit yet, one nested inside yours has uncommitted changes, or the daemon is older than this command.');
     const where = dirtyRepos.length > 0 ? ` in ${dirtyRepos.join(', ')}` : '';
-    console.error(`Nothing was started. Re-run with \`--stash\` to stash your tracked changes${where} first, or \`--without-isolation\` to run in your working tree this once.`);
+    console.error(`Nothing was started. Re-run with \`--stash\` to stash your tracked changes${where} first,${fromLastCommit ? ' `--from-last-commit` to leave them as they are and start without them,' : ''} or \`--without-isolation\` to run in your working tree this once.`);
     process.exit(1);
   }
-  return followRun(api, sessionId, () => (onBlocked === 'stash' ? api.continueWithStash(sessionId) : api.continueWithoutIsolation(sessionId)), undefined, level, unattended, tasks);
+  const go = {
+    stash: () => api.continueWithStash(sessionId),
+    'last-commit': () => api.continueFromLastCommit(sessionId),
+    shared: () => api.continueWithoutIsolation(sessionId),
+  }[onBlocked];
+  return followRun(api, sessionId, go, undefined, level, unattended, tasks);
 }
 
 /**
@@ -608,7 +620,9 @@ export async function handleRun(subArgs: string[], injectedApi?: ApiClient): Pro
   printScriptBodies(tasks);
 
   console.error(`Executing plan...`);
-  const onBlocked = hasFlag(subArgs, '--stash') ? 'stash' : hasFlag(subArgs, '--without-isolation') ? 'shared' : undefined;
+  const onBlocked = hasFlag(subArgs, '--stash') ? 'stash'
+    : hasFlag(subArgs, '--from-last-commit') ? 'last-commit'
+      : hasFlag(subArgs, '--without-isolation') ? 'shared' : undefined;
   await followExecution(api, sessionId, async (above) => {
     try {
       const started = await api.executePlan(sessionId);
