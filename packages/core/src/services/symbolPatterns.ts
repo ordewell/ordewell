@@ -97,6 +97,10 @@ const QUALIFYING_KEYWORDS = new Set(['def', 'defmodule', 'fun', 'function', 'cla
 /** What may stand before a method whose return type follows its parameters: no `if`, `case` or `return`, which stand before a call. */
 const METHOD_MODIFIERS = ['public', 'private', 'protected', 'static', 'async', 'override', 'abstract', 'final', 'get', 'set', 'explicit', 'inline', 'constexpr'];
 
+/** What a line that only a definition begins with opens on: shape 7 has no `{` to go by. */
+const DECLARATION_OPENERS = ['public', 'private', 'protected', 'internal', 'static', 'virtual', 'override', 'abstract', 'sealed', 'extern', 'inline'];
+const C_TYPES = ['void', 'bool', 'char', 'short', 'int', 'long', 'float', 'double', 'signed', 'unsigned', 'const', 'struct', 'enum', 'union'];
+
 /** `\b` on the side of a name that ends in a word character; beside `valid?`, `save!` or `$store` it would ask for one that is not there. */
 const nameStart = (symbol: string): string => (/^\w/.test(symbol) ? '\\b' : '');
 const nameEnd = (symbol: string): string => (/\w$/.test(symbol) ? '\\b' : '');
@@ -112,6 +116,8 @@ const nameEnd = (symbol: string): string => (/\w$/.test(symbol) ? '\\b' : '');
  *   5. `func (r Type) Name(`     — Go methods
  *   6. `Type::Name(args) {`      — C++ members defined outside the class; only unindented, as an
  *                                  indented one is as likely Rust's `match Type::name(x) {`
+ *   7. `static int Name(args)`   — a body opened on the next line, parameters over several lines, or C#'s `=>`; only
+ *                                  after a modifier, or unindented after a C type, as nothing else tells it from a call
  *
  * Passing a `language` narrows shape 1 to that language's keywords, which cuts
  * cross-language noise in polyglot repos.
@@ -134,12 +140,17 @@ export function definitionPattern(symbol: string, language?: SymbolLanguage): st
   const args = '[\\t ]*\\([^;{]*\\)[\\t ]*';
   const opens = `${args}(?:(?:const|noexcept|override|final|throws)\\b${rest})?\\{`;
   // With nothing before it, `name<T>(x) {` is Kotlin's call with a lambda.
-  const body = `^[\\t ]*(?:(?:${word})+${name}${typeArgs}|${name})${opens}`;
+  // A C pointer's star may stand against the name: `char *name(`.
+  const body = `^[\\t ]*(?:(?:${word})+[*&]*${name}${typeArgs}|${name})${opens}`;
   const typedAfter = `^[\\t ]*(?:(?:${METHOD_MODIFIERS.join('|')})[\\t ]+)*(?:\\w+::)*${name}${typeArgs}${args}:[\\t ]*[^\\s;{:]${rest}\\{`;
   const receiver = `^func[\\t ]*\\([^)]*\\)[\\t ]*${name}${end}`;
   const member = `^(?:${word})*(?:[\\w<>]+::)+${name}${opens}`;
 
-  return [declaration, assignment, body, typedAfter, receiver, member].join('|');
+  const opener = `(?:[\\t ]*(?:${DECLARATION_OPENERS.join('|')})|${C_TYPES.join('|')}|\\w+_t)[\\t ]+`;
+  const after = `\\)(?:[\\t ]*(?:const|noexcept|override|final)\\b)*(?:[\\t ]*throws\\b${rest})?`;
+  const unopened = `^${opener}(?:${word})*[*&]*(?:\\w+::)*${name}${typeArgs}[\\t ]*\\((?:\\s*$|[^;{]*(?:=>|,\\s*$|${after}\\s*$))`;
+
+  return [declaration, assignment, body, typedAfter, receiver, member, unopened].join('|');
 }
 
 /** Every mention of the symbol as a whole word — the reference side of the report. */
