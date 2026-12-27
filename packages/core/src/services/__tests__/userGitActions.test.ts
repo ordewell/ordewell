@@ -455,6 +455,20 @@ describe.skipIf(!hasGit)('user git actions (ADR-0062)', () => {
       expect(git(workspace, 'stash', 'list', '--format=%gs').trim()).toContain('on top');
     });
 
+    // Bug: git made the stash and then failed on the path that was gone, so the changes stayed and each try left a stash.
+    it.each([
+      ['deletion', () => git(workspace, 'rm', '-q', 'b.txt'), ['D b.txt']],
+      ['rename', () => git(workspace, 'mv', 'b.txt', 'moved.txt'), ['A moved.txt', 'D b.txt']],
+    ])('stashes a staged %s with the rest, and pops it', async (_what, change, popped) => {
+      write(workspace, { 'a.txt': 'A\n', 'c.txt': 'c\n' });
+      change();
+      const { stash } = await userGit().stash(at(), {});
+      expect(porcelain(workspace)).toEqual([]);
+      expect(git(workspace, 'stash', 'list', '--format=%H').trim()).toBe(stash!.sha);
+      await userGit().stashPop(at(), { stash: stash!.sha });
+      expect(porcelain(workspace).map((line) => line.trim().replace(/\s+/, ' ')).sort()).toEqual(['M a.txt', '?? c.txt', ...popped].sort());
+    });
+
     it('refuses a stash with nothing to stash', async () => {
       await expect(userGit().stash(at(), {})).rejects.toMatchObject({ code: 'refused' });
     });

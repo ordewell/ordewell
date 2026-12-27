@@ -160,6 +160,13 @@ export function createUserGit(deps: UserGitDeps) {
     return { all, added: new Set(status.staged.filter((c) => c.status === 'A').map((c) => c.path)), untracked: new Set(status.untracked) };
   }
 
+  /** Those of `files` staged as gone: a deletion, or the name a rename moved away from. */
+  async function stagedGone(scope: UserGitScope, checkout: CheckoutScope, files: readonly string[]): Promise<string[]> {
+    const { staged } = await reader.status({ workspace: scope.workspace, repo: checkout.repo });
+    const gone = new Set(staged.flatMap((c) => (c.status === 'D' ? [c.path] : c.status === 'R' && c.from ? [c.from] : [])));
+    return files.filter((file) => gone.has(file));
+  }
+
   /** A timeline line in each live run whose landing branch the action was on (G6). */
   function record(scope: UserGitScope, checkout: CheckoutScope, did: string): void {
     const branch = checkout.at.branch;
@@ -346,6 +353,9 @@ export function createUserGit(deps: UserGitDeps) {
       const checkout = await open(scope);
       const files = request.paths && request.paths.length > 0 ? await paths(checkout, request.paths) : sorted([...(await changed(scope, checkout)).all]);
       if (files.length === 0) refused('Nothing to stash: the checkout has no changes.');
+      // A path staged as gone is in neither the index nor the folder: git makes the stash, then fails to clear such a path and leaves everything in place. Unstaged, it is found.
+      const gone = await stagedGone(scope, checkout, files);
+      if (gone.length > 0) await run(checkout.root, ['restore', '--staged', '--', ...gone.map(literal)]);
       const before = await maybe(checkout.root, ['rev-parse', '--verify', '-q', 'refs/stash']);
       const message = request.message?.trim() ? ['-m', request.message.trim()] : [];
       await run(checkout.root, ['stash', 'push', '--include-untracked', ...message, '--', ...files.map(literal)]);
