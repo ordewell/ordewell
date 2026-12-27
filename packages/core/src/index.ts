@@ -230,6 +230,9 @@ export {
 export { thisMachine } from './utils/machine';
 export type { QueuedPlannerMessage } from './services/SessionMessage';
 export type * from './daemonContract';
+export * from './telemetry/contract';
+export * from './telemetry/presets';
+export * as telemetry from './telemetry';
 export { DaemonRefusal, refusalOf } from './utils/daemonRefusal';
 export { redactAgentText } from './utils/redactSecrets';
 export { textHead } from './utils/textCut';
