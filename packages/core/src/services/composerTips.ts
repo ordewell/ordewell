@@ -1,3 +1,4 @@
+import { uiText } from '../i18n';
 import { isProviderRunner } from './providerRunners';
 
 /**
@@ -90,5 +91,5 @@ export function tipCycle(tips: readonly ComposerTip[]): ComposerTip[] {
 export function composerTip(seq: number, answers: ReadonlySet<string>, context: ComposerTipContext = {}): string | null {
   const cycle = tipCycle(COMPOSER_TIPS.filter((tip) => answers.has(tip.command) && (tip.when?.(context) ?? true)));
   if (cycle.length === 0) return null;
-  return cycle[((seq % cycle.length) + cycle.length) % cycle.length].text;
+  return uiText(cycle[((seq % cycle.length) + cycle.length) % cycle.length].text);
 }

@@ -1,3 +1,4 @@
+import { uiText } from '../i18n';
 import type { SurfacePlan } from '../services/SessionMessage';
 import type { ConfirmDifference, DaemonErrorCode, ErrorBody, LandingBranchHeld } from '../daemonContract';
 import type { PlannerNotReady } from '../services/plannerReadiness';
@@ -19,7 +20,7 @@ export class DaemonRefusal extends Error {
     readonly status?: number,
     readonly fields: Omit<ErrorBody, 'error'> = {},
   ) {
-    super(message);
+    super(uiText(message));
     this.name = 'DaemonRefusal';
   }
 
