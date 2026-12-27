@@ -160,6 +160,16 @@ describe('task control commands', () => {
     srv.close();
   });
 
+  it('refuses a trailing --raise before continuing the task', async () => {
+    const { handleContinue } = await import('../task-control');
+    const api = new ApiClient(1);
+    const execute = vi.spyOn(api, 'execute').mockRejectedValue(new Error('unexpected request'));
+    const { stderr, exitCode } = await capture(() => handleContinue(['--session-id', 'session-1', '3', 'go on', '--raise'], api));
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain('A raise is a whole number of tokens');
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   it('continue without a message prints its usage', async () => {
     const { handleContinue } = await import('../task-control');
     const { stderr, exitCode } = await capture(() => handleContinue(['--session-id', 'session-1', '3']));
