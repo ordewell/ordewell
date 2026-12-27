@@ -93,8 +93,8 @@ export class PlannerSelection {
     });
   }
 
-  /** The planners as the agents have answered so far; one that never has is left out. */
-  private listed(): PlannerBackend[] {
+  /** The planners as the agents have answered so far; one that never has is left out, unless it is `asking`, listed as being checked. */
+  private listed(asking?: PlannerBackendId): PlannerBackend[] {
     const { usability } = this;
     const accounts = listRunnerAccounts();
     // Each agent's readiness, from the same probe and this window's discovery
@@ -103,7 +103,8 @@ export class PlannerSelection {
     return plannerBackendEntries(usability, this.deps.config.configuredProviders, accounts).flatMap((entry) => {
       if (entry.kind !== 'harness' || !entry.runner) return [entry];
       const status = usability[entry.runner];
-      return status ? [{ ...entry, readiness: runnerReadiness(status, unlisted[entry.runner]) }] : [];
+      if (status) return [{ ...entry, readiness: runnerReadiness(status, unlisted[entry.runner]) }];
+      return entry.id === asking ? [{ ...entry, usable: true, reason: undefined, readiness: { kind: 'pending' as const } }] : [];
     });
   }
 
@@ -204,7 +205,8 @@ export class PlannerSelection {
     // Until who plans is known none is named, rather than one the user may not have.
     const provider = whole || this.deps.plannerKnown?.() !== false ? this.deps.config.aiProvider : undefined;
     this.deps.chatProvider.setPlannerBackends(
-      backends,
+      // The planner in use stays on show while its agent is still being asked: left out, it reads as gone.
+      whole ? backends : this.listed(provider),
       provider ?? '',
       (provider && runnerForProvider(provider)) ?? undefined,
       this.deps.config.plannerThinkingEffort,

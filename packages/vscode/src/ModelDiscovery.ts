@@ -129,7 +129,13 @@ export class ModelDiscovery {
     // says the catalog is still loading until the last one has.
     const installedIds = new Set<RunnerId>();
     const { readiness } = this;
-    const installedRunners = () => allRunners.filter((p) => readiness.has(p.manifest.name));
+    // One the user has on whose CLI has not answered yet is listed as being
+    // checked: left out, its pill and its tasks would read as switched off.
+    const unanswered = new Set(allRunners.map((p) => p.manifest.name));
+    const listedRunners = () => {
+      const on = known().runners ? d.enabledRunners() : [];
+      return allRunners.filter(({ manifest: { name } }) => readiness.has(name) || (unanswered.has(name) && on.includes(name)));
+    };
     const known = () => d.choicesKnown?.() ?? { runners: true, planner: true };
     // Discovery must cover every runner the UI lets the user pick for a task or
     // as planner — the per-task runner dropdown and the planner backend pills
@@ -176,7 +182,7 @@ export class ModelDiscovery {
 
     const sendModes = (): void => {
       const modesByRunner: Record<string, { id: string; label: string; description: string; cliValue?: string; autonomous?: boolean; unavailable?: string }[]> = {};
-      for (const { manifest } of installedRunners()) {
+      for (const { manifest } of listedRunners()) {
         if (!sandboxAnswered && (manifest.account?.runner ?? manifest.name) === 'codex') continue;
         modesByRunner[manifest.name] = (manifest.modes ?? []).map((m) => ({
           id: m.id, label: m.label, description: m.description, cliValue: m.cliValue, autonomous: m.autonomous, unavailable: m.unavailable,
@@ -189,15 +195,16 @@ export class ModelDiscovery {
       if (!known().runners) return;
       // Nor is an empty list sent early: it reads as no agent installed.
       if (!this.judged && readiness.size === 0) return;
-      d.chatProvider.setRunnerList(installedRunners().map((p) => ({
-        id: p.manifest.name,
-        displayName: p.manifest.displayName,
-        readiness: readiness.get(p.manifest.name)!,
-      })));
+      const shown = listedRunners();
       // Read at each draw: a runner switched on or off while the CLIs answered
       // is saved already, and a list from before it would undo the pill the
-      // user just clicked.
-      d.chatProvider.setEnabledRunnerIds(d.enabledRunners().filter((r) => readiness.has(r)));
+      // user just clicked. Set ahead of the list, so no list is drawn with every runner off.
+      d.chatProvider.setEnabledRunnerIds(d.enabledRunners().filter((r) => shown.some((p) => p.manifest.name === r)));
+      d.chatProvider.setRunnerList(shown.map((p) => ({
+        id: p.manifest.name,
+        displayName: p.manifest.displayName,
+        readiness: readiness.get(p.manifest.name) ?? { kind: 'pending' as const },
+      })));
       sendModes();
     };
     // Each runner's readiness rides along (ADR-0052), read from what discovery
@@ -216,11 +223,14 @@ export class ModelDiscovery {
     const judging = Promise.all(allRunners.map(async ({ manifest: { name } }) => {
       if (!(await d.runnerInstallation.filterInstalled([name])).includes(name)) {
         readiness.delete(name);
+        unanswered.delete(name);
+        sendRunnerList();
         return;
       }
       installedIds.add(name);
       void list(name).catch(() => undefined);
       await judge(name);
+      unanswered.delete(name);
     }));
     const sandboxed = Promise.resolve(sandbox).finally(() => {
       sandboxAnswered = true;

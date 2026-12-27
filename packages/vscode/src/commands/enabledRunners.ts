@@ -85,11 +85,14 @@ export function followsUnsavedDefault({ session, settingsService }: Omit<Unsaved
  * the message up.
  */
 export function userSpokeHere(deps: DefaultRunnerDeps & UnsavedDefaultDeps & {
+  session: Pick<Session, 'sessionId'>;
   settingsService: Pick<SettingsService, 'updateEnabledRunners'>;
   log: (msg: string) => void;
 }): void {
   if (followsUnsavedDefault(deps) && !installedPlannerAnswered()) {
-    void installedPlannerDetected().then(() => userSpokeHere(deps));
+    const { sessionId } = deps.session;
+    // Only for the session spoken in: one opened meanwhile was sent nothing.
+    void installedPlannerDetected().then(() => { if (deps.session.sessionId === sessionId) userSpokeHere(deps); });
     return;
   }
   keepUnsavedDefault(deps);

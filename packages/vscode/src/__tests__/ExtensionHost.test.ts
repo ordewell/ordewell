@@ -1165,7 +1165,7 @@ describe('the first screen while the agents are still being asked', () => {
     await w.h.host.start();
 
     await vi.waitFor(() => expect(w.last('setModelsByRunner')?.modelsByRunner).toMatchObject({ codex: [{ modelId: 'gpt-5' }] }));
-    await vi.waitFor(() => expect(pills(w)).toEqual([['codex', true]]));
+    await vi.waitFor(() => expect(pills(w)).toEqual([['claude-code', true], ['codex', true]]));
     await vi.waitFor(() => expect(w.last('setPlannerBackends')).toMatchObject({ provider: 'codex', runner: 'codex' }));
     expect(w.last('setPlannerBackends')?.backends.map((b) => b.id)).not.toContain('claude-code');
     expect(w.last('modelDiscovery')?.state).toBe('loading');
@@ -1179,9 +1179,9 @@ describe('the first screen while the agents are still being asked', () => {
     await new Promise((resolve) => setTimeout(resolve, 400));
 
     expect(w.last('setRunners')).toBeUndefined();
-    const planners = w.last('setPlannerBackends')?.backends.map((b) => b.id) ?? [];
-    expect(planners).not.toContain('claude-code');
-    expect(planners).not.toContain('codex');
+    const planners = w.last('setPlannerBackends')?.backends ?? [];
+    expect(planners.map((b) => b.id)).not.toContain('claude-code');
+    expect(planners.find((b) => b.id === 'codex')).toMatchObject({ usable: true, readiness: { kind: 'pending' } });
   });
 
   it('names no planner, model or runner of its own while nothing is saved and an agent is still out', async () => {
@@ -1198,7 +1198,7 @@ describe('the first screen while the agents are still being asked', () => {
   it('plans with every runner the user has on, not only those that have answered', async () => {
     const w = window_({ hung: ['claude-code'], saved: ['claude-code', 'codex'], planner: 'codex' });
     await w.h.host.start();
-    await vi.waitFor(() => expect(pills(w)).toEqual([['codex', true]]));
+    await vi.waitFor(() => expect(pills(w)).toEqual([['claude-code', true], ['codex', true]]));
 
     // The webview sends the pills it has drawn.
     w.chat.send({ type: 'sendMessage', text: 'build a parser', typed: true, runners: ['codex'] });
@@ -1232,6 +1232,47 @@ describe('the first screen while the agents are still being asked', () => {
 
     await vi.waitFor(() => expect(w.h.session.spies.startPlanning).toHaveBeenCalled());
     expect(w.h.session.spies.chooseRunners).not.toHaveBeenCalled();
+    expect(savedRunners(w)).toEqual(['codex']);
+  });
+
+  it('never draws a saved runner or planner as off or gone while its agent is still being asked', async () => {
+    const w = window_({ hung: ['claude-code'], saved: ['claude-code', 'codex'], planner: 'claude-code' });
+
+    await w.h.host.start();
+
+    await vi.waitFor(() => expect(w.last('setPlannerBackends')?.backends.map((b) => b.id)).toContain('codex'));
+    await vi.waitFor(() => expect(pills(w)?.map(([id]) => id)).toContain('codex'));
+    const lists = w.chat.posted.flatMap((m) => (m.type === 'setRunners' ? [m.runners.map((r) => [r.id, r.enabled])] : []));
+    for (const list of lists) expect(list).toContainEqual(['claude-code', true]);
+    expect(w.last('setPlannerBackends')?.backends.find((b) => b.id === 'claude-code')).toMatchObject({ usable: true, readiness: { kind: 'pending' } });
+  });
+
+  it('drops a runner that is on but not installed from the list as soon as that is known, though another never answers', async () => {
+    const w = window_({ hung: ['claude-code'], installed: ['codex'], saved: ['claude-code', 'codex', 'opencode'], planner: 'codex' });
+
+    await w.h.host.start();
+
+    await vi.waitFor(() => expect(pills(w)).toEqual([['claude-code', true], ['codex', true]]));
+  });
+
+  it('writes no default from a session the user has since left, once detection answers', async () => {
+    const w = window_({ hung: [] });
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => { answer = resolve; });
+    const judge = async (): Promise<PlannerUsability> => { await held; return { usable: true }; };
+    w.h.installation.plannerUsability.mockImplementation(judge);
+    w.h.session.spies.planState = planWithOneTask('restored');
+    await w.h.host.start();
+    new SettingsService(w.settingsPath).setEnabledRunners(['codex']);
+
+    w.chat.send({ type: 'sendMessage', text: 'go on', typed: true });
+    await vi.waitFor(() => expect(w.h.session.spies.startPlanning).toHaveBeenCalled());
+    // Another saved session, with a list of its own, is opened before the agents answer.
+    w.h.session.spies.sessionId = 's2';
+    w.h.session.spies.enabledRunnerList.mockImplementation(() => ['claude-code']);
+    answer();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
     expect(savedRunners(w)).toEqual(['codex']);
   });
 
