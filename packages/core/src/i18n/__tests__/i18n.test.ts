@@ -39,10 +39,23 @@ describe('the interface language', () => {
     expect(uiText('Not in any catalog')).toBe('Not in any catalog');
   });
 
+  it('tells apart one English word by its context, falling back to the plain entry', () => {
+    setUiLanguage('ru');
+    expect(uiText('Run')).toBe('Запуск');
+    expect(uiText('Run', undefined, 'verb')).toBe('Запустить');
+    expect(uiText('Stop', undefined, 'verb')).toBe(uiText('Stop'));
+    setUiLanguage('en');
+    expect(uiText('Run', undefined, 'verb')).toBe('Run');
+  });
+
   it('counts with the language plural rules', () => {
     setUiLanguage('en');
     expect(uiCount(1, 'task', 'tasks')).toBe('1 task');
     expect(uiCount(3, 'task', 'tasks')).toBe('3 tasks');
+    setUiLanguage('ru');
+    expect(uiCount(1, 'task', 'tasks')).toBe('1 задача');
+    expect(uiCount(3, 'task', 'tasks')).toBe('3 задачи');
+    expect(uiCount(5, 'task', 'tasks')).toBe('5 задач');
   });
 });
 
