@@ -1452,6 +1452,9 @@ export class Session {
     });
   }
 
+  /** The merged run whose work git no longer finds in a branch of the person's, as it was when the plan was loaded: what it left open is nothing to go on with. */
+  private takenOutRun: string | undefined;
+
   /**
    * What the merged run left open, to go on with (`nextGoal.ts`): only once
    * the run is over and merged, and nothing is under way or waiting that
@@ -1459,7 +1462,7 @@ export class Session {
    */
   nextGoal(): string | undefined {
     const plan = this.plan;
-    if (!plan || this.position.answersToParent || !this.runs.mergedRun) return undefined;
+    if (!plan || this.position.answersToParent || !this.runs.mergedRun || this.runs.mergedRun === this.takenOutRun) return undefined;
     const { scheduled, resumable } = this.orchestrator.activity;
     if (scheduled || resumable || this.plannerAtWork || this.supervision.endUnsettled || this.supervision.standing().running) return undefined;
     if ((plan.pendingTurns?.length ?? 0) > 0 || plan.plannerResend || plan.plannerContextPause || this.approvals.outstanding().length > 0) return undefined;
@@ -4170,12 +4173,26 @@ export class Session {
    */
   private async adoptRun(plan: LegacyPlanState, persists: boolean): Promise<void> {
     const outcome = await this.runs.adopt(plan.isolation ?? null, plan.mergedRun);
-    if (this.closed || this.plan !== plan || outcome === 'unchanged') return;
-    plan.isolation = this.runs.planIsolation ?? undefined;
-    plan.mergedRun = this.runs.mergedRun ?? undefined;
-    if (persists) this.saves.after();
+    if (this.closed || this.plan !== plan) return;
+    if (outcome !== 'unchanged') {
+      plan.isolation = this.runs.planIsolation ?? undefined;
+      plan.mergedRun = this.runs.mergedRun ?? undefined;
+      if (persists) this.saves.after();
+      this.events.status(plan);
+      if (outcome === 'cleared') this.broadcast({ type: 'run_closed' });
+    }
+    await this.lookForMerge(plan);
+  }
+
+  /** Ask git whether the merge still stands, where something is offered on it: the plan cannot know what the person did with git since. */
+  private async lookForMerge(plan: LegacyPlanState): Promise<void> {
+    this.takenOutRun = undefined;
+    const run = this.runs.mergedRun;
+    if (!run || this.nextGoal() === undefined) return;
+    const ended = [...this.store.allTasks].sort((a, b) => (a.verdict?.decidedAt ?? '').localeCompare(b.verdict?.decidedAt ?? ''));
+    if (!await this.runs.mergeTakenOut(ended) || this.closed || this.plan !== plan) return;
+    this.takenOutRun = run;
     this.events.status(plan);
-    if (outcome === 'cleared') this.broadcast({ type: 'run_closed' });
   }
 
   /**

@@ -340,6 +340,17 @@ const lockFree = (invoker: GitInvoker): GitInvoker => ({
   exec: submodulesUnread((file, args, opts) => invoker.exec(file, args, { ...opts, env: { ...opts.env, GIT_OPTIONAL_LOCKS: '0' } })),
 });
 
+/** Each landing with the folder git reads it in. The plan is a file a task's commands can write, so what it names is checked before git is handed it: throws for what is no commit, or lies outside `workspace`. */
+export function placedLandings(workspace: string, landings: readonly HandoffLanding[]): (HandoffLanding & { cwd: string })[] {
+  const root = fs.realpathSync(workspace);
+  return landings.map(({ repo, merge }) => {
+    if (!/^[a-f0-9]{40,64}$/.test(merge)) throw new Error('Invalid recorded landing commit.');
+    const cwd = fs.realpathSync(path.resolve(root, repo));
+    if (!inside(root, cwd)) throw new Error('The recorded task repository is outside the workspace.');
+    return { repo, merge, cwd };
+  });
+}
+
 /**
  * What a task changed, read from the merges that landed it, in the checkout
  * under `workspace`: each against the tip it merged onto, which is its first
@@ -353,14 +364,7 @@ export async function readLandedDiff(invoker: GitInvoker, workspace: string, lan
   if (wanted.length === 0) return taskDiffUnavailable('error', `No repository matches "${options.repo}" in this task's landed work.`);
   const reader = lockFree(invoker);
   try {
-    const root = fs.realpathSync(workspace);
-    const merges = wanted.map(({ repo, merge }) => {
-      // The plan is a file a task's commands can write, so what it names is checked before git is handed it.
-      if (!/^[a-f0-9]{40,64}$/.test(merge)) throw new Error('Invalid recorded landing commit.');
-      const cwd = fs.realpathSync(path.resolve(root, repo));
-      if (!inside(root, cwd)) throw new Error('The recorded task repository is outside the workspace.');
-      return { repo, merge, cwd };
-    });
+    const merges = placedLandings(workspace, wanted);
     // A landing discarded, reset away or left on another branch is not what the person's files hold, so it is named, not shown as theirs.
     const absent: typeof merges = [];
     for (const landing of merges) {

@@ -2723,11 +2723,13 @@ without a gate and keeps its mid-run card for a gate wait.
 left open, offered in the empty planner composer in the tip's place and put
 there on a click (→ in the TUI) for the person to edit and send; nothing starts
 by itself. It is the worst `blocker`, `major` or `minor` finding that no agent's
-work began after, so nothing can have taken it up, and there is none otherwise.
+work began after, so nothing can have taken it up, and there is none otherwise;
+one whose title says it was fixed is not open.
 The Session derives it from the plan and its transcript, with no model call and
 nothing saved: it is there only while the run is over and merged, no task or
 planner turn is under way and nothing waits on the person, and it is gone for
-good once they send another message.
+good once they send another message. A session opened after its merge was taken
+back out of the branch offers none.
 *Avoid:* "suggestion", "recommendation" (nobody judged it), "tip" (#137, which
 names a command).
 

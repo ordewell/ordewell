@@ -9,13 +9,25 @@ import { taskRefsOf } from './TaskRefs';
  * over (ADR-0047) that nothing took up. It is read from the saved plan and its
  * transcript each time and kept nowhere, so a session opened again tomorrow
  * offers it still, and no model is asked. Its words are the task's, which a
- * repository can influence: a surface draws them as text, and only the person
- * sends them on.
+ * repository can influence: they stand in quotes they cannot close, so the
+ * planner does not read them as the person's own, a surface draws them as text,
+ * and only the person sends them on.
  */
 
 /** Worst first. `info` is not here: it tells the reader something and asks nothing. */
 const OPEN: readonly FindingSeverity[] = ['blocker', 'major', 'minor'];
 const MAX_TITLE = 100;
+
+/**
+ * A title that says it was dealt with, as a review reports what it mended: a
+ * severity has no word for that. Only the plain forms count, so one that
+ * speaks of fixing ("is not fixed", "Fixed-width columns") is still open.
+ */
+const SAYS_FIXED = [
+  /^\W*(?:already |now )?(?:fixed|resolved)(?:\]|\)|:| (?:an?|the|by|in)\b)/i,
+  /\((?:already |now )?(?:fixed|resolved)(?: (?:in|by|with|here|at)\b[^(),;]*)?\)/i,
+  /(?:[,:;]| [–—-]) ?(?:already |now )?(?:fixed|resolved)(?: (?:in|by|with|here|at)\b[^(),;]*)?\.?$/i,
+];
 
 /** The goal as a message ready to edit and send, or undefined where the run left nothing open, or the person has moved on. */
 export function nextGoal(plan: readonly Task[], history: readonly ConversationMessage[]): string | undefined {
@@ -28,10 +40,10 @@ export function nextGoal(plan: readonly Task[], history: readonly ConversationMe
     ...(handoff?.findings ?? []).map((finding) => ({ finding, ref: `${refs.get(id)}/${finding.id}` })),
     // What a delegated plan passed up to be decided; one of its own is among its findings already.
     ...(handoff?.subtree?.open ?? []).flatMap(({ ref, finding }) => (ref ? [{ finding, ref: handoffReferenceText(ref) }] : [])),
-  ]);
+  ]).filter(({ finding }) => !SAYS_FIXED.some((form) => form.test(finding.title.trim())));
   for (const severity of OPEN) {
     const open = left.find(({ finding }) => finding.severity === severity);
-    if (open) return `Take care of ${open.ref}: ${quotedSkillTokens(plainLine(open.finding.title, MAX_TITLE))}`;
+    if (open) return `Take care of ${open.ref}: “${quotedSkillTokens(plainLine(open.finding.title, MAX_TITLE)).replace(/[“”]/g, '"')}”`;
   }
   return undefined;
 }

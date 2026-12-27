@@ -26,7 +26,7 @@ let userSettings: GlobalRunSettings;
 beforeEach(() => { userSettings = { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'off', mergeAtGatesAutomatically: false }; });
 afterEach(() => { while (cleanup.length) cleanup.pop()!(); });
 
-const GOAL = 'Take care of #1/F1: The Windows installer was not tested';
+const GOAL = 'Take care of #1/F1: “The Windows installer was not tested”';
 
 /** A run of one task that left {@link NOT_TESTED}, merged by the person and offered. */
 async function mergedRun() {

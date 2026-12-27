@@ -1211,6 +1211,12 @@ export class IsolationRunController {
     return (repos.find((repo) => repo.path === SELF_REPO) ?? repos[0])?.integrationBranch;
   }
 
+  /** See {@link IWorktreeIsolation.takenOut}: of the last landing in each repository, which holds those before it. `tasks`: in the order they ended. */
+  async mergeTakenOut(tasks: readonly Readonly<Task>[]): Promise<boolean> {
+    const last = new Map(tasks.flatMap(landingsKept).map((landing) => [landing.repo, landing]));
+    return await this.isolation.takenOut?.(this.workspaceRoot(), [...last.values()]).catch(() => false) ?? false;
+  }
+
   /** See {@link IWorktreeIsolation.blobOn}. */
   async blobOn(branch: string, file: string): Promise<string | null | undefined> {
     return this.isolation.blobOn?.(this.workspaceRoot(), branch, file).catch(() => undefined);
