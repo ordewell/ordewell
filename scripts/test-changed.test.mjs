@@ -131,7 +131,7 @@ describe('the local CI proof', () => {
   });
 
   it('requires what CI requires and the host has, and names what it lacks as unverified (#71 F2, F3, F5)', () => {
-    assert.deepEqual(requiredTools(ciStep('bench')).sort(), ['dash', 'pwsh', 'ruby', 'shasum', 'shellcheck', 'tar']);
+    assert.deepEqual(requiredTools(ciStep('bench')).sort(), ['dash', 'pwsh', 'pytest', 'ruby', 'shasum', 'shellcheck', 'tar']);
     assert.deepEqual(requiredTools(ciStep('sandbox')).sort(), ['rg', 'zsh']);
     const run = (args, env) => env.ORDEWELL_REQUIRE_TOOLS;
     assert.doesNotMatch(benchStep(ciStep('bench'), { fetch: () => 0, run, has: (tool) => tool !== 'pwsh' }), /pwsh/);

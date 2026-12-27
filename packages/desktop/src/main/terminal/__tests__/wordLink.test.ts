@@ -91,7 +91,8 @@ describe.skipIf(process.platform === 'win32')('the word link in a real zsh', asy
     const link = await WordLink.open(userEnv);
     const term = pty.spawn(zshPath, ['-l'], {
       cols: 120, rows: 30, cwd: home,
-      env: { TERM: 'xterm-256color', PATH: process.env.PATH ?? '', HOME: home, ...userEnv, ...(options.vi ? { WORD_TEST_VI: '1' } : {}), ...link.env },
+      // Ubuntu's /etc/zsh/zshrc runs compinit, which stops at a prompt over directories a CI image leaves writable.
+      env: { TERM: 'xterm-256color', PATH: process.env.PATH ?? '', HOME: home, skip_global_compinit: '1', ...userEnv, ...(options.vi ? { WORD_TEST_VI: '1' } : {}), ...link.env },
     });
     let linked = false;
     link.attach(term, () => { linked = true; });

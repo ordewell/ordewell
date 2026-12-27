@@ -22,6 +22,7 @@
     "test:quick": "vitest run",
     "test:changed": "vitest run --changed --passWithNoTests",
     "test:coverage": "vitest run --coverage",
+    "test:shells": "vitest run src/main/terminal/__tests__/wordLink.test.ts src/main/terminal/__tests__/wordMovement.test.ts src/renderer/views/terminal/__tests__/wordChord.test.ts src/renderer/views/terminal/__tests__/wrapDelete.test.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.renderer.json && tsc --noEmit -p tsconfig.e2e.json",
     "test:desktop-e2e": "playwright test -c playwright.config.ts --project acceptance",
     "test:desktop-tour": "playwright test -c playwright.config.ts --project tour",

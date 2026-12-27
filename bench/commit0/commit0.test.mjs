@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as L from './lib.mjs';
+import { hostHas } from '../../scripts/host-tools.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '..', '..');
@@ -504,7 +505,10 @@ test('the eval command bounds each test as well as the whole run', () => {
 const pytestPython = process.env.ORDEWELL_PYTEST_PYTHON ?? 'python3';
 const hasPytest = (() => { try { execFileSync(pytestPython, ['-c', 'import pytest'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 
-test('the timeout plugin fails a spinning test and the run goes on', { skip: !(hasPytest && process.platform !== 'win32') && `needs ${pytestPython} with pytest (ORDEWELL_PYTEST_PYTHON names another), and SIGALRM` }, () => {
+const pytestNeeds = `needs ${pytestPython} with pytest (ORDEWELL_PYTEST_PYTHON names another), and SIGALRM`;
+
+test('the timeout plugin fails a spinning test and the run goes on', (t) => {
+  if (process.platform === 'win32' || !hostHas('pytest', { present: hasPytest, how: pytestNeeds })) return t.skip(pytestNeeds);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'commit0-timeout-'));
   try {
     fs.mkdirSync(path.join(dir, 'plugin'));

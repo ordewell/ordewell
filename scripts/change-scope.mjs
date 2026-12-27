@@ -48,7 +48,7 @@ export const STEPS_BY_JOB = {
     // install, which the relay job does without.
     relay: ['phone-e2e'],
     integration: ['vscode-integration'],
-    desktop: ['electron-noise', 'desktop-e2e'],
+    desktop: ['electron-noise', 'desktop-shells', 'desktop-e2e'],
     binary: ['build-binary', 'drive-binary'],
   },
   // The visual tour is one long walk, so it has a job of its own, a matrix of

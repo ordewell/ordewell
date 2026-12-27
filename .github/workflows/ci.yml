@@ -34,8 +34,9 @@
 # build-and-test fetches the shellcheck `scripts/shellcheck.json` pins before
 # its bench step, into the cache `.tools/shellcheck`. That step names in
 # ORDEWELL_REQUIRE_TOOLS the tools it means to prove with, so one missing there
-# fails its test instead of skipping it; its sandbox step, after installing
-# ripgrep and zsh, does the same with `rg zsh`. Both bench steps add the reporter
+# fails its test instead of skipping it; after installing ripgrep, zsh and
+# pytest, its sandbox step does the same with `rg zsh`, and its desktop
+# terminal step with `zsh`. Both bench steps add the reporter
 # `scripts/node-test-annotations.mjs` through NODE_OPTIONS, so each failing test
 # is written into the job summary.
 #
@@ -207,15 +208,18 @@ jobs:
         with:
           build: core
 
-      # The sandbox step installs these itself where they are missing, with no
-      # second try; here a mirror's miss costs a retry rather than the job.
-      - name: Install bubblewrap, zsh and ripgrep if the image lacks them
-        if: needs.scope.outputs.sandbox != 'false'
+      # The sandbox step installs bubblewrap, zsh and ripgrep itself where they
+      # are missing, with no second try; here a mirror's miss costs a retry
+      # rather than the job. pytest is for a bench test, zsh also for the
+      # desktop terminal step.
+      - name: Install bubblewrap, zsh, ripgrep and pytest if the image lacks them
+        if: needs.scope.outputs.sandbox != 'false' || needs.scope.outputs.bench != 'false' || needs.scope.outputs.desktop != 'false'
         run: |
           missing=()
           command -v bwrap >/dev/null 2>&1 || missing+=(bubblewrap)
           command -v zsh >/dev/null 2>&1 || missing+=(zsh)
           command -v rg >/dev/null 2>&1 || missing+=(ripgrep)
+          python3 -c 'import pytest' >/dev/null 2>&1 || missing+=(python3-pytest)
           [ ${#missing[@]} = 0 ] && exit 0
           for attempt in 1 2 3 4; do
             if sudo apt-get update && sudo apt-get install -y "${missing[@]}"; then exit 0; fi
@@ -230,6 +234,8 @@ jobs:
       # users, then ORDEWELL_REQUIRE_SANDBOX makes a probe that still fails a
       # test failure rather than a skip, and ORDEWELL_REQUIRE_TOOLS does the
       # same for the `rg` and native-zsh tests, which skip on a host without them.
+      # The search tools' tests run here too: the coverage job has no ripgrep,
+      # so their half that needs it skips there.
       - name: Planner sandbox — real bubblewrap e2e
         id: sandbox
         if: needs.scope.outputs.sandbox != 'false'
@@ -331,7 +337,7 @@ jobs:
         if: needs.scope.outputs.bench != 'false'
         env:
           NODE_OPTIONS: --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/node-test-annotations.mjs --test-reporter-destination=stdout
-          ORDEWELL_REQUIRE_TOOLS: shellcheck dash pwsh shasum ruby tar
+          ORDEWELL_REQUIRE_TOOLS: shellcheck dash pwsh shasum ruby tar pytest
         run: npm run test:bench
 
       # Desktop last: its renderer is built from ui's dist, and the app forks web's.
@@ -352,6 +358,15 @@ jobs:
         id: electron-noise
         if: needs.scope.outputs.desktop != 'false'
         run: node scripts/noise-vectors.mjs --electron
+
+      # The app's terminal keys (ADR-0069) against the shells a user has. The
+      # coverage job runs these files without zsh, where its tests skip.
+      - name: Desktop terminal tests — real zsh
+        id: desktop-shells
+        if: needs.scope.outputs.desktop != 'false'
+        env:
+          ORDEWELL_REQUIRE_TOOLS: zsh
+        run: npm run test:shells -w packages/desktop
 
       # The extension integration test drives a real VS Code instance. Cache the
       # ~320 MB download so only the first run on a new VS Code version pays for
