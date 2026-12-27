@@ -71,6 +71,18 @@ function list(files: readonly string[]): string {
   return files.length <= 3 ? files.join(', ') : `${files.slice(0, 3).join(', ')} and ${files.length - 3} more`;
 }
 
+/** Whether nothing stands where git would write `file`: at its name, or in place of a folder above it. Links are not followed, as git replaces the link itself. */
+function vacant(root: string, file: string): boolean {
+  let at = root;
+  for (const part of file.split('/')) {
+    at = path.join(at, part);
+    const found = fs.lstatSync(at, { throwIfNoEntry: false });
+    if (!found) return true;
+    if (!found.isDirectory()) return false;
+  }
+  return false;
+}
+
 /** Replaces an open file's content, whatever its size was. */
 function writeWhole(fd: number, bytes: Buffer): void {
   fs.ftruncateSync(fd, 0);
@@ -302,11 +314,11 @@ export function createUserGit(deps: UserGitDeps) {
       const fresh = now.filter((f) => added.has(f));
       if (fresh.length > 0) await run(checkout.root, ['rm', '-f', '-q', '--', ...fresh.map(literal)]);
       if (tracked.length > 0) await run(checkout.root, ['restore', '--source=HEAD', '--staged', '--worktree', '--', ...tracked.map(literal)]);
-      // A rename goes back whole, or the file would be left under neither name. A file made since at the old one is not the rename's to replace, ignored or not;
-      // looked for only now, as on a Mac `B.txt` answers for `b.txt` until it is gone.
-      const before = now.flatMap((f) => movedFrom.get(f) ?? []).filter((f) => !now.includes(f) && !fs.existsSync(path.join(checkout.root, f)));
-      if (before.length > 0) await run(checkout.root, ['restore', '--source=HEAD', '--staged', '--worktree', '--', ...before.map(literal)]);
       for (const file of now.filter((f) => untracked.has(f))) fs.rmSync(reader.entryOf(checkout.root, file), { force: true });
+      // A rename goes back whole, or the file would be left under neither name. Anything made since at the old one is not the rename's to replace, ignored or not;
+      // looked for only now, as on a Mac `B.txt` answers for `b.txt` until it is gone.
+      const before = now.flatMap((f) => movedFrom.get(f) ?? []).filter((f) => vacant(checkout.root, f));
+      if (before.length > 0) await run(checkout.root, ['restore', '--source=HEAD', '--staged', '--worktree', '--', ...before.map(literal)]);
       record(scope, checkout, `discarded changes to ${list(now)}`);
       return answer(checkout, scope.workspace);
     },
