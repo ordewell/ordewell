@@ -1,0 +1,3 @@
+"NSCameraUsageDescription" = "Ordewell używa aparatu do skanowania kodu parowania na komputerze i robienia zdjęć do wiadomości.";
+"NSPhotoLibraryAddUsageDescription" = "Ordewell zapisuje zdjęcie z wiadomości w bibliotece po wybraniu opcji Zachowaj obraz.";
+"NSFaceIDUsageDescription" = "Ordewell może wymagać Face ID przy otwieraniu aplikacji, aby chronić dostęp do komputerów w razie utraty urządzenia.";
