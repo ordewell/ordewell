@@ -160,11 +160,17 @@ export function createUserGit(deps: UserGitDeps) {
     return { all, added: new Set(status.staged.filter((c) => c.status === 'A').map((c) => c.path)), untracked: new Set(status.untracked) };
   }
 
-  /** Those of `files` staged as gone: a deletion, or the name a rename moved away from. */
-  async function stagedGone(scope: UserGitScope, checkout: CheckoutScope, files: readonly string[]): Promise<string[]> {
+  /**
+   * `named` with both names of each staged rename it touches, as half a rename
+   * left staged still blocks a merge, and those of them staged as gone: a
+   * deletion, or the name a rename moved away from.
+   */
+  async function toStash(scope: UserGitScope, checkout: CheckoutScope, named: readonly string[]): Promise<{ files: string[]; gone: string[] }> {
     const { staged } = await reader.status({ workspace: scope.workspace, repo: checkout.repo });
-    const gone = new Set(staged.flatMap((c) => (c.status === 'D' ? [c.path] : c.status === 'R' && c.from ? [c.from] : [])));
-    return files.filter((file) => gone.has(file));
+    const renames = staged.flatMap((c) => (c.status === 'R' && c.from ? [[c.from, c.path]] : []));
+    const files = sorted([...named, ...renames.filter((names) => names.some((name) => named.includes(name))).flat()]);
+    const gone = new Set([...staged.filter((c) => c.status === 'D').map((c) => c.path), ...renames.map(([from]) => from)]);
+    return { files, gone: files.filter((file) => gone.has(file)) };
   }
 
   /** A timeline line in each live run whose landing branch the action was on (G6). */
@@ -351,16 +357,23 @@ export function createUserGit(deps: UserGitDeps) {
     /** A stash of the paths named, or of every change the person can see; answered by its commit, which outlives its stash@{n}. */
     async stash(scope: UserGitScope, request: GitStashRequest): Promise<GitActionResponse> {
       const checkout = await open(scope);
-      const files = request.paths && request.paths.length > 0 ? await paths(checkout, request.paths) : sorted([...(await changed(scope, checkout)).all]);
-      if (files.length === 0) refused('Nothing to stash: the checkout has no changes.');
+      const named = request.paths && request.paths.length > 0 ? await paths(checkout, request.paths) : sorted([...(await changed(scope, checkout)).all]);
+      if (named.length === 0) refused('Nothing to stash: the checkout has no changes.');
       // A path staged as gone is in neither the index nor the folder: git makes the stash, then fails to clear such a path and leaves everything in place. Unstaged, it is found.
-      const gone = await stagedGone(scope, checkout, files);
+      const { files, gone } = await toStash(scope, checkout, named);
       if (gone.length > 0) await run(checkout.root, ['restore', '--staged', '--', ...gone.map(literal)]);
       const before = await maybe(checkout.root, ['rev-parse', '--verify', '-q', 'refs/stash']);
       const message = request.message?.trim() ? ['-m', request.message.trim()] : [];
-      await run(checkout.root, ['stash', 'push', '--include-untracked', ...message, '--', ...files.map(literal)]);
-      const after = await maybe(checkout.root, ['rev-parse', '--verify', '-q', 'refs/stash']);
-      if (after === null || after === before) refused('Nothing to stash: those files have no changes.');
+      let after: string | null;
+      try {
+        await run(checkout.root, ['stash', 'push', '--include-untracked', ...message, '--', ...files.map(literal)]);
+        after = await maybe(checkout.root, ['rev-parse', '--verify', '-q', 'refs/stash']);
+        if (after === null || after === before) refused('Nothing to stash: those files have no changes.');
+      } catch (error) {
+        // Staged as gone again, or the person's next commit would leave the deletion out without a word.
+        if (gone.length > 0) await tryGit(invoker, checkout.root, ['rm', '--cached', '-q', '-f', '--ignore-unmatch', '--', ...gone.map(literal)]);
+        throw error;
+      }
       const subject = (await run(checkout.root, ['stash', 'list', '-n', '1', '--format=%gs'])).stdout.trim();
       record(scope, checkout, 'stashed changes');
       return answer(checkout, scope.workspace, { stash: { sha: after, message: subject } });
