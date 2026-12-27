@@ -176,6 +176,8 @@ export interface DiscoveryCommand {
   command: string;
   args: string[];
   parser?: ModelDiscoveryParser;
+  /** The command prints what its server has loaded so far, and exits 0 with it: asked again until two answers in a row name the same models. */
+  answersWhileLoading?: boolean;
 }
 
 /**

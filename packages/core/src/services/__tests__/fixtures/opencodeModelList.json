@@ -1,0 +1,292 @@
+{
+ "2.2.6": {
+  "cold": {
+   "location": {
+    "directory": "/Users/someone"
+   },
+   "data": [
+    {
+     "id": "deepseek-flash",
+     "modelID": "deepseek-flash",
+     "providerID": "deepseek",
+     "type": "chat",
+     "name": "DeepSeek V4.1 Flash 1017",
+     "variants": [
+      {
+       "id": "none"
+      },
+      {
+       "id": "low"
+      },
+      {
+       "id": "high"
+      },
+      {
+       "id": "max"
+      }
+     ],
+     "enabled": true,
+     "limit": {
+      "context": 1048576,
+      "output": 393216
+     }
+    },
+    {
+     "id": "deepseek-v4.1-flash-free",
+     "modelID": "deepseek-v4.1-flash-free",
+     "providerID": "opencode",
+     "type": "chat",
+     "name": "DeepSeek V4.1 Flash Free",
+     "variants": [
+      {
+       "id": "low"
+      },
+      {
+       "id": "high"
+      },
+      {
+       "id": "max"
+      }
+     ],
+     "enabled": true,
+     "limit": {
+      "context": 200000,
+      "output": 32000
+     }
+    },
+    {
+     "id": "deepseek-v4-pro",
+     "modelID": "deepseek-v4-pro",
+     "providerID": "deepseek",
+     "type": "chat",
+     "name": "DeepSeek V4 Pro",
+     "variants": [
+      {
+       "id": "none"
+      },
+      {
+       "id": "low"
+      },
+      {
+       "id": "high"
+      },
+      {
+       "id": "max"
+      }
+     ],
+     "enabled": true,
+     "limit": {
+      "context": 1048576,
+      "output": 393216
+     }
+    },
+    {
+     "id": "big-pickle",
+     "modelID": "big-pickle",
+     "providerID": "opencode",
+     "type": "chat",
+     "name": "Big Pickle",
+     "variants": [],
+     "enabled": true,
+     "limit": {
+      "context": 200000,
+      "input": 160000,
+      "output": 32000
+     }
+    },
+    {
+     "id": "my-flash",
+     "modelID": "deepseek-v4-flash",
+     "providerID": "deepseek",
+     "name": "My Flash",
+     "variants": [
+      {
+       "id": "low"
+      },
+      {
+       "id": "high"
+      },
+      {
+       "id": "max"
+      }
+     ],
+     "enabled": true,
+     "limit": {
+      "context": 200000,
+      "output": 32000
+     }
+    }
+   ]
+  }
+ },
+ "2.5.1": {
+  "cold": {
+   "location": {
+    "directory": "/Users/someone"
+   },
+   "data": []
+  },
+  "loading": {
+   "location": {
+    "directory": "/Users/someone"
+   },
+   "data": [
+    {
+     "id": "big-pickle",
+     "modelID": "big-pickle",
+     "providerID": "opencode",
+     "type": "chat",
+     "name": "Big Pickle",
+     "variants": [],
+     "enabled": true,
+     "limit": {
+      "context": 200000,
+      "input": 160000,
+      "output": 32000
+     }
+    },
+    {
+     "id": "deepseek-v4.1-flash-free",
+     "modelID": "deepseek-v4.1-flash-free",
+     "providerID": "opencode",
+     "type": "chat",
+     "name": "DeepSeek V4.1 Flash Free",
+     "variants": [
+      {
+       "id": "low"
+      },
+      {
+       "id": "high"
+      },
+      {
+       "id": "max"
+      }
+     ],
+     "enabled": true,
+     "limit": {
+      "context": 200000,
+      "output": 32000
+     }
+    }
+   ]
+  },
+  "loaded": {
+   "location": {
+    "directory": "/Users/someone"
+   },
+   "data": [
+    {
+     "id": "deepseek-v4.1-flash-free",
+     "modelID": "deepseek-v4.1-flash-free",
+     "providerID": "opencode",
+     "type": "chat",
+     "name": "DeepSeek V4.1 Flash Free",
+     "variants": [
+      {
+       "id": "low"
+      },
+      {
+       "id": "high"
+      },
+      {
+       "id": "max"
+      }
+     ],
+     "enabled": true,
+     "limit": {
+      "context": 200000,
+      "output": 32000
+     }
+    },
+    {
+     "id": "deepseek-flash",
+     "modelID": "deepseek-flash",
+     "providerID": "deepseek",
+     "type": "chat",
+     "name": "DeepSeek V4.1 Flash 1017",
+     "variants": [
+      {
+       "id": "none"
+      },
+      {
+       "id": "low"
+      },
+      {
+       "id": "high"
+      },
+      {
+       "id": "max"
+      }
+     ],
+     "enabled": true,
+     "limit": {
+      "context": 1048576,
+      "output": 393216
+     }
+    },
+    {
+     "id": "deepseek-v4-pro",
+     "modelID": "deepseek-v4-pro",
+     "providerID": "deepseek",
+     "type": "chat",
+     "name": "DeepSeek V4 Pro",
+     "variants": [
+      {
+       "id": "none"
+      },
+      {
+       "id": "low"
+      },
+      {
+       "id": "high"
+      },
+      {
+       "id": "max"
+      }
+     ],
+     "enabled": true,
+     "limit": {
+      "context": 1048576,
+      "output": 393216
+     }
+    },
+    {
+     "id": "big-pickle",
+     "modelID": "big-pickle",
+     "providerID": "opencode",
+     "type": "chat",
+     "name": "Big Pickle",
+     "variants": [],
+     "enabled": true,
+     "limit": {
+      "context": 200000,
+      "input": 160000,
+      "output": 32000
+     }
+    },
+    {
+     "id": "my-flash",
+     "modelID": "deepseek-v4-flash",
+     "providerID": "deepseek",
+     "name": "My Flash",
+     "variants": [
+      {
+       "id": "low"
+      },
+      {
+       "id": "high"
+      },
+      {
+       "id": "max"
+      }
+     ],
+     "enabled": true,
+     "limit": {
+      "context": 200000,
+      "output": 32000
+     }
+    }
+   ]
+  }
+ }
+}
