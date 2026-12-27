@@ -46,8 +46,8 @@ To polskie tłumaczenie pliku README.md. W razie rozbieżności obowiązuje wers
 | Terminal | `curl -fsSL https://ordewell.ai/install.sh \| sh` (macOS i Linux, w systemie Windows [użyj npm](#instalacja-aplikacji-terminalowej)) |
 | VS Code | `code --install-extension ordewell.ordewell` |
 
-**Potrzebujesz** zainstalowanego agenta programistycznego, np. Claude Code lub
-Codex, z aktywnym logowaniem albo klucza API dostawcy. Ordewell nie wymaga
+**Potrzebujesz** zainstalowanego i zalogowanego agenta programistycznego, np.
+Claude Code lub Codex, albo klucza API dostawcy. Ordewell nie wymaga
 własnego konta ani klucza.
 
 Nie masz jeszcze agenta? Polecenie `npx ordewell demo` odtwarza w terminalu
@@ -87,7 +87,7 @@ znajdziesz dostępne wersje i opisy zmian.
    limitu rund.
 5. **Ty decydujesz o autonomii.** Domyślnie uruchamiasz plan, odpowiadasz
    w punktach kontrolnych i scalasz zmiany. Jeśli włączysz automatyczne
-   uruchamianie i scalanie oraz nadzór w trybie Act, Ordewell zrobi to sam.
+   uruchamianie i scalanie oraz Supervisor w trybie Act, Ordewell zrobi to sam.
    W razie konfliktu pozostawi Twoje drzewo robocze bez zmian i zaczeka na Ciebie.
 
 ## Funkcje
@@ -95,7 +95,7 @@ znajdziesz dostępne wersje i opisy zmian.
 <table>
   <tr><td><b>Więcej niż kod</b></td><td>Oprócz programowania możesz zaplanować analizy w trybie tylko do odczytu, zadania operacyjne i skrypty uruchamiane za Twoją zgodą.</td></tr>
   <tr><td><b>Kontrola wykonania</b></td><td>Śledź zadania na żywo, przeglądaj raporty i decyduj, czy zautomatyzować wykonanie planu lub scalanie zmian.</td></tr>
-  <tr><td><b>Izolacja przez Worktree</b></td><td>Uruchamiaj zadania programistyczne w osobnych drzewach roboczych git, a następnie przeglądaj i scalaj zmiany. Worktree oddziela zmiany, ale nie ogranicza dostępu. Zobacz <a href="SECURITY.md#what-a-tasks-agent-can-reach">do czego ma dostęp agent</a> oraz <a href="https://ordewell.ai/docs#isolation">izolację i przekazanie wyników</a>.</td></tr>
+  <tr><td><b>Izolacja przez Worktree</b></td><td>Uruchamiaj zadania programistyczne w osobnych drzewach roboczych git, a następnie przeglądaj i scalaj zmiany. Worktree oddziela zmiany, ale nie ogranicza dostępu. Zobacz, <a href="SECURITY.md#what-a-tasks-agent-can-reach">do czego ma dostęp agent</a> oraz <a href="https://ordewell.ai/docs#isolation">izolację i przekazanie wyników</a>.</td></tr>
   <tr><td><b>Limity użycia</b></td><td>Gdy agent osiągnie limit konta, zadania zostaną wstrzymane. Możesz wznowić je później lub przekazać niedokończoną pracę innemu agentowi.</td></tr>
   <tr><td><b>Wybór agenta w roli Planner</b></td><td>Do planowania użyj obsługiwanego agenta bez dodatkowego klucza API albo skorzystaj z API dostawcy. Planner czyta repozytorium. Zmiany powstają podczas wykonywania zadań z planu.</td></tr>
   <tr><td><b>Interfejsy</b></td><td>Korzystaj z aplikacji desktopowej, interfejsu terminalowego, rozszerzenia VS Code, CLI lub lokalnego API.</td></tr>
@@ -168,7 +168,7 @@ Commity utworzone samodzielnie przez agenta nie dostają tego wpisu.
 
 ## Szybki start
 
-**Aplikacja desktopowa** — otwórz Ordewell, wybierz **Otwórz folder…**
+**Aplikacja desktopowa** — otwórz Ordewell, wybierz **Open folder…**
 (lub przeciągnij folder projektu na okno) i wpisz cel w panelu Planner.
 Okno powitalne pokazuje wykrytych agentów i stan logowania każdego z nich.
 Zobacz [przewodnik po aplikacji desktopowej](docs/desktop/README.md).
