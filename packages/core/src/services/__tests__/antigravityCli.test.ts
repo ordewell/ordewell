@@ -745,7 +745,8 @@ describe('Antigravity CLI as a planner, replayed from agy 1.5.22 (ADR-0060, R3)'
     };
 
     expect(await decide('q', 'b__c')).toEqual({ decision: 'allow' });
-    expect(await decide('q__b', 'c')).toMatchObject({ decision: 'deny' });
+    // The refusal gives the entry that would cover it: the plain name covers neither server's tool.
+    expect(await decide('q__b', 'c')).toEqual({ decision: 'deny', note: expect.stringContaining('Its allowlist entry is written mcp__q_*b__c.') });
     expect(await decide('q', 'b__c')).toEqual({ decision: 'allow' });
     expect(asked).toEqual(['q · b__c {}', 'q__b · c {}']);
   });

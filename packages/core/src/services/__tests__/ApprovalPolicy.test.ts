@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { ApprovalPolicy, effectiveApprovalMode, parseApprovalModeSetting, type ApprovalMode } from '../ApprovalPolicy';
 import { DEFAULT_PLANNER_ALLOWLIST } from '../plannerAllowlist';
+import { mcpAllowlistEntry } from '../mcpToolName';
 import { PendingApprovals } from '../PendingApprovals';
 import { classifyCommand } from '../commandPolicy';
 import type { ApprovalRequest } from '../../interfaces/IApproval';
@@ -694,6 +695,46 @@ describe('ApprovalPolicy — two MCP tools whose names read the same', () => {
     expect(await policy.request(theirs)).toBe(false);
     expect(await policy.request(other)).toBe(false);
     expect(ask).not.toHaveBeenCalled();
+  });
+});
+
+describe('ApprovalPolicy — an MCP exclusion against a saved entry for the server', () => {
+  const github = (tool: string, server = 'github'): ApprovalRequest => ({ kind: 'mcp_tool', subject: tool, scope: `mcp__${server}__${tool}`, tool, server });
+
+  it.each<[string, ApprovalMode, number]>([['Guarded', 'ask', 1], ['Full', 'deny', 0]])('keeps a tool the user\'s !mcp: entry names from running unasked in %s, and in a child plan', async (_level, mode, asks) => {
+    const ask = vi.fn(async () => false);
+    const policy = new ApprovalPolicy({ mode, ask, preApproved: [...DEFAULT_PLANNER_ALLOWLIST, 'mcp__github__*', '!mcp:delete*'] });
+    expect(new ApprovalPolicy({ above: policy }).peek(github('delete_repo')).decision).toBe('deny');
+    expect(await policy.request(github('delete_repo'))).toBe(false);
+    expect(ask).toHaveBeenCalledTimes(asks);
+    expect(await policy.request(github('create_issue'))).toBe(true);
+    expect(ask).toHaveBeenCalledTimes(asks);
+  });
+
+  it('goes on running what a saved entry covers past a built-in exclusion, unless the user wrote it too', async () => {
+    const runs = (...own: string[]) => new ApprovalPolicy({ mode: 'deny', preApproved: [...DEFAULT_PLANNER_ALLOWLIST, ...own] }).request(github('get_file_url'));
+    expect(await runs('mcp__github__*')).toBe(true);
+    expect(await runs('mcp__github__*', '!mcp:*url*')).toBe(false);
+  });
+
+  it('holds an exclusion however the server is cased', async () => {
+    const policy = new ApprovalPolicy({ mode: 'deny', preApproved: [...DEFAULT_PLANNER_ALLOWLIST, '!mcp__github__*'] });
+    expect(await policy.request(github('get_issue', 'GitHub'))).toBe(false);
+    expect(await policy.request(github('get_issue', 'gitlab'))).toBe(true);
+  });
+
+  it.each([
+    ['github', 'create_issue', 'mcp__github__create_issue'],
+    ['q', 'b__c', 'mcp__q__b_*c'],
+    ['q__b', 'c', 'mcp__q_*b__c'],
+    ['q', '_get', 'mcp__q__*get'],
+    ['work_', 'send', 'mcp__work*__send'],
+    ['a___b_', '__c___d', undefined],
+  ])('writes an entry that covers the tool of %s · %s', async (server, tool, written) => {
+    const request = github(tool, server);
+    const entry = mcpAllowlistEntry(request)!;
+    if (written) expect(entry).toBe(written);
+    expect(await new ApprovalPolicy({ mode: 'deny', preApproved: [entry] }).request(request)).toBe(true);
   });
 });
 

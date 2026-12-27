@@ -34,3 +34,16 @@ export function mcpToolNames(name: string): McpToolName[] {
   }
   return names;
 }
+
+/**
+ * The allowlist entry that covers this call alone: its full name, with a `*`
+ * for a `_` where the name could be split in a second place, since such an
+ * entry covers nothing as it stands. Undefined when nothing says whose tool it is.
+ */
+export function mcpAllowlistEntry(call: McpCall): string | undefined {
+  if (mcpToolNames(call.scope).length < 2) return call.scope;
+  const called = calledMcpTools(call);
+  if (called.length !== 1) return undefined;
+  const [{ server, tool }] = called;
+  return `${PREFIX}${server.replace(/__/g, '_*').replace(/_$/, '*')}__${tool.replace(/^_/, '*').replace(/__/g, '_*')}`;
+}

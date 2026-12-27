@@ -198,7 +198,9 @@ The grammar is in `plannerAllowlist.ts`.
   covers `q` and not `q__b`, and an entry whose text can name two servers'
   tools (`mcp__q__b__c`, or `mcp__q___c`) covers neither, so the call asks. A `*` for one of the
   `_` says which is meant (`mcp__q__b_*c`). An exclusion stays as wide as its
-  text.
+  text, in any case, and an `!mcp:` one the user wrote holds against a saved
+  `mcp__…` entry too. The built-in `!mcp:` ones do not: they narrow the built-in
+  read verbs only.
 - **The allowlist is checked before a remembered "no"**, so an entry added
   mid-session is honoured; a denial by the mode is not remembered, since the
   mode can change.
@@ -373,4 +375,4 @@ refused from a workspace's environment files (ADR-0016). The effect allowlist
 - 2026-12-03 — DeepSeek Harness plans, its own tool rows turned off by a patch it is handed, under `read-only`, with homes of the start's own, in a private directory (ADR-0060).
 - 2026-12-03 — Grok Build plans on the OpenRouter key Ordewell holds, its restricted start a home of its own asking before every read and denying edits and commands, an agent profile of four tools, its subagents, workflows and Claude Code and Cursor loaders off, in a private directory (ADR-0060).
 - 2026-12-03 — Kimi Code plans, its restricted start a home of its own registering Ordewell's tools alone, held in `default`, in a private directory, on a key Ordewell holds (ADR-0060).
-- 2026-12-27 — an MCP approval is its server's: a server name holding `__` could pass its write tools off as reads to a Claude Code planner's allowlist, and one answer or saved entry covered two servers' tools whose full names read the same.
+- 2026-12-27 — an MCP approval is its server's: a server name holding `__` could pass its write tools off as reads to a Claude Code planner's allowlist, and one answer or saved entry covered two servers' tools whose full names read the same. An `!mcp:` exclusion of the user's now holds against a saved entry for the server, which had run the tool unasked.
