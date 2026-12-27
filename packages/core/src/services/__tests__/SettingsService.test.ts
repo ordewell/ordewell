@@ -49,6 +49,15 @@ describe('SettingsService', () => {
     expect(raw.enabledRunners).toEqual(['codex']);
   });
 
+  it('reads a file saved with a byte-order mark, as Windows editors write one', () => {
+    fs.writeFileSync(tempFile, `\uFEFF${JSON.stringify({ enabledRunners: ['codex'], autonomousMode: true })}`);
+    expect(service.getAll()).toEqual({ enabledRunners: ['codex'], autonomousMode: true });
+
+    service.setAutonomousMode(false);
+    expect(JSON.parse(fs.readFileSync(tempFile, 'utf-8'))).toEqual({ enabledRunners: ['codex'], autonomousMode: false });
+    expect(fs.readdirSync(tempDir)).toEqual([path.basename(tempFile)]);
+  });
+
   it('reads existing settings from file', () => {
     fs.writeFileSync(tempFile, JSON.stringify({
       enabledRunners: ['codex'],
