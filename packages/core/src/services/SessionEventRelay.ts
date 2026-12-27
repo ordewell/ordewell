@@ -17,7 +17,7 @@ import {
 import { surfaceStep } from '../conversation/records';
 import { planUsage, type UsageRecord } from '../models/Usage';
 import type { LegacyPlanState, ResearchProgress, Task } from '../models/Task';
-import type { Escalation } from './escalations';
+import { dirtyStartReason, type Escalation } from './escalations';
 import type { DelegatedRow } from '../models/Delegation';
 
 type PlannerCompactionMessage = Extract<SessionMessage, { type: 'planner_compaction' }>;
@@ -213,14 +213,14 @@ export class SessionEventRelay implements StatusGate {
       onTick: () => this.statusChanged(plan()),
       onUsageChanged: () => this.statusCanWait(plan()),
       onIsolationChanged: () => this.isolationChanged(plan()),
-      onIsolationBlocked: ({ reason, repos }) => {
+      onIsolationBlocked: ({ reason, repos, fromLastCommit }) => {
         this.flushStatus(plan());
-        const where = repos.length > 0 ? ` in ${repos.join(', ')}` : '';
         this.broadcast({
           type: 'isolation_blocked',
           reason,
           ...(repos.length > 0 ? { repos } : {}),
-          message: `Tracked files have uncommitted changes${where}, so tasks cannot run in isolated worktrees. Stash them, or run this plan without isolation.`,
+          ...(fromLastCommit ? { fromLastCommit } : {}),
+          message: `${dirtyStartReason(repos, fromLastCommit)}${fromLastCommit ? ' How should this run start?' : ' Stash them, or run this plan without isolation.'}`,
         });
       },
       onIsolationNotice: ({ level, message }) => {

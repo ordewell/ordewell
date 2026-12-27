@@ -47,7 +47,7 @@ const PHONE_ROUTES = {
     'children.list', 'children.get', 'children.taskLog', 'children.taskLogAttempt', 'children.taskDiff', 'children.message', 'children.taskMessage', 'children.checkpointApprove', 'children.checkpointReject', 'children.taskStop', 'children.tree',
     'plans.execute', 'plans.stop', 'plans.stopPlanning', 'plans.executeCommand', 'plans.resumeRun', 'plans.escalations', 'plans.answerEscalation', 'plans.taskCommands', 'plans.taskMessage',
     'plans.mergeGate', 'plans.revertPreview', 'plans.isolationDiff', 'plans.taskDiff', 'plans.mergePreflight', 'plans.isolationMerge', 'plans.isolationDiscard',
-    'plans.isolationCleanup', 'plans.isolationStash', 'plans.isolationRunWithout', 'plans.checkpointApprove', 'plans.checkpointReject', 'plans.resolveConflict',
+    'plans.isolationCleanup', 'plans.isolationStash', 'plans.isolationFromLastCommit', 'plans.isolationRunWithout', 'plans.checkpointApprove', 'plans.checkpointReject', 'plans.resolveConflict',
     'plans.addTask', 'plans.cardEdit', 'plans.updateTask', 'plans.deleteTask', 'plans.approveReview', 'plans.converseMessage', 'plans.converseMessageNow',
     'plans.queueMessage', 'plans.unqueueMessage', 'plans.cancelResend', 'plans.fork', 'plans.rewindTargets', 'plans.rewind', 'plans.compact', 'plans.retryCompact', 'plans.prd',
     'approvals.list', 'approvals.decide', 'models.list', 'runners.list', 'skills.list', 'runners.setEnabled', 'runners.judgePick', 'settings.get',

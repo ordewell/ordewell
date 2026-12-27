@@ -406,7 +406,7 @@ function dispatchLifecycle(dispatch: Dispatch, event: LifecycleMessage, sessionI
 
     // Nothing started; the user chooses how to go on.
     case 'isolation_blocked':
-      dispatch({ type: 'isolationBlocked', message: event.message, ...(event.repos ? { repos: event.repos } : {}), sessionId });
+      dispatch({ type: 'isolationBlocked', message: event.message, ...(event.repos ? { repos: event.repos } : {}), ...(event.fromLastCommit ? { fromLastCommit: true } : {}), sessionId });
       return;
 
     // How the run isolates. The daemon has no toast channel, so this is the only place the user hears it.

@@ -75,7 +75,7 @@ function fakeDaemon() {
 type FakeDaemon = ReturnType<typeof fakeDaemon>;
 
 /** Requests that always start a run the TUI waits on. */
-const RUN_REQUESTS = ['executePlan', 'continueWithStash', 'continueWithoutIsolation'] as const;
+const RUN_REQUESTS = ['executePlan', 'continueWithStash', 'continueFromLastCommit', 'continueWithoutIsolation'] as const;
 
 function harness(api: Partial<OrdewellApi> | ((daemon: FakeDaemon) => Partial<OrdewellApi>) = {}, over: Partial<EffectDeps> = {}) {
   const actions: Action[] = [];
@@ -2715,6 +2715,14 @@ describe('worktree isolation', () => {
     expect(h.actions).toContainEqual({ type: 'isolationBlocked', message: 'Tracked files have uncommitted changes', sessionId: 's1' });
   });
 
+  it('hands on that the run can start from the last commit', async () => {
+    const h = running([{ type: 'isolation_blocked', reason: 'dirty', fromLastCommit: true, message: 'You have uncommitted changes.' }]);
+
+    await runEffect({ type: 'execute', sessionId: 's1' }, h.deps);
+
+    expect(h.actions).toContainEqual({ type: 'isolationBlocked', message: 'You have uncommitted changes.', fromLastCommit: true, sessionId: 's1' });
+  });
+
   it('keeps showing what still runs while the stash question is open', async () => {
     const h = harness();
     h.daemon.settles = false;
@@ -2983,6 +2991,7 @@ describe('worktree isolation', () => {
 
   it.each([
     ['stash', 'continueWithStash'],
+    ['last-commit', 'continueFromLastCommit'],
     ['shared', 'continueWithoutIsolation'],
   ] as const)('%s: opens a stream of its own, then continues, then follows the run', async (mode, method) => {
     const order: string[] = [];

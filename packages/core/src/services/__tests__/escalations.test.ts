@@ -688,6 +688,19 @@ describe('what an id names', () => {
     expect(ids([], { run: { blocked: { start: 3, repos: ['.'] } } })).toEqual(['blocked-run:3']);
   });
 
+  it('offers the last commit on a blocked run that can start from it, and says no more than that there are changes', () => {
+    const [entry] = listFor([], { run: { blocked: { start: 1, repos: ['web', 'api'], fromLastCommit: true } } });
+    expect(entry?.options).toEqual([
+      { id: 'stash', label: 'Stash and continue' },
+      { id: 'from-last-commit', label: 'Start from my last commit' },
+      { id: 'run-without-isolation', label: 'Run without isolation' },
+    ]);
+    expect(entry?.reason).toBe('You have uncommitted changes in web, api.');
+    expect(entry?.guide?.effects['from-last-commit']).toBe('Your edits stay as they are, and the agents do not see them.');
+    // What is advised is as it was.
+    expect(entry?.guide?.recommended.option).toBe('stash');
+  });
+
   it('names the dirty repositories of a blocked run, for the card to list their changes (ADR-0062 G9)', () => {
     const [single] = listFor([], { run: { blocked: { start: 1, repos: ['.'] } } });
     expect(single).toMatchObject({ repos: ['.'], reason: 'Tracked files have uncommitted changes, so tasks cannot run in isolated worktrees.' });

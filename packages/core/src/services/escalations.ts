@@ -10,6 +10,7 @@ import { canContinue } from './continuation';
 import { checkStart, type CheckStart } from './LoopRounds';
 import { waitOf, type StartWait, type StartWaitKind } from './readiness';
 import type { ExecutionCommand } from './ExecutionCommands';
+import type { BlockedRunAnswer } from './IsolationRunController';
 import type { PendingApproval } from './PendingApprovals';
 import type { RunMergeView } from './SessionMessage';
 import { redactAgentText } from '../utils/redactSecrets';
@@ -71,6 +72,7 @@ export type EscalationOptionId =
   | 'resolve-conflict'
   | 'start-resolver'
   | 'stash'
+  | 'from-last-commit'
   | 'run-without-isolation'
   | 'switch-mode'
   | 'move-change';
@@ -193,7 +195,7 @@ export interface EscalationRun {
    * Which of the session's starts a dirty checkout turned away, and the dirty
    * repositories (`.` for the workspace's own), when one waits on it; null when none does.
    */
-  blocked: { start: number; repos: readonly string[] } | null;
+  blocked: { start: number; repos: readonly string[]; fromLastCommit?: boolean } | null;
   /**
    * When the planner's latest reply, written for a wake-up below Act, waits on
    * the user: its timestamp. Absent when the user spoke last, a wake is owed or
@@ -685,6 +687,14 @@ function attemptsDigest(taskIds: readonly string[], input: EscalationInput, rows
   return createHash('sha256').update(String(attempts)).digest('hex').slice(0, 12);
 }
 
+/** Why a dirty tree turned a start away. `repos` names a group's; with the last commit to start from, uncommitted changes keep no task out of a worktree. */
+export function dirtyStartReason(repos: readonly string[], fromLastCommit?: boolean): string {
+  const where = repos.length > 0 ? ` in ${repos.join(', ')}` : '';
+  return fromLastCommit
+    ? `You have uncommitted changes${where}.`
+    : `Tracked files have uncommitted changes${where}, so tasks cannot run in isolated worktrees.`;
+}
+
 /**
  * Everything that will not move without a person (ADR-0053), in the order of
  * what stops the most first: a run that cannot start, then the plan's tasks in
@@ -702,9 +712,13 @@ export function escalations(input: EscalationInput): Escalation[] {
   const blocked: Escalation[] = run.blocked === null ? [] : [{
     id: `blocked-run:${run.blocked.start}`,
     kind: 'blocked-run',
-    reason: `Tracked files have uncommitted changes${named.length > 0 ? ` in ${named.join(', ')}` : ''}, so tasks cannot run in isolated worktrees.`,
+    reason: dirtyStartReason(named, run.blocked.fromLastCommit),
     repos: [...run.blocked.repos],
-    options: [{ id: 'stash', label: 'Stash and continue' }, { id: 'run-without-isolation', label: 'Run without isolation' }],
+    options: [
+      { id: 'stash', label: 'Stash and continue' },
+      ...(run.blocked.fromLastCommit ? [{ id: 'from-last-commit' as const, label: 'Start from my last commit' }] : []),
+      { id: 'run-without-isolation', label: 'Run without isolation' },
+    ],
   }];
   // A gate's own escalation offers the same Merge all, and work still moving may land more.
   const mergeOwed = run.merge && !run.merging && !run.mergesAtClose && !run.advancing && !tasks.some((e) => e.kind === 'merge-gate');
@@ -797,7 +811,7 @@ function heldBy(run: EscalationRun): Pick<Escalation, 'heldBy'> {
 export type EscalationAct =
   | { kind: 'command'; command: ExecutionCommand }
   | { kind: 'resolve-conflict'; task: string }
-  | { kind: 'continue-run'; how: 'stash' | 'shared' }
+  | { kind: 'continue-run'; how: BlockedRunAnswer }
   | { kind: 'switch-mode'; task: string }
   | { kind: 'move-change'; task: string };
 
@@ -831,6 +845,7 @@ export function escalationAct(escalation: Escalation, option: EscalationOptionId
     case 'resolve-conflict': return { kind: 'resolve-conflict', task };
     case 'start-resolver': return command({ command: 'run_task', task: escalation.resolver ?? '' });
     case 'stash': return { kind: 'continue-run', how: 'stash' };
+    case 'from-last-commit': return { kind: 'continue-run', how: 'last-commit' };
     case 'run-without-isolation': return { kind: 'continue-run', how: 'shared' };
     // A plan edit and retries, with no one command behind them: the Session carries it out as the user's.
     case 'switch-mode': return { kind: 'switch-mode', task };

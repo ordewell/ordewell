@@ -35,7 +35,7 @@ export type OrdewellApi = Pick<ApiClient,
   | 'getSessionPins' | 'pinSession' | 'unpinSession'
   | 'getIsolationPreview' | 'getLastGoal' | 'revertPreview'
   | 'forkConversation' | 'rewindTargets' | 'rewindConversation' | 'compactConversation'
-  | 'reviewRunDiff' | 'mergeRun' | 'discardRun' | 'cleanupRun' | 'continueWithStash' | 'continueWithoutIsolation' | 'resolveConflictAsTask'
+  | 'reviewRunDiff' | 'mergeRun' | 'discardRun' | 'cleanupRun' | 'continueWithStash' | 'continueFromLastCommit' | 'continueWithoutIsolation' | 'resolveConflictAsTask'
   | 'getSettings' | 'updateSettings' | 'updateRunSettings'
   | 'getRunners' | 'setRunnerEnabled' | 'getModels'
   | 'listAccounts' | 'addAccount' | 'renameAccount' | 'removeAccount' | 'accountLogin'
@@ -1142,7 +1142,13 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
     // the blocked run's, which stayed open to show the ops tasks still running.
     case 'isolationContinue': {
       const { sessionId } = effect;
-      await withRun(deps, sessionId, () => effect.mode === 'stash' ? api.continueWithStash(sessionId) : api.continueWithoutIsolation(sessionId));
+      await withRun(deps, sessionId, () => {
+        switch (effect.mode) {
+          case 'stash': return api.continueWithStash(sessionId);
+          case 'last-commit': return api.continueFromLastCommit(sessionId);
+          case 'shared': return api.continueWithoutIsolation(sessionId);
+        }
+      });
       await refreshPlan(deps, sessionId);
       return;
     }

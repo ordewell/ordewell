@@ -22,6 +22,7 @@ import { onlyAtGate, waitOf, type StartWait } from './readiness';
 import { waitsRefusal } from './SlotPool';
 import { heldDependencies } from './blocking';
 import { escalationAct, type Escalation } from './escalations';
+import type { BlockedRunAnswer } from './IsolationRunController';
 import { checkStart, type CheckStart } from './LoopRounds';
 import { mergeBesideOpsConfirmation, mergePastChecksConfirmation } from './mergeWording';
 import { revertStopped } from './taskRevert';
@@ -253,6 +254,8 @@ export interface ExecutionHost {
   maxParallel(): number;
   /** The run waits on the user to stash or skip isolation before anything starts. */
   runBlocked(): boolean;
+  /** The turned-away run can start from the last commit; absent, it cannot. */
+  offersLastCommit?(): boolean;
   /** Why nothing may start here, as every surface says it: another host holds the session (ADR-0049). */
   heldRefusal(): string | null;
   /** The runner requests waiting on a task for an answer. */
@@ -330,8 +333,8 @@ export interface ExecutionHost {
   escalations(): readonly Escalation[];
   /** Add the task that merges a conflicted task's branch by hand; false when it has no conflict left. */
   resolveConflict(taskId: string): Promise<boolean>;
-  /** Replay the run a dirty checkout turned away, stashing first or for this run without isolation. */
-  continueRun(how: 'stash' | 'shared'): Promise<void>;
+  /** Replay the run a dirty checkout turned away, as the user chose. */
+  continueRun(how: BlockedRunAnswer): Promise<void>;
   /**
    * Switch a task its runner started in another mode to the mode it did
    * start in, with the tasks held behind the same refusal, and let those go
@@ -643,7 +646,7 @@ export class ExecutionCommands {
     try {
       if (act.kind === 'continue-run') {
         await this.host.continueRun(act.how);
-        return { ok: true, message: act.how === 'stash' ? 'Stashed your changes: the run goes on.' : 'The run goes on without isolation, this once.' };
+        return { ok: true, message: CONTINUED_RUN[act.how] };
       }
       const label = `task ${escalation.task?.ref} "${escalation.task?.title}"`;
       if (!(await this.host.resolveConflict(act.task))) return refused(`${capitalize(label)} has no conflict left to resolve.`);
@@ -827,7 +830,7 @@ export class ExecutionCommands {
     }
     if (this.host.runBlocked()) {
       this.host.owe(taskId, to);
-      return answered('running', `${this.voiceOf({ kind: 'planner-turn' }).blockedRun} ${capitalize(label)} is approved and starts once they do; its result reaches you in a run update when it ends.`);
+      return answered('running', `${this.voiceOf({ kind: 'planner-turn' }).blockedRun(this.lastCommitOffered)} ${capitalize(label)} is approved and starts once they do; its result reaches you in a run update when it ends.`);
     }
     await this.host.awaitEnd(taskId, this.scriptWaitMs, signal);
     // Read as the wait ends, not as it was told: an end that came since is answered here, never owed as well.
@@ -1207,7 +1210,7 @@ export class ExecutionCommands {
             const released = actor.kind === 'user' && this.orchestrator.readyFailed();
             const startedNothing = scheduled && approving.length === 0 && !released;
             const joined = await this.host.joinRun(approving.length, waiting.length - approving.length, actor);
-            return { message: this.host.runBlocked() ? this.voiceOf(actor).blockedRun : joined, ...(startedNothing ? { startedNothing } : {}) };
+            return { message: this.host.runBlocked() ? this.voiceOf(actor).blockedRun(this.lastCommitOffered) : joined, ...(startedNothing ? { startedNothing } : {}) };
           },
         };
       }
@@ -1227,7 +1230,7 @@ export class ExecutionCommands {
         act: async (_stopped, leaves) => {
           for (const id of leaves ?? []) this.orchestrator.holdGuarded(id);
           await (unattended ? this.host.joinRun(waiting.length - left.length, left.length, actor) : this.host.joinRun(0, waiting.length, actor));
-          if (this.host.runBlocked()) return { message: this.voiceOf(actor).blockedRun };
+          if (this.host.runBlocked()) return { message: this.voiceOf(actor).blockedRun(this.lastCommitOffered) };
           const held = unattended || waiting.length === 0 ? '' : ` ${capitalize(named(waiting))} ${waiting.length === 1 ? 'was' : 'were'} added after the user ran the plan, so ${waiting.length === 1 ? 'it waits' : 'they wait'} until they start ${waiting.length === 1 ? 'it' : 'them'} or run the plan again.`;
           const under = live.length === 0 ? '' : `${named(live)} ${live.length === 1 ? 'is' : 'are'} already running, and `;
           const limit = this.orchestrator.runHeld ? ' A usage limit holds the run, so nothing starts before its reset.' : '';
@@ -1265,7 +1268,7 @@ export class ExecutionCommands {
       act: async (_stopped, leaves) => {
         for (const id of leaves ?? []) this.orchestrator.holdGuarded(id);
         await this.host.runPlan(actor, ...(leaves?.size ? [leaves] : []));
-        if (this.host.runBlocked()) return { message: this.voiceOf(actor).blockedRun };
+        if (this.host.runBlocked()) return { message: this.voiceOf(actor).blockedRun(this.lastCommitOffered) };
         const started = this.all().filter(({ task }) => this.running(task.id));
         const waits = this.exclusionLines(left);
         if (started.length > 0) return { message: this.runningLine(actor, `The plan is running: ${named(started)} started, and the rest start as their dependencies finish.${waits}`) };
@@ -1370,7 +1373,7 @@ export class ExecutionCommands {
         // A Stop while the retry let go of the old worktree withdrew the start that would follow it.
         if (stopped()) throw new Error(STOPPED_BEFORE_START);
         if (!this.running(task.id) && !(settled && this.orchestrator.isScheduling)) await this.host.startTask(task.id, actor, ...(note && !settled ? [note] : []));
-        if (this.host.runBlocked()) return { message: voice.blockedRun };
+        if (this.host.runBlocked()) return { message: voice.blockedRun(this.lastCommitOffered) };
         const verb = how === 'run' || nextRound ? 'Started' : 'Retrying';
         const started = this.running(task.id);
         const now = before && this.orchestrator.freshStartOf(task.id);
@@ -1452,7 +1455,7 @@ export class ExecutionCommands {
       act: async () => {
         const queued = await this.controls.forceStartTask(task.id, 'person');
         if (queued) return { message: queued, payload: { kind: 'queued', line: queued } };
-        if (this.host.runBlocked()) return { message: USER_VOICE.blockedRun };
+        if (this.host.runBlocked()) return { message: USER_VOICE.blockedRun(this.lastCommitOffered) };
         return { message: this.running(task.id) ? `Started ${label}.` : `${capitalize(label)} is back in the run and starts when a slot is free.` };
       },
     };
@@ -1465,7 +1468,7 @@ export class ExecutionCommands {
         // The plan's own mark beside the record the seam keeps: planner starts read it (ADR-0029).
         this.approvals.approvePlan();
         await this.controls.approveReview('person');
-        return { message: this.host.runBlocked() ? USER_VOICE.blockedRun : 'The plan runs: each task starts once its dependencies finish.' };
+        return { message: this.host.runBlocked() ? USER_VOICE.blockedRun(this.lastCommitOffered) : 'The plan runs: each task starts once its dependencies finish.' };
       },
     };
   }
@@ -1549,7 +1552,7 @@ export class ExecutionCommands {
     if (this.host.runBlocked()) {
       result.started = [];
       result.continued = [];
-      result.blocked = USER_VOICE.blockedRun;
+      result.blocked = USER_VOICE.blockedRun(this.lastCommitOffered);
     }
     const acted = result.landed.length + result.continued.length + result.started.length > 0;
     return {
@@ -1580,6 +1583,11 @@ export class ExecutionCommands {
     if (located.task.type === 'user') return null;
     if (this.orchestrator.advancesOnItsOwn) return manualOverrideStopFirst(direction, describe(located));
     return this.overriding.size > 0 ? OVERRIDE_LANDING : null;
+  }
+
+  /** For the words on a run a dirty checkout turned away: which answers it has. */
+  private get lastCommitOffered(): boolean {
+    return this.host.offersLastCommit?.() ?? false;
   }
 
   /**
@@ -1777,7 +1785,7 @@ export class ExecutionCommands {
         const refused = raise === undefined ? null : await this.host.raiseEndedChild(task, raise);
         if (refused) throw new Error(refused);
         await this.controls.continueTask(task.id, message, runOrigin(actor));
-        if (this.host.runBlocked()) return { message: voice.blockedRun };
+        if (this.host.runBlocked()) return { message: voice.blockedRun(this.lastCommitOffered) };
         return { message: `Continuing ${label} in its saved session with your message${raise === undefined ? '' : ` and ${raise} more tokens`}.` };
       },
     };
@@ -1824,7 +1832,7 @@ export class ExecutionCommands {
       ...approval,
       act: async () => {
         await this.controls.resumeNow(task.id, runOrigin(actor), text || undefined);
-        if (this.host.runBlocked()) return { message: voice.blockedRun };
+        if (this.host.runBlocked()) return { message: voice.blockedRun(this.lastCommitOffered) };
         return { message: `Resumed ${label} in its saved session${text ? ' with your message' : ''}.` };
       },
     };
@@ -2313,7 +2321,8 @@ interface Voice {
   /** What merged before Merge all stopped, and who can clear the stop. */
   afterMergeStop(landed: string[], changesInTheWay: boolean): string;
   /** A start a dirty checkout held back. */
-  blockedRun: string;
+  /** `lastCommit`: starting from the last commit is one of the answers. */
+  blockedRun: (lastCommit: boolean) => string;
   /** What answers a task waiting at a checkpoint, which a message does not. */
   atCheckpoint: string;
 }
@@ -2344,7 +2353,7 @@ function modelVoice(controls: SurfaceControls, mergesByThemselves: boolean): Voi
       if (landed.length > 0) return `${landedNotice(landed)} ${capitalize(next)}`;
       return `Nothing was merged${changesInTheWay ? ':' : ';'} ${next}`;
     },
-    blockedRun: 'Nothing started: the user\'s checkout has uncommitted changes, and the run waits for them to stash them or run without isolation. Tell them.',
+    blockedRun: (lastCommit) => `Nothing started: the user's checkout has uncommitted changes, and the run waits for them to stash them${lastCommit ? ', start from their last commit' : ''} or run without isolation. Tell them.`,
     atCheckpoint: `the user answers it themselves (${controls.answerCheckpoint}). Tell them what the runner asks and what you would answer, with why.`,
   };
 }
@@ -2356,6 +2365,12 @@ function supervisorVoice(controls: SurfaceControls, mergesByThemselves: boolean)
     atCheckpoint: 'answer it with answer_checkpoint (approve, or reject with a reason), or leave it to the user and tell them why.',
   };
 }
+
+const CONTINUED_RUN: Record<BlockedRunAnswer, string> = {
+  stash: 'Stashed your changes: the run goes on.',
+  'last-commit': 'The run starts from your last commit. Your edits stay as they are.',
+  shared: 'The run goes on without isolation, this once.',
+};
 
 const USER_VOICE: Voice = {
   byHand: 'you do it by hand, and no runner starts it.',
@@ -2371,7 +2386,7 @@ const USER_VOICE: Voice = {
   goOnStopped: 'Continue goes on in its saved session with the work it kept; Retry starts it over from its prompt.',
   startAgain: 'Run the plan or a task to start again.',
   afterMergeStop: landedNotice,
-  blockedRun: 'Nothing started: your checkout has uncommitted changes. Stash them, or run without isolation.',
+  blockedRun: (lastCommit) => `Nothing started: your checkout has uncommitted changes. Stash them,${lastCommit ? ' start from your last commit,' : ''} or run without isolation.`,
   atCheckpoint: 'approve or reject it instead.',
 };
 

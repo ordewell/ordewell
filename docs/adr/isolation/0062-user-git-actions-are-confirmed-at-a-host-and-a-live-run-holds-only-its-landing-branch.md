@@ -133,7 +133,8 @@ start below Act stays the existing escalation (G9). Editing is confined to the c
   ([ADR-0013](0013-worktree-isolation.md)). Otherwise a run that cannot start
   isolated on a dirty tree is the existing `blocked-run` escalation
   ([ADR-0053](../supervision/0053-what-waits-on-a-person-is-derived-and-answered-in-one-call.md)),
-  answered with Stash and continue or Run without isolation. A host shows it as
+  answered with Stash and continue, Start from my last commit or Run without
+  isolation. A host shows it as
   any other escalation and adds no action of its own.
 - **Editing only in the checkout (G10).** A file is saved only in the user's
   checkout, under the read rules of
@@ -256,3 +257,4 @@ a stash that has moved is refused `stale` rather than taking another's changes.
 - 2026-11-03 — G7 counts the runs of enclosing workspaces that land in the same checkout: a checkout opened on its own missed them.
 - 2026-11-03 — implemented in full: the routes, interlock, preflight, save and terminal above are built, and dropping a stash is in the action set and the route table.
 - 2026-12-02 — G9 holds below Act; at Act a dirty tree does not block a start ([ADR-0078](../supervision/0078-act-is-the-one-delegation-dial.md)).
+- 2026-12-27 — a dirty start below Act has a third answer, Start from my last commit (ADR-0013).

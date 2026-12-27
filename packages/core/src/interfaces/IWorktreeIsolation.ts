@@ -24,13 +24,17 @@ export type IsolationAvailability =
 
 /**
  * A `dirty` group as a run started from each repository's committed HEAD
- * would isolate it, which a run at Act does rather than wait on the user:
- * the layout, and how many tracked files are uncommitted in each dirty repo,
- * by its path (`.` for the workspace's own).
+ * would isolate it, which a run at Act does rather than wait on the user, and
+ * one below Act where the user chooses to start from their last commit:
+ * the layout, how many tracked files are uncommitted in each dirty repo,
+ * by its path (`.` for the workspace's own), and the repos of the group with
+ * no commit to start from, which every task would share live; absent when all
+ * have one.
  */
 export interface DirtyGroup {
   layout: RepoGroupLayout;
   dirtyFiles: Record<string, number>;
+  unborn?: string[];
 }
 
 /** The files a landing brought into one repo that the user's checkout there holds uncommitted edits to, by the repo's path. */
@@ -318,6 +322,12 @@ export interface IsolationRun {
    * and Ordewell's own files go. Absent on a flat run, whose workspace is both.
    */
   stateRoot?: string;
+  /**
+   * The user chose, below Act, to start it from their last commit with edits
+   * left in their checkout (ADR-0013): a retry that needs a new run keeps the
+   * choice, and Merge all looks for what git would write over in silence.
+   */
+  fromLastCommit?: true;
   repos: IsolationRepo[];
   /**
    * Workspace paths outside every isolated repo, linked live into each task

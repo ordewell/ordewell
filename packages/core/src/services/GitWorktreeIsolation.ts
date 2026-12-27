@@ -131,6 +131,8 @@ const PRESERVED_BRANCHES = 'ordewell-preserved';
 // not scanned for: a walk of the whole tree would visit every dependency folder.
 const NESTED_REPO_DEPTH = 2;
 const GITLINK_MODE = '160000';
+/** How many paths one git command is given: a command line has a length limit, the lowest on Windows. */
+const PATHS_PER_CALL = 100;
 
 // A look that runs on every window focus must leave the repository as it found
 // it: `status` would otherwise refresh the index under a lock a commit in the
@@ -544,7 +546,8 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       ? { repos: [SELF_REPO], shared: scan.nested }
       : { repos: committed, shared: this.sharedPaths(workspaceRoot, committed) };
     const dirty = Object.keys(dirtyFiles);
-    if (dirty.length > 0) return inactive('dirty', dirty, { layout, dirtyFiles });
+    const unborn = scan.paths.filter((repoPath) => !committed.includes(repoPath));
+    if (dirty.length > 0) return inactive('dirty', dirty, { layout, dirtyFiles, ...(unborn.length > 0 ? { unborn } : {}) });
     if (committed.includes(SELF_REPO)) return layout.shared.length > 0 ? { active: true, shared: layout.shared } : { active: true };
     return { active: true, ...layout };
   }
@@ -1928,10 +1931,14 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     const misplaced = await this.offBaseBranch(repos);
     if (misplaced.length > 0) return misplaced;
     // One repo needs no preflight to merge: it lands or is aborted whole, as it always has. A look has nothing to abort.
-    if ((run.repos.length === 1 && !preflight.lone) || !(await this.canPreflight())) return [];
+    const whole = (run.repos.length > 1 || preflight.lone === true) && await this.canPreflight();
+    // Beside edits the user was promised would stay, git's own refusal is not enough: it brings a file they
+    // deleted back, and writes over an ignored one. The merge itself still answers for a conflict.
+    if (!whole && !run.fromLastCommit) return [];
     const blocked: IsolationMergeBlock[] = [];
     for (const repo of repos) {
-      const block = await this.preflight(repo);
+      const block = whole ? await this.preflight(repo, run.fromLastCommit)
+        : await this.mergeInProgress(repo.root) ? null : await this.editsInTheWay(repo, true);
       if (block) blocked.push(block);
     }
     return blocked;
@@ -2005,7 +2012,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
   }
 
   /** Why this repo could not take its merge right now, found without touching the user's tree; null when it can. */
-  private async preflight(repo: IsolationRepo): Promise<IsolationMergeBlock | null> {
+  private async preflight(repo: IsolationRepo, ignoredToo = false): Promise<IsolationMergeBlock | null> {
     const block = (reason: IsolationMergeBlockReason, files: string[] = []): IsolationMergeBlock => ({ repo: repo.path, reason, files });
     if (await this.mergeInProgress(repo.root)) return block('merge-in-progress');
 
@@ -2014,22 +2021,56 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       const files = mergeTreeConflict(trial);
       return files ? block('conflict', files) : block('git-error');
     }
+    return this.editsInTheWay(repo, ignoredToo);
+  }
 
+  /** What of the user's in this repo's checkout the merge would write over, ignored files among it only when asked; null when nothing is. */
+  private async editsInTheWay(repo: IsolationRepo, ignoredToo: boolean): Promise<IsolationMergeBlock | null> {
+    const block = (reason: IsolationMergeBlockReason, files: string[] = []): IsolationMergeBlock => ({ repo: repo.path, reason, files });
     // Git would refuse to merge over these, or worse, leave a half-merge in a tree holding the user's edits.
     const incoming = await this.tryGit(repo.root, ['diff', '--name-only', '--no-renames', '-z', `HEAD...${repo.integrationBranch}`]);
     const status = await this.tryGit(repo.root, ['status', '--porcelain', '-z', '--untracked-files=no']);
-    // Ignored files are left out: a merge writes over those without a word.
+    // Ignored files are left out, unless asked for: a merge writes over those without a word.
     const untracked = await this.tryGit(repo.root, ['ls-files', '--others', '--exclude-standard', '-z']);
     const staged = await this.tryGit(repo.root, ['diff', '--cached', '--name-only', '-z']);
     if (!incoming.ok || !status.ok || !untracked.ok || !staged.ok) return block('git-error');
     const touched = new Set(incoming.stdout.split('\0').filter(Boolean));
+    const ignored = ignoredToo ? await this.untrackedAt(repo.root, touched).catch(() => null) : [];
+    if (ignored === null) return block('git-error');
     const inTheWay = [
       ...statusPaths(status.stdout).filter((file) => touched.has(file)),
       ...collidingPaths(untracked.stdout.split('\0').filter(Boolean), touched),
+      ...ignored,
       // A merge commit is refused over anything staged, overlapping or not; a fast-forward is not.
       ...(staged.stdout && !(await this.fastForwards(repo)) ? staged.stdout.split('\0').filter(Boolean) : []),
     ];
     return inTheWay.length > 0 ? block('uncommitted-changes', [...new Set(inTheWay)]) : null;
+  }
+
+  /**
+   * The files git does not track, ignored ones included, that stand where one
+   * of `incoming` would go: at its path, below it, or as a file where it needs
+   * a folder. Only paths on disk are asked about, since listing every ignored
+   * file would walk whole dependency folders.
+   */
+  private async untrackedAt(root: string, incoming: ReadonlySet<string>): Promise<string[]> {
+    // The workspace may sit below the repository's top, which is what a diff's paths are from.
+    const top = (await this.git(root, ['rev-parse', '--show-toplevel'])).trim();
+    const taken = new Set<string>();
+    for (const file of incoming) {
+      const at = [...directoriesOf(file), file].find((p) => {
+        const stat = fs.lstatSync(path.join(top, p), { throwIfNoEntry: false });
+        return stat !== undefined && (p === file || !stat.isDirectory());
+      });
+      if (at !== undefined) taken.add(at);
+    }
+    const asked = [...taken];
+    const found: string[] = [];
+    for (let i = 0; i < asked.length; i += PATHS_PER_CALL) {
+      const listed = await this.git(top, ['ls-files', '--others', '-z', '--', ...asked.slice(i, i + PATHS_PER_CALL).map((p) => `:(literal)${p}`)]);
+      found.push(...listed.split('\0').filter(Boolean));
+    }
+    return found;
   }
 
   /** Whether merging the integration branch moves HEAD without a merge commit: the checked-out HEAD is its ancestor, and the merge is allowed to. */

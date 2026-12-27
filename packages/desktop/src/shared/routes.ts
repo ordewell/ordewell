@@ -78,6 +78,7 @@ const RENDERER_ROUTES = [
   'plans.isolationDiscard',
   'plans.isolationCleanup',
   'plans.isolationStash',
+  'plans.isolationFromLastCommit',
   'plans.isolationRunWithout',
   'plans.checkpointApprove',
   'plans.checkpointReject',
