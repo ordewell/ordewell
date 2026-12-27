@@ -92,9 +92,9 @@ describe('gitExec', () => {
   });
 
   it('drops inherited variables that would redirect or reconfigure git', () => {
-    Object.assign(process.env, { GIT_DIR: '/outer', GIT_CONFIG_PARAMETERS: "'core.hooksPath'='/x'", GIT_CONFIG_COUNT: '1', GIT_EXEC_PATH: '/other' });
+    Object.assign(process.env, { GIT_DIR: '/outer', GIT_CONFIG_PARAMETERS: "'core.hooksPath'='/x'", GIT_CONFIG_COUNT: '1', GIT_EXEC_PATH: '/other', GIT_DIFF_OPTS: '--unified=0' });
     const env = cleanEnv();
-    for (const key of ['GIT_DIR', 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT', 'GIT_EXEC_PATH']) expect(env[key]).toBeUndefined();
+    for (const key of ['GIT_DIR', 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT', 'GIT_EXEC_PATH', 'GIT_DIFF_OPTS']) expect(env[key]).toBeUndefined();
     expect(env.GIT_TERMINAL_PROMPT).toBe('0');
   });
 

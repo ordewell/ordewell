@@ -87,6 +87,8 @@ the repository:
 - `core.ignoreCase` off, so a case-only rename shows as two paths;
 - ctime trusted;
 - prefixes `a/` and `b/`;
+- three context lines, with a blank one marked, so `git apply` can place every
+  hunk;
 - no external diff, textconv or order file;
 - no system or global configuration, since the seal's home is the task's
   scratch directory, and no replace objects.

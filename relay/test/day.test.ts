@@ -418,12 +418,15 @@ describe('the relay\'s day', () => {
       held.env = { ...held.env, RELAY_DAY_REQUESTS: '500000' };
     };
     const [heavy, light] = [freshAddress(), freshAddress()];
+    // The computer's own connect must be no lot of everyone's: its address is counted at the default setting,
+    // and left to chance it told a lot of that size once in 65 runs.
+    const chance = vi.spyOn(Math, 'random').mockReturnValue(0);
     const room = await computer();
     for (const name of ['everyone', heavy, light]) await runInDurableObject(meterOf(name), larger);
     await runInDurableObject(room.stub, larger);
     const told = () => runInDurableObject(meterOf('everyone'), (_: AddressMeter, state) => usedToday(state.storage.kv.get<{ day: number; used: number }>('frames'), Date.now()).used);
     // At this chance whatever is used stands for one lot.
-    const chance = vi.spyOn(Math, 'random').mockReturnValue(0.9999);
+    chance.mockReturnValue(0.9999);
     await meterOf(light).takeFrames(2048);
     expect(await stored(light)).toMatchObject([['today', { used: 5859.375 }]]);
     await vi.waitFor(async () => expect(await told()).toBe(5859.375));

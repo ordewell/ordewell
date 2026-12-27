@@ -184,6 +184,29 @@ describe.skipIf(!hasGit)('user git actions (ADR-0062)', () => {
       expect(git(workspace, 'show', ':src/a.txt')).toBe('A\n');
     });
 
+    it.each([
+      ['diff.context', '0'],
+      ['diff.suppressBlankEmpty', 'true'],
+    ])('reads, stages, unstages and discards one hunk the same with %s set', async (key, value) => {
+      const before = '1\n\n3\n4\n5\n6\n7\n';
+      const after = '1\n\n3\nFOUR\n5\n6\n7\n';
+      git(workspace, 'config', 'core.autocrlf', 'false');
+      write(workspace, { 'a.txt': before });
+      git(workspace, 'commit', '-q', '-a', '-m', 'seven');
+      write(workspace, { 'a.txt': after });
+      git(workspace, 'config', key, value);
+      const { patch } = await reader.diff(at(), { kind: 'unstaged', path: 'a.txt' });
+      // Desktop draws a hunk from the lines that carry a mark, the blank one too.
+      expect(patch).toContain('@@ -1,7 +1,7 @@\n 1\n \n 3\n-4\n+FOUR\n 5\n 6\n 7\n');
+
+      await userGit().stage(at(), { hunks: patch });
+      expect(git(workspace, 'show', ':a.txt')).toBe(after);
+      await userGit().unstage(at(), { hunks: (await reader.diff(at(), { kind: 'staged', path: 'a.txt' })).patch });
+      expect(git(workspace, 'show', ':a.txt')).toBe(before);
+      await userGit().discard(at(), { hunks: patch, confirm: { files: ['a.txt'] } });
+      expect(fs.readFileSync(path.join(workspace, 'a.txt'), 'utf8')).toBe(before);
+    });
+
     it('refuses a hunk naming a path a person may not touch', async () => {
       const patch = 'diff --git a/.git/config b/.git/config\n--- a/.git/config\n+++ b/.git/config\n@@ -1 +1 @@\n-x\n+y\n';
       await expect(userGit().stage(at(), { hunks: patch })).rejects.toMatchObject({ code: 'path_refused' });

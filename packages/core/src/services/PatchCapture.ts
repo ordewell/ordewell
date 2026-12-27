@@ -104,6 +104,8 @@ const PINNED = [
   'core.trustctime=true', 'core.checkStat=default',
   'core.quotePath=true', 'gc.auto=0', 'maintenance.auto=false',
   'diff.relative=false', 'diff.noprefix=false', 'diff.mnemonicPrefix=false',
+  // With no context line, or none marked as blank, git apply cannot place a hunk.
+  'diff.context=3', 'diff.suppressBlankEmpty=false',
 ].map((setting) => `-c ${setting}`).join(' ');
 
 /** A patch `git apply` takes at the repository root, whatever the repository says about diffs. */
@@ -114,6 +116,8 @@ function prelude(stem: string): string {
   return [
     'set -e',
     'export LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_OPTIONAL_LOCKS=0 GIT_NO_REPLACE_OBJECTS=1 GIT_TERMINAL_PROMPT=0 GIT_NO_LAZY_FETCH=1',
+    // It overrides the context lines pinned below.
+    'unset GIT_DIFF_OPTS',
     `O=${shellQuoted(stem)}`,
     'G="$(git rev-parse --git-dir)"',
     'C="$(cd "$(git rev-parse --git-common-dir)" && pwd -P)"',
