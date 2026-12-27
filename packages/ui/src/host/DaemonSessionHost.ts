@@ -1,7 +1,7 @@
 import { attachedNames, DISCONNECTED_CLOSE_CODE, EMPTY_RUN, type DaemonRouteId, type RouteBody, type RouteResponse } from '@ordewell/core/plan-utils';
 import type { ConnectedMachine, PresenceFrame } from '@ordewell/core';
 import type {
-  AccountChangeResponse, AddAccountRequest, AdoptSessionResponse, AiProvider, ChildPlanEntry, ConversationForkResponse, ConversationRewindResponse, ExecutionCommand, GlobalRunSettings, ModelsResponse, PlanResponse, RunTask,
+  AccountChangeResponse, AddAccountRequest, AdoptSessionResponse, AiProvider, ChildPlanEntry, ConversationForkResponse, ConversationRewindResponse, ExecutionCommand, GlobalRunSettings, LastGoal, ModelsResponse, PlanResponse, RunTask,
   SessionChatPart, SessionFrame, SessionHeld, SessionMessage, SessionPlannerChoice, SessionResponse, SettingsResponse, SettingsUpdateResponse, StreamStamp, SurfacePlan,
   SurfacePlanState, Task, RunnerSignIn, PlannerQueueFrame, SettingsChangedFrame, SessionsChangedFrame, LeftoversSweptFrame, Attachment,
 } from '@ordewell/core';
@@ -480,6 +480,8 @@ export class DaemonSessionHost {
   private isolationRetry: (() => void) | null = null;
   /** Counts isolation preview reads: only the latest one shows or waits. */
   private isolationReads = 0;
+  /** Undoes the wait of the latest last session read for the daemon to be back; null before the first, so only a host that asked reads again. */
+  private lastGoalRetry: (() => void) | null = null;
   private readonly agents: AgentDetection;
   /** Stops reading the catalog again on the host's focus. */
   private readonly offFocus: () => void;
@@ -634,7 +636,11 @@ export class DaemonSessionHost {
     this.chat = this.router.chat;
     this.agents = new AgentDetection(transport, workspace, (msg) => this.emit(msg), options.detectionTimeoutMs, () => this.sessionId, undefined, () => (this.fresh ? this.heldPlanner : null), () => (this.fresh ? this.heldRunners : null));
     // A vendor list that failed is read again when the host comes to the front (ADR-0040).
-    this.offFocus = env.onFocus(() => this.agents.windowFocused());
+    this.offFocus = env.onFocus(() => {
+      this.agents.windowFocused();
+      // Merged in a terminal, or a run that ended meanwhile: the empty screen says it as it is now.
+      if (this.fresh && this.lastGoalRetry) void this.readLastGoal();
+    });
     const sessionId = options.newSessionId ?? mintSessionId();
     this.snapshot = { sessionId, goal: '', state: INITIAL_HOST_STATE, conversation: 'drawn', held: null, restored: false, readOnly: false, link: null, presence: {}, disconnected: null, children: [], sessionsRevision: 0, leftovers: { revision: 0, freed: null, deleted: null } };
     this.follow(sessionId);
@@ -847,6 +853,38 @@ export class DaemonSessionHost {
       this.emit({ type: 'isolationPreview', preview: { status: 'failed', repos: [], shared: [], error: messageOf(error) } });
       if (connectedMeanwhile) void this.readIsolationPreview();
     }
+  }
+
+  /** The folder's last session for the empty screen. A failed read is none, asked again once the daemon is back. */
+  private async readLastGoal(): Promise<void> {
+    this.lastGoalRetry?.();
+    let failed = false;
+    let connectedMeanwhile = false;
+    const stop = this.transport.onStatus((status) => {
+      if (status.state !== 'connected') return;
+      if (failed) void this.readLastGoal();
+      else connectedMeanwhile = true;
+    });
+    this.lastGoalRetry = stop;
+    let last: LastGoal | null = null;
+    try {
+      ({ last } = await this.call('sessions.last', { workspace: this.workspace }));
+    } catch {
+      failed = true;
+    }
+    // Only the latest read answers, so an older one that settles late hides no newer answer.
+    if (this.lastGoalRetry !== stop) return;
+    if (!failed) stop();
+    this.emit({ type: 'lastGoal', last });
+    if (failed && connectedMeanwhile) void this.readLastGoal();
+  }
+
+  /** Opened by the person, from the empty screen: recorded as a click in the Sessions list is. */
+  private async openSession(sessionId: string): Promise<void> {
+    void this.call('sessions.open', { id: sessionId, workspace: this.workspace }).catch(() => undefined);
+    await this.open(sessionId);
+    // It did not open: deleted since, perhaps, so what is offered is read again.
+    if (this.fresh && this.lastGoalRetry) void this.readLastGoal();
   }
 
   /**
@@ -1396,6 +1434,8 @@ export class DaemonSessionHost {
     this.leaveFollowed();
     for (const gone of [...this.letGo]) gone(false);
     this.dispose();
+    this.lastGoalRetry?.();
+    this.lastGoalRetry = null;
     this.offFocus();
     this.agents.dispose();
   }
@@ -1454,6 +1494,8 @@ export class DaemonSessionHost {
         return this.slashCommand(resolveSlashAlias(word ?? ''), args);
       },
       newSession: () => this.newSession(),
+      readLastGoal: () => { void this.readLastGoal(); },
+      openSession: (sessionId) => this.openSession(sessionId),
       setPlanner: (provider) => this.setPlanner(provider),
       setPlannerModel: (change) => this.setPlannerModel(change),
       setRunnerEnabled: (runnerId, enabled) => this.setRunnerEnabled(runnerId, enabled),

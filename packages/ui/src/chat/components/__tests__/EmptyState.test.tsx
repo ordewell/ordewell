@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render } from '@testing-library/react';
-import { RUN_SETTINGS_DEFAULTS } from '@ordewell/core';
+import { RUN_SETTINGS_DEFAULTS, type LastGoal } from '@ordewell/core';
 import EmptyState from '../EmptyState';
 
 const withAutorun = (autorun: boolean) => ({ autonomous: false, run: { ...RUN_SETTINGS_DEFAULTS, autorun } });
@@ -204,5 +204,34 @@ describe('EmptyState — example goals', () => {
     expect(container.querySelector('.empty-state-examples')?.classList.contains('hidden')).toBe(true);
     rerender(<EmptyState examples={{ goals: [], onChoose: vi.fn(), hidden: false }} />);
     expect(container.querySelector('.empty-state-examples')).toBeNull();
+  });
+});
+
+describe('EmptyState — the last session', () => {
+  const LAST: LastGoal = { sessionId: 'session-1', goal: 'Add rate limiting', done: 4, total: 4, passed: true, merge: 'unmerged' };
+  const row = (container: HTMLElement) => container.querySelector<HTMLButtonElement>('button.empty-state-last');
+
+  it('is one button that says its goal and one state, and opens it', () => {
+    const onOpen = vi.fn();
+    const { container, getByRole } = render(<EmptyState last={{ goal: LAST, onOpen }} />);
+
+    const button = getByRole('button', { name: 'Last: Add rate limiting Not merged' });
+    expect(button).toBe(row(container));
+    expect(button.title).toBe('Add rate limiting\n4 of 4 passed, not merged');
+    fireEvent.click(button);
+    expect(onOpen).toHaveBeenCalledWith('session-1');
+  });
+
+  it('is not there without an earlier session', () => {
+    expect(row(render(<EmptyState onLoadSession={vi.fn()} last={{ goal: null, onOpen: vi.fn() }} />).container)).toBeNull();
+  });
+
+  it('draws a goal as text, never as markup, and one with no goal by a name', () => {
+    const { container, rerender } = render(<EmptyState last={{ goal: { ...LAST, goal: '<img src=x onerror=alert(1)> **bold**' }, onOpen: vi.fn() }} />);
+    expect(container.querySelector('img, strong')).toBeNull();
+    expect(row(container)?.textContent).toContain('<img src=x onerror=alert(1)> **bold**');
+
+    rerender(<EmptyState last={{ goal: { ...LAST, goal: '' }, onOpen: vi.fn() }} />);
+    expect(row(container)?.textContent).toContain('untitled');
   });
 });

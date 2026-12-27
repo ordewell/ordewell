@@ -1,4 +1,4 @@
-import type { AccountLimitSnapshot, AttachedName, Attachment, AttachmentKind, AttachmentMime, GlobalRunSettings, IsolationPreview,
+import type { AccountLimitSnapshot, AttachedName, Attachment, AttachmentKind, AttachmentMime, GlobalRunSettings, IsolationPreview, LastGoal,
   AiProvider, RunnerAuth, RunnerCommand, RunnerReadiness, RunnerSignIn, DisplayBlock, DiscoveredModel, PromptHold, RunnerId, RunActivity, RunView, SurfacePlan,
   TaskModelAssignment, ChildPlanEntry, ChildPlanView, CardEdit, IsolationMergeBlock, TreeOverview,
 } from '@ordewell/core';
@@ -250,6 +250,10 @@ export type WebviewToHost =
   | { type: 'openLink'; url: string }
   | { type: 'stopResearch' }
   | { type: 'newSession' }
+  /** The empty screen came up: what this folder's last session was, answered with `lastGoal`. */
+  | { type: 'readLastGoal' }
+  /** Open a saved session of this folder, as a pick from its list does. */
+  | { type: 'openSession'; sessionId: string }
   /** A notice the webview raised (a task action, the watchdog) — the conversation belongs to the host. */
   | { type: 'addNote'; text: string }
   /** Open (or focus) the on-demand task-log tab for a structured task (ADR-0018, V1). */
@@ -473,4 +477,6 @@ export type HostToWebview =
    * workspace or a webview that is gone, so an old branch is never shown as
    * current. A read that failed arrives as a `failed` preview, never as null.
    */
-  | { type: 'isolationPreview'; preview: IsolationPreview | null };
+  | { type: 'isolationPreview'; preview: IsolationPreview | null }
+  /** The session of this folder changed last, for the empty screen; null where there is none, or it cannot be read. */
+  | { type: 'lastGoal'; last: LastGoal | null };

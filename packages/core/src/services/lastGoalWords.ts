@@ -1,5 +1,8 @@
 import type { LastGoal } from '../daemonContract';
 
+/** Work that is not in the user's branch yet, as a label of its own. */
+export const NOT_MERGED = 'Not merged';
+
 /** How far the last goal came and what waits: "4 of 4 passed, not merged". Apart from the reader, so a renderer may import it. */
 export function lastGoalFacts(last: LastGoal): string {
   if (last.total === 0) return 'no plan yet';
@@ -14,4 +17,22 @@ export function lastGoalFacts(last: LastGoal): string {
     last.run ?? '',
     last.merge === 'unmerged' ? 'not merged' : last.merge ?? '',
   ].filter(Boolean).join(', ');
+}
+
+/** The state's mark, one of the status shapes every surface draws. */
+export interface LastGoalState {
+  status: 'needs-you' | 'running' | 'waiting-for-merge' | 'stalled' | 'failed' | 'passed' | 'not-started';
+  label: string;
+}
+
+/** The one thing of {@link lastGoalFacts} a line with room for a few words says: what waits on the user first. */
+export function lastGoalState(last: LastGoal): LastGoalState {
+  if (last.waiting) return { status: 'needs-you', label: 'Needs you' };
+  if (last.run === 'running') return { status: 'running', label: 'Running' };
+  if (last.merge === 'unmerged') return { status: 'waiting-for-merge', label: NOT_MERGED };
+  if (last.run === 'interrupted') return { status: 'stalled', label: 'Interrupted' };
+  if (last.failed) return { status: 'failed', label: 'Failed' };
+  if (last.total === 0) return { status: 'not-started', label: 'No plan yet' };
+  if (last.done + (last.skipped ?? 0) >= last.total) return { status: 'passed', label: 'Done' };
+  return { status: 'not-started', label: last.done ? `${last.done} of ${last.total} done` : 'Not run' };
 }

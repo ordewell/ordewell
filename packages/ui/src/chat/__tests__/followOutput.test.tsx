@@ -146,3 +146,21 @@ describe('a surface that is not a log', () => {
     expect(geometry.top).toBe(600);
   });
 });
+
+describe('a first screen that comes back after a log', () => {
+  it('opens at its top, not where the log was left', () => {
+    const geometry = { content: 600, top: 0 };
+    const view = render(<Log lines={['one', 'two']} />);
+    fake(view.getByTestId('log'), geometry);
+    view.rerender(<Log lines={['one', 'two', 'three']} />);
+    expect(geometry.top).toBe(600);
+
+    view.rerender(<Log lines={[]} follow={false} />);
+    expect(geometry.top).toBe(0);
+
+    // Where the reader takes it from there is theirs.
+    geometry.top = 80;
+    view.rerender(<Log lines={[]} follow={false} />);
+    expect(geometry.top).toBe(80);
+  });
+});

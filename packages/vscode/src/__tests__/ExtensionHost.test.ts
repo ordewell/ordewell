@@ -319,6 +319,7 @@ function harness(overrides: {
   settingsService?: SettingsService;
   sessionFactory?: ExtensionServices['sessionFactory'];
   isolationPreview?: IIsolationPreview;
+  lastGoal?: ExtensionServices['lastGoal'];
   /** A folder another window had open, in place of a fresh one. */
   workspace?: string;
 } = {}) {
@@ -356,6 +357,7 @@ function harness(overrides: {
     chatProvider: overrides.chatProvider ?? chat.provider as unknown as ChatViewProvider,
     sessionFactory: (deps) => { sessionDeps.current = deps; return overrides.sessionFactory?.(deps) ?? session.session; },
     ...(overrides.accountLimits ? { accountLimits: overrides.accountLimits } : {}),
+    ...(overrides.lastGoal ? { lastGoal: overrides.lastGoal } : {}),
     ...(overrides.isolationPreview ? { isolationPreview: overrides.isolationPreview } : {}),
   };
 
@@ -2175,6 +2177,58 @@ describe('the repositories and branches the startup view shows', () => {
     expect(plain.chat.provider.setIsolationPreview).not.toHaveBeenCalled();
     plain.host.dispose();
     fs.rmSync(plain.workspace, { recursive: true, force: true });
+  });
+});
+
+describe('the last session on the empty screen', () => {
+  const last = { sessionId: 'session-old', goal: 'Add rate limiting', done: 1, total: 1, merge: 'unmerged' as const };
+
+  async function started(lastGoal: ExtensionServices['lastGoal']) {
+    const chat = liveChat();
+    const h = harness({ chatProvider: chat.provider, lastGoal });
+    await h.host.start();
+    const told = () => chat.posted.filter((m) => m.type === 'lastGoal');
+    return { h, chat, told, end: () => { h.host.dispose(); fs.rmSync(h.workspace, { recursive: true, force: true }); } };
+  }
+
+  it('is read only when the screen asks, never at start', async () => {
+    const lastGoal = vi.fn(async () => last);
+    const { chat, told, end } = await started(lastGoal);
+    try {
+      expect(lastGoal).not.toHaveBeenCalled();
+      chat.send({ type: 'readLastGoal' });
+      await vi.waitFor(() => expect(told()).toEqual([{ type: 'lastGoal', last }]));
+    } finally { end(); }
+  });
+
+  it('is none when it cannot be read', async () => {
+    const { chat, told, end } = await started(async () => { throw new Error('EACCES'); });
+    try {
+      chat.send({ type: 'readLastGoal' });
+      await vi.waitFor(() => expect(told()).toEqual([{ type: 'lastGoal', last: null }]));
+    } finally { end(); }
+  });
+
+  it('says the newest answer when an older read comes in late', async () => {
+    const answers: Array<(value: typeof last | null) => void> = [];
+    const { chat, told, end } = await started(() => new Promise((resolve) => { answers.push(resolve); }));
+    try {
+      chat.send({ type: 'readLastGoal' });
+      chat.send({ type: 'readLastGoal' });
+      await vi.waitFor(() => expect(answers).toHaveLength(2));
+      answers[1]!(last);
+      answers[0]!(null);
+      await vi.waitFor(() => expect(told()).toEqual([{ type: 'lastGoal', last }]));
+    } finally { end(); }
+  });
+
+  it('opens as a pick from the sessions list does', async () => {
+    const { h, chat, end } = await started(async () => last);
+    const run = h.vscodeApi.api.commands.executeCommand;
+    try {
+      chat.send({ type: 'openSession', sessionId: 'session-old' });
+      await vi.waitFor(() => expect(run).toHaveBeenCalledWith('ordewell.loadSessionById', 'session-old'));
+    } finally { end(); }
   });
 });
 

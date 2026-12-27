@@ -513,6 +513,16 @@ export default function App({ layout = 'chat', selection, readBack }: {
     bridge.post({ type: 'sendMessage', text: '/key-set', runners });
   }, [runners]);
 
+  // Asked whenever the empty screen comes up, and let go with it: the next one's last session is another.
+  const lastGoalShown = emptyStateShown && !touch;
+  useEffect(() => {
+    if (!lastGoalShown) return;
+    bridge.post({ type: 'readLastGoal' });
+    return () => dispatch({ type: 'lastGoal', last: null, now: Date.now() });
+  }, [lastGoalShown]);
+
+  const handleOpenSession = useCallback((sessionId: string) => bridge.post({ type: 'openSession', sessionId }), []);
+
   const handleLoadSession = useCallback(() => {
     bridge.post({ type: 'sendMessage', text: '/sessions', runners });
   }, [runners]);
@@ -1717,6 +1727,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
 
         {emptyStateShown && !touch && (
           <EmptyState
+            last={{ goal: host.lastGoal, onOpen: handleOpenSession }}
             onLoadSession={handleLoadSession}
             runSettings={host.runSettings}
             signedOut={signedOutPlanners}

@@ -16,7 +16,8 @@ const PLAN = surfacePlan([
 
 let hosts: DaemonHost[] = [];
 afterEach(() => {
-  for (const host of hosts) host.dispose();
+  // Let go, not only closed: one left would read again on the window's focus in a later test.
+  for (const host of hosts) host.release();
   hosts = [];
   vi.useRealTimers();
   if (typeof window !== 'undefined' && window.navigator?.userAgent.includes('Electron')) window.localStorage.clear();
@@ -1219,6 +1220,55 @@ describe('DaemonHost sign-in, keys and planner controls', () => {
     await act(async () => { held[0]!(down); });
 
     expect(previews().at(-1)).toEqual({ type: 'isolationPreview', preview });
+  });
+
+  describe('the last session of the folder', () => {
+    const last = { sessionId: 'session-old', goal: 'Add rate limiting', done: 1, total: 1, passed: true as const, merge: 'unmerged' as const };
+    const told = (seen: HostToWebview[]) => seen.filter((m) => m.type === 'lastGoal');
+
+    it('is read when the empty screen asks, and opened as a row of the Sessions list is', async () => {
+      const daemon = fakeDaemon({ 'sessions.last': ok({ last }), 'sessions.load': ok({ ok: true, plan: PLAN, goal: last.goal }) });
+      const host = hostWithOptions({});
+      const seen = watch(host);
+      expect(daemon.calls('sessions.last')).toHaveLength(0);
+      await act(() => host.handle({ type: 'readLastGoal' }));
+      await waitFor(() => expect(told(seen)).toEqual([{ type: 'lastGoal', last }]));
+
+      await act(() => host.handle({ type: 'openSession', sessionId: 'session-old' }));
+
+      expect(host.sessionId).toBe('session-old');
+      expect(daemon.calls('sessions.open')).toHaveLength(1);
+    });
+
+    it('is read again once the daemon is up, and says none meanwhile', async () => {
+      let up = false;
+      const daemon = fakeDaemon({ 'sessions.last': () => (up ? ok({ last }) : { ok: false, status: 0, error: 'The daemon is not running.' }) });
+      const host = hostWithOptions({});
+      const seen = watch(host);
+      await act(() => host.handle({ type: 'readLastGoal' }));
+      await waitFor(() => expect(told(seen)).toEqual([{ type: 'lastGoal', last: null }]));
+
+      up = true;
+      act(() => daemon.setStatus(daemon.connected));
+
+      await waitFor(() => expect(told(seen).at(-1)).toEqual({ type: 'lastGoal', last }));
+      await act(async () => { daemon.setStatus(daemon.connected); await Promise.resolve(); });
+      expect(daemon.calls('sessions.last')).toHaveLength(2);
+    });
+
+    it('is read again when the window comes to the front, only while no session is open', async () => {
+      const daemon = fakeDaemon({ 'sessions.last': ok({ last }), 'sessions.load': ok({ ok: true, plan: PLAN, goal: last.goal }) });
+      const host = hostWithOptions({});
+      act(() => { window.dispatchEvent(new Event('focus')); });
+      expect(daemon.calls('sessions.last')).toHaveLength(0);
+      await act(() => host.handle({ type: 'readLastGoal' }));
+      await act(async () => { window.dispatchEvent(new Event('focus')); });
+      expect(daemon.calls('sessions.last')).toHaveLength(2);
+
+      await act(() => host.handle({ type: 'openSession', sessionId: 'session-old' }));
+      await act(async () => { window.dispatchEvent(new Event('focus')); });
+      expect(daemon.calls('sessions.last')).toHaveLength(2);
+    });
   });
 
   it('says what the daemon said when Merge all finds nothing left to merge', async () => {
