@@ -228,10 +228,10 @@ const UNNAMED_RUN = 'Ordewell could not tell which session made this plan\'s sav
 
 const PLAN_REPLACED_REVERT = 'Another plan was loaded while this revert was under way, so nothing was reverted.';
 
-const NO_LAST_COMMIT = 'This run cannot start from your last commit: a repository here has no commit yet. Nothing was started.';
+const NO_LAST_COMMIT = 'This run cannot start from your last commit: tasks would work directly in a repository that has no commit yet, or in one nested inside this one that has uncommitted changes. Nothing was started.';
 
 /** The user chose their last commit so that no task would touch their edits, which a run in their checkout would: there is no such run without worktrees. */
-const lastCommitRefused = (why: string): string => `Nothing was started, and your edits are as they were. This run cannot start from your last commit: ${why.replace(/[.\s]+$/, '')}.`;
+const lastCommitRefused = (why: string): string => `Nothing was started, and your edits are as they were. This run cannot start from your last commit: ${why.replace(/[.:\s]+$/, '')}.`;
 
 const LAST_COMMIT_STARTED = 'Started from your last commit. Your edits stay as they are, and the agents do not see them.';
 
@@ -382,7 +382,7 @@ export class IsolationRunController {
   private turnedAway = 0;
   /** The dirty repos behind {@link blockedStart}, for the stash notice. */
   private blockedRepos: string[] = [];
-  /** {@link blockedStart} could go on from the last commit: every repo of the group has one. */
+  /** {@link blockedStart} could go on from the last commit: no repo's uncommitted work would be shared live. */
   private lastCommitOffered = false;
   /** The user chose the last commit for the start about to be replayed; the run it opens keeps the choice on its record. */
   private fromLastCommit = false;
@@ -1517,8 +1517,8 @@ export class IsolationRunController {
       // At Act nobody is there to choose, and a run from committed HEAD touches nothing of theirs: landing
       // is in Ordewell's own worktrees, and Merge all will not merge over a file they are editing.
       const fromHead = availability.fromHead;
-      // Below Act the same run is the user's to choose, where every repo has a commit: one without is shared live, edits and all.
-      const offered = fromHead !== undefined && fromHead.unborn === undefined;
+      // Below Act the same run is the user's to choose, where it shares no repo live that holds their edits.
+      const offered = fromHead !== undefined && fromHead.live === undefined;
       // A retry of a run whose work is still unmerged is that run going on, though its records have gone: the choice holds.
       const chosen = this.fromLastCommit || (spent === null && this.run?.workspaceRoot === root && this.run.fromLastCommit === true);
       if (fromHead && offered && chosen) return { mode: 'isolated', continuing: false, layout: fromHead.layout, dirtyFiles: fromHead.dirtyFiles, fromLastCommit: true };

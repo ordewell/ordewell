@@ -55,7 +55,7 @@ import { integrationGoneNotice } from './mergeResultNotice';
 import { asPlumbing, cleanEnv, defaultExecFile, filtersOff, git, inEnglish, isAncestor, mergeDriversOff, plainDiff, tryGit, withoutHooks, type Ancestry, type GitExecFn, type GitInvoker, type GitResult } from './gitExec';
 import { IsolationLocks } from './isolationLocks';
 import { IDENTITY_FIX, identityRefusal, lacksIdentity } from './gitIdentity';
-import { bootstrap, installDirs, isEnvFile, lexists, LINKED_ARTIFACTS, listDir, SetupCommandError } from './worktreeBootstrap';
+import { bootstrap, installDirs, isDefaultLink, isEnvFile, lexists, LINKED_ARTIFACTS, listDir, SetupCommandError } from './worktreeBootstrap';
 import { linkPath, mirrorDir, unlinkLink } from './worktreeLink';
 import { alsoLandedBy, carriedTipsIn, forgetReverted, freshLedger, isCarried, keepLandedOn, landedIn, landedTaskOf, landedTitleOf, landingsIn, landingsOf, mayHoldWorkIn, mergedIn, recordCarried, recordedCommitsIn, recordLanding, startedOlder } from './LandingLedger';
 import { OLDER_RUN_REFUSAL } from './taskRevert';
@@ -546,8 +546,10 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       ? { repos: [SELF_REPO], shared: scan.nested }
       : { repos: committed, shared: this.sharedPaths(workspaceRoot, committed) };
     const dirty = Object.keys(dirtyFiles);
-    const unborn = scan.paths.filter((repoPath) => !committed.includes(repoPath));
-    if (dirty.length > 0) return inactive('dirty', dirty, { layout, dirtyFiles, ...(unborn.length > 0 ? { unborn } : {}) });
+    if (dirty.length > 0) {
+      const live = [...scan.paths.filter((repoPath) => !committed.includes(repoPath)), ...await this.editedNested(workspaceRoot, scan.nested)];
+      return inactive('dirty', dirty, { layout, dirtyFiles, ...(live.length > 0 ? { live } : {}) });
+    }
     if (committed.includes(SELF_REPO)) return layout.shared.length > 0 ? { active: true, shared: layout.shared } : { active: true };
     return { active: true, ...layout };
   }
@@ -694,6 +696,16 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     const owned = await this.submodulePaths(workspaceRoot, toplevel);
     const prefix = (await this.tryGit(workspaceRoot, ['rev-parse', '--show-prefix'])).stdout.trim();
     return found.filter((rel) => !owned.has(`${prefix}${rel}`));
+  }
+
+  /** The nested repositories that hold work a commit does not: tracked changes, or no commit at all. One git cannot read counts. */
+  private async editedNested(workspaceRoot: string, nested: string[]): Promise<string[]> {
+    const committed = await this.committedRepos(workspaceRoot, nested);
+    const edited: string[] = [];
+    for (const rel of nested) {
+      if (!committed.includes(rel) || (await this.uncommittedPaths(repoRootOf(workspaceRoot, rel)))?.length !== 0) edited.push(rel);
+    }
+    return edited;
   }
 
   /** Paths, relative to the repository's top level, that are submodules: staged gitlinks and `.gitmodules` entries. */
@@ -966,9 +978,10 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
           const options = { links: this.deps.config.worktreeLinks, platform: this.platform, resolvePath: this.resolvePath };
           // From the checkout under the state root: a delegated task's worktree holds only links to it (ADR-0055 D11).
           const source = { ...repo, root: repoRootOf(stateRootOf(run), repo.path) };
+          const leaveOut = await this.editsNotLinked(run, repo, source.root, inRepo);
           let boot;
           try {
-            boot = await bootstrap(source, inRepo, { ...options, setupCommand: this.deps.config.worktreeSetupCommand });
+            boot = await bootstrap(source, inRepo, { ...options, leaveOut, setupCommand: this.deps.config.worktreeSetupCommand });
           } catch (err) {
             if (!(err instanceof SetupCommandError)) throw err;
             // The setting is not scoped to one repository: a user-level VS Code
@@ -979,7 +992,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
             // command left half-done.
             await this.git(entry.worktree, [...await this.checkout(entry.worktree, record.readOnly === true), 'reset', '-q', '--hard']);
             await this.git(entry.worktree, ['clean', '-ffdxq']);
-            boot = await bootstrap(source, inRepo, options);
+            boot = await bootstrap(source, inRepo, { ...options, leaveOut });
             setupFailed.push({ repo: repo.path, detail: err.detail });
           }
           entry.linked = boot.linked;
@@ -1025,6 +1038,21 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
         ...(restoration ? { restoration } : {}),
       };
     }));
+  }
+
+  /**
+   * The artifacts in `source` that a run from the user's last commit does not
+   * link into `worktree`, since they hold edits the user was told no agent sees
+   * or changes: a new `.env.example`, say, whether staged or not yet added. One
+   * git ignores is no edit and is linked. A child plan's tasks go without what
+   * the worktree it runs in went without, so its run needs no such word of its own.
+   */
+  private async editsNotLinked(run: IsolationRun, repo: IsolationRepo, source: string, worktree: string): Promise<ReadonlySet<string>> {
+    if (!run.fromLastCommit && run.stateRoot === undefined) return new Set();
+    const names = listDir(source).filter((name) => isDefaultLink(name) && !lexists(path.join(worktree, name)) && (run.fromLastCommit || !lexists(path.join(repo.root, name))));
+    if (names.length === 0) return new Set();
+    const listed = await this.git(source, ['ls-files', '--cached', '--others', '--exclude-standard', '--directory', '-z', '--', ...names.map((name) => `:(literal)${name}`)]);
+    return new Set(listed.split('\0').filter(Boolean).map((file) => file.split('/')[0]));
   }
 
   /**
@@ -2051,7 +2079,8 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
    * The files git does not track, ignored ones included, that stand where one
    * of `incoming` would go: at its path, below it, or as a file where it needs
    * a folder. Only paths on disk are asked about, since listing every ignored
-   * file would walk whole dependency folders.
+   * file would walk whole dependency folders. Where file names ignore case, a
+   * name that differs only in case is the same file.
    */
   private async untrackedAt(root: string, incoming: ReadonlySet<string>): Promise<string[]> {
     // The workspace may sit below the repository's top, which is what a diff's paths are from.
@@ -2065,9 +2094,10 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       if (at !== undefined) taken.add(at);
     }
     const asked = [...taken];
+    const magic = (await this.tryGit(top, ['config', '--type=bool', '--get', 'core.ignorecase'])).stdout.trim() === 'true' ? 'literal,icase' : 'literal';
     const found: string[] = [];
     for (let i = 0; i < asked.length; i += PATHS_PER_CALL) {
-      const listed = await this.git(top, ['ls-files', '--others', '-z', '--', ...asked.slice(i, i + PATHS_PER_CALL).map((p) => `:(literal)${p}`)]);
+      const listed = await this.git(top, ['ls-files', '--others', '-z', '--', ...asked.slice(i, i + PATHS_PER_CALL).map((p) => `:(${magic})${p}`)]);
       found.push(...listed.split('\0').filter(Boolean));
     }
     return found;
@@ -2100,7 +2130,9 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       // throw away their resolution as if it were ours.
       if (await this.mergeInProgress(repo.root)) return kept(repo, 'merge-in-progress');
       const message = runMergeMessage(this.bringsToHead(run, repo), this.deps.plannedWith?.() ?? false);
-      const merge = await this.tryGit(repo.root, [...VERBATIM, 'merge', '--no-edit', ...(landsAsMergeCommit(repo) ? ['--no-ff'] : []), ...messageArgs(message), repo.integrationBranch]);
+      // An autostash puts the user's changes back unstaged, and what they had staged of a file they edited since is lost.
+      const asTheyAre = run.fromLastCommit ? ['-c', 'merge.autoStash=false'] : [];
+      const merge = await this.tryGit(repo.root, [...VERBATIM, ...asTheyAre, 'merge', '--no-edit', ...(landsAsMergeCommit(repo) ? ['--no-ff'] : []), ...messageArgs(message), repo.integrationBranch]);
       if (merge.ok) {
         landed.push(repo.path);
         continue;

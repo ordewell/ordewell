@@ -2998,7 +2998,8 @@ continue / Start from my last commit / Run without isolation / Cancel); `ordewel
 `--from-last-commit` and `--without-isolation`, and without any releases the run and says so.
 *Start from my last commit* isolates the run from committed HEAD and leaves the
 edits where they are, unseen by the agents; it is offered only where every
-repository of the group has a commit. The block
+repository of the group has a commit and none nested in a lone one has edits,
+since tasks work in those directly. The block
 is broadcast from inside the call that starts the run, so every surface opens its
 execution stream before making that call — one opened after it never hears the
 block. At Act there is none: the run isolates from committed HEAD with a notice

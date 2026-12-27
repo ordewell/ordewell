@@ -92,7 +92,7 @@ export type IsolationBlockedChoice = 'stash' | 'last_commit' | 'shared_root' | '
  * A dirty tree parked an isolated run. Stashing changes the user's real tree,
  * so the question names the alternatives rather than offering only a yes.
  * `fromLastCommit` is the daemon's word that the run can start there: an older
- * one, and a repository with no commit yet, leave the other two.
+ * one, and a repository whose edits tasks would share live, leave the other two.
  */
 export function isolationBlockedConfirmation(message: string, fromLastCommit = false): ConfirmationRequest<IsolationBlockedChoice> {
   return {

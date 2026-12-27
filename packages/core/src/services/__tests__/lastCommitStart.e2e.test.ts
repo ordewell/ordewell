@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import type { IRunner } from '../../interfaces/IRunner';
@@ -277,11 +277,91 @@ describe.skipIf(!hasGit)('a run started from the last commit', () => {
     await session.execute({ command: 'run_plan' }, USER);
 
     expect(blocks(messages)).toEqual([{ type: 'isolation_blocked', reason: 'dirty', repos: ['api'], message: 'Tracked files have uncommitted changes in api, so tasks cannot run in isolated worktrees. Stash them, or run this plan without isolation.' }]);
-    await expect(session.continueFromLastCommit()).rejects.toThrow('a repository here has no commit yet');
+    await expect(session.continueFromLastCommit()).rejects.toThrow('a repository that has no commit yet');
     expect(spawned).toEqual([]);
     // The other two still answer it.
     await session.continueWithStash();
     await settledRun(session, 't1');
+  });
+
+  it('is not offered while a repository nested in the workspace holds edits: it is linked live, so the agents would see and change them', async () => {
+    const root = initRepo(tempDir(), { ...TRACKED, '.gitignore': 'libs\n' });
+    const lib = initRepo(join(root, 'libs', 'lib'), { 'lib.txt': 'lib\n' });
+    write(root, { 'other.txt': 'other, edited\n' });
+    write(lib, { 'lib.txt': 'lib, edited\n' });
+    const { session, spawned, messages } = harness(root, [change('t1', 1)], { t1: (cwd) => write(cwd, { 'libs/lib/lib.txt': 'by the run\n' }) });
+    await session.execute({ command: 'run_plan' }, USER);
+
+    expect(blocks(messages)).toEqual([expect.not.objectContaining({ fromLastCommit: true })]);
+    await expect(session.continueFromLastCommit()).rejects.toThrow('nested inside this one that has uncommitted changes');
+    expect(spawned).toEqual([]);
+    expect(readFileSync(join(lib, 'lib.txt'), 'utf8')).toBe('lib, edited\n');
+
+    // Clean, it holds nothing of theirs to give away.
+    git(lib, 'checkout', '-q', '--', 'lib.txt');
+    await session.execute({ command: 'stop_run' }, USER);
+    await session.execute({ command: 'run_plan' }, USER);
+    expect(blocks(messages).at(-1)).toMatchObject({ fromLastCommit: true });
+  });
+
+  it('gives the agents no new file of theirs through a link, and links what git ignores as ever', async () => {
+    const root = initRepo(tempDir(), { ...TRACKED, '.gitignore': '.env\n' });
+    write(root, { '.env': 'SECRET=1\n', '.env.example': 'KEY=mine\n', '.claude/skills/mine.md': 'draft\n' });
+    git(root, 'add', '.env.example');
+    let linked: string[] = [];
+    const { session } = harness(root, [change('t1', 1)], {
+      t1: (cwd) => { linked = readdirSync(cwd).filter((name) => name.startsWith('.') && !name.startsWith('.git')); write(cwd, { '.env.example': 'KEY=agent\n' }); },
+    });
+    await session.execute({ command: 'run_plan' }, USER);
+    await session.continueFromLastCommit();
+    await settledRun(session, 't1');
+
+    expect(linked).toEqual(['.env']);
+    expect(readFileSync(join(root, '.env.example'), 'utf8')).toBe('KEY=mine\n');
+    expect(await mergeAll(session)).toMatchObject({ outcome: 'blocked', blocked: [{ reason: 'uncommitted-changes', files: ['.env.example'] }] });
+  });
+
+  it.each([[true, false], [undefined, true]] as const)('a delegated task\'s own tasks get such a file only where it did (from the last commit: %s)', async (fromLastCommit, linked) => {
+    const root = initRepo(tempDir(), { ...TRACKED, '.gitignore': '.env\n' });
+    write(root, { '.env': 'SECRET=1\n', '.env.example': 'KEY=mine\n' });
+    const isolation = create({ config: fakeConfig({ worktreeIsolation: true }) });
+    const run = await isolation.startRun(root);
+    if (fromLastCommit) run.fromLastCommit = fromLastCommit;
+    const { cwd: above } = await isolation.prepare(change('parent', 1), run);
+    const child = await isolation.startRun(above, root);
+    const { cwd } = await isolation.prepare(change('child', 1), child);
+
+    expect(readdirSync(cwd)).toContain('.env');
+    expect(readdirSync(cwd).includes('.env.example')).toBe(linked);
+  });
+
+  it('keeps what they staged of a file they went on editing, though they told git to autostash at a merge', async () => {
+    const root = initRepo(tempDir(), TRACKED);
+    git(root, 'config', 'merge.autoStash', 'true');
+    edit(root);
+    const { session } = harness(root, [change('t1', 1)], { t1: (cwd) => write(cwd, { 'feature.txt': 'feature\n' }) });
+    await session.execute({ command: 'run_plan' }, USER);
+    await session.continueFromLastCommit();
+    await settledRun(session, 't1');
+    const staged = git(root, 'diff', '--cached');
+    const unstaged = git(root, 'diff');
+
+    expect(await mergeAll(session)).toMatchObject({ outcome: 'merged' });
+    expect(git(root, 'diff', '--cached')).toBe(staged);
+    expect(git(root, 'diff')).toBe(unstaged);
+  });
+
+  it('stops the merge on an ignored file whose name differs from the run\'s only in case, where that is one file', async () => {
+    const root = initRepo(tempDir(), { ...TRACKED, '.gitignore': 'dist\n' });
+    write(root, { '.gitignore': 'dist\nNotes.txt\n', 'Notes.txt': 'mine\n' });
+    const oneFile = readdirSync(root).includes('Notes.txt') && existsSync(join(root, 'notes.txt'));
+    const { session } = harness(root, [change('t1', 1)], { t1: (cwd) => write(cwd, { 'notes.txt': 'by the run\n' }) });
+    await session.execute({ command: 'run_plan' }, USER);
+    await session.continueFromLastCommit();
+    await settledRun(session, 't1');
+
+    expect(await mergeAll(session)).toMatchObject(oneFile ? { outcome: 'blocked', blocked: [{ files: ['Notes.txt'] }] } : { outcome: 'merged' });
+    expect(readFileSync(join(root, 'Notes.txt'), 'utf8')).toBe('mine\n');
   });
 
   it('is never asked of a lone repository with no commit yet, which runs as it always has', async () => {

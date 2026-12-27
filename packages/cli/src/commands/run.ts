@@ -577,7 +577,7 @@ async function followRun(
   if (!onBlocked || cannot) {
     await api.stopExecution(sessionId);
     console.error(blocked);
-    if (cannot) console.error('This run cannot start from your last commit: a repository here has no commit yet, or the daemon is older than this command.');
+    if (cannot) console.error('This run cannot start from your last commit: a repository here has no commit yet, one nested inside yours has uncommitted changes, or the daemon is older than this command.');
     const where = dirtyRepos.length > 0 ? ` in ${dirtyRepos.join(', ')}` : '';
     console.error(`Nothing was started. Re-run with \`--stash\` to stash your tracked changes${where} first,${fromLastCommit ? ' `--from-last-commit` to leave them as they are and start without them,' : ''} or \`--without-isolation\` to run in your working tree this once.`);
     process.exit(1);
