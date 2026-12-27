@@ -109,8 +109,8 @@ export type StashOffer =
  * Whether Merge all's own Stash clears what holds a merge back (the gate and
  * the stopped notice, ADR-0062 G8): offered only where the preflight would
  * offer it and its stash takes every file in the way. The preflight sets
- * aside only files the merge changes, so an untracked file where the merge
- * writes a folder, or a staged change a merge commit is refused over, is left
+ * aside only files the merge changes and git does not ignore, so an ignored
+ * file the merge writes, an untracked one where it writes a folder, or a staged change a merge commit is refused over, is left
  * to the person, and said. Null when no uncommitted change holds it.
  */
 export function stashOffer(heldBy: readonly IsolationMergeBlock[], response: MergePreflightResponse, opsRunning: readonly string[] = []): StashOffer | null {
@@ -129,7 +129,7 @@ export function stashOffer(heldBy: readonly IsolationMergeBlock[], response: Mer
   const plan = stashPlan(response);
   if (left.length > 0 || plan.length === 0) {
     const named = left.length === 0 ? 'your uncommitted files' : left.length === 1 ? left[0] : `${left.slice(0, -1).join(', ')}, and ${left[left.length - 1]},`;
-    return reason(`: ${named} ${left.length === 1 ? 'is' : 'are'} in the merge's way but ${left.length === 1 ? 'is not a file' : 'are not files'} it changes. Commit, move or unstage ${left.length === 1 ? 'it' : 'them'} yourself.`);
+    return reason(`: ${named} ${left.length === 1 ? 'is' : 'are'} in the merge's way, and it would not set ${left.length === 1 ? 'that file' : 'those files'} aside. Commit, move or unstage ${left.length === 1 ? 'it' : 'them'} yourself.`);
   }
   return { kind: 'stash', plan };
 }

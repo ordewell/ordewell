@@ -761,6 +761,16 @@ describe.skipIf(!hasGit)('WorktreeIsolation over a repo group', () => {
       expect(diff).not.toContain('docs');
     });
 
+    it('says which repository merged before one whose edit only git itself saw, as it does one the person told it not to look at', async () => {
+      const { dir, iso, run } = await handedOff();
+      git(join(dir, 'web'), 'update-index', '--assume-unchanged', 'web.txt');
+      writeFileSync(join(dir, 'web', 'web.txt'), 'uncommitted\n');
+
+      expect(await iso.mergeIntoCheckedOut(run)).toEqual({ outcome: 'blocked', blocked: [{ repo: 'web', reason: 'uncommitted-changes', files: ['web.txt'] }], landed: ['api'] });
+
+      expect(readFileSync(join(dir, 'web', 'web.txt'), 'utf8')).toBe('uncommitted\n');
+    });
+
     describe('on git older than 2.38', () => {
       /** Real git that says it is 2.37 and records every command it runs. */
       function oldGit(): { exec: GitExecFn; ran: string[][] } {
@@ -774,7 +784,7 @@ describe.skipIf(!hasGit)('WorktreeIsolation over a repo group', () => {
         return { exec, ran };
       }
 
-      it('merges repository by repository without a preflight, stops at the first failure and says what landed', async () => {
+      it('merges repository by repository without trying for conflicts first, stops at the first failure and says what landed', async () => {
         const git237 = oldGit();
         const { dir, iso, run } = await handedOff({ execFileImpl: git237.exec });
         commitIn(join(dir, 'web'), 'web.txt', 'user web\n');
@@ -789,14 +799,14 @@ describe.skipIf(!hasGit)('WorktreeIsolation over a repo group', () => {
         expect(git237.ran.some((args) => args[0] === 'merge-tree')).toBe(false);
       });
 
-      it('calls a repository whose uncommitted edit git will not merge over blocked by it, and says which merged before it', async () => {
+      it('merges nothing anywhere over an uncommitted edit in one repository', async () => {
         const { dir, iso, run } = await handedOff({ execFileImpl: oldGit().exec });
         writeFileSync(join(dir, 'web', 'web.txt'), 'uncommitted\n');
         const webHead = git(join(dir, 'web'), 'rev-parse', 'HEAD');
 
-        expect(await iso.mergeIntoCheckedOut(run)).toEqual({ outcome: 'blocked', blocked: [{ repo: 'web', reason: 'uncommitted-changes', files: ['web.txt'] }], landed: ['api'] });
+        expect(await iso.mergeIntoCheckedOut(run)).toEqual({ outcome: 'blocked', blocked: [{ repo: 'web', reason: 'uncommitted-changes', files: ['web.txt'] }] });
 
-        expect(readFileSync(join(dir, 'api', 'api.txt'), 'utf8')).toBe('run api\n');
+        expect(readFileSync(join(dir, 'api', 'api.txt'), 'utf8')).toBe('api\n');
         expect(git(join(dir, 'web'), 'rev-parse', 'HEAD')).toBe(webHead);
         expect(readFileSync(join(dir, 'web', 'web.txt'), 'utf8')).toBe('uncommitted\n');
       });

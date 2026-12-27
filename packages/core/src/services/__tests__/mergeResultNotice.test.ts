@@ -51,6 +51,8 @@ describe('blockNotice — one repo, one line', () => {
     expect(blockNotice({ repo: '.', reason: 'merge-in-progress', files: [] })).toBe('your checkout has a merge in progress');
     expect(blockNotice({ repo: '.', reason: 'conflict', files: ['a.ts'] })).toBe('your checkout would conflict in a.ts');
     expect(blockNotice({ repo: '.', reason: 'uncommitted-changes', files: ['x'] })).toBe('your checkout has uncommitted changes to x');
+    const built = Array.from({ length: 22 }, (_, i) => `dist/${i}.js`);
+    expect(blockNotice({ repo: '.', reason: 'uncommitted-changes', files: built })).toBe(`your checkout has uncommitted changes to ${built.slice(0, 20).join(', ')}, +2 more`);
     expect(blockNotice({ repo: '.', reason: 'partial-landing', files: [] })).toBe('your checkout holds part of a task whose landing could not be rolled back');
     expect(blockNotice({ repo: '.', reason: 'git-error', files: [] })).toBe('git could not check your checkout');
     expect(blockNotice({ repo: '.', reason: 'index-locked', files: [] })).toBe('another git process held your checkout\'s index lock (.git/index.lock)');

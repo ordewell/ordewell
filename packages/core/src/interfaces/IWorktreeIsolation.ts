@@ -325,7 +325,7 @@ export interface IsolationRun {
   /**
    * The user chose, below Act, to start it from their last commit with edits
    * left in their checkout (ADR-0013): a retry that needs a new run keeps the
-   * choice, and Merge all looks for what git would write over in silence.
+   * choice, and tasks are linked no new file of theirs.
    */
   fromLastCommit?: true;
   repos: IsolationRepo[];

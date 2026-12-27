@@ -2694,10 +2694,11 @@ fast-forward); "resolver" (that names `resolveConflictAsTask`, the explicit
 into the user's checkout. If the run recorded a *base branch* for a repo
 with work to merge, that repo must still be on it. A different branch
 blocks the group (`wrong-branch`), and a repo mid-rebase is named as such.
-On git 2.38 or newer a multi-repo run first checks every repo with work
-for a merge in progress, conflicts against HEAD and local changes in the
-way. If any repo fails preflight, nothing merges. A single-repo run and
-runs on older git skip this preflight.
+Every repo with work is first checked for a merge in progress and for
+anything of the user's the merge would write over: edits, deletions, and
+untracked or ignored files at a path it adds. A multi-repo run on git 2.38
+or newer is checked for conflicts against HEAD too. If any repo fails,
+nothing merges.
 Merge all proceeds one repo at a time and stops at the first refusal or
 failure. A merge that Ordewell started and that failed is aborted, and that
 repository is left as it was. Even a single repo can be `blocked` if git

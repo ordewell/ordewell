@@ -272,12 +272,10 @@ everything below applies per repo of the group.
   one nested in a lone repo with tracked changes (`isolation_blocked`'s
   `fromLastCommit`, absent from an older daemon, whose surfaces keep the other two). What the user was promised is held to where Act's
   notice only informs: where git gives no worktree the start is refused rather
-  than run in their checkout, and Merge all also stops, naming the files, on two
-  things git merges over in silence: a file they deleted without staging it, and
-  an ignored one, which may be ignored only by a `.gitignore` edit the run never
-  saw. Its merge turns `merge.autoStash` off, which would drop what they staged of
-  a file edited since, and its tasks are not linked an artifact (`.env*`,
-  `.claude`) that is new and not ignored, which is an edit too. The choice is the run's (`IsolationRun.fromLastCommit`): a retry that needs
+  than run in their checkout, and its tasks are not linked an artifact (`.env*`,
+  `.claude`) that is new and not ignored, which is an edit too. What Merge all
+  keeps of theirs it keeps in every run
+  ([ADR-0014](0014-multi-repo-workspaces.md), Handoff). The choice is the run's (`IsolationRun.fromLastCommit`): a retry that needs
   a new run before the work is merged keeps it, and the next run asks again.
   What every isolated run shares live (linked ignored artifacts, repositories
   nested in a lone one, a group's loose files) is shared here too, and an ops
@@ -917,3 +915,4 @@ literal git command lines or private fields.
 - 2026-12-24 — the packages of a pnpm workspace get their `node_modules` too: only `package.json`'s `workspaces` was read, so in a pnpm monorepo a task found no package's dependencies.
 - 2026-12-24 — a package manager's store (`.pnpm`, `.store`, `.bun`) and records are out of the mirror: pnpm 12 installs before `pnpm run`, and through the linked store a task rewrote the user's hoisted links, which broke with its worktree (#756). The install check sees that damage.
 - 2026-12-27 — below Act the user may start a run from their last commit, their edits left alone: the rejection was of doing it unasked. Such a run never falls back to their checkout, and Merge all stops on a file they deleted or ignore. Seen: git merged over both in silence, a failed `git worktree add` ran the tasks beside the edits, a task wrote a staged `.env.example` through its link and an edited nested repository, and an autostash lost a staged version.
+- 2026-12-28 — what Merge all keeps of the user's in a run from their last commit it keeps in every run ([ADR-0014](0014-multi-repo-workspaces.md)).

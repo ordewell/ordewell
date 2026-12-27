@@ -216,10 +216,27 @@ progress in a repo the run never touched is none of its business:
 
 - no merge is already in progress;
 - `git merge-tree --write-tree` against the checked-out HEAD shows no conflict;
-- nothing of the user's stands in the way of the incoming files: no uncommitted
-  edit to one, no untracked file where the merge would write one and, when the
-  merge needs a merge commit rather than a fast-forward, nothing staged at all,
-  which git refuses to merge over.
+- nothing of the user's stands in the way of what the merge would write: no
+  uncommitted edit to it, a deletion included, no untracked file there, ignored
+  or not, and, when the merge needs a merge commit rather than a fast-forward,
+  nothing staged at all, which git refuses to merge over.
+
+**The last check holds for a group of one and on any git too**, since git's own
+refusal covers only part of it. Git brings back a file the user deleted without
+staging it. It writes over an ignored file in silence, one in a nested
+repository or one whose name differs only in case included, and where the merge
+then conflicts, aborting it deletes that file, and resets the user's edits to
+one they committed and the run deleted. So the check reads the tree the merge
+would leave and the files it would conflict in, and looks on disk only at the
+paths it adds: listing what is ignored would walk whole dependency folders. Build output,
+dependencies and linked `.env` files therefore stop nothing unless the run
+committed that very path. Nor does what holds nothing to lose: an ignored file
+that already says what the run's says or a file both sides deleted (each made so
+again if the merge is taken back), a change staged as the run has it where the
+merge fast-forwards, work inside a submodule, or anything at all once HEAD holds
+the run's work. The merge runs with `--no-autostash`, whatever the user's
+configuration says: an autostash puts their changes back unstaged, and what they
+had staged of a file they edited since is lost.
 
 Before any of that, every repo with work must be on the branch the run started
 on, or the answer is `blocked` with `wrong-branch`
@@ -236,9 +253,11 @@ progress, or git refusing to merge over their uncommitted or untracked files
 ("would be overwritten"), which it does before touching anything — answers
 `blocked` with `merge-in-progress` or `uncommitted-changes` and the files git
 named, and `landed` when repos before it merged. On git older than
-2.38, which has no `merge-tree --write-tree`, it merges repo by repo and stops at
-the first failure. A group of one needs no preflight to merge — its one merge
-lands or is aborted whole — so it answers `merged`, `conflict` or `failed`, or
+2.38, which has no `merge-tree --write-tree`, it cannot see a conflict first: it
+checks what of the user's is in the way, by what the run changed, then merges
+repo by repo and stops at the first failure. A group of one is not asked for
+conflicts before it merges — its one merge lands or is aborted whole — so it
+answers `merged`, `conflict` or `failed`, or
 `blocked` by a partial landing, the wrong branch or the user's own tree as
 above. What would block it, read without merging (`mergeBlocks`, which an
 automatic merge waiting on the checkout reads; ADR-0029), preflights a group of
@@ -446,3 +465,4 @@ Core, daemon, TUI, CLI and VS Code.
 - 2026-12-24 — a `node_modules` in the group's folder is mirrored, not linked whole: a task's `pnpm run` rewrote the user's through the link (#756, ADR-0013).
 - 2026-12-25 — a task given snapshots is told which repositories they are and that git there shows no local branches: a snapshot names no ref of the user's repo on purpose, and a task that listed its worktrees there took the empty answer for the user's.
 - 2026-12-27 — below Act the user may start a dirty group from its last commits, all repos with the one choice, where each has a commit (ADR-0013, which adds the rule for a lone repo's nested ones).
+- 2026-12-28 — in every run, Merge all stops on a file the user deleted or git ignores that it would write, and never autostashes. Seen on real git: both were merged over in silence, a conflicting merge deleted an ignored file as it was aborted, and an autostash lost a staged version.

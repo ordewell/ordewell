@@ -325,13 +325,63 @@ function directoriesOf(file: string): string[] {
 }
 
 /**
- * The untracked files that stand where `incoming` has git write a file: the
+ * The files of `theirs` that stand where `incoming` has git write a file: the
  * same path, a file where one of its directories must go, or a directory's
  * worth of files where it writes a file.
  */
-function collidingPaths(untracked: string[], incoming: Set<string>): string[] {
+function collidingPaths(theirs: string[], incoming: ReadonlySet<string>): string[] {
   const incomingDirs = new Set([...incoming].flatMap(directoriesOf));
-  return untracked.filter((file) => incoming.has(file) || incomingDirs.has(file) || directoriesOf(file).some((dir) => incoming.has(dir)));
+  return theirs.filter((file) => incoming.has(file) || incomingDirs.has(file) || directoriesOf(file).some((dir) => incoming.has(dir)));
+}
+
+/** Something on disk where a merge would write `file`: at its path, or a file where it needs a folder. */
+interface Standing {
+  file: string;
+  /** Its path as the disk spells it, which may differ in case from what the merge would write. */
+  at: string;
+  stat: fs.Stats;
+}
+
+/**
+ * What stands on disk under `top` where git would write each of `files`. Only
+ * those paths are looked at: listing what git ignores would walk whole
+ * dependency folders. The disk says what is one file, so a name it holds in
+ * another case, accented letters included, is found as itself.
+ */
+function standingAt(top: string, files: readonly string[]): Standing[] {
+  const fold = (name: string) => name.normalize('NFC').toLowerCase();
+  const listed = new Map<string, Set<string>>();
+  const spelled = (dir: string, name: string): string => {
+    const names = listed.get(dir) ?? new Set(listDir(dir));
+    listed.set(dir, names);
+    return names.has(name) ? name : [...names].find((n) => fold(n) === fold(name)) ?? name;
+  };
+  const found: Standing[] = [];
+  for (const file of files) {
+    const parts = file.split('/');
+    let at = '';
+    for (const [i, part] of parts.entries()) {
+      const dir = path.join(top, at);
+      const stat = fs.lstatSync(path.join(dir, part), { throwIfNoEntry: false });
+      if (!stat) break;
+      at = at ? `${at}/${spelled(dir, part)}` : spelled(dir, part);
+      if (i < parts.length - 1 && stat.isDirectory()) continue;
+      found.push({ file, at, stat });
+      break;
+    }
+  }
+  return found;
+}
+
+/** Whether a side of {@link rawDiffStates} holds no file: it was deleted there. */
+const isGone = (state: string): boolean => state.startsWith('000000:');
+const isSubmodule = (state: string): boolean => state.startsWith('160000:');
+
+/** What a merge into one checkout runs into: why it may not start, or the files it leaves as the user has them. */
+interface MergeObstacles {
+  block?: IsolationMergeBlock;
+  /** From the repository's top: an ignored file that says the same, or one both deleted, which git deletes or restores where the merge is taken back. */
+  same?: string[];
 }
 
 /** The files `git diff --check` reports leftover conflict markers in; its whitespace warnings are not asked about. */
@@ -1927,8 +1977,9 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     const partial = await this.settleLanding(run);
     if (partial.length > 0) return { outcome: 'blocked', blocked: partial.map((repo) => ({ repo, reason: 'partial-landing', files: [] })) };
     const { repos, gone } = await this.reposWithWork(run);
-    const blocked = [...gone, ...await this.blocksOf(run, repos)];
-    return blocked.length > 0 ? { outcome: 'blocked', blocked } : this.mergeInTurn(run, repos);
+    const { blocks, same } = await this.obstacles(run, repos);
+    const blocked = [...gone, ...blocks];
+    return blocked.length > 0 ? { outcome: 'blocked', blocked } : this.mergeInTurn(run, repos, same);
   }
 
   mergeBlocks(run: IsolationRun): Promise<IsolationMergeBlock[]> {
@@ -1936,7 +1987,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     // A lone repo is preflighted too: only a look that sees its overlap can wait for it without merging.
     return this.inTurn(async () => {
       const { repos, gone } = await this.reposWithWork(run);
-      return [...gone, ...await this.blocksOf(run, repos, { lone: true })];
+      return [...gone, ...(await this.obstacles(run, repos, { look: true })).blocks];
     });
   }
 
@@ -1966,23 +2017,26 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     return found;
   }
 
-  /** What keeps `repos`, those with work, from their merge now; read-only, as a preflight is. */
-  private async blocksOf(run: IsolationRun, repos: IsolationRepo[], preflight: { lone?: boolean } = {}): Promise<IsolationMergeBlock[]> {
+  /**
+   * What keeps `repos`, those with work, from their merge now; read-only.
+   * Every repo is asked what of the user's a merge would write over, since git
+   * itself refuses only over part of it (ADR-0014). A conflict is reported
+   * where it must stop the group, and to a `look`, which merges nothing; a
+   * lone repo's merge answers for its own, and is aborted whole.
+   */
+  private async obstacles(run: IsolationRun, repos: IsolationRepo[], opts: { look?: boolean } = {}): Promise<{ blocks: IsolationMergeBlock[]; same: Map<string, string[]> }> {
+    const same = new Map<string, string[]>();
     // Only where a merge lands: one the run never touched takes nothing, whatever its user has checked out there (ADR-0042).
     const misplaced = await this.offBaseBranch(repos);
-    if (misplaced.length > 0) return misplaced;
-    // One repo needs no preflight to merge: it lands or is aborted whole, as it always has. A look has nothing to abort.
-    const whole = (run.repos.length > 1 || preflight.lone === true) && await this.canPreflight();
-    // Beside edits the user was promised would stay, git's own refusal is not enough: it brings a file they
-    // deleted back, and writes over an ignored one. The merge itself still answers for a conflict.
-    if (!whole && !run.fromLastCommit) return [];
-    const blocked: IsolationMergeBlock[] = [];
+    if (misplaced.length > 0) return { blocks: misplaced, same };
+    const conflicts = run.repos.length > 1 || opts.look === true;
+    const blocks: IsolationMergeBlock[] = [];
     for (const repo of repos) {
-      const block = whole ? await this.preflight(repo, run.fromLastCommit)
-        : await this.mergeInProgress(repo.root) ? null : await this.editsInTheWay(repo, true);
-      if (block) blocked.push(block);
+      const met = await this.obstaclesIn(repo, conflicts);
+      if (met.block) blocks.push(met.block);
+      if (met.same) same.set(repo.path, met.same);
     }
-    return blocked;
+    return { blocks, same };
   }
 
   /**
@@ -2052,68 +2106,98 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     return Number(major) > wantMajor || (Number(major) === wantMajor && Number(minor) >= wantMinor);
   }
 
-  /** Why this repo could not take its merge right now, found without touching the user's tree; null when it can. */
-  private async preflight(repo: IsolationRepo, ignoredToo = false): Promise<IsolationMergeBlock | null> {
-    const block = (reason: IsolationMergeBlockReason, files: string[] = []): IsolationMergeBlock => ({ repo: repo.path, reason, files });
+  /** Why this repo should not take its merge right now, found without touching the user's tree. `conflicts`: a conflict counts too. */
+  private async obstaclesIn(repo: IsolationRepo, conflicts: boolean): Promise<MergeObstacles> {
+    const block = (reason: IsolationMergeBlockReason, files: string[] = []): MergeObstacles => ({ block: { repo: repo.path, reason, files } });
     if (await this.mergeInProgress(repo.root)) return block('merge-in-progress');
+    // Merged by hand already: git has nothing to write, whatever is uncommitted.
+    if ((await this.isAncestor(repo.root, repo.integrationBranch, 'HEAD')) === 'yes') return {};
 
-    const trial = await this.tryGit(repo.root, ['merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', 'HEAD', repo.integrationBranch]);
-    if (!trial.ok) {
-      const files = mergeTreeConflict(trial);
-      return files ? block('conflict', files) : block('git-error');
+    // What the merge would leave on disk, conflict markers included: one that conflicts writes too, and aborting it
+    // deletes what it added and resets each file in conflict. A git that cannot try it says only what the run changed.
+    let [from, to] = ['', repo.integrationBranch];
+    let conflicted: string[] = [];
+    if (await this.canPreflight()) {
+      const trial = await this.tryGit(repo.root, ['merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', 'HEAD', repo.integrationBranch]);
+      const files = trial.ok ? [] : mergeTreeConflict(trial);
+      if (conflicts && files === null) return block('git-error');
+      if (conflicts && files && files.length > 0) return block('conflict', files);
+      if (files) [from, to, conflicted] = ['HEAD', trial.stdout.split('\0')[0], files];
     }
-    return this.editsInTheWay(repo, ignoredToo);
-  }
-
-  /** What of the user's in this repo's checkout the merge would write over, ignored files among it only when asked; null when nothing is. */
-  private async editsInTheWay(repo: IsolationRepo, ignoredToo: boolean): Promise<IsolationMergeBlock | null> {
-    const block = (reason: IsolationMergeBlockReason, files: string[] = []): IsolationMergeBlock => ({ repo: repo.path, reason, files });
-    // Git would refuse to merge over these, or worse, leave a half-merge in a tree holding the user's edits.
-    const incoming = await this.tryGit(repo.root, ['diff', '--name-only', '--no-renames', '-z', `HEAD...${repo.integrationBranch}`]);
-    const status = await this.tryGit(repo.root, ['status', '--porcelain', '-z', '--untracked-files=no']);
-    // Ignored files are left out, unless asked for: a merge writes over those without a word.
-    const untracked = await this.tryGit(repo.root, ['ls-files', '--others', '--exclude-standard', '-z']);
-    const staged = await this.tryGit(repo.root, ['diff', '--cached', '--name-only', '-z']);
-    if (!incoming.ok || !status.ok || !untracked.ok || !staged.ok) return block('git-error');
-    const touched = new Set(incoming.stdout.split('\0').filter(Boolean));
-    const ignored = ignoredToo ? await this.untrackedAt(repo.root, touched).catch(() => null) : [];
-    if (ignored === null) return block('git-error');
-    const inTheWay = [
-      ...statusPaths(status.stdout).filter((file) => touched.has(file)),
-      ...collidingPaths(untracked.stdout.split('\0').filter(Boolean), touched),
-      ...ignored,
-      // A merge commit is refused over anything staged, overlapping or not; a fast-forward is not.
-      ...(staged.stdout && !(await this.fastForwards(repo)) ? staged.stdout.split('\0').filter(Boolean) : []),
-    ];
-    return inTheWay.length > 0 ? block('uncommitted-changes', [...new Set(inTheWay)]) : null;
+    try {
+      from ||= (await this.git(repo.root, ['merge-base', 'HEAD', to])).trim();
+      const { inTheWay, same } = await this.editsInTheWay(repo, from, to, conflicted);
+      return inTheWay.length > 0 ? block('uncommitted-changes', inTheWay) : { same };
+    } catch {
+      return block('git-error');
+    }
   }
 
   /**
-   * The files git does not track, ignored ones included, that stand where one
-   * of `incoming` would go: at its path, below it, or as a file where it needs
-   * a folder. Only paths on disk are asked about, since listing every ignored
-   * file would walk whole dependency folders. Where file names ignore case, a
-   * name that differs only in case is the same file.
+   * What of the user's is lost to a merge that writes what changed `from` one
+   * tree `to` another and, taken back, resets the `conflicted` files. Git
+   * refuses over most of it. It brings back a file they deleted, though, and
+   * writes over one they ignore, both without a word.
    */
-  private async untrackedAt(root: string, incoming: ReadonlySet<string>): Promise<string[]> {
+  private async editsInTheWay(repo: IsolationRepo, from: string, to: string, conflicted: readonly string[]): Promise<{ inTheWay: string[]; same: string[] }> {
     // The workspace may sit below the repository's top, which is what a diff's paths are from.
-    const top = (await this.git(root, ['rev-parse', '--show-toplevel'])).trim();
-    const taken = new Set<string>();
-    for (const file of incoming) {
-      const at = [...directoriesOf(file), file].find((p) => {
-        const stat = fs.lstatSync(path.join(top, p), { throwIfNoEntry: false });
-        return stat !== undefined && (p === file || !stat.isDirectory());
-      });
-      if (at !== undefined) taken.add(at);
-    }
-    const asked = [...taken];
-    const magic = (await this.tryGit(top, ['config', '--type=bool', '--get', 'core.ignorecase'])).stdout.trim() === 'true' ? 'literal,icase' : 'literal';
-    const found: string[] = [];
-    for (let i = 0; i < asked.length; i += PATHS_PER_CALL) {
-      const listed = await this.git(top, ['ls-files', '--others', '-z', '--', ...asked.slice(i, i + PATHS_PER_CALL).map((p) => `:(${magic})${p}`)]);
-      found.push(...listed.split('\0').filter(Boolean));
-    }
-    return found;
+    const top = (await this.git(repo.root, ['rev-parse', '--show-toplevel'])).trim();
+    const states = async (...args: string[]) => rawDiffStates(await this.git(top, ['diff', '--raw', '--no-abbrev', '--no-renames', '-z', ...args]));
+    const incoming = new Map(Object.entries(await states(from, to)));
+    const staged = Object.entries(await states('--cached'));
+    // A merge moves a submodule's commit and leaves its files alone, so what is edited in one is not in the way.
+    const unstaged = Object.entries(await states('--ignore-submodules=all'));
+
+    // Only a file HEAD does not have can meet one git does not track; one no longer in the index is staged as deleted.
+    const added = Object.keys(await states('--diff-filter=A', 'HEAD', to)).filter((file) => incoming.has(file));
+    const standing = standingAt(top, [...new Set([...added, ...conflicted])]);
+    const touched = new Set([...incoming.keys(), ...conflicted, ...standing.map(({ at }) => at)]);
+    // A file both sides deleted, or staged as the run has it, holds nothing to lose, and git goes on beside it.
+    const stagedPaths = new Set(staged.map(([file]) => file));
+    const bothDeleted = unstaged.filter(([file, state]) => isGone(state) && !stagedPaths.has(file) && isGone(incoming.get(file) ?? '')).map(([file]) => file);
+    const agreed = new Set([...bothDeleted, ...staged.filter(([file, state]) => incoming.get(file) === state).map(([file]) => file)]);
+    const { inTheWay: untracked, same } = await this.untrackedAmong(top, standing, incoming);
+    return {
+      inTheWay: [...new Set([
+        ...collidingPaths([...unstaged.map(([file]) => file), ...stagedPaths].filter((file) => !agreed.has(file)), touched),
+        ...untracked,
+        // A merge commit is refused over anything staged, overlapping or not; a fast-forward is not.
+        ...(staged.length > 0 && !(await this.fastForwards(repo)) ? stagedPaths : []),
+      ])],
+      same: [...same, ...bothDeleted],
+    };
+  }
+
+  /**
+   * The files among `standing` that git does not track, ignored ones included.
+   * Asked of the index rather than for untracked files, so that one git does
+   * not list, as inside a nested repository, is still theirs. An ignored file
+   * that holds what the merge would write is `same`: git refuses over an
+   * identical file only where it is not ignored.
+   */
+  private async untrackedAmong(top: string, standing: readonly Standing[], incoming: ReadonlyMap<string, string>): Promise<{ inTheWay: string[]; same: string[] }> {
+    const folds = (await this.tryGit(top, ['config', '--type=bool', '--get', 'core.ignorecase'])).stdout.trim() === 'true';
+    const key = (file: string) => (folds ? file.normalize('NFC').toLowerCase() : file);
+    const inBatches = async (files: readonly string[], args: string[], as: (file: string) => string = (file) => file): Promise<string[]> => {
+      const out: string[] = [];
+      for (let i = 0; i < files.length; i += PATHS_PER_CALL) out.push(await this.git(top, [...args, '--', ...files.slice(i, i + PATHS_PER_CALL).map(as)]));
+      return out;
+    };
+    const names = (outputs: string[]) => outputs.flatMap((out) => out.split('\0').filter(Boolean));
+
+    const folders = standing.filter(({ stat }) => stat.isDirectory()).filter(({ file }) => !isSubmodule(incoming.get(file) ?? '')).map(({ at }) => at);
+    const within = names(await inBatches(folders, ['ls-files', '--others', '--directory', '--no-empty-directory', '-z'], (file) => `:(literal)${file}`));
+
+    const files = standing.filter(({ stat }) => !stat.isDirectory());
+    const tracked = new Set(names(await inBatches(files.map(({ at }) => at), ['ls-files', '--cached', '-z'], (file) => `:(${folds ? 'literal,icase' : 'literal'})${file}`)).map(key));
+    const theirs = files.filter(({ at }) => !tracked.has(key(at)));
+    const plain = theirs.filter(({ file, at, stat }) => at === file && stat.isFile() && incoming.get(file)?.startsWith('100'));
+    const blobs = (await inBatches(plain.map(({ at }) => at), ['hash-object', '--no-filters'])).flatMap((out) => out.split(/\r?\n/).filter(Boolean));
+    const alike = plain.filter(({ file }, i) => incoming.get(file)?.endsWith(`:${blobs[i]}`)).map(({ at }) => at);
+    const refused = new Set(names(await inBatches(alike, ['ls-files', '--others', '--exclude-standard', '-z'], (file) => `:(literal)${file}`)));
+    const same = alike.filter((file) => !refused.has(file));
+    const kept = new Set(same);
+    return { inTheWay: [...theirs.map(({ at }) => at).filter((at) => !kept.has(at)), ...within], same };
   }
 
   /** Whether merging the integration branch moves HEAD without a merge commit: the checked-out HEAD is its ancestor, and the merge is allowed to. */
@@ -2122,7 +2206,10 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
   }
 
   /** Merge each repo in turn, stopping at the first that does not take its merge. Only a merge started here is ever aborted. */
-  private async mergeInTurn(run: IsolationRun, repos: IsolationRepo[]): Promise<IsolationMergeResult> {
+  private async mergeInTurn(run: IsolationRun, repos: IsolationRepo[], same: ReadonlyMap<string, string[]>): Promise<IsolationMergeResult> {
+    // An autostash puts the user's changes back unstaged, and what they had staged of a file they edited since is lost.
+    // The option, since a branch's own `mergeOptions` wins over a setting; a git without it stashes nothing.
+    const asTheyAre = (await this.gitAtLeast(2, 27)) ? ['--no-autostash'] : [];
     const landed: string[] = [];
     const stopped = (outcome: 'conflict' | 'failed', repo: IsolationRepo, extra: { files?: string[]; error?: string } = {}): IsolationMergeResult => ({
       outcome,
@@ -2143,9 +2230,8 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       // throw away their resolution as if it were ours.
       if (await this.mergeInProgress(repo.root)) return kept(repo, 'merge-in-progress');
       const message = runMergeMessage(this.bringsToHead(run, repo), this.deps.plannedWith?.() ?? false);
-      // An autostash puts the user's changes back unstaged, and what they had staged of a file they edited since is lost.
-      const asTheyAre = run.fromLastCommit ? ['-c', 'merge.autoStash=false'] : [];
-      const merge = await this.tryGit(repo.root, [...VERBATIM, ...asTheyAre, 'merge', '--no-edit', ...(landsAsMergeCommit(repo) ? ['--no-ff'] : []), ...messageArgs(message), repo.integrationBranch]);
+      const putBack = await this.held(repo, same.get(repo.path) ?? []);
+      const merge = await this.tryGit(repo.root, [...VERBATIM, 'merge', '--no-edit', ...asTheyAre, ...(landsAsMergeCommit(repo) ? ['--no-ff'] : []), ...messageArgs(message), repo.integrationBranch]);
       if (merge.ok) {
         landed.push(repo.path);
         continue;
@@ -2157,7 +2243,10 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       // Not `abortMerge`: its `reset --hard` fallback is for Ordewell's own
       // integration worktree, and here it would discard uncommitted work.
       const begun = await this.mergeInProgress(repo.root);
-      if (begun) await this.tryGit(repo.root, ['merge', '--abort']);
+      if (begun) {
+        await this.tryGit(repo.root, ['merge', '--abort']);
+        putBack();
+      }
       if (files.length > 0) return stopped('conflict', repo, { files });
       // Another git process's lock refused it before it began: that clears as the process ends.
       const lock = begun ? undefined : refusedOverIndexLock(merge);
@@ -2165,6 +2254,24 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       return stopped('failed', repo, { error: stoppedOn(merge) });
     }
     return { outcome: 'merged' };
+  }
+
+  /** Holds the user's `files`, from the repository's top, as they are now; the answer makes each so again where aborting a merge deleted or restored it. */
+  private async held(repo: IsolationRepo, files: readonly string[]): Promise<() => void> {
+    if (files.length === 0) return () => undefined;
+    const top = (await this.git(repo.root, ['rev-parse', '--show-toplevel'])).trim();
+    const before = files.map((file) => path.join(top, file)).map((at) => ({ at, was: fs.existsSync(at) ? { bytes: fs.readFileSync(at), mode: fs.statSync(at).mode } : null }));
+    return () => {
+      for (const { at, was } of before) {
+        if (lexists(at) === (was !== null)) continue;
+        if (!was) {
+          fs.rmSync(at);
+          continue;
+        }
+        fs.mkdirSync(path.dirname(at), { recursive: true });
+        fs.writeFileSync(at, was.bytes, { mode: was.mode });
+      }
+    };
   }
 
   /** The landed tasks that changed `repo` and are not in the user's HEAD yet, in plan order: what Merge all brings there. */

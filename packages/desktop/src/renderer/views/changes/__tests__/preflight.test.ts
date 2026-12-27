@@ -105,7 +105,7 @@ describe('Stash and merge, for a merge the checkout holds back', () => {
     // An untracked file where the merge writes a folder, or a staged change when the merge needs a merge commit.
     expect(stashOffer([held('.', ['src/a.ts', 'notes']), held('web', ['staged.ts'])], OVERLAP)).toEqual({
       kind: 'reason',
-      reason: 'Stash and merge is not offered: notes, and staged.ts in web, are in the merge\'s way but are not files it changes. Commit, move or unstage them yourself.',
+      reason: 'Stash and merge is not offered: notes, and staged.ts in web, are in the merge\'s way, and it would not set those files aside. Commit, move or unstage them yourself.',
     });
   });
 });

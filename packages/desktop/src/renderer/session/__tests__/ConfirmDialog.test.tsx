@@ -1,5 +1,6 @@
 import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { isolationBlockedConfirmation } from '@ordewell/ui/host';
 import { confirm } from '../ConfirmDialog';
 
 afterEach(() => { document.body.innerHTML = ''; });
@@ -32,6 +33,16 @@ describe('the confirmation dialog', () => {
     expect(screen.getByRole('button', { name: 'Delete' })).not.toHaveClass('session-confirm-destructive');
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Delete' })); });
     expect(await answer).toBe('delete');
+  });
+
+  it('draws one Cancel where the question brings its own, in the dismissing place, and answers with it', async () => {
+    let answer!: Promise<string | null>;
+    await act(async () => { answer = confirm(isolationBlockedConfirmation('You have uncommitted changes. How should this run start?', true)); });
+
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Cancel', 'Stash and continue', 'Start from my last commit', 'Run without isolation']);
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel' })); });
+    expect(await answer).toBe('cancel');
   });
 
   it('calls the dismissing button what the caller says', async () => {
