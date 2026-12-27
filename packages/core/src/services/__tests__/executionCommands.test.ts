@@ -1073,6 +1073,44 @@ describe('the command seam: merge_all', () => {
     expect(env.session.mergeGate('o2')).toEqual(['t1']);
   });
 
+  it.each<[string, Parameters<typeof mergeStopped>[0], string]>([
+    ['a conflict', { outcome: 'conflict', repo: 'web', files: ['a.ts'], landed: ['api'] }, 'it conflicts in web: a.ts. api was merged already and stays merged.'],
+    ['a failure', { outcome: 'failed', repo: 'web', landed: ['api', 'docs'] }, 'it failed in web. api, docs were merged already and stay merged.'],
+  ])('tells the supervisor and the timeline what merged before %s', async (_why, stopped, detail) => {
+    const env = await landed(stopped);
+
+    const result = await env.run({ command: 'merge_all' }, { kind: 'supervisor', level: 'act' });
+
+    expect(result).toEqual({ ok: false, outcome: 'refused', message: `Merge all stopped: ${detail} Tell the user, who resolves it.` });
+    expect(env.timeline().at(-1)!.text).toContain(result.message);
+    expect(env.session.mergeGate('o2')).toEqual(['t1']);
+  });
+
+  it('keeps the warning about the user\'s changes when another repo already merged', async () => {
+    const env = await landed({ outcome: 'blocked', blocked: [{ repo: 'web', reason: 'uncommitted-changes', files: ['a.ts'] }], landed: ['api'] });
+
+    const result = await env.run({ command: 'merge_all' }, { kind: 'supervisor', level: 'act' });
+
+    expect(result).toMatchObject({ ok: false, outcome: 'refused' });
+    expect(result.message).toContain('web has uncommitted changes. api was merged already and stays merged.');
+    expect(result.message).not.toContain('Nothing was merged');
+    expect(result.message).toContain(ANYWHERE.clearMergeBlock);
+    expect(result.message).toContain("Never commit, stash or discard the user's changes yourself.");
+  });
+
+  it('names the earlier merge in the user\'s reply and keeps the result for the card', async () => {
+    const stopped = { outcome: 'failed' as const, repo: 'web', landed: ['api'] };
+    const env = await landed(stopped);
+
+    const result = await env.run({ command: 'merge_all' }, { kind: 'user' });
+
+    expect(result).toEqual({
+      ok: false, outcome: 'refused', message: 'Merge all stopped: it failed in web. api was merged already and stays merged.',
+      payload: { kind: 'merge', result: stopped },
+    });
+    expect(env.timeline().at(-1)!.text).toContain(result.message);
+  });
+
   it('tells a supervisor at Act about a repo mid-rebase as that', async () => {
     const env = await landed({
       outcome: 'blocked',
