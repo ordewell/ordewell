@@ -1,4 +1,4 @@
-import { installedPlannerDetected, sameRunnerList, type LegacyPlanState, type RunnerId, type RunnerRegistry, type Session, type SettingsService } from '@ordewell/core';
+import { installedPlannerAnswered, installedPlannerDetected, sameRunnerList, type LegacyPlanState, type RunnerId, type RunnerRegistry, type Session, type SettingsService } from '@ordewell/core';
 import type { VsCodeConfig } from '../adapters/VsCodeConfig';
 
 /** Where the list this window has on is read from. */
@@ -64,9 +64,18 @@ export interface UnsavedDefaultDeps {
  * welcome has started nothing, and a session it starts takes the saved default.
  */
 export function keepUnsavedDefault(deps: UnsavedDefaultDeps): void {
-  if (!deps.session.planState || deps.session.enabledRunnerList()) return;
-  if (deps.settingsService.getEnabledRunners() === undefined) return;
+  if (!followsUnsavedDefault(deps)) return;
+  // The list it followed is what is installed, a guess until detection has answered.
+  if (!installedPlannerAnswered()) {
+    void installedPlannerDetected().then(() => keepUnsavedDefault(deps));
+    return;
+  }
   deps.session.chooseRunners(deps.config.unsavedEnabledRunners);
+}
+
+/** A started session with no list of its own, though a default has been saved since. */
+export function followsUnsavedDefault({ session, settingsService }: Omit<UnsavedDefaultDeps, 'config'>): boolean {
+  return Boolean(session.planState) && !session.enabledRunnerList() && settingsService.getEnabledRunners() !== undefined;
 }
 
 /**
@@ -76,9 +85,16 @@ export function keepUnsavedDefault(deps: UnsavedDefaultDeps): void {
  * the message up.
  */
 export function userSpokeHere(deps: DefaultRunnerDeps & UnsavedDefaultDeps & {
+  session: Pick<Session, 'sessionId'>;
   settingsService: Pick<SettingsService, 'updateEnabledRunners'>;
   log: (msg: string) => void;
 }): void {
+  if (followsUnsavedDefault(deps) && !installedPlannerAnswered()) {
+    const { sessionId } = deps.session;
+    // Only for the session spoken in: one opened meanwhile was sent nothing.
+    void installedPlannerDetected().then(() => { if (deps.session.sessionId === sessionId) userSpokeHere(deps); });
+    return;
+  }
   keepUnsavedDefault(deps);
   const own = deps.session.enabledRunnerList();
   if (!own) return takeDefaultRunners(deps);

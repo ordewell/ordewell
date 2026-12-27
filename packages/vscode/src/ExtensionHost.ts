@@ -1,10 +1,10 @@
 import * as vscode from 'vscode';
 import {
-  AccountLimitMonitor, SettingsService, delegationOffered, listRunnerAccounts, runnerAccountsFile, assignedRunnerOf, createSession, createSkillsService, detectInstalledPlanner, createEmptyPlan, flattenTasks, parseMaxParallel, sessionRuntimeSettings, sessionTrimmedAt, taskRefOf,
+  AccountLimitMonitor, SettingsService, delegationOffered, listRunnerAccounts, runnerAccountsFile, assignedRunnerOf, createSession, createSkillsService, detectInstalledPlanner, installedPlannerAnswered, installedPlannerDetected, isPlannerBackend, createEmptyPlan, flattenTasks, parseMaxParallel, sessionRuntimeSettings, sessionTrimmedAt, taskRefOf,
   type IIsolationPreview, type PlannerBackendId, type GlobalRunSettings, type LegacyPlanState, type RunnerId, type Session, type SessionDeps,
 } from '@ordewell/core';
 import { registerCommands, type CommandDeps } from './commands/CommandRegistry';
-import { keepUnsavedDefault, seedSavedRunners, setRunnerEnabled, windowRunners } from './commands/enabledRunners';
+import { followsUnsavedDefault, keepUnsavedDefault, seedSavedRunners, setRunnerEnabled, windowRunners } from './commands/enabledRunners';
 import { handleSlashCommand, type SlashDeps } from './commands/SlashParser';
 import { handleNewSession, handleSessionMessage, handleStartPlanning, type PlanManagerDeps } from './plan/PlanManager';
 import { AttachedFiles, ATTACHMENT_SCHEME } from './providers/AttachedFiles';
@@ -134,6 +134,20 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
   const attachedFiles = new AttachedFiles({ workspaceRoot: () => services.fsAdapter.getWorkspaceRoot(), session: requireSession }, vscodeApi);
   const rootId = (): string => requireSession().rootSessionId;
   const enabledHere = (): RunnerId[] => windowRunners({ session: requireSession(), config: services.config });
+
+  // With nothing saved, who plans and which runners are on is read from the
+  // agents detection finds, and is a guess until it has first answered: the
+  // window is drawn before that, and a guess must be neither shown nor kept.
+  let detecting = false;
+  let detectedOnce = false;
+  const choicesKnown = (): { runners: boolean; planner: boolean } => {
+    detectedOnce ||= detecting && installedPlannerAnswered();
+    return {
+      runners: detectedOnce || requireSession().enabledRunnerList() !== undefined
+        || (services.settingsService.getEnabledRunners() !== undefined && !followsUnsavedDefault({ session: requireSession(), settingsService: services.settingsService })),
+      planner: detectedOnce || isPlannerBackend(services.config.rawAiProvider || process.env.AI_PROVIDER || ''),
+    };
+  };
   const childDirectory = (): Session['children'] => requireSession().children;
   const childTaskLogs = new ChildTaskLogs({
     extensionUri: services.context.extensionUri,
@@ -260,6 +274,12 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
       installation: services.runnerInstallation,
       signedIn: () => planner.sendState(),
     },
+    // The user's own planner and runners need no detection: once that planner's
+    // agent has answered, a goal does not wait for the others.
+    choicesMade: () => {
+      const known = choicesKnown();
+      return known.planner && known.runners && planner.answered(services.config.aiProvider);
+    },
     modelResolver: services.modelResolver,
     settings: () => sessionRuntimeSettings(services.settingsService.getAll()),
     onDelegationTold: () => sendRunSettings(),
@@ -277,6 +297,7 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     chatProvider: services.chatProvider,
     sendModelConfig: () => sendModelConfig(services.config, services.chatProvider, services.modelResolver),
     refuseBlockedRunner: refuseRunner,
+    plannerKnown: () => choicesKnown().planner,
     log,
   });
   const discovery = new ModelDiscovery({
@@ -288,6 +309,7 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     modelResolver: services.modelResolver,
     chatProvider: services.chatProvider,
     enabledRunners: enabledHere,
+    choicesKnown,
     modelAllowlist: () => services.settingsService.getAll().modelAllowlist ?? {},
     secretStore: services.secretStore,
     log,
@@ -321,9 +343,16 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
       // Asked afresh, PATH included: this is the first screen's Detect again,
       // and its first answer must not be a cached "not installed".
       services.runnerInstallation.refresh();
-      await detectInstalledPlanner(services.runnerInstallation);
+      const detected = detectInstalledPlanner(services.runnerInstallation);
+      detecting = true;
+      // Beside detection, not after it: an agent that hangs must not hold back the ones that have answered.
+      const drawn = planner.sendState();
+      drawn.catch(() => undefined);
+      await detected;
+      // A detection begun since speaks in place of this one.
+      await installedPlannerDetected();
       sendModelConfig(services.config, services.chatProvider, services.modelResolver);
-      await planner.sendState();
+      await drawn;
     } catch (err) {
       services.chatProvider.postMessage({
         type: 'agentDetection',
@@ -469,6 +498,7 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
       runnerOn: (runnerId) => enabledHere().includes(runnerId),
       runnersSettled: () => services.chatProvider.setEnabledRunnerIds(enabledHere()),
     },
+    runnersListed: () => discovery.runnersListed,
     getPendingRunners: () => state.pendingRunners,
     setPendingRunners: (runners) => { state.pendingRunners = runners; },
   };
@@ -752,9 +782,12 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
       void planner.sendState().catch((err) => log(`Planner state refresh failed: ${err instanceof Error ? err.message : String(err)}`));
     }));
 
-    await discovery.refresh();
     sendSkills();
-    log('Ordewell extension activated: caches populated, models discovered');
+    // Not awaited: VS Code draws the view only once activation has ended, and
+    // an agent's CLI can take a minute to list its models, or never answer.
+    void discovery.refresh()
+      .then(() => log('Models discovered'))
+      .catch((err) => log(`Model discovery refresh failed: ${err instanceof Error ? err.message : String(err)}`));
     log('Ordewell extension activated successfully');
   }
 

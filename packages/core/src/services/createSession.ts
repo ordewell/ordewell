@@ -324,6 +324,8 @@ export interface SessionDeps {
   onNotice?: (notice: SessionNotice) => void;
   /** How the planner gate asks a signed-out planner's agent again; absent, the record alone judges. */
   signIn?: SessionSignIn;
+  /** Whether who plans and the enabled runners are known without the installed-planner probe, so a turn need not wait for it; absent, every turn does. */
+  choicesMade?: () => boolean;
   /** Shared across sessions — sole producer of model catalogs and routing lists. */
   modelResolver: ModelResolver;
   /**
@@ -728,6 +730,7 @@ export function createSession(deps: SessionDeps): Session {
     onNotice: deps.onNotice,
     onDeletedElsewhere: deps.onDeletedElsewhere,
     ...(deps.signIn ? { signIn: { ...deps.signIn, manifests: deps.registry } } : {}),
+    choicesMade: deps.choicesMade,
     modelResolver: deps.modelResolver,
     settings,
     hostSessionId: position.sessionId(deps.sessionId),
@@ -797,6 +800,7 @@ export interface SessionParts {
   onNotice?: (notice: SessionNotice) => void;
   onDeletedElsewhere?: () => void;
   signIn?: SessionSignIn & Pick<RunnerSignInCheck, 'manifests'>;
+  choicesMade?: () => boolean;
   modelResolver: ModelResolver;
   settings: () => SessionRuntimeSettings;
   hostSessionId?: string;
@@ -1172,7 +1176,7 @@ export class Session {
     this.gate = new TurnGate({
       reserve: () => this.orchestrator.reserveTurn(),
       placed: () => this.position.turnsPlaced,
-      plannerAnswered: installedPlannerAnswered,
+      plannerAnswered: () => installedPlannerAnswered() || parts.choicesMade?.() === true,
       plannerDetected: installedPlannerDetected,
       detecting: (waiting) => this.broadcast({ type: 'planner_detection', waiting }),
       refuseHeld: () => this.refuseHeld(),

@@ -104,6 +104,7 @@ describe('a first goal waiting for the installed-agent probe', () => {
       log: () => {},
       extension: fakeExtensionHandlers(),
       getPendingRunners: () => pending,
+      runnersListed: () => true,
       setPendingRunners: (r) => { pending = r; },
     };
     const userSaid = () => (session.planState?.conversationHistory ?? []).filter((m) => m.role === 'user').map((m) => m.content);

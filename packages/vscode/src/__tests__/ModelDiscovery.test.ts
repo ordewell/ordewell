@@ -271,8 +271,8 @@ describe('reading the runners again after a change', () => {
     const discovery = new ModelDiscovery(anything<ModelDiscoveryDeps>({
       enabledRunners: () => [],
       config: { configuredProviders: [], reloadSavedCredentials: () => false },
-      runnerInstallation: { filterInstalled, refresh: () => {}, isInstalled: async () => false },
-      runnerRegistry: { list: () => [] },
+      runnerInstallation: { plannerUsability: async () => ({ usable: false }), filterInstalled, refresh: () => {}, isInstalled: async () => false },
+      runnerRegistry: { list: () => new RunnerRegistry().list().slice(0, 1) },
       modelResolver: { refreshRunnerModels: () => {}, modelsForRunners: async () => ({}), getRunnerUnlisted: () => ({}), pickerOptions: async () => [], refresh: async () => {}, getDiscoveryErrors: () => ({}), getStaleListings: () => ({}), getRunnerDiscoveryErrors: () => ({}), getPlannerDiscoveryErrors: () => ({}), getCachedPickerOptions: () => [], getCachedRunnerModels: () => [] },
       chatProvider: anything(),
       refreshPlannerState: async () => {},
@@ -340,7 +340,7 @@ describe('a catalog with one slow runner', () => {
     const done = discovery.refresh();
 
     await vi.waitFor(() => expect(of('modelsByRunner').at(-1)).toEqual({ codex: [gpt] }));
-    expect((of('runners')[0] as { id: string }[]).map((r) => r.id)).toEqual(['claude-code', 'codex']);
+    expect((of('runners').at(-1) as { id: string }[]).map((r) => r.id)).toEqual(['claude-code', 'codex']);
     expect(of('discovery')).toEqual(['loading']);
 
     release();
@@ -348,6 +348,26 @@ describe('a catalog with one slow runner', () => {
 
     expect(of('modelsByRunner').at(-1)).toEqual({ codex: [gpt], 'claude-code': [sonnet] });
     expect(of('discovery').at(-1)).toBe('ready');
+  });
+});
+
+describe('a runner whose check fails', () => {
+  it('leaves the others listed', async () => {
+    const h = discoveryOver([]);
+    const lists: { id: string }[][] = [];
+    const { deps } = h.discovery as unknown as { deps: ModelDiscoveryDeps };
+    Object.assign(deps, {
+      chatProvider: anything({ setRunnerList: (list: { id: string }[]) => lists.push(list) }),
+      runnerInstallation: anything({
+        plannerUsability: async () => ({ usable: false }),
+        runnerUsability: async (runner: string) => { if (runner === 'claude-code') throw new Error('broken'); return { usable: true }; },
+        filterInstalled: async (runners: string[]) => runners.filter((r) => r === 'claude-code' || r === 'codex'),
+      }),
+    });
+
+    await h.discovery.refresh();
+
+    expect(lists.at(-1)?.map((r) => r.id)).toEqual(['codex']);
   });
 });
 
