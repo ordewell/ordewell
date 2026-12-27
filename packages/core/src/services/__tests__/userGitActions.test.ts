@@ -149,6 +149,13 @@ describe.skipIf(!hasGit)('user git actions (ADR-0062)', () => {
       expect(porcelain(workspace)).toEqual([' M a.txt', '?? c.txt']);
     });
 
+    // Bug: only the new name was unstaged, so the next commit deleted the old one and had no file in its place.
+    it('unstages both names of a rename', async () => {
+      git(workspace, 'mv', 'b.txt', 'moved.txt');
+      await userGit().unstage(at(), { paths: ['moved.txt'] });
+      expect(porcelain(workspace)).toEqual([' D b.txt', '?? moved.txt']);
+    });
+
     it('stages and unstages one hunk of a file', async () => {
       const lines = Array.from({ length: 20 }, (_, i) => `line ${i}`);
       write(workspace, { 'long.txt': `${lines.join('\n')}\n` });
@@ -274,6 +281,23 @@ describe.skipIf(!hasGit)('user git actions (ADR-0062)', () => {
       expect(fs.readFileSync(path.join(workspace, 'a.txt'), 'utf8')).toBe('a\n');
       expect(fs.existsSync(path.join(workspace, 'loose.txt'))).toBe(false);
       expect(fs.existsSync(path.join(workspace, 'added.txt'))).toBe(false);
+    });
+
+    // Bug: only the new name was put back to HEAD, which has none, so the file was gone under both names.
+    it('discards a rename back to the old name', async () => {
+      git(workspace, 'mv', 'b.txt', 'moved.txt');
+      await userGit().discard(at(), { paths: ['moved.txt'], confirm: { files: ['moved.txt'] } });
+      expect(porcelain(workspace)).toEqual([]);
+      expect(fs.readFileSync(path.join(workspace, 'b.txt'), 'utf8')).toBe('b\n');
+      expect(fs.existsSync(path.join(workspace, 'moved.txt'))).toBe(false);
+    });
+
+    it.each(['', 'b.txt\n'])('leaves a file made since at the old name of a rename it discards (ignored: %j)', async (ignored) => {
+      git(workspace, 'mv', 'b.txt', 'moved.txt');
+      write(workspace, { 'b.txt': 'new here\n' });
+      fs.writeFileSync(path.join(workspace, '.git', 'info', 'exclude'), ignored);
+      await userGit().discard(at(), { paths: ['moved.txt'], confirm: { files: ['moved.txt'] } });
+      expect(fs.readFileSync(path.join(workspace, 'b.txt'), 'utf8')).toBe('new here\n');
     });
 
     it('refuses when the confirmation names other files', async () => {

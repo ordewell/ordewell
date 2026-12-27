@@ -150,14 +150,19 @@ export function createUserGit(deps: UserGitDeps) {
   }
 
   /** Every file with a change in the checkout now, as the reader shows them. */
-  async function changed(scope: UserGitScope, checkout: CheckoutScope): Promise<{ all: Set<string>; added: Set<string>; untracked: Set<string> }> {
+  async function changed(scope: UserGitScope, checkout: CheckoutScope): Promise<{ all: Set<string>; added: Set<string>; untracked: Set<string>; movedFrom: Map<string, string> }> {
     const status = await reader.status({ workspace: scope.workspace, repo: checkout.repo });
     const all = new Set<string>([...status.untracked, ...status.conflicted]);
     for (const change of [...status.staged, ...status.unstaged]) {
       all.add(change.path);
       if (change.from) all.add(change.from);
     }
-    return { all, added: new Set(status.staged.filter((c) => c.status === 'A').map((c) => c.path)), untracked: new Set(status.untracked) };
+    return {
+      all,
+      added: new Set(status.staged.filter((c) => c.status === 'A').map((c) => c.path)),
+      untracked: new Set(status.untracked),
+      movedFrom: new Map(status.staged.flatMap((c): Array<[string, string]> => (c.status === 'R' && c.from ? [[c.path, c.from]] : []))),
+    };
   }
 
   /** A timeline line in each live run whose landing branch the action was on (G6). */
@@ -248,7 +253,10 @@ export function createUserGit(deps: UserGitDeps) {
         const applied = await apply(checkout, request.hunks, ['--cached', '-R']);
         if (!applied.ok) throw new UserGitError('stale', `The hunks are no longer staged as shown: ${applied.stderr.trim()}`);
       } else {
-        const files = await paths(checkout, request.paths);
+        const named = await paths(checkout, request.paths);
+        // A rename is one row and two paths: with only the new name unstaged, the old one's deletion stays behind for the next commit.
+        const { movedFrom } = await changed(scope, checkout);
+        const files = sorted([...named, ...named.flatMap((f) => movedFrom.get(f) ?? [])]);
         // On an unborn branch there is no HEAD to restore the index from.
         const args = checkout.at.commit === null ? ['rm', '--cached', '-q', '--'] : ['restore', '--staged', '--'];
         await run(checkout.root, [...args, ...files.map(literal)]);
@@ -275,7 +283,7 @@ export function createUserGit(deps: UserGitDeps) {
     async discard(scope: UserGitScope, request: GitDiscardRequest): Promise<GitActionResponse> {
       const checkout = await open(scope);
       const shown = sorted(request.confirm?.files ?? []);
-      const { all, added, untracked } = await changed(scope, checkout);
+      const { all, added, untracked, movedFrom } = await changed(scope, checkout);
       if (request.hunks !== undefined) {
         const files = await patchFiles(checkout, request.hunks);
         const now = files.filter((f) => all.has(f));
@@ -294,6 +302,10 @@ export function createUserGit(deps: UserGitDeps) {
       const fresh = now.filter((f) => added.has(f));
       if (fresh.length > 0) await run(checkout.root, ['rm', '-f', '-q', '--', ...fresh.map(literal)]);
       if (tracked.length > 0) await run(checkout.root, ['restore', '--source=HEAD', '--staged', '--worktree', '--', ...tracked.map(literal)]);
+      // A rename goes back whole, or the file would be left under neither name. A file made since at the old one is not the rename's to replace, ignored or not;
+      // looked for only now, as on a Mac `B.txt` answers for `b.txt` until it is gone.
+      const before = now.flatMap((f) => movedFrom.get(f) ?? []).filter((f) => !now.includes(f) && !fs.existsSync(path.join(checkout.root, f)));
+      if (before.length > 0) await run(checkout.root, ['restore', '--source=HEAD', '--staged', '--worktree', '--', ...before.map(literal)]);
       for (const file of now.filter((f) => untracked.has(f))) fs.rmSync(reader.entryOf(checkout.root, file), { force: true });
       record(scope, checkout, `discarded changes to ${list(now)}`);
       return answer(checkout, scope.workspace);
