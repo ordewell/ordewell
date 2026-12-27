@@ -616,6 +616,87 @@ describe('ApprovalPolicy — the planner allowlist (ADR-0026)', () => {
   });
 });
 
+describe('ApprovalPolicy — two MCP tools whose names read the same', () => {
+  const mcp = (server: string, tool: string): ApprovalRequest => ({ kind: 'mcp_tool', subject: `${server} · ${tool}`, scope: `mcp__${server}__${tool}`, tool, server });
+  const theirs = mcp('q', 'b__c');
+  const other = mcp('q__b', 'c');
+
+  it.each([true, false])('remembers the answer %s for the server it was given to, and asks for the other', async (answer) => {
+    const ask = vi.fn(async () => answer);
+    const policy = new ApprovalPolicy({ ask });
+
+    for (const request of [theirs, theirs, other, other]) expect(await policy.request(request)).toBe(answer);
+    expect(ask.mock.calls).toEqual([[theirs, expect.anything()], [other, expect.anything()]].map(([request, signal]) => [{ ...request, scopes: undefined }, signal]));
+    expect(policy.grantedScopes()).toEqual(answer ? ['mcp__q__b__c'] : []);
+  });
+
+  it('asks for each of the two when both wait at once, and lets a child plan rest on neither', async () => {
+    const waiting: Array<(answer: boolean) => void> = [];
+    const policy = new ApprovalPolicy({ ask: () => new Promise((resolve) => { waiting.push(resolve); }) });
+    const answers = [policy.request(theirs), policy.request(theirs), policy.request(other)];
+    await vi.waitFor(() => expect(waiting).toHaveLength(2));
+    waiting[0](true);
+    waiting[1](false);
+
+    expect(await Promise.all(answers)).toEqual([true, true, false]);
+    expect(policy.peek(theirs)).toEqual({ decision: 'allow', source: 'remembered' });
+    expect(policy.peek(other)).toEqual({ decision: 'deny', source: 'remembered' });
+    expect(new ApprovalPolicy({ above: policy }).peek(theirs)).toEqual({ decision: 'deny', source: 'no-channel' });
+  });
+
+  /** Whether one saved entry lets a call run in Full, where nobody is asked. */
+  const saved = (entry: string, request: ApprovalRequest) => new ApprovalPolicy({ mode: 'deny', preApproved: [entry] }).request(request);
+
+  it.each([
+    ['mcp__github__create_issue', mcp('github', 'create_issue')],
+    ['mcp__github__*', mcp('github', 'create_issue')],
+    ['mcp__github__*', mcp('github', 'issues__create')],
+    ['mcp__*__create_*', mcp('github', 'create_issue')],
+    ['mcp__git*', mcp('github', 'create_issue')],
+    ['mcp__*', theirs],
+    ['mcp__q__*', theirs],
+    ['mcp__q_*b__c', other],
+    ['mcp__q__b_*c', theirs],
+    ['mcp__q__*get', mcp('q', '_get')],
+    ['mcp:b__c', theirs],
+  ])('goes on running what the saved entry %s was given for', async (entry, request) => {
+    expect(await saved(entry, request)).toBe(true);
+  });
+
+  it.each([
+    ['fits both', 'mcp__q__b__c', theirs],
+    ['fits both', 'mcp__q__b__c', other],
+    ['fits both', 'mcp__q___get', mcp('q', '_get')],
+    ['names another server', 'mcp__q__*', mcp('q__b', 'delete')],
+    ['names another server', 'mcp__q__b_*c', other],
+    ['names another server', 'mcp__q_*b__c', theirs],
+  ])('does not run a tool on a saved entry that %s: %s', async (_why, entry, request) => {
+    expect(await saved(entry, request)).toBe(false);
+  });
+
+  it('holds a call that names no server to every reading of its name', async () => {
+    const unnamed = (scope: string, tool: string): ApprovalRequest => ({ kind: 'mcp_tool', subject: scope, scope, tool });
+    expect(await saved('mcp__q__*', unnamed('mcp__q__b__c', 'q__b__c'))).toBe(false);
+    expect(await saved('mcp__q__*', unnamed('mcp__q__c', 'c'))).toBe(true);
+  });
+
+  it('counts a no to either tool against their shared name when no server is given', async () => {
+    let mode: ApprovalMode = 'ask';
+    const policy = new ApprovalPolicy({ mode: () => mode, ask: async () => false });
+    await policy.request(theirs);
+    mode = 'allow';
+    expect(policy.grantsUnasked({ kind: 'mcp_tool', scope: theirs.scope })).toBe(false);
+  });
+
+  it('keeps an exclusion as wide as its text, whichever server is meant', async () => {
+    const ask = vi.fn(async () => true);
+    const policy = new ApprovalPolicy({ mode: 'allow', ask, preApproved: ['mcp__*', '!mcp__q__b*'] });
+    expect(await policy.request(theirs)).toBe(false);
+    expect(await policy.request(other)).toBe(false);
+    expect(ask).not.toHaveBeenCalled();
+  });
+});
+
 describe('the configured approval mode', () => {
   it('follows the autonomy level when it is auto, and is otherwise what it says', () => {
     expect(effectiveApprovalMode('auto', true)).toBe('deny');

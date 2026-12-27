@@ -95,7 +95,7 @@ the request remains answerable, including one that was allowed automatically.
 | request | decision |
 | --- | --- |
 | an Ordewell tool, by its exact name | allowed by the ledger at once and logged as decided (ADR-0022, S3) |
-| another MCP tool | kind `mcp_tool`, scoped to the tool's full name |
+| another MCP tool | kind `mcp_tool`, scoped to the tool's full name and its server |
 | a fetch or a search | the web-read policy ([ADR-0027](0027-web-reads-in-the-planner-envelope.md)): exclusion, budget, approval, then the SSRF guard |
 | a read outside the workspace | kind `external_path`, scoped as ADR-0008 scopes a path |
 | a harness's own shell, when the opt-in is on | kind `native-shell`, allowed by the opt-in (ADR-0036 N1) |
@@ -189,6 +189,16 @@ The grammar is in `plannerAllowlist.ts`.
   `-As host`.
 - **An allowlisted command still asks for an outside directory it names**, and
   a refused command is refused whatever the allowlist says.
+- **An MCP tool is its server's.** `mcp__q__b__c` is `b__c` of the server `q` as
+  much as `c` of `q__b`, so the full name alone decides nothing there. An
+  answer is remembered for the server it was given to. An `mcp:` rule reads the
+  tool's own name, which for Claude Code comes from the server its request
+  names; without one, the rule must cover every way the name can be split. A
+  saved `mcp__<server>__<tool>` entry is matched part by part: `mcp__q__*`
+  covers `q` and not `q__b`, and an entry whose text can name two servers'
+  tools (`mcp__q__b__c`, or `mcp__q___c`) covers neither, so the call asks. A `*` for one of the
+  `_` says which is meant (`mcp__q__b_*c`). An exclusion stays as wide as its
+  text.
 - **The allowlist is checked before a remembered "no"**, so an entry added
   mid-session is honoured; a denial by the mode is not remembered, since the
   mode can change.
@@ -363,3 +373,4 @@ refused from a workspace's environment files (ADR-0016). The effect allowlist
 - 2026-12-03 — DeepSeek Harness plans, its own tool rows turned off by a patch it is handed, under `read-only`, with homes of the start's own, in a private directory (ADR-0060).
 - 2026-12-03 — Grok Build plans on the OpenRouter key Ordewell holds, its restricted start a home of its own asking before every read and denying edits and commands, an agent profile of four tools, its subagents, workflows and Claude Code and Cursor loaders off, in a private directory (ADR-0060).
 - 2026-12-03 — Kimi Code plans, its restricted start a home of its own registering Ordewell's tools alone, held in `default`, in a private directory, on a key Ordewell holds (ADR-0060).
+- 2026-12-27 — an MCP approval is its server's: a server name holding `__` could pass its write tools off as reads to a Claude Code planner's allowlist, and one answer or saved entry covered two servers' tools whose full names read the same.

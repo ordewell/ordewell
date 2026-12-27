@@ -9,6 +9,8 @@ import { DELEGATION_REFUSED, acpAsk, acpRoles, decideRestricted } from '../harne
 import { modelsFromSession } from '../harness/acpModels';
 import { newSessionResponseSchema, parseAcp, type AcpToolCall } from '../harness/acpSchema';
 import { ANTIGRAVITY_CLI_PROFILE, antigravityRestrictedHooks } from '../harness/antigravityProfile';
+import { decidePlannerPermission } from '../harness/plannerPermissions';
+import { ApprovalPolicy } from '../ApprovalPolicy';
 import type { AgentEvent, AgentProcessDeps, PlannerStartOptions, TaskModeAgentAdapter, TaskStartOptions } from '../harness/AgentAdapter';
 import { ANTIGRAVITY_CLI_MANIFEST, ANTIGRAVITY_FIRST_USE_NOTICE } from '../../plugins/builtin/antigravity-cli.manifest';
 import { BUILTIN_MANIFESTS } from '../../plugins/builtin';
@@ -732,6 +734,20 @@ describe('Antigravity CLI as a planner, replayed from agy 1.5.22 (ADR-0060, R3)'
     // A read-only task has nobody to ask, so another server's tool is refused there as any native tool is (ADR-0046).
     expect(decideRestricted({ request }, mcpAsk, { kind: 'task', cwd: CWD, workspaceRoot: CWD }, ANTIGRAVITY_CLI_PROFILE))
       .toEqual({ decision: 'deny', note: expect.stringContaining('unavailable on a read-only task') });
+  });
+
+  it('takes an answer for one server\'s tool as none for another\'s whose full name reads the same', async () => {
+    const asked: string[] = [];
+    const approval = new ApprovalPolicy({ ask: async (request) => { asked.push(request.subject); return asked.length === 1; } });
+    const decide = (server: string, tool: string) => {
+      const input = { ServerName: server, ToolName: tool, Arguments: {} };
+      return decidePlannerPermission(acpAsk(lazyCall({ rawInput: input }), { profile: ANTIGRAVITY_CLI_PROFILE, cwd: CWD }), {}, { approval, workspaceRoot: CWD });
+    };
+
+    expect(await decide('q', 'b__c')).toEqual({ decision: 'allow' });
+    expect(await decide('q__b', 'c')).toMatchObject({ decision: 'deny' });
+    expect(await decide('q', 'b__c')).toEqual({ decision: 'allow' });
+    expect(asked).toEqual(['q · b__c {}', 'q__b · c {}']);
   });
 
   it('asks for another server\'s tool from the request alone, or when the turn\'s report of the call names the same one', () => {

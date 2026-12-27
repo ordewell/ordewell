@@ -333,6 +333,9 @@ Environment variables in detail (\`ordewell --help\` lists them all):
                              always refused
   ORDEWELL_APPROVAL_ALLOW    Comma-separated: "gh issue list", "gcloud * * list", "mcp:find-*",
                              "https://docs.example.com/*". A leading ! excludes.
+                             "mcp__github__*" covers one MCP server's tools; where a full name
+                             could be split in two places (another "__", or a "___"), write one
+                             "_" inside the server's or tool's own name as "*".
                              "web_search:<provider>" covers one search provider: anthropic, openai,
                              opencode, duckduckgo, openrouter, google, brave or searxng;
                              !web_search:* turns every search off. To turn web reads off:

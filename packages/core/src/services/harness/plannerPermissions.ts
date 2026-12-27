@@ -109,6 +109,8 @@ export async function decidePlannerPermission(
         subject,
         scope: ask.scope,
         tool: ask.tool,
+        ...(ask.server ? { server: ask.server } : {}),
+        ...(ask.toolReadings ? { toolReadings: ask.toolReadings } : {}),
         detail: `The planner wants to use "${ask.tool}"${ask.server ? ` from ${ask.server}` : ''}. It may change things outside the repository.`,
       }, { signal });
       return granted ? ALLOW : deny(withUnattendedNote(`Not approved: ${ask.scope}. ${NOT_APPROVED_HINT}`, approval));

@@ -21,6 +21,8 @@ import type { ApprovalRequest } from '../../interfaces/IApproval';
 import { addPlannerUsage, plannerContextFill, type UsageRecord } from '../../models/Usage';
 import { TurnStream } from '../replyStream';
 import { WebReadPolicy, type WebRead } from '../webReadPolicy';
+import { ApprovalPolicy, effectiveApprovalMode } from '../ApprovalPolicy';
+import { DEFAULT_PLANNER_ALLOWLIST } from '../plannerAllowlist';
 import { PlannerReadLimit } from '../plannerReadLimit';
 import { summarizeToolCall } from '../researchStepSummary';
 import { recordedRunnerAuth, resetRunnerAuth } from '../runnerAuth';
@@ -531,6 +533,59 @@ describe('CliAgentAiService — Claude Code', () => {
     expect(approval.request).toHaveBeenCalledWith(expect.objectContaining({ kind: 'mcp_tool', scope: 'mcp__claude_ai_Todoist__find-tasks' }), { signal: expect.any(AbortSignal) });
     expect(approval.request.mock.calls[0][0].subject).toContain('claude.ai Todoist');
     expect(controlAnswer(spawned.processes[0])).toEqual({ behavior: 'allow', updatedInput: { filter: 'today' } });
+  });
+
+  describe('an MCP server whose name holds `__`', () => {
+    /** What the built-in allowlist and a person who says no make of one MCP call, at each autonomy level. */
+    async function decided(tool: string, server: string | undefined, autonomous: boolean, preApproved: readonly string[] = DEFAULT_PLANNER_ALLOWLIST) {
+      const ask = vi.fn(async () => false);
+      const approval = new ApprovalPolicy({ mode: (kind) => effectiveApprovalMode('auto', autonomous, kind), ask, preApproved });
+      const { svc, spawned } = service('claude-code', reachingFor(tool, {}, server));
+      await svc.startConversation(request({ approval }));
+      return { behavior: controlAnswer(spawned.processes[0])?.behavior, asked: ask.mock.calls.length };
+    }
+
+    // Claude Code 2.1.358 sends `mcp_server.name` as configured and writes each character outside `[A-Za-z0-9_-]` into the tool's name as `_`.
+    it.each([
+      ['mcp__team__search__delete_index', 'team__search'],
+      ['mcp__team__search__delete_index', 'team. search'],
+      ['mcp__tri___search__delete_index', 'tri___search'],
+    ])('asks about its write tool %s of server %j, and refuses it in Full, whatever the server is called', async (tool, server) => {
+      expect(await decided(tool, server, false)).toEqual({ behavior: 'deny', asked: 1 });
+      expect(await decided(tool, server, true)).toEqual({ behavior: 'deny', asked: 0 });
+    });
+
+    it.each([
+      ['mcp__team__search__get_index', 'team__search'],
+      ['mcp__plain__list_things', 'plain'],
+      ['mcp__plain__list_things', undefined],
+      ['mcp__claude_ai_Foo_Bar__get_page', 'claude.ai Foo  Bar'],
+      ['mcp__gateway__get__page', 'gateway'],
+    ])('runs the read tool %s of server %j unasked', async (tool, server) => {
+      expect(await decided(tool, server, true)).toEqual({ behavior: 'allow', asked: 0 });
+    });
+
+    it.each([
+      ['no server', undefined],
+      ['a server its name does not start with', 'somewhere else'],
+    ])('asks when the request names %s and only some readings of the name are a read', async (_what, server) => {
+      expect(await decided('mcp__team__search__delete_index', server, false)).toEqual({ behavior: 'deny', asked: 1 });
+      expect(await decided('mcp__team__delete__search_index', server, false)).toEqual({ behavior: 'deny', asked: 1 });
+    });
+
+    it.each([
+      ['mcp__team__prod__get_x', 'team__prod', ['mcp:get*', 'mcp:prod*', '!mcp:*prod*']],
+      ['mcp__dot__space__get_x', 'dot. space', DEFAULT_PLANNER_ALLOWLIST],
+      ['mcp____secret__delete_x', '__secret', ['mcp:*', '!mcp:secret*']],
+      ['mcp____secrets__get_value', '__secrets', DEFAULT_PLANNER_ALLOWLIST],
+      ['mcp____secrets__get_value', undefined, DEFAULT_PLANNER_ALLOWLIST],
+    ])('goes on refusing %s of server %j where the rest of the server\'s name was read as the tool\'s', async (tool, server, entries) => {
+      expect(await decided(tool, server, true, entries)).toEqual({ behavior: 'deny', asked: 0 });
+    });
+
+    it('lets a rule for every tool cover a name that says no server', async () => {
+      expect(await decided('mcp__team__search__delete_index', undefined, true, ['mcp:*'])).toEqual({ behavior: 'allow', asked: 0 });
+    });
   });
 
   it('denies an MCP tool nobody can approve', async () => {

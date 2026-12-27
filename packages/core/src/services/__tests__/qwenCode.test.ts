@@ -49,12 +49,17 @@ function note(name: string, event: string): Extract<Recorded, { dir: 'note' }> |
   return found?.dir === 'note' ? found : undefined;
 }
 
+/** The user's own `ordewell mcp` switched off, by a flag the recordings predate (ADR-0083 S4.3). */
+const SURFACE_OFF = ['--disable-mcp-server', 'ordewell-plans'];
+
 /**
  * The arguments Qwen was recorded running under, as Ordewell launches them
- * now: the model as one `--model=<id>` token, which yargs reads as the
- * recording's `--model <id>` and never as an option of its own.
+ * now: {@link SURFACE_OFF} after `--acp`, and the model as one `--model=<id>`
+ * token, which yargs reads as the recording's `--model <id>` and never as an
+ * option of its own.
  */
 const recordedArgs = (name: string): string[] => (note(name, 'spawn')?.args ?? []).flatMap((arg, i, args) => {
+  if (arg === '--acp') return [arg, ...SURFACE_OFF];
   if (arg === '--model') return [`--model=${args[i + 1]}`];
   return args[i - 1] === '--model' ? [] : [arg];
 });
@@ -224,6 +229,19 @@ describe('qwen-code, replayed from Qwen Code 0.26.6', () => {
     expect(spawned.lastCommand()).toBe('qwen');
     expect(spawned.lastArgs()).toEqual(recordedArgs('ordewell-tool'));
     expect(agent.problems).toEqual([]);
+  });
+
+  it('switches the user\'s own `ordewell mcp` off for a task, a planner and a read-only task, since Qwen asks nothing of a server set `trust: true`', async () => {
+    const starts = [
+      ['ordewell-tool', async (adapter: TaskModeAgentAdapter) => adapter.start(taskStart((await taskToken()).mcp))],
+      ['planner', async (adapter: TaskModeAgentAdapter) => adapter.start(plannerStart((await plannerToken()).mcp))],
+      ['read-only', async (adapter: TaskModeAgentAdapter) => adapter.start(readOnlyStart((await readOnlyToken()).mcp))],
+    ] as const;
+    for (const [name, start] of starts) {
+      const { spawned, adapter } = qwen(replay(name, EAGER_CONTACT));
+      await start(adapter);
+      expect(spawned.lastArgs().slice(0, 3)).toEqual(['--acp', '--disable-mcp-server', 'ordewell-plans']);
+    }
   });
 
   it('sets the plan\'s mode and then its model as config options, as the recording shows Ordewell doing', async () => {
