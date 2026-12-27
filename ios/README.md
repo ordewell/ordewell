@@ -243,7 +243,8 @@ the same answers, so a change to one player is a change to both.
 
 ## Notifications
 
-One switch in the app's settings, and one offer of it after the first pairing.
+One switch in the app's settings, and one offer of it, made once over a list of
+computers or sessions, to whoever has a computer connected and was never asked by iOS.
 Apple's question comes only from those two. `PushNotifications` does the rest: it
 registers with the push endpoint once for each paired computer, hands each its own
 credential inside its session, and takes back what is not wanted any more, at once
