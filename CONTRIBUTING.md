@@ -93,6 +93,11 @@ that a prompt edit broke plan emission.
 
 ### While you iterate
 
+A test run keeps its temporary files in one folder of its own and removes it as it
+ends; what a killed run left, a later run removes once it is a day old. Set
+`ORDEWELL_KEEP_TEST_TMP=1` to keep the folder, and put `node scripts/test-temp.mjs`
+before a `node --test` or `swift test` you start by hand.
+
 From your uncommitted changes, `npm run test:changed` selects what a pull
 request owes, at CI's own tiers, and runs the checks this machine can prove. A
 workspace the change runs in full uses `test:coverage`, so its per-file floors

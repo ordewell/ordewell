@@ -27,6 +27,10 @@ import {
 } from '../packages/desktop/scripts/package.mjs';
 import { codeSignTool, failed, redact, sign, signArgs } from '../packages/desktop/scripts/esigner-sign.mjs';
 import { DESKTOP_WORKSPACES, buildArgs, buildWorkspaces, installDrift } from '../packages/desktop/scripts/workspace-builds.mjs';
+import { useRunTemp } from './test-temp.mjs';
+
+// Run on its own, with no per-run temp folder yet, this file makes one.
+useRunTemp();
 
 const MAC_CERT = { CSC_LINK: 'base64p12', CSC_KEY_PASSWORD: 'p12pass' };
 const API_KEY = { APPLE_API_KEY: '-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n', APPLE_API_KEY_ID: 'KEYID123', APPLE_API_ISSUER: 'issuer-uuid' };

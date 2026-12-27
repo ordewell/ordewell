@@ -6,7 +6,8 @@
 //
 // vitest and Playwright reach this as their globalSetup, the node tests through
 // `node scripts/test-temp.mjs <command>`, and a script that is its own run
-// through useRunTemp.
+// through useRunTemp. ORDEWELL_KEEP_TEST_TMP=1 keeps the folder, to look at what
+// a test left; a run a day or more later sweeps it.
 import { spawn } from 'node:child_process';
 import { chmodSync, lstatSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,8 +17,8 @@ import { fileURLToPath } from 'node:url';
 const VARS = ['TMPDIR', 'TMP', 'TEMP'];
 /** Short, since a test's unix socket path lies inside it and may not pass 104 bytes. */
 const RUN_FOLDER = /^ow-t(\d+)-[A-Za-z0-9]{6}$/;
-/** A live run writes in its folder with every test file; one untouched this long is nobody's. */
-const IDLE_MS = 60 * 60 * 1000;
+/** A live run writes in its folder with every test file; one untouched for a day is nobody's, a kept one included. */
+const IDLE_MS = 24 * 60 * 60 * 1000;
 /** What Ordewell and its tests name outside their own folder, so what a run left there is worth a warning. */
 const OURS = /^(ordewell|ow)[-.]|^tmp\./;
 
@@ -45,8 +46,9 @@ export function openRunTemp() {
         if (value === undefined) delete process.env[name];
         else process.env[name] = value;
       }
-      remove(path);
-      if (before) warnOfNewEntries(parent, before);
+      if (process.env.ORDEWELL_KEEP_TEST_TMP) process.stdout.write(`Kept this run's temp folder: ${path}\n`);
+      else remove(path);
+      if (before) warnOfNewEntries(parent, before, path);
     },
   };
 }
@@ -93,7 +95,7 @@ function giveWriteBack(target) {
 
 /**
  * The folders of runs that were killed: named as above, this user's, with no
- * process by that id and nothing written for a while. A process id alone would
+ * process by that id and nothing written for a day. A process id alone would
  * not do, since a run inside a sandbox with ids of its own sees no host run's.
  */
 function sweepKilledRuns(parent) {
@@ -120,8 +122,8 @@ function running(pid) {
   }
 }
 
-function warnOfNewEntries(parent, before) {
-  const left = readdirSync(parent).filter((name) => OURS.test(name) && !before.has(name));
+function warnOfNewEntries(parent, before, kept) {
+  const left = readdirSync(parent).filter((name) => OURS.test(name) && !before.has(name) && join(parent, name) !== kept);
   if (left.length === 0) return;
   const named = `${left.slice(0, 10).join(', ')}${left.length > 10 ? `, and ${left.length - 10} more` : ''}`;
   process.stdout.write(`::warning title=Temp folders left behind::${left.length} new in ${parent}: ${named}. A test run removes only what it makes under os.tmpdir().\n`);

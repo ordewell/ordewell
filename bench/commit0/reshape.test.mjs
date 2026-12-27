@@ -5,6 +5,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { loadCore, reshape, reshapeChecks } from './reshape.mjs';
+import { useRunTemp } from '../../scripts/test-temp.mjs';
+
+// Run on its own, with no per-run temp folder yet, this file makes one.
+useRunTemp();
 
 const core = await loadCore();
 const t = (id, deps) => ({ id, order: 0, title: `Implement ${id}`, description: '', type: 'ai', status: 'pending', dependencies: deps, prompt: `Fill in src/lib/${id}.py.`, subtasks: [], assignedRunner: 'claude-code' });

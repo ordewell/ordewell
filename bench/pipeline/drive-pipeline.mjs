@@ -31,6 +31,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { useRunTemp } from '../../scripts/test-temp.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const core = await import(pathToFileURL(path.join(__dirname, '../../packages/core/dist/index.mjs')).href);
@@ -46,6 +47,8 @@ const RUNNER = runnerArg === 'fake-acp' || runnerArg === 'copilot' ? 'acp' : run
 const CASE = arg('case', 'full');
 const MODEL_ID = arg('model', 'openrouter/deepseek/deepseek-v4-flash');
 const KEEP = process.env.KEEP_WORKSPACE === '1' || process.argv.includes('--keep');
+// The process exits as the last task ends, before its runner's own folders are removed.
+if (!KEEP) useRunTemp();
 
 if (RUNNER !== 'fake' && RUNNER !== 'opencode' && RUNNER !== 'acp') {
   console.error(`Unknown runner: ${runnerArg}. Use --runner fake, --runner acp or --runner opencode`);

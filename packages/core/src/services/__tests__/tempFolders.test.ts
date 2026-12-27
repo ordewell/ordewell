@@ -33,11 +33,9 @@ describe('temp folders', () => {
         .map((line) => `${relative(REPO_ROOT, file).split(sep).join('/')}: ${line.trim()}`));
 
     expect(calls.sort()).toEqual([
-      // Under /tmp, and short: a harness warns past about thirty bytes, which the maker's process id would pass.
-      "packages/core/src/services/sandbox/nativeShellLauncher.ts: shortTmp = realpathSync(mkdtempSync(path.join('/tmp', 'ow-')));",
       // Sweeps its own kind, named the same way (sweepOrphanScratch).
       'packages/core/src/services/sandbox/plannerSandbox.ts: const dir = fsSync.realpathSync(fsSync.mkdtempSync(path.join(os.tmpdir(), `ordewell-planner-${process.pid}-`)));',
-      'packages/core/src/utils/privateTempDir.ts: return mkdtempSync(join(parent, `ordewell-${kind}-${process.pid}-`));',
+      'packages/core/src/utils/privateTempDir.ts: return mkdtempSync(join(parent, `${prefix}${process.pid}-`));',
     ]);
   });
 
