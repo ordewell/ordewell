@@ -114,6 +114,7 @@ export function register(api: FrameApi): Unregister {
    */
   const resume = async (sessionId: string): Promise<void> => {
     const outcome = (banner: Omit<Banner, 'id' | 'actions'>, actions: Banner['actions'] = []): void => {
+      if (host.getSnapshot().sessionId !== sessionId) return;
       show('resumed', { ...banner, id: 'resumed', actions: [...actions, { label: 'Dismiss', run: () => hide('resumed') }] });
     };
     try {
@@ -246,7 +247,10 @@ export function register(api: FrameApi): Unregister {
     }
     if (shownFor !== snapshot.sessionId) {
       // An outcome belongs to the session it was asked for.
-      if (shownFor !== undefined) hide('takeover');
+      if (shownFor !== undefined) {
+        hide('takeover');
+        hide('resumed');
+      }
       shownFor = snapshot.sessionId;
     }
 
