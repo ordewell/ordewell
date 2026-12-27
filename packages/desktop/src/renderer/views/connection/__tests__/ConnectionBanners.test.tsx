@@ -491,4 +491,15 @@ describe('the restored-session banner', () => {
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Restored from disk' })).not.toBeInTheDocument());
     expect(w.daemon.calls('plans.execute')).toHaveLength(0);
   });
+
+  it('hides the resumed banner when opening another session', async () => {
+    restored({ 'plans.resumeRun': ok({ message: 'Resumed.', result: { landed: [], continued: [], started: [], left: [] } }) });
+    const { host } = mount(CONNECTED);
+    await act(() => host.open('s1'));
+    fireEvent.click(within(await screen.findByRole('region', { name: 'Restored from disk' })).getByRole('button', { name: 'Resume run' }));
+    expect(await screen.findByRole('region', { name: 'Nothing to resume' })).toBeInTheDocument();
+
+    await act(() => host.open('s2'));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Nothing to resume' })).not.toBeInTheDocument());
+  });
 });
