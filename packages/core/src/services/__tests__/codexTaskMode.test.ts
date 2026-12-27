@@ -10,6 +10,7 @@ import type { StructuredEvent } from '../../interfaces/IRunner';
 import { toTaskLogEvent } from '../../models/TaskLog';
 import { replayTaskLog } from '../../conversation/taskLog';
 import { mcpClientConfig, TASK_COMPLETION_CONTRACT, taskCompletionContract } from '../mcp';
+import { decidePlannerPermission } from '../harness/plannerPermissions';
 import { CODEX_ORDEWELL } from '../harness/codexOrdewell';
 import { CODEX_WINDOWS_SHELL_ADVICE } from '../harness/codexSandbox';
 import { ApprovalPolicy, effectiveApprovalMode, type ApprovalModeSetting } from '../ApprovalPolicy';
@@ -1164,6 +1165,32 @@ describe('CodexAdapter planner boundary (ADR-0008/0009)', () => {
     expect(answerTo(proc, 31)?.result).toEqual({ action: 'decline', content: null });
     // The note is the envelope's, not a person's message: nothing is steered into the planner's thread.
     expect(sentNamed(proc.written, 'turn/steer')).toEqual([]);
+    adapter.dispose();
+  });
+
+  it('takes an answer for one server\'s tool as none for another\'s whose full name reads the same', async () => {
+    const { spawned, processDeps } = deps(plannerHandshake());
+    const adapter = new CodexAdapter(processDeps);
+    await adapter.start({ kind: 'planner', cwd: '/repo', systemPrompt: 'PLAN' });
+    const proc = spawned.processes[0];
+    const asked: string[] = [];
+    const approval = new ApprovalPolicy({ ask: async (request) => { asked.push(request.subject); return asked.length === 1; } });
+    const answers: Array<Promise<unknown>> = [];
+    void adapter.send('plan it', (e) => {
+      if (e.type !== 'permission_request') return;
+      answers.push(decidePlannerPermission(e.ask, e.input ?? {}, { approval, workspaceRoot: '/repo' }).then((decision) => adapter.answerPermission(e.id, decision)));
+    });
+    for (const [id, server, tool] of [[41, 'q', 'b__c'], [42, 'q__b', 'c']] as const) {
+      const elicited = JSON.parse(mcpToolApproval(id, `Allow the ${server} MCP server to run tool "${tool}"?`)) as { params: { serverName: string } };
+      elicited.params.serverName = server;
+      proc.emitStdout(line(elicited));
+      await tick();
+      await Promise.all(answers);
+    }
+
+    expect(asked).toEqual(['q · b__c {"filter":"today"}', 'q__b · c {"filter":"today"}']);
+    expect(answerTo(proc, 41)?.result).toMatchObject({ action: 'accept' });
+    expect(answerTo(proc, 42)?.result).toMatchObject({ action: 'decline' });
     adapter.dispose();
   });
 

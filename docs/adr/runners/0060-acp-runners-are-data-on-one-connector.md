@@ -656,6 +656,7 @@ made with an OpenRouter model:
 | Ordewell's tools | `_meta.toolName` of the permission request, `mcp__ordewell__<tool>`; the title is the call's arguments, which the model writes, and the kind is a guess, so neither is read |
 | restriction | `--approval-mode default`, so Qwen asks before every write, edit and command, and a private start directory that is also its temp directory; `tool_search` named as the loader of Ordewell's deferred tools |
 | repository | no reader: a restricted start is handed none of the repository's instruction files |
+| the user's `ordewell mcp` | switched off on every start with `--disable-mcp-server` (ADR-0083, S4 layer 3) |
 | roles | the planner, and a read-only mode (`plan`) |
 
 Qwen contacts the server while `session/new` runs, which is the attach (R5).

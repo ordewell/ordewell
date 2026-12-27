@@ -16,6 +16,7 @@ import { StdioAgentAdapter, type SpawnSpec } from './StdioAgentAdapter';
 import { markedLines, structuredPatchText } from './fileDiff';
 import { MCP_SURFACE_SERVER_NAME, ORDEWELL_MCP_SERVER_NAME, taskCompletionContract, type McpClientConfig } from '../mcp';
 import { assertNoClaudeTaskCollision, CLAUDE_ORDEWELL } from './claudeOrdewell';
+import { mcpToolNames } from '../mcpToolName';
 import { PermissionLedger } from './permissionLedger';
 import { ReplyRuns } from './replyRuns';
 import { settleWithin } from './settleWithin';
@@ -253,12 +254,34 @@ const PATH_TOOLS: Record<string, { field: string; directory: boolean; confined?:
   LSP: { field: 'filePath', directory: false, confined: true },
 };
 
+/**
+ * A server's name as Claude Code writes it into its tools' names (checked live
+ * on 2.1.358): a connector of the account also has its runs of `_` closed up.
+ */
+function namedServer(server: string): string {
+  const written = server.replace(/[^a-zA-Z0-9_-]/g, '_');
+  return server.startsWith('claude.ai ') ? written.replace(/_+/g, '_').replace(/^_|_$/g, '') : written;
+}
+
+/**
+ * An MCP tool's request. The name alone cannot say where a server's name that
+ * holds `__` ends, so the `mcp_server` beside it does, and with none that fits
+ * a tool rule must cover every reading: `delete_index` of `team__search` is no
+ * `search*`. What follows the first `__` counts even then, so an `!mcp:`
+ * exclusion that names the rest of such a server's name goes on holding.
+ */
+function mcpAsk(name: string, server: string | undefined): PlannerAsk {
+  const readings = mcpToolNames(name);
+  const own = server === undefined ? undefined : readings.find((reading) => reading.server === namedServer(server));
+  const afterFirst = name.split('__').slice(2).join('__');
+  const tools = [...new Set([...(own ? [own] : readings).map((reading) => reading.tool), afterFirst].filter(Boolean))];
+  const tool = own?.tool ?? (tools.length > 1 ? name.slice('mcp__'.length) : tools[0] ?? name);
+  return { kind: 'mcp', scope: name, tool, ...(server ? { server } : {}), ...(tools.length > 1 ? { toolReadings: tools } : {}) };
+}
+
 /** What a planner's `can_use_tool` request is for (ADR-0026). Claude names an MCP tool `mcp__<server>__<tool>`. */
 function plannerAsk(name: string, input: Record<string, unknown>, server: string | undefined, nativeShell: boolean): PlannerAsk {
-  if (name.startsWith('mcp__')) {
-    const tool = name.split('__').slice(2).join('__');
-    return { kind: 'mcp', scope: name, tool: tool || name, ...(server ? { server } : {}) };
-  }
+  if (name.startsWith('mcp__')) return mcpAsk(name, server);
   // Only when the opt-in wired the launcher: otherwise these are withheld, and
   // one that reaches here anyway is an unknown tool, not a sandboxed command.
   if (nativeShell && NATIVE_SHELL_TOOLS.has(name)) {

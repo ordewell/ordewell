@@ -110,13 +110,28 @@ to tell the person.
      compares groups, never host PIDs, since a VS Code Copilot server may share
      the Ordewell extension's host. On Windows `spawnInOwnGroup` makes no
      process groups, so no lease records one and this layer holds nothing
-     there: layers 1 and 3 carry the guard. Elsewhere `ordewell mcp` refuses
+     there: layer 1 carries the guard, with layer 3 where the agent has it. Elsewhere `ordewell mcp` refuses
      `start_plan` when `ps` cannot give it the chain.
-  3. Spawned runners and planners get the `ordewell-plans` key disabled: a
-     deny rule for the whole server for Claude Code,
-     `mcp_servers.ordewell-plans.enabled=false` in Codex's thread config, and
-     the same through `OPENCODE_CONFIG_CONTENT` for OpenCode, and
-     `--disable-mcp-server ordewell-plans` for Copilot.
+  3. Where the agent has a switch for one server, spawned runners and planners
+     get the `ordewell-plans` key disabled: a deny rule for the whole server
+     for Claude Code, `mcp_servers.ordewell-plans.enabled=false` in Codex's
+     thread config, the same through `OPENCODE_CONFIG_CONTENT` for OpenCode,
+     and `--disable-mcp-server ordewell-plans` for Copilot and Qwen Code. Qwen
+     needs it most: it loads the user's servers for a planner too, and asks
+     nothing about one set `trust: true`.
+
+     Ordewell sets no such switch for the other ACP agents, so something else
+     holds. Their planners do not reach the server: Grok, Kimi, Cline, DeepSeek
+     Harness and Goose start with a config home or server list of the start's
+     own; Gemini's policy denies every server but Ordewell's; and a call to it
+     through Antigravity's `call_mcp_tool` is refused by the server's name.
+     Cursor's config folder is moved too, but whether its `mcp.json` moves with
+     it is unconfirmed; the planner's envelope refuses such a call when Cursor
+     asks about it. A read-only task has its agent's restricted start as well.
+     Their tasks that write rest on layers 1 and 2 to keep `start_plan` from
+     them, on Windows on layer 1 alone, which reaches a server only where the
+     agent passes the marker on; the read tools can answer there. Cline is the
+     exception: its server list is Ordewell's on every start.
 - **Silent but for JSON-RPC (S5).** `ordewell mcp` starts no version check
   and sends no ping. Its stderr goes to a client log nobody reads, so
   [ADR-0048](../platform/0048-a-daily-version-check-with-a-notice-first-and-one-install-per-machine.md)'s
@@ -207,3 +222,4 @@ or no enabled runner is refused with the CLI's own words.
 - 2026-12-04 — `ordewell mcp` serves the read tools over stdio.
 - 2026-12-04 — `start_plan`, `plan_status`, the prompts and the daemon's ancestry check (S4 layer 2); planning starts as a dialogue with an unattended first turn.
 - 2026-12-04 — review fixes: the unattended turn refuses every execution tool; Copilot gets layer 3 and Cursor's config forwards the marker; layer 2 reads leases above the workspace and refuses an unreadable chain; daemon contract 5 for `plans.start`.
+- 2026-12-27 — S4 layer 3: Qwen Code gets the switch too, since it asks nothing about a server set `trust: true` (checked live on 0.26.6); the text now says which agents have no switch and what holds for them.

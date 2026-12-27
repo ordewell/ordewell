@@ -110,10 +110,10 @@ function discoveryOfQwen(qwen: string[], env: Record<string, string>): ModelDisc
 }
 
 describe('qwen-code model discovery', () => {
-  it('starts Qwen as an ACP agent with the same arguments the task runner uses', () => {
+  it('starts Qwen as an ACP agent as the task runner does, which also switches the user\'s `ordewell mcp` off', () => {
     expect(QWEN_CODE_MANIFEST.modelDiscovery.method).toBe('acp');
     expect(QWEN_CODE_MANIFEST.modelDiscovery.acp).toEqual({ args: ['--acp'], credentials: expect.any(Function), keyRoute: qwenKeyModels });
-    expect(QWEN_CODE_PROFILE.args).toBe(QWEN_ACP_ARGS);
+    expect(QWEN_CODE_PROFILE.args).toEqual([...QWEN_ACP_ARGS, '--disable-mcp-server', 'ordewell-plans']);
   });
 
   it('lists the models a signed-in Qwen Code 0.26.6 offers in session/new, ids as --model takes them', async () => {

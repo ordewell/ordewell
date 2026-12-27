@@ -2,6 +2,7 @@ import { realpathSync } from 'fs';
 import { withUnattendedNote, type ApprovalDecision, type IApproval } from '../../interfaces/IApproval';
 import type { IWebFetcher } from '../../interfaces/IWebFetcher';
 import { refusedByPerson } from '../commandGate';
+import { mcpAllowlistEntry } from '../mcpToolName';
 import { grantScopeFor, resolveWithin } from '../pathScope';
 import { readsShared } from '../sandbox/sharedPaths';
 import type { AgentStartOptions, PlannerAsk, TaskStartOptions } from './AgentAdapter';
@@ -109,9 +110,14 @@ export async function decidePlannerPermission(
         subject,
         scope: ask.scope,
         tool: ask.tool,
+        ...(ask.server ? { server: ask.server } : {}),
+        ...(ask.toolReadings ? { toolReadings: ask.toolReadings } : {}),
         detail: `The planner wants to use "${ask.tool}"${ask.server ? ` from ${ask.server}` : ''}. It may change things outside the repository.`,
       }, { signal });
-      return granted ? ALLOW : deny(withUnattendedNote(`Not approved: ${ask.scope}. ${NOT_APPROVED_HINT}`, approval));
+      if (granted) return ALLOW;
+      const entry = mcpAllowlistEntry(ask);
+      const written = entry === undefined || entry === ask.scope ? '' : ` Its allowlist entry is written ${entry}.`;
+      return deny(withUnattendedNote(`Not approved: ${ask.scope}. ${NOT_APPROVED_HINT}${written}`, approval));
     }
     case 'fetch': {
       if (!gate.fetcher) return deny('This fetch cannot be approved here.');

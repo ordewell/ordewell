@@ -18,7 +18,9 @@
  *   - a **scope pattern**, anything starting with `/`, `~`, `http://`,
  *     `https://`, `web_search:`, `mcp__`, `mcp-server:` or a drive letter: matched against an approval's
  *     scope as ADR-0008 always matched pre-approved entries, `*` matching any
- *     run of characters.
+ *     run of characters. An `mcp__<server>__<tool>` one is matched part by
+ *     part, and one that could name two servers' tools covers neither
+ *     ({@link scopeAllowed}).
  *
  * A leading `!` excludes instead, and an exclusion wins over every rule. A
  * command exclusion's words are looked for anywhere among the arguments, in
@@ -27,6 +29,8 @@
  * also holds inside a bundle (`-As`, `-shost`). `*` as its binary covers
  * every command.
  */
+
+import { calledMcpTools, mcpToolNames, type McpCall } from './mcpToolName';
 
 /** The words a command rule is matched against: a lexed segment's binary and arguments. */
 export interface CommandWords {
@@ -49,12 +53,21 @@ interface CommandRule {
   words: RuleWord[];
 }
 
+/** A saved `mcp__…` entry: the servers and tools its text can name, none when a `*` stands before the server ends. */
+interface McpScopeRule {
+  text: RegExp;
+  names: { server: RegExp; tool: RegExp }[];
+}
+
 export interface PlannerAllowlist {
   commands: CommandRule[];
   commandExclusions: CommandRule[];
   tools: RegExp[];
   toolExclusions: RegExp[];
+  /** The `!mcp:` entries the user wrote, which hold against a saved `mcp__…` entry too. */
+  ownToolExclusions: RegExp[];
   scopes: RegExp[];
+  mcpScopes: McpScopeRule[];
   scopeExclusions: RegExp[];
 }
 
@@ -93,22 +106,30 @@ const backslashed = (scope: string): string => scope.replace(/\//g, '\\');
  * A `!` scope. A Windows path is matched as Windows names a file, in any case
  * and with either slash, or `!C:/Users/me/.ssh/*` never held against the
  * `C:\Users\me\.ssh\*` the classifier scopes, and `c:\users\...` got past
- * `!C:\Users\...`. Over-excluding costs only a prompt.
+ * `!C:\Users\...`. An MCP tool's name is matched in any case too, as an `!mcp:`
+ * entry is: an Antigravity planner's server name is the model's own spelling.
+ * Over-excluding costs only a prompt.
  */
 function scopeExclusion(entry: string): RegExp {
-  return /^[A-Za-z]:[\\/]/.test(entry) ? globRegExp(backslashed(entry), 'i') : globRegExp(entry);
+  if (/^[A-Za-z]:[\\/]/.test(entry)) return globRegExp(backslashed(entry), 'i');
+  return globRegExp(entry, entry.startsWith('mcp__') ? 'i' : '');
 }
 
 export function parseAllowlist(entries: readonly string[]): PlannerAllowlist {
-  const list: PlannerAllowlist = { commands: [], commandExclusions: [], tools: [], toolExclusions: [], scopes: [], scopeExclusions: [] };
-  for (const raw of entries) {
+  const list: PlannerAllowlist = { commands: [], commandExclusions: [], tools: [], toolExclusions: [], ownToolExclusions: [], scopes: [], mcpScopes: [], scopeExclusions: [] };
+  // The built-in entries, when on, come first: what follows them is the user's.
+  const builtIn = DEFAULT_PLANNER_ALLOWLIST.every((entry, i) => entries[i] === entry) ? DEFAULT_PLANNER_ALLOWLIST.length : 0;
+  for (const [i, raw] of entries.entries()) {
     const exclude = raw.trim().startsWith('!');
     const entry = raw.trim().replace(/^!\s*/, '');
     if (!entry) continue;
     if (entry.startsWith('mcp:')) {
-      (exclude ? list.toolExclusions : list.tools).push(globRegExp(entry.slice(4).trim(), 'i'));
+      const rule = globRegExp(entry.slice(4).trim(), 'i');
+      (exclude ? list.toolExclusions : list.tools).push(rule);
+      if (exclude && i >= builtIn) list.ownToolExclusions.push(rule);
     } else if (isScopePattern(entry)) {
       if (exclude) list.scopeExclusions.push(scopeExclusion(entry));
+      else if (entry.startsWith('mcp__')) list.mcpScopes.push({ text: globRegExp(entry), names: mcpToolNames(entry).map(({ server, tool }) => ({ server: globRegExp(server), tool: globRegExp(tool) })) });
       else list.scopes.push(globRegExp(entry));
     } else {
       const [binary, ...words] = entry.split(/\s+/);
@@ -188,11 +209,30 @@ export function scopeExcluded(list: PlannerAllowlist, scope: string): boolean {
   return list.scopeExclusions.some((re) => re.test(scope) || re.test(backslashed(scope)) || (origin !== undefined && re.test(origin)));
 }
 
-/** Whether an approval scope — a directory, an origin, a tool's full name — is pre-approved. */
-export function scopeAllowed(list: PlannerAllowlist, scope: string): boolean {
+/**
+ * Whether a saved `mcp__…` entry covers an MCP call. One whose text can name
+ * two servers' tools (`mcp__q__b__c`) covers neither, since nothing says which
+ * it was given for; a `*` for one of the `_` settles that (`mcp__q__b_*c`).
+ * None covers a tool the user's own `!mcp:` entry names, on any reading. The
+ * built-in ones do not count here: they only narrow the built-in read verbs,
+ * and an entry for a whole server is meant to reach past them.
+ */
+function mcpScopeAllowed(list: PlannerAllowlist, call: McpCall): boolean {
+  const tools = [...(call.tool === undefined ? [] : [call.tool]), ...mcpToolNames(call.scope).map(({ tool }) => tool)];
+  if (list.ownToolExclusions.some((re) => tools.some((tool) => re.test(tool)))) return false;
+  const called = calledMcpTools(call);
+  return list.mcpScopes.some(({ text, names }) => {
+    if (names.length === 0 || called.length === 0) return text.test(call.scope);
+    return names.length === 1 && called.every(({ server, tool }) => names[0].server.test(server) && names[0].tool.test(tool));
+  });
+}
+
+/** Whether an approval scope — a directory, an origin, a tool's full name — is pre-approved. `call` says whose tool an MCP one is. */
+export function scopeAllowed(list: PlannerAllowlist, scope: string, call: Omit<McpCall, 'scope'> = {}): boolean {
   if (scopeExcluded(list, scope)) return false;
   const web = /^(curl|wget) (https?:\/\/\S+\/\*)$/.exec(scope);
   if (web) return commandAllowedBy(list, { binary: web[1], args: [web[2]], scopeWords: 1 }) !== undefined;
+  if (scope.startsWith('mcp__')) return mcpScopeAllowed(list, { scope, server: call.server, tool: call.tool });
   return list.scopes.some((re) => re.test(scope)) || list.commands.some((rule) => rule.text === scope);
 }
 

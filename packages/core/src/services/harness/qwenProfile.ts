@@ -1,5 +1,5 @@
 import { QWEN_ACP_ARGS, QWEN_CODE_MANIFEST } from '../../plugins/builtin/qwen.manifest';
-import { ORDEWELL_MCP_SERVER_NAME } from '../mcp/clientConfig';
+import { MCP_SURFACE_SERVER_NAME, ORDEWELL_MCP_SERVER_NAME } from '../mcp/clientConfig';
 import type { AcpProfile } from './acpProfiles';
 import { QWEN_KEY_ROUTE, qwenVendorModel } from './qwenKeyRoute';
 
@@ -23,7 +23,11 @@ const SERVER_PREFIX = `mcp__${ORDEWELL_MCP_SERVER_NAME}__`;
  */
 export const QWEN_CODE_PROFILE: AcpProfile = {
   manifest: QWEN_CODE_MANIFEST,
-  args: QWEN_ACP_ARGS,
+  // Qwen loads the user's servers on every start, a planner's too, and runs
+  // the tools of one set `trust: true` without asking, so nothing would reach
+  // the envelope: the user's `ordewell mcp` is switched off (ADR-0083 S4.3).
+  // Checked live on 0.26.6, which accepts the name of a server it lacks.
+  args: [...QWEN_ACP_ARGS, '--disable-mcp-server', MCP_SURFACE_SERVER_NAME],
   // The version the recordings were made on; an older Qwen has no
   // `session/set_config_option` for its mode and model.
   minVersion: '0.26.6',

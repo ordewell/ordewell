@@ -63,8 +63,18 @@ export interface ApprovalRequest {
    * outside directories in `scopes`.
    */
   allowedBy?: string;
+  /**
+   * For `mcp_tool`: its server, as the runner names it. An answer is remembered
+   * for this server alone, since two servers' tools can share one `scope`.
+   */
+  server?: string;
   /** For `mcp_tool`: the tool's own name, without its server, which allowlist tool rules match. */
   tool?: string;
+  /**
+   * For `mcp_tool`: every name a tool rule must cover, when the runner's name
+   * for the tool does not say where the server's ends. Absent means `tool` alone.
+   */
+  toolReadings?: string[];
 }
 
 /**

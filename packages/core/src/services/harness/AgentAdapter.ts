@@ -179,8 +179,11 @@ export type AgentEvent =
  * (ADR-0026). `other` is anything the envelope never grants a planner.
  */
 export type PlannerAsk =
-  /** `scope` is the tool's full name as the runner reports it; `tool` its own name, without the server. */
-  | { kind: 'mcp'; scope: string; tool: string; server?: string }
+  /**
+   * `scope` is the tool's full name as the runner reports it; `tool` its own name, without the server.
+   * `toolReadings` is {@link ApprovalRequest.toolReadings}, for a name that can be split in more than one place.
+   */
+  | { kind: 'mcp'; scope: string; tool: string; server?: string; toolReadings?: string[] }
   | { kind: 'fetch'; url: string }
   /**
    * A search the runner carries itself, at `provider`; Ordewell decides it, it does not run it.

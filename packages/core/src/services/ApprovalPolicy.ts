@@ -10,7 +10,8 @@ import type { PolicyInputs } from './commandPolicy';
  * subject: approving a read of `/tmp/foo/a.log` grants `/tmp/foo/*`, and
  * approving `az group list` grants `az group list`. Without that, a planner
  * doing real research would prompt on every single call and the feature would
- * be unusable.
+ * be unusable. An MCP tool's scope is keyed with its server, since two servers'
+ * tools can share one full name.
  *
  * `mode` is the policy floor:
  *   ask     consult the human channel; no channel means deny (headless, web)
@@ -87,6 +88,10 @@ export interface ApprovalPolicyOptions {
 export type ApprovalSource = 'pre-approved' | 'remembered' | 'mode' | 'asked' | 'no-channel' | 'unattended'
   | 'excluded' | 'guard' | 'secret' | 'budget' | 'unsupported';
 
+/** What an answer about `scope` is remembered under. */
+const answerKey = (req: Pick<ApprovalRequest, 'server'>, scope: string): string => (req.server === undefined ? scope : `${scope}\0${req.server}`);
+const scopeOf = (key: string): string => key.split('\0', 1)[0];
+
 export class ApprovalPolicy implements IApproval {
   private readonly modeOf: (kind: ApprovalKind) => ApprovalMode;
   private readonly autonomousOf: () => boolean;
@@ -147,7 +152,7 @@ export class ApprovalPolicy implements IApproval {
     const { scopes, key, open, by } = this.standing(req);
     if (open.length === 0) return decide(true, by);
     // After the allowlist, so an entry added since a "no" is honoured.
-    if (scopes.some((s) => this.refused.has(s)) || this.refused.has(key)) return decide(false, 'remembered');
+    if (scopes.some((s) => this.refused.has(answerKey(req, s))) || this.refused.has(key)) return decide(false, 'remembered');
 
     const mode = this.modeOf(req.kind);
     // Neither is remembered: it is the mode's answer, not a person's, and the
@@ -158,7 +163,7 @@ export class ApprovalPolicy implements IApproval {
     if (this.unattendedOf()) return decide(false, 'unattended');
     if (!this.asker) return decide(false, 'no-channel');
 
-    const openKey = open.join('\n');
+    const openKey = answerKey(req, open.join('\n'));
     const gen = this.generation;
     let flight = this.inFlight.get(openKey);
     if (!flight) {
@@ -194,7 +199,7 @@ export class ApprovalPolicy implements IApproval {
     // lookup burns one tool round instead of re-prompting the user each time.
     // A withdrawn ask was never answered, so it is not.
     if (this.generation === gen && !shared.withdraw.signal.aborted) {
-      if (answer) open.forEach((s) => this.granted.add(s));
+      if (answer) open.forEach((s) => this.granted.add(answerKey(req, s)));
       else this.refused.add(key);
     }
     return decide(answer, 'asked');
@@ -226,7 +231,7 @@ export class ApprovalPolicy implements IApproval {
     if (approvalScopes(req).some((scope) => scopeExcluded(list, scope))) return { decision: 'deny', source: 'excluded' };
     const { scopes, key, open, by } = this.standing(req);
     if (open.length === 0) return { decision: 'allow', source: by };
-    if (scopes.some((s) => this.refused.has(s)) || this.refused.has(key)) return { decision: 'deny', source: 'remembered' };
+    if (scopes.some((s) => this.refused.has(answerKey(req, s))) || this.refused.has(key)) return { decision: 'deny', source: 'remembered' };
     const mode = this.modeOf(req.kind);
     if (mode === 'allow') return { decision: 'allow', source: 'mode' };
     if (mode === 'deny') return { decision: 'deny', source: 'mode' };
@@ -237,15 +242,15 @@ export class ApprovalPolicy implements IApproval {
     const scopes = approvalScopes(req);
     // A denial of several scopes is keyed on all of them together: the "no"
     // may have been about any one, so it refuses none of them on its own.
-    const key = scopes.join('\n');
+    const key = answerKey(req, scopes.join('\n'));
     const list = this.allowlist();
     // The first scope is the command's or tool's own: an allowlist rule covers it, never an outside directory.
-    const preApproved = (scope: string, i: number) => scopeAllowed(list, scope) || (i === 0 && (
+    const preApproved = (scope: string, i: number) => scopeAllowed(list, scope, req) || (i === 0 && (
       (req.kind === 'shell_command' && req.allowedBy !== undefined)
-      || (req.kind === 'mcp_tool' && req.tool !== undefined && toolAllowed(list, req.tool))));
-    const open = scopes.filter((s, i) => !this.granted.has(s) && !preApproved(s, i));
+      || (req.kind === 'mcp_tool' && req.tool !== undefined && (req.toolReadings ?? [req.tool]).every((tool) => toolAllowed(list, tool)))));
+    const open = scopes.filter((s, i) => !this.granted.has(answerKey(req, s)) && !preApproved(s, i));
     // One scope that rests on a person's yes makes the whole answer theirs, whatever the allowlist covers beside it.
-    const by = scopes.some((s, i) => this.granted.has(s) && !preApproved(s, i)) ? 'remembered' : 'pre-approved';
+    const by = scopes.some((s, i) => this.granted.has(answerKey(req, s)) && !preApproved(s, i)) ? 'remembered' : 'pre-approved';
     return { scopes, key, open, by };
   }
 
@@ -259,7 +264,7 @@ export class ApprovalPolicy implements IApproval {
     const list = this.allowlist();
     if (scopeExcluded(list, scope)) return false;
     if (this.granted.has(scope) || scopeAllowed(list, scope)) return true;
-    if (this.refused.has(scope)) return false;
+    if ([...this.refused].some((key) => scopeOf(key) === scope)) return false;
     return this.modeOf(kind) === 'allow';
   }
 
@@ -272,7 +277,7 @@ export class ApprovalPolicy implements IApproval {
   }
 
   /** Scopes the user has granted this session — for display and for persistence. */
-  grantedScopes(): string[] { return [...this.granted]; }
+  grantedScopes(): string[] { return [...new Set([...this.granted].map(scopeOf))]; }
 
   /** Drop every session-scoped decision. Called on session reset. */
   reset(): void {
