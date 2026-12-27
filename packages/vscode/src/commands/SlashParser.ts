@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import * as vscode from 'vscode';
 import { isApiProvider, listSessions, plannerCandidates, readSession } from '@ordewell/core';
 import type { AiProvider, PlannerBackendId, RunnerInstallation, RunnerRegistry, ModelResolver, SettingsService, DiscoveredModel, PlannerModelRecall } from '@ordewell/core';
@@ -93,11 +92,11 @@ async function pickPlanner(arg: string | undefined, deps: SlashDeps): Promise<vo
   }
   const chosen = (await deps.plannerBackends()).find((b) => b.id === arg.toLowerCase());
   if (!chosen) {
-    vscode.window.showWarningMessage(uiText('Unknown planner: {arg}. Run /planner with no argument to see the list.', { arg }));
+    vscode.window.showWarningMessage(`Unknown planner: ${arg}. Run /planner with no argument to see the list.`);
     return;
   }
   if (!chosen.usable) {
-    vscode.window.showWarningMessage(chosen.reason ?? uiText('{label} is not available.', { label: chosen.label }));
+    vscode.window.showWarningMessage(chosen.reason ?? `${chosen.label} is not available.`);
     return;
   }
   await vscode.commands.executeCommand('ordewell.setPlanner', chosen.id);
@@ -131,7 +130,7 @@ export async function handleSlashCommand(text: string, deps: SlashDeps): Promise
         || manifest.displayName.toLowerCase() === named.toLowerCase())?.manifest.name
       : undefined;
     if (named && !runner) {
-      vscode.window.showWarningMessage(uiText('Unknown coding agent: {named}. Run /planner to see the coding agents.', { named }));
+      vscode.window.showWarningMessage(`Unknown coding agent: ${named}. Run /planner to see the coding agents.`);
       return;
     }
     await deps.loginPlanner(runner);
@@ -142,7 +141,7 @@ export async function handleSlashCommand(text: string, deps: SlashDeps): Promise
     const [named] = args[0]?.toLowerCase() === 'set' ? args.slice(1) : args;
     const provider = named?.toLowerCase();
     if (provider && !isApiProvider(provider)) {
-      vscode.window.showWarningMessage(uiText('Unknown provider: {named}. Run /key-set with no argument to pick one.', { named }));
+      vscode.window.showWarningMessage(`Unknown provider: ${named}. Run /key-set with no argument to pick one.`);
       return;
     }
     // A key typed inline is never read: it would sit in the chat history, so the wizard asks for it masked.
@@ -154,11 +153,11 @@ export async function handleSlashCommand(text: string, deps: SlashDeps): Promise
     if (workspace === undefined) return;
     const sessions = listSessions(workspace);
     if (sessions.length === 0) {
-      vscode.window.showInformationMessage(uiText('No saved sessions.'));
+      vscode.window.showInformationMessage('No saved sessions.');
       return;
     }
     const picked = await pickSession(workspace, sessions, {
-      placeholder: () => uiText('Select a session to load'),
+      placeholder: () => 'Select a session to load',
       describe: (s, liveIds) => ({
         description: `${s.taskCount} tasks · ${new Date(s.createdAt).toLocaleDateString()}`,
         detail: `Status: ${sessionStatusWord(s, liveIds)} · Runners: ${s.runners.join(', ')}`,
@@ -212,5 +211,5 @@ export async function handleSlashCommand(text: string, deps: SlashDeps): Promise
     deps.chatProvider.openSettings();
     return;
   }
-  vscode.window.showWarningMessage(uiText('Unknown command: {cmd}. Type /help for available commands.', { cmd }));
+  vscode.window.showWarningMessage(`Unknown command: ${cmd}. Type /help for available commands.`);
 }

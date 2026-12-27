@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import { useState } from 'react';
 import { RotateCw } from 'lucide-react';
 import { Button } from '@ordewell/ui/design';
@@ -19,7 +18,7 @@ function toneOf(status: DaemonStatus | undefined): Tone {
 }
 
 function daemonLine(status: DaemonStatus | undefined): string {
-  if (!status || status.state === 'connecting') return status?.starting ? uiText('daemon: starting …') : uiText('daemon: connecting …');
+  if (!status || status.state === 'connecting') return status?.starting ? 'daemon: starting …' : 'daemon: connecting …';
   if (status.state === 'connected') {
     return [`daemon :${status.port}`, status.owned ? 'owned' : 'attached', status.daemon.version].filter(Boolean).join(' · ');
   }
@@ -45,7 +44,7 @@ export function WelcomeFooter({ version, status }: { version: string | undefined
         <span className="welcome-footer-dot" aria-hidden="true" />
         <span className="welcome-footer-text" title={daemonLine(status)}>{daemonLine(status)}</span>
         {tone !== 'idle' && tone !== 'passed' && (
-          <Button size="sm" variant="ghost" icon={RotateCw} disabled={busy} onClick={() => { void retry(); }}>{uiText('Retry')}</Button>
+          <Button size="sm" variant="ghost" icon={RotateCw} disabled={busy} onClick={() => { void retry(); }}>Retry</Button>
         )}
       </span>
     </footer>

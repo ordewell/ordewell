@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { ChevronLeft, ChevronRight, Route } from 'lucide-react';
 import type { ChildPlanEntry } from '@ordewell/core';
@@ -348,7 +347,7 @@ export function PlanGraph({ host, api, onCannotDraw }: PlanGraphProps): JSX.Elem
       case 'skip': {
         const id = command as 'stop' | 'retry' | 'skip';
         void host.handle({ type: 'sendSystemCommand', command: SYSTEM_COMMANDS[id], taskId: menuNode.id });
-        api.announce(`${id === 'stop' ? uiText('Stop') : id === 'retry' ? uiText('Retry') : uiText('Skip')} asked for ${ref}`);
+        api.announce(`${id === 'stop' ? 'Stop' : id === 'retry' ? 'Retry' : 'Skip'} asked for ${ref}`);
         return;
       }
       case 'diff':
@@ -378,7 +377,7 @@ export function PlanGraph({ host, api, onCannotDraw }: PlanGraphProps): JSX.Elem
   // --- What is drawn. Memoized apart from the scroll position, so scrolling redraws only the strip.
   const columnsView = useMemo(() => layout.columns.map((ids, i) => (
     <div key={i} className="graph-column" role="row" aria-label={`Stage ${i + 1}`} data-density={density}>
-      <div className="graph-column-head" aria-hidden="true">{uiText('Stage')} {i + 1}</div>
+      <div className="graph-column-head" aria-hidden="true">Stage {i + 1}</div>
       {ids.map((id) => {
         const node = nodes.get(id)!;
         return (
@@ -451,8 +450,8 @@ export function PlanGraph({ host, api, onCannotDraw }: PlanGraphProps): JSX.Elem
 
   return (
     <div className="plan-graph" onFocus={onFocus} onKeyDown={onKeyDown}>
-      <div className="plan-graph-strip" role="toolbar" aria-label={uiText("Graph controls")}>
-        <IconButton icon={ChevronLeft} label={uiText("Previous stage")} disabled={!canBack} onClick={() => step(-1)} />
+      <div className="plan-graph-strip" role="toolbar" aria-label="Graph controls">
+        <IconButton icon={ChevronLeft} label="Previous stage" disabled={!canBack} onClick={() => step(-1)} />
         <div className="graph-stage-chips">
           {layout.columns.map((ids, i) => {
             const summary = stageSummary(ids.map((id) => nodes.get(id)!.status.id));
@@ -466,28 +465,28 @@ export function PlanGraph({ host, api, onCannotDraw }: PlanGraphProps): JSX.Elem
                 data-view-start={(shown && i === inView.first) || undefined}
                 data-view-end={(shown && i === inView.last) || undefined}
                 aria-current={i === current ? 'location' : undefined}
-                aria-label={uiText('Stage {value}, {lowerCase}, {done} of {total} done', { value: i + 1, lowerCase: STATUSES[summary.status].label.toLowerCase(), done: summary.done, total: summary.total })}
+                aria-label={`Stage ${i + 1}, ${STATUSES[summary.status].label.toLowerCase()}, ${summary.done} of ${summary.total} done`}
                 onClick={() => scrollToLeft(stops[i] ?? 0)}
               >
-                <span>{uiText('Stage')} {i + 1}</span>
+                <span>Stage {i + 1}</span>
                 <StatusIndicator status={summary.status} size={12} />
                 <span className="graph-stage-count">{summary.done}/{summary.total}</span>
               </button>
             );
           })}
         </div>
-        <IconButton icon={ChevronRight} label={uiText("Next stage")} disabled={!canForward} onClick={() => step(1)} />
+        <IconButton icon={ChevronRight} label="Next stage" disabled={!canForward} onClick={() => step(1)} />
         <span className="graph-strip-spacer" />
-        <IconButton icon={Route} label={uiText("Critical path")} active={showCritical} aria-pressed={showCritical} onClick={() => setShowCritical((v) => !v)} />
-        <div className="graph-density" role="group" aria-label={uiText("Density")}>
+        <IconButton icon={Route} label="Critical path" active={showCritical} aria-pressed={showCritical} onClick={() => setShowCritical((v) => !v)} />
+        <div className="graph-density" role="group" aria-label="Density">
           {(['comfortable', 'compact'] as const).map((d) => (
             <button key={d} type="button" aria-pressed={density === d} onClick={() => setDensity(d)}>
-              {d === 'comfortable' ? uiText('Comfortable') : uiText('Compact')}
+              {d === 'comfortable' ? 'Comfortable' : 'Compact'}
             </button>
           ))}
         </div>
       </div>
-      <div className="plan-graph-scroller" ref={scroller} role="grid" aria-label={uiText("Plan graph")} onScroll={onScroll} onClick={onBackgroundClick}>
+      <div className="plan-graph-scroller" ref={scroller} role="grid" aria-label="Plan graph" onScroll={onScroll} onClick={onBackgroundClick}>
         <div className="plan-graph-canvas" ref={canvas} data-density={density}>
           {edgesView}
           <CardActionsContext.Provider value={actions}>
@@ -503,16 +502,16 @@ export function PlanGraph({ host, api, onCannotDraw }: PlanGraphProps): JSX.Elem
           label={menu.kind === 'commands'
             ? `Commands for #${menuNode.orderLabel} ${menuNode.title}`
             : menu.kind === 'subplanners' ? `Subplanners of #${menuNode.orderLabel} ${menuNode.title}`
-              : `${menu.toward === 'dependencies' ? uiText('Dependencies') : uiText('Dependents')} of #${menuNode.orderLabel}`}
+              : `${menu.toward === 'dependencies' ? 'Dependencies' : 'Dependents'} of #${menuNode.orderLabel}`}
           onPick={pick}
           onClose={closeMenu}
         />
       )}
       <div className="plan-graph-legend">
-        <span aria-hidden="true"><svg viewBox="0 0 28 8"><line x1="0" y1="4" x2="28" y2="4" className="graph-legend-related" /></svg>{uiText('Edges of the selected task')}</span>
-        <span aria-hidden="true"><svg viewBox="0 0 28 8"><line x1="0" y1="4" x2="28" y2="4" className="graph-legend-critical" /></svg>{uiText('Critical path')}</span>
-        <span aria-hidden="true">{uiText('⟲ n/max Loop rounds on the check')}</span>
-        <span className="plan-graph-note">{uiText('The List is the full equivalent of this graph.')}</span>
+        <span aria-hidden="true"><svg viewBox="0 0 28 8"><line x1="0" y1="4" x2="28" y2="4" className="graph-legend-related" /></svg>Edges of the selected task</span>
+        <span aria-hidden="true"><svg viewBox="0 0 28 8"><line x1="0" y1="4" x2="28" y2="4" className="graph-legend-critical" /></svg>Critical path</span>
+        <span aria-hidden="true">⟲ n/max Loop rounds on the check</span>
+        <span className="plan-graph-note">The List is the full equivalent of this graph.</span>
       </div>
     </div>
   );

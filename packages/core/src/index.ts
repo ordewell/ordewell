@@ -1,4 +1,3 @@
-export { uiLanguage, uiText, setUiLanguage, uiCount } from './i18n';
 export { goneTaskText } from './services/TaskNumbers';
 export type { GoneTask, TaskNumbers } from './services/TaskNumbers';
 export {

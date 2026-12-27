@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { FileWarning } from 'lucide-react';
 import { EmptyState } from '@ordewell/ui/design';
@@ -68,9 +67,9 @@ export function EditorPane({ modelKey, path, text, readOnly, onChange, onSave, o
 
   useEffect(() => { handle.current?.setReadOnly(readOnly); }, [readOnly, handle]);
 
-  if (failed) return <div className="fv-state"><EmptyState icon={FileWarning} title={uiText('The editor could not load')} body={failed} /></div>;
+  if (failed) return <div className="fv-state"><EmptyState icon={FileWarning} title="The editor could not load" body={failed} /></div>;
   return <div className="fv-editor-wrap" aria-busy={!ready}>
-    {!ready && <EditorSkeleton label={uiText("Loading editor…")} />}
+    {!ready && <EditorSkeleton label="Loading editor…" />}
     <div ref={host} className="ft-editor" data-testid="monaco-host" style={{ visibility: ready ? undefined : 'hidden' }} />
   </div>;
 }

@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Smartphone, Trash2 } from 'lucide-react';
 import { Button } from '@ordewell/ui/design';
@@ -18,9 +17,9 @@ export async function confirmRemoval(name: string, computer: string): Promise<bo
   const choice = await confirm({
     kind: 'remove_phone',
     destructive: true,
-    message: uiText('Remove {name}?', { name }),
-    detail: uiText('It is disconnected at once and can no longer reach {computer}. To use it again, pair it again.', { computer }),
-    choices: [{ id: 'remove', label: uiText('Remove') }],
+    message: `Remove ${name}?`,
+    detail: `It is disconnected at once and can no longer reach ${computer}. To use it again, pair it again.`,
+    choices: [{ id: 'remove', label: 'Remove' }],
   });
   return choice === 'remove';
 }
@@ -77,7 +76,7 @@ export function Phones({ host }: { host?: string }): JSX.Element | null {
   }, [shown, pairing, read]);
 
   if (!shown) return null;
-  const computer = host ?? uiText('this computer');
+  const computer = host ?? 'this computer';
   const { remote } = answer;
   const off = answer.relay === null;
   const other = remote?.on ? 'off' : 'on';
@@ -110,33 +109,33 @@ export function Phones({ host }: { host?: string }): JSX.Element | null {
   return (
     <section className="settings-section" aria-labelledby="settings-phones">
       <div className="settings-section-head">
-        <h3 id="settings-phones">{uiText('Phones')}</h3>
-        {!off && <Button ref={opener} size="sm" icon={Smartphone} onClick={() => setPairing(true)}>{uiText('Pair a phone')}</Button>}
+        <h3 id="settings-phones">Phones</h3>
+        {!off && <Button ref={opener} size="sm" icon={Smartphone} onClick={() => setPairing(true)}>Pair a phone</Button>}
       </div>
       {remote && (
         <label className="settings-toggle">
           <input type="checkbox" checked={remote.on} disabled={turning || host !== undefined || remote.setIn !== undefined} onChange={(event) => { void turn(event.target.checked); }} />
-          <span>{uiText('Remote access')}</span>
+          <span>Remote access</span>
           <span className="settings-hint">{remoteAccessWords(answer)}</span>
-          {host !== undefined && remote.setIn === undefined && <span className="settings-hint">{uiText('To turn it {other}, run `ordewell pair {other2}` on {host}.', { other, other2: other, host })}</span>}
+          {host !== undefined && remote.setIn === undefined && <span className="settings-hint">{`To turn it ${other}, run \`ordewell pair ${other}\` on ${host}.`}</span>}
         </label>
       )}
       {answer.problem && <p className="settings-hint" role="status">{answer.problem}</p>}
       {problem && <p className="settings-hint settings-phones-problem" role="alert">{problem}</p>}
-      {!off && <p className="settings-hint">{uiText('A paired iPhone has full control of the sessions on {computer}.', { computer })}</p>}
-      {off && answer.phones.length > 0 && <p className="settings-hint">{uiText('These phones cannot connect while it is off.')}</p>}
+      {!off && <p className="settings-hint">A paired iPhone has full control of the sessions on {computer}.</p>}
+      {off && answer.phones.length > 0 && <p className="settings-hint">These phones cannot connect while it is off.</p>}
       {answer.phones.length === 0 ? (
-        !off && <p className="settings-hint">{uiText('No phones are paired with {computer}.', { computer })}</p>
+        !off && <p className="settings-hint">No phones are paired with {computer}.</p>
       ) : (
-        <ul className="settings-phones" aria-label={uiText("Paired phones")}>
+        <ul className="settings-phones" aria-label="Paired phones">
           {answer.phones.map((phone) => (
             <li key={phone.id} className="settings-phone">
               <span className="settings-phone-name">
                 <span>{phone.name}</span>
-                <span className="settings-hint">{uiText('{lastSeenWords} · Paired {localeDateString}', { lastSeenWords: lastSeenWords(phone), localeDateString: new Date(phone.pairedAt).toLocaleDateString() })}</span>
+                <span className="settings-hint">{lastSeenWords(phone)} · Paired {new Date(phone.pairedAt).toLocaleDateString()}</span>
                 {phone.notices && <span className="settings-hint">{phone.notices}</span>}
               </span>
-              <Button size="sm" variant="ghost" icon={Trash2} disabled={removing !== undefined} aria-label={`Remove ${phone.name}`} onClick={() => { void remove(phone); }}>{uiText('Remove')}</Button>
+              <Button size="sm" variant="ghost" icon={Trash2} disabled={removing !== undefined} aria-label={`Remove ${phone.name}`} onClick={() => { void remove(phone); }}>Remove</Button>
             </li>
           ))}
         </ul>
@@ -252,7 +251,7 @@ function PairDialog({ computer, answer, read, onClose }: {
   // The code's last second may have taken a phone the last read did not show yet.
   useEffect(() => { if (expired) void read(); }, [expired, read]);
 
-  const title = paired ? uiText('Paired {name}', { name: paired.name }) : uiText('Pair a phone');
+  const title = paired ? `Paired ${paired.name}` : 'Pair a phone';
   return (
     <div className="frame-scrim session-confirm-scrim">
       <div
@@ -276,27 +275,27 @@ function PairDialog({ computer, answer, read, onClose }: {
       >
         <p id={titleId} className="session-confirm-message" role="status">{title}</p>
         {paired ? (
-          <p id={detailId} className="session-confirm-detail">{uiText('It can now control the sessions on {computer}. If this is not your phone, remove it from the list.', { computer })}</p>
+          <p id={detailId} className="session-confirm-detail">It can now control the sessions on {computer}. If this is not your phone, remove it from the list.</p>
         ) : expired ? (
-          <p id={detailId} className="session-confirm-detail" role="alert">{uiText('The code expired and no phone was paired.')}</p>
+          <p id={detailId} className="session-confirm-detail" role="alert">The code expired and no phone was paired.</p>
         ) : problem ? (
           <p id={detailId} className="session-confirm-detail" role="alert">{problem}</p>
         ) : (
           <>
-            <p id={detailId} className="session-confirm-detail">{uiText('In the Ordewell app on your iPhone, choose Pair a computer and scan this code.')}</p>
-            {code ? <QrCode text={code.uri} label={uiText("Pairing code")} /> : <div className="phone-pair-code" aria-hidden="true" />}
+            <p id={detailId} className="session-confirm-detail">In the Ordewell app on your iPhone, choose Pair a computer and scan this code.</p>
+            {code ? <QrCode text={code.uri} label="Pairing code" /> : <div className="phone-pair-code" aria-hidden="true" />}
             <TypedCode typed={typed} />
             <p className="settings-hint phone-pair-left">
-              {code ? `Works once, for ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} more, while this is open.` : uiText('Making a code…')}
+              {code ? `Works once, for ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} more, while this is open.` : 'Making a code…'}
             </p>
             {code && answer.link !== 'connected' && (
-              <p className="settings-hint" role="status">{answer.problem ?? uiText('Connecting to the relay.')} {uiText('No phone can pair until the relay is connected.')}</p>
+              <p className="settings-hint" role="status">{answer.problem ?? 'Connecting to the relay.'} No phone can pair until the relay is connected.</p>
             )}
           </>
         )}
         <div className="session-confirm-actions">
-          {(expired || problem) && <Button variant="primary" onClick={() => { void make(); }}>{uiText('New code')}</Button>}
-          <Button onClick={onClose}>{paired ? uiText('Done') : uiText('Close')}</Button>
+          {(expired || problem) && <Button variant="primary" onClick={() => { void make(); }}>New code</Button>}
+          <Button onClick={onClose}>{paired ? 'Done' : 'Close'}</Button>
         </div>
       </div>
     </div>
@@ -309,7 +308,7 @@ function TypedCode({ typed }: { typed: Typed }): JSX.Element | null {
   if (!('code' in typed)) return typed.problem ? <p className="settings-hint phone-pair-left" role="status">{typed.problem}</p> : null;
   return (
     <div className="phone-pair-typed">
-      <p className="settings-hint">{uiText('No camera? Type this code in the app.')}</p>
+      <p className="settings-hint">No camera? Type this code in the app.</p>
       {/* Read out a character at a time: a screen reader would try the groups as words. */}
       <p className="phone-pair-groups" role="img" aria-label={`Code to type: ${[...typed.code].join(' ')}`}>
         {groupTypedCode(typed.code).map((group, i) => <span key={i}>{group}</span>)}

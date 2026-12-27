@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import type { MouseEvent } from 'react';
 import { GitBranch, Monitor, TriangleAlert, X } from 'lucide-react';
 import { Badge, Button, Icon, IconButton, NeedsYouGlyph, StatusIndicator } from '@ordewell/ui/design';
@@ -39,12 +38,12 @@ export function RecentCard({ entry, live, now, onOpen, onForget }: {
         <span className="welcome-line welcome-path" title={entry.path}>{middleEllipsis(entry.displayPath)}</span>
         <span className="welcome-line welcome-recent-warning">
           <Icon icon={TriangleAlert} size={14} />
-          <span>{uiText('Folder not found')}</span>
+          <span>Folder not found</span>
         </span>
-        <span className="welcome-line">{uiText('Moved or deleted?')}</span>
+        <span className="welcome-line">Moved or deleted?</span>
         <span className="welcome-recent-foot">
           <span className="welcome-line" title={fullDate(entry.openedAt)}>{when}</span>
-          <Button size="sm" variant="ghost" onClick={forget} aria-label={`Forget ${entry.name}`}>{uiText('Forget')}</Button>
+          <Button size="sm" variant="ghost" onClick={forget} aria-label={`Forget ${entry.name}`}>Forget</Button>
         </span>
       </li>
     );
@@ -63,7 +62,7 @@ export function RecentCard({ entry, live, now, onOpen, onForget }: {
           {entry.name}
         </button>
         {needsYou > 0 && (
-          <Badge tone="attention" icon={NeedsYouGlyph} title={uiText('{needsYou} waiting on you', { needsYou })} aria-label={`Needs you: ${needsYou}`}>
+          <Badge tone="attention" icon={NeedsYouGlyph} title={`${needsYou} waiting on you`} aria-label={`Needs you: ${needsYou}`}>
             {needsYou}
           </Badge>
         )}
@@ -78,7 +77,7 @@ export function RecentCard({ entry, live, now, onOpen, onForget }: {
       )}
       <span className="welcome-line welcome-muted">
         <Icon icon={GitBranch} size={14} />
-        {git ? <span className="welcome-ellipsis" title={gitLine(git)}>{gitLine(git)}</span> : live.state === 'loading' ? <Skeleton width="short" /> : <span>{uiText('Branch unknown')}</span>}
+        {git ? <span className="welcome-ellipsis" title={gitLine(git)}>{gitLine(git)}</span> : live.state === 'loading' ? <Skeleton width="short" /> : <span>Branch unknown</span>}
       </span>
       <span className="welcome-line">
         {session ? (
@@ -92,12 +91,12 @@ export function RecentCard({ entry, live, now, onOpen, onForget }: {
         ) : live.state === 'loading' ? (
           <Skeleton width="long" />
         ) : (
-          <span className="welcome-muted">{uiText('No sessions yet')}</span>
+          <span className="welcome-muted">No sessions yet</span>
         )}
       </span>
       <span className="welcome-recent-foot">
         <span className="welcome-line welcome-muted" title={fullDate(entry.openedAt)}>{when}</span>
-        {live.state === 'unavailable' && <span className="welcome-line welcome-muted welcome-unavailable">{uiText('Live state unavailable')}</span>}
+        {live.state === 'unavailable' && <span className="welcome-line welcome-muted welcome-unavailable">Live state unavailable</span>}
       </span>
     </li>
   );

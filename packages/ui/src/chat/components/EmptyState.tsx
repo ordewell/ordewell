@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import React from 'react';
 import type { GlobalRunSettings } from '@ordewell/core';
 import { SUPERVISOR_LEVEL_LABEL } from '@ordewell/core/plan-utils';
@@ -65,15 +64,15 @@ function RunValue({ run }: { run: GlobalRunSettings }) {
     <>
       {run.supervisorLevel === 'act' ? <span className="warn">{level}</span> : level}
       {` · auto-merge ${run.mergeAtGatesAutomatically ? 'on' : 'off'} · `}
-      {run.autorun ? <span className="warn">{uiText("autorun on")}</span> : uiText("autorun off")}
-      {offered && run.delegationTokens > 0 && <>{' · '}<span className="warn">{uiText("delegation on")}</span></>}
+      {run.autorun ? <span className="warn">autorun on</span> : 'autorun off'}
+      {offered && run.delegationTokens > 0 && <>{' · '}<span className="warn">delegation on</span></>}
     </>
   );
 }
 
 /** The hint past the agent's name, which the row sets apart; the hint always opens with it. */
 function afterLabel(row: SignedOutPlannerRow): string {
-  const said = row.hint ?? uiText('{label} is not signed in.', { label: row.label });
+  const said = row.hint ?? `${row.label} is not signed in.`;
   return said.startsWith(row.label) ? said.slice(row.label.length) : ` ${said}`;
 }
 
@@ -95,7 +94,7 @@ export default function EmptyState({ onLoadSession, runSettings, signedOut, sign
                   {afterLabel(row)}
                 </span>
               )}
-            {row.command && <CopyCommandButton command={row.command} what={uiText('{label} sign-in command', { label: row.label })} label={uiText("Copy command")} />}
+            {row.command && <CopyCommandButton command={row.command} what={`${row.label} sign-in command`} label="Copy command" />}
           </div>
           {row.onLogIn && (
             <PlannerLoginAction
@@ -103,7 +102,7 @@ export default function EmptyState({ onLoadSession, runSettings, signedOut, sign
               onLogIn={row.onLogIn}
               pending={row.pending}
               {...(row.setsUp
-                ? { label: uiText('Set up'), pendingLabel: uiText('Setting up…'), ariaLabel: row.pending ? `Setting up ${row.label}` : uiText('Set up {label} with a provider API key', { label: row.label }) }
+                ? { label: 'Set up', pendingLabel: 'Setting up…', ariaLabel: row.pending ? `Setting up ${row.label}` : `Set up ${row.label} with a provider API key` }
                 : { ariaLabel: row.pending ? `Signing in to ${row.label}` : `Log in to ${row.label}` })}
             />
           )}
@@ -156,10 +155,10 @@ export default function EmptyState({ onLoadSession, runSettings, signedOut, sign
         </svg>
       </div>
       <div className="empty-state-hero">
-        <h2>{uiText("What would you like to build?")}</h2>
-        <p className="empty-state-lead">{uiText("Describe your goal.")}</p>
+        <h2>What would you like to build?</h2>
+        <p className="empty-state-lead">Describe your goal.</p>
         <p className="empty-state-support">
-          {uiText("Ordewell researches your codebase and writes a plan.")}
+          Ordewell researches your codebase and writes a plan.
         </p>
       </div>
       {signInFirst && signIns}
@@ -173,8 +172,8 @@ export default function EmptyState({ onLoadSession, runSettings, signedOut, sign
       <IsolationNotice preview={isolationPreview} />
       {/* Hidden, not removed: the screen is centred, so a list that went would move it under someone typing. */}
       {examples && examples.goals.length > 0 && (
-        <div className={`empty-state-examples${examples.hidden ? ' hidden' : ''}`} role="group" aria-label={uiText("Example goals")}>
-          <p className="empty-state-examples-lead">{uiText("Or edit an example")}</p>
+        <div className={`empty-state-examples${examples.hidden ? ' hidden' : ''}`} role="group" aria-label="Example goals">
+          <p className="empty-state-examples-lead">Or edit an example</p>
           {examples.goals.map((goal) => (
             <button type="button" className="empty-state-example" key={goal} onClick={() => examples.onChoose(goal)}>{goal}</button>
           ))}
@@ -182,14 +181,14 @@ export default function EmptyState({ onLoadSession, runSettings, signedOut, sign
       )}
       {runSettings && (
         <div className="empty-state-setup">
-          <SetupRow label={uiText("Autonomy")} value={runSettings.autonomous ? 'Full' : 'Guarded'} warn={runSettings.autonomous} command="/settings" />
-          <SetupRow label={uiText("Run")} value={<RunValue run={runSettings.run} />} command="/settings" />
+          <SetupRow label="Autonomy" value={runSettings.autonomous ? 'Full' : 'Guarded'} warn={runSettings.autonomous} command="/settings" />
+          <SetupRow label="Run" value={<RunValue run={runSettings.run} />} command="/settings" />
         </div>
       )}
       {!signInFirst && signIns}
       {onLoadSession && (
         <button className="load-session-btn" onClick={onLoadSession}>
-          {uiText("Load Previous Session")}
+          Load Previous Session
         </button>
       )}
     </div>

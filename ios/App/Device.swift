@@ -2,7 +2,7 @@ import LocalAuthentication
 import UIKit
 
 /// What the person holds, as a sentence names it: "this phone", "this iPad".
-@MainActor let deviceWord = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : String(localized: "phone")
+@MainActor let deviceWord = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "phone"
 
 /// What opens a locked app here. Some iPads have Touch ID and no Face ID.
 @MainActor let biometryName: String = {

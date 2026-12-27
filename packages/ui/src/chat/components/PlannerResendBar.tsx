@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import React from 'react';
 import type { PlannerResendState } from '@ordewell/core';
 import { resumeTime } from '@ordewell/core/plan-utils';
@@ -15,10 +14,10 @@ export default function PlannerResendBar({ resend, onCancel }: { resend?: Planne
   const whose = resend.runner ? `${nameOf(resend.runner)}'s` : 'the planner\'s';
   return (
     <div className="planner-resend" role="status">
-      <span className="planner-resend-text">{uiText("Resending at")} {resumeTime(new Date(resend.at))}{uiText(", once")} {whose} {uiText("usage limit resets")}</span>
+      <span className="planner-resend-text">Resending at {resumeTime(new Date(resend.at))}, once {whose} usage limit resets</span>
       <button type="button" className="task-log-open-btn" onClick={onCancel}
-        title={uiText("Keep it from going on its own: it goes with your next message")}>
-        {uiText("Don't resend")}
+        title="Keep it from going on its own: it goes with your next message">
+        Don't resend
       </button>
     </div>
   );

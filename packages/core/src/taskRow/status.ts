@@ -1,4 +1,3 @@
-import { uiLanguage, uiText } from '../i18n';
 import type { AwaitingReason, Verdict } from '../models/Task';
 import type { RepairWait } from '../interfaces/IWorktreeIsolation';
 
@@ -52,7 +51,7 @@ const STATUS_LABELS: Record<TaskStatusKind, string> = {
 
 /** The one word for a status, on every surface (docs/desktop/design.md, Status vocabulary). */
 export function taskStatusLabel(kind: TaskStatusKind): string {
-  return uiText(STATUS_LABELS[kind]);
+  return STATUS_LABELS[kind];
 }
 
 const AWAITING_LABELS: Record<AwaitingReason, string> = {
@@ -68,7 +67,7 @@ const AWAITING_LABELS: Record<AwaitingReason, string> = {
 
 /** What an awaiting_user task waits on (ADR-0018, W1); null when no reason was saved. */
 export function awaitingLabel(task: { status: string; awaitingReason?: AwaitingReason }): string | null {
-  return task.status === 'awaiting_user' && task.awaitingReason ? uiText(AWAITING_LABELS[task.awaitingReason]) : null;
+  return task.status === 'awaiting_user' && task.awaitingReason ? AWAITING_LABELS[task.awaitingReason] : null;
 }
 
 const REPAIR_WAIT_LABELS: Record<RepairWait, string> = {
@@ -79,27 +78,27 @@ const REPAIR_WAIT_LABELS: Record<RepairWait, string> = {
 
 /** A conflict repair that will start by itself (ADR-0015): progress, in words that ask nothing of the user. */
 export function repairWaitLabel(wait: RepairWait): string {
-  return uiText(REPAIR_WAIT_LABELS[wait]);
+  return REPAIR_WAIT_LABELS[wait];
 }
 
 /** "Blocked by #1, #2.1": the failed tasks a blocked task waits on, by reference (ADR-0034). */
 export function blockedByLabel(refs: readonly string[]): string {
-  return uiText('Blocked by {refs}', { refs: refs.join(', ') });
+  return `Blocked by ${refs.join(', ')}`;
 }
 
 /** "Being redone by #4": the task the planner linked to redo this one, while that is still to pass (ADR-0053). */
 export function redoneByLabel(ref: string): string {
-  return uiText('Being redone by {ref}', { ref });
+  return `Being redone by ${ref}`;
 }
 
 /** "On hold: could not connect to Ordewell's tools; start it again": why a task is out of the scheduler. */
 export function holdLabel(reason: string): string {
-  return uiText('On hold: {reason}', { reason });
+  return `On hold: ${reason}`;
 }
 
 /** "Skipped: no GPU on this host", or "Skipped" when no reason was given. */
 export function skippedLabel(reason: string | null): string {
-  return reason ? uiText('Skipped: {reason}', { reason }) : uiText('Skipped');
+  return reason ? `Skipped: ${reason}` : 'Skipped';
 }
 
 /**
@@ -147,14 +146,14 @@ export function attachingLabel(task: { status: string; attaching?: 1 | 2 }): str
 export function runningLongLabel(task: { status: string; runningLong?: { compactions: number } | null }): string | null {
   if (!isTaskRunning(task) || !task.runningLong) return null;
   const { compactions } = task.runningLong;
-  if (compactions === 0) return uiText('Running long');
+  if (compactions === 0) return 'Running long';
   return `Running long, context compacted ${compactions === 1 ? 'once' : `${compactions} times`}`;
 }
 
 /** Runner requests a task waits on (ADR-0018, A1); null when none do. */
 export function approvalLabel(count: number | undefined): string | null {
   if (!count) return null;
-  return uiText('Waiting for approval') + (count > 1 ? ` (${count})` : '');
+  return count > 1 ? `Waiting for approval (${count})` : 'Waiting for approval';
 }
 
 /**
@@ -163,11 +162,6 @@ export function approvalLabel(count: number | undefined): string | null {
  * whoever formats it.
  */
 export function resumeTime(at: Date, now: Date = new Date()): string {
-  const language = uiLanguage();
-  if (language !== 'en') {
-    const today = at.toDateString() === now.toDateString();
-    return at.toLocaleString(language, { ...(today ? {} : { day: 'numeric', month: 'short' }), hour: '2-digit', minute: '2-digit' });
-  }
   const clock = at.toLocaleTimeString('en-US', { hour: 'numeric', minute: at.getMinutes() === 0 ? undefined : '2-digit', hour12: true })
     .replace(/[ \u202f]([AP]M)$/i, (_m, meridiem: string) => meridiem.toLowerCase());
   if (at.toDateString() === now.toDateString()) return clock;
@@ -183,5 +177,5 @@ export function resumeLabel(task: { status: string; awaitingReason?: AwaitingRea
   if (task.status !== 'awaiting_user' || (task.awaitingReason !== 'usage-limit' && task.awaitingReason !== 'turn-failed') || !task.resumeAt) return null;
   const at = new Date(task.resumeAt);
   if (Number.isNaN(at.getTime())) return null;
-  return uiText(task.awaitingReason === 'turn-failed' ? 'Retrying at {time}' : 'Resumes at {time}', { time: resumeTime(at, now) });
+  return `${task.awaitingReason === 'turn-failed' ? 'Retrying' : 'Resumes'} at ${resumeTime(at, now)}`;
 }

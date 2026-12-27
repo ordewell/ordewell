@@ -152,8 +152,6 @@ export function appEnv(sandbox: Sandbox, daemonPort: number, mockPort: number, o
   return {
     ...overlay(env, { ...homeEnv(sandbox.home), PATH: hermeticPath(sandbox) }),
     ORDEWELL_PORT: String(daemonPort),
-    // The specs name controls by their English text; a developer's own locale would translate them.
-    ORDEWELL_LANG: 'en',
     ORDEWELL_NO_VERSION_CHECK: '1',
     // A spec's plan passes on a fresh HOME, which owes the notice; a screenshot is no place for it (ADR-0075).
     ORDEWELL_NO_FEEDBACK_NOTICE: '1',

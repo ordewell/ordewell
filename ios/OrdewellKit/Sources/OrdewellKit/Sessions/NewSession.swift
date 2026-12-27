@@ -42,7 +42,7 @@ public final class NewSession: ObservableObject {
             if status == 200, let rows = json?["projects"] as? [[String: Any]] {
                 state = .ready(rows.compactMap { $0["path"] as? String })
             } else {
-                state = .refused(json?["error"] as? String ?? String(localized: "The computer sent a list this app cannot read."))
+                state = .refused(json?["error"] as? String ?? "The computer sent a list this app cannot read.")
             }
         // The link says why, and this is asked again when it is back.
         case .notMade, .unanswered: break

@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFile, realpath, stat } from 'node:fs/promises';
@@ -74,11 +73,11 @@ export async function completeMacInstall(options: InstallCompletionOptions): Pro
   if (!previousBuild || installer) {
     const answer = await show({
       type: 'info',
-      message: uiText('Ordewell is installed'),
+      message: 'Ordewell is installed',
       detail: installer
-        ? uiText('You can start using Ordewell. Would you like to eject the installer and move “{basename}” to Trash?', { basename: basename(installer.image) })
-        : uiText('You can start using Ordewell from Applications.'),
-      buttons: installer ? [uiText('Move Installer to Trash'), uiText('Keep Installer')] : ['Continue'],
+        ? `You can start using Ordewell. Would you like to eject the installer and move “${basename(installer.image)}” to Trash?`
+        : 'You can start using Ordewell from Applications.',
+      buttons: installer ? ['Move Installer to Trash', 'Keep Installer'] : ['Continue'],
       defaultId: installer ? 1 : 0,
       cancelId: installer ? 1 : 0,
       noLink: true,
@@ -94,9 +93,9 @@ export async function completeMacInstall(options: InstallCompletionOptions): Pro
       } catch {
         await show({
           type: 'info',
-          message: uiText('Ordewell is installed'),
-          detail: uiText('The installer could not be removed. You can eject it in Finder and move the DMG to Trash yourself.'),
-          buttons: [uiText('Continue')],
+          message: 'Ordewell is installed',
+          detail: 'The installer could not be removed. You can eject it in Finder and move the DMG to Trash yourself.',
+          buttons: ['Continue'],
         });
       }
     }

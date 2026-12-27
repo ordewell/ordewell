@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import React from 'react';
 import type { PlannerContextPause } from '@ordewell/core';
 
@@ -13,15 +12,15 @@ export default function PlannerPauseBar({ pause, busy, onRetry, onStop }: { paus
   if (!pause || busy) return null;
   return (
     <div className="planner-resend planner-pause" role="status">
-      <span className="planner-resend-text">{uiText('Planner paused: its context does not fit {model}\'s window', { model: pause.model })}</span>
+      <span className="planner-resend-text">Planner paused: its context does not fit {pause.model}'s window</span>
       <span className="planner-pause-actions">
         <button type="button" className="task-log-open-btn" onClick={onRetry}
-          title={uiText("Condense the planner's context and try the paused turn again. If the planner cannot safely continue after commands ran, it stays paused")}>
-          {uiText("Retry compaction")}
+          title="Condense the planner's context and try the paused turn again. If the planner cannot safely continue after commands ran, it stays paused">
+          Retry compaction
         </button>
         <button type="button" className="task-log-open-btn" onClick={onStop}
-          title={uiText("Drop the paused turn: what it was answering is not sent")}>
-          {uiText("Stop")}
+          title="Drop the paused turn: what it was answering is not sent">
+          Stop
         </button>
       </span>
     </div>

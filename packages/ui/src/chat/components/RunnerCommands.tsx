@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import React, { useState, useContext, useEffect } from 'react';
 import type { RunnerCommand } from '@ordewell/core';
 import type { HostToWebview } from '../../shared/protocol';
@@ -60,7 +59,7 @@ export function useRunnerCommands(text: string, setText: (text: string) => void,
   const palette = touch ? (
     <CommandList rows={matches.map(({ name, description, argumentHint }) => ({ name, detail: description, argument: argumentHint }))} onChoose={(at) => choose(matches[at]!)} />
   ) : matches.length > 0 && (
-    <div className="runner-commands" role="listbox" aria-label={uiText("Runner commands")}>
+    <div className="runner-commands" role="listbox" aria-label="Runner commands">
       {matches.map((command, i) => (
         <button type="button" role="option" aria-selected={i === index} key={command.name}
           onMouseDown={(event) => event.preventDefault()} onClick={() => choose(command)}>

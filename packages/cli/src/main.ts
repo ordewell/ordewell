@@ -2,7 +2,7 @@
 // Side-effect import, first: esbuild keeps import order, so this runs before
 // @ordewell/core and the rest are required on an unsupported Node.
 import './nodeGuard';
-import { uiText, ensureSealKey, migrateOldConfigDir } from '@ordewell/core';
+import { ensureSealKey, migrateOldConfigDir } from '@ordewell/core';
 import { loadEnvFile, moveAutonomyToSettings } from './utils/env';
 import { printCommandHelp, printHelp } from './help';
 import { describeConnectionRefused, isConnectionRefused, resolvePort } from './daemon';
@@ -58,17 +58,17 @@ async function main(): Promise<void> {
   // object's prototype says.
   const handler = Object.hasOwn(COMMANDS, command) ? COMMANDS[command] : undefined;
   if (!handler) {
-    console.error(uiText('Unknown command: {command}', { command }));
+    console.error(`Unknown command: ${command}`);
     const suggestion = suggestForLongDash(command);
     if (suggestion) {
       console.error(
-        uiText('Did you mean {suggestion}? It starts with a long dash ({value}) where -- was meant; some keyboards and apps make that change.', { suggestion, value: command[0] }),
+        `Did you mean ${suggestion}? It starts with a long dash (${command[0]}) where -- was meant; some keyboards and apps make that change.`,
       );
     } else {
       const closest = suggestCommand(command, Object.keys(COMMANDS));
-      if (closest) console.error(uiText('Did you mean {command}?', { command: closest }));
+      if (closest) console.error(`Did you mean ${closest}?`);
     }
-    console.error(uiText('Run `ordewell --help` for usage.'));
+    console.error('Run `ordewell --help` for usage.');
     process.exit(1);
     return;
   }

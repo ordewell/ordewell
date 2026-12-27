@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import { useEffect, useRef, useState } from 'react';
 import type { GlobalRunSettings } from '@ordewell/core';
 import {
@@ -38,7 +37,7 @@ export function Subplanners({ host, settings, off }: { host: PhoneSessionHost; s
   return (
     <section className="phone-subplanners" aria-label="Subplanners" aria-busy={saving}>
       <SwitchField
-        label="Subplanners" mark={<Badge>{uiText("Experimental")}</Badge>} checked={on || asking} disabled={disabled} hint={`${SUBPLANNERS_HINT} ${SUBPLANNER_APPLIES}`}
+        label="Subplanners" mark={<Badge>Experimental</Badge>} checked={on || asking} disabled={disabled} hint={`${SUBPLANNERS_HINT} ${SUBPLANNER_APPLIES}`}
         onChange={(checked) => {
           if (checked) setAsking(true);
           else if (asking) setAsking(false);
@@ -46,7 +45,7 @@ export function Subplanners({ host, settings, off }: { host: PhoneSessionHost; s
         }}
       />
       {delegationPending && <p className="phone-hint" role="status">{SUBPLANNER_PENDING_HINT}</p>}
-      {!on && kept !== null && <p className="phone-hint">{uiText("Your budget of")} {treeTokens(kept)} {uiText("is kept. Turning Subplanners on asks first.")}</p>}
+      {!on && kept !== null && <p className="phone-hint">Your budget of {treeTokens(kept)} is kept. Turning Subplanners on asks first.</p>}
       {asking && !on && (
         <TurnOn
           kept={kept} disabled={disabled} onCancel={() => setAsking(false)}
@@ -58,7 +57,7 @@ export function Subplanners({ host, settings, off }: { host: PhoneSessionHost; s
         <>
           <SavedBudget answered={answered} value={run.delegationTokens} disabled={disabled} onCommit={(delegationTokens) => sendNumber({ delegationTokens })} />
           <StepField
-            label={uiText("Maximum depth")} value={run.delegationDepth} min={1} max={DEPTH_LIMIT.hard} disabled={disabled}
+            label="Maximum depth" value={run.delegationDepth} min={1} max={DEPTH_LIMIT.hard} disabled={disabled}
             hint={depthHint(run.delegationDepth, DEPTH_LIMIT.hard)} onChange={(delegationDepth) => save(() => send({ delegationDepth }))}
           />
         </>
@@ -109,7 +108,7 @@ function SavedBudget({ answered, value, disabled, onCommit }: { answered: number
   return (
     <>
       <NumberField
-        label={uiText("Tree budget")} unit={TREE_BUDGET_UNIT} decimal text={box.draft} disabled={disabled} error={error}
+        label="Tree budget" unit={TREE_BUDGET_UNIT} decimal text={box.draft} disabled={disabled} error={error}
         hint={error === null ? treeBudgetHint(read.tokens ?? value, `Shared by every plan in the tree. ${TREE_BUDGET_BUYS}`) : undefined}
         onText={box.type}
         onDone={() => {
@@ -131,13 +130,13 @@ function TurnOn({ kept, disabled, onCancel, onTurnOn }: { kept: number | null; d
     <>
       <p className="phone-hint">{kept === null ? TREE_BUDGET_SUGGESTION : TREE_BUDGET_BUYS}</p>
       <NumberField
-        label={uiText("Tree budget")} unit={TREE_BUDGET_UNIT} decimal text={text} disabled={disabled} error={text === '' ? null : error}
+        label="Tree budget" unit={TREE_BUDGET_UNIT} decimal text={text} disabled={disabled} error={text === '' ? null : error}
         hint={tokens === null ? undefined : treeBudgetHint(tokens)} onText={setText}
       />
       <UseSuggested budget={tokens ?? 0} disabled={disabled} onUse={(suggested) => setText(treeBudgetField(suggested))} />
       <div className="phone-field phone-actions">
-        <Button variant="primary" disabled={disabled || tokens === null} onClick={() => { if (tokens !== null) onTurnOn(tokens); }}>{uiText("Turn on")}</Button>
-        <Button disabled={disabled} onClick={onCancel}>{uiText("Cancel")}</Button>
+        <Button variant="primary" disabled={disabled || tokens === null} onClick={() => { if (tokens !== null) onTurnOn(tokens); }}>Turn on</Button>
+        <Button disabled={disabled} onClick={onCancel}>Cancel</Button>
       </div>
     </>
   );

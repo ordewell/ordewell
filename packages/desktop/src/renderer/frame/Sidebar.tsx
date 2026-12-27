@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import type { ReactNode } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Icon, SectionHeader } from '@ordewell/ui/design';
@@ -90,7 +89,7 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }): JSX.Element {
     >
       <SectionHeader className="frame-pane-head" icon={ACTIVITY_ICONS[layout.activity]} title={title} level={2} />
       <div className="frame-sidebar-body">
-        {sections.length === 0 && <p className="frame-empty">{uiText('Nothing here yet.')}</p>}
+        {sections.length === 0 && <p className="frame-empty">Nothing here yet.</p>}
         {sections.map((section) => <Section key={section.id} section={section} />)}
       </div>
     </nav>

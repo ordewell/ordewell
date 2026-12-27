@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import React, { useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { Copy, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import { copyText } from '../../shared/copyText';
@@ -300,18 +299,18 @@ export default function MermaidDiagram({
 
   return (
     <div className={rootClass}>
-      <div className="mermaid-toolbar" role="toolbar" aria-label={uiText("Diagram zoom controls")}>
-        <button type="button" className="mermaid-btn" aria-label={uiText("Copy source")} title={uiText("Copy source")} onClick={() => copyText(source)}>
+      <div className="mermaid-toolbar" role="toolbar" aria-label="Diagram zoom controls">
+        <button type="button" className="mermaid-btn" aria-label="Copy source" title="Copy source" onClick={() => copyText(source)}>
           <Copy size={14} strokeWidth={1.5} aria-hidden="true" />
         </button>
-        <span className="mermaid-zoom-label" role="status" aria-label={uiText("Zoom")}>
+        <span className="mermaid-zoom-label" role="status" aria-label="Zoom">
           {Math.round(zoom * 100)}%
         </span>
         <button
           type="button"
           className="mermaid-btn"
-          aria-label={uiText("Zoom out")}
-          title={uiText("Zoom out (-)")}
+          aria-label="Zoom out"
+          title="Zoom out (-)"
           disabled={zoom <= minZoom}
           onClick={handleZoomOut}
         >
@@ -320,8 +319,8 @@ export default function MermaidDiagram({
         <button
           type="button"
           className="mermaid-btn"
-          aria-label={uiText("Zoom in")}
-          title={uiText("Zoom in (+)")}
+          aria-label="Zoom in"
+          title="Zoom in (+)"
           disabled={zoom >= maxZoom}
           onClick={handleZoomIn}
         >
@@ -330,8 +329,8 @@ export default function MermaidDiagram({
         <button
           type="button"
           className="mermaid-btn"
-          aria-label={uiText("Reset zoom")}
-          title={uiText("Reset zoom (0)")}
+          aria-label="Reset zoom"
+          title="Reset zoom (0)"
           onClick={handleReset}
         >
           <RotateCcw size={14} strokeWidth={1.5} aria-hidden="true" />
@@ -341,7 +340,7 @@ export default function MermaidDiagram({
         ref={stageRef}
         className={`mermaid-stage${dragging ? ' dragging' : ''}`}
         role="group"
-        aria-label={uiText("Mermaid diagram")}
+        aria-label="Mermaid diagram"
         aria-keyshortcuts="+ - 0 ArrowUp ArrowDown ArrowLeft ArrowRight"
         tabIndex={0}
         style={heldHeight === null ? undefined : { boxSizing: 'border-box', height: heldHeight }}

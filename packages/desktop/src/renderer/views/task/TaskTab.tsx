@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import { useEffect, useRef, useState } from 'react';
 import { MoreHorizontal } from 'lucide-react';
 import type { TaskType } from '@ordewell/core';
@@ -45,9 +44,9 @@ function TaskLinks({ label, ids, labels, host }: { label: string; ids: readonly 
 }
 
 const VIEWS: readonly { id: TaskView; label: string }[] = [
-  { id: 'details', label: uiText('Details') },
-  { id: 'chat', label: uiText('Chat') },
-  { id: 'changes', label: uiText('Changes') },
+  { id: 'details', label: 'Details' },
+  { id: 'chat', label: 'Chat' },
+  { id: 'changes', label: 'Changes' },
 ];
 
 /**
@@ -68,7 +67,7 @@ export function TaskTab({ tab, host, api }: { tab: Tab; host: DaemonHost; api: F
   const tasks = session.state.plan?.tasks ?? [];
   const placed = [...walkPlan(tasks)].find((p) => p.task.id === tab.id);
   const live = [...walkPlan(session.state.run.tasks)].find((p) => p.task.id === tab.id)?.task;
-  if (!placed) return <p className="frame-empty">{uiText('This task is not in the session\'s plan.')}</p>;
+  if (!placed) return <p className="frame-empty">This task is not in the session's plan.</p>;
   const task = placed.task;
   const subject = { ...(live ?? task), type: task.type as TaskType, assignedModel: (live ?? task).assignedModel ?? undefined };
   const row = taskRowView(subject, { tasks: session.state.run.tasks.length > 0 ? session.state.run.tasks : tasks });
@@ -94,17 +93,17 @@ export function TaskTab({ tab, host, api }: { tab: Tab; host: DaemonHost; api: F
           <StatusIndicator status={status.id} />
           <h2 title={ref}>#{placed.label} {task.title}</h2>
           <span className="session-task-status" title={statusLine}>{statusLine}</span>
-          <Tabs className="session-task-views" label={uiText("Task view")} tabs={VIEWS} active={view} panelId={panelId}
+          <Tabs className="session-task-views" label="Task view" tabs={VIEWS} active={view} panelId={panelId}
             onSelect={(id) => setView(id as TaskView)} />
         </div>
         <div className="session-task-line session-task-meta">
           {task.type === 'ai' && runnerId && <RunnerBadge runner={runnerId} />}
           <span className="session-task-assignment">{assignmentOf(task)}</span>
-          <TaskLinks label={uiText("Depends on")} ids={task.dependencies} labels={labels} host={host} />
-          <TaskLinks label={uiText("Needed by")} ids={dependents} labels={labels} host={host} />
+          <TaskLinks label="Depends on" ids={task.dependencies} labels={labels} host={host} />
+          <TaskLinks label="Needed by" ids={dependents} labels={labels} host={host} />
           {branch && <code className="session-task-branch" title={branch}>{branch}</code>}
           <span className="session-task-actions">
-            {branch && <Button size="sm" variant="ghost" onClick={() => setView('changes')}>{uiText('Diff')}</Button>}
+            {branch && <Button size="sm" variant="ghost" onClick={() => setView('changes')}>Diff</Button>}
             {first && <Button size="sm" onClick={() => act(first)}>{first.label}</Button>}
             {rest.length > 0 && (
               <IconButton ref={more} icon={MoreHorizontal} label={`More for ${ref}`} aria-haspopup="menu" aria-expanded={menuAt !== null}
@@ -146,7 +145,7 @@ export function TaskTab({ tab, host, api }: { tab: Tab; host: DaemonHost; api: F
           <div className="session-task-changes">
             {live
               ? <TaskChanges api={api} host={host} task={live} label={placed.label} />
-              : <p className="muted">{uiText('Not run yet: it has changed nothing.')}</p>}
+              : <p className="muted">Not run yet: it has changed nothing.</p>}
           </div>
         )}
       </div>

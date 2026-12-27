@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import { checkoutRule, handoffBranchName, mergeTarget } from '@ordewell/core/plan-utils';
 import type { IsolationHandoff, IsolationMergeBlock, MergePreflightResponse } from '@ordewell/core';
 import { mergeAllConfirmation, type ConfirmationRequest } from '@ordewell/ui/host';
@@ -44,7 +43,7 @@ export function parsePreflight(data: unknown): MergePreflightResponse | undefine
 }
 
 export function repoName(repo: string): string {
-  return repo === '.' ? uiText('the workspace') : repo;
+  return repo === '.' ? 'the workspace' : repo;
 }
 
 type Handoff = Pick<IsolationHandoff, 'repos' | 'landed'>;
@@ -61,12 +60,12 @@ type Handoff = Pick<IsolationHandoff, 'repos' | 'landed'>;
 export function preflightModel(response: MergePreflightResponse, handoff: Handoff | null, midRun: boolean, opsRunning: readonly string[] = []): PreflightModel {
   const rows = response.repos.map((r) => ({
     repo: r.repo,
-    branch: r.branch ?? uiText('the detached HEAD it started on'),
+    branch: r.branch ?? 'the detached HEAD it started on',
     overlap: r.overlap,
     otherDirty: r.otherDirty,
   }));
   const overlapping = rows.some((r) => r.overlap.length > 0);
-  const target = handoff ? mergeTarget(handoff) : uiText('the branch you have checked out');
+  const target = handoff ? mergeTarget(handoff) : 'the branch you have checked out';
   const merge = mergeAllConfirmation(target, handoff ? checkoutRule(handoff) : '', midRun);
   const detail: string[] = [];
   if (handoff && handoff.repos.length > 0) {
@@ -85,10 +84,10 @@ export function preflightModel(response: MergePreflightResponse, handoff: Handof
     detail.push('Your other uncommitted changes do not touch what the run changed, and stay as they are.');
   }
   const choices = !overlapping
-    ? [{ id: 'merge' as const, label: uiText('Merge') }]
+    ? [{ id: 'merge' as const, label: 'Merge' }]
     : stashing
-      ? [{ id: 'stash' as const, label: uiText('Stash and merge') }, { id: 'commit' as const, label: uiText('Commit first') }]
-      : [{ id: 'commit' as const, label: uiText('Commit first') }];
+      ? [{ id: 'stash' as const, label: 'Stash and merge' }, { id: 'commit' as const, label: 'Commit first' }]
+      : [{ id: 'commit' as const, label: 'Commit first' }];
   return {
     rows,
     overlapping,
@@ -129,7 +128,7 @@ export function stashOffer(heldBy: readonly IsolationMergeBlock[], response: Mer
   });
   const plan = stashPlan(response);
   if (left.length > 0 || plan.length === 0) {
-    const named = left.length === 0 ? uiText('your uncommitted files') : left.length === 1 ? left[0] : `${left.slice(0, -1).join(', ')}, and ${left[left.length - 1]},`;
+    const named = left.length === 0 ? 'your uncommitted files' : left.length === 1 ? left[0] : `${left.slice(0, -1).join(', ')}, and ${left[left.length - 1]},`;
     return reason(`: ${named} ${left.length === 1 ? 'is' : 'are'} in the merge's way but ${left.length === 1 ? 'is not a file' : 'are not files'} it changes. Commit, move or unstage ${left.length === 1 ? 'it' : 'them'} yourself.`);
   }
   return { kind: 'stash', plan };

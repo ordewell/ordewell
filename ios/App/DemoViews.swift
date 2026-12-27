@@ -59,6 +59,6 @@ struct DemoSettingsView: View {
             }
         }
         .readableColumn()
-        .barTitle(String(localized: "Settings"), on: computer)
+        .barTitle("Settings", on: computer)
     }
 }

@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import * as vscode from 'vscode';
 import { delegationOffered, type AccountLimitSnapshot, type GlobalRunSettings, type IsolationPreview, surfacePlan, type AiProvider, type LegacyPlanState, type DiscoveredModel, type PlanStatus, type RunnerId, type RunnerSignIn, type SurfacePlan, type RunActivity, type RunView } from '@ordewell/core';
 import { SessionView, type SavedConversation } from '@ordewell/ui/host';
@@ -302,7 +301,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       webview: webviewView.webview,
       extensionUri: this._extensionUri,
       script: 'chat.js',
-      title: uiText('Ordewell Chat'),
+      title: 'Ordewell Chat',
     });
   }
 }

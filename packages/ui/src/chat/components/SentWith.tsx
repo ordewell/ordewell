@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import type { AttachedName } from '@ordewell/core';
 import { isAttachmentHash } from '@ordewell/core/plan-utils';
@@ -13,7 +12,7 @@ import { SentFilesContext, type SentFiles, type SmallPicture } from '../sentFile
 export default function SentWith({ attachments, removable = true, pictures = true }: { attachments: readonly AttachedName[]; removable?: boolean; /** False where there is room for names alone. */ pictures?: boolean }) {
   return (
     <div className="chat-msg-attachments-row">
-      <ul className="chat-msg-attachments" aria-label={uiText("Sent with")}>
+      <ul className="chat-msg-attachments" aria-label="Sent with">
         {attachments.map((a, i) => <SentFile key={`${i} ${a.sha256 ?? ''}`} file={a} pictures={pictures} />)}
       </ul>
       {removable && <RemoveAttachments />}
@@ -104,8 +103,8 @@ function bytesOf(base64: string): Uint8Array<ArrayBuffer> {
 export function RemoveAttachments() {
   const remove = useContext(RemoveAttachmentsContext);
   return remove && (
-    <button type="button" className="chat-msg-attachments-remove" onClick={remove} title={uiText("Delete every file this session's messages were sent with; each message keeps the file's name")}>
-      {uiText("Remove attachments")}
+    <button type="button" className="chat-msg-attachments-remove" onClick={remove} title="Delete every file this session's messages were sent with; each message keeps the file's name">
+      Remove attachments
     </button>
   );
 }

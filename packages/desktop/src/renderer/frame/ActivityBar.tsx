@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import { FileDiff, Files, GitBranch, Layers, Settings, SquareTerminal } from 'lucide-react';
 import { IconButton, type IconComponent } from '@ordewell/ui/design';
 import type { ActivityBadge } from './api';
@@ -33,8 +32,8 @@ export function ActivityBar(): JSX.Element {
   const docked = shown(layout).sidebar || layout.drawer === 'sidebar';
 
   return (
-    <nav className="frame-activity" aria-label={uiText("Views")}>
-      <div className="frame-activity-items" role="tablist" aria-orientation="vertical" aria-label={uiText("Views")}>
+    <nav className="frame-activity" aria-label="Views">
+      <div className="frame-activity-items" role="tablist" aria-orientation="vertical" aria-label="Views">
         {ACTIVITIES.map((activity) => {
           const selected = docked && layout.activity === activity;
           const badge = badgeOf(activity);
@@ -62,7 +61,7 @@ export function ActivityBar(): JSX.Element {
           icon={SquareTerminal}
           size={22}
           className="frame-activity-item"
-          label={uiText("Toggle terminal")}
+          label="Toggle terminal"
           title={`Toggle terminal${hint('terminal.toggle')}`}
           active={layout.terminalOpen}
           aria-pressed={layout.terminalOpen}
@@ -72,7 +71,7 @@ export function ActivityBar(): JSX.Element {
           icon={Settings}
           size={22}
           className="frame-activity-item"
-          label={uiText("Settings")}
+          label="Settings"
           title={`Settings${hint('settings.open')}`}
           onClick={() => store.api.runCommand('settings.open')}
         />

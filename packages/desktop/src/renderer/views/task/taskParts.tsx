@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import type { AttemptUsage, SurfaceTask } from '@ordewell/core';
 import { scriptTaskText, titledRefs, titledTaskRefOf, usageText } from '@ordewell/core/plan-utils';
 import { checkLabel, TaskHandoff, verdictSummary } from '@ordewell/ui';
@@ -24,7 +23,7 @@ export function assignmentOf(task: SurfaceTask): string {
   const model = task.assignedModel?.modelLabel || task.assignedModel?.modelId;
   return task.type === 'ai'
     ? [model ?? 'default model', task.assignedModel?.thinkingEffort, task.taskMode].filter(Boolean).join(' · ')
-    : task.type === 'script' ? 'Script' : task.type === 'user' ? uiText('Yours to do') : 'Delegated';
+    : task.type === 'script' ? 'Script' : task.type === 'user' ? 'Yours to do' : 'Delegated';
 }
 
 /** The name of a task's or an attempt's runner; empty for one that ran none. */
@@ -42,7 +41,7 @@ function duration(ms: number): string {
 }
 
 function VerdictSection({ verdict }: { verdict: SurfaceTask['verdict'] }): JSX.Element {
-  if (!verdict) return <p className="muted">{uiText('No verdict yet.')}</p>;
+  if (!verdict) return <p className="muted">No verdict yet.</p>;
   return (
     <div className={`task-review ${verdict.outcome === 'pass' ? 'review-pass' : 'review-neutral'}`}>
       <div className="task-review-summary">{verdictSummary(verdict)}</div>
@@ -63,15 +62,15 @@ function VerdictSection({ verdict }: { verdict: SurfaceTask['verdict'] }): JSX.E
 
 function Attempts({ attempts }: { attempts: readonly AttemptUsage[] }): JSX.Element {
   const runnerName = useAssignedRunnerName();
-  if (attempts.length === 0) return <p className="muted">{uiText('Not run yet.')}</p>;
+  if (attempts.length === 0) return <p className="muted">Not run yet.</p>;
   return (
     <ol className="session-attempts">
       {attempts.map((a) => {
         const usage = usageText({ totals: a.totals });
         return (
           <li key={a.attempt}>
-            {uiText('Attempt')} {a.attempt} · {runnerName(a.runner)} · {new Date(a.startedAt).toLocaleString()}
-            {a.endedAt ? ` · ${duration(a.wallTimeMs)}` : uiText(' · running')}
+            Attempt {a.attempt} · {runnerName(a.runner)} · {new Date(a.startedAt).toLocaleString()}
+            {a.endedAt ? ` · ${duration(a.wallTimeMs)}` : ' · running'}
             {usage && ` · ${usage}`}
           </li>
         );
@@ -91,35 +90,35 @@ export function TaskDetails({ task, tasks, onOpenChat }: { task: SurfaceTask; ta
   const model = task.assignedModel?.modelLabel || task.assignedModel?.modelId;
   const assignment = task.type === 'ai'
     ? [runnerName(task.assignedRunner), model ?? 'default model', task.assignedModel?.thinkingEffort, task.taskMode].filter(Boolean).join(' · ')
-    : task.type === 'script' ? uiText('A script: it runs no agent') : task.type === 'user' ? uiText('You do this one') : 'Delegated';
+    : task.type === 'script' ? 'A script: it runs no agent' : task.type === 'user' ? 'You do this one' : 'Delegated';
   return (
     <div className="session-task-details">
-      <section aria-label={uiText("Verdict")}>
-        <h3>{uiText('Verdict')}</h3>
+      <section aria-label="Verdict">
+        <h3>Verdict</h3>
         <VerdictSection verdict={task.verdict} />
       </section>
       <section aria-label="Prompt">
-        <h3>{uiText('Prompt')}</h3>
+        <h3>Prompt</h3>
         <pre className="session-prompt">{task.type === 'script' ? scriptTaskText(task) : task.prompt || task.description}</pre>
       </section>
-      <section aria-label={uiText("Assignment")}>
-        <h3>{uiText('Assignment')}</h3>
+      <section aria-label="Assignment">
+        <h3>Assignment</h3>
         <p>{assignment}</p>
       </section>
-      <section aria-label={uiText("Depends on")}>
-        <h3>{uiText('Depends on')}</h3>
+      <section aria-label="Depends on">
+        <h3>Depends on</h3>
         {task.dependencies.length === 0
-          ? <p className="muted">{uiText('Nothing: it can start at once.')}</p>
+          ? <p className="muted">Nothing: it can start at once.</p>
           : <ul>{titledRefs(task.dependencies, tasks).map((ref) => <li key={ref}>{ref}</li>)}</ul>}
       </section>
-      <section aria-label={uiText('Handoff section')}>
-        <h3>{uiText('Handoff')}</h3>
+      <section aria-label="Handoff section">
+        <h3>Handoff</h3>
         {task.handoff
           ? <TaskHandoff handoff={task.handoff} taskName={(id) => titledTaskRefOf(tasks, id)} onReadFull={onOpenChat} />
-          : <p className="muted">{uiText('Nothing handed over yet.')}</p>}
+          : <p className="muted">Nothing handed over yet.</p>}
       </section>
-      <section aria-label={uiText("Attempts")}>
-        <h3>{uiText('Attempts')}</h3>
+      <section aria-label="Attempts">
+        <h3>Attempts</h3>
         <Attempts attempts={task.attemptUsage ?? []} />
       </section>
     </div>

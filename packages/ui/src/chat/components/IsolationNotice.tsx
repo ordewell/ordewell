@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import React from 'react';
 import type { IsolationPreview } from '@ordewell/core';
 import { describeIsolationPreview } from '@ordewell/core/plan-utils';
@@ -34,11 +33,11 @@ const isPathRepo = (preview: IsolationPreview, i: number) => preview.repos[i]?.p
 export default function IsolationNotice({ preview }: IsolationNoticeProps) {
   if (preview === undefined) return null;
   // Before the first answer there is nothing to put in a card, and an empty one would be a promise.
-  if (preview === null) return <p className="isolation-notice isolation-notice-checking" role="status">{uiText("Checking repositories…")}</p>;
+  if (preview === null) return <p className="isolation-notice isolation-notice-checking" role="status">Checking repositories…</p>;
   const notice = describeIsolationPreview(preview);
   return (
-    <section className="isolation-notice" data-status={preview.status} aria-label={uiText("Repositories and branches")}>
-      <h3 className="isolation-notice-title">{uiText("Repositories and branches")}</h3>
+    <section className="isolation-notice" data-status={preview.status} aria-label="Repositories and branches">
+      <h3 className="isolation-notice-title">Repositories and branches</h3>
       <p className="isolation-notice-summary">{notice.summary}</p>
       {notice.repos.length > 0 && (
         <ul className="isolation-repos">

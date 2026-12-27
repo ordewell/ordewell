@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowUp, CircleX, Folder, FolderGit2, Monitor } from 'lucide-react';
 import { Button, Icon } from '@ordewell/ui/design';
@@ -31,7 +30,7 @@ const failedPhase = (target: string, result: Extract<RemoteConnectView, { ok: fa
   ...(path !== undefined ? { path } : {}),
 });
 
-const verb = (install: RemoteInstallView): string => (install.action === 'install' ? uiText('Install') : uiText('Update'));
+const verb = (install: RemoteInstallView): string => (install.action === 'install' ? 'Install' : 'Update');
 
 /**
  * *Connect to a machine…* (ADR-0084 M2, M5): pick a host, connect over the
@@ -204,14 +203,14 @@ export function ConnectDialog({ onClose, reopen, platform, offerSetup = true }: 
         onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); close(); } }}
       >
         <p id="welcome-connect-title" className="welcome-login-title">
-          {phase.kind === 'host' ? uiText('Connect to a machine') : onMachine(phase.kind === 'confirm' ? phase.failed.target : phase.target, 'path' in phase ? phase.path : undefined)}
+          {phase.kind === 'host' ? 'Connect to a machine' : onMachine(phase.kind === 'confirm' ? phase.failed.target : phase.target, 'path' in phase ? phase.path : undefined)}
         </p>
 
         {phase.kind === 'host' && (
           <>
-            <p className="welcome-login-hint">{uiText('Ordewell uses your ssh, with your keys and ~/.ssh/config. It never asks for a password.')}</p>
+            <p className="welcome-login-hint">Ordewell uses your ssh, with your keys and ~/.ssh/config. It never asks for a password.</p>
             {hosts && hosts.length > 0 && (
-              <ul className="welcome-connect-hosts" aria-label={uiText("Machines")}>
+              <ul className="welcome-connect-hosts" aria-label="Machines">
                 {hosts.map((host) => (
                   <li key={host.target}>
                     <Button size="sm" variant="ghost" icon={Monitor} onClick={() => { void connect(host.target); }}>{host.target}</Button>
@@ -221,28 +220,28 @@ export function ConnectDialog({ onClose, reopen, platform, offerSetup = true }: 
             )}
             <form className="welcome-connect-row" onSubmit={submitHost}>
               <label className="welcome-connect-field">
-                <span>{uiText('Host')}</span>
+                <span>Host</span>
                 <input
                   className="welcome-connect-input"
                   value={typed}
-                  placeholder={uiText('user@host or an ssh alias')}
+                  placeholder="user@host or an ssh alias"
                   spellCheck={false}
                   autoCapitalize="off"
                   autoFocus
                   onChange={(event) => setTyped(event.target.value)}
                 />
               </label>
-              <Button type="submit" variant="primary" size="sm" disabled={typed.trim() === ''}>{uiText('Connect')}</Button>
+              <Button type="submit" variant="primary" size="sm" disabled={typed.trim() === ''}>Connect</Button>
             </form>
-            {offerSetup && <Button size="sm" variant="ghost" className="welcome-connect-setup" onClick={() => setPhase({ kind: 'setup' })}>{uiText('Set up a new machine…')}</Button>}
+            {offerSetup && <Button size="sm" variant="ghost" className="welcome-connect-setup" onClick={() => setPhase({ kind: 'setup' })}>Set up a new machine…</Button>}
           </>
         )}
 
-        {phase.kind === 'connecting' && <p className="welcome-login-status" role="status">{uiText('Connecting to')} {phase.target}…</p>}
+        {phase.kind === 'connecting' && <p className="welcome-login-status" role="status">Connecting to {phase.target}…</p>}
         {phase.kind === 'installing' && (
-          <p className="welcome-login-status" role="status">{verb(phase.install) === 'Install' ? uiText('Installing') : uiText('Updating')} {uiText('Ordewell on')} {phase.target}…</p>
+          <p className="welcome-login-status" role="status">{verb(phase.install) === 'Install' ? 'Installing' : 'Updating'} Ordewell on {phase.target}…</p>
         )}
-        {phase.kind === 'opening' && <p className="welcome-login-status" role="status">{uiText('Opening {path} on {target}…', { path: phase.path, target: phase.target })}</p>}
+        {phase.kind === 'opening' && <p className="welcome-login-status" role="status">Opening {phase.path} on {phase.target}…</p>}
 
         {phase.kind === 'failed' && (
           <>
@@ -252,13 +251,13 @@ export function ConnectDialog({ onClose, reopen, platform, offerSetup = true }: 
             </p>
             {phase.install !== undefined && (
               <Button size="sm" variant="primary" onClick={() => { if (phase.command !== undefined && phase.install !== undefined) setPhase({ kind: 'confirm', failed: phase, install: phase.install, command: phase.command }); }}>
-                {uiText('{verb} Ordewell on {target}', { verb: verb(phase.install), target: phase.target })}
+                {verb(phase.install)} Ordewell on {phase.target}
               </Button>
             )}
             {phase.command !== undefined && (
               <div className="welcome-connect-command">
                 <code>{phase.command}</code>
-                <Button size="sm" variant="ghost" onClick={() => copy(phase.command ?? '')}>{copied ? uiText('Copied') : uiText('Copy command')}</Button>
+                <Button size="sm" variant="ghost" onClick={() => copy(phase.command ?? '')}>{copied ? 'Copied' : 'Copy command'}</Button>
               </div>
             )}
           </>
@@ -266,25 +265,25 @@ export function ConnectDialog({ onClose, reopen, platform, offerSetup = true }: 
 
         {phase.kind === 'confirm' && (
           <div role="alertdialog" aria-labelledby="welcome-connect-ask" className="welcome-connect-ask">
-            <p id="welcome-connect-ask" className="welcome-login-hint">{uiText('Run this on {target}?', { target: phase.failed.target })}</p>
+            <p id="welcome-connect-ask" className="welcome-login-hint">Run this on {phase.failed.target}?</p>
             <div className="welcome-connect-command"><code>{phase.command}</code></div>
-            {phase.install.os === 'windows' && <p className="welcome-login-hint">{uiText('This may need checking on Windows.')}</p>}
+            {phase.install.os === 'windows' && <p className="welcome-login-hint">This may need checking on Windows.</p>}
             <div className="welcome-login-actions">
-              <Button size="sm" onClick={() => setPhase(phase.failed)}>{uiText('Not now')}</Button>
-              <Button size="sm" variant="primary" onClick={() => { void runInstall(phase.failed, phase.install); }}>{uiText('Run it')}</Button>
+              <Button size="sm" onClick={() => setPhase(phase.failed)}>Not now</Button>
+              <Button size="sm" variant="primary" onClick={() => { void runInstall(phase.failed, phase.install); }}>Run it</Button>
             </div>
           </div>
         )}
 
         {(phase.kind === 'installing' || phase.kind === 'failed') && output.length > 0 && (
-          <pre className="welcome-connect-output" role="log" aria-label={uiText("Output")}>{output.join('\n')}</pre>
+          <pre className="welcome-connect-output" role="log" aria-label="Output">{output.join('\n')}</pre>
         )}
 
         {phase.kind === 'folder' && (
           <>
             <form className="welcome-connect-row" onSubmit={submitFolder}>
               <label className="welcome-connect-field">
-                <span>{uiText('Folder')}</span>
+                <span>Folder</span>
                 <input
                   className="welcome-connect-input"
                   value={folderField}
@@ -293,17 +292,17 @@ export function ConnectDialog({ onClose, reopen, platform, offerSetup = true }: 
                   onChange={(event) => setFolderField(event.target.value)}
                 />
               </label>
-              <Button type="submit" size="sm" disabled={phase.busy === true}>{uiText('Go')}</Button>
+              <Button type="submit" size="sm" disabled={phase.busy === true}>Go</Button>
             </form>
             {phase.problem !== undefined && <p className="welcome-login-status welcome-login-failed" role="alert"><Icon icon={CircleX} size={16} /><span>{phase.problem}</span></p>}
             <p className="welcome-login-hint">{phase.path}</p>
             <ul className="welcome-connect-folders" aria-label={`Folders in ${phase.path}`} aria-busy={phase.busy === true}>
               {parent !== undefined && (
-                <li><Button size="sm" variant="ghost" icon={ArrowUp} disabled={phase.busy === true} onClick={() => { void browse(phase.target, parent); }}>{uiText('Up')}</Button></li>
+                <li><Button size="sm" variant="ghost" icon={ArrowUp} disabled={phase.busy === true} onClick={() => { void browse(phase.target, parent); }}>Up</Button></li>
               )}
               {phase.folders.map((name) => (
                 <li key={name}>
-                  <Button size="sm" variant="ghost" {...(phase.repos.includes(name) ? { icon: FolderGit2, title: uiText('Git repository') } : { icon: Folder })} disabled={phase.busy === true} onClick={() => { void browse(phase.target, remoteJoin(phase.path, name)); }}>{name}</Button>
+                  <Button size="sm" variant="ghost" {...(phase.repos.includes(name) ? { icon: FolderGit2, title: 'Git repository' } : { icon: Folder })} disabled={phase.busy === true} onClick={() => { void browse(phase.target, remoteJoin(phase.path, name)); }}>{name}</Button>
                 </li>
               ))}
             </ul>
@@ -311,10 +310,10 @@ export function ConnectDialog({ onClose, reopen, platform, offerSetup = true }: 
         )}
 
         <div className="welcome-login-actions">
-          {phase.kind === 'failed' && !reopen && <Button size="sm" onClick={() => { setCopied(false); setOutput([]); setPhase({ kind: 'host' }); }}>{uiText('Back')}</Button>}
-          {phase.kind !== 'confirm' && <Button size="sm" onClick={close}>{phase.kind === 'failed' ? uiText('Close') : uiText('Cancel')}</Button>}
+          {phase.kind === 'failed' && !reopen && <Button size="sm" onClick={() => { setCopied(false); setOutput([]); setPhase({ kind: 'host' }); }}>Back</Button>}
+          {phase.kind !== 'confirm' && <Button size="sm" onClick={close}>{phase.kind === 'failed' ? 'Close' : 'Cancel'}</Button>}
           {phase.kind === 'folder' && (
-            <Button size="sm" variant="primary" disabled={phase.busy === true} onClick={() => { void open(phase.target, phase.path); }}>{uiText('Open this folder')}</Button>
+            <Button size="sm" variant="primary" disabled={phase.busy === true} onClick={() => { void open(phase.target, phase.path); }}>Open this folder</Button>
           )}
         </div>
       </div>

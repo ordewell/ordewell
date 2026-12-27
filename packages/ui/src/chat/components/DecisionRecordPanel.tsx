@@ -1,13 +1,12 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import React, { useState } from 'react';
 import { recordSuccessors, standingRecord } from '@ordewell/core/plan-utils';
 import type { DecisionRecordEntry, DecisionRecordKind } from '@ordewell/core';
 
 const SECTIONS: ReadonlyArray<[DecisionRecordKind, string]> = [
   ['decision', 'Decisions'],
-  ['constraint', uiText('Constraints, in your words')],
+  ['constraint', 'Constraints, in your words'],
   ['rejected', 'Rejected'],
-  ['question', uiText('Open questions')],
+  ['question', 'Open questions'],
 ];
 
 /**
@@ -26,7 +25,7 @@ export default function DecisionRecordPanel({ record }: { record?: readonly Deci
   return (
     <details className="decision-record">
       <summary className="decision-record-summary">
-        {uiText("Decision record")} <span className="decision-record-count">{standing.size} {uiText("standing")}</span>
+        Decision record <span className="decision-record-count">{standing.size} standing</span>
       </summary>
       <div className="decision-record-body">
         {SECTIONS.map(([kind, heading]) => {
@@ -40,9 +39,9 @@ export default function DecisionRecordPanel({ record }: { record?: readonly Deci
                   <li key={entry.id} className={`decision-record-entry${standing.has(entry.id) ? '' : ' superseded'}`}>
                     <span className="decision-record-id">{entry.id}</span>{' '}
                     <span className="decision-record-text">{entry.kind === 'constraint' ? `“${entry.text}”` : entry.text}</span>
-                    {supersededBy.has(entry.id) && <span className="decision-record-note"> {uiText("(superseded by")} {supersededBy.get(entry.id)})</span>}
-                    {entry.retired && <span className="decision-record-note"> {uiText("(retired)")}</span>}
-                    {entry.why && <span className="decision-record-why"> {uiText("Why:")} {entry.why}</span>}
+                    {supersededBy.has(entry.id) && <span className="decision-record-note"> (superseded by {supersededBy.get(entry.id)})</span>}
+                    {entry.retired && <span className="decision-record-note"> (retired)</span>}
+                    {entry.why && <span className="decision-record-why"> Why: {entry.why}</span>}
                   </li>
                 ))}
               </ul>
@@ -51,7 +50,7 @@ export default function DecisionRecordPanel({ record }: { record?: readonly Deci
         })}
         {closed > 0 && (
           <label className="decision-record-toggle">
-            <input type="checkbox" checked={all} onChange={(event) => setAll(event.target.checked)} /> {uiText("Show")} {closed} {uiText("closed")}
+            <input type="checkbox" checked={all} onChange={(event) => setAll(event.target.checked)} /> Show {closed} closed
           </label>
         )}
       </div>

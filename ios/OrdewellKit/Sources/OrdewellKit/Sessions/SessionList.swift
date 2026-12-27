@@ -73,7 +73,7 @@ public final class SessionList: ObservableObject {
     private func readAll() async {
         guard let request = routes.listRequest("workspaces.list"), let answer = await answer(request) else { return }
         guard let folders = ((try? JSONSerialization.jsonObject(with: answer)) as? [String: Any])?["workspaces"] as? [String] else {
-            problem = String(localized: "The computer sent a list this app cannot read.")
+            problem = "The computer sent a list this app cannot read."
             return
         }
         guard await read(folders) else { return }
@@ -112,7 +112,7 @@ public final class SessionList: ObservableObject {
         case .answer(200, let body): return body
         case .answer(let status, let body):
             let said = ((try? JSONSerialization.jsonObject(with: body)) as? [String: Any])?["error"] as? String
-            problem = said ?? String(localized: "The computer answered with an error (\(status)).")
+            problem = said ?? "The computer answered with an error (\(status))."
             return nil
         // The link says why: it ended, or was never there.
         case .notMade, .unanswered: return nil

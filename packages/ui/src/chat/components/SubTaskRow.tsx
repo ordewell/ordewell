@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import React from 'react';
 import type { Task, TaskRowView } from '@ordewell/core';
 import { statusLineOf, statusOf } from '../../design/status';
@@ -23,9 +22,9 @@ interface RowAskButtonsProps {
 export function RowAskButtons({ task, row, className = 'task-row-action', question, answering, onAnswering, onOpenLog, onRetry }: RowAskButtonsProps) {
   const act = (does: () => void): React.MouseEventHandler => (event) => { event.stopPropagation(); does(); };
   return <>
-    {question !== undefined && <button type="button" className={`${className} task-row-answer`} aria-label={`Answer ${task.title}`} aria-expanded={answering} onClick={act(() => onAnswering(!answering))}>{uiText("Answer")}</button>}
-    {question === undefined && onOpenLog && row.chatAvailable && <button type="button" className={`${className} task-row-answer`} aria-label={`Answer ${task.title}`} title={uiText("Open its chat to answer")} onClick={act(() => onOpenLog(task.id))}>{uiText("Answer")}</button>}
-    {onRetry && row.status === 'failed' && row.actions.includes('retry') && <button type="button" className={`${className} task-row-retry`} aria-label={`Retry ${task.title}`} onClick={act(() => onRetry(task.id))}>{uiText("Retry")}</button>}
+    {question !== undefined && <button type="button" className={`${className} task-row-answer`} aria-label={`Answer ${task.title}`} aria-expanded={answering} onClick={act(() => onAnswering(!answering))}>Answer</button>}
+    {question === undefined && onOpenLog && row.chatAvailable && <button type="button" className={`${className} task-row-answer`} aria-label={`Answer ${task.title}`} title="Open its chat to answer" onClick={act(() => onOpenLog(task.id))}>Answer</button>}
+    {onRetry && row.status === 'failed' && row.actions.includes('retry') && <button type="button" className={`${className} task-row-retry`} aria-label={`Retry ${task.title}`} onClick={act(() => onRetry(task.id))}>Retry</button>}
   </>;
 }
 

@@ -21,23 +21,7 @@ interface Manifest {
   };
 }
 
-function manifest(locale = ''): Manifest {
-  const strings = JSON.parse(fs.readFileSync(path.join(ROOT, `package.nls${locale}.json`), 'utf8')) as Record<string, string>;
-  return JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'), (_, value: unknown) =>
-    typeof value === 'string' && /^%[^%]+%$/.test(value) ? strings[value.slice(1, -1)] : value,
-  ) as Manifest;
-}
-
-it.each(['.ru', '.uk', '.pl'])('ships all extension strings and keeps command links in %s', (locale) => {
-  const read = (suffix: string) => JSON.parse(fs.readFileSync(path.join(ROOT, `package.nls${suffix}.json`), 'utf8')) as Record<string, string>;
-  const source = read('');
-  const localized = read(locale);
-  expect(Object.keys(localized).sort()).toEqual(Object.keys(source).sort());
-  for (const [key, value] of Object.entries(source)) {
-    expect(localized[key]).toBeTruthy();
-    expect(localized[key].match(/\(command:[^)]+\)/g)).toEqual(value.match(/\(command:[^)]+\)/g));
-  }
-});
+const manifest = (): Manifest => JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as Manifest;
 
 function memento(initial: Record<string, unknown> = {}) {
   const values = new Map(Object.entries(initial));

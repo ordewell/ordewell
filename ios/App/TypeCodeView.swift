@@ -109,11 +109,11 @@ struct TypeCodeView: View {
     private func look() {
         guard search == nil, let code = TypedCode(typed) else { return }
         guard let relay = PairingInvite.relay(typed: typedRelay) else {
-            return fail(Problem(title: String(localized: "That is no relay’s address"), detail: String(localized: "Type it as your computer shows it under the code."), canRetry: false))
+            return fail(Problem(title: "That is no relay’s address", detail: "Type it as your computer shows it under the code.", canRetry: false))
         }
         problem = nil
         search = Search(code: code, relay: relay)
-        AccessibilityNotification.Announcement(String(localized: "Looking for the computer")).post()
+        AccessibilityNotification.Announcement("Looking for the computer").post()
     }
 
     private func find(_ search: Search) async {
@@ -135,17 +135,17 @@ struct TypeCodeView: View {
     private static func problem(_ error: Error) -> Problem {
         switch error {
         case TypedCodeError.unknown:
-            return Problem(title: String(localized: "No computer shows this code"), detail: String(localized: "Check each character. A code lasts five minutes, so your computer may show a new one by now."))
+            return Problem(title: "No computer shows this code", detail: "Check each character. A code lasts five minutes, so your computer may show a new one by now.")
         case TypedCodeError.tooManyTries(let until):
             // The relay asks for a minute, or, with its day used up, for as much as an hour.
-            let wait = until.timeIntervalSinceNow <= 60 ? String(localized: "Wait a minute, then try again") : String(localized: "Try again at \(until.formatted(date: .omitted, time: .shortened))")
-            return Problem(title: String(localized: "Too many tries"), detail: String(localized: "\(wait), or scan the code."))
+            let wait = until.timeIntervalSinceNow <= 60 ? "Wait a minute, then try again" : "Try again at \(until.formatted(date: .omitted, time: .shortened))"
+            return Problem(title: "Too many tries", detail: "\(wait), or scan the code.")
         case TypedCodeError.offline:
-            return Problem(title: String(localized: "No connection"), detail: String(localized: "Check this \(deviceWord)’s internet connection, then try again."))
+            return Problem(title: "No connection", detail: "Check this \(deviceWord)’s internet connection, then try again.")
         case TypedCodeError.relayAway:
-            return Problem(title: String(localized: "The relay does not answer"), detail: String(localized: "Try again in a few minutes."))
+            return Problem(title: "The relay does not answer", detail: "Try again in a few minutes.")
         default:
-            return Problem(title: String(localized: "This relay takes no typed codes"), detail: String(localized: "Scan the code instead, or copy its link from the terminal and paste it."), canRetry: false)
+            return Problem(title: "This relay takes no typed codes", detail: "Scan the code instead, or copy its link from the terminal and paste it.", canRetry: false)
         }
     }
 }
@@ -176,8 +176,8 @@ private struct CodeField: UIViewRepresentable {
         field.adjustsFontSizeToFitWidth = true
         field.minimumFontSize = 14
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        field.accessibilityLabel = String(localized: "Pairing code")
-        field.accessibilityHint = String(localized: "Twelve letters and digits. Spaces and capitals do not matter.")
+        field.accessibilityLabel = "Pairing code"
+        field.accessibilityHint = "Twelve letters and digits. Spaces and capitals do not matter."
         return field
     }
 

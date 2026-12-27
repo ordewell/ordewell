@@ -1,4 +1,3 @@
-import { uiCount, uiText } from '../i18n';
 import type { FindingSeverity } from '../models/Handoff';
 import { severityLabel } from '../models/Handoff';
 import type { ApprovalKind } from '../interfaces/IApproval';
@@ -27,7 +26,7 @@ const APPROVAL_KIND_TEXT: Record<ApprovalKind, string> = {
 
 /** What an approval request is about, before its subject says the specifics. */
 export function approvalKindText(kind: ApprovalKind): string {
-  return uiText(APPROVAL_KIND_TEXT[kind]);
+  return APPROVAL_KIND_TEXT[kind];
 }
 
 // The source a policy decided under. `asked` is absent: a request the user
@@ -50,28 +49,28 @@ export function approvalStatusText(block: Pick<ApprovalBlock, 'status' | 'decide
   const policy = block.decidedBy && block.decidedBy !== 'asked' ? APPROVAL_SOURCE_TEXT[block.decidedBy] : undefined;
   switch (block.status) {
     case 'pending':
-      return uiText('Waiting for you');
+      return 'Waiting for you';
     case 'granted':
-      return policy ? uiText('Auto-approved ({policy})', { policy: uiText(policy) }) : uiText(block.forTask ? 'Approved for this task' : 'Approved');
+      return policy ? `Auto-approved (${policy})` : block.forTask ? 'Approved for this task' : 'Approved';
     case 'denied':
-      return policy ? uiText('Auto-denied ({policy})', { policy: uiText(policy) }) : uiText('Denied');
+      return policy ? `Auto-denied (${policy})` : 'Denied';
     case 'timed_out':
-      return uiText('Timed out');
+      return 'Timed out';
     case 'withdrawn':
-      return uiText('Withdrawn');
+      return 'Withdrawn';
   }
 }
 
 /** A plan marker's parts a surface joins: the change, and the plan's size once it is known. */
 export function planMarkerParts(block: Pick<PlanBlock, 'status' | 'taskCount'>): string[] {
-  if (block.status === 'building') return [uiText('Building plan…')];
-  const count = block.taskCount === undefined ? [] : [uiCount(block.taskCount, 'task', 'tasks')];
-  return [uiText(`Plan ${block.status}`), ...count];
+  if (block.status === 'building') return ['Building plan…'];
+  const count = block.taskCount === undefined ? [] : [`${block.taskCount} task${block.taskCount === 1 ? '' : 's'}`];
+  return [`Plan ${block.status}`, ...count];
 }
 
 /** "no findings", or "2 findings": a handoff's count as every surface words it. */
 export function handoffFindingsText(count: number): string {
-  return count === 0 ? uiText('no findings') : uiCount(count, 'finding', 'findings');
+  return count === 0 ? 'no findings' : `${count} finding${count === 1 ? '' : 's'}`;
 }
 
 /** What a compact handoff row needs (ADR-0047); a task row's handoff satisfies it. */
@@ -129,8 +128,8 @@ function compactedBy({ origin, trigger }: CompactionBlock): string {
 /** A compaction's one line: how it stands, who compacted, and its sizes when a backend reported both. */
 export function compactionText(block: CompactionBlock): string {
   const status = block.status ? COMPACTION_STATUS_TEXT[block.status] : undefined;
-  if (status) return uiText(status);
+  if (status) return status;
   const { preTokens, postTokens } = block;
   const sizes = preTokens !== undefined && postTokens !== undefined ? ` · ${formatTokenCount(preTokens)} → ${formatTokenCount(postTokens)} tokens` : '';
-  return `${uiText(compactedBy(block))}${sizes}`;
+  return `${compactedBy(block)}${sizes}`;
 }

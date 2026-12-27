@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CircleCheck, CircleDashed, CircleHelp, CircleSlash, CircleX, ExternalLink, LogIn, KeyRound, RotateCw, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { Button, CopyCommandButton, Icon, InstallAgent, RunnerBadge, RunnerNamesContext, runnerName, useLookForAgents } from '@ordewell/ui/design';
@@ -42,35 +41,35 @@ function RunnerCardView({ line, busy, onRetry, onLogin, onKey }: {
         <Icon icon={icon} size={14} />
         <span>{card.word}</span>
       </span>
-      {card.version && <span className="welcome-line welcome-muted" title={`${uiText('version')} ${card.version}`}>{uiText('version')} {card.version}</span>}
+      {card.version && <span className="welcome-line welcome-muted" title={`version ${card.version}`}>version {card.version}</span>}
       {card.hint && <span className="welcome-line welcome-hint welcome-muted" title={card.hint}>{card.hint}</span>}
       {card.command && (
         <span className="welcome-command">
           <code className="welcome-line welcome-code" title={card.command}>{card.command}</code>
-          <CopyCommandButton command={card.command} what={uiText('{name} sign-in command', { name })} />
+          <CopyCommandButton command={card.command} what={`${name} sign-in command`} />
         </span>
       )}
       {card.tone !== 'passed' && line.state !== 'off' && (
         <span className="welcome-card-actions">
           {card.action === 'login' && (
-            <Button size="sm" icon={LogIn} disabled={busy} onClick={() => onLogin(false)}>{uiText('Log in')}</Button>
+            <Button size="sm" icon={LogIn} disabled={busy} onClick={() => onLogin(false)}>Log in</Button>
           )}
           {card.action === 'set-up' && (
-            <Button size="sm" icon={KeyRound} disabled={busy} onClick={() => onLogin(true)}>{uiText('Set up')} {name}</Button>
+            <Button size="sm" icon={KeyRound} disabled={busy} onClick={() => onLogin(true)}>Set up {name}</Button>
           )}
           {card.action === 'key' && card.provider && (
-            <Button size="sm" icon={KeyRound} disabled={busy} onClick={() => { onKey(card.provider as AiProvider); }}>{uiText('Set API key…')}</Button>
+            <Button size="sm" icon={KeyRound} disabled={busy} onClick={() => { onKey(card.provider as AiProvider); }}>Set API key…</Button>
           )}
-          <Button size="sm" icon={RotateCw} disabled={busy} onClick={onRetry}>{uiText('Retry')}</Button>
+          <Button size="sm" icon={RotateCw} disabled={busy} onClick={onRetry}>Retry</Button>
           {card.docs && (
             <Button
               size="sm"
               variant="ghost"
               icon={ExternalLink}
-              title={uiText("Open {name}'s install page", { name })}
+              title={`Open ${name}'s install page`}
               onClick={() => { if (card.docs) void window.ordewell.shell.openExternal(card.docs); }}
             >
-              {uiText('Docs')}
+              Docs
             </Button>
           )}
         </span>
@@ -120,7 +119,7 @@ function ReadyRunners({ lines, daemonPlatform, busy, onRetry, onLogin, onKey }: 
       {shown.length > 0 && <ul className="welcome-grid welcome-runners">{cards(shown)}</ul>}
       {more.length > 0 && (
         <details className="welcome-more">
-          <summary className="welcome-more-summary">{uiText('More agents (')}{more.length})</summary>
+          <summary className="welcome-more-summary">More agents ({more.length})</summary>
           <ul className="welcome-grid welcome-runners-more">{cards(more)}</ul>
         </details>
       )}
@@ -146,7 +145,7 @@ export function RunnerRow({ status, platform }: { status: DaemonStatus | undefin
   const load = useCallback(async () => {
     const mine = ++generation.current;
     setBusy(true);
-    const result = await withTimeout(window.ordewell.daemon.call('runners.list'), RUNNERS_TIMEOUT_MS, uiText('The daemon'));
+    const result = await withTimeout(window.ordewell.daemon.call('runners.list'), RUNNERS_TIMEOUT_MS, 'The daemon');
     if (mine !== generation.current) return;
     setBusy(false);
     if (!result.ok) {
@@ -154,7 +153,7 @@ export function RunnerRow({ status, platform }: { status: DaemonStatus | undefin
       return;
     }
     const lines = parseRunners(result.data);
-    setState(lines ? { kind: 'ready', lines, daemonPlatform: parseRunnersPlatform(result.data) } : { kind: 'error', message: uiText('The daemon answered with something that is not a runner list.'), status: result.status });
+    setState(lines ? { kind: 'ready', lines, daemonPlatform: parseRunnersPlatform(result.data) } : { kind: 'error', message: 'The daemon answered with something that is not a runner list.', status: result.status });
   }, []);
 
   const looking = useRef(false);
@@ -163,7 +162,7 @@ export function RunnerRow({ status, platform }: { status: DaemonStatus | undefin
     if (looking.current) return;
     looking.current = true;
     const mine = generation.current;
-    const result = await withTimeout(window.ordewell.daemon.call('runners.list'), RUNNERS_TIMEOUT_MS, uiText('The daemon'));
+    const result = await withTimeout(window.ordewell.daemon.call('runners.list'), RUNNERS_TIMEOUT_MS, 'The daemon');
     looking.current = false;
     const lines = result.ok ? parseRunners(result.data) : undefined;
     if (lines && mine === generation.current) setState({ kind: 'ready', lines, daemonPlatform: parseRunnersPlatform(result.data) });
@@ -218,15 +217,15 @@ export function RunnerRow({ status, platform }: { status: DaemonStatus | undefin
   return (
     <section className="welcome-section" aria-labelledby="welcome-runners-heading" aria-busy={pending && !card}>
       <div className="welcome-heading-row">
-        <h2 id="welcome-runners-heading" className="welcome-heading">{uiText('Runners')}</h2>
+        <h2 id="welcome-runners-heading" className="welcome-heading">Runners</h2>
         {waiting && <span className="welcome-loading" role="status">{waiting}</span>}
       </div>
       {card ? (
         <DaemonCard card={card} />
       ) : state.kind === 'error' ? (
-        <ErrorBanner title={uiText('The daemon did not list its runners')} message={state.message} route="GET /api/runners" status={state.status} busy={busy} onRetry={retry} />
+        <ErrorBanner title="The daemon did not list its runners" message={state.message} route="GET /api/runners" status={state.status} busy={busy} onRetry={retry} />
       ) : state.kind === 'ready' && noRunnerOn(state.lines) ? (
-        <p className="welcome-empty-line">{uiText('No runners are on. Turn one on in Settings.')}</p>
+        <p className="welcome-empty-line">No runners are on. Turn one on in Settings.</p>
       ) : (
         <>
           {keyError && <p className="welcome-banner welcome-banner-error" role="alert">{keyError}</p>}
@@ -249,8 +248,8 @@ export function RunnerRow({ status, platform }: { status: DaemonStatus | undefin
           {/* A provider with no key has no card (ADR-0070), so its way in sits under them all, open to every provider. */}
           {state.kind === 'ready' && (
             <p className="welcome-key-line">
-              <span>{uiText('An API key adds a built-in runner on most providers.')}</span>
-              <Button size="sm" icon={KeyRound} disabled={busy} onClick={() => { void setKey({}); }}>{uiText('Set API key…')}</Button>
+              <span>An API key adds a built-in runner on most providers.</span>
+              <Button size="sm" icon={KeyRound} disabled={busy} onClick={() => { void setKey({}); }}>Set API key…</Button>
             </p>
           )}
         </>

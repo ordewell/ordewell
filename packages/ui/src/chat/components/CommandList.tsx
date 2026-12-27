@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { SlashCommandSpec } from '../../shared/slashCommands';
 import { activeToken, spliceToken, suggestionsFor, type SkillEntry, type SlashSuggestion } from '../slashSuggestions';
@@ -21,7 +20,7 @@ export function CommandList({ rows, onChoose }: { rows: readonly CommandRow[]; o
     <>
       <p className="visually-hidden command-count" aria-live="polite">{rows.length > 0 ? `${rows.length} ${rows.length === 1 ? 'command' : 'commands'} above the field` : ''}</p>
       {rows.length > 0 && (
-        <ul className="command-list" aria-label={uiText("Commands")}>
+        <ul className="command-list" aria-label="Commands">
           {rows.map(({ name, detail, argument }, at) => (
             <li key={name}>
               {/* The field keeps the focus, and with it the keyboard. */}

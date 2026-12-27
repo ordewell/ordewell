@@ -4,7 +4,6 @@
  * import runtime values from here instead of the main barrel, which bundles the
  * Gemini/OpenAI services and their `fs`/`child_process` imports.
  */
-export { uiLanguage, uiText, setUiLanguage, uiCount } from './i18n';
 export { canSetDependencies, dependencyCandidates, dependentsOf } from './services/PlanTree';
 export { summarizeToolCall } from './services/researchStepSummary';
 // Who is connected, and the machine an action came from (ADR-0084 M9), worded alike on every surface.

@@ -1,6 +1,6 @@
 import type { GlobalRunSettings, SupervisorLevel } from '@ordewell/core';
 import {
-  uiText, ACT_RISK, AUTORUN_RISK, DELEGATION_RISK, NOT_A_TREE_BUDGET, DEPTH_LIMIT, SUBPLANNER_ACCOUNTING, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, SUPERVISOR_LEVEL_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, TREE_BUDGET_SUGGESTION, TREE_BUDGET_UNIT,
+  ACT_RISK, AUTORUN_RISK, DELEGATION_RISK, NOT_A_TREE_BUDGET, DEPTH_LIMIT, SUBPLANNER_ACCOUNTING, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, SUPERVISOR_LEVEL_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, TREE_BUDGET_SUGGESTION, TREE_BUDGET_UNIT,
   autonomyLevelLabel, codexSandboxNotice, keptDelegationBudget, parallelScope, parseCount, parseTreeBudget, rememberDelegationBudget, treeBudgetField, treeBudgetWarning, treeTokens,
 } from '@ordewell/core';
 import type { ConfirmAction, PickerItem, TuiState } from '../state';
@@ -17,16 +17,16 @@ export type SaveSettingsEffect = Extract<Effect, { type: 'saveSettings' }>;
 type SaveSettingsAction = Extract<ConfirmAction, { kind: 'save-settings' }>;
 
 const SUPERVISOR_DETAIL: Record<SupervisorLevel, string> = {
-  off: uiText('The planner speaks only when you write'),
-  watch: uiText('The planner follows your runs and suggests what to do'),
-  act: uiText('The planner also runs, stops and retries tasks, edits the plan and merges, without asking'),
+  off: 'The planner speaks only when you write',
+  watch: 'The planner follows your runs and suggests what to do',
+  act: 'The planner also runs, stops and retries tasks, edits the plan and merges, without asking',
 };
 
 const onOff = (on: boolean): string => (on ? 'on' : 'off');
 
 const switchItems = (current: boolean, onDetail: string, offDetail: string): PickerItem[] => [
-  { id: 'on', label: uiText('On'), detail: onDetail, selected: current },
-  { id: 'off', label: uiText('Off'), detail: offDetail, selected: !current },
+  { id: 'on', label: 'On', detail: onDetail, selected: current },
+  { id: 'off', label: 'Off', detail: offDetail, selected: !current },
 ];
 
 const supervisorOff = (_state: TuiState, choices: StepChoices): boolean => choices.supervisor === 'off';
@@ -48,19 +48,19 @@ const IN_MILLIONS: NumberFormat = {
 };
 
 export const SETTINGS: StepperDefinition = {
-  title: uiText('Settings'),
+  title: 'Settings',
   afterSave: 'stay',
-  hint: uiText('Autonomy and Parallel: every session. Supervisor, automerge and autorun: this session, and the default for new ones.'),
+  hint: 'Autonomy and Parallel: every session. Supervisor, automerge and autorun: this session, and the default for new ones.',
   steps: [
     {
       id: 'autonomy',
-      label: uiText('Autonomy'),
+      label: 'Autonomy',
       items: (state) => [
-        { id: 'full', label: 'Full', detail: uiText("New plans use each runner's autonomous mode"), selected: state.autonomous },
+        { id: 'full', label: 'Full', detail: "New plans use each runner's autonomous mode", selected: state.autonomous },
         {
           id: 'guarded',
           label: 'Guarded',
-          detail: [uiText(`New plans use each runner's safer mode`), codexSandboxNotice(state.modesByRunner)?.line].filter(Boolean).join(' · '),
+          detail: [`New plans use each runner's safer mode`, codexSandboxNotice(state.modesByRunner)?.line].filter(Boolean).join(' · '),
           selected: !state.autonomous,
         },
       ],
@@ -74,45 +74,45 @@ export const SETTINGS: StepperDefinition = {
     },
     {
       id: 'retries',
-      label: uiText('Supervisor retries'),
-      hint: uiText('Retries the supervisor may make per task in a run'),
+      label: 'Supervisor retries',
+      hint: 'Retries the supervisor may make per task in a run',
       skip: supervisorOff,
       number: { min: 0, current: (state) => state.runSettings.supervisorRetryLimit },
     },
     {
       id: 'automerge',
-      label: uiText('Automerge'),
+      label: 'Automerge',
       items: (state) => switchItems(
         state.runSettings.mergeAtGatesAutomatically,
-        uiText('Merge into your branch by itself at merge gates and at the end of a run'),
-        uiText('Wait for you to merge'),
+        'Merge into your branch by itself at merge gates and at the end of a run',
+        'Wait for you to merge',
       ),
     },
     {
       id: 'autorun',
-      label: uiText('Autorun'),
+      label: 'Autorun',
       items: (state) => switchItems(
         state.runSettings.autorun,
-        uiText('Start each plan the planner submits, without review'),
-        uiText('Wait for you to review and start each plan'),
+        'Start each plan the planner submits, without review',
+        'Wait for you to review and start each plan',
       ),
     },
     {
       id: 'parallel',
-      label: uiText('Parallel'),
+      label: 'Parallel',
       hintFor: (state) => `Tasks at once in a run, a live one included. ${parallelScope(state.delegationOffered)}`,
       number: { min: 1, current: (state) => state.maxParallel },
     },
     {
       id: 'connectors',
-      label: uiText('Connectors'),
-      hint: uiText('{tASK_CONNECTORS_LABEL}. {tASK_CONNECTORS_HINT} It applies to every session, from the next task that starts.', { tASK_CONNECTORS_LABEL: TASK_CONNECTORS_LABEL, tASK_CONNECTORS_HINT: TASK_CONNECTORS_HINT }),
+      label: 'Connectors',
+      hint: `${TASK_CONNECTORS_LABEL}. ${TASK_CONNECTORS_HINT} It applies to every session, from the next task that starts.`,
       // Absent from a daemon older than the setting, which loads them whatever is chosen here.
       skip: (state) => state.runSettings.tasksUseClaudeAiConnectors === undefined,
       items: (state) => switchItems(
         state.runSettings.tasksUseClaudeAiConnectors,
-        uiText("Tasks load your account's connectors"),
-        uiText("Tasks start without your account's connectors"),
+        "Tasks load your account's connectors",
+        "Tasks start without your account's connectors",
       ),
     },
     // Offered where the daemon says so (ADR-0056 M9). The budget is a step of
@@ -123,18 +123,18 @@ export const SETTINGS: StepperDefinition = {
     {
       id: 'subplanners',
       label: 'Subplanners',
-      hintFor: (state) => [...(state.delegationPending ? [SUBPLANNER_PENDING_HINT] : []), SUBPLANNER_SCOPE, SUBPLANNER_CHILD, uiText('Turning it on asks you to confirm.'), SUBPLANNER_APPLIES].join(' '),
+      hintFor: (state) => [...(state.delegationPending ? [SUBPLANNER_PENDING_HINT] : []), SUBPLANNER_SCOPE, SUBPLANNER_CHILD, 'Turning it on asks you to confirm.', SUBPLANNER_APPLIES].join(' '),
       skip: (state) => !state.delegationOffered,
       items: (state) => switchItems(
         state.runSettings.delegationTokens > 0,
-        uiText('A plan may hand a separable part of its goal to a subplanner'),
-        uiText('Plans stay flat; the tree budget is kept for next time'),
+        'A plan may hand a separable part of its goal to a subplanner',
+        'Plans stay flat; the tree budget is kept for next time',
       ),
       onward: (state, choices) => choices.subplanners === 'on' && state.runSettings.delegationTokens === 0,
     },
     {
       id: 'budget',
-      label: uiText('Tree budget'),
+      label: 'Tree budget',
       hintFor: (state) => {
         // What the box holds as it opened, or as it was last set: a low budget somebody kept is warned of and never raised for them.
         const held = state.runSettings.delegationTokens || keptDelegationBudget(state.runSettings) || SUGGESTED_TREE_BUDGET;
@@ -146,8 +146,8 @@ export const SETTINGS: StepperDefinition = {
     },
     {
       id: 'depth',
-      label: uiText('Depth'),
-      hint: uiText('Levels of child plans below yours, at most {hard}.', { hard: DEPTH_LIMIT.hard }),
+      label: 'Depth',
+      hint: `Levels of child plans below yours, at most ${DEPTH_LIMIT.hard}.`,
       skip: subplannersOff,
       number: { min: 1, max: DEPTH_LIMIT.hard, current: (state) => state.runSettings.delegationDepth },
     },
@@ -232,7 +232,7 @@ function saveChoices(state: TuiState, choices: StepChoices): Step {
     ...state,
     overlay: {
       kind: 'confirm',
-      title: uiText('Save this setting?'),
+      title: 'Save this setting?',
       message: effect.message,
       note: `${risks.join('\n')}\nIt applies ${applies}, and is the default for new ones.`,
       action: { kind: 'save-settings', effect, ...(state.overlay?.kind === 'stepper' ? { menu: state.overlay.stepper } : {}) },

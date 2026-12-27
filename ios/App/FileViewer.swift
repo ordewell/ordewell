@@ -17,7 +17,7 @@ struct FileViewer: View {
                 case .picture(let image): PictureView(image: image, name: file.name).ignoresSafeArea(edges: .bottom)
                 case .pdf(let data): PDFPages(data: data).ignoresSafeArea(edges: .bottom)
                 case .failed(let sentence, let again):
-                    Notice(String(localized: "This file cannot be shown"), symbol: "doc.questionmark", text: sentence) {
+                    Notice("This file cannot be shown", symbol: "doc.questionmark", text: sentence) {
                         if again { Button("Try again") { file.read() }.mainAction() }
                     }
                 }

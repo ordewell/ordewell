@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChildPlanEntry } from '@ordewell/core';
 import type { HostToWebview } from '../shared/protocol';
@@ -63,7 +62,7 @@ export function useChildDrafts(
       // failure belongs to no panel, and names the child to read right in any.
       notify(msg.error
         ? { childId: '', about: msg.childId, message: `Not sent to ${sent.title}: ${msg.error}` }
-        : { childId: msg.childId, message: msg.status === 'queued' ? uiText("Message queued.") : uiText("Message sent.") });
+        : { childId: msg.childId, message: msg.status === 'queued' ? 'Message queued.' : 'Message sent.' });
     };
     return bridge.subscribe(handler);
   }, [bridge, notify, landed]);

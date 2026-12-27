@@ -27,11 +27,11 @@ struct NewSessionScreen: View {
         if case .ready(let projects) = new.state, let first = projects.first {
             // Kept through anything the connection does from here on, as an open session is.
             SessionScreen(
-                computer: computer, session: SessionRef(id: new.id, workspace: first), title: String(localized: "New session"), projects: projects, channel: channel,
+                computer: computer, session: SessionRef(id: new.id, workspace: first), title: "New session", projects: projects, channel: channel,
                 route: .newSession(room: computer.room), kept: kept, drafts: drafts, memory: memory, path: $path
             )
         } else {
-            before.barTitle(String(localized: "New session"), on: computer)
+            before.barTitle("New session", on: computer)
         }
     }
 
@@ -41,13 +41,13 @@ struct NewSessionScreen: View {
             ConnectionView(connection: connection, computer: computer, path: $path)
         } else {
             switch new.state {
-            case .reading: Waiting(String(localized: "Reading projects"))
+            case .reading: Waiting("Reading projects")
             case .refused(let why):
-                Notice(String(localized: "Projects could not be read"), symbol: "exclamationmark.triangle", text: why) {
+                Notice("Projects could not be read", symbol: "exclamationmark.triangle", text: why) {
                     Button("Try again") { Task { await new.read() } }.otherAction()
                 }
             case .ready:
-                Notice(String(localized: "No project yet"), symbol: "folder", text: String(localized: "Start the first session on \(computer.name). After that, you can start more from here."))
+                Notice("No project yet", symbol: "folder", text: "Start the first session on \(computer.name). After that, you can start more from here.")
             }
         }
     }

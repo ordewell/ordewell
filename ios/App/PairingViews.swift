@@ -27,7 +27,7 @@ struct InviteView: View {
     var body: some View {
         Group {
             if pairing != nil {
-                Waiting(String(localized: "Pairing"))
+                Waiting("Pairing")
             } else if let problem {
                 failed(problem)
             } else {
@@ -52,7 +52,7 @@ struct InviteView: View {
                 Section {
                     VStack(spacing: 12) {
                         Image(systemName: "laptopcomputer").font(.system(size: 44)).foregroundStyle(.tint).accessibilityHidden(true)
-                        Text(invite.name.map { String(localized: "Pair with “\($0)”?") } ?? String(localized: "Pair with this computer?"))
+                        Text(invite.name.map { "Pair with “\($0)”?" } ?? "Pair with this computer?")
                             .font(.title2.weight(.semibold))
                         Text("Continue only if you just opened this code on your own computer.").foregroundStyle(.secondary)
                     }
@@ -110,7 +110,7 @@ struct InviteView: View {
     }
 
     private var newCode: some View {
-        Button(typed ? String(localized: "Type a new code") : String(localized: "Scan a new code")) { path = [typed ? .typeCode : .scan] }
+        Button(typed ? "Type a new code" : "Scan a new code") { path = [typed ? .typeCode : .scan] }
     }
 
     private func computerName(_ invite: PairingInvite) -> String? {
@@ -134,49 +134,49 @@ struct InviteView: View {
         switch error {
         case PairingError.invite(let failure): return problem(failure.error)
         case PairingError.codeUsed:
-            return Problem(title: String(localized: "This code no longer works"), detail: String(localized: "It was used, or a newer one replaced it. Show a new code on your computer."), canRetry: false)
+            return Problem(title: "This code no longer works", detail: "It was used, or a newer one replaced it. Show a new code on your computer.", canRetry: false)
         case PairingError.imposter:
             return Problem(
-                title: String(localized: "Not the computer it says it is"),
-                detail: String(localized: "The code names a computer this \(deviceWord) already knows, with a different key. If it is yours, remove it from this \(deviceWord) first."),
+                title: "Not the computer it says it is",
+                detail: "The code names a computer this \(deviceWord) already knows, with a different key. If it is yours, remove it from this \(deviceWord) first.",
                 canRetry: false
             )
         case PairingError.computerOffline:
-            return Problem(title: String(localized: "The computer is offline"), detail: String(localized: "Check that it is awake, online and showing the code, then try again."), canRetry: true)
+            return Problem(title: "The computer is offline", detail: "Check that it is awake, online and showing the code, then try again.", canRetry: true)
         case PairingError.noAnswer:
             return Problem(
-                title: String(localized: "The computer did not answer"),
-                detail: String(localized: "It may have refused the code, or already pair with as many phones as it can. Show a new code there and use that."), canRetry: true
+                title: "The computer did not answer",
+                detail: "It may have refused the code, or already pair with as many phones as it can. Show a new code there and use that.", canRetry: true
             )
         case PairingError.connection(.clock):
-            return Problem(title: String(localized: "Check this \(deviceWord)’s clock"), detail: String(localized: "It is more than a minute off, so this \(deviceWord) cannot connect. Turn on Set Automatically in Settings > General > Date & Time."), canRetry: true)
+            return Problem(title: "Check this \(deviceWord)’s clock", detail: "It is more than a minute off, so this \(deviceWord) cannot connect. Turn on Set Automatically in Settings > General > Date & Time.", canRetry: true)
         case PairingError.connection(.rateLimited):
-            return Problem(title: String(localized: "Too many tries"), detail: String(localized: "Wait a minute, then try again."), canRetry: true)
+            return Problem(title: "Too many tries", detail: "Wait a minute, then try again.", canRetry: true)
         case PairingError.connection(.resting(let until)):
-            return Problem(title: String(localized: "The relay is resting"), detail: String(localized: "Try again at \(until.formatted(date: .omitted, time: .shortened))."), canRetry: true)
+            return Problem(title: "The relay is resting", detail: "Try again at \(until.formatted(date: .omitted, time: .shortened)).", canRetry: true)
         case PairingError.connection, PairingError.relay:
-            return Problem(title: String(localized: "No connection"), detail: String(localized: "Check this \(deviceWord)’s internet connection, then try again."), canRetry: true)
+            return Problem(title: "No connection", detail: "Check this \(deviceWord)’s internet connection, then try again.", canRetry: true)
         case is KeyStoreError:
-            return Problem(title: String(localized: "This \(deviceWord)’s keys did not open"), detail: String(localized: "Go back to the list of computers to see what to do."), canRetry: false)
+            return Problem(title: "This \(deviceWord)’s keys did not open", detail: "Go back to the list of computers to see what to do.", canRetry: false)
         default:
-            return Problem(title: String(localized: "Pairing did not finish"), detail: String(localized: "This \(deviceWord) could not save the computer. Try again with a new code."), canRetry: false)
+            return Problem(title: "Pairing did not finish", detail: "This \(deviceWord) could not save the computer. Try again with a new code.", canRetry: false)
         }
     }
 
     private static func problem(_ error: WireError) -> Problem {
         switch error {
         case .expired:
-            return Problem(title: String(localized: "This code has expired"), detail: String(localized: "A pairing code lasts five minutes. Show a new one on your computer."), canRetry: false)
+            return Problem(title: "This code has expired", detail: "A pairing code lasts five minutes. Show a new one on your computer.", canRetry: false)
         case .expiryTooFar:
-            return Problem(title: String(localized: "Check this \(deviceWord)’s clock"), detail: String(localized: "It does not agree with the computer’s. Turn on Set Automatically in Settings > General > Date & Time."), canRetry: false)
+            return Problem(title: "Check this \(deviceWord)’s clock", detail: "It does not agree with the computer’s. Turn on Set Automatically in Settings > General > Date & Time.", canRetry: false)
         case .unsupportedVersion:
-            return Problem(title: String(localized: "This code is from a newer Ordewell"), detail: String(localized: "Update this app, then pair again."), canRetry: false)
+            return Problem(title: "This code is from a newer Ordewell", detail: "Update this app, then pair again.", canRetry: false)
         case .badRelayURL:
-            return Problem(title: String(localized: "Unknown relay"), detail: String(localized: "The code names a relay this app will not connect to."), canRetry: false)
+            return Problem(title: "Unknown relay", detail: "The code names a relay this app will not connect to.", canRetry: false)
         default:
             return Problem(
-                title: String(localized: "Not a pairing code"),
-                detail: String(localized: "In Ordewell on your computer, open Settings > Phones, turn on Remote access, then Pair a phone."), canRetry: false
+                title: "Not a pairing code",
+                detail: "In Ordewell on your computer, open Settings > Phones, turn on Remote access, then Pair a phone.", canRetry: false
             )
         }
     }

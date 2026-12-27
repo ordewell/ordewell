@@ -1,4 +1,3 @@
-import { uiLanguage } from '@ordewell/core/plan-utils';
 import * as vscode from 'vscode';
 
 /**
@@ -33,7 +32,7 @@ export function renderWebviewHtml(options: {
   const styleUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'dist', 'webviews', WEBVIEW_STYLES));
   const cspSource = webview.cspSource;
   return `<!DOCTYPE html>
-<html lang="${uiLanguage()}">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">

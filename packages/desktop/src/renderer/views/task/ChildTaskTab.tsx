@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import type { TaskType } from '@ordewell/core';
 import { taskRowView, walkPlan } from '@ordewell/core/plan-utils';
@@ -18,7 +17,7 @@ export function childTaskTab(sessionId: string, childId: string, taskId: string,
   return { kind: CHILD_TASK_KIND, id: `${encodeURIComponent(childId)}/${encodeURIComponent(taskId)}`, title, scope: { kind: 'task', sessionId, taskId } };
 }
 
-const VIEWS = [{ id: 'chat', label: uiText('Chat') }, { id: 'details', label: uiText('Details') }] as const;
+const VIEWS = [{ id: 'chat', label: 'Chat' }, { id: 'details', label: 'Details' }] as const;
 
 /** What became of the last thing asked of this task, which the chat says where the plan is open and a tab must say itself. */
 function useTaskNotice(host: DaemonHost, childId: string, taskId: string): [string, () => void] {
@@ -41,7 +40,7 @@ function useFocusFromHidden(heading: RefObject<HTMLElement>, drawn: boolean): vo
 function StopTask({ label, onStop }: { label: string; onStop(): void }): JSX.Element {
   const button = useRef<HTMLButtonElement>(null);
   useFocusAfter(button, (own) => [own.closest('.session-task-header')?.querySelector('h2')]);
-  return <Button ref={button} size="sm" aria-label={label} onClick={(event) => { if (event.detail < 2) onStop(); }}>{uiText('Stop')}</Button>;
+  return <Button ref={button} size="sm" aria-label={label} onClick={(event) => { if (event.detail < 2) onStop(); }}>Stop</Button>;
 }
 
 /**
@@ -61,10 +60,10 @@ export function ChildTaskTab({ tab, host, api }: { tab: Tab; host: DaemonHost; a
   const [shown, setShown] = useState<string>('chat');
   useFocusFromHidden(heading, !!view);
 
-  if (!view) return <p className="frame-empty" role="status">{gone ?? uiText('Reading the subplanner\'s plan…')}</p>;
+  if (!view) return <p className="frame-empty" role="status">{gone ?? 'Reading the subplanner\'s plan…'}</p>;
   const tasks = view.plan?.tasks ?? [];
   const placed = [...walkPlan(tasks)].find((p) => p.task.id === taskId);
-  if (!placed) return <p className="frame-empty">{uiText('This task is not in the plan of {title} any more.', { title: view.child.title })}</p>;
+  if (!placed) return <p className="frame-empty">This task is not in the plan of {view.child.title} any more.</p>;
   const { task } = placed;
   const live = [...walkPlan(view.run.tasks)].find((p) => p.task.id === taskId)?.task;
   const subject = { ...(live ?? task), type: task.type as TaskType, assignedModel: (live ?? task).assignedModel ?? undefined };
@@ -86,10 +85,10 @@ export function ChildTaskTab({ tab, host, api }: { tab: Tab; host: DaemonHost; a
           <StatusIndicator status={status.id} />
           <h2 title={ref} ref={heading} tabIndex={-1}>{ref}</h2>
           <span className="session-task-status" title={statusLine}>{statusLine}</span>
-          <Tabs className="session-task-views" label={uiText("Task view")} tabs={VIEWS} active={shown} panelId={panelId} onSelect={setShown} />
+          <Tabs className="session-task-views" label="Task view" tabs={VIEWS} active={shown} panelId={panelId} onSelect={setShown} />
         </div>
         <div className="session-task-line session-task-meta">
-          <span className="session-task-plan">{uiText('In subplanner')} <button type="button" className="session-task-link" aria-label={`Open subplanner: ${plan}`} title={plan} onClick={openPlan}>{plan}</button></span>
+          <span className="session-task-plan">In subplanner <button type="button" className="session-task-link" aria-label={`Open subplanner: ${plan}`} title={plan} onClick={openPlan}>{plan}</button></span>
           {task.type === 'ai' && runnerId && <RunnerBadge runner={runnerId} />}
           <span className="session-task-assignment">{assignmentOf(task)}</span>
           {stoppable && (
@@ -102,7 +101,7 @@ export function ChildTaskTab({ tab, host, api }: { tab: Tab; host: DaemonHost; a
         {resumes && <p className="session-task-notice">{RESUMES_ITSELF}</p>}
         {notice && (
           <p className="session-task-notice" role="status">
-            {notice} <button type="button" className="session-task-link" onClick={() => { dismiss(); heading.current?.focus(); }}>{uiText('Dismiss')}</button>
+            {notice} <button type="button" className="session-task-link" onClick={() => { dismiss(); heading.current?.focus(); }}>Dismiss</button>
           </p>
         )}
       </header>

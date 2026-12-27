@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Kbd } from '@ordewell/ui/design';
 import type { Command } from './api';
@@ -81,24 +80,24 @@ export function CommandPalette(): JSX.Element {
 
   return (
     <div className="frame-scrim" onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}>
-      <div className="frame-palette" role="dialog" aria-modal="true" aria-label={uiText("Command palette")}>
+      <div className="frame-palette" role="dialog" aria-modal="true" aria-label="Command palette">
         <input
           ref={input}
           className="frame-palette-input"
           type="text"
           role="combobox"
-          aria-label={uiText("Search commands")}
+          aria-label="Search commands"
           aria-expanded="true"
           aria-controls="frame-palette-list"
           aria-autocomplete="list"
           aria-activedescendant={shown[index] ? optionId(shown[index]) : undefined}
-          placeholder={uiText("Type a command")}
+          placeholder="Type a command"
           spellCheck={false}
           value={query}
           onChange={(event) => { setQuery(event.target.value); setChosen(0); }}
           onKeyDown={onKeyDown}
         />
-        <ul id="frame-palette-list" className="frame-palette-list" role="listbox" aria-label={uiText("Commands")}>
+        <ul id="frame-palette-list" className="frame-palette-list" role="listbox" aria-label="Commands">
           {shown.map((command, at) => (
             <li
               key={command.id}
@@ -113,7 +112,7 @@ export function CommandPalette(): JSX.Element {
               {(command.keys ?? command.hint) && <Kbd>{formatChord(parseChord((command.keys ?? command.hint)!), mac)}</Kbd>}
             </li>
           ))}
-          {shown.length === 0 && <li className="frame-empty" role="presentation">{uiText('No command matches.')}</li>}
+          {shown.length === 0 && <li className="frame-empty" role="presentation">No command matches.</li>}
         </ul>
       </div>
     </div>

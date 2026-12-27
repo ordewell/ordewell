@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import type { MenuItemConstructorOptions } from 'electron';
 import type { MenuCommand, RecentWorkspace } from '../shared/bridge';
 
@@ -37,7 +36,7 @@ export function menuTemplate({ platform, dev, appName, recents, actions }: MenuO
   const separator: MenuItemConstructorOptions = { type: 'separator' };
   // Where each platform keeps it: the app menu on macOS, Help elsewhere. The
   // window that runs it shows the outcome (ADR-0063 H9).
-  const checkForUpdates: MenuItemConstructorOptions = { label: uiText('Check for Updates…'), click: () => command('update.check') };
+  const checkForUpdates: MenuItemConstructorOptions = { label: 'Check for Updates…', click: () => command('update.check') };
   const app: MenuItemConstructorOptions[] = mac
     ? [{
         label: appName,
@@ -52,39 +51,39 @@ export function menuTemplate({ platform, dev, appName, recents, actions }: MenuO
   return [
     ...app,
     {
-      label: uiText('File'),
+      label: 'File',
       submenu: [
-        { label: uiText('Open Folder…'), accelerator: 'CmdOrCtrl+O', click: () => actions.openFolder() },
-        { label: uiText('Open Recent'), submenu: openRecent(platform, recents, actions) },
-        { label: uiText('New Window'), accelerator: 'CmdOrCtrl+Shift+N', click: () => actions.newWindow() },
+        { label: 'Open Folder…', accelerator: 'CmdOrCtrl+O', click: () => actions.openFolder() },
+        { label: 'Open Recent', submenu: openRecent(platform, recents, actions) },
+        { label: 'New Window', accelerator: 'CmdOrCtrl+Shift+N', click: () => actions.newWindow() },
         separator,
-        { label: uiText('Close Window'), accelerator: 'CmdOrCtrl+Shift+W', role: 'close' },
+        { label: 'Close Window', accelerator: 'CmdOrCtrl+Shift+W', role: 'close' },
         ...(mac ? [] : [separator, { role: 'quit' } as const]),
       ],
     },
     {
-      label: uiText('Edit'),
+      label: 'Edit',
       submenu: [
         { role: 'undo' }, { role: 'redo' }, separator,
         { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' },
       ],
     },
     {
-      label: uiText('View'),
+      label: 'View',
       submenu: [
         ...(dev ? [{ role: 'reload' } as const, { role: 'toggleDevTools' } as const, separator] : []),
         { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, separator,
         { role: 'togglefullscreen' }, separator,
         // No accelerator: the menu would take Ctrl+` before the page's own handler sees it, and Windows ignores registerAccelerator: false.
-        { label: uiText('Toggle Terminal'), click: () => command('terminal.toggle') },
-        { label: uiText('Reset Layout'), click: () => command('layout.reset') },
+        { label: 'Toggle Terminal', click: () => command('terminal.toggle') },
+        { label: 'Reset Layout', click: () => command('layout.reset') },
       ],
     },
     {
-      label: uiText('Window'),
+      label: 'Window',
       submenu: [{ role: 'minimize' }, { role: 'zoom' }, ...(mac ? [separator, { role: 'front' } as const] : [])],
     },
-    ...(mac ? [] : [{ label: uiText('Help'), submenu: [checkForUpdates] }]),
+    ...(mac ? [] : [{ label: 'Help', submenu: [checkForUpdates] }]),
   ];
 }
 
@@ -100,7 +99,7 @@ function openRecent(platform: NodeJS.Platform, recents: readonly RecentWorkspace
   // Elsewhere a single & marks the item's access key, and would swallow the character after it.
   const literal = (label: string): string => (platform === 'darwin' ? label : label.replaceAll('&', '&&'));
   const entries: MenuItemConstructorOptions[] = present.length === 0
-    ? [{ label: uiText('No Recent Folders'), enabled: false }]
+    ? [{ label: 'No Recent Folders', enabled: false }]
     : present.map((recent) => ({
         label: literal((names.get(recent.name) ?? 0) > 1 ? `${recent.name} — ${recent.displayPath}` : recent.name),
         click: () => actions.openRecent(recent.path),
@@ -108,6 +107,6 @@ function openRecent(platform: NodeJS.Platform, recents: readonly RecentWorkspace
   return [
     ...entries,
     { type: 'separator' },
-    { label: uiText('Clear Recently Opened'), enabled: recents.length > 0, click: () => actions.clearRecents() },
+    { label: 'Clear Recently Opened', enabled: recents.length > 0, click: () => actions.clearRecents() },
   ];
 }

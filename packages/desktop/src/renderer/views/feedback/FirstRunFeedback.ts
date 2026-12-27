@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import { FIRST_RUN_FEEDBACK } from '@ordewell/core/plan-utils';
 import type { FrameApi, Unregister } from '../../frame/api';
 import { daemonHost } from '../../session/DaemonHost';
@@ -36,7 +35,7 @@ export function register(api: FrameApi): Unregister {
         body: FIRST_RUN_FEEDBACK.text,
         actions: [
           ...FIRST_RUN_FEEDBACK.actions.map((action) => ({ label: action.label, run: () => open(action.url) })),
-          { label: uiText('Dismiss'), run: close },
+          { label: 'Dismiss', run: close },
         ],
       });
     }, () => {});

@@ -99,9 +99,9 @@ public final class ComputerChannel: ObservableObject {
         do {
             id = try channel.call(method, path, body: body)
         } catch ChannelRefusal.tooLarge {
-            return .notMade(String(localized: "That is too large to send from here."))
+            return .notMade("That is too large to send from here.")
         } catch {
-            return .notMade(String(localized: "Too much is under way. Try again in a moment."))
+            return .notMade("Too much is under way. Try again in a moment.")
         }
         let session = generation
         progress[id] = sent
@@ -273,15 +273,15 @@ public final class ComputerChannel: ObservableObject {
     private static func outcome(_ close: ChannelClose) -> Outcome {
         switch close.code {
         // The link said so before it asked the daemon anything.
-        case ChannelClose.unavailable: return .notMade(String(localized: "The Ordewell that holds this session did not answer. Try again in a moment."))
-        case ChannelClose.refused: return .notMade(String(localized: "The computer does not take that from a phone."))
-        case ChannelClose.tooLarge: return .unanswered(String(localized: "The computer’s answer is too large to send to a phone. Trying again will not change that: open it on the computer."))
+        case ChannelClose.unavailable: return .notMade("The Ordewell that holds this session did not answer. Try again in a moment.")
+        case ChannelClose.refused: return .notMade("The computer does not take that from a phone.")
+        case ChannelClose.tooLarge: return .unanswered("The computer’s answer is too large to send to a phone. Trying again will not change that: open it on the computer.")
         default: return .unanswered(broke)
         }
     }
 
     private static let broken = 1006
-    private static let away = String(localized: "The computer is not connected.")
-    static let broke = String(localized: "The connection broke before the computer’s whole answer arrived.")
-    private static let givenUp = String(localized: "This was given up before the computer answered.")
+    private static let away = "The computer is not connected."
+    static let broke = "The connection broke before the computer’s whole answer arrived."
+    private static let givenUp = "This was given up before the computer answered."
 }

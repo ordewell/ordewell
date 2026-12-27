@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import type { TaskRowView } from '@ordewell/core';
 import { taskScreenActions, type TaskScreenAction } from '@ordewell/ui';
 import { signInMessage, type SignInView } from '../../signIn';
@@ -22,9 +21,9 @@ export function taskTabActions(
   const actions: TaskTabAction[] = [];
   // A failed task's way back can be its agent's sign-in, before a same-failure retry.
   if (task.status === 'failed' && signIn) {
-    actions.push({ label: signIn.action === 'key' ? uiText('Set API key…') : uiText('Log in'), message: signInMessage(signIn) });
+    actions.push({ label: signIn.action === 'key' ? 'Set API key…' : 'Log in', message: signInMessage(signIn) });
   }
   actions.push(...taskScreenActions(task, row, executing));
-  if (!executing) actions.push({ label: uiText('Remove…'), message: { type: 'removeTask', taskId: task.id } });
+  if (!executing) actions.push({ label: 'Remove…', message: { type: 'removeTask', taskId: task.id } });
   return actions;
 }

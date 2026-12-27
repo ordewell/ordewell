@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { ChevronDown, ChevronRight, CircleAlert, KeyRound, LogIn, RotateCw } from 'lucide-react';
 import {
@@ -82,13 +81,13 @@ function Toggle({ label, checked, hint, disabled, onChange }: { label: string; c
 function RestoreRunDefaults({ disabled, onRestore }: { disabled: boolean; onRestore(): Promise<void> }): JSX.Element {
   const [asking, setAsking] = useState(false);
   if (!asking) {
-    return <Button size="sm" disabled={disabled} onClick={() => setAsking(true)}>{uiText('Restore defaults')}</Button>;
+    return <Button size="sm" disabled={disabled} onClick={() => setAsking(true)}>Restore defaults</Button>;
   }
   return (
-    <div className="settings-confirm" role="group" aria-label={uiText("Restore Run settings")}>
-      <span className="settings-confirm-text">{uiText('Restore Run settings to their defaults?')}</span>
-      <Button size="sm" variant="primary" onClick={() => { void onRestore().finally(() => setAsking(false)); }}>{uiText('Restore')}</Button>
-      <Button size="sm" variant="ghost" onClick={() => setAsking(false)}>{uiText('Cancel')}</Button>
+    <div className="settings-confirm" role="group" aria-label="Restore Run settings">
+      <span className="settings-confirm-text">Restore Run settings to their defaults?</span>
+      <Button size="sm" variant="primary" onClick={() => { void onRestore().finally(() => setAsking(false)); }}>Restore</Button>
+      <Button size="sm" variant="ghost" onClick={() => setAsking(false)}>Cancel</Button>
     </div>
   );
 }
@@ -115,7 +114,7 @@ function Planner({ settings, backends, runner, models, noModel, modelsPending, b
     ?? { modelId: settings.orchestratorModel, modelLabel: settings.orchestratorModel, variants: [] } as DiscoveredModel;
   const modelIds = new Set(current.map((model) => model.modelId));
   const choices = modelIds.has(settings.orchestratorModel) ? current : [
-    refusal ? { ...saved, modelLabel: uiText('{value} (cannot plan)', { value: saved.modelLabel || saved.modelId }) } : saved,
+    refusal ? { ...saved, modelLabel: `${saved.modelLabel || saved.modelId} (cannot plan)` } : saved,
     ...current,
   ];
   const model = choices.find((candidate) => candidate.modelId === settings.orchestratorModel);
@@ -149,7 +148,7 @@ function Planner({ settings, backends, runner, models, noModel, modelsPending, b
   return (
     <>
       <label className="settings-field" htmlFor={plannerId}>
-        <span className="settings-label">{uiText('Planner')}</span>
+        <span className="settings-label">Planner</span>
         <select className="ow-select" id={plannerId} aria-label="Planner" value={settings.aiProvider} disabled={busy} onChange={(event) => onPlanner(event.target.value)}>
           {offered.map((backend) => (
             <option key={backend.id} value={backend.id} disabled={!backend.usable}>
@@ -163,42 +162,42 @@ function Planner({ settings, backends, runner, models, noModel, modelsPending, b
         </span>
       </label>
       <label className="settings-field" htmlFor={modelFieldId}>
-        <span className="settings-label">{uiText('Planner model')}</span>
-        <select className="ow-select" id={modelFieldId} aria-label={uiText("Planner model")} value={settings.orchestratorModel} disabled={busy || modelsPending || choices.length === 0} onChange={(event) => onModel(event.target.value)}>
-          {choices.length === 0 && <option value={settings.orchestratorModel}>{settings.orchestratorModel || unassigned || uiText('No model listed')}</option>}
+        <span className="settings-label">Planner model</span>
+        <select className="ow-select" id={modelFieldId} aria-label="Planner model" value={settings.orchestratorModel} disabled={busy || modelsPending || choices.length === 0} onChange={(event) => onModel(event.target.value)}>
+          {choices.length === 0 && <option value={settings.orchestratorModel}>{settings.orchestratorModel || unassigned || 'No model listed'}</option>}
           {choices.map((candidate) => <option key={candidate.modelId} value={candidate.modelId}>{candidate.modelLabel || candidate.modelId || unassigned}</option>)}
         </select>
         {refusal && <span className="settings-hint">{describeRefusedPlannerModel(settings.orchestratorModel, refusal)}</span>}
       </label>
       {current.length > 0 && !typing && (
         <span className="settings-field settings-typed-open">
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => setTyping(true)}>{uiText('Other model id…')}</Button>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => setTyping(true)}>Other model id…</Button>
         </span>
       )}
       {(current.length === 0 || typing) && (
       <div className="settings-field settings-typed-model">
-        <span className="settings-label">{uiText('Other model id')}</span>
+        <span className="settings-label">Other model id</span>
         <span className="settings-typed-row">
           <input
             className="ow-input"
             type="text"
-            aria-label={uiText("Planner model id")}
-            placeholder={current.length === 0 ? uiText('No model listed: type a model id') : uiText('Type a model id to use it')}
+            aria-label="Planner model id"
+            placeholder={current.length === 0 ? 'No model listed: type a model id' : 'Type a model id to use it'}
             ref={typedBox}
             value={typed}
             disabled={busy}
             onChange={(event) => setTyped(event.target.value)}
             onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); useTyped(); } }}
           />
-          <Button size="sm" aria-label={uiText("Use model id")} disabled={busy || typed.trim() === ''} onClick={useTyped}>{uiText('Use')}</Button>
+          <Button size="sm" aria-label="Use model id" disabled={busy || typed.trim() === ''} onClick={useTyped}>Use</Button>
         </span>
       </div>
       )}
       {efforts.length > 0 && (
         <label className="settings-field" htmlFor={effortId}>
-          <span className="settings-label">{uiText('Thinking effort')}</span>
-          <select className="ow-select" id={effortId} aria-label={uiText("Thinking effort")} value={settings.plannerThinkingEffort} disabled={busy} onChange={(event) => onEffort(event.target.value)}>
-            <option value="">{uiText('Default')}</option>
+          <span className="settings-label">Thinking effort</span>
+          <select className="ow-select" id={effortId} aria-label="Thinking effort" value={settings.plannerThinkingEffort} disabled={busy} onChange={(event) => onEffort(event.target.value)}>
+            <option value="">Default</option>
             {efforts.map((variant) => <option key={variant.id} value={variant.id}>{variant.label || variant.id}</option>)}
           </select>
         </label>
@@ -217,7 +216,7 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
   const frame = useFrameStore();
   // The palette command's own keys, as the activity bar reads them, so the Theme hint names this computer's shortcut.
   const paletteKeys = useSyncExternalStore(frame.subscribe, () => frame.getSnapshot().commands.find((command) => command.id === 'palette.open')?.keys);
-  const paletteChord = paletteKeys ? `${formatChord(parseChord(paletteKeys), isMac(platform))}${uiText(', then ')}` : '';
+  const paletteChord = paletteKeys ? `${formatChord(parseChord(paletteKeys), isMac(platform))}, then ` : '';
   // A held session's view writes nothing, so it offers no way back either.
   const supervisorStopped = readOnly ? undefined : state.plan?.runSettings?.unsupervised;
   const supervisorPausedUntil = readOnly ? undefined : state.plan?.runSettings?.pausedUntil;
@@ -230,14 +229,14 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
   // Held here as well as in the prefs so the disclosure answers the click at once, not after the write.
   const [advancedChoice, setAdvancedChoice] = useState<boolean | undefined>(undefined);
   const advancedOpen = advancedChoice ?? prefs?.settingsAdvancedOpen ?? false;
-  if (loading && !settings) return <LoadingState label={uiText("Loading settings…")} />;
+  if (loading && !settings) return <LoadingState label="Loading settings…" />;
   if (!settings) {
     return (
       <EmptyState
         icon={CircleAlert}
-        title={uiText("Settings could not be loaded")}
-        body={error ?? uiText('The daemon did not answer with settings.')}
-        action={<Button onClick={() => { void refresh(); }}>{uiText('Retry')}</Button>}
+        title="Settings could not be loaded"
+        body={error ?? 'The daemon did not answer with settings.'}
+        action={<Button onClick={() => { void refresh(); }}>Retry</Button>}
       />
     );
   }
@@ -265,17 +264,17 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
   const rowsShown = !runnersPending && !(runnersError && runners.length === 0);
   const runnerHint = (row: RunnerRow): string => {
     // Listed only while its key is set, so its key is all there is to say (ADR-0070).
-    if (isProviderRunner(row.id) && row.installed) return uiText('The built-in runner, on your {name} key', { name: row.name });
+    if (isProviderRunner(row.id) && row.installed) return `The built-in runner, on your ${row.name} key`;
     const parts: string[] = [];
     const state = row.auth?.state;
     const signIn = rowSignIn(row);
     // An agent that only lacks a key was never asked, so it is not signed out (ADR-0060).
-    const signedOut = setsUpKey(signIn) ? uiText('API key needed') : uiText('Signed out');
-    if (state) parts.push(state === 'signed-in' ? uiText('Signed in') : state === 'signed-out' ? signedOut : uiText('Sign-in unknown'));
+    const signedOut = setsUpKey(signIn) ? 'API key needed' : 'Signed out';
+    if (state) parts.push(state === 'signed-in' ? 'Signed in' : state === 'signed-out' ? signedOut : 'Sign-in unknown');
     const ways = signIn && state !== 'signed-in' ? describeSignInWays(signIn, TERMINAL_UI_SIGN_IN) : '';
     if (ways) parts.push(ways);
     // An agent the daemon does not list has no reason of its own; the section's hint says what to do.
-    if (!row.installed) parts.push(uiText('Not installed'));
+    if (!row.installed) parts.push('Not installed');
     else if (row.reason) parts.push(row.reason);
     return parts.join(' · ');
   };
@@ -283,25 +282,28 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
   return (
     <div className="settings-view">
       <header className="settings-head">
-        <h2>{uiText('Settings')}</h2>
-        <p>{uiText('The planner, runners and run rules apply to this session and new ones. Keys, accounts, Autonomy, Parallel tasks and runner models apply to every session on this computer.')}</p>
+        <h2>Settings</h2>
+        <p>
+          The planner, runners and run rules apply to this session and new ones.
+          Keys, accounts, Autonomy, Parallel tasks and runner models apply to every session on this computer.
+        </p>
       </header>
       {error && <p className="settings-error" role="alert"><CircleAlert size={16} aria-hidden="true" /><span>{error}</span></p>}
-      {busy && <LoadingState className="settings-saving" inline label={modelsLoading ? uiText('Refreshing settings…') : uiText('Saving…')} />}
+      {busy && <LoadingState className="settings-saving" inline label={modelsLoading ? 'Refreshing settings…' : 'Saving…'} />}
 
       <section className="settings-section" aria-labelledby="settings-appearance">
-        <h3 id="settings-appearance">{uiText('Appearance')}</h3>
+        <h3 id="settings-appearance">Appearance</h3>
         <label className="settings-field">
-          <span className="settings-label">{uiText('Theme')}</span>
+          <span className="settings-label">Theme</span>
           <select className="ow-select" value={prefs?.theme ?? 'dark'} onChange={(event) => { void setTheme(event.target.value as ThemePref); }}>
             {THEME_CHOICES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
           </select>
-          <span className="settings-hint">{uiText('Also in the command palette ({keys}"Theme").', { keys: paletteChord })}</span>
+          <span className="settings-hint">Also in the command palette ({paletteChord}"Theme").</span>
         </label>
       </section>
 
       <section className="settings-section" aria-labelledby="settings-planner">
-        <h3 id="settings-planner">{uiText('Planner')}</h3>
+        <h3 id="settings-planner">Planner</h3>
         <Planner
           settings={settings}
           backends={backends}
@@ -315,35 +317,35 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
           onModel={(model) => { void update({ env: { AI_PROVIDER: settings.aiProvider }, orchestratorModel: model }); }}
           onEffort={(effort) => { void update({ plannerThinkingEffort: effort }); }}
         />
-        {modelsLoading && <LoadingState inline label={models ? uiText('Refreshing models…') : uiText('Loading models…')} />}
+        {modelsLoading && <LoadingState inline label={models ? 'Refreshing models…' : 'Loading models…'} />}
         {!modelsLoading && noPlannerModel && !plannerModelRefusal(runnerModels ?? [], settings.orchestratorModel, plannerRunner) && (
           <p className="settings-hint">{noPlannerModel}</p>
         )}
-        {modelsError && <p className="settings-error" role="alert">{uiText('Couldn\'t load models:')} {modelsError}{' '}<Button size="sm" onClick={() => { void rescan(); }}>{uiText('Retry models')}</Button></p>}
+        {modelsError && <p className="settings-error" role="alert">Couldn't load models: {modelsError}{' '}<Button size="sm" onClick={() => { void rescan(); }}>Retry models</Button></p>}
       </section>
 
       <section className="settings-section" aria-labelledby="settings-runners">
         <div className="settings-section-head">
-          <h3 id="settings-runners">{uiText('Runners')}</h3>
+          <h3 id="settings-runners">Runners</h3>
           <span className="settings-section-actions">
-            <Button size="sm" icon={KeyRound} disabled={busy} onClick={() => { void host.enterApiKey(); }}>{uiText('Set API key…')}</Button>
-            <Button size="sm" icon={RotateCw} busy={modelsLoading && !loading} disabled={busy} onClick={() => { void rescan(); }}>{uiText('Refresh')}</Button>
+            <Button size="sm" icon={KeyRound} disabled={busy} onClick={() => { void host.enterApiKey(); }}>Set API key…</Button>
+            <Button size="sm" icon={RotateCw} busy={modelsLoading && !loading} disabled={busy} onClick={() => { void rescan(); }}>Refresh</Button>
           </span>
         </div>
         <p className="settings-hint">
-          {RUNNERS_HINT} {uiText('A provider\'s runner needs its API key.')}{rowsShown && runnerRows.some((row) => !row.installed) ? uiText(' Not installed? Install the agent, then Refresh.') : ''}
+          {RUNNERS_HINT} A provider's runner needs its API key.{rowsShown && runnerRows.some((row) => !row.installed) ? ' Not installed? Install the agent, then Refresh.' : ''}
         </p>
         {runnersError && (
           <p className="settings-error" role="alert">
             <CircleAlert size={16} aria-hidden="true" />
-            <span>{uiText('Couldn\'t load coding agents:')} {runnersError}{' '}<Button size="sm" disabled={busy} onClick={() => { void rescan(); }}>{uiText('Retry')}</Button></span>
+            <span>Couldn't load coding agents: {runnersError}{' '}<Button size="sm" disabled={busy} onClick={() => { void rescan(); }}>Retry</Button></span>
           </p>
         )}
-        {runnersPending && <LoadingState inline label={uiText("Checking coding agents…")} />}
+        {runnersPending && <LoadingState inline label="Checking coding agents…" />}
         {accountsError && (
           <p className="settings-error" role="alert">
             <CircleAlert size={16} aria-hidden="true" />
-            <span>{uiText('Couldn\'t load accounts:')} {accountsError}{' '}<Button size="sm" disabled={busy} onClick={() => { void rescan(); }}>{uiText('Retry accounts')}</Button></span>
+            <span>Couldn't load accounts: {accountsError}{' '}<Button size="sm" disabled={busy} onClick={() => { void rescan(); }}>Retry accounts</Button></span>
           </p>
         )}
         {rowsShown && <ul className="settings-runners">
@@ -364,7 +366,7 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
                   hint={runnerHint(row) || undefined}
                   onChange={(enabled) => { void setRunner(row.id, enabled); }}
                 />
-                {row.installed && ((!models && modelsLoading) || (modelsLoading && models?.pendingRunners?.includes(row.id))) ? <LoadingState inline label={uiText('Loading {name} models…', { name: row.name })} /> : row.installed && !models && modelsError ? null : row.installed ? (
+                {row.installed && ((!models && modelsLoading) || (modelsLoading && models?.pendingRunners?.includes(row.id))) ? <LoadingState inline label={`Loading ${row.name} models…`} /> : row.installed && !models && modelsError ? null : row.installed ? (
                   <ModelAllowlist
                     runnerId={row.id}
                     runnerName={row.name}
@@ -379,12 +381,12 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
                   <span className="settings-runner-actions">
                     {action === 'login' && (
                       <Button size="sm" icon={setsUp ? KeyRound : LogIn} disabled={busy} onClick={() => { void host.handle({ type: 'loginPlanner', runner: row.id }); }}>
-                        {setsUp ? uiText('Set up {name}', { name: row.name }) : uiText('Log in')}
+                        {setsUp ? `Set up ${row.name}` : 'Log in'}
                       </Button>
                     )}
                     {signIn?.key && (
                       <Button size="sm" icon={KeyRound} disabled={busy} onClick={() => { void host.enterApiKey(signIn.key?.provider, row.name); }}>
-                        {uiText('Set API key…')}
+                        Set API key…
                       </Button>
                     )}
                   </span>
@@ -413,20 +415,20 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
 
       <section className="settings-section" aria-labelledby="settings-run">
         <div className="settings-section-head">
-          <h3 id="settings-run">{uiText('Run')}</h3>
+          <h3 id="settings-run">Run</h3>
           <RestoreRunDefaults
             disabled={busy || atRunDefaults(settings)}
             onRestore={() => update(runDefaultsChange())}
           />
         </div>
         <Pills
-          label={uiText("Autonomy")}
+          label="Autonomy"
           options={AUTONOMY.map((option) => ({ ...option }))}
           current={settings.autonomousMode}
           onPick={(autonomousMode) => { void update({ autonomousMode }); }}
         />
         <label className="settings-field">
-          <span className="settings-label">{uiText('Supervisor')}</span>
+          <span className="settings-label">Supervisor</span>
           <select className="ow-select" value={settings.run.supervisorLevel} disabled={busy} onChange={(event) => { void updateRun({ supervisorLevel: event.target.value as SupervisorLevel }); }}>
             {SUPERVISOR_LEVELS.map((level) => <option key={level} value={level}>{SUPERVISOR_LEVEL_LABEL[level]}</option>)}
           </select>
@@ -434,20 +436,20 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
         {supervisorStopped !== undefined && (
           // The select cannot send the level it already shows, so the button does.
           <div className="settings-confirm">
-            <span className="settings-hint">{uiText('Stopped for this run:')} {supervisorStopped}</span>
-            <Button size="sm" disabled={busy} onClick={() => { void updateRun({ supervisorLevel: settings.run.supervisorLevel }); }}>{uiText('Turn back on')}</Button>
+            <span className="settings-hint">Stopped for this run: {supervisorStopped}</span>
+            <Button size="sm" disabled={busy} onClick={() => { void updateRun({ supervisorLevel: settings.run.supervisorLevel }); }}>Turn back on</Button>
           </div>
         )}
         {supervisorStopped === undefined && supervisorPausedUntil !== undefined && (
           // Any level the user sets ends the pause, the one it paused at included.
           <div className="settings-confirm">
             <span className="settings-hint">{supervisorPausedLine(supervisorPausedUntil)}</span>
-            <Button size="sm" disabled={busy} onClick={() => { void updateRun({ supervisorLevel: settings.run.supervisorLevel }); }}>{uiText('Resume now')}</Button>
+            <Button size="sm" disabled={busy} onClick={() => { void updateRun({ supervisorLevel: settings.run.supervisorLevel }); }}>Resume now</Button>
           </div>
         )}
         {settings.run.supervisorLevel !== 'off' && (
           <NumberField
-            label={uiText("Supervisor retries")}
+            label="Supervisor retries"
             value={settings.run.supervisorRetryLimit}
             min={0}
             busy={busy}
@@ -456,9 +458,9 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
           />
         )}
         <Toggle label={MERGE_AT_GATES_LABEL} checked={settings.run.mergeAtGatesAutomatically} onChange={(mergeAtGatesAutomatically) => { void updateRun({ mergeAtGatesAutomatically }); }} />
-        <Toggle label={uiText("Autorun")} checked={settings.run.autorun} hint={AUTORUN_HINT} onChange={(autorun) => { void updateRun({ autorun }); }} />
+        <Toggle label="Autorun" checked={settings.run.autorun} hint={AUTORUN_HINT} onChange={(autorun) => { void updateRun({ autorun }); }} />
         <NumberField
-          label={uiText("Parallel tasks")}
+          label="Parallel tasks"
           value={settings.maxParallel}
           min={1}
           busy={busy}
@@ -470,30 +472,30 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
       <Phones host={machine} />
 
       <section className="settings-section" aria-labelledby="settings-desktop">
-        <h3 id="settings-desktop">{uiText('This app')}</h3>
+        <h3 id="settings-desktop">This app</h3>
         <OpenFilesWith />
         <Toggle
-          label={uiText("Desktop notifications")}
+          label="Desktop notifications"
           checked={prefs?.notifications ?? true}
-          hint={uiText("When something needs me, or a run ends.")}
+          hint="When something needs me, or a run ends."
           onChange={(notifications) => { void savePref('notifications', notifications); }}
         />
         <Toggle
-          label={uiText("Keep running in the tray")}
+          label="Keep running in the tray"
           checked={prefs?.keepRunningInTray ?? false}
-          hint={uiText('The app and its daemon stay open after the last window closes, even with no run live.')}
+          hint="The app and its daemon stay open after the last window closes, even with no run live."
           onChange={(keepRunningInTray) => { void savePref('keepRunningInTray', keepRunningInTray); }}
         />
         <Toggle
-          label={uiText("Reopen projects on launch")}
+          label="Reopen projects on launch"
           checked={prefs?.reopenProjects ?? true}
           onChange={(reopenProjects) => { void savePref('reopenProjects', reopenProjects); }}
         />
         <Toggle
-          label={uiText("Check for new versions")}
+          label="Check for new versions"
           // On unless turned off: a prefs file from before the toggle has no key (ADR-0048).
           checked={prefs?.versionCheck ?? true}
-          hint={uiText('Once a day, ask ordewell.ai whether a newer version is out, sending this app\'s version and a random install ID.')}
+          hint="Once a day, ask ordewell.ai whether a newer version is out, sending this app's version and a random install ID."
           onChange={(versionCheck) => { void savePref('versionCheck', versionCheck); }}
         />
       </section>
@@ -508,22 +510,22 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
             onClick={() => { setAdvancedChoice(!advancedOpen); void savePref('settingsAdvancedOpen', !advancedOpen); }}
           >
             <Icon icon={advancedOpen ? ChevronDown : ChevronRight} size={16} />
-            <span>{uiText('Advanced')}</span>
+            <span>Advanced</span>
           </button>
         </h3>
         <div id="settings-advanced-body" className="settings-advanced-body" hidden={!advancedOpen}>
           {/* Absent from a daemon older than the setting: it cleans up after 60 days whatever is chosen here, so an unticked box would be untrue. */}
           {settings.run.logCleanupDays !== undefined && (
             <Toggle
-              label={uiText("Clean up logs of unused sessions")}
+              label="Clean up logs of unused sessions"
               checked={settings.run.logCleanupDays > 0}
-              hint={uiText('Removes a session\'s raw task logs, script output, research trace and attachments. Its conversation, reports and patches stay. Pinned sessions are never cleaned up.')}
+              hint="Removes a session's raw task logs, script output, research trace and attachments. Its conversation, reports and patches stay. Pinned sessions are never cleaned up."
               onChange={(cleanUp) => { void updateRun({ logCleanupDays: cleanUp ? TRIM_AFTER_DAYS : 0 }); }}
             />
           )}
           {settings.run.logCleanupDays > 0 && (
             <NumberField
-              label={uiText("Clean up after")}
+              label="Clean up after"
               value={settings.run.logCleanupDays}
               min={MIN_LOG_CLEANUP_DAYS}
               max={MAX_LOG_CLEANUP_DAYS}
@@ -534,7 +536,7 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
           )}
           {/* Absent from a daemon older than the setting, which would delete nothing whatever is chosen here. */}
           {settings.run.sessionDeletionDays !== undefined && <SessionDeletion days={settings.run.sessionDeletionDays} busy={busy} onChange={updateRun} />}
-          <Toggle label={uiText("Planned-with line in commits")} checked={settings.run.plannedWithTrailer} onChange={(plannedWithTrailer) => { void updateRun({ plannedWithTrailer }); }} />
+          <Toggle label="Planned-with line in commits" checked={settings.run.plannedWithTrailer} onChange={(plannedWithTrailer) => { void updateRun({ plannedWithTrailer }); }} />
           {/* Absent from a daemon older than the setting: it loads them whatever is chosen here, so an unticked box would be untrue. */}
           {settings.run.tasksUseClaudeAiConnectors !== undefined && (
             <Toggle
@@ -546,7 +548,7 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
           )}
           {settings.run.supervisorLevel !== 'off' && (
             <NumberField
-              label={uiText('Wake-up reads')}
+              label="Wake-up reads"
               value={settings.run.wakeUpReadBudget}
               min={1}
               busy={busy}
@@ -557,7 +559,7 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
           {/* Settings that are not ready for everyone; the daemon says whether it offers subplanners at all. */}
           {settings.delegationOffered === true && (
             <div className="settings-group">
-              <h4>{uiText('Experimental')}</h4>
+              <h4>Experimental</h4>
               <Subplanners run={settings.run} pending={settings.delegationPending === true} busy={busy} onChange={updateRun} />
             </div>
           )}
@@ -575,7 +577,7 @@ export function register(api: FrameApi): Unregister {
     // signed-out agent's Log in, and this command all reach the host's path.
     api.registerCommand({
       id: 'settings.apiKey',
-      title: uiText('Set API key…'),
+      title: 'Set API key…',
       run: () => { void host.enterApiKey(); },
     }),
   );

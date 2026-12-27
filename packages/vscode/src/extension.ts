@@ -1,4 +1,3 @@
-import { setUiLanguage } from '@ordewell/core/plan-utils';
 import * as vscode from 'vscode';
 import { spawn as nodeSpawn } from 'child_process';
 import * as os from 'os';
@@ -31,7 +30,6 @@ function logTo(outputChannel: vscode.OutputChannel, msg: string): void {
  */
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   // Before anything makes Ordewell's folder (the settings watch does): the seal key's time is then the first run's.
-  setUiLanguage(process.env.ORDEWELL_LANG || vscode.env.language);
   ensureSealKey();
   const outputChannel = vscode.window.createOutputChannel('Ordewell');
   logTo(outputChannel, 'Ordewell extension activating...');

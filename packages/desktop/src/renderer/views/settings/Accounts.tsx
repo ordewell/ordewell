@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ChevronDown, ChevronRight, LogIn, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Button, Icon } from '@ordewell/ui/design';
@@ -13,7 +12,7 @@ const ACCOUNT_NAME_MAX = 40;
 /** An account's sign-in, worded as a runner row's is. */
 function signInWords(auth: RunnerAccountEntry['auth']): string | undefined {
   if (!auth) return undefined;
-  return auth.state === 'signed-in' ? uiText('Signed in') : auth.state === 'signed-out' ? uiText('Signed out') : uiText('Sign-in unknown');
+  return auth.state === 'signed-in' ? 'Signed in' : auth.state === 'signed-out' ? 'Signed out' : 'Sign-in unknown';
 }
 
 /**
@@ -58,21 +57,21 @@ export function AgentAccounts({ agent, accounts, runners, busy, saving = [], wor
     const choice = await confirm({
       kind: 'remove_account',
       destructive: true,
-      message: uiText('Remove {name}?', { name: account.name }),
-      detail: uiText('Ordewell forgets this account and stops offering it as a runner and a planner. Its sign-in folder is kept, at {home}', { home: account.home }),
-      choices: [{ id: 'remove', label: uiText('Remove') }],
+      message: `Remove ${account.name}?`,
+      detail: `Ordewell forgets this account and stops offering it as a runner and a planner. Its sign-in folder is kept, at ${account.home}`,
+      choices: [{ id: 'remove', label: 'Remove' }],
     });
     if (choice === 'remove') await onRemove(account.runnerId);
   };
 
   return (
-    <div className="settings-accounts" role="group" aria-label={uiText('{label} accounts', { label: agent.label })}>
+    <div className="settings-accounts" role="group" aria-label={`${agent.label} accounts`}>
       <div className="settings-accounts-head">
-        <span className="settings-label">{uiText('Accounts')}</span>
-        <Button size="sm" variant="ghost" icon={Plus} disabled={busy} onClick={() => open(() => setDialog({ kind: 'add' }))}>{uiText('Add account')}</Button>
+        <span className="settings-label">Accounts</span>
+        <Button size="sm" variant="ghost" icon={Plus} disabled={busy} onClick={() => open(() => setDialog({ kind: 'add' }))}>Add account</Button>
       </div>
       {accounts.length === 0 ? (
-        <p className="settings-hint">{uiText('Add another {label} sign-in, such as a work and a personal one, to run tasks or plan on either.', { label: agent.label })}</p>
+        <p className="settings-hint">Add another {agent.label} sign-in, such as a work and a personal one, to run tasks or plan on either.</p>
       ) : (
         <ul className="settings-accounts-list">
           {accounts.map((account) => {
@@ -100,10 +99,10 @@ export function AgentAccounts({ agent, accounts, runners, busy, saving = [], wor
                 </label>
                 <span className="settings-account-actions">
                   {canSignIn && (
-                    <Button size="sm" icon={LogIn} disabled={busy} onClick={() => open(() => setLogin(account))}>{uiText('Sign in')}</Button>
+                    <Button size="sm" icon={LogIn} disabled={busy} onClick={() => open(() => setLogin(account))}>Sign in</Button>
                   )}
-                  <Button size="sm" variant="ghost" icon={Pencil} disabled={busy} onClick={() => open(() => setDialog({ kind: 'rename', account }))}>{uiText('Rename')}</Button>
-                  <Button size="sm" variant="ghost" icon={Trash2} disabled={busy} onClick={() => { void remove(account); }}>{uiText('Remove')}</Button>
+                  <Button size="sm" variant="ghost" icon={Pencil} disabled={busy} onClick={() => open(() => setDialog({ kind: 'rename', account }))}>Rename</Button>
+                  <Button size="sm" variant="ghost" icon={Trash2} disabled={busy} onClick={() => { void remove(account); }}>Remove</Button>
                 </span>
               </li>
             );
@@ -112,8 +111,8 @@ export function AgentAccounts({ agent, accounts, runners, busy, saving = [], wor
       )}
       {dialog?.kind === 'add' && (
         <AccountDialog
-          title={uiText('Add a {agent} account', { agent: agent.label })}
-          detail={uiText('Another {label} sign-in, kept in a folder of its own.', { label: agent.label })}
+          title={`Add a ${agent.label} account`}
+          detail={`Another ${agent.label} sign-in, kept in a folder of its own.`}
           shownAs={(label) => `${agent.label} · ${label}`}
           submit="Add"
           folder
@@ -123,8 +122,8 @@ export function AgentAccounts({ agent, accounts, runners, busy, saving = [], wor
       )}
       {dialog?.kind === 'rename' && (
         <AccountDialog
-          title={uiText('Rename {name}', { name: dialog.account.name })}
-          detail={uiText('Plans and settings that use this account keep using it.')}
+          title={`Rename ${dialog.account.name}`}
+          detail="Plans and settings that use this account keep using it."
           shownAs={(label) => `${dialog.account.agentLabel} · ${label}`}
           submit="Rename"
           initial={dialog.account.label}
@@ -229,11 +228,11 @@ export function AccountDialog({ title, detail, shownAs, submit, initial = '', fo
         <p id={titleId} className="session-confirm-message">{title}</p>
         <p id={detailId} className="session-confirm-detail">{detail}</p>
         <label className="key-entry-field">
-          <span>{uiText('Name')}</span>
+          <span>Name</span>
           <input
             ref={field}
             className="key-entry-input"
-            aria-label={uiText("Name")}
+            aria-label="Name"
             autoComplete="off"
             spellCheck={false}
             placeholder="Work"
@@ -243,7 +242,7 @@ export function AccountDialog({ title, detail, shownAs, submit, initial = '', fo
             aria-invalid={problem?.folder === false || undefined}
             aria-describedby={problem?.folder === false ? `${shownId} ${problemId}` : shownId}
           />
-          <span id={shownId} className="settings-hint account-entry-shown">{uiText('Shown as {shownAs}', { shownAs: shownAs(label || 'Work') })}</span>
+          <span id={shownId} className="settings-hint account-entry-shown">Shown as {shownAs(label || 'Work')}</span>
         </label>
         {folder && (
           <div className="account-entry-folder">
@@ -255,15 +254,15 @@ export function AccountDialog({ title, detail, shownAs, submit, initial = '', fo
               onClick={() => setExisting(!existing)}
             >
               <Icon icon={existing ? ChevronDown : ChevronRight} size={16} />
-              <span>{uiText('Use an existing folder')}</span>
+              <span>Use an existing folder</span>
             </button>
             <div id={folderId} hidden={!existing}>
               <label className="key-entry-field">
-                <span>{uiText('Folder')}</span>
+                <span>Folder</span>
                 <input
                   ref={folderField}
                   className="key-entry-input"
-                  aria-label={uiText("Folder")}
+                  aria-label="Folder"
                   autoComplete="off"
                   spellCheck={false}
                   placeholder="~/.claude-work"
@@ -273,13 +272,13 @@ export function AccountDialog({ title, detail, shownAs, submit, initial = '', fo
                   aria-describedby={problem?.folder ? problemId : undefined}
                 />
               </label>
-              <p className="settings-hint account-entry-hint">{uiText('A folder the agent already signed in under. Left empty, Ordewell makes one in ~/.ordewell/accounts.')}</p>
+              <p className="settings-hint account-entry-hint">A folder the agent already signed in under. Left empty, Ordewell makes one in ~/.ordewell/accounts.</p>
             </div>
           </div>
         )}
         {problem && <p id={problemId} className="key-entry-problem" role="alert">{problem.reason}</p>}
         <div className="session-confirm-actions">
-          <Button className="session-confirm-cancel" onClick={onClose}>{uiText('Cancel')}</Button>
+          <Button className="session-confirm-cancel" onClick={onClose}>Cancel</Button>
           <Button type="submit" variant="primary" disabled={!ready} busy={saving}>{submit}</Button>
         </div>
       </form>

@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { COMMANDS } from '../commands/registry';
 import { printCommandHelp, printHelp } from '../help';
-import { slashCommandTable } from '../tui/slash';
 
 /** The global help, or a command's own page. */
 function help(command?: string): string {
@@ -16,22 +15,6 @@ function help(command?: string): string {
 }
 
 describe('ordewell --help', () => {
-  it.each([
-    ['ru', 'Быстрый старт', 'Показать доступные команды'],
-    ['uk', 'Швидкий старт', 'Показати доступні команди'],
-    ['pl', 'Szybki start', 'Pokaż dostępne polecenia'],
-  ])('localizes help without changing command syntax in %s', (language, heading, description) => {
-    vi.stubEnv('ORDEWELL_LANG', language);
-    try {
-      const text = help();
-      expect(text).toContain(heading);
-      expect(text).toContain('ordewell plan --goal "text"');
-      expect(slashCommandTable().find((item) => item.name === 'help')).toMatchObject({ usage: '/help', description });
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
-
   it('lists the flags run and plan actually accept', () => {
     expect(help('run')).toContain('--stash');
     expect(help('run')).toContain('--without-isolation');

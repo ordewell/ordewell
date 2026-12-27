@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import { useEffect, useState } from 'react';
 import { Button, LoadingState } from '@ordewell/ui/design';
 import { remoteControlGuide, sshOsOf } from '@ordewell/core/plan-utils';
@@ -9,7 +8,7 @@ import { useDaemonStatus } from '../../useDaemonStatus';
 import { all } from '../Stub';
 import './remoteControl.css';
 
-const TITLE = uiText('Control from another machine');
+const TITLE = 'Control from another machine';
 const TAB = { kind: 'remoteControl', id: 'remoteControl', title: TITLE } as const;
 
 function Command({ command }: { command: string }): JSX.Element {
@@ -21,7 +20,7 @@ function Command({ command }: { command: string }): JSX.Element {
   return (
     <div className="remote-control-command">
       <code>{command}</code>
-      <Button size="sm" variant="ghost" aria-label={`Copy ${command}`} onClick={copy}>{copied ? uiText('Copied') : uiText('Copy')}</Button>
+      <Button size="sm" variant="ghost" aria-label={`Copy ${command}`} onClick={copy}>{copied ? 'Copied' : 'Copy'}</Button>
     </div>
   );
 }
@@ -40,7 +39,7 @@ function RemoteControl({ folder, host, platform }: { folder: string; host?: stri
     return () => { live = false; };
   }, []);
 
-  if (!computer || !status) return <LoadingState label={uiText('Reading this computer…')} />;
+  if (!computer || !status) return <LoadingState label="Reading this computer…" />;
   const guide = remoteControlGuide({
     client: 'desktop',
     folder,

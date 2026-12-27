@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { Check, ChevronDown, ChevronRight, CircleAlert, X } from 'lucide-react';
@@ -195,13 +194,13 @@ export function ModelAllowlist({ runnerId, runnerName, models, ids, disabled, er
     return row && (byLabel.get(row.label)?.length ?? 0) < 2 ? row.label : shownId(id);
   });
   const summary = selected.length === 0
-    ? uiText('All models')
+    ? 'All models'
     : `${selected.length} of ${rows.length} models: ${names.slice(0, SUMMARY_NAMES).join(', ')}${names.length > SUMMARY_NAMES ? `, +${names.length - SUMMARY_NAMES}` : ''}`;
-  const count = selected.length === 0 ? uiText('All {length} allowed', { length: rows.length }) : uiText('{length} of {length2} allowed', { length: selected.length, length2: rows.length });
+  const count = selected.length === 0 ? `All ${rows.length} allowed` : `${selected.length} of ${rows.length} allowed`;
 
   return (
     <div className="allowlist">
-      <span className="settings-label">{runnerName} {uiText('models')}</span>
+      <span className="settings-label">{runnerName} models</span>
       <div className="allowlist-summary">
         <span className="allowlist-summary-text" title={summary}>{summary}</span>
         <button
@@ -210,24 +209,24 @@ export function ModelAllowlist({ runnerId, runnerName, models, ids, disabled, er
           className="allowlist-toggle"
           aria-expanded={open}
           aria-controls={panelId}
-          aria-label={`${open ? uiText('Done editing') : uiText('Edit')} ${runnerName} models`}
+          aria-label={`${open ? 'Done editing' : 'Edit'} ${runnerName} models`}
           disabled={disabled}
           onClick={() => { if (open) close(); else setOpen(true); }}
         >
           {open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
-          {open ? uiText('Done') : uiText('Edit')}
+          {open ? 'Done' : 'Edit'}
         </button>
       </div>
       {open && (
-        <div id={panelId} className="allowlist-panel" role="group" aria-label={uiText('{runnerName} model allowlist', { runnerName })} onKeyDown={onPanelKey}>
+        <div id={panelId} className="allowlist-panel" role="group" aria-label={`${runnerName} model allowlist`} onKeyDown={onPanelKey}>
           <div className="allowlist-search">
             <input
               ref={searchRef}
               id={searchId}
               type="search"
               role="searchbox"
-              aria-label={uiText('Search {runnerName} models', { runnerName })}
-              placeholder={uiText("Search by name or id")}
+              aria-label={`Search ${runnerName} models`}
+              placeholder="Search by name or id"
               value={query}
               disabled={disabled}
               onChange={(event) => setQuery(event.target.value)}
@@ -237,28 +236,30 @@ export function ModelAllowlist({ runnerId, runnerName, models, ids, disabled, er
               }}
             />
             {query && (
-              <button type="button" className="allowlist-clear" aria-label={uiText("Clear search")} onClick={() => { setQuery(''); searchRef.current?.focus(); }}>
+              <button type="button" className="allowlist-clear" aria-label="Clear search" onClick={() => { setQuery(''); searchRef.current?.focus(); }}>
                 <X size={14} aria-hidden="true" />
               </button>
             )}
           </div>
           <div className="allowlist-bar">
             <span className="allowlist-count" role="status">{count}</span>
-            <button type="button" className="allowlist-all" disabled={disabled || selected.length === 0} onClick={allowAll}>{uiText('Allow all models')}</button>
+            <button type="button" className="allowlist-all" disabled={disabled || selected.length === 0} onClick={allowAll}>Allow all models</button>
           </div>
           {offerTyped && (
-            <button type="button" className="allowlist-typed" disabled={disabled} aria-label={uiText('Allow model "{typedId}"', { typedId })}
-              title={uiText('Allow this id: the runner checks it when a task starts')} onClick={allowTyped}>{uiText('Allow “{typedId}”', { typedId: typedId })}</button>
+            <button type="button" className="allowlist-typed" disabled={disabled} aria-label={`Allow model "${typedId}"`}
+              title="Allow this id: the runner checks it when a task starts" onClick={allowTyped}>
+              Allow “{typedId}”
+            </button>
           )}
           {visible.length === 0 ? (
             <p className={`settings-hint allowlist-empty${rows.length === 0 && error ? ' allowlist-error' : ''}`}>
               {rows.length === 0 && error && <CircleAlert size={16} aria-hidden="true" />}
               <span>
                 {rows.length === 0
-                  ? (error ?? uiText('{runnerName} lists no models.', { runnerName }))
-                  : uiText('No model matches “{trim}”.', { trim: query.trim() })}
+                  ? (error ?? `${runnerName} lists no models.`)
+                  : `No model matches “${query.trim()}”.`}
               </span>
-              {rows.length === 0 && !error && <span>{uiText('Type a model id above to allow one.')}</span>}
+              {rows.length === 0 && !error && <span>Type a model id above to allow one.</span>}
             </p>
           ) : (
             <div
@@ -266,7 +267,7 @@ export function ModelAllowlist({ runnerId, runnerName, models, ids, disabled, er
               className="allowlist-list"
               role="listbox"
               aria-multiselectable="true"
-              aria-label={uiText('{runnerName} models', { runnerName })}
+              aria-label={`${runnerName} models`}
               aria-describedby={hintId}
               aria-activedescendant={active ? `${optionPrefix}${active.id}` : undefined}
               aria-disabled={disabled}
@@ -293,13 +294,15 @@ export function ModelAllowlist({ runnerId, runnerName, models, ids, disabled, er
                       {!(ambiguous && row.shown === row.label) && <span className="allowlist-label">{row.label}</span>}
                       {(ambiguous || !repeatsLabel(row)) && <code className={`allowlist-id${ambiguous ? ' is-ambiguous' : ''}${ambiguous && row.shown === row.label ? ' allowlist-label' : ''}`} title={row.id}><span className="allowlist-id-prefix">{row.shown.slice(0, prefixLength)}</span><span className="allowlist-id-rest">{row.shown.slice(prefixLength)}</span></code>}
                     </span>
-                    {row.unlisted && <span className="allowlist-unlisted">{uiText('Not listed by this runner')}</span>}
+                    {row.unlisted && <span className="allowlist-unlisted">Not listed by this runner</span>}
                   </div>
                 );
               })}
             </div>
           )}
-          <p id={hintId} className="settings-hint">{uiText('Untick every model to allow all of them. The planner may only assign ticked models; a planner pick off the allowlist is replaced by the first model ticked.')}</p>
+          <p id={hintId} className="settings-hint">
+            Untick every model to allow all of them. The planner may only assign ticked models; a planner pick off the allowlist is replaced by the first model ticked.
+          </p>
         </div>
       )}
     </div>

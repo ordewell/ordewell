@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import React, { useId, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { accountLimitsText, accountLimitsTitle, resumeTime } from '@ordewell/core/plan-utils';
@@ -23,7 +22,7 @@ export default function AccountLimitRows({ limits }: { limits: readonly AccountL
   if (rows.length === 0) return null;
 
   return (
-    <span className="account-limits" role="group" aria-label={uiText("Account limits")}>
+    <span className="account-limits" role="group" aria-label="Account limits">
       {rows.map(({ snapshot, text }) => <InlineLimit key={snapshot.harness} snapshot={snapshot} text={text} />)}
     </span>
   );

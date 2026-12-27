@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import React, { useState, useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { ConversationBlocks } from '../chat/components/ChatMessage';
@@ -283,7 +282,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
     text: m.text,
     state: m.forced ? 'sending' : m.handedOver ? 'waiting' : 'queued',
     onRemove: m.forced || m.handedOver || child ? undefined : () => bridge.post({ type: 'removeQueuedTaskMessage', id: m.id }),
-    ...(m.id === newestRemovable?.id ? { removeTitle: uiText('Take back (Esc)') } : {}),
+    ...(m.id === newestRemovable?.id ? { removeTitle: 'Take back (Esc)' } : {}),
   })), [status?.queued, child, newestRemovable?.id, bridge]);
 
   // The pairing is what keeps a stray tap from interrupting a turn, so an arm
@@ -333,30 +332,30 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
   // One button, as in the planner's composer: Stop only while a turn is live
   // and nothing is typed, so typing a message always turns it back into Send.
   const stops = !script && !child && working && !canSend;
-  const sendLabel = resumes ? uiText("Resume") : continues ? uiText("Continue") : uiText("Send");
+  const sendLabel = resumes ? 'Resume' : continues ? 'Continue' : 'Send';
 
   const logHeader = status && (
     <div className="task-log-header">
-      {child?.plan && <span className="task-log-plan" title={child.plan}>{uiText("In")} {child.plan}</span>}
+      {child?.plan && <span className="task-log-plan" title={child.plan}>In {child.plan}</span>}
       {status.runner && <span className="task-log-runner">{nameOf(status.runner, { listed: status.runnerListedName })}</span>}
       {state && <span className={`task-log-state ${STATE_CLASS[state.kind]}`}>{state.label}</span>}
       {header?.resumes && <span className="task-log-runner task-log-resumes">{header.resumes}</span>}
       {resumes && (
         <button type="button" className="task-log-detail" onClick={() => bridge.post({ type: 'resumeNow' })}
-          title={uiText("The limit has reset: resume it in its saved session now")}>
-          {uiText("Resume now")}
+          title="The limit has reset: resume it in its saved session now">
+          Resume now
         </button>
       )}
       {!child && header?.resumes && (
         <button type="button" className="task-log-detail" onClick={() => bridge.post({ type: 'cancelResume' })}
-          title={uiText("Keep it from resuming on its own: resume or retry it yourself once the limit resets")}>
-          {uiText("Don't resume")}
+          title="Keep it from resuming on its own: resume or retry it yourself once the limit resets">
+          Don't resume
         </button>
       )}
       <span className="task-log-spacer" />
       {status.attempts.length > 1 && (
         <label className="task-log-attempt">
-          {uiText("Attempt")}
+          Attempt
           <select className="ow-select" value={status.attempt} onChange={(e) => { setLoading(true); bridge.post({ type: 'selectAttempt', attempt: Number(e.target.value) }); }}>
             {status.attempts.map((attempt) => <option key={attempt} value={attempt}>{attempt}</option>)}
           </select>
@@ -380,26 +379,26 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
       {/* The question and its answer live on the plan's checkpoint panel, which this tab points to rather than copies. */}
       {state?.kind === 'checkpoint' && (
         <div className="task-log-checkpoint" role="note">
-          <span>{touch ? uiText("This task has a question for you.") : uiText("This task waits until you approve or reject it in the plan. Another task's checkpoint may come first.")}</span>
-          {onShowCheckpoint && <button type="button" className="task-log-checkpoint-action" onClick={onShowCheckpoint}>{touch ? uiText("Answer") : uiText("Approve or reject…")}</button>}
+          <span>{touch ? 'This task has a question for you.' : 'This task waits until you approve or reject it in the plan. Another task\'s checkpoint may come first.'}</span>
+          {onShowCheckpoint && <button type="button" className="task-log-checkpoint-action" onClick={onShowCheckpoint}>{touch ? 'Answer' : 'Approve or reject…'}</button>}
         </div>
       )}
 
       {error && (
         <div className="task-log-error" role="alert">
           <span>{error}</span>
-          {!loaded && <button type="button" onClick={() => { setError(''); setLoading(true); bridge.post({ type: 'ready' }); }}>{uiText("Retry")}</button>}
-          <button type="button" onClick={() => setError('')}>{uiText("Dismiss")}</button>
+          {!loaded && <button type="button" onClick={() => { setError(''); setLoading(true); bridge.post({ type: 'ready' }); }}>Retry</button>}
+          <button type="button" onClick={() => setError('')}>Dismiss</button>
         </div>
       )}
 
       {/* Keyed by attempt so a switched-to attempt opens at its newest output, with nothing of another attempt's open. */}
       <div className="task-log-body" tabIndex={-1} key={status?.attempt} ref={bodyRef}>
         {loaded && !loading && <ReadBackSign back={sign} of="log" />}
-        {loading && <LoadingState label={uiText("Loading task log…")} />}
-        {!loading && !loaded && <div className="task-log-empty">{uiText("The task log could not be loaded.")}</div>}
+        {loading && <LoadingState label="Loading task log…" />}
+        {!loading && !loaded && <div className="task-log-empty">The task log could not be loaded.</div>}
         {blocks.length === 0 && loaded && !loading
-          ? <div className="task-log-empty">{working ? uiText("Working…") : uiText("No output yet.")}</div>
+          ? <div className="task-log-empty">{working ? 'Working…' : 'No output yet.'}</div>
           : blocks.length > 0 && (
             // Only where a task is sent files, which is where no planner message may be under which to remove them.
             <RemoveAttachmentsContext.Provider value={touch?.files && !child && !removed ? removeAttachments : null}>
@@ -419,7 +418,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
 
       {touch ? (
         <TouchUsage context={header?.usage[0]?.contextFill} limits={shownLimits} cost={header?.usage[0]?.text}
-          details={(header?.usage ?? []).map((row, i, rows) => ({ heading: i > 0 ? uiText("All attempts") : rows.length > 1 ? uiText("This attempt") : uiText("This task"), text: row.text, more: row.contextFill && contextMeterTitle(row.contextFill) }))} />
+          details={(header?.usage ?? []).map((row, i, rows) => ({ heading: i > 0 ? 'All attempts' : rows.length > 1 ? 'This attempt' : 'This task', text: row.text, more: row.contextFill && contextMeterTitle(row.contextFill) }))} />
       ) : (
         <>
           {header?.usage.map((row, i, rows) => (
@@ -430,24 +429,24 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
         </>
       )}
 
-      {stopArmed && <div className="stop-hint" role="status">{uiText("Press Esc again to stop")}</div>}
+      {stopArmed && <div className="stop-hint" role="status">Press Esc again to stop</div>}
 
       {!script && <PendingMessages messages={pending} onSendAllNow={forceTarget ? sendQueuedNow : undefined} />}
 
       {child?.note ? <div className="task-log-readonly" role="note">{child.note}</div> : script ? (
         <div className="task-log-readonly" role="note">
-          {uiText("This script task runs no model, so it takes no messages. Its output is above.")}
+          This script task runs no model, so it takes no messages. Its output is above.
         </div>
       ) : (
         <div className="task-log-composer">
           {completion.palette}
           {/* The planner composer's box: the button sits inside the field, and the key hint under it. */}
           <div className="chat-input-inner">
-            {files && <DraftFiles draft={files} view={fileView} sayTooMany note={takesFiles ? undefined :uiText("This task is not running, so it takes no files. Remove them to send your words.")} />}
+            {files && <DraftFiles draft={files} view={fileView} sayTooMany note={takesFiles ? undefined :'This task is not running, so it takes no files. Remove them to send your words.'} />}
             <div className="chat-input-row">
               {files && takesFiles && <AddFiles draft={files} view={fileView} />}
               <textarea ref={field} className="task-log-input" value={text} rows={touch ? 1 : 2} aria-label={composerLabel}
-                placeholder={resumes ? uiText("Resume the task…") : continues ? uiText("Continue the task…") : touch ? messageHere : uiText("Message the task…")}
+                placeholder={resumes ? 'Resume the task…' : continues ? 'Continue the task…' : touch ? messageHere : 'Message the task…'}
                 readOnly={sending} onPaste={files && takesFiles ? (e) => {
                   const pasted = Array.from(e.clipboardData?.files ?? []);
                   if (pasted.length === 0) return;
@@ -457,7 +456,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
                 onChange={(e) => completion.change(e.target.value)} onKeyDown={onComposerKeyDown} />
               <button type="button" className={`send-btn${stops || sending ? ' processing' : ''}`}
                 disabled={!stops && !canSend && !sending}
-                title={touch ? undefined : stops ? uiText("Interrupt (Esc Esc)") : canSendNow ? QUEUE_TITLE : `${sendLabel} (Enter)`} aria-label={sending ? uiText("Do not send") : stops ? uiText("Interrupt") : sendLabel}
+                title={touch ? undefined : stops ? 'Interrupt (Esc Esc)' : canSendNow ? QUEUE_TITLE : `${sendLabel} (Enter)`} aria-label={sending ? 'Do not send' : stops ? 'Interrupt' : sendLabel}
                 onClick={sending ? () => files?.cancel() : stops ? () => bridge.post({ type: 'interruptTask' }) : send}>
                 {stops || sending ? (
                   <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">

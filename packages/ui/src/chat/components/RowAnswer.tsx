@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import React, { createContext, useContext, useState } from 'react';
 import type { RunTask, Task } from '@ordewell/core';
 import type { AnswerDraft, ChildAnswers } from '../childDrafts';
@@ -44,7 +43,7 @@ interface AnswerableProps {
 /** A task's question with its answers, on its own row. Disabled rather than replaced while the answer is out: a refusal has to find the person's words where they left them. */
 export function AnswerableQuestion({ taskId, title, question, delegated, raisable = true, answering, refusal, draft, onDraft, guide, onAnswer }: AnswerableProps) {
   return <fieldset className="child-question" disabled={answering} aria-label={`Question on ${title}`} onClick={(event) => event.stopPropagation()}>
-    {refusal && <p className="child-question-refusal" role="alert">{uiText("Not answered:")} {refusal}</p>}
+    {refusal && <p className="child-question-refusal" role="alert">Not answered: {refusal}</p>}
     <CheckpointPanel taskId={taskId} summary={question} delegated={delegated} raisable={raisable} draft={draft} onDraft={onDraft} guide={guide}
       onApprove={(words, raiseTokens) => onAnswer('approve', words, raiseTokens)} onReject={(reason) => onAnswer('reject', reason)} />
   </fieldset>;

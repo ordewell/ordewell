@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import React from 'react';
 import type { AttachedName } from '@ordewell/core';
 import SentWith from './SentWith';
@@ -20,18 +19,18 @@ export interface PendingMessage {
 
 const STATE_LABEL: Record<PendingState, string> = {
   queued: 'queued',
-  waiting: uiText('waiting for the current step'),
-  sending: uiText('sending now…'),
+  waiting: 'waiting for the current step',
+  sending: 'sending now…',
 };
 
 const STATE_TITLE: Record<PendingState, string> = {
-  queued: uiText('Sent when the running turn ends'),
-  waiting: uiText('The runner has this message and reads it after its current step'),
-  sending: uiText('Goes as soon as the running step is interrupted'),
+  queued: 'Sent when the running turn ends',
+  waiting: 'The runner has this message and reads it after its current step',
+  sending: 'Goes as soon as the running step is interrupted',
 };
 
 /** A message the runner holds is past taking back, not past hurrying: said where the stack offers Send all now. */
-const HURRIED = { label: uiText(' · can send now'), title: uiText('. Send all now interrupts that step') };
+const HURRIED = { label: ' · can send now', title: '. Send all now interrupts that step' };
 
 // Webviews run in the host's own Electron, so its user agent names the platform.
 const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent);
@@ -51,7 +50,7 @@ export const isSendNowKey = (e: React.KeyboardEvent): boolean =>
  * Ctrl+Enter, or Cmd+Enter on macOS, which sends everything queued and what is
  * typed, as one message.
  */
-export const QUEUE_TITLE = uiText('Queue (Enter) · Send all now ({name})', { name: SEND_NOW_KEY.name });
+export const QUEUE_TITLE = `Queue (Enter) · Send all now (${SEND_NOW_KEY.name})`;
 
 /**
  * The composer's key hint while a turn runs: Enter queues what is typed, the
@@ -65,13 +64,13 @@ export function SendKeyHint({ held = false }: { held?: boolean }) {
   if (held) {
     return (
       <div className="send-key-hint">
-        <kbd>{SEND_NOW_KEY.glyph}</kbd> {uiText("send all now")}
+        <kbd>{SEND_NOW_KEY.glyph}</kbd> send all now
       </div>
     );
   }
   return (
     <div className="send-key-hint">
-      <kbd>{ENTER_KEY}</kbd> {uiText("queue ·")} <kbd>{SEND_NOW_KEY.glyph}</kbd> {uiText("send all now")}
+      <kbd>{ENTER_KEY}</kbd> queue · <kbd>{SEND_NOW_KEY.glyph}</kbd> send all now
     </div>
   );
 }
@@ -88,7 +87,7 @@ export default function PendingMessages({ messages, onSendAllNow }: { messages: 
   const touch = useTouch();
   if (messages.length === 0) return null;
   return (
-    <ul className="pending-messages" aria-label={uiText("Pending messages")}>
+    <ul className="pending-messages" aria-label="Pending messages">
       {messages.map((m) => {
         const hurried = m.state === 'waiting' && onSendAllNow ? HURRIED : undefined;
         return (
@@ -105,7 +104,7 @@ export default function PendingMessages({ messages, onSendAllNow }: { messages: 
               <span className="pending-message-actions">
                 {m.onRemove && (
                   <button type="button" className="pending-message-remove" onClick={m.onRemove}
-                    title={m.removeTitle ?? uiText('Remove this message')} aria-label={`Remove pending message: ${m.text}`}>
+                    title={m.removeTitle ?? 'Remove this message'} aria-label={`Remove pending message: ${m.text}`}>
                     ×
                   </button>
                 )}
@@ -117,8 +116,8 @@ export default function PendingMessages({ messages, onSendAllNow }: { messages: 
       {onSendAllNow && (
         <li className="pending-messages-actions">
           <button type="button" className="pending-messages-now" onClick={onSendAllNow}
-            title={uiText('Interrupt the running turn and send everything queued now, as one message ({name})', { name: SEND_NOW_KEY.name })}>
-            {uiText("Send all now")}{!touch && <> <kbd aria-hidden="true">{SEND_NOW_KEY.glyph}</kbd></>}
+            title={`Interrupt the running turn and send everything queued now, as one message (${SEND_NOW_KEY.name})`}>
+            Send all now{!touch && <> <kbd aria-hidden="true">{SEND_NOW_KEY.glyph}</kbd></>}
           </button>
         </li>
       )}

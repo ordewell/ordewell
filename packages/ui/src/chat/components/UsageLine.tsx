@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import React, { type ReactNode } from 'react';
 import { contextMeterText, contextMeterTitle, costText, hasAccountLimits, modelCostTitle, subagentCostTitle } from '@ordewell/core/plan-utils';
 import type { AccountLimitSnapshot, UsageBlock } from '@ordewell/core';
@@ -43,7 +42,7 @@ export default function UsageLine({ block, limits, inbox }: { block?: UsageBlock
     <div className="usage-line">
       {meter && block?.contextFill && (
         <span className="usage-line-measures" role="status">
-          <span className="usage-line-context" title={contextMeterTitle(block.contextFill)}>{uiText('Planner {meter}', { meter: meter })}</span>
+          <span className="usage-line-context" title={contextMeterTitle(block.contextFill)}>Planner {meter}</span>
         </span>
       )}
       {meter && shownLimits.length > 0 && ' · '}
@@ -57,7 +56,7 @@ export default function UsageLine({ block, limits, inbox }: { block?: UsageBlock
       {(meter || cost || shownLimits.length > 0) && agents.length > 0 && ' · '}
       {agents.length > 0 && (
         <span className="usage-line-subagents" title={subagentCostTitle(block?.bySubagent ?? {})}>
-          {agents.length} {uiText("subagent")}{agents.length === 1 ? '' : 's'}
+          {agents.length} subagent{agents.length === 1 ? '' : 's'}
         </span>
       )}
       {inbox}

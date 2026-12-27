@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import type { AiProvider, Escalation } from '@ordewell/core';
 import {
   describeSignInWays, onPerson, RUNNER_INSTALL_DOCS, setsUpKey, signInAction, signInOfVerdict, type SignInSyntax,
@@ -33,11 +32,11 @@ export function relativeTime(iso: string, now: Date): string {
   const at = Date.parse(iso);
   if (Number.isNaN(at)) return '';
   const seconds = Math.round((now.getTime() - at) / 1000);
-  if (seconds < 60) return uiText('just now');
+  if (seconds < 60) return 'just now';
   for (const [unit, size] of UNITS) {
     if (seconds >= size) return RELATIVE.format(-Math.floor(seconds / size), unit);
   }
-  return uiText('just now');
+  return 'just now';
 }
 
 /** The relative time's tooltip: the date in full. */
@@ -76,9 +75,9 @@ export function gitFromRepos(data: unknown): RecentGit | undefined {
 export function gitLine(git: RecentGit): string {
   switch (git.kind) {
     case 'branch': return git.name;
-    case 'detached': return uiText('Detached HEAD');
+    case 'detached': return 'Detached HEAD';
     case 'repos': return git.count === 1 ? '1 repository' : `${git.count} repositories`;
-    case 'none': return uiText('Not a git repository');
+    case 'none': return 'Not a git repository';
   }
 }
 
@@ -90,12 +89,12 @@ export interface SessionLook {
 /** A plan's status (SessionMeta) as a status shape and the word the Sessions list uses. */
 export function sessionLook(status: string): SessionLook {
   switch (status) {
-    case 'running': return { status: 'running', word: uiText('Running') };
-    case 'completed': return { status: 'passed', word: uiText('Settled') };
-    case 'approved': return { status: 'not-started', word: uiText('Started') };
-    case 'rejected': return { status: 'blocked', word: uiText('Rejected') };
-    case 'draft': return { status: 'not-started', word: uiText('Draft') };
-    default: return { status: 'not-started', word: status === '' || status === 'unknown' ? uiText('Unknown') : status };
+    case 'running': return { status: 'running', word: 'Running' };
+    case 'completed': return { status: 'passed', word: 'Settled' };
+    case 'approved': return { status: 'not-started', word: 'Started' };
+    case 'rejected': return { status: 'blocked', word: 'Rejected' };
+    case 'draft': return { status: 'not-started', word: 'Draft' };
+    default: return { status: 'not-started', word: status === '' || status === 'unknown' ? 'Unknown' : status };
   }
 }
 
@@ -123,7 +122,7 @@ export const RUNNERS_TIMEOUT_MS = 15_000;
 /** A call that has not answered in `ms` settles as a failure with no status. */
 export function withTimeout(call: Promise<DaemonCallResult>, ms: number, what: string): Promise<DaemonCallResult> {
   return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve({ ok: false, error: uiText('{what} did not answer within {round} seconds.', { what, round: Math.round(ms / 1000) }) }), ms);
+    const timer = setTimeout(() => resolve({ ok: false, error: `${what} did not answer within ${Math.round(ms / 1000)} seconds.` }), ms);
     call.then(
       (result) => { clearTimeout(timer); resolve(result); },
       (error: unknown) => { clearTimeout(timer); resolve({ ok: false, error: error instanceof Error ? error.message : String(error) }); },
@@ -168,7 +167,7 @@ export const INSTALL_DOCS: Readonly<Record<string, string>> = RUNNER_INSTALL_DOC
  * buttons, not the terminal UI's /login and /key-set (ADR-0052).
  */
 const WELCOME_SIGN_IN: SignInSyntax = {
-  login: () => uiText('the Log in button'),
+  login: () => 'the Log in button',
   chooseKey: (_provider, label) => `the Set API key… button and choose ${label}`,
   keyVerb: 'use',
 };
@@ -178,7 +177,7 @@ const WELCOME_SIGN_IN: SignInSyntax = {
  * lacks a key (`setUp`, its name) has its login as its Set up button (ADR-0060).
  */
 export function welcomeSignIn(setUp?: string): SignInSyntax {
-  return setUp === undefined ? WELCOME_SIGN_IN : { ...WELCOME_SIGN_IN, login: () => uiText('the Set up {setUp} button', { setUp }) };
+  return setUp === undefined ? WELCOME_SIGN_IN : { ...WELCOME_SIGN_IN, login: () => `the Set up ${setUp} button` };
 }
 
 export function runnerCard(line: RunnerLine, name: string): RunnerCardModel {
@@ -186,14 +185,14 @@ export function runnerCard(line: RunnerLine, name: string): RunnerCardModel {
   // An agent Ordewell cannot start is no better for being signed in, and a login
   // or key would not help it, so its reason is the whole card.
   if (line.unavailable && line.state !== 'off' && line.state !== 'missing') {
-    return { id: line.id, tone: 'failed', word: uiText('Unavailable'), ...version, hint: line.unavailable };
+    return { id: line.id, tone: 'failed', word: 'Unavailable', ...version, hint: line.unavailable };
   }
   switch (line.state) {
     case 'signed-in':
       // A provider runner's sign-in is its key, the reason it is listed at all
       // (ADR-0070), so the card says which runner it is rather than a login.
-      if (line.provider) return { id: line.id, tone: 'passed', word: uiText('Key set'), hint: uiText('The built-in runner, on your {name} key.', { name }) };
-      return { id: line.id, tone: 'passed', word: uiText('Signed in'), ...version };
+      if (line.provider) return { id: line.id, tone: 'passed', word: 'Key set', hint: `The built-in runner, on your ${name} key.` };
+      return { id: line.id, tone: 'passed', word: 'Signed in', ...version };
     case 'signed-out': {
       // The agent's own ways in, worded once by core (ADR-0052): a key-based
       // agent names the key entry, never a CLI sign-in it does not have.
@@ -205,7 +204,7 @@ export function runnerCard(line: RunnerLine, name: string): RunnerCardModel {
       return {
         id: line.id,
         tone: 'attention',
-        word: setsUp ? uiText('API key needed') : uiText('Signed out'),
+        word: setsUp ? 'API key needed' : 'Signed out',
         ...version,
         ...(hint ? { hint } : {}),
         ...(line.loginCommand ? { command: line.loginCommand.join(' ') } : {}),
@@ -215,16 +214,16 @@ export function runnerCard(line: RunnerLine, name: string): RunnerCardModel {
       };
     }
     case 'unknown':
-      return { id: line.id, tone: 'idle', word: uiText('Not checked'), ...version, ...(line.detail ? { hint: line.detail } : {}) };
+      return { id: line.id, tone: 'idle', word: 'Not checked', ...version, ...(line.detail ? { hint: line.detail } : {}) };
     case 'off':
-      return { id: line.id, tone: 'idle', word: uiText('Off in Settings'), ...version };
+      return { id: line.id, tone: 'idle', word: 'Off in Settings', ...version };
     // Not having an agent is no fault, so it is not drawn as one (F9).
     case 'missing':
       return {
         id: line.id,
         tone: 'idle',
-        word: uiText('Not installed'),
-        hint: uiText('Install {name}, then Retry.', { name }),
+        word: 'Not installed',
+        hint: `Install ${name}, then Retry.`,
         ...(Object.hasOwn(INSTALL_DOCS, line.id) ? { docs: INSTALL_DOCS[line.id] } : {}),
       };
   }

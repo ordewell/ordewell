@@ -1,4 +1,3 @@
-import { uiCount, uiText } from '@ordewell/core';
 import { expandSessionId, hasFlag, positionals, saveLastSession, readLastSession, workspaceOf } from '../utils';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient } from '../apiClient';
@@ -6,7 +5,7 @@ import { sessionGoalPreview, sessionStatusWord } from '../utils/output';
 import { handleSessionsRestore, RESTORE_USAGE } from './sessionRestore';
 import { listedStatusWord } from './shared';
 
-const USAGE = `${uiText('Usage:')} ordewell sessions list|load <id>|delete <id> [--discard-unmerged] [--workspace /path] [--json]\n       ${RESTORE_USAGE.replace(/^Usage: /, '')}`;
+const USAGE = `Usage: ordewell sessions list|load <id>|delete <id> [--discard-unmerged] [--workspace /path] [--json]\n       ${RESTORE_USAGE.replace(/^Usage: /, '')}`;
 
 /**
  * Named sessions come straight from core's sessionStore (via `/api/sessions`);
@@ -31,16 +30,16 @@ export async function handleSessions(subArgs: string[], injectedApi?: ApiClient)
       return;
     }
     if (sessions.length === 0) {
-      console.log(uiText('No sessions found in {workspace}.', { workspace }));
+      console.log(`No sessions found in ${workspace}.`);
       return;
     }
     const last = readLastSession(workspace);
-    console.log(`${uiText('{count} session(s) in {workspace}:', { count: sessions.length, workspace })}\n`);
+    console.log(`${sessions.length} session(s) in ${workspace}:\n`);
     for (const s of sessions) {
       const marker = last?.sessionId === s.id ? '*' : ' ';
-      console.log(`${marker} ${s.id}  ${sessionStatusWord(s).padEnd(13)}  ${uiCount(s.taskCount, 'task', 'tasks').padStart(9)}  ${s.createdAt.slice(0, 16)}  ${sessionGoalPreview(s.goal, 50)}`);
+      console.log(`${marker} ${s.id}  ${sessionStatusWord(s).padEnd(13)}  ${String(s.taskCount).padStart(3)} tasks  ${s.createdAt.slice(0, 16)}  ${sessionGoalPreview(s.goal, 50)}`);
     }
-    console.log('\n  ' + uiText('* = current session. `ordewell sessions load <id>` to switch.'));
+    console.log('\n  * = current session. `ordewell sessions load <id>` to switch.');
     return;
   }
 
@@ -56,14 +55,14 @@ export async function handleSessions(subArgs: string[], injectedApi?: ApiClient)
       // id to send; the daemon can execute a session only once it holds one.
       await api.adoptSession(target, workspace);
     } catch (err) {
-      console.error(uiText('Failed to load session: {error}', { error: (err as Error).message }));
+      console.error(`Failed to load session: ${(err as Error).message}`);
       process.exit(1);
       return;
     }
     const { meta } = session;
     saveLastSession(meta.id, meta.goal, meta.runners || [], workspace);
-    console.log(uiText('Loaded session {id} ("{goal}"): {count} tasks, status {status}.', { id: meta.id, goal: sessionGoalPreview(meta.goal, 50), count: meta.taskCount, status: await listedStatusWord(api, meta, workspace) }));
-    console.log('  ' + uiText('`ordewell status` for detail, `ordewell run` to execute.'));
+    console.log(`Loaded session ${meta.id} ("${sessionGoalPreview(meta.goal, 50)}"): ${meta.taskCount} tasks, status ${await listedStatusWord(api, meta, workspace)}.`);
+    console.log("  `ordewell status` for detail, `ordewell run` to execute.");
     return;
   }
 
@@ -76,19 +75,19 @@ export async function handleSessions(subArgs: string[], injectedApi?: ApiClient)
       // Without it, a session whose run holds work the user's branch lacks is refused, in the daemon's words.
       const result = await api.deleteSession(target, workspace, { discardUnmerged: hasFlag(subArgs, '--discard-unmerged') });
       if (!result.ok) {
-        console.error(result.message ?? uiText('No session "{id}" was found in {workspace}.', { id: target, workspace }));
+        console.error(result.message ?? `No session "${target}" was found in ${workspace}.`);
         process.exit(1);
         return;
       }
-      console.log(result.message ?? uiText('Deleted session {id}.', { id: target }));
+      console.log(result.message ?? `Deleted session ${target}.`);
     } catch (err) {
-      console.error(uiText('Failed to delete session: {error}', { error: (err as Error).message }));
+      console.error(`Failed to delete session: ${(err as Error).message}`);
       process.exit(1);
     }
     return;
   }
 
-  console.error(uiText('Unknown sessions action: "{action}"', { action }));
+  console.error(`Unknown sessions action: "${action}"`);
   console.error(USAGE);
   process.exit(1);
 }

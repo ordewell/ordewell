@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import { fileTabId } from '../explorer/fileTabs';
 
 /*
@@ -30,5 +29,5 @@ export function parseCheckoutDiffTabId(id: string): { repo: string; path: string
 
 export function checkoutDiffTitle(path: string, kind: CheckoutDiffKind): string {
   const name = path.slice(path.lastIndexOf('/') + 1) || path;
-  return `${name} (${kind === 'staged' ? 'Staged' : uiText('Changes')})`;
+  return `${name} (${kind === 'staged' ? 'Staged' : 'Changes'})`;
 }

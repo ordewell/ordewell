@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import { BrowserWindow, dialog, type WebContents } from 'electron';
 import type { LiveWorkKind, OpenWorkspaceOptions } from '../shared/bridge';
 import type { LiveRun } from './daemon/liveRuns';
@@ -52,7 +51,7 @@ export class ProjectOpener {
           type: 'question',
           message: prompt.message,
           detail: prompt.detail,
-          buttons: [prompt.confirmLabel, uiText('Cancel')],
+          buttons: [prompt.confirmLabel, 'Cancel'],
           defaultId: 0,
           cancelId: 1,
           noLink: true,
@@ -78,7 +77,7 @@ export class ProjectOpener {
 
   /** The native folder picker, then `open`; undefined when the person cancelled either. */
   async pick(from: BrowserWindow | undefined, options: OpenWorkspaceOptions = {}): Promise<string | undefined> {
-    const dialogOptions = { title: uiText('Open Folder'), properties: ['openDirectory' as const, 'createDirectory' as const] };
+    const dialogOptions = { title: 'Open Folder', properties: ['openDirectory' as const, 'createDirectory' as const] };
     const id = from?.id ?? 0;
     if (this.picking.has(id)) return undefined;
     this.picking.add(id);

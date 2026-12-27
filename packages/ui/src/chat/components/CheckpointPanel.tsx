@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import React, { useState, useId } from 'react';
 import type { EscalationOption } from '@ordewell/core';
 import { truncateCheckpointSummary } from '@ordewell/core/plan-utils';
@@ -34,7 +33,7 @@ export interface CheckpointDraft {
   raise?: string;
 }
 
-const NOT_A_RAISE = uiText('A raise is a whole number of tokens, 1 or more.');
+const NOT_A_RAISE = 'A raise is a whole number of tokens, 1 or more.';
 
 /** The raise as typed: undefined for none, null for what is no number of tokens. */
 function raiseOf(text: string): number | undefined | null {
@@ -46,7 +45,7 @@ function raiseOf(text: string): number | undefined | null {
 
 /** The two answers the panel offers, as the escalation's options name them. */
 const OPTIONS: readonly EscalationOption[] = [
-  { id: 'approve', label: uiText('Approve & Continue') },
+  { id: 'approve', label: 'Approve & Continue' },
   { id: 'reject', label: 'Reject' },
 ];
 
@@ -83,7 +82,7 @@ export default function CheckpointPanel({ taskId, summary, delegated = false, ra
             aria-expanded={showFull}
             onClick={() => setShowFull((v) => !v)}
           >
-            {showFull ? uiText("Show less") : uiText("Show full")}
+            {showFull ? 'Show less' : 'Show full'}
           </button>
         )}
       </div>
@@ -91,13 +90,13 @@ export default function CheckpointPanel({ taskId, summary, delegated = false, ra
       {delegated && !showRejectInput && (
         <div className="checkpoint-delegated">
           <label>
-            {uiText("Your answer")}
-            <textarea value={words} onChange={(e) => write({ words: e.target.value })} placeholder={uiText("What it asked, answered (optional)")} rows={2} />
+            Your answer
+            <textarea value={words} onChange={(e) => write({ words: e.target.value })} placeholder="What it asked, answered (optional)" rows={2} />
           </label>
           {raisable && (
             <label>
-              {uiText("Raise its budget by (tokens)")}
-              <input type="text" inputMode="numeric" value={raise} onChange={(e) => write({ raise: e.target.value })} placeholder={uiText("none")} />
+              Raise its budget by (tokens)
+              <input type="text" inputMode="numeric" value={raise} onChange={(e) => write({ raise: e.target.value })} placeholder="none" />
             </label>
           )}
           {raiseTokens === null && <div className="checkpoint-delegated-error" role="alert">{NOT_A_RAISE}</div>}
@@ -123,7 +122,7 @@ export default function CheckpointPanel({ taskId, summary, delegated = false, ra
               title={guide?.effects.reject}
               onClick={() => { setAsked(true); write({ rejecting: true }); }}
             >
-              {uiText("Reject")}
+              Reject
             </button>
           </div>
           <Advice guide={guide} id={adviceId} />
@@ -134,17 +133,17 @@ export default function CheckpointPanel({ taskId, summary, delegated = false, ra
           <textarea
             value={reason}
             onChange={(e) => write({ reason: e.target.value })}
-            placeholder={uiText("Why are you rejecting this checkpoint?")}
+            placeholder="Why are you rejecting this checkpoint?"
             rows={2}
             autoFocus={asked}
             onFocus={caretAtEnd}
           />
           <div className="checkpoint-reject-actions">
             <button onClick={() => { setAsked(false); onReject(reason); }} disabled={!reason.trim()}>
-              {uiText("Send Rejection")}
+              Send Rejection
             </button>
             <button className="cancel-btn" onClick={() => write({ rejecting: false })}>
-              {uiText("Cancel")}
+              Cancel
             </button>
           </div>
         </div>

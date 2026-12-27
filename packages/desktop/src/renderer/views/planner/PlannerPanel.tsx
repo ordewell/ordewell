@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import { useCallback, type FocusEvent } from 'react';
 import { MessageSquareText } from 'lucide-react';
 import { MergeHeldContext, MergeRunningContext, type MergeHeld } from '@ordewell/ui';
@@ -29,31 +28,32 @@ function toComposer(event: FocusEvent<HTMLDivElement>): void {
 function HolderChip({ host, announce }: { host: DaemonHost; announce: (text: string) => void }): JSX.Element | null {
   const { held, link, readOnly, sessionId, opening } = useSession(host);
   if (link?.kind === 'joining') {
-    const who = held?.holder.host?.kind === 'daemon' && held.holder.host.ownerPid !== undefined ? uiText('the TUI\'s daemon') : uiText('the daemon');
-    return <div className="session-holder"><LoadingState inline label={uiText('Joining {who} on :{port} …', { who, port: link.port })} /></div>;
+    const who = held?.holder.host?.kind === 'daemon' && held.holder.host.ownerPid !== undefined ? "the TUI's daemon" : 'the daemon';
+    return <div className="session-holder"><LoadingState inline label={`Joining ${who} on :${link.port} …`} /></div>;
   }
-  if (opening) return <div className="session-holder"><LoadingState inline label={uiText("Opening session…")} /></div>;
+  if (opening) return <div className="session-holder"><LoadingState inline label="Opening session…" /></div>;
   if (link?.kind === 'joined') {
     const { holder } = link;
     const tui = holder.ownerPid !== undefined;
     const detail = `${tui ? "The TUI's daemon" : 'The daemon'} on port ${holder.port}, ${holder.version ? `v${holder.version}` : 'version unknown'}, has held the session since ${new Date(holder.since).toLocaleString()}.`;
     return (
       <div className="session-holder">
-        <span className="session-holder-chip" title={detail}>{uiText('⇄ Joined · {joinedShort}', { joinedShort: joinedShort(holder) })}</span>
-        <span className="session-holder-note muted">{uiText('Live in')} {tui ? uiText('the TUI\'s daemon') : uiText('the daemon')} {uiText('on port')} {holder.port} {uiText('(pid')} {holder.pid}{uiText('), shared')}{tui ? uiText(' with the TUI') : ''}.
+        <span className="session-holder-chip" title={detail}>⇄ Joined · {joinedShort(holder)}</span>
+        <span className="session-holder-note muted">
+          Live in {tui ? "the TUI's daemon" : 'the daemon'} on port {holder.port} (pid {holder.pid}), shared{tui ? ' with the TUI' : ''}.
         </span>
       </div>
     );
   }
   if (link?.kind === 'gone') {
     // Continue here is the banner's; Refresh would only find the lease free.
-    return <div className="session-holder"><span className="session-holder-chip">{uiText('⊡ Read-only · {replace} exited', { replace: joinedName(link.holder).replace(/^The/, 'the') })}</span></div>;
+    return <div className="session-holder"><span className="session-holder-chip">⊡ Read-only · {joinedName(link.holder).replace(/^The/, 'the')} exited</span></div>;
   }
   if (held && readOnly) {
     return (
       <div className="session-holder">
-        <span className="session-holder-chip">{uiText('⊡ Read-only · held by {holderShort}', { holderShort: holderShort(held.holder) })}</span>
-        <button type="button" className="session-holder-refresh" onClick={() => { void checkAgain(host, sessionId).then((words) => { if (words) announce(words); }); }}>{uiText('Refresh')}</button>
+        <span className="session-holder-chip">⊡ Read-only · held by {holderShort(held.holder)}</span>
+        <button type="button" className="session-holder-refresh" onClick={() => { void checkAgain(host, sessionId).then((words) => { if (words) announce(words); }); }}>Refresh</button>
       </div>
     );
   }

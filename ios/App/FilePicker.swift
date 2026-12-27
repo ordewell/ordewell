@@ -18,12 +18,12 @@ final class FilePicker: NSObject {
         return await withCheckedContinuation {
             answered = $0
             let menu = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
-            menu.addAction(UIAlertAction(title: String(localized: "Photos"), style: .default) { [weak self] _ in self?.photos(most, over: screen) })
+            menu.addAction(UIAlertAction(title: "Photos", style: .default) { [weak self] _ in self?.photos(most, over: screen) })
             if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                menu.addAction(UIAlertAction(title: String(localized: "Camera"), style: .default) { [weak self] _ in self?.camera(over: screen) })
+                menu.addAction(UIAlertAction(title: "Camera", style: .default) { [weak self] _ in self?.camera(over: screen) })
             }
-            menu.addAction(UIAlertAction(title: String(localized: "Files"), style: .default) { [weak self] _ in self?.files(over: screen) })
-            menu.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel) { [weak self] _ in self?.finish([]) })
+            menu.addAction(UIAlertAction(title: "Files", style: .default) { [weak self] _ in self?.files(over: screen) })
+            menu.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self] _ in self?.finish([]) })
             menu.popoverPresentationController?.sourceView = page
             menu.popoverPresentationController?.sourceRect = CGRect(
                 x: place.minX * page.bounds.width, y: place.minY * page.bounds.height, width: place.width * page.bounds.width, height: place.height * page.bounds.height
@@ -70,12 +70,12 @@ final class FilePicker: NSObject {
 
     private func camera(over screen: UIViewController) {
         guard ![.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .video)) else {
-            let no = UIAlertController(title: String(localized: "Ordewell may not use the camera."), message: nil, preferredStyle: .alert)
-            no.addAction(UIAlertAction(title: String(localized: "Open Settings"), style: .default) { [weak self] _ in
+            let no = UIAlertController(title: "Ordewell may not use the camera.", message: nil, preferredStyle: .alert)
+            no.addAction(UIAlertAction(title: "Open Settings", style: .default) { [weak self] _ in
                 if let settings = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(settings) }
                 self?.finish([])
             })
-            no.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel) { [weak self] _ in self?.finish([]) })
+            no.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self] _ in self?.finish([]) })
             return show(no, over: screen)
         }
         let camera = UIImagePickerController()

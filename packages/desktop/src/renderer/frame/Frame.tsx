@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import { useEffect, useRef, type DragEvent, type RefObject } from 'react';
 import { X } from 'lucide-react';
 import { IconButton } from '@ordewell/ui/design';
@@ -73,7 +72,7 @@ function useViewport(store: FrameStore): void {
 }
 
 /** Said for a drop of several files, as Welcome says it. */
-const DROP_ONE = uiText('Drop one folder.');
+const DROP_ONE = 'Drop one folder.';
 
 /**
  * A folder dropped anywhere on the window goes to main, which opens it as the
@@ -82,8 +81,8 @@ const DROP_ONE = uiText('Drop one folder.');
  */
 function useFolderDrop(store: FrameStore): { onDragOver(event: DragEvent): void; onDrop(event: DragEvent): void } {
   const refuse = (message: string): void => {
-    const title = uiText('Could not open the folder');
-    const dismiss = store.api.showBanner({ id: 'folder-drop', tone: 'warning', title, body: message, actions: [{ label: uiText('Dismiss'), run: () => dismiss() }] });
+    const title = 'Could not open the folder';
+    const dismiss = store.api.showBanner({ id: 'folder-drop', tone: 'warning', title, body: message, actions: [{ label: 'Dismiss', run: () => dismiss() }] });
     store.api.announce(`${title}: ${message}`);
   };
   const files = (event: DragEvent): boolean => !event.defaultPrevented && Array.from(event.dataTransfer.types).includes('Files');
@@ -100,7 +99,7 @@ function useFolderDrop(store: FrameStore): { onDragOver(event: DragEvent): void;
       const file = dropped.length === 1 ? dropped.item(0) : null;
       if (!file) { refuse(DROP_ONE); return; }
       void store.projects.openDropped(file).then(
-        (result) => { if (!result.ok) refuse(result.message ?? uiText('Only a folder can be opened.')); },
+        (result) => { if (!result.ok) refuse(result.message ?? 'Only a folder can be opened.'); },
         (err: unknown) => refuse(err instanceof Error ? err.message : String(err)),
       );
     },
@@ -112,13 +111,13 @@ function Terminal(): JSX.Element {
   const { panels, layout } = useFrameState();
   const views = panels.filter((panel) => panel.region === 'terminal');
   return (
-    <section className="frame-panel-terminal" aria-label={uiText("Terminal")} data-region="terminal" style={{ height: paneSizes(layout).terminal }}>
-      {views.length === 0 ? <p className="frame-empty">{uiText('Nothing here yet.')}</p> : views.map((view) => <div key={view.id} className="frame-panel-view">{view.render()}</div>)}
+    <section className="frame-panel-terminal" aria-label="Terminal" data-region="terminal" style={{ height: paneSizes(layout).terminal }}>
+      {views.length === 0 ? <p className="frame-empty">Nothing here yet.</p> : views.map((view) => <div key={view.id} className="frame-panel-view">{view.render()}</div>)}
       <IconButton
         className="frame-terminal-hide"
         icon={X}
-        label={uiText("Hide terminal")}
-        title={uiText('Hide terminal (Ctrl+`)')}
+        label="Hide terminal"
+        title="Hide terminal (Ctrl+`)"
         onClick={() => store.dispatch({ type: 'toggleTerminal', open: false })}
       />
     </section>
@@ -155,7 +154,7 @@ export function Frame({ daemon }: { daemon: DaemonStatus | undefined }): JSX.Ele
         {docked.sidebar && (
           <>
             <Sidebar />
-            <Sash pane="sidebar" label={uiText("Resize sidebar")} grows="right" />
+            <Sash pane="sidebar" label="Resize sidebar" grows="right" />
           </>
         )}
         <div className="frame-center">
@@ -164,14 +163,14 @@ export function Frame({ daemon }: { daemon: DaemonStatus | undefined }): JSX.Ele
           </main>
           {layout.terminalOpen && (
             <>
-              <Sash pane="terminal" label={uiText("Resize terminal")} grows="up" />
+              <Sash pane="terminal" label="Resize terminal" grows="up" />
               <Terminal />
             </>
           )}
           {layout.drawer && <div className="frame-drawer-scrim" aria-hidden="true" onClick={closeDrawer} />}
           {layout.drawer === 'sidebar' && <Sidebar drawer />}
         </div>
-        {docked.plan && <Sash pane="plan" label={uiText("Resize plan panel")} grows="left" />}
+        {docked.plan && <Sash pane="plan" label="Resize plan panel" grows="left" />}
         {/* One place in the tree whether docked, a drawer or behind the rail, so its list is never drawn anew. */}
         <PlanPanel drawer={!docked.plan && layout.drawer === 'plan'} hidden={!docked.plan && layout.drawer !== 'plan'} />
         {!docked.plan && <PlanRail />}

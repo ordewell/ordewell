@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import type { ShellTarget } from '../../../shared/bridge';
 import type { FrameApi } from '../../frame/api';
 import { SETTINGS_TAB } from '../../frame/commands';
@@ -15,16 +14,16 @@ export async function openInEditor(api: FrameApi, target: ShellTarget): Promise<
   dismissLast?.();
   dismissLast = undefined;
   if (result.ok) return;
-  const message = result.message ?? uiText('That did not work.');
+  const message = result.message ?? 'That did not work.';
   if (!result.inSettings) { api.announce(message); return; }
   const dismiss = api.showBanner({
     id: 'open-in-editor',
     tone: 'warning',
     title: message,
-    body: uiText('Choose the program under “Open files with” in Settings.'),
+    body: 'Choose the program under “Open files with” in Settings.',
     actions: [
-      { label: uiText('Open Settings'), run: () => api.openTab(SETTINGS_TAB) },
-      { label: uiText('Dismiss'), run: () => dismiss() },
+      { label: 'Open Settings', run: () => api.openTab(SETTINGS_TAB) },
+      { label: 'Dismiss', run: () => dismiss() },
     ],
   });
   dismissLast = dismiss;

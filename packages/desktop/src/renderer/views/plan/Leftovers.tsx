@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import { useCallback, useEffect, useState } from 'react';
 import type { IsolationMergeResult, LeftoversResponse, UnmergedLeftover, UnreadableLeftover } from '@ordewell/core';
 import { DaemonRefusal, deletedWords, freedWords } from '@ordewell/core/plan-utils';
@@ -34,12 +33,12 @@ function lacksWords(row: UnmergedLeftover): string {
     row.landed.length > 0 ? `${counted(row.landed.length)} landed but not in your branch: ${row.landed.join(', ')}` : '',
     row.tasks.length > 0 ? `${counted(row.tasks.length)} did not land: ${row.tasks.join(', ')}` : '',
   ].filter(Boolean);
-  return said.length > 0 ? `${said.join('. ')}.` : uiText('Holds work your branch does not have.');
+  return said.length > 0 ? `${said.join('. ')}.` : 'Holds work your branch does not have.';
 }
 
 function mergeWords(result: IsolationMergeResult, freed: boolean): string {
-  if (result.outcome === 'merged') return freed ? uiText('Merged into your branch, and the run was cleared up.') : uiText('Merged into your branch. Work that never landed is still listed.');
-  if (result.outcome === 'blocked') return uiText('Not merged: your checkout would not take it as it is. Commit or stash your edits, then Merge again.');
+  if (result.outcome === 'merged') return freed ? 'Merged into your branch, and the run was cleared up.' : 'Merged into your branch. Work that never landed is still listed.';
+  if (result.outcome === 'blocked') return 'Not merged: your checkout would not take it as it is. Commit or stash your edits, then Merge again.';
   // A workspace that is one repo has it at ".", which no user calls it.
   return `Not merged: git stopped with a ${result.outcome} in ${result.repo === '.' ? 'your checkout' : result.repo}${result.error ? ` (${result.error})` : ''}. Nothing of yours was changed.`;
 }
@@ -117,7 +116,7 @@ export function Leftovers({ host }: { host: DaemonHost }): JSX.Element {
   );
   if (left === undefined) return <>{notes}</>;
   if (typeof left === 'string') return <>{notes}<p className="frame-empty error">{left}</p></>;
-  if (left.unmerged.length === 0 && left.unreadable.length === 0) return <>{notes}<p className="frame-empty">{uiText('Nothing left over needs you.')}</p></>;
+  if (left.unmerged.length === 0 && left.unreadable.length === 0) return <>{notes}<p className="frame-empty">Nothing left over needs you.</p></>;
   const disabled = !connected || busy !== null;
   return (
     <div className="leftovers">
@@ -130,25 +129,25 @@ export function Leftovers({ host }: { host: DaemonHost }): JSX.Element {
             <li key={`run:${row.sessionId}`} className="leftovers-run">
               <span className="leftovers-goal">{row.goal}</span>
               <span className="muted">{lacksWords(row)}</span>
-              {row.checks.length > 0 && <span className="muted">{uiText('Not passed: {join}.', { join: row.checks.join(', ') })}</span>}
-              {held && <span className="leftovers-said" role="alert">{held.message} {uiText('Merge anyway?')}</span>}
+              {row.checks.length > 0 && <span className="muted">Not passed: {row.checks.join(', ')}.</span>}
+              {held && <span className="leftovers-said" role="alert">{held.message} Merge anyway?</span>}
               <span className="leftovers-actions">
                 {held
                   ? (
                     <>
-                      <Button size="sm" variant="danger" aria-label={uiText('Merge {goal} anyway', { goal: row.goal })} disabled={disabled} onClick={() => { void merge(row, true); }}>{uiText('Merge anyway')}</Button>
-                      <Button size="sm" variant="ghost" onClick={() => setHold(null)}>{uiText('Cancel')}</Button>
+                      <Button size="sm" variant="danger" aria-label={`Merge ${row.goal} anyway`} disabled={disabled} onClick={() => { void merge(row, true); }}>Merge anyway</Button>
+                      <Button size="sm" variant="ghost" onClick={() => setHold(null)}>Cancel</Button>
                     </>
                   )
-                  : <Button size="sm" aria-label={`Merge ${row.goal}`} disabled={disabled} busy={busy === `merge:${row.sessionId}`} onClick={() => { void merge(row); }}>{uiText('Merge')}</Button>}
+                  : <Button size="sm" aria-label={`Merge ${row.goal}`} disabled={disabled} busy={busy === `merge:${row.sessionId}`} onClick={() => { void merge(row); }}>Merge</Button>}
                 {confirming
                   ? (
                     <>
-                      <Button size="sm" variant="danger" aria-label={`Confirm discard of ${row.goal}`} disabled={disabled} onClick={() => { void discard(row); }}>{uiText('Discard')}</Button>
-                      <Button size="sm" variant="ghost" onClick={() => setAsking(null)}>{uiText('Cancel')}</Button>
+                      <Button size="sm" variant="danger" aria-label={`Confirm discard of ${row.goal}`} disabled={disabled} onClick={() => { void discard(row); }}>Discard</Button>
+                      <Button size="sm" variant="ghost" onClick={() => setAsking(null)}>Cancel</Button>
                     </>
                   )
-                  : <Button size="sm" variant="ghost" aria-label={`Discard ${row.goal}`} disabled={disabled} busy={busy === `discard:${row.sessionId}`} onClick={() => setAsking(`discard:${row.sessionId}`)}>{uiText('Discard')}</Button>}
+                  : <Button size="sm" variant="ghost" aria-label={`Discard ${row.goal}`} disabled={disabled} busy={busy === `discard:${row.sessionId}`} onClick={() => setAsking(`discard:${row.sessionId}`)}>Discard</Button>}
               </span>
             </li>
           );
@@ -158,16 +157,16 @@ export function Leftovers({ host }: { host: DaemonHost }): JSX.Element {
           return (
             <li key={`folder:${row.path}`} className="leftovers-folder">
               <span className="leftovers-path" title={row.path}>{row.path}</span>
-              <span className="muted">{uiText('Git can no longer read this folder. It stays until you remove it.')}</span>
+              <span className="muted">Git can no longer read this folder. It stays until you remove it.</span>
               <span className="leftovers-actions">
                 {confirming
                   ? (
                     <>
-                      <Button size="sm" variant="danger" aria-label={`Confirm removal of ${row.path}`} disabled={disabled} onClick={() => { void remove(row); }}>{uiText('Remove')}</Button>
-                      <Button size="sm" variant="ghost" onClick={() => setAsking(null)}>{uiText('Cancel')}</Button>
+                      <Button size="sm" variant="danger" aria-label={`Confirm removal of ${row.path}`} disabled={disabled} onClick={() => { void remove(row); }}>Remove</Button>
+                      <Button size="sm" variant="ghost" onClick={() => setAsking(null)}>Cancel</Button>
                     </>
                   )
-                  : <Button size="sm" variant="ghost" aria-label={`Remove ${row.path}`} disabled={disabled} busy={busy === `remove:${row.path}`} onClick={() => setAsking(`remove:${row.path}`)}>{uiText('Remove')}</Button>}
+                  : <Button size="sm" variant="ghost" aria-label={`Remove ${row.path}`} disabled={disabled} busy={busy === `remove:${row.path}`} onClick={() => setAsking(`remove:${row.path}`)}>Remove</Button>}
               </span>
             </li>
           );
@@ -182,7 +181,7 @@ export function register(api: FrameApi): Unregister {
   return api.registerSidebar({
     activity: 'sessions',
     id: 'leftovers',
-    title: uiText('Left over'),
+    title: 'Left over',
     order: 20,
     collapsible: true,
     render: () => <Leftovers host={host} />,

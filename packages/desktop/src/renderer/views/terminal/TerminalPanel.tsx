@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { ChevronDown, CircleAlert, Plus, SquareTerminal, X } from 'lucide-react';
 import { EmptyState, IconButton, LoadingState } from '@ordewell/ui/design';
@@ -35,7 +34,7 @@ function useSessionWatch(api: FrameApi): void {
 
 function repoLabel(repo: string, scopes: ScopeState): string {
   if (repo !== '.') return repo;
-  return folderIsView(scopes) ? uiText('Workspace folder') : 'Workspace';
+  return folderIsView(scopes) ? 'Workspace folder' : 'Workspace';
 }
 
 function NewTerminalMenu({ scopes, terminals, anchor, onClose }: {
@@ -47,7 +46,7 @@ function NewTerminalMenu({ scopes, terminals, anchor, onClose }: {
   const repos = viewRepos(scopes);
   const multi = repos.length > 1;
   return (
-    <Popover label={uiText('Open a terminal in')} anchor={anchor} role="menu" className="frame-menu terminal-menu" onClose={onClose}>
+    <Popover label="Open a terminal in" anchor={anchor} role="menu" className="frame-menu terminal-menu" onClose={onClose}>
       {repos.map((repo) => (
         <div key={repo} role="group" aria-label={multi ? repoLabel(repo, scopes) : 'Scopes'}>
           {multi && <p className="terminal-menu-repo">{repoLabel(repo, scopes)}</p>}
@@ -101,7 +100,7 @@ function TabLabel({ tab, renaming, onRename, onDone }: {
     <input
       ref={input}
       className="terminal-tab-input"
-      aria-label={uiText("Terminal name")}
+      aria-label="Terminal name"
       defaultValue={tabTitle(tab)}
       onClick={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
@@ -175,7 +174,7 @@ function TerminalPanel({ api }: { api: FrameApi }): JSX.Element {
   return (
     <div className="terminal-panel">
       <div className="terminal-head">
-        <div className="terminal-tabs" role="tablist" aria-label={uiText("Terminals")}>
+        <div className="terminal-tabs" role="tablist" aria-label="Terminals">
           {state.tabs.map((tab, at) => {
             const selected = tab.key === state.active;
             return (
@@ -186,7 +185,7 @@ function TerminalPanel({ api }: { api: FrameApi }): JSX.Element {
                 role="tab"
                 aria-selected={selected}
                 tabIndex={selected ? 0 : -1}
-                title={uiText('{tabTitle} · {scopeLabel} (double-click or F2 to rename)', { tabTitle: tabTitle(tab), scopeLabel: tab.scopeLabel })}
+                title={`${tabTitle(tab)} · ${tab.scopeLabel} (double-click or F2 to rename)`}
                 onClick={() => terminals.select(tab.key)}
                 onDoubleClick={() => setRenaming(tab.key)}
                 onAuxClick={(event) => { if (event.button === 1) terminals.close(tab.key); }}
@@ -201,7 +200,7 @@ function TerminalPanel({ api }: { api: FrameApi }): JSX.Element {
                 <IconButton
                   icon={X}
                   size={14}
-                  label={uiText('Close {tabTitle} ({scopeLabel})', { tabTitle: tabTitle(tab), scopeLabel: tab.scopeLabel })}
+                  label={`Close ${tabTitle(tab)} (${tab.scopeLabel})`}
                   className="terminal-tab-close"
                   tabIndex={-1}
                   onClick={(event) => { event.stopPropagation(); terminals.close(tab.key); }}
@@ -210,11 +209,11 @@ function TerminalPanel({ api }: { api: FrameApi }): JSX.Element {
             );
           })}
         </div>
-        <IconButton icon={Plus} label={uiText('New terminal in your checkout')} onClick={() => { void terminals.open({ kind: 'checkout' }); }} />
+        <IconButton icon={Plus} label="New terminal in your checkout" onClick={() => { void terminals.open({ kind: 'checkout' }); }} />
         <IconButton
           ref={menuButton}
           icon={ChevronDown}
-          label={uiText('Open a terminal in another scope')}
+          label="Open a terminal in another scope"
           className="terminal-menu-button"
           aria-haspopup="menu"
           aria-expanded={menu}
@@ -223,12 +222,12 @@ function TerminalPanel({ api }: { api: FrameApi }): JSX.Element {
         {menu && <NewTerminalMenu scopes={scopes} terminals={terminals} anchor={menuButton} onClose={() => setMenu(false)} />}
       </div>
       {banner && <p className="terminal-banner" role="status">{banner}</p>}
-      {wordKeysOff && <p className="terminal-banner" id="terminal-word-keys">{uiText('Option+Left/Right moves by words only at the prompt of macOS’s own zsh; in this terminal it does nothing.')}</p>}
+      {wordKeysOff && <p className="terminal-banner" id="terminal-word-keys">Option+Left/Right moves by words only at the prompt of macOS’s own zsh; in this terminal it does nothing.</p>}
       <div className="terminal-stage">
-        {active?.phase === 'starting' && <LoadingState label={uiText("Starting terminal…")} />}
-        <div className="terminal-host" ref={host} role="tabpanel" aria-describedby={wordKeysOff ? 'terminal-word-keys' : undefined} aria-label={active ? `${tabTitle(active)}, ${active.scopeLabel}` : uiText('Terminal')} hidden={!active || active.phase === 'failed'} />
+        {active?.phase === 'starting' && <LoadingState label="Starting terminal…" />}
+        <div className="terminal-host" ref={host} role="tabpanel" aria-describedby={wordKeysOff ? 'terminal-word-keys' : undefined} aria-label={active ? `${tabTitle(active)}, ${active.scopeLabel}` : 'Terminal'} hidden={!active || active.phase === 'failed'} />
         {active?.phase === 'failed' && <p className="terminal-failed" role="alert"><CircleAlert size={16} aria-hidden="true" /><span>{active.message}</span></p>}
-        {!active && <EmptyState className="terminal-empty" icon={SquareTerminal} title={uiText("No terminal is open")} body="The plus button opens one in your checkout. Ctrl+` shows or hides this panel." />}
+        {!active && <EmptyState className="terminal-empty" icon={SquareTerminal} title="No terminal is open" body="The plus button opens one in your checkout. Ctrl+` shows or hides this panel." />}
       </div>
     </div>
   );
@@ -239,7 +238,7 @@ export function register(api: FrameApi): Unregister {
   // A login the session host asks for becomes a tab in the panel, whose pty main runs.
   setLoginTerminalOpener((runner, label) => terminals.openLogin(runner, label));
   return all(
-    api.registerPanel({ region: 'terminal', id: 'terminal', title: uiText('Terminal'), render: () => <TerminalPanel api={api} /> }),
+    api.registerPanel({ region: 'terminal', id: 'terminal', title: 'Terminal', render: () => <TerminalPanel api={api} /> }),
     () => setLoginTerminalOpener(undefined),
   );
 }

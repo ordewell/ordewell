@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { RunTask, SurfaceTask, Task, TaskModelAssignment, TaskType } from '@ordewell/core';
 import { cardEditable, scriptTaskText, taskRowView, titledTaskRefOf, walkPlan } from '@ordewell/core/plan-utils';
@@ -81,8 +80,8 @@ export function TaskScreen({ taskId, host, transport, onAnswer, subplanner }: {
 
 /** Where the plan would be, while it is on its way behind the chat, or when it did not come. */
 export function PlanWait({ what, lost, onAgain }: { what: 'plan' | 'task'; lost: boolean; onAgain: () => void }): JSX.Element {
-  if (!lost) return <LoadingState label={uiText('Loading the {what}…', { what })} />;
-  return <div className="phone-empty" role="alert"><p>{uiText("The plan did not arrive.")}</p><Button size="lg" onClick={onAgain}>{uiText("Try again")}</Button></div>;
+  if (!lost) return <LoadingState label={`Loading the ${what}…`} />;
+  return <div className="phone-empty" role="alert"><p>The plan did not arrive.</p><Button size="lg" onClick={onAgain}>Try again</Button></div>;
 }
 
 /** One task of a subplanner's plan: what a person can do there is send its runner words, and stop it (ADR-0055 D20). */
@@ -94,7 +93,7 @@ export function ChildTaskScreen({ childId, taskId, host, transport, onAnswer, on
   const { sessionId } = useSession(host);
   const child = host.childPlan(childId);
   const { view, gone } = useSyncExternalStore(child.subscribe, child.getSnapshot);
-  if (!view) return gone ? <p className="phone-empty" role="status">{gone}</p> : <LoadingState label={uiText("Loading the task…")} />;
+  if (!view) return gone ? <p className="phone-empty" role="status">{gone}</p> : <LoadingState label="Loading the task…" />;
   const tasks = view.plan?.tasks ?? [];
   const placed = placedIn(taskId, tasks, view.run.tasks);
   const open = view.child.state !== 'ended';
@@ -109,8 +108,8 @@ export function ChildTaskScreen({ childId, taskId, host, transport, onAnswer, on
       actions={placed && childTaskStoppable(view.child, placed.row, { type: placed.task.type, status: placed.now.status }) ? [{ label: 'Stop', message: { type: 'stopChildTask', childId, taskId } }] : []}
       hold={stopped}
       note={gone ?? (open && placed?.row.actions.includes('cancel-resume') ? RESUMES_ITSELF
-        : open && stopped !== undefined && <><span>{uiText("Only its subplanner can start it again. Ask it to in its chat.")}</span> <button type="button" className="phone-link" onClick={onAsk}>{uiText("Open its chat")}</button></>)}
-      assignment={placed?.task.type === 'ai' && <section aria-label={uiText("Runner and model")}><h3>{uiText("Runner and model")}</h3><TaskAssignmentReadout task={placed.task as Task} /></section>}
+        : open && stopped !== undefined && <><span>Only its subplanner can start it again. Ask it to in its chat.</span> <button type="button" className="phone-link" onClick={onAsk}>Open its chat</button></>)}
+      assignment={placed?.task.type === 'ai' && <section aria-label="Runner and model"><h3>Runner and model</h3><TaskAssignmentReadout task={placed.task as Task} /></section>}
     />
   );
 }
@@ -147,7 +146,7 @@ function TaskView({ host, transport, at, tasks, run, log, waits, onAnswer, actio
   const openLink = useCallback((url: string) => { void host.handle({ type: 'openLink', url }); }, [host]);
 
   const placed = placedIn(at.taskId, tasks, run);
-  if (!placed) return <div className="phone-task"><p className="phone-empty">{uiText("This task is no longer in the plan.")}</p></div>;
+  if (!placed) return <div className="phone-task"><p className="phone-empty">This task is no longer in the plan.</p></div>;
 
   const { task, live, now, row } = placed;
   const status = statusOf(row.status);
@@ -159,10 +158,10 @@ function TaskView({ host, transport, at, tasks, run, log, waits, onAnswer, actio
         title={task.title} status={status} line={`${statusLineOf(hold === undefined ? row : { ...row, holdReason: hold }, status, live?.idleSince)}${task.type === 'ai' && runner ? ` · ${runnerName(runner)}` : ''}`}
         onAnswer={waits ? onAnswer : undefined}
         actions={actions} onAction={(action) => { void host.handle(action.message); }} attemptsRef={setAttempts}
-        views={<ViewTabs label={uiText("Task")} views={VIEWS} shown={view} onShow={setView} />}
+        views={<ViewTabs label="Task" views={VIEWS} shown={view} onShow={setView} />}
       />
       {note && <p className="phone-notice" role="status">{note}</p>}
-      {subplanner && <div className="phone-notice"><button type="button" className="phone-link" onClick={subplanner}>{uiText("Open its subplanner")}</button></div>}
+      {subplanner && <div className="phone-notice"><button type="button" className="phone-link" onClick={subplanner}>Open its subplanner</button></div>}
       <div className="phone-view" role="tabpanel" aria-label={VIEWS.find((v) => v.id === view)?.label}>
         {view === 'log' && (
           <TaskLogBridgeContext.Provider value={log}>
@@ -188,15 +187,15 @@ function Changes({ transport, at, settled }: { transport: DaemonTransport; at: T
     void readTaskFiles(transport, { sessionId, childId, taskId }).then((answer) => { if (!gone) setFiles(answer); });
     return () => { gone = true; };
   }, [transport, sessionId, childId, taskId, settled, reads]);
-  if (!files) return <LoadingState label={uiText("Reading the changes…")} />;
+  if (!files) return <LoadingState label="Reading the changes…" />;
   if ('error' in files) {
-    return <div className="phone-empty" role="alert"><p>{files.error}</p><Button onClick={() => { setFiles(undefined); setReads((n) => n + 1); }}>{uiText("Try again")}</Button></div>;
+    return <div className="phone-empty" role="alert"><p>{files.error}</p><Button onClick={() => { setFiles(undefined); setReads((n) => n + 1); }}>Try again</Button></div>;
   }
   if ('nothing' in files) return <p className="phone-empty">{files.nothing}</p>;
   return (
     <div className="phone-scroll">
       {files.note && <p className="phone-notice">{files.note}</p>}
-      <ul className="phone-files" aria-label={uiText("Changed files")}>
+      <ul className="phone-files" aria-label="Changed files">
         {files.files.map((file) => <FileChange key={`${file.repo}\0${file.path}`} file={file} read={() => readFilePatch(transport, at, file)} />)}
       </ul>
     </div>
@@ -218,10 +217,10 @@ function FileChange({ file, read }: { file: ChangedFile; read: () => Promise<Fil
       <button type="button" className="phone-file" aria-expanded={open} onClick={toggle}>
         <span className="phone-file-name"><strong>{file.path.slice(at)}</strong>{at > 0 && <span className="phone-file-folder">{file.path.slice(0, at)}</span>}</span>
         {file.added === null
-          ? <span className="phone-file-count">{uiText("binary")}</span>
+          ? <span className="phone-file-count">binary</span>
           : <span className="phone-file-count"><span className="phone-added">+{file.added}</span> <span className="phone-removed">−{file.removed}</span></span>}
       </button>
-      {open && (!patch ? <LoadingState inline label={uiText("Reading the file…")} />
+      {open && (!patch ? <LoadingState inline label="Reading the file…" />
         : 'error' in patch ? <p className="phone-empty" role="alert">{patch.error}</p>
           : 'nothing' in patch ? <p className="phone-empty">{patch.nothing}</p>
             : (
@@ -253,8 +252,8 @@ function Assignment({ host, transport, task }: { host: PhoneSessionHost; transpo
   const options = runnerOptionsFor(taskRunnerOptionsOf(state.runnerList, runnerChoicesOf(state)), task.assignedRunner);
   const disabled = !connected || asked !== undefined;
   return (
-    <section aria-label={uiText("Runner and model")} aria-busy={asked !== undefined}>
-      <h3>{uiText("Runner and model")}</h3>
+    <section aria-label="Runner and model" aria-busy={asked !== undefined}>
+      <h3>Runner and model</h3>
       {!editable ? <TaskAssignmentReadout task={task} /> : (
         <>
           {options.length > 0 && (
@@ -263,8 +262,8 @@ function Assignment({ host, transport, task }: { host: PhoneSessionHost; transpo
             </SelectField>
           )}
           <ModelFields
-            label={uiText("Model")} models={state.modelsByRunner[runner] ?? []} current={model} unassigned={DEFAULT_MODEL_LABEL} disabled={disabled}
-            hint={!connected ? uiText("This can be changed once the computer is connected.") : state.runnerDiscoveryErrors[runner]}
+            label="Model" models={state.modelsByRunner[runner] ?? []} current={model} unassigned={DEFAULT_MODEL_LABEL} disabled={disabled}
+            hint={!connected ? 'This can be changed once the computer is connected.' : state.runnerDiscoveryErrors[runner]}
             onPick={(assignment) => send({ kind: 'model', assignment })}
           />
         </>
@@ -279,13 +278,13 @@ export function TaskFacts({ task, tasks, onReadFull }: { task: SurfaceTask; task
     <>
       {task.handoff && (
         <section aria-label="Handoff">
-          <h3>{uiText('Handoff')}</h3>
+          <h3>Handoff</h3>
           <TaskHandoff handoff={task.handoff} taskName={(id) => titledTaskRefOf(tasks, id)} onReadFull={onReadFull} />
         </section>
       )}
       {task.verdict && (
-        <section aria-label={uiText("Verdict")}>
-          <h3>{uiText("Verdict")}</h3>
+        <section aria-label="Verdict">
+          <h3>Verdict</h3>
           <p>{verdictSummary(task.verdict)}</p>
           <ul>{task.verdict.checks.map((check) => (
             <li key={check.name}>{checkLabel(check.name)}: {check.skipped ? 'skipped' : check.passed ? 'passed' : 'failed'}{check.detail ? `. ${check.detail}` : ''}</li>
@@ -301,7 +300,7 @@ function Details({ assignment, task, tasks, onReadFull, read, onReadAgain }: { a
     return (
       <div className="phone-scroll phone-details">
         {assignment}
-        {read === 'loading' ? <LoadingState label={uiText("Loading the details…")} /> : <div className="phone-empty" role="alert"><p>{uiText("The details did not arrive.")}</p><Button size="lg" onClick={onReadAgain}>{uiText("Try again")}</Button></div>}
+        {read === 'loading' ? <LoadingState label="Loading the details…" /> : <div className="phone-empty" role="alert"><p>The details did not arrive.</p><Button size="lg" onClick={onReadAgain}>Try again</Button></div>}
       </div>
     );
   }
@@ -310,7 +309,7 @@ function Details({ assignment, task, tasks, onReadFull, read, onReadAgain }: { a
       {assignment}
       <TaskFacts task={task} tasks={tasks} onReadFull={onReadFull} />
       <section aria-label="Prompt">
-        <h3>{task.type === 'script' ? uiText("Script") : 'Prompt'}</h3>
+        <h3>{task.type === 'script' ? 'Script' : 'Prompt'}</h3>
         <pre className="phone-prompt">{task.type === 'script' ? scriptTaskText(task) : task.prompt || task.description}</pre>
       </section>
     </div>

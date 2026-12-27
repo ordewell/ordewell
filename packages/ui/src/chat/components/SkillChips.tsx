@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import React from 'react';
 
 interface SkillChipsProps {
@@ -18,7 +17,7 @@ export default function SkillChips({ idPrefix, taskId, skills = [], catalog = []
 
   return (
     <div className="model-selector task-skills" style={{ marginTop: '8px' }}>
-      <label htmlFor={canAdd ? `${idPrefix}-skill-${taskId}` : undefined}>{uiText('Skills')}</label>
+      <label htmlFor={canAdd ? `${idPrefix}-skill-${taskId}` : undefined}>Skills</label>
       <div className="task-skill-chips">
         {skills.map((name) => (
           <span key={name} className="task-skill-chip" title={catalog.find((s) => s.name === name)?.description}>
@@ -32,7 +31,7 @@ export default function SkillChips({ idPrefix, taskId, skills = [], catalog = []
         {canAdd && (
           <select id={`${idPrefix}-skill-${taskId}`} className="ow-select task-skill-add" value=""
             onChange={(e) => { if (e.target.value) onChange?.(taskId, [...skills, e.target.value]); }}>
-            <option value="" disabled>{uiText("Add skill…")}</option>
+            <option value="" disabled>Add skill…</option>
             {addable.map((s) => (
               <option key={s.name} value={s.name}>{s.description ? `${s.name}: ${s.description}` : s.name}</option>
             ))}

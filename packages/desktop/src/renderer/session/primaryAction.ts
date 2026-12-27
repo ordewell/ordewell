@@ -1,13 +1,12 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import type { RunAction } from '@ordewell/ui';
 
 export { runActions, type RunAction } from '@ordewell/ui';
 
 export const RUN_ACTION_LABEL: Record<RunAction, string> = {
-  run: uiText('Run', undefined, 'verb'),
-  stop: uiText('Stop'),
+  run: 'Run',
+  stop: 'Stop',
   // The review comes first: the action opens the run's changes, whose Merge all asks the preflight (ADR-0062 G8).
-  merge: uiText('Review & Merge all'),
+  merge: 'Review & Merge all',
 };
 
 const PRIORITY: readonly RunAction[] = ['run', 'stop', 'merge'];

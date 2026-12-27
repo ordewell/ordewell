@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import React, { useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import MarkdownContent from './MarkdownContent';
 import ErrorSignIn from './ErrorSignIn';
@@ -43,13 +42,13 @@ export function renderMarkdown(text: string): string {
 function RunUpdate({ text }: { text: string }) {
   return (
     <div className="chat-msg chat-msg-wake-up">
-      <span className="chat-msg-label">{uiText("Run update")}</span>
+      <span className="chat-msg-label">Run update</span>
       <div className="chat-msg-content">
         {wakeUpItems(text).map((item, i) => {
           if (item.kind === 'line') return <div key={i}>{item.text}</div>;
           return (
             <div key={i} className="chat-report">
-              <div className="chat-report-head">{uiText("Report from task")} {item.task}</div>
+              <div className="chat-report-head">Report from task {item.task}</div>
               <ReportBody lines={item.lines} />
             </div>
           );
@@ -75,7 +74,7 @@ export default function ChatMessage({ block }: { block: MessageBlock }) {
     if (wakeUpItems(block.text).some((item) => item.kind === 'report')) return <RunUpdate text={block.text} />;
     return (
       <div className="chat-msg chat-msg-wake-up">
-        <span className="chat-msg-label">{uiText("Run update")}</span>
+        <span className="chat-msg-label">Run update</span>
         <span className="chat-msg-content">{block.text.replace(/^Run update:\n/, '')}</span>
       </div>
     );
@@ -89,9 +88,9 @@ export default function ChatMessage({ block }: { block: MessageBlock }) {
           </div>
         )}
         <div className="chat-msg-bubble">
-          {labelled && <span className="chat-msg-speaker">{uiText("You")}</span>}
-          {block.forced && <span className="chat-msg-forced" title={uiText("Sent now: it stopped the planner turn in flight")}>{uiText("sent now")}</span>}
-          {block.from && <span className="chat-msg-machine">{uiText("from")} {block.from}</span>}
+          {labelled && <span className="chat-msg-speaker">You</span>}
+          {block.forced && <span className="chat-msg-forced" title="Sent now: it stopped the planner turn in flight">sent now</span>}
+          {block.from && <span className="chat-msg-machine">from {block.from}</span>}
           {(block.text !== '' || !block.attachments?.length) && <FoldedUserText text={block.text}>{block.skills ? <SkillMarkedText text={block.text} skills={block.skills} /> : block.text}</FoldedUserText>}
           {block.attachments && block.attachments.length > 0 && <SentWith attachments={block.attachments} />}
           {/* A task's log holds its files as paths under the words, not as names beside them. */}
@@ -103,8 +102,8 @@ export default function ChatMessage({ block }: { block: MessageBlock }) {
   return (
     <div className={`chat-msg chat-msg-planner${block.role === 'supervisor' ? ' chat-msg-supervisor' : ''}${block.streaming ? ' streaming' : ''}`}>
       <div className="chat-msg-bubble">
-        {block.role === 'supervisor' ? <span className="chat-msg-label">{uiText('Supervisor')}</span>
-          : labelled && <span className="chat-msg-speaker">{uiText('Planner')}</span>}
+        {block.role === 'supervisor' ? <span className="chat-msg-label">Supervisor</span>
+          : labelled && <span className="chat-msg-speaker">Planner</span>}
         <MarkdownContent
           className="chat-msg-content"
           html={renderMarkdown((touch ? withoutPlanJson(block.text) : block.text).trim())}
@@ -141,7 +140,7 @@ function FoldedUserText({ text, children }: { text: string; children: React.Reac
       <div ref={ref} className={`chat-msg-content${expanded ? '' : ' clamped'}`}>{children}</div>
       {(overflows || expanded) && (
         <button type="button" className="chat-msg-fold" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
-          {expanded ? uiText("Show less") : uiText("Show more")}
+          {expanded ? 'Show less' : 'Show more'}
         </button>
       )}
     </>
@@ -188,7 +187,7 @@ function SkillMarkedText({ text, skills }: { text: string; skills: readonly stri
 
 function skillLoadText(block: SkillLoadBlock): string {
   if (block.attaches) return `/${block.name} will be attached to fitting tasks`;
-  return block.invokedBy === 'planner' ? uiText('{name} skill loaded by planner', { name: block.name }) : `/${block.name} skill loaded`;
+  return block.invokedBy === 'planner' ? `${block.name} skill loaded by planner` : `/${block.name} skill loaded`;
 }
 
 function SkillLoadNotice({ block }: { block: SkillLoadBlock }) {
@@ -250,7 +249,7 @@ export function ThinkingBlock({ block, expanded, onToggle }: RowProps<ThinkingDi
   return (
     <div className={`activity-think${expanded ? ' expanded' : ''}`}>
       <Head className="activity-think-head" expanded={expanded} controls={id} onToggle={onToggle}>
-        <span className="activity-think-label">{uiText("Thinking")}{block.streaming ? '…' : ''}</span>
+        <span className="activity-think-label">Thinking{block.streaming ? '…' : ''}</span>
         {!expanded && <span className="activity-think-line">{text.split('\n')[0]}</span>}
       </Head>
       <div id={id}>{expanded && <pre className="activity-think-pre">{text}</pre>}</div>
@@ -269,7 +268,7 @@ const STATUS_ICON: Record<ToolStatus, string> = {
 // `status` alone reads a refused command and a denied path the same way; the
 // finer outcome says which.
 function outcomeLabel(block: ToolBlock): string {
-  if (block.outcome && block.outcome !== 'success') return block.outcome === 'not_executed' ? uiText("not executed") : block.outcome;
+  if (block.outcome && block.outcome !== 'success') return block.outcome === 'not_executed' ? 'not executed' : block.outcome;
   return block.status === 'interrupted' ? 'interrupted' : '';
 }
 
@@ -332,7 +331,7 @@ export function CommandRow({ block, expanded, onToggle, args = true }: RowProps<
             <span className="cmd-row-name">)</span>
           </code>
         </Head>
-        {block.sealed && <span className="cmd-row-sealed" title={uiText("Ran sealed: no network, no home directory, and nothing it wrote reached the workspace")}>{uiText("sealed")}</span>}
+        {block.sealed && <span className="cmd-row-sealed" title="Ran sealed: no network, no home directory, and nothing it wrote reached the workspace">sealed</span>}
         {label && <span className="cmd-row-outcome">{label}</span>}
       </div>
       <div id={id} className="cmd-row-body">
@@ -366,7 +365,7 @@ function RunnerCommandRow({ block }: { block: CommandBlock }) {
       {block.output && <pre id={id} className="cmd-row-output">{expanded ? block.output : preview.lines.join('\n')}</pre>}
       {preview.hiddenLineCount > 0 && (
         <button type="button" className="cmd-row-more report-toggle" aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded((v) => !v)}>
-          {expanded ? uiText("Show less") : moreLines(preview.hiddenLineCount)}
+          {expanded ? 'Show less' : moreLines(preview.hiddenLineCount)}
         </button>
       )}
     </div>
@@ -380,7 +379,7 @@ function RunnerLoaded({ block, expanded, onToggle }: RowProps<RunnerLoadedBlock>
   return (
     <div className="runner-loaded chat-msg chat-msg-system">
       <Head className="runner-loaded-head" expanded={expanded} controls={id} onToggle={onToggle}>
-        <span>{uiText("Runner loaded")} {counted(count('skill'), 'skill')}, {counted(count('command'), 'command')}, {counted(count('builtin'), 'built-in command')}, {counted(block.mcpServers.length, 'MCP server')}</span>
+        <span>Runner loaded {counted(count('skill'), 'skill')}, {counted(count('command'), 'command')}, {counted(count('builtin'), 'built-in command')}, {counted(block.mcpServers.length, 'MCP server')}</span>
       </Head>
       <div id={id}>
         {expanded && <div className="runner-loaded-detail">
@@ -431,7 +430,7 @@ export function SubagentCard({ block, expanded, onToggle, open = NOTHING_OPEN, o
   return (
     <div className={`subagent-card${expanded ? ' expanded' : ''}`} data-status={block.status}>
       <Head className="subagent-card-header" expanded={expanded} controls={id} onToggle={onToggle}>
-        <span className="subagent-card-title">{uiText("Agent")}</span>
+        <span className="subagent-card-title">Agent</span>
         <span className="subagent-card-brief">{block.brief}</span>
         {block.model && <span className="subagent-card-model">{block.model}</span>}
         <span className="subagent-card-status">{SUBAGENT_STATUS[block.status]}</span>
@@ -454,7 +453,7 @@ export function SubagentCard({ block, expanded, onToggle, open = NOTHING_OPEN, o
 function PlanMarker({ block, onShowPlan }: { block: PlanBlock; onShowPlan: () => void }) {
   return (
     <div className="plan-revision-chip-row">
-      <button type="button" className="plan-revision-chip" onClick={onShowPlan} title={uiText("Show the plan")} disabled={block.status === 'building'}>
+      <button type="button" className="plan-revision-chip" onClick={onShowPlan} title="Show the plan" disabled={block.status === 'building'}>
         {planMarkerParts(block).join(' · ')}
       </button>
     </div>
@@ -479,19 +478,19 @@ function RunnerApprovalCard({ block, onAnswer }: { block: ApprovalBlock; onAnswe
         <span className="approval-card-status">{approvalStatusText(block)}</span>
       </div>
       <code className="approval-card-subject">{block.subject}</code>
-      {block.note && <div className="approval-card-detail">{uiText("Note to the agent:")} {block.note}</div>}
+      {block.note && <div className="approval-card-detail">Note to the agent: {block.note}</div>}
       {pending && (
         <>
-          <input className="approval-card-note" type="text" value={note} placeholder={uiText("Note to the agent if you deny (optional)")}
+          <input className="approval-card-note" type="text" value={note} placeholder="Note to the agent if you deny (optional)"
             onChange={(e) => setNote(e.target.value)} />
           <div className="approval-card-actions">
-            <button type="button" className="approval-card-allow" onClick={() => answer({ decision: 'allow' })}>{uiText("Allow")}</button>
+            <button type="button" className="approval-card-allow" onClick={() => answer({ decision: 'allow' })}>Allow</button>
             {block.allowForTask && (
-              <button type="button" className="approval-card-allow-task" title={uiText("Allow it, and let the runner keep the grant it proposed for the rest of this task")}
-                onClick={() => answer({ decision: 'allowForTask' })}>{uiText("Allow for this task")}</button>
+              <button type="button" className="approval-card-allow-task" title="Allow it, and let the runner keep the grant it proposed for the rest of this task"
+                onClick={() => answer({ decision: 'allowForTask' })}>Allow for this task</button>
             )}
             <button type="button" className="approval-card-deny"
-              onClick={() => answer(note.trim() ? { decision: 'deny', note: note.trim() } : { decision: 'deny' })}>{uiText("Deny")}</button>
+              onClick={() => answer(note.trim() ? { decision: 'deny', note: note.trim() } : { decision: 'deny' })}>Deny</button>
           </div>
         </>
       )}
@@ -509,19 +508,19 @@ export function ApprovalCard({ block, onResolve }: { block: ApprovalBlock; onRes
       <code className="approval-card-subject">{block.subject}</code>
       {block.detail && <div className="approval-card-detail">{block.detail}</div>}
       {/* What a script task runs, verbatim: the answer is about exactly this (ADR-0035). */}
-      {block.body && <pre className="approval-card-body" aria-label={uiText("What it runs")}>{block.body}</pre>}
+      {block.body && <pre className="approval-card-body" aria-label="What it runs">{block.body}</pre>}
       {/* A start is asked every time (ADR-0029), so its answer grants nothing more. */}
       {block.kind !== 'task_start' && (
         <div className="approval-card-scope">
           {block.status === 'pending'
-            ? uiText('Approving also allows {scope} for the rest of this session.', { scope: block.scope })
+            ? `Approving also allows ${block.scope} for the rest of this session.`
             : `Scope: ${block.scope}`}
         </div>
       )}
       {block.status === 'pending' && block.approvalId && (
         <div className="approval-card-actions">
-          <button type="button" className="approval-card-allow" onClick={() => onResolve(block.approvalId!, true)}>{uiText("Allow")}</button>
-          <button type="button" className="approval-card-deny" onClick={() => onResolve(block.approvalId!, false)}>{uiText("Deny")}</button>
+          <button type="button" className="approval-card-allow" onClick={() => onResolve(block.approvalId!, true)}>Allow</button>
+          <button type="button" className="approval-card-deny" onClick={() => onResolve(block.approvalId!, false)}>Deny</button>
         </div>
       )}
     </div>

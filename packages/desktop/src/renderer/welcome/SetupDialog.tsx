@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { CircleX } from 'lucide-react';
 import { Button, Icon } from '@ordewell/ui/design';
@@ -22,7 +21,7 @@ function ProblemNote({ problem }: { problem: Problem }): JSX.Element {
         <div className="welcome-connect-command">
           <code>{command}</code>
           <Button size="sm" variant="ghost" onClick={() => { void writeClipboardText(command).then(() => setCopied(command), () => undefined); }}>
-            {copied === command ? uiText('Copied') : uiText('Copy command')}
+            {copied === command ? 'Copied' : 'Copy command'}
           </Button>
         </div>
       )}
@@ -33,13 +32,13 @@ function ProblemNote({ problem }: { problem: Problem }): JSX.Element {
 function words(setup: MachineSetupView): string {
   switch (setup.step) {
     case 'key':
-      return uiText('You have no SSH key yet, and ssh-keygen makes one now. At its prompt, type a passphrase, or press Enter twice for none.');
+      return 'You have no SSH key yet, and ssh-keygen makes one now. At its prompt, type a passphrase, or press Enter twice for none.';
     case 'copy':
-      return uiText('Copying your public key to {target}. If ssh asks whether to trust the machine, type yes. Then type the password for {target2} at ssh\'s own prompt. Ordewell does not read or keep it.', { target: setup.target, target2: setup.target });
+      return `Copying your public key to ${setup.target}. If ssh asks whether to trust the machine, type yes. Then type the password for ${setup.target} at ssh's own prompt. Ordewell does not read or keep it.`;
     case 'test':
-      return setup.problem ? uiText('{alias} is saved in ~/.ssh/config.', { alias: setup.alias }) : uiText('Testing the connection to {alias}…', { alias: setup.alias });
+      return setup.problem ? `${setup.alias} is saved in ~/.ssh/config.` : `Testing the connection to ${setup.alias}…`;
     case 'done':
-      return uiText('It works. {alias} is saved in ~/.ssh/config and logs in without a password.', { alias: setup.alias });
+      return `It works. ${setup.alias} is saved in ~/.ssh/config and logs in without a password.`;
   }
 }
 
@@ -131,13 +130,15 @@ export function SetupDialog({ platform, onBack, onClose, onConnect }: {
         aria-labelledby="welcome-setup-title"
         onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); onClose(); } }}
       >
-        <p id="welcome-setup-title" className="welcome-login-title">{uiText('Set up a new machine')}</p>
+        <p id="welcome-setup-title" className="welcome-login-title">Set up a new machine</p>
 
         {!setup && (
           <>
-            <p className="welcome-login-hint">{uiText('For a machine that still asks for a password. Ordewell makes an SSH key if you have none, copies it there and saves a name in ~/.ssh/config.')}</p>
+            <p className="welcome-login-hint">
+              For a machine that still asks for a password. Ordewell makes an SSH key if you have none, copies it there and saves a name in ~/.ssh/config.
+            </p>
             <div className="welcome-setup-steps">
-              <p className="welcome-login-hint">{uiText('Do these first:')}</p>
+              <p className="welcome-login-hint">Do these first:</p>
               {otherMachineGuide().map((section) => (
                 <section key={section.title}>
                   <h3>{section.title}</h3>
@@ -149,7 +150,7 @@ export function SetupDialog({ platform, onBack, onClose, onConnect }: {
             </div>
             <form className="welcome-connect-row" onSubmit={submit}>
               <label className="welcome-connect-field">
-                <span>{uiText('Machine')}</span>
+                <span>Machine</span>
                 <input
                   className="welcome-connect-input"
                   value={machine}
@@ -161,7 +162,7 @@ export function SetupDialog({ platform, onBack, onClose, onConnect }: {
                 />
               </label>
               <label className="welcome-connect-field">
-                <span>{uiText('Short name')}</span>
+                <span>Short name</span>
                 <input
                   className="welcome-connect-input"
                   value={name}
@@ -171,7 +172,7 @@ export function SetupDialog({ platform, onBack, onClose, onConnect }: {
                   onChange={(event) => setName(event.target.value)}
                 />
               </label>
-              <Button type="submit" variant="primary" size="sm" disabled={busy || machine.trim() === '' || name.trim() === ''}>{uiText('Continue')}</Button>
+              <Button type="submit" variant="primary" size="sm" disabled={busy || machine.trim() === '' || name.trim() === ''}>Continue</Button>
             </form>
           </>
         )}
@@ -181,11 +182,11 @@ export function SetupDialog({ platform, onBack, onClose, onConnect }: {
         {shown && <ProblemNote problem={shown} />}
 
         <div className="welcome-login-actions">
-          {setup?.step !== 'done' && <Button size="sm" onClick={onBack}>{uiText('Back')}</Button>}
-          <Button size="sm" onClick={onClose}>{setup?.step === 'done' ? uiText('Close') : uiText('Cancel')}</Button>
-          {inTerminal && shown && <Button size="sm" variant="primary" onClick={again}>{uiText('Try again')}</Button>}
-          {setup?.step === 'test' && shown && <Button size="sm" variant="primary" onClick={again}>{uiText('Test again')}</Button>}
-          {setup?.step === 'done' && <Button size="sm" variant="primary" onClick={() => onConnect(setup.alias)}>{uiText('Connect')}</Button>}
+          {setup?.step !== 'done' && <Button size="sm" onClick={onBack}>Back</Button>}
+          <Button size="sm" onClick={onClose}>{setup?.step === 'done' ? 'Close' : 'Cancel'}</Button>
+          {inTerminal && shown && <Button size="sm" variant="primary" onClick={again}>Try again</Button>}
+          {setup?.step === 'test' && shown && <Button size="sm" variant="primary" onClick={again}>Test again</Button>}
+          {setup?.step === 'done' && <Button size="sm" variant="primary" onClick={() => onConnect(setup.alias)}>Connect</Button>}
         </div>
       </div>
     </div>

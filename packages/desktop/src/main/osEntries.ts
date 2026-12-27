@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import type { Menu, MenuItemConstructorOptions, Task } from 'electron';
 import { NEW_WINDOW_SWITCH } from './launch';
 
@@ -35,7 +34,7 @@ export function registerNewWindowEntries(options: OsEntriesOptions): void {
   if (platform === 'darwin') {
     // The running app's own action: the Dock menu belongs to this process, so
     // nothing needs relaunching. Recent folders reach it via addRecentDocument.
-    app.dock?.setMenu(options.buildMenu([{ label: uiText('New Window'), click: () => options.newWindow() }]));
+    app.dock?.setMenu(options.buildMenu([{ label: 'New Window', click: () => options.newWindow() }]));
     return;
   }
   // From a source checkout execPath is electron.exe, which would need the app's
@@ -53,7 +52,7 @@ export function registerNewWindowEntries(options: OsEntriesOptions): void {
     arguments: NEW_WINDOW_SWITCH,
     iconPath: options.execPath,
     iconIndex: 0,
-    title: uiText('New Window'),
-    description: uiText('Open a new Ordewell window'),
+    title: 'New Window',
+    description: 'Open a new Ordewell window',
   }]);
 }

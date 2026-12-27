@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Button } from '@ordewell/ui/design';
@@ -28,7 +27,7 @@ function providerName(provider: AiProvider): string {
 
 /** A provider in the list, marked when its key adds no built-in runner: it has no model that takes tools to run tasks on. */
 function providerChoice(provider: AiProvider): string {
-  return isProviderRunner(provider) ? providerName(provider) : uiText('{providerName} (planner only)', { providerName: providerName(provider) });
+  return isProviderRunner(provider) ? providerName(provider) : `${providerName(provider)} (planner only)`;
 }
 
 export function KeyEntryDialog({ request, answer }: DialogProps): JSX.Element {
@@ -80,7 +79,7 @@ export function KeyEntryDialog({ request, answer }: DialogProps): JSX.Element {
           controls[next]?.focus();
         }}
       >
-        <p id={titleId} className="session-confirm-message">{custom ? 'Endpoint' : uiText('API key')} {uiText('for')} {providerName(provider)}</p>
+        <p id={titleId} className="session-confirm-message">{custom ? 'Endpoint' : 'API key'} for {providerName(provider)}</p>
         <p id={hintId} className="session-confirm-detail">
           {custom
             ? <>Ordewell reaches it at this URL, stored as <code>{meta.baseUrlEnvVar}</code>. A key, if it takes one, is stored as <code>{meta.apiKeyEnvVar}</code> and never shown again; left empty, a key saved before is removed.</>
@@ -90,20 +89,20 @@ export function KeyEntryDialog({ request, answer }: DialogProps): JSX.Element {
         </p>
         {request.provider === undefined && (
           <label className="key-entry-field">
-            <span>{uiText('Provider')}</span>
-            <select className="ow-select" value={provider} onChange={(event) => chooseProvider(event.target.value as AiProvider)} aria-label={uiText("Provider")}>
+            <span>Provider</span>
+            <select className="ow-select" value={provider} onChange={(event) => chooseProvider(event.target.value as AiProvider)} aria-label="Provider">
               {PROVIDER_PRIORITY.map((id) => <option key={id} value={id}>{providerChoice(id)}</option>)}
             </select>
           </label>
         )}
         {custom && (
           <label className="key-entry-field">
-            <span>{uiText('Endpoint URL')}</span>
+            <span>Endpoint URL</span>
             <input
               ref={request.provider === CUSTOM ? field : undefined}
               type="url"
               className="key-entry-input"
-              aria-label={uiText('Endpoint URL')}
+              aria-label="Endpoint URL"
               placeholder={meta.defaultBaseUrl}
               autoComplete="off"
               spellCheck={false}
@@ -118,12 +117,12 @@ export function KeyEntryDialog({ request, answer }: DialogProps): JSX.Element {
           </label>
         )}
         <label className="key-entry-field">
-          <span>{custom ? uiText('API key (optional)') : uiText('API key')}</span>
+          <span>{custom ? 'API key (optional)' : 'API key'}</span>
           <input
             ref={request.provider === CUSTOM ? undefined : field}
             type="password"
             className="key-entry-input"
-            aria-label={uiText("API key")}
+            aria-label="API key"
             autoComplete="off"
             spellCheck={false}
             value={key}
@@ -132,8 +131,8 @@ export function KeyEntryDialog({ request, answer }: DialogProps): JSX.Element {
           />
         </label>
         <div className="session-confirm-actions">
-          <Button className="session-confirm-cancel" onClick={() => answer(null)}>{uiText('Cancel')}</Button>
-          <Button variant="primary" disabled={!ready} onClick={() => answer(answerOf())}>{uiText('Save')}</Button>
+          <Button className="session-confirm-cancel" onClick={() => answer(null)}>Cancel</Button>
+          <Button variant="primary" disabled={!ready} onClick={() => answer(answerOf())}>Save</Button>
         </div>
       </div>
     </div>

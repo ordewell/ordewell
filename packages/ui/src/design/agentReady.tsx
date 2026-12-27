@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import { useEffect, useRef, useState } from 'react';
 import { agentInstallRoutes } from '@ordewell/core/plan-utils';
 import { copyText } from '../shared/copyText';
@@ -51,7 +50,7 @@ export function CopyCommandButton({ command, what, label = 'Copy' }: { command: 
   const [copied, setCopied] = useState<boolean>();
   return (
     <button type="button" className="copy-command" aria-label={copied ? undefined : `Copy the ${what}`} onClick={() => setCopied(copyText(command))}>
-      {copied === undefined ? label : copied ? uiText("Copied") : uiText("Select it to copy")}
+      {copied === undefined ? label : copied ? 'Copied' : 'Select it to copy'}
     </button>
   );
 }
@@ -74,14 +73,14 @@ export function InstallAgent({ platform, onOpenLink }: {
           <li key={route.runner} className="get-started-install">
             <strong>{route.label}</strong>
             <code className="get-started-command">{route.command}</code>
-            <CopyCommandButton command={route.command} what={uiText('{label} install command', { label: route.label })} />
-            <WebLink href={route.docs} label={uiText('{label} install guide', { label: route.label })} onOpenLink={onOpenLink}>{uiText("Install guide")}</WebLink>
+            <CopyCommandButton command={route.command} what={`${route.label} install command`} />
+            <WebLink href={route.docs} label={`${route.label} install guide`} onOpenLink={onOpenLink}>Install guide</WebLink>
           </li>
         ))}
       </ul>
-      <p className="get-started-signin">{uiText("Paste one into a terminal. This screen then moves on by itself.")}</p>
+      <p className="get-started-signin">Paste one into a terminal. This screen then moves on by itself.</p>
       <p className="get-started-signin">
-        {uiText("Just looking?")} <WebLink href={FILM_URL} onOpenLink={onOpenLink}>{uiText("Watch the film")}</WebLink>{uiText(", or run")} <code>npx ordewell demo</code> {uiText("(needs Node and git).")}
+        Just looking? <WebLink href={FILM_URL} onOpenLink={onOpenLink}>Watch the film</WebLink>, or run <code>npx ordewell demo</code> (needs Node and git).
       </p>
     </div>
   );

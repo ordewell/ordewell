@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import * as vscode from 'vscode';
 import { AGENT_DEFAULT_MODEL, describeRefusedPlannerModel, plannerCandidates, plannerModelName, plannerModelRefusal, runnerHasNoModelList, typedPlannerModelId, unlistedPicks, type PlannerBackendId, type DiscoveredModel, type PlannerModelRecall } from '@ordewell/core';
 import type { PlannerBackend } from '@ordewell/ui/protocol';
@@ -73,7 +72,7 @@ const KEEP_SAVED = '\u0000keep-saved';
 const AGENT_DEFAULT: Candidate = {
   id: '',
   label: AGENT_DEFAULT_MODEL[0].toUpperCase() + AGENT_DEFAULT_MODEL.slice(1),
-  detail: uiText('The agent\'s own default model and effort'),
+  detail: "The agent's own default model and effort",
   variants: [],
 };
 
@@ -89,7 +88,7 @@ export async function runPlannerWizard(deps: PlannerWizardDeps, options: { start
   // still hears why through the `/planner <id>` command.
   const backends = (await deps.plannerBackends()).filter((b) => b.usable);
   if (backends.length === 0) {
-    vscode.window.showWarningMessage(uiText('No planner available: install a coding agent, or add an API key with /key-set.'));
+    vscode.window.showWarningMessage('No planner available: install a coding agent, or add an API key with /key-set.');
     return;
   }
   const current = deps.current();
@@ -127,7 +126,7 @@ export async function runPlannerWizard(deps: PlannerWizardDeps, options: { start
         const outcome = await ask({
           step: 1,
           totalSteps: hasHarness ? 3 : 2,
-          placeholder: uiText('Who researches your goal and writes the plan?'),
+          placeholder: 'Who researches your goal and writes the plan?',
           items: backends.map((b) => ({
             key: b.id,
             label: b.label,
@@ -151,7 +150,7 @@ export async function runPlannerWizard(deps: PlannerWizardDeps, options: { start
         // A provider whose API has no model list offers nothing by design: an id typed by hand is its pick.
         // So does one whose list did not load: its step says why, and keeps the saved model and a typed id.
         if (candidates.length === 0 && !(picked.kind === 'vendor' && (runnerHasNoModelList(picked.id) || catalog?.listing))) {
-          vscode.window.showWarningMessage(catalog?.empty ?? uiText('No {label} models discovered yet. Run /refresh.', { label: picked.label }));
+          vscode.window.showWarningMessage(catalog?.empty ?? `No ${picked.label} models discovered yet. Run /refresh.`);
           return;
         }
         step = 'model';
@@ -169,11 +168,11 @@ export async function runPlannerWizard(deps: PlannerWizardDeps, options: { start
         const saved = backend.id === current.provider ? plannerModelRefusal(catalog?.listed ?? [], current.model, backend.runner) : undefined;
         // What was saved or remembered for this planner that its list does not hold, one typed by hand, is a row of its own again.
         const typedBefore: Candidate[] = unlistedPicks(candidates.map((c) => c.id), [backend.id === current.provider && !saved ? current.model : undefined, recall?.model])
-          .map((id) => ({ id, label: plannerModelName(backend!.id, id), detail: uiText('typed by hand'), variants: [] }));
+          .map((id) => ({ id, label: plannerModelName(backend!.id, id), detail: 'typed by hand', variants: [] }));
         // A saved model the planner cannot start is a row of its own to keep,
         // opened on, so Enter never writes another model over it; as in the
         // terminal UI, keeping it writes nothing.
-        const kept: Item[] = saved ? [{ key: KEEP_SAVED, label: uiText('Saved: {model} cannot plan', { model: current.model }), detail: saved }] : [];
+        const kept: Item[] = saved ? [{ key: KEEP_SAVED, label: `Saved: ${current.model} cannot plan`, detail: saved }] : [];
         const outcome = await ask({
           step: 2,
           totalSteps: isHarness && candidates.some((c) => c.variants.length > 0) ? 3 : 2,
@@ -210,7 +209,7 @@ export async function runPlannerWizard(deps: PlannerWizardDeps, options: { start
         totalSteps: 3,
         placeholder: `Thinking effort for ${chosen.label}`,
         items: [
-          { key: RUNNER_DEFAULT, label: uiText('Runner default'), detail: uiText('Let the agent choose') },
+          { key: RUNNER_DEFAULT, label: 'Runner default', detail: 'Let the agent choose' },
           ...chosen.variants.map((v) => ({ key: v.id, label: v.label })),
         ],
         active: preferred,
@@ -244,7 +243,7 @@ async function loadCatalog(
         label: m.modelLabel,
         detail: m.variants.length > 0
           ? `${m.variants.length} effort level${m.variants.length === 1 ? '' : 's'}`
-          : uiText('runner default effort'),
+          : 'runner default effort',
         variants: m.variants.map((v) => ({ id: v.id, label: v.label })),
       }))],
       recall,
@@ -254,7 +253,7 @@ async function loadCatalog(
   // Read after the models, since asking for them is what finds a list that did not load.
   const failed = deps.vendorListing?.(backend.id);
   return {
-    ...(failed ? { listing: uiText('{vendorListingWarning} Run /refresh to retry, or type a model id.', { vendorListingWarning: vendorListingWarning(backend.label, failed.error, failed.staleSince) }) } : {}),
+    ...(failed ? { listing: `${vendorListingWarning(backend.label, failed.error, failed.staleSince)} Run /refresh to retry, or type a model id.` } : {}),
     listed: [],
     candidates: options.map((o) => ({
       id: o.id,
@@ -302,7 +301,7 @@ function presenter(qp: vscode.QuickPick<Item>): (view: StepView) => Promise<Outc
     const id = shown?.typed && text ? shown.typed(text) : undefined;
     const base = shown?.items ?? [];
     qp.items = id && !base.some((item) => item.key === id)
-      ? [...base, { key: id, label: uiText('Use "{text}"', { text }), description: uiText('typed by hand'), alwaysShow: true }]
+      ? [...base, { key: id, label: `Use "${text}"`, description: 'typed by hand', alwaysShow: true }]
       : base;
   });
 

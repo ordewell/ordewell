@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import type { LiveRun } from './daemon/liveRuns';
 
 /** What closing the last window does: a live run — or the user's tray choice — keeps the app, so its windows can come back to it. */
@@ -24,12 +23,12 @@ export interface QuitPrompt {
  */
 export function quitPrompt(liveRuns: readonly LiveRun[] | undefined, owned: boolean, busyTerminals = 0): QuitPrompt | undefined {
   const terminals = busyTerminals === 1
-    ? uiText('A terminal is running a process, and quitting ends it.')
-    : uiText('{count} terminals are running a process, and quitting ends them.', { count: busyTerminals });
+    ? 'A terminal is running a process, and quitting ends it.'
+    : `${busyTerminals} terminals are running a process, and quitting ends them.`;
   const runs = runPrompt(liveRuns, owned);
   if (!runs) {
     return busyTerminals > 0
-      ? { message: busyTerminals === 1 ? uiText('A terminal is running a process. Quit Ordewell?') : uiText('{count} terminals are running a process. Quit Ordewell?', { count: busyTerminals }), detail: terminals, confirmLabel: uiText('Quit') }
+      ? { message: busyTerminals === 1 ? 'A terminal is running a process. Quit Ordewell?' : `${busyTerminals} terminals are running a process. Quit Ordewell?`, detail: terminals, confirmLabel: 'Quit' }
       : undefined;
   }
   return busyTerminals > 0 ? { ...runs, detail: `${runs.detail}\n\n${terminals}` } : runs;
@@ -39,9 +38,9 @@ export function quitPrompt(liveRuns: readonly LiveRun[] | undefined, owned: bool
 export function closePrompt(busyTerminals: number): QuitPrompt | undefined {
   if (busyTerminals <= 0) return undefined;
   return {
-    message: busyTerminals === 1 ? uiText('A terminal is running a process. Close this window?') : uiText('{count} terminals are running a process. Close this window?', { count: busyTerminals }),
-    detail: busyTerminals === 1 ? uiText('Closing the window ends it.') : uiText('Closing the window ends them.'),
-    confirmLabel: uiText('Close'),
+    message: busyTerminals === 1 ? 'A terminal is running a process. Close this window?' : `${busyTerminals} terminals are running a process. Close this window?`,
+    detail: busyTerminals === 1 ? 'Closing the window ends it.' : 'Closing the window ends them.',
+    confirmLabel: 'Close',
   };
 }
 
@@ -82,33 +81,33 @@ export function runsQuitStops(liveRuns: readonly LiveRun[] | undefined, owned: b
   return owned && liveRuns ? liveRuns.filter((run) => !run.elsewhere) : [];
 }
 
-const inProgress = (count: number): string => (count === 1 ? uiText('A run is') : count > 1 ? uiText('{count} runs are', { count }) : uiText('A run may be'));
+const inProgress = (count: number): string => (count === 1 ? 'A run is' : count > 1 ? `${count} runs are` : 'A run may be');
 /** The runs by name, or, with none to name because none could be read, that. */
 const named = (runs: readonly LiveRun[]): string => (runs.length > 0
   ? runs.map((run) => `• ${run.goal} (${run.workspace})`).join('\n')
-  : uiText('Ordewell could not check the daemon for runs.'));
+  : 'Ordewell could not check the daemon for runs.');
 
 function runPrompt(liveRuns: readonly LiveRun[] | undefined, owned: boolean): QuitPrompt | undefined {
   if (liveRuns !== undefined && liveRuns.length === 0) return undefined;
   const stops = runsQuitStops(liveRuns, owned);
   if (owned && (liveRuns === undefined || stops.length > 0)) {
     const goesOn = liveRuns?.filter((run) => run.elsewhere) ?? [];
-    const elsewhere = goesOn.length === 0 ? '' : `\n\n${goesOn.length === 1 ? uiText('Another host holds this one, so it goes on:') : uiText('Another host holds these, so they go on:')}\n${named(goesOn)}`;
+    const elsewhere = goesOn.length === 0 ? '' : `\n\nAnother host holds ${goesOn.length === 1 ? 'this one, so it goes' : 'these, so they go'} on:\n${named(goesOn)}`;
     return {
-      message: uiText(stops.length === 1 ? '{runs} in progress. Quit and stop it?' : '{runs} in progress. Quit and stop them?', { runs: inProgress(stops.length) }),
-      detail: `${named(stops)}\n\n${uiText('Quitting stops the daemon this app started, and its runs with it.')}${elsewhere}`,
-      confirmLabel: uiText('Stop and quit'),
+      message: `${inProgress(stops.length)} in progress. Quit and stop ${stops.length === 1 ? 'it' : 'them'}?`,
+      detail: `${named(stops)}\n\nQuitting stops the daemon this app started, and its runs with it.${elsewhere}`,
+      confirmLabel: 'Stop and quit',
     };
   }
   const runs = liveRuns ?? [];
   // Owned with nothing of its own to stop: every run named is another host's.
   const why = owned
-    ? runs.length === 1 ? uiText('Another host holds it, so it goes on.') : uiText('Another host holds them, so they go on.')
-    : uiText('The daemon was already running when this app connected, so it keeps running and the runs go on.');
+    ? `Another host holds ${runs.length === 1 ? 'it, so it goes' : 'them, so they go'} on.`
+    : 'The daemon was already running when this app connected, so it keeps running and the runs go on.';
   return {
-    message: uiText('{runs} in progress. Quit Ordewell?', { runs: inProgress(runs.length) }),
-    detail: `${named(runs)}\n\n${why} ${uiText('Reopen Ordewell, or use the CLI, to follow them.')}`,
-    confirmLabel: uiText('Quit'),
+    message: `${inProgress(runs.length)} in progress. Quit Ordewell?`,
+    detail: `${named(runs)}\n\n${why} Reopen Ordewell, or use the CLI, to follow them.`,
+    confirmLabel: 'Quit',
   };
 }
 
@@ -120,12 +119,12 @@ function runPrompt(liveRuns: readonly LiveRun[] | undefined, owned: boolean): Qu
  */
 export function restartPrompt(liveRuns: readonly LiveRun[] | undefined, owned: boolean, busyTerminals = 0): QuitPrompt | undefined {
   const terminals = busyTerminals === 1
-    ? uiText('A terminal is running a process, and restarting ends it.')
-    : uiText('{count} terminals are running a process, and restarting ends them.', { count: busyTerminals });
+    ? 'A terminal is running a process, and restarting ends it.'
+    : `${busyTerminals} terminals are running a process, and restarting ends them.`;
   const runs = restartRuns(liveRuns, owned);
   if (!runs) {
     return busyTerminals > 0
-      ? { message: busyTerminals === 1 ? uiText('A terminal is running a process. Restart to update?') : uiText('{count} terminals are running a process. Restart to update?', { count: busyTerminals }), detail: terminals, confirmLabel: uiText('Restart') }
+      ? { message: `${busyTerminals === 1 ? 'A terminal is' : `${busyTerminals} terminals are`} running a process. Restart to update?`, detail: terminals, confirmLabel: 'Restart' }
       : undefined;
   }
   return busyTerminals > 0 ? { ...runs, detail: `${runs.detail}\n\n${terminals}` } : runs;
@@ -137,19 +136,19 @@ function restartRuns(liveRuns: readonly LiveRun[] | undefined, owned: boolean): 
   if (owned && (liveRuns === undefined || stops.length > 0)) {
     const one = stops.length <= 1;
     return {
-      message: uiText(one ? '{runs} in progress. Stop it and restart to update?' : '{runs} in progress. Stop them and restart to update?', { runs: inProgress(stops.length) }),
-      detail: `${named(stops)}\n\n${uiText('Restarting stops the daemon this app started, and its running tasks stop with it.')}`,
-      confirmLabel: uiText('Stop and restart'),
+      message: `${inProgress(stops.length)} in progress. Stop ${one ? 'it' : 'them'} and restart to update?`,
+      detail: `${named(stops)}\n\nRestarting stops the daemon this app started, and its running tasks stop with it.`,
+      confirmLabel: 'Stop and restart',
     };
   }
   const runs = liveRuns ?? [];
   const why = owned
-    ? runs.length === 1 ? uiText('Another host holds it, so it goes on.') : uiText('Another host holds them, so they go on.')
-    : uiText('The daemon was already running when this app connected, so it keeps running and the runs go on.');
+    ? `Another host holds ${runs.length === 1 ? 'it, so it goes' : 'them, so they go'} on.`
+    : 'The daemon was already running when this app connected, so it keeps running and the runs go on.';
   return {
-    message: uiText('{runs} in progress. Restart to update?', { runs: inProgress(runs.length) }),
+    message: `${inProgress(runs.length)} in progress. Restart to update?`,
     detail: `${named(runs)}\n\n${why}`,
-    confirmLabel: uiText('Restart'),
+    confirmLabel: 'Restart',
   };
 }
 

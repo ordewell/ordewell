@@ -1,4 +1,4 @@
-import { uiText, controlledFrom } from '@ordewell/core';
+import { controlledFrom } from '@ordewell/core';
 import { taskServedModel } from './accountLimits';
 import { firstGrapheme, nextBoundary, pad, palette, previousBoundary, sanitize, style, visible, truncate, width, wrap, wrapLines, type WrapLine } from './ansi';
 import { cursorInLines, type CursorPosition } from './editor';
@@ -138,8 +138,8 @@ export function footerHints(state: TuiState): string[] {
   // Esc takes back only what this terminal queued; another client's is ctrl-r's.
   const takes = state.queuedPrompts.length > 0 || state.sharedQueue.some((p) => p.own);
   const escHint = !planning || planPaneOpen(state) ? null
-    : takes ? state.editor.text.trim() ? uiText('esc drop newest') : uiText('esc take back newest')
-    : uiText('esc ×2 stop planning');
+    : takes ? state.editor.text.trim() ? 'esc drop newest' : 'esc take back newest'
+    : 'esc ×2 stop planning';
   // Send now is the composer's key, so it is named only where the composer
   // owns it: the chat pane, with a turn in flight.
   // A running task's chat names it as the planner chat does, in the same words
@@ -154,28 +154,28 @@ export function footerHints(state: TuiState): string[] {
   // A subplanner's turn has no interrupt (ADR-0055 D3), so its log offers no ctrl-s.
   const taskForces = taskTurn && viewed?.type !== 'delegated';
   // The queue goes with it, so the hint says so while there is one.
-  const sendNowHint = (planning && held) || (taskForces && newestRemovable(tv) >= 0) ? uiText('ctrl-s send all now')
-    : planning || taskForces ? uiText('ctrl-s send now')
-    : taskTurn ? uiText('enter sends at its next step')
+  const sendNowHint = (planning && held) || (taskForces && newestRemovable(tv) >= 0) ? 'ctrl-s send all now'
+    : planning || taskForces ? 'ctrl-s send now'
+    : taskTurn ? 'enter sends at its next step'
     : null;
   // Below the root, a held message is what Esc takes before it goes up a plan.
   const childHolds = !!state.child && !tv && state.queuedPrompts.length > 0;
-  const stopRunnerHint = runnerStoppable(state) ? uiText('ctrl-x stop runner') : null;
+  const stopRunnerHint = runnerStoppable(state) ? 'ctrl-x stop runner' : null;
   // The same choices the card lists, kept in reach while the question scrolls
   // away. A tool request waiting ahead answers first, and its card says how.
   const readOnly = viewOnly(state);
   const asked = !readOnly && (tv ? !script && waitingCheckpoint(findTask(state.tasks, tv.taskId)) && !waitingApproval(tv) : questionAbove(state));
-  const checkpointHints = asked ? [uiText('enter reply'), 'ctrl-y approve', 'ctrl-g reject'] : [];
+  const checkpointHints = asked ? ['enter reply', 'ctrl-y approve', 'ctrl-g reject'] : [];
 
   if (state.focus === 'plan') {
     // `expandedTaskId` alone only means subtask rows are revealed — the editor
     // hints belong to `taskEditor`, or a browsing parent would claim its keys
     // type into a prompt draft that isn't actually open.
     if (state.taskEditor) {
-      return [uiText('type to edit prompt'), uiText('pgup/pgdn scroll'), uiText('alt-enter newline'), uiText('enter save'), uiText('esc cancel')];
+      return ['type to edit prompt', 'pgup/pgdn scroll', 'alt-enter newline', 'enter save', 'esc cancel'];
     }
-    if (state.cursorLost) return [...(escHint ? [escHint] : []), uiText('up/down pick a task'), PLAN_KEYS.filter.hint, PLAN_KEYS.keys.hint, PLAN_KEYS.chat.hint];
-    if (state.child) return [...(planPaneOpen(state) ? [] : [uiText('esc back')]), ...planFooterHints(selected, rootFrame(state).status === 'executing', viewOnly(state) ? 'ended' : 'live', on)];
+    if (state.cursorLost) return [...(escHint ? [escHint] : []), 'up/down pick a task', PLAN_KEYS.filter.hint, PLAN_KEYS.keys.hint, PLAN_KEYS.chat.hint];
+    if (state.child) return [...(planPaneOpen(state) ? [] : ['esc back']), ...planFooterHints(selected, rootFrame(state).status === 'executing', viewOnly(state) ? 'ended' : 'live', on)];
     return [...(escHint ? [escHint] : []), ...planFooterHints(selected, state.status === 'executing', undefined, on)];
   }
   // The detail-all toggle names the direction it will go, like `m done` does.
@@ -183,19 +183,19 @@ export function footerHints(state: TuiState): string[] {
   // welcome alone must keep the footer to one row, or a short terminal
   // gives up a row of the welcome.
   const detailHint = hasHiddenDetail(state.taskView ? state.taskView.view.blocks : state.conversation.blocks)
-    ? [state.detailAll ? uiText('ctrl-o collapse all') : uiText('ctrl-o expand all')]
+    ? [state.detailAll ? 'ctrl-o collapse all' : 'ctrl-o expand all']
     : [];
   return [
     readOnly ? 'read-only' : '/help',
     ...checkpointHints,
     ...(stopRunnerHint ? [stopRunnerHint] : []),
-    startExamples(state).length > 0 && !draftStarted(state) ? uiText('tab example') : uiText('tab plan'),
+    startExamples(state).length > 0 && !draftStarted(state) ? 'tab example' : 'tab plan',
     ...detailHint,
     // A task view names its own Esc, in its header.
-    ...(childHolds ? [uiText('esc takes back the newest'), uiText('ctrl-s sends all now')] : state.child && !tv ? [uiText('esc back')] : []),
+    ...(childHolds ? ['esc takes back the newest', 'ctrl-s sends all now'] : state.child && !tv ? ['esc back'] : []),
     ...(escHint ? [escHint] : []),
     ...(sendNowHint ? [sendNowHint] : []),
-    uiText('ctrl-c quit'),
+    'ctrl-c quit',
   ];
 }
 
@@ -357,21 +357,21 @@ function taskHeaderLines(state: TuiState, tv: NonNullable<TuiState['taskView']>,
   const takesBack = !state.child && !scriptTaskView(state) && newestRemovable(tv) >= 0;
   // A script's log is read-only output (ADR-0035): no runner, queue or send keys.
   const hint = scriptTaskView(state)
-    ? [uiText('read-only output'), uiText('esc back')]
+    ? ['read-only output', 'esc back']
     : state.child
       ? childTaskKeys(state, task)
     : approval
-      ? ['ctrl-y allow', ...(approval.allowForTask ? [uiText('ctrl-t allow for task')] : []), uiText('ctrl-g deny (composer text is the note)')]
+      ? ['ctrl-y allow', ...(approval.allowForTask ? ['ctrl-t allow for task'] : []), 'ctrl-g deny (composer text is the note)']
       : waitingCheckpoint(task)
-        ? [uiText('enter reply'), 'ctrl-y approve', 'ctrl-g reject', uiText('ctrl-x stop runner')]
+        ? ['enter reply', 'ctrl-y approve', 'ctrl-g reject', 'ctrl-x stop runner']
         : header.resumes
           ? ['ctrl-x don\'t resume']
-          : [...(runnerStoppable(state) ? [uiText('ctrl-x stop runner')] : []), uiText('ctrl-r remove queued')];
+          : [...(runnerStoppable(state) ? ['ctrl-x stop runner'] : []), 'ctrl-r remove queued'];
   if (approval && waitingCheckpoint(task)) hint.push('then the checkpoint');
   const index = tv.attempts.indexOf(tv.attempt);
   if (tv.attempts.length > 1) hint.push(`alt←/→ attempt ${index >= 0 ? index + 1 : 1}/${tv.attempts.length}`);
   // Send now is the footer's to name, where the planner chat names its own.
-  hint.push(takesBack ? 'esc takes back the newest' : uiText('esc back'));
+  hint.push(takesBack ? 'esc takes back the newest' : 'esc back');
   return [
     style.accent(truncate(parts.join(' · '), cols)),
     tv.notice ? style.red(truncate(tv.notice, cols)) : style.grey(truncate(hint.join(' · '), cols)),
@@ -384,7 +384,7 @@ function taskHeaderLines(state: TuiState, tv: NonNullable<TuiState['taskView']>,
  * expiring never changes the body's height the way a footer hint would.
  */
 export function stopHint(state: TuiState): string {
-  return plannerInFlight(state) && state.stopArmed ? uiText('Press Esc again to stop') : '';
+  return plannerInFlight(state) && state.stopArmed ? 'Press Esc again to stop' : '';
 }
 
 /** The frame counter wraps at a multiple of the spinner's ten frames, so the animation skips no beat at the wrap. */
@@ -438,15 +438,14 @@ export function activityTime(state: TuiState, now: number): string {
 export function chatActivity(state: TuiState): ChatActivity | null {
   const tv = state.taskView;
   if (!tv) {
-    if (state.status === 'starting') return { label: uiText('Starting the plan…'), busy: true };
+    if (state.status === 'starting') return { label: 'Starting the plan…', busy: true };
     if (!plannerInFlight(state)) return null;
-    const activity = state.plannerDetecting ? DETECTING_AGENTS : state.planner === 'condensing' ? 'Condensing…' : state.planner === 'compacting' ? 'Compacting…' : state.planner === 'awaiting' ? 'Waiting for the planner…' : 'Planning…';
+    const label = state.plannerDetecting ? DETECTING_AGENTS : state.planner === 'condensing' ? 'Condensing…' : state.planner === 'compacting' ? 'Compacting…' : state.planner === 'awaiting' ? 'Waiting for the planner…' : 'Planning…';
     // A compaction or a wait for the planner opens no turn of its own.
     const since = state.turnGate.open !== null ? state.turnGate.openedAt : undefined;
     // A call in flight or a silence names itself, beside the turn's time: a turn stuck on one reads as just that.
-    const pulse = activity === 'Planning…' && state.turnGate.open !== null ? pulseActivity(state.plannerPulse, state.conversation, since, state.now) : null;
+    const pulse = label === 'Planning…' && state.turnGate.open !== null ? pulseActivity(state.plannerPulse, state.conversation, since, state.now) : null;
     if (pulse) return { ...pulse, busy: true };
-    const label = uiText(activity);
     return since ? { label, busy: true, since } : { label, busy: true };
   }
   const own = findTask(state.tasks, tv.taskId);
@@ -474,7 +473,7 @@ export function chatActivity(state: TuiState): ChatActivity | null {
 function runHold(state: Pick<TuiState, 'status' | 'run' | 'runMerge' | 'child'>): string[] {
   if (state.status === 'starting') return ['starting…', 'starting'];
   const onMerge = (state.run.escalations ?? []).every((wait) => wait.kind === 'merge-gate' || wait.kind === 'merge-all');
-  return state.runMerge?.paused && !state.child && onMerge ? [uiText('paused for Merge all: /merge'), uiText('paused · /merge'), uiText('merge paused')] : [];
+  return state.runMerge?.paused && !state.child && onMerge ? ['paused for Merge all: /merge', 'paused · /merge', 'merge paused'] : [];
 }
 
 /**
@@ -496,7 +495,7 @@ export const runHint = (state: TuiState): string => runHold(state)[0] ?? '';
 /** The status row's count of what waits on the person (ADR-0053); nothing while the list is empty. */
 export function inboxHint(state: TuiState): string {
   const waiting = needsYou(rootFrame(state).run.escalations)?.count ?? 0;
-  return waiting > 0 ? uiText('{waiting} waiting: /inbox', { waiting }) : '';
+  return waiting > 0 ? `${waiting} waiting: /inbox` : '';
 }
 
 export function packHints(hints: string[], cols: number): string[] {
@@ -658,7 +657,7 @@ function chatParts(state: TuiState, rows: number, cols: number): ChatParts {
   // Every block but a usage one draws at least a line, so whether the
   // transcript is empty is known without laying any of it out.
   const drawsAny = blocks.some((block) => block.type !== 'usage');
-  const reading = state.child?.reading && !drawsAny ? [style.grey(uiText('Reading this plan…'))] : [];
+  const reading = state.child?.reading && !drawsAny ? [style.grey('Reading this plan…')] : [];
   // The queued prompts paint as part of the tail, newest last — they are the
   // turns that have not gone out yet, and they travel where a sent message
   // would have appeared. A task's queue is its own, taken back one at a time.
@@ -792,14 +791,14 @@ function childHeaderLines(state: TuiState, rows: number, cols: number): string[]
   const { child } = state;
   if (!child) return [];
   const path = childPathLine(state, cols);
-  if (child.lost) return [path, style.yellow(truncate(uiText('Reconnecting to this plan…'), cols))];
+  if (child.lost) return [path, style.yellow(truncate('Reconnecting to this plan…', cols))];
   if (child.entry.state === 'ended') {
     const task = child.entry.taskId && !child.parent.child ? findTask(child.parent.tasks, child.entry.taskId) : undefined;
     const tokens = childTokens(state);
-    const next = task?.continuable ? uiText(' esc, then l continues it.') : '';
+    const next = task?.continuable ? ' esc, then l continues it.' : '';
     // What can be done here comes first, so it outlasts what was spent where both do not fit.
     const said = `Ended: read-only.${next}`;
-    const whole = tokens ? uiText('{said} {spendCount} tokens spent.', { said, spendCount: spendCount(tokens.spent, tokens.estimated) }) : said;
+    const whole = tokens ? `${said} ${spendCount(tokens.spent, tokens.estimated)} tokens spent.` : said;
     return [path, style.grey(width(whole) <= cols ? whole : truncate(said, cols))];
   }
   if (child.entry.refused) return [path, style.yellow(truncate(sanitize(child.entry.refused).replace(/\s+/g, ' ').trim(), cols))];
@@ -826,15 +825,15 @@ function childStanding(state: TuiState, cols: number): string {
   const waits = left.length > 0 ? `waits for you: ${left.join(', ')}` : child.row.waitsFor && child.row.state === child.entry.state ? `waits for ${sanitize(child.row.waitsFor).replace(/\s+/g, ' ').trim()}` : '';
   const said = (spend: string): string => [spend, waits].filter(Boolean).join(' · ');
   if (!tokens) return truncate(waits, cols);
-  const whole = said(uiText('{spendCount} tokens spent, {spendCount2} left', { spendCount: spendCount(tokens.spent, tokens.estimated), spendCount2: spendCount(tokens.left, tokens.estimated) }));
-  return width(whole) <= cols ? whole : truncate(said(uiText('{spendCount} tokens left', { spendCount: spendCount(tokens.left, tokens.estimated) })), cols);
+  const whole = said(`${spendCount(tokens.spent, tokens.estimated)} tokens spent, ${spendCount(tokens.left, tokens.estimated)} left`);
+  return width(whole) <= cols ? whole : truncate(said(`${spendCount(tokens.left, tokens.estimated)} tokens left`), cols);
 }
 
 /** A child's runner takes messages and an answer: its stop and queue keys have no route. */
 function childTaskKeys(state: TuiState, task: TaskView | undefined): string[] {
   if (viewOnly(state)) return ['read-only'];
-  if (waitingCheckpoint(task)) return [uiText('enter reply'), 'ctrl-y approve', 'ctrl-g reject'];
-  return taskUnderWay(task) ? [uiText('enter messages its runner')] : [uiText('not running: ask its subplanner to go on with it')];
+  if (waitingCheckpoint(task)) return ['enter reply', 'ctrl-y approve', 'ctrl-g reject'];
+  return taskUnderWay(task) ? ['enter messages its runner'] : ['not running: ask its subplanner to go on with it'];
 }
 
 /** The planner turn waiting on its usage limit, pinned beside the usage rows so it stays in view as the chat scrolls. */
@@ -1038,7 +1037,7 @@ function plannerSetup(state: TuiState): { label: string; ready: boolean } {
   return { label: registration.label, ready };
 }
 
-const setupKeyCols = (): number => Math.max(10, width(uiText('Autonomy')) + 2, width(uiText('Run')) + 2);
+const SETUP_KEY_COLS = 10;
 const SETUP_VALUE_COLS = 32;
 
 /** The run settings (ADR-0030), the settings that let Ordewell act unasked drawn as a warning. */
@@ -1051,8 +1050,8 @@ function runSettingsValue(state: TuiState): string {
   return [
     supervisorLevel === 'act' ? style.yellow(level) : level,
     `auto-merge ${mergeAtGatesAutomatically ? 'on' : 'off'}`,
-    autorun ? style.yellow(uiText('autorun on')) : 'autorun off',
-    ...(state.delegationOffered && delegationTokens > 0 ? [style.yellow(uiText('delegation on'))] : []),
+    autorun ? style.yellow('autorun on') : 'autorun off',
+    ...(state.delegationOffered && delegationTokens > 0 ? [style.yellow('delegation on')] : []),
   ].join(' · ');
 }
 
@@ -1064,7 +1063,7 @@ function plannerEffortLabel(state: TuiState): string {
 }
 
 function setupRow(label: string, value: string, command: string, cols: number): string {
-  const head = `  ${style.grey(pad(label, setupKeyCols()))}${value}`;
+  const head = `  ${style.grey(pad(label, SETUP_KEY_COLS))}${value}`;
   if (!command) return truncate(head, cols - 1);
   // Padded rather than truncated to the value column: a long model id keeps its
   // name and pushes the command right, instead of being cut to fit a grid.
@@ -1078,9 +1077,9 @@ function setupRow(label: string, value: string, command: string, cols: number): 
  * cannot use gets a grey line of its own with the reason.
  */
 function runnersRows(value: string, unusable: readonly RunnerView[], cols: number): string[] {
-  const room = Math.max(1, cols - 1 - 2 - setupKeyCols());
+  const room = Math.max(1, cols - 1 - 2 - SETUP_KEY_COLS);
   const [first = '', ...more] = wrap(value, room);
-  const indent = ' '.repeat(2 + setupKeyCols());
+  const indent = ' '.repeat(2 + SETUP_KEY_COLS);
   return [
     setupRow('Runners', first, '/runners', cols),
     ...more.map((line) => `${indent}${line}`),
@@ -1191,7 +1190,7 @@ function welcomeLogo(restRows: number, rows: number, cols: number): string[] {
     .find((lines) => lines.every((line) => width(line) <= cols - 1) && lines.length + restRows <= rows) ?? [];
 }
 
-const CHECKING_REPOSITORIES = uiText('Checking repositories…');
+const CHECKING_REPOSITORIES = 'Checking repositories…';
 
 /**
  * What the welcome says about the repositories a run would isolate. The words
@@ -1251,8 +1250,8 @@ function plannerRowValue(state: TuiState, label: string): string {
   const runner = runnerForProvider(state.plannerProvider) ?? undefined;
   const refused = plannerRefusalOf(state.models, runner, state.orchestratorModel);
   const unpicked = runner && state.plannerErrors[runner] ? style.yellow(NO_PLANNER_MODEL.toLowerCase())
-    : isCliProvider(state.plannerProvider) ? paint(AGENT_DEFAULT_MODEL) : style.yellow(uiText('no model'));
-  const model = refused ? style.red(uiText('{orchestratorModel} (cannot plan)', { orchestratorModel: state.orchestratorModel })) : state.orchestratorModel
+    : isCliProvider(state.plannerProvider) ? paint(AGENT_DEFAULT_MODEL) : style.yellow('no model');
+  const model = refused ? style.red(`${state.orchestratorModel} (cannot plan)`) : state.orchestratorModel
     ? paint(state.orchestratorModel)
     : unpicked;
   return [paint(label), model, ...(effort ? [paint(effort)] : [])].join(style.grey(' · '));
@@ -1273,20 +1272,20 @@ function noPlannerNotice(cols: number): string[] {
   const hanging = (text: string, lead: string): string[] =>
     wrap(text, Math.max(1, room - indent.length)).map((line, i) => `${i === 0 ? lead : indent}${line}`);
   return [
-    ...wrap(style.yellow(uiText('No planner yet. Install a coding agent (no API key needed), then run /refresh:')), room),
+    ...wrap(style.yellow('No planner yet. Install a coding agent (no API key needed), then run /refresh:'), room),
     ...routes.flatMap((route) => [
       ...hanging(route.command, `  ${pad(route.label, labelCols)}`),
       ...hanging(style.grey(route.docs), indent),
     ]),
     ...wrap(style.grey(AGENT_SIGN_IN_NOTE), room),
-    ...wrap(style.grey(uiText('Can plan once installed: {plannerNamesOr}.', { plannerNamesOr: plannerNamesOr() })), room),
-    ...wrap(style.yellow(uiText('Or add an API key with /key-set.')), room),
-    ...wrap(style.grey(uiText('Just looking? Watch a scripted run: `npx ordewell demo` in another terminal.')), room),
+    ...wrap(style.grey(`Can plan once installed: ${plannerNamesOr()}.`), room),
+    ...wrap(style.yellow('Or add an API key with /key-set.'), room),
+    ...wrap(style.grey('Just looking? Watch a scripted run: `npx ordewell demo` in another terminal.'), room),
     '',
   ];
 }
 
-const OPEN_LAST = uiText('Enter to open');
+const OPEN_LAST = 'Enter to open';
 const OPENING_LAST = 'Opening…';
 
 /**
@@ -1302,7 +1301,7 @@ function lastGoalLines(state: TuiState, cols: number): string[] {
   const facts = lastGoalFacts(last);
   const typing = state.editor.text !== '' || state.composerFiles.length > 0;
   const open = (lead: string): string => (typing ? '' : style.grey(`${lead}${state.openingLast ? OPENING_LAST : OPEN_LAST}`));
-  const label = style.bold(uiText('Last: '));
+  const label = style.bold('Last: ');
   const beside = room - width(`Last:  · ${facts} · ${OPEN_LAST}`);
   if (beside >= Math.min(width(goal), 24)) return [`${label}${truncate(goal, beside)} · ${facts}${open(' · ')}`, ''];
   const inline = width(`${facts} · ${OPEN_LAST}`) <= room;
@@ -1334,10 +1333,10 @@ function exampleLines(state: TuiState, rows: number, cols: number): string[] {
   const room = Math.max(1, cols - 1);
   const all = [
     '',
-    ...wrap(style.grey(uiText('Or try one: Tab fills it in.')), room),
+    ...wrap(style.grey('Or try one: Tab fills it in.'), room),
     ...goals.flatMap((goal) => wrap(goal, Math.max(1, room - 2)).map((line, i) => `${i === 0 && goal === state.editor.text ? '›' : ' '} ${line}`)),
   ];
-  const short = ['', ...wrap(style.grey(uiText('Tab fills in an example goal.')), room)];
+  const short = ['', ...wrap(style.grey('Tab fills in an example goal.'), room)];
   const lines = [all, short].find((form) => form.length <= rows) ?? [];
   return draftStarted(state) ? lines.map(() => '') : lines;
 }
@@ -1360,20 +1359,20 @@ function welcomeLines(state: TuiState, rows: number, cols: number): string[] {
     : planner.ready
       ? plannerRowValue(state, planner.label)
       : !canPlan
-        ? style.yellow(uiText('none yet'))
-        : style.yellow(planner.label === 'not set' ? uiText('not set') : uiText('{label} (unavailable)', { label: planner.label }));
+        ? style.yellow('none yet')
+        : style.yellow(planner.label === 'not set' ? 'not set' : `${planner.label} (unavailable)`);
 
-  const prompt = wrap(style.bold(uiText('Describe a goal to start planning.')), Math.max(1, cols - 1));
+  const prompt = wrap(style.bold('Describe a goal to start planning.'), Math.max(1, cols - 1));
   // Only true while autorun is off (ADR-0030); with it on, the same spot warns
   // instead, and until the saved setting is known it says nothing rather than guess.
   const approvalText = !state.runSettingsKnown
     ? ''
     : state.runSettings.autorun
-      ? style.yellow(uiText('Autorun is on. A plan starts as soon as the planner submits it. Change it in /settings.'))
-      : style.grey(uiText('Nothing runs until you run the plan.'));
+      ? style.yellow('Autorun is on. A plan starts as soon as the planner submits it. Change it in /settings.')
+      : style.grey('Nothing runs until you run the plan.');
   const approval = approvalText ? wrap(approvalText, Math.max(1, cols - 1)) : [];
   const setup = [
-    style.bold(uiText('Setup')),
+    style.bold('Setup'),
     setupRow('Planner', plannerValue, '/planner', cols),
     ...runnersRows(
       detecting
@@ -1386,12 +1385,12 @@ function welcomeLines(state: TuiState, rows: number, cols: number): string[] {
             const label = choice.status === 'signed-out' ? status.replace(/^Signed out/, 'signed out') : status;
             return style.red(`${row.name} (${label})`);
           }).join(', ')
-          : style.yellow(uiText('none enabled')),
+          : style.yellow('none enabled'),
       detecting ? [] : unusableRunners,
       cols,
     ),
-    setupRow(uiText('Autonomy'), state.autonomous ? style.yellow('Full') : 'Guarded', '', cols),
-    setupRow(uiText('Run'), runSettingsValue(state), '/settings', cols),
+    setupRow('Autonomy', state.autonomous ? style.yellow('Full') : 'Guarded', '', cols),
+    setupRow('Run', runSettingsValue(state), '/settings', cols),
     '',
   ];
   // Only once nothing usable was found: a key reaches the welcome with the catalog, after the probe.
@@ -1872,7 +1871,7 @@ function needsLines(row: TaskRowView, cols: number, pad: string): string[] {
   return lines;
 }
 
-const OPS_CHANGED = uiText('an ops task changed tracked files: check them, then m done or /retry');
+const OPS_CHANGED = 'an ops task changed tracked files: check them, then m done or /retry';
 
 function conflictLines(conflict: NonNullable<TaskRowView['conflict']>, cols: number, pad: string): string[] {
   const where = conflict.repo ? ` in ${conflict.repo}` : '';
@@ -1920,7 +1919,7 @@ function taskLines(state: PlanInputs, planRow: TaskPlanRow, index: number, cols:
     return prefix + (selected ? style.bold(line) : line);
   });
 
-  const model = task.assignedModel?.modelLabel ?? (task.type === 'ai' ? uiText('default model') : '');
+  const model = task.assignedModel?.modelLabel ?? (task.type === 'ai' ? 'default model' : '');
   const effort = task.type === 'ai'
     ? `effort: ${task.assignedModel?.thinkingEffort ?? 'default'}`
     : '';
@@ -2007,7 +2006,7 @@ function taskLines(state: PlanInputs, planRow: TaskPlanRow, index: number, cols:
     const until = task.awaitingReason === 'turn-failed' ? 'after a failed turn' : 'once the usage limit resets';
     lines.push(...statusLines(style.yellow, '⏸', `${inRow(row.resumes)}, ${until}: ${resumable ? 'r resume now · ' : ''}c don't resume`, cols, bodyPad));
   } else if (resumable) {
-    lines.push(...statusLines(style.yellow, '⏸', task.awaitingReason === 'turn-failed' ? uiText('its turn failed, with no retry scheduled: r resume now') : uiText('waits for the usage limit to reset: r resume now'), cols, bodyPad));
+    lines.push(...statusLines(style.yellow, '⏸', task.awaitingReason === 'turn-failed' ? 'its turn failed, with no retry scheduled: r resume now' : 'waits for the usage limit to reset: r resume now', cols, bodyPad));
   }
   if (row.opsChangedFiles) {
     lines.push(...statusLines(style.yellow, '⚠', OPS_CHANGED, cols, bodyPad));
@@ -2034,26 +2033,26 @@ function taskLines(state: PlanInputs, planRow: TaskPlanRow, index: number, cols:
       }
     }
     if (row.research) {
-      lines.push(...taskText('Research', uiText('Read-only: it lands nothing. Its report wakes the planner when it ends.'), cols, bodyPad));
+      lines.push(...taskText('Research', 'Read-only: it lands nothing. Its report wakes the planner when it ends.', cols, bodyPad));
     }
     if (row.kind === 'delegated') {
-      lines.push(...taskText('Delegated', uiText('Runs as a child plan of its own, in one worktree. Enter opens its subplanner and tasks; l opens its log, which shows what its tasks do, and its report what they found.'), cols, bodyPad));
+      lines.push(...taskText('Delegated', 'Runs as a child plan of its own, in one worktree. Enter opens its subplanner and tasks; l opens its log, which shows what its tasks do, and its report what they found.', cols, bodyPad));
       if (task.goal) lines.push(...taskText('Goal', task.goal, cols, bodyPad));
     }
     if (row.kind === 'ops') {
-      lines.push(...taskText('Ops', uiText('Runs in your checkout, not a worktree, once the work it depends on is merged. O makes it a change task.'), cols, bodyPad));
+      lines.push(...taskText('Ops', 'Runs in your checkout, not a worktree, once the work it depends on is merged. O makes it a change task.', cols, bodyPad));
     }
     // Where an ops task shows its prompt: the body is what runs and what the
     // user consented to, so it is shown whole and verbatim (ADR-0035).
     if (row.kind === 'script') {
       lines.push(...taskText('Script', scriptTaskText(task).replace(/\t/g, '    '), cols, bodyPad));
-      lines.push(...taskText('Ops', uiText('Runs in your checkout with no model, once the work it depends on is merged.'), cols, bodyPad));
+      lines.push(...taskText('Ops', 'Runs in your checkout with no model, once the work it depends on is merged.', cols, bodyPad));
     }
     if (row.forcedPastGate) {
       lines.push(...taskText('Forced', `Started before the work of ${row.forcedPastGate.join(', ')} was merged into your branch.`, cols, bodyPad));
     }
     if (row.autonomous) {
-      lines.push(...taskText(uiText('Autonomy'), uiText('Runs without permission prompts (Full). Change the level with /settings.'), cols, bodyPad));
+      lines.push(...taskText('Autonomy', 'Runs without permission prompts (Full). Change the level with /settings.', cols, bodyPad));
     }
     // The prompt editor is seeded from prompt ?? description ?? title, so only
     // show the static description when it carries information the editor won't.
@@ -2072,7 +2071,7 @@ function taskLines(state: PlanInputs, planRow: TaskPlanRow, index: number, cols:
       lines.push(...taskPromptLines(wrapped, cp, bodyPad));
     }
     if (row.dependencies.length > 0) {
-      lines.push(...taskText(uiText('Depends on'), row.dependencies.join(', '), cols, bodyPad));
+      lines.push(...taskText('Depends on', row.dependencies.join(', '), cols, bodyPad));
     }
     // A script's body and a delegated task's goal are the planner's to write: there is no editor to save or cancel.
     // A delegated task under way starts no second time, and a plan below the root is only read here (ADR-0055 D20).
@@ -2085,7 +2084,7 @@ function taskLines(state: PlanInputs, planRow: TaskPlanRow, index: number, cols:
     // pane on one, and a truncated hint hides the keys it exists to teach. They
     // are named as what leaving the editor gets you, not as keys that work here
     // — while the prompt is open every letter types into it.
-    lines.push(style.grey(uiText('{bodyPad}enter save · esc cancel', { bodyPad })));
+    lines.push(style.grey(`${bodyPad}enter save · esc cancel`));
     lines.push(style.grey(truncate(`${bodyPad}then R runner · o model · e effort · M mode · D deps · K skills · O ops`, cols)));
   }
 
@@ -2145,7 +2144,7 @@ function taskText(label: string, text: string, cols: number, pad = '    '): stri
 /** Paints an already-wrapped prompt with its caret. Indented to match taskText. */
 function taskPromptLines(wrapped: WrapLine[], cursor: CursorPosition, pad = '    '): string[] {
   return [
-    style.grey(uiText('{pad}Prompt', { pad })),
+    style.grey(`${pad}Prompt`),
     ...wrapped.map(({ line }, i) => {
       if (i !== cursor.line) return `${pad}${line}`;
       const col = cursor.col;
@@ -2160,7 +2159,7 @@ function taskPromptLines(wrapped: WrapLine[], cursor: CursorPosition, pad = '   
 const CATEGORY_TITLE: Record<SlashCategory, string> = {
   planning: 'Planning',
   tasks: 'Tasks',
-  models: uiText('Models & providers'),
+  models: 'Models & providers',
   skills: 'Skills',
   session: 'Sessions',
   system: 'System',
@@ -2192,7 +2191,7 @@ function keySheetBody(cols: number, belowRoot: boolean): string[] {
     body.push('');
   }
   if (!belowRoot) body.push(
-    style.bold(uiText('While editing a task prompt')),
+    style.bold('While editing a task prompt'),
     ...TASK_EDITOR_KEYS.map(({ keys, meaning }) => `  ${pad(keys, Math.min(14, cols - 6))} ${style.grey(meaning)}`),
   );
   return body;
@@ -2203,38 +2202,38 @@ function commandSheetBody(cols: number, listing: ListingContext): string[] {
   for (const [category, title] of Object.entries(CATEGORY_TITLE) as [SlashCategory, string][]) {
     const commands = slashCommandTable().filter((c) => c.category === category && listedNow(c, listing));
     if (commands.length === 0) continue;
-    body.push(style.bold(uiText(title)));
+    body.push(style.bold(title));
     for (const command of commands) {
       body.push(`  ${pad(command.usage, Math.min(38, cols - 6))} ${style.grey(command.description)}`);
     }
     body.push('');
   }
   body.push(
-    style.grey(uiText('tab switches panes · pgup/pgdn scroll · ctrl-o toggles full detail · ctrl-l clears · ctrl-c quits')),
-    style.grey(uiText('alt-enter inserts a newline · ? lists the plan pane\'s keys, once there')),
-    style.grey(uiText('in /inbox, ? explains the open item')),
-    style.grey(uiText('  in the planner chat, ctrl-s sends all now: stops the turn and sends every queued message with your text')),
-    style.grey(uiText('  esc takes back your newest queued message (drops it beside a draft), else esc twice stops · ctrl-r removes any client\'s newest')),
+    style.grey('tab switches panes · pgup/pgdn scroll · ctrl-o toggles full detail · ctrl-l clears · ctrl-c quits'),
+    style.grey('alt-enter inserts a newline · ? lists the plan pane\'s keys, once there'),
+    style.grey('in /inbox, ? explains the open item'),
+    style.grey('  in the planner chat, ctrl-s sends all now: stops the turn and sends every queued message with your text'),
+    style.grey('  esc takes back your newest queued message (drops it beside a draft), else esc twice stops · ctrl-r removes any client\'s newest'),
   );
   // One line each: the sheet clips every line to the frame, and the task
   // view's keys run far past any width on a single one.
   body.push(
     '',
-    style.bold(uiText('In a task chat (enter on a started task)')),
-    style.grey(uiText('  ctrl-s sends all now: interrupts the step and delivers every queued message with your text')),
-    style.grey(uiText('  esc takes back the newest queued message (drops it beside a draft), then clears the draft, then returns')),
-    style.grey(uiText('  ctrl-n/ctrl-p pick a pending message · ctrl-r removes it')),
-    style.grey(uiText('  ctrl-x stops the runner\'s turn, which then waits for you · on a usage-limit pause, it cancels the resume')),
-    style.grey(uiText('  at a tool request, ctrl-y allows, ctrl-t allows for the task, ctrl-g denies with your text')),
-    style.grey(uiText('  at a checkpoint, enter replies, ctrl-y approves, ctrl-g rejects with your text · or /checkpoint <id> approve|reject [reason]')),
-    style.grey(uiText('  alt←/→ changes attempt')),
+    style.bold('In a task chat (enter on a started task)'),
+    style.grey('  ctrl-s sends all now: interrupts the step and delivers every queued message with your text'),
+    style.grey('  esc takes back the newest queued message (drops it beside a draft), then clears the draft, then returns'),
+    style.grey('  ctrl-n/ctrl-p pick a pending message · ctrl-r removes it'),
+    style.grey('  ctrl-x stops the runner\'s turn, which then waits for you · on a usage-limit pause, it cancels the resume'),
+    style.grey('  at a tool request, ctrl-y allows, ctrl-t allows for the task, ctrl-g denies with your text'),
+    style.grey('  at a checkpoint, enter replies, ctrl-y approves, ctrl-g rejects with your text · or /checkpoint <id> approve|reject [reason]'),
+    style.grey('  alt←/→ changes attempt'),
     '',
-    style.bold(uiText('In a subplanner (enter on a delegated task)')),
-    style.grey(uiText('  l opens a delegated task\'s own log')),
-    style.grey(uiText('  esc takes back the newest held message, then clears the draft, then goes back one plan')),
-    style.grey(uiText('  enter holds a message until the subplanner\'s turn ends · ctrl-s sends all held, without interrupting it')),
-    style.grey(uiText('  a question takes the same keys as a checkpoint')),
-    style.grey(uiText('  an ended plan is read-only: continue or retry its task from the plan above · /stop asks whether to stop that plan or the whole run · c stops one task')),
+    style.bold('In a subplanner (enter on a delegated task)'),
+    style.grey('  l opens a delegated task\'s own log'),
+    style.grey('  esc takes back the newest held message, then clears the draft, then goes back one plan'),
+    style.grey('  enter holds a message until the subplanner\'s turn ends · ctrl-s sends all held, without interrupting it'),
+    style.grey('  a question takes the same keys as a checkpoint'),
+    style.grey('  an ended plan is read-only: continue or retry its task from the plan above · /stop asks whether to stop that plan or the whole run · c stops one task'),
   );
   return body;
 }
@@ -2288,13 +2287,13 @@ export function recordScrollMax(state: TuiState): number {
 }
 
 const APPROVAL_HEADLINE: Record<ApprovalRequestView['kind'], string> = {
-  shell_command: uiText('The planner wants to run a command'),
-  url_fetch: uiText('The planner wants to fetch a URL'),
-  web_search: uiText('The planner wants to search the web'),
-  mcp_tool: uiText('The planner wants to use an MCP tool'),
-  mcp_server: uiText('The planner wants to start a project MCP server'),
-  task_start: uiText('The planner wants to start work'),
-  external_path: uiText('The planner wants to read a path outside the workspace'),
+  shell_command: 'The planner wants to run a command',
+  url_fetch: 'The planner wants to fetch a URL',
+  web_search: 'The planner wants to search the web',
+  mcp_tool: 'The planner wants to use an MCP tool',
+  mcp_server: 'The planner wants to start a project MCP server',
+  task_start: 'The planner wants to start work',
+  external_path: 'The planner wants to read a path outside the workspace',
 };
 
 export interface ApprovalLayout {
@@ -2328,9 +2327,9 @@ export function approvalLayout(state: TuiState, request: ApprovalRequestView, sc
   // the user discover it when the next call silently does not prompt. A
   // start is asked every time (ADR-0029), so it grants nothing more. A
   // scope is one line by nature: a line break in it shows as its count.
-  const grant = request.kind === 'task_start' ? [] : wrapped([style.grey(uiText('Approving also allows {scope} for the rest of this session.', { scope: approvalSubject(request.scope).join(' ') }))]);
+  const grant = request.kind === 'task_start' ? [] : wrapped([style.grey(`Approving also allows ${approvalSubject(request.scope).join(' ')} for the rest of this session.`)]);
   const keys = wrapped([
-    ...(queued > 0 ? [style.grey(uiText('{queued} more waiting.', { queued }))] : []),
+    ...(queued > 0 ? [style.grey(`${queued} more waiting.`)] : []),
     '',
     // ESC is not "deny" while a turn is in flight — it kills the turn and
     // takes this prompt with it. Offering it as the deny key there would
@@ -2340,8 +2339,8 @@ export function approvalLayout(state: TuiState, request: ApprovalRequestView, sc
     style.grey(plannerInFlight(state)
       ? state.queuedPrompts.length > 0
         ? `y or enter allows · n denies · esc ${state.editor.text.trim() ? 'drops' : 'takes back'} the newest queued prompt`
-        : uiText('y or enter allows · n denies · esc twice stops planning')
-      : uiText('y or enter allows · n or esc denies')),
+        : 'y or enter allows · n denies · esc twice stops planning'
+      : 'y or enter allows · n or esc denies'),
   ]);
   const body = request.body ? wrap(visible(request.body.replace(/\t/g, '    ')).replace(/\n+$/, ''), Math.max(1, inner - 2)).map((line) => `  ${line}`) : [];
   // The title bar takes a row; a window under three rows could show no line of the body between its markers.
@@ -2351,9 +2350,9 @@ export function approvalLayout(state: TuiState, request: ApprovalRequestView, sc
   // more of what a yes runs.
   const detailFixed = fits(lead.length + detail.length + grant.length + keys.length);
   const grantFixed = detailFixed || fits(lead.length + grant.length + keys.length);
-  const grantNamed = grant.length === 0 || grantFixed ? grant : wrapped([style.grey(uiText('Approving also allows the scope named below for the rest of this session.'))]);
+  const grantNamed = grant.length === 0 || grantFixed ? grant : wrapped([style.grey('Approving also allows the scope named below for the rest of this session.')]);
   const foot = [...lead, ...(detailFixed ? detail : []), ...grantNamed, ...keys];
-  const movedGrant = ['', ...wrapped([style.grey(uiText('What approving also allows, which is not part of what it runs:'))]), ...grant];
+  const movedGrant = ['', ...wrapped([style.grey('What approving also allows, which is not part of what it runs:')]), ...grant];
   const moved = [...(detailFixed || detail.length === 0 ? [] : ['', ...detail]), ...(grantFixed || grant.length === 0 ? [] : movedGrant)];
   // A request too long to keep above that window scrolls in it, before the body: the grant and the keys stay on screen.
   const pinned = fits(subject.length + foot.length);
@@ -2368,9 +2367,9 @@ export function approvalLayout(state: TuiState, request: ApprovalRequestView, sc
   return {
     lines: [
       ...head,
-      style.grey(top > 0 ? `  ↑ ${top} more ${top === 1 ? 'line' : 'lines'} above` : uiText('  The start of what it runs:')),
+      style.grey(top > 0 ? `  ↑ ${top} more ${top === 1 ? 'line' : 'lines'} above` : '  The start of what it runs:'),
       ...scrolled.slice(top, top + window),
-      style.grey(below > 0 ? `  ↓ ${below} more ${below === 1 ? 'line' : 'lines'} below · up/down or pgup/pgdn scrolls` : uiText('  The end.')),
+      style.grey(below > 0 ? `  ↓ ${below} more ${below === 1 ? 'line' : 'lines'} below · up/down or pgup/pgdn scrolls` : '  The end.'),
       ...foot,
     ],
     maxScroll,

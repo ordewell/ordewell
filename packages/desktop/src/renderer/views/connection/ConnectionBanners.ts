@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import type { ResumedTask, ResumeRunResult } from '@ordewell/core';
 import { DaemonRefusal } from '@ordewell/core/plan-utils';
 import type { DaemonStatus } from '../../../shared/bridge';
@@ -10,7 +9,7 @@ import { checkAgain, holderShort, joinedName } from '../../session/holder';
 
 function ago(ms: number): string {
   const seconds = Math.max(0, Math.round(ms / 1000));
-  if (seconds < 2) return uiText('just now');
+  if (seconds < 2) return 'just now';
   if (seconds < 60) return `${seconds}s ago`;
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return `${minutes}m ${seconds % 60}s ago`;
@@ -20,16 +19,16 @@ function ago(ms: number): string {
 function heldWords(held: NonNullable<ReturnType<DaemonHost['getSnapshot']>['held']>): string {
   const holder = held.holder;
   const who = holder.host?.kind === 'vscode'
-    ? uiText('a VS Code window (extension host pid {pid})', { pid: holder.pid })
+    ? `a VS Code window (extension host pid ${holder.pid})`
     : holder.host?.kind === 'daemon'
-      ? uiText('the Ordewell daemon on port {port} (pid {pid})', { port: holder.host.port, pid: holder.pid })
-      : uiText('an Ordewell process (pid {pid})', { pid: holder.pid });
+      ? `the Ordewell daemon on port ${holder.host.port} (pid ${holder.pid})`
+      : `an Ordewell process (pid ${holder.pid})`;
   const groups = held.orphanedRunners ?? [];
   if (groups.length > 0) {
     return `The Ordewell host that last ran this session, ${who}, is gone, but runners it started are still running (process group${groups.length === 1 ? '' : 's'} ${groups.join(', ')}). Stop them first, then open the session again.`;
   }
   const since = new Date(holder.since);
-  return uiText('This session is open in another Ordewell host: {who} has held it since {value}. Close it there, or stop that process, then open it here.', { who, value: Number.isNaN(since.getTime()) ? holder.since : since.toLocaleString() });
+  return `This session is open in another Ordewell host: ${who} has held it since ${Number.isNaN(since.getTime()) ? holder.since : since.toLocaleString()}. Close it there, or stop that process, then open it here.`;
 }
 
 function clock(iso: string): string {
@@ -38,11 +37,11 @@ function clock(iso: string): string {
 }
 
 function holderTitle(held: NonNullable<ReturnType<DaemonHost['getSnapshot']>['held']>): string {
-  const kind = held.holder.host?.kind === 'vscode' ? uiText('VS Code') : held.holder.host?.kind === 'daemon' ? 'a daemon' : uiText('another host');
-  return uiText('Held by {kind} (pid {pid})', { kind, pid: held.holder.pid });
+  const kind = held.holder.host?.kind === 'vscode' ? 'VS Code' : held.holder.host?.kind === 'daemon' ? 'a daemon' : 'another host';
+  return `Held by ${kind} (pid ${held.holder.pid})`;
 }
 
-const LEFT_KINDS = { script: 'script', ops: 'ops', landing: 'landing', continue: uiText('saved session'), waiting: uiText('waiting for you'), stopped: 'stopped' } as const satisfies Record<ResumeRunResult['left'][number]['kind'], string>;
+const LEFT_KINDS = { script: 'script', ops: 'ops', landing: 'landing', continue: 'saved session', waiting: 'waiting for you', stopped: 'stopped' } as const satisfies Record<ResumeRunResult['left'][number]['kind'], string>;
 
 /** How many left tasks get an Open button of their own; the rest are in the plan, each with its own controls. */
 const OPEN_BUTTONS = 3;
@@ -59,17 +58,17 @@ function resumedWords(result: ResumeRunResult): { title: string; tone: 'info' | 
   const left = result.left.map((task) => `${task.ref} ${task.title} (${LEFT_KINDS[task.kind]}): ${task.reason}`);
   // A dirty checkout held the run it began: nothing of it started, and the run waits on the user's choice.
   if (result.blocked) {
-    return { title: uiText('Run not started'), tone: 'warning', lines: [...done, result.blocked, ...(left.length > 0 ? [uiText('Not re-run:'), ...left] : [])] };
+    return { title: 'Run not started', tone: 'warning', lines: [...done, result.blocked, ...(left.length > 0 ? ['Not re-run:', ...left] : [])] };
   }
   if (left.length === 0) {
     return done.length > 0
-      ? { title: uiText('Run resumed'), tone: 'info', lines: done }
-      : { title: uiText('Nothing to resume'), tone: 'info', lines: [uiText('Nothing was left to resume.')] };
+      ? { title: 'Run resumed', tone: 'info', lines: done }
+      : { title: 'Nothing to resume', tone: 'info', lines: ['Nothing was left to resume.'] };
   }
   return {
-    title: done.length > 0 ? uiText('Run resumed, with tasks left for you') : uiText('Tasks left for you'),
+    title: done.length > 0 ? 'Run resumed, with tasks left for you' : 'Tasks left for you',
     tone: 'warning',
-    lines: [...done, uiText('Not re-run:'), ...left],
+    lines: [...done, 'Not re-run:', ...left],
   };
 }
 
@@ -115,7 +114,7 @@ export function register(api: FrameApi): Unregister {
    */
   const resume = async (sessionId: string): Promise<void> => {
     const outcome = (banner: Omit<Banner, 'id' | 'actions'>, actions: Banner['actions'] = []): void => {
-      show('resumed', { ...banner, id: 'resumed', actions: [...actions, { label: uiText('Dismiss'), run: () => hide('resumed') }] });
+      show('resumed', { ...banner, id: 'resumed', actions: [...actions, { label: 'Dismiss', run: () => hide('resumed') }] });
     };
     try {
       const { result } = await callDaemon('plans.resumeRun', { sessionId, workspace: api.workspace });
@@ -130,7 +129,7 @@ export function register(api: FrameApi): Unregister {
         return;
       }
       const message = messageOf(error);
-      outcome({ tone: 'error', title: uiText('Resume run refused'), body: message }, [{ label: uiText('Try again'), run: async () => { hide('resumed'); await resume(sessionId); } }]);
+      outcome({ tone: 'error', title: 'Resume run refused', body: message }, [{ label: 'Try again', run: async () => { hide('resumed'); await resume(sessionId); } }]);
       api.announce(message);
     }
   };
@@ -148,7 +147,7 @@ export function register(api: FrameApi): Unregister {
           id: 'daemon',
           tone: card.tone,
           title: card.title,
-          body: uiText('{body} Last seen {ago}.', { body: card.body, ago: ago(Date.now() - lastSeenAt) }),
+          body: `${card.body} Last seen ${ago(Date.now() - lastSeenAt)}.`,
           actions: card.actions.map(({ action, label }) => ({
             label,
             run: async () => {
@@ -167,17 +166,17 @@ export function register(api: FrameApi): Unregister {
     const held = snapshot.held;
     const link = snapshot.link;
     const checked = checkedAt.get(snapshot.sessionId);
-    const checkedWords = checked === undefined ? '' : uiText(' Checked at {localeTimeString}.', { localeTimeString: new Date(checked).toLocaleTimeString() });
-    const refresh = { label: uiText('Refresh'), run: () => refreshHeld(snapshot.sessionId) };
-    const watch = { label: uiText('View read-only'), run: () => host.viewHeld(snapshot.sessionId) };
+    const checkedWords = checked === undefined ? '' : ` Checked at ${new Date(checked).toLocaleTimeString()}.`;
+    const refresh = { label: 'Refresh', run: () => refreshHeld(snapshot.sessionId) };
+    const watch = { label: 'View read-only', run: () => host.viewHeld(snapshot.sessionId) };
     const takeOver = {
-      label: uiText('Take over…'),
+      label: 'Take over…',
       run: async () => {
         if (!held) return;
         const sure = await window.ordewell.dialog.confirm({
-          message: uiText('Take this session over?'),
-          detail: uiText('{heldWords} Taking over is refused while that host or the runners it started are still alive.', { heldWords: heldWords(held) }),
-          confirmLabel: uiText('Take over'),
+          message: 'Take this session over?',
+          detail: `${heldWords(held)} Taking over is refused while that host or the runners it started are still alive.`,
+          confirmLabel: 'Take over',
         });
         if (!sure) return;
         const outcome = await host.takeOver();
@@ -185,9 +184,9 @@ export function register(api: FrameApi): Unregister {
         show('takeover', {
           id: 'takeover',
           tone: outcome.ok ? 'info' : 'error',
-          title: outcome.ok ? uiText('Taken over') : uiText('Take over refused'),
+          title: outcome.ok ? 'Taken over' : 'Take over refused',
           body: outcome.message,
-          actions: [{ label: uiText('Dismiss'), run: () => hide('takeover') }],
+          actions: [{ label: 'Dismiss', run: () => hide('takeover') }],
         });
         // After the banner, whose own announcement is only its title: the reason is what to hear.
         api.announce(outcome.message);
@@ -198,18 +197,18 @@ export function register(api: FrameApi): Unregister {
       show('held', {
         id: 'held',
         tone: 'info',
-        title: uiText('{joinedName} that held this session has exited.', { joinedName: joinedName(link.holder) }),
-        body: uiText('Nothing is running it now.'),
-        actions: [{ label: uiText('Continue here'), run: () => host.continueHere() }],
+        title: `${joinedName(link.holder)} that held this session has exited.`,
+        body: 'Nothing is running it now.',
+        actions: [{ label: 'Continue here', run: () => host.continueHere() }],
       });
     } else if (link?.kind === 'joined' && link.away) {
       // The holder's pid still holds the lease, so nothing may continue it here: this is W15's bar, at its port.
-      const who = link.holder.ownerPid !== undefined ? uiText('the TUI\'s daemon') : uiText('the daemon');
+      const who = link.holder.ownerPid !== undefined ? "the TUI's daemon" : 'the daemon';
       show('held', {
         id: 'held',
         tone: 'warning',
-        title: uiText('Reconnecting to {who} on :{port}…', { who, port: link.holder.port }),
-        body: uiText('Its process (pid {pid}) still holds this session. The plan is shown as it was last seen.', { pid: link.holder.pid }),
+        title: `Reconnecting to ${who} on :${link.holder.port}…`,
+        body: `Its process (pid ${link.holder.pid}) still holds this session. The plan is shown as it was last seen.`,
       });
     } else if (held && link?.kind !== 'joined' && link?.kind !== 'joining') {
       if (link?.kind === 'refused') {
@@ -218,17 +217,17 @@ export function register(api: FrameApi): Unregister {
           tone: 'warning',
           title: `Can't join the ${holderShort(held.holder)}`,
           body: `${link.message} Its saved state is shown read-only.${checkedWords}`,
-          actions: [{ ...watch, label: uiText('Watch read-only') }, refresh, takeOver],
+          actions: [{ ...watch, label: 'Watch read-only' }, refresh, takeOver],
         });
       } else if (held.holder.host?.kind === 'vscode' && (held.orphanedRunners ?? []).length === 0) {
         show('held', {
           id: 'held',
           tone: 'warning',
-          title: uiText('This session is open in a VS Code window'),
+          title: 'This session is open in a VS Code window',
           body: `Since ${clock(held.holder.since)} (extension host pid ${held.holder.pid}). The app can't join it there.${checkedWords}`,
           actions: [
-            { label: uiText('Start a new session here'), run: () => host.startHere() },
-            { ...watch, label: uiText('Watch read-only') },
+            { label: 'Start a new session here', run: () => host.startHere() },
+            { ...watch, label: 'Watch read-only' },
             refresh,
             takeOver,
           ],
@@ -255,11 +254,11 @@ export function register(api: FrameApi): Unregister {
       show('restored', {
         id: 'restored',
         tone: 'info',
-        title: uiText('Restored from disk'),
-        body: uiText('The run was not running when this daemon opened the session. A task that was running was interrupted and is not verified; nothing here is shown as completed unless its verdict says so.'),
+        title: 'Restored from disk',
+        body: 'The run was not running when this daemon opened the session. A task that was running was interrupted and is not verified; nothing here is shown as completed unless its verdict says so.',
         actions: [
           {
-            label: uiText('Resume run'),
+            label: 'Resume run',
             run: async () => {
               dismissedRestored.add(snapshot.sessionId);
               hide('restored');
@@ -267,7 +266,7 @@ export function register(api: FrameApi): Unregister {
             },
           },
           {
-            label: uiText('Dismiss'),
+            label: 'Dismiss',
             run: () => {
               dismissedRestored.add(snapshot.sessionId);
               hide('restored');
@@ -288,7 +287,7 @@ export function register(api: FrameApi): Unregister {
     if (next.state !== 'connected' && wasConnected) lastSeenAt = Date.now();
     status = next;
     if (reconnected) {
-      api.announce(uiText('Reconnected to the daemon.'));
+      api.announce('Reconnected to the daemon.');
       host.resync();
     }
     sync();

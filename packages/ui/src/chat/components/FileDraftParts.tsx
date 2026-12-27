@@ -1,11 +1,10 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { FileText, Plus } from 'lucide-react';
 import { MAX_ATTACHMENTS_PER_MESSAGE } from '@ordewell/core/plan-utils';
 import { FileDraft, PREVIEW_SIDE, type DraftFile, type FileDraftView, type FilePort } from '../fileDraft';
 
 /** Why a composer holding `over` files more than a message takes cannot send. */
-export const tooManyToSend = (over: number): string => uiText('A message takes at most {mAX_ATTACHMENTS_PER_MESSAGE} files: remove {over} to send.', { mAX_ATTACHMENTS_PER_MESSAGE: MAX_ATTACHMENTS_PER_MESSAGE, over });
+export const tooManyToSend = (over: number): string => `A message takes at most ${MAX_ATTACHMENTS_PER_MESSAGE} files: remove ${over} to send.`;
 
 const NOTHING: FileDraftView = { files: [], problems: [], picking: false };
 const never = (): (() => void) => () => undefined;
@@ -20,7 +19,7 @@ export function useFileDraft(port: FilePort | undefined): { draft: FileDraft | u
 /** The one button that adds photos and PDFs: the surface asks from where. */
 export function AddFiles({ draft, view, disabled = false }: { draft: FileDraft; view: FileDraftView; disabled?: boolean }): JSX.Element {
   return (
-    <button type="button" className="add-files" aria-label={uiText("Add photos or files")} aria-busy={view.picking} disabled={disabled || view.picking || view.sending !== undefined}
+    <button type="button" className="add-files" aria-label="Add photos or files" aria-busy={view.picking} disabled={disabled || view.picking || view.sending !== undefined}
       // The keyboard stays as it is: the field keeps its focus.
       onMouseDown={(event) => event.preventDefault()} onClick={(event) => { void draft.pick(event.currentTarget); }}>
       <Plus size={18} aria-hidden="true" />
@@ -37,19 +36,19 @@ export function DraftFiles({ draft, view, note, sayTooMany = false }: { draft: F
   return (
     <div className="draft-files">
       {files.length > 0 && (
-        <ul aria-label={uiText("Attached files")}>
+        <ul aria-label="Attached files">
           {files.map((file) => (
             <li key={file.id} className="draft-file" aria-busy={file.preparing || file.sent !== undefined}>
               <Preview file={file} />
               <span className="draft-file-name">{file.name}</span>
-              {sending && <progress max={1} value={file.kept && file.sent === undefined ? 1 : file.sent ?? 0} aria-label={uiText('{name} sent', { name: file.name })} />}
+              {sending && <progress max={1} value={file.kept && file.sent === undefined ? 1 : file.sent ?? 0} aria-label={`${file.name} sent`} />}
               <button type="button" className="draft-file-remove" aria-label={`Remove ${file.name}`} onClick={() => draft.remove(file.id)}>×</button>
             </li>
           ))}
         </ul>
       )}
       {note && files.length > 0 && !sending && <p className="draft-files-note">{note}</p>}
-      {sending && <p className="draft-files-note" role="status">{sending === 'waiting' ? uiText("No connection. This goes when it is back.") : uiText("Sending the files…")}</p>}
+      {sending && <p className="draft-files-note" role="status">{sending === 'waiting' ? 'No connection. This goes when it is back.' : 'Sending the files…'}</p>}
       {problems.length > 0 && <p className="draft-files-problem" role="alert">{problems.join(' ')}</p>}
     </div>
   );

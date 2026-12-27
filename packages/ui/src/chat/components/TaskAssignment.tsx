@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import React from 'react';
 import type { Task } from '@ordewell/core';
 import { RunnerBadge, runnerName, useRunnerName } from '../../design/runners';
@@ -34,7 +33,7 @@ export function TaskAssignmentReadout({ task }: { task: Task }) {
   if (task.type !== 'ai') return null;
   return (
     <div className="task-assignment-readonly">
-      <span className="task-assignment-readonly-label">{uiText("Assigned")}</span>
+      <span className="task-assignment-readonly-label">Assigned</span>
       <TaskAssignment task={task} />
     </div>
   );

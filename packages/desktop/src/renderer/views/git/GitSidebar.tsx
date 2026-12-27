@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import { Fragment, useEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { Check, ChevronDown, ChevronRight, GitBranch, GitBranchPlus, History, Lock, Trash2, Undo2 } from 'lucide-react';
 import { Archive, ArchiveRestore, RotateCcw } from 'lucide-react';
@@ -44,7 +43,7 @@ function kindOf(branches: Branches, name: string): BranchKind | undefined {
 
 /** The marks a branch row carries while its history is the one the sidebar shows. */
 function viewingProps(viewing: boolean): { 'aria-description'?: string } {
-  return viewing ? { 'aria-description': uiText('Shown in History') } : {};
+  return viewing ? { 'aria-description': 'Shown in History' } : {};
 }
 
 /** What a branch or worktree belongs to, as the sidebar words it: `run r7`, and the task when it is one's. */
@@ -130,22 +129,22 @@ function NewBranch({ ctx, close }: { ctx: GitContext; close(): void }): JSX.Elem
     void createBranch(ctx, name.trim(), from, switchTo).then((made) => { if (made) close(); else setBusy(false); });
   };
   return (
-    <form className="sform" aria-label={uiText("New branch")} onSubmit={submit} onKeyDown={(event) => {
+    <form className="sform" aria-label="New branch" onSubmit={submit} onKeyDown={(event) => {
       // The form is the topmost layer: its Esc must not also close the drawer it sits in.
       if (event.key === 'Escape') { event.preventDefault(); close(); }
     }}>
-      <label>{uiText('Name')}<input type="text" className="frame-input" autoFocus value={name} onChange={(event) => setName(event.target.value)} /></label>
+      <label>Name<input type="text" className="frame-input" autoFocus value={name} onChange={(event) => setName(event.target.value)} /></label>
       <label>
-        {uiText('From')}
+        From
         <select className="ow-select frame-input" value={from} onChange={(event) => setFrom(event.target.value)}>
           {[...ctx.branches.local, ...ctx.branches.remote].map((b) => <option key={b.name} value={b.name}>{b.name}</option>)}
         </select>
       </label>
-      <label className="sform-check"><input type="checkbox" checked={switchTo} onChange={(event) => setSwitchTo(event.target.checked)} /> {uiText('Switch to it')}</label>
-      <p className="git-hint">{uiText('Creates')} {name.trim() || uiText('the branch')} {uiText('from')} {from} {uiText('in')} {repo}{switchTo ? uiText(' and switches your checkout to it') : ''}.</p>
+      <label className="sform-check"><input type="checkbox" checked={switchTo} onChange={(event) => setSwitchTo(event.target.checked)} /> Switch to it</label>
+      <p className="git-hint">Creates {name.trim() || 'the branch'} from {from} in {repo}{switchTo ? ' and switches your checkout to it' : ''}.</p>
       <div className="sform-actions">
-        <Button type="submit" size="sm" variant="primary" disabled={!name.trim() || busy}>{uiText('Create branch')}</Button>
-        <Button size="sm" onClick={close}>{uiText('Cancel')}</Button>
+        <Button type="submit" size="sm" variant="primary" disabled={!name.trim() || busy}>Create branch</Button>
+        <Button size="sm" onClick={close}>Cancel</Button>
       </div>
     </form>
   );
@@ -162,13 +161,13 @@ function NewStash({ ctx, close }: { ctx: GitContext; close(): void }): JSX.Eleme
     void stashChanges(ctx, message).then(close);
   };
   return (
-    <form className="sform" aria-label={uiText('Stash changes')} onSubmit={submit} onKeyDown={(event) => {
+    <form className="sform" aria-label="Stash changes" onSubmit={submit} onKeyDown={(event) => {
       if (event.key === 'Escape') { event.preventDefault(); close(); }
     }}>
-      <input type="text" className="frame-input" autoFocus aria-label={uiText('Stash message')} placeholder={uiText('Message (optional)')} value={message} onChange={(event) => setMessage(event.target.value)} />
+      <input type="text" className="frame-input" autoFocus aria-label="Stash message" placeholder="Message (optional)" value={message} onChange={(event) => setMessage(event.target.value)} />
       <div className="sform-actions">
-        <Button type="submit" size="sm" variant="primary" disabled={busy}>{uiText('Stash changes')}</Button>
-        <Button size="sm" onClick={close}>{uiText('Cancel')}</Button>
+        <Button type="submit" size="sm" variant="primary" disabled={busy}>Stash changes</Button>
+        <Button size="sm" onClick={close}>Cancel</Button>
       </div>
     </form>
   );
@@ -187,9 +186,9 @@ function Stashes({ ctx }: { ctx: GitContext }): JSX.Element {
         title="Stashes"
         count={stashes.length}
         startOpen={stashes.length <= LONG_LIST}
-        actions={<IconButton ref={trigger} icon={Archive} label={uiText('New stash')} onClick={() => setCreating(true)} />}
+        actions={<IconButton ref={trigger} icon={Archive} label="New stash" onClick={() => setCreating(true)} />}
       >
-        {stashes.length === 0 ? <p className="git-hint">{uiText('No stashes.')}</p> : (
+        {stashes.length === 0 ? <p className="git-hint">No stashes.</p> : (
           <ul className="git-list">
             {stashes.map((stash) => (
               <li key={stash.sha} className="srow git-stash">
@@ -234,7 +233,7 @@ function WorktreeRow({ api, repo, tree, runs }: { api: FrameApi; repo: string; t
   return (
     <li className="srow git-worktree">
       <span className="srow-main srow-plain git-worktree-main" title={tree.path}>
-        {tree.branch ? <MiddleText className="git-worktree-name" text={tree.branch} /> : <span className="git-worktree-name">{uiText('detached')}</span>}
+        {tree.branch ? <MiddleText className="git-worktree-name" text={tree.branch} /> : <span className="git-worktree-name">detached</span>}
         <MiddleText className="git-worktree-path" text={where} path />
       </span>
       {tree.owner && <OwnerLink api={api} runs={runs} owner={tree.owner} />}
@@ -247,7 +246,7 @@ function OrdewellRow({ api, repo, branch, runs, viewing, integration, label = br
   const note = integration ? 'integration' : 'read-only';
   return (
     <li className={`srow${viewing ? ' git-viewing' : ''}`} style={indent(depth)}>
-      <button type="button" className="srow-main git-ordewell-main" aria-label={`${branch.name}, ${note}`} {...viewingProps(viewing)} title={uiText('{name}: Ordewell’s, read-only here', { name: branch.name })} onClick={() => gitStoreFor(api).browse(repo, branch.name)}>
+      <button type="button" className="srow-main git-ordewell-main" aria-label={`${branch.name}, ${note}`} {...viewingProps(viewing)} title={`${branch.name}: Ordewell’s, read-only here`} onClick={() => gitStoreFor(api).browse(repo, branch.name)}>
         <span className="git-lead"><Icon icon={Lock} size={16} /></span>
         <span className="git-ordewell-text">
           <MiddleText text={label} />
@@ -323,9 +322,9 @@ function BranchFolders({ branches, scope, leaf }: { branches: readonly BranchInf
 /** Branches or History: two views of the one repository, the person's pick kept by the store for the window. */
 function ViewSwitch({ git, history }: { git: GitStore; history: boolean }): JSX.Element {
   return (
-    <div className="git-mode" role="group" aria-label={uiText('Git sidebar view')}>
-      <button type="button" aria-pressed={!history} onClick={() => git.setView('branches')}><Icon icon={GitBranch} size={16} />{uiText('Branches')}</button>
-      <button type="button" aria-pressed={history} onClick={() => git.setView('history')}><Icon icon={History} size={16} />{uiText('History')}</button>
+    <div className="git-mode" role="group" aria-label="Git sidebar view">
+      <button type="button" aria-pressed={!history} onClick={() => git.setView('branches')}><Icon icon={GitBranch} size={16} />Branches</button>
+      <button type="button" aria-pressed={history} onClick={() => git.setView('history')}><Icon icon={History} size={16} />History</button>
     </div>
   );
 }
@@ -337,11 +336,11 @@ function ViewSwitch({ git, history }: { git: GitStore; history: boolean }): JSX.
  */
 function HistoryScope({ git, ctx, viewed }: { git: GitStore; ctx: GitContext; viewed: string | undefined }): JSX.Element {
   const { branches, repo } = ctx;
-  const checkout = branches.detached ? uiText('detached HEAD') : branches.current ?? uiText('no branch yet');
+  const checkout = branches.detached ? 'detached HEAD' : branches.current ?? 'no branch yet';
   const kind = viewed === undefined ? undefined : kindOf(branches, viewed);
-  const hint = kind === 'ordewell' ? uiText('Ordewell’s branch, read-only here.')
-    : kind === 'remote' ? uiText('A remote branch, read-only here.')
-    : kind === 'local' ? uiText('Browsing only: your checkout stays on {checkout}.', { checkout })
+  const hint = kind === 'ordewell' ? 'Ordewell’s branch, read-only here.'
+    : kind === 'remote' ? 'A remote branch, read-only here.'
+    : kind === 'local' ? `Browsing only: your checkout stays on ${checkout}.`
     : undefined;
   const group = (label: string, list: readonly BranchInfo[]): ReactNode => list.length > 0 && (
     <optgroup label={label}>{list.map((b) => <option key={b.name} value={b.name}>{b.name}</option>)}</optgroup>
@@ -351,17 +350,17 @@ function HistoryScope({ git, ctx, viewed }: { git: GitStore; ctx: GitContext; vi
       <div className="git-scope-row">
         <select
           className="ow-select frame-input git-scope-select"
-          aria-label={uiText('History of')}
-          title={viewed ?? uiText('Your checkout ({checkout})', { checkout })}
+          aria-label="History of"
+          title={viewed ?? `Your checkout (${checkout})`}
           value={viewed ?? ''}
           onChange={(event) => git.browse(repo, event.target.value || undefined)}
         >
-          <option value="">{uiText('Your checkout ({checkout})', { checkout: checkout })}</option>
+          <option value="">Your checkout ({checkout})</option>
           {group('Local', branches.local.filter((b) => !b.current))}
           {group('Ordewell', branches.ordewell)}
           {group('Remote', branches.remote)}
         </select>
-        {viewed !== undefined && <IconButton icon={Undo2} label={uiText('Show your checkout’s history')} onClick={() => git.browse(repo, undefined)} />}
+        {viewed !== undefined && <IconButton icon={Undo2} label="Show your checkout’s history" onClick={() => git.browse(repo, undefined)} />}
       </div>
       {hint && <p className="git-hint git-scope-hint">{hint}</p>}
     </div>
@@ -383,8 +382,8 @@ function syncStateOf(ctx: GitContext): SyncState {
 /** The groups' rows in their final height, so the list moves nothing when it arrives (checklist S1); still, with no spinner. */
 function BranchesSkeleton(): JSX.Element {
   return (
-    <div className="git-skeleton" role="status" aria-label={uiText('Loading branches…')} aria-busy="true">
-      <span>{uiText('Loading branches…')}</span>
+    <div className="git-skeleton" role="status" aria-label="Loading branches…" aria-busy="true">
+      <span>Loading branches…</span>
       {[[34, 62, 48], [40, 56]].map((widths, group) => (
         <Fragment key={group}>
           <div className="git-skeleton-row git-skeleton-head"><span className="git-skeleton-bar" style={{ width: '24%' }} /></div>
@@ -423,27 +422,27 @@ function Sidebar({ api }: { api: FrameApi }): JSX.Element {
     <div className="git-side">
       <div className="git-side-head">
         <span className="git-side-name"><MiddleText text={name} tail={8} /></span>
-        <IconButton icon={RotateCw} label={history ? uiText('Reload branches and history') : uiText('Reload branches')} title={uiText('Re-read the branches and history from disk')} onClick={() => void git.refresh(repo, { history: true })} />
+        <IconButton icon={RotateCw} label={history ? 'Reload branches and history' : 'Reload branches'} title="Re-read the branches and history from disk" onClick={() => void git.refresh(repo, { history: true })} />
       </div>
       {multi && (
-        <select className="ow-select frame-input git-repo" aria-label={uiText("Repository")} value={repo} onChange={(event) => setRepo(event.target.value)}>
+        <select className="ow-select frame-input git-repo" aria-label="Repository" value={repo} onChange={(event) => setRepo(event.target.value)}>
           {state.repos.map((r) => <option key={r.repo} value={r.repo}>{r.repo === '.' ? 'Workspace' : r.repo}{r.branch ? ` (${r.branch})` : ''}</option>)}
         </select>
       )}
       {state.error && (
         <div className="git-side-error">
           <Notice tone="error">{state.error}</Notice>
-          <Button size="sm" icon={RotateCcw} disabled={state.loading} onClick={() => void git.refresh(repo)}>{uiText('Try again')}</Button>
+          <Button size="sm" icon={RotateCcw} disabled={state.loading} onClick={() => void git.refresh(repo)}>Try again</Button>
         </div>
       )}
       {!ctx && !state.error && <BranchesSkeleton />}
-      {ctx && state.loading && <LoadingState inline label={uiText('Refreshing branches…')} />}
+      {ctx && state.loading && <LoadingState inline label="Refreshing branches…" />}
       {ctx && (
         <>
-          <div className="git-current" role="group" aria-label={uiText('Your checkout')}>
+          <div className="git-current" role="group" aria-label="Your checkout">
             <SyncBar
               label={name}
-              branch={ctx.branches.detached ? uiText('Detached HEAD') : ctx.branches.current ?? uiText('No branch yet')}
+              branch={ctx.branches.detached ? 'Detached HEAD' : ctx.branches.current ?? 'No branch yet'}
               state={syncStateOf(ctx)}
               running={state.syncing[repo]}
               actions={{ fetch: () => fetchRepo(ctx), pull: () => pullBranch(ctx), push: () => pushBranch(ctx) }}
@@ -461,12 +460,12 @@ function Sidebar({ api }: { api: FrameApi }): JSX.Element {
               {/* Outside the group: a folded Local must still show the form its + opened. */}
               {creating && <NewBranch ctx={ctx} close={() => { setCreating(false); newBranch.current?.focus(); }} />}
               <SidebarGroup
-                title={uiText("Local")}
+                title="Local"
                 count={ctx.branches.local.length}
                 startOpen={ctx.branches.local.length <= LONG_LIST}
-                actions={<IconButton ref={newBranch} icon={GitBranchPlus} label={uiText("New branch")} onClick={() => setCreating(true)} />}
+                actions={<IconButton ref={newBranch} icon={GitBranchPlus} label="New branch" onClick={() => setCreating(true)} />}
               >
-                {ctx.branches.local.length === 0 ? <p className="git-hint">{uiText('This repository has no branches yet.')}</p> : (
+                {ctx.branches.local.length === 0 ? <p className="git-hint">This repository has no branches yet.</p> : (
                   <BranchFolders branches={ctx.branches.local} scope={`${repo}:local`} leaf={(b, label, depth) => <LocalRow key={b.name} ctx={ctx} branch={b} viewing={isViewed(b.name)} label={label} depth={depth} />} />
                 )}
               </SidebarGroup>
@@ -487,7 +486,7 @@ function Sidebar({ api }: { api: FrameApi }): JSX.Element {
               )}
 
               {ctx.branches.remote.length > 0 && (
-                <SidebarGroup title={uiText("Remote")} count={ctx.branches.remote.length} startOpen={ctx.branches.remote.length <= LONG_LIST}>
+                <SidebarGroup title="Remote" count={ctx.branches.remote.length} startOpen={ctx.branches.remote.length <= LONG_LIST}>
                   <BranchFolders branches={ctx.branches.remote} scope={`${repo}:remote`} leaf={(b, label, depth) => <RemoteRow key={b.name} api={api} repo={repo} branch={b} viewing={isViewed(b.name)} label={label} depth={depth} />} />
                 </SidebarGroup>
               )}
@@ -510,10 +509,10 @@ export function register(api: FrameApi): Unregister {
   const syncing = (): boolean => { const { repo, syncing: running } = store.getSnapshot(); return repo !== undefined && running[repo] !== undefined; };
   return all(
     api.registerSidebar({ activity: 'git', id: 'branches', title: 'Git', ownsHeading: true, render: () => <Sidebar api={api} /> }),
-    api.registerCommand({ id: 'git.fetch', title: uiText('Git: Fetch'), enabled: () => !api.readOnly && context() !== undefined && !syncing(), run: () => { const ctx = context(); if (ctx) void fetchRepo(ctx); } }),
-    api.registerCommand({ id: 'git.refresh', title: uiText('Git: Refresh branches'), enabled: () => !api.readOnly, run: () => { const { repo } = store.getSnapshot(); if (repo !== undefined) void store.refresh(repo, { history: true }); } }),
+    api.registerCommand({ id: 'git.fetch', title: 'Git: Fetch', enabled: () => !api.readOnly && context() !== undefined && !syncing(), run: () => { const ctx = context(); if (ctx) void fetchRepo(ctx); } }),
+    api.registerCommand({ id: 'git.refresh', title: 'Git: Refresh branches', enabled: () => !api.readOnly, run: () => { const { repo } = store.getSnapshot(); if (repo !== undefined) void store.refresh(repo, { history: true }); } }),
     // Kept under its old id so a binding to it still works: the history it shows is the checkout's, in the sidebar, whatever was open there.
-    api.registerCommand({ id: 'git.showGraph', title: uiText('Git: Show history'), run: () => {
+    api.registerCommand({ id: 'git.showGraph', title: 'Git: Show history', run: () => {
       store.browse(store.getSnapshot().repo ?? repositoryOf(scopeStoreFor(api).getSnapshot()), undefined);
       api.showActivity('git');
     } }),

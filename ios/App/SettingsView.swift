@@ -3,17 +3,11 @@ import SwiftUI
 
 struct SettingsView: View {
     @Binding var path: [Route]
-    @Environment(\.openURL) private var openURL
     @EnvironmentObject private var push: PushNotifications
     @EnvironmentObject private var lock: AppLock
 
     var body: some View {
         Form {
-            Section {
-                Button("Language in iOS Settings") {
-                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-                }
-            }
             NotificationsSection()
             Section {
                 Toggle("Require \(biometryName)", isOn: Binding(
@@ -23,8 +17,8 @@ struct SettingsView: View {
                 .disabled(!lock.isAvailable)
             } footer: {
                 Text(lock.isAvailable
-                    ? String(localized: "Ordewell asks for it when it opens. If you change the faces or fingers on this \(deviceWord), you pair your computers again.")
-                    : String(localized: "Set up Face ID or Touch ID on this device to use this."))
+                    ? "Ordewell asks for it when it opens. If you change the faces or fingers on this \(deviceWord), you pair your computers again."
+                    : "Set up Face ID or Touch ID on this device to use this.")
             }
             Section {
                 Link("Privacy", destination: Website.privacy)
@@ -78,19 +72,19 @@ private struct NotificationsSection: View {
 
     private var explanation: String {
         switch push.setting {
-        case .impossible: return String(localized: "This build of Ordewell cannot notify you: see ios/README.md.")
-        case .refused: return String(localized: "iOS does not let Ordewell notify you. Allow it in iOS Settings.")
+        case .impossible: return "This build of Ordewell cannot notify you: see ios/README.md."
+        case .refused: return "iOS does not let Ordewell notify you. Allow it in iOS Settings."
         case .off: return about
         case .on:
             let old = computers.computers.filter { push.tooOld.contains($0.room) }.map(\.name)
-            return about + (old.isEmpty ? "" : String(localized: " Update Ordewell on \(old.formatted(.list(type: .and))) to hear from it."))
+            return about + (old.isEmpty ? "" : " Update Ordewell on \(old.formatted(.list(type: .and))) to hear from it.")
         }
     }
 
     private var about: String {
-        String(localized: "When a run needs you or has ended. ") + (lock.isEnabled
-            ? String(localized: "With Require \(biometryName) on, a notification does not say what it is about.")
-            : String(localized: "A notification shows the session’s and the task’s name."))
+        "When a run needs you or has ended. " + (lock.isEnabled
+            ? "With Require \(biometryName) on, a notification does not say what it is about."
+            : "A notification shows the session’s and the task’s name.")
     }
 }
 

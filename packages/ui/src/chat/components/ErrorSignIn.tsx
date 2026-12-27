@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import React, { createContext, useContext } from 'react';
 import { setsUpKey, signInAction, type RunnerSignIn } from '@ordewell/core/plan-utils';
 import PlannerLoginAction from './PlannerLogin';
@@ -32,7 +31,7 @@ export default function ErrorSignIn({ signIn }: { signIn: RunnerSignIn }) {
   // An agent that only lacks a key Ordewell can hand it was never signed out: its login is a setup.
   const setsUp = setsUpKey(signIn);
   if (actions.done[runner] === true) {
-    return <p className="error-sign-in-outcome" role="status">{setsUp ? uiText('{label} is set up.', { label: signIn.label }) : uiText('Signed in to {label}.', { label: signIn.label })} {uiText("Send your message again.")}</p>;
+    return <p className="error-sign-in-outcome" role="status">{setsUp ? `${signIn.label} is set up.` : `Signed in to ${signIn.label}.`} Send your message again.</p>;
   }
   return (
     <>
@@ -44,13 +43,13 @@ export default function ErrorSignIn({ signIn }: { signIn: RunnerSignIn }) {
           pendingLabel="Setting up…"
           pending={pending}
           onLogIn={() => actions.onLogIn(runner)}
-          ariaLabel={pending ? `Setting up ${signIn.label}` : uiText('Set up {label} with a provider API key', { label: signIn.label })}
+          ariaLabel={pending ? `Setting up ${signIn.label}` : `Set up ${signIn.label} with a provider API key`}
         />
       )}
       {action === 'login' && !setsUp && (
         <PlannerLoginAction
           className="error-sign-in"
-          label={uiText("Sign in")}
+          label="Sign in"
           pending={pending}
           onLogIn={() => actions.onLogIn(runner)}
           ariaLabel={pending ? `Signing in to ${signIn.label}` : `Sign in to ${signIn.label}`}
@@ -58,7 +57,7 @@ export default function ErrorSignIn({ signIn }: { signIn: RunnerSignIn }) {
       )}
       {action === 'key' && signIn.key && (
         <button type="button" className="error-sign-in" aria-label={`Add a key for ${signIn.label}`} onClick={() => actions.onKey(signIn.key!.provider)}>
-          {uiText("Add key")}
+          Add key
         </button>
       )}
     </>

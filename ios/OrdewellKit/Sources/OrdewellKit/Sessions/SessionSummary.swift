@@ -29,11 +29,11 @@ public enum SessionStatus: Equatable, Sendable {
 
     public var text: String {
         switch self {
-        case .failed: return String(localized: "Failed")
-        case .needsYou: return String(localized: "Needs you")
-        case .running(let done?, let total?): return String(localized: "Running \(done)/\(total)")
-        case .running: return String(localized: "Running")
-        case .planning: return String(localized: "Planning")
+        case .failed: return "Failed"
+        case .needsYou: return "Needs you"
+        case .running(let done?, let total?): return "Running \(done)/\(total)"
+        case .running: return "Running"
+        case .planning: return "Planning"
         case .resting(let word): return word
         }
     }
@@ -81,7 +81,7 @@ public struct SessionSummary: Identifiable, Equatable, Sendable {
     /// The row once nothing is heard of its computer: what it was doing may be over.
     var atRest: SessionSummary {
         var row = self
-        if row.status.isLive { row.status = .resting(String(localized: "Last seen: \(row.status.text)")) }
+        if row.status.isLive { row.status = .resting("Last seen: \(row.status.text)") }
         return row
     }
 
@@ -95,13 +95,13 @@ public struct SessionSummary: Identifiable, Equatable, Sendable {
         }
         if (row["planner"] as? [String: Any])?["live"] as? Bool == true { return .planning }
         let saved = row["status"] as? String ?? ""
-        if saved == "draft" && taskCount == 0 { return .resting(String(localized: "No plan yet")) }
-        return .resting(words[saved] ?? String(localized: "Saved"))
+        if saved == "draft" && taskCount == 0 { return .resting("No plan yet") }
+        return .resting(words[saved] ?? "Saved")
     }
 
     private static let words = [
-        "planning": String(localized: "Planning"), "draft": String(localized: "Draft"), "approved": String(localized: "Started"), "running": String(localized: "Running"),
-        "completed": String(localized: "Settled"), "settled": String(localized: "Settled"), "failed": String(localized: "Failed"), "rejected": String(localized: "Rejected"),
+        "planning": "Planning", "draft": "Draft", "approved": "Started", "running": "Running",
+        "completed": "Settled", "settled": "Settled", "failed": "Failed", "rejected": "Rejected",
     ]
 
     private static func date(_ text: String) -> Date? {

@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import { useEffect, useId, useRef } from 'react';
 import { Pin, Plus } from 'lucide-react';
 import { bytesWord, controlledFrom } from '@ordewell/core/plan-utils';
@@ -29,7 +28,7 @@ const SESSION_STATUS: Readonly<Record<string, { status: StatusId; word: string }
 };
 
 export function sessionStatus(status: string): { status: StatusId; word: string } {
-  return SESSION_STATUS[status] ?? { status: 'not-started', word: status ? status[0]!.toUpperCase() + status.slice(1) : uiText('Planning') };
+  return SESSION_STATUS[status] ?? { status: 'not-started', word: status ? status[0]!.toUpperCase() + status.slice(1) : 'Planning' };
 }
 
 const UNITS: ReadonlyArray<[Intl.RelativeTimeFormatUnit, number]> = [
@@ -55,7 +54,7 @@ export function relativeTime(iso: string, now = Date.now()): string {
  * turn that failed or was stopped: nothing was drafted, so it is not a Draft.
  */
 function listedStatus(session: SessionRow): { status: StatusId; word: string } {
-  if (session.status === 'draft' && session.taskCount === 0) return { status: 'not-started', word: uiText('No plan yet') };
+  if (session.status === 'draft' && session.taskCount === 0) return { status: 'not-started', word: 'No plan yet' };
   return sessionStatus(session.status);
 }
 
@@ -63,7 +62,7 @@ function listedStatus(session: SessionRow): { status: StatusId; word: string } {
 function listedRun(session: SessionRow): { status: StatusId; word: string } | undefined {
   if (!session.run) return undefined;
   const { done, total } = session.run;
-  return { status: 'running', word: done !== undefined && total !== undefined ? `Running ${done}/${total}` : uiText('Running') };
+  return { status: 'running', word: done !== undefined && total !== undefined ? `Running ${done}/${total}` : 'Running' };
 }
 
 /**
@@ -73,7 +72,7 @@ function listedRun(session: SessionRow): { status: StatusId; word: string } | un
  */
 function listedNeedsYou(session: SessionRow): { status: StatusId; word: string } | undefined {
   if (!session.needsYou) return undefined;
-  return session.needsYou.failed ? { status: 'failed', word: 'Failed' } : { status: 'needs-you', word: uiText('Needs you') };
+  return session.needsYou.failed ? { status: 'failed', word: 'Failed' } : { status: 'needs-you', word: 'Needs you' };
 }
 
 /** A row whose planner the daemon says is at work, when no run is live: what the current row reads from its own socket. */
@@ -88,11 +87,11 @@ function listedPlanner(session: SessionRow): { status: StatusId; word: string } 
  * the list comes back with it.
  */
 function awayWords(status: DaemonStatus | undefined): string {
-  if (status === undefined) return uiText('Connecting to the daemon. Sessions show here once it answers.');
+  if (status === undefined) return 'Connecting to the daemon. Sessions show here once it answers.';
   if (status.state === 'connecting') {
-    return status.starting ? uiText('The daemon is starting. Sessions show here once it answers.') : uiText('Connecting to the daemon. Sessions show here once it answers.');
+    return status.starting ? 'The daemon is starting. Sessions show here once it answers.' : 'Connecting to the daemon. Sessions show here once it answers.';
   }
-  return uiText('Sessions show here once the daemon is back.');
+  return 'Sessions show here once the daemon is back.';
 }
 
 /**
@@ -135,9 +134,9 @@ export function Sessions({ host, remote = false, pins: pinsKey = host.workspace 
 
   // The Reconnecting bar speaks for the daemon (W15): this list keeps what it last read, dimmed and inert, and claims no wait of its own.
   if (!connected && !Array.isArray(sessions)) return <p className="frame-empty">{awayWords(daemon)}</p>;
-  if (sessions === undefined) return <LoadingState label={uiText("Loading sessions…")} />;
+  if (sessions === undefined) return <LoadingState label="Loading sessions…" />;
   if (typeof sessions === 'string') return <p className="frame-empty error">{sessions}</p>;
-  if (sessions.length === 0) return <p className="frame-empty">{uiText('No sessions yet.')}</p>;
+  if (sessions.length === 0) return <p className="frame-empty">No sessions yet.</p>;
   const pinnedIds = new Set(pins);
   const openRow = (id: string): void => {
     void host.open(id);
@@ -173,14 +172,14 @@ export function Sessions({ host, remote = false, pins: pinsKey = host.workspace 
                 <span className="session-status">{word}</span>
                 <span className="muted">· {session.taskCount} {session.taskCount === 1 ? 'task' : 'tasks'}{session.dataBytes !== undefined && ` · ${bytesWord(session.dataBytes)}`}{when && ` · ${when}`}</span>
               </span>
-              {heldBy && <span className="session-held">{uiText('Held by {holderShort}', { holderShort: holderShort(heldBy) })}</span>}
+              {heldBy && <span className="session-held">Held by {holderShort(heldBy)}</span>}
               {controlled && <span className="session-controlled">{controlled}</span>}
             </button>
             <IconButton
               className="session-pin"
               icon={Pin}
               size={14}
-              label={pinned ? uiText('Unpin') : uiText('Pin')}
+              label={pinned ? 'Unpin' : 'Pin'}
               aria-describedby={goalId}
               data-session={session.id}
               disabled={!connected}
@@ -199,12 +198,12 @@ export function register(api: FrameApi): Unregister {
     api.registerSidebar({
       activity: 'sessions',
       id: 'sessions',
-      title: uiText('Sessions'),
+      title: 'Sessions',
       order: 10,
       collapsible: true,
-      actions: () => <IconButton icon={Plus} label={uiText("New session")} onClick={() => host.newSession()} />,
+      actions: () => <IconButton icon={Plus} label="New session" onClick={() => host.newSession()} />,
       render: () => <Sessions host={host} remote={api.host !== undefined} pins={pinKey(api.workspace, api.host)} />,
     }),
-    api.registerCommand({ id: 'session.new', title: uiText('New session'), enabled: () => !api.readOnly, run: () => host.newSession() }),
+    api.registerCommand({ id: 'session.new', title: 'New session', enabled: () => !api.readOnly, run: () => host.newSession() }),
   );
 }

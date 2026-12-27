@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import * as vscode from 'vscode';
 import { builtinManifestOf, canContinue, isAccountRunnerId, type AccountLimitSnapshot, type CommandOutcome, type ExecutionActor, type ExecutionCommand, type IsolationView, type PendingApproval, type SessionMessage, type StreamStamp, type Task, type TaskLogEvent } from '@ordewell/core';
 import { TaskLogViewHost } from '@ordewell/ui/host';
@@ -65,7 +64,7 @@ export class TaskLogPanel {
       webview: panel.webview,
       extensionUri,
       script: 'tasklog.js',
-      title: uiText('Task log'),
+      title: 'Task log',
     });
     this.idleSince = deps.idleSince?.(taskId) ?? null;
     const { session } = deps;

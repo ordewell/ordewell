@@ -1,4 +1,3 @@
-import { uiText } from '@ordewell/core/plan-utils';
 import type { FrameApi, OpenTabOptions, ViewScope } from '../../frame/api';
 import { tabKey } from '../../frame/layout';
 import { hasDraft, withDirtyMark } from './drafts';
@@ -30,7 +29,7 @@ export function scopeTag(scope: ViewScope, session: ScopeSession | undefined): s
     case 'integration': return 'Integration';
     case 'task': {
       const task = session?.tasks.find((t) => t.id === scope.taskId);
-      return task ? `Task #${task.order}` : uiText('Task');
+      return task ? `Task #${task.order}` : 'Task';
     }
   }
 }
