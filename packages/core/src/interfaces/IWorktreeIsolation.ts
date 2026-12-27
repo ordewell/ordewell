@@ -927,6 +927,12 @@ export interface IWorktreeIsolation {
   taskDiff?(run: IsolationRun, taskId: string, options: TaskDiffRead): Promise<TaskDiffResult>;
   /** What a task changed, read from the merges that landed it under `root`, for one whose record is gone with its run. */
   landedDiff?(root: string, landings: readonly HandoffLanding[], options: TaskDiffRead): Promise<TaskDiffResult>;
+  /**
+   * Whether the person took one of these landings back out after it was merged:
+   * no branch of theirs holds it any more, whichever is checked out. False
+   * where git cannot say. A `git revert` keeps it in the branch, and is not seen.
+   */
+  takenOut?(root: string, landings: readonly HandoffLanding[]): Promise<boolean>;
 
   /**
    * The blob `file` holds on `branch`, relative to `root`, the workspace

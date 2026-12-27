@@ -910,6 +910,10 @@ export { isTaskRunning };
 export const plannerInFlight = (state: TuiState): boolean =>
   state.planner !== 'idle';
 
+/** What the merged run left open, while the planner's composer is empty and takes it: gone from the moment a message is on its way, whatever the daemon last said. */
+export const offeredGoal = (state: TuiState): string | undefined =>
+  state.taskView || state.child || state.editor.text !== '' || plannerInFlight(state) || state.queuedPrompts.length > 0 ? undefined : state.run.nextGoal;
+
 /**
  * The plan pane has something of its own open — a task's prompt editor, or a
  * parent's revealed subtask rows — that Esc backs out of before it means

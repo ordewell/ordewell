@@ -5160,6 +5160,29 @@ body.vscode-high-contrast-light .task-card.expanded {
   color: var(--text-hint);
 }
 
+/* What the merged run left open, one click from the box above it: one line, cut where it ends. */
+.chat-input-next {
+  display: block;
+  max-width: 100%;
+  padding: 0 12px 7px;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ow-fg-link, var(--accent));
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.chat-input-next:hover,
+.chat-input-next:focus-visible {
+  text-decoration: underline;
+}
+
 /* Files pasted or dropped on the composer, a chip each, and what is said of them. */
 .chat-input-attachments,
 .chat-msg-attachments {

@@ -1,4 +1,4 @@
-import { changeNames, landedFiles, readLandedDiff, readTaskDiff, type TaskDiffRead, type TaskDiffResult } from './taskDiffRead';
+import { changeNames, landedFiles, placedLandings, readLandedDiff, readTaskDiff, type TaskDiffRead, type TaskDiffResult } from './taskDiffRead';
 import { randomBytes } from 'crypto';
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
@@ -511,6 +511,19 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
 
   landedDiff(root: string, landings: readonly HandoffLanding[], options: TaskDiffRead): Promise<TaskDiffResult> {
     return readLandedDiff(this.gitInvoker, root, landings, options);
+  }
+
+  async takenOut(root: string, landings: readonly HandoffLanding[]): Promise<boolean> {
+    for (const { cwd, merge } of placedLandings(root, landings)) {
+      const known = await tryGit(this.gitInvoker, cwd, ['rev-parse', '--verify', '--quiet', `${merge}^{commit}`]);
+      // 1: a repository git reads, without the commit, which no branch holds then.
+      if (!known.ok) { if (known.code === 1) return true; continue; }
+      const holding = await tryGit(this.gitInvoker, cwd, ['for-each-ref', '--contains', merge, '--format=%(refname)', 'refs/heads/']);
+      if (!holding.ok || holding.stderr.trim() || holding.stdout.split(/\r?\n/).some((ref) => ref && !isOwnBranch(ref))) continue;
+      // A checkout on no branch holds it too.
+      if (await isAncestor(this.gitInvoker, cwd, merge, 'HEAD') === 'no') return true;
+    }
+    return false;
   }
 
   async blobOn(root: string, branch: string, file: string): Promise<string | null | undefined> {

@@ -16,7 +16,7 @@ import {
 import { chatEditorRoomFor, chatPromptLabel } from './geometry';
 import { currentHandoff, diffRoom, handoffActions } from './handoff';
 import { capConflictFiles, changeText, elapsedSince, handoffBaseLine, handoffBranchName, isRepoGroup, repoResultLines, taskLogCommands, titledTaskRef, titledTaskRefOf, type RunnerCommand } from '@ordewell/core';
-import { matchingItems, scriptTaskView, rootFrame, viewOnly, visibleItems, type Overlay, type PickerExplain, type PickerItem, type PickerState, type TuiState } from './state';
+import { matchingItems, offeredGoal, scriptTaskView, rootFrame, viewOnly, visibleItems, type Overlay, type PickerExplain, type PickerItem, type PickerState, type TuiState } from './state';
 import type { StepperState } from './reducers/stepper';
 import { SUBPLANNER_PENDING, SUPERVISOR_LEVEL_LABEL } from '@ordewell/core';
 import { composerTip, keyTipContext } from '@ordewell/core/plan-utils';
@@ -456,6 +456,9 @@ const PLANNER_COMMANDS: ReadonlySet<string> = new Set(SLASH_COMMANDS.map((comman
  * shows no tip rather than one the terminal can copy.
  */
 function composerTipHint(state: TuiState, room: number): string {
+  // The goal a merged run left stands in the tip's place. Mouse capture off does not hide it as it does a tip: this is the one place it is offered.
+  const goal = room < 12 ? undefined : offeredGoal(state);
+  if (goal) return style.bandGrey(` ${truncate(`Next (press →): ${sanitize(goal)}`, room - 1)}`);
   if (state.taskView || !state.mouseCapture || state.editor.text !== '' || room < 12) return '';
   // The webview's rule: until the catalog and the runner list have both answered, a key's absence is unknown, and the key tip waits.
   const context = keyTipContext(

@@ -54,6 +54,8 @@ interface ChatInputProps {
   chosen?: { text: string; seq: number } | null;
   /** A state cue of the host's, drawn under the composer while it is empty (#137). */
   hint?: string;
+  /** What the merged run left open, as a message ready to edit: offered while the composer is empty, in the tip's stead. */
+  nextGoal?: string;
   /** What the host has said that decides whether a tip is news, such as whether any provider key is set. */
   tipContext?: ComposerTipContext;
   /** Queued text taken back from the host, with the files it was sent with; it lands above the current draft. */
@@ -165,6 +167,7 @@ export default function ChatInput({
   unsent,
   skills = [],
   hint,
+  nextGoal,
   tipContext,
   readsImages,
   resizeImage,
@@ -214,7 +217,7 @@ export default function ChatInput({
   const messageHere = useFittingPlaceholder(textareaRef, touch ? MESSAGE_OR_COMMANDS : undefined, 'Message');
   const placeholderText = disabled && disabledReason
     ? disabledReason
-    : placeholder || (touch ? messageHere : undefined) || composerTip(tipSeq, SLASH_COMMAND_NAMES, tipContext) || 'Type / for commands or describe what you want to build...';
+    : placeholder || (touch ? messageHere : undefined) || (nextGoal === undefined && composerTip(tipSeq, SLASH_COMMAND_NAMES, tipContext)) || 'Type / for commands or describe what you want to build...';
   // A hint belongs where the tip does: an empty composer. Typing is its own
   // answer, and the cue would only compete with the draft.
   const shownHint = text === '' ? hint : undefined;
@@ -363,6 +366,13 @@ export default function ChatInput({
     pendingCursorRef.current = chosen.text.length;
     textareaRef.current?.focus();
   }, [chosen]);
+
+  const takeNextGoal = (): void => {
+    if (nextGoal === undefined) return;
+    setText(nextGoal);
+    pendingCursorRef.current = nextGoal.length;
+    textareaRef.current?.focus();
+  };
 
   useEffect(() => {
     if (!unsent) return;
@@ -690,6 +700,7 @@ export default function ChatInput({
           {queues && <SendKeyHint />}
           {sendsHeld && <SendKeyHint held />}
           {shownHint && <div className="chat-input-hint">{shownHint}</div>}
+          {nextGoal !== undefined && text === '' && <button type="button" className="chat-input-next" title={nextGoal} onClick={takeNextGoal}>Next: {nextGoal}</button>}
         </div>
         {/* Once aria-label names the field, its placeholder is drawn only; this keeps what it says in the accessible description (#137). */}
         <span id={descriptionId} className="visually-hidden">{descriptionText}</span>
