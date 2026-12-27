@@ -469,6 +469,15 @@ export interface AcpProfile {
    */
   ordewellTool(call: AcpAskedCall): string | null;
   /**
+   * The MCP server and tool a call names, for an agent that reaches its MCP
+   * servers through a tool of its own whose kind says nothing of it (agy's
+   * lazy `call_mcp_tool` is `execute`), or null. A restricted start puts such
+   * a call to the planner's envelope as an MCP request, as Claude Code's are
+   * (ADR-0026), in place of refusing it by its kind; it is never allowed
+   * unasked. None when absent.
+   */
+  mcpTool?(call: AcpAskedCall): { server: string; tool: string } | null;
+  /**
    * The paths a read or a search of the agent's own reaches, as its arguments
    * name them, for an agent that leaves them out of the call's `locations`.
    * Read only on a restricted start, for a call whose kind is `read` or

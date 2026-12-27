@@ -1,7 +1,7 @@
 import { join } from 'path';
 import { ANTIGRAVITY_ACP_ARGS, ANTIGRAVITY_CLI_MANIFEST } from '../../plugins/builtin/antigravity-cli.manifest';
 import { ORDEWELL_MCP_SERVER_NAME } from '../mcp/clientConfig';
-import type { AcpProfile } from './acpProfiles';
+import type { AcpAskedCall, AcpProfile } from './acpProfiles';
 import type { AcpToolCall } from './acpSchema';
 import { levelFilesRepoConfig } from './repoConfig';
 
@@ -72,6 +72,14 @@ function calledTarget(call: AcpToolCall): CalledTarget | null {
   if (typeof name !== 'string') return null;
   if (name === LAZY_TOOL) return lazyCalled(call);
   return name.startsWith(SERVER_PREFIX) ? { kind: 'eager', tool: name.slice(SERVER_PREFIX.length) } : null;
+}
+
+/** The target a request names, when the turn's report of the call, if any, names the same one. */
+function askedTarget({ request, report }: AcpAskedCall): CalledTarget | null {
+  const target = calledTarget(request);
+  if (target === null || report === undefined) return target;
+  const reported = calledTarget(report);
+  return reported !== null && sameTarget(target, reported) ? target : null;
 }
 
 /**
@@ -153,14 +161,16 @@ export const ANTIGRAVITY_CLI_PROFILE: AcpProfile = {
   // name the same target, and only the server named `ordewell` exactly
   // matches its tools. The title and kind are agy's words for the call, not
   // read: MCP calls are `other` eagerly and `execute` lazily.
-  ordewellTool: ({ request, report }) => {
-    const target = calledTarget(request);
+  ordewellTool: (call) => {
+    const target = askedTarget(call);
     if (target === null) return null;
-    if (report !== undefined) {
-      const reported = calledTarget(report);
-      if (reported === null || !sameTarget(target, reported)) return null;
-    }
     return target.kind === 'eager' || target.server === ORDEWELL_MCP_SERVER_NAME ? target.tool : null;
+  },
+  // A lazy call is the only way agy reaches a server other than Ordewell's,
+  // which alone is eager, so only a lazy one is read as another server's tool.
+  mcpTool: (call) => {
+    const target = askedTarget(call);
+    return target?.kind === 'lazy' ? { server: target.server, tool: target.tool } : null;
   },
   toolName: (tool) => `${SERVER_PREFIX}${tool}`,
   // Started in its worktree, agy loads the repository's AGENTS.md, GEMINI.md

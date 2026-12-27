@@ -5,7 +5,7 @@ import { join } from 'path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CONNECTORS } from '../harness/connectors';
 import { acpOrdewellBinding } from '../harness/acpOrdewell';
-import { DELEGATION_REFUSED, acpRoles, decideRestricted } from '../harness/acpRoles';
+import { DELEGATION_REFUSED, acpAsk, acpRoles, decideRestricted } from '../harness/acpRoles';
 import { modelsFromSession } from '../harness/acpModels';
 import { newSessionResponseSchema, parseAcp, type AcpToolCall } from '../harness/acpSchema';
 import { ANTIGRAVITY_CLI_PROFILE, antigravityRestrictedHooks } from '../harness/antigravityProfile';
@@ -641,18 +641,53 @@ describe('Antigravity CLI as a planner, replayed from agy 1.5.22 (ADR-0060, R3)'
     await agent.finished;
   });
 
-  it('refuses a lazy call_mcp_tool naming another server on a restricted planner start as its execute kind', async () => {
+  it.each(['allow', 'deny'] as const)('holds a lazy call_mcp_tool naming another server on a restricted planner start for the envelope as that server\'s MCP tool, as Claude Code\'s is, and answers it %s as the envelope does', async (answer) => {
     const mcp = await plannerToken();
     const foreign = renamedServer(runOf('lazy-mcp', 0), 'ordewell', 'other') as Recorded[];
     const { agent, adapter } = agy(plannerSteps(foreign, EAGER_CONTACT));
     await adapter.start(plannerStart(mcp, { model: undefined }));
-    const events = [...(await turn(adapter)), ...(await turn(adapter)), ...(await turn(adapter))];
+    const events = [...(await turn(adapter, answer)), ...(await turn(adapter, answer)), ...(await turn(adapter, answer))];
 
-    const refused = 'Your own shell is off here. Run commands with Ordewell\'s run_command.';
-    expect(asked(events).map((e) => e.decided)).toEqual([0, 1, 2].map(() => ({ decision: 'deny', note: refused })));
-    expect(permissionAnswers(agent)).toEqual([0, 1, 2].map(() => ({ outcome: 'selected', optionId: 'deny' })));
+    expect(asked(events).map((e) => [e.decided, e.ask])).toEqual(['list_runners', 'record', 'submit_plan'].map((tool) => (
+      [undefined, { kind: 'mcp', scope: `mcp__other__${tool}`, tool, server: 'other' }]
+    )));
+    expect(permissionAnswers(agent)).toEqual([0, 1, 2].map(() => ({ outcome: 'selected', optionId: answer })));
     expect(agent.problems).toEqual([]);
     await agent.finished;
+  });
+
+  it('reads another server\'s tool only from a lazy call whose request and report agree, never from agy\'s own tools', () => {
+    const lazy = (server: unknown, tool: unknown): AcpToolCall => ({
+      toolCallId: 'c', kind: 'execute', name: 'call_mcp_tool', rawInput: { ServerName: server, ToolName: tool, Arguments: {} },
+    } as AcpToolCall);
+    const mcpTool = ANTIGRAVITY_CLI_PROFILE.mcpTool!;
+    expect(mcpTool({ request: lazy('codebase-memory-mcp', 'list_projects') })).toEqual({ server: 'codebase-memory-mcp', tool: 'list_projects' });
+    expect(mcpTool({ request: lazy('a', 'x'), report: lazy('a', 'x') })).toEqual({ server: 'a', tool: 'x' });
+    expect(mcpTool({ request: lazy('a', 'x'), report: lazy('b', 'x') })).toBeNull();
+    expect(mcpTool({ request: lazy('a', 7) })).toBeNull();
+    expect(mcpTool({ request: { toolCallId: 'c', kind: 'other', name: 'mcp_ordewell_record' } as AcpToolCall })).toBeNull();
+    expect(mcpTool({ request: { toolCallId: 'c', kind: 'execute', name: 'run_command', rawInput: { CommandLine: 'ls' } } as AcpToolCall })).toBeNull();
+  });
+
+  it('holds another server\'s MCP request for the planner\'s envelope whatever its kind, and still refuses agy\'s own command by its kind', () => {
+    const request = recordedRequest('execute');
+    const mcpAsk = { kind: 'mcp', scope: 'mcp__other__list_projects', tool: 'list_projects', server: 'other' } as const;
+    expect(decideRestricted({ request }, mcpAsk, { kind: 'planner' }, ANTIGRAVITY_CLI_PROFILE)).toBeUndefined();
+    expect(decideRestricted({ request }, { kind: 'other' }, { kind: 'planner' }, ANTIGRAVITY_CLI_PROFILE))
+      .toEqual({ decision: 'deny', note: 'Your own shell is off here. Run commands with Ordewell\'s run_command.' });
+    // A read-only task has nobody to ask, so another server's tool is refused there as any native tool is (ADR-0046).
+    expect(decideRestricted({ request }, mcpAsk, { kind: 'task', cwd: CWD, workspaceRoot: CWD }, ANTIGRAVITY_CLI_PROFILE))
+      .toEqual({ decision: 'deny', note: expect.stringContaining('unavailable on a read-only task') });
+  });
+
+  it('asks for another server\'s tool from the request alone, or when the turn\'s report of the call names the same one', () => {
+    const lazy = (server: string): AcpToolCall => ({
+      toolCallId: 'c', kind: 'execute', name: 'call_mcp_tool', rawInput: { ServerName: server, ToolName: 'list_projects', Arguments: {} },
+    } as AcpToolCall);
+    const site = { profile: ANTIGRAVITY_CLI_PROFILE, cwd: CWD };
+    expect(acpAsk(lazy('a'), site)).toEqual({ kind: 'mcp', scope: 'mcp__a__list_projects', tool: 'list_projects', server: 'a' });
+    expect(acpAsk(lazy('a'), { ...site, report: lazy('a') })).toEqual({ kind: 'mcp', scope: 'mcp__a__list_projects', tool: 'list_projects', server: 'a' });
+    expect(acpAsk(lazy('a'), { ...site, report: lazy('b') })).toEqual({ kind: 'other' });
   });
 
   it.each([
