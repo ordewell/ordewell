@@ -206,7 +206,7 @@ struct PushNotificationsTests {
     }
 
     /// The app as it starts: a second one stands for the next launch, with all that is kept.
-    private func start(environment: PushEnvironment? = .sandbox, hides: Bool = false) async -> (links: ComputerLinks, push: PushNotifications) {
+    private func start(environment: PushEnvironment? = .sandbox, hides: Bool = false, calm: Bool = true) async -> (links: ComputerLinks, push: PushNotifications) {
         let endpoint = endpoint, clock = clock, sleeps = Sleeps()
         let push = PushNotifications(
             environment: environment, system: system, store: pushStore, computers: store,
@@ -217,6 +217,7 @@ struct PushNotificationsTests {
         running.links.append(links)
         links.attach(push)
         links.setActive(true)
+        push.calmChanged(calm)
         await push.refresh()
         return (links, push)
     }
@@ -262,17 +263,100 @@ struct PushNotificationsTests {
         #expect(daemon.sessions == 1 && computer.messages.isEmpty)
     }
 
-    @Test func oneOfferAfterTheFirstPairingAndNoOther() async throws {
+    @Test func aNoToTheOfferIsTheLastOfIt() async throws {
         let (links, push) = await start()
         #expect(!push.offers)
         let paired = try await pair(links)
         #expect(await waitUntil { push.offers })
         #expect(system.asked == 0)
-        push.offers = false
+        push.answerOffer(turnsOn: false)
+        #expect(!push.offers)
         try links.remove(paired)
         try await pair(links)
+        links.setActive(false)
+        let (again, next) = await start()
+        #expect(await waitUntil { again.states.values.contains(.connected) })
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(!push.offers && !next.offers && system.asked == 0)
+        // The switch is the way back.
+        await next.turn(on: true)
+        #expect(next.setting == .on && system.asked == 1)
+    }
+
+    @Test func aYesToTheOfferHasIOSAskAndTurnsItOn() async throws {
+        let (links, push) = await start()
+        try await pair(links)
+        #expect(await waitUntil { push.offers })
+        push.answerOffer(turnsOn: true)
+        #expect(await waitUntil { push.setting == .on && holder.held != nil })
+        #expect(!push.offers && system.asked == 1)
+    }
+
+    @Test func theOfferWaitsForACalmMomentAndIsMadeAgainIfItWasTakenAway() async throws {
+        let (links, push) = await start(calm: false)
+        let paired = try await pair(links)
+        #expect(await waitUntil { links.state(of: paired) == .connected })
         try await Task.sleep(for: .milliseconds(50))
         #expect(!push.offers)
+        push.calmChanged(true)
+        #expect(await waitUntil { push.offers })
+        // The app locked, or a pairing link opened, before it was answered.
+        push.calmChanged(false)
+        #expect(!push.offers)
+        push.calmChanged(true)
+        #expect(await waitUntil { push.offers })
+    }
+
+    @Test func nothingIsOfferedWhileNoComputerIsConnected() async throws {
+        let (before, _) = await start(environment: nil)
+        try await pair(before)
+        before.setActive(false)
+        let (links, push) = await start(calm: false)
+        links.setActive(false)
+        push.calmChanged(true)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(!push.offers)
+        links.setActive(true)
+        #expect(await waitUntil { push.offers })
+    }
+
+    @Test(arguments: [PushPermission.refused, .allowed])
+    func whomIOSAskedBeforeIsOfferedNothing(_ answered: PushPermission) async throws {
+        system.permitted = answered
+        let (links, push) = await start()
+        let paired = try await pair(links)
+        #expect(await waitUntil { links.state(of: paired) == .connected })
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(!push.offers)
+    }
+
+    /// The app was updated from a build that could not notify, with its computer already paired.
+    @Test func aPhonePairedBeforeItsBuildCouldNotifyIsOffered() async throws {
+        let (before, _) = await start(environment: nil)
+        try await pair(before)
+        before.setActive(false)
+        let (_, push) = await start()
+        #expect(await waitUntil { push.offers })
+        #expect(system.asked == 0)
+    }
+
+    @Test func aComputerPairedAgainWhileItIsStillListedIsOffered() async throws {
+        let (before, _) = await start(environment: nil)
+        let paired = try await pair(before)
+        before.setActive(false)
+        try store.setRemoved(room: paired.room, at: clock.now)
+        let (links, push) = await start()
+        try await pair(links)
+        #expect(await waitUntil { push.offers })
+    }
+
+    @Test func aPhoneThatAlreadyHadAnotherComputerIsOffered() async throws {
+        try store.add(PairedComputer(room: "old", noise: "old", relay: PairingInvite.officialRelay, name: "Old", pairedAt: clock.now))
+        try store.setRemoved(room: "old", at: clock.now)
+        _ = try keys.loadOrCreateIdentity(gated: false, authentication: nil)
+        let (links, push) = await start()
+        try await pair(links)
+        #expect(await waitUntil { push.offers })
     }
 
     @Test func aBuildThatCannotNotifyOffersNothingAndSaysSo() async throws {

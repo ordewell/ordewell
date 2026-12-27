@@ -78,8 +78,8 @@ ciphertext and stores no message.**
   APNs token there and gets back a push credential, which it hands, end to end,
   to its paired computers. A push needs that credential, is rate-limited and
   carries only ciphertext, beside a fixed text. Self-hosted relays use the official endpoint too.
-  A computer pushes when something waits on you, when a task failed or was
-  blocked, and when a run finished, and not while you are active on it (*Push*, below).
+  A computer pushes when a run needs you or has ended, and not while you are active
+  on it (*Push*, below).
 - **VS Code sessions** show read-only on a phone until #532 gives VS Code a
   daemon to join.
 - **Open at login.** Desktop gains *Open at login*, off by default and offered
@@ -897,6 +897,14 @@ cannot notify it yet, or when it asks the endpoint again, or that its own clock 
 wrong (`PushNotifications.problem`). While the official relay is resting for the phone, a
 phone that is set up says that notifications may not arrive: it cannot know.
 
+**Who is offered it.** Notifications are off until the person turns them on, with the one
+switch in the app's settings or the app's one offer of it. The offer goes to whoever has a
+paired computer connected, was not offered it before and was never asked by iOS, whenever
+that computer was paired: a phone updated from a build that could not notify is asked too.
+It comes over a list of computers or sessions alone, not over pairing, Face ID, a session or
+the demo, and one taken away before it was answered is made again. After an answer the app
+never asks again by itself.
+
 **How a computer gets a credential.** The phone registers once for each computer
 it is paired with, so it can take one back and keep the others, and hands the
 credential over end to end with three calls of its own (ADR-0090), at
@@ -1151,3 +1159,5 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
   for is told once the run cannot go on without its person, a session has one notice on a
   phone, and it keeps quiet for 15 minutes after one. In the test's day of 40 tasks four
   notices ring where eight did.
+- 2026-12-27: notifications are offered to every phone that was never asked, not only after
+  its first pairing (*Who is offered it*).

@@ -98,11 +98,13 @@ struct RootView: View {
             default: lock.appDidBecomeInactive()
             }
             connect()
+            noteCalm()
         }
         .onChange(of: path) {
             kept.keep(only: path)
             if !path.contains(where: { $0.room == DemoComputer.room }) { endDemo() }
             noteFront()
+            noteCalm()
         }
         .onChange(of: system.tapped, initial: true) { openTapped() }
         // Started over from the lock screen: nothing of a forgotten computer stays open.
@@ -115,6 +117,7 @@ struct RootView: View {
             if locked { memory.lock() } else { memory.unlock() }
             connect()
             noteFront()
+            noteCalm()
             openTapped()
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in memory.empty() }
@@ -153,6 +156,18 @@ struct RootView: View {
         system.begun = system.begun.filter { room, _ in path.contains(.newSession(room: room)) }
     }
 
+    /// The offer comes over a list alone: any other screen is something the person is in the middle of.
+    private func noteCalm() {
+        // Control Center over the app, or Face ID's prompt: neither brings the offer nor takes it away.
+        guard scenePhase != .inactive || lock.isLocked else { return }
+        let isList = switch path.last {
+        case nil: true
+        case .computer(let room): room != DemoComputer.room
+        default: false
+        }
+        push.calmChanged(scenePhase == .active && !lock.isLocked && isList)
+    }
+
     /// What was typed in it goes with it.
     private func endDemo() {
         links.endDemo()
@@ -167,12 +182,6 @@ struct RootView: View {
     private var screens: some View {
         NavigationStack(path: $path) {
             ComputersView(path: $path)
-                .alert("Get notified?", isPresented: $push.offers) {
-                    Button("Turn on") { Task { await push.turn(on: true) } }
-                    Button("Not now", role: .cancel) {}
-                } message: {
-                    Text("Ordewell tells you when a run needs you or has ended.")
-                }
                 .navigationDestination(for: Route.self) { route in
                     switch route {
                     case .computer(let room):
@@ -198,6 +207,13 @@ struct RootView: View {
                     case .settings: SettingsView(path: $path)
                     }
                 }
+        }
+        // Gone with the screens while locked, which is no answer.
+        .alert("Get notified?", isPresented: Binding(get: { push.offers }, set: { _ in })) {
+            Button("Turn on") { push.answerOffer(turnsOn: true) }
+            Button("Not now", role: .cancel) { push.answerOffer(turnsOn: false) }
+        } message: {
+            Text("Ordewell tells you when a run needs you or has ended.")
         }
     }
 }
