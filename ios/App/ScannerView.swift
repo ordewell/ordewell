@@ -38,7 +38,7 @@ struct ScannerView: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .onGround()
-        .navigationTitle(canScan ? "Scan the code" : "Pair a computer")
+        .navigationTitle(canScan ? String(localized: "Scan the code") : String(localized: "Pair a computer"))
         .navigationBarTitleDisplayMode(.inline)
         .task {
             if access == .notDetermined {
@@ -64,12 +64,12 @@ struct ScannerView: View {
             if canScan {
                 QRCameraView { found($0) }
             } else {
-                noCamera("This device has no camera.")
+                noCamera(String(localized: "This device has no camera."))
             }
         case .notDetermined:
             ProgressView()
         default:
-            noCamera("Ordewell may not use the camera.") {
+            noCamera(String(localized: "Ordewell may not use the camera.")) {
                 Button("Open Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }.otherAction()
             }
         }

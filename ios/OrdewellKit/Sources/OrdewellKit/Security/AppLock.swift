@@ -96,7 +96,7 @@ public final class AppLock: ObservableObject {
         guard enabled != isEnabled, !asking, isAvailable else { return isEnabled }
         asking = true
         defer { asking = false }
-        let reason = enabled ? "Turn on the lock" : "Turn off the lock"
+        let reason = enabled ? String(localized: "Turn on the lock") : String(localized: "Turn off the lock")
         guard let passed = await authenticator.authenticate(reason: reason) else { return isEnabled }
         do {
             try await gateKey(enabled, passed)
@@ -137,7 +137,7 @@ public final class AppLock: ObservableObject {
         guard isLocked, !asking else { return }
         asking = true
         defer { asking = false }
-        guard let passed = await authenticator.authenticate(reason: "Unlock Ordewell") else { return }
+        guard let passed = await authenticator.authenticate(reason: String(localized: "Unlock Ordewell")) else { return }
         authentication = passed
         isLocked = false
     }

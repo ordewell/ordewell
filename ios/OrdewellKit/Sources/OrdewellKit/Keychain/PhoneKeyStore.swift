@@ -192,7 +192,7 @@ public struct SystemKeychain: KeychainBackend {
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         let context = authentication?.context ?? LAContext()
-        context.localizedReason = "Unlock your Ordewell keys"
+        context.localizedReason = String(localized: "Unlock your Ordewell keys")
         query[kSecUseAuthenticationContext as String] = context
         var result: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &result)

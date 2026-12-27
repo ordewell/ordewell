@@ -36,7 +36,7 @@ struct SessionScreen: View {
                 }
                 .onGround()
             } else {
-                Notice("The session screen is missing", symbol: "exclamationmark.triangle", text: "This build was made without it: see ios/README.md.")
+                Notice(String(localized: "The session screen is missing"), symbol: "exclamationmark.triangle", text: String(localized: "This build was made without it: see ios/README.md."))
             }
         }
         .barTitle(page.inner?.title ?? page.title, on: computer)

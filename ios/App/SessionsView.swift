@@ -62,13 +62,13 @@ struct SessionsView: View {
 
     @ViewBuilder private var empty: some View {
         if let problem = list.problem {
-            Notice("No sessions to show", symbol: "exclamationmark.triangle", text: problem) {
+            Notice(String(localized: "No sessions to show"), symbol: "exclamationmark.triangle", text: problem) {
                 Button("Try again") { Task { await list.refresh() } }.otherAction()
             }
         } else if list.readAt == nil {
-            Waiting("Reading sessions")
+            Waiting(String(localized: "Reading sessions"))
         } else {
-            Notice("No sessions yet", symbol: "text.bubble", text: "Start the first one in Ordewell on \(computer.name). After that, you can start more from here.")
+            Notice(String(localized: "No sessions yet"), symbol: "text.bubble", text: String(localized: "Start the first one in Ordewell on \(computer.name). After that, you can start more from here."))
         }
     }
 
@@ -78,7 +78,7 @@ struct SessionsView: View {
             if !waiting.isEmpty {
                 Section("Needs you") { ForEach(waiting, content: row) }
             }
-            Section(waiting.isEmpty ? "Sessions" : "Other sessions") {
+            Section(waiting.isEmpty ? String(localized: "Sessions") : String(localized: "Other sessions")) {
                 ForEach(list.sessions.filter { !$0.status.waitsOnYou }, content: row)
             }
             if let problem = list.problem, connection.isOpen {

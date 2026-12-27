@@ -60,13 +60,13 @@ struct ConnectionBanner: View {
     }
 
     private var text: String? {
-        let last = seen.map { " · Updated \($0.formatted(date: .omitted, time: .shortened))" } ?? ""
+        let last = seen.map { String(localized: " · Updated \($0.formatted(date: .omitted, time: .shortened))") } ?? ""
         switch connection {
         case .open, .removed, .updateApp, .updateComputer: return nil
-        case .connecting: return "Connecting"
-        case .offline: return "Computer offline\(last)"
-        case .unreachable: return "No connection\(last)"
-        case .resting(let until): return "Relay resting. Tries again at \(until.formatted(date: .omitted, time: .shortened))"
+        case .connecting: return String(localized: "Connecting")
+        case .offline: return String(localized: "Computer offline\(last)")
+        case .unreachable: return String(localized: "No connection\(last)")
+        case .resting(let until): return String(localized: "Relay resting. Tries again at \(until.formatted(date: .omitted, time: .shortened))")
         }
     }
 }
@@ -80,26 +80,26 @@ struct ConnectionView: View {
 
     var body: some View {
         switch connection {
-        case .open, .connecting: Waiting("Connecting to \(computer.name)")
+        case .open, .connecting: Waiting(String(localized: "Connecting to \(computer.name)"))
         case .offline:
-            Notice("\(computer.name) is offline", symbol: "laptopcomputer.slash", text: "It is asleep, offline or not running Ordewell. This \(deviceWord) connects when it is back.")
+            Notice(String(localized: "\(computer.name) is offline"), symbol: "laptopcomputer.slash", text: String(localized: "It is asleep, offline or not running Ordewell. This \(deviceWord) connects when it is back."))
         case .unreachable:
-            Notice("No connection", symbol: "wifi.slash", text: "Check this \(deviceWord)’s internet connection. It keeps trying.") {
+            Notice(String(localized: "No connection"), symbol: "wifi.slash", text: String(localized: "Check this \(deviceWord)’s internet connection. It keeps trying.")) {
                 Button("Try now") { links.retry(computer) }.otherAction()
             }
         case .resting(let until):
-            Notice("The relay is resting", symbol: "wifi.slash", text: "This \(deviceWord) tries again at \(until.formatted(date: .omitted, time: .shortened)).") {
+            Notice(String(localized: "The relay is resting"), symbol: "wifi.slash", text: String(localized: "This \(deviceWord) tries again at \(until.formatted(date: .omitted, time: .shortened)).")) {
                 Button("Try now") { links.retry(computer) }.otherAction()
             }
         case .removed:
-            Notice("No longer paired", symbol: deviceWord == "iPad" ? "ipad.badge.exclamationmark" : "iphone.slash", text: "This \(deviceWord) was removed on \(computer.name). Pair again to see its sessions.") {
+            Notice(String(localized: "No longer paired"), symbol: deviceWord == "iPad" ? "ipad.badge.exclamationmark" : "iphone.slash", text: String(localized: "This \(deviceWord) was removed on \(computer.name). Pair again to see its sessions.")) {
                 Button("Pair again") { path.append(.scan) }.mainAction()
                 Button("Check again") { links.retry(computer) }.buttonStyle(.borderless)
             }
         case .updateApp:
-            Notice("Update this app", symbol: "arrow.down.circle", text: "\(computer.name) runs a newer Ordewell than this app can talk to.")
+            Notice(String(localized: "Update this app"), symbol: "arrow.down.circle", text: String(localized: "\(computer.name) runs a newer Ordewell than this app can talk to."))
         case .updateComputer:
-            Notice("Update Ordewell on \(computer.name)", symbol: "arrow.down.circle", text: "It runs an older Ordewell than this app can talk to.")
+            Notice(String(localized: "Update Ordewell on \(computer.name)"), symbol: "arrow.down.circle", text: String(localized: "It runs an older Ordewell than this app can talk to."))
         }
     }
 }

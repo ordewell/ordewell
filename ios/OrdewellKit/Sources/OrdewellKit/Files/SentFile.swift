@@ -122,12 +122,12 @@ public final class OpenedFile: ObservableObject, Identifiable {
     private struct Refused: Decodable { var error: String?, code: String? }
 
     private nonisolated static func shown(_ outcome: ComputerChannel.Outcome, _ name: String, _ sha256: String) -> (state: State, whole: Whole?) {
-        guard case .answer(let status, let body) = outcome else { return (.failed("There is no connection to the computer.", again: true), nil) }
+        guard case .answer(let status, let body) = outcome else { return (.failed(String(localized: "There is no connection to the computer."), again: true), nil) }
         guard status == 200 else {
             let said = try? JSONDecoder().decode(Refused.self, from: body)
             // A refusal of the file carries a code: none is a computer that has no such route.
-            if [403, 404].contains(status), said?.code == nil { return (.failed("Update Ordewell on the computer to open files here.", again: false), nil) }
-            return (.failed(said?.error.map { String($0.prefix(300)) } ?? "The computer could not send this file.", again: status != 404), nil)
+            if [403, 404].contains(status), said?.code == nil { return (.failed(String(localized: "Update Ordewell on the computer to open files here."), again: false), nil) }
+            return (.failed(said?.error.map { String($0.prefix(300)) } ?? String(localized: "The computer could not send this file."), again: status != 404), nil)
         }
         let damaged = (State.failed("“\(name)” is damaged and cannot be shown.", again: false), nil as Whole?)
         guard let data = SentFile.bytes(body), SentFile.hash(data) == sha256, let type = SentFile.type(data) else { return damaged }

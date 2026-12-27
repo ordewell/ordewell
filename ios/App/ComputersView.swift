@@ -104,15 +104,15 @@ struct StateLabel: View {
 
     private var text: String {
         switch state {
-        case .idle: return "Not connected"
-        case .connecting: return "Connecting"
-        case .connected: return "Connected"
-        case .computerOffline: return "Offline"
-        case .notAnswering: return "Not answering"
-        case .retrying(.clock): return "Check this \(deviceWord)’s clock"
-        case .retrying(.resting): return "Relay resting"
-        case .retrying: return "No connection"
-        case .removed: return "No longer paired"
+        case .idle: return String(localized: "Not connected")
+        case .connecting: return String(localized: "Connecting")
+        case .connected: return String(localized: "Connected")
+        case .computerOffline: return String(localized: "Offline")
+        case .notAnswering: return String(localized: "Not answering")
+        case .retrying(.clock): return String(localized: "Check this \(deviceWord)’s clock")
+        case .retrying(.resting): return String(localized: "Relay resting")
+        case .retrying: return String(localized: "No connection")
+        case .removed: return String(localized: "No longer paired")
         }
     }
 
@@ -193,16 +193,16 @@ struct ComputerView: View {
     private func explanation(_ state: ComputerLink.State) -> String {
         switch state {
         case .idle, .connecting: return ""
-        case .connected: return "Everything between this \(deviceWord) and the computer is end-to-end encrypted."
-        case .computerOffline: return "It is asleep, offline or not running Ordewell. This \(deviceWord) connects when it is back."
-        case .notAnswering: return "The computer is online but does not answer. This \(deviceWord) keeps trying."
+        case .connected: return String(localized: "Everything between this \(deviceWord) and the computer is end-to-end encrypted.")
+        case .computerOffline: return String(localized: "It is asleep, offline or not running Ordewell. This \(deviceWord) connects when it is back.")
+        case .notAnswering: return String(localized: "The computer is online but does not answer. This \(deviceWord) keeps trying.")
         case .retrying(.clock):
-            return "This \(deviceWord)’s clock is wrong, so it cannot connect. Turn on Set Automatically in Settings > General > Date & Time."
-        case .retrying(.rateLimited): return "This \(deviceWord) tried too often. It tries again in a minute."
-        case .retrying(.resting(let until)): return "The relay is resting. This \(deviceWord) tries again at \(until.formatted(date: .omitted, time: .shortened))."
-        case .retrying(.refused(let status)): return "The connection was refused (HTTP \(status)). This \(deviceWord) keeps trying."
-        case .retrying: return "Check this \(deviceWord)’s internet connection. It keeps trying."
-        case .removed: return "This \(deviceWord) was removed on the computer. Pair again to use it from here."
+            return String(localized: "This \(deviceWord)’s clock is wrong, so it cannot connect. Turn on Set Automatically in Settings > General > Date & Time.")
+        case .retrying(.rateLimited): return String(localized: "This \(deviceWord) tried too often. It tries again in a minute.")
+        case .retrying(.resting(let until)): return String(localized: "The relay is resting. This \(deviceWord) tries again at \(until.formatted(date: .omitted, time: .shortened)).")
+        case .retrying(.refused(let status)): return String(localized: "The connection was refused (HTTP \(status)). This \(deviceWord) keeps trying.")
+        case .retrying: return String(localized: "Check this \(deviceWord)’s internet connection. It keeps trying.")
+        case .removed: return String(localized: "This \(deviceWord) was removed on the computer. Pair again to use it from here.")
         }
     }
 }
@@ -222,13 +222,13 @@ private struct KeyProblemSection: View {
     }
 
     private var title: String {
-        problem == .lost ? "This \(deviceWord)’s keys are gone" : "This \(deviceWord)’s keys did not open"
+        problem == .lost ? String(localized: "This \(deviceWord)’s keys are gone") : String(localized: "This \(deviceWord)’s keys did not open")
     }
 
     private var detail: String {
         problem == .lost
-            ? "This happens when Face ID or Touch ID changes while Ordewell requires it, or on a new \(deviceWord). Start over, then pair your computers again."
-            : "The Keychain did not give Ordewell its keys. Try again before you start over."
+            ? String(localized: "This happens when Face ID or Touch ID changes while Ordewell requires it, or on a new \(deviceWord). Start over, then pair your computers again.")
+            : String(localized: "The Keychain did not give Ordewell its keys. Try again before you start over.")
     }
 }
 

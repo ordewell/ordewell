@@ -1,0 +1,3 @@
+"NSCameraUsageDescription" = "Ordewell uses the camera to scan the pairing code your computer shows, and to take a photo you add to a message.";
+"NSPhotoLibraryAddUsageDescription" = "Ordewell saves a photo from a message to your library when you choose Save Image.";
+"NSFaceIDUsageDescription" = "Ordewell can ask for Face ID before it opens, so a lost device cannot reach your computers.";

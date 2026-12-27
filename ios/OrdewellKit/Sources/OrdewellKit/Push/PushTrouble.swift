@@ -31,33 +31,34 @@ extension PushNotifications {
             default: return (room, .later)
             }
         })
-        func again(at time: Date) -> String { "Trying again at \(time.formatted(date: .omitted, time: .shortened))." }
+        func again(at time: Date) -> String { String(localized: "Trying again at \(time.formatted(date: .omitted, time: .shortened)).") }
         let troubled = computers.filter { troubles[$0.room] != nil }
         guard !troubled.isEmpty else {
             // The relay that takes the notices is shut to this phone, and may be to the computer.
             for computer in computers where computer.relay == PairingInvite.officialRelay {
-                if case .retrying(.resting(let until))? = links[computer.room] { return "Notifications may not arrive right now. \(again(at: until))" }
+                if case .retrying(.resting(let until))? = links[computer.room] { return String(localized: "Notifications may not arrive right now. \(again(at: until))") }
             }
             return nil
         }
         func names(_ which: [PairedComputer]) -> String { which.map(\.name).formatted(.list(type: .and)) }
         if troubled.contains(where: { troubles[$0.room] == .clock }) {
-            return "This device’s clock is wrong, so notifications are not working. Turn on Set Automatically in Settings > General > Date & Time."
+            return String(localized: "This device’s clock is wrong, so notifications are not working. Turn on Set Automatically in Settings > General > Date & Time.")
         }
-        if troubled.contains(where: { troubles[$0.room] == .later }) { return "Notifications are not working right now. Open Ordewell again later." }
+        if troubled.contains(where: { troubles[$0.room] == .later }) { return String(localized: "Notifications are not working right now. Open Ordewell again later.") }
         let resting = troubled.compactMap { computer -> (computer: PairedComputer, until: Date)? in
             guard case .resting(let until)? = troubles[computer.room] else { return nil }
             return (computer, until)
         }
         if let first = resting.first {
-            let from = resting.count == computers.count ? "" : " from \(names(resting.map(\.computer)))"
-            return "Notifications\(from) are not working right now. \(again(at: first.until))"
+            let from = resting.count == computers.count ? "" : String(localized: " from \(names(resting.map(\.computer)))")
+            return String(localized: "Notifications\(from) are not working right now. \(again(at: first.until))")
         }
         let away = troubled.filter { computer in
             guard troubles[computer.room] == .waiting else { return true }
             return ![.connecting, .connected].contains(links[computer.room])
         }
-        if away.isEmpty { return "Turning on for \(names(troubled))." }
-        return "Open Ordewell while \(names(away)) \(away.count == 1 ? "is" : "are") on to finish turning this on."
+        if away.isEmpty { return String(localized: "Turning on for \(names(troubled)).") }
+        if away.count == 1 { return String(localized: "Open Ordewell while \(names(away)) is on to finish turning this on.") }
+        return String(localized: "Open Ordewell while \(names(away)) are on to finish turning this on.")
     }
 }
