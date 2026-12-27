@@ -1,4 +1,4 @@
-import { flag, goneText, hasFlag, numbersOf, optionArgs, positionals, readLastSession, resolveTaskId, textAfter, workspaceOf } from '../utils';
+import { flag, flagGiven, goneText, hasFlag, numbersOf, optionArgs, positionals, readLastSession, resolveTaskId, textAfter, workspaceOf } from '../utils';
 import { askYesNo, fail } from './shared';
 import { andBelow, belowFailure, findBelow, oneLine, parseBelow, planNamed, plansUnder, questionOf, type BelowTask } from './belowRoot';
 import { ensureDaemon, resolvePort } from '../daemon';
@@ -163,6 +163,12 @@ function makeHandler(action: Action, command: string = action) {
   };
 }
 
+/** An absent --raise leaves the budget alone. A missing count is invalid. */
+function parseRaise(args: string[]): number | null | undefined {
+  const options = optionArgs(args);
+  return flagGiven(options, '--raise') ? parseCount(flag(options, '--raise'), 1) : undefined;
+}
+
 /**
  * Continue a finished structured task in its saved runner session, with the
  * rest of the line as its next turn (ADR-0018, K1). The daemon starts the new
@@ -172,8 +178,7 @@ function makeHandler(action: Action, command: string = action) {
 export async function handleContinue(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
   const usage = 'Usage: ordewell continue <task-id-or-order> <message> [--raise <tokens>] [--session-id <id>] [--workspace /path]';
   const message = textAfter(subArgs, 1, [...TASK_OPTIONS, '--raise']);
-  const raiseText = flag(optionArgs(subArgs), '--raise');
-  const raiseTokens = raiseText === undefined ? undefined : parseCount(raiseText, 1);
+  const raiseTokens = parseRaise(subArgs);
   if (!message || raiseTokens === null) {
     console.error(raiseTokens === null ? `A raise is a whole number of tokens.\n${usage}` : usage);
     process.exit(1);
@@ -222,8 +227,7 @@ export async function handleCheckpoint(subArgs: string[], injectedApi?: ApiClien
     process.exit(1);
   }
   const said = flag(optionArgs(subArgs), '--answer')?.trim();
-  const raiseText = flag(optionArgs(subArgs), '--raise');
-  const raiseTokens = raiseText === undefined ? undefined : parseCount(raiseText, 1);
+  const raiseTokens = parseRaise(subArgs);
   if (raiseTokens === null || (answer === 'reject' && (raiseTokens !== undefined || said !== undefined))) {
     console.error(`A raise is a whole number of tokens, and it and --answer go with approve.\n${usage}`);
     process.exit(1);
