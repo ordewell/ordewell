@@ -149,6 +149,13 @@ describe.skipIf(!hasGit)('user git actions (ADR-0062)', () => {
       expect(porcelain(workspace)).toEqual([' M a.txt', '?? c.txt']);
     });
 
+    // Bug: only the new name was unstaged, so the next commit deleted the old one and had no file in its place.
+    it('unstages both names of a rename', async () => {
+      git(workspace, 'mv', 'b.txt', 'moved.txt');
+      await userGit().unstage(at(), { paths: ['moved.txt'] });
+      expect(porcelain(workspace)).toEqual([' D b.txt', '?? moved.txt']);
+    });
+
     it('stages and unstages one hunk of a file', async () => {
       const lines = Array.from({ length: 20 }, (_, i) => `line ${i}`);
       write(workspace, { 'long.txt': `${lines.join('\n')}\n` });
@@ -274,6 +281,54 @@ describe.skipIf(!hasGit)('user git actions (ADR-0062)', () => {
       expect(fs.readFileSync(path.join(workspace, 'a.txt'), 'utf8')).toBe('a\n');
       expect(fs.existsSync(path.join(workspace, 'loose.txt'))).toBe(false);
       expect(fs.existsSync(path.join(workspace, 'added.txt'))).toBe(false);
+    });
+
+    // Bug: only the new name was put back to HEAD, which has none, so the file was gone under both names.
+    it('discards a rename back to the old name', async () => {
+      git(workspace, 'mv', 'b.txt', 'moved.txt');
+      await userGit().discard(at(), { paths: ['moved.txt'], confirm: { files: ['moved.txt'] } });
+      expect(porcelain(workspace)).toEqual([]);
+      expect(fs.readFileSync(path.join(workspace, 'b.txt'), 'utf8')).toBe('b\n');
+      expect(fs.existsSync(path.join(workspace, 'moved.txt'))).toBe(false);
+    });
+
+    it.each(['', 'b.txt\n'])('leaves a file made since at the old name of a rename it discards (ignored: %j)', async (ignored) => {
+      git(workspace, 'mv', 'b.txt', 'moved.txt');
+      write(workspace, { 'b.txt': 'new here\n' });
+      fs.writeFileSync(path.join(workspace, '.git', 'info', 'exclude'), ignored);
+      await userGit().discard(at(), { paths: ['moved.txt'], confirm: { files: ['moved.txt'] } });
+      expect(fs.readFileSync(path.join(workspace, 'b.txt'), 'utf8')).toBe('new here\n');
+    });
+
+    // Bug: git writes the old name back over a link to nowhere, and over whatever stands in place of its folder.
+    it.each(['b.txt', 'sub'])('leaves a link to nowhere made since at %s, on the old path of a rename it discards', async (link) => {
+      write(workspace, { 'sub/b.txt': 'sub b\n' });
+      git(workspace, 'add', '-A');
+      git(workspace, 'commit', '-q', '-m', 'sub');
+      git(workspace, 'mv', link === 'sub' ? 'sub/b.txt' : 'b.txt', 'moved.txt');
+      if (link === 'sub') fs.rmSync(path.join(workspace, 'sub'), { recursive: true, force: true });
+      fs.symlinkSync('nowhere', path.join(workspace, link));
+      await userGit().discard(at(), { paths: ['moved.txt'], confirm: { files: ['moved.txt'] } });
+      expect(fs.readlinkSync(path.join(workspace, link))).toBe('nowhere');
+    });
+
+    it('leaves a file made since in place of the old folder of a rename it discards', async () => {
+      write(workspace, { 'sub/b.txt': 'sub b\n' });
+      git(workspace, 'add', '-A');
+      git(workspace, 'commit', '-q', '-m', 'sub');
+      git(workspace, 'mv', 'sub/b.txt', 'moved.txt');
+      fs.rmSync(path.join(workspace, 'sub'), { recursive: true, force: true });
+      write(workspace, { sub: 'new here\n' });
+      await userGit().discard(at(), { paths: ['moved.txt'], confirm: { files: ['moved.txt'] } });
+      expect(fs.readFileSync(path.join(workspace, 'sub'), 'utf8')).toBe('new here\n');
+    });
+
+    it('discards a rename and the new file at its old name together', async () => {
+      git(workspace, 'mv', 'b.txt', 'moved.txt');
+      write(workspace, { 'b.txt': 'new here\n' });
+      await userGit().discard(at(), { paths: ['b.txt', 'moved.txt'], confirm: { files: ['b.txt', 'moved.txt'] } });
+      expect(porcelain(workspace)).toEqual([]);
+      expect(fs.readFileSync(path.join(workspace, 'b.txt'), 'utf8')).toBe('b\n');
     });
 
     it('refuses when the confirmation names other files', async () => {
