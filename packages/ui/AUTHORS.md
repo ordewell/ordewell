@@ -192,6 +192,13 @@ record of who built what, rather than `git log`.
   mark and Revert button of landed tasks when a plan is run again (#855).
 - **Utkarsh Chaudhary** ([@utkarsh623](https://github.com/utkarsh623)) — made
   `ordewell leftovers` say when `--workspace` or `--port` has no value (#857).
+- **Fayaz Noor** ([@FayazNoor](https://github.com/FayazNoor)) — made diffs and
+  single hunks work with the user's own git diff settings on (#863), made the
+  built-in runner's shell return when a command leaves a process running (#862),
+  made file patterns that begin with `./` match with ripgrep (#864) and made a
+  settings file with a byte-order mark be read (#868).
+- **Ammar Jamil** ([@AmmarJamil23](https://github.com/AmmarJamil23)) — wrote the
+  reader of sent files that opening a picture or PDF again is built on (#646).
 
 Thank you. Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 

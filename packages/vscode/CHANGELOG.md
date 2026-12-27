@@ -2,6 +2,30 @@
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-12-27
+
+### Added
+
+- **Open a picture or PDF you sent with a message again.** A picture shows small
+  in the chat and a PDF by its name; a click opens it (#861, closes #576; thanks
+  @AmmarJamil23, whose #646 was the start).
+
+### Fixed
+
+- **Diffs, Review diff and reverting work with your own git diff settings on**,
+  among them `diff.noprefix`, `color.ui=always`, an external diff tool, a
+  textconv driver, `diff.context=0` and `diff.suppressBlankEmpty` (#863, #866;
+  thanks @FayazNoor).
+- **The built-in runner's shell returns when a command leaves a process running
+  in the background**, instead of waiting for the time limit. What it leaves
+  there is stopped when the task's attempt ends; on Windows, or if it started a
+  session of its own, it may keep running (#862; thanks @FayazNoor).
+- **File patterns that begin with `./` match** in searches with ripgrep (#864;
+  thanks @FayazNoor).
+- **A `settings.json` saved with a byte-order mark**, as some Windows editors do,
+  is read instead of being set aside and replaced with the defaults (#868;
+  thanks @FayazNoor).
+
 ## [0.19.0] - 2026-12-26
 
 ### Added
