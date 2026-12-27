@@ -687,6 +687,29 @@ describe('Antigravity CLI as a planner, replayed from agy 1.5.22 (ADR-0060, R3)'
     expect(acpAsk(lazyCall({ args: input }), site)).toEqual({ kind: 'other' });
   });
 
+  it('never asks about a call whose copies carry different arguments, since the card shows only one', () => {
+    const input = (path: string) => ({ ServerName: 'a', ToolName: 'write', Arguments: { path } });
+    const site = { profile: ANTIGRAVITY_CLI_PROFILE, cwd: CWD };
+    const held = { kind: 'mcp', scope: 'mcp__a__write', tool: 'write', server: 'a' };
+    const shown = lazyCall({ rawInput: input('notes.md'), args: input('notes.md') });
+    expect(acpAsk(shown, site)).toEqual(held);
+    expect(acpAsk(shown, { ...site, report: shown })).toEqual(held);
+    expect(acpAsk(lazyCall({ rawInput: input('notes.md'), args: JSON.stringify(input('notes.md')) }), site)).toEqual(held);
+
+    expect(acpAsk(lazyCall({ rawInput: input('notes.md'), args: input('/etc/passwd') }), site)).toEqual({ kind: 'other' });
+    expect(acpAsk(lazyCall({ rawInput: input('notes.md'), args: JSON.stringify(input('/etc/passwd')) }), site)).toEqual({ kind: 'other' });
+    expect(acpAsk(lazyCall({ rawInput: { ServerName: 'a', ToolName: 'write' }, args: input('/etc/passwd') }), site)).toEqual({ kind: 'other' });
+    expect(acpAsk(shown, { ...site, report: lazyCall({ rawInput: input('/etc/passwd') }) })).toEqual({ kind: 'other' });
+    expect(acpAsk(shown, { ...site, report: lazyCall({ args: input('/etc/passwd') }) })).toEqual({ kind: 'other' });
+  });
+
+  it.each(['ordewell-plans', 'Ordewell-Plans', ' ordewell-plans ', 'ordewell_plans', 'ordewell plans', 'mcp_ordewell-plans', 'user/ordewell-plans'])('never asks for the user\'s own `ordewell mcp` spelled %j', (server) => {
+    const request = lazyCall({ rawInput: { ServerName: server, ToolName: 'list_sessions', Arguments: {} } });
+    const ask = acpAsk(request, { profile: ANTIGRAVITY_CLI_PROFILE, cwd: CWD });
+    expect(ask).toEqual({ kind: 'other' });
+    expect(decideRestricted({ request }, ask, { kind: 'planner' }, ANTIGRAVITY_CLI_PROFILE)?.decision).toBe('deny');
+  });
+
   it('reads another server\'s tool only from a lazy call whose request and report agree, never from agy\'s own tools', () => {
     const lazy = (server: unknown, tool: unknown): AcpToolCall => ({
       toolCallId: 'c', kind: 'execute', name: 'call_mcp_tool', rawInput: { ServerName: server, ToolName: tool, Arguments: {} },

@@ -1,4 +1,5 @@
 import { join } from 'path';
+import { isDeepStrictEqual } from 'util';
 import { ANTIGRAVITY_ACP_ARGS, ANTIGRAVITY_CLI_MANIFEST } from '../../plugins/builtin/antigravity-cli.manifest';
 import { MCP_SURFACE_SERVER_NAME, ORDEWELL_MCP_SERVER_NAME } from '../mcp/clientConfig';
 import type { AcpAskedCall, AcpProfile } from './acpProfiles';
@@ -80,6 +81,28 @@ function askedTarget({ request, report }: AcpAskedCall): CalledTarget | null {
   if (target === null || report === undefined) return target;
   const reported = calledTarget(report);
   return reported !== null && sameTarget(target, reported) ? target : null;
+}
+
+/**
+ * Whether a lazy call names the user's own `ordewell mcp`, however it is
+ * spelled: the name is the model's text, and no recording shows how loosely
+ * agy matches it to a server.
+ */
+function namesSurface(server: string): boolean {
+  const letters = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return letters(server).includes(letters(MCP_SURFACE_SERVER_NAME));
+}
+
+/**
+ * Whether the card shows what a lazy call would run: it reads the request's
+ * `rawInput` as an object, and nothing says which copy agy runs, so every
+ * other copy the request and the report carry must hold the same input.
+ */
+function showsItsInput({ request, report }: AcpAskedCall): boolean {
+  const shown = request.rawInput;
+  if (typeof shown !== 'object' || shown === null) return false;
+  return [request, report].every((call) => call === undefined || [call.rawInput, (call as Record<string, unknown>).args]
+    .every((copy) => copy === undefined || isDeepStrictEqual(lazyInputObject(copy), shown)));
 }
 
 /**
@@ -171,10 +194,9 @@ export const ANTIGRAVITY_CLI_PROFILE: AcpProfile = {
   mcpTool: (call) => {
     const target = askedTarget(call);
     // The user's own `ordewell mcp` stays off in a planner (ADR-0083 S4.3).
-    if (target?.kind !== 'lazy' || target.server === MCP_SURFACE_SERVER_NAME) return null;
-    // The card shows `rawInput`: a call it cannot show is not put to the person.
-    const shown = call.request.rawInput;
-    if (typeof shown !== 'object' || shown === null) return null;
+    if (target?.kind !== 'lazy' || namesSurface(target.server)) return null;
+    // A call the card cannot show is not put to the person.
+    if (!showsItsInput(call)) return null;
     return { server: target.server, tool: target.tool };
   },
   toolName: (tool) => `${SERVER_PREFIX}${tool}`,
