@@ -1,4 +1,4 @@
-import { bytesWord, controlledFrom, noModelListMessage, pinnedFirst, plannerModelName, unlistedPicks, vendorHasNoModelList } from '@ordewell/core';
+import { uiText, bytesWord, controlledFrom, noModelListMessage, pinnedFirst, plannerModelName, unlistedPicks, vendorHasNoModelList } from '@ordewell/core';
 import { CLI_PROVIDERS, getProviderMeta, plannerBackendEntries, plannerKeyNeeded, runnerForProvider, type PlannerUsability } from '@ordewell/core';
 import { signInWord } from '../../accountWords';
 import { sessionStatusWord } from '../../utils/output';
@@ -82,8 +82,8 @@ function modelDetail(m: ModelView): string | undefined {
 function noModelsRow(state: TuiState, runner: string | undefined): PickerItem {
   const reason = runner ? state.runnerErrors[runner] : undefined;
   return reason
-    ? { id: '', label: `No ${runner} models discovered`, detail: reason, disabled: true }
-    : { id: '', label: `No ${runner ?? 'runner'} models discovered yet`, detail: 'run /refresh', disabled: true };
+    ? { id: '', label: uiText('No {runner} models discovered', { runner: String(runner) }), detail: reason, disabled: true }
+    : { id: '', label: `No ${runner ?? 'runner'} models discovered yet`, detail: uiText('run /refresh'), disabled: true };
 }
 
 /** Why the model saved for the planner in effect cannot start, where `provider` is that planner and it cannot. */
@@ -113,7 +113,7 @@ export function plannerModelItems(state: TuiState, provider: string, selectedId:
       ? []
       : [{
         id: '',
-        label: ownStale !== undefined ? `Showing ${label}'s model list from ${loadedWhen(ownStale)}` : own ? `Couldn't load models for ${label}` : 'Some providers are unavailable',
+        label: ownStale !== undefined ? `Showing ${label}'s model list from ${loadedWhen(ownStale)}` : own ? `Couldn't load models for ${label}` : uiText('Some providers are unavailable'),
         detail: failed.some(([id]) => staleSince(id) !== undefined) ? `${causes.replace(/[.!?]?$/, '.')} Run /refresh to retry.` : causes,
         disabled: true,
       }];
@@ -138,12 +138,12 @@ export function plannerModelItems(state: TuiState, provider: string, selectedId:
   // A saved model the planner cannot start is shown as that, never as another
   // row's selection, and is a row of its own to keep: Enter on it writes nothing.
   const saved = refusedSavedModel(state, provider);
-  const refused: PickerItem[] = saved ? [{ id: state.orchestratorModel, label: `Saved: ${state.orchestratorModel} cannot plan`, detail: saved, selected: state.orchestratorModel === selectedId }] : [];
+  const refused: PickerItem[] = saved ? [{ id: state.orchestratorModel, label: uiText('Saved: {orchestratorModel} cannot plan', { orchestratorModel: state.orchestratorModel }), detail: saved, selected: state.orchestratorModel === selectedId }] : [];
   const typed = typedPlannerRows(state, provider, [...items.map((m) => m.id), ...refused.map((m) => m.id)], selectedId);
   if (items.length > 0) return [...refused, ...items, ...typed];
   // A blank picker with no explanation reads as a broken command.
   const why = state.plannerErrors[runner];
-  return [...refused, why ? { id: '', label: `No ${runner} model can plan`, detail: why, disabled: true } : noModelsRow(state, runner), ...typed];
+  return [...refused, why ? { id: '', label: uiText('No {runner} model can plan', { runner }), detail: why, disabled: true } : noModelsRow(state, runner), ...typed];
 }
 
 /**
@@ -157,7 +157,7 @@ function typedPlannerRows(state: TuiState, provider: string, listed: string[], s
   const inEffect = provider === state.plannerProvider ? state.orchestratorModel : undefined;
   return unlistedPicks(listed, [state.plannerModels[provider]?.model, inEffect])
     .filter((id) => !plannerRefusalOf(state.models, runner, id))
-    .map((id) => ({ id, label: plannerModelName(provider, id), detail: 'typed by hand', selected: id === selectedId }));
+    .map((id) => ({ id, label: plannerModelName(provider, id), detail: uiText('typed by hand'), selected: id === selectedId }));
 }
 
 /** `provider`'s harness model `modelId`, when that agent lists it; a vendor planner has none. */
@@ -170,18 +170,18 @@ export function plannerHarnessModel(state: TuiState, provider: string, modelId: 
 /** The variants of a harness planner's model, plus the agent's own default, with `selectedEffort` marked. */
 export function plannerEffortItems(state: TuiState, provider: string, modelId: string, selectedEffort: string): PickerItem[] {
   if (!runnerForProvider(provider)) {
-    return [{ id: '', label: 'Thinking effort applies to a coding-agent planner', detail: 'switch with /planner', disabled: true }];
+    return [{ id: '', label: uiText('Thinking effort applies to a coding-agent planner'), detail: uiText('switch with /planner'), disabled: true }];
   }
   const model = plannerHarnessModel(state, provider, modelId);
   if (!model) {
-    return [{ id: '', label: 'No planner model selected', detail: 'pick one with /planner', disabled: true }];
+    return [{ id: '', label: uiText('No planner model selected'), detail: uiText('pick one with /planner'), disabled: true }];
   }
   const variants = model.variants ?? [];
   if (variants.length === 0) {
-    return [{ id: '', label: `${model.label} exposes no effort levels`, detail: "it always runs at the agent's default", disabled: true }];
+    return [{ id: '', label: uiText('{label} exposes no effort levels', { label: model.label }), detail: uiText('it always runs at the agent\'s default'), disabled: true }];
   }
   return [
-    { id: DEFAULT_EFFORT, label: 'Runner default', detail: 'Let the agent choose', selected: !selectedEffort },
+    { id: DEFAULT_EFFORT, label: uiText('Runner default'), detail: uiText('Let the agent choose'), selected: !selectedEffort },
     ...variants.map((v) => ({ id: v.id, label: v.label, selected: v.id === selectedEffort })),
   ];
 }
@@ -193,7 +193,7 @@ export function pickerItemsFor(state: TuiState, action: PickerState['action']): 
   if (action.kind === 'rewind') {
     if (state.rewindTargets === null) return [];
     if (state.rewindTargets.length === 0) {
-      return [{ id: '', label: 'Nothing to rewind to yet', detail: 'the only message so far is the goal', disabled: true }];
+      return [{ id: '', label: uiText('Nothing to rewind to yet'), detail: uiText('the only message so far is the goal'), disabled: true }];
     }
     return [...state.rewindTargets].reverse().map((t) => ({ id: String(t.index), label: t.preview, detail: `message ${t.index}` }));
   }
@@ -215,7 +215,7 @@ export function pickerItemsFor(state: TuiState, action: PickerState['action']): 
         label: machine.name,
         detail: `since ${new Date(machine.since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · enter disconnects`,
       })),
-      { id: CONNECT_STEPS_ROW, label: 'How to connect', detail: 'the steps for another machine' },
+      { id: CONNECT_STEPS_ROW, label: uiText('How to connect'), detail: uiText('the steps for another machine') },
     ];
   }
   if (action.kind === 'set-allowlist') {
@@ -233,10 +233,10 @@ export function pickerItemsFor(state: TuiState, action: PickerState['action']): 
       // An agent that is not installed has no login to run; its reason says so.
       // One Ordewell runs no login for says how to sign in by hand instead (ADR-0082).
       account.byHand
-        ? { id: 'login', label: 'Sign in by hand', detail: account.byHand, disabled: true }
-        : { id: 'login', label: 'Sign in', detail: signInWord(account), ...(account.reason ? { disabled: true } : {}) },
-      { id: 'rename', label: 'Rename', detail: `the id stays ${account.runnerId}` },
-      { id: 'remove', label: 'Remove', detail: 'keeps its folder' },
+        ? { id: 'login', label: uiText('Sign in by hand'), detail: account.byHand, disabled: true }
+        : { id: 'login', label: uiText('Sign in'), detail: signInWord(account), ...(account.reason ? { disabled: true } : {}) },
+      { id: 'rename', label: uiText('Rename'), detail: `the id stays ${account.runnerId}` },
+      { id: 'remove', label: uiText('Remove'), detail: uiText('keeps its folder') },
     ];
   }
   if (action.kind === 'set-runners') {
@@ -254,7 +254,7 @@ export function pickerItemsFor(state: TuiState, action: PickerState['action']): 
       const detail = unavailable ? runner.reason
         : row.choice.group === 'blocked' ? row.status
           : row.choice.status === 'sign-in-unknown' ? way ?? row.status
-            : row.status ?? way ?? (runner.provider ? 'built-in runner, on its API key' : undefined);
+            : row.status ?? way ?? (runner.provider ? uiText('built-in runner, on its API key') : undefined);
       return {
         id: runner.id,
         label: runner.name,
@@ -277,7 +277,7 @@ export function pickerItemsFor(state: TuiState, action: PickerState['action']): 
         label: runner.name,
         detail: runner.usable === false
           ? runner.reason
-          : shown ?? (runner.enabled ? undefined : 'not enabled for planning'),
+          : shown ?? (runner.enabled ? undefined : uiText('not enabled for planning')),
         selected: current,
         ...(runner.usable === false ? { disabled: true } : row.item),
       };
@@ -287,7 +287,7 @@ export function pickerItemsFor(state: TuiState, action: PickerState['action']): 
     return dependencyCandidates(state.tasks, action.taskId).map((candidate) => ({
       id: candidate.id,
       label: titledRefFor(state, candidate),
-      detail: candidate.status === 'completed' ? 'already completed' : undefined,
+      detail: candidate.status === 'completed' ? uiText('already completed') : undefined,
     }));
   }
   if (action.kind === 'set-task-skills') {
@@ -298,7 +298,7 @@ export function pickerItemsFor(state: TuiState, action: PickerState['action']): 
       ...state.taskSkills.map((s) => ({ id: s.name, label: s.name, detail: s.description || undefined })),
       // Attached but not in the catalog (created by an earlier task's worktree): keep it
       // selectable so confirming the picker does not silently detach it.
-      ...(task.skills ?? []).filter((name) => !known.has(name)).map((name) => ({ id: name, label: `${name} (not found)`, detail: 'not found in the catalog' })),
+      ...(task.skills ?? []).filter((name) => !known.has(name)).map((name) => ({ id: name, label: uiText('{name} (not found)', { name }), detail: uiText('not found in the catalog') })),
     ];
   }
   if (action.kind === 'set-task-mode') {
@@ -332,7 +332,7 @@ export function pickerItemsFor(state: TuiState, action: PickerState['action']): 
     if (!task) return [];
     const current = task.assignedModel?.thinkingEffort;
     return [
-      { id: DEFAULT_EFFORT, label: 'Runner default', detail: 'Let the executor choose', selected: !current },
+      { id: DEFAULT_EFFORT, label: uiText('Runner default'), detail: uiText('Let the executor choose'), selected: !current },
       ...effortsForTask(state.models, task).map((variant) => ({
         id: variant.id,
         label: variant.label,
@@ -360,7 +360,7 @@ function accountItems(state: TuiState): PickerItem[] {
       // The listing answers for the default; the runner rows answer for the session on screen (ADR-0086).
       detail: [signInWord(account), ...((state.runners.find((r) => r.id === account.runnerId)?.enabled ?? account.enabled) ? [] : ['off, see /runners']), account.home].join(' · '),
     })),
-    { id: `${ADD_ACCOUNT}${agent.runner}`, label: `Add a ${agent.label} account` },
+    { id: `${ADD_ACCOUNT}${agent.runner}`, label: uiText('Add a {label} account', { label: agent.label }) },
   ]);
 }
 
@@ -372,7 +372,7 @@ const QUIET_STATUSES = new Set(['pending', 'sign-in-unknown', 'agent-default']);
 
 function keyNote(runner: string): string {
   const key = plannerKeyNeeded(runner);
-  return key ? `needs ${key}` : 'no API key needed';
+  return key ? `needs ${key}` : uiText('no API key needed');
 }
 
 /** '6 effort levels' or '6 levels + default': what the effort list offers, the agent's own default row included. */
@@ -405,7 +405,7 @@ export function plannerItems(state: TuiState): PickerItem[] {
         ...(known.usable === false && known.reason ? { reason: known.reason } : {}),
         ...(known.auth ? { auth: known.auth } : {}),
       }
-      : { usable: false, reason: 'CLI not installed or not on PATH' };
+      : { usable: false, reason: uiText('CLI not installed or not on PATH') };
   }
 
   const backends = plannerBackendEntries(usability, state.configuredProviders, accounts);
@@ -419,7 +419,7 @@ export function plannerItems(state: TuiState): PickerItem[] {
   if (offered.length === 0) {
     return [
       ...unusable,
-      { id: '', label: 'No planner available', detail: `install a coding agent (${plannerNamesOr()}) or add a key with /key-set`, disabled: true },
+      { id: '', label: uiText('No planner available'), detail: uiText('install a coding agent ({plannerNamesOr}) or add a key with /key-set', { plannerNamesOr: plannerNamesOr() }), disabled: true },
     ];
   }
   // A blocked agent stays listed, below every choosable backend, with its
@@ -443,6 +443,6 @@ export function plannerItems(state: TuiState): PickerItem[] {
     ...unusable,
     ...(offered.some((entry) => entry.kind === 'vendor')
       ? []
-      : [{ id: '', label: 'No API providers configured', detail: 'add a key with /key-set', disabled: true }]),
+      : [{ id: '', label: uiText('No API providers configured'), detail: uiText('add a key with /key-set'), disabled: true }]),
   ];
 }

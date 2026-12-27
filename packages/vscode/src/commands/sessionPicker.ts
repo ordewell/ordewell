@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import * as vscode from 'vscode';
 import { bytesWord, listPins, listSessions, markSessionOpened, pinnedFirst, pinSession, sessionDataBytes, unpinSession, watchSessionList, type SessionMeta } from '@ordewell/core';
 import { liveRunSessionIds } from './sessionStatusWord';
@@ -13,12 +14,12 @@ import { liveRunSessionIds } from './sessionStatusWord';
 
 type Row = vscode.QuickPickItem & { sessionId: string };
 
-const PIN: vscode.QuickInputButton = { iconPath: new vscode.ThemeIcon('pin'), tooltip: 'Pin' };
-const UNPIN: vscode.QuickInputButton = { iconPath: new vscode.ThemeIcon('pinned'), tooltip: 'Unpin' };
+const PIN: vscode.QuickInputButton = { iconPath: new vscode.ThemeIcon('pin'), tooltip: uiText('Pin') };
+const UNPIN: vscode.QuickInputButton = { iconPath: new vscode.ThemeIcon('pinned'), tooltip: uiText('Unpin') };
 
 /** What a session that cannot be read says: which one, and where to go next. */
 export function unreadableSessionMessage(sessionId: string): string {
-  return `Could not load session ${sessionId}: its file is missing or unreadable. Pick another one with /sessions.`;
+  return uiText('Could not load session {sessionId}: its file is missing or unreadable. Pick another one with /sessions.', { sessionId });
 }
 
 export interface SessionPickerOptions {

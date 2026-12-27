@@ -1,19 +1,19 @@
-import { containersOffered } from '@ordewell/core';
+import { uiText, containersOffered } from '@ordewell/core';
 import { plannerIdList, runnerIdList } from './runnerNames';
 import { SCRIPTED } from './commands/demoView';
 
 // The options most commands share, worded once for the global help and every page.
-const SESSION = '  --session-id <id>   Session to act on (default: last planned session)';
-const WORKSPACE = '  --workspace /path   Workspace directory (default: cwd)';
-const PORT = '  --port N            Target a daemon on port N (default: ORDEWELL_PORT, else 3742)';
-const HELP = '  -h, --help          Show this help';
+const SESSION = `  --session-id <id>   ${uiText("Session to act on (default: last planned session)")}`;
+const WORKSPACE = `  --workspace /path   ${uiText("Workspace directory (default: cwd)")}`;
+const PORT = `  --port N            ${uiText("Target a daemon on port N (default: ORDEWELL_PORT, else 3742)")}`;
+const HELP = `  -h, --help          ${uiText("Show this help")}`;
 
-const STOP_HELP = `Usage: ordewell stop [--session-id <id>]
+const STOP_HELP = `${uiText("Usage:")} ordewell stop [--session-id <id>]
        ordewell stop --server
 
 Stop the last session's execution, or the server.
 
-Options:
+${uiText("Options:")}
   --server            Stop the background server daemon
   --session-id <id>   Stop a specific execution
 ${WORKSPACE}
@@ -26,7 +26,7 @@ ${HELP}`;
  * `--help` prints the global help, which holds all there is to say of it.
  */
 const COMMAND_HELP: Record<string, () => string> = {
-  demo: () => `Usage: ordewell demo
+  demo: () => `${uiText("Usage:")} ordewell demo
 
 ${SCRIPTED} Watch a whole run in about a minute: a goal
 becomes six tasks, stand-in runners work in parallel in git worktrees, a check
@@ -40,11 +40,11 @@ and settings are not touched. Ctrl-C stops it and cleans up.
 To run for real: install a coding agent such as Claude Code or Codex, sign
 in, then run \`ordewell\` in your project.
 
-Exit status: 0 passed, 1 could not run or did not pass, 130 stopped with Ctrl-C.
+${uiText("Exit status:")} 0 passed, 1 could not run or did not pass, 130 stopped with Ctrl-C.
 
-Options:
-  -h, --help  Show this help`,
-  mcp: () => `Usage: ordewell mcp [--port N]
+${uiText("Options:")}
+  -h, --help  ${uiText("Show this help")}`,
+  mcp: () => `${uiText("Usage:")} ordewell mcp [--port N]
 
 Serve Ordewell to an MCP client (Cursor, VS Code, Claude Desktop and others)
 over stdio. Add it to the client under the key ordewell-plans, with the command
@@ -55,10 +55,10 @@ commands a client shows you.
 
 stdout carries the MCP messages only; logs go to stderr.
 
-Options:
+${uiText("Options:")}
   --port N    Talk to the daemon on port N
-  -h, --help  Show this help`,
-  pair: () => `Usage: ordewell pair
+  -h, --help  ${uiText("Show this help")}`,
+  pair: () => `${uiText("Usage:")} ordewell pair
        ordewell pair list
        ordewell pair remove <phone>
        ordewell pair on|off
@@ -76,26 +76,26 @@ access is on. It is off until you turn it on; pair asks. on and off do it
 without pairing, and paired phones stay listed. Running your own relay:
 https://github.com/ordewell/ordewell/blob/main/docs/phone.md
 
-Options:
+${uiText("Options:")}
   --port N    Talk to the daemon on port N
-  -h, --help  Show this help`,
-  update: () => `Usage: ordewell update [--dry-run]
+  -h, --help  ${uiText("Show this help")}`,
+  update: () => `${uiText("Usage:")} ordewell update [--dry-run]
 
 Update Ordewell the way it was installed: the installer for a standalone
 binary, \`brew upgrade ordewell\` for Homebrew, \`npm install -g\` for an npm copy.
 A copy no command can update in place (npx, a project's own install, a source
 checkout) is told what would, and nothing runs.
 
-Options:
+${uiText("Options:")}
   --dry-run   Print the command that would run; run nothing
-  -h, --help  Show this help`,
-  tui: () => `Usage: ordewell [tui] [--workspace /path] [--port N]
+  -h, --help  ${uiText("Show this help")}`,
+  tui: () => `${uiText("Usage:")} ordewell [tui] [--workspace /path] [--port N]
        ordewell tui --ssh <host> [path]
 
 Open the full-screen terminal UI. --ssh opens it on a folder of another machine,
 over your ssh; path starts from your home there.
 
-Options:
+${uiText("Options:")}
 ${WORKSPACE}
   --port N            Target a daemon on port N
 ${HELP}
@@ -111,11 +111,11 @@ Keys in a task's view (enter on a task; /help lists them all):
                       then clear the draft, then go back to the plan
   ctrl-n / ctrl-p     Pick a pending message; ctrl-r removes it
   ctrl-x              Interrupt the running turn`,
-  plan: () => `Usage: ordewell plan --goal "text" [options]
+  plan: () => `${uiText("Usage:")} ordewell plan --goal "text" [options]
 
 Plan a goal in a conversation. \`ordewell run\` then starts the plan.
 
-Options:
+${uiText("Options:")}
   --goal "text"       What to plan (required)
   --runner <id>       Runner to use (repeatable; default: all enabled runners)
   --no-chat           Plan in one shot, with no dialogue
@@ -125,14 +125,14 @@ Options:
 ${WORKSPACE}
 ${PORT}
 ${HELP}`,
-  run: () => `Usage: ordewell run [options]
+  run: () => `${uiText("Usage:")} ordewell run [options]
 
 Run the last generated plan and stream its status until the run ends. With the
 supervisor at Act that is after its closing turn, and a run that turn continues
 is followed on. Without --unattended, a wait on a person is waited out, however
 long.
 
-Options:
+${uiText("Options:")}
   --stash             Stash a dirty tree and continue in the task's worktree
   --without-isolation Run the plan in your checkout; tasks share it
   --unattended        Exit 3 when the run waits on a person: a checkpoint, an input, an
@@ -148,33 +148,33 @@ ${WORKSPACE}
 ${PORT}
 ${HELP}
 
-Exit status:
+${uiText("Exit status:")}
   0  every task completed or was skipped, or the run was stopped
   1  the command itself failed (no daemon, a lost connection, a refused start)
   2  a task failed or is blocked
   3  with --unattended: the run waits on a person`,
-  status: () => `Usage: ordewell status [options]
+  status: () => `${uiText("Usage:")} ordewell status [options]
 
-List recent sessions, or show one in full.
+${uiText("List recent sessions")}, or show one in full.
 
-Options:
+${uiText("Options:")}
   --session-id <id>   Show full detail for one session
   --json              Output as JSON
   --output <file>     Write the JSON to a file (implies --json)
 ${WORKSPACE}
 ${PORT}
 ${HELP}`,
-  report: () => `Usage: ordewell report [--run <id>|latest] [--output <file>]
+  report: () => `${uiText("Usage:")} ordewell report [--run <id>|latest] [--output <file>]
 
 Print a Markdown summary of a finished run to share. Nothing is sent.
 
-Options:
+${uiText("Options:")}
   --run <id>|latest   The run to summarise (default: latest); takes \`status\`'s short ids
   --output <file>     Write the Markdown to a file instead
 ${WORKSPACE}
 ${PORT}
 ${HELP}`,
-  sessions: () => `Usage: ordewell sessions list
+  sessions: () => `${uiText("Usage:")} ordewell sessions list
        ordewell sessions load <id>
        ordewell sessions delete <id> [--discard-unmerged]
        ordewell sessions restore [--list]
@@ -182,7 +182,7 @@ ${HELP}`,
 
 restore puts back a stripped session's conversation from its copy.
 
-Options:
+${uiText("Options:")}
   --json              Output the list as JSON
   --discard-unmerged  delete: give up work the session's run or its child plans hold that
                       your branch lacks
@@ -194,29 +194,29 @@ Options:
 ${WORKSPACE}
 ${PORT}
 ${HELP}`,
-  leftovers: () => `Usage: ordewell leftovers [--workspace /path] [--json]
+  leftovers: () => `${uiText("Usage:")} ordewell leftovers [--workspace /path] [--json]
 
 List earlier runs holding unmerged work, and folders git can no longer read.
 It changes nothing.
 
-Options:
+${uiText("Options:")}
   --json              Output the daemon's response as JSON
 ${WORKSPACE}
 ${PORT}
 ${HELP}`,
-  skills: () => `Usage: ordewell skills [--workspace /path] [--json]
+  skills: () => `${uiText("Usage:")} ordewell skills [--workspace /path] [--json]
 
-List installed skills and shadowed workspace duplicates.
+${uiText("List installed skills")} and shadowed workspace duplicates.
 
-Options:
+${uiText("Options:")}
   --json              Output both as JSON
 ${WORKSPACE}
 ${HELP}`,
-  'add-task': () => `Usage: ordewell add-task --title "text" [options]
+  'add-task': () => `${uiText("Usage:")} ordewell add-task --title "text" [options]
 
 Add a task to the current plan.
 
-Options:
+${uiText("Options:")}
   --title "text"      Task title (required)
   --description "..." Task description (default: the title)
   --prompt "..."      AI instructions (AI tasks only; default: the description)
@@ -227,22 +227,22 @@ ${SESSION}
 ${WORKSPACE}
 ${PORT}
 ${HELP}`,
-  continue: () => `Usage: ordewell continue <id> <message> [--raise <tokens>]
+  continue: () => `${uiText("Usage:")} ordewell continue <id> <message> [--raise <tokens>]
 
 Continue a finished task in its saved runner session, resume one paused on a
 usage limit, or land the kept work git refused.
 
-Options:
+${uiText("Options:")}
   --raise <tokens>    Give a delegated task that ended more budget
 ${SESSION}
 ${WORKSPACE}
 ${PORT}
 ${HELP}`,
-  checkpoint: () => `Usage: ordewell checkpoint <id> approve|reject [reason]
+  checkpoint: () => `${uiText("Usage:")} ordewell checkpoint <id> approve|reject [reason]
 
 Answer the checkpoint a task waits at. approve shows the question and asks first.
 
-Options:
+${uiText("Options:")}
   --yes               approve: skip the question
   --raise <tokens>    approve, delegated task: give it more budget
   --answer <words>    approve, delegated task: answer its question
@@ -252,71 +252,71 @@ ${PORT}
 ${HELP}`,
   stop: () => STOP_HELP,
   'stop-server': () => STOP_HELP,
-  web: () => `Usage: ordewell web [--port N] [--daemon]
+  web: () => `${uiText("Usage:")} ordewell web [--port N] [--daemon]
 
 Start the API server in the foreground.
 
-Options:
+${uiText("Options:")}
   --port N            Listen on port N (default: 3742)
   --daemon            Run it in the background
 ${HELP}`,
-  key: () => `Usage: ordewell key
+  key: () => `${uiText("Usage:")} ordewell key
        ordewell key set <provider>
        ordewell key set openai_compatible <base-url> [-]
 
-Show which providers have a key, or store one, typed at a hidden prompt or piped
+${uiText("Show which providers have a key, or store one")}, typed at a hidden prompt or piped
 in. Custom (openai_compatible) takes its endpoint; - reads its key from stdin.
 
-Options:
+${uiText("Options:")}
 ${PORT}
 ${HELP}`,
-  runners: () => `Usage: ordewell runners [<id> on|off] [--session-id <id>]
+  runners: () => `${uiText("Usage:")} ordewell runners [<id> on|off] [--session-id <id>]
 
-Enable or disable runners for new sessions:
+${uiText("Enable or disable runners for new sessions")}:
 ${runnerIdList()}
 
-Options:
+${uiText("Options:")}
   --session-id <id>   Show or change that session's own list; the default for new
                       sessions follows it
 ${PORT}
 ${HELP}`,
-  accounts: () => `Usage: ordewell accounts [list]
+  accounts: () => `${uiText("Usage:")} ordewell accounts [list]
        ordewell accounts add <runner> <name> [--id <id>] [--home <folder>]
        ordewell accounts rename <runner:id> <name>
        ordewell accounts remove <runner:id>
        ordewell accounts login <runner:id>
 
-Several sign-ins for one agent, each its own runner. For example:
+${uiText("Several sign-ins for one agent, each its own runner")}. For example:
   ordewell accounts add claude-code Work --home ~/.claude-work
   ordewell accounts login claude-code:work
 
-Options:
+${uiText("Options:")}
 ${PORT}
 ${HELP}`,
-  delegation: () => `Usage: ordewell delegation [on|off|<tokens>]
+  delegation: () => `${uiText("Usage:")} ordewell delegation [on|off|<tokens>]
 
 Turn Subplanners on or off, or set a tree's token budget: a count, or millions
 with an M (200M, 7.5M).
 
-Options:
+${uiText("Options:")}
 ${PORT}
 ${HELP}`,
-  parallel: () => `Usage: ordewell parallel [<n>]
+  parallel: () => `${uiText("Usage:")} ordewell parallel [<n>]
 
-How many tasks run at once in a run, a live one included. Each open run has its
+${uiText("How many tasks run at once")} in a run, a live one included. Each open run has its
 own limit. Subplanners' tasks count; their planning and scripts that only wait
 outside the checkout don't.
 
-Options:
+${uiText("Options:")}
 ${PORT}
 ${HELP}`,
   // The `web_search:` provider names are search providers, named as an approval
   // names them, not runner ids.
-  setup: () => `Usage: ordewell setup [--force] [--model <id>]
+  setup: () => `${uiText("Usage:")} ordewell setup [--force] [--model <id>]
 
 Write a starter .env configuration file.
 
-Options:
+${uiText("Options:")}
   --force             Overwrite an existing .env
   --model <id>        Set the planner model in it
 ${HELP}
@@ -359,123 +359,124 @@ export function printCommandHelp(command: string): void {
 
 export function printHelp(): void {
   console.log(`
-Ordewell: task orchestration for coding agents
+${uiText("Ordewell: task orchestration for coding agents")}
 
-\`ordewell <command> --help\` shows a command's options. Slash commands take the same names.
+${uiText("`ordewell <command> --help` shows a command's options. Slash commands take the same names.")}
 
-Quick start:
-  ordewell demo                   Watch a scripted run in about a minute: no agent, sign-in, key or network
-  ordewell                        Open the TUI: /planner picks a coding agent, /key-set an API provider and its key
-  ordewell plan --goal "text"     Plan from the command line
+${uiText("Quick start:")}
+  ordewell demo                   ${uiText("Watch a scripted run in about a minute: no agent, sign-in, key or network")}
+  ordewell                        ${uiText("Open the TUI: /planner picks a coding agent, /key-set an API provider and its key")}
+  ordewell plan --goal "text"     ${uiText("Plan from the command line")}
 
-  No API key? Plan with a coding agent you already pay for:
+  ${uiText("No API key? Plan with a coding agent you already pay for:")}
     AI_PROVIDER=<runner> ordewell plan --goal "text"
-  Gemini CLI needs a paid Gemini API key, Vertex AI or a Gemini Code Assist
-  Standard or Enterprise licence; Google stopped serving free, AI Pro and AI
-  Ultra accounts on 2026-06-18.
+  ${uiText("Gemini CLI needs a paid Gemini API key, Vertex AI or a Gemini Code Assist")}
+  ${uiText("Standard or Enterprise licence; Google stopped serving free, AI Pro and AI")}
+  ${uiText("Ultra accounts on 2026-06-18.")}
 
-Planning:
-  ordewell tui                    The TUI, for scripts and aliases
-  ordewell tui --ssh <host> [path]  The TUI on a folder of another machine
-  ordewell run                    Run the last plan and stream its status
-  ordewell stop                   Stop the last session's execution (--server: the server)
-  ordewell resume-run [session]   After a restart: land owed work, continue cut-off tasks, start the rest, list what is left for you
-  ordewell plans [session] [plan]  List every subplanner's plan, its state and what it waits for; one plan (1/2) shows its tasks
-  ordewell status                 List recent sessions
-  ordewell report                 Print a Markdown summary of a finished run to share; nothing is sent
-  ordewell sessions list|load|delete            Manage sessions
-  ordewell sessions restore <file|id>           Put back a stripped session's conversation from its copy (no file: list how each will open)
-  ordewell fork                   Continue in a copy of the conversation and its tasks
-  ordewell compact                Summarize what the planner is sent (history and tasks are kept)
-  ordewell compact retry          Retry compaction of a planner paused on its context, and carry its turn on
-  ordewell rewind [<n>]           Fork from before message <n> (no <n>: list them)
-  ordewell resend cancel          Keep a planner turn from going when its usage limit resets
-  ordewell decisions [all]        Print the planner's standing decisions (all: closed ones too)
-  ordewell merge [action]         Merge an isolated run (or: review, discard, cleanup); deprecated name: handoff
-  ordewell leftovers [--json]     List earlier runs' unmerged work and folders git can no longer read
+${uiText("Planning:")}
+  ordewell tui                    ${uiText("The TUI, for scripts and aliases")}
+  ordewell tui --ssh <host> [path]  ${uiText("The TUI on a folder of another machine")}
+  ordewell run                    ${uiText("Run the last plan and stream its status")}
+  ordewell stop                   ${uiText("Stop the last session's execution (--server: the server)")}
+  ordewell resume-run [session]   ${uiText("After a restart: land owed work, continue cut-off tasks, start the rest, list what is left for you")}
+  ordewell plans [session] [plan]  ${uiText("List every subplanner's plan, its state and what it waits for; one plan (1/2) shows its tasks")}
+  ordewell status                 ${uiText("List recent sessions")}
+  ordewell report                 ${uiText("Print a Markdown summary of a finished run to share; nothing is sent")}
+  ordewell sessions list|load|delete            ${uiText("Manage sessions")}
+  ordewell sessions restore <file|id>           ${uiText("Put back a stripped session's conversation from its copy (no file: list how each will open)")}
+  ordewell fork                   ${uiText("Continue in a copy of the conversation and its tasks")}
+  ordewell compact                ${uiText("Summarize what the planner is sent (history and tasks are kept)")}
+  ordewell compact retry          ${uiText("Retry compaction of a planner paused on its context, and carry its turn on")}
+  ordewell rewind [<n>]           ${uiText("Fork from before message <n> (no <n>: list them)")}
+  ordewell resend cancel          ${uiText("Keep a planner turn from going when its usage limit resets")}
+  ordewell decisions [all]        ${uiText("Print the planner's standing decisions (all: closed ones too)")}
+  ordewell merge [action]         ${uiText("Merge an isolated run (or: review, discard, cleanup); deprecated name: handoff")}
+  ordewell leftovers [--json]     ${uiText("List earlier runs' unmerged work and folders git can no longer read")}
 
-Tasks (<id> is an order number or a task ID; cancel, continue and checkpoint also take
-a subplanner's task as "ordewell plans" prints it, 1/2:#3).
-Where one asks first, --yes skips the question:
-  ordewell add-task --title "..."  Add a task to the plan
-  ordewell remove-task <id>       Remove a task from the plan
-  ordewell complete <id>          Mark a task complete (asks first; alias: mark-complete)
-  ordewell uncomplete <id>        Mark a completed task not done (asks first)
-  ordewell revert <id>            Take a landed task's work back off the integration branch (lists what goes with it, asks first)
-  ordewell skip <id> [--reason <text>]  Skip a task: nothing it did lands, dependents go ahead
-  ordewell force-start <id>       Approve a task and start it now, or once its dependencies finish (asks past a merge gate)
-  ordewell run-task <id>          Run only one task
+${uiText("Tasks (<id> is an order number or a task ID; cancel, continue and checkpoint also take")}
+${uiText("a subplanner's task as \"ordewell plans\" prints it, 1/2:#3).")}
+${uiText("Where one asks first, --yes skips the question:")}
+  ordewell add-task --title "..."  ${uiText("Add a task to the plan")}
+  ordewell remove-task <id>       ${uiText("Remove a task from the plan")}
+  ordewell complete <id>          ${uiText("Mark a task complete (asks first; alias: mark-complete)")}
+  ordewell uncomplete <id>        ${uiText("Mark a completed task not done (asks first)")}
+  ordewell revert <id>            ${uiText("Take a landed task's work back off the integration branch (lists what goes with it, asks first)")}
+  ordewell skip <id> [--reason <text>]  ${uiText("Skip a task: nothing it did lands, dependents go ahead")}
+  ordewell force-start <id>       ${uiText("Approve a task and start it now, or once its dependencies finish (asks past a merge gate)")}
+  ordewell run-task <id>          ${uiText("Run only one task")}
   ordewell retry <id>             Re-run a failed task
-  ordewell continue <id> <msg>    Continue a finished or paused task
-  ordewell checkpoint <id> approve|reject [reason]  Answer a task's checkpoint (approve asks first)
-  ordewell cancel <id>            Kill a running task (a delegated one in a subplanner's plan asks first)
+  ordewell continue <id> <msg>    ${uiText("Continue a finished or paused task")}
+  ordewell checkpoint <id> approve|reject [reason]  ${uiText("Answer a task's checkpoint (approve asks first)")}
+  ordewell cancel <id>            ${uiText("Kill a running task (a delegated one in a subplanner's plan asks first)")}
 
-Per-task assignment (omit the value to list the options):
-  ordewell task-runner <id> [runner]   Set its runner (re-picks model, effort and mode)
-  ordewell task-model <id> [model]     Set its model
-  ordewell task-effort <id> [level]    Set its thinking effort ("default" to clear)
-  ordewell task-mode <id> [mode]       Set its runner mode
-  ordewell task-deps <id> [a,b|none]   Set which earlier tasks it waits for
-  ordewell task-skills <id> [a,b|none] Set its skills (applies-to: task); none clears them
-  ordewell task-ops <id> [on|off]      Make it an ops task (runs in your checkout once its dependencies are merged) or a change task
+${uiText("Per-task assignment (omit the value to list the options):")}
+  ordewell task-runner <id> [runner]   ${uiText("Set its runner (re-picks model, effort and mode)")}
+  ordewell task-model <id> [model]     ${uiText("Set its model")}
+  ordewell task-effort <id> [level]    ${uiText("Set its thinking effort (\"default\" to clear)")}
+  ordewell task-mode <id> [mode]       ${uiText("Set its runner mode")}
+  ordewell task-deps <id> [a,b|none]   ${uiText("Set which earlier tasks it waits for")}
+  ordewell task-skills <id> [a,b|none] ${uiText("Set its skills (applies-to: task); none clears them")}
+  ordewell task-ops <id> [on|off]      ${uiText("Make it an ops task (runs in your checkout once its dependencies are merged) or a change task")}
 
-Planner of new sessions (an open one keeps its own; /planner in it changes that):
-  ordewell planner [<provider>]   Choose who plans: an API provider or a coding agent (no API key)
-  ordewell model [set <id>]       Show or set the planner model
-  ordewell planner-effort [lvl]   Set a coding-agent planner's thinking effort
+${uiText("Planner of new sessions (an open one keeps its own; /planner in it changes that):")}
+  ordewell planner [<provider>]   ${uiText("Choose who plans: an API provider or a coding agent (no API key)")}
+  ordewell model [set <id>]       ${uiText("Show or set the planner model")}
+  ordewell planner-effort [lvl]   ${uiText("Set a coding-agent planner's thinking effort")}
 
-Runners, models and keys:
-  ordewell key [set <p>]          Show which providers have a key, or store one
-  ordewell runners [<id> on|off]  Enable or disable runners for new sessions
-  ordewell allowlist set|clear|show       Limit which models the planner may give a runner's tasks
-  ordewell accounts [list|add|rename|remove|login]  Several sign-ins for one agent, each its own runner
-  ordewell refresh                Re-check runners and their models
-  ordewell models [--set <id>]    List every provider's models (needs no server); --set is "ordewell model set"
+${uiText("Runners, models and keys:")}
+  ordewell key [set <p>]          ${uiText("Show which providers have a key, or store one")}
+  ordewell runners [<id> on|off]  ${uiText("Enable or disable runners for new sessions")}
+  ordewell allowlist set|clear|show       ${uiText("Limit which models the planner may give a runner's tasks")}
+  ordewell accounts [list|add|rename|remove|login]  ${uiText("Several sign-ins for one agent, each its own runner")}
+  ordewell refresh                ${uiText("Re-check runners and their models")}
+  ordewell models [--set <id>]    ${uiText("List every provider's models (needs no server); --set is \"ordewell model set\"")}
 
-Run settings (also in /settings, in the TUI and VS Code):
-  ordewell auto [full|guarded]    Autonomy of new plans
-  ordewell supervisor [off|watch|act]  Whether the planner watches or acts on your runs; also: supervisor retries <n>
-  ordewell supervisor reads <n>   Reads it may make each wake-up; set only here or in settings.json
-  ordewell automerge [on|off]     Merge at merge gates and at the end of a run
-  ordewell trailer [on|off]       End Ordewell's commits with "Planned-with: Ordewell"; set only here or in settings.json
-  ordewell autorun [on|off]       Start each plan the planner submits, without review
-  ordewell connectors [on|off]    Let Claude Code tasks use your claude.ai connectors (default: off)
-  ordewell delegation [on|off|<tokens>]  Subplanners, and a tree's token budget
-  ordewell parallel [<n>]         How many tasks run at once
+${uiText("Run settings (also in /settings, in the TUI and VS Code):")}
+  ordewell auto [full|guarded]    ${uiText("Autonomy of new plans")}
+  ordewell supervisor [off|watch|act]  ${uiText("Whether the planner watches or acts on your runs; also: supervisor retries <n>")}
+  ordewell supervisor reads <n>   ${uiText("Reads it may make each wake-up; set only here or in settings.json")}
+  ordewell automerge [on|off]     ${uiText("Merge at merge gates and at the end of a run")}
+  ordewell trailer [on|off]       ${uiText("End Ordewell's commits with \"Planned-with: Ordewell\"; set only here or in settings.json")}
+  ordewell autorun [on|off]       ${uiText("Start each plan the planner submits, without review")}
+  ordewell connectors [on|off]    ${uiText("Let Claude Code tasks use your claude.ai connectors (default: off)")}
+  ordewell delegation [on|off|<tokens>]  ${uiText("Subplanners, and a tree's token budget")}
+  ordewell parallel [<n>]         ${uiText("How many tasks run at once")}
 
-Other:
-${containersOffered() ? "  ordewell containers [status|check|on|off|image <name>|login ...]  (experimental) Run tasks in containers; on needs a local Docker\n" : ''}  ordewell pair [list|remove <phone>|on|off]  Pair an iPhone with this computer; on and off turn remote access on or off
-  ordewell web                    Start the API server (--daemon: in the background)
-  ordewell setup [--force] [--model <id>]  Write a starter .env file (--force overwrites an existing one)
-  ordewell skills                 List installed skills
-  ordewell update [--dry-run]     Update Ordewell (--dry-run: only print the command)
-  ordewell mcp                    Serve Ordewell to an MCP client over stdio
-  ordewell --help, -h             Show this help
-  ordewell --version              Print the version (alias: version, -v)
+${uiText("Other:")}
+${containersOffered() ? "  ordewell containers [status|check|on|off|image <name>|login ...]  (experimental) Run tasks in containers; on needs a local Docker\n" : ''}  ordewell pair [list|remove <phone>|on|off]  ${uiText("Pair an iPhone with this computer; on and off turn remote access on or off")}
+  ordewell web                    ${uiText("Start the API server (--daemon: in the background)")}
+  ordewell setup [--force] [--model <id>]  ${uiText("Write a starter .env file (--force overwrites an existing one)")}
+  ordewell skills                 ${uiText("List installed skills")}
+  ordewell update [--dry-run]     ${uiText("Update Ordewell (--dry-run: only print the command)")}
+  ordewell mcp                    ${uiText("Serve Ordewell to an MCP client over stdio")}
+  ordewell --help, -h             ${uiText("Show this help")}
+  ordewell --version              ${uiText("Print the version (alias: version, -v)")}
 
-Global options:
+${uiText("Global options:")}
 ${PORT}
 ${SESSION}
 ${WORKSPACE}
 
-Environment (\`ordewell setup --help\` has the details):
-  OPENROUTER_API_KEY         OpenRouter API key
-  GEMINI_API_KEY             Google Gemini API key
-  AI_PROVIDER                Who plans: an API provider or a coding agent (default: auto-detected)
-  ORCHESTRATOR_MODEL         Planner model; required for an API planner
-  ORDEWELL_PLANNER_EFFORT    Thinking effort for a coding-agent planner
-  OPENROUTER_BASE_URL        Default: https://openrouter.ai/api/v1
-  ORDEWELL_AUTONOMOUS_MODE   true: Full, false: Guarded; overrides "ordewell auto"
-  ORDEWELL_APPROVAL_MODE     What the planner may run beyond read-only commands: auto (default), ask, allowlist or allow
-  ORDEWELL_APPROVAL_ALLOW    Extra allowlist entries, such as "gh issue list"; a leading ! excludes
-  ORDEWELL_APPROVAL_DEFAULTS false: drop the built-in read-only allowlist
-  ORDEWELL_WEB_READ_BUDGET   Fetches and searches the planner may make per turn (default: 40; 0: none)
-  ORDEWELL_WEB_SEARCH        Where an API planner's web searches go
-  ORDEWELL_EFFECT_ALLOW      Script tasks the planner may run unasked
-  ORDEWELL_NOTIFY_COMMAND    A command to run when something new waits on you
-  ORDEWELL_PORT              Daemon port (default: 3742)
-  ORDEWELL_DIRENV            false: agents skip the project's direnv .envrc
-  ORDEWELL_RESEARCH_ENABLED  true (default) or false
-  ORDEWELL_MAX_PARALLEL      Tasks at once (default: 5); set it with "ordewell parallel"
+${uiText("Environment (`ordewell setup --help` has the details):")}
+  OPENROUTER_API_KEY         ${uiText("OpenRouter API key")}
+  GEMINI_API_KEY             ${uiText("Google Gemini API key")}
+  ORDEWELL_LANG              ${uiText("Interface language (en, ru, uk, pl)")}
+  AI_PROVIDER                ${uiText("Who plans: an API provider or a coding agent (default: auto-detected)")}
+  ORCHESTRATOR_MODEL         ${uiText("Planner model; required for an API planner")}
+  ORDEWELL_PLANNER_EFFORT    ${uiText("Thinking effort for a coding-agent planner")}
+  OPENROUTER_BASE_URL        ${uiText("Default: https://openrouter.ai/api/v1")}
+  ORDEWELL_AUTONOMOUS_MODE   ${uiText("true: Full, false: Guarded; overrides \"ordewell auto\"")}
+  ORDEWELL_APPROVAL_MODE     ${uiText("What the planner may run beyond read-only commands: auto (default), ask, allowlist or allow")}
+  ORDEWELL_APPROVAL_ALLOW    ${uiText("Extra allowlist entries, such as \"gh issue list\"; a leading ! excludes")}
+  ORDEWELL_APPROVAL_DEFAULTS ${uiText("false: drop the built-in read-only allowlist")}
+  ORDEWELL_WEB_READ_BUDGET   ${uiText("Fetches and searches the planner may make per turn (default: 40; 0: none)")}
+  ORDEWELL_WEB_SEARCH        ${uiText("Where an API planner's web searches go")}
+  ORDEWELL_EFFECT_ALLOW      ${uiText("Script tasks the planner may run unasked")}
+  ORDEWELL_NOTIFY_COMMAND    ${uiText("A command to run when something new waits on you")}
+  ORDEWELL_PORT              ${uiText("Daemon port (default: 3742)")}
+  ORDEWELL_DIRENV            ${uiText("false: agents skip the project's direnv .envrc")}
+  ORDEWELL_RESEARCH_ENABLED  ${uiText("true (default) or false")}
+  ORDEWELL_MAX_PARALLEL      ${uiText("Tasks at once (default: 5); set it with \"ordewell parallel\"")}
 `);
 }

@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { createContext, useContext } from 'react';
 import type { PlanListFilter, PlanListRow } from '@ordewell/core';
 import { awaitingLabel, taskStatusLabel, waitsForLabel } from '@ordewell/core/plan-utils';
@@ -8,9 +9,9 @@ import { STATUSES, statusLineOf, statusOf, type StatusLook } from '../design/sta
 export function planLookOf({ standing, row, unmerged }: Pick<PlanListRow<unknown>, 'standing' | 'row' | 'unmerged'>): StatusLook {
   if (standing === 'asks' || (standing === 'stuck' && row.status !== 'failed')) return STATUSES['needs-you'];
   // Its planner is at work on it, and nothing is asked of the person; a failure stays one to look at.
-  if (standing === 'with-planner') return row.status === 'failed' ? { ...STATUSES.failed, label: 'Failed, its planner is on it' } : { ...STATUSES.running, label: 'With its planner' };
+  if (standing === 'with-planner') return row.status === 'failed' ? { ...STATUSES.failed, label: uiText('Failed, its planner is on it') } : { ...STATUSES.running, label: uiText('With its planner') };
   // Of a plan that is over: nothing starts it or answers it any more.
-  if (standing === 'over' && row.status !== 'done' && row.status !== 'skipped' && row.status !== 'failed') return { ...STATUSES['not-started'], label: row.status === 'awaiting' ? 'Not finished' : 'Not run' };
+  if (standing === 'over' && row.status !== 'done' && row.status !== 'skipped' && row.status !== 'failed') return { ...STATUSES['not-started'], label: row.status === 'awaiting' ? uiText("Not finished") : uiText("Not run") };
   // What goes on by itself asks for nobody either.
   if (standing === 'waits' && row.status === 'awaiting') return { ...STATUSES.blocked, label: 'Paused' };
   return statusOf(row.status, { unmerged });

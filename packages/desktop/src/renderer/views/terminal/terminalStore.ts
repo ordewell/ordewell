@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import type { TerminalEvent, TerminalOpenResult } from '../../../shared/bridge';
 import { terminalLabel, terminalScopeDecision, type TerminalScope } from '../../../shared/terminalScope';
 import { readClipboardText, writeClipboardText } from '../../clipboard';
@@ -71,7 +72,7 @@ export function bannerFor(tab: TerminalTab | undefined, scopes: ScopeState): str
   const scope = tab.scope;
   const task = scopes.session?.sessionId === scope.sessionId ? scopes.session.tasks.find((t) => t.id === scope.taskId) : undefined;
   if (!task || terminalScopeDecision(scope, task).ok) return undefined;
-  return `Task #${task.order} is running in this worktree. Files may change under this shell while it works.`;
+  return uiText('Task #{order} is running in this worktree. Files may change under this shell while it works.', { order: task.order });
 }
 
 /** The decision for a menu option, from the scope store's view of the session. */
@@ -188,7 +189,7 @@ export class TerminalStore {
   }
 
   private clipboardFailed(title: string, reason: string): void {
-    const dismiss = this.api.showBanner({ id: 'terminal-clipboard', tone: 'warning', title, body: reason, actions: [{ label: 'Dismiss', run: () => dismiss() }] });
+    const dismiss = this.api.showBanner({ id: 'terminal-clipboard', tone: 'warning', title, body: reason, actions: [{ label: uiText('Dismiss'), run: () => dismiss() }] });
     this.api.announce(`${title}: ${reason}`);
   }
 
@@ -204,7 +205,7 @@ export class TerminalStore {
     if (event.kind === 'data') { entry.term.write(event.data); return; }
     if (event.kind === 'words') { entry.words = true; this.patchTab(key, { words: true }); return; }
     entry.words = false;
-    const message = event.exitCode === 0 ? 'Process exited.' : `Process exited with code ${event.exitCode}.`;
+    const message = event.exitCode === 0 ? uiText('Process exited.') : uiText('Process exited with code {exitCode}.', { exitCode: event.exitCode });
     entry.term.write(`\r\n\x1b[2m[${message} Close this tab to dismiss it.]\x1b[0m\r\n`);
     entry.ptyId = undefined;
     this.patchTab(key, { phase: 'exited', message, words: false });

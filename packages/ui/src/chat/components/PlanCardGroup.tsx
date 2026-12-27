@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import TaskCard from './TaskCard';
 import PlanHeader from './PlanHeader';
@@ -356,15 +357,15 @@ export default function PlanCardGroup({
             </button>
           )}
           {stopNow && (
-            <button className="plan-action-btn stop" onClick={onStopExecution}>Stop</button>
+            <button className="plan-action-btn stop" onClick={onStopExecution}>{uiText("Stop")}</button>
           )}
           {showExecute && (
-            <button className="plan-action-btn execute" onClick={onExecutePlan}>Execute Plan</button>
+            <button className="plan-action-btn execute" onClick={onExecutePlan}>{uiText("Execute Plan")}</button>
           )}
           {showApproveAll && (
             <button className="plan-action-btn approve" onClick={onApproveAll}
-              title="Approve every task that waits for your approval: each starts once its dependencies finish">
-              Approve all
+              title={uiText("Approve every task that waits for your approval: each starts once its dependencies finish")}>
+              {uiText("Approve all")}
             </button>
           )}
         </div>

@@ -19,10 +19,15 @@ export function uiLanguage(): Language {
   return base === 'ru' || base === 'uk' || base === 'pl' ? base : 'en';
 }
 
-/** Only pass application copy here. Dynamic values (including agent output) stay literal. */
-export function uiText(english: string, values?: Readonly<Record<string, string | number>>): string {
+/**
+ * Only pass application copy here. Dynamic values (including agent output) stay literal.
+ * `context` tells apart one English word with two meanings, such as Run the
+ * section and Run the button: the catalog keys it as `context|English`.
+ */
+export function uiText(english: string, values?: Readonly<Record<string, string | number>>, context?: string): string {
   const catalog: Readonly<Record<string, string>> = catalogs[uiLanguage()];
-  const text = Object.hasOwn(catalog, english) ? catalog[english] : english;
+  const key = context ? `${context}|${english}` : english;
+  const text = Object.hasOwn(catalog, key) ? catalog[key] : Object.hasOwn(catalog, english) ? catalog[english] : english;
   if (!values) return text;
   return text.replace(/\{(\w+)\}/g, (match, key: string) => Object.hasOwn(values, key) ? String(values[key]) : match);
 }

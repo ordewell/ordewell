@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import React from 'react';
 import { capConflictFiles, changeText, handoffBaseLine, handoffBranchName, isRepoGroup, mergeOutcome, repoBaseLine, repairedLanded } from '@ordewell/core/plan-utils';
 import { useTouch } from '../touch';
@@ -11,7 +12,7 @@ function ChangeNote({ task }: { task: IsolationLandedTask }) {
 
 /** So the reviewer knows where to look (ADR-0015). */
 function RepairedNote({ files }: { files: string[] }) {
-  return <span className="isolation-handoff-repaired">: repaired ({capConflictFiles(files)})</span>;
+  return <span className="isolation-handoff-repaired">{uiText(": repaired (")}{capConflictFiles(files)})</span>;
 }
 
 interface HandoffCardProps {
@@ -68,29 +69,29 @@ export default function HandoffCard({ repos, landed, deferredTo, mergeResult, mi
       <div className="isolation-handoff-header">
         <span className="isolation-handoff-title">
           {midRun
-            ? midRun.paused ? 'Paused for Merge all: tasks wait for this work in your branch' : 'Tasks wait for Merge all: merge what has landed so far'
-            : empty ? (failed > 0 ? `Run ended: ${failed} failed` : 'Run ended: nothing landed')
-            : touch ? 'Run complete: look over the changes, then merge' : <>Run complete: review the integration branch</>}
+            ? midRun.paused ? uiText("Paused for Merge all: tasks wait for this work in your branch") : uiText("Tasks wait for Merge all: merge what has landed so far")
+            : empty ? (failed > 0 ? uiText('Run ended: {failed} failed', { failed }) : uiText("Run ended: nothing landed"))
+            : touch ? uiText("Run complete: look over the changes, then merge") : <>{uiText("Run complete: review the integration branch")}</>}
         </span>
         {!touch && <code className="isolation-handoff-branch">{branch}</code>}
       </div>
       {deferredTo === 'supervisor' && (
-        <div className="isolation-handoff-deferred">The supervisor may merge this when it wakes. You can review or merge it yourself meanwhile.</div>
+        <div className="isolation-handoff-deferred">{uiText("The supervisor may merge this when it wakes. You can review or merge it yourself meanwhile.")}</div>
       )}
       {empty ? (
         <div className="isolation-handoff-base">
-          Nothing landed.{failed > 0 && <> Retry a failed task from its card, then this branch takes its work.</>}
+          {uiText("Nothing landed.")}{failed > 0 && <> {uiText("Retry a failed task from its card, then this branch takes its work.")}</>}
         </div>
       ) : isGroup ? (
         <>
           <div className="isolation-handoff-base">
-            {sorted.length} task{sorted.length === 1 ? '' : 's'} landed across {repos.length} repositories
+            {sorted.length} {uiText("task")}{sorted.length === 1 ? '' : 's'} {uiText("landed across")} {repos.length} {uiText("repositories")}
           </div>
           <div className="isolation-handoff-repos">
             {repos.map((repo) => (
               <div key={repo.path} className="isolation-handoff-repo">
                 <code className="isolation-handoff-repo-path">{repo.path}</code>
-                <span className="isolation-handoff-repo-base">on <code>{repoBaseLine(repo, 12)}</code></span>
+                <span className="isolation-handoff-repo-base">{uiText("on")} <code>{repoBaseLine(repo, 12)}</code></span>
                 {repo.landed.length > 0 && (
                   <ul className="isolation-handoff-landed">
                     {sortLanded(repo.landed).map((t) => (
@@ -110,7 +111,7 @@ export default function HandoffCard({ repos, landed, deferredTo, mergeResult, mi
       ) : (
         <>
           <div className="isolation-handoff-base">
-            {sorted.length} task{sorted.length === 1 ? '' : 's'} landed on top of <code>{base}</code>
+            {sorted.length} {uiText("task")}{sorted.length === 1 ? '' : 's'} {uiText("landed on top of")} <code>{base}</code>
           </div>
           {sorted.length > 0 && (
             <ul className="isolation-handoff-landed">
@@ -136,10 +137,10 @@ export default function HandoffCard({ repos, landed, deferredTo, mergeResult, mi
       )}
       <div className="isolation-handoff-actions">
         {/* It opens an editor's diff: on a phone each task's own Changes shows it. */}
-        {!empty && !touch && <button className="task-action-btn" onClick={() => onAction('reviewDiff')}>Review diff</button>}
-        {!empty && <button className="task-action-btn run" onClick={() => onAction('merge')}>{isGroup ? 'Merge all' : 'Merge'}</button>}
-        {!midRun && <button className="task-action-btn skip" onClick={() => onAction('cleanup')}>Clean up</button>}
-        {!midRun && <button className="task-action-btn cancel" onClick={() => onAction('discard')}>Discard</button>}
+        {!empty && !touch && <button className="task-action-btn" onClick={() => onAction('reviewDiff')}>{uiText("Review diff")}</button>}
+        {!empty && <button className="task-action-btn run" onClick={() => onAction('merge')}>{isGroup ? uiText("Merge all") : uiText("Merge")}</button>}
+        {!midRun && <button className="task-action-btn skip" onClick={() => onAction('cleanup')}>{uiText("Clean up")}</button>}
+        {!midRun && <button className="task-action-btn cancel" onClick={() => onAction('discard')}>{uiText("Discard")}</button>}
       </div>
     </div>
   );

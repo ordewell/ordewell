@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { useId, useState, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import type { TaskScreenAction } from '../chat/taskActions';
@@ -47,7 +48,7 @@ export function TaskHead({ title, status, line, views, onAnswer, actions, onActi
           {!onAnswer && <span className="phone-task-word">{status.label}</span>}
           <ChevronDown size={12} aria-hidden="true" />
         </button>
-        {onAnswer && <Button variant="primary" className="phone-task-answer" onClick={onAnswer}>Answer</Button>}
+        {onAnswer && <Button variant="primary" className="phone-task-answer" onClick={onAnswer}>{uiText("Answer")}</Button>}
         <div className="phone-task-views" onClick={() => setOpen(false)}>{views}</div>
       </div>
       {/* A tap beside it closes it, as beside the system's own menus. */}

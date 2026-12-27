@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import type { ConfirmDifference, LandingBranchHeld } from '@ordewell/core';
 import { DaemonRefusal } from '@ordewell/core/plan-utils';
 import type { FrameApi } from '../../frame/api';
@@ -42,12 +43,12 @@ function TargetRows({ ctx, target }: { ctx: GitContext; target: Target }): JSX.E
   const repo = repoDisplay(ctx.api.workspace, ctx.repo);
   return (
     <dl className="git-target">
-      <dt>Repository</dt>
+      <dt>{uiText('Repository')}</dt>
       <dd>{repo.name} <span className="muted">{repo.path}</span></dd>
-      <dt>Branch</dt>
+      <dt>{uiText('Branch')}</dt>
       <dd>{target.branch}{target.branchNote && <span className="muted"> — {target.branchNote}</span>}</dd>
-      <dt>Worktree</dt>
-      <dd>{target.worktree ?? 'your checkout'} <span className="muted">{checkoutPath(ctx)}</span></dd>
+      <dt>{uiText('Worktree')}</dt>
+      <dd>{target.worktree ?? uiText('your checkout')} <span className="muted">{checkoutPath(ctx)}</span></dd>
     </dl>
   );
 }
@@ -70,7 +71,7 @@ async function ask(ctx: GitContext, question: { message: string; detail?: string
 const BANNER = 'git-action';
 
 function say(ctx: GitContext, tone: 'warning' | 'error', title: string, body?: string): void {
-  const off = ctx.api.showBanner({ id: BANNER, tone, title, ...(body ? { body } : {}), actions: [{ label: 'Dismiss', run: () => off() }] });
+  const off = ctx.api.showBanner({ id: BANNER, tone, title, ...(body ? { body } : {}), actions: [{ label: uiText('Dismiss'), run: () => off() }] });
 }
 
 /** A live run holds this branch: said in words, with the way to the run (ADR-0062 G7). */
@@ -82,11 +83,11 @@ async function refuse(ctx: GitContext, verb: string, held: LandingBranchHeld): P
     {
       kind: 'git_landing_branch_held',
       message: `Can’t ${verb} ${held.branch}`,
-      detail: `${run[0]!.toUpperCase()}${run.slice(1)} is live, and it lands on ${held.branch}. Switching or deleting it now would land the run’s work somewhere else. Wait for the run to finish, or stop it first.`,
+      detail: uiText('{upperCase}{slice} is live, and it lands on {branch}. Switching or deleting it now would land the run’s work somewhere else. Wait for the run to finish, or stop it first.', { upperCase: run[0]!.toUpperCase(), slice: run.slice(1), branch: held.branch }),
       cancelLabel: 'Close',
-      choices: [{ id: 'open', label: 'Open run' }],
+      choices: [{ id: 'open', label: uiText('Open run') }],
     },
-    <TargetRows ctx={ctx} target={{ branch: `${run} lands here`, worktree: 'your checkout' }} />,
+    <TargetRows ctx={ctx} target={{ branch: uiText('{run} lands here', { run }), worktree: uiText('your checkout') }} />,
   );
   if (answer !== 'open') return;
   await openRun(ctx.api, held);
@@ -136,15 +137,15 @@ async function perform(ctx: GitContext, action: GitAction, verb: string, done: s
 const MAX_REDRAWS = 3;
 
 export async function switchBranch(ctx: GitContext, branch: string): Promise<void> {
-  const from = ctx.branches.current ?? 'a detached HEAD';
+  const from = ctx.branches.current ?? uiText('a detached HEAD');
   const ok = await ask(ctx, {
-    message: `Switch ${from} to ${branch}?`,
-    detail: 'Your uncommitted changes come with you when they fit the other branch; git refuses the switch when they do not.',
+    message: uiText('Switch {from} to {branch}?', { from, branch }),
+    detail: uiText('Your uncommitted changes come with you when they fit the other branch; git refuses the switch when they do not.'),
     yes: `Switch to ${branch}`,
     target: { branch: `${from} → ${branch}` },
   });
   if (!ok) return;
-  await perform(ctx, { route: 'git.switch', branch }, `switch away from ${from}`, `Switched ${repoDisplay(ctx.api.workspace, ctx.repo).name} to ${branch}.`);
+  await perform(ctx, { route: 'git.switch', branch }, `switch away from ${from}`, uiText('Switched {name} to {branch}.', { name: repoDisplay(ctx.api.workspace, ctx.repo).name, branch }));
 }
 
 /** Whether deleting `branch` would drop commits no other branch holds: a guess the daemon checks, and corrects when it is wrong. */
@@ -164,7 +165,7 @@ export async function deleteBranch(ctx: GitContext, name: string, redraw?: { unm
   const unmerged = redraw?.unmerged ?? await guessUnmerged(ctx, branch);
   const into = ctx.branches.current ?? 'HEAD';
   const ok = await ask(ctx, {
-    message: `Delete branch ${name}?`,
+    message: uiText('Delete branch {name}?', { name }),
     detail: [
       redraw?.note,
       unmerged
@@ -173,16 +174,16 @@ export async function deleteBranch(ctx: GitContext, name: string, redraw?: { unm
     ].filter(Boolean).join(' '),
     yes: `Delete ${name}`,
     destructive: true,
-    target: { branch: name, branchNote: unmerged ? `commits not merged into ${into}` : `merged into ${into}`, worktree: 'your checkout (not checked out here)' },
+    target: { branch: name, branchNote: unmerged ? `commits not merged into ${into}` : `merged into ${into}`, worktree: uiText('your checkout (not checked out here)') },
   });
   if (!ok) return;
   const outcome = await perform(ctx, { route: 'git.branchDelete', branch: name, unmerged }, `delete ${name}`, `Deleted ${name}.`);
   if ('stale' in outcome && (redraw?.times ?? 0) < MAX_REDRAWS) {
     const now = typeof outcome.stale.now === 'boolean' ? outcome.stale.now : unmerged;
     await gitStoreFor(ctx.api).refresh(ctx.repo);
-    await deleteBranch(ctx, name, { unmerged: now, note: 'It changed since you looked: the repository holds something different now.', times: (redraw?.times ?? 0) + 1 });
+    await deleteBranch(ctx, name, { unmerged: now, note: uiText('It changed since you looked: the repository holds something different now.'), times: (redraw?.times ?? 0) + 1 });
   } else if ('stale' in outcome) {
-    say(ctx, 'error', `Could not delete ${name}`, 'The repository keeps changing under it. Try again once it settles.');
+    say(ctx, 'error', `Could not delete ${name}`, uiText('The repository keeps changing under it. Try again once it settles.'));
   }
 }
 
@@ -191,29 +192,29 @@ export async function createBranch(ctx: GitContext, name: string, from: string, 
     ctx,
     { route: 'git.branch', name, from, switch: switchTo },
     `create ${name}`,
-    switchTo ? `Created ${name} from ${from} and switched to it.` : `Created ${name} from ${from}.`,
+    switchTo ? uiText('Created {name} from {from} and switched to it.', { name, from }) : uiText('Created {name} from {from}.', { name, from }),
   );
   return 'done' in outcome && outcome.done;
 }
 
 export async function stashChanges(ctx: GitContext, message: string): Promise<void> {
-  const branch = ctx.branches.current ?? 'a detached HEAD';
+  const branch = ctx.branches.current ?? uiText('a detached HEAD');
   const text = message.trim();
   const ok = await ask(ctx, {
-    message: `Stash your changes on ${branch}?`,
-    detail: text ? `Saved as “${text}”. Your checkout goes back to the last commit.` : 'Your checkout goes back to the last commit; the stash keeps what you had.',
-    yes: 'Stash changes',
+    message: uiText('Stash your changes on {branch}?', { branch }),
+    detail: text ? uiText('Saved as “{text}”. Your checkout goes back to the last commit.', { text }) : uiText('Your checkout goes back to the last commit; the stash keeps what you had.'),
+    yes: uiText('Stash changes'),
     target: { branch },
   });
   if (!ok) return;
-  await perform(ctx, { route: 'git.stash', ...(text ? { message: text } : {}) }, 'stash your changes', 'Stashed your changes.');
+  await perform(ctx, { route: 'git.stash', ...(text ? { message: text } : {}) }, uiText('stash your changes'), uiText('Stashed your changes.'));
 }
 
 export async function popStash(ctx: GitContext, stash: StashInfo): Promise<void> {
-  const branch = ctx.branches.current ?? 'a detached HEAD';
+  const branch = ctx.branches.current ?? uiText('a detached HEAD');
   const ok = await ask(ctx, {
-    message: `Pop ${stash.ref}?`,
-    detail: `“${stash.message}” is applied to your checkout and leaves the list once it applies cleanly.`,
+    message: uiText('Pop {ref}?', { ref: stash.ref }),
+    detail: uiText('“{message}” is applied to your checkout and leaves the list once it applies cleanly.', { message: stash.message }),
     yes: `Pop ${stash.ref}`,
     target: { branch, branchNote: `applied on top of ${branch}` },
   });
@@ -222,13 +223,13 @@ export async function popStash(ctx: GitContext, stash: StashInfo): Promise<void>
 }
 
 export async function dropStash(ctx: GitContext, stash: StashInfo): Promise<void> {
-  const branch = ctx.branches.current ?? 'a detached HEAD';
+  const branch = ctx.branches.current ?? uiText('a detached HEAD');
   const ok = await ask(ctx, {
-    message: `Drop ${stash.ref}?`,
-    detail: `“${stash.message}” is deleted from the stash list, and its changes with it.`,
+    message: uiText('Drop {ref}?', { ref: stash.ref }),
+    detail: uiText('“{message}” is deleted from the stash list, and its changes with it.', { message: stash.message }),
     yes: `Drop ${stash.ref}`,
     destructive: true,
-    target: { branch, branchNote: 'not changed' },
+    target: { branch, branchNote: uiText('not changed') },
   });
   if (!ok) return;
   await perform(ctx, { route: 'git.stashDrop', stash: stash.sha }, `drop ${stash.ref}`, `Dropped ${stash.ref}.`);
@@ -248,7 +249,7 @@ export async function fetchRepo(ctx: GitContext): Promise<void> {
   const started = await gitStoreFor(ctx.api).sync(ctx.repo, 'fetch', async () => {
     await perform(ctx, { route: 'git.fetch' }, `fetch ${repo}`, `Fetched ${repo}.`);
   });
-  if (!started) ctx.api.announce(`${repo} is already syncing.`);
+  if (!started) ctx.api.announce(uiText('{repo} is already syncing.', { repo }));
 }
 
 async function sync(ctx: GitContext, which: 'pull' | 'push', redraw = 0): Promise<void> {
@@ -259,10 +260,10 @@ async function sync(ctx: GitContext, which: 'pull' | 'push', redraw = 0): Promis
   const pull = which === 'pull';
   const count = pull ? current.behind : current.ahead;
   const ok = await ask(ctx, {
-    message: pull ? `Pull ${upstream} into ${current.name}?` : `Push ${current.name} to ${upstream}?`,
+    message: pull ? uiText('Pull {upstream} into {name}?', { upstream, name: current.name }) : uiText('Push {name} to {upstream}?', { name: current.name, upstream }),
     detail: pull
-      ? 'Pulling changes the files in your checkout. Git refuses it when your uncommitted changes are in the way.'
-      : target.tracked ? undefined : `${current.name} has no upstream yet, so this publishes it to ${target.remote}.`,
+      ? uiText('Pulling changes the files in your checkout. Git refuses it when your uncommitted changes are in the way.')
+      : target.tracked ? undefined : uiText('{name} has no upstream yet, so this publishes it to {remote}.', { name: current.name, remote: target.remote }),
     yes: pull ? `Pull from ${target.remote}` : `Push to ${target.remote}`,
     target: {
       branch: current.name,
@@ -280,15 +281,15 @@ async function sync(ctx: GitContext, which: 'pull' | 'push', redraw = 0): Promis
       ctx,
       pull ? { route: 'git.pull', ...action } : { route: 'git.push', ...action },
       `${which} ${upstream}`,
-      pull ? `Pulled ${upstream} into ${current.name}.` : `Pushed ${current.name} to ${upstream}.`,
+      pull ? uiText('Pulled {upstream} into {name}.', { upstream, name: current.name }) : uiText('Pushed {name} to {upstream}.', { name: current.name, upstream }),
     );
   });
-  if (!started) { ctx.api.announce(`${repoDisplay(ctx.api.workspace, ctx.repo).name} is already syncing.`); return; }
+  if (!started) { ctx.api.announce(uiText('{name} is already syncing.', { name: repoDisplay(ctx.api.workspace, ctx.repo).name })); return; }
   if ('stale' in outcome) {
     // The branch or its upstream moved while the question was open: ask again about what is true now.
     await gitStoreFor(ctx.api).refresh(ctx.repo);
     if (redraw < MAX_REDRAWS) await sync({ ...ctx, branches: gitStoreFor(ctx.api).getSnapshot().branches ?? ctx.branches }, which, redraw + 1);
-    else say(ctx, 'error', `Could not ${which} ${upstream}`, 'The repository keeps changing under it. Try again once it settles.');
+    else say(ctx, 'error', `Could not ${which} ${upstream}`, uiText('The repository keeps changing under it. Try again once it settles.'));
   }
 }
 

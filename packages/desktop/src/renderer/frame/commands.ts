@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import type { Command, Unregister } from './api';
 import { ACTIVITIES, activeTab, PLAN_GRAPH_TAB, PLANNER_TAB, shown, type ActivityId } from './layout';
 import type { FrameStore } from './store';
@@ -11,10 +12,10 @@ const ACTIVITY_TITLES: Readonly<Record<ActivityId, string>> = {
 };
 
 export function activityTitle(activity: ActivityId): string {
-  return ACTIVITY_TITLES[activity];
+  return uiText(ACTIVITY_TITLES[activity]);
 }
 
-export const SETTINGS_TAB = { kind: 'settings', id: 'settings', title: 'Settings' } as const;
+export const SETTINGS_TAB = { kind: 'settings', id: 'settings', title: uiText('Settings') } as const;
 
 const FOCUSABLE = '[data-autofocus], textarea, input, select, button, [tabindex="0"]';
 
@@ -75,30 +76,30 @@ export function registerFrameCommands(store: FrameStore): Unregister {
   const { api } = store;
   const layout = () => store.getSnapshot().layout;
   const commands: Command[] = [
-    { id: 'palette.open', title: 'Show all commands', keys: 'Mod+K', run: () => store.setOverlay('palette') },
+    { id: 'palette.open', title: uiText('Show all commands'), keys: 'Mod+K', run: () => store.setOverlay('palette') },
     ...ACTIVITIES.map((activity, index): Command => ({
       id: `view.${activity}`,
-      title: `Show ${activityTitle(activity)}`,
+      title: uiText('Show {activity}', { activity: activityTitle(activity) }),
       keys: `Mod+${index + 1}`,
       // Again on the activity shown hides the sidebar, as a click on its item does.
       run: () => store.dispatch({ type: 'activity', activity, toggle: true }),
     })),
-    { id: 'settings.open', title: 'Open Settings', keys: 'Mod+,', run: () => api.openTab(SETTINGS_TAB) },
+    { id: 'settings.open', title: uiText('Open Settings'), keys: 'Mod+,', run: () => api.openTab(SETTINGS_TAB) },
     // No keys: Mod+O is the File menu's accelerator, which main sees before the page does.
-    { id: 'project.openFolder', title: 'Open Folder…', run: () => store.projects.open(undefined, { newWindow: false }) },
+    { id: 'project.openFolder', title: uiText('Open Folder…'), run: () => store.projects.open(undefined, { newWindow: false }) },
     // Hint only: File → New Window's accelerator is main's, so a keydown binding here would fire twice.
-    { id: 'window.new', title: 'New window', hint: 'Mod+Shift+N', more: true, run: () => store.projects.newWindow() },
-    { id: 'project.switch', title: 'Switch Project…', run: () => store.setOverlay('project') },
+    { id: 'window.new', title: uiText('New window'), hint: 'Mod+Shift+N', more: true, run: () => store.projects.newWindow() },
+    { id: 'project.switch', title: uiText('Switch Project…'), run: () => store.setOverlay('project') },
     ...THEME_CHOICES.map(({ value, label }): Command => ({
       id: `theme.${value}`,
-      title: `Theme: ${label}`,
+      title: `${uiText('Theme')}: ${label}`,
       // Main refuses only a value outside the three, which these never are.
       run: () => { void setThemePref(value).catch(() => undefined); },
     })),
-    { id: 'sidebar.toggle', title: 'Toggle sidebar', keys: 'Mod+B', run: () => store.dispatch({ type: 'toggleSidebar' }) },
+    { id: 'sidebar.toggle', title: uiText('Toggle sidebar'), keys: 'Mod+B', run: () => store.dispatch({ type: 'toggleSidebar' }) },
     {
       id: 'plan.toggle',
-      title: 'Toggle plan panel',
+      title: uiText('Toggle plan panel'),
       keys: 'Mod+Alt+B',
       run: () => {
         store.dispatch({ type: 'togglePlan' });
@@ -108,17 +109,17 @@ export function registerFrameCommands(store: FrameStore): Unregister {
     },
     {
       id: 'planner.focus',
-      title: 'Go to the planner',
+      title: uiText('Go to the planner'),
       keys: 'Mod+L',
       run: () => {
         api.openTab(PLANNER_TAB);
         focusRegion('main', '[data-tab-kind="planner"]');
       },
     },
-    { id: 'planGraph.open', title: 'Open the plan graph', keys: 'Mod+Shift+G', run: () => api.openTab(PLAN_GRAPH_TAB) },
+    { id: 'planGraph.open', title: uiText('Open the plan graph'), keys: 'Mod+Shift+G', run: () => api.openTab(PLAN_GRAPH_TAB) },
     {
       id: 'terminal.toggle',
-      title: 'Toggle terminal',
+      title: uiText('Toggle terminal'),
       more: true,
       keys: 'Ctrl+`',
       run: () => {
@@ -126,42 +127,42 @@ export function registerFrameCommands(store: FrameStore): Unregister {
         if (layout().terminalOpen) focusRegion('terminal');
       },
     },
-    { id: 'needsYou.open', title: 'Show what needs you', keys: 'Mod+Shift+A', run: () => store.setOverlay('needsYou') },
+    { id: 'needsYou.open', title: uiText('Show what needs you'), keys: 'Mod+Shift+A', run: () => store.setOverlay('needsYou') },
     {
       id: 'primary.run',
-      title: 'Run the primary action',
+      title: uiText('Run the primary action'),
       keys: 'Mod+Shift+Enter',
       enabled: () => { const { primary, readOnly } = store.getSnapshot(); return !!primary && !primary.disabled && !readOnly; },
       run: () => store.getSnapshot().primary?.run(),
     },
     {
       id: 'tab.close',
-      title: 'Close tab',
+      title: uiText('Close tab'),
       keys: 'Mod+W',
       // The planner tab never closes, so the shortcut does nothing on it rather than something surprising.
       enabled: () => { const group = layout().groups[layout().focusedGroup]; return !!group?.tabs.some((tab) => tab.key === group.active && !tab.fixed); },
       run: () => store.dispatch({ type: 'closeActive' }),
     },
-    { id: 'tab.next', title: 'Next tab', keys: 'Ctrl+Tab', run: () => store.dispatch({ type: 'cycle', delta: 1 }) },
-    { id: 'tab.previous', title: 'Previous tab', keys: 'Ctrl+Shift+Tab', run: () => store.dispatch({ type: 'cycle', delta: -1 }) },
-    { id: 'editor.split', title: 'Split editor right', keys: 'Mod+\\', run: () => store.dispatch({ type: 'split' }) },
+    { id: 'tab.next', title: uiText('Next tab'), keys: 'Ctrl+Tab', run: () => store.dispatch({ type: 'cycle', delta: 1 }) },
+    { id: 'tab.previous', title: uiText('Previous tab'), keys: 'Ctrl+Shift+Tab', run: () => store.dispatch({ type: 'cycle', delta: -1 }) },
+    { id: 'editor.split', title: uiText('Split editor right'), keys: 'Mod+\\', run: () => store.dispatch({ type: 'split' }) },
     {
       id: 'preview.toggle',
-      title: 'Toggle preview',
+      title: uiText('Toggle preview'),
       keys: 'Mod+Shift+V',
       // Off anywhere else, so the terminal's paste and a text field's plain-text paste keep the chord.
       enabled: () => previewToggleOf(store) !== undefined,
       run: () => previewToggleOf(store)?.(),
     },
-    { id: 'focus.nextRegion', title: 'Focus the next region', keys: 'F6', run: () => focusNextRegion(1) },
-    { id: 'focus.previousRegion', title: 'Focus the previous region', keys: 'Shift+F6', run: () => focusNextRegion(-1) },
+    { id: 'focus.nextRegion', title: uiText('Focus the next region'), keys: 'F6', run: () => focusNextRegion(1) },
+    { id: 'focus.previousRegion', title: uiText('Focus the previous region'), keys: 'Shift+F6', run: () => focusNextRegion(-1) },
     {
       id: 'layout.reset',
-      title: 'Reset layout',
+      title: uiText('Reset layout'),
       more: true,
       run: () => {
         store.dispatch({ type: 'reset' });
-        api.announce('Layout reset');
+        api.announce(uiText('Layout reset'));
       },
     },
   ];

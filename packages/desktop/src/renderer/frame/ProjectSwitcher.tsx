@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Folder } from 'lucide-react';
 import { Icon, LoadingState } from '@ordewell/ui/design';
@@ -96,7 +97,7 @@ export function ProjectSwitcher(): JSX.Element {
         ref={button}
         type="button"
         className="frame-project-switcher"
-        aria-label={`${name}, Switch project`}
+        aria-label={uiText('{name}, Switch project', { name })}
         title={here}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -112,12 +113,12 @@ export function ProjectSwitcher(): JSX.Element {
         <Icon icon={ChevronDown} size={12} />
       </button>
       {open && (
-        <Popover label="Switch project" anchor={button} onClose={close} className="frame-menu frame-project-menu">
-          <ul ref={menu} role="menu" aria-label="Switch project" onPointerDown={() => { interacted.current = true; }} onKeyDown={(event) => { interacted.current = true; onMenuKey(event); }}>
-            <li role="presentation" className="frame-menu-heading">Recent</li>
-            {!recents && !error && <li role="presentation" className="frame-menu-empty"><LoadingState inline label="Loading recent projects…" /></li>}
-            {error && <li role="none"><button type="button" role="menuitem" title={error} onClick={() => setAttempt((value) => value + 1)}>Couldn't load recent projects. Retry</button></li>}
-            {recents && shown.length === 0 && <li role="presentation" className="frame-menu-empty">No other recent folders</li>}
+        <Popover label={uiText("Switch project")} anchor={button} onClose={close} className="frame-menu frame-project-menu">
+          <ul ref={menu} role="menu" aria-label={uiText("Switch project")} onPointerDown={() => { interacted.current = true; }} onKeyDown={(event) => { interacted.current = true; onMenuKey(event); }}>
+            <li role="presentation" className="frame-menu-heading">{uiText('Recent')}</li>
+            {!recents && !error && <li role="presentation" className="frame-menu-empty"><LoadingState inline label={uiText("Loading recent projects…")} /></li>}
+            {error && <li role="none"><button type="button" role="menuitem" title={error} onClick={() => setAttempt((value) => value + 1)}>{uiText('Couldn\'t load recent projects. Retry')}</button></li>}
+            {recents && shown.length === 0 && <li role="presentation" className="frame-menu-empty">{uiText('No other recent folders')}</li>}
             {shown.map((entry) => (
               <li key={entry.path} role="none">
                 <button
@@ -138,27 +139,26 @@ export function ProjectSwitcher(): JSX.Element {
             ))}
             <li role="separator" className="frame-menu-separator" />
             <li role="none">
-              <button type="button" role="menuitem" aria-label="Open Folder…" aria-keyshortcuts={isMac(store.platform) ? 'Meta+O' : 'Control+O'} onClick={() => choose(undefined)}>
-                <span className="frame-project-entry">Open Folder…</span>
+              <button type="button" role="menuitem" aria-label={uiText("Open Folder…")} aria-keyshortcuts={isMac(store.platform) ? 'Meta+O' : 'Control+O'} onClick={() => choose(undefined)}>
+                <span className="frame-project-entry">{uiText('Open Folder…')}</span>
                 <kbd className="frame-menu-hint">{keys}</kbd>
               </button>
             </li>
             <li role="none">
               {/* The Welcome window's picker (ADR-0084 M12); the Frame draws it, and the folder opens in a window of its own. */}
-              <button type="button" role="menuitem" aria-label="Connect to a machine…" onClick={() => store.setOverlay('connect')}>
-                <span className="frame-project-entry">Connect to a machine…</span>
+              <button type="button" role="menuitem" aria-label={uiText("Connect to a machine…")} onClick={() => store.setOverlay('connect')}>
+                <span className="frame-project-entry">{uiText('Connect to a machine…')}</span>
               </button>
             </li>
             <li role="none">
               <button type="button" role="menuitemcheckbox" aria-checked={newWindow} onClick={() => setNewWindow(!newWindow)}>
                 <span className="frame-menu-check" aria-hidden="true">{newWindow && <Icon icon={Check} size={14} />}</span>
-                <span className="frame-project-entry">Open in new window</span>
+                <span className="frame-project-entry">{uiText('Open in new window')}</span>
               </button>
             </li>
             {shown.length > 0 && (
               <li role="presentation" className="frame-menu-empty">
-                {mac ? '⌘' : 'Ctrl'}-click to open in a new window
-              </li>
+                {mac ? '⌘' : 'Ctrl'}{uiText('-click to open in a new window')}</li>
             )}
           </ul>
         </Popover>

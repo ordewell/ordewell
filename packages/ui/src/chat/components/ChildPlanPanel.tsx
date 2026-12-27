@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChildPlanEntry, ChildPlanView, DisplayBlock, RunTask, SurfaceTask, Task, TreePlanRow } from '@ordewell/core';
 import { spendCount, planProgressCount } from '@ordewell/core/plan-utils';
@@ -46,8 +47,8 @@ function WaitingQuestion({ onOpen, children }: { onOpen: () => void; children: R
 export function ChildQuestions({ tree, current, listed, onOpen }: { tree: readonly ChildPlanEntry[]; current?: string; listed?: ReadonlySet<string>; onOpen: (childId: string) => void }) {
   const waiting = tree.filter((entry) => entry.sessionId !== current && !listed?.has(entry.sessionId) && entry.leftToPerson?.length);
   if (waiting.length === 0) return null;
-  return <div className="child-questions" role="region" aria-label="Questions in subplanners">
-    {waiting.map((entry) => <WaitingQuestion key={entry.sessionId} onOpen={() => onOpen(entry.sessionId)}>A question waits in {entry.title}</WaitingQuestion>)}
+  return <div className="child-questions" role="region" aria-label={uiText("Questions in subplanners")}>
+    {waiting.map((entry) => <WaitingQuestion key={entry.sessionId} onOpen={() => onOpen(entry.sessionId)}>{uiText("A question waits in")} {entry.title}</WaitingQuestion>)}
   </div>;
 }
 
@@ -56,16 +57,16 @@ export function ChildChoice({ entries, owner, onOpen, onClose }: { entries: read
   const region = useRef<HTMLDivElement>(null);
   useEffect(() => { region.current?.focus(); }, []);
   const names = childNames(entries, owner);
-  return <div className="child-choice" role="region" aria-label="Subplanner sessions" tabIndex={-1} ref={region}>
-    <button type="button" className="task-row-action" onClick={onClose}>Close</button>
+  return <div className="child-choice" role="region" aria-label={uiText("Subplanner sessions")} tabIndex={-1} ref={region}>
+    <button type="button" className="task-row-action" onClick={onClose}>{uiText("Close")}</button>
     {entries.map((entry, i) => <button type="button" className="task-row-action" key={entry.sessionId} onClick={() => onOpen(entry.sessionId)}>{names[i]}</button>)}
-    {entries.length === 0 && <p>No child plan has started.</p>}
+    {entries.length === 0 && <p>{uiText("No child plan has started.")}</p>}
   </div>;
 }
 
 const LABELS: Record<UndeliveredPart, Record<UndeliveredWords['field'], string>> = {
-  refused: { words: 'Your answer:', reason: 'Your rejection reason:', raise: 'Your raise (tokens):' },
-  unsent: { words: 'Your answer, not sent:', reason: 'Your rejection reason, not sent:', raise: 'Your raise (tokens), not sent:' },
+  refused: { words: uiText('Your answer:'), reason: uiText('Your rejection reason:'), raise: uiText('Your raise (tokens):') },
+  unsent: { words: uiText('Your answer, not sent:'), reason: uiText('Your rejection reason, not sent:'), raise: uiText('Your raise (tokens), not sent:') },
 };
 
 /**
@@ -84,16 +85,16 @@ export function UndeliveredAnswers({ items, onDismiss, named = false }: { items:
         const words = refused?.words ?? item.unsent ?? [];
         return <div className="child-undelivered" key={JSON.stringify([item.childId, item.taskId, item.question])}>
           {named && <p>{item.title}</p>}
-          <p>Question:</p>
+          <p>{uiText("Question:")}</p>
           <blockquote>{item.question}</blockquote>
           {words.map(({ field, text }) => <React.Fragment key={field}><p>{LABELS[kind][field]}</p><blockquote>{text}</blockquote></React.Fragment>)}
           {refused && <p>{refused.error}</p>}
-          <button type="button" className="task-row-action" onClick={() => onDismiss(item, kind)}>Dismiss</button>
+          <button type="button" className="task-row-action" onClick={() => onDismiss(item, kind)}>{uiText("Dismiss")}</button>
         </div>;
       })}
     </section>;
   };
-  return <>{part('refused', 'Answers not delivered')}{part('unsent', 'Words not sent')}</>;
+  return <>{part('refused', uiText('Answers not delivered'))}{part('unsent', uiText('Words not sent'))}</>;
 }
 
 /** Whose news it is: a panel shows only its own, and an empty id is nobody's in particular. */
@@ -136,8 +137,8 @@ export function withGoal(blocks: DisplayBlock[], goal: string | undefined): Disp
 export function PlanFacts({ row }: { row: TreePlanRow }) {
   if (!row.tokens && !row.waitsFor) return null;
   return <div className="child-plan-facts">
-    {row.tokens && <p>{spendCount(row.tokens.spent, row.tokens.estimated)} tokens spent, {spendCount(row.tokens.left, row.tokens.estimated)} left</p>}
-    {row.waitsFor && <p>Waits for {row.waitsFor}</p>}
+    {row.tokens && <p>{spendCount(row.tokens.spent, row.tokens.estimated)} {uiText("tokens spent,")} {spendCount(row.tokens.left, row.tokens.estimated)} {uiText("left")}</p>}
+    {row.waitsFor && <p>{uiText("Waits for")} {row.waitsFor}</p>}
   </div>;
 }
 
@@ -147,7 +148,7 @@ export function ChildMessageBox({ composer, title }: { composer: ChildComposer; 
   const field = useRef<HTMLTextAreaElement>(null);
   const skills = touch?.childSkills ?? NO_SKILLS;
   const { list, follow } = useCommandList({ text: composer.text, write: composer.write, field, skills });
-  const placeholder = useFittingPlaceholder(field, skills.length > 0 ? MESSAGE_OR_COMMANDS : undefined, 'Message this subplanner…');
+  const placeholder = useFittingPlaceholder(field, skills.length > 0 ? MESSAGE_OR_COMMANDS : undefined, uiText('Message this subplanner…'));
   const [refused, setRefused] = useState('');
   const send = () => {
     const typed = fromKeyboard(composer.text);
@@ -158,7 +159,7 @@ export function ChildMessageBox({ composer, title }: { composer: ChildComposer; 
     {touch && list}
     {refused && <p className="task-command-error" role="alert">{refused}</p>}
     <div className="chat-input-wrapper"><div className="chat-input-inner"><div className="chat-input-row">
-      <textarea ref={field} aria-label="Message subplanner" placeholder={touch ? placeholder : `Message ${title}…`} rows={touch ? 1 : 2} value={composer.text}
+      <textarea ref={field} aria-label={uiText("Message subplanner")} placeholder={touch ? placeholder : uiText('Message {title}…', { title })} rows={touch ? 1 : 2} value={composer.text}
         onChange={(event) => { setRefused(''); composer.write(event.target.value); follow(event.target); }}
         onSelect={(event) => follow(event.currentTarget)}
         onKeyDown={(event) => {
@@ -166,7 +167,7 @@ export function ChildMessageBox({ composer, title }: { composer: ChildComposer; 
           event.preventDefault();
           send();
         }} />
-      <button type="submit" className="send-btn" aria-label="Send" title="Send (Enter)" disabled={composer.sending || !composer.text.trim()}>
+      <button type="submit" className="send-btn" aria-label={uiText("Send")} title={uiText("Send (Enter)")} disabled={composer.sending || !composer.text.trim()}>
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
           <path d="M2 8L14 2L8 14L6.5 9.5L2 8Z" fill="currentColor" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
         </svg>
@@ -240,39 +241,39 @@ export default function ChildPlanPanel({ view, tree, conversation, notice, compo
   // after a click, and it holds the heading that takes the focus on opening.
   return <div className="chat-container child-plan-view" tabIndex={-1}>
     <div className="child-plan-scroll" tabIndex={-1}>
-      <nav className="child-plan-nav" aria-label="Subplanner navigation">
+      <nav className="child-plan-nav" aria-label={uiText("Subplanner navigation")}>
         <button type="button" className="task-row-action child-plan-back" aria-label={`Back to ${parentTitle ?? 'parent'}`} onClick={onBack}>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7M19 12H5" /></svg>
-          Back
+          {uiText("Back")}
         </button>
         {crumbs.length > 0 && <ol className="child-plan-crumbs">
           {crumbs.map((crumb) => <li key={crumb.id}><button type="button" title={crumb.title} onClick={crumb.go}>{crumb.title}</button></li>)}
         </ol>}
       </nav>
-      {rootQuestion && <div className="child-questions"><WaitingQuestion onOpen={onRootQuestion}>A question awaits: {rootQuestion}</WaitingQuestion></div>}
+      {rootQuestion && <div className="child-questions"><WaitingQuestion onOpen={onRootQuestion}>{uiText("A question awaits:")} {rootQuestion}</WaitingQuestion></div>}
       <ChildQuestions tree={tree} current={childId} {...(listed ? { listed } : {})} onOpen={onOpen} />
       <header className="child-plan-head">
         <div className="child-plan-title">
           <h2 ref={heading} tabIndex={-1}>{child.title}</h2>
-          {progress.total > 0 && <span className="child-plan-count">{progress.done} of {progress.total} done</span>}
+          {progress.total > 0 && <span className="child-plan-count">{progress.done} {uiText("of")} {progress.total} {uiText("done")}</span>}
           <StopPlanButton child={child} post={post} />
         </div>
         {plan.length > 0 && <PlanHeader looks={childPlanLooks(list)} />}
         {view.row && <PlanFacts row={view.row} />}
       </header>
-      <section className="child-plan-tasks" ref={tasks} tabIndex={-1} aria-label="Tasks">
+      <section className="child-plan-tasks" ref={tasks} tabIndex={-1} aria-label={uiText("Tasks")}>
         <ChildPlanTasks view={view} list={list} tree={tree} answers={answers} post={post} onOpen={onOpen} onAnswer={onAnswer} />
-        {plan.length === 0 && <p className="plan-list-empty">{child.state === 'working' ? 'The planner is drafting the plan.' : child.state === 'ended' ? 'It ended without a plan.' : 'No plan yet.'}</p>}
+        {plan.length === 0 && <p className="plan-list-empty">{child.state === 'working' ? uiText("The planner is drafting the plan.") : child.state === 'ended' ? uiText("It ended without a plan.") : uiText("No plan yet.")}</p>}
       </section>
       <UndeliveredAnswers items={undelivered} onDismiss={(item, part) => answers.dismiss(item.taskId, item.question, part)} />
-      <section className="child-plan-conversation" aria-label="Conversation">
-        <h3 className="plan-stage-head">Conversation</h3>
+      <section className="child-plan-conversation" aria-label={uiText("Conversation")}>
+        <h3 className="plan-stage-head">{uiText("Conversation")}</h3>
         <ConversationBlocks blocks={withGoal(patchedBlocks(conversation), view.goal)} onShowPlan={() => tasks.current?.focus()} />
       </section>
     </div>
     {child.state === 'working' && <div className="chat-msg-working"><span className="chat-msg-spinner" aria-hidden="true" /> Working&hellip;</div>}
     {(!notice.childId || notice.childId === childId) && notice.message && <p className="child-plan-notice" role="status">{notice.message}</p>}
-    {child.state === 'ended' ? <p className="child-plan-closed"><strong>View only</strong><span>: this subplanner has ended.</span></p>
+    {child.state === 'ended' ? <p className="child-plan-closed"><strong>{uiText("View only")}</strong><span>{uiText(": this subplanner has ended.")}</span></p>
       : child.refused ? <p className="child-plan-closed">{child.refused}</p>
         : <ChildMessageBox composer={composer} title={child.title} />}
   </div>;

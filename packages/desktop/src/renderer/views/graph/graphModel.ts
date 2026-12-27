@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import type { RunTask, RunView, SurfacePlan, TaskRowAction, TaskRowSubject, TaskRowView, TaskType } from '@ordewell/core';
 import {
   EMPTY_RUN, afterAllReader, formatElapsed, holdLabel, loopRowParts, loopRoundOf, reduceRun, scriptTaskText, taskRowView,
@@ -152,13 +153,13 @@ function badgesOf(task: RunTask, row: TaskRowView, modes: Modes): NodeBadge[] {
   const badges: NodeBadge[] = [];
   // A run task says read-only only by its mode (ADR-0031); a research task is read-only by definition, so its own badge says both.
   const readOnly = task.type === 'ai' && modes.some((m) => m.readOnly && m.id === task.taskMode);
-  if (readOnly && !row.research) badges.push({ kind: 'read-only', label: 'Read-only', title: 'Read-only: it lands nothing' });
-  if (row.research) badges.push({ kind: 'research', label: 'Research', title: 'A research task: read-only, its report goes to the planner' });
-  if (row.kind === 'ops') badges.push({ kind: 'ops', label: 'Ops', title: 'An ops task: it changes no repository files' });
-  if (row.kind === 'delegated') badges.push({ kind: 'delegated', label: 'Delegated', title: 'A delegated task: a sub-planner plans and runs it as a child plan' });
+  if (readOnly && !row.research) badges.push({ kind: 'read-only', label: uiText('Read-only'), title: uiText('Read-only: it lands nothing') });
+  if (row.research) badges.push({ kind: 'research', label: uiText('Research'), title: uiText('A research task: read-only, its report goes to the planner') });
+  if (row.kind === 'ops') badges.push({ kind: 'ops', label: 'Ops', title: uiText('An ops task: it changes no repository files') });
+  if (row.kind === 'delegated') badges.push({ kind: 'delegated', label: 'Delegated', title: uiText('A delegated task: a sub-planner plans and runs it as a child plan') });
   // A manual task is the user's whole, so only an AI task's human touchpoints are news.
   if (task.type === 'ai' && (task.autonomy === 'HITL' || task.sliceType === 'HITL')) {
-    badges.push({ kind: 'hitl', label: 'HITL', title: 'Human in the loop: it needs your confirmation, review or input partway through' });
+    badges.push({ kind: 'hitl', label: 'HITL', title: uiText('Human in the loop: it needs your confirmation, review or input partway through') });
   }
   return badges;
 }
@@ -167,7 +168,7 @@ function laneWords(node: GraphNode): string {
   switch (node.lane.kind) {
     case 'ai': return [node.assignment ?? '', node.lane.signIn ? 'signed out' : ''].filter(Boolean).join(', ');
     case 'script': return node.lane.command ? `script: ${node.lane.command}` : 'script';
-    case 'user': return 'you do it';
+    case 'user': return uiText('you do it');
     case 'delegated': return ['child plan', node.lane.counts].filter(Boolean).join(', ');
   }
 }
@@ -183,14 +184,14 @@ function elapsedOf(task: RunTask, row: TaskRowView): ElapsedView | null {
 
 function flagsOf(task: RunTask, row: TaskRowView): NodeFlag[] {
   const flags: NodeFlag[] = [];
-  if (row.approvals) flags.push({ kind: 'approval', label: 'Approval', title: row.approvals });
-  if (row.waitsForApproval) flags.push({ kind: 'waits-for-approval', label: 'Needs approval', title: row.waitsForApproval });
+  if (row.approvals) flags.push({ kind: 'approval', label: uiText('Approval'), title: row.approvals });
+  if (row.waitsForApproval) flags.push({ kind: 'waits-for-approval', label: uiText('Needs approval'), title: row.waitsForApproval });
   if (task.awaitingReason === 'checkpoint') flags.push({ kind: 'checkpoint', label: 'Checkpoint', title: row.awaiting ?? 'Checkpoint' });
-  if (row.conflict) flags.push({ kind: 'conflict', label: 'Conflict', title: ['Merge conflict', row.conflict.files].filter(Boolean).join(': ') });
-  if (row.repairing) flags.push({ kind: 'repair', label: 'Repairing', title: 'A conflict repair is running' });
-  if (row.mergeGate) flags.push({ kind: 'merge-gate', label: 'Merge gate', title: `Not merged into your branch yet: ${row.mergeGate.join(', ')}` });
-  if (task.awaitingReason === 'usage-limit') flags.push({ kind: 'usage-limit', label: 'Usage limit', title: row.resumes ?? row.awaiting ?? 'Paused on a usage limit' });
-  if (row.holdReason) flags.push({ kind: 'hold', label: 'On hold', title: holdLabel(row.holdReason) });
+  if (row.conflict) flags.push({ kind: 'conflict', label: uiText('Conflict'), title: ['Merge conflict', row.conflict.files].filter(Boolean).join(': ') });
+  if (row.repairing) flags.push({ kind: 'repair', label: 'Repairing', title: uiText('A conflict repair is running') });
+  if (row.mergeGate) flags.push({ kind: 'merge-gate', label: uiText('Merge gate'), title: `Not merged into your branch yet: ${row.mergeGate.join(', ')}` });
+  if (task.awaitingReason === 'usage-limit') flags.push({ kind: 'usage-limit', label: uiText('Usage limit'), title: row.resumes ?? row.awaiting ?? uiText('Paused on a usage limit') });
+  if (row.holdReason) flags.push({ kind: 'hold', label: uiText('On hold'), title: holdLabel(row.holdReason) });
   if (row.roomWait) flags.push({ kind: 'hold', label: row.roomWait, title: row.roomWait });
   return flags;
 }
@@ -404,5 +405,5 @@ export function describeEdges(dependsOn: readonly string[], dependents: readonly
     dependsOn.length > 0 ? `depends on ${dependsOn.join(', ')}` : null,
     dependents.length > 0 ? `${list(dependents)} ${dependents.length === 1 ? 'depends' : 'depend'} on it` : null,
   ].filter(Boolean);
-  return parts.length > 0 ? parts.join('; ') : 'no dependencies';
+  return parts.length > 0 ? parts.join('; ') : uiText('no dependencies');
 }

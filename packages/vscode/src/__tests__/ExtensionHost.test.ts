@@ -2647,7 +2647,9 @@ describe('Resume run after a window reload (ADR-0081)', () => {
       contributes: { commands: { command: string; title: string }[]; menus: { commandPalette: { command: string; when: string }[] } };
     };
 
-    expect(contributes.commands).toContainEqual({ command: 'ordewell.resumeRun', title: 'Ordewell: Resume Run' });
+    const strings = JSON.parse(fs.readFileSync(path.join(__dirname, '../../package.nls.json'), 'utf-8')) as Record<string, string>;
+    expect(contributes.commands).toContainEqual({ command: 'ordewell.resumeRun', title: '%ordewell.resumeRun.title%' });
+    expect(strings['ordewell.resumeRun.title']).toBe('Ordewell: Resume Run');
     expect(contributes.menus.commandPalette).toContainEqual({ command: 'ordewell.resumeRun', when: 'ordewell.runToResume' });
   });
 

@@ -1,4 +1,4 @@
-import { DISCONNECT_NOTE } from '@ordewell/core';
+import { uiText, DISCONNECT_NOTE } from '@ordewell/core';
 import { typedRunnerModelId } from '@ordewell/core/plan-utils';
 import {
   DEFAULT_DAEMON_PORT, PROVIDER_PRIORITY, SSH_OSES, remoteControlGuide, remoteGuideText, sshOsOf, TERMINAL_UI_COMMANDS, TERMINAL_UI_SIGN_IN, describeSignInWays, endpointUrlProblem, getProviderMeta, isApiProvider, isPlannerBackend, isProviderRunner, providerRunnerLoginNote,
@@ -104,7 +104,7 @@ function dispatchCommand(state: TuiState, parsed: ParsedCommand): Step {
 
     case 'sessions':
       return step(
-        { ...state, overlay: { kind: 'picker', picker: picker('Sessions', [], { kind: 'load-session' }, { filterable: true }) } },
+        { ...state, overlay: { kind: 'picker', picker: picker(uiText('Sessions'), [], { kind: 'load-session' }, { filterable: true }) } },
         [{ type: 'loadSessions' }],
       );
     case 'merge':
@@ -116,7 +116,7 @@ function dispatchCommand(state: TuiState, parsed: ParsedCommand): Step {
     case 'resend':
       return args[0] === 'cancel'
         ? withSession(state, (sessionId) => step(state, [{ type: 'cancelPlannerResend', sessionId }]))
-        : step(say(state, 'system', "A planner turn that hits the planner's usage limit is sent again at the reset: /resend cancel keeps it for your next message instead."));
+        : step(say(state, 'system', uiText('A planner turn that hits the planner\'s usage limit is sent again at the reset: /resend cancel keeps it for your next message instead.')));
     case 'compact':
       // A typo such as `retyr` must not spend a planner turn on a plain compaction.
       if (args.length > 1 || (args.length === 1 && args[0] !== 'retry')) return fail(state, 'Usage: /compact [retry]');
@@ -136,7 +136,7 @@ function dispatchCommand(state: TuiState, parsed: ParsedCommand): Step {
       // Giving up unmerged work is typed for one named session, never picked off a list.
       if (discardUnmerged) return fail(state, 'Usage: /delete <session-id> [--discard-unmerged]');
       return step(
-        { ...state, overlay: { kind: 'picker', picker: picker('Delete a session', [], { kind: 'delete-session' }, { filterable: true }) } },
+        { ...state, overlay: { kind: 'picker', picker: picker(uiText('Delete a session'), [], { kind: 'delete-session' }, { filterable: true }) } },
         [{ type: 'loadSessions' }],
       );
     }
@@ -215,8 +215,8 @@ function resolveToggle(arg: string | undefined, current: boolean): boolean | nul
  * for an update the user can as well run once it ends.
  */
 export function updateRefusal(state: TuiState): string | null {
-  if (state.status !== 'idle') return 'A run is live: /update once it ends, or /stop it first.';
-  if (plannerInFlight(state)) return 'The planner is still answering: /update once it replies, or /stop it first.';
+  if (state.status !== 'idle') return uiText('A run is live: /update once it ends, or /stop it first.');
+  if (plannerInFlight(state)) return uiText('The planner is still answering: /update once it replies, or /stop it first.');
   return null;
 }
 
@@ -227,7 +227,7 @@ export function updateRefusal(state: TuiState): string | null {
 function remote(state: TuiState, asked: string | undefined): Step {
   if (asked !== undefined || !state.presence[state.sessionId ?? '']) return remoteGuide(state, asked);
   const action = { kind: 'connected' as const };
-  return step({ ...state, overlay: { kind: 'picker', picker: picker('Connected now', pickerItemsFor(state, action), action, { hint: DISCONNECT_NOTE }) } });
+  return step({ ...state, overlay: { kind: 'picker', picker: picker(uiText('Connected now'), pickerItemsFor(state, action), action, { hint: DISCONNECT_NOTE }) } });
 }
 
 /** How to control this session from another machine (ADR-0084 M12), said where it can be copied. */
@@ -260,8 +260,8 @@ export function updatePlanned(state: TuiState, plan: Extract<Action, { type: 'up
     ...state,
     overlay: {
       kind: 'confirm',
-      title: 'Update Ordewell?',
-      message: `The TUI will exit and run ${plan.shown} in this terminal. Start ordewell again afterwards to use the new version.`,
+      title: uiText('Update Ordewell?'),
+      message: uiText('The TUI will exit and run {shown} in this terminal. Start ordewell again afterwards to use the new version.', { shown: plan.shown }),
       action: { kind: 'update' },
     },
   });
@@ -275,15 +275,15 @@ function requestNewSession(state: TuiState): Step {
     ...state,
     overlay: {
       kind: 'confirm',
-      title: 'Start a new session?',
-      message: 'The current plan will be cleared and any running tasks stopped.',
+      title: uiText('Start a new session?'),
+      message: uiText('The current plan will be cleared and any running tasks stopped.'),
       action: { kind: 'new-session' },
     },
   });
 }
 
 /** Nothing takes back a load on its way: a session started meanwhile would lose the screen to it. */
-export const STILL_OPENING = 'The last session is opening: try again once it shows.';
+export const STILL_OPENING = uiText('The last session is opening: try again once it shows.');
 
 export function newSession(state: TuiState): Step {
   // Without this, the outgoing session's execution stream stays open and its
@@ -348,12 +348,12 @@ function setKey(state: TuiState, args: string[]): Step {
     const meta = getProviderMeta(id);
     return {
       id,
-      label: isProviderRunner(id) ? meta.label : `${meta.label} (planner only)`,
+      label: isProviderRunner(id) ? meta.label : uiText('{label} (planner only)', { label: meta.label }),
       detail: (id === CUSTOM ? meta.baseUrlEnvVar : undefined) ?? meta.apiKeyEnvVar,
       selected: state.configuredProviders.includes(id),
     };
   });
-  return step({ ...state, overlay: { kind: 'picker', picker: picker('API provider key', items, { kind: 'set-key' }) } });
+  return step({ ...state, overlay: { kind: 'picker', picker: picker(uiText('API provider key'), items, { kind: 'set-key' }) } });
 }
 
 /**
@@ -364,7 +364,7 @@ function setKey(state: TuiState, args: string[]): Step {
 function setSearchKey(state: TuiState, backend: 'brave' | 'searxng', args: string[]): Step {
   if (backend === 'brave') {
     if (args.length === 0) {
-      return step({ ...state, overlay: { kind: 'prompt', title: 'Brave Search API key', hint: 'Stored as ORDEWELL_WEB_SEARCH_KEY in your .env; web searches then go to Brave', value: '', action: { kind: 'search-key', backend } } });
+      return step({ ...state, overlay: { kind: 'prompt', title: uiText('Brave Search API key'), hint: uiText('Stored as ORDEWELL_WEB_SEARCH_KEY in your .env; web searches then go to Brave'), value: '', action: { kind: 'search-key', backend } } });
     }
     return step(state, [{ type: 'setSearchBackend', backend, key: args.join(' ') }]);
   }
@@ -391,16 +391,16 @@ export function keyPrompt(provider: AiProvider, endpoint = ''): TuiState['overla
   if (provider === CUSTOM && meta.baseUrlEnvVar) {
     return {
       kind: 'prompt',
-      title: `${meta.label} endpoint URL`,
-      hint: `Stored as ${meta.baseUrlEnvVar} in your .env; its key, if it takes one, is asked next`,
+      title: uiText('{label} endpoint URL', { label: meta.label }),
+      hint: uiText('Stored as {baseUrlEnvVar} in your .env; its key, if it takes one, is asked next', { baseUrlEnvVar: meta.baseUrlEnvVar }),
       value: endpoint,
       action: { kind: 'api-base-url', provider, envVar: meta.baseUrlEnvVar },
     };
   }
   return {
     kind: 'prompt',
-    title: `${meta.label} API key`,
-    hint: `Stored as ${meta.apiKeyEnvVar} in your .env`,
+    title: uiText('{label} API key', { label: meta.label }),
+    hint: uiText('Stored as {apiKeyEnvVar} in your .env', { apiKeyEnvVar: meta.apiKeyEnvVar }),
     value: '',
     action: { kind: 'api-key', provider, envVar: meta.apiKeyEnvVar },
   };
@@ -411,8 +411,8 @@ export function endpointKeyPrompt(provider: AiProvider, baseUrl: string): TuiSta
   const meta = getProviderMeta(provider);
   return {
     kind: 'prompt',
-    title: `${meta.label} API key (optional)`,
-    hint: `Stored as ${meta.apiKeyEnvVar} in your .env; Enter with none clears it, for an endpoint that takes no key`,
+    title: uiText('{label} API key (optional)', { label: meta.label }),
+    hint: uiText('Stored as {apiKeyEnvVar} in your .env; Enter with none clears it, for an endpoint that takes no key', { apiKeyEnvVar: meta.apiKeyEnvVar }),
     value: '',
     action: { kind: 'api-key', provider, envVar: meta.apiKeyEnvVar, baseUrl },
   };
@@ -450,7 +450,7 @@ function allowlist(state: TuiState, args: string[]): Step {
         ...state,
         overlay: {
           kind: 'picker',
-          picker: picker('Limit models for which runner?', items, { kind: 'choose-allowlist-runner' }),
+          picker: picker(uiText('Limit models for which runner?'), items, { kind: 'choose-allowlist-runner' }),
         },
       },
       // The model list the next picker is built from must be the runner's real
@@ -463,7 +463,7 @@ function allowlist(state: TuiState, args: string[]): Step {
 }
 
 function describeAllowlist(ids: string[] | undefined): string {
-  if (!ids || ids.length === 0) return 'no restriction';
+  if (!ids || ids.length === 0) return uiText('no restriction');
   return `${ids.length} model${ids.length === 1 ? '' : 's'} allowed`;
 }
 
@@ -515,7 +515,7 @@ function login(state: TuiState, args: string[]): Step {
   // An empty list before the daemon answers is not evidence the agent is
   // missing; ask again and say so rather than send the user to install it.
   if (!state.runnersKnown) {
-    return step(say(state, 'system', 'Still checking which coding agents are installed. Try /login again in a moment.'), [{ type: 'loadRunners' }]);
+    return step(say(state, 'system', uiText('Still checking which coding agents are installed. Try /login again in a moment.')), [{ type: 'loadRunners' }]);
   }
   const runner = named ? matchRunner(state, named) : runnerForProvider(state.plannerProvider);
 
@@ -530,9 +530,9 @@ function login(state: TuiState, args: string[]): Step {
     // Only the active planner can reach here: a named runner was matched in
     // `state.runners` itself, so it always has a row.
     const missing = missingAccount(runner);
-    if (missing) return step(say(state, 'system', `${missing} /accounts lists them.`));
+    if (missing) return step(say(state, 'system', uiText('{missing} /accounts lists them.', { missing })));
     const label = getProviderMeta(state.plannerProvider)?.label ?? runner;
-    return step(say(state, 'system', `${label} is not installed, so there is nothing to sign in. /runners lists what is.`));
+    return step(say(state, 'system', uiText('{label} is not installed, so there is nothing to sign in. /runners lists what is.', { label })));
   }
 
   // A provider runner is signed in by the key that lists it (ADR-0070), so the way to change it is the key.
@@ -554,9 +554,9 @@ function login(state: TuiState, args: string[]): Step {
   const ways = row.auth?.signIn ? describeSignInWays(row.auth.signIn, TERMINAL_UI_SIGN_IN) : '';
   if (ways) return step(say(state, 'system', `${row.name} has no login Ordewell can run. ${ways}`));
   if (!row.auth) {
-    return step(say(state, 'system', `Ordewell could not tell whether ${row.name} is signed in. If it needs a login, run its own command.`));
+    return step(say(state, 'system', uiText('Ordewell could not tell whether {name} is signed in. If it needs a login, run its own command.', { name: row.name })));
   }
-  return step(say(state, 'system', `${row.name} has no login command Ordewell can run: sign in with its own command.`));
+  return step(say(state, 'system', uiText('{name} has no login command Ordewell can run: sign in with its own command.', { name: row.name })));
 }
 
 /** A runner named on the command line, by its id or its display label. */
@@ -570,7 +570,7 @@ function signInHint(state: TuiState): string {
   const ids = state.runners.filter((r) => (r.auth?.loginCommand?.length ?? 0) > 0).map((r) => r.id);
   return ids.length > 0
     ? `Agents that can sign in: ${ids.join(', ')}.`
-    : 'No installed agent has a login Ordewell can run.';
+    : uiText('No installed agent has a login Ordewell can run.');
 }
 
 /**
@@ -591,8 +591,8 @@ function setMouseCapture(state: TuiState, arg: string | undefined): Step {
     { ...state, mouseCapture: enabled, selection: null },
     'system',
     enabled
-      ? 'Mouse capture on: the wheel scrolls, and dragging selects within one pane and copies on release.'
-      : "Mouse capture off: the terminal's own drag-select is back, across both panes; scroll with pgup/pgdn.",
+      ? uiText('Mouse capture on: the wheel scrolls, and dragging selects within one pane and copies on release.')
+      : uiText('Mouse capture off: the terminal\'s own drag-select is back, across both panes; scroll with pgup/pgdn.'),
   );
   return step(noted, [{ type: 'setMouseCapture', enabled }]);
 }
@@ -601,7 +601,7 @@ function rewind(state: TuiState, arg: string | undefined): Step {
   return withIdlePlanner(state, (sessionId) => {
     if (arg === undefined) {
       return step(
-        { ...state, rewindTargets: null, overlay: { kind: 'picker', picker: picker('Rewind to before…', [], { kind: 'rewind' }, { filterable: true, hint: 'Rewinding forks the conversation from just before the chosen message; the original is kept and the tasks ride along.' }) } },
+        { ...state, rewindTargets: null, overlay: { kind: 'picker', picker: picker(uiText('Rewind to before…'), [], { kind: 'rewind' }, { filterable: true, hint: uiText('Rewinding forks the conversation from just before the chosen message; the original is kept and the tasks ride along.') }) } },
         [{ type: 'loadRewindTargets', sessionId }],
       );
     }
@@ -611,8 +611,8 @@ function rewind(state: TuiState, arg: string | undefined): Step {
 }
 
 const REWIND_OPTIONS = [
-  { label: 'Restore Conversation', confirms: true },
-  { label: 'Never mind', confirms: false },
+  { label: uiText('Restore Conversation'), confirms: true },
+  { label: uiText('Never mind'), confirms: false },
 ];
 
 /** Both ways to name a message — the picker and `/rewind <n>` — end at the same confirmation. */
@@ -624,10 +624,10 @@ export function pickRewindTarget(state: TuiState, index: number): Step {
       ...state,
       overlay: {
         kind: 'confirm',
-        title: 'Rewind',
-        message: 'Confirm you want to restore to the point before you sent this message:',
+        title: uiText('Rewind'),
+        message: uiText('Confirm you want to restore to the point before you sent this message:'),
         quote: target.content,
-        note: 'The conversation will be forked.\nThe code will be unchanged.',
+        note: uiText('The conversation will be forked.\nThe code will be unchanged.'),
         action: { kind: 'rewind', index },
         choice: { options: REWIND_OPTIONS, index: 0 },
       },

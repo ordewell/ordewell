@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { useCallback, useEffect, useRef, type KeyboardEvent } from 'react';
 import { PanelRightClose, PanelRightOpen, Workflow, X } from 'lucide-react';
 import type { PlanListFilter } from '@ordewell/core';
@@ -40,7 +41,7 @@ export function PlanPanel({ drawer = false, hidden = false }: { drawer?: boolean
   };
 
   const progress = planProgress && planProgress.total > 0 && (
-    <span className="frame-plan-progress" aria-label={`${planProgress.done} of ${planProgress.total} done`}>
+    <span className="frame-plan-progress" aria-label={uiText('{done} of {total} done', { done: planProgress.done, total: planProgress.total })}>
       <StatusIndicator status={progressStatus(planProgress)} size={12} />
       <span aria-hidden="true">{planProgress.done}/{planProgress.total}</span>
     </span>
@@ -56,7 +57,7 @@ export function PlanPanel({ drawer = false, hidden = false }: { drawer?: boolean
   return (
     <aside
       className={['frame-plan', drawer ? 'frame-drawer frame-drawer-right' : ''].filter(Boolean).join(' ')}
-      aria-label="Plan"
+      aria-label={uiText("Plan")}
       hidden={hidden}
       // The rail is the plan's region while this is hidden: F6 and focusRegion take the first one drawn.
       data-region={hidden ? undefined : 'plan'}
@@ -66,15 +67,15 @@ export function PlanPanel({ drawer = false, hidden = false }: { drawer?: boolean
       <SectionHeader
         className="frame-pane-head frame-plan-head"
         icon={PlanGlyph}
-        title="Plan"
+        title={uiText("Plan")}
         level={2}
         actions={(
           <>
             {progress}
-            <IconButton icon={Workflow} label="Open the plan graph" title={`Open the plan graph (G)${graphHint}`} onClick={openGraph} />
+            <IconButton icon={Workflow} label={uiText("Open the plan graph")} title={`Open the plan graph (G)${graphHint}`} onClick={openGraph} />
             {drawer
-              ? <IconButton icon={X} label="Close the plan" onClick={() => store.dispatch({ type: 'closeDrawer' })} />
-              : <IconButton icon={PanelRightClose} label="Collapse the plan panel" onClick={() => store.dispatch({ type: 'togglePlan', open: false })} />}
+              ? <IconButton icon={X} label={uiText("Close the plan")} onClick={() => store.dispatch({ type: 'closeDrawer' })} />
+              : <IconButton icon={PanelRightClose} label={uiText("Collapse the plan panel")} onClick={() => store.dispatch({ type: 'togglePlan', open: false })} />}
           </>
         )}
       />
@@ -84,7 +85,7 @@ export function PlanPanel({ drawer = false, hidden = false }: { drawer?: boolean
       <PlanFilterContext.Provider value={filter}>
         <div className="frame-plan-body" ref={body}>
           {views.length === 0
-            ? <EmptyState icon={PlanGlyph} title="No plan yet." body="Describe a goal to the planner." />
+            ? <EmptyState icon={PlanGlyph} title={uiText("No plan yet.")} body="Describe a goal to the planner." />
             : views.map((view) => <div key={view.id} className="frame-plan-view">{view.render()}</div>)}
         </div>
       </PlanFilterContext.Provider>
@@ -106,10 +107,10 @@ export function PlanRail(): JSX.Element {
   const { layout, planProgress } = useFrameState();
   const open = layout.drawer === 'plan';
   return (
-    <aside className="frame-plan-rail" aria-label="Plan, collapsed" data-region="plan">
+    <aside className="frame-plan-rail" aria-label={uiText("Plan, collapsed")} data-region="plan">
       <IconButton
         icon={PlanGlyph}
-        label="Show the plan"
+        label={uiText("Show the plan")}
         active={open && !layout.planFilter}
         aria-expanded={open}
         onClick={() => store.dispatch(open && !layout.planFilter ? { type: 'closeDrawer' } : { type: 'drawer', drawer: 'plan' })}
@@ -137,7 +138,7 @@ export function PlanRail(): JSX.Element {
       <IconButton
         className="frame-rail-expand"
         icon={PanelRightOpen}
-        label="Expand the plan panel"
+        label={uiText("Expand the plan panel")}
         onClick={() => store.dispatch({ type: 'togglePlan', open: true })}
       />
     </aside>

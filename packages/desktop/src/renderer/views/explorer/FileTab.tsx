@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { FileQuestion, FileText, FileWarning, FileX, FolderOpen, Save, SquareArrowOutUpRight } from 'lucide-react';
 import { Badge, Button, EmptyState, IconButton } from '@ordewell/ui/design';
@@ -159,7 +160,7 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
           savedText.current = content.text;
           setText(content.text);
           setLoad({ status: 'ready', content });
-          api.announce(`${baseTitle} reloaded: it changed on disk.`);
+          api.announce(uiText('{baseTitle} reloaded: it changed on disk.', { baseTitle }));
         } catch { /* a file that went away is reported when it is next saved */ }
       })();
     };
@@ -233,7 +234,7 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
 
   const reveal = async (): Promise<void> => {
     const result = await window.ordewell.shell.reveal({ repo, path });
-    if (!result.ok) api.announce(result.message ?? 'That did not work.');
+    if (!result.ok) api.announce(result.message ?? uiText('That did not work.'));
   };
   const openOutside = (): void => {
     const line = editor.current?.line();
@@ -268,9 +269,9 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
         <div className="fv-state">
           <EmptyState
             icon={load.gone ? FileX : FileWarning}
-            title={load.gone ? 'This file is gone' : 'The file could not be read'}
+            title={load.gone ? uiText('This file is gone') : uiText('The file could not be read')}
             body={<span role="alert">{load.message}</span>}
-            action={!editable ? <Button size="sm" onClick={checkout}>Open Your checkout</Button> : undefined}
+            action={!editable ? <Button size="sm" onClick={checkout}>{uiText('Open Your checkout')}</Button> : undefined}
           />
         </div>
       </div>
@@ -287,24 +288,22 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
         scope={<ScopeBadge name={scopeLabel} readOnly={!editable} />}
         meta={(
           <>
-            {scope.kind === 'task' && <Button variant="ghost" size="sm" title="Open the task" onClick={() => void openTask()}>{scopeLabel}</Button>}
-            {dirty && <Badge tone="accent" role="status">Unsaved changes</Badge>}
+            {scope.kind === 'task' && <Button variant="ghost" size="sm" title={uiText('Open the task')} onClick={() => void openTask()}>{scopeLabel}</Button>}
+            {dirty && <Badge tone="accent" role="status">{uiText('Unsaved changes')}</Badge>}
           </>
         )}
         actions={(
           <>
             {toggle?.node}
-            {canEdit && dirty && <Button size="sm" onClick={discardEdits}>Revert</Button>}
-            {canEdit && <Button variant="primary" size="sm" icon={Save} disabled={!dirty || saving} onClick={() => void save()}>Save</Button>}
+            {canEdit && dirty && <Button size="sm" onClick={discardEdits}>{uiText('Revert')}</Button>}
+            {canEdit && <Button variant="primary" size="sm" icon={Save} disabled={!dirty || saving} onClick={() => void save()}>{uiText('Save')}</Button>}
             {editable && openLabel && <IconButton icon={SquareArrowOutUpRight} label={openLabel} onClick={openOutside} />}
             {editable && local && <IconButton icon={FolderOpen} label={revealLabel(api.platform)} onClick={() => void reveal()} />}
           </>
         )}
       />
       {!editable && (
-        <Banner actions={<Button size="sm" onClick={checkout}>Open Your checkout</Button>}>
-          Read-only: this is {scopeLabel}.
-        </Banner>
+        <Banner actions={<Button size="sm" onClick={checkout}>{uiText('Open Your checkout')}</Button>}>{uiText('Read-only: this is {scopeLabel}.', { scopeLabel: scopeLabel })}</Banner>
       )}
       {conflict && (
         <Banner
@@ -312,14 +311,14 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
           role="alert"
           actions={(
             <>
-              <Button size="sm" onClick={discardEdits}>Reload from disk</Button>
-              <Button size="sm" variant="danger" onClick={() => void save(true)}>Overwrite the file</Button>
+              <Button size="sm" onClick={discardEdits}>{uiText('Reload from disk')}</Button>
+              <Button size="sm" variant="danger" onClick={() => void save(true)}>{uiText('Overwrite the file')}</Button>
             </>
           )}
         >
           {conflict === 'stale'
-            ? `${baseTitle} changed on disk since you opened it, so it was not saved.`
-            : `${baseTitle} changed on disk while you have unsaved changes.`}
+            ? uiText('{baseTitle} changed on disk since you opened it, so it was not saved.', { baseTitle })
+            : uiText('{baseTitle} changed on disk while you have unsaved changes.', { baseTitle })}
         </Banner>
       )}
       {saveError && !conflict && <Banner tone="attention" role="alert">{saveError}</Banner>}
@@ -352,10 +351,10 @@ function FileNotice({ content, action }: { content: Exclude<FileContent, { kind:
     <div className="fv-state">
       <EmptyState
         icon={content.kind === 'binary' ? FileQuestion : FileWarning}
-        title={content.kind === 'binary' ? 'This is a binary file' : 'This file is too large to show'}
+        title={content.kind === 'binary' ? uiText('This is a binary file') : uiText('This file is too large to show')}
         body={content.kind === 'binary'
-          ? `This is a binary file (${formatSize(content.size)}), so it is not shown.`
-          : `This file is ${formatSize(content.size)}, over the ${formatSize(content.limit)} the viewer opens.`}
+          ? uiText('This is a binary file ({size}), so it is not shown.', { size: formatSize(content.size) })
+          : uiText('This file is {size}, over the {size2} the viewer opens.', { size: formatSize(content.size), size2: formatSize(content.limit) })}
         action={action}
       />
     </div>
@@ -380,8 +379,8 @@ function SourceFallback({ target, path, tabKey }: { target: ReadTarget; path: st
     );
     return () => { live = false; };
   }, [path, returns]);
-  if (content === undefined) return <EditorSkeleton label="Loading…" />;
-  if (content.kind === 'failed') return <div className="fv-state"><EmptyState icon={FileWarning} title="The file could not be read" body={<span role="alert">{content.message}</span>} /></div>;
+  if (content === undefined) return <EditorSkeleton label={uiText("Loading…")} />;
+  if (content.kind === 'failed') return <div className="fv-state"><EmptyState icon={FileWarning} title={uiText('The file could not be read')} body={<span role="alert">{content.message}</span>} /></div>;
   if (content.kind !== 'text') return <FileNotice content={content} />;
   return <EditorPane modelKey={`${tabKey}:fallback`} path={path} text={content.text} readOnly handle={handle} />;
 }
@@ -477,7 +476,7 @@ function PreviewTab({ api, tab, entry, toggle, focus = false }: PreviewTabProps)
 
   const reveal = async (): Promise<void> => {
     const result = await window.ordewell.shell.reveal({ repo, path });
-    if (!result.ok) api.announce(result.message ?? 'That did not work.');
+    if (!result.ok) api.announce(result.message ?? uiText('That did not work.'));
   };
   const openOutside = (): void => { void openInEditor(api, { repo, path }); };
   const checkout = (): void => openFile(api, repo, path, CHECKOUT, { preview: false });
@@ -486,9 +485,9 @@ function PreviewTab({ api, tab, entry, toggle, focus = false }: PreviewTabProps)
   // Where a failed or refused preview leads: the source of a text kind, an editor for the file on disk.
   const ways = (
     <>
-      {toggle && <Button size="sm" onClick={toggle.showSource}>Show source</Button>}
+      {toggle && <Button size="sm" onClick={toggle.showSource}>{uiText('Show source')}</Button>}
       {editable && openLabel && <Button size="sm" icon={SquareArrowOutUpRight} onClick={openOutside}>{openLabel}</Button>}
-      {!editable && <Button size="sm" onClick={checkout}>Open Your checkout</Button>}
+      {!editable && <Button size="sm" onClick={checkout}>{uiText('Open Your checkout')}</Button>}
     </>
   );
 
@@ -498,7 +497,7 @@ function PreviewTab({ api, tab, entry, toggle, focus = false }: PreviewTabProps)
   else if (load.status === 'error') {
     body = (
       <div className="fv-state">
-        <EmptyState icon={load.gone ? FileX : FileWarning} title={load.gone ? 'This file is gone' : 'The file could not be read'} body={<span role="alert">{load.message}</span>} action={ways} />
+        <EmptyState icon={load.gone ? FileX : FileWarning} title={load.gone ? uiText('This file is gone') : uiText('The file could not be read')} body={<span role="alert">{load.message}</span>} action={ways} />
       </div>
     );
   } else {

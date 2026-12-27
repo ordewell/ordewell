@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { useState } from 'react';
 import { RotateCw } from 'lucide-react';
 import { Button } from '@ordewell/ui/design';
@@ -22,10 +23,10 @@ export function ErrorBanner({ title, message, route, status, busy, onRetry }: {
       <h3>{title}</h3>
       <p>{message}</p>
       <div className="welcome-banner-actions">
-        <Button size="sm" icon={RotateCw} disabled={busy} onClick={onRetry}>Retry</Button>
+        <Button size="sm" icon={RotateCw} disabled={busy} onClick={onRetry}>{uiText('Retry')}</Button>
         <details className="welcome-details">
-          <summary>Details</summary>
-          <code>{route} · {status === undefined ? 'no response' : `status ${status}`}</code>
+          <summary>{uiText('Details')}</summary>
+          <code>{route} · {status === undefined ? uiText('no response') : `status ${status}`}</code>
         </details>
       </div>
     </div>

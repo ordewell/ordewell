@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import React from 'react';
 import type { IsolationPreview } from '@ordewell/core';
 import IsolationNotice from './IsolationNotice';
@@ -5,7 +6,6 @@ import PlanApprovalNote, { type HostRunSettings } from './PlanApprovalNote';
 import { Button } from '../../design/Button';
 import { useTouch } from '../touch';
 
-const RUN_PLAN = 'Run plan';
 
 interface PlanApprovalCardProps {
   tasks: readonly { assignedRunner?: string | null; subtasks?: readonly unknown[] }[];
@@ -33,28 +33,28 @@ export default function PlanApprovalCard({ tasks, isolationPreview, runSettings,
     ...(runners > 0 ? [`${runners} runner${runners === 1 ? '' : 's'}`] : []),
   ].join(' · ');
   return (
-    <section className="plan-approval-card" aria-label="Plan ready to run">
-      <h3 className="plan-approval-title">Plan ready to run <span className="plan-approval-size">· {size}</span></h3>
+    <section className="plan-approval-card" aria-label={uiText("Plan ready to run")}>
+      <h3 className="plan-approval-title">{uiText("Plan ready to run")} <span className="plan-approval-size">· {size}</span></h3>
       {touch
         ? isolationPreview && (
           // Open where the run would not go as usual: uncommitted changes, or no copy of its own.
           <details className="plan-approval-where" open={isolationPreview.status !== 'ready'}>
-            <summary>Where it runs</summary>
+            <summary>{uiText("Where it runs")}</summary>
             <IsolationNotice preview={isolationPreview} />
           </details>
         )
         : <IsolationNotice preview={isolationPreview} />}
       {settings && !touch && (
         <div className="plan-approval-settings">
-          <span className="plan-approval-label">Run</span>
+          <span className="plan-approval-label">{uiText("Run")}</span>
           <span className="plan-approval-settings-words">{settings}</span>
-          {onEditSettings && <Button variant="ghost" size="sm" onClick={onEditSettings}>Edit</Button>}
+          {onEditSettings && <Button variant="ghost" size="sm" onClick={onEditSettings}>{uiText("Edit")}</Button>}
         </div>
       )}
-      {(!touch || runSettings?.run.autorun) && <PlanApprovalNote runSettings={runSettings} startsWith={RUN_PLAN} />}
+      {(!touch || runSettings?.run.autorun) && <PlanApprovalNote runSettings={runSettings} startsWith={uiText('Run plan')} />}
       <div className="plan-approval-actions">
-        <Button onClick={onAskForChanges}>Ask for changes</Button>
-        <Button variant="primary" onClick={onApprove}>{RUN_PLAN}</Button>
+        <Button onClick={onAskForChanges}>{uiText("Ask for changes")}</Button>
+        <Button variant="primary" onClick={onApprove}>{uiText('Run plan')}</Button>
       </div>
     </section>
   );

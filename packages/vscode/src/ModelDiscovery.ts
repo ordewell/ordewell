@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import type * as vscode from 'vscode';
 import {
   codexSandboxNotice, detectInstalledPlanner, endpointUrlProblem, getProviderMeta, inProcessProvider, isProviderRunner, ModelResolver, PROVIDER_PRIORITY, PROVIDER_SHORT_LABEL, runnerForProvider, runnerReadiness,
@@ -281,7 +282,7 @@ export class ModelDiscovery {
       .join('; ');
     vscodeApi.window.showWarningMessage(
       `Ordewell could not load the model catalog for ${failed.length > 1 ? 'these providers' : 'this provider'}. ${detail}. ` +
-      `It is asked again on its own; Refresh asks now.`,
+      uiText('It is asked again on its own; Refresh asks now.'),
     );
   }
 
@@ -304,9 +305,9 @@ export class ModelDiscovery {
       // Marked where a key adds no built-in runner: that provider has no model that takes tools to run tasks on.
       const items = PROVIDER_PRIORITY.map((p) => {
         const meta = getProviderMeta(p);
-        return { label: meta?.shortLabel ?? p, value: p as ApiProvider, detail: meta?.label ?? p, ...(isProviderRunner(p) ? {} : { description: 'planner only' }) };
+        return { label: meta?.shortLabel ?? p, value: p as ApiProvider, detail: meta?.label ?? p, ...(isProviderRunner(p) ? {} : { description: uiText('planner only') }) };
       });
-      const picked = await vscodeApi.window.showQuickPick(items, { placeHolder: 'Which AI provider are you configuring?' });
+      const picked = await vscodeApi.window.showQuickPick(items, { placeHolder: uiText('Which AI provider are you configuring?') });
       if (!picked) return;
       provider = picked.value;
     }
@@ -327,7 +328,7 @@ export class ModelDiscovery {
       if (endpointSetting) {
         // Asked again after a refusal, from what was typed: the endpoint may be what was wrong.
         endpoint = (await vscodeApi.window.showInputBox({
-          prompt: `Enter the ${providerLabel} endpoint URL`,
+          prompt: uiText('Enter the {providerLabel} endpoint URL', { providerLabel }),
           placeHolder: meta?.defaultBaseUrl,
           value: endpoint ?? config.openaiCompatibleBaseUrl,
           ignoreFocusOut: true,
@@ -339,15 +340,15 @@ export class ModelDiscovery {
       const key = await vscodeApi.window.showInputBox({
         password: true, placeHolder,
         prompt: endpoint === undefined
-          ? `Enter your ${providerLabel} API key`
-          : `Enter your ${providerLabel} API key, or leave it empty for an endpoint that takes none (the key saved here before is removed)`,
+          ? uiText('Enter your {providerLabel} API key', { providerLabel })
+          : uiText('Enter your {providerLabel} API key, or leave it empty for an endpoint that takes none (the key saved here before is removed)', { providerLabel }),
         ignoreFocusOut: true,
       });
       if (key === undefined || (!key && endpoint === undefined)) return;
 
       // Checked where it will be used: a gateway's key is refused at the provider's public host.
       const validation = await vscodeApi.window.withProgress(
-        { location: vscodeApi.ProgressLocation.Notification, title: endpoint !== undefined && !key ? `Checking the ${providerLabel} endpoint…` : `Validating ${providerLabel} key…` },
+        { location: vscodeApi.ProgressLocation.Notification, title: endpoint !== undefined && !key ? uiText('Checking the {providerLabel} endpoint…', { providerLabel }) : uiText('Validating {providerLabel} key…', { providerLabel }) },
         () => validateApiKey(provider!, key, { baseUrl: endpoint ?? config.getProviderBaseUrl(provider!) }),
       );
 
@@ -365,7 +366,7 @@ export class ModelDiscovery {
         vscodeApi.window.showWarningMessage(`Could not reach the API: saved ${saved} anyway.`);
       }
       if (validation.status === 'unchecked') {
-        vscodeApi.window.showWarningMessage(`${providerLabel} lists no models to check a key against: saved the key without checking it.`);
+        vscodeApi.window.showWarningMessage(uiText('{providerLabel} lists no models to check a key against: saved the key without checking it.', { providerLabel }));
       }
 
       if (endpointSetting && endpoint !== undefined) await config.update(endpointSetting, endpoint);
@@ -375,7 +376,7 @@ export class ModelDiscovery {
       await this.deps.onApiKeySaved([provider]);
       await this.show();
       vscodeApi.window.showInformationMessage(endpoint === undefined
-        ? `API key configured for ${providerLabel}.`
+        ? uiText('API key configured for {providerLabel}.', { providerLabel })
         : `${key ? 'Endpoint and API key' : 'Endpoint'} configured for ${providerLabel}.`);
       return provider;
     }

@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { useCallback, useEffect, useRef } from 'react';
 import { Workflow } from 'lucide-react';
 import { planList, planProgressCount, withRunStatus } from '@ordewell/core/plan-utils';
@@ -20,7 +21,7 @@ export function PlanGraphTab({ host, api }: { host: DaemonHost; api: FrameApi })
   // A dependency loop has no layers to draw: say so; the plan panel's list still shows it (design W5).
   const cannotDraw = useCallback((reason: string) => {
     banner.current?.();
-    banner.current = api.showBanner({ id: 'plan.graph.cycle', tone: 'warning', title: 'The graph cannot draw this plan', body: reason });
+    banner.current = api.showBanner({ id: 'plan.graph.cycle', tone: 'warning', title: uiText('The graph cannot draw this plan'), body: reason });
   }, [api]);
 
   return (
@@ -68,7 +69,7 @@ function followProgress(api: FrameApi, host: DaemonHost): Unregister {
     const executing = host.getSnapshot().state.isExecuting;
     if (executing !== live) {
       live = executing;
-      api.setActivityBadge('sessions', executing ? { dot: true, label: 'a run is live' } : undefined);
+      api.setActivityBadge('sessions', executing ? { dot: true, label: uiText('a run is live') } : undefined);
     }
   };
   sync();
@@ -118,7 +119,7 @@ function followRunActions(api: FrameApi, host: DaemonHost): Unregister {
   const offSession = host.subscribe(sync);
   const commands = (Object.keys(COMMAND_IDS) as RunAction[]).map((action) => api.registerCommand({
     id: COMMAND_IDS[action],
-    title: action === 'run' ? 'Run plan' : action === 'stop' ? 'Stop run' : RUN_ACTION_LABEL[action],
+    title: action === 'run' ? uiText('Run plan') : action === 'stop' ? uiText('Stop run') : RUN_ACTION_LABEL[action],
     more: true,
     enabled: () => {
       if (api.readOnly || host.getSnapshot().readOnly) return false;
@@ -129,7 +130,7 @@ function followRunActions(api: FrameApi, host: DaemonHost): Unregister {
   }));
   const discard = api.registerCommand({
     id: 'plan.discardRun',
-    title: 'Discard run',
+    title: uiText('Discard run'),
     more: true,
     enabled: () => {
       if (api.readOnly || host.getSnapshot().readOnly) return false;
@@ -145,7 +146,7 @@ export function register(api: FrameApi): Unregister {
   const host = daemonHost(api.workspace);
   return all(
     api.registerTabKind({ kind: 'plan-graph', icon: Workflow, render: () => <PlanGraphTab host={host} api={api} /> }),
-    api.registerPanel({ region: 'plan', id: 'plan', title: 'Plan', render: () => <PlanList host={host} /> }),
+    api.registerPanel({ region: 'plan', id: 'plan', title: uiText('Plan'), render: () => <PlanList host={host} /> }),
     followProgress(api, host),
     followRunActions(api, host),
   );

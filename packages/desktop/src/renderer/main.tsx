@@ -1,3 +1,4 @@
+import { uiLanguage } from '@ordewell/core/plan-utils';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/inter';
@@ -15,6 +16,7 @@ import './session/session.css';
 import './views/graph/graph.css';
 import { App } from './App';
 
+document.documentElement.lang = uiLanguage();
 const root = document.getElementById('root');
 if (root) {
   createRoot(root).render(

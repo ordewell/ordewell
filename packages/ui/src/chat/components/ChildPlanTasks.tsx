@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import React, { useRef, useState } from 'react';
 import type { ChildPlanEntry, ChildPlanView, PlanList, PlanListRow, RunTask, Task } from '@ordewell/core';
 import { planList, plansUnder, scriptTaskText, walkPlan } from '@ordewell/core/plan-utils';
@@ -54,7 +55,7 @@ function StopButton({ label, className = '', children, onStop }: { label: string
 /** Stops the whole plan, which the host asks about first. */
 export function StopPlanButton({ child, post }: { child: ChildPlanEntry; post: (message: WebviewToHost) => void }) {
   if (child.state === 'ended') return null;
-  return <StopButton label={`Stop this plan: ${child.title}`} className="child-plan-stop" onStop={() => post({ type: 'stopChildPlan', childId: child.sessionId })}>Stop this plan</StopButton>;
+  return <StopButton label={`Stop this plan: ${child.title}`} className="child-plan-stop" onStop={() => post({ type: 'stopChildPlan', childId: child.sessionId })}>{uiText("Stop this plan")}</StopButton>;
 }
 
 interface ChildPlanTasksProps {
@@ -99,28 +100,28 @@ export default function ChildPlanTasks({ view, list, tree, answers, post, onOpen
     const names = childNames(descendants, live ?? task);
     return <li className="child-task" key={task.id} data-child-task={task.id} tabIndex={-1}>
       <div className="task-with-controls-top task-row-item"><div className={`task-card task-${task.type} task-row-card`}>
-        <TaskSummary task={task} row={row} density="row" idleSince={live?.idleSince} status={look} line={look && place && planRowLine(place, look, live?.idleSince)} progress={place?.progress} branch={below && <BranchToggle plan={below} words />} chatWord={task.type === 'delegated' ? 'Chat' : undefined} chatLabel={`Open chat of #${row.orderLabel} ${task.title}, in ${child.title}`}
+        <TaskSummary task={task} row={row} density="row" idleSince={live?.idleSince} status={look} line={look && place && planRowLine(place, look, live?.idleSince)} progress={place?.progress} branch={below && <BranchToggle plan={below} words />} chatWord={task.type === 'delegated' ? uiText("Chat") : undefined} chatLabel={`Open chat of #${row.orderLabel} ${task.title}, in ${child.title}`}
           onToggle={onOpenTask && (() => onOpenTask(task))}
           onOpenChat={onOpenTask ? undefined : () => post({ type: 'openChildTaskLog', childId, taskId: task.id })}>
-          {place?.asks && <button type="button" className="task-row-action task-row-answer" aria-label={`Answer in ${place.asks.plan.title}`} onClick={() => onAnswer(place.asks!.plan.sessionId, place.asks!.taskId)}>Answer</button>}
+          {place?.asks && <button type="button" className="task-row-action task-row-answer" aria-label={`Answer in ${place.asks.plan.title}`} onClick={() => onAnswer(place.asks!.plan.sessionId, place.asks!.taskId)}>{uiText("Answer")}</button>}
           {row.delegated?.stopping && <span className="task-delegated-stopping">{row.delegated.stopping}</span>}
           {!onOpenTask && <>
           {descendants.map((entry, i) =>
             <button type="button" className="task-row-action" key={entry.sessionId} data-opens={entry.sessionId} aria-label={`Open subplanner: ${names[i]}`} onClick={() => onOpen(entry.sessionId)}>
               {/* One child needs no telling apart: the row beside it has its name and its state. */}
-              {descendants.length > 1 ? `Open ${names[i]}` : 'Open'}
+              {descendants.length > 1 ? `Open ${names[i]}` : uiText("Open")}
             </button>)}
-          {task.type === 'delegated' && descendants.length === 0 && <button type="button" className="task-row-action" aria-label="Open subplanner" onClick={() => setUnstarted(task.id)}>Open</button>}
+          {task.type === 'delegated' && descendants.length === 0 && <button type="button" className="task-row-action" aria-label={uiText("Open subplanner")} onClick={() => setUnstarted(task.id)}>{uiText("Open")}</button>}
           {stoppable && <StopButton label={`Stop #${row.orderLabel} ${task.title}, in ${child.title}`} onStop={() => post({ type: 'stopChildTask', childId, taskId: task.id })}>
-            {descendants.some((entry) => entry.state !== 'ended') ? 'Stop…' : 'Stop'}
+            {descendants.some((entry) => entry.state !== 'ended') ? uiText("Stop…") : uiText("Stop")}
           </StopButton>}
           </>}
         </TaskSummary>
         {resumes && <p className="child-task-note">{RESUMES_ITSELF}</p>}
         {row.failure && <p className="task-failure-peek">{row.failure}</p>}
-        {task.type === 'delegated' && descendants.length === 0 && unstarted === task.id && <p className="child-task-note">No child plan has started.</p>}
+        {task.type === 'delegated' && descendants.length === 0 && unstarted === task.id && <p className="child-task-note">{uiText("No child plan has started.")}</p>}
         {/* Its subplanner's mandate approves it, not the user, so this is where the user can read it (ADR-0056 M9). */}
-        {task.type === 'script' && <TaskFold label="Script" className="task-fold-script" preview={firstLine(scriptTaskText(task))}><pre className="task-script-body" aria-label="Script body">{scriptTaskText(task)}</pre></TaskFold>}
+        {task.type === 'script' && <TaskFold label={uiText("Script")} className="task-fold-script" preview={firstLine(scriptTaskText(task))}><pre className="task-script-body" aria-label={uiText("Script body")}>{scriptTaskText(task)}</pre></TaskFold>}
         {question && (answerable
           ? <AnswerableQuestion key={question} taskId={task.id} title={task.title} question={question} delegated={task.type === 'delegated'} raisable={false} answering={answers.out(task.id)} draft={answers.draft(task.id, question)} onDraft={(draft) => answers.edit(task.id, question, draft)} onAnswer={(answer, words) => { answers.give(task.id, { question, answer, words }); }} />
           : <p className="child-task-note">{question}</p>)}
@@ -145,8 +146,8 @@ export default function ChildPlanTasks({ view, list, tree, answers, post, onOpen
   const keys = (event: React.KeyboardEvent<HTMLElement>): void => rowKeys(event, [], () => undefined);
   return <BranchProvider tree={tree} under={child.node} onOpen={(id, taskId) => { if (taskId === undefined) onOpen(id); else onAnswer(id, taskId); }}>
     {long && <div className="child-plan-tasks-head">
-      <h3 className="plan-stage-head">Tasks</h3>
-      <button type="button" className="task-row-action" aria-expanded={whole} onClick={() => setWhole(!whole)}>{whole ? 'Show fewer tasks' : `Show all ${total} tasks`}</button>
+      <h3 className="plan-stage-head">{uiText("Tasks")}</h3>
+      <button type="button" className="task-row-action" aria-expanded={whole} onClick={() => setWhole(!whole)}>{whole ? uiText("Show fewer tasks") : uiText('Show all {total} tasks', { total })}</button>
     </div>}
     <GroupedRows list={list} as="ul" stages={stagesShown} open={null} whole={whole} keep={asks} onKeyDown={keys} draw={(one) => drawTask(one.task, one)} {...(some ? { limits: { running: SHORT, next: busy ? 0 : NEXT_TO } } : {})} />
   </BranchProvider>;

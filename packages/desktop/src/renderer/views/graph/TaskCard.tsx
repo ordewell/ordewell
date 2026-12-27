@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { createContext, memo, useContext, type KeyboardEvent } from 'react';
 import { ChevronDown, ChevronRight, Lock, MessageSquare, Telescope, UserCheck, Wrench } from 'lucide-react';
 import { ElapsedTime, type TaskSummaryDensity } from '@ordewell/ui';
@@ -164,16 +165,16 @@ function TaskCardView({ node, density, selected, tabbable, related, peek, subpla
             <span>{node.fold.summary}</span>
           </button>
           {subplanner && (
-            <button type="button" className="graph-card-subplanner" tabIndex={tab} aria-label={`Open subplanner: #${node.orderLabel} ${node.title}`} title="Open subplanner"
+            <button type="button" className="graph-card-subplanner" tabIndex={tab} aria-label={`Open subplanner: #${node.orderLabel} ${node.title}`} title={uiText('Open subplanner')}
               onClick={() => actions.openSubplanner(node.id)}>
-              Open
+              {uiText('Open')}
             </button>
           )}
         </div>
       )}
       {node.fold && node.expanded && (
         <ul className="graph-card-subtasks" aria-label={`Inside #${node.orderLabel}`}>
-          {node.fold.childPlan?.goal && <li><span>Goal</span><span>{node.fold.childPlan.goal}</span></li>}
+          {node.fold.childPlan?.goal && <li><span>{uiText('Goal')}</span><span>{node.fold.childPlan.goal}</span></li>}
           {node.fold.subtasks.map((s) => (
             <li key={s.id}>
               <StatusIndicator status={s.status.id} size={12} />

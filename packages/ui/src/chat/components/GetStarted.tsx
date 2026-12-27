@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import React from 'react';
 import type { IsolationPreview } from '@ordewell/core';
 import { agentInstallRoutes } from '@ordewell/core/plan-utils';
@@ -43,27 +44,27 @@ export default function GetStarted({ runnerNames, hostPlatform, onConfigure, onD
           <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" />
         </svg>
       </div>
-      <h2>Install a coding agent to start</h2>
+      <h2>{uiText("Install a coding agent to start")}</h2>
       <p className="get-started-copy">
-        Uses the subscription you already have. No API key needed.
+        {uiText("Uses the subscription you already have. No API key needed.")}
       </p>
       <InstallAgent platform={hostPlatform} onOpenLink={onOpenLink} />
-      {others.length > 0 && <p className="get-started-alt">Ordewell also works with {orNames(others)}.</p>}
+      {others.length > 0 && <p className="get-started-alt">{uiText("Ordewell also works with")} {orNames(others)}.</p>}
       {redetect === 'none-found' && (
         <p className="get-started-status" role="status">
-          Still no coding agent found. Check that it starts in a new terminal, then detect again.
+          {uiText("Still no coding agent found. Check that it starts in a new terminal, then detect again.")}
         </p>
       )}
       <div className="get-started-actions">
         <button className="get-started-btn" onClick={onDetectAgain} disabled={redetect === 'running'}>
-          {redetect === 'running' ? 'Detecting…' : 'Detect again'}
+          {redetect === 'running' ? uiText("Detecting…") : uiText("Detect again")}
         </button>
         <button className="get-started-btn secondary" onClick={onConfigure}>
-          Add API key
+          {uiText("Add API key")}
         </button>
       </div>
       {/* Worded for every host: where a key is kept differs (VS Code's secret storage, the desktop's ~/.ordewell/.env). */}
-      <p className="get-started-alt">An API key can plan and, where the provider lists its models, run tasks.</p>
+      <p className="get-started-alt">{uiText("An API key can plan and, where the provider lists its models, run tasks.")}</p>
       <PlanApprovalNote runSettings={runSettings} />
       <IsolationNotice preview={isolationPreview} />
     </div>

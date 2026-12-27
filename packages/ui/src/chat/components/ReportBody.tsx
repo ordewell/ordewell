@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import React, { useId, useState } from 'react';
 import { REPORT_PREVIEW_LINES } from '@ordewell/core/plan-utils';
 
@@ -15,7 +16,7 @@ export default function ReportBody({ lines, className = 'chat-report-body' }: { 
       <pre id={id} className={className}>{(open ? lines : lines.slice(0, REPORT_PREVIEW_LINES)).join('\n')}</pre>
       {folded > 0 && (
         <button type="button" className="cmd-row-more report-toggle" aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}>
-          {open ? 'Show less of the report' : `+${folded} line${folded === 1 ? '' : 's'} of the report`}
+          {open ? uiText("Show less of the report") : `+${folded} line${folded === 1 ? '' : 's'} of the report`}
         </button>
       )}
     </>

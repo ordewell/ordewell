@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import type { PlanList, PlanListFilter } from '@ordewell/core';
 import { PLAN_FILTER_LABELS, planListFilters } from '@ordewell/core/plan-utils';
 
@@ -9,7 +10,7 @@ export function PlanFilterBar({ counts, filter, onFilter }: { counts: PlanList<u
     </button>
   );
   return (
-    <div className="plan-filters" role="group" aria-label="Show tasks">
+    <div className="plan-filters" role="group" aria-label={uiText("Show tasks")}>
       {chip(undefined, 'All', counts.all)}
       {planListFilters(counts, filter).map((id) => chip(id, PLAN_FILTER_LABELS[id], counts[id]))}
     </div>

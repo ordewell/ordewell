@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import type { PairedPhoneEntry } from '@ordewell/core';
 import type { FrameApi, Unregister } from '../../frame/api';
 import { callDaemon, messageOf } from '../../session/daemon';
@@ -14,7 +15,7 @@ const LOOK_MS = 10_000;
  * until it is answered, over a restart too.
  */
 export function register(api: FrameApi): Unregister {
-  const computer = api.host ?? 'this computer';
+  const computer = api.host ?? uiText('this computer');
   const shown = new Map<string, () => void>();
   let phones: PairedPhoneEntry[] = [];
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -35,10 +36,10 @@ export function register(api: FrameApi): Unregister {
     id: `phone.${id}`,
     tone: 'warning',
     title: `${name} was paired with ${computer}`,
-    body: 'It has full control of the sessions here. If it is not your phone, remove it.',
+    body: uiText('It has full control of the sessions here. If it is not your phone, remove it.'),
     actions: [
       {
-        label: 'Remove',
+        label: uiText('Remove'),
         run: async () => {
           if (!await confirmRemoval(name, computer)) return;
           try {
@@ -49,7 +50,7 @@ export function register(api: FrameApi): Unregister {
           await look();
         },
       },
-      { label: 'It is mine', run: () => knowPhone(id) },
+      { label: uiText('It is mine'), run: () => knowPhone(id) },
     ],
   });
 

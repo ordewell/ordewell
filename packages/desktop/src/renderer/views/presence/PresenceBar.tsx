@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { useRef, useState } from 'react';
 import { controlledFrom, DISCONNECT_NOTE } from '@ordewell/core/plan-utils';
 import { Popover } from '../../frame/Popover';
@@ -18,7 +19,7 @@ export function PresenceBar({ host }: { host: DaemonHost }): JSX.Element | null 
     return (
       <div className="session-presence" role="status">
         <span>{disconnected}</span>
-        <button type="button" onClick={() => host.reconnectSession()}>Reconnect</button>
+        <button type="button" onClick={() => host.reconnectSession()}>{uiText('Reconnect')}</button>
       </div>
     );
   }
@@ -31,12 +32,12 @@ export function PresenceBar({ host }: { host: DaemonHost }): JSX.Element | null 
         {controlled}
       </button>
       {listing && (
-        <Popover label="Connected machines" anchor={anchor} onClose={() => setListing(false)} className="session-presence-list">
+        <Popover label={uiText("Connected machines")} anchor={anchor} onClose={() => setListing(false)} className="session-presence-list">
           <ul>
             {machines.map((machine) => (
               <li key={machine.id}>
                 <span>{machine.name}</span>
-                <button type="button" aria-label={`Disconnect ${machine.name}`} onClick={() => { void host.disconnectMachine(machine.id); }}>Disconnect</button>
+                <button type="button" aria-label={`Disconnect ${machine.name}`} onClick={() => { void host.disconnectMachine(machine.id); }}>{uiText('Disconnect')}</button>
               </li>
             ))}
           </ul>

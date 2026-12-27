@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, ChevronUp, Columns2, FileDiff as FileDiffIcon, FileQuestion, FileWarning, MessageSquarePlus, RefreshCw, Rows2 } from 'lucide-react';
@@ -107,22 +108,22 @@ function CommentBox({ draft, taskLabel, finished, send, askPlanner, cancel }: Co
     <form aria-label={`Comment on ${commentPlace(draft.comment)}`} onSubmit={(event) => { event.preventDefault(); primary(); }}>
       <Card density="compact" className="changes-comment-box">
         <p className="changes-comment-place">{commentPlace(draft.comment)}</p>
-        {finished && <p className="changes-comment-note">Task {taskLabel} has finished, so it reads no more messages. Ask the planner instead: it can retry the task or add one.</p>}
-        {failed && <p className="changes-comment-note error" role="alert">It did not reach task {taskLabel}: {failed}</p>}
+        {finished && <p className="changes-comment-note">{uiText('Task {taskLabel} has finished, so it reads no more messages. Ask the planner instead: it can retry the task or add one.', { taskLabel: taskLabel })}</p>}
+        {failed && <p className="changes-comment-note error" role="alert">{uiText('It did not reach task {taskLabel}: {failed}', { taskLabel: taskLabel, failed: failed })}</p>}
         <textarea
           autoFocus
           className="changes-comment-input"
-          aria-label={toPlanner ? 'Comment for the planner' : `Comment to task ${taskLabel}`}
+          aria-label={toPlanner ? uiText('Comment for the planner') : `Comment to task ${taskLabel}`}
           value={body}
           rows={3}
           onChange={(event) => setBody(event.target.value)}
           onKeyDown={onKey}
         />
         <div className="changes-comment-actions">
-          <Button size="sm" variant="ghost" onClick={cancel}>Cancel</Button>
-          {failed && !finished && <Button size="sm" disabled={empty || sending} onClick={() => void sendNow()}>Try again</Button>}
+          <Button size="sm" variant="ghost" onClick={cancel}>{uiText('Cancel')}</Button>
+          {failed && !finished && <Button size="sm" disabled={empty || sending} onClick={() => void sendNow()}>{uiText('Try again')}</Button>}
           <Button size="sm" variant="primary" type="submit" disabled={empty || sending}>
-            {toPlanner ? 'Ask the planner' : sending ? 'Sending…' : `Send to task ${taskLabel}`}
+            {toPlanner ? uiText('Ask the planner') : sending ? uiText('Sending…') : `Send to task ${taskLabel}`}
           </Button>
         </div>
       </Card>
@@ -133,7 +134,7 @@ function CommentBox({ draft, taskLabel, finished, send, askPlanner, cancel }: Co
 function Sent({ sent }: { sent: SentComment }): JSX.Element {
   return (
     <Card density="compact" className="changes-comment" role="note" aria-label={`Comment on ${commentPlace(sent.comment)}`}>
-      <span className="changes-comment-to">{sent.to === 'task' ? `Sent to ${sent.recipient}` : 'Put in the planner’s composer'} · {commentPlace(sent.comment)}</span>
+      <span className="changes-comment-to">{sent.to === 'task' ? `Sent to ${sent.recipient}` : uiText('Put in the planner’s composer')} · {commentPlace(sent.comment)}</span>
       <p>{sent.comment.body}</p>
     </Card>
   );
@@ -151,8 +152,8 @@ function useScopeParts(host: DaemonHost, scope: ReviewScope, repo: string): { sc
   const live = placed?.task.isolation && placed.task.isolation.state !== 'none' && placed.task.isolation.state !== 'integrated';
   const scopeNode = scope.kind === 'task'
     ? (
-      <Button variant="secondary" size="sm" title="Show the task in the plan" onClick={() => host.revealTask(scope.taskId)}>
-        {placed ? `Task #${placed.label}${live ? ' worktree' : ''}` : 'Task worktree'}
+      <Button variant="secondary" size="sm" title={uiText('Show the task in the plan')} onClick={() => host.revealTask(scope.taskId)}>
+        {placed ? `Task #${placed.label}${live ? ' worktree' : ''}` : uiText('Task worktree')}
       </Button>
     )
     : <ScopeBadge name="Integration vs base" readOnly />;
@@ -243,7 +244,7 @@ function ReviewDiff({ api, tab, scope, repo, path }: { api: FrameApi; tab: Tab; 
     await messageTask(scope.sessionId, scope.taskId, commentMessage(comment, 'your change'));
     addComment(key, { comment, to: 'task', recipient: `task ${taskLabel}` });
     setDraft(undefined);
-    api.announce(`Comment sent to task ${taskLabel}.`);
+    api.announce(uiText('Comment sent to task {taskLabel}.', { taskLabel }));
   };
 
   const askPlanner = (body: string): void => {
@@ -262,25 +263,25 @@ function ReviewDiff({ api, tab, scope, repo, path }: { api: FrameApi; tab: Tab; 
   const unplaced = sent.filter((s) => where(s.comment.side, s.comment.endLine) === undefined);
 
   const body = (): JSX.Element => {
-    if (!diff) return <EditorSkeleton label="Loading the diff…" />;
+    if (!diff) return <EditorSkeleton label={uiText("Loading the diff…")} />;
     switch (diff.kind) {
       case 'error':
         return (
           <div className="fv-state">
-            <EmptyState icon={FileWarning} title="The diff could not be read" body={<span role="alert">{diff.message}</span>} action={<Button size="sm" icon={RefreshCw} onClick={reload}>Try again</Button>} />
+            <EmptyState icon={FileWarning} title={uiText('The diff could not be read')} body={<span role="alert">{diff.message}</span>} action={<Button size="sm" icon={RefreshCw} onClick={reload}>{uiText('Try again')}</Button>} />
           </div>
         );
       case 'unavailable':
         // A task with no diff of its own to show (ops, read-only, not recorded yet) is no failure: no alert, but a way to read again once it is.
-        return <div className="fv-state"><EmptyState icon={FileDiffIcon} title="No diff to show" body={diff.message} action={<Button size="sm" icon={RefreshCw} onClick={reload}>Try again</Button>} /></div>;
+        return <div className="fv-state"><EmptyState icon={FileDiffIcon} title={uiText("No diff to show")} body={diff.message} action={<Button size="sm" icon={RefreshCw} onClick={reload}>{uiText('Try again')}</Button>} /></div>;
       case 'binary':
-        return <div className="fv-state"><EmptyState icon={FileQuestion} title="This is a binary file" body="This is a binary file, so its change is not shown." /></div>;
+        return <div className="fv-state"><EmptyState icon={FileQuestion} title={uiText('This is a binary file')} body="This is a binary file, so its change is not shown." /></div>;
       case 'unchanged':
-        return <div className="fv-state"><EmptyState icon={FileDiffIcon} title="No change" body="This file has no change here any more." /></div>;
+        return <div className="fv-state"><EmptyState icon={FileDiffIcon} title={uiText('No change')} body="This file has no change here any more." /></div>;
       case 'text':
-        if (failed) return <div className="fv-state"><EmptyState icon={FileWarning} title="The diff editor could not load" body={failed} /></div>;
+        if (failed) return <div className="fv-state"><EmptyState icon={FileWarning} title={uiText('The diff editor could not load')} body={failed} /></div>;
         return <div className="fv-editor-wrap" aria-busy={!editor}>
-          {!editor && <EditorSkeleton label="Loading diff editor…" />}
+          {!editor && <EditorSkeleton label={uiText('Loading diff editor…')} />}
           <div ref={hostNode} className="ft-editor" data-testid="monaco-diff-host" onFocus={() => { if (editor) active = editor; }} />
         </div>;
     }
@@ -297,23 +298,22 @@ function ReviewDiff({ api, tab, scope, repo, path }: { api: FrameApi; tab: Tab; 
         meta={meta}
         actions={(
           <>
-            <Segmented label="Layout">
-              <IconButton icon={Rows2} label="Unified" active={!sideBySide} aria-pressed={!sideBySide} onClick={() => setSideBySide(false)} />
-              <IconButton icon={Columns2} label="Side by side" active={sideBySide} aria-pressed={sideBySide} onClick={() => setSideBySide(true)} />
+            <Segmented label={uiText("Layout")}>
+              <IconButton icon={Rows2} label={uiText("Unified")} active={!sideBySide} aria-pressed={!sideBySide} onClick={() => setSideBySide(false)} />
+              <IconButton icon={Columns2} label={uiText("Side by side")} active={sideBySide} aria-pressed={sideBySide} onClick={() => setSideBySide(true)} />
             </Segmented>
-            <IconButton icon={ChevronUp} label="Previous change" title="Previous change (Shift+F7)" disabled={!editor} onClick={() => editor?.goToChange('previous')} />
-            <IconButton icon={ChevronDown} label="Next change" title="Next change (F7)" disabled={!editor} onClick={() => editor?.goToChange('next')} />
-            <IconButton icon={RefreshCw} label="Refresh" onClick={reload} />
+            <IconButton icon={ChevronUp} label={uiText("Previous change")} title={uiText('Previous change (Shift+F7)')} disabled={!editor} onClick={() => editor?.goToChange('previous')} />
+            <IconButton icon={ChevronDown} label={uiText("Next change")} title={uiText('Next change (F7)')} disabled={!editor} onClick={() => editor?.goToChange('next')} />
+            <IconButton icon={RefreshCw} label={uiText("Refresh")} onClick={reload} />
             {scope.kind === 'task' && (
-              <Button variant="primary" size="sm" icon={MessageSquarePlus} disabled={!editor || !selected || draft !== undefined} title="Select lines in the diff first" onClick={openComment}>
-                Comment to task {taskLabel}
+              <Button variant="primary" size="sm" icon={MessageSquarePlus} disabled={!editor || !selected || draft !== undefined} title={uiText('Select lines in the diff first')} onClick={openComment}>{uiText('Comment to task {taskLabel}', { taskLabel: taskLabel })}
               </Button>
             )}
           </>
         )}
       />
       {sides?.partial && (
-        <Banner>Showing only the changed lines. The full file is not available for this view.</Banner>
+        <Banner>{uiText('Showing only the changed lines. The full file is not available for this view.')}</Banner>
       )}
       {unplaced.length > 0 && (
         <div className="changes-unplaced">
@@ -337,7 +337,7 @@ function ReviewDiff({ api, tab, scope, repo, path }: { api: FrameApi; tab: Tab; 
 /** A diff tab: a file in a task's or the run's scope, its id the file tab's (fileTabs.ts). */
 function DiffTab({ api, tab }: { api: FrameApi; tab: Tab }): JSX.Element {
   const scope = tab.scope;
-  if (!scope) return <div className="fv-state"><EmptyState icon={FileWarning} title="This diff does not name the scope it reads" /></div>;
+  if (!scope) return <div className="fv-state"><EmptyState icon={FileWarning} title={uiText('This diff does not name the scope it reads')} /></div>;
   // The checkout's own changes are the checkout group's to show (design slice 13).
   if (scope.kind === 'checkout') return <CheckoutDiff api={api} tab={tab} />;
   const { repo, path } = parseFileTabId(tab.id);
@@ -347,7 +347,7 @@ function DiffTab({ api, tab }: { api: FrameApi; tab: Tab }): JSX.Element {
 export function register(api: FrameApi): Unregister {
   return all(
     api.registerTabKind({ kind: 'diff', icon: FileDiffIcon, render: (tab) => <DiffTab api={api} tab={tab} /> }),
-    api.registerCommand({ id: 'changes.nextChange', title: 'Next change', keys: 'F7', enabled: () => active !== undefined, run: () => active?.goToChange('next') }),
-    api.registerCommand({ id: 'changes.previousChange', title: 'Previous change', keys: 'Shift+F7', enabled: () => active !== undefined, run: () => active?.goToChange('previous') }),
+    api.registerCommand({ id: 'changes.nextChange', title: uiText('Next change'), keys: 'F7', enabled: () => active !== undefined, run: () => active?.goToChange('next') }),
+    api.registerCommand({ id: 'changes.previousChange', title: uiText('Previous change'), keys: 'Shift+F7', enabled: () => active !== undefined, run: () => active?.goToChange('previous') }),
   );
 }

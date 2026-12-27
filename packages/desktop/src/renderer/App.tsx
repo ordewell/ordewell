@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { useEffect, useState } from 'react';
 import { Button, EmptyState, LoadingState } from '@ordewell/ui/design';
 import type { DaemonStatus, RemoteEditorName, WindowContext } from '../shared/bridge';
@@ -55,8 +56,8 @@ function WorkspaceWindow({ path, host, editor, status }: { path: string; host?: 
   }, [store]);
 
   if (!store) return error
-    ? <EmptyState title="The project could not open" body={error} action={<Button onClick={() => setAttempt((value) => value + 1)}>Retry</Button>} />
-    : <LoadingState label="Opening project…" />;
+    ? <EmptyState title={uiText("The project could not open")} body={error} action={<Button onClick={() => setAttempt((value) => value + 1)}>{uiText('Retry')}</Button>} />
+    : <LoadingState label={uiText("Opening project…")} />;
   return (
     <RunnerNames host={daemonHost(path)}>
       <FrameProvider value={store}>
@@ -83,7 +84,7 @@ export function App(): JSX.Element | null {
 
   if (context?.kind === 'workspace') return <WorkspaceWindow path={context.path} {...(context.host !== undefined ? { host: context.host } : {})} {...(context.editor !== undefined ? { editor: context.editor } : {})} status={status} />;
   if (context?.kind !== 'welcome') return error
-    ? <EmptyState title="Ordewell could not open" body={error} action={<Button onClick={() => setAttempt((value) => value + 1)}>Retry</Button>} />
-    : <LoadingState label="Opening Ordewell…" />;
+    ? <EmptyState title={uiText("Ordewell could not open")} body={error} action={<Button onClick={() => setAttempt((value) => value + 1)}>{uiText('Retry')}</Button>} />
+    : <LoadingState label={uiText("Opening Ordewell…")} />;
   return <Welcome status={status} />;
 }

@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { ZoomIn, ZoomOut } from 'lucide-react';
 import { Button, IconButton } from '@ordewell/ui/design';
@@ -116,20 +117,20 @@ export default function ImageViewer({ path, file, readBytes, onError }: ViewerPr
   return (
     <div className="pv-media pv-image">
       <MediaBar
-        label="Image"
-        facts={[sized ? `${natural.width} × ${natural.height} px` : undefined, bytes ? formatSize(bytes.length) : undefined]}
+        label={uiText("Image")}
+        facts={[sized ? uiText('{width} × {height} px', { width: natural.width, height: natural.height }) : undefined, bytes ? formatSize(bytes.length) : undefined]}
       >
-        <span className="pv-image-zoom" role="status" aria-label="Zoom">{fitted ? 'Fit' : `${Math.round(scale * 100)}%`}</span>
-        <IconButton icon={ZoomOut} label="Zoom out (-)" disabled={!sized || scale <= MIN} onClick={zoomOut} />
-        <IconButton icon={ZoomIn} label="Zoom in (+)" disabled={!sized || scale >= MAX} onClick={zoomIn} />
-        <Button size="sm" variant="ghost" title="Fit to the view (0)" aria-pressed={fitted} disabled={!sized} onClick={() => zoomTo('fit')}>Fit</Button>
-        <Button size="sm" variant="ghost" title="Actual size (1)" aria-pressed={!fitted && zoom === 1} disabled={!sized} onClick={() => zoomTo(1)}>100%</Button>
+        <span className="pv-image-zoom" role="status" aria-label={uiText("Zoom")}>{fitted ? 'Fit' : `${Math.round(scale * 100)}%`}</span>
+        <IconButton icon={ZoomOut} label={uiText('Zoom out (-)')} disabled={!sized || scale <= MIN} onClick={zoomOut} />
+        <IconButton icon={ZoomIn} label={uiText('Zoom in (+)')} disabled={!sized || scale >= MAX} onClick={zoomIn} />
+        <Button size="sm" variant="ghost" title={uiText('Fit to the view (0)')} aria-pressed={fitted} disabled={!sized} onClick={() => zoomTo('fit')}>{uiText('Fit')}</Button>
+        <Button size="sm" variant="ghost" title={uiText('Actual size (1)')} aria-pressed={!fitted && zoom === 1} disabled={!sized} onClick={() => zoomTo(1)}>100%</Button>
       </MediaBar>
       <div
         ref={stage}
         className={`pv-image-stage${fitted ? ' pv-image-fitted' : ' pv-image-zoomed'}`}
         role="group"
-        aria-label={`${name}, image`}
+        aria-label={uiText('{name}, image', { name })}
         aria-keyshortcuts="+ - 0 1"
         tabIndex={0}
         onKeyDown={onKeyDown}
@@ -148,7 +149,7 @@ export default function ImageViewer({ path, file, readBytes, onError }: ViewerPr
             style={style}
             draggable={false}
             onLoad={(event) => setNatural({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
-            onError={() => onError('This image could not be decoded. It may be damaged, or in a format this app cannot show.')}
+            onError={() => onError(uiText('This image could not be decoded. It may be damaged, or in a format this app cannot show.'))}
           />
         )}
       </div>

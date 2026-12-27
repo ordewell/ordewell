@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, GitBranch, Minus, Plus, RefreshCw, Undo2 } from 'lucide-react';
 import { discardChangesConfirmation } from '@ordewell/ui/host';
@@ -63,7 +64,7 @@ function useCheckout(api: FrameApi): { loaded: Loaded | undefined; refresh(): Pr
         queued.current = false;
         const repos = await readCheckout(api.workspace);
         setLoaded(repos.length === 0
-          ? { repos, error: 'No git repository in this workspace, so there is nothing to commit.' }
+          ? { repos, error: uiText('No git repository in this workspace, so there is nothing to commit.') }
           : { repos });
       } while (queued.current);
     } catch (error) {
@@ -206,7 +207,7 @@ function RepoSection({ api, host, repo, first, onRefresh }: {
     const text = message.trim();
     if (text === '') return;
     void (async () => {
-      const done = await act('commit', amend ? 'Amended the last commit.' : 'Committed.', () => commitCheckout(api.workspace, repo.info.repo, text, amend && amendable, repo.info.head));
+      const done = await act('commit', amend ? uiText('Amended the last commit.') : 'Committed.', () => commitCheckout(api.workspace, repo.info.repo, text, amend && amendable, repo.info.head));
       if (done) setMessage('');
     })();
   };
@@ -229,7 +230,7 @@ function RepoSection({ api, host, repo, first, onRefresh }: {
             await onRefresh();
             const fresh = await readStatus(api.workspace, repo.info.repo).catch(() => undefined);
             const still = fresh ? changedPaths(fresh).filter((path) => paths.includes(path)) : [];
-            if (still.length === 0) { api.announce('Nothing is left to discard.'); return; }
+            if (still.length === 0) { api.announce(uiText('Nothing is left to discard.')); return; }
             shown = still;
             continue;
           }
@@ -252,7 +253,7 @@ function RepoSection({ api, host, repo, first, onRefresh }: {
     closeMenu();
     if (git) void run(git);
   };
-  const branchName = repo.info.detached ? 'detached HEAD' : repo.info.branch ?? 'no branch yet';
+  const branchName = repo.info.detached ? uiText('detached HEAD') : repo.info.branch ?? uiText('no branch yet');
   const files = (list: CheckoutFile[], staged: boolean, actions: (file: CheckoutFile) => ReactNode): JSX.Element => (
     <ul className="checkout-files">
       {list.map((file) => (
@@ -280,7 +281,7 @@ function RepoSection({ api, host, repo, first, onRefresh }: {
         <IconButton icon={RefreshCw} label={`Refresh ${label}`} onClick={() => { void onRefresh(); }} />
       </div>
 
-      {live && <Notice tone="info">{live} is a live run’s landing branch: actions here are noted in its timeline.</Notice>}
+      {live && <Notice tone="info">{uiText('{live} is a live run’s landing branch: actions here are noted in its timeline.', { live: live })}</Notice>}
       {problem && <Notice tone="error">{problem}</Notice>}
       {repo.error && <Notice tone="error">{repo.error}</Notice>}
 
@@ -289,7 +290,7 @@ function RepoSection({ api, host, repo, first, onRefresh }: {
           ref={box}
           className="checkout-message"
           aria-label={`Commit message for ${label}`}
-          placeholder={`Message (${mod} to commit)`}
+          placeholder={uiText('Message ({mod} to commit)', { mod })}
           rows={3}
           value={message}
           onChange={(event) => setMessage(event.target.value)}
@@ -300,14 +301,14 @@ function RepoSection({ api, host, repo, first, onRefresh }: {
         <div className="checkout-commit-actions">
           <div className="checkout-split">
             <Button type="submit" variant="primary" className="checkout-split-main" disabled={message.trim() === '' || busy !== undefined}>
-              {busy === 'commit' ? (amend ? 'Amending…' : 'Committing…') : amend ? 'Amend' : 'Commit'}
+              {busy === 'commit' ? (amend ? uiText('Amending…') : uiText('Committing…')) : amend ? 'Amend' : 'Commit'}
             </Button>
             <button
               ref={menuAnchor}
               type="button"
               className="ow-button ow-button-primary checkout-split-more"
-              aria-label="More commit actions"
-              title="More commit actions"
+              aria-label={uiText('More commit actions')}
+              title={uiText('More commit actions')}
               aria-haspopup="menu"
               aria-expanded={menuOpen}
               disabled={busy !== undefined}
@@ -316,16 +317,14 @@ function RepoSection({ api, host, repo, first, onRefresh }: {
               <Icon icon={ChevronDown} size={14} />
             </button>
             {menuOpen && (
-              <Popover label="Commit actions" role="menu" anchor={menuAnchor} onClose={closeMenu} className="frame-menu checkout-menu">
+              <Popover label={uiText('Commit actions')} role="menu" anchor={menuAnchor} onClose={closeMenu} className="frame-menu checkout-menu">
                 <ul>
                   <li>
-                    <button type="button" role="menuitem" disabled={!git || !stashable} title={stashable ? undefined : 'There are no changes to stash.'} onClick={inMenu((ctx) => stashChanges(ctx, ''))}>
-                      Stash changes…
-                    </button>
+                    <button type="button" role="menuitem" disabled={!git || !stashable} title={stashable ? undefined : uiText('There are no changes to stash.')} onClick={inMenu((ctx) => stashChanges(ctx, ''))}>{uiText('Stash changes…')}</button>
                   </li>
                   <li>
-                    <button type="button" role="menuitem" disabled={!git || !stash} title={stash ? undefined : 'There is no stash to pop.'} onClick={inMenu((ctx) => popStash(ctx, stash!))}>
-                      {stash ? `Pop ${stash.ref}…` : 'Pop latest stash…'}
+                    <button type="button" role="menuitem" disabled={!git || !stash} title={stash ? undefined : uiText('There is no stash to pop.')} onClick={inMenu((ctx) => popStash(ctx, stash!))}>
+                      {stash ? uiText('Pop {ref}…', { ref: stash.ref }) : uiText('Pop latest stash…')}
                     </button>
                   </li>
                 </ul>
@@ -334,12 +333,10 @@ function RepoSection({ api, host, repo, first, onRefresh }: {
           </div>
           {amendable ? (
             <label className="checkout-amend">
-              <input type="checkbox" checked={amend} disabled={busy !== undefined} onChange={(event) => setAmend(event.target.checked)} />
-              Amend the last commit
-            </label>
+              <input type="checkbox" checked={amend} disabled={busy !== undefined} onChange={(event) => setAmend(event.target.checked)} />{uiText('Amend the last commit')}</label>
           ) : (
-            <span className="checkout-amend checkout-amend-off" title="Amend is offered only while the last commit is on no remote-tracking branch.">
-              {repo.info.head === null ? 'No commit to amend yet' : 'Amend unavailable: the last commit is pushed'}
+            <span className="checkout-amend checkout-amend-off" title={uiText('Amend is offered only while the last commit is on no remote-tracking branch.')}>
+              {repo.info.head === null ? uiText('No commit to amend yet') : uiText('Amend unavailable: the last commit is pushed')}
             </span>
           )}
         </div>
@@ -348,7 +345,7 @@ function RepoSection({ api, host, repo, first, onRefresh }: {
       {status && (
         <>
           {status.conflicted.length > 0 && (
-            <SidebarGroup title="Conflicts" label={`Conflicts in ${label}`} count={status.conflicted.length}>
+            <SidebarGroup title={uiText("Conflicts")} label={`Conflicts in ${label}`} count={status.conflicted.length}>
               {files(status.conflicted, false, stageOne)}
             </SidebarGroup>
           )}
@@ -362,9 +359,9 @@ function RepoSection({ api, host, repo, first, onRefresh }: {
               actions={status.staged.length > 1 && (
                 <IconButton
                   icon={Minus}
-                  label="Unstage all"
+                  label={uiText('Unstage all')}
                   disabled={busy !== undefined}
-                  onClick={() => { void act('unstage-all', 'Unstaged all.', () => unstagePaths(api.workspace, repo.info.repo, status.staged.map((file) => file.path))); }}
+                  onClick={() => { void act('unstage-all', uiText('Unstaged all.'), () => unstagePaths(api.workspace, repo.info.repo, status.staged.map((file) => file.path))); }}
                 />
               )}
             >
@@ -381,7 +378,7 @@ function RepoSection({ api, host, repo, first, onRefresh }: {
 
           {status.changes.length > 0 && (
             <SidebarGroup
-              title="Changes"
+              title={uiText("Changes")}
               label={`Changes in ${label}`}
               count={status.changes.length}
               startOpen={status.changes.length <= LONG_LIST}
@@ -389,11 +386,11 @@ function RepoSection({ api, host, repo, first, onRefresh }: {
                 <>
                   <IconButton
                     icon={Plus}
-                    label="Stage all"
+                    label={uiText('Stage all')}
                     disabled={busy !== undefined || stageAllPaths.length === 0}
-                    onClick={() => { void act('stage-all', 'Staged all.', () => stagePaths(api.workspace, repo.info.repo, stageAllPaths)); }}
+                    onClick={() => { void act('stage-all', uiText('Staged all.'), () => stagePaths(api.workspace, repo.info.repo, stageAllPaths)); }}
                   />
-                  <IconButton icon={Undo2} label="Discard all…" disabled={busy !== undefined} onClick={() => discard(unstagedPaths)} />
+                  <IconButton icon={Undo2} label={uiText("Discard all…")} disabled={busy !== undefined} onClick={() => discard(unstagedPaths)} />
                 </>
               )}
             >
@@ -412,7 +409,7 @@ function RepoSection({ api, host, repo, first, onRefresh }: {
           )}
 
           {changeCount === 0 && (
-            <p className="checkout-empty">No changes in {repo.info.repo === '.' ? 'your checkout' : checkoutRepoLabel(repo.info.repo)}.</p>
+            <p className="checkout-empty">{uiText('No changes in')} {repo.info.repo === '.' ? uiText('your checkout') : checkoutRepoLabel(repo.info.repo)}.</p>
           )}
         </>
       )}
@@ -450,9 +447,9 @@ export function CheckoutChanges({ api }: { api: FrameApi }): JSX.Element {
     void refresh();
   }, [landed, refresh]);
 
-  if (!loaded) return <LoadingState className="checkout-state" label="Reading your checkout…" />;
+  if (!loaded) return <LoadingState className="checkout-state" label={uiText('Reading your checkout…')} />;
   if (loaded.repos.length === 0) {
-    return <EmptyState className="checkout-state" icon={GitBranch} title={loaded.error ?? 'No git repository in this workspace, so there is nothing to commit.'} />;
+    return <EmptyState className="checkout-state" icon={GitBranch} title={loaded.error ?? uiText('No git repository in this workspace, so there is nothing to commit.')} />;
   }
 
   return (
@@ -468,6 +465,6 @@ export function CheckoutChanges({ api }: { api: FrameApi }): JSX.Element {
 export function register(api: FrameApi): Unregister {
   return all(
     api.registerSidebar({ activity: 'changes', id: 'checkout', title: 'Checkout', order: 0, render: () => <CheckoutChanges api={api} /> }),
-    api.registerCommand({ id: FOCUS_COMMIT_COMMAND, title: 'Focus the commit message', run: () => focusCommitNow() }),
+    api.registerCommand({ id: FOCUS_COMMIT_COMMAND, title: uiText('Focus the commit message'), run: () => focusCommitNow() }),
   );
 }

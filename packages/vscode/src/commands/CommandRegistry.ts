@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import * as vscode from 'vscode';
 import * as os from 'os';
 import * as path from 'path';
@@ -99,10 +100,10 @@ export async function pickTaskFor(action: keyof typeof PICK_WORDS, plan: LegacyP
     .filter(({ task, parent }) => offers(action, task, parent, plan, gateOf))
     .map(({ task, label }) => ({ label: `${label}. ${task.title}`, description: task.id }));
   if (items.length === 0) {
-    vscode.window.showInformationMessage(PICK_WORDS[action].none);
+    vscode.window.showInformationMessage(uiText(PICK_WORDS[action].none));
     return undefined;
   }
-  return (await vscode.window.showQuickPick(items, { placeHolder: PICK_WORDS[action].placeHolder }))?.description;
+  return (await vscode.window.showQuickPick(items, { placeHolder: uiText(PICK_WORDS[action].placeHolder) }))?.description;
 }
 
 /**
@@ -180,7 +181,7 @@ export function registerCommands(context: vscode.ExtensionContext, deps: Command
           label: `${r.manifest.displayName}: ${enabled.includes(r.manifest.name) ? 'ON' : 'OFF'}`,
           value: r.manifest.name,
         }));
-        const picked = await vscode.window.showQuickPick(items, { placeHolder: 'Toggle a runner on/off' });
+        const picked = await vscode.window.showQuickPick(items, { placeHolder: uiText('Toggle a runner on/off') });
         if (!picked) return;
         target = picked.value;
       }
@@ -197,7 +198,7 @@ export function registerCommands(context: vscode.ExtensionContext, deps: Command
         target,
       );
       vscode.window.showInformationMessage(keptLast
-        ? `${target} is the only enabled runner, so it stays on: enable another runner first.`
+        ? uiText('{target} is the only enabled runner, so it stays on: enable another runner first.', { target })
         : `Enabled runners: ${enabled.join(', ')}`);
     }),
   );
@@ -205,27 +206,27 @@ export function registerCommands(context: vscode.ExtensionContext, deps: Command
     vscode.commands.registerCommand('ordewell.addTask', async () => {
       const plan = deps.getCurrentPlan();
       if (plan.tasks.length === 0) {
-        vscode.window.showInformationMessage('No plan exists yet. Describe your goal in the chat first.');
+        vscode.window.showInformationMessage(uiText('No plan exists yet. Describe your goal in the chat first.'));
         return;
       }
-      const title = await vscode.window.showInputBox({ prompt: 'Task title', placeHolder: 'e.g. Add error handling' });
+      const title = await vscode.window.showInputBox({ prompt: uiText('Task title'), placeHolder: uiText('e.g. Add error handling') });
       if (!title) return;
 
       const taskType = await vscode.window.showQuickPick(
-        [{ label: 'AI Task', description: 'Executed by the coding assistant' }, { label: 'Manual Task', description: 'Step-by-step for the user' }],
-        { placeHolder: 'Task type' },
+        [{ label: uiText('AI Task'), description: uiText('Executed by the coding assistant') }, { label: uiText('Manual Task'), description: uiText('Step-by-step for the user') }],
+        { placeHolder: uiText('Task type') },
       );
       if (!taskType) return;
 
-      const typeValue = taskType.label === 'AI Task' ? 'ai' as const : 'user' as const;
-      const description = await vscode.window.showInputBox({ prompt: 'Description (optional)', placeHolder: 'What this task accomplishes' });
+      const typeValue = taskType.label === uiText('AI Task') ? 'ai' as const : 'user' as const;
+      const description = await vscode.window.showInputBox({ prompt: uiText('Description (optional)'), placeHolder: uiText('What this task accomplishes') });
 
       let prompt: string | undefined;
       let taskMode = 'build';
       let assignedRunner: string | undefined;
 
       if (typeValue === 'ai') {
-        prompt = await vscode.window.showInputBox({ prompt: 'AI Prompt', placeHolder: 'Detailed instructions for the AI assistant' });
+        prompt = await vscode.window.showInputBox({ prompt: uiText('AI Prompt'), placeHolder: uiText('Detailed instructions for the AI assistant') });
         const defaultRunner = plan.runners[0] ?? DEFAULT_RUNNERS[0];
         const manifest = deps.runnerRegistry.getManifest(defaultRunner);
         const runnerModes = manifest?.modes ?? [];
@@ -233,15 +234,15 @@ export function registerCommands(context: vscode.ExtensionContext, deps: Command
         if (runnerModes.length > 0) {
           const modePick = await vscode.window.showQuickPick(
             runnerModes.map((m) => ({ label: m.label, description: m.description })),
-            { placeHolder: 'Task mode' },
+            { placeHolder: uiText('Task mode') },
           );
           if (modePick) {
             taskMode = runnerModes.find((m) => m.label === modePick.label)?.id ?? 'build';
           }
         } else {
           const modePick = await vscode.window.showQuickPick(
-            [{ label: 'Build', description: 'Edits files and runs commands' }, { label: 'Read-only', description: 'Ordewell commands; lands nothing' }],
-            { placeHolder: 'Task mode' },
+            [{ label: 'Build', description: uiText('Edits files and runs commands') }, { label: uiText('Read-only'), description: uiText('Ordewell commands; lands nothing') }],
+            { placeHolder: uiText('Task mode') },
           );
           if (modePick) taskMode = modePick.label === 'Build' ? 'build' : 'plan';
         }
@@ -274,22 +275,22 @@ export function registerCommands(context: vscode.ExtensionContext, deps: Command
         if (items.length === 0) return;
         const picked = await vscode.window.showQuickPick(
           items,
-          { placeHolder: 'Select task to remove' },
+          { placeHolder: uiText('Select task to remove') },
         );
         if (!picked) return;
         const confirm = await vscode.window.showWarningMessage(
-          `Remove "${picked.label}"? Dependencies on this task will be cleaned up.`,
+          uiText('Remove "{name}"? Dependencies on this task will be cleaned up.', { name: picked.label }),
           { modal: true },
-          'Remove',
+          uiText('Remove'),
         );
-        if (confirm !== 'Remove') return;
+        if (confirm !== uiText('Remove')) return;
         removeId = picked.description;
       } else {
         const plan = deps.getCurrentPlan();
         const task = flattenTasks(plan.tasks).find((t) => t.id === removeId);
         if (!task) return;
-        const confirm = await vscode.window.showWarningMessage(`Remove "${task.title}"?`, { modal: true }, 'Remove');
-        if (confirm !== 'Remove') return;
+        const confirm = await vscode.window.showWarningMessage(uiText('Remove "{name}"?', { name: task.title }), { modal: true }, uiText('Remove'));
+        if (confirm !== uiText('Remove')) return;
       }
 
       await deps.session.removeTask(removeId);
@@ -313,12 +314,12 @@ export function registerCommands(context: vscode.ExtensionContext, deps: Command
           return task && task.status !== 'completed';
         });
         if (items.length === 0) {
-          vscode.window.showInformationMessage('No tasks to mark complete.');
+          vscode.window.showInformationMessage(uiText('No tasks to mark complete.'));
           return;
         }
         const picked = await vscode.window.showQuickPick(
           items,
-          { placeHolder: 'Select task to mark complete' },
+          { placeHolder: uiText('Select task to mark complete') },
         );
         if (!picked) return;
         taskId = picked.description;
@@ -335,12 +336,12 @@ export function registerCommands(context: vscode.ExtensionContext, deps: Command
           return task && task.status === 'completed';
         });
         if (items.length === 0) {
-          vscode.window.showInformationMessage('No completed tasks to mark not done.');
+          vscode.window.showInformationMessage(uiText('No completed tasks to mark not done.'));
           return;
         }
         const picked = await vscode.window.showQuickPick(
           items,
-          { placeHolder: 'Select task to mark not done' },
+          { placeHolder: uiText('Select task to mark not done') },
         );
         if (!picked) return;
         taskId = picked.description;
@@ -383,15 +384,15 @@ export function registerCommands(context: vscode.ExtensionContext, deps: Command
     vscode.commands.registerCommand('ordewell.saveSession', async () => {
       if (!admitWorkspaceFolder()) return;
       const goal = await vscode.window.showInputBox({
-        prompt: 'Session name (describes what you built)',
-        placeHolder: deps.getCurrentGoal() || 'My session',
+        prompt: uiText('Session name (describes what you built)'),
+        placeHolder: deps.getCurrentGoal() || uiText('My session'),
         value: deps.getCurrentGoal(),
       });
       if (!goal) return;
       deps.setCurrentGoal(goal);
       const unsaved = deps.saveCurrentSession();
       if (unsaved) vscode.window.showWarningMessage(`Session not saved: ${unsaved}`);
-      else vscode.window.showInformationMessage(`Session saved: "${goal}"`);
+      else vscode.window.showInformationMessage(uiText('Session saved: "{goal}"', { goal }));
     }),
   );
   context.subscriptions.push(
@@ -400,11 +401,11 @@ export function registerCommands(context: vscode.ExtensionContext, deps: Command
       const workspace = deps.fsAdapter.getWorkspaceRoot();
       const sessions = listSessions(workspace);
       if (sessions.length === 0) {
-        vscode.window.showInformationMessage('No previous sessions found.');
+        vscode.window.showInformationMessage(uiText('No previous sessions found.'));
         return;
       }
       const picked = await pickSession(workspace, sessions, {
-        placeholder: (count) => `Load a previous session (${count} available)`,
+        placeholder: (count) => uiText('Load a previous session ({count} available)', { count }),
         describe: (s, liveIds) => ({
           description: `${new Date(s.createdAt).toLocaleDateString()}: ${s.taskCount} tasks: ${s.runners.join(', ')}`,
           detail: `Status: ${sessionStatusWord(s, liveIds)} | Updated: ${new Date(s.updatedAt).toLocaleString()}`,
@@ -421,7 +422,7 @@ export function registerCommands(context: vscode.ExtensionContext, deps: Command
       if (!applyLoadedSession(loaded, deps)) return;
       recordSessionOpen(workspace, loaded.meta.id, deps.log);
       deps.log(`Loaded session: ${loaded.meta.id}: "${loaded.meta.goal}"`);
-      vscode.window.showInformationMessage(`Loaded session: "${loaded.meta.goal}" (${loaded.meta.taskCount} tasks)`);
+      vscode.window.showInformationMessage(uiText('Loaded session: "{goal}" ({taskCount} tasks)', { goal: loaded.meta.goal, taskCount: loaded.meta.taskCount }));
     }),
   );
   context.subscriptions.push(
@@ -446,8 +447,8 @@ export function registerCommands(context: vscode.ExtensionContext, deps: Command
   );
   context.subscriptions.push(
     vscode.commands.registerCommand('ordewell.clearPlan', async () => {
-      const confirm = await vscode.window.showWarningMessage('Clear all tasks? This cannot be undone.', { modal: true }, 'Yes, clear all');
-      if (confirm === 'Yes, clear all') {
+      const confirm = await vscode.window.showWarningMessage(uiText('Clear all tasks? This cannot be undone.'), { modal: true }, uiText('Yes, clear all'));
+      if (confirm === uiText('Yes, clear all')) {
         // Full core reset so the cleared plan can't resurface from the
         // Session's PlanStore or a still-live planner conversation.
         deps.session.reset();
@@ -472,21 +473,21 @@ export function registerCommands(context: vscode.ExtensionContext, deps: Command
         || deps.isGeneratingPlan();
       if (hasContent) {
         const confirm = await vscode.window.showWarningMessage(
-          'Start a new session? Current plan and progress will be cleared.',
+          uiText('Start a new session? Current plan and progress will be cleared.'),
           { modal: true },
-          'New Session',
+          uiText('New Session'),
         );
-        if (confirm !== 'New Session') return;
+        if (confirm !== uiText('New Session')) return;
       }
       handleNewSession(deps);
-      vscode.window.showInformationMessage('New session started.');
+      vscode.window.showInformationMessage(uiText('New session started.'));
     }),
   );
   context.subscriptions.push(
     vscode.commands.registerCommand('ordewell.regeneratePlan', async () => {
       const goal = deps.getCurrentGoal();
       if (!goal) {
-        vscode.window.showInformationMessage('No goal to regenerate from. Describe a goal first.');
+        vscode.window.showInformationMessage(uiText('No goal to regenerate from. Describe a goal first.'));
         return;
       }
       // A fresh plan ends the old one's scope, and with it the run; the old
@@ -496,12 +497,12 @@ export function registerCommands(context: vscode.ExtensionContext, deps: Command
       if (running || deps.getCurrentPlan().tasks.length > 0) {
         const confirm = await vscode.window.showWarningMessage(
           running
-            ? 'Regenerate the plan? The run in progress is stopped, and the current plan and its progress are replaced.'
-            : 'Regenerate the plan? The current plan and its progress are replaced.',
+            ? uiText('Regenerate the plan? The run in progress is stopped, and the current plan and its progress are replaced.')
+            : uiText('Regenerate the plan? The current plan and its progress are replaced.'),
           { modal: true },
-          'Regenerate',
+          uiText('Regenerate'),
         );
-        if (confirm !== 'Regenerate') return;
+        if (confirm !== uiText('Regenerate')) return;
       }
       // The session's planner gate waits for the probe and refuses an
       // unready planner in the chat's own words; a wait here read as idle.
@@ -512,7 +513,7 @@ export function registerCommands(context: vscode.ExtensionContext, deps: Command
     vscode.commands.registerCommand('ordewell.exportPlan', async () => {
       const plan = deps.getCurrentPlan();
       if (!plan || plan.tasks.length === 0) {
-        vscode.window.showInformationMessage('No plan to export.');
+        vscode.window.showInformationMessage(uiText('No plan to export.'));
         return;
       }
       const defaultName = deps.getCurrentGoal()

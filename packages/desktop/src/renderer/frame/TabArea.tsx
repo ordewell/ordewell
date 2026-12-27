@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type WheelEvent } from 'react';
 import { Columns2, X } from 'lucide-react';
 import { Icon, IconButton } from '@ordewell/ui/design';
@@ -110,7 +111,7 @@ function TabStrip({ group, index }: { group: TabGroup; index: number }): JSX.Ele
         className={['frame-tabs', past.start ? 'frame-tabs-past-start' : '', past.end ? 'frame-tabs-past-end' : ''].filter(Boolean).join(' ')}
         ref={strip}
         role="tablist"
-        aria-label={index === 0 ? 'Editor tabs' : 'Editor tabs, right group'}
+        aria-label={index === 0 ? uiText('Editor tabs') : uiText('Editor tabs, right group')}
         onScroll={measure}
         onWheel={onWheel}
       >
@@ -127,7 +128,7 @@ function TabStrip({ group, index }: { group: TabGroup; index: number }): JSX.Ele
               aria-selected={selected}
               aria-controls={domId(index, tab.key, 'panel')}
               tabIndex={selected ? 0 : -1}
-              title={tab.preview ? `${tab.title} (preview: double-click to keep)` : tab.fixed ? `${tab.title} (pinned)` : tab.title}
+              title={tab.preview ? uiText('{title} (preview: double-click to keep)', { title: tab.title }) : tab.fixed ? uiText('{title} (pinned)', { title: tab.title }) : tab.title}
               draggable={!tab.fixed}
               onClick={() => store.dispatch({ type: 'activate', group: index, key: tab.key })}
               onDoubleClick={() => store.dispatch({ type: 'keep', group: index, key: tab.key })}
@@ -154,7 +155,7 @@ function TabStrip({ group, index }: { group: TabGroup; index: number }): JSX.Ele
           );
         })}
       </div>
-      <IconButton icon={Columns2} label="Split right" onClick={() => { store.dispatch({ type: 'focusGroup', group: index }); store.dispatch({ type: 'split' }); }} />
+      <IconButton icon={Columns2} label={uiText("Split right")} onClick={() => { store.dispatch({ type: 'focusGroup', group: index }); store.dispatch({ type: 'split' }); }} />
     </div>
   );
 }
@@ -173,7 +174,7 @@ function TabPanel({ group, index, tab }: { group: TabGroup; index: number; tab: 
       hidden={!selected}
       tabIndex={-1}
     >
-      {kind ? kind.render(tab) : <p className="frame-empty">Nothing draws a {tab.kind} tab yet.</p>}
+      {kind ? kind.render(tab) : <p className="frame-empty">{uiText('Nothing draws a {kind} tab yet.', { kind: tab.kind })}</p>}
     </div>
   );
 }
@@ -191,7 +192,7 @@ function TabPanels({ group, index }: { group: TabGroup; index: number }): JSX.El
   return (
     <>
       {drawn.map((shown) => <TabPanel key={shown.key} group={group} index={index} tab={shown} />)}
-      {!tab && <div className="frame-tabpanel frame-empty">No tab is open.</div>}
+      {!tab && <div className="frame-tabpanel frame-empty">{uiText('No tab is open.')}</div>}
     </>
   );
 }

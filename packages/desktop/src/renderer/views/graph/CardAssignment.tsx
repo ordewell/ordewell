@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Cpu, FileCode, Gauge, Hand } from 'lucide-react';
 import type { TaskSummaryDensity } from '@ordewell/ui';
@@ -59,7 +60,7 @@ function AiAssignment({ lane }: { lane: AiLane }): JSX.Element {
   return (
     <span ref={line} className="graph-card-lane" data-lane="ai" data-form={level}>
       {lane.runner && <RunnerBadge runner={lane.runner} short={form.shortRunner} className="graph-card-runner" />}
-      {lane.signIn && <Badge tone="attention" className="graph-card-signed-out" title={lane.signIn.hint}>Signed out</Badge>}
+      {lane.signIn && <Badge tone="attention" className="graph-card-signed-out" title={lane.signIn.hint}>{uiText('Signed out')}</Badge>}
       <span className="graph-card-part graph-card-model" title={`Model: ${lane.model}`}>
         <Icon icon={Cpu} size={14} />
         <span ref={model} className="graph-card-part-text">{form.model}</span>
@@ -87,20 +88,20 @@ export function CardAssignment({ lane, density }: { lane: LaneView; density: Tas
     case 'script':
       return (
         <span className="graph-card-lane" data-lane="script">
-          <Badge icon={FileCode} className="graph-card-who" title="A script task: it runs the commands the plan holds, with no model">Script</Badge>
+          <Badge icon={FileCode} className="graph-card-who" title={uiText('A script task: it runs the commands the plan holds, with no model')}>{uiText('Script')}</Badge>
           {lane.command && <code className="graph-card-part-text graph-card-command" title={lane.command}>{lane.command}</code>}
         </span>
       );
     case 'user':
       return (
         <span className="graph-card-lane" data-lane="user">
-          <Badge icon={Hand} className="graph-card-who" title="A manual task: you do it and mark it done">You</Badge>
+          <Badge icon={Hand} className="graph-card-who" title={uiText('A manual task: you do it and mark it done')}>{uiText('You')}</Badge>
         </span>
       );
     case 'delegated':
       return (
         <span className="graph-card-lane" data-lane="delegated">
-          <Badge icon={ChildPlanGlyph} className="graph-card-who" title="A delegated task: a sub-planner plans and runs it as a child plan">Child plan</Badge>
+          <Badge icon={ChildPlanGlyph} className="graph-card-who" title={uiText('A delegated task: a sub-planner plans and runs it as a child plan')}>{uiText('Child plan')}</Badge>
           {lane.counts && <span className="graph-card-part-text" title={lane.counts}>{lane.counts}</span>}
         </span>
       );

@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { AlertTriangle, ChevronDown, ChevronRight, GitMerge, GitPullRequestArrow, Info, RefreshCw } from 'lucide-react';
 import { taskRowView, titledRefs, walkPlan } from '@ordewell/core/plan-utils';
@@ -107,9 +108,9 @@ function useTaskFiles(host: DaemonHost, task: RunTask, refresh: number): { list:
 }
 
 function Counts({ file }: { file: ChangedFile }): JSX.Element {
-  if (file.added === null) return <span className="changes-counts muted">binary</span>;
+  if (file.added === null) return <span className="changes-counts muted">{uiText('binary')}</span>;
   return (
-    <span className="changes-counts" aria-label={`${file.added} added, ${file.removed ?? 0} removed`}>
+    <span className="changes-counts" aria-label={uiText('{added} added, {value} removed', { added: file.added, value: file.removed ?? 0 })}>
       <span className="changes-added">+{file.added}</span> <span className="changes-removed">−{file.removed ?? 0}</span>
     </span>
   );
@@ -120,8 +121,8 @@ const LETTER_WORD = { A: 'Added', M: 'Modified', D: 'Deleted' } as const;
 /** Rows with the height of the files that replace them, so the list moves nothing when it arrives (checklist S1). */
 function FilesSkeleton(): JSX.Element {
   return (
-    <div className="changes-skeleton" role="status" aria-label="Loading changes" aria-busy="true">
-      <span>Loading changes…</span>
+    <div className="changes-skeleton" role="status" aria-label={uiText('Loading changes')} aria-busy="true">
+      <span>{uiText('Loading changes…')}</span>
       {[58, 40, 66].map((width, index) => (
         <div key={index} className="changes-skeleton-row"><span className="changes-skeleton-bar" style={{ width: `${width}%` }} /></div>
       ))}
@@ -148,7 +149,7 @@ function Files({ list, note, scope, tag, filter, open, empty }: {
   if (files.length === 0) return null;
   return (
     <>
-      {list.note && <p className="changes-note">From the patch it saved: its worktree is gone.</p>}
+      {list.note && <p className="changes-note">{uiText('From the patch it saved: its worktree is gone.')}</p>}
       <ul className="changes-files">
         {files.map((file) => {
           const slash = file.path.lastIndexOf('/');
@@ -186,27 +187,25 @@ function Revert({ host, task, row }: { host: DaemonHost; task: RunTask; row?: bo
   if (task.isolation?.revertible !== true) return null;
   const revert = (): void => { void host.handle({ type: 'sendSystemCommand', command: 'revertTask', taskId: task.id }); };
   // On a task's header the action sits with the status it follows; in the task tab it heads the list's actions.
-  if (row) return <button type="button" className="task-row-action" onClick={revert}>Revert…</button>;
-  return <Button size="sm" variant="secondary" onClick={revert}>Revert…</Button>;
+  if (row) return <button type="button" className="task-row-action" onClick={revert}>{uiText('Revert…')}</button>;
+  return <Button size="sm" variant="secondary" onClick={revert}>{uiText('Revert…')}</Button>;
 }
 
 /** Tasks held at a merge gate (ADR-0042): Merge all lets them go on, or one is started past its gate, asked first. */
 function Gates({ host, gated, tasks }: { host: DaemonHost; gated: Array<{ task: RunTask; label: string }>; tasks: readonly RunTask[] }): JSX.Element {
   return (
-    <section className="changes-gates" aria-label="Waiting for a merge">
-      <SectionHeader level={4} title="Waiting for a merge" count={gated.length} />
+    <section className="changes-gates" aria-label={uiText('Waiting for a merge')}>
+      <SectionHeader level={4} title={uiText('Waiting for a merge')} count={gated.length} />
       <ul className="changes-rows">
         {gated.map(({ task, label }) => (
           <li key={task.id} className="changes-item">
             <div className="changes-item-line">
-              <Badge tone="merge" icon={GitPullRequestArrow}>Merge gate</Badge>
-              <button type="button" className="changes-link" title="Show the task in the plan" onClick={() => host.revealTask(task.id)}>#{label} {task.title}</button>
+              <Badge tone="merge" icon={GitPullRequestArrow}>{uiText('Merge gate')}</Badge>
+              <button type="button" className="changes-link" title={uiText('Show the task in the plan')} onClick={() => host.revealTask(task.id)}>#{label} {task.title}</button>
             </div>
-            <p className="changes-item-text">waits for {titledRefs(task.mergeGate ?? [], tasks).join(', ')}</p>
+            <p className="changes-item-text">{uiText('waits for {join}', { join: titledRefs(task.mergeGate ?? [], tasks).join(', ') })}</p>
             <div className="changes-item-actions">
-              <Button size="sm" variant="secondary" onClick={() => { void host.handle({ type: 'sendSystemCommand', command: 'forceStart', taskId: task.id }); }}>
-                Start anyway…
-              </Button>
+              <Button size="sm" variant="secondary" onClick={() => { void host.handle({ type: 'sendSystemCommand', command: 'forceStart', taskId: task.id }); }}>{uiText('Start anyway…')}</Button>
             </div>
           </li>
         ))}
@@ -291,9 +290,7 @@ function TaskGroup({ host, task, tasks, label, filter, round, open }: {
         <TaskSummary task={subject} row={row} density="row" expanded={expanded} onToggle={toggle} idleSince={task.idleSince} status={statusOf(row.status)} badges={false}>
           <FileCount list={list} filter={expanded || named ? '' : filter} />
           <Revert host={host} task={task} row />
-          <button type="button" className="task-row-action" title="Show the task in the plan" onClick={(event) => { event.stopPropagation(); host.revealTask(task.id); }}>
-            Show in plan
-          </button>
+          <button type="button" className="task-row-action" title={uiText('Show the task in the plan')} onClick={(event) => { event.stopPropagation(); host.revealTask(task.id); }}>{uiText('Show in plan')}</button>
         </TaskSummary>
       </GroupHead>
       {expanded && (
@@ -304,7 +301,7 @@ function TaskGroup({ host, task, tasks, label, filter, round, open }: {
           tag={`Task #${label}`}
           filter={named ? '' : filter}
           open={open}
-          empty="No changes in this task."
+          empty={uiText('No changes in this task.')}
         />
       )}
     </section>
@@ -321,12 +318,12 @@ export function TaskChanges({ api, host, task, label }: { api: FrameApi; host: D
   const [round, setRound] = useState(0);
   const { list, note } = useTaskFiles(host, task, round);
   return (
-    <section className="changes-group" aria-label="Changed files">
+    <section className="changes-group" aria-label={uiText("Changed files")}>
       <div className="changes-task-actions">
         <Revert host={host} task={task} />
-        <IconButton icon={RefreshCw} label="Refresh changes" onClick={() => setRound((r) => r + 1)} />
+        <IconButton icon={RefreshCw} label={uiText("Refresh changes")} onClick={() => setRound((r) => r + 1)} />
       </div>
-      <Files list={list} note={note} scope={{ kind: 'task', sessionId, taskId: task.id }} tag={`Task #${label}`} filter="" open={opener(api)} empty="No changes in this task." />
+      <Files list={list} note={note} scope={{ kind: 'task', sessionId, taskId: task.id }} tag={`Task #${label}`} filter="" open={opener(api)} empty={uiText('No changes in this task.')} />
     </section>
   );
 }
@@ -338,37 +335,37 @@ function RunGroup({ host, repos, filter, round, open }: { host: DaemonHost; repo
   const { list } = useFiles(() => readRunFiles(host.workspace, sessionId, repos), [sessionId, repos.join('\0')].join('\0'), [landed, round].join('\0'));
   const [expanded, toggle] = useGroupOpen(`changes:${sessionId}:run`, list, filter !== '');
   return (
-    <section className="changes-group" aria-label="Whole run vs base">
+    <section className="changes-group" aria-label={uiText('Whole run vs base')}>
       <button type="button" className="changes-run-head" aria-expanded={expanded} onClick={toggle}>
         <Icon icon={expanded ? ChevronDown : ChevronRight} size={16} className="changes-chevron" />
-        <span className="changes-run-title">Whole run vs base</span>
+        <span className="changes-run-title">{uiText('Whole run vs base')}</span>
         <FileCount list={list} filter={expanded ? '' : filter} />
       </button>
-      {expanded && <Files list={list} scope={{ kind: 'integration', sessionId }} tag="Integration" filter={filter} open={open} empty="Nothing has landed on the integration branch yet." />}
+      {expanded && <Files list={list} scope={{ kind: 'integration', sessionId }} tag="Integration" filter={filter} open={open} empty={uiText('Nothing has landed on the integration branch yet.')} />}
     </section>
   );
 }
 
 function Conflicts({ host, rows }: { host: DaemonHost; rows: ConflictRow[] }): JSX.Element {
   return (
-    <section className="changes-conflicts" aria-label="Conflicts">
-      <SectionHeader level={4} title="Conflicts" count={rows.length} />
+    <section className="changes-conflicts" aria-label={uiText("Conflicts")}>
+      <SectionHeader level={4} title={uiText("Conflicts")} count={rows.length} />
       <ul className="changes-rows">
         {rows.map((row) => {
           const files = `${row.repo === '.' ? '' : `${row.repo}: `}${row.files.length > 0 ? row.files.join(', ') : 'conflicting files'}`;
           return (
             <li key={row.taskId} className="changes-item changes-conflict">
               <div className="changes-item-line">
-                <Badge tone="failed" icon={AlertTriangle}>Conflict</Badge>
-                <button type="button" className="changes-link" title="Show the task in the plan" onClick={() => host.revealTask(row.taskId)}>#{row.label} {row.title}</button>
+                <Badge tone="failed" icon={AlertTriangle}>{uiText('Conflict')}</Badge>
+                <button type="button" className="changes-link" title={uiText('Show the task in the plan')} onClick={() => host.revealTask(row.taskId)}>#{row.label} {row.title}</button>
               </div>
               <p className="changes-item-text" title={files}>{files}</p>
               <div className="changes-item-actions">
                 {row.repairing ? (
-                  <span className="changes-note">Being repaired…</span>
+                  <span className="changes-note">{uiText('Being repaired…')}</span>
                 ) : (
                   <Button size="sm" variant="secondary" onClick={() => { void host.handle({ type: 'isolationAction', action: 'resolveConflict', taskId: row.taskId }); }}>
-                    Resolve
+                    {uiText('Resolve')}
                   </Button>
                 )}
               </div>
@@ -408,8 +405,8 @@ export function ChangesList({ api, host }: { api: FrameApi; host: DaemonHost }):
   if (tasks.length === 0 && conflicts.length === 0 && gated.length === 0 && !handoff) {
     return (
       <>
-        <SectionHead id={heading} title="Review" />
-        <EmptyState icon={GitMerge} title="No changes to review yet" body="An isolated run’s tasks list their changes here." />
+        <SectionHead id={heading} title={uiText("Review")} />
+        <EmptyState icon={GitMerge} title={uiText('No changes to review yet')} body="An isolated run’s tasks list their changes here." />
       </>
     );
   }
@@ -417,24 +414,24 @@ export function ChangesList({ api, host }: { api: FrameApi; host: DaemonHost }):
   return (
     <div className="changes" key={sessionId}>
       {/* Review folds the task list alone: the whole run, the waits and Merge all are this sidebar's actions, never folded away. */}
-      <SectionHead id={heading} title="Review" count={tasks.length} showZero={!reviewing} open={reviewing} onToggle={setReviewing} controls={list} />
+      <SectionHead id={heading} title={uiText("Review")} count={tasks.length} showZero={!reviewing} open={reviewing} onToggle={setReviewing} controls={list} />
       <div className="changes-search">
         <input
           className="frame-input"
           type="search"
-          aria-label="Filter changed files"
-          placeholder="Filter files or tasks"
+          aria-label={uiText('Filter changed files')}
+          placeholder={uiText('Filter files or tasks')}
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
         />
-        <IconButton icon={RefreshCw} label="Refresh changes" onClick={() => setRound((r) => r + 1)} />
+        <IconButton icon={RefreshCw} label={uiText("Refresh changes")} onClick={() => setRound((r) => r + 1)} />
       </div>
       {conflicts.length > 0 && <Conflicts host={host} rows={conflicts} />}
       {gated.length > 0 && <Gates host={host} gated={gated} tasks={run.tasks} />}
-      {!reviewing && filter !== '' && tasks.length > 0 && <p className="changes-note">Review is folded: open it to see the tasks that match.</p>}
+      {!reviewing && filter !== '' && tasks.length > 0 && <p className="changes-note">{uiText('Review is folded: open it to see the tasks that match.')}</p>}
       {reviewing && (
         <div id={list} className="changes-review" role="group" aria-labelledby={heading}>
-          {tasks.length === 0 && <p className="changes-note">No task has changes to review yet.</p>}
+          {tasks.length === 0 && <p className="changes-note">{uiText('No task has changes to review yet.')}</p>}
           {tasks.map(({ task, label }) => (
             <TaskGroup key={task.id} host={host} task={task} tasks={run.tasks} label={label} filter={filter} round={round} open={open} />
           ))}
@@ -443,7 +440,7 @@ export function ChangesList({ api, host }: { api: FrameApi; host: DaemonHost }):
       {handoff && repos.length > 0 && <RunGroup host={host} repos={repos} filter={filter} round={round} open={open} />}
       {mergeable && (
         <div className="changes-merge">
-          <Button variant="primary" icon={GitMerge} onClick={() => { void mergeAll(api, host); }}>Merge all…</Button>
+          <Button variant="primary" icon={GitMerge} onClick={() => { void mergeAll(api, host); }}>{uiText('Merge all…')}</Button>
         </div>
       )}
     </div>
@@ -455,11 +452,11 @@ export function register(api: FrameApi): Unregister {
   // Review & Merge all's review step, and every Merge all behind the preflight (ADR-0062 G8).
   host.setReviewer({ open: () => api.showActivity('changes'), mergeAll: () => mergeAll(api, host) });
   return all(
-    api.registerSidebar({ activity: 'changes', id: 'review', title: 'Review', order: 10, ownsHeading: true, render: () => <ChangesList api={api} host={host} /> }),
+    api.registerSidebar({ activity: 'changes', id: 'review', title: uiText('Review'), order: 10, ownsHeading: true, render: () => <ChangesList api={api} host={host} /> }),
     // A palette entry only: the ⋯ menu's Merge all is the plan's, which follows the run's actions.
     api.registerCommand({
       id: 'changes.mergeAll',
-      title: 'Merge all…',
+      title: uiText('Merge all…'),
       enabled: () => !api.readOnly && !host.getSnapshot().readOnly && hasLanded(host.getSnapshot().state.run),
       run: () => { void mergeAll(api, host); },
     }),

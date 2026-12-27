@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import React, { useState, useRef, useContext, useEffect, useId, useMemo } from 'react';
 import type { Attachment } from '@ordewell/core';
 import { aheadOfDraft, composerTip, MAX_ATTACHMENTS_PER_MESSAGE, type ComposerTipContext } from '@ordewell/core/plan-utils';
@@ -23,7 +24,7 @@ interface AttachedEntry {
 }
 
 /** Said under the chips while the model's image support is not known to be there. */
-export const MAY_NOT_BE_READABLE = 'This model may not read images or PDFs: what is attached may not be readable.';
+export const MAY_NOT_BE_READABLE = uiText('This model may not read images or PDFs: what is attached may not be readable.');
 
 interface ChatInputProps {
   /** `attachments`: the files pasted, dropped or given back with it, passed only when there are any. */
@@ -214,7 +215,7 @@ export default function ChatInput({
   const messageHere = useFittingPlaceholder(textareaRef, touch ? MESSAGE_OR_COMMANDS : undefined, 'Message');
   const placeholderText = disabled && disabledReason
     ? disabledReason
-    : placeholder || (touch ? messageHere : undefined) || composerTip(tipSeq, SLASH_COMMAND_NAMES, tipContext) || 'Type / for commands or describe what you want to build...';
+    : placeholder || (touch ? messageHere : undefined) || composerTip(tipSeq, SLASH_COMMAND_NAMES, tipContext) || uiText('Type / for commands or describe what you want to build...');
   // A hint belongs where the tip does: an empty composer. Typing is its own
   // answer, and the cue would only compete with the draft.
   const shownHint = text === '' ? hint : undefined;
@@ -443,7 +444,7 @@ export default function ChatInput({
     const room = Math.max(0, MAX_ATTACHMENTS_PER_MESSAGE - claimedRef.current.size);
     const taken = picked.slice(0, room);
     const refused = picked.length > taken.length
-      ? [`A message takes at most ${MAX_ATTACHMENTS_PER_MESSAGE} files: ${picked.slice(room).map((f) => f.name).join(', ')} not attached.`]
+      ? [uiText('A message takes at most {max} files: {names} not attached.', { max: MAX_ATTACHMENTS_PER_MESSAGE, names: picked.slice(room).map((f) => f.name).join(', ') })]
       : [];
     const entries = taken.map((file): AttachedEntry => ({ key: nextKeyRef.current++, name: file.name }));
     for (const { key } of entries) claimedRef.current.add(key);
@@ -457,7 +458,7 @@ export default function ChatInput({
         // Removed while it was read, it was let go of then, and says nothing now.
         if (!claimedRef.current.delete(key)) return;
         setAttached((now) => now.filter((a) => a.key !== key));
-        setRefusals((now) => [...now, err instanceof FileRefused ? err.message : `${file.name} could not be read.`]);
+        setRefusals((now) => [...now, err instanceof FileRefused ? err.message : uiText('{name} could not be read.', { name: file.name })]);
       });
     });
   };
@@ -614,24 +615,24 @@ export default function ChatInput({
       {touch ? <CommandList rows={showSuggestions ? suggestions.map(rowOf) : []} onChoose={(at) => selectSuggestion(suggestions[at])} /> : showSuggestions && (
         <div className="slash-suggestions" ref={suggestionsRef}>
           <div className="slash-suggestions-header">
-            {midToken ? 'Skills: type / to filter' : 'Commands: type / to filter'}
+            {midToken ? uiText("Skills: type / to filter") : uiText("Commands: type / to filter")}
           </div>
           {renderedSuggestions()}
           <div className="slash-suggestions-footer">
-            ↑↓ navigate  {midToken ? 'Tab · Enter insert' : 'Tab complete · Enter run'}  Esc cancel
+            {uiText("↑↓ navigate")}  {midToken ? uiText("Tab · Enter insert") : uiText("Tab complete · Enter run")}  {uiText("Esc cancel")}
           </div>
         </div>
       )}
       <div className="chat-input-wrapper">
         <div className="chat-input-inner">
           {attached.length > 0 && (
-            <ul className="chat-input-attachments" aria-label="Attached files">
+            <ul className="chat-input-attachments" aria-label={uiText("Attached files")}>
               {attached.map((a) => (
                 <li key={a.key} className={`chat-input-attachment${a.ready ? '' : ' preparing'}`} aria-busy={!a.ready}>
                   {sentFiles
                     ? <button type="button" className="chat-input-attachment-name chat-input-attachment-open" title={a.name} aria-label={`Open ${a.name}`} disabled={!a.ready || 'kept' in a.ready} onClick={() => { if (a.ready && 'data' in a.ready) sentFiles.open(a.ready); }}>{a.name}</button>
                     : <span className="chat-input-attachment-name" title={a.name}>{a.name}</span>}
-                  <button type="button" className="chat-input-attachment-remove" aria-label={`Remove ${a.name}`} title="Remove" onClick={() => detach(a.key)}>×</button>
+                  <button type="button" className="chat-input-attachment-remove" aria-label={`Remove ${a.name}`} title={uiText("Remove")} onClick={() => detach(a.key)}>×</button>
                 </li>
               ))}
             </ul>
@@ -662,7 +663,7 @@ export default function ChatInput({
                 onPaste={handlePaste}
                 onScroll={syncBackdropScroll}
                 placeholder={placeholderText}
-                aria-label="Message the planner"
+                aria-label={uiText("Message the planner")}
                 aria-describedby={descriptionText ? descriptionId : undefined}
                 disabled={disabled}
                 readOnly={sending}
@@ -673,7 +674,7 @@ export default function ChatInput({
               className={`send-btn${stops || sending ? ' processing' : ''}`}
               onClick={sending ? () => held?.cancel() : stops && onStop ? onStop : handleSubmit}
               disabled={!canSubmit && !sending}
-              title={sending ? 'Do not send' : disabled && disabledReason && !stops ? disabledReason : touch ? (stops ? 'Stop' : queues ? 'Queue' : 'Send') : stops ? 'Stop (Esc Esc)' : queues ? QUEUE_TITLE : 'Send (Enter)'}
+              title={sending ? uiText("Do not send") : disabled && disabledReason && !stops ? disabledReason : touch ? (stops ? uiText("Stop") : queues ? uiText("Queue") : uiText("Send")) : stops ? uiText("Stop (Esc Esc)") : queues ? QUEUE_TITLE : uiText("Send (Enter)")}
               type="button"
             >
               {stops || sending ? (

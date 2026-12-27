@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { GitCommitHorizontal, RefreshCw, X } from 'lucide-react';
 import { Button, EmptyState, IconButton, LoadingState } from '@ordewell/ui/design';
@@ -79,7 +80,7 @@ function Detail({ api, repo, sha, summary, linked, close }: { api: FrameApi; rep
     <aside className={close ? 'git-detail' : 'git-detail git-detail-tab'} aria-label="Commit">
       <div className="git-detail-head">
         <h3>{shown?.subject ?? shortSha(sha)}</h3>
-        {close && <IconButton icon={X} label="Close the commit" onClick={close} />}
+        {close && <IconButton icon={X} label={uiText('Close the commit')} onClick={close} />}
       </div>
       <p className="git-detail-meta">
         <span className="git-detail-sha" title={sha}>{shortSha(sha)}</span>
@@ -88,18 +89,18 @@ function Detail({ api, repo, sha, summary, linked, close }: { api: FrameApi; rep
       </p>
       {linked && (
         <p className="git-detail-landed">
-          <span>Landed from</span>
+          <span>{uiText('Landed from')}</span>
           <button type="button" className="git-owner" title={`Open task #${linked.task.order}: ${linked.task.title}`} onClick={() => void openRun(api, { sessionId: linked.sessionId, taskId: linked.task.taskId })}>
-            <span className="git-owner-text">task #{linked.task.order}: {linked.task.title}</span>
+            <span className="git-owner-text">{uiText('task #{order}: {title}', { order: linked.task.order, title: linked.task.title })}</span>
           </button>
         </p>
       )}
       {error && <Notice tone="error">{error}</Notice>}
-      {!detail && !error && <LoadingState inline label="Loading commit…" />}
+      {!detail && !error && <LoadingState inline label={uiText('Loading commit…')} />}
       {detail && (
         <>
           {detail.commit.body.trim() && <pre className="git-detail-body">{detail.commit.body.trim()}</pre>}
-          {detail.files.length === 0 ? <p className="git-hint">This commit changes no files.</p> : (
+          {detail.files.length === 0 ? <p className="git-hint">{uiText('This commit changes no files.')}</p> : (
             <ul className="git-list">
               {detail.files.map((file) => {
                 const at = file.path.lastIndexOf('/');
@@ -112,7 +113,7 @@ function Detail({ api, repo, sha, summary, linked, close }: { api: FrameApi; rep
                       <span className="git-file-base">{base}</span>
                       {dir && <MiddleText className="git-file-dir" text={dir} path />}
                     </button>
-                    {file.added === null ? <span className="git-file-counts">binary</span> : (
+                    {file.added === null ? <span className="git-file-counts">{uiText('binary')}</span> : (
                       <span className="git-file-counts"><span className="git-file-added">+{file.added}</span><span className="git-file-removed">−{file.removed ?? 0}</span></span>
                     )}
                   </li>
@@ -198,12 +199,12 @@ function Graph({ api, tab }: { api: FrameApi; tab: Tab }): JSX.Element {
     <div className="git-graph">
       <div className="git-graph-bar">
         <span className="git-graph-title"><MiddleText text={ref ?? 'History'} tail={16} />{repo !== '.' && <span className="git-graph-repo">{repo}</span>}</span>
-        <Button size="sm" icon={RefreshCw} busy={refreshing} onClick={() => setNonce((n) => n + 1)}>Refresh</Button>
+        <Button size="sm" icon={RefreshCw} busy={refreshing} onClick={() => setNonce((n) => n + 1)}>{uiText('Refresh')}</Button>
       </div>
       {error && <Notice tone="error">{error}</Notice>}
-      {!loaded && <LoadingState className="git-state-wide" label="Loading the history…" />}
-      {loaded && refreshing && <LoadingState inline label="Refreshing history…" />}
-      {loaded && !error && commits.length === 0 && <EmptyState className="git-state-wide" icon={GitCommitHorizontal} title="This repository has no commits yet." body="Commit something and its history appears here." />}
+      {!loaded && <LoadingState className="git-state-wide" label={uiText('Loading the history…')} />}
+      {loaded && refreshing && <LoadingState inline label={uiText('Refreshing history…')} />}
+      {loaded && !error && commits.length === 0 && <EmptyState className="git-state-wide" icon={GitCommitHorizontal} title={uiText('This repository has no commits yet.')} body="Commit something and its history appears here." />}
       <div className="git-graph-body">
         <ul className="git-commits" aria-label="Commits">
           {commits.map((commit, i) => {
@@ -215,7 +216,7 @@ function Graph({ api, tab }: { api: FrameApi; tab: Tab }): JSX.Element {
                   <Lanes row={row} width={layout.width} />
                   <span className="git-refs">{refChips(commit.refs, branches).map((chip) => <Chip key={chip.text} chip={chip} lane={row.color} />)}</span>
                   <span className="git-commit-subject">{commit.subject}</span>
-                  {linked && <span className="git-chip git-chip-ordewell" title={linked.task.title}>task #{linked.task.order}</span>}
+                  {linked && <span className="git-chip git-chip-ordewell" title={linked.task.title}>{uiText('task #{order}', { order: linked.task.order })}</span>}
                   <span className="git-commit-meta">{commit.author} · {ago(commit.date)}</span>
                 </button>
               </li>
@@ -223,7 +224,7 @@ function Graph({ api, tab }: { api: FrameApi; tab: Tab }): JSX.Element {
           })}
           {cursor && (
             <li className="git-more">
-              <Button size="sm" disabled={more} onClick={() => void loadMore()}>{more ? 'Loading…' : 'Load more'}</Button>
+              <Button size="sm" disabled={more} onClick={() => void loadMore()}>{more ? uiText('Loading…') : uiText('Load more')}</Button>
             </li>
           )}
         </ul>

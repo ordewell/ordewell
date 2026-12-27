@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import React, { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { taskCommand, useRunnerCommands, useTaskCommands } from './RunnerCommands';
 import SubTaskCard from './SubTaskCard';
@@ -229,8 +230,8 @@ export function TaskMarkControl({ taskId, row, runActive, hint, onMarkComplete, 
   const handler = row.mark === 'uncomplete' ? onMarkIncomplete : onMarkComplete;
   if (!handler || row.status === 'running' || row.status === 'quiet') return null;
   const stopFirst = runActive && row.kind !== 'user';
-  const label = row.mark === 'uncomplete' ? 'Mark not done' : 'Mark complete';
-  const why = stopFirst ? 'Stop the run first: it could still move this task on' : hint;
+  const label = row.mark === 'uncomplete' ? uiText("Mark not done") : uiText("Mark complete");
+  const why = stopFirst ? uiText("Stop the run first: it could still move this task on") : hint;
   return (
     <div className="task-mark-control">
       <button type="button" className="task-mark-btn" disabled={!!why} title={why}
@@ -257,9 +258,9 @@ export function TaskRevertControl({ taskId, title, row, onRevert }: {
   return (
     <div className="task-mark-control">
       <button type="button" className="task-mark-btn" aria-label={`Revert task #${row.orderLabel} ${title}`}
-        title="Take this landed work back off the integration branch, with the tasks that landed on top of it"
+        title={uiText("Take this landed work back off the integration branch, with the tasks that landed on top of it")}
         onClick={(e) => { e.stopPropagation(); onRevert(taskId); }}>
-        Revert
+        {uiText("Revert")}
       </button>
     </div>
   );
@@ -270,7 +271,7 @@ const ACTION_CLASS: Record<TaskRowAction, string> = {
 };
 
 const ACTION_LABELS: Record<TaskRowAction, string> = {
-  retry: 'Retry', cancel: 'Cancel', 'resume-now': 'Resume Now', 'cancel-resume': 'Don\'t Resume', skip: 'Skip', 'force-start': 'Start', complete: 'Mark Complete', uncomplete: 'Mark Not Done',
+  retry: 'Retry', cancel: 'Cancel', 'resume-now': uiText('Resume Now'), 'cancel-resume': 'Don\'t Resume', skip: 'Skip', 'force-start': 'Start', complete: uiText('Mark Complete'), uncomplete: uiText('Mark Not Done'),
 };
 
 /**
@@ -287,22 +288,22 @@ export function UsageLimitControls({ taskId, row, onResumeNow, onCancelResume }:
   return (
     <>
       {row.resumes && (
-        <span className="task-isolation-badge gate" title="Its runner hit its usage limit. The task resumes on its own once the limit resets.">
+        <span className="task-isolation-badge gate" title={uiText("Its runner hit its usage limit. The task resumes on its own once the limit resets.")}>
           {row.resumes}
         </span>
       )}
       {row.actions.includes('resume-now') && onResumeNow && (
         <button type="button" className="task-log-open-btn"
           onClick={(e) => { e.stopPropagation(); onResumeNow(taskId); }}
-          title="The limit has reset: resume it in its saved session now">
-          Resume now
+          title={uiText("The limit has reset: resume it in its saved session now")}>
+          {uiText("Resume now")}
         </button>
       )}
       {row.resumes && onCancelResume && (
         <button type="button" className="task-log-open-btn"
           onClick={(e) => { e.stopPropagation(); onCancelResume(taskId); }}
-          title="Keep it from resuming on its own: resume or retry it yourself once the limit resets">
-          Don't resume
+          title={uiText("Keep it from resuming on its own: resume or retry it yourself once the limit resets")}>
+          {uiText("Don't resume")}
         </button>
       )}
     </>
@@ -324,7 +325,7 @@ export function TaskActions({ taskId, actions, labels, handlers, signIn }: {
       {signIn && logIn && (
         <button className="task-action-btn start" aria-label={`Log in to ${signIn.label}`} title={signIn.hint}
           onClick={(e) => { e.stopPropagation(); logIn(); }}>
-          Log in
+          {uiText("Log in")}
         </button>
       )}
       {actions.filter((action) => action !== 'complete' && action !== 'uncomplete').map((action) => {
@@ -386,11 +387,11 @@ export function TaskMessageBox({ taskId, onSend, onSendNow, working = false, res
       {error && <span className="task-command-error" role="alert">{error}</span>}
       {/* One row in a card as narrow as the plan panel: the key lives on the button's title, so the placeholder fits. */}
       <textarea className="task-message-input" value={text} rows={1}
-        placeholder={resumes ? 'A message to resume it with…' : 'Message the task…'}
+        placeholder={resumes ? uiText("A message to resume it with…") : uiText("Message the task…")}
         onChange={(e) => completion.change(e.target.value)} onKeyDown={onKeyDown} />
       <button type="button" className="task-message-send" disabled={!canSend} onClick={send}
-        title={queues ? QUEUE_TITLE : `${resumes ? 'Resume' : 'Send'} (Enter)`}>
-        {resumes ? 'Resume' : 'Send'}
+        title={queues ? QUEUE_TITLE : `${resumes ? uiText("Resume") : uiText("Send")} (Enter)`}>
+        {resumes ? uiText("Resume") : uiText("Send")}
       </button>
       {queues && <SendKeyHint />}
     </div>
@@ -398,8 +399,8 @@ export function TaskMessageBox({ taskId, onSend, onSendNow, working = false, res
 }
 
 const DEFAULT_MODES: RunnerMode[] = [
-  { id: 'build', label: 'Build', description: 'Edit files and run commands' },
-  { id: 'plan', label: 'Read-only', description: 'Ordewell commands; lands nothing' },
+  { id: 'build', label: 'Build', description: uiText('Edit files and run commands') },
+  { id: 'plan', label: 'Read-only', description: uiText('Ordewell commands; lands nothing') },
 ];
 
 /**
@@ -607,15 +608,15 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
   const approveButton = row.waitsForApproval && onForceStart && (
     <button type="button" className={asRow ? 'task-row-action primary' : 'task-log-open-btn'}
       onClick={(e) => { e.stopPropagation(); onForceStart(task.id); }}
-      title="Approve it to run: it starts once its dependencies finish">
-      Approve
+      title={uiText("Approve it to run: it starts once its dependencies finish")}>
+      {uiText("Approve")}
     </button>
   );
   // On a card it goes in the footer with the other actions: beside the title it left a narrow sidebar no room for one.
   const openSubplanner = delegated && onOpenChild && (
-    <button type="button" className={asRow ? 'task-row-action' : 'task-log-open-btn'} aria-label="Open subplanner" title="Open subplanner"
+    <button type="button" className={asRow ? 'task-row-action' : 'task-log-open-btn'} aria-label={uiText("Open subplanner")} title={uiText("Open subplanner")}
       onClick={(e) => { e.stopPropagation(); onOpenChild(task.id); }}>
-      Open
+      {uiText("Open")}
     </button>
   );
   // Approvals arrive mid-turn and leave the status alone (ADR-0018, A1), so on
@@ -624,7 +625,7 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
   const approvalsBadge = !asRow && row.approvals && chatAvailable && (
     <button type="button" className="task-approval-badge"
       onClick={(e) => { e.stopPropagation(); onOpenLog?.(task.id); }}
-      title="The runner is waiting for you to allow or deny a tool call: open the chat to answer">
+      title={uiText("The runner is waiting for you to allow or deny a tool call: open the chat to answer")}>
       {row.approvals}
     </button>
   );
@@ -632,7 +633,7 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
   const answersInChat = asRow && !expanded && asksHere && !question && (row.approvals !== null || row.status === 'awaiting');
   const askButtons = <>
     {asks && <button type="button" className={`${buttonClass} task-row-answer`} aria-label={`Answer in ${asks.plan.title}`}
-      onClick={(e) => { e.stopPropagation(); branches!.open(asks.plan.sessionId, asks.taskId); }}>Answer</button>}
+      onClick={(e) => { e.stopPropagation(); branches!.open(asks.plan.sessionId, asks.taskId); }}>{uiText("Answer")}</button>}
     {!expanded && <RowAskButtons task={task} row={row} className={buttonClass} question={asksHere ? question : undefined} answering={answering} onAnswering={setAnswering}
       onOpenLog={answersInChat ? onOpenLog : undefined} onRetry={place?.group === 'needs-you' ? onRetry : undefined} />}
   </>;
@@ -648,7 +649,7 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
         <TaskSummary task={task} row={row} expanded={expanded} onToggle={() => setExpanded(!expanded)}
           // A subplanner's row opens its plan; the log of what its tasks became is a step further, on the open card.
           onOpenChat={onOpenLog && !answersInChat && !(asRow && openSubplanner && !expanded) ? () => onOpenLog(task.id) : undefined}
-          chatWord={openSubplanner ? 'Chat' : undefined} badges={asRow} progress={place?.progress} branch={asRow && delegated && plan && <BranchToggle plan={plan} words />}
+          chatWord={openSubplanner ? uiText("Chat") : undefined} badges={asRow} progress={place?.progress} branch={asRow && delegated && plan && <BranchToggle plan={plan} words />}
           asks={place && planRowLook(place).id === 'needs-you'} density={asRow ? 'row' : undefined} idleSince={idleSince} status={look} line={look && place && planRowLine(place, look, idleSince)}>
           {asRow && askButtons}
           {asRow && openSubplanner}
@@ -668,7 +669,7 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
         {/* Collapsed, the newest line is the whole signal — "which test is it on"
             without having to open the card. A row's status line says enough. */}
         {!expanded && !asRow && !row.failure && output && (
-          <div className="task-output-peek" onClick={() => setExpanded(true)} title="Show the full tail">
+          <div className="task-output-peek" onClick={() => setExpanded(true)} title={uiText("Show the full tail")}>
             {lastLine(output)}
           </div>
         )}
@@ -678,7 +679,7 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
           <div className="task-card-reveal"><div className="task-card-body">
             <p className="task-description">{task.description}</p>
             {asRow && delegated && <DelegatedMeta delegated={{ ...delegated, stopping: null }} />}
-            {delegated?.goal && <div className="task-delegated-goal"><span className="task-isolation-label">Goal</span> {delegated.goal}</div>}
+            {delegated?.goal && <div className="task-delegated-goal"><span className="task-isolation-label">{uiText("Goal")}</span> {delegated.goal}</div>}
 
             {handoff && (
               <TaskFold label="Handoff" className="task-fold-handoff"
@@ -693,47 +694,47 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
                 details, and only a conflict earns a header badge. */}
             {isolatedWork && (
               <div className="task-isolation">
-                <div className="task-isolation-row"><span className="task-isolation-label">Branch</span><code>{isolatedWork.branch}</code></div>
-                <div className="task-isolation-row"><span className="task-isolation-label">Worktree</span><code>{isolatedWork.worktree}</code></div>
+                <div className="task-isolation-row"><span className="task-isolation-label">{uiText("Branch")}</span><code>{isolatedWork.branch}</code></div>
+                <div className="task-isolation-row"><span className="task-isolation-label">{uiText('Worktree')}</span><code>{isolatedWork.worktree}</code></div>
                 {row.repos.length > 0 && (
-                  <div className="task-isolation-row task-isolation-repos"><span className="task-isolation-label">Repos</span><code>{row.repos.join(', ')}</code></div>
+                  <div className="task-isolation-row task-isolation-repos"><span className="task-isolation-label">{uiText("Repos")}</span><code>{row.repos.join(', ')}</code></div>
                 )}
                 {row.conflict?.repo && (
-                  <div className="task-isolation-row task-isolation-conflict-repo"><span className="task-isolation-label">Conflict</span><code>{row.conflict.repo}</code></div>
+                  <div className="task-isolation-row task-isolation-conflict-repo"><span className="task-isolation-label">{uiText("Conflict")}</span><code>{row.conflict.repo}</code></div>
                 )}
                 {conflictFiles.length > 0 && (
-                  <div className="task-isolation-row task-isolation-conflict-files"><span className="task-isolation-label">Files</span><code>{capConflictFiles(conflictFiles)}</code></div>
+                  <div className="task-isolation-row task-isolation-conflict-files"><span className="task-isolation-label">{uiText("Files")}</span><code>{capConflictFiles(conflictFiles)}</code></div>
                 )}
                 {repair && (
-                  <div className="task-isolation-row task-isolation-repair"><span className="task-isolation-label">Repair</span><code>{repair.attempt} of {repair.limit}</code></div>
+                  <div className="task-isolation-row task-isolation-repair"><span className="task-isolation-label">{uiText("Repair")}</span><code>{repair.attempt} {uiText("of")} {repair.limit}</code></div>
                 )}
                 {row.repaired && (
-                  <div className="task-isolation-row task-isolation-repaired-note">Landed after repairing a conflict in {row.repaired.files}.</div>
+                  <div className="task-isolation-row task-isolation-repaired-note">{uiText("Landed after repairing a conflict in")} {row.repaired.files}.</div>
                 )}
                 {row.conflict && !row.conflict.resolver && onResolveConflict && (
                   offeringResolve ? (
                     <div className="task-isolation-resolve">
-                      <span>Resolve this conflict as a new AI task?</span>
-                      <button className="task-action-btn run" onClick={(e) => { e.stopPropagation(); onResolveConflict(task.id); setOfferingResolve(false); }}>Resolve as a task</button>
-                      <button className="task-action-btn" onClick={(e) => { e.stopPropagation(); setOfferingResolve(false); }}>Cancel</button>
+                      <span>{uiText("Resolve this conflict as a new AI task?")}</span>
+                      <button className="task-action-btn run" onClick={(e) => { e.stopPropagation(); onResolveConflict(task.id); setOfferingResolve(false); }}>{uiText("Resolve as a task")}</button>
+                      <button className="task-action-btn" onClick={(e) => { e.stopPropagation(); setOfferingResolve(false); }}>{uiText("Cancel")}</button>
                     </div>
                   ) : (
-                    <button className="task-action-btn run" onClick={(e) => { e.stopPropagation(); setOfferingResolve(true); }}>Resolve</button>
+                    <button className="task-action-btn run" onClick={(e) => { e.stopPropagation(); setOfferingResolve(true); }}>{uiText("Resolve")}</button>
                   )
                 )}
               </div>
             )}
 
             {row.opsChangedFiles && (
-              <div className="task-ops-note warn">This task changed tracked files in your checkout; nothing was committed. Check them, then mark it complete or retry it.</div>
+              <div className="task-ops-note warn">{uiText("This task changed tracked files in your checkout; nothing was committed. Check them, then mark it complete or retry it.")}</div>
             )}
             {row.forcedPastGate && (
-              <div className="task-ops-note">Force-started before the work of {row.forcedPastGate.join(', ')} was merged into your branch.</div>
+              <div className="task-ops-note">{uiText("Force-started before the work of")} {row.forcedPastGate.join(', ')} {uiText("was merged into your branch.")}</div>
             )}
 
             {output && (
               <div className="task-output">
-                <div className="task-output-header">Runner output (tail)</div>
+                <div className="task-output-header">{uiText("Runner output (tail)")}</div>
                 <pre className="task-output-pre" ref={outputRef}>{output}</pre>
               </div>
             )}
@@ -741,8 +742,8 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
             {canEditDeps ? (
               <div className="task-deps">
                 <span className="task-deps-label" onClick={(e) => { e.stopPropagation(); setEditingDeps(!editingDeps); }}
-                  title="Edit dependencies">
-                  Depends on: {row.dependencies.length > 0 ? row.dependencies.join(', ') : 'nothing'}
+                  title={uiText("Edit dependencies")}>
+                  {uiText("Depends on:")} {row.dependencies.length > 0 ? row.dependencies.join(', ') : 'nothing'}
                   <span className="task-prompt-edit-icon">&#9998;</span>
                 </span>
                 {editingDeps && (
@@ -753,7 +754,7 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
                 )}
               </div>
             ) : task.dependencies.length > 0 && (
-              <div className="task-deps">Depends on: {row.dependencies.join(', ')}</div>
+              <div className="task-deps">{uiText("Depends on:")} {row.dependencies.join(', ')}</div>
             )}
 
             {task.verdict && (
@@ -778,7 +779,7 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
 
             {!isExecuting && isUserTask && task.userSteps && task.userSteps.length > 0 && (
               <div className="user-step-guide">
-                <div className="user-step-guide-header">Step-by-Step Guide</div>
+                <div className="user-step-guide-header">{uiText("Step-by-Step Guide")}</div>
                 {task.userSteps.map((step) => (
                   <div key={step.order} className="user-step-item">
                     <span className="user-step-number">{step.order}</span>
@@ -790,7 +791,7 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
 
             {isExecuting && isUserTask && task.userSteps && task.userSteps.length > 0 && (
               <div className="steps-section">
-                <div className="steps-section-header">Steps</div>
+                <div className="steps-section-header">{uiText("Steps")}</div>
                 <ol className="steps-list">
                   {task.userSteps.sort((a, b) => a.order - b.order).map((step) => (
                     <li key={step.order} className={`step-item ${completedSteps.has(step.order) ? 'completed' : ''}`}
@@ -806,8 +807,8 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
             {/* Where the prompt goes, read-only: only the planner writes a script's body, and it is what the user consents to (ADR-0035). */}
             {row.kind === 'script' && (
               <div className="task-script">
-                <pre className="task-script-body" aria-label="Script body">{scriptTaskText(task)}</pre>
-                <div className="task-ops-note">Runs in your checkout with no model, once the work it depends on is merged.</div>
+                <pre className="task-script-body" aria-label={uiText("Script body")}>{scriptTaskText(task)}</pre>
+                <div className="task-ops-note">{uiText("Runs in your checkout with no model, once the work it depends on is merged.")}</div>
               </div>
             )}
 
@@ -817,7 +818,7 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
                   <div className="task-prompt task-prompt-readonly">{task.prompt}</div>
                 ) : editingPrompt === null ? (
                   <button type="button" className="task-prompt task-prompt-editable" aria-label={`Edit task prompt: ${task.prompt}`}
-                    onClick={(e) => { e.stopPropagation(); openPromptEditor(); }} title="Click to edit prompt">
+                    onClick={(e) => { e.stopPropagation(); openPromptEditor(); }} title={uiText("Click to edit prompt")}>
                     {task.prompt}
                     <span className="task-prompt-edit-icon">&#9998;</span>
                   </button>
@@ -828,7 +829,7 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
                       rows={Math.min(editingPrompt.split('\n').length, 20)} autoFocus />
                     <div className="task-prompt-edit-actions">
                       <span className="task-prompt-edit-hint">Ctrl+Enter to save &middot; Esc to cancel</span>
-                      <button className="task-prompt-save-btn" onMouseDown={(e) => { e.preventDefault(); handlePromptSave(); }}>Save</button>
+                      <button className="task-prompt-save-btn" onMouseDown={(e) => { e.preventDefault(); handlePromptSave(); }}>{uiText("Save")}</button>
                     </div>
                   </div>
                 )}
@@ -841,7 +842,7 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
             {/* Runner first: it decides which models, efforts and modes exist below it. */}
             {canEdit && task.type === 'ai' && runnerOptions.length > 0 && onRunnerChange && (
               <div className="model-selector" style={{ marginTop: '8px' }}>
-                <label htmlFor={`task-runner-${task.id}`}>Runner</label>
+                <label htmlFor={`task-runner-${task.id}`}>{uiText('Runner')}</label>
                 <select className="ow-select" id={`task-runner-${task.id}`} value={task.assignedRunner}
                   onChange={(e) => onRunnerChange(task.id, e.target.value)}>
                   {runnerOptions.map((r) => <RunnerOptionItem key={r.id} runner={r} assigned={task.assignedRunner} />)}
@@ -859,8 +860,8 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
             {canEdit && task.type === 'ai' && onModeChange && (
               <div className="model-selector" style={{ marginTop: '8px' }}>
                 <label htmlFor={`task-mode-${task.id}`}
-                  title={row.autonomous ? 'Full: runs without permission prompts. /settings changes the level' : undefined}>
-                  Mode{row.autonomous && ' ⚡'}
+                  title={row.autonomous ? uiText("Full: runs without permission prompts. /settings changes the level") : undefined}>
+                  {uiText("Mode")}{row.autonomous && ' ⚡'}
                 </label>
                 <select className="ow-select" id={`task-mode-${task.id}`} value={modeId} title={modeText(activeModes.find((m) => m.id === modeId))}
                   onChange={(e) => onModeChange(task.id, e.target.value)}>
@@ -877,16 +878,16 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
             )}
 
             {canEdit && onOpsChange && row.opsEditable && (
-              <label className="task-ops-toggle" title="Changes no repository files, only outside systems or your branch's refs. Starts once its dependencies are merged.">
+              <label className="task-ops-toggle" title={uiText("Changes no repository files, only outside systems or your branch's refs. Starts once its dependencies are merged.")}>
                 <input type="checkbox" checked={!!task.ops} onChange={(e) => onOpsChange(task.id, e.target.checked)} />
-                Ops task: runs in your checkout
+                {uiText("Ops task: runs in your checkout")}
               </label>
             )}
 
             {!isExecuting && runnable && onRunTask && (
               <div className="task-run-btn-wrapper">
                 <button className="task-action-btn run" onClick={(e) => { e.stopPropagation(); onRunTask(task.id); }}>
-                  Run Task
+                  {uiText("Run Task")}
                 </button>
               </div>
             )}
@@ -906,7 +907,7 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
             )}
 
             <TaskMarkControl taskId={task.id} row={row} runActive={runActive ?? !!isExecuting}
-              hint={isExecuting && isUserTask && task.userSteps && task.userSteps.length > 0 && !allStepsComplete ? 'Complete all steps above first' : undefined}
+              hint={isExecuting && isUserTask && task.userSteps && task.userSteps.length > 0 && !allStepsComplete ? uiText("Complete all steps above first") : undefined}
               onMarkComplete={onMarkComplete} onMarkIncomplete={onMarkIncomplete} />
 
             <TaskRevertControl taskId={task.id} title={task.title} row={row} onRevert={onRevert} />
@@ -924,7 +925,7 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
         {/* The scheduler leaves it for the user (ADR-0035): it must read as waiting on them, not as next in line. */}
         {row.waitsForApproval && (
           <span className="task-isolation-badge approval"
-            title="Added after you ran the plan, so it does not start on its own. Approve it, or Approve all, and it starts once its dependencies finish.">
+            title={uiText("Added after you ran the plan, so it does not start on its own. Approve it, or Approve all, and it starts once its dependencies finish.")}>
             {row.waitsForApproval}
           </span>
         )}
@@ -938,8 +939,8 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
         {asRow ? null : canEditDeps ? (
           <button className="task-dep-badge dep-in task-dep-badge-btn"
             title={task.dependencies.length > 0
-              ? `Depends on: ${row.dependencies.join(', ')}. Click to edit`
-              : 'Click to set dependencies'}
+              ? uiText('Depends on: {names}. Click to edit', { names: row.dependencies.join(', ') })
+              : uiText("Click to set dependencies")}
             onClick={(e) => { e.stopPropagation(); setExpanded(true); setEditingDeps(true); }}>
             &#8593;{task.dependencies.length}
           </button>
@@ -966,7 +967,7 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
             removal with a real modal: a `confirm()` here would never fire — VS
             Code sandboxes the webview without `allow-modals`. */}
         {!isExecuting && onRemoveTask && (
-          <button className="task-remove-btn" onClick={(e) => { e.stopPropagation(); onRemoveTask(task.id); }} title="Remove task" aria-label={`Remove task ${task.title}`}>{asRow ? 'Remove' : <span aria-hidden="true">&#10005;</span>}</button>
+          <button className="task-remove-btn" onClick={(e) => { e.stopPropagation(); onRemoveTask(task.id); }} title={uiText("Remove task")} aria-label={`Remove task ${task.title}`}>{asRow ? uiText("Remove") : <span aria-hidden="true">&#10005;</span>}</button>
         )}
       </div>}
     </div>

@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { hostname, userInfo } from 'node:os';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent, type OpenDialogOptions, type WebContents } from 'electron';
 import { parseSshTarget, REMOTE_DAEMON_PORT } from '@ordewell/core/daemon-client';
@@ -65,8 +66,8 @@ export interface IpcDeps {
  * sense on this one.
  */
 export const REMOTE_REFUSALS = {
-  reveal: 'There is nothing to reveal on this computer: the folder is on another machine.',
-  daemon: 'The daemon of another machine is not started from here. Reconnect starts it.',
+  reveal: uiText('There is nothing to reveal on this computer: the folder is on another machine.'),
+  daemon: uiText('The daemon of another machine is not started from here. Reconnect starts it.'),
 } as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -110,8 +111,8 @@ function userName(): string {
 
 /** The system's file picker for "Other program…", opened where programs are kept. */
 function pickerOptions(platform: NodeJS.Platform): OpenDialogOptions {
-  const common: OpenDialogOptions = { title: 'Choose a program to open files with', buttonLabel: 'Choose', properties: ['openFile'] };
-  if (platform === 'darwin') return { ...common, message: 'Choose a program to open files with', defaultPath: '/Applications' };
+  const common: OpenDialogOptions = { title: uiText('Choose a program to open files with'), buttonLabel: uiText('Choose'), properties: ['openFile'] };
+  if (platform === 'darwin') return { ...common, message: uiText('Choose a program to open files with'), defaultPath: '/Applications' };
   if (platform === 'win32') {
     return { ...common, ...(process.env.ProgramFiles ? { defaultPath: process.env.ProgramFiles } : {}), filters: [{ name: 'Programs', extensions: ['exe', 'com', 'cmd', 'bat'] }] };
   }
@@ -365,7 +366,7 @@ export function registerIpc(deps: IpcDeps): void {
 
   handle(CHANNELS.notifyShow, (event, raw) => {
     const request = notificationRequest(raw);
-    if (!request) return { ok: false, message: 'A notification needs an id, a title and a body.' };
+    if (!request) return { ok: false, message: uiText('A notification needs an id, a title and a body.') };
     return deps.notifications.show(request, () => {
       const win = BrowserWindow.fromWebContents(event.sender);
       if (win && !win.isDestroyed()) {
@@ -451,7 +452,7 @@ export function registerIpc(deps: IpcDeps): void {
   // A link the person clicked opens as a terminal link does: any web page, http or https.
   handle(CHANNELS.shellOpenExternal, async (_event, url) => {
     const link = webLink(url);
-    if (!link) return { ok: false, message: 'Only web pages open from here.' };
+    if (!link) return { ok: false, message: uiText('Only web pages open from here.') };
     await shell.openExternal(link);
     return { ok: true };
   });
@@ -486,7 +487,7 @@ export function registerIpc(deps: IpcDeps): void {
   handle(CHANNELS.terminalWord, (event, id, direction) => { deps.terminals.channel.word(callerOf(event), id, direction); });
   handle(CHANNELS.terminalOpenLink, async (_event, url) => {
     const link = webLink(url);
-    if (!link) return { ok: false, message: 'Only http and https links open from the terminal.' };
+    if (!link) return { ok: false, message: uiText('Only http and https links open from the terminal.') };
     await shell.openExternal(link);
     return { ok: true };
   });
@@ -520,7 +521,7 @@ export function registerIpc(deps: IpcDeps): void {
 }
 
 function targetArg(value: unknown): string {
-  const parsed = typeof value === 'string' ? parseSshTarget(value) : { ok: false as const, message: 'A machine is named by a string.' };
+  const parsed = typeof value === 'string' ? parseSshTarget(value) : { ok: false as const, message: uiText('A machine is named by a string.') };
   if (!parsed.ok) throw new Error(parsed.message);
   return parsed.target;
 }

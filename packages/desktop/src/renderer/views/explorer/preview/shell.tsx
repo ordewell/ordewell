@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState, type ErrorInfo, type LazyExoticComponent, type ComponentType, type ReactNode, type RefObject } from 'react';
 import { Code, Eye, FileWarning } from 'lucide-react';
 import { EmptyState, IconButton } from '@ordewell/ui/design';
@@ -17,9 +18,9 @@ import './preview.css';
 export function ViewToggle({ view, onChange, platform }: { view: PreviewView; onChange(view: PreviewView): void; platform: string }): JSX.Element {
   const keys = formatChord(parseChord(PREVIEW_TOGGLE_KEYS), isMac(platform));
   return (
-    <Segmented label="View">
-      <IconButton icon={Code} label="Source" title={`Source (${keys})`} active={view === 'source'} aria-pressed={view === 'source'} onClick={() => onChange('source')} />
-      <IconButton icon={Eye} label="Preview" title={`Preview (${keys})`} active={view === 'preview'} aria-pressed={view === 'preview'} onClick={() => onChange('preview')} />
+    <Segmented label={uiText("View")}>
+      <IconButton icon={Code} label={uiText("Source")} title={uiText('Source ({keys})', { keys })} active={view === 'source'} aria-pressed={view === 'source'} onClick={() => onChange('source')} />
+      <IconButton icon={Eye} label={uiText("Preview")} title={uiText('Preview ({keys})', { keys })} active={view === 'preview'} aria-pressed={view === 'preview'} onClick={() => onChange('preview')} />
     </Segmented>
   );
 }
@@ -33,8 +34,8 @@ export function useWebLink(): { open(url: string): void; notice: ReactNode } {
   const [notice, setNotice] = useState<string>();
   const open = useCallback((url: string): void => {
     window.ordewell.shell.openExternal(url).then(
-      (result) => setNotice(result.ok ? undefined : result.message ?? 'That link did not open.'),
-      () => setNotice('That link did not open.'),
+      (result) => setNotice(result.ok ? undefined : result.message ?? uiText('That link did not open.')),
+      () => setNotice(uiText('That link did not open.')),
     );
   }, []);
   return { open, notice: notice ? <p className="pv-link-notice" role="alert">{notice}</p> : null };
@@ -54,7 +55,7 @@ export function PreviewSkeleton({ label }: { label: string }): JSX.Element {
 export function PreviewError({ message, actions }: { message: string; actions?: ReactNode }): JSX.Element {
   return (
     <div className="fv-state">
-      <EmptyState icon={FileWarning} title="The preview could not be shown" body={<span role="alert">{message}</span>} action={actions} />
+      <EmptyState icon={FileWarning} title={uiText('The preview could not be shown')} body={<span role="alert">{message}</span>} action={actions} />
     </div>
   );
 }
@@ -64,8 +65,8 @@ export function PreviewTooLarge({ size, limit, actions }: { size: number; limit:
     <div className="fv-state">
       <EmptyState
         icon={FileWarning}
-        title="This file is too large to preview"
-        body={`This file is ${formatSize(size)}, over the ${formatSize(limit)} the preview opens.`}
+        title={uiText('This file is too large to preview')}
+        body={uiText('This file is {size}, over the {size2} the preview opens.', { size: formatSize(size), size2: formatSize(limit) })}
         action={actions}
       />
     </div>

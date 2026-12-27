@@ -96,34 +96,34 @@
     "viewsWelcome": [
       {
         "view": "ordewellChatView",
-        "contents": "Ordewell works on a folder, and none is open. Open a folder to give it a goal.\n[Open Folder](command:workbench.action.files.openFolder)",
+        "contents": "%welcome%",
         "when": "workbenchState == empty"
       }
     ],
     "walkthroughs": [
       {
         "id": "ordewell.firstRun",
-        "title": "Get started with Ordewell",
-        "description": "From a goal to a plan of coding-agent tasks, run when you say so.",
+        "title": "%walkthrough.title%",
+        "description": "%walkthrough.description%",
         "steps": [
           {
             "id": "openView",
-            "title": "Open the Ordewell view",
-            "description": "Ordewell lives in the activity bar. Its view says which coding agent plans and which ones run tasks.\n[Open Ordewell](command:ordewell.focusChat)",
+            "title": "%openView.title%",
+            "description": "%openView.description%",
             "media": { "markdown": "media/walkthrough/open-view.md" },
             "completionEvents": ["onView:ordewellChatView"]
           },
           {
             "id": "giveGoal",
-            "title": "Give it a goal",
-            "description": "Type what you want done in the chat and send it. The planner reads the repository, may ask a question, and proposes a plan of tasks. Nothing runs yet.\n[Open the chat](command:ordewell.focusChat)",
+            "title": "%giveGoal.title%",
+            "description": "%giveGoal.description%",
             "media": { "markdown": "media/walkthrough/give-goal.md" },
             "completionEvents": ["onContext:ordewell.walkthrough.goalGiven"]
           },
           {
             "id": "approvePlan",
-            "title": "Run the plan",
-            "description": "Read the plan: each task names its runner, model and mode. Click Execute Plan to start the run, or tell the planner what to change.\n[Open the chat](command:ordewell.focusChat)",
+            "title": "%approvePlan.title%",
+            "description": "%approvePlan.description%",
             "media": { "markdown": "media/walkthrough/approve-plan.md" },
             "completionEvents": ["onContext:ordewell.walkthrough.planApproved"]
           }
@@ -133,102 +133,102 @@
     "commands": [
       {
         "command": "ordewell.forkConversation",
-        "title": "Ordewell: Fork Conversation"
+        "title": "%ordewell.forkConversation.title%"
       },
       {
         "command": "ordewell.rewindConversation",
-        "title": "Ordewell: Rewind Conversation"
+        "title": "%ordewell.rewindConversation.title%"
       },
       {
         "command": "ordewell.compactConversation",
-        "title": "Ordewell: Compact Conversation"
+        "title": "%ordewell.compactConversation.title%"
       },
       {
         "command": "ordewell.focusChat",
-        "title": "Ordewell: Focus Chat"
+        "title": "%ordewell.focusChat.title%"
       },
       {
         "command": "ordewell.configureApiKey",
-        "title": "Ordewell: Configure API Key"
+        "title": "%ordewell.configureApiKey.title%"
       },
       {
         "command": "ordewell.toggleRunner",
-        "title": "Ordewell: Toggle Runner"
+        "title": "%ordewell.toggleRunner.title%"
       },
       {
         "command": "ordewell.manageAccounts",
-        "title": "Ordewell: Manage accounts…"
+        "title": "%ordewell.manageAccounts.title%"
       },
       {
         "command": "ordewell.addTask",
-        "title": "Ordewell: Add Task"
+        "title": "%ordewell.addTask.title%"
       },
       {
         "command": "ordewell.removeTask",
-        "title": "Ordewell: Remove Task"
+        "title": "%ordewell.removeTask.title%"
       },
       {
         "command": "ordewell.markTaskComplete",
-        "title": "Ordewell: Mark Task Complete"
+        "title": "%ordewell.markTaskComplete.title%"
       },
       {
         "command": "ordewell.markTaskIncomplete",
-        "title": "Ordewell: Mark Task Not Done"
+        "title": "%ordewell.markTaskIncomplete.title%"
       },
       {
         "command": "ordewell.forceStartTask",
-        "title": "Ordewell: Force Start Task"
+        "title": "%ordewell.forceStartTask.title%"
       },
       {
         "command": "ordewell.skipTask",
-        "title": "Ordewell: Skip Task"
+        "title": "%ordewell.skipTask.title%"
       },
       {
         "command": "ordewell.retryTask",
-        "title": "Ordewell: Retry Task"
+        "title": "%ordewell.retryTask.title%"
       },
       {
         "command": "ordewell.cancelTask",
-        "title": "Ordewell: Cancel Task"
+        "title": "%ordewell.cancelTask.title%"
       },
       {
         "command": "ordewell.regeneratePlan",
-        "title": "Ordewell: Regenerate Plan"
+        "title": "%ordewell.regeneratePlan.title%"
       },
       {
         "command": "ordewell.resumeRun",
-        "title": "Ordewell: Resume Run"
+        "title": "%ordewell.resumeRun.title%"
       },
       {
         "command": "ordewell.saveSession",
-        "title": "Ordewell: Save Session"
+        "title": "%ordewell.saveSession.title%"
       },
       {
         "command": "ordewell.loadSession",
-        "title": "Ordewell: Load Session",
+        "title": "%ordewell.loadSession.title%",
         "icon": "$(history)"
       },
       {
         "command": "ordewell.clearPlan",
-        "title": "Ordewell: Clear All Tasks"
+        "title": "%ordewell.clearPlan.title%"
       },
       {
         "command": "ordewell.exportPlan",
-        "title": "Ordewell: Export Plan to File",
+        "title": "%ordewell.exportPlan.title%",
         "icon": "$(save-as)"
       },
       {
         "command": "ordewell.newSession",
-        "title": "Ordewell: New Session",
+        "title": "%ordewell.newSession.title%",
         "icon": "$(add)"
       },
       {
         "command": "ordewell.configureModelAllowlist",
-        "title": "Ordewell: Configure Model Allowlist"
+        "title": "%ordewell.configureModelAllowlist.title%"
       },
       {
         "command": "ordewell.containers",
-        "title": "Ordewell: Containers (experimental)"
+        "title": "%ordewell.containers.title%"
       }
     ],
     "menus": {

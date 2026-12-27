@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { useEffect, useRef, useState } from 'react';
 import { CircleX } from 'lucide-react';
 import { Button, Icon } from '@ordewell/ui/design';
@@ -119,7 +120,7 @@ export function LoginDialog({ runner, label, setsUp = false, platform, workspace
         });
         if (!live) return;
         if (outcome.kind === 'signed-in') {
-          setPhase({ kind: 'done', message: setsUp ? `${label} is set up.` : describeSignInOutcome(outcome, words) });
+          setPhase({ kind: 'done', message: setsUp ? uiText('{label} is set up.', { label }) : describeSignInOutcome(outcome, words) });
           signedIn.current();
           return;
         }
@@ -168,16 +169,16 @@ export function LoginDialog({ runner, label, setsUp = false, platform, workspace
         onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); close.current(); } }}
       >
         <p id="welcome-login-title" className="welcome-login-title">{setsUp ? `Set up ${label}` : `Sign in to ${label}`}</p>
-        <div ref={screen} className="welcome-login-terminal" aria-label={`${label} login terminal`} />
+        <div ref={screen} className="welcome-login-terminal" aria-label={uiText('{label} login terminal', { label })} />
         {/* A failure is announced as an alert and led by what happened; the agent's own words follow it. */}
         <p className={`welcome-login-status${failed ? ' welcome-login-failed' : ''}`} role={failed ? 'alert' : 'status'}>
           {failed && <Icon icon={CircleX} size={16} />}
-          {phase.kind === 'starting' ? 'Starting the login terminal…' : null}
-          {phase.kind === 'running' ? (setsUp ? 'Waiting for the setup to finish…' : 'Waiting for the sign-in to finish…') : null}
+          {phase.kind === 'starting' ? uiText('Starting the login terminal…') : null}
+          {phase.kind === 'running' ? (setsUp ? uiText('Waiting for the setup to finish…') : uiText('Waiting for the sign-in to finish…')) : null}
           {phase.kind === 'done' ? phase.message : null}
           {failed ? (
             <span>
-              <strong>{setsUp ? `${label} is not set up yet.` : 'Sign-in did not finish.'}</strong>{' '}{phase.message}
+              <strong>{setsUp ? uiText('{label} is not set up yet.', { label }) : uiText('Sign-in did not finish.')}</strong>{' '}{phase.message}
             </span>
           ) : null}
         </p>
@@ -185,10 +186,10 @@ export function LoginDialog({ runner, label, setsUp = false, platform, workspace
           <p className="welcome-login-hint" role="alert">{clipboardNote}</p>
         )}
         {failed && phase.retry && (
-          <p className="welcome-login-hint">The agent's own command is in the terminal above. Close this, then choose {setsUp ? `Set up ${label}` : 'Log in'} to run it again.</p>
+          <p className="welcome-login-hint">{uiText('The agent\'s own command is in the terminal above. Close this, then choose')} {setsUp ? `Set up ${label}` : uiText('Log in')} {uiText('to run it again.')}</p>
         )}
         <div className="welcome-login-actions">
-          <Button size="sm" onClick={() => close.current()}>{phase.kind === 'done' ? 'Close' : 'Cancel'}</Button>
+          <Button size="sm" onClick={() => close.current()}>{phase.kind === 'done' ? uiText('Close') : uiText('Cancel')}</Button>
         </div>
       </div>
     </div>

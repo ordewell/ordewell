@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import type * as vscode from 'vscode';
 import { startVersionCheck, type VersionCheck, type VersionCheckOptions } from '@ordewell/core';
 
@@ -56,8 +57,8 @@ export function startExtensionVersionCheck(
   const showStatusBar = (latest: string): void => {
     item ??= host.window.createStatusBarItem(host.StatusBarAlignment.Right, 0);
     item.text = `$(arrow-circle-up) Ordewell ${latest}`;
-    item.tooltip = `Ordewell ${latest} is out (you have ${version}). Click to update it from the Extensions view.`;
-    item.command = { title: 'Update Ordewell', command: 'extension.open', arguments: [extensionId] };
+    item.tooltip = uiText('Ordewell {latest} is out (you have {version}). Click to update it from the Extensions view.', { latest, version });
+    item.command = { title: uiText('Update Ordewell'), command: 'extension.open', arguments: [extensionId] };
     item.show();
   };
 

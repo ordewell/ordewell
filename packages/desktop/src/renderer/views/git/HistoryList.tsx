@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { useEffect, useLayoutEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type RefObject } from 'react';
 import { GitCommitHorizontal, RotateCcw } from 'lucide-react';
 import { Button, EmptyState, LoadingState } from '@ordewell/ui/design';
@@ -79,14 +80,14 @@ export function HistoryList({ api, repo, at: ref, branches }: { api: FrameApi; r
   const geometry = sideLanes(layout.width);
   const clipped = useLanesClipped(list, layout);
   const { rowProps, card } = useCommitCard({ api, repo, branches, place: besideSidebar });
-  const retry = <Button size="sm" icon={RotateCcw} onClick={() => void git.loadHistory(repo, ref)}>Try again</Button>;
+  const retry = <Button size="sm" icon={RotateCcw} onClick={() => void git.loadHistory(repo, ref)}>{uiText('Try again')}</Button>;
 
   if (!history || (history.status !== 'ready' && commits.length === 0)) {
     return history?.status === 'error'
       ? <div className="git-history-state"><Notice tone="error">{history.error}</Notice>{retry}</div>
-      : <LoadingState className="git-state" label="Loading the history…" />;
+      : <LoadingState className="git-state" label={uiText('Loading the history…')} />;
   }
-  if (commits.length === 0) return <EmptyState className="git-state" icon={GitCommitHorizontal} title="No commits yet" />;
+  if (commits.length === 0) return <EmptyState className="git-state" icon={GitCommitHorizontal} title={uiText('No commits yet')} />;
 
   const open = (sha: string, preview: boolean): void => {
     git.selectCommit(repo, ref, sha);
@@ -95,12 +96,12 @@ export function HistoryList({ api, repo, at: ref, branches }: { api: FrameApi; r
 
   return (
     <div className="git-history">
-      {history.rereading && <LoadingState inline label="Refreshing history…" />}
+      {history.rereading && <LoadingState inline label={uiText('Refreshing history…')} />}
       {history.status === 'error' && <div className="git-history-state"><Notice tone="error">{history.error}</Notice>{retry}</div>}
       <ul
         ref={list}
         className={`git-hlist${clipped ? ' git-hlist-clipped' : ''}`}
-        aria-label={ref ? `History of ${ref}` : 'History'}
+        aria-label={ref ? `History of ${ref}` : uiText('History')}
         aria-describedby={clipped ? clippedId : undefined}
         onKeyDown={step}
       >
@@ -141,12 +142,12 @@ export function HistoryList({ api, repo, at: ref, branches }: { api: FrameApi; r
         })}
       </ul>
       {card}
-      {clipped && <span id={clippedId} className="visually-hidden">The graph is wider than the sidebar shows: its further lanes are cut off.</span>}
+      {clipped && <span id={clippedId} className="visually-hidden">{uiText('The graph is wider than the sidebar shows: its further lanes are cut off.')}</span>}
       {history.moreError && <Notice tone="error">{history.moreError}</Notice>}
       {history.cursor && (
         <div className="git-more">
           {/* Its cursor is the last read's: while a read again replaces it, or after that read failed, a page from it could not be trusted. */}
-          <Button size="sm" busy={history.more} disabled={history.rereading || history.status !== 'ready'} onClick={() => void git.loadMoreHistory(repo, ref)}>Load more</Button>
+          <Button size="sm" busy={history.more} disabled={history.rereading || history.status !== 'ready'} onClick={() => void git.loadMoreHistory(repo, ref)}>{uiText('Load more')}</Button>
         </div>
       )}
     </div>

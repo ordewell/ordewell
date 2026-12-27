@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import type * as vscode from 'vscode';
 import { resumeOwed, type CommandOutcome, type Session } from '@ordewell/core';
 import type { ChatViewProvider } from '../providers/ChatViewProvider';
@@ -36,7 +37,7 @@ export async function resumeRun(vscodeApi: typeof vscode, deps: ResumeRunDeps): 
   if (!admitWorkspaceFolder()) return;
   // With nothing owed `resume_run` would start the plan as Execute does, which is not what was asked.
   if (!runToResume(deps.session)) {
-    void vscodeApi.window.showInformationMessage('Nothing was left to resume.');
+    void vscodeApi.window.showInformationMessage(uiText('Nothing was left to resume.'));
     return;
   }
   let outcome: CommandOutcome;
@@ -63,7 +64,7 @@ export async function resumeRun(vscodeApi: typeof vscode, deps: ResumeRunDeps): 
 export async function offerResumeRun(vscodeApi: typeof vscode, deps: ResumeRunDeps): Promise<void> {
   if (!runToResume(deps.session)) return;
   const offered = deps.session.sessionId;
-  if (await vscodeApi.window.showInformationMessage(OWES_RESUME_NOTE, RESUME_RUN) !== RESUME_RUN) return;
+  if (await vscodeApi.window.showInformationMessage(uiText(OWES_RESUME_NOTE), uiText(RESUME_RUN)) !== uiText(RESUME_RUN)) return;
   // The notification outlives the session it spoke of: a yes is no answer about the next one.
   if (deps.session.sessionId !== offered) return;
   await resumeRun(vscodeApi, deps);

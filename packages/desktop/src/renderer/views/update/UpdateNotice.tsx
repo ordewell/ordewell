@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { useSyncExternalStore } from 'react';
 import type { UpdateCheckOutcome, UpdateState } from '../../../shared/bridge';
 import type { Banner, BannerAction, FrameApi, Unregister } from '../../frame/api';
@@ -7,21 +8,21 @@ export const DOWNLOAD_PAGE = 'https://ordewell.ai/download';
 /** release.yml publishes each version under its `v`-prefixed tag. */
 export const releaseNotes = (version: string): string => `https://github.com/ordewell/ordewell/releases/tag/v${version}`;
 
-const SWITCH = 'Settings → Check for new versions';
+const SWITCH = uiText('Settings → Check for new versions');
 
 /** The version the person has not been offered yet, and the words for where it stands. */
 function words(state: UpdateState, latest: string): Pick<Banner, 'body'> {
   const updater = state.updater;
   if (state.method === 'download') return {};
   switch (updater.phase) {
-    case 'checking': return { body: 'Finding the download…' };
+    case 'checking': return { body: uiText('Finding the download…') };
     case 'downloading':
-      if (updater.step === 'preparing') return { body: 'Preparing the update…' };
-      return { body: `${updater.step === 'retrying' ? 'Retrying the download…' : 'Downloading…'} ${Math.round(updater.percent)}%` };
-    case 'ready': return { body: 'Downloaded. Restart Ordewell to finish updating.' };
+      if (updater.step === 'preparing') return { body: uiText('Preparing the update…') };
+      return { body: `${updater.step === 'retrying' ? 'Retrying the download…' : uiText('Downloading…')} ${Math.round(updater.percent)}%` };
+    case 'ready': return { body: uiText('Downloaded. Restart Ordewell to finish updating.') };
     case 'error': return { body: `The update failed: ${updater.message}` };
     // The daily check names a release the updater has no build of yet (release.yml may skip the desktop).
-    case 'up-to-date': return { body: `No desktop build of ${latest} is published yet.` };
+    case 'up-to-date': return { body: uiText('No desktop build of {latest} is published yet.', { latest }) };
     default: return {};
   }
 }
@@ -70,12 +71,12 @@ export function register(api: FrameApi): Unregister {
       show({
         id: 'update.notice',
         tone: 'info',
-        title: 'Ordewell checks for new versions',
+        title: uiText('Ordewell checks for new versions'),
         body: state.notice,
         actions: [
           { label: 'OK', run: dismissNotice },
           {
-            label: 'Turn off',
+            label: uiText('Turn off'),
             run: async () => {
               await window.ordewell.prefs.set('versionCheck', false);
               await dismissNotice();
@@ -96,21 +97,21 @@ export function register(api: FrameApi): Unregister {
     const actions: BannerAction[] = [];
     if (state.method === 'install') {
       if (phase === 'ready') {
-        actions.push({ label: 'Restart to update', run: async () => { await bridge()?.restart(); } });
+        actions.push({ label: uiText('Restart to update'), run: async () => { await bridge()?.restart(); } });
       } else if (phase === 'idle' || phase === 'available' || phase === 'error') {
         // Not awaited: the download takes minutes, and its progress comes back as state while the banner's other actions stay usable.
-        actions.push({ label: 'Update', run: () => { void bridge()?.download(); } });
+        actions.push({ label: uiText('Update'), run: () => { void bridge()?.download(); } });
       }
     }
-    if (state.method === 'download' || phase === 'error') actions.push({ label: 'Download', run: () => open(DOWNLOAD_PAGE) });
+    if (state.method === 'download' || phase === 'error') actions.push({ label: uiText('Download'), run: () => open(DOWNLOAD_PAGE) });
     actions.push(
-      { label: "What's new", run: () => open(releaseNotes(latest)) },
-      { label: 'Later', run: () => { later = latest; sync(); } },
+      { label: uiText("What's new"), run: () => open(releaseNotes(latest)) },
+      { label: uiText('Later'), run: () => { later = latest; sync(); } },
     );
     show({
       id: 'update.available',
       tone: 'info',
-      title: `Ordewell ${latest} is available. You have ${state.current}.`,
+      title: uiText('Ordewell {latest} is available. You have {current}.', { latest, current: state.current }),
       ...words(state, latest),
       actions,
     });
@@ -141,21 +142,21 @@ export function register(api: FrameApi): Unregister {
         return;
       }
       case 'up-to-date':
-        result({ tone: 'info', title: "You're up to date", ...(state ? { body: `Ordewell ${state.current} is the latest version.` } : {}) });
+        result({ tone: 'info', title: uiText("You're up to date"), ...(state ? { body: uiText('Ordewell {current} is the latest version.', { current: state.current }) } : {}) });
         return;
       case 'off':
         result({
           tone: 'info',
-          title: 'Checking for new versions is off',
+          title: uiText('Checking for new versions is off'),
           body: {
-            setting: `Turn it on in ${SWITCH}.`,
-            environment: 'ORDEWELL_NO_VERSION_CHECK or DO_NOT_TRACK is set in the environment this app started in or in ~/.ordewell/.env.',
-            'not-sent': 'This copy asks nothing: it runs from a source checkout, or CI is set in its environment.',
+            setting: uiText('Turn it on in {sWITCH}.', { sWITCH: SWITCH }),
+            environment: uiText('ORDEWELL_NO_VERSION_CHECK or DO_NOT_TRACK is set in the environment this app started in or in ~/.ordewell/.env.'),
+            'not-sent': uiText('This copy asks nothing: it runs from a source checkout, or CI is set in its environment.'),
           }[found.reason],
         });
         return;
       case 'failed':
-        result({ tone: 'error', title: "Couldn't check for updates", body: found.message });
+        result({ tone: 'error', title: uiText("Couldn't check for updates"), body: found.message });
         return;
     }
   };
@@ -171,8 +172,8 @@ export function register(api: FrameApi): Unregister {
       <button
         type="button"
         className="frame-status-update"
-        aria-label={`Ordewell ${latest} is available`}
-        title="Show the update"
+        aria-label={uiText('Ordewell {latest} is available', { latest })}
+        title={uiText('Show the update')}
         onClick={() => { later = undefined; sync(); }}
       >
         {indicatorText(now, latest)}
@@ -183,13 +184,13 @@ export function register(api: FrameApi): Unregister {
   const offSlot = api.registerSlot({ slot: 'status.update', id: 'update', render: () => <Indicator /> });
   const offCommand = api.registerCommand({
     id: 'update.check',
-    title: 'Check for updates…',
+    title: uiText('Check for updates…'),
     more: true,
     run: () => {
       const update = bridge();
       if (!update) return;
       hide('update.result');
-      api.announce('Checking for updates…');
+      api.announce(uiText('Checking for updates…'));
       void update.check().then(outcome, (error: unknown) => outcome({ kind: 'failed', message: error instanceof Error ? error.message : String(error) }));
     },
   });

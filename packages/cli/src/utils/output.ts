@@ -1,4 +1,4 @@
-import { taskStatusKind, type SessionRunActivity } from '@ordewell/core';
+import { uiText, taskStatusKind, type SessionRunActivity } from '@ordewell/core';
 import { graphemes, sanitize, stripAnsi, truncate, width } from '../tui/ansi';
 
 export function iconFor(status: string): string {
@@ -25,11 +25,11 @@ const SESSION_STATUS_WORD: Readonly<Record<string, string>> = {
 };
 
 export function sessionStatusWord({ run, status }: { run?: SessionRunActivity; status: string }): string {
-  if (!run) return SESSION_STATUS_WORD[status] ?? status;
+  if (!run) return Object.hasOwn(SESSION_STATUS_WORD, status) ? uiText(SESSION_STATUS_WORD[status]) : status;
   // A run on another host is visible through its lease, without task counts.
   return typeof run.done === 'number' && typeof run.total === 'number'
-    ? `running ${run.done}/${run.total}`
-    : 'running';
+    ? `${uiText('running')} ${run.done}/${run.total}`
+    : uiText('running');
 }
 
 /** One preview row, regardless of the whitespace in the saved goal. */

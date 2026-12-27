@@ -15,7 +15,7 @@ import {
 } from './layout';
 import { chatEditorRoomFor, chatPromptLabel } from './geometry';
 import { currentHandoff, diffRoom, handoffActions } from './handoff';
-import { capConflictFiles, changeText, elapsedSince, handoffBaseLine, handoffBranchName, isRepoGroup, repoResultLines, taskLogCommands, titledTaskRef, titledTaskRefOf, type RunnerCommand } from '@ordewell/core';
+import { uiText, capConflictFiles, changeText, elapsedSince, handoffBaseLine, handoffBranchName, isRepoGroup, repoResultLines, taskLogCommands, titledTaskRef, titledTaskRefOf, type RunnerCommand } from '@ordewell/core';
 import { matchingItems, scriptTaskView, rootFrame, viewOnly, visibleItems, type Overlay, type PickerExplain, type PickerItem, type PickerState, type TuiState } from './state';
 import type { StepperState } from './reducers/stepper';
 import { SUBPLANNER_PENDING, SUPERVISOR_LEVEL_LABEL } from '@ordewell/core';
@@ -217,12 +217,12 @@ function fit(lines: string[], rows: number, anchor: 'top' | 'bottom'): string[] 
  */
 function settingsBadge(state: TuiState): string {
   if (!state.taskView && state.tasks.length === 0 && state.conversation.blocks.length === 0) return '';
-  const auto = state.autonomous ? style.yellow('● Full') : style.green('● Guarded');
+  const auto = state.autonomous ? style.yellow(uiText('● Full')) : style.green(uiText('● Guarded'));
   return `${auto}${style.grey(' · ')}${runSettingsBadge(state)}`;
 }
 
 function runSettingsBadge(state: TuiState): string {
-  if (!state.runSettingsKnown) return style.grey('run settings …');
+  if (!state.runSettingsKnown) return style.grey(uiText('run settings …'));
   const { supervisorLevel, mergeAtGatesAutomatically, autorun, delegationTokens } = state.runSettings;
   const paint = (text: string, warn: boolean) => (warn ? style.yellow(text) : style.grey(text));
   const run = state.status === 'executing' ? state.runSupervisor : null;
@@ -562,7 +562,7 @@ function renderOverlay(state: TuiState, rows: number, cols: number): string[] {
   if (overlay.kind === 'help') return renderHelp(overlay.scroll ?? 0, overlay.sheet ?? 'commands', rows, cols, listingContext(state), state.child !== null);
   if (overlay.kind === 'record') return renderRecord(state, overlay, rows, cols);
   if (overlay.kind === 'approval') {
-    return frame('Approval needed', approvalLayout(state, overlay.request, overlay.scroll ?? 0, rows, cols).lines, rows, cols);
+    return frame(uiText('Approval needed'), approvalLayout(state, overlay.request, overlay.scroll ?? 0, rows, cols).lines, rows, cols);
   }
   if (overlay.kind === 'confirm') return renderConfirm(overlay, rows, cols);
   if (overlay.kind === 'prompt') {
@@ -571,7 +571,7 @@ function renderOverlay(state: TuiState, rows: number, cols: number): string[] {
     const shown = secret ? '•'.repeat(overlay.value.length) : overlay.value;
     return frame(
       overlay.title,
-      [overlay.hint ? style.grey(overlay.hint) : '', '', `${style.brand('❯')} ${shown}`, '', style.grey('enter confirms · esc cancels')],
+      [overlay.hint ? style.grey(overlay.hint) : '', '', `${style.brand('❯')} ${shown}`, '', style.grey(uiText('enter confirms · esc cancels'))],
       rows,
       cols,
     );
@@ -589,7 +589,7 @@ function renderHandoff(
   cols: number,
 ): string[] {
   const handoff = currentHandoff(state);
-  if (!handoff) return frame('Handoff', [style.grey('Nothing to hand off.')], rows, cols);
+  if (!handoff) return frame('Handoff', [style.grey(uiText('Nothing to hand off.'))], rows, cols);
 
   if (overlay.diff) {
     const room = diffRoom(rows);
@@ -598,7 +598,7 @@ function renderHandoff(
     // line would push the end of the diff and the footer out of the frame.
     const shown = lines.slice(scroll, scroll + room).map((line) => paintDiffLine(truncate(line, Math.max(1, cols - 2))));
     const more = scroll + room < lines.length ? '↑↓ pgup/pgdn scroll · ' : '';
-    return frame(`Diff: ${handoffBranchName(handoff)}`, [...shown, '', style.grey(`${more}enter or esc goes back`)], rows, cols);
+    return frame(`Diff: ${handoffBranchName(handoff)}`, [...shown, '', style.grey(uiText('{more}enter or esc goes back', { more }))], rows, cols);
   }
 
   // A title is the planner's and a file name the repository's: whatever a
@@ -606,10 +606,10 @@ function renderHandoff(
   // a return to column one through for the pane split's own use.
   const asText = (text: string): string => sanitize(text).replace(/\n/g, ' ');
   const landed = handoff.landed.length === 0
-    ? [style.grey('Nothing landed on it.')]
+    ? [style.grey(uiText('Nothing landed on it.'))]
     : handoff.landed.map((task) => {
       const repaired = task.repairedFiles?.length
-        ? style.yellow(`: repaired (${asText(capConflictFiles(task.repairedFiles))})`)
+        ? style.yellow(uiText(': repaired ({asText})', { asText: asText(capConflictFiles(task.repairedFiles)) }))
         : '';
       // Ordewell's count from git of what it landed, never its runner's words of it.
       const change = changeText(task);
@@ -623,10 +623,10 @@ function renderHandoff(
   // A group answers per repo first: Merge all is one step over all of them, so
   // the user needs to see which have work before taking it.
   const perRepo = isRepoGroup(handoff)
-    ? ['Per repository:', ...handoff.repos.map((repo, i) => `  ${repo.landed.length > 0 ? style.green('✓') : style.grey('·')} ${asText(repoResultLines(handoff)[i])}`), '']
+    ? [uiText('Per repository:'), ...handoff.repos.map((repo, i) => `  ${repo.landed.length > 0 ? style.green('✓') : style.grey('·')} ${asText(repoResultLines(handoff)[i])}`), '']
     : [];
   return frame(
-    'Run handoff',
+    uiText('Run handoff'),
     [
       `Branch  ${style.brand(handoffBranchName(handoff))}`,
       style.grey(`Forked from ${handoffBaseLine(handoff, 12)}`),
@@ -637,7 +637,7 @@ function renderHandoff(
       '',
       ...actions,
       '',
-      style.grey('↑↓ choose · enter selects · esc closes'),
+      style.grey(uiText('↑↓ choose · enter selects · esc closes')),
     ],
     rows,
     cols,
@@ -655,13 +655,13 @@ function paintDiffLine(line: string): string {
 /** An escalation's guide in full, in place of its choices (`?` brings them back). */
 function renderExplain(picker: PickerState, explain: PickerExplain, rows: number, cols: number): string[] {
   const { shown, maxScroll } = explainLayout(explain, explain.scroll ?? 0, rows, cols);
-  const scrolls = maxScroll > 0 ? [['↑/↓', 'scroll'] as const] : [];
+  const scrolls = maxScroll > 0 ? [['↑/↓', uiText('scroll')] as const] : [];
   // A lead word is bold; the rest of its paragraph reads as it is.
   const painted = shown.map((line) => {
     const lead = explain.lines.find((l) => l.lead && line.trimStart().startsWith(l.lead));
     return lead?.lead && line.trimStart() === line ? `${style.bold(lead.lead)}${line.slice(lead.lead.length)}` : line;
   });
-  return frame(picker.title, [...painted, keyHints([...scrolls, ['?', 'back to the choices'], ['esc', 'goes back']])], rows, cols);
+  return frame(picker.title, [...painted, keyHints([...scrolls, ['?', uiText('back to the choices')], ['esc', uiText('goes back')]])], rows, cols);
 }
 
 /** The rows of a picker's list its hint leaves free, at the least, where the list needs them. */
@@ -672,19 +672,19 @@ function renderPicker(picker: PickerState, rows: number, cols: number): string[]
   const items = visibleItems(picker);
   const inner = Math.max(1, cols - 2);
   const keys = (explains: string): string => keyHints([
-    ...(picker.multi ? [['space', 'toggles'] as const] : []),
-    ['enter', picker.multi ? 'confirms' : 'selects'],
-    ...(picker.action.kind === 'load-session' || picker.action.kind === 'delete-session' ? [['ctrl-p', 'pins or unpins'] as const] : []),
+    ...(picker.multi ? [['space', uiText('toggles')] as const] : []),
+    ['enter', picker.multi ? uiText('confirms') : uiText('selects')],
+    ...(picker.action.kind === 'load-session' || picker.action.kind === 'delete-session' ? [['ctrl-p', uiText('pins or unpins')] as const] : []),
     ...(picker.explain ? [['?', explains] as const] : []),
-    ['esc', 'cancels'],
-    ...(picker.filterable ? [['type', 'to filter'] as const] : []),
+    ['esc', uiText('cancels')],
+    ...(picker.filterable ? [[uiText('type'), uiText('to filter')] as const] : []),
   ]);
   // '? explains' says less, '? why', where saying it all wraps the keys onto another line.
-  const footer = picker.explain && wrap(keys('explains'), inner).length > wrap(keys('why'), inner).length ? keys('why') : keys('explains');
+  const footer = picker.explain && wrap(keys(uiText('explains')), inner).length > wrap(keys(uiText('why')), inner).length ? keys(uiText('why')) : keys(uiText('explains'));
   const listed = { index: picker.index, numbered: !picker.filterable, chosen: picker.multi ? picker.chosen : undefined };
   // The keys as the frame wraps them, under the title.
   const tail = wrap(footer, inner).length;
-  const filter = picker.filterable ? [`${style.grey('filter:')} ${picker.filter}${style.grey('▏')}`] : [];
+  const filter = picker.filterable ? [`${style.grey(uiText('filter:'))} ${picker.filter}${style.grey('▏')}`] : [];
   const free = rows - 1 - tail - filter.length;
   const hint = picker.hint ? wrap(picker.hint, inner) : [];
   const brief = items.map((item) => (item.shortDetail === undefined ? item : { ...item, detail: item.shortDetail }));
@@ -711,7 +711,7 @@ function renderPicker(picker: PickerState, rows: number, cols: number): string[]
   ];
   const room = Math.max(1, rows - 1 - tail - head.length - (spaced ? 1 : 0));
   const list = items.length === 0
-    ? [style.grey(picker.filter ? 'Nothing matches that filter.' : 'Nothing to show yet…')]
+    ? [style.grey(picker.filter ? uiText('Nothing matches that filter.') : uiText('Nothing to show yet…'))]
     : pickerRows({ ...listed, items: shown }, room, inner);
   return frame(picker.title, [...head, ...list, ...(spaced ? [''] : []), footer], rows, cols);
 }
@@ -737,28 +737,28 @@ function renderStepper(state: TuiState, stepper: StepperState, rows: number, col
   };
   const enter = ['enter', definition.afterSave === 'stay' ? 'sets' : at === trail.length - 1 ? 'done' : 'next'] as const;
   const cancel = ['esc', 'closes'] as const;
-  const switchStep = trail.length > 1 ? [['←/→', 'switch step'] as const] : [];
+  const switchStep = trail.length > 1 ? [['←/→', uiText('switch step')] as const] : [];
   if (active.number) {
     const input = `${style.brand('❯')} ${stepper.entry?.text ?? ''}${style.grey('▏')}${active.number.as ? style.grey(` ${active.number.as.unit}`) : ''}`;
     const footer = keyHints([enter, ['↑/↓', 'change'], ...switchStep, cancel]);
-    const takes = active.number.as?.takes ?? (active.number.max === undefined ? `At least ${active.number.min}.` : `${active.number.min} to ${active.number.max}.`);
+    const takes = active.number.as?.takes ?? (active.number.max === undefined ? uiText('At least {min}.', { min: active.number.min }) : `${active.number.min} to ${active.number.max}.`);
     const box = ['', input, style.grey(takes), '', footer];
     return frame(definition.title, [...topOver(box.flatMap((line) => wrap(line, inner)).length), ...box], rows, cols);
   }
   const footer = keyHints([
     enter,
     ...switchStep,
-    ...(active.filterable ? [['type', 'to filter'] as const] : []),
+    ...(active.filterable ? [[uiText('type'), uiText('to filter')] as const] : []),
     cancel,
   ]);
   const listed = { items, index: stepper.index, numbered: !active.filterable };
-  const filter = active.filterable ? [`${style.grey('filter:')} ${stepper.filter}${style.grey('▏')}`] : [];
+  const filter = active.filterable ? [`${style.grey(uiText('filter:'))} ${stepper.filter}${style.grey('▏')}`] : [];
   const tail = wrap(footer, inner).length;
   const wanted = items.length === 0 ? 1 : Math.min(pickerRows(listed, Number.MAX_SAFE_INTEGER, inner).length, PICKER_ROWS_KEPT);
   const head = [...topOver(filter.length + 1 + wanted + 1 + tail), ...filter, ''];
   const room = Math.max(1, rows - head.length - 2 - tail);
   const list = items.length === 0
-    ? [style.grey(stepper.filter ? 'Nothing matches that filter.' : 'Nothing to show yet…')]
+    ? [style.grey(stepper.filter ? uiText('Nothing matches that filter.') : uiText('Nothing to show yet…'))]
     : pickerRows(listed, room, inner);
   return frame(definition.title, [...head, ...list, '', footer], rows, cols);
 }
@@ -857,9 +857,9 @@ function pickerRows(list: PickerRowList, room: number, inner: number): string[] 
   const once = grow(Math.max(1, room - 1));
   const { lo, hi, fit } = once.lo > 0 && once.hi < blocks.length - 1 ? grow(Math.max(1, room - 2)) : once;
   return [
-    ...(lo > 0 ? [style.grey(`  ↑ … +${lo} more`)] : []),
+    ...(lo > 0 ? [style.grey(uiText('  ↑ … +{lo} more', { lo }))] : []),
     ...blocks.slice(lo, hi + 1).flat().slice(0, fit),
-    ...(hi < blocks.length - 1 ? [style.grey(`  ↓ … +${blocks.length - 1 - hi} more`)] : []),
+    ...(hi < blocks.length - 1 ? [style.grey(uiText('  ↓ … +{value} more', { value: blocks.length - 1 - hi }))] : []),
   ];
 }
 
@@ -871,16 +871,16 @@ function keyHints(hints: readonly (readonly [string, string])[]): string {
 function renderHelp(scroll: number, sheet: HelpSheet, rows: number, cols: number, listing: ListingContext, belowRoot: boolean): string[] {
   const { lines, room, maxScroll } = helpLayout(rows, cols, sheet, listing, belowRoot);
   const offset = Math.min(scroll, maxScroll);
-  const footer = style.grey(offset < maxScroll ? '↑↓ scroll · any other key closes' : 'any key closes');
+  const footer = style.grey(offset < maxScroll ? uiText('↑↓ scroll · any other key closes') : uiText('any key closes'));
 
-  return frame(sheet === 'keys' ? 'Keys' : 'Commands', [...lines.slice(offset, offset + room), footer], rows, cols);
+  return frame(sheet === 'keys' ? uiText('Keys') : uiText('Commands'), [...lines.slice(offset, offset + room), footer], rows, cols);
 }
 
 function renderRecord(state: TuiState, overlay: Extract<Overlay, { kind: 'record' }>, rows: number, cols: number): string[] {
   const { lines, room, maxScroll } = recordLayout(state.decisionRecord, overlay.all === true, rows, cols);
   const offset = Math.min(overlay.scroll ?? 0, maxScroll);
-  const footer = style.grey(offset < maxScroll ? '↑↓ scroll · any other key closes' : 'any key closes');
-  return frame('Decision record', [...lines.slice(offset, offset + room), footer], rows, cols);
+  const footer = style.grey(offset < maxScroll ? uiText('↑↓ scroll · any other key closes') : uiText('any key closes'));
+  return frame(uiText('Decision record'), [...lines.slice(offset, offset + room), footer], rows, cols);
 }
 
 /** Most rows of a quoted message a confirmation shows before it cuts to an ellipsis. */
@@ -891,8 +891,8 @@ function renderConfirm(overlay: Extract<Overlay, { kind: 'confirm' }>, rows: num
   const inner = Math.max(1, cols - 3);
   const options = (choice?.options ?? []).map((o, i) => `${i === choice?.index ? style.brand('❯') : ' '} ${i + 1}. ${o.label}`);
   const hint = choice
-    ? style.grey(`↑↓ move · enter or 1–${choice.options.length} chooses · esc cancels`)
-    : style.grey('enter confirms · esc cancels');
+    ? style.grey(uiText('↑↓ move · enter or 1–{length} chooses · esc cancels', { length: choice.options.length }))
+    : style.grey(uiText('enter confirms · esc cancels'));
   const noteLines = note ? ['', ...note.split('\n')] : [];
   const rest = [...noteLines, ...(options.length > 0 ? ['', ...options] : []), '', hint];
 

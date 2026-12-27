@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import React, { forwardRef, useEffect, useId, useState } from 'react';
 import type { GlobalRunSettings, SupervisorLevel } from '@ordewell/core';
 import { DEPTH_LIMIT, NOT_A_TREE_BUDGET, SUBPLANNER_ACCOUNTING, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, SUPERVISOR_LEVEL_LABEL, TASK_CONNECTORS_HINT, TREE_BUDGET_BUYS, TREE_BUDGET_SUGGESTION, TREE_BUDGET_UNIT, USE_SUGGESTED_BUDGET, keptDelegationBudget, parallelHint, supervisorPausedLine, parseCount, parseTreeBudget, treeBudgetField, treeBudgetHint, treeBudgetWarning, treeTokens } from '@ordewell/core/plan-utils';
@@ -76,7 +77,7 @@ function NumberRow({ label, value, min, max, hint, host, onCommit }: { label: st
           onBlur={commit}
         />
       </div>
-      <div className="run-setting-hint">{parsed === null ? (max === undefined ? `A whole number of ${min} or more.` : `A whole number from ${min} to ${max}.`) : hint(parsed)}</div>
+      <div className="run-setting-hint">{parsed === null ? (max === undefined ? uiText('A whole number of {min} or more.', { min }) : uiText('A whole number from {min} to {max}.', { min, max })) : hint(parsed)}</div>
     </div>
   );
 }
@@ -126,7 +127,7 @@ function BudgetRow({ value, host, onCommit }: { value: number; host: RunSettings
   };
   return (
     <div className="run-setting">
-      <label className="run-setting-label" htmlFor={id}>Tree budget</label>
+      <label className="run-setting-label" htmlFor={id}>{uiText("Tree budget")}</label>
       <div><BudgetBox id={id} text={draft} invalid={parsed === null} onText={setDraft} onKey={(key) => { if (key === 'Enter') commit(); }} onBlur={commit} /></div>
       <div className="run-setting-hint">{parsed === null ? NOT_A_TREE_BUDGET : `${treeBudgetHint(parsed)} ${TREE_BUDGET_BUYS} ${SUBPLANNER_ACCOUNTING}`}</div>
       <UseSuggestedBudget budget={parsed ?? value} onUse={(tokens) => { setDraft(treeBudgetField(tokens)); onCommit(tokens); }} />
@@ -147,13 +148,13 @@ function FirstBudget({ onTurnOn, onCancel }: { onTurnOn(tokens: number): void; o
   const turnOn = (): void => { if (parsed !== null) onTurnOn(parsed); };
   return (
     <div className="run-setting">
-      <label className="run-setting-label" htmlFor={id}>Tree budget</label>
+      <label className="run-setting-label" htmlFor={id}>{uiText("Tree budget")}</label>
       <div>
         <BudgetBox id={id} text={draft} invalid={draft.trim() !== '' && parsed === null} onText={setDraft} onKey={(key) => { if (key === 'Enter') turnOn(); else if (key === 'Escape') onCancel(); }} />
-        <button type="button" className="planner-pill" disabled={parsed === null} onClick={turnOn}>Turn on</button>
-        <button type="button" className="planner-pill" onClick={onCancel}>Cancel</button>
+        <button type="button" className="planner-pill" disabled={parsed === null} onClick={turnOn}>{uiText("Turn on")}</button>
+        <button type="button" className="planner-pill" onClick={onCancel}>{uiText("Cancel")}</button>
       </div>
-      <div className="run-setting-hint">{parsed === null && draft.trim() !== '' ? NOT_A_TREE_BUDGET : `${parsed === null ? 'Enter what the whole tree may spend.' : treeBudgetHint(parsed)} ${TREE_BUDGET_SUGGESTION} ${SUBPLANNER_ACCOUNTING}`}</div>
+      <div className="run-setting-hint">{parsed === null && draft.trim() !== '' ? NOT_A_TREE_BUDGET : `${parsed === null ? uiText("Enter what the whole tree may spend.") : treeBudgetHint(parsed)} ${TREE_BUDGET_SUGGESTION} ${SUBPLANNER_ACCOUNTING}`}</div>
       <UseSuggestedBudget budget={parsed ?? 0} onUse={(tokens) => setDraft(treeBudgetField(tokens))} />
     </div>
   );
@@ -166,11 +167,11 @@ const SUPERVISOR: PillOption<SupervisorLevel>[] = SUPERVISOR_LEVELS
 
 const AUTOMERGE: PillOption<boolean>[] = [
   { label: 'On', value: true, hint: MERGE_AT_GATES_HINT },
-  { label: 'Off', value: false, hint: 'Merges wait for you.' },
+  { label: 'Off', value: false, hint: uiText('Merges wait for you.') },
 ];
 
 // Both sides say what the setting is, so the hint does not change under the click; the host asks to confirm turning it on.
-const SUBPLANNER_HINT = `${SUBPLANNER_SCOPE} ${SUBPLANNER_CHILD} Turning it on asks you to confirm.`;
+const SUBPLANNER_HINT = uiText('{sUBPLANNER_SCOPE} {sUBPLANNER_CHILD} Turning it on asks you to confirm.', { sUBPLANNER_SCOPE: SUBPLANNER_SCOPE, sUBPLANNER_CHILD: SUBPLANNER_CHILD });
 const SUBPLANNERS: PillOption<boolean>[] = [
   { label: 'On', value: true, hint: SUBPLANNER_HINT },
   { label: 'Off', value: false, hint: SUBPLANNER_HINT },
@@ -184,7 +185,7 @@ const TASK_CONNECTORS: PillOption<boolean>[] = [
 
 const AUTORUN: PillOption<boolean>[] = [
   { label: 'On', value: true, hint: AUTORUN_HINT },
-  { label: 'Off', value: false, hint: 'Plans wait for you to run them.' },
+  { label: 'Off', value: false, hint: uiText('Plans wait for you to run them.') },
 ];
 
 /** The Settings panel's Run block (ADR-0030): every run setting one click away, each saved by the host as it changes. */
@@ -209,10 +210,10 @@ const RunSettingsBlock = forwardRef<HTMLElement, RunSettingsRowsProps & { expand
     ...(offered && run.delegationTokens > 0 ? ['Subplanners on'] : []),
   ].join(' · ');
   return (
-    <section ref={ref} tabIndex={-1} className="setup-block run-settings" aria-label="Run">
+    <section ref={ref} tabIndex={-1} className="setup-block run-settings" aria-label={uiText("Run")}>
       <div className="run-settings-head">
         <button type="button" className="run-settings-toggle" aria-expanded={expanded} onClick={onToggle}>
-          <span className="setup-block-title">Run</span>
+          <span className="setup-block-title">{uiText("Run")}</span>
           <span className={`setup-panel-chevron${expanded ? '' : ' collapsed'}`}>
             <svg width="11" height="11" viewBox="0 0 11 11" fill="none" aria-hidden="true">
               <path d="M2 4L5.5 7.5L9 4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
@@ -235,16 +236,16 @@ function RunSettingsRows({ value, supervisorStopped, supervisorPausedUntil, onCh
   const [firstBudget, setFirstBudget] = useState(false);
   return (
     <>
-      <div className="setup-block-hint">Supervisor, automerge and autorun apply to this session and new ones.</div>
-      <div className="setup-block-hint run-settings-scope-note">{run.tasksUseClaudeAiConnectors === undefined ? 'Autonomy and Parallel tasks' : 'Autonomy, Parallel tasks and Task connectors'} apply to every session.</div>
-      <PillRow label="Autonomy" options={[...AUTONOMY]} current={value.autonomous} onPick={(autonomous) => onChange({ autonomous })} />
+      <div className="setup-block-hint">{uiText("Supervisor, automerge and autorun apply to this session and new ones.")}</div>
+      <div className="setup-block-hint run-settings-scope-note">{run.tasksUseClaudeAiConnectors === undefined ? uiText("Autonomy and Parallel tasks") : uiText("Autonomy, Parallel tasks and Task connectors")} {uiText("apply to every session.")}</div>
+      <PillRow label={uiText("Autonomy")} options={[...AUTONOMY]} current={value.autonomous} onPick={(autonomous) => onChange({ autonomous })} />
       <PillRow label="Supervisor" options={SUPERVISOR} current={run.supervisorLevel} onPick={(supervisorLevel) => onChange({ run: { supervisorLevel } })} />
       {supervisorStopped !== undefined && (
         // The pill already chosen sends nothing, so the button does.
         <div className="run-setting">
           <div className="run-setting-hint run-setting-stopped">
-            <span>Stopped for this run: {supervisorStopped}</span>
-            <button type="button" className="planner-pill" onClick={() => onChange({ run: { supervisorLevel: run.supervisorLevel } })}>Turn back on</button>
+            <span>{uiText("Stopped for this run:")} {supervisorStopped}</span>
+            <button type="button" className="planner-pill" onClick={() => onChange({ run: { supervisorLevel: run.supervisorLevel } })}>{uiText("Turn back on")}</button>
           </div>
         </div>
       )}
@@ -253,27 +254,27 @@ function RunSettingsRows({ value, supervisorStopped, supervisorPausedUntil, onCh
         <div className="run-setting">
           <div className="run-setting-hint run-setting-stopped">
             <span>{supervisorPausedLine(supervisorPausedUntil)}</span>
-            <button type="button" className="planner-pill" onClick={() => onChange({ run: { supervisorLevel: run.supervisorLevel } })}>Resume now</button>
+            <button type="button" className="planner-pill" onClick={() => onChange({ run: { supervisorLevel: run.supervisorLevel } })}>{uiText("Resume now")}</button>
           </div>
         </div>
       )}
       {run.supervisorLevel !== 'off' && (
         <NumberRow
-          label="Supervisor retries" value={run.supervisorRetryLimit} min={0} host={value}
+          label={uiText("Supervisor retries")} value={run.supervisorRetryLimit} min={0} host={value}
           hint={retriesHint}
           onCommit={(supervisorRetryLimit) => onChange({ run: { supervisorRetryLimit } })}
         />
       )}
-      <PillRow label="Automerge" options={AUTOMERGE} current={run.mergeAtGatesAutomatically} onPick={(mergeAtGatesAutomatically) => onChange({ run: { mergeAtGatesAutomatically } })} />
-      <PillRow label="Autorun" options={AUTORUN} current={run.autorun} onPick={(autorun) => onChange({ run: { autorun } })} />
+      <PillRow label={uiText("Automerge")} options={AUTOMERGE} current={run.mergeAtGatesAutomatically} onPick={(mergeAtGatesAutomatically) => onChange({ run: { mergeAtGatesAutomatically } })} />
+      <PillRow label={uiText("Autorun")} options={AUTORUN} current={run.autorun} onPick={(autorun) => onChange({ run: { autorun } })} />
       <NumberRow
-        label="Parallel tasks" value={value.maxParallel} min={1} host={value}
+        label={uiText("Parallel tasks")} value={value.maxParallel} min={1} host={value}
         hint={(n) => parallelHint(n, offered)}
         onCommit={(maxParallel) => onChange({ maxParallel })}
       />
       {/* Absent from a host older than the setting, which loads them whatever is chosen here. */}
       {run.tasksUseClaudeAiConnectors !== undefined && (
-        <PillRow label="Task connectors" options={TASK_CONNECTORS} current={run.tasksUseClaudeAiConnectors} onPick={(tasksUseClaudeAiConnectors) => onChange({ run: { tasksUseClaudeAiConnectors } })} />
+        <PillRow label={uiText("Task connectors")} options={TASK_CONNECTORS} current={run.tasksUseClaudeAiConnectors} onPick={(tasksUseClaudeAiConnectors) => onChange({ run: { tasksUseClaudeAiConnectors } })} />
       )}
       {/* Offered where the daemon says so (ADR-0056 M9); its budget is the user's to set. */}
       {offered && (
@@ -290,7 +291,7 @@ function RunSettingsRows({ value, supervisorStopped, supervisorPausedUntil, onCh
           />
           {!on && !firstBudget && kept !== null && (
             <div className="run-setting">
-              <div className="run-setting-hint">Turning it on again uses the {treeTokens(kept)} you kept for a tree.{treeBudgetWarning(kept) && ` ${treeBudgetWarning(kept)}`}</div>
+              <div className="run-setting-hint">{uiText("Turning it on again uses the")} {treeTokens(kept)} {uiText("you kept for a tree.")}{treeBudgetWarning(kept) && ` ${treeBudgetWarning(kept)}`}</div>
               <UseSuggestedBudget budget={kept} onUse={(delegationTokens) => onChange({ run: { delegationTokens } })} />
             </div>
           )}
@@ -305,7 +306,7 @@ function RunSettingsRows({ value, supervisorStopped, supervisorPausedUntil, onCh
           )}
           {on && (
             <NumberRow
-              label="Depth" value={run.delegationDepth} min={1} max={DEPTH_LIMIT.hard} host={value}
+              label={uiText("Depth")} value={run.delegationDepth} min={1} max={DEPTH_LIMIT.hard} host={value}
               hint={(n) => `Child plans may open up to ${plural(n, 'level', 'levels')} below your plan, at most ${DEPTH_LIMIT.hard}.`}
               onCommit={(delegationDepth) => onChange({ run: { delegationDepth } })}
             />

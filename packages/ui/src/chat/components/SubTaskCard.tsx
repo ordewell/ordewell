@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import SkillChips from './SkillChips';
 import ModelSelector from './ModelSelector';
@@ -61,12 +62,12 @@ interface SubTaskCardProps {
 }
 
 const ACTION_LABELS: Record<TaskRowAction, string> = {
-  retry: 'Retry', cancel: 'Cancel', 'resume-now': 'Resume Now', 'cancel-resume': 'Don\'t Resume', skip: 'Skip', 'force-start': 'Force Start', complete: 'Mark Complete', uncomplete: 'Mark Not Done',
+  retry: 'Retry', cancel: 'Cancel', 'resume-now': uiText('Resume Now'), 'cancel-resume': 'Don\'t Resume', skip: 'Skip', 'force-start': uiText('Force Start'), complete: uiText('Mark Complete'), uncomplete: uiText('Mark Not Done'),
 };
 
 const DEFAULT_MODES: RunnerMode[] = [
-  { id: 'build', label: 'Build', description: 'Edit files and run commands' },
-  { id: 'plan', label: 'Read-only', description: 'Ordewell commands; lands nothing' },
+  { id: 'build', label: 'Build', description: uiText('Edit files and run commands') },
+  { id: 'plan', label: 'Read-only', description: uiText('Ordewell commands; lands nothing') },
 ];
 
 export default function SubTaskCard({ task, parentTask, tasks, children, models, modes, runners, runnerScope, configuredProviders, modelApiMapping, isExecuting, runActive, run, onRunnerChange, onModelChange, onModelsRefreshNeeded, onModeChange, taskSkills, onSkillsChange, onRemoveTask, onPromptChange, onRetry, runnerSignIn, onSkip, onCancel, onCancelResume, onResumeNow, onForceStart, onMarkComplete, onMarkIncomplete, onRevert, onRunTask, onOpenLog }: SubTaskCardProps) {
@@ -152,10 +153,10 @@ export default function SubTaskCard({ task, parentTask, tasks, children, models,
           <TaskCheck row={row} />
           <span className="subtask-order">{row.orderLabel}.</span>
           <span className={`task-type-badge small ${task.type}`}>
-            {task.type === 'ai' ? 'AI' : task.type === 'script' ? 'Script' : 'Manual'}
+            {task.type === 'ai' ? 'AI' : task.type === 'script' ? uiText("Script") : uiText("Manual")}
           </span>
           <button type="button" className="task-heading" aria-expanded={expanded}
-            title={expanded ? 'Collapse task details' : 'Expand task details'}
+            title={expanded ? uiText("Collapse task details") : uiText("Expand task details")}
             onClick={(e) => { e.stopPropagation(); setExpanded(!expanded); }}>
             <span className="subtask-title-text">{task.title}</span>
             <TaskAssignment task={task} />
@@ -163,7 +164,7 @@ export default function SubTaskCard({ task, parentTask, tasks, children, models,
 
           {/* Confirmed by the host's modal — a webview `confirm()` is sandboxed away. */}
           {!isExecuting && onRemoveTask && (
-            <button className="task-remove-btn" onClick={(e) => { e.stopPropagation(); onRemoveTask(task.id); }} title="Remove subtask" aria-label={`Remove subtask ${task.title}`}><span aria-hidden="true">&#10005;</span></button>
+            <button className="task-remove-btn" onClick={(e) => { e.stopPropagation(); onRemoveTask(task.id); }} title={uiText("Remove subtask")} aria-label={`Remove subtask ${task.title}`}><span aria-hidden="true">&#10005;</span></button>
           )}
         </div>
 
@@ -173,12 +174,12 @@ export default function SubTaskCard({ task, parentTask, tasks, children, models,
               onReadFull={onOpenLog && chatAvailable ? () => onOpenLog(task.id) : undefined} />}
 
             {/* Running the plan approves it, as it does a top-level script's (ADR-0035). */}
-            {task.type === 'script' && <pre className="task-script-body" aria-label="Script body">{scriptTaskText(task)}</pre>}
+            {task.type === 'script' && <pre className="task-script-body" aria-label={uiText("Script body")}>{scriptTaskText(task)}</pre>}
 
             {canEdit && task.type === 'ai' && task.prompt && (
               editingPrompt === null ? (
                 <button type="button" className="subtask-prompt subtask-prompt-editable" aria-label={`Edit subtask prompt: ${task.prompt}`}
-                  onClick={(e) => { e.stopPropagation(); openPromptEditor(); }} title="Click to edit prompt">
+                  onClick={(e) => { e.stopPropagation(); openPromptEditor(); }} title={uiText("Click to edit prompt")}>
                   {task.prompt}
                   <span className="task-prompt-edit-icon">&#9998;</span>
                 </button>
@@ -189,7 +190,7 @@ export default function SubTaskCard({ task, parentTask, tasks, children, models,
                     rows={Math.min(editingPrompt.split('\n').length, 12)} autoFocus />
                   <div className="task-prompt-edit-actions">
                     <span className="task-prompt-edit-hint">Ctrl+Enter to save &middot; Esc to cancel</span>
-                    <button className="task-prompt-save-btn" onMouseDown={(e) => { e.preventDefault(); handlePromptSave(); }}>Save</button>
+                    <button className="task-prompt-save-btn" onMouseDown={(e) => { e.preventDefault(); handlePromptSave(); }}>{uiText("Save")}</button>
                   </div>
                 </div>
               )
@@ -205,7 +206,7 @@ export default function SubTaskCard({ task, parentTask, tasks, children, models,
             {/* Runner first: it decides which models, efforts and modes exist below it. */}
             {canEdit && task.type === 'ai' && runnerOptions.length > 0 && onRunnerChange && (
               <div className="model-selector" style={{ marginTop: '8px' }}>
-                <label htmlFor={`subtask-runner-${task.id}`}>Runner</label>
+                <label htmlFor={`subtask-runner-${task.id}`}>{uiText('Runner')}</label>
                 <select className="ow-select" id={`subtask-runner-${task.id}`} value={task.assignedRunner}
                   onChange={(e) => onRunnerChange(task.id, e.target.value)}>
                   {runnerOptions.map((r) => <RunnerOptionItem key={r.id} runner={r} assigned={task.assignedRunner} />)}
@@ -222,7 +223,7 @@ export default function SubTaskCard({ task, parentTask, tasks, children, models,
 
             {canEdit && task.type === 'ai' && onModeChange && (
               <div className="model-selector" style={{ marginTop: '8px' }}>
-                <label htmlFor={`subtask-mode-${task.id}`}>Mode</label>
+                <label htmlFor={`subtask-mode-${task.id}`}>{uiText("Mode")}</label>
                 <select className="ow-select" id={`subtask-mode-${task.id}`} value={task.taskMode ?? activeModes[0]?.id ?? 'build'}
                   onChange={(e) => onModeChange(task.id, e.target.value)}>
                   {activeModes.map((m) => (
@@ -240,7 +241,7 @@ export default function SubTaskCard({ task, parentTask, tasks, children, models,
             {!isExecuting && task.type === 'ai' && !failed && onRunTask && (
               <div className="task-run-btn-wrapper">
                 <button className="task-action-btn run" onClick={(e) => { e.stopPropagation(); onRunTask(task.id); }}>
-                  Run Task
+                  {uiText("Run Task")}
                 </button>
               </div>
             )}
@@ -285,25 +286,25 @@ export default function SubTaskCard({ task, parentTask, tasks, children, models,
       <div className="task-footer-controls">
         {onOpenLog && chatAvailable && (
           <button type="button" className="task-log-open-btn"
-            aria-label="Open chat"
+            aria-label={uiText("Open chat")}
             onClick={(e) => { e.stopPropagation(); onOpenLog(task.id); }}
-            title="Open this task's chat in an editor tab">
-            Open
+            title={uiText("Open this task's chat in an editor tab")}>
+            {uiText("Open")}
           </button>
         )}
 
         {/* The run's word on this subtask, as on a top-level card. */}
         {row.waitsForApproval && (
           <span className="task-isolation-badge approval"
-            title="Added after you ran the plan, so it does not start on its own. Approve it, or Approve all, and it starts once its dependencies finish.">
+            title={uiText("Added after you ran the plan, so it does not start on its own. Approve it, or Approve all, and it starts once its dependencies finish.")}>
             {row.waitsForApproval}
           </span>
         )}
         {row.waitsForApproval && onForceStart && (
           <button type="button" className="task-log-open-btn"
             onClick={(e) => { e.stopPropagation(); onForceStart(task.id); }}
-            title="Approve it to run: it starts once its dependencies finish">
-            Approve
+            title={uiText("Approve it to run: it starts once its dependencies finish")}>
+            {uiText("Approve")}
           </button>
         )}
 
@@ -312,7 +313,7 @@ export default function SubTaskCard({ task, parentTask, tasks, children, models,
         {row.approvals && chatAvailable && (
           <button type="button" className="task-approval-badge"
             onClick={(e) => { e.stopPropagation(); onOpenLog?.(task.id); }}
-            title="The runner is waiting for you to allow or deny a tool call: open the chat to answer">
+            title={uiText("The runner is waiting for you to allow or deny a tool call: open the chat to answer")}>
             {row.approvals}
           </button>
         )}

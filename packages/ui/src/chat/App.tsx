@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import React, { useState, useEffect, useCallback, useMemo, useReducer, useRef, useContext } from 'react';
 import EmptyState, { type SignedOutPlannerRow } from './components/EmptyState';
 import ErrorSignIn, { ErrorSignInContext, type ErrorSignInActions } from './components/ErrorSignIn';
@@ -73,18 +74,17 @@ function withoutRepeatOf(blocks: DisplayBlock[], error: string): DisplayBlock[] 
 function runSettingsSummary(shown: { run: GlobalRunSettings; delegationPending?: boolean } | null, runSettings: RunSettings | undefined, isExecuting: boolean, delegationOffered: boolean): React.ReactNode {
   if (!shown) return null;
   const { run, delegationPending } = shown;
-  const delegation = run.delegationTokens > 0 ? 'Delegation' : delegationPending ? 'Delegation off' : null;
+  const delegation = run.delegationTokens > 0 ? uiText("Delegation") : delegationPending ? uiText("Delegation off") : null;
   const level = SUPERVISOR_LEVEL_LABEL[run.supervisorLevel];
   const actual = !isExecuting || !runSettings ? null
     : runSettings.unsupervised ? 'unsupervised'
     : (runSettings.supervisorLevel ?? 'off') !== run.supervisorLevel ? SUPERVISOR_LEVEL_LABEL[runSettings.supervisorLevel ?? 'off'] : null;
   return (
     <>
-      <span className={`plan-dock-summary plan-supervisor${actual === 'unsupervised' ? ' plan-supervisor-stopped' : ''}`}>
-        Supervisor: {level}{actual && ` → ${actual}`}
+      <span className={`plan-dock-summary plan-supervisor${actual === 'unsupervised' ? ' plan-supervisor-stopped' : ''}`}>{uiText('Supervisor:')} {level}{actual && ` → ${actual}`}
       </span>
-      {run.mergeAtGatesAutomatically && <span className="plan-dock-summary">Merge automatically</span>}
-      {run.autorun && <span className="plan-dock-summary">Autorun</span>}
+      {run.mergeAtGatesAutomatically && <span className="plan-dock-summary">{uiText("Merge automatically")}</span>}
+      {run.autorun && <span className="plan-dock-summary">{uiText("Autorun")}</span>}
       {delegationOffered && delegation && <span className="plan-dock-summary">{delegationPending ? `${delegation}: ${SUBPLANNER_PENDING}` : delegation}</span>}
     </>
   );
@@ -104,8 +104,8 @@ function Detecting({ error, onRetry }: { error: string | null; onRetry: () => vo
   if (error === null) return <>{DETECTING_AGENTS}</>;
   return (
     <span className="detection-failed">
-      Couldn't detect coding agents: {error}{' '}
-      <button type="button" className="btn-secondary" onClick={onRetry}>Retry</button>
+      {uiText("Couldn't detect coding agents:")} {error}{' '}
+      <button type="button" className="btn-secondary" onClick={onRetry}>{uiText("Retry")}</button>
     </span>
   );
 }
@@ -350,7 +350,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
             if (msg.runner !== undefined) delete next[msg.runner];
             return next;
           }
-          return { ...current, [msg.runner ?? '']: msg.message ?? 'Sign-in did not finish.' };
+          return { ...current, [msg.runner ?? '']: msg.message ?? uiText('Sign-in did not finish.') };
         });
         return;
       }
@@ -428,7 +428,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
     const timer = setInterval(() => {
       if (Date.now() - lastActivityRef.current < WATCHDOG_MS) return;
       dispatch({ type: 'turnLost' });
-      pushSystem('The planner stopped responding, so the input was re-enabled. Your last message may not have been processed: try sending it again.');
+      pushSystem(uiText('The planner stopped responding, so the input was re-enabled. Your last message may not have been processed: try sending it again.'));
     }, 5_000);
     return () => clearInterval(timer);
   }, [isResearchActive, approvalWaiting, pushSystem]);
@@ -645,7 +645,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
 
   const handleCancelResend = useCallback(() => {
     bridge.post({ type: 'sendSystemCommand', command: 'cancelPlannerResend' });
-    pushSystem('Resend cancelled: what waits goes with your next message.');
+    pushSystem(uiText('Resend cancelled: what waits goes with your next message.'));
   }, [pushSystem]);
 
   const handleRetryCompaction = useCallback(() => {
@@ -797,7 +797,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
       attachments,
       state: 'queued',
       onRemove: () => bridge.post({ type: 'unqueuePrompt', id, toComposer: composerEmptyRef.current }),
-      removeTitle: own ? 'Take back' : 'Remove this message',
+      removeTitle: own ? uiText("Take back") : uiText("Remove this message"),
     })),
     ...held.map(({ text, attachments }, index): PendingMessage => ({
       key: String(index),
@@ -805,7 +805,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
       attachments: attachments && attachedNames(attachments),
       state: 'queued',
       onRemove: index === held.length - 1 ? () => handleUnsend(composerEmptyRef.current) : undefined,
-      removeTitle: 'Take back (Esc)',
+      removeTitle: uiText('Take back (Esc)'),
     })),
   ], [queue, held, handleUnsend]);
 
@@ -917,10 +917,10 @@ export default function App({ layout = 'chat', selection, readBack }: {
   const getPlaceholder = (): string | undefined => {
     // One line on a phone; a message sent early is listed as waiting.
     if (touch) return undefined;
-    if (compacting) return 'Queue a message for when the context is compacted...';
-    if (isResearchActive) return 'Queue a message for when the planner is done...';
-    if (isExecuting) return 'AI is working...';
-    if (isStarting) return 'Starting the plan...';
+    if (compacting) return uiText("Queue a message for when the context is compacted...");
+    if (isResearchActive) return uiText("Queue a message for when the planner is done...");
+    if (isExecuting) return uiText("AI is working...");
+    if (isStarting) return uiText("Starting the plan...");
     return undefined;
   };
 
@@ -935,7 +935,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
     // the planner, and streaming text is not a settled reply yet.
     const last = [...blocks].reverse().find((b) => b.type === 'message');
     return last?.type === 'message' && last.role === 'planner' && !last.streaming
-      ? 'Reply to the planner'
+      ? uiText("Reply to the planner")
       : undefined;
   };
 
@@ -1033,7 +1033,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
       if (backend.auth?.state !== 'signed-out') continue;
       const signIn: RunnerSignIn | undefined = signInOfVerdict(runner, backend.label, backend.auth);
       const hint = describeRunnerSignIn({ state: 'signed-out', ...(signIn ? { signIn } : {}) }, TERMINAL_UI_SIGN_IN)
-        ?? `${backend.label} is not signed in.`;
+        ?? uiText('{label} is not signed in.', { label: backend.label });
       const action = signInAction(signIn);
       const provider = signIn?.key?.provider;
       byRunner[runner] = {
@@ -1145,12 +1145,12 @@ export default function App({ layout = 'chat', selection, readBack }: {
       // A saved key whose list failed is never told to add one: the vendor's own warning says why, with a Retry.
       if (modelDiscoveryErrors[planner.provider]) return null;
       if (configuredProviders.length === 0 && !planner.backends.some((b) => b.usable)) {
-        return <>No models available. Add an API key with <code>/key-set</code>, or pick a coding agent above.</>;
+        return <>{uiText("No models available. Add an API key with")} <code>/key-set</code>{uiText(", or pick a coding agent above.")}</>;
       }
       const vendor = API_PROVIDER_LABELS[planner.provider as keyof typeof API_PROVIDER_LABELS] ?? activeBackend?.label ?? planner.provider;
       // A provider whose API has no list is not failing to list: it has none, and no Retry would fill it (ADR-0089).
       if (vendorHasNoModelList(planner.provider)) return noModelListMessage(vendor);
-      return <>No models listed for {vendor} yet.{' '}<button type="button" className="btn-secondary" onClick={handleModelsRefresh}>Retry</button></>;
+      return <>{uiText("No models listed for")} {vendor} {uiText("yet.")}{' '}<button type="button" className="btn-secondary" onClick={handleModelsRefresh}>{uiText("Retry")}</button></>;
     }
     const runner = planner.runner;
     const label = activeBackend?.label ?? runner;
@@ -1161,13 +1161,13 @@ export default function App({ layout = 'chat', selection, readBack }: {
       case 'agent-default':
         return null;
       case 'discovery-failed':
-        return <>Couldn't load models for {label}.{' '}<button type="button" className="btn-secondary" onClick={handleModelsRefresh}>Retry</button></>;
+        return <>{uiText("Couldn't load models for")} {label}.{' '}<button type="button" className="btn-secondary" onClick={handleModelsRefresh}>{uiText("Retry")}</button></>;
       case 'no-usable-model':
         // A provider whose API has no list is not failing to list: it has none.
         if (runnerHasNoModelList(runner)) return noModelListMessage(label);
-        return <>{label} lists no usable model.{' '}<button type="button" className="btn-secondary" onClick={handleModelsRefresh}>Refresh models</button></>;
+        return <>{label} {uiText("lists no usable model.")}{' '}<button type="button" className="btn-secondary" onClick={handleModelsRefresh}>{uiText("Refresh models")}</button></>;
       default:
-        return runnerDiscoveryErrors[runner] ?? <>No models discovered for this agent yet: run <code>/refresh</code>.</>;
+        return runnerDiscoveryErrors[runner] ?? <>{uiText("No models discovered for this agent yet: run")} <code>/refresh</code>.</>;
     }
   }, [planner.runner, planner.provider, planner.backends, configuredProviders, modelDiscoveryErrors, activeBackend, choiceByRunner, runnerDiscoveryErrors, plannerDiscoveryErrors, handleModelsRefresh]);
 
@@ -1202,13 +1202,13 @@ export default function App({ layout = 'chat', selection, readBack }: {
       <>
       {run.runMerge && !run.runMerge.waitingAtGate && isExecuting && (
         <div className="plan-merge-actions">
-          <span>{run.runMerge.landed.length} landed task{run.runMerge.landed.length === 1 ? '' : 's'} not merged</span>
-          <button className="task-action-btn run" onClick={() => handleIsolationAction('merge')}>Merge all</button>
+          <span>{run.runMerge.landed.length} {uiText("landed task")}{run.runMerge.landed.length === 1 ? '' : 's'} {uiText("not merged")}</span>
+          <button className="task-action-btn run" onClick={() => handleIsolationAction('merge')}>{uiText("Merge all")}</button>
         </div>
       )}
       {runnerNotice && (
         <div className="runner-notice" role="note">
-          {runnerNotice.line}: <a href={runnerNotice.docs}>how to fix it</a>
+          {runnerNotice.line}: <a href={runnerNotice.docs}>{uiText("how to fix it")}</a>
         </div>
       )}
       <RowAnswersContext.Provider value={rowAnswers}>
@@ -1291,14 +1291,14 @@ export default function App({ layout = 'chat', selection, readBack }: {
       {isExecuting && layout !== 'plan' && (
         <div className="executing-footer">
           <div className="queue-badge done-counter">
-            <span className="done-counter-check">✓</span> {counts.done}/{counts.total} done
+            <span className="done-counter-check">✓</span> {counts.done}/{counts.total} {uiText("done")}
           </div>
           {counts.running > 0 && (
             <div className="queue-badge executing">
-              <span className="queue-dot running" /> {counts.running} running
+              <span className="queue-dot running" /> {counts.running} {uiText("running")}
             </div>
           )}
-          <div className="executing-status">Tasks active: messages reach the planner now; new tasks wait while it replies</div>
+          <div className="executing-status">{uiText("Tasks active: messages reach the planner now; new tasks wait while it replies")}</div>
         </div>
       )}
       </>
@@ -1324,21 +1324,21 @@ export default function App({ layout = 'chat', selection, readBack }: {
           type="button"
           className="plan-dock-bar"
           onClick={() => setDockExpanded((v) => nextDock(v, v ? 'user-collapsed' : 'user-expanded'))}
-          title={dockExpanded ? 'Collapse the plan' : 'Expand the plan'}
+          title={dockExpanded ? uiText("Collapse the plan") : uiText("Expand the plan")}
         >
           <span className={`plan-dock-chevron${dockExpanded ? '' : ' collapsed'}`}>
             <svg width="11" height="11" viewBox="0 0 11 11" fill="none">
               <path d="M2 4L5.5 7.5L9 4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </span>
-          <span className="plan-dock-title">Plan</span>
+          <span className="plan-dock-title">{uiText("Plan")}</span>
           <span className="plan-dock-summary">{planSummaryLabel(liveTasks, counts.running)}</span>
           {runSettingsSummary(host.runSettings, plan.runSettings, isExecuting, delegationOffered)}
           {/* A collapse is always honoured, including mid-run — so the bar has to
               say when a task is blocked on the user, or the approval would sit
               unseen behind it. */}
-          {waiting > 0 && <span className="plan-dock-approval">{waiting} need{waiting === 1 ? 's' : ''} you</span>}
-          {run.runMerge && <span className="plan-dock-summary">{run.runMerge.landed.length} unmerged</span>}
+          {waiting > 0 && <span className="plan-dock-approval">{waiting} {uiText("need")}{waiting === 1 ? 's' : ''} {uiText("you")}</span>}
+          {run.runMerge && <span className="plan-dock-summary">{run.runMerge.landed.length} {uiText("unmerged")}</span>}
         </button>
         <div
           className="plan-dock-body"
@@ -1407,7 +1407,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
         {childChoiceList}
         {plan && plan.tasks.length > 0
           ? renderPlanBody()
-          : <p className="plan-list-empty">{plannerBusy ? 'The planner is drafting the plan.' : 'No plan yet. Describe a goal to the planner.'}</p>}
+          : <p className="plan-list-empty">{plannerBusy ? uiText("The planner is drafting the plan.") : uiText("No plan yet. Describe a goal to the planner.")}</p>}
       </div>
       </OpenPatchContext.Provider>
       </DelegationOfferedContext.Provider>
@@ -1475,16 +1475,16 @@ export default function App({ layout = 'chat', selection, readBack }: {
             activeBackend?.auth?.state === 'signed-out'
               ? signInByRunner[activeBackend.runner ?? activeBackend.id]?.hint
               : setupCollapsed
-                ? 'Expand settings'
-                : 'Collapse settings'
+                ? uiText("Expand settings")
+                : uiText("Collapse settings")
           }
         >
           <span className="setup-panel-toggle-row">
-            <span className="setup-panel-toggle-label">Settings</span>
+            <span className="setup-panel-toggle-label">{uiText("Settings")}</span>
             {activeBackend?.auth?.state === 'signed-out' && (
               <>
                 <span className="planner-auth-dot" aria-hidden="true" />
-                <span className="visually-hidden">not logged in: {activeBackend.label}</span>
+                <span className="visually-hidden">{uiText("not logged in:")} {activeBackend.label}</span>
               </>
             )}
             <span className={`setup-panel-chevron${setupCollapsed ? ' collapsed' : ''}`}>
@@ -1496,7 +1496,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
         </button>
         <div className={`setup-panel-body${setupCollapsed ? ' collapsed' : ''}${setupInstant ? ' instant' : ''}`}><div className="setup-panel-content">
         <section className="setup-block">
-          <div className="setup-block-title">Planner</div>
+          <div className="setup-block-title">{uiText('Planner')}</div>
           <div className="setup-block-hint">
             {PLANNER_HINT}
           </div>
@@ -1554,15 +1554,15 @@ export default function App({ layout = 'chat', selection, readBack }: {
                 currentModel={plannerModels.current}
                 onChange={handleOrchestratorModelChange}
                 typedModelId={typedPlannerModel}
-                label={planner.runner ? 'Model & thinking effort' : 'Model'}
-                unavailable={switchingTo ? `Switching to ${switchingTo}…` : undefined}
+                label={planner.runner ? uiText("Model & thinking effort") : uiText("Model")}
+                unavailable={switchingTo ? uiText('Switching to {switchingTo}…', { switchingTo }) : undefined}
                 savedOnlyIds={plannerModels.savedUnlisted}
                 unassigned={planner.runner ? (plannerDiscoveryErrors[planner.runner] ? NO_PLANNER_MODEL : AGENT_DEFAULT_LABEL) : undefined}
               />
               {!switchingTo && modelDiscovery?.state === 'failed' && (
                 <div className="model-discovery-error" role="alert">
-                  Couldn't load models: {modelDiscovery.error}{' '}
-                  <button type="button" className="btn-secondary" onClick={handleModelsRefresh}>Retry</button>
+                  {uiText("Couldn't load models:")} {modelDiscovery.error}{' '}
+                  <button type="button" className="btn-secondary" onClick={handleModelsRefresh}>{uiText("Retry")}</button>
                 </div>
               )}
               {!switchingTo && plannerModels.refused && (
@@ -1574,21 +1574,21 @@ export default function App({ layout = 'chat', selection, readBack }: {
               {!switchingTo && modelDiscovery?.state !== 'loading' && !planner.runner && vendorListingFailures(modelDiscoveryErrors, planner.provider).map(([p, msg]) => (
                 <div key={p} className="model-discovery-error" role="alert" data-provider={p}>
                   {vendorListingWarning(API_PROVIDER_LABELS[p as keyof typeof API_PROVIDER_LABELS] ?? p, msg, modelDiscoveryStale[p])}{' '}
-                  <button type="button" className="btn-secondary" onClick={handleModelsRefresh}>Retry</button>
+                  <button type="button" className="btn-secondary" onClick={handleModelsRefresh}>{uiText("Retry")}</button>
                 </div>
               ))}
             </>
           ) : (
             <span className="setup-block-empty">
               {plannerKnown
-                ? <>No planner available — install {orNames(agentNames, 'a coding agent')}, or add a key with <code>/key-set</code>.</>
+                ? <>{uiText("No planner available — install")} {orNames(agentNames, uiText('a coding agent'))}{uiText(", or add a key with")} <code>/key-set</code>.</>
                 : <Detecting error={detectionError} onRetry={handleModelsRefresh} />}
             </span>
           )}
         </section>
 
         <section className="setup-block">
-          <div className="setup-block-title">Runners</div>
+          <div className="setup-block-title">{uiText('Runners')}</div>
           <div className="setup-block-hint">
             {RUNNERS_HINT}
           </div>
@@ -1613,10 +1613,10 @@ export default function App({ layout = 'chat', selection, readBack }: {
               const title = choiceDetail(r.id, choice) ?? (way
                 ? way.hint
                 : last
-                  ? `${r.displayName} is the only runner on: switch another on first`
+                  ? uiText('{displayName} is the only runner on: switch another on first', { displayName: r.displayName })
                   : on
                     ? `Stop assigning this session's tasks to ${r.displayName}`
-                    : `Click to enable ${r.displayName} as a runner in this session`);
+                    : uiText('Click to enable {displayName} as a runner in this session', { displayName: r.displayName }));
               return (
                 <span className={`runner-pill-item${canLogIn ? ' has-login' : ''}`} key={r.id} data-runner={r.id}>
                   <span className={`runner-pill-group${on ? ' on' : ' disabled'}${r.id in pendingRunners ? ' pending' : ''}${signedOut ? ' signed-out' : ''}`}>
@@ -1645,8 +1645,8 @@ export default function App({ layout = 'chat', selection, readBack }: {
             )}
             {runnerList.length === 0 && runnersKnown && (
               <span className="setup-block-empty">
-                No coding agent detected: install {orNames(agentNames, 'a coding agent')}, then run <code>/refresh</code>.
-                {' '}Or add an API key with <code>/key-set</code> to run tasks on the built-in runner.
+                {uiText("No coding agent detected: install")} {orNames(agentNames, uiText('a coding agent'))}{uiText(", then run")} <code>/refresh</code>.
+                {' '}{uiText("Or add an API key with")} <code>/key-set</code> {uiText("to run tasks on the built-in runner.")}
               </span>
             )}
           </div>
@@ -1659,21 +1659,21 @@ export default function App({ layout = 'chat', selection, readBack }: {
       {slashOutput && (
         <div className="slash-output">
           <div>{slashOutput}</div>
-          <button type="button" className="btn-reject" onClick={() => setSlashOutput('')}>Close</button>
+          <button type="button" className="btn-reject" onClick={() => setSlashOutput('')}>{uiText("Close")}</button>
         </div>
       )}
 
       {showNewSessionConfirm && (
         <div className="new-session-confirm">
           <div className="new-session-confirm-text">
-            Start a new session? The current plan and its progress are cleared: planning and any running tasks are stopped.
+            {uiText("Start a new session? The current plan and its progress are cleared: planning and any running tasks are stopped.")}
           </div>
           <div className="new-session-confirm-actions">
             <button className="btn-accept" onClick={() => {
               setShowNewSessionConfirm(false);
               handleNewSession();
-            }}>New Session</button>
-            <button className="btn-reject" onClick={() => setShowNewSessionConfirm(false)}>Cancel</button>
+            }}>{uiText("New Session")}</button>
+            <button className="btn-reject" onClick={() => setShowNewSessionConfirm(false)}>{uiText("Cancel")}</button>
           </div>
         </div>
       )}
@@ -1699,7 +1699,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
         )}
 
         {touch && !hasContent && isReady && plannerKnown && (
-          <p className="touch-empty">{canPlan ? 'No messages yet.' : 'Nothing on the computer can plan yet. Set up a coding agent or an API key there first.'}</p>
+          <p className="touch-empty">{canPlan ? uiText("No messages yet.") : uiText("Nothing on the computer can plan yet. Set up a coding agent or an API key there first.")}</p>
         )}
 
         {!touch && !hasContent && isReady && !canPlan && plannerKnown && (
@@ -1741,7 +1741,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
             <div className="error-icon">!</div>
             <p className="error-message">{error}</p>
             {host.errorSignIn && <ErrorSignIn signIn={host.errorSignIn} />}
-            <button onClick={handleTryAgain}>{host.errorCode === 'connection_lost' ? 'OK' : 'Try Again'}</button>
+            <button onClick={handleTryAgain}>{host.errorCode === 'connection_lost' ? 'OK' : uiText("Try Again")}</button>
           </div>
         )}
 
@@ -1794,7 +1794,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
         </div>
       )}
 
-      {stopArmed && <div className="stop-hint" role="status">Press Esc again to stop</div>}
+      {stopArmed && <div className="stop-hint" role="status">{uiText("Press Esc again to stop")}</div>}
 
       <PlannerResendBar resend={plan?.plannerResend} onCancel={handleCancelResend} />
 

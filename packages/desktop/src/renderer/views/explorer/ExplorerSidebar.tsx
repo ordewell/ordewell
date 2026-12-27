@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MutableRefObject } from 'react';
 import { ChevronDown, ChevronRight, File as FileIcon, FileSearch, Folder, FolderOpen, FolderGit2, FolderX, Link2, Lock, RefreshCw, Search, SquareArrowOutUpRight, TextSearch } from 'lucide-react';
 import { Badge, Button, EmptyState, Icon, IconButton } from '@ordewell/ui/design';
@@ -48,7 +49,7 @@ function taskChip(session: ScopeSession | undefined, taskId: string): string {
 
 /** Why a repository inside the one shown does not open: its files are its own workspace's, or a submodule's of a commit. */
 function notListed(path: string): string {
-  return `${path} is a repository of its own, so its files are not shown here. Open its folder as a workspace to see them.`;
+  return uiText('{path} is a repository of its own, so its files are not shown here. Open its folder as a workspace to see them.', { path });
 }
 
 function EntryIcon({ entry, expanded }: { entry: TreeEntry; expanded: boolean }): JSX.Element {
@@ -134,8 +135,8 @@ function Tree({ api, target, session, onGone, onSay, reloadKey, onRepository }: 
       if (!state?.entries) { if (state?.error) give(state.error); return; }
       const path = dir ? `${dir}/${segment}` : segment;
       const entry = state.entries.find((e) => e.path === path);
-      if (!entry) { if (!state.loading) give(`${place} is not in the tree as it was last read. Refresh the tree and try again.`); return; }
-      if (path !== wanted.path && !isExpandable(entry)) { give(entry.kind === 'repository' ? notListed(path) : `${place} is not in this tree.`); return; }
+      if (!entry) { if (!state.loading) give(uiText('{place} is not in the tree as it was last read. Refresh the tree and try again.', { place })); return; }
+      if (path !== wanted.path && !isExpandable(entry)) { give(entry.kind === 'repository' ? notListed(path) : uiText('{place} is not in this tree.', { place })); return; }
       if (isExpandable(entry) && !tree.expanded.has(path)) { tree.expand(path); return; }
       dir = path;
     }
@@ -188,9 +189,9 @@ function Tree({ api, target, session, onGone, onSay, reloadKey, onRepository }: 
     if (session) void openRun(api, { sessionId: session.sessionId, taskId });
   };
 
-  if (rootNote?.tone === 'empty') return <EmptyState className="ex-state" icon={Folder} title="This folder is empty" />;
+  if (rootNote?.tone === 'empty') return <EmptyState className="ex-state" icon={Folder} title={uiText("This folder is empty")} />;
   if (rootNote?.tone === 'error') {
-    return <EmptyState className="ex-state" icon={FolderX} title="The files could not be read" body={rootNote.text} action={<Button size="sm" icon={RefreshCw} onClick={reload}>Try again</Button>} />;
+    return <EmptyState className="ex-state" icon={FolderX} title={uiText('The files could not be read')} body={rootNote.text} action={<Button size="sm" icon={RefreshCw} onClick={reload}>{uiText('Try again')}</Button>} />;
   }
   if (rootNote?.tone === 'loading') return <Skeleton />;
 
@@ -235,7 +236,7 @@ function Tree({ api, target, session, onGone, onSay, reloadKey, onRepository }: 
 
 async function revealFile(api: FrameApi, repo: string, path: string): Promise<void> {
   const result = await window.ordewell.shell.reveal({ repo, path });
-  if (!result.ok) api.announce(result.message ?? 'That did not work.');
+  if (!result.ok) api.announce(result.message ?? uiText('That did not work.'));
 }
 
 interface RowProps {
@@ -297,7 +298,7 @@ function TreeRow({ row, index, total, focused, selected, checkout, platform, ses
       tabIndex={focused ? 0 : -1}
       className={`ex-row${entry.ignored ? ' ex-ignored' : ''}${selected ? ' ex-selected' : ''}`}
       style={{ top, height: ROW_HEIGHT }}
-      title={entry.ignored ? `${name} (ignored by git)` : entry.kind === 'repository' && opensRepository ? `Open the repository ${entry.path}` : name}
+      title={entry.ignored ? uiText('{name} (ignored by git)', { name }) : entry.kind === 'repository' && opensRepository ? `Open the repository ${entry.path}` : name}
       onFocus={onFocus}
       onClick={() => onActivate(entry, false)}
       onDoubleClick={() => { if (!expandable) onActivate(entry, true); }}
@@ -316,7 +317,7 @@ function TreeRow({ row, index, total, focused, selected, checkout, platform, ses
               className="ex-task"
               tabIndex={-1}
               title={`Changed by ${taskLabel(session, entry.taskId)}`}
-              aria-label={`Changed by ${taskLabel(session, entry.taskId)}. Open the task`}
+              aria-label={uiText('Changed by {taskLabel}. Open the task', { taskLabel: taskLabel(session, entry.taskId) })}
               onClick={(event) => { event.stopPropagation(); onTask(entry.taskId as string); }}
             >
               {taskChip(session, entry.taskId)}
@@ -350,8 +351,8 @@ function TreeRow({ row, index, total, focused, selected, checkout, platform, ses
 /** Rows with their final height, so the tree that replaces them moves nothing (checklist S1). */
 function Skeleton(): JSX.Element {
   return (
-    <div className="ex-skeleton" role="status" aria-label="Loading files" aria-busy="true">
-      <span>Loading files…</span>
+    <div className="ex-skeleton" role="status" aria-label={uiText("Loading files")} aria-busy="true">
+      <span>{uiText('Loading files…')}</span>
       {[62, 44, 70, 38, 54, 48].map((width, index) => (
         <div key={index} className="ex-skeleton-row" style={{ height: ROW_HEIGHT }}>
           <span className="ex-skeleton-icon" />
@@ -412,11 +413,11 @@ function Results({ api, target, query, mode, onError, onSay, keys }: ResultsProp
   };
   useEffect(() => () => { keys.current = undefined; }, [keys]);
 
-  if (failed) return <EmptyState className="ex-state" icon={FileSearch} title="The search could not run" body={failed} />;
+  if (failed) return <EmptyState className="ex-state" icon={FileSearch} title={uiText('The search could not run')} body={failed} />;
   if (!matches) return <Skeleton />;
-  if (matches.length === 0) return <EmptyState className="ex-state" icon={FileSearch} title={mode === 'text' ? 'No line matches' : 'No file matches'} />;
+  if (matches.length === 0) return <EmptyState className="ex-state" icon={FileSearch} title={mode === 'text' ? uiText('No line matches') : uiText('No file matches')} />;
   return (
-    <ul className="ex-results" aria-label="Search results">
+    <ul className="ex-results" aria-label={uiText("Search results")}>
       {matches.map((match, index) => {
         const at = match.path.lastIndexOf('/');
         const base = match.path.slice(at + 1);
@@ -441,7 +442,7 @@ function Results({ api, target, query, mode, onError, onSay, keys }: ResultsProp
         </li>
         );
       })}
-      {truncated && <li className="ex-more">Showing the first {matches.length}. Narrow the search.</li>}
+      {truncated && <li className="ex-more">{uiText('Showing the first {length}. Narrow the search.', { length: matches.length })}</li>}
     </ul>
   );
 }
@@ -462,7 +463,7 @@ function ExplorerTree({ api }: { api: FrameApi }): JSX.Element {
   const openRepository = (repo: string): void => {
     if (!state.repos.some((r) => r.repo === repo)) { store.say(notListed(repo)); return; }
     store.setRepo(repo);
-    api.announce(`Viewing the repository ${repo}.`);
+    api.announce(uiText('Viewing the repository {repo}.', { repo }));
   };
 
   useEffect(() => {
@@ -497,22 +498,22 @@ function ExplorerTree({ api }: { api: FrameApi }): JSX.Element {
 
   return (
     <div className="ex">
-      <div className="ex-scope" title={readOnly ? `${scopeName(scope, state.session)} is read-only` : 'Your checkout'}>
+      <div className="ex-scope" title={readOnly ? uiText('{scopeName} is read-only', { scopeName: scopeName(scope, state.session) }) : uiText('Your checkout')}>
         <span className="ex-scope-name">{scopeName(scope, state.session)}</span>
-        {readOnly && <Badge icon={Lock}>Read-only</Badge>}
+        {readOnly && <Badge icon={Lock}>{uiText('Read-only')}</Badge>}
       </div>
       {multi && (
-        <select className="ow-select ex-repo frame-input" aria-label="Repository" value={state.repo} onChange={(event) => store.setRepo(event.target.value)}>
+        <select className="ow-select ex-repo frame-input" aria-label={uiText("Repository")} value={state.repo} onChange={(event) => store.setRepo(event.target.value)}>
           {views.map((repo) => {
             const branch = state.repos.find((r) => r.repo === repo)?.branch;
-            return <option key={repo} value={repo}>{repo === WORKSPACE ? (folderIsView(state) ? 'Workspace folder' : 'Workspace') : repo}{branch ? ` (${branch})` : ''}</option>;
+            return <option key={repo} value={repo}>{repo === WORKSPACE ? (folderIsView(state) ? uiText('Workspace folder') : 'Workspace') : repo}{branch ? ` (${branch})` : ''}</option>;
           })}
         </select>
       )}
       {state.notice && (
         <div className="ex-notice" role="status">
           <span className="ex-notice-text">{state.notice}</span>
-          <Button size="sm" variant="ghost" onClick={() => store.dismissNotice()}>Dismiss</Button>
+          <Button size="sm" variant="ghost" onClick={() => store.dismissNotice()}>{uiText('Dismiss')}</Button>
         </div>
       )}
       <div className="ex-search">
@@ -521,15 +522,15 @@ function ExplorerTree({ api }: { api: FrameApi }): JSX.Element {
           ref={input}
           type="search"
           className="frame-input"
-          placeholder={mode === 'text' ? 'Search in files' : 'Go to file'}
-          aria-label={mode === 'text' ? 'Search text in files' : 'Search file names'}
+          placeholder={mode === 'text' ? uiText('Search in files') : uiText('Go to file')}
+          aria-label={mode === 'text' ? uiText('Search text in files') : uiText('Search file names')}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => { if (event.key === 'Escape') setQuery(''); else resultKeys.current?.(event); }}
         />
         <IconButton
           icon={TextSearch}
-          label="Search the text of files"
+          label={uiText('Search the text of files')}
           active={mode === 'text'}
           aria-pressed={mode === 'text'}
           onClick={() => setMode(mode === 'text' ? 'name' : 'text')}
@@ -547,13 +548,13 @@ export function register(api: FrameApi): Unregister {
     api.registerSidebar({
       activity: 'explorer',
       id: 'files',
-      title: 'Files',
-      actions: () => <IconButton icon={RefreshCw} label="Refresh the tree" onClick={() => { for (const reload of reloadListeners) reload(); }} />,
+      title: uiText('Files'),
+      actions: () => <IconButton icon={RefreshCw} label={uiText("Refresh the tree")} onClick={() => { for (const reload of reloadListeners) reload(); }} />,
       render: () => <ExplorerTree api={api} />,
     }),
     api.registerCommand({
       id: 'explorer.quickOpen',
-      title: 'Go to file',
+      title: uiText('Go to file'),
       keys: 'Mod+P',
       run: () => { api.showActivity('explorer'); requestSearchFocus(); },
     }),

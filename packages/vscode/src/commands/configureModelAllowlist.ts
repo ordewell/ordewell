@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import * as vscode from 'vscode';
 import { noModelListMessage, runnerHasNoModelList, typedRunnerModelId, type RunnerRegistry, type RunnerInstallation, type ModelResolver, type SettingsService, type DiscoveredModel } from '@ordewell/core';
 
@@ -12,7 +13,7 @@ function providerLabel(key: string | undefined, reported?: string): string {
 function groupModels(models: DiscoveredModel[], runnerDisplay: string): Map<string, DiscoveredModel[]> {
   const grouped = new Map<string, DiscoveredModel[]>();
   for (const m of models) {
-    const provider = m.runnerProvider || (m.runnerId ? runnerDisplay : m.modelId.includes('/') ? m.modelId.split('/')[0] : 'Other');
+    const provider = m.runnerProvider || (m.runnerId ? runnerDisplay : m.modelId.includes('/') ? m.modelId.split('/')[0] : uiText('Other'));
     if (!grouped.has(provider)) grouped.set(provider, []);
     grouped.get(provider)!.push(m);
   }
@@ -38,13 +39,13 @@ export async function configureModelAllowlist(
     runner: r.manifest.name,
     displayName: r.manifest.displayName,
   }));
-  const picked = await win.showQuickPick(runnerItems, { placeHolder: 'Select a runner to configure model allowlist' });
+  const picked = await win.showQuickPick(runnerItems, { placeHolder: uiText('Select a runner to configure model allowlist') });
   if (!picked) return;
 
   const runnerDisplay = picked.displayName;
   const runnerName = picked.runner;
   const byRunner = await win.withProgress(
-    { location: vscode.ProgressLocation.Notification, title: `Discovering models for ${runnerDisplay}…` },
+    { location: vscode.ProgressLocation.Notification, title: uiText('Discovering models for {runnerDisplay}…', { runnerDisplay }) },
     () => {
       // Always re-discover when the picker opens: a cached list from a cold
       // activation-time discovery may be degraded (runner CLI not warm yet),
@@ -89,9 +90,9 @@ export async function configureModelAllowlist(
     }
   }
   // An id allowed by hand is the user's own, listed or not: a row of its own, ticked (#483).
-  for (const id of currentAllowlist) if (!listed.has(id)) base.push({ label: id, description: 'typed by hand', picked: true, modelId: id });
+  for (const id of currentAllowlist) if (!listed.has(id)) base.push({ label: id, description: uiText('typed by hand'), picked: true, modelId: id });
 
-  const chosen = await pickModels(win, runnerName, base, noList ? `${noModelListMessage(runnerDisplay)} Select models to allow for ${runnerDisplay}.` : `Select models to allow for ${runnerDisplay}`);
+  const chosen = await pickModels(win, runnerName, base, noList ? uiText('{noModelListMessage} Select models to allow for {runnerDisplay}.', { noModelListMessage: noModelListMessage(runnerDisplay), runnerDisplay }) : `Select models to allow for ${runnerDisplay}`);
   if (!chosen) return;
 
   settingsService.setModelAllowlist(runnerName, chosen);
@@ -137,11 +138,11 @@ function pickModels(
     qp.onDidChangeValue((value) => {
       remember();
       // A typed row that was ticked becomes a row of its own, so it stays once the box is cleared.
-      rows = [...rows, ...qp.items.filter((row) => row.typed && row.modelId && ticked.has(row.modelId) && !rows.some((r) => r.modelId === row.modelId)).map((row) => ({ label: row.modelId!, description: 'typed by hand', picked: true, modelId: row.modelId }))];
+      rows = [...rows, ...qp.items.filter((row) => row.typed && row.modelId && ticked.has(row.modelId) && !rows.some((r) => r.modelId === row.modelId)).map((row) => ({ label: row.modelId!, description: uiText('typed by hand'), picked: true, modelId: row.modelId }))];
       // A provider runner starts only <provider>:<model>, so a bare id is joined to the runner's own.
       const id = typedRunnerModelId(runner, value);
       show(id && !rows.some((row) => row.modelId === id)
-        ? [...rows, { label: `Use "${id}"`, description: 'typed by hand', alwaysShow: true, modelId: id, typed: true }]
+        ? [...rows, { label: uiText('Use "{id}"', { id }), description: uiText('typed by hand'), alwaysShow: true, modelId: id, typed: true }]
         : rows);
     });
     qp.onDidAccept(() => {

@@ -6,6 +6,7 @@ import {
 import { taskRef, titledTaskRef } from '../../services/TaskRefs';
 import { serializeTask } from '../../services/SessionMessage';
 import { createTask } from '../../models/Task';
+import { setUiLanguage } from '../../i18n';
 
 const STATUSES = ['pending', 'approved', 'blocked', 'in_progress', 'awaiting_user', 'completed', 'failed', 'skipped'] as const;
 
@@ -138,6 +139,16 @@ describe('a task paused on a usage limit', () => {
     expect(resumeTime(new Date(2026, 9, 11, 9, 0), now)).toBe('9am');
     expect(resumeTime(new Date(2026, 9, 14, 12, 5), now)).toBe('Oct 14, 12:05pm');
     expect(resumeLabel({ ...paused, resumeAt: new Date(2026, 9, 11, 20, 10).toISOString() }, now)).toBe('Resumes at 8:10pm');
+  });
+
+  it('reads the time on a 24-hour clock in a translated interface, with the date when it is not today', () => {
+    setUiLanguage('ru');
+    try {
+      expect(resumeTime(new Date(2026, 9, 11, 20, 10), now)).toBe('20:10');
+      expect(resumeTime(new Date(2026, 9, 14, 12, 5), now)).toBe('14 окт., 12:05');
+    } finally {
+      setUiLanguage('');
+    }
   });
 
   it('offers to cancel the resume only while one is scheduled', () => {

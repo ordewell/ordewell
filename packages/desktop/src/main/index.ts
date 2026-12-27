@@ -1,3 +1,4 @@
+import { setUiLanguage, uiLanguage, uiText } from '@ordewell/core/plan-utils';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -137,7 +138,9 @@ async function main(): Promise<void> {
     startupLog.record('shell-path.finished');
     return path;
   });
+  if (process.env.ORDEWELL_LANG) app.commandLine.appendSwitch('lang', uiLanguage());
   await app.whenReady();
+  setUiLanguage(process.env.ORDEWELL_LANG || app.getLocale());
   startupLog.record('app.ready');
   suppressOsSurfaces();
 
@@ -216,7 +219,7 @@ async function main(): Promise<void> {
         type: 'warning',
         message: prompt.message,
         detail: prompt.detail,
-        buttons: [prompt.confirmLabel, 'Cancel'],
+        buttons: [prompt.confirmLabel, uiText('Cancel')],
         defaultId: 1,
         cancelId: 1,
         noLink: true,
@@ -391,9 +394,9 @@ async function main(): Promise<void> {
     tray = new Tray(icon);
     tray.setToolTip('Ordewell');
     tray.setContextMenu(Menu.buildFromTemplate([
-      { label: 'Show Ordewell', click: () => wm.show() },
+      { label: uiText('Show Ordewell'), click: () => wm.show() },
       { type: 'separator' },
-      { label: 'Quit', click: () => app.quit() },
+      { label: uiText('Quit'), click: () => app.quit() },
     ]));
     tray.on('click', () => wm.show());
   };
@@ -418,7 +421,7 @@ async function main(): Promise<void> {
       type: 'warning',
       message: prompt.message,
       detail: prompt.detail,
-      buttons: [prompt.confirmLabel, 'Cancel'],
+      buttons: [prompt.confirmLabel, uiText('Cancel')],
       defaultId: 1,
       cancelId: 1,
       noLink: true,

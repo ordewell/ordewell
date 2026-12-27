@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { useRef } from 'react';
 import { ChevronRight, Ellipsis } from 'lucide-react';
 import { Button, Icon, IconButton, NeedsYouGlyph } from '@ordewell/ui/design';
@@ -58,7 +59,7 @@ export function TitleBar(): JSX.Element {
             ref={needsYouButton}
             type="button"
             className={['frame-chip', 'frame-needs-you-button', needsYou > 0 ? 'frame-needs-attention' : ''].filter(Boolean).join(' ')}
-            aria-label={needsYou > 0 ? `Needs you, ${needsYou}` : 'Needs you'}
+            aria-label={needsYou > 0 ? `Needs you, ${needsYou}` : uiText('Needs you')}
             title={`Needs you${keysOf('needsYou.open')}`}
             aria-haspopup="dialog"
             aria-expanded={overlay === 'needsYou'}
@@ -66,12 +67,12 @@ export function TitleBar(): JSX.Element {
           >
             <Icon icon={NeedsYouGlyph} size={16} />
             {needsYou > 0 && <span className="frame-needs-you-count">{needsYou}</span>}
-            {needsYou > 0 && <span className="frame-needs-you-word">Needs you</span>}
+            {needsYou > 0 && <span className="frame-needs-you-word">{uiText('Needs you')}</span>}
           </button>
           {overlay === 'needsYou' && (
-            <Popover label="Needs you" anchor={needsYouButton} onClose={close} className="frame-needs-you">
-              <h2 className="frame-section-title">Needs you</h2>
-              {needsYouViews.length === 0 ? <p className="frame-empty">Nothing needs you.</p> : needsYouViews.map((view) => <div key={view.id}>{view.render()}</div>)}
+            <Popover label={uiText("Needs you")} anchor={needsYouButton} onClose={close} className="frame-needs-you">
+              <h2 className="frame-section-title">{uiText('Needs you')}</h2>
+              {needsYouViews.length === 0 ? <p className="frame-empty">{uiText('Nothing needs you.')}</p> : needsYouViews.map((view) => <div key={view.id}>{view.render()}</div>)}
             </Popover>
           )}
         </div>
@@ -92,31 +93,30 @@ export function TitleBar(): JSX.Element {
           <IconButton
             ref={moreButton}
             icon={Ellipsis}
-            label="More actions"
+            label={uiText("More actions")}
             aria-haspopup="menu"
             aria-expanded={overlay === 'more'}
             active={overlay === 'more'}
             onClick={() => store.setOverlay(overlay === 'more' ? undefined : 'more')}
           />
           {overlay === 'more' && (
-            <Popover label="More actions" anchor={moreButton} onClose={close} className="frame-menu frame-more">
+            <Popover label={uiText("More actions")} anchor={moreButton} onClose={close} className="frame-menu frame-more">
               <div onKeyDown={onMenuKey}>
                 {scopes.length > 0 && (
                   // Only drawn once the bar has no room for the scope switcher (frame.css).
-                  <div className="frame-more-scope" role="group" aria-label="View scope">
+                  <div className="frame-more-scope" role="group" aria-label={uiText('View scope')}>
                     {scopes.map((view) => <div key={view.id}>{view.render()}</div>)}
                   </div>
                 )}
-                <ul role="menu" aria-label="More actions">
-                  <li role="presentation" className="frame-menu-heading">Go to</li>
+                <ul role="menu" aria-label={uiText("More actions")}>
+                  <li role="presentation" className="frame-menu-heading">{uiText('Go to')}</li>
                   <li role="none">
                     <button type="button" role="menuitem" title={store.api.workspace} onClick={() => goTo('explorer')}>
-                      {name} in Explorer
-                    </button>
+                      {uiText('{name} in Explorer', { name: name })}</button>
                   </li>
                   {breadcrumbs.length > 0 && (
                     <li role="none">
-                      <button type="button" role="menuitem" onClick={() => goTo('git')}>Repository and branch in Git</button>
+                      <button type="button" role="menuitem" onClick={() => goTo('git')}>{uiText('Repository and branch in Git')}</button>
                     </li>
                   )}
                   {more.length > 0 && <li role="separator" className="frame-menu-separator" />}

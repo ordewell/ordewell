@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { TaskModelAssignment } from '@ordewell/core';
 import { AGENT_DEFAULT_MODEL, NO_PLANNER_MODEL, orderByChoice, parallelHint, SUPERVISOR_LEVEL_LABEL, supervisorPausedLine } from '@ordewell/core/plan-utils';
@@ -49,16 +50,16 @@ export function SettingsScreen({ host, transport }: { host: PhoneSessionHost; tr
   return (
     <div className="phone-task phone-settings phone-enters">
       {/* The app draws the title; this one is where a screen reader starts. */}
-      <h2 className="visually-hidden" ref={heading} tabIndex={-1}>{host.started ? 'Session settings' : 'Planner and runners'}</h2>
-      {!connected && <p className="phone-notice" role="status">You can change these once the computer is connected.</p>}
-      {readOnly && <p className="phone-notice" role="note">This session is open in another window on the computer, so you can only read it here.</p>}
+      <h2 className="visually-hidden" ref={heading} tabIndex={-1}>{host.started ? uiText("Session settings") : uiText("Planner and runners")}</h2>
+      {!connected && <p className="phone-notice" role="status">{uiText("You can change these once the computer is connected.")}</p>}
+      {readOnly && <p className="phone-notice" role="note">{uiText("This session is open in another window on the computer, so you can only read it here.")}</p>}
       <div className="phone-scroll phone-details">
         {settingsKnown(state)
           ? <><Planner host={host} state={state} off={off} /><Runners host={host} state={state} off={off} /></>
           : <Waiting host={host} state={state} />}
         {host.started && <Run host={host} state={state} off={off} />}
         {host.started && state.runSettings?.delegationOffered === true && <Subplanners host={host} settings={state.runSettings} off={off} />}
-        <p className="phone-hint">Keys, accounts and everything else are set up on the computer.</p>
+        <p className="phone-hint">{uiText("Keys, accounts and everything else are set up on the computer.")}</p>
       </div>
     </div>
   );
@@ -66,11 +67,11 @@ export function SettingsScreen({ host, transport }: { host: PhoneSessionHost; tr
 
 /** Until the computer has said which planners and runners it has, or why it did not. */
 export function Waiting({ host, state }: { host: PhoneSessionHost; state: HostState }): JSX.Element {
-  if (state.detectionError === null) return <LoadingState label="Reading the settings…" />;
+  if (state.detectionError === null) return <LoadingState label={uiText("Reading the settings…")} />;
   return (
     <div className="phone-empty" role="alert">
-      <p>The settings could not be read. {state.detectionError}</p>
-      <Button onClick={() => { void host.handle({ type: 'refreshModels' }); }}>Try again</Button>
+      <p>{uiText("The settings could not be read.")} {state.detectionError}</p>
+      <Button onClick={() => { void host.handle({ type: 'refreshModels' }); }}>{uiText("Try again")}</Button>
     </div>
   );
 }
@@ -87,11 +88,11 @@ function Planner({ host, state, off }: { host: PhoneSessionHost; state: HostStat
   const loading = state.modelDiscovery?.state === 'loading';
   const failed = planner.runner ? state.plannerDiscoveryErrors[planner.runner] ?? state.runnerDiscoveryErrors[planner.runner] : state.modelDiscoveryErrors[planner.provider];
   const unassigned = planner.runner && state.plannerDiscoveryErrors[planner.runner] ? NO_PLANNER_MODEL
-    : active?.kind === 'harness' ? AGENT_DEFAULT_MODEL[0]!.toUpperCase() + AGENT_DEFAULT_MODEL.slice(1) : 'Choose a model';
+    : active?.kind === 'harness' ? AGENT_DEFAULT_MODEL[0]!.toUpperCase() + AGENT_DEFAULT_MODEL.slice(1) : uiText("Choose a model");
   return (
     <section aria-label="Planner" aria-busy={saving}>
-      <h3>Planner</h3>
-      <SelectField label="Plans with" value={asked ?? planner.provider} disabled={off || saving} onPick={(provider) => {
+      <h3>{uiText('Planner')}</h3>
+      <SelectField label={uiText("Plans with")} value={asked ?? planner.provider} disabled={off || saving} onPick={(provider) => {
         setAsked(provider);
         save(() => host.handle({ type: 'setPlanner', provider, requestId: requestId() }).finally(() => setAsked(undefined)));
       }}>
@@ -106,12 +107,12 @@ function Planner({ host, state, off }: { host: PhoneSessionHost; state: HostStat
       {/* Another planner's models are no choice for the one being switched to. */}
       {asked === undefined && (
         <ModelFields
-          label="Model" models={models.choices} current={models.current} unassigned={unassigned} disabled={off || saving}
-          hint={models.refused ?? (!loading && models.offered.length === 0 && failed ? 'The list of models did not load. Check this planner on the computer.' : undefined)}
+          label={uiText("Model")} models={models.choices} current={models.current} unassigned={unassigned} disabled={off || saving}
+          hint={models.refused ?? (!loading && models.offered.length === 0 && failed ? uiText("The list of models did not load. Check this planner on the computer.") : undefined)}
           onPick={(assignment: TaskModelAssignment) => save(() => host.handle({ type: 'setPlannerModel', provider: planner.provider, modelId: assignment.modelId, effort: assignment.thinkingEffort }))}
         />
       )}
-      {(asked !== undefined || (loading && models.offered.length === 0)) && <LoadingState inline label="Loading models…" />}
+      {(asked !== undefined || (loading && models.offered.length === 0)) && <LoadingState inline label={uiText("Loading models…")} />}
     </section>
   );
 }
@@ -129,9 +130,9 @@ function Runners({ host, state, off }: { host: PhoneSessionHost; state: HostStat
   };
   return (
     <section aria-label="Runners">
-      <h3>Runners</h3>
-      <p className="phone-hint">What this session’s tasks may run on.</p>
-      {state.runnerList.length === 0 && <p>No runner is set up on the computer yet.</p>}
+      <h3>{uiText('Runners')}</h3>
+      <p className="phone-hint">{uiText("What this session’s tasks may run on.")}</p>
+      {state.runnerList.length === 0 && <p>{uiText("No runner is set up on the computer yet.")}</p>}
       {orderByChoice(state.runnerList, (r) => choices[r.id] ?? READY_CHOICE).map((runner) => {
         const choice = choices[runner.id];
         const blocked = choice?.blocksNewChoice === true;
@@ -141,7 +142,7 @@ function Runners({ host, state, off }: { host: PhoneSessionHost; state: HostStat
             key={runner.id} label={runner.displayName} checked={checked}
             // One that cannot run may still be switched off.
             disabled={off || runner.id in asked || (blocked && !checked)}
-            hint={blocked ? `${choice.text ?? 'Not available'}. Set it up on the computer.` : choice?.text}
+            hint={blocked ? uiText('{reason}. Set it up on the computer.', { reason: choice.text ?? uiText('Not available') }) : choice?.text}
             onChange={(enabled) => flip(runner.id, enabled)}
           />
         );
@@ -154,26 +155,26 @@ function Runners({ host, state, off }: { host: PhoneSessionHost; state: HostStat
 function Run({ host, state, off }: { host: PhoneSessionHost; state: HostState; off: boolean }): JSX.Element {
   const [saving, save] = useSaving(host);
   const settings = state.runSettings;
-  if (!settings) return <section aria-label="Run"><h3>Run</h3><LoadingState inline label="Reading the run settings…" /></section>;
+  if (!settings) return <section aria-label={uiText("Run")}><h3>{uiText("Run")}</h3><LoadingState inline label={uiText("Reading the run settings…")} /></section>;
   const { run } = settings;
   const disabled = off || saving;
   const change = (next: SettingsChange): void => save(() => host.handle({ type: 'changeSettings', change: next }));
   const { unsupervised, pausedUntil } = state.plan?.runSettings ?? {};
   const again = (): void => change({ run: { supervisorLevel: run.supervisorLevel } });
   return (
-    <section aria-label="Run" aria-busy={saving}>
-      <h3>Run</h3>
-      <p className="phone-hint">Autonomy and Parallel tasks apply to every session on the computer.</p>
-      <ChoiceField label="Autonomy" options={AUTONOMY} value={settings.autonomous} disabled={disabled} onPick={(autonomous) => change({ autonomous })} />
+    <section aria-label={uiText("Run")} aria-busy={saving}>
+      <h3>{uiText("Run")}</h3>
+      <p className="phone-hint">{uiText("Autonomy and Parallel tasks apply to every session on the computer.")}</p>
+      <ChoiceField label={uiText("Autonomy")} options={AUTONOMY} value={settings.autonomous} disabled={disabled} onPick={(autonomous) => change({ autonomous })} />
       <ChoiceField label="Supervisor" options={SUPERVISOR_LEVELS.map((value) => ({ value, label: SUPERVISOR_LEVEL_LABEL[value], hint: SUPERVISOR_HINT[value] }))} value={run.supervisorLevel} disabled={disabled} onPick={(supervisorLevel) => change({ run: { supervisorLevel } })} />
-      {unsupervised !== undefined && <p className="phone-hint">Stopped for this run: {unsupervised} <Button disabled={disabled} onClick={again}>Turn back on</Button></p>}
-      {unsupervised === undefined && pausedUntil !== undefined && <p className="phone-hint">{supervisorPausedLine(pausedUntil)} <Button disabled={disabled} onClick={again}>Resume now</Button></p>}
+      {unsupervised !== undefined && <p className="phone-hint">{uiText("Stopped for this run:")} {unsupervised} <Button disabled={disabled} onClick={again}>{uiText("Turn back on")}</Button></p>}
+      {unsupervised === undefined && pausedUntil !== undefined && <p className="phone-hint">{supervisorPausedLine(pausedUntil)} <Button disabled={disabled} onClick={again}>{uiText("Resume now")}</Button></p>}
       {run.supervisorLevel !== 'off' && (
-        <StepField label="Supervisor retries" value={run.supervisorRetryLimit} min={0} disabled={disabled} hint={retriesHint(run.supervisorRetryLimit)} onChange={(supervisorRetryLimit) => change({ run: { supervisorRetryLimit } })} />
+        <StepField label={uiText("Supervisor retries")} value={run.supervisorRetryLimit} min={0} disabled={disabled} hint={retriesHint(run.supervisorRetryLimit)} onChange={(supervisorRetryLimit) => change({ run: { supervisorRetryLimit } })} />
       )}
       <SwitchField label={MERGE_AT_GATES_LABEL} checked={run.mergeAtGatesAutomatically} disabled={disabled} hint={MERGE_AT_GATES_HINT} onChange={(mergeAtGatesAutomatically) => change({ run: { mergeAtGatesAutomatically } })} />
-      <SwitchField label="Autorun" checked={run.autorun} disabled={disabled} hint={AUTORUN_HINT} onChange={(autorun) => change({ run: { autorun } })} />
-      <StepField label="Parallel tasks" value={settings.maxParallel} min={1} disabled={disabled} hint={parallelHint(settings.maxParallel, settings.delegationOffered === true)} onChange={(maxParallel) => change({ maxParallel })} />
+      <SwitchField label={uiText("Autorun")} checked={run.autorun} disabled={disabled} hint={AUTORUN_HINT} onChange={(autorun) => change({ run: { autorun } })} />
+      <StepField label={uiText("Parallel tasks")} value={settings.maxParallel} min={1} disabled={disabled} hint={parallelHint(settings.maxParallel, settings.delegationOffered === true)} onChange={(maxParallel) => change({ maxParallel })} />
     </section>
   );
 }

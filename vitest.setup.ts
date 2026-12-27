@@ -15,6 +15,9 @@ process.env.ORDEWELL_NO_VERSION_CHECK = '1';
 // Nor models.dev: model details come from the bundled snapshot. A test of the
 // refresh builds its own store with its own env.
 process.env.ORDEWELL_NO_MODELS_DEV = '1';
+// Tests assert the English copy, so a developer's LANG=ru_RU must not translate
+// it, nor reach the CLI and daemon children they spawn. A test of a language sets its own.
+process.env.ORDEWELL_LANG = 'en';
 
 // A host agent session (an Ordewell planner, say) exports the planner it chose.
 // CI has none, and a test must not plan with the host's agent: the settings

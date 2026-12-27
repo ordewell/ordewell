@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import React from 'react';
 import type { Escalation, EscalationOption, EscalationOptionId } from '@ordewell/core';
 
@@ -17,11 +18,11 @@ export function isRecommended(guide: EscalationGuide | undefined, option: Escala
 export function Advice({ guide, id }: { guide: EscalationGuide | undefined; id: string }): React.ReactElement | null {
   const option = guide?.recommended.option;
   if (!guide || !option) return null;
-  return <span id={id} hidden>Advised: {guide.recommended.reason} {guide.effects[option]}</span>;
+  return <span id={id} hidden>{uiText("Advised:")} {guide.recommended.reason} {guide.effects[option]}</span>;
 }
 
 /** What a failure says in place of its buttons while the planner is on it. */
-export const WITH_PLANNER = 'The planner is on it.';
+export const WITH_PLANNER = uiText('The planner is on it.');
 
 interface GuideDetailsProps {
   /** Absent from an older daemon, whose items have nothing more to say. */
@@ -42,7 +43,7 @@ export function GuideDetails({ guide, options, more, children }: GuideDetailsPro
   if (!guide) return null;
   return (
     <details className="escalation-guide-effects">
-      <summary>Details</summary>
+      <summary>{uiText("Details")}</summary>
       {more && <p className="escalation-guide-more" dir="auto">{more}</p>}
       {described.length > 0 && (
         <dl>
@@ -51,7 +52,7 @@ export function GuideDetails({ guide, options, more, children }: GuideDetailsPro
               <dt>{o.label}</dt>
               <dd>
                 {guide.effects[o.id]}
-                {isRecommended(guide, o.id) && <> Advised: {guide.recommended.reason}</>}
+                {isRecommended(guide, o.id) && <> {uiText("Advised:")} {guide.recommended.reason}</>}
               </dd>
             </React.Fragment>
           ))}

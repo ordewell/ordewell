@@ -33,7 +33,7 @@ describe('the environment a test starts with', () => {
     clearHostOrdewell(env);
 
     // Only what that setup sets itself is left to clear.
-    expect(Object.keys(process.env).filter((name) => !(name in env)).sort()).toEqual(['ORDEWELL_NO_MODELS_DEV', 'ORDEWELL_NO_VERSION_CHECK']);
+    expect(Object.keys(process.env).filter((name) => !(name in env)).sort()).toEqual(['ORDEWELL_LANG', 'ORDEWELL_NO_MODELS_DEV', 'ORDEWELL_NO_VERSION_CHECK']);
   });
 });
 

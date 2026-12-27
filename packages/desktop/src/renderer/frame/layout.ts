@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import type { PlanListFilter } from '@ordewell/core';
 import type { SavedLayout } from '../../shared/bridge';
 
@@ -112,7 +113,7 @@ export interface ParkedTab {
 }
 
 export const PLANNER_TAB: TabRef = { kind: 'planner', id: 'planner', title: 'Planner' };
-export const PLAN_GRAPH_TAB: TabRef = { kind: 'plan-graph', id: 'plan-graph', title: 'Plan graph' };
+export const PLAN_GRAPH_TAB: TabRef = { kind: 'plan-graph', id: 'plan-graph', title: uiText('Plan graph') };
 
 export function scopeKey(scope: ViewScope | undefined): string {
   if (!scope) return '';

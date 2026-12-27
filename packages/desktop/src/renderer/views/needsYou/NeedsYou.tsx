@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Escalation, EscalationOption, IsolationMergeBlock } from '@ordewell/core';
 import { onPerson, waitWords } from '@ordewell/core/plan-utils';
@@ -20,19 +21,19 @@ const KIND_WORDS: Readonly<Record<Escalation['kind'], string>> = {
   checkpoint: 'checkpoint',
   input: 'input',
   conflict: 'conflict',
-  'landing-failed': 'landing failed',
-  'files-changed': 'files changed',
-  'usage-limit': 'usage limit',
+  'landing-failed': uiText('landing failed'),
+  'files-changed': uiText('files changed'),
+  'usage-limit': uiText('usage limit'),
   failed: 'failed',
-  'out-of-rounds': 'out of rounds',
-  'merge-gate': 'merge gate',
-  unapproved: 'not started',
-  'on-hold': 'on hold',
-  'no-prompt': 'no prompt',
-  'by-hand': 'yours to do',
-  'merge-all': 'merge all',
-  'blocked-run': 'dirty checkout',
-  planner: 'your reply',
+  'out-of-rounds': uiText('out of rounds'),
+  'merge-gate': uiText('merge gate'),
+  unapproved: uiText('not started'),
+  'on-hold': uiText('on hold'),
+  'no-prompt': uiText('no prompt'),
+  'by-hand': uiText('yours to do'),
+  'merge-all': uiText('merge all'),
+  'blocked-run': uiText('dirty checkout'),
+  planner: uiText('your reply'),
 };
 
 export type KindTone = 'attention' | 'failed' | 'blocked' | 'merge';
@@ -93,8 +94,8 @@ function Refused({ refusal, place, told, onDismiss, children }: { refusal: Refus
   }, [told, refusal.key, place]);
   return (
     <div ref={ref} className="needs-refusal" role={first ? 'alert' : undefined}>
-      <span><strong>Not done — {place === 'card' ? refusal.option : refusal.title}.</strong> {refusal.message}</span>
-      <button type="button" onClick={onDismiss}>Dismiss</button>
+      <span><strong>{uiText('Not done —')} {place === 'card' ? refusal.option : refusal.title}.</strong> {refusal.message}</span>
+      <button type="button" onClick={onDismiss}>{uiText('Dismiss')}</button>
       {children}
     </div>
   );
@@ -223,14 +224,14 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
   };
 
   if (escalations.length === 0 && refusals.length === 0) {
-    return <p className="frame-empty needs-empty">{heldElsewhere ? 'Another host holds this session, so its waits are not shown here.' : held ? 'Another host holds this session.' : 'Nothing needs you.'}</p>;
+    return <p className="frame-empty needs-empty">{heldElsewhere ? uiText('Another host holds this session, so its waits are not shown here.') : held ? uiText('Another host holds this session.') : uiText('Nothing needs you.')}</p>;
   }
 
   const waiting = onPerson(escalations).length;
   return (
-    <div className="needs-list" aria-label="Waiting on you">
-      {waiting > 0 && <p className="needs-count" role="status">{waiting} {waiting === 1 ? 'item' : 'items'} waiting</p>}
-      {heldElsewhere && <p className="needs-hint">This session is open in another host: answer it there, or take it over from the banner.</p>}
+    <div className="needs-list" aria-label={uiText("Waiting on you")}>
+      {waiting > 0 && <p className="needs-count" role="status">{waiting} {waiting === 1 ? 'item' : 'items'} {uiText('waiting')}</p>}
+      {heldElsewhere && <p className="needs-hint">{uiText('This session is open in another host: answer it there, or take it over from the banner.')}</p>}
       {refusals.filter((r) => !escalations.some((e) => e.id === r.escalationId)).map((refusal) => drawRefusal(refusal, 'list'))}
       <ul className="needs-items">
         {escalations.map((wait) => {
@@ -268,7 +269,7 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
             <li key={escalation.id} className="needs-item" aria-busy={busy !== undefined}>
               <div className="needs-item-head">
                 <span className="needs-item-title" title={taskLabel(escalation)}>{taskLabel(escalation)}</span>
-                <button type="button" className="needs-open" aria-label={`Open ${taskLabel(escalation)}`} onClick={() => open(escalation)}>Open</button>
+                <button type="button" className="needs-open" aria-label={`Open ${taskLabel(escalation)}`} onClick={() => open(escalation)}>{uiText('Open')}</button>
               </div>
               {refused.map((refusal) => drawRefusal(refusal, 'card'))}
               {escalation.plan && <p className="needs-origin">{escalationOrigin(escalation)}</p>}
@@ -277,12 +278,12 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
                 {!escalation.question && line}
               </p>
               {escalation.question && <p className="needs-reason escalation-question" dir="auto">{line}</p>}
-              {escalation.script && <pre className="approval-card-body" aria-label="What it runs">{escalation.script}</pre>}
+              {escalation.script && <pre className="approval-card-body" aria-label={uiText('What it runs')}>{escalation.script}</pre>}
               {escalation.heldBy && busy === undefined && (
                 <StashAndMerge api={api} host={host} heldBy={escalation.heldBy} label={taskLabel(escalation)} />
               )}
               {busy !== undefined ? (
-                <p className="needs-sending" role="status">Sending: {busy}…</p>
+                <p className="needs-sending" role="status">{uiText('Sending: {busy}…', { busy: busy })}</p>
               ) : writing ? (
                 <form
                   className="needs-form"
@@ -296,7 +297,7 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
                   {writing.confirm && <p className="needs-confirm">{writing.confirm}</p>}
                   {writing.note && (
                     <label className="needs-note">
-                      <span>{writing.note === 'required' ? 'Note (required)' : 'Note (optional)'}</span>
+                      <span>{writing.note === 'required' ? uiText('Note (required)') : uiText('Note (optional)')}</span>
                       <textarea value={note} rows={2} autoFocus={!draft?.restored} onChange={(e) => setNote(e.target.value)} />
                     </label>
                   )}
@@ -304,7 +305,7 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
                     <button type="submit" className="needs-primary" autoFocus={!writing.note} disabled={readOnly || waits(writing) || (writing.note === 'required' && !note.trim())}>
                       {writing.confirm ? `Yes, ${writing.label}` : writing.label}
                     </button>
-                    <button type="button" onClick={cancel}>Cancel</button>
+                    <button type="button" onClick={cancel}>{uiText('Cancel')}</button>
                   </span>
                 </form>
               ) : escalation.withPlanner ? <p className="needs-with-planner" role="status">{WITH_PLANNER}</p> : buttons}
@@ -328,7 +329,7 @@ export function register(api: FrameApi): Unregister {
     api.registerSidebar({
       activity: 'sessions',
       id: 'needs-you',
-      title: 'Needs you',
+      title: uiText('Needs you'),
       order: 0,
       collapsible: true,
       // No number with only the planner's to show: a 0 would fold the section over it, and over an answer being written.

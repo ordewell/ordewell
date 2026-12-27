@@ -1,11 +1,12 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import type { Prefs } from '../../shared/bridge';
 
 export type ThemePref = Prefs['theme'];
 
 export const THEME_CHOICES: ReadonlyArray<{ value: ThemePref; label: string }> = [
-  { value: 'dark', label: 'Dark' },
-  { value: 'light', label: 'Light' },
-  { value: 'system', label: 'System' },
+  { value: 'dark', label: uiText('Dark') },
+  { value: 'light', label: uiText('Light') },
+  { value: 'system', label: uiText('System') },
 ];
 
 const listeners = new Set<(theme: ThemePref) => void>();

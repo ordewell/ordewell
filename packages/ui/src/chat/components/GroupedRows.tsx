@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Escalation, PlanGroupId, PlanList, PlanListRow } from '@ordewell/core';
 import { doneNote, filterPlanList, runningNote, PLAN_FILTER_EMPTY, PLAN_FILTER_LABELS } from '@ordewell/core/plan-utils';
@@ -37,7 +38,7 @@ function RunWait({ wait }: { wait: Escalation }) {
   return <div className="plan-run-wait" title={wait.guide?.why ?? wait.reason}>
     <span aria-hidden="true"><StatusIndicator status="needs-you" size={14} /></span>
     <span className="plan-run-wait-text">{said}</span>
-    {open && <button type="button" className="task-row-action task-row-answer" aria-label={`Answer: ${said}`} onClick={open}>Answer</button>}
+    {open && <button type="button" className="task-row-action task-row-answer" aria-label={`Answer: ${said}`} onClick={open}>{uiText("Answer")}</button>}
   </div>;
 }
 
@@ -78,7 +79,7 @@ export default function GroupedRows<T extends { id: string }>({ list, as = 'div'
   const put = (rows: readonly PlanListRow<T>[]): void => rows.forEach((row) => { order.push(row.task.id); drawn.push(draw(row)); });
   const ahead: NonNullable<typeof stages> = stages ?? list.groups;
   if (!list.started) for (const { stage, rows } of ahead) {
-    if (stage !== undefined) { order.push(`:stage-${stage}`); drawn.push(<Item key={`:stage-${stage}`} className="plan-stage-head"><h3>Stage {stage}</h3></Item>); }
+    if (stage !== undefined) { order.push(`:stage-${stage}`); drawn.push(<Item key={`:stage-${stage}`} className="plan-stage-head"><h3>{uiText("Stage")} {stage}</h3></Item>); }
     put(rows);
   }
   const lines = (waits: readonly Escalation[]): void => waits.forEach((wait) => { order.push(`:${wait.id}`); drawn.push(<Item key={`:${wait.id}`} className="plan-run-wait-item"><RunWait wait={wait} /></Item>); });
@@ -108,7 +109,7 @@ export default function GroupedRows<T extends { id: string }>({ list, as = 'div'
         const last = order.filter((one) => rows.some(({ task }) => task.id === one)).at(-1);
         setMore({ ...more, [id]: limit + PAGE });
         requestAnimationFrame(() => [...root.current?.querySelectorAll<HTMLElement>('[data-task-id], [data-child-task]') ?? []].find((row, i, all) => (all[i - 1]?.dataset.taskId ?? all[i - 1]?.dataset.childTask) === last)?.querySelector<HTMLElement>('.task-heading')?.focus({ preventScroll: true }));
-      }}>Show more: {left} left</button></Item>);
+      }}>{uiText("Show more:")} {left} {uiText("left")}</button></Item>);
     }
   }
   // Being read as it left the filter: it stays until it is closed.

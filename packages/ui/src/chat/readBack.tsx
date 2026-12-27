@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import type { DisplayBlock } from '@ordewell/core';
@@ -151,8 +152,8 @@ export function useReadBack<T extends HTMLElement>(blocks: readonly DisplayBlock
 }
 
 const WORDS = {
-  messages: { more: 'Show earlier messages', loading: 'Loading earlier messages…', failed: 'Earlier messages did not load.', start: 'Start of the conversation', elsewhere: 'Earlier messages are on the computer.' },
-  log: { more: 'Show the earlier log', loading: 'Loading the earlier log…', failed: 'The earlier log did not load.', start: 'Start of the log', elsewhere: 'The earlier log is on the computer.' },
+  messages: { more: uiText('Show earlier messages'), loading: uiText('Loading earlier messages…'), failed: uiText('Earlier messages did not load.'), start: uiText('Start of the conversation'), elsewhere: uiText('Earlier messages are on the computer.') },
+  log: { more: uiText('Show the earlier log'), loading: uiText('Loading the earlier log…'), failed: uiText('The earlier log did not load.'), start: uiText('Start of the log'), elsewhere: uiText('The earlier log is on the computer.') },
 };
 
 /** The line above the oldest one. It has its room whatever it says, so nothing moves when it changes. */
@@ -163,7 +164,7 @@ export function ReadBackSign({ back, of }: { back: ReadBack | undefined; of: key
     <div className="read-back" data-state={back.state}>
       {back.state === 'more' && <button type="button" className="read-back-again" onClick={back.onLoad}>{words.more}</button>}
       {back.state === 'loading' && <LoadingState inline label={words.loading} />}
-      {back.state === 'failed' && <span role="alert">{words.failed} <button type="button" className="read-back-again" onClick={back.onLoad}>Try again</button></span>}
+      {back.state === 'failed' && <span role="alert">{words.failed} <button type="button" className="read-back-again" onClick={back.onLoad}>{uiText("Try again")}</button></span>}
       {(back.state === 'start' || back.state === 'elsewhere') && <span>{words[back.state]}</span>}
     </div>
   );

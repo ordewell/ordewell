@@ -5,7 +5,7 @@ import { ApiClient } from '../apiClient';
 import { createApprovalHandler } from '../approvals';
 import { createStepLog, type LogLine } from './researchLog';
 import type { SerializedTask, DiscoveredModel, RunnersResponse, Task } from '@ordewell/core';
-import { AGENT_SIGN_IN_NOTE, agentInstallRoutes, isPlannerBackend } from '@ordewell/core';
+import { uiText, uiCount, AGENT_SIGN_IN_NOTE, agentInstallRoutes, isPlannerBackend } from '@ordewell/core';
 import { AFTER_ALL, AFTER_ALL_TEXT, costText, delegatedRowView, formatTokenCount, loopRowParts, mintSessionId, spendCount, taskOrderLabel, taskRowView, walkPlan } from '@ordewell/core';
 import type { PlanBody, StartingPlanner, WsEvent } from '../apiClient';
 import { fail, headlessPlannerRefusal, headlessSignedOut, lostReplyHint, scriptBodyLines } from './shared';
@@ -39,7 +39,7 @@ function lastPlannerMessage(plan: PlanBody): string {
   for (let i = history.length - 1; i >= 0; i--) {
     if (history[i].role === 'assistant' && history[i].kind !== 'skill_load') return history[i].content;
   }
-  return '(the planner returned no plan and no message)';
+  return uiText('(the planner returned no plan and no message)');
 }
 
 /** The host's notes on the plan the conversation committed last, a skill check's warnings among them. */
@@ -59,12 +59,12 @@ async function nextStep(api: ApiClient, plan: PlanBody, sessionId: string): Prom
   const approved = 'approved' in plan && plan.approved === true;
   // A submitted task reads `approved` before anything has run it.
   const moving = planTasks(plan).some((t) => t.status !== undefined && t.status !== 'pending' && t.status !== 'approved');
-  if (!approved && !moving) return `Run 'ordewell run' to execute, 'ordewell status' to inspect, or 'ordewell tui' for the full UI.`;
-  const follow = `Follow it with 'ordewell status', or 'ordewell tui' for the full UI.`;
+  if (!approved && !moving) return uiText(`Run 'ordewell run' to execute, 'ordewell status' to inspect, or 'ordewell tui' for the full UI.`);
+  const follow = uiText(`Follow it with 'ordewell status', or 'ordewell tui' for the full UI.`);
   // The session's own copy decided whether this plan started, not the file a
   // second surface may have moved since.
   const autorun = await api.getSettings(sessionId).then((settings) => settings.run?.autorun === true, () => false);
-  return autorun ? `Autorun started the plan. ${follow}` : `The plan is running. ${follow}`;
+  return autorun ? `${uiText('Autorun started the plan.')} ${follow}` : `${uiText('The plan is running.')} ${follow}`;
 }
 
 type PlannerUsageEvent = Extract<WsEvent, { type: 'planner_usage' }>;
@@ -151,7 +151,7 @@ function delegatedLines(task: Pick<Task, 'type' | 'goal' | 'budget' | 'protected
   const goal = delegatedRowView(task)?.goal?.replace(/\s+/g, ' ');
   return [
     ...(goal ? [`Goal: ${goal.length > GOAL_LIMIT ? `${goal.slice(0, GOAL_LIMIT - 1).trimEnd()}…` : goal}`] : []),
-    ...(task.budget ? [`Budget: ${formatTokenCount(task.budget.tokens)} tokens`] : []),
+    ...(task.budget ? [uiText('Budget: {tokenCount} tokens', { tokenCount: formatTokenCount(task.budget.tokens) })] : []),
     ...(task.protectedPaths?.length ? [`Protected paths: ${task.protectedPaths.join(', ')}`] : []),
   ];
 }
@@ -173,8 +173,8 @@ function printPlan(plan: PlanBody, sessionId: string, runners: string[], models:
       : ` (${task.assignedModel.modelLabel})`;
   };
 
-  console.log(`\nPlan: ${tasks.length} task${tasks.length === 1 ? '' : 's'} (${aiCount} AI${subCount > 0 ? `, ${subCount} Subplanner` : ''}${scriptCount > 0 ? `, ${scriptCount} Script` : ''}, ${manCount} Manual): ${runnersOf(plan, runners).join(', ')}`);
-  console.log(`Session: ${sessionId}\n`);
+  console.log(`\n${uiText('Plan:')} ${uiCount(tasks.length, 'task', 'tasks')} (${aiCount} AI${subCount > 0 ? `, ${subCount} Subplanner` : ''}${scriptCount > 0 ? `, ${scriptCount} Script` : ''}, ${manCount} ${uiText('Manual')}): ${runnersOf(plan, runners).join(', ')}`);
+  console.log(`${uiText('Session:')} ${sessionId}\n`);
 
   for (const t of tasks) {
     const typeIcon = t.type === 'user' ? '[MAN]' : t.type === 'script' ? '[SCR]' : t.type === 'delegated' ? '[SUB]' : t.ops ? '[OPS]' : t.research ? '[RES]' : '[ AI]';
@@ -195,19 +195,19 @@ function printPlan(plan: PlanBody, sessionId: string, runners: string[], models:
   }
 
   if (manCount > 0) {
-    console.log('\n  [MAN] = manual step: run `ordewell tui` to work through it');
+    console.log(uiText('\n  [MAN] = manual step: run `ordewell tui` to work through it'));
   }
   if (subCount > 0) {
-    console.log('  [SUB] = subplanner task: plans its goal into a child plan of its own, within the budget shown');
+    console.log(uiText('  [SUB] = subplanner task: plans its goal into a child plan of its own, within the budget shown'));
   }
   if (tasks.some((t) => t.ops)) {
-    console.log('  [OPS] = ops task: runs in your checkout once the work it depends on is merged (`ordewell merge`)');
+    console.log(uiText('  [OPS] = ops task: runs in your checkout once the work it depends on is merged (`ordewell merge`)'));
   }
   if (tasks.some((t) => t.research)) {
-    console.log('  [RES] = research task: read-only, lands nothing; its report wakes the planner when it ends');
+    console.log(uiText('  [RES] = research task: read-only, lands nothing; its report wakes the planner when it ends'));
   }
   if ([...walkPlan(tasks)].some(({ task }) => task.type === 'script')) {
-    console.log('  [SCR] = script task: runs the commands shown, with no model, in your checkout once the work it depends on is merged; the planner writes them, and you approve each');
+    console.log(uiText('  [SCR] = script task: runs the commands shown, with no model, in your checkout once the work it depends on is merged; the planner writes them, and you approve each'));
   }
 }
 
@@ -272,22 +272,22 @@ function inheritedPlanner(): StartingPlanner | undefined {
  */
 export function chooseRunners(state: Pick<RunnersResponse, 'runners'>, picked: readonly string[]): { runners: string[] } | { refusal: string[] } {
   const enabledIds = state.runners.filter((r) => r.enabled).map((r) => r.id);
-  const enableHint = (id: string) => `Enable it with: ordewell runners ${id} on`;
+  const enableHint = (id: string) => uiText('Enable it with: ordewell runners {id} on', { id });
   if (picked.length === 0) {
     if (enabledIds.length > 0) return { runners: enabledIds };
     const installed = state.runners.map((r) => r.id);
-    if (installed.length > 0) return { refusal: ['No runner is enabled.', `Installed: ${installed.join(', ')}. ${enableHint(installed[0])}`] };
+    if (installed.length > 0) return { refusal: [uiText('No runner is enabled.'), `Installed: ${installed.join(', ')}. ${enableHint(installed[0])}`] };
     // Nothing installed: say the way on, as the terminal UI's welcome does.
     return {
       refusal: [
-        'No runner is enabled.',
-        'No supported coding agent is installed or on PATH. Install one (no API key needed):',
+        uiText('No runner is enabled.'),
+        uiText('No supported coding agent is installed or on PATH. Install one (no API key needed):'),
         ...agentInstallRoutes(process.platform === 'win32' ? 'windows' : 'posix').flatMap((route) => [
           `  ${route.label}: ${route.command}`,
           ...(route.docs ? [`    ${route.docs}`] : []),
         ]),
         AGENT_SIGN_IN_NOTE,
-        'Or use an API key instead: ordewell key set <provider>, then pick its planner model with ordewell planner.',
+        uiText('Or use an API key instead: ordewell key set <provider>, then pick its planner model with ordewell planner.'),
       ],
     };
   }
@@ -327,7 +327,7 @@ export async function handlePlan(
   if ('refusal' in choice) fail(...choice.refusal);
   const { runners } = choice;
 
-  console.error(`Generating plan for: "${goal}"...`);
+  console.error(uiText('Generating plan for: "{goal}"...', { goal }));
 
   const sessionId = mintSessionId();
   const isTty = !!process.stderr.isTTY;
@@ -391,14 +391,14 @@ export async function handlePlan(
     let notes: string[] = [];
 
     if (oneShot) {
-      const result = await withSpinner('Researching codebase and building task plan', () =>
+      const result = await withSpinner(uiText('Researching codebase and building task plan'), () =>
         api.generatePlan(goal, runners, workspace, sessionId, planner),
       );
       plan = result.plan;
       models = result.models ?? [];
       notes = result.notes ?? [];
     } else {
-      plan = await withSpinner('Researching codebase and building task plan', () =>
+      plan = await withSpinner(uiText('Researching codebase and building task plan'), () =>
         api.startConversation(sessionId, goal, runners, workspace, undefined, planner),
       );
 
@@ -415,15 +415,15 @@ export async function handlePlan(
           if (answer === null) {
             reader.close();
             console.error(
-              'The planner asked a question but stdin has no more input. ' +
-              'Answer interactively, pipe answers on stdin, or use `--no-chat` for a one-shot plan.',
+              uiText('The planner asked a question but stdin has no more input. ') +
+              uiText('Answer interactively, pipe answers on stdin, or use `--no-chat` for a one-shot plan.'),
             );
             process.exit(1);
           }
           reply = answer!;
           if (reply.trim() === '/quit') {
             reader.close();
-            console.error('Planning aborted.');
+            console.error(uiText('Planning aborted.'));
             process.exit(1);
           }
         }
@@ -451,7 +451,7 @@ export async function handlePlan(
     if (refusal) {
       console.error(refusal);
     } else {
-      console.error(`Plan generation failed: ${err instanceof Error ? headlessSignedOut((err as Error).message) : String(err)}`);
+      console.error(uiText('Plan generation failed: {error}', { error: err instanceof Error ? headlessSignedOut((err as Error).message) : String(err) }));
       const hint = lostReplyHint(err, sessionId);
       if (hint) console.error(hint);
     }

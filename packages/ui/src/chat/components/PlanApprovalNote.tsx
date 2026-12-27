@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import React from 'react';
 import type { GlobalRunSettings } from '@ordewell/core';
 
@@ -25,14 +26,14 @@ export default function PlanApprovalNote({ runSettings, startsWith }: {
   if (!runSettings.run.autorun) {
     return (
       <div className="plan-approval-note" data-autorun="off">
-        <p className="plan-approval-text">Nothing runs until {startsWith ?? 'you run the plan'}.</p>
+        <p className="plan-approval-text">{startsWith ? uiText('Nothing runs until {button}.', { button: startsWith }) : uiText('Nothing runs until you run the plan.')}</p>
       </div>
     );
   }
   return (
     <div className="plan-approval-note warn" data-autorun="on">
       <p className="plan-approval-text">
-        Autorun is on. A plan starts as soon as the planner submits it. Change it in{' '}
+        {uiText("Autorun is on. A plan starts as soon as the planner submits it. Change it in")}{' '}
         <code className="command-token">/settings</code>.
       </p>
     </div>

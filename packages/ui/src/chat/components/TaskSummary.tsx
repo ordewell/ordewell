@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import React from 'react';
 import { loopRowParts, scriptTaskText, taskStatusLabel } from '@ordewell/core/plan-utils';
 import type { Task, TaskRowView, TaskStatusKind } from '@ordewell/core';
@@ -100,7 +101,7 @@ export default function TaskSummary(props: TaskSummaryProps) {
       <div className={`task-heading-block${openChat ? ' task-heading-block-with-log' : ''}`}>
         {onToggle ? (
           <button type="button" className="task-heading" aria-expanded={expandedForAria}
-            title={expanded ? 'Collapse task details' : 'Expand task details'}
+            title={expanded ? uiText("Collapse task details") : uiText("Expand task details")}
             onClick={(e) => { e.stopPropagation(); onToggle(); }}>
             <span className="task-title-text">{task.title}</span>
           </button>
@@ -116,7 +117,7 @@ export default function TaskSummary(props: TaskSummaryProps) {
           <button type="button" className="task-log-open-btn"
             aria-label={chatLabel}
             onClick={(e) => { e.stopPropagation(); openChat(); }}
-            title="Open this task's chat in an editor tab">
+            title={uiText("Open this task's chat in an editor tab")}>
             {chatWord}
           </button>
         )}
@@ -184,7 +185,7 @@ function TaskSummaryRow({ task, row, expanded, ariaExpanded, onToggle, onOpenCha
         {badges && <TaskSummaryBadges row={row} />}
         {children}
         {openChat && (
-          <button type="button" className="task-row-action" aria-label={chatLabel} title="Open this task's chat in a tab"
+          <button type="button" className="task-row-action" aria-label={chatLabel} title={uiText("Open this task's chat in a tab")}
             onClick={(e) => { e.stopPropagation(); openChat(); }}>
             {chatWord}
           </button>
@@ -201,15 +202,15 @@ function TaskSummaryRow({ task, row, expanded, ariaExpanded, onToggle, onOpenCha
  * badge it does show is one that says something.
  */
 function KindBadges({ task, row, ai = true }: { task: Task; row: Pick<TaskRowView, 'kind' | 'research'>; ai?: boolean }) {
-  const word = task.type === 'user' ? 'Manual' : row.kind === 'script' ? 'Script' : row.kind === 'delegated' ? 'Delegated' : ai ? 'AI' : null;
+  const word = task.type === 'user' ? uiText("Manual") : row.kind === 'script' ? uiText("Script") : row.kind === 'delegated' ? uiText("Delegated") : ai ? 'AI' : null;
   return (
     <>
       {word && <span className={`task-type-badge ${task.type}`}>{word}</span>}
       {row.research && (
-        <span className="task-type-badge research" title="A research task: read-only, it lands nothing. Its report comes back to the planner and wakes it when the task ends.">Research</span>
+        <span className="task-type-badge research" title={uiText("A research task: read-only, it lands nothing. Its report comes back to the planner and wakes it when the task ends.")}>{uiText("Research")}</span>
       )}
       {row.kind === 'ops' && (
-        <span className="task-type-badge ops" title="Changes no repository files. Runs in your checkout once its dependencies are merged.">Ops</span>
+        <span className="task-type-badge ops" title={uiText("Changes no repository files. Runs in your checkout once its dependencies are merged.")}>Ops</span>
       )}
     </>
   );
@@ -257,7 +258,7 @@ export function AssignmentFlag({ row }: { row: Pick<TaskRowView, 'assignmentFlag
   const consequence = row.assignmentConsequence;
   return (
     <span className="task-isolation-badge gate"
-      title={`${consequence[0].toUpperCase()}${consequence.slice(1)}. Change its runner or model to move it, or ask the planner to.`}>
+      title={uiText('{upperCase}{slice}. Change its runner or model to move it, or ask the planner to.', { upperCase: consequence[0].toUpperCase(), slice: consequence.slice(1) })}>
       {row.assignmentFlag}
     </span>
   );
@@ -269,8 +270,8 @@ export function IsolationBadges({ row }: { row: Pick<TaskRowView, 'mergeGate' | 
     <>
       {row.mergeGate && (
         <span className="task-isolation-badge gate"
-          title={`The work of ${row.mergeGate.join(', ')} is not merged into your branch yet. Merge all lets this task go on.`}>
-          Waits for Merge all
+          title={uiText('The work of {names} is not merged into your branch yet. Merge all lets this task go on.', { names: row.mergeGate.join(', ') })}>
+          {uiText("Waits for Merge all")}
         </span>
       )}
 
@@ -279,21 +280,21 @@ export function IsolationBadges({ row }: { row: Pick<TaskRowView, 'mergeGate' | 
           decision, not just inspection. */}
       {row.conflict && (
         <span className="task-isolation-badge conflict" title={`Integrating this task conflicted${row.conflict.repo ? ` in ${row.conflict.repo}` : ''}${row.conflict.files ? `: ${row.conflict.files}` : ''}. Its worktree and branch are kept.${row.conflict.resolver ? ` Task ${row.conflict.resolver} is resolving it.` : ''}`}>
-          Conflict{row.conflict.repo ? ` in ${row.conflict.repo}` : ''}
+          {uiText("Conflict")}{row.conflict.repo ? ` in ${row.conflict.repo}` : ''}
         </span>
       )}
 
       {/* It starts by itself, so it reads as progress; Cancel withdraws it (ADR-0015). */}
       {row.repairWaiting && (
-        <span className="task-isolation-badge repairing" title={`It repairs its conflict in its own worktree${row.repairWaiting.files ? `: ${row.repairWaiting.files}` : ''}. Cancel withdraws the repair, and the conflict waits for you.`}>
+        <span className="task-isolation-badge repairing" title={uiText('It repairs its conflict in its own worktree{files}. Cancel withdraws the repair, and the conflict waits for you.', { files: row.repairWaiting.files ? `: ${row.repairWaiting.files}` : '' })}>
           {row.repairWaiting.label}
         </span>
       )}
 
       {/* Still running, so it reads as progress, not a blocker like a conflict (ADR-0015). */}
       {row.repairing && (
-        <span className="task-isolation-badge repairing" title={`Repairing the conflict in its own worktree${row.repairing.files ? `: ${row.repairing.files}` : ''}.`}>
-          Repairing{row.repairing.attempt ? ` (${row.repairing.attempt.attempt} of ${row.repairing.attempt.limit})` : ''}
+        <span className="task-isolation-badge repairing" title={uiText('Repairing the conflict in its own worktree{files}.', { files: row.repairing.files ? `: ${row.repairing.files}` : '' })}>
+          {uiText("Repairing")}{row.repairing.attempt ? uiText(' ({attempt} of {limit})', { attempt: row.repairing.attempt.attempt, limit: row.repairing.attempt.limit }) : ''}
         </span>
       )}
     </>

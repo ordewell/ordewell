@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ChildPlanEntry, Task } from '@ordewell/core';
 import { planProgressCount, planStanding, walkPlan, withRunStatus } from '@ordewell/core/plan-utils';
@@ -52,7 +53,7 @@ export function ChildScreen({ childId, host, look, onLook, land, composer, answe
     landOn([...list.current?.querySelectorAll<HTMLElement>('[data-child-task]') ?? []].find(({ dataset }) => dataset.childTask === land.taskId));
   }, [land, drawn]);
 
-  if (!view) return gone ? <p className="phone-empty" role="status">{gone}</p> : <LoadingState label="Loading the subplanner…" />;
+  if (!view) return gone ? <p className="phone-empty" role="status">{gone}</p> : <LoadingState label={uiText("Loading the subplanner…")} />;
 
   const { child: entry, run } = view;
   const plan = (view.plan?.tasks ?? []) as Task[];
@@ -71,7 +72,7 @@ export function ChildScreen({ childId, host, look, onLook, land, composer, answe
   const holder = entry.depth <= 1 ? { plan: state.plan?.tasks ?? [], run: state.run.tasks } : { plan: host.childPlan(entry.parent).getSnapshot().view?.plan?.tasks ?? [], run: host.childPlan(entry.parent).getSnapshot().view?.run.tasks ?? [] };
   const task = [...walkPlan(holder.plan)].find((placed) => placed.task.id === entry.taskId)?.task;
   const actions = [
-    ...(ended ? [] : [{ label: 'Stop this plan', message: { type: 'stopChildPlan' as const, childId } }]),
+    ...(ended ? [] : [{ label: uiText('Stop this plan'), message: { type: 'stopChildPlan' as const, childId } }]),
     // What else can be done to a task is the main plan's own to offer, and of an attempt that is over nothing.
     ...(entry.depth <= 1 && entry.taskId !== undefined && (!current || current.sessionId === childId) ? rootTaskActions(state, entry.taskId).filter(({ message }) => message.type !== 'sendSystemCommand' || message.command !== 'cancel') : []),
   ];
@@ -84,7 +85,7 @@ export function ChildScreen({ childId, host, look, onLook, land, composer, answe
             about="About this subplanner" title={entry.title} status={status} line={[status.label, view.row?.waitsFor && `Waits for ${view.row.waitsFor}`].filter(Boolean).join(' · ')}
             onAnswer={offered.size > 0 ? () => onLook({ view: 'plan' }) : undefined}
             actions={actions} onAction={(action) => { void host.handle(action.message); }}
-            views={<ViewTabs label="Subplanner" shown={shows} onShow={(next) => onLook({ ...look, view: next })} views={[{ id: 'chat', label: 'Chat' }, { id: 'plan', label: 'Plan', ...(total > 0 ? { note: `${done}/${total}`, spoken: `Plan, ${done} of ${total} done` } : {}) }, { id: 'details', label: 'Details' }]} />}
+            views={<ViewTabs label="Subplanner" shown={shows} onShow={(next) => onLook({ ...look, view: next })} views={[{ id: 'chat', label: 'Chat' }, { id: 'plan', label: 'Plan', ...(total > 0 ? { note: `${done}/${total}`, spoken: uiText('Plan, {done} of {total} done', { done, total }) } : {}) }, { id: 'details', label: 'Details' }]} />}
           />
           {gone && <p className="phone-notice" role="status">{gone}</p>}
           <div className="phone-view" hidden={shows !== 'chat'}>
@@ -93,7 +94,7 @@ export function ChildScreen({ childId, host, look, onLook, land, composer, answe
                 <ConversationBlocks blocks={blocks} onShowPlan={() => onLook({ ...look, view: 'plan' })} />
               </div>
               {entry.state === 'working' && <div className="chat-msg-working"><span className="chat-msg-spinner" aria-hidden="true" /> Working&hellip;</div>}
-              {ended ? <p className="child-plan-closed"><strong>View only</strong><span>: this subplanner has ended.</span></p>
+              {ended ? <p className="child-plan-closed"><strong>{uiText("View only")}</strong><span>{uiText(": this subplanner has ended.")}</span></p>
                 : entry.refused ? <p className="child-plan-closed">{entry.refused}</p>
                   : <ChildMessageBox composer={{ ...words, send: () => { setSent((n) => n + 1); words.send(); } }} title={entry.title} />}
             </div>
@@ -101,10 +102,10 @@ export function ChildScreen({ childId, host, look, onLook, land, composer, answe
           <div className="phone-view" hidden={shows !== 'plan'}>
             <FilteredPlan list={listed} filter={look.filter} onFilter={(filter) => onLook({ ...look, filter })}>
               <div className="plan-list" ref={list}>
-                {ended && <p className="phone-hint">View only: this subplanner has ended.</p>}
+                {ended && <p className="phone-hint">{uiText("View only: this subplanner has ended.")}</p>}
                 {plan.length > 0 && <PlanHeader looks={childPlanLooks(listed)} />}
                 <ChildPlanTasks view={view} list={listed} tree={tree} answers={own} post={bridge.post} onOpen={onOpenChild} onAnswer={onOpenChild} onOpenTask={onOpenTask} />
-                {plan.length === 0 && <p className="phone-empty">{entry.state === 'working' ? 'The planner is drafting the plan.' : ended ? 'It ended without a plan.' : 'No plan yet.'}</p>}
+                {plan.length === 0 && <p className="phone-empty">{entry.state === 'working' ? uiText("The planner is drafting the plan.") : ended ? uiText("It ended without a plan.") : uiText("No plan yet.")}</p>}
                 <UndeliveredAnswers items={own.undelivered((taskId, question) => offered.has(JSON.stringify([taskId, question])))} onDismiss={(item, part) => own.dismiss(item.taskId, item.question, part)} />
               </div>
             </FilteredPlan>
@@ -112,14 +113,14 @@ export function ChildScreen({ childId, host, look, onLook, land, composer, answe
           {shows === 'details' && (
             <div className="phone-scroll phone-details">
               {earlier.length > 0 && (
-                <section aria-label="Other attempts">
-                  <h3>Other attempts</h3>
+                <section aria-label={uiText("Other attempts")}>
+                  <h3>{uiText("Other attempts")}</h3>
                   {tries.map((one, i) => one.sessionId !== childId && <button key={one.sessionId} type="button" className="phone-row" onClick={() => onOpenChild(one.sessionId)}>{childNames(tries, [...walkPlan(holder.run)].find((placed) => placed.task.id === entry.taskId)?.task)[i]}</button>)}
                 </section>
               )}
-              {view.row && (view.row.tokens || view.row.waitsFor) && <section aria-label="Budget"><h3>Budget</h3><PlanFacts row={view.row} /></section>}
+              {view.row && (view.row.tokens || view.row.waitsFor) && <section aria-label={uiText("Budget")}><h3>{uiText("Budget")}</h3><PlanFacts row={view.row} /></section>}
               {task && <TaskFacts task={task} tasks={holder.plan} onReadFull={() => onLook({ ...look, view: 'chat' })} />}
-              <section aria-label="Goal"><h3>Goal</h3><pre className="phone-prompt">{view.goal ?? entry.title}</pre></section>
+              <section aria-label={uiText("Goal")}><h3>{uiText("Goal")}</h3><pre className="phone-prompt">{view.goal ?? entry.title}</pre></section>
             </div>
           )}
         </div>

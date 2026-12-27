@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import React, { useContext, useEffect, useId, useRef, useState } from 'react';
 import type { Escalation, EscalationOption } from '@ordewell/core';
 import { onPerson, waitWords } from '@ordewell/core/plan-utils';
@@ -66,9 +67,9 @@ function Refused({ refusal, place, told, onDismiss }: RefusedProps) {
   }, [told, refusal.key, place]);
   return (
     <div ref={ref} className="escalation-refusal" role={first ? 'alert' : undefined}>
-      <span className="escalation-refusal-text"><strong>Not done — {place === 'card' ? refusal.option.label : refusal.title}.</strong> {refusal.message}</span>
+      <span className="escalation-refusal-text"><strong>{uiText("Not done —")} {place === 'card' ? refusal.option.label : refusal.title}.</strong> {refusal.message}</span>
       <button type="button" className="task-log-open-btn" aria-label={`Dismiss: ${refusal.title}`} onClick={onDismiss}>
-        Dismiss
+        {uiText("Dismiss")}
       </button>
       {refusal.heldBy && mergeHeld?.({ heldBy: refusal.heldBy, listFiles: true, onDone: onDismiss })}
     </div>
@@ -160,16 +161,16 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
 
   const waiting = onPerson(escalations).length;
   // Only failures the planner is on: there to look at, with nothing asked.
-  const count = waiting > 0 ? `${waiting} waiting` : refusals.length > 0 ? `${refusals.length} not done` : 'With the planner';
+  const count = waiting > 0 ? `${waiting} waiting` : refusals.length > 0 ? uiText('{length} not done', { length: refusals.length }) : uiText("With the planner");
 
   return (
-    <section className="escalation-inbox" aria-label="Waiting on you">
+    <section className="escalation-inbox" aria-label={uiText("Waiting on you")}>
       <button
         ref={barRef}
         type="button"
         className="escalation-inbox-bar"
         // The visible words lead the name, so a voice command for the label still finds it.
-        aria-label={waiting > 0 ? `${count} on you` : count}
+        aria-label={waiting > 0 ? uiText('{count} on you', { count }) : count}
         aria-expanded={open}
         aria-controls={listId}
         onClick={onToggle}
@@ -223,7 +224,7 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
                   {escalation.plan && escalation.task && (
                     <button type="button" className="task-log-open-btn" aria-label={`Open subplanner ${escalationPlanTitle(escalation.plan)} at ${who}`}
                       onClick={() => onOpenPlan(escalation.plan!.sessionId, escalation.task!.id)}>
-                      Open subplanner
+                      {uiText("Open subplanner")}
                     </button>
                   )}
                   {escalation.task && !escalation.plan && (
@@ -233,18 +234,18 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
                       aria-label={`Open task ${who}`}
                       onClick={() => onOpenTask(escalation.task!.id)}
                     >
-                      Open task
+                      {uiText("Open task")}
                     </button>
                   )}
                 </div>
                 {escalation.plan && <div className="escalation-entry-origin">{escalationOrigin(escalation)}</div>}
                 <div className="escalation-entry-reason">{line}</div>
-                {escalation.script && <pre className="approval-card-body" aria-label="What it runs">{escalation.script}</pre>}
+                {escalation.script && <pre className="approval-card-body" aria-label={uiText("What it runs")}>{escalation.script}</pre>}
                 {refused.map((refusal) => drawRefusal(refusal, 'card'))}
                 {/* A refusal held by the same checkout brings the offer itself. */}
                 {escalation.heldBy && busy === undefined && !refused.some((r) => r.heldBy) && mergeHeld?.({ heldBy: escalation.heldBy, label: who })}
                 {busy !== undefined ? (
-                  <div className="escalation-entry-sending" role="status">Sending: {busy}&hellip;</div>
+                  <div className="escalation-entry-sending" role="status">{uiText("Sending:")} {busy}&hellip;</div>
                 ) : writing ? (
                   <form
                     className="escalation-entry-form"
@@ -263,7 +264,7 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
                     {writing.confirm && <p className="escalation-entry-confirm">{writing.confirm}</p>}
                     {writing.note && (
                       <label className="escalation-entry-note">
-                        <span>{writing.note === 'required' ? 'Note (required)' : 'Note (optional)'}</span>
+                        <span>{writing.note === 'required' ? uiText("Note (required)") : uiText("Note (optional)")}</span>
                         <textarea value={note} rows={2} autoFocus={drafting === asked} onFocus={caretAtEnd} onChange={(e) => write(escalation.id, writing, e.target.value)} />
                       </label>
                     )}
@@ -271,7 +272,7 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
                       <button type="submit" className="task-action-btn run" autoFocus={!writing.note && drafting === asked} disabled={waits(writing) || (writing.note === 'required' && !note.trim())}>
                         {writing.confirm ? `Yes, ${writing.label}` : writing.label}
                       </button>
-                      <button type="button" className="task-log-open-btn" onClick={() => cancel(escalation.id, writing)}>Cancel</button>
+                      <button type="button" className="task-log-open-btn" onClick={() => cancel(escalation.id, writing)}>{uiText("Cancel")}</button>
                     </span>
                   </form>
                 ) : escalation.withPlanner ? <p className="escalation-with-planner" role="status">{WITH_PLANNER}</p> : buttons}

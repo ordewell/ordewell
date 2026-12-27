@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { SurfaceTask } from '@ordewell/core';
 import { needsYou, planList, planProgressCount, titledTaskRefOf, walkPlan, withRunStatus } from '@ordewell/core/plan-utils';
@@ -31,7 +32,7 @@ import { Trail } from './Trail';
 import { useSession } from './useSession';
 
 /** Behind the app's own sign the first time (navigation.ts): the same wait goes on until there is something to read. */
-const LOADING = 'Loading the session…';
+const LOADING = uiText('Loading the session…');
 
 type View = 'chat' | 'plan' | 'needs';
 
@@ -97,8 +98,8 @@ function NeedsYouList({ host, onOpenTask, land, notes }: NeedsYouProps): JSX.Ele
   }, [land]);
   const answered = land !== undefined && !escalations.some(({ plan, task }) => !plan && task?.id === land.taskId);
   useEffect(() => { if (answered) leaveLanding(list.current); }, [answered]);
-  if (readOnly) return <p className="phone-empty">Answer this on the computer, where the session is open.</p>;
-  if (escalations.length === 0 && answers.refusals.length === 0) return <p className="phone-empty">Nothing needs you.</p>;
+  if (readOnly) return <p className="phone-empty">{uiText("Answer this on the computer, where the session is open.")}</p>;
+  if (escalations.length === 0 && answers.refusals.length === 0) return <p className="phone-empty">{uiText("Nothing needs you.")}</p>;
   return (
     <div ref={list}>
       <EscalationInbox escalations={escalations} answers={answers} kept={notes} open onToggle={() => undefined} onOpenTask={onOpenTask}
@@ -109,7 +110,7 @@ function NeedsYouList({ host, onOpenTask, land, notes }: NeedsYouProps): JSX.Ele
 
 /** What came of something, until the person has read it. */
 function Said({ text, alert = false, onDone }: { text: string; alert?: boolean; onDone: () => void }): JSX.Element {
-  return <p className="phone-notice phone-problem" role={alert ? 'alert' : 'status'}><span>{text}</span> <button type="button" className="phone-link" onClick={onDone}>OK</button></p>;
+  return <p className="phone-notice phone-problem" role={alert ? 'alert' : 'status'}><span>{text}</span> <button type="button" className="phone-link" onClick={onDone}>{uiText('OK')}</button></p>;
 }
 
 /** Run and Stop, over the plan they act on. Merging is the handoff card's, in the plan itself. */
@@ -119,9 +120,9 @@ function RunBar({ host }: { host: PhoneSessionHost }): JSX.Element | null {
   if (readOnly || (!actions.has('run') && !actions.has('stop') && !state.starting)) return null;
   return (
     <div className="phone-run-bar">
-      {state.starting && !actions.has('stop') && <Button size="lg" disabled aria-busy="true">Starting…</Button>}
-      {actions.has('run') && <Button size="lg" variant="primary" onClick={() => { void host.handle({ type: 'sendSystemCommand', command: 'executePlan' }); }}>Run</Button>}
-      {actions.has('stop') && <Button size="lg" variant="danger" onClick={() => { void host.handle({ type: 'sendSystemCommand', command: 'stopExecution' }); }}>Stop</Button>}
+      {state.starting && !actions.has('stop') && <Button size="lg" disabled aria-busy="true">{uiText("Starting…")}</Button>}
+      {actions.has('run') && <Button size="lg" variant="primary" onClick={() => { void host.handle({ type: 'sendSystemCommand', command: 'executePlan' }); }}>{uiText('Run', undefined, 'verb')}</Button>}
+      {actions.has('stop') && <Button size="lg" variant="danger" onClick={() => { void host.handle({ type: 'sendSystemCommand', command: 'stopExecution' }); }}>{uiText("Stop")}</Button>}
     </div>
   );
 }
@@ -146,7 +147,7 @@ export function PhoneApp({ host, transport, navigation, onSettings, onWaiting, k
   const session = useSession(host);
   const { state, children: tree } = session;
   const { skills } = state;
-  const touch = useMemo((): TouchSurface => ({ commands: PHONE_COMMANDS, childSkills: skills.filter((skill) => !skill.userOnly), answerInChild: (command) => answerTo(command, 'in the main planner\'s chat'), draft: drafts.of(CHAT), files: files?.of(CHAT), sentFiles: files?.sent }), [drafts, files, skills]);
+  const touch = useMemo((): TouchSurface => ({ commands: PHONE_COMMANDS, childSkills: skills.filter((skill) => !skill.userOnly), answerInChild: (command) => answerTo(command, uiText('in the main planner\'s chat')), draft: drafts.of(CHAT), files: files?.of(CHAT), sentFiles: files?.sent }), [drafts, files, skills]);
   const [was] = useState(() => readKept(kept));
   const [place, setPlace] = useState<Place>(was?.place ?? MAIN);
   const { taskId: onTask, childId: inChild } = place;
@@ -240,7 +241,7 @@ export function PhoneApp({ host, transport, navigation, onSettings, onWaiting, k
   const [asked, setAsked] = useState(false);
   const failed = !host.showing && session.opening === undefined && Boolean(state.error);
   const holds = place.childId === undefined ? tasks : !host.showing ? [] : host.childPlan(place.childId).getSnapshot().view?.plan?.tasks ?? [];
-  const inner = settings ? 'Settings'
+  const inner = settings ? uiText("Settings")
     : place.taskId !== undefined ? barTitle(titledTaskRefOf(holds, place.taskId) ?? 'Task')
       : place.childId !== undefined ? barTitle(nameOf(place.childId)) : undefined;
   const back = useRef(() => undefined as void);
@@ -265,9 +266,9 @@ export function PhoneApp({ host, transport, navigation, onSettings, onWaiting, k
           ? (
             <div className="phone-empty" role="alert">
               <p>{state.error}</p>
-              {host.leftAlone && <p>It was tried twice, and is not tried again by itself. Nothing is lost: the computer has all of it.</p>}
-              {!connected && asked && <p>It opens when the connection is back.</p>}
-              <Button size="lg" onClick={() => { setAsked(true); void host.tryAgain(); }}>Try again</Button>
+              {host.leftAlone && <p>{uiText("It was tried twice, and is not tried again by itself. Nothing is lost: the computer has all of it.")}</p>}
+              {!connected && asked && <p>{uiText("It opens when the connection is back.")}</p>}
+              <Button size="lg" onClick={() => { setAsked(true); void host.tryAgain(); }}>{uiText("Try again")}</Button>
             </div>
           )
           // Behind the app's own wait the first time; after a failure the page is on screen, and says it itself.
@@ -293,9 +294,9 @@ export function PhoneApp({ host, transport, navigation, onSettings, onWaiting, k
           <div className="phone-cover">
             {lost ? (
               <div className="phone-empty" role="alert">
-                <p>{session.disconnected !== null ? `${session.disconnected}.` : 'The conversation did not arrive.'}</p>
-                {!connected && <p>It is read again when the connection is back.</p>}
-                <Button size="lg" onClick={() => { void host.tryAgain(); }}>Try again</Button>
+                <p>{session.disconnected !== null ? `${session.disconnected}.` : uiText("The conversation did not arrive.")}</p>
+                {!connected && <p>{uiText("It is read again when the connection is back.")}</p>}
+                <Button size="lg" onClick={() => { void host.tryAgain(); }}>{uiText("Try again")}</Button>
               </div>
             ) : <LoadingState label={LOADING} />}
           </div>
@@ -303,18 +304,18 @@ export function PhoneApp({ host, transport, navigation, onSettings, onWaiting, k
         {problem && !inChat && (
           <Said alert text={problem} onDone={() => setProblem('')} />
         )}
-        {merged && !inChat && <Said text="Merged into your branch." onDone={() => setMerged(false)} />}
+        {merged && !inChat && <Said text={uiText("Merged into your branch.")} onDone={() => setMerged(false)} />}
         {/* Of a subplanner, and said wherever the person is by now: it may be what they wrote that did not go. */}
         {notice.message && !settings && <Said text={notice.message} onDone={() => setNotice(NO_CHILD_NOTICE)} />}
         <Layer first shown={atMain && !settings}>
-          <div className="phone-tabs" role="tablist" aria-label="Session">
+          <div className="phone-tabs" role="tablist" aria-label={uiText("Session")}>
             {tab('chat', 'Chat', undefined, 'Chat')}
-            {tab('plan', 'Plan', total > 0 ? `${done}/${total}` : undefined, total > 0 ? `Plan, ${done} of ${total} done` : 'Plan')}
-            {tab('needs', 'Needs you', waiting > 0 ? String(waiting) : undefined, waiting > 0 ? `Needs you, ${waiting} waiting` : 'Needs you')}
+            {tab('plan', 'Plan', total > 0 ? `${done}/${total}` : undefined, total > 0 ? uiText('Plan, {done} of {total} done', { done, total }) : uiText("Plan"))}
+            {tab('needs', uiText('Needs you'), waiting > 0 ? String(waiting) : undefined, waiting > 0 ? uiText('Needs you, {waiting} waiting', { waiting }) : uiText("Needs you"))}
           </div>
-          {session.readOnly && <p className="phone-notice" role="note">This session is open in another window on the computer, so you can only read it here.</p>}
+          {session.readOnly && <p className="phone-notice" role="note">{uiText("This session is open in another window on the computer, so you can only read it here.")}</p>}
           {session.disconnected !== null && (
-            <p className="phone-notice" role="status">{session.disconnected}. <button type="button" className="phone-link" onClick={() => host.reconnectSession()}>Connect again</button></p>
+            <p className="phone-notice" role="status">{session.disconnected}. <button type="button" className="phone-link" onClick={() => host.reconnectSession()}>{uiText("Connect again")}</button></p>
           )}
           <section className="phone-view" id="view-chat" role="tabpanel" aria-labelledby="tab-chat" hidden={view !== 'chat'} onInput={() => { chosen.current = true; }}>
             <Surface host={host} layout="conversation" onOpenTask={openTask} earlier={session.earlier} />

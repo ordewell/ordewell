@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react';
 import { FolderOpen, Monitor } from 'lucide-react';
 import { Button, Kbd } from '@ordewell/ui/design';
@@ -26,7 +27,7 @@ interface Toast {
 const TOAST_MS = 8_000;
 /** Relative times are minutes at their finest, so redrawing them each minute keeps them true. */
 const TICK_MS = 60_000;
-const DROP_ONE = 'Drop one folder.';
+const DROP_ONE = uiText('Drop one folder.');
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -108,7 +109,7 @@ export function Welcome({ status }: { status: DaemonStatus | undefined }): JSX.E
     const { app } = window.ordewell;
     const remote = entry.host;
     setRecents({ kind: 'ready', entries: await (remote !== undefined ? app.forgetWorkspace(entry.path, remote) : app.forgetWorkspace(entry.path)) });
-    say(`Forgot ${entry.name}.`, () => {
+    say(uiText('Forgot {name}.', { name: entry.name }), () => {
       setToast(undefined);
       void (remote !== undefined ? app.unforgetWorkspace(entry.path, remote) : app.unforgetWorkspace(entry.path))
         .then((restored) => setRecents({ kind: 'ready', entries: restored }));
@@ -178,7 +179,7 @@ export function Welcome({ status }: { status: DaemonStatus | undefined }): JSX.E
         <div className="welcome-content">
           <header className="welcome-hero">
             <h1 className="welcome-logo"><Wordmark /></h1>
-            <p className="welcome-tagline">Turn one goal into an ordered plan of agent tasks</p>
+            <p className="welcome-tagline">{uiText('Turn one goal into an ordered plan of agent tasks')}</p>
             <div className="welcome-open">
               <Button
                 variant="primary"
@@ -187,21 +188,21 @@ export function Welcome({ status }: { status: DaemonStatus | undefined }): JSX.E
                 aria-keyshortcuts={platform === undefined ? undefined : platform === 'darwin' ? 'Meta+O' : 'Control+O'}
                 onClick={() => { void open(); }}
               >
-                Open folder…
+                {uiText('Open folder…')}
                 {info && <span className="welcome-button-kbd" aria-hidden="true"><Kbd>{mod}O</Kbd></span>}
               </Button>
-              <Button size="lg" icon={Monitor} onClick={() => setConnecting({})}>Connect to a machine…</Button>
-              <span className="welcome-muted">or drop a folder on this window</span>
+              <Button size="lg" icon={Monitor} onClick={() => setConnecting({})}>{uiText('Connect to a machine…')}</Button>
+              <span className="welcome-muted">{uiText('or drop a folder on this window')}</span>
             </div>
           </header>
 
           <section className="welcome-section" aria-labelledby="welcome-recents-heading" aria-busy={recents.kind === 'loading'}>
             <div className="welcome-heading-row">
-              <h2 id="welcome-recents-heading" className="welcome-heading">Recent projects</h2>
+              <h2 id="welcome-recents-heading" className="welcome-heading">{uiText('Recent projects')}</h2>
             </div>
             {recents.kind === 'error' ? (
               <ErrorBanner
-                title="The recent projects could not be read"
+                title={uiText("The recent projects could not be read")}
                 message={recents.message}
                 route="app.recentWorkspaces"
                 busy={false}
@@ -210,7 +211,7 @@ export function Welcome({ status }: { status: DaemonStatus | undefined }): JSX.E
             ) : entries && entries.length === 0 ? (
               <div className="welcome-card welcome-empty">
                 <LogoMark size={40} />
-                <p>Open any folder, usually a git repository or a folder of them.</p>
+                <p>{uiText('Open any folder, usually a git repository or a folder of them.')}</p>
               </div>
             ) : (
               <>
@@ -233,7 +234,7 @@ export function Welcome({ status }: { status: DaemonStatus | undefined }): JSX.E
                 </ul>
                 {entries && entries.length > MAX_CARDS && (
                   <Button size="sm" variant="ghost" className="welcome-show-all" onClick={() => setShowAll((all) => !all)}>
-                    {showAll ? 'Show fewer' : `Show all (${entries.length})`}
+                    {showAll ? uiText('Show fewer') : uiText('Show all ({count})', { count: entries.length })}
                   </Button>
                 )}
               </>
@@ -244,8 +245,8 @@ export function Welcome({ status }: { status: DaemonStatus | undefined }): JSX.E
 
           {info && (
             <p className="welcome-hints">
-              <span><Kbd>Enter</Kbd> Open project</span>
-              {quit && <span><Kbd>{quit}</Kbd> Quit</span>}
+              <span><Kbd>Enter</Kbd> {uiText('Open project')}</span>
+              {quit && <span><Kbd>{quit}</Kbd> {uiText('Quit')}</span>}
             </p>
           )}
         </div>
@@ -254,7 +255,7 @@ export function Welcome({ status }: { status: DaemonStatus | undefined }): JSX.E
       {toast && (
         <div className="welcome-toast" role="status">
           <span>{toast.message}</span>
-          {toast.undo && <Button size="sm" variant="ghost" onClick={toast.undo}>Undo</Button>}
+          {toast.undo && <Button size="sm" variant="ghost" onClick={toast.undo}>{uiText('Undo')}</Button>}
         </div>
       )}
 
@@ -262,7 +263,7 @@ export function Welcome({ status }: { status: DaemonStatus | undefined }): JSX.E
 
       {dragging && (
         <div className="welcome-drop" aria-hidden="true">
-          <span>Drop a folder to open it</span>
+          <span>{uiText('Drop a folder to open it')}</span>
         </div>
       )}
 

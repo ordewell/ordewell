@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { useId } from 'react';
 import type { DiscoveredModel, TaskModelAssignment } from '@ordewell/core';
 import { clampThinkingEffort } from '@ordewell/core/plan-utils';
@@ -46,9 +47,9 @@ export function StepField({ label, value, min, max = Infinity, disabled, hint, o
       <div className="phone-switch" role="group" aria-label={label}>
         <span>{label}</span>
         <span className="phone-step">
-          <Button aria-label={`${label}: one fewer`} disabled={disabled || value <= min} onClick={() => onChange(value - 1)}>−</Button>
+          <Button aria-label={uiText('{label}: one fewer', { label })} disabled={disabled || value <= min} onClick={() => onChange(value - 1)}>−</Button>
           <output aria-live="polite">{value}</output>
-          <Button aria-label={`${label}: one more`} disabled={disabled || value >= max} onClick={() => onChange(value + 1)}>+</Button>
+          <Button aria-label={uiText('{label}: one more', { label })} disabled={disabled || value >= max} onClick={() => onChange(value + 1)}>+</Button>
         </span>
       </div>
       {hint && <p className="phone-hint">{hint}</p>}
@@ -138,10 +139,10 @@ export function ModelFields({ label, models, current, unassigned, disabled, hint
         {groups.size > 1 ? [...groups].map(([name, members]) => <optgroup key={name} label={name || 'Other'}>{members.map(option)}</optgroup>) : models.map(option)}
       </SelectField>
       {current && listed && efforts.length > 0 && (
-        <SelectField label="Thinking effort" value={effort} disabled={disabled} onPick={(id) => {
+        <SelectField label={uiText("Thinking effort")} value={effort} disabled={disabled} onPick={(id) => {
           onPick({ ...current, modelLabel: listed.modelLabel, thinkingEffort: (id || undefined) as TaskModelAssignment['thinkingEffort'], availableVariants: efforts.map((v) => v.id) });
         }}>
-          <option value="">Default</option>
+          <option value="">{uiText("Default")}</option>
           {efforts.map((variant) => <option key={variant.id} value={variant.id}>{variant.label || variant.id}</option>)}
         </SelectField>
       )}

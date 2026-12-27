@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import React, { useState, useMemo, useEffect, useRef, useContext, useId } from 'react';
 import type { DiscoveredModel, TaskModelAssignment } from '@ordewell/core';
 import { clampThinkingEffort, typedRunnerModelId } from '@ordewell/core/plan-utils';
@@ -188,10 +189,10 @@ export default function ModelSelector({
   const discovery = useContext(ModelDiscoveryContext);
   const loading = discovery?.state === 'loading' && models.length === 0 && unavailableReason === undefined;
   const failed = discovery?.state === 'failed' && models.length === 0 && unavailableReason === undefined;
-  const unavailable = unavailableReason ?? (loading ? 'Loading models…' : failed ? 'Models unavailable' : undefined);
+  const unavailable = unavailableReason ?? (loading ? uiText("Loading models…") : failed ? uiText("Models unavailable") : undefined);
   const notes = useContext(RunnerModelNotesContext);
   const emptyNote = models.length === 0 && unavailable === undefined && runner
-    ? notes[runner] ?? 'No models listed for this agent.'
+    ? notes[runner] ?? uiText('No models listed for this agent.')
     : undefined;
   const [selectedProvider, setSelectedProvider] = useState<ApiProvider | null>(
     configuredProviders[0] ?? null,
@@ -310,7 +311,7 @@ export default function ModelSelector({
     ? withBackend(selectedModel.modelLabel || assignedLabel, backendOf(selectedModel), selectedModel.runnerProviderLabel)
     : currentModel
       ? withBackend(assignedLabel, backendOf({ modelId: currentModel.modelId, modelLabel: assignedLabel, variants: [] }))
-      : unassigned ?? 'Select model...';
+      : unassigned ?? uiText('Select model...');
 
   const handleSelect = (model: DiscoveredModel) => {
     // Core's one rule for an effort through a model change: its nearest level
@@ -398,7 +399,7 @@ export default function ModelSelector({
               ref={dropdownRef}
               id={`${pickerId}-popup`}
               role="dialog"
-              aria-label={label ? `Choose ${label.toLowerCase()}` : 'Choose a model'}
+              aria-label={label ? `Choose ${label.toLowerCase()}` : uiText("Choose a model")}
               className="model-picker-dropdown"
               style={{
                 position: 'fixed',
@@ -427,8 +428,8 @@ export default function ModelSelector({
                 <input
                   ref={searchInputRef}
                   type="text"
-                  placeholder="Search models..."
-                  aria-label="Search models"
+                  placeholder={uiText("Search models...")}
+                  aria-label={uiText("Search models")}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   onKeyDown={(e) => {
@@ -442,8 +443,8 @@ export default function ModelSelector({
               <div className="model-picker-list">
                 {offerTyped && (
                   <button type="button" className="model-picker-item" onClick={handleTyped}
-                    aria-label={`Use model "${typedId}"`} title={`Run this task on "${typedId}": the runner checks it when the task starts`}>
-                    <span className="model-picker-item-label">Use “{typedId}”</span>
+                    aria-label={uiText('Use model "{typedId}"', { typedId })} title={uiText('Run this task on "{typedId}": the runner checks it when the task starts', { typedId })}>
+                    <span className="model-picker-item-label">{uiText("Use “")}{typedId}”</span>
                   </button>
                 )}
                 {groups.map((group) => (
@@ -457,7 +458,7 @@ export default function ModelSelector({
                   </div>
                 ))}
                 {groups.length === 0 && !offerTyped && (
-                  <div className="model-picker-empty">{emptyNote === undefined ? 'No models found' : 'No models to pick'}</div>
+                  <div className="model-picker-empty">{emptyNote === undefined ? uiText("No models found") : uiText("No models to pick")}</div>
                 )}
               </div>
             </div>
@@ -485,7 +486,7 @@ export default function ModelSelector({
               }
             }}
           >
-            <option value="">Default</option>
+            <option value="">{uiText("Default")}</option>
             {selectedModel.variants.map((v) => (
               <option key={v.id} value={v.id}>
                 {v.label}
@@ -496,9 +497,9 @@ export default function ModelSelector({
       </div>
       {emptyNote !== undefined && <p className="model-picker-note">{emptyNote}</p>}
       {discovery?.state === 'loading' && models.length > 0 && unavailableReason === undefined && (
-        <LoadingState inline label={models.every((m) => savedOnlyIds?.includes(m.modelId)) ? 'Loading models…' : 'Refreshing models…'} />
+        <LoadingState inline label={models.every((m) => savedOnlyIds?.includes(m.modelId)) ? uiText("Loading models…") : uiText("Refreshing models…")} />
       )}
-      {failed && onOpen && <button type="button" className="btn-secondary" onClick={onOpen}>Retry models</button>}
+      {failed && onOpen && <button type="button" className="btn-secondary" onClick={onOpen}>{uiText("Retry models")}</button>}
     </div>
   );
 }

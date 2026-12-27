@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { useId, useState } from 'react';
 import { ChevronUp } from 'lucide-react';
 import {
@@ -50,7 +51,7 @@ export default function TouchUsage({ context, limits, cost, details }: {
   const [first, ...rest] = details;
   const all: UsageDetail[] = [
     ...(first ? [first] : []),
-    ...known.map((snapshot): UsageDetail => ({ heading: `${snapshot.label} limits`, more: accountLimitsTitle(snapshot, (at) => resumeTime(at, now)) })),
+    ...known.map((snapshot): UsageDetail => ({ heading: uiText('{label} limits', { label: snapshot.label }), more: accountLimitsTitle(snapshot, (at) => resumeTime(at, now)) })),
     ...rest,
   ].filter((detail) => detail.text || detail.more);
   if (all.length === 0) return null;
@@ -58,7 +59,7 @@ export default function TouchUsage({ context, limits, cost, details }: {
   return (
     <div className="touch-usage">
       {open && (
-        <section id={id} className="touch-usage-details" aria-label="Usage">
+        <section id={id} className="touch-usage-details" aria-label={uiText("Usage")}>
           {all.map(({ heading, text, more }) => (
             <div key={heading}>
               <h4>{heading}</h4>

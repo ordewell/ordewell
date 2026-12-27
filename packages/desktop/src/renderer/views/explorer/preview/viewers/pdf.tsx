@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ChevronDown, ChevronUp, MoveHorizontal, ZoomIn, ZoomOut } from 'lucide-react';
 import { IconButton } from '@ordewell/ui/design';
@@ -26,7 +27,7 @@ interface Opened { doc: PdfDocument; sizes: Size[]; digest: string }
 const handedOver = new WeakSet<ArrayBuffer>();
 
 
-const UNREADABLE = 'This file is not a readable PDF.';
+const UNREADABLE = uiText('This file is not a readable PDF.');
 const message = (error: unknown): string => (error instanceof Error ? error.message : UNREADABLE);
 
 export default function PdfViewer({ path, file, readBytes, onError }: ViewerProps): JSX.Element {
@@ -96,7 +97,7 @@ export default function PdfViewer({ path, file, readBytes, onError }: ViewerProp
     return () => window.removeEventListener('focus', onFocus);
   }, [path, readBytes]);
 
-  if (!opened) return <div className="pv-pdf pv-pdf-opening" role="status" aria-label="Opening the PDF" aria-busy="true" />;
+  if (!opened) return <div className="pv-pdf pv-pdf-opening" role="status" aria-label={uiText('Opening the PDF')} aria-busy="true" />;
   return <PdfPages key={opened.digest} opened={opened} />;
 }
 
@@ -176,8 +177,8 @@ function PdfPages({ opened }: { opened: Opened }): JSX.Element {
   const onLink = useCallback((link: PdfLink): void => {
     if ('page' in link) { goTo(link.page); return; }
     void window.ordewell.shell.openExternal(link.url).then(
-      (result) => setNotice(result.ok ? undefined : result.message ?? 'That link did not open.'),
-      () => setNotice('That link did not open.'),
+      (result) => setNotice(result.ok ? undefined : result.message ?? uiText('That link did not open.')),
+      () => setNotice(uiText('That link did not open.')),
     );
   }, [goTo]);
 
@@ -192,22 +193,22 @@ function PdfPages({ opened }: { opened: Opened }): JSX.Element {
   return (
     <div className="pv-pdf" onKeyDown={onKeyDown}>
       <div className="pv-pdf-bar" role="toolbar" aria-label="PDF">
-        <Segmented label="Zoom">
-          <IconButton icon={ZoomOut} label="Zoom out" disabled={scale <= MIN_SCALE} onClick={() => setZoom(zoomOut(scale))} />
-          <IconButton icon={MoveHorizontal} label="Fit width" active={zoom === 'fit'} aria-pressed={zoom === 'fit'} onClick={() => setZoom('fit')} />
-          <IconButton icon={ZoomIn} label="Zoom in" disabled={scale >= MAX_SCALE} onClick={() => setZoom(zoomIn(scale))} />
+        <Segmented label={uiText("Zoom")}>
+          <IconButton icon={ZoomOut} label={uiText("Zoom out")} disabled={scale <= MIN_SCALE} onClick={() => setZoom(zoomOut(scale))} />
+          <IconButton icon={MoveHorizontal} label={uiText('Fit width')} active={zoom === 'fit'} aria-pressed={zoom === 'fit'} onClick={() => setZoom('fit')} />
+          <IconButton icon={ZoomIn} label={uiText("Zoom in")} disabled={scale >= MAX_SCALE} onClick={() => setZoom(zoomIn(scale))} />
         </Segmented>
-        <span className="pv-pdf-zoom" aria-label="Zoom level">{Math.round(scale * 100)}%</span>
+        <span className="pv-pdf-zoom" aria-label={uiText('Zoom level')}>{Math.round(scale * 100)}%</span>
         {notice && <span className="pv-pdf-notice" role="alert">{notice}</span>}
         <span className="pv-pdf-spacer" />
-        <Segmented label="Pages">
-          <IconButton icon={ChevronUp} label="Previous page" disabled={current <= 1} onClick={() => goTo(current - 1)} />
-          <IconButton icon={ChevronDown} label="Next page" disabled={current >= doc.pages} onClick={() => goTo(current + 1)} />
+        <Segmented label={uiText("Pages")}>
+          <IconButton icon={ChevronUp} label={uiText("Previous page")} disabled={current <= 1} onClick={() => goTo(current - 1)} />
+          <IconButton icon={ChevronDown} label={uiText("Next page")} disabled={current >= doc.pages} onClick={() => goTo(current + 1)} />
         </Segmented>
-        <span className="pv-pdf-count" role="status" aria-label={`Page ${current} of ${doc.pages}`}>{current} of {doc.pages}</span>
+        <span className="pv-pdf-count" role="status" aria-label={`Page ${current} of ${doc.pages}`}>{uiText('{current} of {pages}', { current: current, pages: doc.pages })}</span>
       </div>
       {/* Focusable, so the arrow keys scroll it and PageUp, PageDown, Home and End move by page. */}
-      <div ref={scroller} className="pv-pdf-scroll" tabIndex={0} aria-label="PDF pages" onScroll={onScroll}>
+      <div ref={scroller} className="pv-pdf-scroll" tabIndex={0} aria-label={uiText('PDF pages')} onScroll={onScroll}>
         <div className="pv-pdf-pages">
           {sizes.map((size, i) => (
             <PdfPageView
@@ -327,7 +328,7 @@ function PdfPageView({ doc, page, pages, size, scale, drawn, onSize, onLink }: P
           ))}
         </div>
       )}
-      {failed && <span className="pv-pdf-page-failed" role="alert">This page could not be drawn.</span>}
+      {failed && <span className="pv-pdf-page-failed" role="alert">{uiText('This page could not be drawn.')}</span>}
     </section>
   );
 }

@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import React, { useCallback, useState } from 'react';
 import { dragDockHeight } from '../planDock';
 
@@ -79,7 +80,7 @@ export default function DockResizeHandle({ bodyRef, listRef, onCommit }: DockRes
       className={`plan-dock-resize${dragging ? ' dragging' : ''}`}
       role="separator"
       aria-orientation="horizontal"
-      aria-label="Resize the plan"
+      aria-label={uiText("Resize the plan")}
       tabIndex={0}
       onPointerDown={onPointerDown}
       onKeyDown={onKeyDown}

@@ -1,4 +1,4 @@
-import { ALL_PROVIDERS, PROVIDER_PRIORITY, SSH_OSES, findRunnerCommand, isPlannerBackend, taskRowActions, walkPlan, type RunnerCommand, type TaskType } from '@ordewell/core';
+import { uiText, ALL_PROVIDERS, PROVIDER_PRIORITY, SSH_OSES, findRunnerCommand, isPlannerBackend, taskRowActions, walkPlan, type RunnerCommand, type TaskType } from '@ordewell/core';
 
 export interface ParsedCommand {
   name: string;
@@ -160,10 +160,10 @@ export function renamedNotice(name: string): string | null {
 export function slashCommandTable(): SlashCommand[] {
   const table: SlashCommand[] = [];
   for (const command of SLASH_COMMANDS) {
-    table.push(command);
+    table.push({ ...command, description: uiText(command.description) });
     for (const alias of COMMAND_ALIASES) {
       if (alias.target !== command.name || alias.hidden) continue;
-      table.push({ name: alias.name, usage: `/${alias.name}`, description: alias.description, category: command.category });
+      table.push({ name: alias.name, usage: `/${alias.name}`, description: uiText(alias.description), category: command.category });
     }
   }
   return table;

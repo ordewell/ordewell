@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Attachment } from '@ordewell/core';
 import { ChevronRight } from 'lucide-react';
@@ -51,7 +52,7 @@ export function StartScreen({ host, transport, navigation, projects, onProject, 
   const choosePlanner = (): void => { onGoal(''); setProblem(''); setChoosing(true); };
   const { list, follow } = useCommandList({ text: goal, write: onGoal, field, commands: GOAL_COMMANDS, skills: state.skills, onCommand: choosePlanner });
   const leave = useCallback(() => { setChoosing(false); setTimeout(() => line.current?.focus(), 0); }, []);
-  useScreen(navigation, true, choosing ? 'Planner and runners' : undefined, leave);
+  useScreen(navigation, true, choosing ? uiText("Planner and runners") : undefined, leave);
 
   useEffect(() => {
     // As a chat does when it can draw: the host reads the planner and runners for it.
@@ -60,7 +61,7 @@ export function StartScreen({ host, transport, navigation, projects, onProject, 
       if (msg.type !== 'showError') return;
       // One the computer is still getting ready for is in no list yet: Start asks after it, and starts it once.
       if (msg.code !== 'connection_lost') setProblem(msg.error);
-      else setProblem(msg.mayBeDone ? 'The computer has not said whether this started. Tap Start to look again: it cannot start twice.' : `${msg.error} Nothing was started.`);
+      else setProblem(msg.mayBeDone ? uiText("The computer has not said whether this started. Tap Start to look again: it cannot start twice.") : uiText('{error} Nothing was started.', { error: msg.error }));
     });
     port.post({ type: 'ready' });
     let gone = false;
@@ -92,7 +93,7 @@ export function StartScreen({ host, transport, navigation, projects, onProject, 
     if (isBuiltinSlashCommand(typed) && (isBareCommand(typed) || phoneCommand(typed) in NOT_ON_PHONE)) {
       const command = phoneCommand(typed);
       if (GOAL_COMMANDS.some(({ label }) => phoneCommand(label) === command)) choosePlanner();
-      else setProblem(answerTo(typed, 'once the session has started'));
+      else setProblem(answerTo(typed, uiText('once the session has started')));
       return;
     }
     // They stay until it has started: a start that is refused is tried again with them, and none is uploaded twice.
@@ -103,7 +104,7 @@ export function StartScreen({ host, transport, navigation, projects, onProject, 
   if (choosing) {
     return (
       <main className="phone">
-        {problem && <p className="phone-notice phone-problem" role="alert"><span>{problem}</span> <button type="button" className="phone-link" onClick={() => setProblem('')}>OK</button></p>}
+        {problem && <p className="phone-notice phone-problem" role="alert"><span>{problem}</span> <button type="button" className="phone-link" onClick={() => setProblem('')}>{uiText('OK')}</button></p>}
         <SettingsScreen host={host} transport={transport} />
       </main>
     );
@@ -113,31 +114,31 @@ export function StartScreen({ host, transport, navigation, projects, onProject, 
     <main className="phone phone-start">
       <div className="phone-scroll phone-details">
         <label className="phone-goal">
-          <span className="visually-hidden">Goal</span>
-          <textarea ref={field} className="ow-input" rows={4} value={goal} disabled={starting} readOnly={sending} placeholder="What do you want done?" onChange={(event) => { onGoal(event.target.value); follow(event.target); }} onSelect={(event) => follow(event.currentTarget)} />
+          <span className="visually-hidden">{uiText("Goal")}</span>
+          <textarea ref={field} className="ow-input" rows={4} value={goal} disabled={starting} readOnly={sending} placeholder={uiText("What do you want done?")} onChange={(event) => { onGoal(event.target.value); follow(event.target); }} onSelect={(event) => follow(event.currentTarget)} />
         </label>
         {files && <div className="phone-goal-files"><DraftFiles draft={files} view={fileView} /><AddFiles draft={files} view={fileView} disabled={starting} /></div>}
-        <section aria-label="Where and with what">
-          <SelectField label="Project" value={host.workspace} disabled={starting || sending} onPick={(workspace) => {
+        <section aria-label={uiText("Where and with what")}>
+          <SelectField label={uiText("Project")} value={host.workspace} disabled={starting || sending} onPick={(workspace) => {
             setProblem('');
-            void onProject(workspace).then((moved) => { if (!moved) setProblem('This session may have started already. Look for it in the list of sessions before you start one in another project.'); });
+            void onProject(workspace).then((moved) => { if (!moved) setProblem(uiText('This session may have started already. Look for it in the list of sessions before you start one in another project.')); });
           }}>
             {projects.map((path, at) => <option key={path} value={path}>{names[at]}</option>)}
           </SelectField>
           {!known ? <Waiting host={host} state={state} />
             : canPlan ? (
-              <button ref={line} type="button" className="phone-field phone-row" disabled={starting || sending} aria-label={`Planner and runners: ${plannerLine(state)}. Change`} onClick={() => { setProblem(''); setChoosing(true); }}>
-                <span className="phone-field-label">Planner</span><span className="phone-row-value">{plannerLine(state)}</span><ChevronRight size={16} aria-hidden="true" />
+              <button ref={line} type="button" className="phone-field phone-row" disabled={starting || sending} aria-label={uiText('Planner and runners: {plannerLine}. Change', { plannerLine: plannerLine(state) })} onClick={() => { setProblem(''); setChoosing(true); }}>
+                <span className="phone-field-label">{uiText('Planner')}</span><span className="phone-row-value">{plannerLine(state)}</span><ChevronRight size={16} aria-hidden="true" />
               </button>
-            ) : <p className="phone-hint" role="note">Nothing on the computer can plan yet. Set up a coding agent or an API key there first.</p>}
+            ) : <p className="phone-hint" role="note">{uiText("Nothing on the computer can plan yet. Set up a coding agent or an API key there first.")}</p>}
         </section>
         {problem && <p className="phone-start-problem" role="alert">{problem}</p>}
       </div>
       {!starting && !sending && list}
       <div className="phone-start-bar">
-        {starting && !connected && <p className="phone-hint" role="status">Waiting for the computer, to see whether the session started.</p>}
-        {sending ? <Button size="lg" onClick={() => { files?.cancel(); host.dropUploads(); }}>Cancel</Button> : <Button size="lg" variant="primary" aria-busy={starting} disabled={starting || !(files?.ready ?? true) || !connected || !known || !canPlan || goal.trim() === ''} onClick={start}>
-          {starting && goal ? 'Starting…' : 'Start'}
+        {starting && !connected && <p className="phone-hint" role="status">{uiText("Waiting for the computer, to see whether the session started.")}</p>}
+        {sending ? <Button size="lg" onClick={() => { files?.cancel(); host.dropUploads(); }}>{uiText("Cancel")}</Button> : <Button size="lg" variant="primary" aria-busy={starting} disabled={starting || !(files?.ready ?? true) || !connected || !known || !canPlan || goal.trim() === ''} onClick={start}>
+          {starting && goal ? uiText("Starting…") : uiText("Start")}
         </Button>}
       </div>
     </main>

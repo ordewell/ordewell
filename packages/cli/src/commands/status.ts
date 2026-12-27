@@ -2,7 +2,7 @@ import { assignmentFlagText } from '../tui/blocks';
 import { writeFileSync } from 'fs';
 import { flag, hasFlag, readLastSession, workspaceOf } from '../utils';
 import { iconFor, sessionGoalPreview, sessionStatusWord } from '../utils/output';
-import { blockedByLabel, handoffBaseLine, holdLabel, redoneByLabel, isolationViewOfPlan, loopRowParts, planBlocks, repairWaitLabel, scriptTaskText, skippedLabel, flattenTasks, taskRowView, tasksTotalText, usageText, waitsForApproval, walkPlan, type ApprovalRecord, type AssignmentScope, type BlockingSubject, type RunTask, type RunView, type Task } from '@ordewell/core';
+import { uiText, uiCount, blockedByLabel, handoffBaseLine, holdLabel, redoneByLabel, isolationViewOfPlan, loopRowParts, planBlocks, repairWaitLabel, scriptTaskText, skippedLabel, flattenTasks, taskRowView, tasksTotalText, usageText, waitsForApproval, walkPlan, type ApprovalRecord, type AssignmentScope, type BlockingSubject, type RunTask, type RunView, type Task } from '@ordewell/core';
 import { allTasksOf } from '../utils/tasks';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient, type SessionMeta } from '../apiClient';
@@ -40,18 +40,18 @@ export async function handleStatus(subArgs: string[], injectedApi?: ApiClient): 
       return;
     }
     if (sessions.length === 0) {
-      console.log(`No sessions found in ${workspace}.`);
+      console.log(uiText('No sessions found in {workspace}.', { workspace }));
       return;
     }
-    console.log(`${sessions.length} session(s):\n`);
+    console.log(`${uiText('{count} session(s):', { count: sessions.length })}\n`);
     for (const s of sessions) {
-      console.log(`  ${s.id.slice(-8)}  ${sessionStatusWord(s).padEnd(13)}  ${s.taskCount} tasks  ${(s.runners || []).join(',').padEnd(12)}  ${sessionGoalPreview(s.goal, 60)}`);
+      console.log(`  ${s.id.slice(-8)}  ${sessionStatusWord(s).padEnd(13)}  ${uiCount(s.taskCount, 'task', 'tasks')}  ${(s.runners || []).join(',').padEnd(12)}  ${sessionGoalPreview(s.goal, 60)}`);
     }
     const last = readLastSession(workspace);
     if (last) {
-      console.log(`\n  Last active: ${last.sessionId.slice(-8)} ("${sessionGoalPreview(last.goal, 50)}")`);
+      console.log(`\n  ${uiText('Last active:')} ${last.sessionId.slice(-8)} ("${sessionGoalPreview(last.goal, 50)}")`);
     }
-    console.log(`\n  API server: http://127.0.0.1:${port}`);
+    console.log(`\n  ${uiText('API server:')} http://127.0.0.1:${port}`);
   }
 }
 
@@ -63,9 +63,9 @@ function emitJson(payload: unknown, outputPath?: string): void {
   }
   try {
     writeFileSync(outputPath, json + '\n');
-    console.log(`Wrote ${outputPath}`);
+    console.log(uiText('Wrote {file}', { file: outputPath }));
   } catch (err) {
-    console.error(`Failed to write ${outputPath}: ${(err as Error).message}`);
+    console.error(uiText('Failed to write {file}: {error}', { file: outputPath, error: (err as Error).message }));
     process.exit(1);
   }
 }
@@ -134,13 +134,13 @@ function printOneSession(
   const goesOn = (id: string) => repeating.has(id) && !stranded.has(id);
   const count = (status: string) => everyTask.filter((t) => (t.status === status && !(status === 'failed' && goesOn(t.id))) || (status === 'blocked' && blocked.has(t.id))).length;
 
-  console.log(`Session:  ${sessionId}`);
-  console.log(`Goal:     ${sessionGoalPreview(meta.goal, 200)}`);
-  console.log(`Runner:   ${(meta.runners || []).join(', ')}  |  Status: ${statusWord}`);
-  console.log(`Phase:    ${plan?.phase || 'unknown'}  |  Created: ${meta.createdAt}`);
+  console.log(`${uiText('Session:')}  ${sessionId}`);
+  console.log(`${uiText('Goal:')}     ${sessionGoalPreview(meta.goal, 200)}`);
+  console.log(`Runner:   ${(meta.runners || []).join(', ')}  |  ${uiText('Status:')} ${statusWord}`);
+  console.log(`${uiText('Phase:')}    ${plan?.phase || 'unknown'}  |  ${uiText('Created:')} ${meta.createdAt}`);
   const isolation = isolationViewOfPlan(plan);
-  if (isolation) console.log(`Base:     ${handoffBaseLine(isolation.handoff, 8)}`);
-  console.log(`Tasks:    ${everyTask.length} total  |  ${count('completed')} done  |  ${count('failed')} failed  |  ${count('in_progress')} running  |  ${count('blocked')} blocked  |  ${count('skipped')} skipped\n`);
+  if (isolation) console.log(`${uiText('Base:')}     ${handoffBaseLine(isolation.handoff, 8)}`);
+  console.log(`${uiText('Tasks:')}    ${everyTask.length} ${uiText('total')}  |  ${count('completed')} ${uiText('done')}  |  ${count('failed')} ${uiText('failed')}  |  ${count('in_progress')} ${uiText('running')}  |  ${count('blocked')} ${uiText('blocked')}  |  ${count('skipped')} ${uiText('skipped')}\n`);
 
   const total = tasksTotalText(allTasks);
   if (total) console.log(total);

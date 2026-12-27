@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import type { ChildPlanEntry, TreePlanRow } from '@ordewell/core';
 import { asksBelow, byStanding, planStanding, plansUnder, progressText } from '@ordewell/core/plan-utils';
@@ -135,6 +136,6 @@ function OpenBranch({ plan, tree, known }: { plan: ChildPlanEntry; tree: readonl
     <ul aria-label={`Subplanners of ${plan.title}`}>
       {byStanding(drawn, (one) => planStanding(one, read.get(one.sessionId), asks(one)).standing).map((one) => <BranchRow key={one.sessionId} plan={one} row={read.get(one.sessionId)} />)}
     </ul>
-    {left > 0 && <button type="button" className="task-row-action" onClick={byPage ? more : () => setLimit(limit + PAGE)}>Show more: {left} left</button>}
+    {left > 0 && <button type="button" className="task-row-action" onClick={byPage ? more : () => setLimit(limit + PAGE)}>{uiText("Show more:")} {left} {uiText("left")}</button>}
   </div>;
 }

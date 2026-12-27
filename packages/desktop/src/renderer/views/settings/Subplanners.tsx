@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { useState } from 'react';
 import { Badge, Button, depthHint, SUBPLANNERS_HINT } from '@ordewell/ui/design';
 import type { GlobalRunSettings } from '@ordewell/core';
@@ -34,12 +35,12 @@ export function Subplanners({ run, pending, busy, onChange }: {
             else void onChange({ delegationTokens: 0 });
           }}
         />
-        <span className="settings-toggle-label">Subplanners <Badge tone="neutral">Experimental</Badge></span>
+        <span className="settings-toggle-label">{uiText('Subplanners')} <Badge tone="neutral">{uiText('Experimental')}</Badge></span>
         <span className="settings-hint">{SUBPLANNERS_HINT}</span>
         <span className="settings-hint">{SUBPLANNER_APPLIES}</span>
         {pending && <span className="settings-hint" role="status">{SUBPLANNER_PENDING_HINT}</span>}
         {!on && keptDelegationBudget(run) !== null && (
-          <span className="settings-hint">Your budget of {treeTokens(run.delegationBudget)} is kept. Turning Subplanners on asks first.</span>
+          <span className="settings-hint">{uiText('Your budget of {treeTokens} is kept. Turning Subplanners on asks first.', { treeTokens: treeTokens(run.delegationBudget) })}</span>
         )}
       </label>
       {asking && !on && (
@@ -53,7 +54,7 @@ export function Subplanners({ run, pending, busy, onChange }: {
         <div className="settings-subplanners">
           <TreeBudgetField value={run.delegationTokens} busy={busy} onCommit={(delegationTokens) => { void onChange({ delegationTokens }); }} />
           <NumberField
-            label="Maximum depth"
+            label={uiText("Maximum depth")}
             value={run.delegationDepth}
             min={1}
             max={DEPTH_LIMIT.hard}
@@ -73,8 +74,8 @@ function TurnOn({ kept, onCancel, onTurnOn }: { kept: number | null; onCancel():
   const [held, setHeld] = useState(kept);
   const tokens = held ?? parseTreeBudget(typed);
   return (
-    <div className="settings-confirm settings-asks-first" role="group" aria-label="Turn Subplanners on">
-      <span className="settings-confirm-text">Turn Subplanners on?</span>
+    <div className="settings-confirm settings-asks-first" role="group" aria-label={uiText('Turn Subplanners on')}>
+      <span className="settings-confirm-text">{uiText('Turn Subplanners on?')}</span>
       <p className="settings-hint">{SUBPLANNER_CHILD} {DELEGATION_NETWORK_RISK}</p>
       <p className="settings-hint">{SUBPLANNER_ACCOUNTING}</p>
       <p className="settings-hint">{held === null ? TREE_BUDGET_SUGGESTION : TREE_BUDGET_BUYS}</p>
@@ -83,8 +84,8 @@ function TurnOn({ kept, onCancel, onTurnOn }: { kept: number | null; onCancel():
         : <p className="settings-hint">{treeBudgetHint(held)}</p>}
       <UseSuggestedBudget budget={tokens ?? 0} onUse={(suggested) => { if (held === null) setTyped(treeBudgetField(suggested)); else setHeld(suggested); }} />
       <div className="settings-confirm-actions">
-        <Button size="sm" variant="primary" disabled={tokens === null} onClick={() => { if (tokens !== null) onTurnOn(tokens); }}>Turn on</Button>
-        <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
+        <Button size="sm" variant="primary" disabled={tokens === null} onClick={() => { if (tokens !== null) onTurnOn(tokens); }}>{uiText('Turn on')}</Button>
+        <Button size="sm" variant="ghost" onClick={onCancel}>{uiText('Cancel')}</Button>
       </div>
     </div>
   );

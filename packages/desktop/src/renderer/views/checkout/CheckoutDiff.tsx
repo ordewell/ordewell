@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { FileX, GitCompare } from 'lucide-react';
@@ -35,7 +36,7 @@ function Zone({ editor, afterLine, children }: { editor: DiffEditorHandle; after
 
 export function CheckoutDiff({ api, tab }: { api: FrameApi; tab: Tab }): JSX.Element {
   const parsed = parseCheckoutDiffTabId(tab.id);
-  if (!parsed) return <EmptyState icon={FileX} title="This diff does not name a file." />;
+  if (!parsed) return <EmptyState icon={FileX} title={uiText('This diff does not name a file.')} />;
   return <CheckoutFileDiff api={api} tab={tab} repo={parsed.repo} path={parsed.path} kind={parsed.kind} />;
 }
 
@@ -115,7 +116,7 @@ function CheckoutFileDiff({ api, tab, repo, path, kind }: {
   const applyHunk = (index: number): void => {
     if (!diff || diff.kind !== 'text') return;
     const hunk = sliceHunk(diff.patchText, index);
-    if (!hunk) { setProblem('That hunk is no longer in the patch on screen. Refresh to see the file as it is now.'); return; }
+    if (!hunk) { setProblem(uiText('That hunk is no longer in the patch on screen. Refresh to see the file as it is now.')); return; }
     void run(`hunk:${index}`, () => (unstaged ? stageHunks(api.workspace, repo, hunk) : unstageHunks(api.workspace, repo, hunk)));
   };
 
@@ -124,10 +125,10 @@ function CheckoutFileDiff({ api, tab, repo, path, kind }: {
   };
 
   const label = `${repo === '.' ? '' : `${repo}/`}${path}`;
-  const fileAction = diff?.kind === 'text' && diff.untracked ? 'Stage file' : unstaged ? 'Stage file' : 'Unstage file';
+  const fileAction = diff?.kind === 'text' && diff.untracked ? uiText('Stage file') : unstaged ? uiText('Stage file') : uiText('Unstage file');
 
   const body = (): JSX.Element => {
-    if (!diff) return <EditorSkeleton label="Loading the diff…" />;
+    if (!diff) return <EditorSkeleton label={uiText("Loading the diff…")} />;
     switch (diff.kind) {
       case 'error':
         return (
@@ -135,15 +136,15 @@ function CheckoutFileDiff({ api, tab, repo, path, kind }: {
             className="dk-state"
             icon={FileX}
             title={diff.message}
-            action={<Button onClick={() => setRound((n) => n + 1)}>Try again</Button>}
+            action={<Button onClick={() => setRound((n) => n + 1)}>{uiText('Try again')}</Button>}
           />
         );
-      case 'binary': return <EmptyState className="dk-state" icon={FileX} title="This is a binary file, so its change is not shown." />;
-      case 'unchanged': return <EmptyState className="dk-state" icon={GitCompare} title="This file has no change here any more." />;
+      case 'binary': return <EmptyState className="dk-state" icon={FileX} title={uiText('This is a binary file, so its change is not shown.')} />;
+      case 'unchanged': return <EmptyState className="dk-state" icon={GitCompare} title={uiText('This file has no change here any more.')} />;
       case 'text':
         if (failed) return <EmptyState className="dk-state" icon={FileX} title={`The diff editor could not load: ${failed}`} />;
         return <div className="fv-editor-wrap" aria-busy={!editor}>
-          {!editor && <EditorSkeleton label="Loading diff editor…" />}
+          {!editor && <EditorSkeleton label={uiText('Loading diff editor…')} />}
           <div ref={hostNode} className="dk-editor" data-testid="monaco-diff-host" />
         </div>;
     }
@@ -153,11 +154,11 @@ function CheckoutFileDiff({ api, tab, repo, path, kind }: {
     <div className="dk checkout-diff">
       <div className="dk-bar">
         <span className="dk-path" title={label}>{label}</span>
-        <span className="checkout-kind">{kind === 'staged' ? 'Staged' : 'Working tree'}</span>
+        <span className="checkout-kind">{kind === 'staged' ? 'Staged' : uiText('Working tree')}</span>
         <span className="dk-spacer" />
-        <div className="dk-toggle" role="group" aria-label="Layout">
-          <Button size="sm" aria-pressed={!sideBySide} onClick={() => setSideBySide(false)}>Unified</Button>
-          <Button size="sm" aria-pressed={sideBySide} onClick={() => setSideBySide(true)}>Side by side</Button>
+        <div className="dk-toggle" role="group" aria-label={uiText("Layout")}>
+          <Button size="sm" aria-pressed={!sideBySide} onClick={() => setSideBySide(false)}>{uiText('Unified')}</Button>
+          <Button size="sm" aria-pressed={sideBySide} onClick={() => setSideBySide(true)}>{uiText('Side by side')}</Button>
         </div>
         <Button
           size="sm"
@@ -167,14 +168,14 @@ function CheckoutFileDiff({ api, tab, repo, path, kind }: {
         >
           {fileAction}
         </Button>
-        <Button size="sm" onClick={() => setRound((n) => n + 1)}>Refresh</Button>
+        <Button size="sm" onClick={() => setRound((n) => n + 1)}>{uiText('Refresh')}</Button>
       </div>
       {problem && <p className="dk-banner dk-banner-error" role="alert">{problem}</p>}
       {diff?.kind === 'text' && diff.untracked && (
-        <p className="dk-banner" role="note">This file is untracked: the whole file is the change.</p>
+        <p className="dk-banner" role="note">{uiText('This file is untracked: the whole file is the change.')}</p>
       )}
       {sides?.partial && (
-        <p className="dk-banner" role="note">Showing only the changed lines. The full file is not available for this view.</p>
+        <p className="dk-banner" role="note">{uiText('Showing only the changed lines. The full file is not available for this view.')}</p>
       )}
       {body()}
       {editor && hunks.map((hunk, index) => (
@@ -182,7 +183,7 @@ function CheckoutFileDiff({ api, tab, repo, path, kind }: {
           <div className="checkout-hunk-actions">
             <span className="checkout-hunk-where">@@ -{hunk.oldStart},{hunk.oldLines} +{hunk.newStart},{hunk.newLines} @@</span>
             <Button size="sm" disabled={busy !== undefined} onClick={() => applyHunk(index)}>
-              {busy === `hunk:${index}` ? 'Working…' : unstaged ? 'Stage hunk' : 'Unstage hunk'}
+              {busy === `hunk:${index}` ? uiText('Working…') : unstaged ? uiText('Stage hunk') : uiText('Unstage hunk')}
             </Button>
           </div>
         </Zone>

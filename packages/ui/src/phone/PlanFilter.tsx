@@ -1,3 +1,4 @@
+import { uiText } from '@ordewell/core/plan-utils';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import type { PlanList, PlanListFilter } from '@ordewell/core';
@@ -7,12 +8,12 @@ import { PlanFilterContext, planLookOf } from '../chat/planFilter';
 
 /** What the plan is narrowed to, in one control: the system's own menu of the desktop's groups lies unseen over what is chosen, so it is no wider than that. */
 function FilterMenu({ counts, filter, onFilter }: { counts: PlanList<unknown>['counts']; filter: PlanListFilter | undefined; onFilter: (filter: PlanListFilter | undefined) => void }): JSX.Element {
-  const label = filter ? PLAN_FILTER_LABELS[filter] : 'All';
+  const label = filter ? PLAN_FILTER_LABELS[filter] : uiText("All");
   return (
     <div className="phone-filter" data-on={filter}>
       <span className="phone-filter-shown" aria-hidden="true"><span className="phone-filter-label">{label}</span> <span className="phone-filter-count">{counts[filter ?? 'all']}</span><ChevronDown size={14} /></span>
-      <select aria-label="Show tasks" value={filter ?? 'all'} onChange={({ target: { value } }) => onFilter(isPlanListFilter(value) ? value : undefined)}>
-        <option value="all">All {counts.all}</option>
+      <select aria-label={uiText("Show tasks")} value={filter ?? 'all'} onChange={({ target: { value } }) => onFilter(isPlanListFilter(value) ? value : undefined)}>
+        <option value="all">{uiText("All")} {counts.all}</option>
         {planListFilters(counts, filter).map((id) => <option key={id} value={id}>{PLAN_FILTER_LABELS[id]} {counts[id]}</option>)}
       </select>
     </div>
