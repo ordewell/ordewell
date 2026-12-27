@@ -98,6 +98,8 @@ export interface SessionEventRelayDeps {
   waitsForApproval?: (taskId: string) => boolean;
   /** What waits on a person now (ADR-0053). */
   escalations?: () => Escalation[];
+  /** What the merged run left open, for the person to go on with. */
+  nextGoal?: () => string | undefined;
   /** The list as a status update carried it, for what must see each one with no surface attached. */
   escalationsSent?: (list: readonly Escalation[]) => void;
 }
@@ -149,6 +151,7 @@ export class SessionEventRelay implements StatusGate {
   private readonly waitsForApproval: (taskId: string) => boolean;
   private readonly delegation: (taskId: string) => DelegatedRow | undefined;
   private readonly escalations: () => Escalation[];
+  private readonly nextGoal: () => string | undefined;
   private readonly escalationsSent: (list: readonly Escalation[]) => void;
   private statusHeld = false;
   private statusOwed = false;
@@ -192,6 +195,7 @@ export class SessionEventRelay implements StatusGate {
     this.waitsForApproval = deps.waitsForApproval ?? (() => false);
     this.delegation = deps.delegation ?? (() => undefined);
     this.escalations = deps.escalations ?? (() => []);
+    this.nextGoal = deps.nextGoal ?? (() => undefined);
     this.escalationsSent = deps.escalationsSent ?? (() => {});
   }
 
@@ -393,13 +397,17 @@ export class SessionEventRelay implements StatusGate {
       return entry.status;
     });
     this.built = built;
+    const escalations = this.escalations();
+    // What waits on the person comes before anything new.
+    const nextGoal = escalations.length === 0 ? this.nextGoal() : undefined;
     return {
       type: 'status_update',
       usage: planUsage(this.store.planTasks),
       tasks,
       ...(runMerge ? { runMerge } : {}),
       activity: this.orchestrator.activity,
-      escalations: this.escalations(),
+      escalations,
+      ...(nextGoal === undefined ? {} : { nextGoal }),
     };
   }
 

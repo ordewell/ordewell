@@ -9,6 +9,7 @@ import { savedOnThisMachine } from '../utils/sessionSeal';
 import { hasOwnHeader, settleFromTaskLogs } from '../utils/sessionStore';
 import { hasLedgeredLanding } from './LandingLedger';
 import { savedRunFault } from './savedRunCheck';
+import { plainLine } from '../utils/textCut';
 
 /*
  * The last goal of a workspace, for a start screen. A list of every session
@@ -96,7 +97,7 @@ async function described({ meta, plan }: SessionData, workspace: string, deps: L
   const merge = running ? undefined : await mergeOf(plan, meta.id, workspace, deps);
   return {
     sessionId: meta.id,
-    goal: oneLine(String(meta.goal ?? '')),
+    goal: plainLine(String(meta.goal ?? ''), MAX_GOAL),
     done: completed.length,
     total: tasks.length,
     ...(completed.every((task) => task.verdict?.outcome === 'pass') ? { passed: true as const } : {}),
@@ -132,12 +133,5 @@ async function inTime<T>(answer: Promise<T>, ms: number): Promise<T | undefined>
   } finally {
     clearTimeout(timer);
   }
-}
-
-function oneLine(goal: string): string {
-  // The start only, so a goal pasted by the page costs no more than a short one.
-  // eslint-disable-next-line no-control-regex
-  const flat = [...goal.slice(0, MAX_GOAL * 8).replace(/[\s\u0085]+/g, ' ').replace(/[\u0000-\u001f\u007f-\u009f\u061c\ufeff\u200b-\u200f\u2028-\u202e\u2060-\u2069]/g, '').trim()];
-  return flat.length > MAX_GOAL ? `${flat.slice(0, MAX_GOAL - 1).join('')}…` : flat.join('');
 }
 
