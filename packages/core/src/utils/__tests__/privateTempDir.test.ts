@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'os';
 import { basename, dirname, join } from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { privateTempDir, scratchDir } from '../privateTempDir';
+import { privateTempDir, scratchDir, shortScratchDir } from '../privateTempDir';
 import { ownerOnlyConfigFile } from '../../services/mcp';
 
 /**
@@ -89,5 +89,19 @@ describe('scratchDir', () => {
     expect(existsSync(leftover)).toBe(false);
     expect(readdirSync(elsewhere).sort()).toEqual([made, running, otherKind, unnamed, link].map((path) => basename(path)).sort());
     expect(readdirSync(kept)).toEqual(['mine']);
+  });
+});
+
+// `/tmp` is a POSIX path, and its one caller is never offered on Windows.
+describe.skipIf(process.platform === 'win32')('shortScratchDir', () => {
+  it('makes a folder named by its maker under /tmp, short enough for a harness that warns past thirty bytes', () => {
+    const made = shortScratchDir();
+    try {
+      expect(made).toMatch(new RegExp(`^/tmp/ow-s${process.pid}-[A-Za-z0-9]{6}$`));
+      // As macOS resolves it, with its longest process id.
+      expect(`/private${made}`.replace(String(process.pid), '99999').length).toBeLessThan(30);
+    } finally {
+      rmSync(made, { recursive: true, force: true });
+    }
   });
 });

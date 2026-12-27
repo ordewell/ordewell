@@ -10,6 +10,10 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as L from './lib.mjs';
 import { hostHas } from '../../scripts/host-tools.mjs';
+import { useRunTemp } from '../../scripts/test-temp.mjs';
+
+// Run on its own, with no per-run temp folder yet, this file makes one.
+useRunTemp();
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '..', '..');

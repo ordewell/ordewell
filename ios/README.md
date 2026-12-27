@@ -81,11 +81,12 @@ The tests are swift-testing, and read the shared vectors in place
 (`protocol/vectors/wire.json` and `protocol/vectors/noise/`), so a change to
 the format fails here until the app follows.
 
-With Xcode installed:
+With Xcode installed (the wrapper gives SwiftPM, which leaves folders behind on
+each run, a temporary folder that is removed as the run ends):
 
 ```sh
 cd ios/OrdewellKit
-swift test
+node ../../scripts/test-temp.mjs swift test
 ```
 
 With only the Command Line Tools (no Xcode), swift-testing is outside the
@@ -102,7 +103,7 @@ it: its job has no `relay/` nor its npm packages):
 ```sh
 (cd relay && npm ci && npx wrangler dev --port 8787)   # in another terminal
 cd ios/OrdewellKit
-ORDEWELL_TEST_RELAY=ws://127.0.0.1:8787 swift test --filter RealRelayTests
+ORDEWELL_TEST_RELAY=ws://127.0.0.1:8787 node ../../scripts/test-temp.mjs swift test --filter RealRelayTests
 ```
 
 On a simulator, as CI does:

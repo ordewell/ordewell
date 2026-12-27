@@ -23,8 +23,21 @@ export interface PrivateTempDir {
  * one still in use. Every temp directory the product makes is made here.
  */
 export function scratchDir(kind: string, parent: string = tmpdir()): string {
-  sweepLeftovers(parent, kind);
-  return mkdtempSync(join(parent, `ordewell-${kind}-${process.pid}-`));
+  return makersDir(parent, `ordewell-${kind}-`);
+}
+
+/**
+ * A {@link scratchDir} for a path that has to stay short: `/tmp/ow-s<pid>-XXXXXX`,
+ * under thirty bytes on macOS too, where `/tmp` is `/private/tmp`. The `s` tells
+ * it from an `ow-<number>-XXXXXX` a person made by hand, which no sweep may take.
+ */
+export function shortScratchDir(): string {
+  return makersDir('/tmp', 'ow-s');
+}
+
+function makersDir(parent: string, prefix: string): string {
+  sweepLeftovers(parent, prefix);
+  return mkdtempSync(join(parent, `${prefix}${process.pid}-`));
 }
 
 /**
@@ -66,9 +79,9 @@ export function privateTempDir(kind: string): PrivateTempDir {
   };
 }
 
-function sweepLeftovers(parent: string, kind: string): void {
+function sweepLeftovers(parent: string, prefix: string): void {
   // `mkdtemp` ends the name with six characters of this set.
-  const ours = new RegExp(`^ordewell-${kind}-(\\d+)-[A-Za-z0-9]{6}$`);
+  const ours = new RegExp(`^${prefix}(\\d+)-[A-Za-z0-9]{6}$`);
   let names: string[];
   try { names = readdirSync(parent); } catch { return; }
   const uid = process.getuid?.();

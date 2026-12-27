@@ -1,8 +1,8 @@
-import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs';
+import { chmodSync, realpathSync, rmSync, writeFileSync } from 'fs';
 import * as path from 'path';
 import type { PlannerShellSandbox } from './plannerSandbox';
 import type { SandboxLaunch } from './SandboxBackend';
-import { scratchDir } from '../../utils/privateTempDir';
+import { scratchDir, shortScratchDir } from '../../utils/privateTempDir';
 
 /**
  * The launcher a harness's own shell runs through (ADR-0036 N2).
@@ -101,7 +101,7 @@ export async function createNativeShellLauncher(opts: {
   const root = realpathSync(scratchDir('native-shell'));
   let shortTmp: string | null = null;
   try {
-    shortTmp = realpathSync(mkdtempSync(path.join('/tmp', 'ow-')));
+    shortTmp = realpathSync(shortScratchDir());
     const tmpdir = shortTmp;
     const launch = await opts.sandbox.launchNativeShell({
       workspace: opts.workspace,

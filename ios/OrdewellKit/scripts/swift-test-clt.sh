@@ -5,7 +5,8 @@
 set -eu
 CLT=/Library/Developer/CommandLineTools/Library/Developer
 cd "$(dirname "$0")/.."
-exec swift test \
+# SwiftPM leaves folders of its own in TMPDIR: the wrapper gives it one that is removed.
+exec node ../../scripts/test-temp.mjs swift test \
   -Xswiftc -F -Xswiftc "$CLT/Frameworks" \
   -Xlinker -F -Xlinker "$CLT/Frameworks" \
   -Xlinker -rpath -Xlinker "$CLT/Frameworks" \

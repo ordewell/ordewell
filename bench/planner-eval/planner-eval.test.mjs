@@ -29,6 +29,10 @@ import { citedOnly, questionsFor, rubricPrompt } from './lib/rubric.mjs';
 import { applyPatches, ensureTemplate, fixtureOf, linkTree, treeHash, workParent } from './lib/target.mjs';
 import { cliMain, controlSha, ensureBuild, installEnv, resolveRef } from './lib/builds.mjs';
 import { ptyCommand, shellQuote, stripAnsi, typed } from './lib/tui.mjs';
+import { useRunTemp } from '../../scripts/test-temp.mjs';
+
+// Run on its own, with no per-run temp folder yet, this file makes one.
+useRunTemp();
 
 const goals = loadGoals();
 const goal = (id) => goals.find((g) => g.id === id);

@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, realpathSync, statSync } from 'fs';
+import { spawnSync } from 'child_process';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from 'fs';
 import { tmpdir } from 'os';
 import { describe, expect, it } from 'vitest';
 import { createNativeShellLauncher, launcherScript, nativeShellInvocation } from '../nativeShellLauncher';
@@ -110,6 +111,24 @@ describe.skipIf(process.platform === 'win32')('createNativeShellLauncher (ADR-00
       expect(profile.write.some((dir) => launcher.prefix.startsWith(`${dir}/`))).toBe(false);
     } finally {
       launcher.remove();
+      sandbox.end();
+    }
+  });
+
+  it('removes the short temp folder a killed Ordewell left, and no folder a person named much like it', async () => {
+    // A process that has exited, so its id is one no running Ordewell holds.
+    const dead = spawnSync(process.execPath, ['-e', '']).pid;
+    const leftover = `/tmp/ow-s${dead}-AbC123`;
+    const theirs = `/tmp/ow-${dead}-AbC123`;
+    for (const dir of [leftover, theirs]) mkdirSync(dir);
+    const sandbox = fakeSandbox();
+    try {
+      const launcher = await createNativeShellLauncher({ workspace: tmpdir(), sandbox, platform: 'darwin' });
+      launcher.remove();
+      expect(existsSync(leftover)).toBe(false);
+      expect(existsSync(theirs)).toBe(true);
+    } finally {
+      for (const dir of [leftover, theirs]) rmSync(dir, { recursive: true, force: true });
       sandbox.end();
     }
   });

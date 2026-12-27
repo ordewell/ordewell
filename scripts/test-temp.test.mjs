@@ -16,7 +16,7 @@ afterEach(() => { rmSync(parent, { recursive: true, force: true }); });
 function run(code, env = {}) {
   return spawnSync(process.execPath, [SCRIPT, 'node', '-e', code], {
     encoding: 'utf8',
-    env: { ...process.env, TMPDIR: parent, TMP: parent, TEMP: parent, ORDEWELL_TEST_TMP: '', CI: '', ...env },
+    env: { ...process.env, TMPDIR: parent, TMP: parent, TEMP: parent, ORDEWELL_TEST_TMP: '', ORDEWELL_KEEP_TEST_TMP: '', CI: '', ...env },
   });
 }
 
@@ -48,7 +48,7 @@ test('a run sweeps the folder a killed run left, and nothing else', () => {
   const live = join(parent, `ow-t${process.pid}-AbC123`);
   const other = join(parent, `ow-t${dead}-notes`);
   const elsewhere = join(parent, 'elsewhere');
-  // No process by that id as far as this one can see, yet written to just now: a
+  // No process by that id as far as this one can see, yet written to today: a
   // sandbox with process ids of its own sees none of the host's.
   const busy = join(parent, `ow-t${dead}-BuSy12`);
   for (const dir of [killed, live, other, elsewhere, busy]) mkdirSync(dir);
@@ -56,14 +56,26 @@ test('a run sweeps the folder a killed run left, and nothing else', () => {
   writeFileSync(join(elsewhere, 'kept'), '');
   const link = join(parent, `ow-t${dead}-LiNk12`);
   symlinkSync(elsewhere, link, 'junction');
-  const hoursAgo = new Date(Date.now() - 2 * 3600 * 1000);
-  for (const path of [killed, live, other]) utimesSync(path, hoursAgo, hoursAgo);
+  const daysAgo = new Date(Date.now() - 2 * 86_400_000);
+  for (const path of [killed, live, other]) utimesSync(path, daysAgo, daysAgo);
+  // A run stopped this morning may still be looked into.
+  const hoursAgo = new Date(Date.now() - 5 * 3_600_000);
+  utimesSync(busy, hoursAgo, hoursAgo);
 
   assert.equal(run('').status, 0);
 
   assert.equal(existsSync(killed), false);
   assert.deepEqual(readdirSync(parent).sort(), [live, other, elsewhere, link, busy].map((path) => path.slice(parent.length + 1)).sort());
   assert.equal(existsSync(join(elsewhere, 'kept')), true);
+});
+
+test('ORDEWELL_KEEP_TEST_TMP keeps the folder and says where it is', () => {
+  const ran = run(LEAVES_A_FOLDER, { ORDEWELL_KEEP_TEST_TMP: '1' });
+
+  assert.equal(ran.status, 0, ran.stderr);
+  const [kept] = readdirSync(parent);
+  assert.match(readdirSync(join(parent, kept)).join(), /^ordewell-left-/);
+  assert.match(ran.stdout, new RegExp(`Kept this run's temp folder: .*${kept}`));
 });
 
 test('a run within a run uses the folder it was given', () => {
