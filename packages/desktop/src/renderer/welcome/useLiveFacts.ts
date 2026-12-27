@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { LastGoalResponse } from '@ordewell/core';
 import type { DaemonStatus, RecentGit, RecentSession, RecentWorkspace } from '../../shared/bridge';
+import { awaitsMerge } from '@ordewell/core/plan-utils';
 import { parseSessions } from '../sessions';
 import { gitFromRepos, needsYouCount } from './model';
 
@@ -52,7 +53,7 @@ async function readLive(path: string): Promise<{ facts: LiveFacts; lastSession?:
 async function readUnmerged(path: string, session: RecentSession): Promise<boolean> {
   const answer = await window.ordewell.daemon.call('sessions.last', { workspace: path });
   const last = answer.ok ? (answer.data as LastGoalResponse | null)?.last : undefined;
-  return last?.sessionId === session.id && last.merge === 'unmerged';
+  return last?.sessionId === session.id && awaitsMerge(last);
 }
 
 /**

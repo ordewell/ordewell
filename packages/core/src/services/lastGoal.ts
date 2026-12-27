@@ -21,6 +21,8 @@ export interface LastGoalDeps {
   isolation: Pick<IWorktreeIsolation, 'holdsUnmergedWork'>;
   /** Whether a live host has the session's run at work: a task saved in progress is then no interruption. */
   running(sessionId: string): boolean;
+  /** How much a live run waits on the user by its host's own list: an approval or a merge gate is no task's status. */
+  needsYou?(sessionId: string): number;
   /** How long git may take to say whether the work is merged before the saved record answers for it. */
   gitWaitMs?: number;
   read?(file: string): Promise<string>;
@@ -92,13 +94,15 @@ async function described({ meta, plan }: SessionData, workspace: string, deps: L
   const tasks = flattenTasks(plan.tasks);
   const count = (...statuses: string[]): number => tasks.filter((task) => statuses.includes(task.status)).length;
   const completed = tasks.filter((task) => task.status === 'completed');
-  const [failed, waiting, skipped] = [count('failed'), count('awaiting_user'), count('skipped')];
+  const [failed, skipped] = [count('failed'), count('skipped')];
+  const waiting = Math.max(count('awaiting_user'), running ? deps.needsYou?.(meta.id) ?? 0 : 0);
   const merge = running ? undefined : await mergeOf(plan, meta.id, workspace, deps);
   return {
     sessionId: meta.id,
     goal: oneLine(String(meta.goal ?? '')),
     done: completed.length,
     total: tasks.length,
+    ...(tasks.some((task) => task.attempted) ? { ran: true as const } : {}),
     ...(completed.every((task) => task.verdict?.outcome === 'pass') ? { passed: true as const } : {}),
     ...(failed ? { failed } : {}),
     ...(waiting ? { waiting } : {}),

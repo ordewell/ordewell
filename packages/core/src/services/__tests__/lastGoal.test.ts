@@ -164,6 +164,23 @@ describe('findLastGoal', () => {
     expect(lastGoalFacts((await findLastGoal(dir, deps()))!)).toBe('2 of 2 done');
   });
 
+  it('does not call a run stopped before anything passed one that never ran', async () => {
+    const dir = workspace();
+    saved(dir, 'session-aaaaaaaa', 'Stopped', planOf([task(1, { attempted: true }), task(2)]));
+    const last = (await findLastGoal(dir, deps()))!;
+    expect(lastGoalFacts(last)).toBe('0 of 2 passed');
+    expect(lastGoalState(last).label).toBe('0 of 2 done');
+  });
+
+  it('counts what a live run waits on that no task\'s status says, as the Sessions list does', async () => {
+    const dir = workspace();
+    saved(dir, 'session-aaaaaaaa', 'At a merge gate', planOf([done(1), task(2)]));
+    const gated = deps({ running: () => true, needsYou: () => 1 });
+    expect(lastGoalFacts((await findLastGoal(dir, gated))!)).toBe('1 of 2 passed, 1 waiting for you, running');
+    // Its run over, only what its tasks say waits: the plan's own words stand.
+    expect(lastGoalFacts((await findLastGoal(dir, deps({ needsYou: () => 1 })))!)).toBe('1 of 2 passed');
+  });
+
   it('says a plan was never run, and a conversation has no plan yet', async () => {
     const dir = workspace();
     saved(dir, 'session-aaaaaaaa', 'Only planned', planOf([task(1), task(2)]));
@@ -252,7 +269,11 @@ describe('lastGoalState', () => {
     ['a question left waiting, before the merge it holds up', { done: 1, waiting: 1, merge: 'unmerged' }, 'Needs you'],
     ['a run cut off', { done: 2, run: 'interrupted' }, 'Interrupted'],
     ['a failed task', { done: 3, failed: 1 }, 'Failed'],
-    ['all of it merged', { merge: 'merged' }, 'Done'],
+    ['all of it merged', { merge: 'merged' }, 'Merged'],
+    ['merged, with a task still to do', { done: 2, merge: 'merged' }, '2 of 4 done'],
+    ['a failure with nothing passed, whose worktree still holds edits', { done: 0, ran: true, failed: 1, merge: 'unmerged' }, 'Failed'],
+    ['a failure beside passed work not merged', { done: 3, failed: 1, merge: 'unmerged' }, 'Not merged'],
+    ['a run stopped before anything passed', { done: 0, ran: true }, '0 of 4 done'],
     ['all of it done, with none to merge', {}, 'Done'],
     ['the rest skipped', { done: 3, skipped: 1 }, 'Done'],
     ['tasks still to do', { done: 2 }, '2 of 4 done'],

@@ -299,6 +299,7 @@ describe('Welcome: recent projects', () => {
   it.each([
     ['merged work', { sessionId: 's1', merge: 'merged' }],
     ['another session than the one it names', { sessionId: 's9', merge: 'unmerged' }],
+    ['the edits a failed task left, with nothing passed', { sessionId: 's1', merge: 'unmerged', done: 0, failed: 1 }],
     ['no last session', null],
   ])('keeps the session\'s own word for %s', async (_what, last) => {
     installBridge({

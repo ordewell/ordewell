@@ -1104,10 +1104,12 @@ export interface LastGoal {
   /** Tasks and subtasks completed, of `total`. */
   done: number;
   total: number;
+  /** An attempt of some task has started, so a plan with nothing done is not one never run. */
+  ran?: true;
   /** Every completed task has a passing verdict: none was marked complete by hand. */
   passed?: true;
   failed?: number;
-  /** Tasks waiting on the user. */
+  /** Tasks waiting on the user; in a live run whose host says, whatever else waits on them too. */
   waiting?: number;
   skipped?: number;
   /** At work now, or cut off when its host went with a task at work. */

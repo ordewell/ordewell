@@ -23,7 +23,7 @@ export { isAgentSettingsPath } from './services/repositoryRunnerConfig';
 export { live as standingRecord, successors as recordSuccessors } from './services/decisionRecord';
 export { describeMergeResult, mergeOutcome, blockNotice, blockNotices, repairedLanded, repairedNotice } from './services/mergeResultNotice';
 export { exampleGoalsFor } from './services/exampleGoals';
-export { lastGoalFacts, lastGoalState, NOT_MERGED, type LastGoalState } from './services/lastGoalWords';
+export { awaitsMerge, lastGoalFacts, lastGoalState, NOT_MERGED, type LastGoalState } from './services/lastGoalWords';
 export { describeIsolationPreview } from './services/isolationPreviewText';
 export { bytesWord, deletedWords, freedWords, leftoversNotice, TRIM_AFTER_DAYS, TRIMMED_LOGS_NOTE, trimmedWords } from './services/leftoverWords';
 export type { IsolationPreviewNotice } from './services/isolationPreviewText';
