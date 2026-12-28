@@ -235,7 +235,7 @@ describe('the question, from the daemon', () => {
 
     const base = initialState({ sessionId: 's1', focus: 'plan', rows: 20, cols: 180, tasks: [task({ status: 'in_progress', awaitingReason: undefined, checkpoint: undefined })] });
     const waiting = reduce(base, update!).state;
-    expect(waiting.tasks[0]).toMatchObject({ status: 'awaiting_user', awaitingReason: 'checkpoint', checkpoint: `Drop it?\n${'x'.repeat(10)}` });
+    expect(waiting.tasks[0]).toMatchObject({ status: 'awaiting_user', awaitingReason: 'checkpoint', checkpoint: `Drop it?<U+001B>[2J\n${'x'.repeat(10)}` });
 
     const settled = reduce(waiting, { type: 'runMessage', message: { type: 'status_update', tasks: [{ id: 't1', status: 'in_progress', verdict: null }] }, sessionId: 's1' }).state;
     expect(settled.tasks[0].checkpoint).toBeUndefined();
@@ -264,6 +264,11 @@ describe('the notice in the chat pane', () => {
   it('names the task and the first line of its question, and points at the view', () => {
     const state = reduce(initialState({ sessionId: 's1', tasks: [task()] }), asks()).state;
     expect(lastMessage(state)).toMatchObject({ role: 'system', text: 'Task #2 asks: Drop the users table?: tab to the plan, select task #2 and press enter (or /open #2) to answer' });
+  });
+
+  it('says the control characters of that line too', () => {
+    const state = reduce(initialState({ sessionId: 's1', tasks: [task()] }), asks({ summary: 'open\tosc \x1b]0; tail' })).state;
+    expect(lastMessage(state)?.text).toContain('asks: open osc <U+001B>]0; tail: tab to the plan');
   });
 
   it('arrives from the daemon\'s checkpoint message', () => {
@@ -327,16 +332,23 @@ describe('/checkpoint', () => {
     expect(run('/checkpoint 2 reject', planned()).effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', question: QUESTION, answer: 'reject' }]);
   });
 
-  it('sends the question exactly as it was asked, and draws it without its control characters', () => {
-    const exact = 'Deploy with this target?\r\n\tmake \x1b[31mdeploy';
+  it.each([
+    ['an unterminated OSC', 'open osc \x1b]0; tail', ['open osc <U+001B>]0; tail']],
+    ['a terminated OSC', 'open \x1b]0;title\x07 done', ['open <U+001B>]0;title<U+0007> done']],
+    ['a DCS', 'open \x1bPq data\x1b\\ done', ['open <U+001B>Pq data<U+001B>\\ done']],
+    ['a direction override', 'open \u202eabc', ['open <U+202E>abc']],
+    ['a colour', 'make \x1b[31mdeploy', ['make <U+001B>[31mdeploy']],
+    ['a tab', 'Deploy\twith this target?\n\tmake deploy', ['Deploy with this target?', ' make deploy']],
+    ['plain multi-line text', 'Drop the table?\r\nIt holds 40k rows.\n\nNo backup.', ['Drop the table?', 'It holds 40k rows.', '', 'No backup.']],
+  ])('sends the question exactly as it was asked, and draws the whole of it: %s', (_name, exact, drawn) => {
     const tasks = [{ ...task({ checkpoint: exact, order: 1 }), subtasks: [] }] as unknown as RunTask[];
     const state = reduce(initialState({ sessionId: 's1', focus: 'chat', rows: 30, cols: 160 }), { type: 'runSnapshot', sessionId: 's1', view: { ...EMPTY_RUN, tasks } }).state;
 
     expect(run('/checkpoint 1 approve', state).effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', question: exact, answer: 'approve' }]);
 
-    const card = chatLayout({ ...state, taskView: log() }, 60, 80).lines.join('\n');
-    expect(strip(card)).toContain('make deploy');
-    expect(strip(card)).not.toMatch(/[\t\r\x1b]/);
+    const lines = bodyAt({ ...state, taskView: log() }, 80);
+    const at = lines.indexOf('◆ Task 1 asks') + 1;
+    expect(lines.slice(at, at + drawn.length + 1)).toEqual([...drawn.map((line) => `  ${line}`), '  enter   reply: the task goes on with what you typed']);
   });
 
   it('refuses an approval that carries a note, rather than dropping the note', () => {
