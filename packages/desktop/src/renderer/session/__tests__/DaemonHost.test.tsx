@@ -2022,6 +2022,92 @@ describe('DaemonHost joining a held session', () => {
   });
 });
 
+// The holder's run waits for the answer and does not ask again, so the answer
+// reaches it although the window has let the holder go with the session.
+describe('DaemonHost answering a blocked run of a joined session it has left', () => {
+  const SINCE = '2026-11-04T10:00:00.000Z';
+  const TUI = { holder: { hostId: 'h1', pid: 48200, host: { kind: 'daemon', port: 49213, ownerPid: 48120 }, since: SINCE, heartbeatAt: SINCE, runnerGroups: [] } };
+  const HELD = { ok: false, status: 409, error: 'Conflict', data: { ok: false, error: 'held', code: 'session_held', sessionHeld: TUI } } as const;
+  const JOINED = { ok: true, holder: { port: 49213, pid: 48200, ownerPid: 48120, version: '0.12.3', contract: 1, since: SINCE } } as const;
+
+  /** Asked in s1, which another daemon holds, and s2 on screen since. Each call says whether s1 was joined as it was made. */
+  async function leftBlocked() {
+    const order: string[] = [];
+    let joined = false;
+    let holderAway = false;
+    const daemon = fakeDaemon({
+      'sessions.load': (p) => {
+        const { id } = p as { id: string };
+        if (id !== 's1') return ok({ ok: true, plan: PLAN, goal: 'Second' });
+        order.push(`load s1 ${joined ? 'at the holder' : 'here'}`);
+        return HELD;
+      },
+      'sessions.get': ok({ meta: { id: 's1', goal: 'First' }, plan: { status: 'approved', phase: 'planning', pendingTasks: PLAN.tasks } }),
+      'plans.isolationStash': () => {
+        order.push(`stash s1 ${joined ? 'at the holder' : 'here'}`);
+        return joined ? ok({ ok: true }) : HELD;
+      },
+    });
+    daemon.join.mockImplementation(async () => {
+      if (holderAway) return { ok: false, reason: 'unreachable', message: 'No answer.' };
+      joined = true;
+      return JOINED;
+    });
+    daemon.leave.mockImplementation(async (id: string) => { if (id === 's1') joined = false; });
+    let choose: (choice: string) => void = () => undefined;
+    const host = hostWith(() => new Promise((resolve) => { choose = resolve; }));
+    const { container } = render(<ChatSurface host={host} layout="conversation" />);
+    await opened(daemon, host);
+    await act(async () => { daemon.push('s1', { type: 'isolation_blocked', message: 'Uncommitted', stream: 'd1', seq: 1 }); });
+    await act(() => host.open('s2'));
+    expect(joined).toBe(false);
+    order.length = 0;
+    return {
+      host, order, container,
+      joined: () => joined,
+      loseHolder: () => { holderAway = true; },
+      findHolder: () => { holderAway = false; },
+      stash: () => act(async () => { choose('stash'); await new Promise((resolve) => setTimeout(resolve, 50)); }),
+      choose: () => choose('stash'),
+    };
+  }
+
+  it('sends the choice to the holder, and lets it go again', async () => {
+    const w = await leftBlocked();
+
+    await w.stash();
+
+    expect(w.order).toEqual(['stash s1 at the holder']);
+    expect(w.joined()).toBe(false);
+    expect(w.host.sessionId).toBe('s2');
+  });
+
+  it('keeps the join when the session is opened again as the choice is sent', async () => {
+    const w = await leftBlocked();
+
+    await act(async () => { w.choose(); await Promise.resolve(); await w.host.open('s1'); });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+    expect(w.order).toContain('stash s1 at the holder');
+    expect(w.order).toContain('load s1 here');
+    expect(w.joined()).toBe(true);
+    expect(w.host.getSnapshot()).toMatchObject({ sessionId: 's1', link: { kind: 'joined' } });
+  });
+
+  it.each([true, false])('says in its own session that the choice did not arrive, and not in the other (holder back: %s)', async (back) => {
+    const w = await leftBlocked();
+    w.loseHolder();
+
+    await w.stash();
+    expect(w.container.textContent).not.toContain('Could not continue the run');
+
+    if (back) w.findHolder();
+    await act(() => w.host.open('s1'));
+    await waitFor(() => expect(w.container.textContent).toContain('Could not continue the run'));
+    expect(w.host.getSnapshot().readOnly).toBe(!back);
+  });
+});
+
 // A VS Code window runs its session inside the extension host: there is no
 // daemon to join, so the app offers a new session or a read-only watch (W16).
 describe('DaemonHost with a session a VS Code window holds', () => {
@@ -2047,6 +2133,23 @@ describe('DaemonHost with a session a VS Code window holds', () => {
     expect(host.getSnapshot().sessionId).not.toBe('s1');
     expect(daemon.join).not.toHaveBeenCalled();
     expect(daemon.calls('plans.converseMessage')).toEqual([]);
+  });
+
+  it.each([true, false])('gives back a kept first message and its file with the held goal (chat mounted: %s)', async (mounted) => {
+    let finish: (answer: unknown) => void = () => undefined;
+    fakeDaemon({ 'sessions.load': heldBy, 'sessions.get': savedWith(PLAN.tasks), 'sessions.uploadAttachment': () => new Promise((resolve) => { finish = resolve; }) as never });
+    const host = hostWith();
+    if (mounted) render(<ChatSurface host={host} layout="conversation" />);
+    const sending = host.handle({ type: 'sendMessage', text: 'Fix what this shows', typed: true, attachments: [{ name: 'shot.png', mime: 'image/png', data: 'AA==' }] } as never);
+    await act(() => host.open('s1'));
+    await act(async () => { finish(ok({ id: 'f1', name: 'shot.png', kind: 'image', mime: 'image/png', bytes: 1, sha256: 'aa' })); await sending; });
+
+    act(() => host.startHere());
+    if (!mounted) render(<ChatSurface host={host} layout="conversation" />);
+
+    const box = await screen.findByRole('textbox', { name: 'Message the planner' });
+    await waitFor(() => expect(box).toHaveValue('Add SSO login\nFix what this shows'));
+    expect(document.body.textContent).toContain('shot.png');
   });
 
   it('watches the saved state read-only, drawing what the holder saves', async () => {

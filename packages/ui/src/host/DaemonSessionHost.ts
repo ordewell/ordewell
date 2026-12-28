@@ -7,7 +7,7 @@ import type {
 } from '@ordewell/core';
 import {
   DaemonRefusal, describeSignInOutcome, isProviderRunner, loginEndOf, providerRunnerLoginNote, providerRunnerNamed, ReconnectBackoff, rejoinPlanTree,
-  glued, runnerEntryReadiness, SHARE_HINT, signInAction, signInOfVerdict, VENDORS, waitForSignIn, walkPlan, withRunStatus,
+  glued, type HeldPrompt, runnerEntryReadiness, SHARE_HINT, signInAction, signInOfVerdict, VENDORS, waitForSignIn, walkPlan, withRunStatus,
 } from '@ordewell/core/plan-utils';
 import type { DaemonFrame } from '@ordewell/core/plan-utils';
 import type { ChatBridge } from '../bridge';
@@ -503,6 +503,16 @@ export class DaemonSessionHost {
   /** Text, and files the session keeps, for the planner's composer that no planner chat was mounted to take yet. */
   private prefill: Extract<HostToWebview, { type: 'promptUnsent' }> | null = null;
   private plannerChats = 0;
+  /** Messages whose session was left while their files uploaded, by session: each goes back to the composer when its session is on screen again. */
+  private readonly keptUnsent = new Map<string, HeldPrompt[]>();
+  /** Sessions files were uploaded to before a first message started them: no list offers one, so the next new session is it. */
+  private readonly unstarted = new Set<string>();
+  /** Answers on their way to a run whose holder this window has left, by session: an open of it waits, since both use the one join. */
+  private readonly answering = new Map<string, Promise<void>>();
+  /** Why an answer did not reach its run, by session left since: said when that session is on screen again, not over another one. */
+  private readonly undelivered = new Map<string, string>();
+  /** The open under way, for an answer to the session it opens. */
+  private openRead: Promise<void> = Promise.resolve();
   /** The last status a plan cue gave the dock, kept over re-reads until the next one: a stop is a draft at once. */
   private dock: 'draft' | null = null;
   /** The session the transport has joined a holder's daemon for on this window's behalf, until the window leaves it. */
@@ -598,6 +608,7 @@ export class DaemonSessionHost {
         return this.turn(text, turn);
       },
       attach: (files) => this.upload(files),
+      keepUnsent: (sessionId, message) => { this.keptUnsent.set(sessionId, [...(this.keptUnsent.get(sessionId) ?? []), message]); },
       queue: {
         // Until the daemon's turn is seen there is nothing to wait behind there, and the chat holds.
         ready: () => this.snapshot.state.isResearchActive && !this.fresh,
@@ -1080,7 +1091,9 @@ export class DaemonSessionHost {
     const request = ++this.shown;
     this.update({ opening: sessionId });
     try {
-      await this.openRequested(sessionId, request);
+      const read = this.openRequested(sessionId, request);
+      this.openRead = read;
+      await read;
     } finally {
       if (request === this.shown) this.update({ opening: undefined });
     }
@@ -1091,6 +1104,11 @@ export class DaemonSessionHost {
     // with the daemon, which keeps every session it has loaded live; it is
     // just never drawn here, nor its error shown over the newer session.
     const superseded = (): boolean => request !== this.shown;
+    const answer = this.answering.get(sessionId);
+    if (answer) {
+      await answer;
+      if (superseded()) return;
+    }
     // Read before the load: a session this daemon already holds is live, and a
     // load of a saved one always answers with a run. This is what tells a
     // restored session (W17) from one that was already at work.
@@ -1338,9 +1356,7 @@ export class DaemonSessionHost {
 
   /** A new session in this workspace, offered the held one's goal as its first message, unsent (W16). */
   startHere(): void {
-    const goal = this.snapshot.goal;
-    this.newSession();
-    if (goal) this.askPlanner(goal);
+    this.blank(this.snapshot.goal);
   }
 
   /**
@@ -1359,8 +1375,16 @@ export class DaemonSessionHost {
 
   /** A blank session: nothing is created on the daemon until the first message starts the planner. */
   newSession(): void {
+    this.blank();
+  }
+
+  /** `offer`: text for the composer, ahead of a kept message the session gives back: the composer takes one unsent prompt, so they go as one. */
+  private blank(offer?: string): void {
     this.shown++;
-    this.switchTo(mintSessionId(), true, '');
+    // The daemon keeps an unsent first message's files under the id they were uploaded to.
+    const sessionId = [...this.keptUnsent.keys()].find((id) => this.unstarted.has(id)) ?? mintSessionId();
+    if (offer) this.keptUnsent.set(sessionId, [{ text: offer }, ...(this.keptUnsent.get(sessionId) ?? [])]);
+    this.switchTo(sessionId, true, '');
     this.emit({ type: 'setState', state: 'empty' });
   }
 
@@ -1404,6 +1428,7 @@ export class DaemonSessionHost {
     if (saved.conversation) this.view.reload(saved.conversation);
     this.showPlan(planOfSaved(saved.plan));
     this.emit({ type: 'runView', view: saved.run ?? { ...EMPTY_RUN } });
+    this.sayUndelivered(sessionId);
     this.leaveHeldPlanner();
     this.leaveHeldRunners();
     if (this.catalogRead) void this.agents.sessionChanged();
@@ -1547,6 +1572,7 @@ export class DaemonSessionHost {
    */
   private async upload(files: readonly ComposerFile[]): Promise<Attachment[]> {
     const sessionId = this.sessionId;
+    if (this.fresh && this.firstMessage === null) this.unstarted.add(sessionId);
     const kept: Attachment[] = [];
     for (const file of files) kept.push(await this.call('sessions.uploadAttachment', { id: sessionId, workspace: this.workspace }, file));
     return kept;
@@ -1581,6 +1607,7 @@ export class DaemonSessionHost {
         this.sentPlanners.set(sessionId, heldPlanner);
         this.sentRunners.set(sessionId, heldRunners);
         this.firstMessage = text;
+        this.unstarted.delete(sessionId);
         try {
           response = await this.call('plans.converseStart', { sessionId, workspace: this.workspace }, {
             goal: text, surface: this.env.surface, ...(chosen.length ? { runners: [...chosen] } : {}), ...(planner ? { planner } : {}),
@@ -2596,13 +2623,38 @@ export class DaemonSessionHost {
   }
 
   private async isolationBlocked(request: Extract<SessionCue, { type: 'confirm' }>['request']): Promise<void> {
+    // The blocked run waits for this answer and does not ask again: it gets it, on screen or not.
+    const { sessionId, joined } = this;
     const choice = await this.env.confirm(request);
+    if (choice === null) return;
+    while (this.snapshot.opening === sessionId) await this.openRead.catch(() => undefined);
+    if (!joined || sessionId === this.sessionId) { await this.answerBlocked(sessionId, choice); return; }
+    const sent = this.answerHolder(sessionId, choice);
+    this.answering.set(sessionId, sent);
+    await sent;
+    if (this.answering.get(sessionId) === sent) this.answering.delete(sessionId);
+  }
+
+  /**
+   * The window left the holder with the session, and only the holder runs what
+   * is blocked: it is joined again for this one call. A join refused leaves the
+   * call to the app's own daemon, which holds the session by then or says who does.
+   */
+  private async answerHolder(sessionId: string, choice: string): Promise<void> {
+    const rejoined = await this.transport.join(sessionId).then((result) => result.ok, () => false);
+    await this.answerBlocked(sessionId, choice);
+    if (rejoined) void this.transport.leave(sessionId);
+  }
+
+  private async answerBlocked(sessionId: string, choice: string): Promise<void> {
     try {
-      if (choice === 'stash') await this.call('plans.isolationStash', { sessionId: this.sessionId });
-      else if (choice === 'last_commit') await this.call('plans.isolationFromLastCommit', { sessionId: this.sessionId });
-      else if (choice === 'shared_root') await this.call('plans.isolationRunWithout', { sessionId: this.sessionId });
+      if (choice === 'stash') await this.call('plans.isolationStash', { sessionId });
+      else if (choice === 'last_commit') await this.call('plans.isolationFromLastCommit', { sessionId });
+      else if (choice === 'shared_root') await this.call('plans.isolationRunWithout', { sessionId });
     } catch (error) {
-      this.emit({ type: 'showError', error: `Could not continue the run: ${messageOf(error)}` });
+      const said = `Could not continue the run: ${messageOf(error)}`;
+      if (sessionId === this.sessionId) this.emit({ type: 'showError', error: said });
+      else this.undelivered.set(sessionId, said);
     }
   }
 
@@ -2645,6 +2697,16 @@ export class DaemonSessionHost {
     // as its holder answered: the Settings tab, which reads again only for
     // another session, is told.
     if (same) for (const listener of [...this.catalogListeners]) listener('settings');
+    const unsent = this.keptUnsent.get(sessionId);
+    this.keptUnsent.delete(sessionId);
+    if (unsent) this.askPlanner(glued(unsent.map((p) => p.text)), unsent.flatMap((p) => p.attachments ?? []));
+    this.sayUndelivered(sessionId);
+  }
+
+  private sayUndelivered(sessionId: string): void {
+    const error = this.undelivered.get(sessionId);
+    this.undelivered.delete(sessionId);
+    if (error !== undefined) this.emit({ type: 'showError', error });
   }
 
   /**
