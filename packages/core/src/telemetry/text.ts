@@ -83,37 +83,70 @@ export class Draft {
   }
 }
 
-// What parts folders inside quotes, where `\n` may be a line break.
-const SEPARATOR = String.raw`(?:/|\\\\|\\(?![nrtbfu"'\x60])|\\u(?![\da-fA-F]{4}))`;
-const CHAR = String.raw`[^\s"'\x60<>{}()[\],;|=/\\]`;
-/**
- * A quoted path, spaces and all: one that starts as a path does, or whose first
- * folder is one word or all in capitals (`"Acme Corp/notes"`). Other words
- * before the first slash read as a command or a sentence, hidden word by word.
- */
-const QUOTED_PATH = new RegExp(
-  String.raw`(["'\x60])(?:file:|~|\.{0,2}[\\/]|[A-Za-z]:[\\/]|(?:\p{Lu}${CHAR}* +)+\p{Lu}${CHAR}*${SEPARATOR}|${CHAR}+${SEPARATOR})(?:(?!\1)[^\r\n])*\1`, 'gu');
-/** A string of JSON, or the start of one that a cut ended: only in there is `\n` an escape and not a folder. */
-const JSON_STRING = /((?:":|[[{,])\s*")((?:[^"\\\r\n]|\\.)*)(?="\s*(?:[,:\]}]|$)|$)/g;
-const WORD = /[^\s"'`<>{}()[\],;|=]+/g;
+const WORD = /[^\s"'\x60<>{}()[\],;|=]+/g;
 // A slash of either kind; a name with an extension; a dotfile.
 const PATH_LIKE = /[\\/]|[\w-]\.[A-Za-z][\w-]{0,9}(?!\w)|^\.[A-Za-z]/;
-// The same, but for a backslash that is an escape: one of a drive, a share, a variable or a folder is not.
-const PATH_LIKE_IN_JSON = /\/|(?:^|[^A-Za-z])[A-Za-z]:\\|%\w+%\\|\\\\\w|\\(?![nrtbfu"\\])|\\u(?![\da-fA-F]{4})|[\w-]\.[A-Za-z][\w-]{0,9}(?!\w)|^\.[A-Za-z]/;
+const words = (text: string) => text.replace(WORD, word => PATH_LIKE.test(word) ? '[path]' : word);
+
+/** Each kind of quote by itself, so that one kind may stand inside another. The apostrophe of "don't" is none. */
+const QUOTES = [/"/, /(?<!\p{L}(?='(?:s|t|d|m|re|ve|ll)(?![\p{L}\p{N}])))'/u, /\x60/, /[“”„«»]/];
+const AFTER_QUOTED = /^(?:[,;)\]}>]|[.:!?]*\s)/;
+const BEFORE_QUOTED = /[\s([{<=:,]$/;
+
+/**
+ * Hides every quoted stretch of a line that holds a separator. Which quotes
+ * belong together cannot be known (an inch mark, an escaped quote, a cut), so
+ * a stretch counts as outside only if both the count and its two ends say so.
+ */
+function hideQuoted(line: string, quote: RegExp): string {
+  const parts = line.split(quote);
+  if (parts.length === 1) return line;
+  let shown = parts[0];
+  let at = shown.length;
+  for (let i = 1; i < parts.length; i++) {
+    const part = parts[i];
+    const last = i === parts.length - 1;
+    const outside = last
+      // Nothing closes it: a quote that opens is one with no word before it.
+      ? /[\p{L}\p{N}]$/u.test(line.slice(Math.max(0, at - 2), at)) || (i % 2 === 0 && (!part || AFTER_QUOTED.test(part)))
+      : i % 2 === 0 && AFTER_QUOTED.test(part) && BEFORE_QUOTED.test(part);
+    shown += line[at] + (!outside && /[\\/]/.test(part) ? '[path]' : part);
+    at += 1 + part.length;
+  }
+  return shown;
+}
+
+/** A line break ends a quote: no path goes over one, and a stray quote then hides no more than its line. */
+const hideInPlain = (text: string) =>
+  words(text.split(/([\r\n]+)/).map(line => QUOTES.reduce(hideQuoted, line)).join(''));
+
+const JSON_STRING = /"[^"\\]*(?:\\.[^"\\]*)*"/g;
+/** A separator, or what is left of one that was never escaped: `C:\new` is valid JSON too. */
+const PATH_IN_JSON = /[\\/\b\f]|(?<![A-Za-z])[A-Za-z]:[\t\n\r]|%\w+%[\t\n\r]/;
+
+function isJson(text: string): boolean {
+  // A string alone is more likely a path pasted in its quotes.
+  if (!/^\s*[[{]/.test(text)) return false;
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * `text` with everything that reads as a path or a file name hidden. It errs
- * towards hiding, so a URL or `and/or` goes too. A path with spaces is whole
- * only in quotes, and a bare name with no extension cannot be told from a word.
+ * towards hiding: a URL or `and/or` goes too, and a quoted string with a
+ * separator goes whole. Outside quotes a path with spaces is hidden word by
+ * word, and a bare name with no extension cannot be told from a word.
  */
 export function hidePaths(text: string): string {
-  const words = (part: string, path: RegExp) => part.replace(WORD, word => path.test(word) ? '[path]' : word);
-  const quoted = text.replace(QUOTED_PATH, '$1[path]$1');
-  let shown = '';
-  let at = 0;
-  for (const { 0: whole, 1: before, 2: string, index } of quoted.matchAll(JSON_STRING)) {
-    shown += words(quoted.slice(at, index), PATH_LIKE) + before + words(string, PATH_LIKE_IN_JSON);
-    at = index + whole.length;
-  }
-  return shown + words(quoted.slice(at), PATH_LIKE);
+  if (!isJson(text)) return hideInPlain(text);
+  // String by string in the text itself, which keeps its numbers and layout.
+  return text.replace(JSON_STRING, string => {
+    const value = JSON.parse(string) as string;
+    const shown = PATH_IN_JSON.test(value) ? '[path]' : words(value);
+    return shown === value ? string : JSON.stringify(shown);
+  });
 }
