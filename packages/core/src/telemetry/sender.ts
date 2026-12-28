@@ -92,6 +92,9 @@ const ok = ({ status, error }: TelemetryResult) => status !== undefined && statu
 /** A timeout is not here: the receiver may have taken the batch, and would keep it twice. */
 const passing = ({ status, error }: TelemetryResult) => error === 'network' || (status !== undefined && [429, 502, 503, 504].includes(status));
 
+/** What a receiver says it refused of `sent`, as far as that can be true: it may answer anything. */
+const refused = (told: number, sent: number) => Number.isSafeInteger(told) && told > 0 ? Math.min(told, sent) : 0;
+
 function pauseAsked(retryAfter: string | undefined): number {
   if (!retryAfter) return 0;
   const ms = /^\d+$/.test(retryAfter) ? Number(retryAfter) * 1000 : Date.parse(retryAfter) - Date.now();
@@ -231,7 +234,7 @@ class Queue extends Outlet {
       // Its text was taken back while it was on its way: it goes again without.
       if (this.flight.signal.aborted) continue;
       if (!passing(result) || tries === RETRY_MS.length) {
-        this.health.dropped += rejected ?? this.flying.length;
+        this.health.dropped += rejected === undefined ? this.flying.length : refused(rejected, this.flying.length);
         return;
       }
       await this.pause(RETRY_MS[tries++]);
@@ -272,10 +275,10 @@ class Metrics extends Outlet {
   private start() {
     return this.starting ??= import('./sdk').then(sdk => {
       if (this.stop.signal.aborted) return;
-      this.totals = sdk.meters(async body => {
+      this.totals = sdk.meters(async (body, sent) => {
         if (this.stop.signal.aborted || this.resumeAt > Date.now()) return false;
         const { result, rejected } = await this.deliver(sdk, body);
-        this.health.dropped += rejected ?? 0;
+        this.health.dropped += refused(rejected ?? 0, sent);
         return ok(result);
       }, METRICS_MS);
       for (const p of this.early) this.totals.record(p);

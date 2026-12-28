@@ -21,7 +21,13 @@ export class HeldSecrets {
   private pending: { delta: Delta; stream: HeldStream } | null = null;
 
   hold(...values: ReadonlyArray<string | undefined>): void {
-    for (const value of values) if (value) this.values.add(value);
+    for (const value of values) {
+      if (!value || this.values.has(value)) continue;
+      this.values.add(value);
+      // As JSON writes it, and JSON inside JSON: a quote or a backslash in it is escaped there, which parts the value.
+      const once = JSON.stringify(value.trim()).slice(1, -1);
+      this.values.add(once).add(JSON.stringify(once).slice(1, -1));
+    }
   }
 
   /** The credentials among a spawn env's variables, as {@link sensitiveEnvValues} names them. */

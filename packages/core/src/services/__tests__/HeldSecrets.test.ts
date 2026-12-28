@@ -34,6 +34,14 @@ describe('HeldSecrets', () => {
     expect(pipe.end()).toBe('');
   });
 
+  it('hides a held value as JSON writes it, and JSON inside JSON', () => {
+    const secrets = new HeldSecrets();
+    const held = 'pass"one\\two"xyz';
+    secrets.hold(held);
+    const once = JSON.stringify({ value: held });
+    for (const text of [held, once, JSON.stringify({ body: once })]) expect(secrets.hide(text)).not.toMatch(/pass|one|two|xyz/);
+  });
+
   it('holds the credentials of a spawn env and not its other variables', () => {
     const secrets = new HeldSecrets();
     secrets.holdEnv({ MISTRAL_API_KEY: HELD, NODE_ENV: 'production-build-env' });

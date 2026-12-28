@@ -7,7 +7,7 @@ import type { DaemonHost } from '../../session/DaemonHost';
 import { callDaemon, messageOf } from '../../session/daemon';
 import { useDaemonReturns } from '../../useDaemonReturns';
 import { SETTINGS_TIMEOUT_MS, within } from './useSettings';
-import { refusal, sameValue, toForm, toSettings, withoutHiddenErrors, type TelemetryForm } from './telemetryForm';
+import { refusal, sameValue, toForm, toSettings, withoutHiddenErrors, withoutUnnamedHeaders, type TelemetryForm } from './telemetryForm';
 
 /** The daemon's three telemetry calls. */
 export interface TelemetryHost {
@@ -94,7 +94,8 @@ export function useTelemetry(host: TelemetryHost) {
     setSaving(true);
     queue.current = queue.current.then(async () => {
       try {
-        const next = await host.save(request);
+        // Judged as it goes out, by the last answer: the save before this one can have written a value.
+        const next = await host.save(withoutUnnamedHeaders(request, good.current?.saved, draft.current));
         receive(next);
         if (pending.current === 1) { sent.current = next.settings; setSaveError(undefined); }
       } catch (error) {

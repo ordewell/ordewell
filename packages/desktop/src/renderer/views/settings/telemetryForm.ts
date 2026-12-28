@@ -2,10 +2,10 @@
  * The OpenTelemetry section's draft of the settings: what its fields hold,
  * which of them core's validator refuses, and how it stands against a preset.
  */
-import type { TelemetryResult } from '@ordewell/core';
+import type { TelemetryResult, TelemetrySettingsRequest } from '@ordewell/core';
 import {
   defaultTelemetrySettings, TELEMETRY_SIGNALS, telemetryPresetSettings, validateTelemetrySettings,
-  type TelemetryAuth, type TelemetryOwner, type TelemetryPreset, type TelemetrySettings, type TelemetrySignal,
+  type TelemetryAuth, type TelemetryOwner, type TelemetryPreset, type TelemetrySaved, type TelemetrySettings, type TelemetrySignal,
 } from '@ordewell/core/plan-utils';
 
 /** A port is held as typed, so that a wrong one stays on screen with its error. */
@@ -110,6 +110,24 @@ export function withoutHiddenErrors(form: TelemetryForm, saved: TelemetrySetting
     };
   }
   return next;
+}
+
+/**
+ * `request`, which also removes each saved header value whose name is gone from
+ * the settings: a renamed or dropped header must not leave its secret behind,
+ * where it would also count towards the few an endpoint can hold. A name only
+ * the draft has keeps its value, since a field elsewhere can hold up its save.
+ */
+export function withoutUnnamedHeaders(request: TelemetrySettingsRequest, saved: TelemetrySaved = {}, draft?: TelemetryForm): TelemetrySettingsRequest {
+  const secrets = { ...request.secrets };
+  for (const owner of ['shared', ...TELEMETRY_SIGNALS] as const) {
+    const named = [request.settings[owner], draft?.[owner]].flatMap((endpoint) => endpoint ? [endpoint.headerName, ...endpoint.extraHeaders] : []);
+    const gone = Object.keys(saved[owner]?.headers ?? {}).filter((name) => !named.includes(name));
+    if (gone.length === 0) continue;
+    const headers = { ...Object.fromEntries(gone.map((name) => [name, null])), ...secrets[owner]?.headers };
+    secrets[owner] = { ...secrets[owner], headers };
+  }
+  return Object.keys(secrets).length > 0 ? { ...request, secrets } : request;
 }
 
 export function sameValue(a: unknown, b: unknown): boolean {
