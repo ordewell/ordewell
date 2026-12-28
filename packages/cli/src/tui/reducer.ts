@@ -210,8 +210,13 @@ function reduceAction(state: TuiState, action: Action): Step {
       // Under a draft the line stays until the new answer can take its place.
       return step(draftStarted(state) ? state : { ...state, lastGoal: undefined, lastGoalHeld: undefined }, [{ type: 'loadLastGoal' }]);
 
-    case 'deleteSessionResolved':
-      return askDeleteSession(state, action.id, state.sessions.find((s) => s.id === action.id)?.goal || action.id, action.discardUnmerged);
+    case 'deleteSessionResolved': {
+      const asked = askDeleteSession(state, action.id, state.sessions.find((s) => s.id === action.id)?.goal || action.id, action.discardUnmerged);
+      // It comes after a read, so another prompt may be open by now: that one keeps the screen and this waits behind it.
+      const question = asked.state.overlay;
+      if (!state.overlay || !question || question === state.overlay) return asked;
+      return { ...asked, state: { ...asked.state, overlay: state.overlay, overlaysBehind: [...state.overlaysBehind, question] } };
+    }
 
     case 'chatRestored':
       if (stale(state, action.sessionId)) return step(state);
