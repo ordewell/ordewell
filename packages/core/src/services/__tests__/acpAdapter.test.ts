@@ -66,6 +66,7 @@ const MANIFEST: RunnerManifest = {
 const PROFILE: AcpProfile = {
   manifest: MANIFEST,
   args: ['--acp'],
+  mcpTool: { none: 'A fake agent has no servers of the user.' },
   ordewellTool: ({ request, report }) => {
     const title = (report ?? request).title;
     return title?.startsWith('ordewell/') ? title.slice('ordewell/'.length) : null;

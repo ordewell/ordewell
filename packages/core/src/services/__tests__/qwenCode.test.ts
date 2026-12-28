@@ -8,6 +8,7 @@ import { homeEnv, setEnv } from '../../testEnv';
 import { acpOrdewellBinding } from '../harness/acpOrdewell';
 import { QWEN_CODE_PROFILE } from '../harness/qwenProfile';
 import { QWEN_KEY_ROUTE } from '../harness/qwenKeyRoute';
+import { ApprovalPolicy } from '../ApprovalPolicy';
 import { decidePlannerPermission } from '../harness/plannerPermissions';
 import { decideRestricted } from '../harness/acpRoles';
 import type { AcpToolCall } from '../harness/acpSchema';
@@ -33,7 +34,7 @@ const CWD = '/repo';
 type Recorded =
   | { dir: 'in' | 'out'; ms: number; line: { id?: number; method?: string; params?: unknown; result?: unknown; error?: { code: number; message: string } } }
   | {
-    dir: 'note'; ms: number; event: string; args?: string[]; completed?: string[]; calls?: string[]; leftBehind?: string[]; hooksRan?: string[];
+    dir: 'note'; ms: number; event: string; args?: string[]; completed?: string[]; calls?: string[]; userServerCalls?: string[]; leftBehind?: string[]; hooksRan?: string[];
     cwd?: string; tmpdir?: string; startDirAtSpawn?: string[]; permissions?: RecordedPermission[];
   };
 
@@ -749,5 +750,38 @@ describe('qwen-code signed in by a key saved in Ordewell, with no sign-in of its
     // hide() applies what is held alone, no shape rules, so this is the key held.
     expect(held.hide(`Qwen echoed ${KEY} back`)).not.toContain(KEY);
     expect(JSON.stringify(agent.received)).not.toContain(KEY);
+  });
+});
+
+describe('a planner\'s calls of the user\'s own MCP servers, as Qwen Code 0.26.6 sends them (ADR-0026)', () => {
+  /** A planner's turn with a person to ask, who says no to the tool named `refused`. */
+  async function askedTurn(adapter: TaskModeAgentAdapter, refused: string) {
+    const cards: string[] = [];
+    const approval = new ApprovalPolicy({ ask: async (request) => { cards.push(`${request.kind} ${request.subject}`); return request.scope !== refused; } });
+    const events: AgentEvent[] = [];
+    await adapter.send('go', (event) => {
+      events.push(event);
+      if (event.type === 'permission_request' && !event.decided) {
+        void decidePlannerPermission(event.ask, event.input ?? {}, { approval, workspaceRoot: CWD }).then((decision) => adapter.answerPermission?.(event.id, decision));
+      }
+    });
+    return { cards, events };
+  }
+
+  it('asks the person about each, by its server and tool with its arguments, and answers as they do', async () => {
+    const { mcp } = await plannerToken();
+    const { spawned, agent, adapter } = qwen(replay('mcp-other', EAGER_CONTACT));
+    await adapter.start({ ...plannerStart(mcp), model: undefined });
+    const { cards, events } = await askedTurn(adapter, 'mcp__probe__create_item');
+
+    expect(spawned.lastArgs()).toEqual(note('mcp-other', 'spawn')?.args);
+    expect(cards).toEqual(['mcp_tool probe · list_items {"q":"hi"}', 'mcp_tool probe · run_job {"q":"hi"}', 'mcp_tool probe · create_item {"q":"hi"}']);
+    expect(asked(events).map((e) => e.decided)).toEqual([undefined, undefined, undefined]);
+    expect(permissionAnswers(agent)).toEqual(['proceed_once', 'proceed_once', 'cancel'].map((optionId) => ({ outcome: 'selected', optionId })));
+    // What our server logged live, answered the same way: the refused tool never ran.
+    expect(note('mcp-other', 'summary')?.userServerCalls).toEqual(['probe/list_items', 'probe/run_job']);
+    expect(agent.problems).toEqual([]);
+    adapter.dispose();
+    await agent.finished;
   });
 });

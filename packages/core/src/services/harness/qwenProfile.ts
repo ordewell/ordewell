@@ -1,6 +1,9 @@
 import { QWEN_ACP_ARGS, QWEN_CODE_MANIFEST } from '../../plugins/builtin/qwen.manifest';
 import { MCP_SURFACE_SERVER_NAME, ORDEWELL_MCP_SERVER_NAME } from '../mcp/clientConfig';
+import { mcpToolNames } from '../mcpToolName';
+import { MCP_REFUSED } from './acpMcpCall';
 import type { AcpProfile } from './acpProfiles';
+import type { AcpToolCall } from './acpSchema';
 import { QWEN_KEY_ROUTE, qwenVendorModel } from './qwenKeyRoute';
 
 /**
@@ -15,6 +18,18 @@ const AGENT_TOOLS = ['agent', 'create_sub_session', 'list_agents', 'send_message
 
 /** Qwen names an MCP tool `mcp__<server>__<tool>`, in what it shows the model and in `_meta.toolName` of its requests. */
 const SERVER_PREFIX = `mcp__${ORDEWELL_MCP_SERVER_NAME}__`;
+
+/** The tool Qwen reaches a deferred tool through: it reports the call under this name and asks under the deferred tool's own. */
+const DEFERRED_CALL = 'tool_call';
+
+/** Where Qwen cuts a tool's full name, putting a hash of the whole at its end (`normalizeToolNameForProvider` in 0.26.6). */
+const NAME_CUT = 63;
+
+/** Qwen's own name for the tool of a call. */
+function toolNameOf(call: AcpToolCall | undefined): string | null {
+  const name = call?._meta?.toolName;
+  return typeof name === 'string' ? name : null;
+}
 
 /**
  * Qwen Code over ACP (`qwen --acp`), the second ACP runner after Copilot
@@ -46,6 +61,19 @@ export const QWEN_CODE_PROFILE: AcpProfile = {
     const name = request._meta?.toolName;
     return typeof name === 'string' && name.startsWith(SERVER_PREFIX) ? name.slice(SERVER_PREFIX.length) : null;
   },
+  // The same name, for any other server. Qwen joins the server and the tool with
+  // `__` and says nowhere which is which: `mcp__a__b__c` was recorded running
+  // `c` of the server `a__b` while Qwen's own report named the server `a`. So
+  // only a name that splits in one place says whose tool it is, and one Qwen
+  // may have cut does not, since the cut may have taken the second `__`.
+  mcpTool: ({ request, report }) => {
+    const name = toolNameOf(request);
+    if (!name?.startsWith('mcp__')) return null;
+    const reported = toolNameOf(report);
+    const readings = mcpToolNames(name);
+    if (readings.length !== 1 || name.length >= NAME_CUT || (reported !== null && reported !== name && reported !== DEFERRED_CALL)) return { refused: MCP_REFUSED.unclear };
+    return readings[0];
+  },
   toolName: (tool) => `${SERVER_PREFIX}${tool}`,
   // `--model` takes the id as `session/new` lists it, provider suffix or not,
   // except the runtime form, which Qwen would wrap again: that takes the
@@ -74,7 +102,7 @@ export const QWEN_CODE_PROFILE: AcpProfile = {
   // `_meta.toolName`: Qwen sends `agent` as kind `other`.
   delegation: {
     tools: AGENT_TOOLS,
-    toolOf: ({ request }) => (typeof request._meta?.toolName === 'string' ? request._meta.toolName : null),
+    toolOf: ({ request }) => toolNameOf(request),
   },
   roles: { plans: true, readOnly: true },
 };

@@ -54,6 +54,15 @@ the planner's login. Google Gemini cannot serve it. Set, the variable wins over 
 login; with a value that cannot serve an agent, such as a provider whose key is
 missing, the planner delegates with research tasks and the chat says why.
 
+A planner on Claude Code, Codex, OpenCode, Antigravity CLI, GitHub Copilot CLI or
+Qwen Code can use the MCP servers you set up in that agent. Tools with a read-like
+name, such as `list*` or `get*`, run at once by default, and Ordewell asks you about
+the others, each server's tool on its own. Qwen Code runs a server you marked
+`trust: true` without asking. Ordewell refuses a call when the agent's request does
+not say for certain which server it is for; on Qwen Code that is a server or tool with
+`__` in its name, or a full name of 63 characters or more. A planner on any other
+agent does not get your servers' tools, or has them refused.
+
 An **API planner** calls a provider's API, with your key where the provider needs
 one. It reaches Anthropic natively through the Messages API, with prompt caching and
 extended thinking at the planner's effort, and OpenAI through the Responses API;

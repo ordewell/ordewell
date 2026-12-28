@@ -284,7 +284,7 @@ const ACP_MANIFEST = {
   modes: [{ id: 'ask', label: 'Ask', description: 'Asks before it acts.', safe: true }],
   auth: { statusArgs: ['status'], loginArgs: ['login'] },
 } as RunnerManifest;
-const ACP_PROFILE: AcpProfile = { manifest: ACP_MANIFEST, args: ['--acp'], ordewellTool: () => null, instructions: { kind: 'prompt' }, roles: { plans: true, readOnly: false }, restricted: { args: ['--deny-tool=write'], env: {} } };
+const ACP_PROFILE: AcpProfile = { manifest: ACP_MANIFEST, args: ['--acp'], mcpTool: { none: 'A fake agent has no servers of the user.' }, ordewellTool: () => null, instructions: { kind: 'prompt' }, roles: { plans: true, readOnly: false }, restricted: { args: ['--deny-tool=write'], env: {} } };
 const acpHandshake: FakeAcpStep[] = [
   { expect: 'initialize', reply: { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: true } }, agentInfo: { name: 'fake-agent', version: '1.4.0' }, authMethods: [] } },
   { expect: 'session/new', reply: { sessionId: 'sess-1' } },

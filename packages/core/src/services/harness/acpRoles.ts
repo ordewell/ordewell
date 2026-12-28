@@ -4,10 +4,11 @@ import type { AcpToolCall } from './acpSchema';
 import type { AcpAskedCall, AcpProfile, AcpRestriction, AcpRoles } from './acpProfiles';
 import { existsSync } from 'fs';
 import { resolveWithin } from '../pathScope';
+import { acpMcpAsk, readMcpCall } from './acpMcpCall';
 import { decideReadOnlyTaskPermission } from './plannerPermissions';
 
 /** The roles a profile claims, refused when they cannot hold (ADR-0060, R3): the connector table is built at load, so a bad profile never ships. */
-export function acpRoles(profile: Pick<AcpProfile, 'manifest' | 'roles' | 'restricted'>): AcpRoles {
+export function acpRoles(profile: Pick<AcpProfile, 'manifest' | 'roles' | 'restricted' | 'mcpTool'>): AcpRoles {
   const roles = profile.roles ?? { plans: false, readOnly: false };
   const name = profile.manifest.displayName;
   const readOnlyMode = profile.manifest.modes?.some((mode) => mode.readOnly) ?? false;
@@ -18,6 +19,9 @@ export function acpRoles(profile: Pick<AcpProfile, 'manifest' | 'roles' | 'restr
   }
   if ((roles.plans || roles.readOnly) && !hasControls(profile.restricted)) {
     throw new Error(`${name} claims a planner or read-only role without the controls that take its own write and shell tools away.`);
+  }
+  if (roles.plans && typeof profile.mcpTool !== 'function' && !profile.mcpTool?.none.trim()) {
+    throw new Error(`${name} claims the planner role, but its profile does not say how it names a call of the user's own MCP servers, or why it reads none (mcpTool).`);
   }
   return roles;
 }
@@ -54,9 +58,8 @@ export function acpAsk(
   call: AcpToolCall,
   site: { profile: Pick<AcpProfile, 'askedPaths' | 'mcpTool'>; cwd: string; report?: AcpToolCall },
 ): PlannerAsk {
-  // Scoped as Claude Code and Codex name an MCP tool, so a grant reads the same whichever runner asked.
-  const mcp = site.profile.mcpTool?.(site.report ? { request: call, report: site.report } : { request: call });
-  if (mcp) return { kind: 'mcp', scope: `mcp__${mcp.server}__${mcp.tool}`, tool: mcp.tool, server: mcp.server };
+  const mcp = acpMcpAsk(call, readMcpCall(site.profile, call, site.report));
+  if (mcp) return mcp;
   if (call.kind === 'read' || call.kind === 'search') {
     const derived = (site.profile.askedPaths?.(call) ?? []).map((path) => resolveWithin(site.cwd, path).abs);
     if (derived.some((path) => !existsSync(path))) return { kind: 'other', note: MISSING_PATH };
@@ -113,7 +116,8 @@ export function decideRestricted(
   // The kind is the agent's guess at what an MCP tool does: the call is decided as the MCP request it is.
   if (ask.kind === 'mcp') return start.kind === 'task' ? decideReadOnlyTaskPermission(ask, start) : undefined;
   const refused = [request.kind, report?.kind, profile.kindOf?.(asked)].map((kind) => (kind ? REFUSED[kind] : undefined)).find((note) => note !== undefined);
-  if (refused) return deny(refused);
+  // A note says why better than a kind the agent guessed: an MCP call it takes for a command is no use of its shell.
+  if (refused) return deny((start.kind === 'planner' && ask.kind === 'other' ? ask.note : undefined) ?? refused);
   if (request.kind === 'think') return { decision: 'allow' };
   return start.kind === 'task' ? decideReadOnlyTaskPermission(ask, start) : undefined;
 }

@@ -105,6 +105,7 @@ export const GROK_BUILD_PROFILE: AcpProfile = {
     const name = agreed(call, usedTool);
     return name?.startsWith(SERVER_PREFIX) ? name.slice(SERVER_PREFIX.length) : null;
   },
+  mcpTool: { none: 'A planner starts in a Grok home of its own, with the Claude Code and Cursor loaders off, so it has none of the servers the user set up.' },
   toolName: (tool) => `${SERVER_PREFIX}${tool}`,
   // `use_tool` refuses a bare `task_complete` ("not a valid MCP tool name"),
   // and the recordings show a model calling it bare from the contract's words.

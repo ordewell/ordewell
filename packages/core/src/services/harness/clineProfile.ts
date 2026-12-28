@@ -71,6 +71,7 @@ export const CLINE_PROFILE: AcpProfile = {
     const name = titledTool(call);
     return name?.startsWith(SERVER_PREFIX) ? name.slice(SERVER_PREFIX.length) : null;
   },
+  mcpTool: { none: 'Every start reads its servers from the settings file Ordewell hands it, which names Ordewell alone.' },
   toolName: (tool) => `${SERVER_PREFIX}${tool}`,
   // Cline's read_files names its files only in the model's arguments
   // (`{ files: [{ path, start_line, end_line }] }`), never as a location, as

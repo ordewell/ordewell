@@ -98,6 +98,7 @@ export const KIMI_CODE_PROFILE: AcpProfile = {
     const name = toolOf(call);
     return name?.startsWith(SERVER_PREFIX) ? name.slice(SERVER_PREFIX.length) : null;
   },
+  mcpTool: { none: 'A planner starts in a Kimi home of its own that registers only the tools of Ordewell, and a call of any other ends the session.' },
   toolName: (tool) => `${SERVER_PREFIX}${tool}`,
   kindOf: (call) => titlesOf(call).flatMap((title) => (Object.hasOwn(KIND_OF_TOOL, title) ? [KIND_OF_TOOL[title]] : []))[0],
   // The key configured in Ordewell signs Kimi in through its own variables,

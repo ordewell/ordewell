@@ -1,6 +1,8 @@
+import { isDeepStrictEqual } from 'util';
 import { COPILOT_ACP_ARGS, COPILOT_CLI_MANIFEST, copilotModelArgs } from '../../plugins/builtin/copilot-cli.manifest';
 import { MCP_SURFACE_SERVER_NAME, ORDEWELL_MCP_SERVER_NAME } from '../mcp/clientConfig';
-import type { AcpProfile } from './acpProfiles';
+import { MCP_REFUSED } from './acpMcpCall';
+import type { AcpAskedCall, AcpMcpReading, AcpProfile } from './acpProfiles';
 import { COPILOT_REPO_CONFIG } from './copilotRepoConfig';
 
 /** Copilot names an MCP tool `<server>-<tool>`, in its tool-call reports and in what it shows the model. */
@@ -17,6 +19,34 @@ const SERVER_PREFIX = `${ORDEWELL_MCP_SERVER_NAME}-`;
  * with them all (ADR-0026).
  */
 const DELEGATION_TOOLS = ['task', 'read_agent', 'write_agent', 'list_agents', 'execution_subagent', 'search_code_subagent', 'create_session', 'send_session_message'];
+
+/** Where Copilot cuts the `<server>-<tool>` name its report shows, as 1.0.129 was recorded doing. */
+const NAME_CUT = 64;
+
+/** What a report's title is made of when it is a tool's name, never Copilot's own words or a path. */
+const REPORTED_NAME = /^[A-Za-z0-9_-]+$/;
+
+/**
+ * The server and tool of a call to one of the user's servers: the request is
+ * titled with the tool's own name and the turn's report with
+ * `<server>-<tool>`, any character outside `A-Za-z0-9_-` written `-` there.
+ * The two together say where the server ends, which `a-b-c` alone does not.
+ *
+ * A command's titles are its text and the description the model wrote, so
+ * `git-gc` described as `gc` would read as a pair. Copilot's request for one
+ * holds `commands`, and arguments of its own making where an MCP call's are
+ * the report's, so a call with either is none.
+ */
+function mcpTool({ request, report }: AcpAskedCall): AcpMcpReading | null {
+  const tool = request.title;
+  const reported = report?.title;
+  if (!tool || !reported || tool === reported || /\s/.test(tool) || !REPORTED_NAME.test(reported)) return null;
+  if ('commands' in inputOf(request.rawInput) || !isDeepStrictEqual(request.rawInput, report.rawInput)) return null;
+  if (reported.length >= NAME_CUT) return { refused: MCP_REFUSED.unclear };
+  const suffix = `-${tool.replace(/[^A-Za-z0-9_-]/g, '-')}`;
+  const server = reported.endsWith(suffix) ? reported.slice(0, -suffix.length) : '';
+  return server ? { server, tool } : null;
+}
 
 /**
  * GitHub Copilot CLI over ACP (`copilot --acp --stdio`), the reference ACP
@@ -48,6 +78,7 @@ export const COPILOT_CLI_PROFILE: AcpProfile = {
   // as `read`, which a restricted start's refusal by kind would turn away.
   ordewellTool: ({ request, report }) =>
     request.title !== undefined && report?.title === `${SERVER_PREFIX}${request.title}` ? request.title : null,
+  mcpTool,
   toolName: (tool) => `${SERVER_PREFIX}${tool}`,
   modelArgs: copilotModelArgs,
   // A denied tool is refused by Copilot itself, ahead of any allow and with

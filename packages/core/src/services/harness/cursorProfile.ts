@@ -1,5 +1,6 @@
 import { CURSOR_ACP_ARGS, CURSOR_AGENT_MANIFEST } from '../../plugins/builtin/cursor-agent.manifest';
 import { ORDEWELL_MCP_SERVER_NAME } from '../mcp/clientConfig';
+import { MCP_REFUSED } from './acpMcpCall';
 import type { AcpProfile } from './acpProfiles';
 import { CURSOR_EXTENSION_REQUESTS } from './cursorRequests';
 import { isUnifiedGrokFile, unifiedGrokRefusal } from './unifiedGrokBuild';
@@ -80,6 +81,11 @@ export const CURSOR_AGENT_PROFILE: AcpProfile = {
     const tool = title.slice(at + 2);
     return title.slice(0, at) === `${SERVER_PREFIX}${tool}` ? tool : null;
   },
+  // Cursor reads the user's servers from `~/.cursor/mcp.json` by the home
+  // directory, which CURSOR_CONFIG_DIR does not move (the 2026.10.22 bundle), so
+  // a planner has them. Its request puts the call's arguments in its text alone,
+  // where the approval card cannot show them, so the person is not asked.
+  mcpTool: ({ report }) => (report?.title === MCP_REPORT_TITLE ? { refused: MCP_REFUSED.unshown } : null),
   // No `toolName`: Cursor shows the model a tool by the server's own name,
   // as its report of the call carries it (`toolName: "task_complete"`).
   // No `modelArgs`: `acp --model <id>` was recorded opening on the default

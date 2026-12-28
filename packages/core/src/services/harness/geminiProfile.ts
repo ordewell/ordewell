@@ -138,6 +138,7 @@ export const GEMINI_CLI_PROFILE: AcpProfile = {
     const name = calledTool(request.toolCallId);
     return name?.startsWith(SERVER_PREFIX) ? name.slice(SERVER_PREFIX.length) : null;
   },
+  mcpTool: { none: 'A planner is denied every server but Ordewell by the policy it starts under, a trusted one included, which Gemini would otherwise run unasked.' },
   toolName: (tool) => `${SERVER_PREFIX}${tool}`,
   // `--model` takes the id as `session/new` lists it; with it on the command
   // line the adapter does not set the model again in the session. One token,
