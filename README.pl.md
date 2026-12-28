@@ -26,9 +26,10 @@ To polskie tłumaczenie pliku README.md. W razie rozbieżności obowiązuje wers
 </p>
 
 <p align="center">
-  Ordewell to narzędzie open source do koordynowania pracy agentów. Podaj jeden
-  duży cel, a Planner rozpisze go na zadania. Claude Code, Codex i inni agenci
-  programistyczni wykonają je równolegle. Ty przeglądasz i scalasz zmiany.
+  Ordewell to narzędzie open source do koordynowania pracy agentów na komputerze,
+  w terminalu i w VS Code. Podaj jeden duży cel, a Planner rozpisze go na zadania.
+  Claude Code, Codex i inni agenci programistyczni wykonają je równolegle, każde
+  zadanie programistyczne we własnym git worktree. Ty przeglądasz i scalasz zmiany.
 </p>
 
 <p align="center">

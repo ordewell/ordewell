@@ -427,8 +427,8 @@ wireframes are drawn at about a 1512 px window. The sizes are the ones in
     - a relative time ("4 minutes ago"), with the full date in the tooltip;
     - a Forget button (`✕`), which appears on hover and focus.
   - *Runners,* one card for each coding agent core ships: Claude Code, Codex,
-    OpenCode, Pi, GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI and Cursor. Each
-    card shows:
+    OpenCode, Pi, GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose,
+    Antigravity CLI, DeepSeek Harness, Grok Build and Kimi Code. Each card shows:
     - the runner's badge, in its [runner colour](#visual-language);
     - its state: *Signed in*, *Signed out*, *Not checked* (unknown) or *Not
       installed* (missing), as a status shape plus a word;

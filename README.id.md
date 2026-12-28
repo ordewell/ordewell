@@ -26,10 +26,11 @@ Dokumen ini adalah terjemahan Bahasa Indonesia dari README.md. Jika terdapat per
 </p>
 
 <p align="center">
-  Ordewell adalah orkestrator agen (agent orchestrator) open source. Berikan satu
-  tujuan besar: planner memecahnya menjadi rencana, lalu Claude Code, Codex, dan
-  agen coding lain mengerjakan bagian-bagiannya secara paralel. Anda meninjau dan
-  me-merge hasilnya.
+  Ordewell adalah orkestrator agen (agent orchestrator) open source untuk desktop,
+  terminal, dan VS Code. Berikan satu tujuan besar: planner memecahnya menjadi
+  rencana, lalu Claude Code, Codex, dan agen coding lain mengerjakan
+  bagian-bagiannya secara paralel, setiap tugas kode di git worktree-nya sendiri.
+  Anda meninjau dan me-merge hasilnya.
 </p>
 
 <p align="center">

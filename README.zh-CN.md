@@ -25,7 +25,7 @@
 </p>
 
 <p align="center">
-  Ordewell 是一个开源的 Agent 编排器（orchestrator）。交给它一个大目标：Planner 把它拆成一份计划，Claude Code、Codex 等编程 Agent 并行完成各个部分，最后由你审查和合并结果。
+  Ordewell 是一个开源的 Agent 编排器（orchestrator），可在桌面、终端和 VS Code 中使用。交给它一个大目标：Planner 把它拆成一份计划，Claude Code、Codex 等编程 Agent 并行完成各个部分，每个代码任务都在自己的 git worktree 中运行，最后由你审查和合并结果。
 </p>
 
 <p align="center">
