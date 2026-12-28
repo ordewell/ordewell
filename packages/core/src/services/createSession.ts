@@ -82,6 +82,7 @@ import { SessionSaves, type RunControls } from './SessionSaves';
 import { SubagentRuns } from './SubagentRuns';
 import { listTaskLogAttempts, prepareTaskOutputFile, readTaskLog, readTaskPatch, saveTaskPatch, taskLogSize, type TaskLogFile, type TaskLogLocation } from '../utils/taskLogStore';
 import { digestTaskLog, type TaskLogEvent } from '../models/TaskLog';
+import { loopRoundOf } from '../models/Loop';
 import { TaskLogRecorder } from './TaskLogRecorder';
 import { ScriptRunner, type ScriptRunnerDeps } from './ScriptRunner';
 import { rewrittenScripts } from '../models/ScriptTask';
@@ -457,14 +458,20 @@ export function createSession(deps: SessionDeps): Session {
   // The transcript is read as a turn starts: a joining surface draws it to there, and the turn's frames after it.
   const turnRecord = new OpenTurnRecord(undefined, () => session.planState?.conversationHistory?.length ?? 0);
   // What still arrives once the session is destroyed would open a trace nothing ends: with no id it is dropped.
-  const trace = (event: TelemetryEvent): void => observe(() => session.destroyed ? '' : session.sessionId, event, () => ({
-    location: session.taskLogLocation,
+  // `location` is another session's only for what a runner says after this Session opened another plan.
+  const trace = (event: TelemetryEvent, location?: TaskLogLocation): void => observe(() => session.destroyed ? '' : location?.sessionId ?? session.sessionId, event, () => ({
+    location: location ?? session.taskLogLocation,
     provider: deps.config.aiProvider, model: deps.config.orchestratorModel,
     held: outboundSecrets,
     task: (id) => {
       const live = orchestrator.attemptReads.liveAttempt(id);
       const task = store.get(id);
-      return { attempt: live?.attempt, runner: live?.runner ?? task?.assignedRunner, model: task?.assignedModel?.modelId };
+      const round = task?.loop ? task : store.allTasks.find((t) => t.loop?.body.includes(id));
+      return {
+        attempt: live?.attempt, after: task && afterAllReader(store.planTasks)(task), round: round && loopRoundOf(round), delegated: task?.type === 'delegated',
+        // No agent and no model run a script.
+        ...(task?.type === 'script' ? {} : { runner: live?.runner ?? task?.assignedRunner, model: task?.assignedModel?.modelId }),
+      };
     },
   }));
   const broadcast: SessionBroadcaster = (msg) => {
@@ -643,8 +650,8 @@ export function createSession(deps: SessionDeps): Session {
   });
   const events = new SessionEventRelay({
     broadcast, onNotice: deps.onNotice, store, orchestrator, attempts: orchestrator.attemptReads, usage,
-    spent: (record) => {
-      trace({ type: 'usage', record });
+    spent: (record, turnId) => {
+      trace({ type: 'usage', record, turnId });
       position.budget?.turnSpent(record);
     },
     awaitingApproval: (taskId) => runnerApprovals.waiting(taskId),
@@ -773,7 +780,11 @@ export function createSession(deps: SessionDeps): Session {
     delegationOffered: deps.delegationOffered ?? delegationOffered(),
     onDelegationTold: deps.onDelegationTold,
     childPlans,
-    childSession: (spec) => createSession(childSessionDeps({ ...deps, approvalAbove: approvalPolicy, ...(execution ? { execution } : {}), settings }, spec)),
+    childSession: (spec) => {
+      const child = createSession(childSessionDeps({ ...deps, approvalAbove: approvalPolicy, ...(execution ? { execution } : {}), settings }, spec));
+      trace({ type: 'child_opened', taskId: spec.task.id, session: child.sessionId });
+      return child;
+    },
   });
   built.session = session;
   return session;
@@ -1185,7 +1196,7 @@ export class Session {
       },
       usageLimit: (said, answered) => {
         const limit = this.turns.usageLimit(said, answered);
-        this.trace({ type: 'planner_limit', waiting: limit.resendAt !== null, resumeAt: limit.resendAt?.toISOString() });
+        this.trace({ type: 'planner_limit', waiting: limit.resendAt !== null || !limit.answered, resumeAt: limit.resendAt?.toISOString() });
         const runner = runnerForProvider(this.config.aiProvider);
         if (this.position.turnsPlaced && limit.resendAt && runner) this.orchestrator.plannerLimited(runner, limit.resendAt);
         return limit;
@@ -1590,7 +1601,10 @@ export class Session {
         this.orchestrator.stopAsked();
         this.saves.after();
       },
-      startAsked: (actor) => { if (actorAuthority(actor.kind) === 'user') this.supervision.userStarting(); },
+      startAsked: (actor) => {
+        this.trace({ type: 'start_asked', actor: actor.kind });
+        if (actorAuthority(actor.kind) === 'user') this.supervision.userStarting();
+      },
       checksDelegatedTask: (taskId) => {
         const task = this.store.get(taskId);
         return task !== undefined && checksDelegatedTask(this.store.planTasks, task, { runnerModes: this.catalog.edit().runnerModes });
@@ -2457,8 +2471,10 @@ export class Session {
     const relay = this.events.observer(() => this.plan);
     return this.saves.observe({
       ...relay,
-      onRunStarted: () => {
-        this.trace({ type: 'run_start' });
+      onAttemptStep: (step) => this.trace({ type: 'attempt', ...step }),
+      onRunEnded: () => this.trace({ type: 'run_ended' }),
+      onRunStarted: ({ origin }) => {
+        this.trace({ type: 'run_start', origin });
         if (this.plan) this.announcePlan();
       },
       onAutoMerge: ({ trigger, result, waitedOut, endFollows }) => {
@@ -2494,6 +2510,8 @@ export class Session {
         if (!cancelled && !retried) this.supervision.observe({ kind: 'usage_limit', taskId, runner, resumeAt });
       },
       onRetryWait: ({ taskId, kind, resumeAt, why }) => {
+        // A usage limit's own wait tells of itself.
+        if (kind !== 'usage-limit') this.trace({ type: 'retry_wait', taskId, kind, resumeAt });
         // Nobody may be watching, so the notify command hears of the wait once, however many tries follow.
         const task = this.store.get(taskId);
         const ref = task ? taskRefOf(this.store.planTasks, taskId) ?? `#${task.order}` : undefined;
@@ -2512,7 +2530,10 @@ export class Session {
       },
       onRunClosed: () => { this.closedUnannounced = true; },
       onStartHeld: ({ taskId }) => this.supervision.startHeld(taskId),
-      onWaitingOnUser: () => this.supervision.runIdle(),
+      onWaitingOnUser: () => {
+        this.trace({ type: 'run_waiting' });
+        this.supervision.runIdle();
+      },
       onIsolationHandoff: (handoff) => this.broadcast({ type: 'isolation_handoff', ...this.supervision.handoff(handoff) }),
       onExecutionComplete: () => {
         // What waited goes ahead of the run's close, as ahead of its end.
@@ -3548,6 +3569,7 @@ export class Session {
       // Behind work only the plan's approval starts, a queued start would hold the session as advancing,
       // Stop in place of Approve, while nothing can move: the run that approval opens starts it instead.
       if (!this.startsUnapproved(task.id)) continue;
+      this.trace({ type: 'start_asked', actor: this.turnActor().kind });
       if (actorAuthority(this.turnActor().kind) === 'user') this.supervision.userStarting();
       // Queue only as it lands: re-queuing on each turn would undo the user's Stop (ADR-0037 R4).
       this.orchestrator.startAtGate(task.id);
@@ -3720,7 +3742,9 @@ export class Session {
    * a reset.
    */
   cancelPlannerResend(): boolean {
-    return this.turns.cancelResend();
+    const cancelled = this.turns.cancelResend();
+    if (cancelled) this.trace({ type: 'planner_wait_cancelled' });
+    return cancelled;
   }
 
   /**

@@ -33,7 +33,7 @@ function span(p: Point): ReadableSpan {
     spanContext: () => context(p), parentSpanContext: p.parent && context(p.parent),
     startTime: time(p.start), endTime: time(p.end), duration: time(p.end - p.start), ended: true,
     status: { code: p.failed ? SpanStatusCode.ERROR : SpanStatusCode.UNSET },
-    links: p.links.map(link => ({ context: context(link) })), events: [], droppedEventsCount: 0, droppedLinksCount: 0,
+    links: p.links.map(link => ({ context: context(link), attributes: { 'ordewell.link': link.rel } })), events: [], droppedEventsCount: 0, droppedLinksCount: 0,
   };
 }
 

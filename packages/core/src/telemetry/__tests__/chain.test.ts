@@ -12,8 +12,10 @@ import { receiver } from './receiver';
 
 const kit = receiver();
 const tell = (event: TelemetryEvent, context: TelemetryContext = {}) => observe('session', event, () => context);
-const start = (context: TelemetryContext = {}, prompt?: string) => tell({ type: 'planner_turn_started', turnId: 't', prompt }, context);
-const end = (outcome: 'message' | 'error' = 'message') => tell({ type: 'planner_turn_ended', turnId: 't', outcome });
+let turns = 0;
+let turnId = '';
+const start = (context: TelemetryContext = {}, prompt?: string) => tell({ type: 'planner_turn_started', turnId: turnId = `t${++turns}`, prompt }, context);
+const end = (outcome: 'message' | 'error' = 'message') => tell({ type: 'planner_turn_ended', turnId, outcome });
 const log = (taskId: string, attempt: number, ...events: TaskLogEvent[]) => tell({ type: 'task_log', taskId, attempt, events });
 const step = (result: string): ResearchStep => ({ id: 'i', tool: 'agent_tool', args: 'CANARY-again', result, success: true, outcome: 'success', toolCallId: 'c', timestamp: '' });
 const done = { total: 1, completed: 1, failed: 0 } as Extract<TelemetryEvent, { type: 'execution_complete' }>['summary'];
@@ -32,7 +34,7 @@ it('links each root to the one before it, across a restart and a change of provi
   expect(second.trace).not.toBe(first.trace);
   expect(second.attrs['gen_ai.provider.name']).toBe('beta');
   expect(kit.rows('logs').find(l => l.attrs['gen_ai.provider.name'] === 'beta')?.attrs).toMatchObject({
-    'ordewell.previous_trace_id': first.trace, 'ordewell.previous_span_id': first.span, 'ordewell.cause_span_id': first.span,
+    'ordewell.previous_trace_id': first.trace, 'ordewell.previous_span_id': first.span,
     trace_id: second.trace, span_id: second.span, 'session.id': 'session', 'gen_ai.conversation.id': 'session',
   });
   const file = join(location.baseDir, '.ordewell', 'sessions', 'session', 'otel-link.json');
@@ -50,7 +52,7 @@ it('nests turns, tools and subagents with their real times, the same in logs alo
   configure(kit.settings(['traces', 'logs']), {});
   start();
   tell({ type: 'research_step', tool: 'read_file', args: '' });
-  tell({ type: 'planner_turn_ended', turnId: 't', outcome: 'message' });
+  end();
   tell({ type: 'run_start' });
   log('a', 1, { type: 'turn_start', message: '' }, { type: 'subagent_started', subagentId: 'agent', brief: '' });
   log('a', 1, { type: 'tool_call', name: 'Bash', id: 'tool', args: '', subagentId: 'agent' });
@@ -86,7 +88,7 @@ it('rebuilds limit, wait and resume from logs alone, for every planner, every ru
   }
   tell({ type: 'run_start' });
   runners.forEach((runner, i) => {
-    tell({ type: 'task_log', taskId: 'a', attempt: i + 1, events: [] }, { task: () => ({ runner: `${runner}:work` }) });
+    tell({ type: 'attempt', taskId: 'a', attempt: i + 1, step: 'claimed', kind: 'change' }, { task: () => ({ runner: `${runner}:work` }) });
     tell({ type: 'runner_limit', taskId: 'a', runner });
   });
   await shutdown();
@@ -129,7 +131,9 @@ it('adds each usage record once: a turn\'s remainder is its own series, and is n
   });
   expect(kit.rows('traces').find(s => s.name === 'subagent')!.attrs['gen_ai.usage.input_tokens']).toBe(100);
   const input = kit.rows('metrics').find(m => m.name === 'gen_ai.client.token.usage')!.points.filter(p => p.labels['gen_ai.token.type'] === 'input');
-  expect(input.map(p => [p.labels['ordewell.aggregate'], p.count, p.sum])).toEqual([[false, 3, 130], [true, 2, 12]]);
+  // Whether a model was asked for is a label too, so one kind of record can be several series.
+  const total = (aggregate: boolean) => input.filter(p => p.labels['ordewell.aggregate'] === aggregate).reduce(([n, sum], p) => [n + p.count, sum + p.sum!], [0, 0]);
+  expect([total(false), total(true)]).toEqual([[3, 130], [2, 12]]);
   const records = kit.rows('logs').filter(l => l.name === 'usage');
   expect(records.reduce((sum, l) => sum + Number(l.attrs['gen_ai.usage.input_tokens']), 0)).toBe(142);
   expect(records.at(-1)!.attrs).toMatchObject({ trace_id: turn.trace, parent_span_id: turn.span, 'ordewell.usage.purpose': 'compaction' });
@@ -139,9 +143,9 @@ it('adds each usage record once: a turn\'s remainder is its own series, and is n
 function saysEverything() {
   const wake = { provider: 'p', model: '/home/CANARYdir/local.gguf' };
   start(wake, 'CANARY-prompt');
-  tell({ type: 'planner_text_delta', turnId: 't', segmentId: 's', text: 'CANARY-streamed' });
-  tell({ type: 'planner_thinking_delta', turnId: 't', text: 'CANARY-' });
-  tell({ type: 'planner_thinking_delta', turnId: 't', text: 'thought' });
+  tell({ type: 'planner_text_delta', turnId, segmentId: 's', text: 'CANARY-streamed' });
+  tell({ type: 'planner_thinking_delta', turnId, text: 'CANARY-' });
+  tell({ type: 'planner_thinking_delta', turnId, text: 'thought' });
   tell({ type: 'research_step', tool: 'agent_tool', toolLabel: 'CANARY-tool', args: '{"q":"CANARY-args"}', toolCallId: 'c' });
   tell({ type: 'research_step_done', step: step('CANARY-result') });
   tell({ type: 'planner_message', content: 'CANARY-reply', timestamp: '' });
@@ -214,8 +218,8 @@ it('masks what the host and the exporter hold, split between chunks too, in text
   const secrets = [host, token, password, basic];
   start({ held: () => [host], provider: token, model: 'm-' + password }, `use ${secrets.join(' and ')}`);
   for (const secret of secrets) {
-    for (const text of [...secret, ' ']) tell({ type: 'planner_text_delta', turnId: 't', segmentId: 's', text });
-    for (const text of [...secret, ' ']) tell({ type: 'planner_thinking_delta', turnId: 't', text });
+    for (const text of [...secret, ' ']) tell({ type: 'planner_text_delta', turnId, segmentId: 's', text });
+    for (const text of [...secret, ' ']) tell({ type: 'planner_thinking_delta', turnId, text });
   }
   tell({ type: 'research_step', tool: 'x', args: JSON.stringify({ secrets }), toolCallId: 'c' });
   end();
@@ -266,5 +270,6 @@ it('opens nothing for what comes after the end, and never throws into the sessio
   const run = kit.rows('traces').filter(s => s.name === 'run');
   expect(run).toHaveLength(1);
   expect(kit.rows('traces').filter(s => s.name === 'attempt')).toHaveLength(1);
-  expect(kit.rows('logs').find(l => l.name === 'usage')?.attrs.parent_span_id).toBe(run[0].span);
+  const turn = kit.rows('traces').find(s => s.name === 'runner_turn')!;
+  expect(kit.rows('logs').find(l => l.name === 'usage')?.attrs.parent_span_id).toBe(turn.span);
 });

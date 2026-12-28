@@ -3,6 +3,8 @@ import type { TelemetryContent } from './contract';
 import { hidePaths, type Draft } from './text';
 
 export interface Ref { traceId: string; spanId: string }
+/** Why a span points at another: what came before, what caused it, or how its work hangs together. */
+export interface Link extends Ref { rel: 'previous' | 'cause' | 'dependency' | 'run' | 'parent_plan' }
 export type Fields = Record<string, string | number | boolean>;
 /** A field that may hold text of the user's or a model's. A tool can be named after what it was asked, so its name is one. */
 export type TextField = Exclude<TelemetryContent, 'filePaths'> | 'toolName';
@@ -15,7 +17,7 @@ export interface Point extends Ref {
   start: number;
   end: number;
   parent?: Ref;
-  links: Ref[];
+  links: Link[];
   attributes: Fields;
   failed?: boolean;
   /** An event inside a span, which traces do without. */
@@ -29,7 +31,7 @@ export interface Point extends Ref {
 export const now = () => performance.timeOrigin + performance.now();
 export const ref = ({ traceId, spanId }: Ref): Ref => ({ traceId, spanId });
 
-export function point(name: string, attributes: Fields, parent?: Ref, links: Ref[] = []): Point {
+export function point(name: string, attributes: Fields, parent?: Ref, links: Link[] = []): Point {
   const start = now();
   return {
     traceId: parent?.traceId ?? randomBytes(16).toString('hex'), spanId: randomBytes(8).toString('hex'),

@@ -89,7 +89,7 @@ export interface SessionEventRelayDeps {
   /** Shared with the Session, which snapshots, restores and clears it. */
   usage: PlannerUsageLedger;
   /** What a subplanner's budget hears of each planner call (ADR-0056 M5); absent at the root, which is charged nothing. */
-  spent?: (record: UsageRecord) => void;
+  spent?: (record: UsageRecord, turnId?: string) => void;
   /** How many of a task's runner requests wait for an answer (ADR-0018, A1). */
   awaitingApproval?: (taskId: string) => number;
   /** A delegated task's row (ADR-0055 D20). */
@@ -116,7 +116,7 @@ export interface SessionEventRelayDeps {
  * ({@link SessionEventRelay.executionComplete}). A model switch is a plan edit,
  * which Session's editor announces as one.
  */
-export type RelayObserver = Required<Omit<OrchestratorObserver, 'onTaskSettled' | 'onRunStarted' | 'onAutoMerge' | 'onAutoMergeHeld' | 'onUsageLimitWait' | 'onRetryWait' | 'onModelSwitched' | 'onTaskIdle' | 'onTaskRunningLong' | 'onIsolationHandoff' | 'onRunClosed' | 'onStartHeld' | 'onWaitingOnUser' | 'onScriptClaimed' | 'onRunnerSessionNoted' | 'onExecutionComplete'>>;
+export type RelayObserver = Required<Omit<OrchestratorObserver, 'onAttemptStep' | 'onRunEnded' | 'onTaskSettled' | 'onRunStarted' | 'onAutoMerge' | 'onAutoMergeHeld' | 'onUsageLimitWait' | 'onRetryWait' | 'onModelSwitched' | 'onTaskIdle' | 'onTaskRunningLong' | 'onIsolationHandoff' | 'onRunClosed' | 'onStartHeld' | 'onWaitingOnUser' | 'onScriptClaimed' | 'onRunnerSessionNoted' | 'onExecutionComplete'>>;
 
 /**
  * Status updates held back until what they announce is saved, and let go
@@ -144,7 +144,7 @@ export class SessionEventRelay implements StatusGate {
   private readonly orchestrator: SessionEventRelayDeps['orchestrator'];
   private readonly attempts: SessionEventRelayDeps['attempts'];
   private readonly usage: PlannerUsageLedger;
-  private readonly spent: (record: UsageRecord) => void;
+  private readonly spent: (record: UsageRecord, turnId?: string) => void;
   private readonly awaitingApproval: (taskId: string) => number;
   private readonly waitsForApproval: (taskId: string) => boolean;
   private readonly delegation: (taskId: string) => DelegatedRow | undefined;
@@ -511,7 +511,7 @@ export class SessionEventRelay implements StatusGate {
       case 'usage': {
         if (!progress.record) return;
         this.usage.record(progress.record);
-        this.spent(progress.record);
+        this.spent(progress.record, turnId);
         this.broadcast(this.usage.message(turnId));
         return;
       }

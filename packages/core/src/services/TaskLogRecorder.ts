@@ -19,7 +19,7 @@ const FLUSHED_AT_ONCE: ReadonlySet<TaskLogEvent['type']> = new Set(['turn_end', 
 export interface TaskLogRecorderDeps {
   broadcast: SessionBroadcaster;
   /** Hears each entry as it happens: a batch can hold both ends of a tool call, and hides how long it took. */
-  trace?: SessionBroadcaster;
+  trace?: (msg: Parameters<SessionBroadcaster>[0], location: TaskLogLocation) => void;
   /** Where the session's logs go, read as each attempt starts: a session's id can change between plans. */
   location: () => TaskLogLocation;
   /** Opens an attempt's file, under the attempt's number when the spawn named one; tests pass one that never touches the disk. */
@@ -114,7 +114,7 @@ export class TaskLogRecorder {
     } finally {
       file?.close?.();
     }
-    this.deps.trace?.({ type: 'task_log', taskId, attempt: file?.attempt ?? 0, events: entries });
+    this.deps.trace?.({ type: 'task_log', taskId, attempt: file?.attempt ?? 0, events: entries }, this.deps.location());
     this.deps.broadcast({ type: 'task_log', taskId, attempt: file?.attempt ?? 0, events: taskLogForSurface(entries) });
     return saved;
   }
@@ -136,7 +136,9 @@ export class TaskLogRecorder {
     if (file) this.running.add(file);
     const attempt = file?.attempt ?? 0;
     let pending: TaskLogEvent[] = skills.length > 0 ? [{ type: 'task_skills', skills: [...skills] }] : [];
-    const trace = (events: TaskLogEvent[]): void => this.deps.trace?.({ type: 'task_log', taskId, attempt: attemptNumber ?? attempt, events });
+    // The session it began in: what its runner still says after another plan was opened is not that one's.
+    const location = this.deps.location();
+    const trace = (events: TaskLogEvent[]): void => this.deps.trace?.({ type: 'task_log', taskId, attempt: attemptNumber ?? attempt, events }, location);
     trace(pending);
     let timer: ReturnType<typeof setTimeout> | null = null;
     let writeFailed = false;

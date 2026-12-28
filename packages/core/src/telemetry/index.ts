@@ -9,7 +9,7 @@ import { flushLinks } from './links';
 import { openChannel, SHUTDOWN_MS, type Channel } from './sender';
 import { TextPool } from './text';
 
-export type { TelemetryContext, TelemetryEvent } from './chain';
+export type { AttemptStep, TelemetryContext, TelemetryEvent } from './chain';
 
 /**
  * Ordewell's own traces, metrics and logs, sent to receivers on 127.0.0.1.
@@ -21,7 +21,7 @@ export type { TelemetryContext, TelemetryEvent } from './chain';
  * another library's instrumentation neither reaches this nor is reached by it.
  */
 
-/** Sessions held at once; past this the one longest without an event is ended. */
+/** Sessions held at once, closed ones included, whose last usage can still come; past this the one longest without an event is ended. */
 const MAX_CHAINS = 64;
 
 const noContent: TelemetrySettings['content'] = { prompts: false, replies: false, thinking: false, toolArguments: false, toolOutput: false, filePaths: false };
@@ -29,7 +29,7 @@ const emptyStatus = (): TelemetryStatus => ({ traces: { dropped: 0 }, metrics: {
 
 const channels = new Map<TelemetrySignal, { identity: string; channel: Channel }>();
 const chains = new Map<string, Chain>();
-const policy: Policy = { content: noContent, secrets: [], pool: new TextPool() };
+const policy: Policy = { content: noContent, secrets: [], pool: new TextPool(), parents: new Map() };
 let health = emptyStatus();
 
 function stop() {
@@ -40,6 +40,7 @@ function stop() {
 
 function forget() {
   chains.clear();
+  policy.parents.clear();
   policy.content = noContent;
   policy.secrets = [];
   policy.pool = new TextPool();
@@ -106,7 +107,6 @@ export function observe(session: string | (() => string), event: TelemetryEvent,
       chains.delete(quiet);
     }
     chain.observe(event, context?.() ?? {});
-    if (event.type === 'session_closed') chains.delete(id);
   } catch { /* A fault in here must never reach the session. */ }
 }
 
