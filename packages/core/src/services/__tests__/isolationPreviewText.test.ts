@@ -37,8 +37,7 @@ describe('describeIsolationPreview', () => {
   it('waits for the start-time decision on a dirty tree rather than promising or denying isolation', () => {
     const notice = describeIsolationPreview(of('dirty', [on('.', 'main', { dirty: true })]));
 
-    expect(notice.summary).toBe('A run asks: stash uncommitted changes, or run without isolation? Supervisor Act omits them without asking.');
-    expect(notice.summary).toContain('or run without isolation');
+    expect(notice.summary).toBe('You have uncommitted changes. A run asks how to start; with the supervisor at Act it starts from your last commit.');
     expect(notice.repos[0].detail).toBe('on main (a1b2c3d) · uncommitted changes to tracked files');
     expect(notice.summary).not.toContain('without isolated worktrees');
   });

@@ -1,15 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { dirname, join } from 'path';
-import type { IRunner } from '../../interfaces/IRunner';
-import { createTask, type LegacyPlanState, type Task } from '../../models/Task';
-import type { IsolationMergeResult } from '../../interfaces/IWorktreeIsolation';
-import { fakeConfig, FakeRunnerSession, patient, removeDir } from '../../testing';
-import type { Session } from '../createSession';
-import type { SessionMessage, SessionNotice } from '../SessionMessage';
-import { create, git, hasGit, initRepo, realpath } from './gitWorktreeIsolationKit';
-import { makeSession, taskOf } from './sessionTestKit';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { join } from 'path';
+import type { LegacyPlanState } from '../../models/Task';
+import { fakeConfig, patient, removeDir } from '../../testing';
+import type { SessionMessage } from '../SessionMessage';
+import { change, filesOf, harness, mergeAll, merges, roots, settledRun, tempDir, theirs, USER, write, type Work } from './checkoutMergeKit';
+import { create, git, hasGit, initRepo } from './gitWorktreeIsolationKit';
+import { taskOf } from './sessionTestKit';
 
 /**
  * A person with uncommitted edits starts a run from their last commit
@@ -17,22 +14,7 @@ import { makeSession, taskOf } from './sessionTestKit';
  * byte for byte as they were, and the merge at the end never overwrites them.
  */
 
-const USER = { kind: 'user' as const };
-const roots: string[] = [];
 afterEach(async () => { while (roots.length) await removeDir(roots.pop()!); });
-
-function tempDir(): string {
-  const dir = realpath(mkdtempSync(join(tmpdir(), 'ordewell-last-commit-')));
-  roots.push(dir);
-  return dir;
-}
-
-function write(root: string, files: Record<string, string>): void {
-  for (const [name, content] of Object.entries(files)) {
-    mkdirSync(dirname(join(root, name)), { recursive: true });
-    writeFileSync(join(root, name), content);
-  }
-}
 
 const TRACKED = { 'staged.txt': 'staged\n', 'unstaged.txt': 'unstaged\n', 'both.txt': 'both\n', 'moved.txt': 'moved\n', 'gone.txt': 'gone\n', 'other.txt': 'other\n' };
 
@@ -45,75 +27,7 @@ function edit(root: string): void {
   rmSync(join(root, 'gone.txt'));
 }
 
-/** The bytes of all that is the person's in a repository: its files, its index, where HEAD is and the stash. */
-function theirs(root: string): Record<string, string> {
-  const held: Record<string, string> = {};
-  const walk = (rel: string): void => {
-    for (const entry of readdirSync(join(root, rel), { withFileTypes: true })) {
-      const child = rel ? `${rel}/${entry.name}` : entry.name;
-      if (child === '.git' || child === '.ordewell') continue;
-      if (entry.isDirectory()) walk(child);
-      else held[child] = readFileSync(join(root, child)).toString('base64');
-    }
-  };
-  walk('');
-  return {
-    ...held,
-    '<index>': readFileSync(join(root, '.git', 'index')).toString('base64'),
-    '<HEAD>': `${git(root, 'symbolic-ref', 'HEAD')} ${git(root, 'rev-parse', 'HEAD')}`,
-    '<stash>': git(root, 'stash', 'list'),
-  };
-}
-
-/** {@link theirs} without what a merge or a commit of theirs moves anyway. */
-const filesOf = (held: Record<string, string>) => Object.fromEntries(Object.entries(held).filter(([name]) => name !== '<index>' && name !== '<HEAD>'));
-
-type Work = (cwd: string) => void;
-
-/** A session over real git whose agents do `work`; each spawn's own directory is kept. */
-function harness(workspace: string, tasks: Task[], work: Record<string, Work>, saved: Partial<LegacyPlanState> = {}) {
-  const spawned: { taskId: string; cwd: string; saw: string[] }[] = [];
-  const messages: SessionMessage[] = [];
-  const notices: SessionNotice[] = [];
-  const runner: IRunner = {
-    spawn: vi.fn(async ({ taskId, cwd }: Parameters<IRunner['spawn']>[0]) => {
-      const agent = new FakeRunnerSession(`s${spawned.length}`, taskId);
-      spawned.push({ taskId, cwd, saw: readdirSync(cwd).filter((name) => !name.startsWith('.')).sort() });
-      setTimeout(() => {
-        try {
-          work[taskId]?.(cwd);
-          agent.reportComplete({ status: 'done', summary: 'Done.' });
-        } catch (err) {
-          agent.reportComplete({ status: 'failed', summary: String(err), reason: String(err) });
-        }
-      }, 5);
-      return agent;
-    }),
-    stop: vi.fn(), stopAll: vi.fn(), activeCount: 0,
-  };
-  const config = fakeConfig({ worktreeIsolation: true });
-  const session = makeSession({
-    isolation: create({ config }), config, runner, workspaceRoot: () => workspace,
-    broadcast: (m) => messages.push(m), onNotice: (n) => notices.push(n),
-  });
-  session.loadPlan({ tasks, generatedAt: '2026-12-27T00:00:00Z', lastUpdated: '2026-12-27T00:00:00Z', status: 'approved', runners: ['claude-code'], ...saved }, 'goal', workspace, { sessionId: 'session-last0001' });
-  return { session, spawned, messages, notices };
-}
-
-/** The person's Merge all, as a surface asks for it. */
-async function mergeAll(session: Session): Promise<IsolationMergeResult> {
-  const { payload, message } = await session.execute({ command: 'merge_all' }, USER);
-  if (payload?.kind !== 'merge') throw new Error(`Merge all did not merge: ${message}`);
-  return payload.result;
-}
-
 const blocks = (messages: readonly SessionMessage[]) => messages.filter((m) => m.type === 'isolation_blocked');
-const change = (id: string, order: number, over: Partial<Task> = {}): Task => createTask({ id, order, title: `Task ${id}`, prompt: `do ${id}`, ...over });
-const merges = (messages: readonly SessionMessage[]) => messages.flatMap((m) => (m.type === 'isolation_merge' ? [m.result] : []));
-const settledRun = (session: Session, id: string) => vi.waitFor(() => {
-  expect(taskOf(session, id)?.status).toBe('completed');
-  expect(session.isExecuting).toBe(false);
-}, { timeout: patient(20_000) });
 
 describe.skipIf(!hasGit)('a run started from the last commit', () => {
   it('is offered beside the other two, runs on the committed files, and leaves staged, unstaged and untracked work as it was', async () => {

@@ -715,6 +715,16 @@ describe('automatic gate merging with real git', () => {
     expect(git(root, 'status', '--porcelain')).toBe('');
   }, patient(30000));
 
+  it('waits out a file the person deleted, which git would bring back changed, and merges once they restored it', async () => {
+    const { root, notices, startsAfter } = await stoppedAtGate((r) => rmSync(join(r, 'x')), 'is held back: your checkout has uncommitted changes to x');
+    expect(existsSync(join(root, 'x'))).toBe(false);
+
+    git(root, 'checkout', '-q', '--', 'x');
+    await startsAfter(60_000);
+
+    expect(notices.filter((n) => n.message.includes('held back'))).toHaveLength(1);
+  }, patient(30000));
+
   it('waits out a checkout on another branch with the supervisor Off, and merges once the user is back on the branch the run started on', async () => {
     const { root, startsAfter } = await stoppedAtGate((r) => git(r, 'checkout', '-q', '-b', 'elsewhere'), 'is held back: your checkout is on elsewhere; this run started on main');
     await looksAgain();

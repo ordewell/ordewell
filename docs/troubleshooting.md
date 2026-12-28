@@ -289,8 +289,11 @@ changes that overlap what it would merge. Nothing was merged.**
 
 ### Cause
 
-You have uncommitted edits to a file the run also changed. Git will not merge
-over them, and Ordewell never commits, stashes or discards them by itself. With
+You have uncommitted edits to a file the run also changed, or you deleted it
+without committing that, or a file git ignores stands where the run adds one.
+`git status` does not list an ignored file; `git check-ignore -v <file>` says
+which rule ignores it. Merging would replace your version, and Ordewell never
+commits, stashes or discards it by itself. With
 merge automatically on, it looks again by itself and merges once they are gone.
 
 ### Fix
@@ -307,6 +310,13 @@ merge automatically on, it looks again by itself and merges once they are gone.
 - **Terminal UI, command line, VS Code:** commit or stash those files yourself
   (`git stash push --include-untracked -- <file>`, which also takes a new file
   the run adds too), merge, then `git stash pop`.
+- **A file git ignores:** a stash leaves it where it is. Move or rename it, or
+  delete it if you do not need it, then merge.
+- **A file `git status` does not list and git does not ignore:** you once told
+  git to overlook it. `git update-index --no-assume-unchanged <file>`, or
+  `--no-skip-worktree`, lists it again; then commit or stash it.
+- **A submodule the run replaced with a file:** merging deletes its folder.
+  Commit and push what is in it, or move it out, then merge.
 
 Where Stash and merge would not clear it, the desktop app says why in its place:
 
@@ -314,9 +324,9 @@ Where Stash and merge would not clear it, the desktop app says why in its place:
   under it. Commit, or wait for it to finish.
 - Something else holds the merge too, such as a merge in progress or another
   branch checked out.
-- A file in the way is not one the merge changes: an untracked file where the
-  merge writes a folder, or a staged change when the merge needs a merge
-  commit. Commit, move or unstage it yourself.
+- Its stash would not take a file in the way: one git ignores, an untracked file
+  where the merge writes a folder, or a staged change when the merge needs a
+  merge commit. Commit, move or unstage it yourself.
 
 The planner is told the same: it points you to the button or to git, and never
 commits, stashes or discards your changes itself.

@@ -400,7 +400,7 @@ describe('Stash and merge in Needs you', () => {
   it('says why instead of the button when the preflight would not set aside a file in the way', async () => {
     const { daemon } = await mount(daemonFor({ ...OVERLAP, repos: [{ repo: '.', branch: 'main', overlap: [], otherDirty: true }] }), viewWith(gate([{ repo: '.', reason: 'uncommitted-changes', files: ['staged.ts'] }])));
     const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
-    expect(await within(itemOf(sidebar)).findByText('Stash and merge is not offered: staged.ts is in the merge\'s way but is not a file it changes. Commit, move or unstage it yourself.')).toBeInTheDocument();
+    expect(await within(itemOf(sidebar)).findByText('Stash and merge is not offered: staged.ts is in the merge\'s way, and it would not set that file aside. Commit, move or unstage it yourself.')).toBeInTheDocument();
     expect(within(itemOf(sidebar)).queryByRole('button', { name: /Stash and merge/ })).not.toBeInTheDocument();
     expect(daemon.calls('git.stash')).toEqual([]);
   });

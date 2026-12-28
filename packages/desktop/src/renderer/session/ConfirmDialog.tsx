@@ -29,6 +29,9 @@ interface DialogProps<C extends string> {
 function ConfirmDialog<C extends string>({ request, body, answer }: DialogProps<C>): JSX.Element {
   const destructive = request.destructive ?? DESTRUCTIVE_KINDS.has(request.kind);
   const panel = useRef<HTMLDivElement>(null);
+  // A question that brings its own Cancel is not given a second one.
+  const own = request.choices.find((choice) => choice.id === 'cancel');
+  const choices = request.choices.filter((choice) => choice !== own);
   useEffect(() => {
     const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     panel.current?.querySelector<HTMLElement>('button')?.focus();
@@ -58,8 +61,8 @@ function ConfirmDialog<C extends string>({ request, body, answer }: DialogProps<
         {body}
         {request.detail && <p className="session-confirm-detail">{request.detail}</p>}
         <div className="session-confirm-actions">
-          <Button className="session-confirm-cancel" onClick={() => answer(null)}>{request.cancelLabel ?? 'Cancel'}</Button>
-          {request.choices.map((choice, i) => (
+          <Button className="session-confirm-cancel" onClick={() => answer(own?.id ?? null)}>{own?.label ?? request.cancelLabel ?? 'Cancel'}</Button>
+          {choices.map((choice, i) => (
             <Button
               key={choice.id}
               variant={i === 0 && !destructive ? 'primary' : i === 0 ? 'danger' : 'secondary'}

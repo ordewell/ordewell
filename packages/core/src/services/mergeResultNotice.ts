@@ -14,13 +14,16 @@ function tree(repo: string, inChildPlan: boolean): string {
   return inChildPlan ? 'its delegated task\'s worktree' : 'your checkout';
 }
 
+/** Build output a run committed can stand in a merge's way by the thousand. */
+const FILES_NAMED = 20;
+
 /** One repo that kept "Merge all" from touching anything, as part of one line. */
 export function blockNotice({ repo, reason, files, expected, actual, rebasing, branch }: IsolationMergeBlock, inChildPlan = false): string {
   const where = tree(repo, inChildPlan);
   switch (reason) {
     case 'merge-in-progress': return `${where} has a merge in progress`;
     case 'conflict': return `${where} would conflict in ${files.join(', ')}`;
-    case 'uncommitted-changes': return `${where} has uncommitted changes to ${files.join(', ')}`;
+    case 'uncommitted-changes': return `${where} has uncommitted changes to ${capConflictFiles(files, FILES_NAMED)}`;
     case 'partial-landing': return `${where} holds part of a task whose landing could not be rolled back`;
     case 'wrong-branch': return `${where} is ${actual ? `on ${actual}` : rebasing ? 'in the middle of a rebase' : 'on a detached HEAD'}; this run started on ${expected}`;
     case 'index-locked': return `another git process held ${where}'s index lock (.git/index.lock)`;
