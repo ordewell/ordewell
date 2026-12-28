@@ -376,7 +376,7 @@ const MOST_UNREAD_CLOSES = 2;
  * the session is fresh only the run is taken from what was read.
  */
 class SessionStream extends DaemonSessionStream {
-  constructor(private readonly sessionView: SessionView, post: (msg: HostToWebview) => void, hooks: ConstructorParameters<typeof DaemonSessionStream>[2], private readonly fresh: () => boolean, private readonly turnSeen: (queued: boolean) => void, private readonly redrawn: () => void, private readonly waits: (frame: SessionFrame) => boolean) {
+  constructor(private readonly sessionView: SessionView, post: (msg: HostToWebview) => void, hooks: ConstructorParameters<typeof DaemonSessionStream>[2], private readonly fresh: () => boolean, private readonly turnSeen: (queued: boolean) => void, private readonly drawing: () => void, private readonly redrawn: () => void, private readonly waits: (frame: SessionFrame) => boolean) {
     super(sessionView, post, hooks);
   }
 
@@ -399,6 +399,7 @@ class SessionStream extends DaemonSessionStream {
 
   protected override loaded(state: DaemonSessionState): StreamStamp | undefined {
     if (!this.fresh()) {
+      this.drawing();
       const position = super.loaded(state);
       this.redrawn();
       return position;
@@ -467,6 +468,8 @@ export class DaemonSessionHost {
    * ({@link continueKept}).
    */
   private unconfirmed: string | null = null;
+  /** Set from following a kept session again until it is drawn: what is held by then goes back to the composer. */
+  private holdsForRedraw = false;
   /**
    * Planner turns in flight, by the session each was asked in: a switch does
    * not end the last session's turn, and its end must not count against the
@@ -1726,17 +1729,19 @@ export class DaemonSessionHost {
     this.releaseHeldRunners(sessionId, this.heldRunners);
     this.update({ goal: adopted.goal, conversation: 'loading' });
     this.showLoaded(adopted);
-    // What was held for the turn goes back to the composer, since the redraw drops it (as in `arrived`).
-    const { conversation } = this.view;
-    const held = conversation.takeHeld();
-    if (held.length > 0) {
-      this.redraws.push((how) => {
-        if (how !== 'left') conversation.giveBack(glued(held.map((p) => p.text)), held.flatMap((p) => p.attachments ?? []));
-      });
-    }
+    // Left in the hold until then: more may be typed, and a refused send gives back what is held behind it.
+    this.holdsForRedraw = true;
     // The stream read nothing while the session was fresh: joined again, it reads the transcript the session kept.
     this.dispose();
     this.follow(sessionId);
+  }
+
+  /** What is held as a kept session is drawn goes back to the composer, since the redraw drops it. */
+  private giveBackHeld(): void {
+    if (!this.holdsForRedraw) return;
+    this.holdsForRedraw = false;
+    const held = this.view.conversation.takeHeld();
+    this.view.conversation.giveBack(glued(held.map((p) => p.text)), held.flatMap((p) => p.attachments ?? []));
   }
 
   /**
@@ -2618,6 +2623,7 @@ export class DaemonSessionHost {
     this.cancelHolderWatch();
     this.dispose();
     this.settleRedraws('left');
+    this.holdsForRedraw = false;
     for (const log of this.taskLogs.values()) log.setState(undefined);
     this.taskLogs.clear();
     this.fresh = fresh;
@@ -2686,7 +2692,9 @@ export class DaemonSessionHost {
         const lost = error instanceof LostCall;
         this.conversationRead(lost ? 'lost' : 'drawn');
         // Refused, not lost: no later read will draw what waits for this one.
-        if (!lost) this.settleRedraws('unread');
+        if (lost) return;
+        this.giveBackHeld();
+        this.settleRedraws('unread');
       },
     }, () => this.fresh, (queued) => {
       // A queued message going ends what a failed turn offered (ADR-0017 Q2):
@@ -2697,6 +2705,8 @@ export class DaemonSessionHost {
       }
       // What was typed before the daemon's turn was seen joins its queue now.
       void this.chat.shareHeld().catch((error: unknown) => this.showError(error));
+    }, () => {
+      if (sessionId === this.sessionId) this.giveBackHeld();
     }, () => {
       if (sessionId !== this.sessionId) return;
       this.conversationRead('drawn');
