@@ -352,7 +352,7 @@ const CONVERSATION_RULES_AS_TODAY = [
   '- Slices are parallel when none decides something another relies on (an interface, a schema, a name, a behaviour): make that shared decision a small leading task that fixes it, not the first layer of a chain. A breaking change to a name, schema or interface travels with its consumers and its migration, in one task or an expand-contract chain: disjoint files do not make them parallel.',
   '- Each brief states its boundary: what is out of scope, and which tasks running in parallel own the neighbouring files or areas, named by what they own. A decision several tasks share (an interface, a name, a limit such as a size ceiling a test pins) is named in each brief that touches it, with the task that owns it.',
   '- A task depends on another only to consume what it creates (an interface, a schema, a registry, a file layout, a fixture), named in its brief, or where another rule orders them. Once a leading task fixes a contract the rest only add to (a registry or layout where each addition is a new file), each depends on it alone, never on its siblings.',
-  '- Keep one line of reasoning, or a small job, in one task: split, each part guesses at the others, and atomising only adds handoffs. This never justifies chaining layers a contract task can decouple.',
+  '- Keep one line of reasoning, a small job or the small fixes of one review in one task: split, each part guesses at the others. This never justifies chaining layers a contract task can decouple.',
   '- Build shared verification once: where several tasks need the same kind of check (a test harness, fixtures, golden files), one early task builds it and each runs it on its own slice. Each such brief asks for the tests that prove its slice, not a suite of its own.',
   '- Each task verifies its own slice when it runs, so its check never needs what a later or parallel task writes: work it cannot check passes unproven. If the project does not build, import or collect its tests as it stands, a leading task restores that and the rest depend on it.',
 ];
@@ -819,7 +819,7 @@ describe('planner parallelism rules under worktree isolation (ADR-0013)', () => 
     for (const p of [conversation(LONE_REPO), oneShot(LONE_REPO)]) {
       expect(p).toMatch(/Once a leading task fixes a contract the rest only add to \(a registry or layout where each addition is a new file\), each depends on it alone, never on its siblings\./);
       expect(p).toMatch(/make that shared decision a small leading task that fixes it, not the first layer of a chain\./);
-      expect(p).toMatch(/- Keep one line of reasoning, or a small job, in one task: .* This never justifies chaining layers a contract task can decouple\./);
+      expect(p).toMatch(/- Keep one line of reasoning, a small job or the small fixes of one review in one task: .* This never justifies chaining layers a contract task can decouple\./);
     }
   });
 

@@ -420,12 +420,14 @@ const PARALLELISM_DEPENDENCY_LINE =
  * breaking change split from its consumers or its migration leaves each part
  * broken until the others land, however disjoint their files. That parallel is
  * the default is the conversation's DEFAULTS and {@link ONE_SHOT_PARALLEL_DEFAULT}.
+ * A review's small fixes go together because each task brings a review and often
+ * a loop of its own: in one large tree those cost more than the changes did.
  */
 export const PARALLELISM_RULE: readonly string[] = [
   '- Slices are parallel when none decides something another relies on (an interface, a schema, a name, a behaviour): make that shared decision a small leading task that fixes it, not the first layer of a chain. A breaking change to a name, schema or interface travels with its consumers and its migration, in one task or an expand-contract chain: disjoint files do not make them parallel.',
   '- Each brief states its boundary: what is out of scope, and which tasks running in parallel own the neighbouring files or areas, named by what they own. A decision several tasks share (an interface, a name, a limit such as a size ceiling a test pins) is named in each brief that touches it, with the task that owns it.',
   PARALLELISM_DEPENDENCY_LINE,
-  '- Keep one line of reasoning, or a small job, in one task: split, each part guesses at the others, and atomising only adds handoffs. This never justifies chaining layers a contract task can decouple.',
+  '- Keep one line of reasoning, a small job or the small fixes of one review in one task: split, each part guesses at the others. This never justifies chaining layers a contract task can decouple.',
   '- Build shared verification once: where several tasks need the same kind of check (a test harness, fixtures, golden files), one early task builds it and each runs it on its own slice. Each such brief asks for the tests that prove its slice, not a suite of its own.',
   VERIFIABLE_SLICE_RULE,
 ];
