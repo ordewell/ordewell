@@ -34,10 +34,15 @@ type Load =
 /** What the user is told when the file on disk is not the one the buffer was read from. */
 type Conflict = 'changed' | 'stale';
 
-/** Takes a save that has written `sent`, with the file's hash after it where that could be read. */
-type Landing = (sent: string, hash: string | undefined) => void;
-/** Each mounted source view's, by tab: a tab left and come back to while a save was out holds its text in a newer view. */
-const landings = new Map<string, Landing>();
+/**
+ * Takes a save that has written `sent`, with the file's hash after it where that could be read.
+ * `beside`: the view that saved is still up, so this one is the other split pane.
+ */
+type Landing = (sent: string, hash: string | undefined, beside: boolean) => void;
+/** The mounted source views' of each tab: two in a split, and a tab come back to is a newer view than the one that saved. */
+const landings = new Map<string, Set<Landing>>();
+/** The last save each tab has out: the text the disk will hold, and the hash it left once it is done. */
+const outgoing = new Map<string, { text: string; done: Promise<string | undefined> }>();
 
 /** The header's line on a link, for a tab on the link or one a link opened; undefined for any other file. */
 function useLinkNote(api: FrameApi, tab: Tab, link: FileLink | undefined, edits: boolean): JSX.Element | undefined {
@@ -101,12 +106,19 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
   }, [api, tab.kind, tab.id, tab.scope, baseTitle]);
 
   const dirtyNow = useRef(false);
+  const mounted = useRef(false);
   const markDirty = useCallback((now: boolean): void => {
     if (dirtyNow.current === now) return;
     dirtyNow.current = now;
     setDirty(now);
-    retitle(now);
+    // Retitling opens the tab, so a view that is gone must not mark one: that would raise or reopen it.
+    if (mounted.current || !now) retitle(now);
   }, [retitle]);
+  // A save can land before this view has read its draft, leaving the title as an earlier view marked it.
+  const syncTitle = useRef<(marked: boolean) => void>(() => {});
+  syncTitle.current = (marked) => {
+    if (mounted.current && tab.title !== withDirtyMark(baseTitle, marked)) retitle(marked);
+  };
 
   /** Reads the file, and with it any draft left by a tab that was looked away from (drafts.ts). */
   const read = useCallback(async (): Promise<void> => {
@@ -121,6 +133,7 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
         setText(draft.text);
         dirtyNow.current = true;
         setDirty(true);
+        syncTitle.current(true);
         // The edits began from another version of the file than the one on disk now.
         if (draft.baseHash !== content.hash) setConflict('changed');
         setLoad({ status: 'ready', content });
@@ -134,6 +147,7 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
       editor.current?.setText(content.text);
       dirtyNow.current = false;
       setDirty(false);
+      syncTitle.current(false);
       setConflict(undefined);
       setLoad({ status: 'ready', content });
     } catch (error) {
@@ -174,7 +188,9 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
 
   // A draft outlives the tab being looked away from (drafts.ts).
   useEffect(() => () => {
-    if (typed.current !== undefined && typed.current !== savedText.current) setDraft(tab.key, { text: typed.current, baseHash: baseHash.current });
+    // While a save is out, the disk is about to hold its text: an undo back to the old one is an edit too.
+    const sent = outgoing.get(tab.key)?.text ?? savedText.current;
+    if (typed.current !== undefined && (typed.current !== savedText.current || typed.current !== sent)) setDraft(tab.key, { text: typed.current, baseHash: baseHash.current });
   }, [tab.key]);
 
   useEffect(() => {
@@ -196,37 +212,65 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
     else clearDraft(tab.key);
   };
 
-  const landed: Landing = (sent, hash) => {
+  const landed: Landing = (sent, hash, beside) => {
+    if (!mounted.current) {
+      // No view is up: the draft holds what was last typed, this view's own text may be older.
+      const draft = getDraft(tab.key);
+      if (draft && draft.text !== sent) {
+        setDraft(tab.key, { text: draft.text, baseHash: hash ?? draft.baseHash });
+      } else {
+        clearDraft(tab.key);
+        markDirty(false);
+      }
+      return;
+    }
+    // The other pane's own edits did not start from what was written: its save should still be refused.
+    if (beside && dirtyNow.current && typed.current !== sent) return;
+    const latest = typed.current ?? (load.status === 'ready' ? undefined : getDraft(tab.key)?.text);
     if (hash !== undefined) baseHash.current = hash;
     savedText.current = sent;
-    const latest = typed.current ?? getDraft(tab.key)?.text;
     // Typed since the save was sent: still unsaved, and edited from what the save wrote.
     if (latest !== undefined && latest !== sent) {
+      typed.current = latest;
       setDraft(tab.key, { text: latest, baseHash: baseHash.current });
       markDirty(true);
     } else {
       typed.current = undefined;
       clearDraft(tab.key);
       markDirty(false);
+      if (load.status === 'ready') setText(sent);
     }
     setConflict(undefined);
     setSaveError(undefined);
   };
   const landing = useRef(landed);
   landing.current = landed;
+  const own = useRef<Landing>((sent, hash, beside) => landing.current(sent, hash, beside));
   useEffect(() => {
-    const mine: Landing = (sent, hash) => landing.current(sent, hash);
-    landings.set(tab.key, mine);
-    return () => { if (landings.get(tab.key) === mine) landings.delete(tab.key); };
+    const mine = own.current;
+    mounted.current = true;
+    const views = landings.get(tab.key) ?? new Set<Landing>();
+    landings.set(tab.key, views.add(mine));
+    return () => {
+      mounted.current = false;
+      views.delete(mine);
+      if (views.size === 0) landings.delete(tab.key);
+    };
   }, [tab.key]);
 
   const save = async (overwrite = false): Promise<void> => {
     const current = editor.current;
     if (!editable || !current || saving) return;
     const next = current.getText();
+    // `saving` is this view's alone: a save another view of the tab has out goes first, or this one is refused for it.
+    const prior = outgoing.get(tab.key);
+    let finish: (hash: string | undefined) => void = () => {};
+    const mine = { text: next, done: new Promise<string | undefined>((resolve) => { finish = resolve; }) };
+    outgoing.set(tab.key, mine);
+    let written: string | undefined;
     setSaving(true);
     try {
-      let hash = baseHash.current;
+      let hash = (prior ? await prior.done : undefined) ?? baseHash.current;
       if (overwrite) {
         // The user chose to replace what is on disk: save against what is there now.
         const onDisk = await filesApi.content(targetRef.current, path);
@@ -235,12 +279,17 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
       await filesApi.save(api.workspace, repo, path, next, hash);
       // The save route answers no hash; read it back so the next save has its base.
       const content = await filesApi.content(targetRef.current, path);
-      (landings.get(tab.key) ?? landing.current)(next, content.kind === 'text' ? content.hash : undefined);
+      written = content.kind === 'text' ? content.hash : undefined;
+      const views = landings.get(tab.key);
+      if (!views) own.current(next, written, false);
+      else for (const view of views) view(next, written, view !== own.current && views.has(own.current));
       api.announce(`Saved ${baseTitle}.`);
     } catch (error) {
       if (error instanceof FilesError && error.code === 'stale') setConflict('stale');
       else { api.announce(describeError(error)); setSaveError(describeError(error)); }
     } finally {
+      finish(written);
+      if (outgoing.get(tab.key) === mine) outgoing.delete(tab.key);
       setSaving(false);
     }
   };

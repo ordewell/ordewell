@@ -14,7 +14,9 @@ vi.mock('../../../monaco', async () => (await import('../../../test/monacoMock')
 
 let offs: Array<() => void> = [];
 let store: FrameStore;
-beforeEach(() => { offs = []; editors.length = 0; });
+/** Content reads are answered at once, or held while `on`. */
+const gate: { on: boolean; held: Array<() => void> } = { on: false, held: [] };
+beforeEach(() => { offs = []; editors.length = 0; gate.on = false; gate.held = []; });
 afterEach(() => {
   // Unmounting writes a dirty tab's draft, so it goes first or the next test would open with it.
   cleanup();
@@ -32,7 +34,10 @@ async function openSlowFile() {
     'git.repos': () => ({ repos: [{ repo: '.', branch: 'main', detached: false }] }),
     'sessions.list': () => [],
     'files.tree': ({ params }) => ({ at: {}, dir: params.dir, entries: [] }),
-    'files.content': () => ({ kind: 'text', text: disk.text, hash: disk.hash, size: disk.text.length }),
+    'files.content': () => {
+      const read = { kind: 'text', text: disk.text, hash: disk.hash, size: disk.text.length };
+      return gate.on ? new Promise((resolve) => { gate.held.push(() => resolve(read)); }) : read;
+    },
     'files.save': ({ body }) => new Promise((resolve) => {
       held.push(() => {
         const { text, baseHash } = body as { text: string; baseHash: string };
@@ -50,6 +55,8 @@ async function openSlowFile() {
   await waitFor(() => expect(editors).toHaveLength(1));
   const { tabs } = store.getSnapshot().layout.groups[0]!;
   const file = tabs.find((t) => t.kind === 'file')!;
+  // A closed tab keeps its draft, and the next test's tab has the same key.
+  offs.push(() => clearDraft(file.key));
   return {
     disk,
     harness,
@@ -64,6 +71,7 @@ async function openSlowFile() {
   };
 }
 
+const titles = () => store.getSnapshot().layout.groups.flatMap((g) => g.tabs.map((t) => t.title));
 const type = (text: string) => act(() => editors.at(-1)!.type(text));
 const save = () => act(async () => { editors.at(-1)!.save(); });
 
@@ -125,5 +133,116 @@ describe('typing while a save is on its way', () => {
     expect(file.disk.text).toBe('one two three');
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByText('Unsaved changes')).toBeNull();
+  });
+
+  it('marks the split pane that saved as saved, and the other one with it', async () => {
+    const file = await openSlowFile();
+    await act(async () => { store.dispatch({ type: 'split' }); });
+    await waitFor(() => expect(editors).toHaveLength(2));
+    const left = editors[0]!;
+    act(() => left.type('one two'));
+    await act(async () => { left.save(); });
+    await file.answer();
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
+    expect(editors[1]!.getText()).toBe('one two');
+
+    act(() => left.type('one two three'));
+    await act(async () => { left.save(); });
+    await file.answer();
+    expect(file.disk.text).toBe('one two three');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('still refuses the other split pane when it has edits of its own', async () => {
+    const file = await openSlowFile();
+    await act(async () => { store.dispatch({ type: 'split' }); });
+    await waitFor(() => expect(editors).toHaveLength(2));
+    const [left, right] = [editors[0]!, editors[1]!];
+    act(() => right.type('one, other'));
+    act(() => left.type('one two'));
+    await act(async () => { left.save(); });
+    await file.answer();
+    await act(async () => { right.save(); });
+    await file.answer();
+    expect(file.disk.text).toBe('one two');
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+  });
+
+  it('clears the title mark when the save lands while the tab come back to is loading', async () => {
+    const file = await openSlowFile();
+    type('one two');
+    await save();
+    gate.on = true;
+    await file.answer();
+    await file.leave();
+    await act(async () => { store.dispatch({ type: 'activate', group: 0, key: file.key }); });
+    await act(async () => { gate.held[0]!(); });
+    await act(async () => { gate.held[1]!(); });
+    await waitFor(() => expect(editors).toHaveLength(1));
+    expect(editors.at(-1)!.getText()).toBe('one two');
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
+    expect(titles()).not.toContain('\u25cf a.ts');
+  });
+
+  it('keeps an undo unsaved across leaving and coming back', async () => {
+    const file = await openSlowFile();
+    type('one two');
+    await save();
+    type('one');
+    await file.leave();
+    await file.back();
+    await file.answer();
+    expect(editors.at(-1)!.getText()).toBe('one');
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+    expect(getDraft(file.key)).toEqual({ text: 'one', baseHash: 'h2' });
+  });
+
+  it('does not raise the tab left after an undo, and marks it on return', async () => {
+    const file = await openSlowFile();
+    type('one two');
+    await save();
+    type('one');
+    await file.leave();
+    await file.answer();
+    expect(store.getSnapshot().layout.groups[0]!.active).not.toBe(file.key);
+    await file.back();
+    expect(titles()).toContain('\u25cf a.ts');
+  });
+
+  it('does not reopen the tab closed after an undo', async () => {
+    const file = await openSlowFile();
+    type('one two');
+    await save();
+    type('one');
+    await act(async () => { store.dispatch({ type: 'close', group: 0, key: file.key }); });
+    await file.answer();
+    expect(store.getSnapshot().layout.groups[0]!.tabs.map((t) => t.key)).not.toContain(file.key);
+  });
+
+  it('sends a second save from the tab come back to after the first, on its base', async () => {
+    const file = await openSlowFile();
+    type('one two');
+    await save();
+    await file.leave();
+    await file.back();
+    type('one two three');
+    await save();
+    await file.answer();
+    await file.answer();
+    expect(file.disk.text).toBe('one two three');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
+  });
+
+  it('keeps what was typed in a later view that was left again before the answer', async () => {
+    const file = await openSlowFile();
+    type('one two');
+    await save();
+    await file.leave();
+    await file.back();
+    type('one two three');
+    await file.leave();
+    await file.answer();
+    expect(getDraft(file.key)).toEqual({ text: 'one two three', baseHash: 'h2' });
   });
 });
