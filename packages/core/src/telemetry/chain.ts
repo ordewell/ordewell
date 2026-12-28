@@ -93,6 +93,16 @@ const FAILED: ReadonlySet<AttemptEnding> = new Set<AttemptEnding>(['failed', 'un
 /** What is kept of what ended, so that late usage finds its own: turns of a planner, tasks, attempts of each. */
 const [KEPT_TURNS, KEPT_TASKS, KEPT_ATTEMPTS] = [8, 256, 4];
 const MAX_LINKS = 32;
+/** What of a name is read at all, far past any real one. */
+const MAX_NAME = 8192;
+const SEPARATOR = /[\\/]|%(?:2f|5c)/i;
+/**
+ * A name that holds a place on disk, whatever is put before it: a backslash or
+ * an encoded separator; a slash that follows no name (`x//home`, `file:///`,
+ * `C:/`); a dot folder; a home folder; or a file of weights. The slashes of
+ * `openai/gpt-5` are none of these.
+ */
+const LOCAL_FILE = /\\|%(?:2f|5c)|^~|(?:^|[^\w.@+-])\/|(?:^|[^\w])\.|\/(?:home|users)\/|\.(?:gguf|ggml|safetensors|onnx|bin|pth?)$/i;
 /** The name of the wait no task's id can be. */
 const PLANNER = '';
 
@@ -236,9 +246,8 @@ export class Chain {
     const drafts = Object.entries(p.drafts ?? {}) as [TextField, Draft][];
     delete p.drafts;
     if (!drafts.length) return;
-    this.secrets.hold(...this.policy.secrets, ...this.held?.() ?? []);
     const mask = (text: string) => {
-      const masked = this.secrets.redact(text);
+      const masked = this.mask(text);
       return this.policy.content.filePaths ? masked : hidePaths(masked);
     };
     p.content = {};
@@ -247,6 +256,12 @@ export class Chain {
       if (text) p.content[field] = text;
       if (cut) p.attributes['ordewell.truncated'] = true;
     }
+  }
+
+  /** `text` without a credential of the export's own or of the host's. */
+  private mask(text: string) {
+    this.secrets.hold(...this.policy.secrets, ...this.held?.() ?? []);
+    return this.secrets.redact(text);
   }
 
   private draft(p: Point, field: TextField): Draft | undefined {
@@ -268,9 +283,9 @@ export class Chain {
 
   /** An id or a model's name, which a user can have typed: masked, short, and without the folder of a local model's file. */
   private name(value: string) {
-    this.secrets.hold(...this.policy.secrets);
-    const short = /^(?:[\\/~.]|[A-Za-z]:[\\/])/.test(value) ? value.split(/[\\/]/).pop()! : value;
-    return this.secrets.redact(short.slice(0, 128));
+    // Masked whole: a cut, or a folder taken off, can leave a part of a secret no rule knows.
+    const masked = this.mask(value.slice(0, MAX_NAME));
+    return (LOCAL_FILE.test(masked) ? masked.split(SEPARATOR).pop()! : masked).slice(0, 128);
   }
 
   private model(provider?: string, model?: string): Fields {

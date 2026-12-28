@@ -77,14 +77,15 @@ const SECONDS = [0.01, 0.02, 0.04, 0.08, 0.16, 0.32, 0.64, 1.28, 2.56, 5.12, 10.
 const TOKENS = Array.from({ length: 14 }, (_, i) => 4 ** i);
 
 /** The SDK's own aggregation and periodic reader, over a transport that keeps this module's network rules. */
-export function meters(deliver: (body: Uint8Array) => Promise<boolean>, intervalMs: number) {
+export function meters(deliver: (body: Uint8Array, measurements: number) => Promise<boolean>, intervalMs: number) {
   const exporter: PushMetricExporter = {
     export(metrics, done) {
       // ExportResultCode: 0 is success, 1 failure.
       const finish = (ok: boolean) => done({ code: ok ? 0 : 1 });
       try {
         const body = ProtobufMetricsSerializer.serializeRequest(metrics);
-        if (body) deliver(body).then(finish, () => finish(false));
+        const sent = metrics.scopeMetrics.flatMap(scoped => scoped.metrics).reduce((sum, { dataPoints }) => sum + dataPoints.length, 0);
+        if (body) deliver(body, sent).then(finish, () => finish(false));
         else finish(false);
       } catch { finish(false); }
     },

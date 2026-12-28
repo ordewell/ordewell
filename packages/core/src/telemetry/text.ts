@@ -83,10 +83,23 @@ export class Draft {
   }
 }
 
-const QUOTED_PATH = /(["'`])(?:file:|~|\.{0,2}[\\/]|[A-Za-z]:[\\/])(?:(?!\1)[^\r\n])*\1/g;
+// What parts folders inside quotes, where `\n` may be a line break.
+const SEPARATOR = String.raw`(?:/|\\\\|\\(?![nrtbfu"'\x60])|\\u(?![\da-fA-F]{4}))`;
+const CHAR = String.raw`[^\s"'\x60<>{}()[\],;|=/\\]`;
+/**
+ * A quoted path, spaces and all: one that starts as a path does, or whose first
+ * folder is one word or all in capitals (`"Acme Corp/notes"`). Other words
+ * before the first slash read as a command or a sentence, hidden word by word.
+ */
+const QUOTED_PATH = new RegExp(
+  String.raw`(["'\x60])(?:file:|~|\.{0,2}[\\/]|[A-Za-z]:[\\/]|(?:\p{Lu}${CHAR}* +)+\p{Lu}${CHAR}*${SEPARATOR}|${CHAR}+${SEPARATOR})(?:(?!\1)[^\r\n])*\1`, 'gu');
+/** A string of JSON, or the start of one that a cut ended: only in there is `\n` an escape and not a folder. */
+const JSON_STRING = /((?:":|[[{,])\s*")((?:[^"\\\r\n]|\\.)*)(?="\s*(?:[,:\]}]|$)|$)/g;
 const WORD = /[^\s"'`<>{}()[\],;|=]+/g;
-// A slash; a drive; a share or an escaped backslash; a backslash that is no JSON escape; a name with an extension; a dotfile.
-const PATH_LIKE = /\/|^[A-Za-z]:\\|\\\\\w|\\(?![nrtbfu"\\])|[\w-]\.[A-Za-z][\w-]{0,9}(?!\w)|^\.[A-Za-z]/;
+// A slash of either kind; a name with an extension; a dotfile.
+const PATH_LIKE = /[\\/]|[\w-]\.[A-Za-z][\w-]{0,9}(?!\w)|^\.[A-Za-z]/;
+// The same, but for a backslash that is an escape: one of a drive, a share, a variable or a folder is not.
+const PATH_LIKE_IN_JSON = /\/|(?:^|[^A-Za-z])[A-Za-z]:\\|%\w+%\\|\\\\\w|\\(?![nrtbfu"\\])|\\u(?![\da-fA-F]{4})|[\w-]\.[A-Za-z][\w-]{0,9}(?!\w)|^\.[A-Za-z]/;
 
 /**
  * `text` with everything that reads as a path or a file name hidden. It errs
@@ -94,5 +107,13 @@ const PATH_LIKE = /\/|^[A-Za-z]:\\|\\\\\w|\\(?![nrtbfu"\\])|[\w-]\.[A-Za-z][\w-]
  * only in quotes, and a bare name with no extension cannot be told from a word.
  */
 export function hidePaths(text: string): string {
-  return text.replace(QUOTED_PATH, '$1[path]$1').replace(WORD, word => PATH_LIKE.test(word) ? '[path]' : word);
+  const words = (part: string, path: RegExp) => part.replace(WORD, word => path.test(word) ? '[path]' : word);
+  const quoted = text.replace(QUOTED_PATH, '$1[path]$1');
+  let shown = '';
+  let at = 0;
+  for (const { 0: whole, 1: before, 2: string, index } of quoted.matchAll(JSON_STRING)) {
+    shown += words(quoted.slice(at, index), PATH_LIKE) + before + words(string, PATH_LIKE_IN_JSON);
+    at = index + whole.length;
+  }
+  return shown + words(quoted.slice(at), PATH_LIKE);
 }

@@ -276,7 +276,7 @@ describe('secrets', () => {
     expect(world.secrets).toEqual({});
   });
 
-  it('adds an extra header with its value, and keeps the value until removed', async () => {
+  it('adds an extra header with its value, and removes the value with the header', async () => {
     const { world } = await open(on());
     const name = shared().getByRole('textbox', { name: 'Shared new header name' });
     fireEvent.change(name, { target: { value: 'connection' } });
@@ -290,8 +290,6 @@ describe('secrets', () => {
 
     await click(shared().getByRole('button', { name: 'Stop sending Shared header x-tenant' }));
     expect(world.settings.shared.extraHeaders).toEqual([]);
-    expect(world.secrets.shared?.headers).toEqual({ 'x-tenant': 'acme' });
-    await click(screen.getByRole('button', { name: 'Remove Shared header x-tenant' }));
     expect(world.secrets).toEqual({});
   });
 
