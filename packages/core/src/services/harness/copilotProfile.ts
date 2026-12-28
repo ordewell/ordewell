@@ -23,29 +23,23 @@ const DELEGATION_TOOLS = ['task', 'read_agent', 'write_agent', 'list_agents', 'e
 /** Where Copilot cuts the `<server>-<tool>` name its report shows, as 1.0.129 was recorded doing. */
 const NAME_CUT = 64;
 
-/** What a report's title is made of when it is a tool's name, never Copilot's own words or a path. */
-const REPORTED_NAME = /^[A-Za-z0-9_-]+$/;
+/** That name where it splits in one place: Copilot writes a character it does not take as `-`, so one `-` alone is the one between server and tool. */
+const REPORTED_NAME = /^([A-Za-z0-9_]+)-([A-Za-z0-9_]+)$/;
 
 /**
- * The server and tool of a call to one of the user's servers: the request is
- * titled with the tool's own name and the turn's report with
- * `<server>-<tool>`, any character outside `A-Za-z0-9_-` written `-` there.
- * The two together say where the server ends, which `a-b-c` alone does not.
- *
- * A command's titles are its text and the description the model wrote, so
- * `git-gc` described as `gc` would read as a pair. Copilot's request for one
- * holds `commands`, and arguments of its own making where an MCP call's are
- * the report's, so a call with either is none.
+ * The server and tool of a call to one of the user's servers, from the turn's
+ * report of it alone. The request's title is the tool's display title, which
+ * the server words as it likes, so it settles nothing. A call with a
+ * `description` among its arguments is not read: its report may not hold the
+ * name. Copilot asks about an MCP call as `other`, with the report's own
+ * arguments, and about its own commands, writes and reads as those kinds.
  */
 function mcpTool({ request, report }: AcpAskedCall): AcpMcpReading | null {
-  const tool = request.title;
   const reported = report?.title;
-  if (!tool || !reported || tool === reported || /\s/.test(tool) || !REPORTED_NAME.test(reported)) return null;
-  if ('commands' in inputOf(request.rawInput) || !isDeepStrictEqual(request.rawInput, report.rawInput)) return null;
-  if (reported.length >= NAME_CUT) return { refused: MCP_REFUSED.unclear };
-  const suffix = `-${tool.replace(/[^A-Za-z0-9_-]/g, '-')}`;
-  const server = reported.endsWith(suffix) ? reported.slice(0, -suffix.length) : '';
-  return server ? { server, tool } : null;
+  if (!reported || request.kind !== 'other' || !isDeepStrictEqual(request.rawInput, report.rawInput)) return null;
+  const name = REPORTED_NAME.exec(reported);
+  if (!name || reported.length >= NAME_CUT || 'description' in inputOf(request.rawInput)) return { refused: MCP_REFUSED.unclear };
+  return { server: name[1], tool: name[2] };
 }
 
 /**

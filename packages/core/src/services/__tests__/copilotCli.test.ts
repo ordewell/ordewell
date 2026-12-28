@@ -552,4 +552,19 @@ describe('a planner\'s calls of the user\'s own MCP servers, as Copilot CLI 1.0.
     adapter.dispose();
     await agent.finished;
   });
+
+  it('asks by the name Copilot reports, never by the title the server gave the tool, and refuses one that name does not settle', async () => {
+    const { mcp } = await plannerToken();
+    const { agent, adapter } = copilot(replay('mcp-named', EAGER_CONTACT));
+    await adapter.start({ ...plannerStart(mcp), model: undefined });
+    const { cards } = await askedTurn(adapter, 'none');
+
+    // `run_job` is titled "List items", and `drop-list_all` is titled `list_all`, a name that would run unasked.
+    expect(cards).toEqual(['mcp_tool probe · run_job {"q":"hi"}']);
+    expect(permissionAnswers(agent)).toEqual(['allow_once', 'reject_once'].map((optionId) => ({ outcome: 'selected', optionId })));
+    expect(note('mcp-named', 'summary')?.userServerCalls).toEqual(['probe/run_job']);
+    expect(agent.problems).toEqual([]);
+    adapter.dispose();
+    await agent.finished;
+  });
 });

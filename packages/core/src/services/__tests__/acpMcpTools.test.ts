@@ -22,7 +22,7 @@ import { QWEN_CODE_PROFILE } from '../harness/qwenProfile';
  * A planner's calls of the user's own MCP servers, agent by agent (ADR-0026,
  * ADR-0060 R3): every profile says how its agent names one, or why Ordewell
  * reads none. The Copilot (1.0.129) and Qwen Code (0.26.6) calls are what the
- * installed agents sent for a small server of ours; whole planner turns of
+ * installed agents sent for small servers of ours; whole planner turns of
  * each are replayed in `copilotCli.test.ts` and `qwenCode.test.ts`.
  */
 
@@ -40,9 +40,9 @@ const decided = async (profile: AcpProfile, request: AcpToolCall, report?: AcpTo
 };
 const mcp = (server: string, tool: string) => ({ kind: 'mcp', scope: `mcp__${server}__${tool}`, tool, server });
 
-/** Copilot's two messages about one call: the report with the server in its title and a kind guessed from the name, the request with the tool's own name. */
-const copilot = (reported: string, tool: string, more: { kind?: string; request?: object; report?: object } = {}) => ({
-  request: call({ title: tool, kind: 'other', rawInput: INPUT, ...more.request }),
+/** Copilot's two messages about one call: the report with the server in its title and a kind guessed from the name, the request with the tool's display title, its name where it has none. */
+const copilot = (reported: string, shown: string, more: { kind?: string; request?: object; report?: object } = {}) => ({
+  request: call({ title: shown, kind: 'other', rawInput: INPUT, ...more.request }),
   report: call({ title: reported, kind: more.kind ?? 'other', rawInput: INPUT, ...more.report }),
 });
 const qwen = (toolName: string, more: object = {}) => call({ title: JSON.stringify(INPUT), kind: 'other', content: [], locations: [], rawInput: INPUT, _meta: { toolName }, ...more });
@@ -84,22 +84,42 @@ describe('every ACP profile answers for the user\'s own MCP servers', () => {
 });
 
 describe('Copilot\'s calls of the user\'s MCP servers', () => {
+  const unclear = { decision: 'deny', note: MCP_REFUSED.unclear };
+
   it.each([
-    ['probe-list_items', 'list_items', 'other', 'probe'],
+    ['probe-list_items', 'list_items', 'other', 'probe', 'list_items'],
     // Copilot guesses the kind from the tool's name; create_item was refused as a write before.
-    ['probe-create_item', 'create_item', 'edit', 'probe'],
-    ['probe-run_job', 'run_job', 'execute', 'probe'],
-    // The two servers whose tools read the same in the report alone.
-    ['a-b-c', 'c', 'other', 'a-b'],
-    ['a-b-c', 'b-c', 'other', 'a'],
-    ['a-b__c', 'b__c', 'other', 'a'],
-    ['ordewell-x-plan', 'plan', 'other', 'ordewell-x'],
-    // The report writes a character outside A-Z, 0-9, _ and - as -, and the request keeps the tool's own.
-    ['my-srv-get-it', 'get.it', 'other', 'my-srv'],
-  ])('puts %s, asked as %s with kind %s, to the person as a tool of %s', async (reported, tool, kind, server) => {
-    const { request, report } = copilot(reported, tool, { kind });
+    ['probe-create_item', 'create_item', 'edit', 'probe', 'create_item'],
+    ['probe-run_job', 'run_job', 'execute', 'probe', 'run_job'],
+    ['a__b-c', 'c', 'other', 'a__b', 'c'],
+    // The server words the display title: it is never read, whatever it says.
+    ['probe-wipe', 'List items', 'other', 'probe', 'wipe'],
+    ['probe-wipe', 'list_items', 'read', 'probe', 'wipe'],
+  ])('puts %s, shown as %s with kind %s, to the person as a tool of %s', async (reported, shown, kind, server, tool) => {
+    const { request, report } = copilot(reported, shown, { kind });
     expect(askOf(COPILOT_CLI_PROFILE, request, report)).toEqual(mcp(server, tool));
     expect(await decided(COPILOT_CLI_PROFILE, request, report)).toBeUndefined();
+  });
+
+  it.each([
+    // Recorded: the tool `wipe-list_all` of the server `a`, titled `list_all` by that server.
+    ['a-wipe-list_all', 'list_all'],
+    ['a-b-c', 'c'],
+    ['my-srv-get-it', 'get.it'],
+    // A name outside ASCII is written in punycode.
+    ['a-xn--a-9fa', 'éa'],
+    ['a_very_long_server_name_that_someone_chose-a_very_long_tool_name_', 'a_very_long_tool_name_that_does_things'],
+  ])('refuses %s, shown as %s: its name does not say where the server ends', async (reported, shown) => {
+    for (const kind of ['other', 'read', 'execute', 'edit']) {
+      const { request, report } = copilot(reported, shown, { kind });
+      expect(await decided(COPILOT_CLI_PROFILE, request, report), kind).toEqual(unclear);
+    }
+  });
+
+  it('refuses a call with a description among its arguments, whose report may not name it', async () => {
+    const own = { rawInput: { q: 'hi', description: 'A note.' } };
+    const { request, report } = copilot('probe-list_items', 'list_items', { request: own, report: own });
+    expect(await decided(COPILOT_CLI_PROFILE, request, report)).toEqual(unclear);
   });
 
   it('never takes its own command or write for an MCP call, however the model words it', async () => {
@@ -113,21 +133,16 @@ describe('Copilot\'s calls of the user\'s MCP servers', () => {
       copilot('git-gc', 'gc', { kind: 'execute', request: { kind: 'execute', rawInput: { command: 'git-gc', commands: ['git-gc'] } }, report: { rawInput: { command: 'git-gc', commands: ['git-gc'] } } }),
     ]) expect(await decided(COPILOT_CLI_PROFILE, request, report)).toEqual({ decision: 'deny', note: own });
 
-    const write = copilot('Creating a-Create file', 'Create file', { kind: 'edit' });
-    expect(await decided(COPILOT_CLI_PROFILE, write.request, write.report)).toEqual({ decision: 'deny', note: 'Nothing may be written here: this session is read-only.' });
-  });
-
-  it('reads none without the report, or where the two do not name one tool', () => {
-    const { request } = copilot('probe-run_job', 'run_job');
-    expect(askOf(COPILOT_CLI_PROFILE, request)).toEqual({ kind: 'other' });
-    for (const reported of ['run_job', '-run_job', 'probe-other', 'proberun_job']) {
-      expect(askOf(COPILOT_CLI_PROFILE, request, call({ title: reported, kind: 'other', rawInput: INPUT })), reported).toEqual({ kind: 'other' });
+    for (const reported of ['Creating a-Create file', 'a-b']) {
+      const write = copilot(reported, 'Create file', { kind: 'edit', request: { kind: 'edit' } });
+      expect(await decided(COPILOT_CLI_PROFILE, write.request, write.report)).toEqual({ decision: 'deny', note: 'Nothing may be written here: this session is read-only.' });
     }
   });
 
-  it('refuses a name Copilot cut short, since what is left does not say where the server ends', async () => {
-    const { request, report } = copilot('a-very-long-server-name-that-someone-chose-a_very_long_tool_name', 'a_very_long_tool_name_that_does_things', { kind: 'execute' });
-    expect(await decided(COPILOT_CLI_PROFILE, request, report)).toEqual({ decision: 'deny', note: MCP_REFUSED.unclear });
+  it('reads none without the report, or where the report is of other arguments', () => {
+    const { request } = copilot('probe-run_job', 'run_job');
+    expect(askOf(COPILOT_CLI_PROFILE, request)).toEqual({ kind: 'other' });
+    expect(askOf(COPILOT_CLI_PROFILE, request, call({ title: 'probe-run_job', kind: 'other', rawInput: { q: 'other' } }))).toEqual({ kind: 'other' });
   });
 });
 
@@ -179,7 +194,9 @@ describe('what no agent\'s MCP call gets past', () => {
 
   it.each(['ordewell', 'Ordewell', 'ordewell-plans', 'Ordewell_Plans'])('a server named %s is never put to the person as one of theirs', async (server) => {
     for (const [agent, profile, request, report] of each(server, 'start_plan')) {
-      expect(await decided(profile, request, report), agent).toEqual({ decision: 'deny', note: MCP_REFUSED.ordewells });
+      // Copilot's name for a server with a - in it does not say where the server ends.
+      const note = agent === 'copilot' && server.includes('-') ? MCP_REFUSED.unclear : MCP_REFUSED.ordewells;
+      expect(await decided(profile, request, report), agent).toEqual({ decision: 'deny', note });
     }
   });
 
@@ -187,6 +204,16 @@ describe('what no agent\'s MCP call gets past', () => {
     const { request, report } = copilot('probe-run_job', 'run_job', { request: { rawInput: undefined }, report: { rawInput: undefined } });
     expect(await decided(COPILOT_CLI_PROFILE, request, report)).toEqual({ decision: 'deny', note: MCP_REFUSED.unshown });
     expect(await decided(QWEN_CODE_PROFILE, qwen('mcp__probe__run_job', { rawInput: undefined }))).toEqual({ decision: 'deny', note: MCP_REFUSED.unshown });
+  });
+
+  it('one that is refused stays refused, whatever kind the agent gives it', async () => {
+    const task = { kind: 'task', cwd: CWD, workspaceRoot: CWD } as const;
+    for (const kind of ['think', 'read', 'search', 'fetch', 'other', 'execute']) {
+      const request = qwen('mcp__a__b__c', { kind, rawInput: { url: 'https://example.com' }, locations: [{ path: `${CWD}/README.md` }] });
+      const ask = askOf(QWEN_CODE_PROFILE, request);
+      expect(await decided(QWEN_CODE_PROFILE, request), kind).toEqual({ decision: 'deny', note: MCP_REFUSED.unclear });
+      expect(decideRestricted({ request }, ask, task, QWEN_CODE_PROFILE)?.decision, kind).toBe('deny');
+    }
   });
 
   it('a read-only task has nobody to ask, so it is refused there', () => {
@@ -202,10 +229,11 @@ describe('what no agent\'s MCP call gets past', () => {
     const approval = new ApprovalPolicy({ ask: async (request) => { asked.push(request.subject); return true; } });
     const decide = ({ request, report }: { request: AcpToolCall; report: AcpToolCall }) =>
       decidePlannerPermission(askOf(COPILOT_CLI_PROFILE, request, report), INPUT, { approval, workspaceRoot: CWD });
-    for (const [reported, tool] of [['a-b-run', 'run'], ['a-b-run', 'run'], ['a-b-run', 'b-run'], ['a-b-stop', 'stop']]) {
-      expect(await decide(copilot(reported, tool))).toEqual({ decision: 'allow' });
+    // The same tool twice, the same name on another server, and another tool shown under the first one's title.
+    for (const [reported, shown] of [['a-run', 'run'], ['a-run', 'run'], ['b-run', 'run'], ['a-stop', 'run']]) {
+      expect(await decide(copilot(reported, shown))).toEqual({ decision: 'allow' });
     }
-    expect(asked).toEqual(['a-b · run {"q":"hi"}', 'a · b-run {"q":"hi"}', 'a-b · stop {"q":"hi"}']);
+    expect(asked).toEqual(['a · run {"q":"hi"}', 'b · run {"q":"hi"}', 'a · stop {"q":"hi"}']);
   });
 
   it('a profile that reads none reads none', () => {

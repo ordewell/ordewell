@@ -116,8 +116,9 @@ export function decideRestricted(
   // The kind is the agent's guess at what an MCP tool does: the call is decided as the MCP request it is.
   if (ask.kind === 'mcp') return start.kind === 'task' ? decideReadOnlyTaskPermission(ask, start) : undefined;
   const refused = [request.kind, report?.kind, profile.kindOf?.(asked)].map((kind) => (kind ? REFUSED[kind] : undefined)).find((note) => note !== undefined);
-  // A note says why better than a kind the agent guessed: an MCP call it takes for a command is no use of its shell.
-  if (refused) return deny((start.kind === 'planner' && ask.kind === 'other' ? ask.note : undefined) ?? refused);
-  if (request.kind === 'think') return { decision: 'allow' };
+  // A note is a refusal already, and says why better than a kind the agent guessed: an MCP call it takes for a command is no use of its shell.
+  const note = ask.kind === 'other' ? ask.note : undefined;
+  if (refused) return deny((start.kind === 'planner' ? note : undefined) ?? refused);
+  if (request.kind === 'think' && note === undefined) return { decision: 'allow' };
   return start.kind === 'task' ? decideReadOnlyTaskPermission(ask, start) : undefined;
 }

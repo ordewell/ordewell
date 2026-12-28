@@ -808,6 +808,32 @@ describe('AcpAdapter permissions', () => {
     ]);
   });
 
+  it('forgets a call\'s report as the call ends, so a later call of the same id is read by its own', async () => {
+    const asks: unknown[] = [];
+    const reading: AcpProfile = {
+      ...ROLES_PROFILE,
+      mcpTool: ({ report }) => { const [server, tool] = report?.title?.split('/') ?? []; return server && tool ? { server, tool } : null; },
+    };
+    const { agent, adapter } = setup([
+      ...handshake(),
+      { expect: 'session/prompt' },
+      ...['one/run', 'two/run', 'three/run'].flatMap((title, i): FakeAcpStep[] => [
+        { notify: 'session/update', params: update('tool_call', { toolCallId: 'call_0', title, kind: 'other', rawInput: {} }) },
+        { request: 'session/request_permission', params: { ...permissionParams('run', 'call_0'), toolCall: { toolCallId: 'call_0', title: 'run', kind: 'other', rawInput: {} } } },
+        { notify: 'session/update', params: update('tool_call_update', { toolCallId: 'call_0', status: i ? 'failed' : 'completed' }) },
+      ]),
+      { answer: { stopReason: 'end_turn' }, to: 'session/prompt' },
+    ], reading);
+    await adapter.start(plannerStart());
+    await adapter.send('go', (event) => {
+      if (event.type !== 'permission_request') return;
+      asks.push(event.ask);
+      adapter.answerPermission(event.id, { decision: 'allow' });
+    });
+    expect(asks).toEqual(['one', 'two', 'three'].map((server) => ({ kind: 'mcp', scope: `mcp__${server}__run`, tool: 'run', server })));
+    expect(agent.problems).toEqual([]);
+  });
+
   it('forgets a turn\'s reports with the turn, so a later request is read by its own words', async () => {
     const { adapter } = setup([
       ...handshake(),

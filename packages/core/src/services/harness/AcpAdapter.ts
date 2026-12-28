@@ -160,7 +160,8 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
    * The turn's first report of each tool call, by id. An agent may name a
    * call more fully there than in its permission request for it (Copilot
    * says `ordewell-task_complete` in one, `task_complete` in the other), and
-   * only the full name tells Ordewell's tool from another server's.
+   * only the full name tells Ordewell's tool from another server's. Dropped as
+   * the call ends: a model may give a later call the same id.
    */
   private reports = new Map<string, AcpToolCall>();
   /** Each call's kind as last reported this turn: an update may name it after the call was first seen. */
@@ -963,6 +964,7 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     }
     if (this.turn) {
       if (update.sessionUpdate === 'tool_call' && !this.reports.has(update.toolCallId)) this.reports.set(update.toolCallId, update);
+      if (update.sessionUpdate === 'tool_call_update' && (update.status === 'completed' || update.status === 'failed')) this.reports.delete(update.toolCallId);
       if ((update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') && update.kind) this.callKinds.set(update.toolCallId, update.kind);
       if (update.sessionUpdate === 'usage_update' && parentCall(update) === undefined) this.noteContext({ used: update.used, size: update.size });
       const step = reduceUpdate(this.turn, update);
