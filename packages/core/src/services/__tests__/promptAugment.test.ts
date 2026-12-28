@@ -507,8 +507,7 @@ describe('composeAugmentedPrompt', () => {
     expect(out).toContain('Call it once, as your last action.');
     expect(out).toContain('`summary` is this task\'s handoff to the next task');
     expect(out).toContain('the planner and the tasks that depend on this one');
-    expect(out).toMatch(/`findings`.*most important first/);
-    expect(out).toMatch(/a file \(and line\), a commit, a task \(and one of its findings, as "F3"\) or a URL/);
+    expect(out).toMatch(/`findings`, each with evidence to check it by/);
     expect(out).toMatch(/`report`.*read only on demand/);
     expect(out).toMatch(/read-only task/);
     expect(out).toMatch(/do not write the report to a file/);
@@ -542,7 +541,7 @@ describe('composeAugmentedPrompt', () => {
     expect(taskCompletionContract({})).toBe(TASK_COMPLETION_CONTRACT);
     expect(TASK_COMPLETION_CONTRACT).not.toContain('`commit`');
     expect(change.startsWith(TASK_COMPLETION_CONTRACT)).toBe(true);
-    expect(change).toMatch(/`commit`.*at most 100 characters and best 72 or fewer.*imperative mood/);
+    expect(change).toContain('with status `done` also give `commit`');
     expect(change).toMatch(/tells a human reviewer what changed and why/);
     expect(change).toMatch(/summary no longer repeats that/);
     expect(change).toMatch(/paths, symbols, decisions.*`artifacts`.*what is left or open/);
