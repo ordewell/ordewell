@@ -41,6 +41,7 @@
 | デスクトップアプリ | [macOS、Windows、Linux 版をダウンロード](https://ordewell.ai/download) |
 | ターミナル | `curl -fsSL https://ordewell.ai/install.sh \| sh`（macOS と Linux。Windows では [npm を使用](#ターミナルアプリのインストール)） |
 | VS Code | `code --install-extension ordewell.ordewell` |
+| iPhone | [App Store](https://apps.apple.com/app/id6852482132)：自分のコンピューターで動くエージェントを確認し、指示できます |
 
 **必要なもの**：普段使っているコーディングエージェント（Claude Code や Codex など）がインストール済みでサインインしていること、またはプロバイダーの API キー。Ordewell のアカウントやキーは不要です。
 

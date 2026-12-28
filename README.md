@@ -42,6 +42,7 @@
 | Desktop app | [Download for macOS, Windows or Linux](https://ordewell.ai/download) |
 | Terminal | `curl -fsSL https://ordewell.ai/install.sh \| sh` (macOS and Linux; on Windows, [use npm](#install-the-terminal-app)) |
 | VS Code | `code --install-extension ordewell.ordewell` |
+| iPhone | [App Store](https://apps.apple.com/app/id6852482132): follow and steer the agents on your own computer |
 
 **You need** a coding agent you already use, such as Claude Code or Codex,
 installed and signed in, or a provider API key. No Ordewell account or key.

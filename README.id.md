@@ -46,6 +46,7 @@ Dokumen ini adalah terjemahan Bahasa Indonesia dari README.md. Jika terdapat per
 | Aplikasi desktop | [Unduh untuk macOS, Windows, atau Linux](https://ordewell.ai/download) |
 | Terminal | `curl -fsSL https://ordewell.ai/install.sh \| sh` (macOS dan Linux; di Windows, [gunakan npm](#instal-aplikasi-terminal)) |
 | VS Code | `code --install-extension ordewell.ordewell` |
+| iPhone | [App Store](https://apps.apple.com/app/id6852482132): pantau dan arahkan agen di komputer Anda sendiri |
 
 **Yang Anda perlukan** adalah agen coding yang sudah Anda gunakan, seperti Claude Code
 atau Codex, yang telah terinstal dan masuk (signed in), atau API key dari penyedia

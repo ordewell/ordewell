@@ -41,6 +41,7 @@
 | 桌面应用 | [下载 macOS、Windows 或 Linux 版](https://ordewell.ai/download) |
 | 终端 | `curl -fsSL https://ordewell.ai/install.sh \| sh`（macOS 和 Linux；Windows 上请[使用 npm](#安装终端应用)） |
 | VS Code | `code --install-extension ordewell.ordewell` |
+| iPhone | [App Store](https://apps.apple.com/app/id6852482132)：查看并指挥你自己电脑上的 Agent |
 
 **你需要**：一个你已经在用的编程 Agent（例如 Claude Code 或 Codex），并已安装和登录；或者一个服务商 API Key。不需要 Ordewell 账号或密钥。
 
