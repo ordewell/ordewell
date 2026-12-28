@@ -177,7 +177,7 @@ const gitExecPath = () => spawnSync('git', ['--exec-path'], { encoding: 'utf8' }
 
 /**
  * ci.yml's Windows jobs run every step under Git Bash (`shell: bash`), and the
- * bench tests use its `sh` and `bash` as tools (AGENTS.md). Started from
+ * bench tests use its `sh` and `bash` as tools (docs/writing-tests.md). Started from
  * PowerShell or cmd, Windows has no `sh` on PATH and its `bash` is WSL's, so
  * those tests fail on the shell rather than on what they test. This finds Git
  * for Windows' usr/bin, three levels above `git --exec-path`
