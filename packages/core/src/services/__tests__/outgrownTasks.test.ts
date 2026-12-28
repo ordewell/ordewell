@@ -33,6 +33,35 @@ describe('a task an edit lets do more than what was approved (ADR-0035)', () => 
     expect(outgrown(was, now)).toBe(false);
   });
 
+  const handed = (over: Partial<Task> = {}): Partial<Task> => ({ type: 'delegated', prompt: undefined, taskMode: undefined, goal: 'ship it', grants: ['research'], protectedPaths: ['test', 'ci/check.sh'], ...over });
+
+  it.each<[string, Partial<Task>, Partial<Task>]>([
+    ['was an AI task', {}, handed()],
+    ['was a read-only AI task', { taskMode: 'plan' }, handed({ readOnly: true })],
+    ['was a person\'s step', { type: 'user' }, handed()],
+    ['is granted more', handed(), handed({ grants: ['research', 'effect'] })],
+    ['is granted what no list grants', handed(), handed({ grants: undefined })],
+    ['has its scripts back with its list gone', handed({ grants: ['delegate', 'research'] }), handed({ grants: undefined })],
+    ['may land work', handed({ readOnly: true }), handed()],
+    ['may change a path it could not', handed(), handed({ protectedPaths: ['test'] })],
+    ['may change a folder but for a part of it', handed(), handed({ protectedPaths: ['test/unit', 'ci/check.sh'] })],
+  ])('delegated: %s', (_what, was, now) => {
+    expect(outgrown(was, now)).toBe(true);
+  });
+
+  it.each<[string, Partial<Task>, Partial<Task>]>([
+    ['is as it was', handed(), handed()],
+    ['has another goal', handed(), handed({ goal: 'ship it well' })],
+    ['is granted less', handed({ grants: ['research', 'effect'] }), handed({ grants: [] })],
+    ['is granted by name what no list granted', handed({ grants: undefined }), handed({ grants: ['delegate', 'research'] })],
+    ['becomes read-only and names no path any longer', handed(), handed({ readOnly: true, protectedPaths: undefined })],
+    ['may not change one more path', handed(), handed({ protectedPaths: ['test', 'ci/check.sh', 'docs'] })],
+    ['may not change the folder of a path it named', handed(), handed({ protectedPaths: ['test/', 'ci'] })],
+    ['becomes a person\'s step', handed(), { type: 'user' }],
+  ])('delegated: keeps its approval when it %s', (_what, was, now) => {
+    expect(outgrown(was, now)).toBe(false);
+  });
+
   it('reads subtasks too, and leaves out a task new to the plan', () => {
     const parent = (sub: Partial<Task>): Task => t({ id: 'p', subtasks: [t(sub)] });
     expect(outgrownTasks([parent({ taskMode: 'plan' })], [parent({}), t({ id: 'new' })], MODES)).toEqual(['a']);

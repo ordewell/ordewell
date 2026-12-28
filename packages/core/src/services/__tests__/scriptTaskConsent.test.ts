@@ -108,15 +108,15 @@ describe('what an approved task may do, and the approval record', () => {
   const S2 = { id: 's2', title: 'Task s2', type: 'script' as const, commands: push, sliceType: 'AFK' as const, dependencies: ['t1'] };
   const script = (over: Partial<Task> = {}) => task('s2', 2, { type: 'script', prompt: undefined, taskMode: undefined, commands: push, dependencies: ['t1'], ...over });
 
-  /** The user's turn over a stopped run of `second` behind task 1, all approved, in which the planner writes the whole plan again. */
-  async function restated(second: Task, written: object): Promise<Env> {
-    const env = await supervised([task('t1', 1), second], DELEGATING);
-    expect(approved(env)).toEqual(['t1', second.id]);
+  /** The user's turn over a stopped run of `second` behind task 1, all approved, in which the planner writes the whole plan again, and `checks` with it. */
+  async function restated(second: Task, written: object, checks: { stood?: Task[]; written?: object[] } = {}): Promise<Env> {
+    const env = await supervised([task('t1', 1), second, ...checks.stood ?? []], DELEGATING);
+    expect(approved(env)).toEqual(['t1', second.id, ...(checks.stood ?? []).map(({ id }) => id)]);
     env.session.stopExecution();
     await settled();
     void env.session.continueConversation('tidy the plan').catch(() => {});
     await until(() => env.planner.calls.length === 1);
-    const submit = await env.planner.tools().submitPlan!({ tasks: [T1, written] as never }, ctx);
+    const submit = await env.planner.tools().submitPlan!({ tasks: [T1, written, ...checks.written ?? []] as never }, ctx);
     expect(submit.isError, submit.text).toBeFalsy();
     env.planner.calls[0].finish(prose('Tidied it.'));
     await settled();
@@ -153,6 +153,21 @@ describe('what an approved task may do, and the approval record', () => {
   it('stays approved when a whole plan writes an AI task as it was, or read-only', async () => {
     expect(approved(await restated(review(), { ...A2, readOnly: true }))).toEqual(['t1', 'a2']);
     expect(approved(await restated(review({ taskMode: undefined }), { ...A2, readOnly: true }))).toEqual(['t1', 'a2']);
+  });
+
+  // A delegated task needs a check that depends on it (ADR-0055 D7).
+  const D2 = { id: 'a2', title: 'Task a2', type: 'delegated' as const, goal: 'do a2', grants: ['research'], protectedPaths: ['test'], sliceType: 'AFK' as const, dependencies: ['t1'] };
+  const handed = task('a2', 2, { type: 'delegated', prompt: undefined, taskMode: undefined, goal: 'do a2', grants: ['research'], protectedPaths: ['test'], dependencies: ['t1'] });
+  const CHECK = { id: 'c3', title: 'Task c3', prompt: 'do c3', sliceType: 'AFK' as const, autonomy: 'AFK' as const, readOnly: true, dependencies: ['a2'] };
+  const checks = { stood: [task('c3', 3, { taskMode: 'plan', dependencies: ['a2'] })], written: [CHECK] };
+
+  it('waits for approval again when a whole plan hands an approved AI task to a subplanner, or grants a subplanner more', async () => {
+    expect(approved(await restated(review(), D2, checks))).toEqual(['t1', 'c3']);
+    expect(approved(await restated(handed, { ...D2, grants: ['research', 'effect'] }, checks))).toEqual(['t1', 'c3']);
+  });
+
+  it('stays approved when a whole plan writes a delegated task as it was', async () => {
+    expect(approved(await restated(handed, D2, checks))).toEqual(['t1', 'a2', 'c3']);
   });
 
   it('waits for approval again when an edit or a re-arm lifts read-only, and stays approved when either sets it', async () => {

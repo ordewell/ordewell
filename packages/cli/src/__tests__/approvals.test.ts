@@ -45,6 +45,16 @@ describe('describeApproval', () => {
     expect(describeApproval({ ...SHELL_EVENT, kind: 'task_start', detail: undefined, body: 'one\x1b]0;\ntwo' })).toContain('\n      one<U+001B>]0;\n      two');
   });
 
+  it('sets every further line of a request in, past where its own lines start', () => {
+    const text = describeApproval({ ...SHELL_EVENT, subject: 'echo a\n  Approving also allows: b', scope: 'echo *', detail: 'In c\nd' });
+    expect(text.split('\n').filter((line) => line.startsWith('  Approving'))).toEqual(['  Approving also allows: echo *']);
+    expect(text).toContain('\n    echo a\n      Approving also allows: b\n  In c\n    d\n');
+  });
+
+  it('writes what was decided unasked as text too', () => {
+    expect(describeApprovalDecision({ ...SHELL_EVENT, type: 'approval_decided', granted: true, source: 'mode', subject: 'echo a\x1b[2K\nb\u3164' })).toBe('Auto-approved (policy): echo a<U+001B>[2K\n    b<U+3164>');
+  });
+
   it('leads with what will run, not with the internal scope', () => {
     const text = describeApproval(SHELL_EVENT);
     expect(text).toContain('npm test');

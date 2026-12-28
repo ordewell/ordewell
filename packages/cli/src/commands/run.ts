@@ -2,7 +2,8 @@ import { flag, hasFlag, readLastSession, workspaceOf } from '../utils';
 import { limitAnswers } from '../utils/limitAnswers';
 import { iconFor, screenRows, sessionGoalPreview } from '../utils/output';
 import type { ApiClient } from '../apiClient';
-import { visibleQuestion } from '../tui/ansi';
+import { inset, sanitize, visibleQuestion } from '../tui/ansi';
+import { wholeTitle } from './belowRoot';
 import { askedText } from '../tui/askedText';
 import { CLOSING_TURN_BOUND_MS, WAKE_DEBOUNCE_MS, handoffBranchName, holdLabel, isRepoGroup, loopBodyLabel, loopBodyRound, loopCheckLabel, loopCheckState, repairWaitLabel, repoResultLines, skippedLabel, SUPERVISOR_LEVEL_LABEL, taskStartedNotice, truncateCheckpointSummary, WAITS_FOR_APPROVAL_LABEL, walkPlan, type Escalation, type EscalationKind, type ExecutionSummary, type SerializedTaskStatus, type SupervisorLevel, type Task } from '@ordewell/core';
 import { allTasksOf } from '../utils/tasks';
@@ -35,6 +36,9 @@ function loopNote(task: TaskLine, all: readonly TaskLine[], refOf: (id: string) 
   if (!check?.loop) return null;
   return { text: loopBodyLabel(refOf(check.id), loopBodyRound({ status: check.status, loopRound: check.loopRound }, task.status), check.loop.maxRounds), repeating: false };
 }
+
+/** What a wait says, whole, with no line of it standing where this command's own lines start. */
+const wordsOf = (wait: Escalation): string => inset(sanitize(askedText(wait, wait.reason)).replace(/[.\s]+$/, ''));
 
 /**
  * Resolve the session every execution command acts on: `--session-id`, else the
@@ -325,7 +329,8 @@ async function followRun(
     print();
     if (live) process.stderr.write(live + '\n');
   };
-  const note = (text: string): void => above(() => process.stderr.write(text));
+  /** Nothing printed here is painted by Ordewell, so what a title or a message would have the terminal do is dropped. */
+  const note = (text: string): void => above(() => process.stderr.write(sanitize(text)));
   /** Print how the run went, below the task lines, which then stay as they are. */
   const say = (text: string): void => {
     live = '';
@@ -343,7 +348,7 @@ async function followRun(
       // Between rounds a check is stored failed, and no failure while its fix runs.
       const icon = iconFor(loop?.repeating ? 'pending' : t.status);
       const verdict = t.verdict
-        ? `: ${t.verdict.outcome.toUpperCase()}: ${t.verdict.reason.slice(0, 60)}`
+        ? `: ${t.verdict.outcome.toUpperCase()}: ${sanitize(t.verdict.reason).slice(0, 60)}`
         : '';
       // Nothing starts it on its own (ADR-0035), so a line that only said "pending" would read as next in line.
       const known = refs.get(t.id);
@@ -351,11 +356,11 @@ async function followRun(
       const kind = t.type === 'script' ? ' [SCR]' : t.research ? ' [RES]' : '';
       const title = sessionGoalPreview(titles.get(t.id) ?? '', 40);
       lines.push(`  ${icon} ${refOf(t.id)}${title ? ` ${title}${kind} ·` : kind} ${t.status}${verdict}${waits}${loop ? ` · ↻ ${inLine(loop.text)}` : ''}`);
-      if (t.holdReason) lines.push(`      ${holdLabel(t.holdReason)}`);
+      if (t.holdReason) lines.push(`      ${sanitize(holdLabel(t.holdReason))}`);
       if (t.isolation?.state === 'conflict' && t.isolation.repairWaits) lines.push(`      ${repairWaitLabel(t.isolation.repairWaits)}`);
-      if (t.status === 'skipped') lines.push(`      ${skippedLabel(t.skipReason ?? null)}`);
+      if (t.status === 'skipped') lines.push(`      ${sanitize(skippedLabel(t.skipReason ?? null))}`);
       // How it ended, before the next task's line: the same block `status` prints (ADR-0047).
-      if (t.handoff && (t.status === 'completed' || t.status === 'failed')) lines.push(...taskHandoffLines(t.handoff, '      '));
+      if (t.handoff && (t.status === 'completed' || t.status === 'failed')) lines.push(...taskHandoffLines(t.handoff, '      ').map(sanitize));
     }
     const output = lines.join('\n');
     if (output !== lastPrinted && output.trim()) {
@@ -437,22 +442,22 @@ async function followRun(
       judgeWaits();
     }
     if (event.type === 'planner_message' && event.supervisor && event.content.trim()) {
-      note(`· Supervisor: ${event.content.trim().replace(/\n/g, '\n  ')}\n`);
+      note(`· Supervisor: ${inset(sanitize(event.content).trim(), '  ')}\n`);
     }
     if (event.type === 'execution_action' && event.record.actor === 'supervisor' && event.record.outcome === 'done') {
-      note(`· ${event.text}\n`);
+      note(`· ${inset(sanitize(event.text))}\n`);
     }
     if (event.type === 'task_started') {
       // The closing turn continued the run: its next end starts the bound afresh.
       stopBound();
       // Its title alone: the order it carries is its place among its siblings, not a subtask's number.
       titles.set(event.taskId, event.title);
-      note(`· ${taskStartedNotice(event.title, event.runner)}\n`);
+      note(`· ${taskStartedNotice(wholeTitle(event.title), event.runner)}\n`);
     }
     if (event.type === 'checkpoint') {
       const ref = refs.get(String(event.taskId)) ?? String(event.taskId);
       if (event.atLimit) note(`· Token limit: ${ref} ${truncateCheckpointSummary(visibleQuestion(event.summary))} ${limitAnswers(bare(ref))}\n`);
-      else note(`· Checkpoint: ${ref} ${event.taskTitle}: ${truncateCheckpointSummary(visibleQuestion(event.summary))}: \`ordewell checkpoint ${bare(ref)} approve|reject [reason]\` answers it.${whoAnswers(level)}\n`);
+      else note(`· Checkpoint: ${ref} ${wholeTitle(event.taskTitle)}: ${truncateCheckpointSummary(visibleQuestion(event.summary))}: \`ordewell checkpoint ${bare(ref)} approve|reject [reason]\` answers it.${whoAnswers(level)}\n`);
     }
     if (event.type === 'status_update' && event.activity) runWaitsOnUser = event.activity.waitsOnUser === true;
     if (event.type === 'status_update' && event.escalations) {
@@ -461,7 +466,7 @@ async function followRun(
           // A task's id means nothing outside its plan, so it names none of the root's.
           if (waitsSaid.has(wait.id)) continue;
           waitsSaid.add(wait.id);
-          note(`· ${wait.task.ref} ${wait.task.title}: ${visibleQuestion(wait.reason).replace(/[.\s]+$/, '')}: \`ordewell checkpoint ${wait.task.ref} approve|reject [reason]\` answers it.\n`);
+          note(`· ${wait.task.ref} ${wholeTitle(wait.task.title)}: ${wordsOf(wait)}: \`ordewell checkpoint ${wait.task.ref} approve|reject [reason]\` answers it.\n`);
           continue;
         }
         if (wait.task) {
@@ -472,25 +477,25 @@ async function followRun(
         if (!wait.task || waitsSaid.has(wait.id)) continue;
         if (wait.kind === 'on-hold') {
           waitsSaid.add(wait.id);
-          note(`· On hold: ${wait.task.ref} ${wait.task.title}: ${wait.reason.replace(/^On hold: /, '').replace(/[.\s]+$/, '')}: ${releasing(wait, bare(wait.task.ref))} releases it and what needs it.${whoReleases(level)}\n`);
+          note(`· On hold: ${wait.task.ref} ${wholeTitle(wait.task.title)}: ${wordsOf(wait).replace(/^On hold: /, '')}: ${releasing(wait, bare(wait.task.ref))} releases it and what needs it.${whoReleases(level)}\n`);
           continue;
         }
         if (wait.kind === 'by-hand') {
           waitsSaid.add(wait.id);
-          note(`· Yours to do: ${wait.task.ref} ${wait.task.title}: a manual task: ${releasing(wait, bare(wait.task.ref))} releases it and what needs it. Nobody does it unattended: it waits until you do.\n`);
+          note(`· Yours to do: ${wait.task.ref} ${wholeTitle(wait.task.title)}: a manual task: ${releasing(wait, bare(wait.task.ref))} releases it and what needs it. Nobody does it unattended: it waits until you do.\n`);
           continue;
         }
         const own = OWN_WAIT_LABEL[wait.kind];
         if (own) {
           waitsSaid.add(wait.id);
           // Only the inbox adds a resolver task; `ordewell continue` answers a refused landing and a pause as the inbox does.
-          note(`· ${own}: ${wait.task.ref} ${wait.task.title}: ${wait.reason.replace(/[.\s]+$/, '')}: \`ordewell tui\`, then \`/inbox\`, answers it${continuing(wait, bare(wait.task.ref))} ${releasing(wait, bare(wait.task.ref))} releases it and what needs it.${whoAnswers(level)}\n`);
+          note(`· ${own}: ${wait.task.ref} ${wholeTitle(wait.task.title)}: ${wordsOf(wait)}: \`ordewell tui\`, then \`/inbox\`, answers it${continuing(wait, bare(wait.task.ref))} ${releasing(wait, bare(wait.task.ref))} releases it and what needs it.${whoAnswers(level)}\n`);
           continue;
         }
         if (wait.kind !== 'input' && wait.kind !== 'approval') continue;
         waitsSaid.add(wait.id);
         const what = wait.kind === 'input' ? 'Waiting for input' : 'Waiting for approval';
-        note(`· ${what}: ${wait.task.ref} ${wait.task.title}: ${askedText(wait, wait.reason).replace(/[.\s]+$/, '')}: \`ordewell tui\`, then \`/open ${bare(wait.task.ref)}\`, answers it.${whoAnswers(level)}\n`);
+        note(`· ${what}: ${wait.task.ref} ${wholeTitle(wait.task.title)}: ${wordsOf(wait)}: \`ordewell tui\`, then \`/open ${bare(wait.task.ref)}\`, answers it.${whoAnswers(level)}\n`);
       }
       noteEscalations(event.escalations);
     }
@@ -525,7 +530,7 @@ async function followRun(
       stopBound();
       say('\nExecution stopped.');
     }
-    if (event.type === 'notice') above(() => console.error(`· ${headlessSignedOut(event.message)}`));
+    if (event.type === 'notice') above(() => console.error(`· ${inset(sanitize(headlessSignedOut(event.message)))}`));
     if (event.type === 'isolation_blocked') {
       blocked = event.message;
       dirtyRepos = event.repos ?? [];
@@ -559,7 +564,7 @@ async function followRun(
   clearTimeout(standsCheck);
   if (outcome === 'waits') {
     api.endExecutionStream(sessionId);
-    for (const wait of unanswered()) process.stderr.write(`· Waits on a person: ${wait.task?.ref ?? ''} ${wait.task?.title ?? ''}: ${askedText(wait, wait.reason).replace(/[.\s]+$/, '')}.\n`);
+    for (const wait of unanswered()) note(`· Waits on a person: ${wait.task?.ref ?? ''} ${wholeTitle(wait.task?.title ?? '')}: ${wordsOf(wait)}.\n`);
     process.stderr.write('· The run waits on a person, and stays as it is in the daemon: nothing was answered, stopped or skipped. `ordewell status` shows where it stands.\n');
     return 'waits';
   }
@@ -603,7 +608,7 @@ async function followRun(
 function printScriptBodies(tasks: readonly Task[]): void {
   for (const { task: t, label } of walkPlan(tasks)) {
     if (t.type !== 'script' || t.status === 'completed' || t.status === 'skipped') continue;
-    console.log(`  Script #${label} "${t.title}":`);
+    console.log(`  Script #${label} "${wholeTitle(t.title)}":`);
     for (const line of scriptBodyLines(t, '        ')) console.log(line);
   }
 }

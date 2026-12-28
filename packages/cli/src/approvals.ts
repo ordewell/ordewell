@@ -6,7 +6,7 @@
  * capabilities. `plan.ts` supplies the real reader, stderr, and API client.
  */
 
-import { visibleRequest } from './tui/ansi';
+import { inset, visibleRequest } from './tui/ansi';
 
 export interface ApprovalDeps {
   respond: (sessionId: string, approvalId: string, granted: boolean) => Promise<unknown>;
@@ -31,11 +31,14 @@ export interface ApprovalEvent {
   [key: string]: unknown;
 }
 
+/** The whole of a request's text, its further lines set in under the first: only Ordewell's own lines start at the prompt's margin. */
+const asked = (text: unknown): string => inset(visibleRequest(String(text ?? '')));
+
 /** Every character of it is printed, one a terminal would act on as its code: the answer is about exactly this text. */
 export function describeApproval(event: ApprovalEvent): string {
-  const subject = visibleRequest(String(event.subject ?? ''));
-  const scope = visibleRequest(String(event.scope ?? ''));
-  const detail = event.detail ? visibleRequest(String(event.detail)) : '';
+  const subject = asked(event.subject);
+  const scope = asked(event.scope);
+  const detail = event.detail ? asked(event.detail) : '';
 
   const headline = event.kind === 'shell_command'
     ? `The planner wants to run a command:\n    ${subject}`
@@ -74,7 +77,7 @@ export function describeApproval(event: ApprovalEvent): string {
  * never having needed approval in the first place.
  */
 export function describeApprovalDecision(event: ApprovalEvent & { granted?: unknown; source?: unknown }): string {
-  const subject = String(event.subject ?? '');
+  const subject = asked(event.subject);
   const source = String(event.source ?? '');
   const label = source === 'pre-approved' ? 'pre-approved'
     : source === 'remembered' ? 'remembered'

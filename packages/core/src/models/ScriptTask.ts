@@ -124,7 +124,7 @@ const PLAIN_WORD = /^[A-Za-z0-9_@%+=:,./-]+$/;
  * separator. Shown as itself, it could make the text read as something other
  * than what runs.
  */
-const UNSEEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+const UNSEEN = /(?![\ufe0e\ufe0f])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
 
 /**
  * An argument vector as a reader would type it in a shell: a word is quoted
@@ -170,7 +170,7 @@ export function scriptBodyText(body: ScriptBody): string {
 export function scriptLines(body: ScriptBody): string {
   return 'commands' in body
     ? body.commands.map(commandLine).join('\n')
-    : body.script.replace(/\r\n|[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (char) => (char === '\r\n' || char === '\n' || char === '\t'
+    : body.script.replace(/\r\n|(?![\ufe0e\ufe0f])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu, (char) => (char === '\r\n' || char === '\n' || char === '\t'
       ? char
       : `<U+${(char.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}>`));
 }

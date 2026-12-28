@@ -190,9 +190,12 @@ writes repository files.**
   approved as shown could run as something else. What is approved is the task as
   it would have run, so an edit that takes a script out of its seal, or lets an AI
   task do more (leave read-only, change between a change and an ops task, write to
-  further repositories, or take over a person's step), takes the approval back too,
-  and one that narrows a task keeps it. The same question for an AI task's prompt belongs to the
-  mandate (#23).
+  further repositories, or take over a person's step), takes the approval back too.
+  So does one that hands a task to a subplanner, or lets a delegated task do more:
+  a grant it did not ask for, read-only lifted, or a protected path dropped. An
+  edit that narrows a task keeps the approval, and a budget has a question of its
+  own (ADR-0056 M5). The same question for an AI task's prompt, or a delegated
+  task's goal, belongs to the mandate (#23).
 
 ### The effect allowlist
 

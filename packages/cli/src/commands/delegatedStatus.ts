@@ -1,9 +1,9 @@
 import { delegatedRowView, walkPlan, type ChildPlanView, type Escalation, type RunTask } from '@ordewell/core';
 import type { ApiClient } from '../apiClient';
-import { visibleQuestion } from '../tui/ansi';
+import { sanitize, visibleQuestion } from '../tui/ansi';
 import { askedText } from '../tui/askedText';
 import { iconFor } from '../utils/output';
-import { planPath } from './belowRoot';
+import { planPath, wholeTitle } from './belowRoot';
 
 /** The plan a delegated task of `parentId` has, when the daemon holds or saved one. */
 export type ChildPlans = (parentId: string, taskId: string) => ChildPlanView | undefined;
@@ -58,7 +58,8 @@ export function waitLines(task: RunTask | undefined, escalations: readonly Escal
   }
   for (const wait of escalations) {
     if (wait.task?.id !== task.id || (wait.kind !== 'input' && wait.kind !== 'approval')) continue;
-    lines.push(`Waiting for ${wait.kind}: ${askedText(wait, wait.reason).replace(/[.\s]+$/, '')}.`, answer.other);
+    const [first, ...rest] = sanitize(askedText(wait, wait.reason)).replace(/[.\s]+$/, '').split('\n');
+    lines.push(...[`Waiting for ${wait.kind}: ${first}`, ...rest.map((line) => `  ${line}`)].map((line, i) => (i === rest.length ? `${line}.` : line)), answer.other);
   }
   return lines;
 }
@@ -87,7 +88,7 @@ export function childLines(plans: ChildPlans, parentId: string, delegated: { id:
     const here = [...path, label];
     const waits = waitLines(task, view.run.escalations ?? [], answeredBelow(here, view, task.id, scope));
     if (task.type !== 'delegated' && waits.length === 0) continue;
-    lines.push(`${label}. ${iconFor(task.status)} [${task.id.slice(-8)}]${task.type === 'delegated' ? ' [SUB]' : ''} ${task.title}`);
+    lines.push(`${label}. ${iconFor(task.status)} [${task.id.slice(-8)}]${task.type === 'delegated' ? ' [SUB]' : ''} ${wholeTitle(task.title)}`);
     const details = [...summaryLines(task), ...waits, ...childLines(plans, view.child.sessionId, task, here, scope)];
     lines.push(...details.map((line) => `    ${line}`));
   }
