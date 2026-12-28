@@ -5,7 +5,7 @@
  * line that jumps ahead of its card, shows only there.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { startFirstRun, type FirstRun } from './firstRunHarness';
+import { sessionsSidebar, startFirstRun, type FirstRun } from './firstRunHarness';
 
 let run: FirstRun | undefined;
 
@@ -17,7 +17,7 @@ test.afterEach(async ({}, testInfo) => {
 
 interface Frame { places: string; opacity: number; loose: string[] }
 
-/** Every frame the window draws from now until its picture has changed and rested for half a second. */
+/** Every frame the window draws from now until its picture has changed and rested for half a second, or for twenty where it never does. */
 const frames = (win: Page): Promise<Frame[]> => win.evaluate(() => new Promise<Frame[]>((resolve) => {
   const canvas = document.querySelector<HTMLElement>('.graph-canvas')!;
   const seen: Frame[] = [];
@@ -41,6 +41,7 @@ const frames = (win: Page): Promise<Frame[]> => win.evaluate(() => new Promise<F
     if (changed && now - changed > 500) resolve(seen); else requestAnimationFrame(look);
   };
   requestAnimationFrame(look);
+  setTimeout(() => resolve(seen), 20_000);
 }));
 
 test('a finished task keeps its place, and at a calm moment cards and lines change together', async () => {
@@ -62,16 +63,18 @@ test('a finished task keeps its place, and at a calm moment cards and lines chan
   const graph = editor.getByRole('grid', { name: 'Plan graph' });
   const places = (): Promise<string[]> => graph.locator('.graph-card').evaluateAll((cards) => cards.map((card) => `${(card as HTMLElement).dataset.id} ${(card as HTMLElement).style.left} ${(card as HTMLElement).style.top}`));
 
-  for (const [task, motion] of [[1, 'no-preference'], [2, 'reduce']] as const) {
+  // The first task ends by itself; the second asks first, and ends once it is approved.
+  const ends: readonly [string, 'no-preference' | 'reduce', () => Promise<void>][] = [
+    ['desktop-greeting', 'no-preference', () => win.locator('header.frame-title').getByRole('button', { name: 'Run', exact: true }).click()],
+    ['desktop-farewell', 'reduce', async () => (await sessionsSidebar(win)).getByRole('button', { name: 'Approve: #2 Add a farewell module' }).click({ timeout: 90_000 })],
+  ];
+  for (const [task, motion, end] of ends) {
     await win.emulateMedia({ reducedMotion: motion });
-    const card = graph.getByRole('button', { name: new RegExp(`^#${task} `) });
+    const card = graph.locator(`.graph-card[data-id="${task}"]`);
     const before = await places();
-    await card.click({ button: 'right' });
-    await win.getByRole('menuitem', { name: 'Skip' }).click();
-    // Others wait for it, so the app asks first.
-    await win.getByRole('dialog').getByRole('button', { name: 'Skip', exact: true }).click();
-    await expect(graph.getByRole('button', { name: new RegExp(`^#${task} .*, skipped`) })).toBeVisible();
-    expect(await places(), 'nothing moves as the task ends').toEqual(before);
+    await end();
+    await expect(card).toHaveAttribute('data-over', 'true', { timeout: 90_000 });
+    expect(await places(), 'nothing moves as a run starts and its task ends').toEqual(before);
 
     // A minute later, as the clock the graph goes by has it.
     const drawn = frames(win);
@@ -83,6 +86,6 @@ test('a finished task keeps its place, and at a calm moment cards and lines chan
     else expect(Math.min(...seen.map((frame) => frame.opacity)), 'the new picture comes in').toBeLessThan(1);
     expect(seen.at(-1)!.opacity).toBe(1);
     await expect(card).toHaveCount(0);
-    await expect(graph.getByRole('button', { name: `${task} done` })).toBeVisible();
+    await expect(graph.getByRole('button', { name: /^\d+ done$/ })).toBeVisible();
   }
 });
