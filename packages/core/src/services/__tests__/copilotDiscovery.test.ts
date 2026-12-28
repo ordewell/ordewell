@@ -3,9 +3,10 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { recordedRunnerAuth, resetRunnerAuth } from '../runnerAuth';
+import { askAccountModels } from '../harness/accountModels';
 import { discoverAcpModels } from '../harness/acpModels';
 import { runnerChoice, runnerReadiness } from '../runnerChoice';
-import { ModelDiscovery, type AcpClientImpl, type ExecImpl } from '../ModelDiscovery';
+import { ModelDiscovery, type AccountClientImpl, type AcpClientImpl, type ExecImpl } from '../ModelDiscovery';
 import { COPILOT_ACP_ARGS, COPILOT_CLI_MANIFEST } from '../../plugins/builtin/copilot-cli.manifest';
 import { COPILOT_CLI_PROFILE } from '../harness/copilotProfile';
 import type { DiscoveredModel } from '../../models/Task';
@@ -194,6 +195,117 @@ describe('copilot-cli model discovery', () => {
 
     it('starts a task on a model with the same arguments discovery checks it with', () => {
       expect(COPILOT_CLI_PROFILE.modelArgs?.('gpt-5.4')).toEqual(COPILOT_CLI_MANIFEST.modelDiscovery.acp?.modelStart?.args('gpt-5.4'));
+    });
+  });
+
+  // What a plan includes, as Copilot's own server says it: `models: []` with an enabled tier is what 1.0.112 to 1.0.129
+  // answered for a Copilot Free account, on which 1.0.112 and 1.0.115 open a session on any model, a made-up one too.
+  describe('asked for the models its account runs', () => {
+    const ask = COPILOT_CLI_MANIFEST.modelDiscovery.acp!.accountModels!;
+    const AUTO = { defaultTier: 'balance', tiers: [{ id: 'balance', status: { enabled: true } }, { id: 'hydrafusion', status: { enabled: false } }] };
+    const NO_AUTO = { tiers: [{ id: 'balance', status: { enabled: false } }] };
+
+    /** Stands in for `copilot --headless --stdio`, writing `said` (or the raw `text`) in chunks that split a frame and a character. */
+    function headless(said: Record<string, unknown>, text?: string): string {
+      const file = join(dir, 'headless.cjs');
+      writeFileSync(file, `
+let input = '';
+process.stdin.on('data', (chunk) => {
+  input += chunk;
+  const at = input.indexOf('\\r\\n\\r\\n');
+  if (at < 0 || input.length < at + 4 + Number(/Content-Length: (\\d+)/.exec(input)[1])) return;
+  const { id, method } = JSON.parse(input.slice(at + 4));
+  const frame = (body) => 'Content-Length: ' + Buffer.byteLength(body) + '\\r\\n\\r\\n' + body;
+  const answer = Buffer.from(${text === undefined ? `frame(JSON.stringify({ jsonrpc: '2.0', method: 'log', params: { text: 'é' } })) + frame(JSON.stringify({ jsonrpc: '2.0', id, ...(method === 'models.list' ? ${JSON.stringify(said)} : { error: { code: -32601, message: method } }) }))` : JSON.stringify(text)});
+  const cut = answer.indexOf(0xa9);
+  process.stdout.write(answer.subarray(0, Math.max(cut, 1)));
+  setTimeout(() => process.stdout.write(answer.subarray(Math.max(cut, 1))), 20);
+});
+`);
+      return file;
+    }
+    const asking = (file: string, options = {}) => askAccountModels(process.execPath, { ...ask, args: [file] }, { timeout: 5000, ...options });
+
+    it.each([
+      ['every model', { models: [{ id: 'gpt-6.2-sol', name: 'GPT-6.2 Söl' }, { id: 'grok-4.7' }], auto: AUTO }, [['gpt-6.2-sol', 'GPT-6.2 Söl'], ['grok-4.7', 'grok-4.7'], ['auto', 'Auto']]],
+      ['less those an organisation disabled', { models: [{ id: 'a', policy: { state: 'disabled' } }, { id: 'b', policy: { state: 'enabled' } }] }, [['b', 'b'], ['auto', 'Auto']]],
+      ['no automatic choice where it is off', { models: [{ id: 'a' }], auto: NO_AUTO }, [['a', 'a']]],
+      ['the automatic choice alone', { models: [], auto: AUTO }, [['auto', 'Auto']]],
+      ['no model at all', { models: [], auto: NO_AUTO }, []],
+      ['the empty list of 1.0.105, which names no tiers', { models: [] }, []],
+      ['an unknown shape', { items: [] }, null],
+      ['entries that are no model', { models: [null, 'x', { id: 7 }, { id: 'auto' }], auto: AUTO }, [['auto', 'Auto']]],
+    ])('reads %s', async (_name, result, expected) => {
+      const models = await asking(headless({ result }));
+      expect(Array.isArray(models) ? models.map((m) => [m.modelId, m.modelLabel]) : models).toEqual(expected);
+    });
+
+    it('has no list from a Copilot that is signed out, broken, silent, missing or no longer wanted', async () => {
+      expect(await asking(headless({ error: { code: -32603, message: 'Request models.list failed with message: Not authenticated.' } }))).toBeNull();
+      // 1.0.129 with no network.
+      expect(await asking(headless({ error: { code: -32603, message: 'Request models.list failed with message: GenericFailure, {"kind":"network","message":"Failed native model HTTP request"}' } }))).toBe('no-answer');
+      expect(await asking(headless({}, 'X-Other: 1\r\n\r\nContent-Length: 3\r\n\r\n{{{'), { timeout: 300 })).toBe('no-answer');
+      expect(await asking(headless({}, 'error: unknown option --headless\n'), { timeout: 300 })).toBe('no-answer');
+      const exits = join(dir, 'exits.cjs');
+      writeFileSync(exits, 'process.exit(1)');
+      expect(await asking(exits)).toBeNull();
+      expect(await askAccountModels(join(dir, 'no-such-copilot'), ask)).toBeNull();
+      expect(await asking(exits, { signal: AbortSignal.abort() })).toBeNull();
+      const late = new AbortController();
+      const waiting = asking(headless({}, ' '), { signal: late.signal });
+      setTimeout(() => late.abort(), 100);
+      expect(await waiting).toBeNull();
+    });
+
+    function asked(account: AccountClientImpl, env: NodeJS.ProcessEnv = {}) {
+      const starts: string[] = [];
+      // As 1.0.115: a session opens on any model.
+      const client: AcpClientImpl = async (_command, args) => { starts.push(args[args.length - 1]); return []; };
+      const registry = { getManifest: () => COPILOT_CLI_MANIFEST } as unknown as RunnerRegistry;
+      const found = new ModelDiscovery(registry, async () => ({ stdout: HELP_CONFIG }), undefined, undefined, undefined, undefined, async () => env, client, undefined, undefined, account);
+      return { found, starts };
+    }
+
+    it('offers those alone, with no start, and what a changed plan includes once asked again', async () => {
+      let plan: Record<string, unknown> = { models: [], auto: AUTO };
+      const { found, starts } = asked(async (_command, given) => given.read(plan));
+
+      expect((await found.discover('copilot-cli')).map((m) => m.modelId)).toEqual(['auto']);
+      expect(recordedRunnerAuth('copilot-cli')).toMatchObject({ state: 'signed-in' });
+      plan = { models: [{ id: 'grok-4.7' }], auto: AUTO };
+      expect((await found.discover('copilot-cli')).map((m) => m.modelId)).toEqual(['auto']);
+      found.forget('copilot-cli');
+      expect((await found.discover('copilot-cli')).map((m) => m.modelId)).toEqual(['grok-4.7', 'auto']);
+      expect(starts).toEqual([]);
+    });
+
+    it('starts only the automatic choice where the list is empty, as on 1.0.105', async () => {
+      const { found, starts } = asked(async () => []);
+
+      expect((await found.discover('copilot-cli')).map((m) => m.modelId)).toEqual(['auto']);
+      expect(recordedRunnerAuth('copilot-cli')).toMatchObject({ state: 'signed-in' });
+      expect(found.getCached('copilot-cli')).toHaveLength(1);
+      expect(starts).toEqual(['auto']);
+    });
+
+    it('waits on no start where Copilot is silent or offline, and asks again next time', async () => {
+      const { found, starts } = asked(async () => 'no-answer');
+
+      expect(await found.discover('copilot-cli')).toEqual([]);
+      expect(found.whyUnlisted()['copilot-cli']).toBe('no-answer');
+      expect(recordedRunnerAuth('copilot-cli')).toBeUndefined();
+      expect(found.getCached('copilot-cli')).toBeUndefined();
+      expect(starts).toEqual([]);
+    });
+
+    it('asks by starts where it has no list, or where Copilot runs on a provider of the user', async () => {
+      const none = asked(async () => null);
+      expect(await none.found.discover('copilot-cli')).toHaveLength(32);
+      expect(none.starts).toHaveLength(1);
+
+      const own = asked(async () => { throw new Error('not asked'); }, { COPILOT_PROVIDER_BASE_URL: 'http://127.0.0.1:11434/v1' });
+      expect(await own.found.discover('copilot-cli')).toHaveLength(32);
+      expect(own.starts).toHaveLength(1);
     });
   });
 });
