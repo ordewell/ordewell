@@ -174,6 +174,21 @@ describe("the desk's limits", () => {
     expect(await tally(2, () => leave(ADDRESS, from))).toEqual({ '409 code-taken': 1, '429 address-limit': 1 });
   });
 
+  it('stores no address for it, so the record stays as small as the limit on everyone keeps it', async () => {
+    clock();
+    const from = freshAddress();
+    await leave(ADDRESS);
+    expect(await tally(20, () => leave(ADDRESS))).toEqual({ '409 code-taken': 20 });
+    expect((await leave(ADDRESS, from)).status).toBe(409);
+    expect((await leave(fresh(), from)).status).toBe(204);
+    await runInDurableObject(deskOf(env), async (_desk: CodeDesk, state) => {
+      const { by } = state.storage.kv.get<{ by: Record<string, { left: number }> }>('kept')!;
+      expect(Object.keys(by)).toHaveLength(2);
+      // The one refused before it left a code has both counted.
+      expect(by[from].left).toBe(8);
+    });
+  });
+
   it('does not tell a code that waits from one that does not while everyone has nothing left', async () => {
     clock();
     await leave(ADDRESS);

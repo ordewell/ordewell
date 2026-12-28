@@ -33,6 +33,8 @@ export class CodeDesk extends DurableObject<Env> {
   // seconds, and Cloudflare puts no object to sleep sooner.
   private readonly asked = bucket(CODES_TAKEN.burst, Date.now());
   private askedBy = new Map<string, Bucket>();
+  /** What an address that has none in the record may still leave. In memory alone, so the record holds only addresses that everyone's limit let in. */
+  private refusedBy = new Map<string, Bucket>();
   private sweptAt = 0;
 
   /** Undefined once `sealed` waits under `address`. `from` is what the client's address is counted under. */
@@ -40,14 +42,19 @@ export class CodeDesk extends DurableObject<Env> {
     const now = Date.now();
     const kept = current(this.kept ?? { codes: {}, all: bucket(CODES_LEFT.burst, now), by: {} }, now);
     this.kept = kept;
-    const own = kept.by[from] ?? bucket(ADDRESS_CODES_LEFT.burst, now);
+    this.sweep(now);
+    const own = kept.by[from] ?? this.refusedBy.get(from) ?? bucket(ADDRESS_CODES_LEFT.burst, now);
     if (!take(own, ADDRESS_CODES_LEFT, 1, now)) return 'address-limit';
     // Before the look at the code, so that with nothing left every address gets the same answer.
     if (!has(kept.all, CODES_LEFT, 1, now)) return 'code-limit';
-    kept.by[from] = own;
     // It stores nothing, so it is counted for the address that asks and not for everyone.
-    if (kept.codes[address]) return 'code-taken';
+    if (kept.codes[address]) {
+      if (!kept.by[from]) this.refusedBy.set(from, own);
+      return 'code-taken';
+    }
     take(kept.all, CODES_LEFT, 1, now);
+    kept.by[from] = own;
+    this.refusedBy.delete(from);
     kept.codes[address] = { sealed, until: now + CODE_TTL_MS };
     this.ctx.storage.kv.put(KEPT, kept);
     if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(now + CODE_TTL_MS);
@@ -79,13 +86,18 @@ export class CodeDesk extends DurableObject<Env> {
   }
 
   private askedOf(from: string, now: number): Bucket {
-    if (now - this.sweptAt >= 10_000) {
-      this.askedBy = new Map([...this.askedBy].filter(([, left]) => wholeAt(left, ADDRESS_CODES_TAKEN) > now));
-      this.sweptAt = now;
-    }
+    this.sweep(now);
     const left = this.askedBy.get(from) ?? bucket(ADDRESS_CODES_TAKEN.burst, now);
     this.askedBy.set(from, left);
     return left;
+  }
+
+  /** Forgets the addresses in memory with nothing left to remember. */
+  private sweep(now: number): void {
+    if (now - this.sweptAt < 10_000) return;
+    this.askedBy = new Map([...this.askedBy].filter(([, left]) => wholeAt(left, ADDRESS_CODES_TAKEN) > now));
+    this.refusedBy = new Map([...this.refusedBy].filter(([, left]) => wholeAt(left, ADDRESS_CODES_LEFT) > now));
+    this.sweptAt = now;
   }
 }
 
