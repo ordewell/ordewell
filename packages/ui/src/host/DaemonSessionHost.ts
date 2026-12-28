@@ -1726,6 +1726,14 @@ export class DaemonSessionHost {
     this.releaseHeldRunners(sessionId, this.heldRunners);
     this.update({ goal: adopted.goal, conversation: 'loading' });
     this.showLoaded(adopted);
+    // What was held for the turn goes back to the composer, since the redraw drops it (as in `arrived`).
+    const { conversation } = this.view;
+    const held = conversation.takeHeld();
+    if (held.length > 0) {
+      this.redraws.push((how) => {
+        if (how !== 'left') conversation.giveBack(glued(held.map((p) => p.text)), held.flatMap((p) => p.attachments ?? []));
+      });
+    }
     // The stream read nothing while the session was fresh: joined again, it reads the transcript the session kept.
     this.dispose();
     this.follow(sessionId);
