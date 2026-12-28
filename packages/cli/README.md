@@ -18,7 +18,7 @@ curl -fsSL https://ordewell.ai/install.sh | sh
 # or: brew install ordewell/tap/ordewell
 ```
 
-Or install from npm (Node.js 20.3 or newer), which is also how to install on
+Or install from npm (Node.js 20.6 or newer), which is also how to install on
 Windows:
 
 ```bash

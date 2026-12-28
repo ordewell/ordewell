@@ -7,7 +7,7 @@ variables of its own.
 1. Check for Ordewell: `ordewell --version`. It must be newer than 0.15.4.
 2. If it is missing or older, install or update it. Ask the user first.
    - macOS and Linux: `curl -fsSL https://ordewell.ai/install.sh | sh`
-   - Windows, or with Node.js 20.3 or newer: `npm install -g ordewell`
+   - Windows, or with Node.js 20.6 or newer: `npm install -g ordewell`
    - Already installed: `ordewell update`
 
    Do not configure the client to run it through `npx`: a cold download can

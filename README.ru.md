@@ -132,7 +132,7 @@ curl -fsSL https://ordewell.ai/install.sh | sh
 # Homebrew
 brew install ordewell/tap/ordewell
 
-# npm для Windows, Alpine Linux и других систем по желанию (Node.js 20.3 или новее)
+# npm для Windows, Alpine Linux и других систем по желанию (Node.js 20.6 или новее)
 npm install -g ordewell
 ```
 
@@ -210,6 +210,8 @@ Planner имеет доступ только для чтения. Задачи �
 Если на вашем компьютере не запускается Sandbox Codex, см. [устранение неполадок](docs/troubleshooting.md).
 [Запуск задач в контейнерах](docs/containers.md) пока экспериментальный
 и отключён в опубликованных версиях.
+Чтобы отправлять трассы, метрики и логи Ordewell получателю на вашем
+компьютере, см. [экспорт OpenTelemetry](docs/telemetry.md).
 
 ## Как помочь проекту
 
