@@ -36,7 +36,7 @@ export const SETTINGS_TIMEOUT_MS = 15_000;
 export const FOCUS_REFRESH_MS = 5_000;
 
 /** `promise`, or a failure once the daemon, or main, has had `ms` to answer. */
-function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+export function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
   return withinDaemonTime(electronTransport, promise, ms, `the daemon did not answer with ${what} within ${Math.round(ms / 1000)} seconds`);
 }
 

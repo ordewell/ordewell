@@ -6,6 +6,8 @@
 import { expect, test } from '@playwright/test';
 import type { ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { appEnv, closeApp, freePort, launchApp, makeSandbox, openFolder, removeSandbox, runnersKnown, startMock, untilListening, type Sandbox } from './fixtures';
 import { savedSessions } from './firstRunHarness';
@@ -124,6 +126,57 @@ test('Settings opens at once during the startup detection when a planner is save
     expect(Date.now() - opened).toBeLessThan((SLOW_SECONDS - 2) * 1_000);
   } finally {
     await closeApp(app);
+    await untilListening(daemonPort, false);
+    removeSandbox(sandbox);
+  }
+});
+
+// The whole path of the OpenTelemetry export: the fields, the app's own daemon and a receiver on this machine.
+// eslint-disable-next-line no-empty-pattern
+test('Settings sets the OpenTelemetry export up by hand and tests it against a local receiver', async ({}) => {
+  const sandbox = makeSandbox('ordewell-desktop-settings-telemetry-');
+  const daemonPort = await freePort();
+  const requests: Array<{ url?: string; authorization?: string }> = [];
+  const receiver = http.createServer((request, response) => {
+    requests.push({ url: request.url, authorization: request.headers.authorization });
+    request.resume();
+    // An empty protobuf message is an OTLP success.
+    request.on('end', () => response.writeHead(200, { 'content-type': 'application/x-protobuf' }).end());
+  });
+  await new Promise<void>((resolve) => receiver.listen(0, '127.0.0.1', resolve));
+  const receiverPort = (receiver.address() as AddressInfo).port;
+  let app: Awaited<ReturnType<typeof launchApp>> | undefined;
+  try {
+    app = await launchApp(sandbox, appEnv(sandbox, daemonPort, 0, { noProvider: true }));
+    const page = await openFolder(app, await app.firstWindow(), sandbox.repo);
+    await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('button', { name: 'Advanced', exact: true }).click();
+    const section = page.getByRole('group', { name: 'OpenTelemetry export' });
+    await section.getByRole('checkbox', { name: /Export traces, metrics and logs/ }).check();
+
+    const shared = section.getByRole('group', { name: 'Shared endpoint' });
+    await shared.getByRole('textbox', { name: 'Port' }).fill(String(receiverPort));
+    await shared.getByRole('textbox', { name: 'Port' }).press('Enter');
+    await shared.getByRole('combobox', { name: 'Authentication' }).selectOption('bearer');
+    await shared.getByLabel('Shared Token', { exact: true }).fill('e2e-token');
+    await shared.getByRole('button', { name: 'Save Shared Token' }).click();
+    await expect(shared.getByText('Saved', { exact: true })).toBeVisible();
+    for (const name of ['Traces', 'Metrics', 'Logs']) {
+      await section.getByRole('checkbox', { name, exact: true }).check();
+    }
+    await expect(section.getByText(`http://127.0.0.1:${receiverPort}/v1/metrics`)).toBeVisible();
+
+    await section.getByRole('button', { name: 'Test', exact: true }).click();
+    const results = section.getByRole('list', { name: 'Test results' }).getByRole('listitem');
+    await expect(results).toHaveText(['Traces: Accepted', 'Metrics: Accepted', 'Logs: Accepted'], { timeout: 30_000 });
+    expect(requests.map((request) => request.url).sort()).toEqual(['/v1/logs', '/v1/metrics', '/v1/traces']);
+    expect(requests.every((request) => request.authorization === 'Bearer e2e-token')).toBe(true);
+    const saved = JSON.parse(fs.readFileSync(path.join(sandbox.home, '.ordewell', 'settings.json'), 'utf8')) as { telemetry?: { enabled?: boolean } };
+    expect(saved.telemetry?.enabled).toBe(true);
+    expect(JSON.stringify(saved)).not.toContain('e2e-token');
+  } finally {
+    await closeApp(app);
+    receiver.close();
     await untilListening(daemonPort, false);
     removeSandbox(sandbox);
   }
