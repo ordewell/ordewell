@@ -468,6 +468,24 @@ describe('OpenCodeAdapter task mode — when a turn ends', () => {
     adapter.dispose();
   });
 
+  it('reports a command that exited with an error as failed, though OpenCode completes its call', async () => {
+    const server = fakeServer();
+    const { adapter } = await startTask(server);
+    const events: AgentEvent[] = [];
+    const turn = adapter.send('do the task', (e) => events.push(e));
+    const stream = await server.stream();
+    stream.push(status('busy'));
+    stream.push(assistant('msg_a'));
+    for (const [callID, exit] of [['call_1', 1], ['call_2', 0]] as const) {
+      stream.push({ type: 'message.part.updated', properties: { sessionID: SES, part: { id: `prt_${callID}`, messageID: 'msg_a', sessionID: SES, type: 'tool', tool: 'bash', callID, state: { status: 'completed', input: { command: 'npm test' }, output: 'ran', metadata: { exit } } } } });
+    }
+    stream.push(status('idle'));
+    await turn;
+
+    expect(events.flatMap((e) => (e.type === 'tool_result' ? [[e.id, e.success, e.output]] : []))).toEqual([['call_1', false, 'ran'], ['call_2', true, 'ran']]);
+    adapter.dispose();
+  });
+
   it('fails the turn with OpenCode\'s own words on a session error', async () => {
     const server = fakeServer();
     const { adapter } = await startTask(server);

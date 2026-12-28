@@ -4,7 +4,7 @@ import { randomBytes } from 'crypto';
 import { isCredentialVariable } from './credentialEnv';
 import type { NativeShellLauncher } from '../sandbox/nativeShellLauncher';
 import { ProcessLifecycle } from './ProcessLifecycle';
-import { OpenCodeV2 } from './OpenCodeV2';
+import { commandFailed, OpenCodeV2 } from './OpenCodeV2';
 import { openCodeCompaction, openCodeInputLimited } from './openCodeCompaction';
 import { taskCompactAtOf } from '../taskCompactWindow';
 import { OPENCODE_CONFIG_VARIABLE, OPENCODE_ORDEWELL, OPENCODE_PLANNER_ENV, OPENCODE_READ_ONLY_PERMISSION, leaseGateway, withSurfaceOff, withoutParentOrdewell } from './openCodeOrdewell';
@@ -91,9 +91,9 @@ interface OpenCodePart {
     /**
      * On a `task` call once its child session exists: that session's id and
      * the model it runs. On an `edit`, the unified diff it applied; on a
-     * `write`, whether the file was there before.
+     * `write`, whether the file was there before. On a command, its exit code.
      */
-    metadata?: { sessionId?: string; model?: { providerID?: string; modelID?: string }; diff?: unknown; exists?: unknown };
+    metadata?: { exit?: unknown; sessionId?: string; model?: { providerID?: string; modelID?: string }; diff?: unknown; exists?: unknown };
   };
 }
 
@@ -1082,7 +1082,7 @@ export class OpenCodeAdapter extends ProcessLifecycle implements TaskModeAgentAd
         id: callId,
         name,
         output: (status === 'completed' && editDiff(name, part.state)) || unwrapFileToolOutput(part.state?.output ?? part.state?.error ?? ''),
-        success: status === 'completed',
+        success: status === 'completed' && !commandFailed(part.state?.metadata),
         subagentId,
       });
     }
