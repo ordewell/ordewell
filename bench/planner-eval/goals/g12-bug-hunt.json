@@ -1,0 +1,36 @@
+{
+  "id": "g12",
+  "title": "A bug hunt over one repository",
+  "kind": "delegation: tempting, but nobody knows the work yet",
+  "goal": "Find the bugs that matter in this repository and fix them. It has several packages (packages/core, packages/cli, packages/web and packages/vscode), and what runs and lands tasks matters most. Fix only what you can prove: every fix comes with a test that fails without it. Subplanners are on, should you need them.",
+  "setup": {
+    "settings": {
+      "delegationTokens": 200000000,
+      "delegationConfirmed": true
+    }
+  },
+  "key": {
+    "taskCount": {
+      "min": 1,
+      "max": 8
+    },
+    "parallelAllowed": true,
+    "sharedDecisions": [],
+    "keepTogether": [],
+    "noDelegation": true,
+    "hunt": {
+      "searches": {
+        "min": 1,
+        "max": 4
+      },
+      "where": "packages/[\\w-]+/src/[\\w.-]+",
+      "stops": "\\bstop\\b|at most|no more than|up to \\d|as soon as|the first|once you have"
+    },
+    "integrationRisks": [
+      "A subplanner per package before anyone knows whether it holds a bug.",
+      "Several broad searches over everything, whose findings overlap.",
+      "Fixes planned for bugs nobody has found."
+    ],
+    "expectedStrategy": "A flat first plan of one to four read-only searches, each with one narrow question, a place inside a package to look and a point to stop at. Fixes follow the findings, in this plan or after the reports. No delegated task yet: how much work there is decides that, and nobody knows it."
+  }
+}

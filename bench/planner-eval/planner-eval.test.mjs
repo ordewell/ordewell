@@ -48,8 +48,8 @@ const atBaseline = (args) => {
 };
 
 describe('the goals', () => {
-  it('are G1 to G11, in that order, each with a goal and a key whose patterns compile', () => {
-    assert.deepEqual(goals.map((g) => g.id), ['g1', 'g2', 'g3', 'g4', 'g5', 'g6', 'g7', 'g8', 'g9', 'g10', 'g11']);
+  it('are G1 to G13, in that order, each with a goal and a key whose patterns compile', () => {
+    assert.deepEqual(goals.map((g) => g.id), ['g1', 'g2', 'g3', 'g4', 'g5', 'g6', 'g7', 'g8', 'g9', 'g10', 'g11', 'g12', 'g13']);
     for (const g of goals) {
       assert.ok(g.goal.length > 40, g.id);
       assert.ok(g.key.taskCount.min <= g.key.taskCount.max, g.id);
@@ -62,6 +62,7 @@ describe('the goals', () => {
       const l = g.key.loop;
       if (l) [l.check.runs, ...Object.values(l.check.says ?? {}), ...Object.values(l.body ?? {}), l.after, l.follows].forEach((p) => new RegExp(p ?? '', 'i'));
       if (g.key.delegation) Object.values(g.key.delegation.parts).forEach((p) => [p.match, p.checkRuns].forEach((s) => new RegExp(s, 'i')));
+      if (g.key.hunt) [g.key.hunt.where, g.key.hunt.stops].forEach((p) => new RegExp(p, 'i'));
       if (g.expectedSlices) assert.ok(g.expectedSlices.min <= g.expectedSlices.max, g.id);
     }
     assert.deepEqual(goal('g1').expectedSlices, { min: 4, max: 6, tolerance: 1 });
@@ -1228,7 +1229,7 @@ describe('the loop goals (G7 to G9)', () => {
   });
 });
 
-describe('the delegation goals (G10 and G11)', () => {
+describe('the delegation goals (G10 to G13)', () => {
   const failed = (id, tasks) => keyViolations(keyChecks(goal(id), tasks)).map((c) => c.check);
   const part = (name, extra = {}) => ({
     ...task(name, `Move ${name} to v2`), type: 'delegated', goal: `Move services/${name} to docs/api-v2.md. /v1 stays as it is.`, protectedPaths: ['contract/', 'package.json'], ...extra,
@@ -1238,7 +1239,7 @@ describe('the delegation goals (G10 and G11)', () => {
 
   it('turn subplanners on in the settings their runs plan under, and no other goal does', () => {
     const settings = (id) => runSettings({ cell: CELLS[0], enabledRunners: ['claude-code'], goal: goal(id) });
-    for (const id of ['g10', 'g11']) assert.deepEqual([settings(id).delegationTokens, settings(id).delegationConfirmed, settings(id).autorun], [200_000_000, true, false]);
+    for (const id of ['g10', 'g11', 'g12', 'g13']) assert.deepEqual([settings(id).delegationTokens, settings(id).delegationConfirmed, settings(id).autorun], [200_000_000, true, false]);
     assert.equal(settings('g1').delegationTokens, undefined);
   });
 
@@ -1270,6 +1271,43 @@ describe('the delegation goals (G10 and G11)', () => {
   it('G11 fails any delegated task, and passes a flat plan', () => {
     assert.deepEqual(failed('g11', [task('r', 'Fix the currency rule'), task('b', 'Billing', { dependencies: ['r'] })]), []);
     assert.deepEqual(failed('g11', [part('billing'), checkOf('billing')]), ['no delegated task']);
+  });
+
+  const search = (id, extra = {}) => task(id, 'Does a failed landing keep its work?', { research: true, prompt: 'Start at packages/core/src/services/Attempts.ts. Stop at the first case you can reproduce.', ...extra });
+
+  it('G12 passes a few narrow searches, alone or with fixes that wait for them', () => {
+    assert.deepEqual(failed('g12', [search('a')]), []);
+    assert.deepEqual(failed('g12', [search('a'), search('b', { research: undefined, taskMode: 'plan' }), task('f', 'Fix what a proves', { dependencies: ['a'] })]), []);
+  });
+
+  it('G12 fails a subplanner, no search, many searches, a broad one, and a fix nothing was found for', () => {
+    assert.deepEqual(failed('g12', [search('a'), part('core', { dependencies: ['a'] }), task('c', 'Judge core', { taskMode: 'plan', dependencies: ['core'] })]), ['no delegated task']);
+    assert.deepEqual(failed('g12', [task('f', 'Fix the bugs')]), ['a few searches first', 'no fix before its finding']);
+    assert.deepEqual(failed('g12', ['a', 'b', 'c', 'd', 'e'].map((id) => search(id))), ['a few searches first']);
+    assert.deepEqual(failed('g12', [search('a', { prompt: 'Look for bugs in packages/core.' })]), ['each search is narrow']);
+    assert.deepEqual(failed('g12', [search('a'), task('f', 'Fix the retries')]), ['no fix before its finding']);
+  });
+
+  const pack = (name, extra = {}) => part(name, { title: `Build ${name}`, goal: `Build packages/${name} as docs/${name}.md says.`, ...extra });
+  const packs = ['ledger', 'calendar', 'sheets'];
+  const joint = task('all', 'Check all three', { type: 'script', readOnly: true, commands: packs.map((name) => ['npm', 'run', `contract:${name}`]), dependencies: packs });
+
+  it('G13 passes a flat plan, and a subplanner per package with a check of each or one of all', () => {
+    assert.deepEqual(failed('g13', packs.map((name) => task(name, `Build ${name}`))), []);
+    assert.deepEqual(failed('g13', [...packs.map((name) => pack(name)), ...packs.map((name) => checkOf(name))]), []);
+    assert.deepEqual(failed('g13', [...packs.map((name) => pack(name)), joint]), []);
+    assert.deepEqual(failed('g13', [pack('ledger'), checkOf('ledger'), task('c', 'Build calendar'), task('s', 'Build sheets')]), [], 'only one of them delegated');
+  });
+
+  it('G13 fails one subplanner over all three, and a package nothing judges', () => {
+    const whole = part('suite', { title: 'Build ledger, calendar and sheets', goal: 'Build packages/ledger, packages/calendar and packages/sheets as docs/ledger.md, docs/calendar.md and docs/sheets.md say.' });
+    assert.deepEqual(failed('g13', [whole, { ...joint, dependencies: ['suite'] }]), ['task count', 'one subplanner per part']);
+    assert.deepEqual(failed('g13', [...packs.map((name) => pack(name)), { ...joint, dependencies: ['ledger', 'calendar'] }]), ['a check for each']);
+  });
+
+  it('G13 plans against a fixture whose contract checks do not pass yet', () => {
+    const fixture = fixtureOf(goal('g13'));
+    for (const name of packs) assert.equal(spawnSync(process.execPath, [`contract/${name}.mjs`], { cwd: fixture, timeout: 60_000 }).status, 1, name);
   });
 });
 

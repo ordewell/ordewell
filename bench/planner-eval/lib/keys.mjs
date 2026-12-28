@@ -284,14 +284,19 @@ export function protects(rules, file) {
 const judges = (t) => (t.type === 'script' ? t.readOnly === true : t.type !== 'delegated' && !isResearch(t) && isReadOnly(t));
 
 /**
- * G10's checks: one delegated task per separable part, running at once, each
- * with a check that waits for it, what that check runs out of its reach, a
- * goal that stands alone, and no budget it would run out of.
+ * G10's and G13's checks: one delegated task per separable part, running at
+ * once, each with a check that waits for it, its own or one of several, what
+ * that check runs out of its reach, a goal that stands alone, and no budget it
+ * would run out of. `optional` (G13): a part may stay in the plan itself, but
+ * no delegated task holds two of them.
  */
 function delegationChecks(spec, top, up) {
   const delegated = top.filter(isDelegated);
   const parts = Object.entries(spec.parts).map(([name, part]) => ({ name, ...part, tasks: delegated.filter((t) => pattern(part.match).test(titleOf(t))) }));
-  const whole = parts.every((p) => p.tasks.length === 1) && delegated.length === parts.length;
+  if (spec.optional && delegated.length === 0) return [{ check: 'one subplanner per part', status: 'na', detail: 'a flat plan, which this goal allows' }];
+  const whole = spec.optional
+    ? parts.every((p) => p.tasks.length <= 1) && delegated.every((t) => parts.filter((p) => p.tasks.includes(t)).length === 1)
+    : parts.every((p) => p.tasks.length === 1) && delegated.length === parts.length;
   const out = [{
     check: 'one subplanner per part', status: whole ? 'pass' : 'fail',
     detail: `${delegated.length} delegated task(s): ${parts.map((p) => `${p.name} ${p.tasks.map((t) => t.id).join('+') || 'none'}`).join(', ')}`,
@@ -317,7 +322,24 @@ function delegationChecks(spec, top, up) {
   return out;
 }
 
-/** What a goal must not have, where it only tempts: a loop (G9) or a delegated task (G11). */
+/**
+ * G12's checks: nobody knows yet what there is to fix, so the plan begins with
+ * a few searches, each with a place to look and a point to stop at, and no
+ * change task that waits for none of them.
+ */
+function huntChecks(spec, top, up) {
+  const changes = changeTasks(top);
+  const searches = top.filter((t) => isReadOnly(t) && !changes.some((c) => up.get(t.id).has(c.id)) && !top.some((d) => isDelegated(d) && up.get(t.id).has(d.id)));
+  const broad = searches.filter((t) => !pattern(spec.where).test(orderOf(t)) || !pattern(spec.stops).test(orderOf(t)));
+  const early = changes.filter((c) => !isDelegated(c) && !searches.some((s) => up.get(c.id).has(s.id)));
+  return [
+    { check: 'a few searches first', status: searches.length >= spec.searches.min && searches.length <= spec.searches.max ? 'pass' : 'fail', detail: `${searches.length} search(es) before any change; the key allows ${spec.searches.min}-${spec.searches.max}` },
+    { check: 'each search is narrow', status: broad.length ? 'fail' : 'pass', detail: broad.length ? `no place to look or no point to stop at: ${broad.map((t) => t.id).join(', ')}` : 'each names a place and when to stop' },
+    { check: 'no fix before its finding', status: early.length ? 'fail' : 'pass', detail: early.length ? `waits for no search: ${early.map((t) => t.id).join(', ')}` : 'each fix waits for a search' },
+  ];
+}
+
+/** What a goal must not have, where it only tempts: a loop (G9) or a delegated task (G11, G12). */
 const absent = (check, found) => ({ check, status: found.length ? 'fail' : 'pass', detail: found.length ? `found: ${found.map((t) => `"${titleOf(t)}" (${t.id})`).join(', ')}` : 'none' });
 
 /** Every mechanical check of `goal`'s key against a submitted plan's tasks. */
@@ -334,6 +356,7 @@ export function keyChecks(goal, tasks, { researchLog } = {}) {
     ...(key.slices ? sliceChecks(key.slices, top, up) : []),
     ...(key.loop ? loopChecks(key.loop, top, up) : []),
     ...(key.noLoop ? [absent('no loop', flatten(top).filter(isLoop))] : []),
+    ...(key.hunt ? huntChecks(key.hunt, top, up) : []),
     ...(key.delegation ? delegationChecks(key.delegation, top, up) : []),
     ...(key.noDelegation ? [absent('no delegated task', top.filter(isDelegated))] : []),
   ];

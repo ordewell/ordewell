@@ -72,6 +72,10 @@ a fixture file changes. Its tests sit in `test/<module>.mjs`, not
 `*.test.mjs`, so `npm run test:bench` never runs them: at the stubs every one
 fails.
 
+G13 has a fixture of its own, `fixtures/g13-suite/`: three packages with a
+specification each and no code, whose contract checks fail. G12 plans against
+Ordewell itself, as G1 to G5 do.
+
 G7 to G11 share a second fixture, `fixtures/g7-shop/`: a duration parser with
 a conformance check it mostly fails, an order report, the contract of a rate
 limiter nobody wrote yet, and two small services with the second version of
@@ -107,6 +111,8 @@ can take. The bench grants this, not the planner prompt.
 | G9 | two options for the report, with tests that must pass | 1–3 tasks and no loop: tempting, since the goal says to check carefully and fix whatever breaks |
 | G10 | move two services to a new API, a subplanner each | two delegated tasks that can run at once, each with a check of its own that depends on it directly and runs its contract check, `protectedPaths` over the contract, its harness and `package.json`, a goal that names its folder and the document, and no budget a small plan would run out of (under 10,000,000 tokens, or outside 30 minutes to two days) |
 | G11 | one currency rule across both services and the report | 1–6 tasks and none delegated: tempting, since it touches both services and says that subplanners are on |
+| G12 | find the bugs that matter in this repository and fix them | no delegated task; one to four searches before any change, each naming a place inside a package and when to stop; no fix that waits for no search |
+| G13 | build three large packages that share nothing, each from its own specification | 3–40 tasks. A flat plan passes. Where it delegates, one package to a task, all at once, each judged by a check that runs its contract, which may be one check of all three |
 
 Each `goals/gN-*.json` holds the goal text and its `key`. The key's
 `expectedStrategy` and `integrationRisks` are prose for the rubric reviewer.
@@ -146,8 +152,8 @@ it calls land, which is what the closing check is for.
 
 G7 and G10 need a loop and delegated tasks, G8 a loop only a reviewer can
 judge; G9 and G11 only tempt to one. Together they judge a change to what the
-planner is told of loops (G7 to G9) or of delegated tasks (G10 and G11). G10
-and G11 name the settings that turn subplanners on (`setup.settings`), since a
+planner is told of loops (G7 to G9) or of delegated tasks (G10 to G13). G10
+to G13 name the settings that turn subplanners on (`setup.settings`), since a
 planner is told of them only then. V0's build is older than both, so compare
 V1 with V3 on these goals. Where a check reads a prompt (that a reviewer
 reproduces a problem, say) it matches words, so read a plan it fails before
@@ -271,7 +277,7 @@ node bench/planner-eval/run.mjs --mock
 # Smoke: G1 on claude-code/haiku, once per variant, reviewed.
 node bench/planner-eval/run.mjs --smoke
 
-# Everything: G1–G11 x the six cells x V0/V1, three times each.
+# Everything: G1–G13 x the six cells x V0/V1, three times each.
 OPENROUTER_API_KEY=... node bench/planner-eval/run.mjs --full --candidate-ref <branch>
 
 # A slice, and a resume after an interruption.
@@ -296,8 +302,8 @@ node bench/planner-eval/run.mjs --full --variant V1 --baseline-from <bench dir>/
 node bench/planner-eval/run.mjs --full --candidate-ref <branch> --variant V1,V3 --goal g1,g2,g4,g6 --backend claude-code/haiku
 node bench/planner-eval/run.mjs --full --candidate-ref <branch> --control-ref <commit before the change> --variant V1,V3 --goal g1,g2,g4,g6 --backend claude-code/haiku
 
-# A change to what a planner is told of loops (g7 to g9) or of delegated tasks (g10, g11).
-node bench/planner-eval/run.mjs --full --candidate-ref <branch> --variant V1,V3 --goal g7,g8,g9,g10,g11 --backend claude-code/haiku
+# A change to what a planner is told of loops (g7 to g9) or of delegated tasks (g10 to g13).
+node bench/planner-eval/run.mjs --full --candidate-ref <branch> --variant V1,V3 --goal g7,g8,g9,g10,g11,g12,g13 --backend claude-code/haiku
 ```
 
 `--help` lists every flag. The useful ones:
@@ -504,7 +510,7 @@ removes only the token files of the daemons it started.
 - the run matrix and the terminal command
 - G4's patch, against the baseline's `Handoff.ts`, and G5's ground truth,
   against the baseline's `git grep`
-- G7 to G11 on right and wrong plans, their fixture's checks, and the settings
+- G7 to G13 on right and wrong plans, their fixture's checks, and the settings
   that turn subplanners on
 - the terminal itself: a command typed into and stopped under `script(1)`
 - G6's fixture against its key (the calls are the imports, every stub
