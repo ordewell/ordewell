@@ -545,6 +545,8 @@ export interface AcpProfile {
    * answer's own `usage` comes first; absent, only that is read.
    */
   usage?: { from: 'meta'; key: string } | { from: 'after-answer' };
+  /** The agent leaves a turn's thoughts out of its `outputTokens`, though they are billed as output (Gemini CLI). */
+  thoughtsApart?: true;
   usageLimitReset?(tail: string, now: Date): Date | null;
   promptCacheTtlMs?: number;
   /** Absent: writable tasks only. */

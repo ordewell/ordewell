@@ -1211,7 +1211,7 @@ function submit(state: TuiState): Step {
     // answer: the text is the reason a rejection carries, and the runner goes
     // on in the same session following it. A tool request ahead of it is
     // answered first, and the draft stays for after.
-    if (!command && waitingCheckpoint(task)) {
+    if (!command && waitingCheckpoint(task) && !task?.atLimit) {
       if (waitingApproval(state.taskView)) {
         return step(say(state, 'system', 'A tool request is waiting ahead of the checkpoint: answer it first (ctrl-y to allow, ctrl-g to deny), then enter replies to the checkpoint.'));
       }

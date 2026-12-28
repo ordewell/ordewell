@@ -41,7 +41,15 @@ export type ReplayStep =
   | { atMin: number; do: 'start'; task: string }
   | { atMin: number; do: 'output'; task: string }
   /** A tool call in flight for `forMin`, or that never returns without one. */
-  | { atMin: number; do: 'tool'; task: string; forMin?: number }
+  | { atMin: number; do: 'tool'; task: string; forMin?: number; command?: string; timeoutMs?: number; /** Its call failed with this. */ fails?: string }
+  /** The main model's context as a call reports it. */
+  | { atMin: number; do: 'context'; task: string; tokens: number; window: number }
+  /** The runner compacted its own context. */
+  | { atMin: number; do: 'compaction'; task: string; toTokens?: number }
+  /** The model stopped, and waits for a command it left in the background, which returns `forMin` later. */
+  | { atMin: number; do: 'background'; task: string; forMin?: number }
+  /** Ordewell stops and starts again, and the run goes on. */
+  | { atMin: number; do: 'restart' }
   /** A runner's permission request, answered `forMin` later. */
   | { atMin: number; do: 'approval'; task: string; forMin: number }
   /** The task waits on a person, for input or at a checkpoint, and goes on `forMin` later. */
@@ -181,12 +189,15 @@ async function replay(scenario: ReplayScenario, { level = 'watch', cacheTtlMs }:
     retryDue: () => {},
     notice: () => {},
   };
-  const supervisor = new Supervisor(host);
-
   // The batch is what a wake is made of, and only `deliver` is handed it.
-  const inner = supervisor as unknown as { deliver(batch: WakeBatch): void };
-  const deliver = inner.deliver.bind(supervisor);
-  inner.deliver = (batch) => {
+  const recorded = (): Supervisor => {
+    const made = new Supervisor(host);
+    const inner = made as unknown as { deliver(batch: WakeBatch): void };
+    const deliver = inner.deliver.bind(made);
+    inner.deliver = (batch) => record(batch, deliver);
+    return made;
+  };
+  const record = (batch: WakeBatch, deliver: (batch: WakeBatch) => void): void => {
     const kinds = batch.attention.map((e) => e.kind);
     wakes.push({
       atMin: Math.round((Date.now() - START.getTime()) / MINUTE * 100) / 100,
@@ -198,12 +209,13 @@ async function replay(scenario: ReplayScenario, { level = 'watch', cacheTtlMs }:
     });
     deliver(batch);
   };
+  let supervisor = recorded();
 
   const sessions = new Map<string, FakeRunnerSession>();
   const attempts = new Map<string, number>();
   const engine = new VerdictEngine({ runningLongThreshold: (id) => runningLongThreshold(store.planTasks, id) });
-  engine.onIdleChange((taskId, idleSince, longSilenceMs) => {
-    if (idleSince) supervisor.observe({ kind: 'task_idle', taskId, detail: silenceDetail(idleSince, longSilenceMs) });
+  engine.onIdleChange((taskId, idleSince, longSilenceMs, waiting) => {
+    if (idleSince) supervisor.observe({ kind: 'task_idle', taskId, detail: silenceDetail(idleSince, longSilenceMs), ...(waiting ? { working: true as const } : {}) });
   });
   engine.onRunningLong((taskId, facts) => {
     supervisor.observe({ kind: 'running_long', taskId, runningLong: { ...facts, attempt: attempts.get(taskId) ?? 1 } });
@@ -249,14 +261,38 @@ async function replay(scenario: ReplayScenario, { level = 'watch', cacheTtlMs }:
         break;
       case 'tool': {
         const id = `call-${++callId}`;
-        act(step.atMin, () => session(step.task).emitEvent({ type: 'tool_call', id, name: 'Bash', args: { command: 'gh pr checks 12 --watch' } }));
+        act(step.atMin, () => session(step.task).emitEvent({ type: 'tool_call', id, name: 'Bash', args: { command: step.command ?? 'gh pr checks 12 --watch', ...(step.timeoutMs ? { timeout: step.timeoutMs } : {}) } }));
         if (step.forMin === undefined) break;
         act(step.atMin + step.forMin, () => {
-          session(step.task).emitEvent({ type: 'tool_result', id, name: 'Bash', output: '', success: true });
+          session(step.task).emitEvent({ type: 'tool_result', id, name: 'Bash', output: step.fails ?? '', success: step.fails === undefined });
           session(step.task).emitOutput('.\n');
         });
         break;
       }
+      case 'context':
+        act(step.atMin, () => session(step.task).emitEvent({ type: 'usage', record: { source: 'claude-code', model: 'opus', contextTokens: step.tokens, contextWindow: step.window } }));
+        break;
+      case 'compaction':
+        act(step.atMin, () => session(step.task).emitEvent({ type: 'compaction', trigger: 'auto', ...(step.toTokens !== undefined ? { postTokens: step.toTokens } : {}) }));
+        break;
+      case 'background':
+        act(step.atMin, () => session(step.task).emitEvent({ type: 'background_wait', waiting: true }));
+        if (step.forMin !== undefined) {
+          act(step.atMin + step.forMin, () => {
+            session(step.task).emitEvent({ type: 'background_wait', waiting: false });
+            session(step.task).emitOutput('.\n');
+          });
+        }
+        break;
+      case 'restart':
+        act(step.atMin, () => {
+          const saved = JSON.parse(JSON.stringify(supervisor.snapshot()));
+          supervisor.reset();
+          supervisor = recorded();
+          supervisor.restore(saved);
+          supervisor.runStarted(true);
+        });
+        break;
       case 'approval': {
         const id = `request-${++callId}`;
         act(step.atMin, () => {

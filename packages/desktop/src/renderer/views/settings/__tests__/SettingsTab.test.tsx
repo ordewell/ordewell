@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_MAX_PARALLEL, RUN_SETTINGS_DEFAULTS, type SettingsResponse } from '@ordewell/core';
-import { RUNNER_CATALOG, TREE_BUDGET_SUGGESTION } from '@ordewell/core/plan-utils';
+import { RUNNER_CATALOG } from '@ordewell/core/plan-utils';
 import { registerFrameCommands } from '../../../frame/commands';
 import { Frame } from '../../../frame/Frame';
 import { FrameProvider, FrameStore } from '../../../frame/store';
@@ -1248,7 +1248,7 @@ describe('the Settings view', () => {
     it('leaves Subplanners alone: they are no longer Run\'s to show or restore', async () => {
       await mount('dark', { settings: { maxParallel: DEFAULT_MAX_PARALLEL, run: { ...RUN_SETTINGS_DEFAULTS, delegationTokens: 5000, delegationBudget: 5000, delegationDepth: 3 } } });
       expect(await screen.findByRole('button', { name: 'Restore defaults' })).toBeDisabled();
-      expect(within(runSection()).queryByText(/^subplanners|tree budget/i)).toBeNull();
+      expect(within(runSection()).queryByText(/^subplanners|limit for each subplanner/i)).toBeNull();
     });
 
     it('asks first, and Cancel leaves everything as it was', async () => {
@@ -1509,7 +1509,12 @@ describe('the Settings view', () => {
   describe('Subplanners', () => {
     const toggle = (): HTMLElement => screen.getByRole('checkbox', { name: /Subplanners/ });
     const field = (name: RegExp): HTMLElement => screen.getByRole('textbox', { name });
-    const LIMITS = [/Tree budget/, /Maximum depth/];
+    const limit = (): HTMLElement => screen.getByRole('group', { name: 'Limit for each subplanner' });
+    const press = (name: string): void => { fireEvent.click(within(limit()).getByRole('button', { name })); };
+    const expectNoRows = (): void => {
+      expect(screen.queryByRole('group', { name: 'Limit for each subplanner' })).toBeNull();
+      expect(screen.queryByRole('textbox', { name: /Maximum depth/ })).toBeNull();
+    };
     const kept = (over: Partial<SettingsResponse['run']> = {}): Partial<SettingsResponse> => ({ run: { ...RUN_SETTINGS_DEFAULTS, delegationBudget: 500000, ...over } });
     const lastRun = (w: World): unknown => (w.daemon.calls('settings.update').at(-1)?.[1] as { run?: unknown } | undefined)?.run;
     const type = (name: RegExp, value: string): void => {
@@ -1524,7 +1529,7 @@ describe('the Settings view', () => {
       const row = toggle().closest('label') as HTMLElement;
       expect(within(row).getByText('Experimental').closest('.ow-badge')).toHaveClass('ow-badge-neutral');
       expect(row).toHaveTextContent("A plan's task may be handed to a subplanner, which plans and runs a child plan of its own.");
-      for (const name of LIMITS) expect(screen.queryByRole('textbox', { name })).toBeNull();
+      expectNoRows();
     });
 
     it('is shown only where the daemon offers delegation, Experimental heading included', async () => {
@@ -1553,37 +1558,30 @@ describe('the Settings view', () => {
       expect(toggle().closest('label')).toHaveTextContent('Your change applies with your next message.');
     });
 
-    it('says a kept budget waits for the next turn on, which asks again', async () => {
-      await mount('dark', { advancedOpen: true, settings: kept({ delegationTokens: 0 }) });
-      await screen.findByRole('checkbox', { name: /Subplanners/ });
-      expect(toggle()).not.toBeChecked();
-      expect(toggle().closest('label')).toHaveTextContent('Your budget of 0.5 million tokens is kept. Turning Subplanners on asks first.');
-    });
-
-    it('shows the budget and the tree\'s depth while it is on, each as the daemon holds it', async () => {
+    it('shows the limit and the depth while it is on, each as the daemon holds it', async () => {
       await mount('dark', { advancedOpen: true, settings: kept({ delegationTokens: 500000, delegationDepth: 3 }) });
       expect(await screen.findByRole('checkbox', { name: /Subplanners/ })).toBeChecked();
-      expect(field(/Tree budget/)).toHaveValue('0.5');
+      expect(limit()).toHaveTextContent('Limit for each subplanner: 0.5M tokens');
       expect(field(/Maximum depth/)).toHaveValue('3');
       expect(screen.queryByRole('textbox', { name: /tasks per/i })).toBeNull();
       expect(field(/Maximum depth/).closest('label')).toHaveTextContent('Child plans may open up to 3 levels below your plan, at most 4.');
     });
 
-    it('turns off to flat plans, writing only the budget, and keeps every value for next time', async () => {
+    it('turns off to flat plans, writing only that, and keeps every value for next time', async () => {
       const { w } = await mount('dark', { advancedOpen: true, settings: kept({ delegationTokens: 500000, delegationDepth: 3 }) });
       fireEvent.click(await screen.findByRole('checkbox', { name: /Subplanners/ }));
       await waitFor(() => expect(lastRun(w)).toEqual({ delegationTokens: 0 }));
       await waitFor(() => expect(toggle()).not.toBeChecked());
-      for (const name of LIMITS) expect(screen.queryByRole('textbox', { name })).toBeNull();
+      expectNoRows();
 
       fireEvent.click(toggle());
       const ask = screen.getByRole('group', { name: 'Turn Subplanners on' });
-      expect(ask).toHaveTextContent('A tree of plans may spend up to 0.5 million tokens.');
+      expect(ask).toHaveTextContent('Limit for each subplanner: 0.5M tokens. Covers it and everything it starts.');
       expect(within(ask).queryByRole('textbox')).toBeNull();
       fireEvent.click(within(ask).getByRole('button', { name: 'Turn on' }));
       await waitFor(() => expect(lastRun(w)).toEqual({ delegationTokens: 500000 }));
       await waitFor(() => expect(field(/Maximum depth/)).toHaveValue('3'));
-      expect(field(/Tree budget/)).toHaveValue('0.5');
+      expect(limit()).toHaveTextContent('Limit for each subplanner: 0.5M tokens');
     });
 
     it('asks before it turns on, saying that no person reads a subplanner\'s plan, and Cancel saves nothing', async () => {
@@ -1593,7 +1591,6 @@ describe('the Settings view', () => {
       expect(ask).toHaveTextContent('Turn Subplanners on?');
       expect(ask).toHaveTextContent(/no person reads it/);
       expect(ask).toHaveTextContent(/keep their usual network access/);
-      expect(ask).toHaveTextContent(/counted approximately/);
       expect(ask.textContent).not.toMatch(/container/i);
       fireEvent.click(within(ask).getByRole('button', { name: 'Cancel' }));
       expect(screen.queryByRole('group', { name: 'Turn Subplanners on' })).toBeNull();
@@ -1601,29 +1598,28 @@ describe('the Settings view', () => {
       expect(w.daemon.calls('settings.update')).toHaveLength(0);
     });
 
-    // A budget sized from a guess spent itself planning (ADR-0055 D19): the box offers one, and the user still confirms or changes it.
-    it('offers a first budget the user confirms or changes, says why, and warns of one too small', async () => {
+    it('turns on in one click and its question, at 200 million the first time, with no number to type', async () => {
       const { w } = await mount('dark', { advancedOpen: true });
       fireEvent.click(await screen.findByRole('checkbox', { name: /Subplanners/ }));
       const ask = screen.getByRole('group', { name: 'Turn Subplanners on' });
-      const budget = within(ask).getByRole('textbox', { name: /Tree budget/ });
-      expect(budget).toHaveValue('200');
-      expect(ask).toHaveTextContent(TREE_BUDGET_SUGGESTION);
-      expect(ask.textContent).not.toMatch(/Under 30 million tokens/);
+      expect(within(ask).queryByRole('textbox')).toBeNull();
+      expect(ask).toHaveTextContent("Limit for each subplanner: 200M tokens. Covers it and everything it starts. When it's reached, work pauses and Ordewell asks you.");
       expect(w.daemon.calls('settings.update')).toHaveLength(0);
-      const turnOn = within(ask).getByRole('button', { name: 'Turn on' });
-      fireEvent.change(budget, { target: { value: '0' } });
-      expect(turnOn).toBeDisabled();
-      fireEvent.change(budget, { target: { value: '2,000,000' } });
-      expect(budget).toHaveValue('2,000,000');
-      expect(ask).toHaveTextContent('Under 30 million tokens a tree may spend it all on planning and its first tasks and stop blocked: each delegated task needs at least 3 million.');
-      fireEvent.click(turnOn);
-      await waitFor(() => expect(lastRun(w)).toEqual({ delegationTokens: 2000000 }));
-      expect(await screen.findByRole('textbox', { name: /Tree budget/ })).toHaveValue('2');
-      expect(field(/Tree budget/).closest('label')).toHaveTextContent(/Under 30 million tokens a tree/);
+      fireEvent.click(within(ask).getByRole('button', { name: 'Turn on' }));
+      await waitFor(() => expect(lastRun(w)).toEqual({ delegationTokens: 200_000_000 }));
+      expect(await screen.findByRole('group', { name: 'Limit for each subplanner' })).toHaveTextContent('200M tokens');
     });
 
-    it('commits the depth within its bounds: empty or below the minimum is 1, past the cap is the cap, and keeps the budget for text that is none', async () => {
+    it('turns on again with no limit where that was chosen last, and its question says so', async () => {
+      const { w } = await mount('dark', { advancedOpen: true, settings: kept({ delegationUnlimited: true }) });
+      fireEvent.click(await screen.findByRole('checkbox', { name: /Subplanners/ }));
+      const ask = screen.getByRole('group', { name: 'Turn Subplanners on' });
+      expect(ask).toHaveTextContent('Limit for each subplanner: none. With a paid API key, this can get expensive.');
+      fireEvent.click(within(ask).getByRole('button', { name: 'Turn on' }));
+      await waitFor(() => expect(lastRun(w)).toEqual({ delegationUnlimited: true }));
+    });
+
+    it('commits the depth within its bounds: empty or below the minimum is 1, past the cap is the cap', async () => {
       const { w } = await mount('dark', { advancedOpen: true, settings: kept({ delegationTokens: 500000 }) });
       await screen.findByRole('checkbox', { name: /Subplanners/ });
       type(/Maximum depth/, '');
@@ -1632,48 +1628,23 @@ describe('the Settings view', () => {
       type(/Maximum depth/, '9');
       await waitFor(() => expect(lastRun(w)).toEqual({ delegationDepth: 4 }));
       expect(field(/Maximum depth/)).toHaveValue('4');
-      const writes = w.daemon.calls('settings.update').length;
-      for (const none of ['', '0', '1,500']) {
-        type(/Tree budget/, none);
-        expect(field(/Tree budget/)).toHaveValue('0.5');
-      }
-      expect(w.daemon.calls('settings.update')).toHaveLength(writes);
       expect(toggle()).toBeChecked();
     });
 
-    it('takes the budget in millions, and a full count as tokens, never as 200 trillion', async () => {
+    it('takes a new limit in millions after Change, and No limit in one click', async () => {
       const { w } = await mount('dark', { advancedOpen: true, settings: kept({ delegationTokens: 100_000_000 }) });
       await screen.findByRole('checkbox', { name: /Subplanners/ });
-      expect(field(/Tree budget/)).toHaveValue('100');
-      expect(field(/Tree budget/).closest('label')).toHaveTextContent(/million tokens/);
-      type(/Tree budget/, '7.5');
+      press('Change');
+      const box = field(/Limit for each subplanner/);
+      expect(box).toHaveValue('100');
+      expect(limit()).toHaveTextContent('million tokens');
+      fireEvent.change(box, { target: { value: '7.5' } });
+      expect(limit()).toHaveTextContent('Under 30M tokens, a subplanner may stop to ask you before it gets much done.');
+      press('Save');
       await waitFor(() => expect(lastRun(w)).toEqual({ delegationTokens: 7_500_000 }));
-      await waitFor(() => expect(field(/Tree budget/)).toBeEnabled());
-      type(/Tree budget/, '200000000');
-      await waitFor(() => expect(lastRun(w)).toEqual({ delegationTokens: 200_000_000 }));
-      await waitFor(() => expect(field(/Tree budget/)).toHaveValue('200'));
-    });
-
-    it('only warns of a low budget somebody saved, with one click to the suggestion', async () => {
-      const { w } = await mount('dark', { advancedOpen: true, settings: kept({ delegationTokens: 10_000_000 }) });
-      await screen.findByRole('checkbox', { name: /Subplanners/ });
-      expect(field(/Tree budget/).closest('label')).toHaveTextContent(/Under 30 million tokens a tree/);
-      expect(w.daemon.calls('settings.update')).toHaveLength(0);
-      fireEvent.click(screen.getByRole('button', { name: 'Use 200 million tokens' }));
-      await waitFor(() => expect(lastRun(w)).toEqual({ delegationTokens: 200_000_000 }));
-      await waitFor(() => expect(screen.queryByRole('button', { name: 'Use 200 million tokens' })).toBeNull());
-    });
-
-    it('turns on at a low kept budget only as it stands, unless the suggestion is chosen', async () => {
-      const { w } = await mount('dark', { advancedOpen: true, settings: kept({ delegationBudget: 10_000_000 }) });
-      fireEvent.click(await screen.findByRole('checkbox', { name: /Subplanners/ }));
-      const ask = screen.getByRole('group', { name: 'Turn Subplanners on' });
-      expect(ask).toHaveTextContent('A tree of plans may spend up to 10 million tokens.');
-      fireEvent.click(within(ask).getByRole('button', { name: 'Use 200 million tokens' }));
-      expect(ask).toHaveTextContent('A tree of plans may spend up to 200 million tokens.');
-      expect(w.daemon.calls('settings.update')).toHaveLength(0);
-      fireEvent.click(within(ask).getByRole('button', { name: 'Turn on' }));
-      await waitFor(() => expect(lastRun(w)).toEqual({ delegationTokens: 200_000_000 }));
+      await waitFor(() => expect(within(limit()).getByRole('button', { name: 'No limit' })).toBeEnabled());
+      press('No limit');
+      await waitFor(() => expect(lastRun(w)).toEqual({ delegationUnlimited: true }));
     });
   });
 });

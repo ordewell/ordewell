@@ -116,7 +116,8 @@ async function child(tasks: Task[], over: Partial<ReadingHost> = {}) {
     budget,
     stopped: vi.fn(),
     workStopped: vi.fn(),
-    low: vi.fn(),
+    pause: vi.fn(),
+    room: vi.fn(),
     raised: vi.fn(),
   });
   const host = readingHost(funds, run, tasks, parent.baseDir, over);
@@ -133,7 +134,8 @@ function budgetless(tasks: Task[], over: Partial<ReadingHost> = {}) {
     budget: undefined,
     stopped: vi.fn(),
     workStopped: vi.fn(),
-    low: vi.fn(),
+    pause: vi.fn(),
+    room: vi.fn(),
     raised: vi.fn(),
   });
   const host = readingHost(funds, run, tasks, stateDir(), over);

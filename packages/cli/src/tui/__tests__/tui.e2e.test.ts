@@ -1083,37 +1083,35 @@ describe('TUI end to end', () => {
     h.type('\r');
     await vi.waitFor(() => expect(h.screen()).toContain('Add the login route'));
 
-    expect(h.transcript()).toContain('Planner ctx 61k (6%) · ≈$7.89 API-equivalent');
+    expect(h.transcript()).toContain('Planner ctx 61k (6%) · ≈$7.89 covered by subscription');
     h.daemon.emit({ type: 'status_update', tasks: [
       { id: 't1', status: 'completed', attemptUsage: attempts.t1 },
       { id: 't2', status: 'completed', attemptUsage: attempts.t2 },
       { id: 't3', status: 'completed', attemptUsage: attempts.t3 },
     ] });
-    await vi.waitFor(() => expect(h.screen()).toContain('Tasks total: ≈$1.60'));
-    h.output.columns = 140;
-    h.output.emit('resize');
-    await vi.waitFor(() => expect(h.screen()).toContain('Tasks total: ≈$1.60 · Codex reports no cost'));
-    expect(h.screen()).not.toMatch(/\d+ in\b|\d+ out\b|cached|ctx unknown|cost unknown/);
+    await vi.waitFor(() => expect(h.screen()).toContain('Tasks total: $0.10 · ≈$1.50 covered by subscription'));
+    expect(h.screen()).toContain('some costs unknown · without planner');
+    expect(h.screen()).not.toMatch(/\d+ in\b|\d+ out\b|cached|ctx unknown|· cost unknown/);
 
     h.type('/open t1');
     h.type('\r');
     await vi.waitFor(() => expect(h.screen()).toContain('→ Task 1'));
     const chatLine = (text: string): boolean => h.screen().split('\n').some((line) => stripAnsi(line.split('│')[0]).trim() === text);
-    expect(chatLine('ctx 61k (6%) · ≈$1.50 API-equivalent')).toBe(true);
+    expect(chatLine('ctx 61k (6%) · ≈$1.50 covered by subscription')).toBe(true);
 
     const retry = [attempts.t1[0], attempt(2, 'opencode', {
       totals: { reportedCost: { USD: 0.25 } }, lastPromptTokens: 100_000, contextWindow: 200_000,
     })];
     h.daemon.emit({ type: 'status_update', tasks: [{ id: 't1', status: 'completed', attemptUsage: retry }] });
-    await vi.waitFor(() => expect(chatLine('ctx 100k (50%) · ≈$1.75')).toBe(true));
+    await vi.waitFor(() => expect(chatLine('ctx 100k (50%) · $0.25 · ≈$1.50 covered by subscription')).toBe(true));
 
     const continued = [...retry, attempt(3, 'claude-code', {
       totals: { reportedCost: { USD: 0.5 }, costProvenance: { USD: { kind: 'estimate', billing: 'subscription' } } },
       lastPromptTokens: 120_000, contextWindow: 1_000_000,
     })];
     h.daemon.emit({ type: 'status_update', tasks: [{ id: 't1', status: 'completed', attemptUsage: continued }] });
-    await vi.waitFor(() => expect(chatLine('ctx 120k (12%) · ≈$2.25')).toBe(true));
-    expect(h.screen()).toContain('Tasks total: ≈$2.35 · Codex reports no cost');
+    await vi.waitFor(() => expect(chatLine('ctx 120k (12%) · $0.25 · ≈$2.00 covered by subscription')).toBe(true));
+    expect(h.screen()).toContain('Tasks total: $0.35 · ≈$2.00 covered by subscription');
 
     h.type('\x1b');
     await vi.waitFor(() => expect(h.app.getState().taskView).toBeNull());
@@ -1129,12 +1127,12 @@ describe('TUI end to end', () => {
     await vi.waitFor(() => expect(h.screen()).toContain('Earlier goal'));
     h.type('\r');
     await vi.waitFor(() => expect(h.screen()).toContain('Loaded "Build the login flow".'));
-    expect(h.transcript()).toContain('Planner ctx 61k (6%) · ≈$7.89 API-equivalent');
-    expect(h.screen()).toContain('Tasks total: ≈$2.35 · Codex reports no cost');
+    expect(h.transcript()).toContain('Planner ctx 61k (6%) · ≈$7.89 covered by subscription');
+    expect(h.screen()).toContain('Tasks total: $0.35 · ≈$2.00 covered by subscription');
     h.type('/open t1');
     h.type('\r');
     await vi.waitFor(() => expect(h.screen()).toContain('→ Task 1'));
-    expect(chatLine('ctx 120k (12%) · ≈$2.25')).toBe(true);
+    expect(chatLine('ctx 120k (12%) · $0.25 · ≈$2.00 covered by subscription')).toBe(true);
 
     h.output.columns = 40;
     h.output.rows = 24;

@@ -1,4 +1,5 @@
 import type { SupervisorLevel } from '../models/Execution';
+import type { TokenLimit } from '../models/TokenLimit';
 import { TRIM_AFTER_DAYS } from './leftoverWords';
 
 /*
@@ -42,21 +43,12 @@ export const DEPTH_LIMIT = { default: 2, hard: 4 } as const;
 export const RETIRED_RUN_SETTINGS: readonly string[] = ['delegatedTasksPerPlan', 'tasksPerChildPlan'];
 
 /**
- * The least budget a delegated task may ask (ADR-0055 D19): its subplanner's
- * own planning, a few million tokens since every call is charged its whole
- * context, and twice the session reserve, for its turns and its first task.
- * Any less was spent planning, and the child ended blocked having run nothing.
+ * The least budget a planner may write for a delegated task (ADR-0055 D19): its
+ * subplanner's own planning, a few million tokens since every call is charged
+ * its whole context, and twice the session reserve, for its turns and its first
+ * task. Any less was spent planning, and the child ended blocked having run nothing.
  */
 export const MIN_DELEGATED_TOKENS = 3_000_000;
-
-/**
- * What one attempt typically spends, cache reads included, to judge a child's
- * plan against its budget as it is written: over this repository's own
- * sessions the median was 2.3 to 3.8 million by runner, and an investigation or
- * a review, which reads far more, came to about 8 million.
- */
-export const TYPICAL_ATTEMPT_TOKENS = 3_000_000;
-export const TYPICAL_REVIEW_TOKENS = 8_000_000;
 
 /** The shortest log cleanup interval: a week. */
 export const MIN_LOG_CLEANUP_DAYS = 7;
@@ -92,10 +84,18 @@ export interface GlobalRunSettings {
   /** Reads a wake-up turn may make, in place of a user message's caps. */
   wakeUpReadBudget: number;
   /**
-   * The token budget of a delegation tree (ADR-0055 D21, ADR-0056 M5); 0 is
-   * delegation off. One value, so delegation is never on with no budget.
+   * The token limit of each main subplanner, for it and everything below it
+   * (ADR-0055 D21, ADR-0056 M5); 0 is delegation off. Above 0 while
+   * {@link delegationUnlimited} holds too, so a client that does not know that
+   * choice still reads delegation as on. {@link subplannerLimit} reads the two.
    */
   delegationTokens: number;
+  /**
+   * No limit, a choice of its own (ADR-0056 M5). It turns nothing on by itself:
+   * `delegationTokens` 0 is off whatever this says. A write of a number above 0
+   * that does not name this takes it back, since that is the number chosen.
+   */
+  delegationUnlimited: boolean;
   /**
    * The last budget the user entered, kept while delegation is off so turning
    * it on again asks for nothing. 0 is none yet: the first enable takes a
@@ -117,6 +117,12 @@ export const RUN_SETTINGS_DEFAULTS: Readonly<GlobalRunSettings> = {
   supervisorRetryLimit: DEFAULT_SUPERVISOR_RETRY_LIMIT,
   wakeUpReadBudget: DEFAULT_WAKE_UP_READ_BUDGET,
   delegationTokens: 0,
+  delegationUnlimited: false,
   delegationBudget: 0,
   delegationDepth: DEPTH_LIMIT.default,
 };
+
+/** The person's limit for each main subplanner while delegation is on: null for the one who chose none, and never 0, which is off. */
+export function subplannerLimit({ delegationTokens, delegationUnlimited }: Pick<GlobalRunSettings, 'delegationTokens' | 'delegationUnlimited'>): TokenLimit {
+  return delegationUnlimited ? null : delegationTokens;
+}

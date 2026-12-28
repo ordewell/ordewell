@@ -92,12 +92,12 @@ describe('ordewell status on a delegated task', () => {
     const out = await status({ '/api/sessions/session-1': session({ status: 'in_progress', delegation }), ...tree });
 
     expect(rowsOf(out)).toContain([
-      '      1 of 3 done, 1 waiting · 1.3M of 2M tokens left',
+      '      1 of 3 done, 1 waiting · 700k of 2M tokens used',
       '      2. ? [c-round] Check rounding',
       '          Checkpoint: Round half up or to even?',
       '          Its subplanner answers it. To answer it yourself: `ordewell checkpoint 1:#2 approve|reject [reason]`.',
       '      3. ⟳ [c-totals] [SUB] Totals',
-      '          0 of 2 done, 1 running, 1 waiting · 400k of 500k tokens left',
+      '          0 of 2 done, 1 running, 1 waiting · 100k of 500k tokens used',
       '          2. ? [g-header] Pick the header',
       '              Waiting for input: The runner asked which header to write.',
       '              Its subplanner answers it. To answer it yourself: `ordewell tui`, then press Enter on task 1 and then on task 3 and then on task 2.',
@@ -157,6 +157,12 @@ describe('ordewell status on a delegated task', () => {
     expect(rowsOf(out)).toContain('      Checkpoint: Keep it?\n         open <U+001B>]0; tail <U+202E>abc\n');
   });
 
+  it('says what each answer does at the token limit the person set, and offers no raise or words', async () => {
+    const out = await status({ '/api/sessions/session-1': session({ delegation, checkpoint: 'It reached your limit.', atLimit: true }) });
+    expect(out).toContain('The token limit you set: `ordewell checkpoint 1 approve` continues it with the same amount again, and `ordewell checkpoint 1 reject` stops it there.');
+    expect(out).not.toContain('--raise');
+  });
+
   it('names the session in the command when it is not the last one used here', async () => {
     lastSession = { sessionId: 'session-9', goal: 'other' };
     const out = await status({ '/api/sessions/session-1': session({ delegation, checkpoint: 'May I?' }) });
@@ -190,12 +196,12 @@ describe('ordewell status on a delegated task', () => {
     expect(hits).toEqual(['/api/sessions/session-1']);
   });
 
-  it('shows the child\'s counts, what is left of its budget, its question and how to answer it', async () => {
+  it('shows the child\'s counts, what it used, its question and how to answer it', async () => {
     const out = await status({ '/api/sessions/session-1': session({ delegation, checkpoint: 'May I change package.json?\nThe CSV writer needs a new dependency.' }) });
 
     expect(rowsOf(out)).toContain([
       '   1. ? [-reports] [SUB] Part A: reports (Sonnet)',
-      '      1 of 3 done, 1 waiting · 1.3M of 2M tokens left',
+      '      1 of 3 done, 1 waiting · 700k of 2M tokens used',
       '      Checkpoint: May I change package.json?',
       '        The CSV writer needs a new dependency.',
       '      `ordewell checkpoint 1 approve|reject [reason]` answers it (approve takes --answer <words> and --raise <tokens>).',

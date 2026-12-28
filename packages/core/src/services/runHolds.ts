@@ -49,7 +49,8 @@ export interface RunHold {
 /**
  * What holds the plan's remaining tasks back from a person: each task on hold
  * and each waiting on a person, in plan order. A task paused on its runner's
- * usage limit is not one: the reset resumes it with nobody asked.
+ * usage limit is not one: the reset resumes it with nobody asked. Nor is one at
+ * the person's token limit, which no planner may answer.
  */
 export function runHolds(plan: readonly Task[], waits: ReadonlyMap<string, readonly StartWait[]>): RunHold[] {
   const tasks = flattenTasks([...plan]);
@@ -63,6 +64,8 @@ export function runHolds(plan: readonly Task[], waits: ReadonlyMap<string, reado
 /** A task's hold, if it has one: on hold, or waiting on a person for anything but a usage limit's reset or a failed turn's try. */
 function holdOf(task: Readonly<Task>, waits: ReadonlyMap<string, readonly StartWait[]>): RunHold['hold'] | undefined {
   if (task.status === 'awaiting_user') {
+    // The person's own answer at their token limit is all that moves it, so no planner is told to release it (ADR-0056 M5).
+    if (task.atLimit) return undefined;
     if (task.awaitingReason === 'usage-limit' || resumesOnItsOwn(task)) return undefined;
     const stop = landingStop(task);
     return { kind: 'waiting', ...(task.awaitingReason ? { reason: task.awaitingReason } : {}), ...(stop ? landingHold(stop) : {}) };

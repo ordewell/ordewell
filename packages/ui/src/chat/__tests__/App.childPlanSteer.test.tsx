@@ -31,9 +31,9 @@ const titles = () => [...tasks().querySelectorAll('.task-title-text')].map((titl
 describe('steering a child plan', () => {
   beforeEach(() => { api.post.mockClear(); render(<App />); });
 
-  it('says what the plan spent, has left and waits for', () => {
+  it('says what the plan used and waits for', () => {
     open(view([task('a', 1, 'Write it')], { row: row({ tokens: { spent: 1_200_000, budget: 2_000_000, left: 800_000 }, waitsFor: 'the plan above to answer: "Which format?"' }) }));
-    expect(screen.getByText('1.2M tokens spent, 800k left')).toBeTruthy();
+    expect(screen.getByText('1.2M of 2M tokens used')).toBeTruthy();
     expect(screen.getByText('Waits for the plan above to answer: "Which format?"')).toBeTruthy();
   });
 

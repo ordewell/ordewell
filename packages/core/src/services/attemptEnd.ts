@@ -32,7 +32,7 @@ export type AttemptEnding =
 export const CANCELLED_HOLD = 'cancelled; retry or force start to run it again';
 
 /** The start hold of a task its plan's budget stopped (ADR-0056 M5). */
-export const OUT_OF_BUDGET_HOLD = 'its plan\'s budget ran out; it goes on in its session once that is raised';
+export const OUT_OF_BUDGET_HOLD = 'its plan reached its token limit; it goes on in its session once there is more';
 
 /** What an ended attempt leaves behind, as {@link attemptLeaves} decides it. */
 export interface AttemptLeaves {

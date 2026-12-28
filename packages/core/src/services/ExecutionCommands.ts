@@ -1,4 +1,6 @@
 import { flattenTasks, flattenTasksWithParents, pausedOnLimit, resumesOnItsOwn, waitsOnFailedTurn, worksOutsideCheckout, type RetryNote, type Task, type TaskReportTo, type TaskStatus } from '../models/Task';
+import type { LimitAnswer } from './TreeLedger';
+import { limitIsTheirs } from './limitQuestion';
 import { goneTaskText, type TaskNumbers } from './TaskNumbers';
 import { resolveTaskRef, resolveUserTaskRef } from './TaskRefs';
 import { shownMachine, type MachineLabel } from '../models/Machine';
@@ -297,10 +299,12 @@ export interface ExecutionHost {
   opsInCheckout(): readonly string[];
   /** At Act outside Full, the runner configuration the run landed that no brief names (ADR-0028), which only the user merges into their branch. */
   unaskedLandedConfig(): readonly string[];
-  /** A raise for a delegated task's child, from what this node has left (ADR-0056 M5). Null when it took; otherwise why not. */
-  raiseChild(taskId: string, tokens: number): Promise<string | null>;
+  /** A raise of the budget a delegated task's child was given (ADR-0056 M5); `person`: theirs, which lifts their own limit where the task has no budget. Null when it took; otherwise why not. */
+  raiseChild(task: Task, tokens: number, person: boolean): Promise<string | null>;
   /** The same for a delegated task whose child has ended, which its Continue then goes on with. */
-  raiseEndedChild(task: Task, tokens: number): Promise<string | null>;
+  raiseEndedChild(task: Task, tokens: number, person: boolean): Promise<string | null>;
+  /** The person's answer for a subplanner at their token limit (ADR-0056 M5). Null when it took; otherwise why not. */
+  answerLimit(taskId: string, answer: LimitAnswer): Promise<string | null>;
   /** What the request classifier makes of a waiting runner request, with its task's real worktree; undefined once it no longer waits. */
   requestShape(requestId: string): RunnerRequestVerdict | undefined;
   /** Answer a runner's request, as its card does; false once it was answered or withdrawn. */
@@ -577,6 +581,8 @@ export class ExecutionCommands {
     }
 
     if (consent.kind === 'refuse') return this.refuse(command, actor, located, consent.reason);
+    // Whoever speaks for a planner, whatever its level and autonomy: words may wait there for its next turn, and nothing else moves it.
+    if (located?.task.atLimit && actor.kind !== 'user' && command.command !== 'message_task') return this.refuse(command, actor, located, limitIsTheirs(capitalize(describe(located))));
 
     const first = this.prepare(command, actor, located);
     if ('refusal' in first) return { ...this.refuse(command, actor, located, first.kept ?? first.refusal), message: first.refusal, ...(first.shows ? { shows: first.shows } : {}) };
@@ -1709,6 +1715,7 @@ export class ExecutionCommands {
 
   private prepareCheckpoint(located: Located, command: Extract<ExecutionCommand, { command: 'answer_checkpoint' }>, actor: ExecutionActor): Prepared {
     const label = describe(located);
+    if (located.task.atLimit) return this.prepareLimitAnswer(located, command);
     if (!this.attempts.liveAttempt(located.task.id)?.awaitsCheckpoint) {
       return { refusal: checkpointNotWaiting(capitalize(label)) };
     }
@@ -1724,13 +1731,13 @@ export class ExecutionCommands {
     if (raise !== undefined && !approve) return { refusal: 'A raise goes with an approval: a child refused goes on with what it has.' };
     return {
       act: async () => {
-        // Carved at the call: one the parent cannot pay for leaves the question waiting, and says so.
-        const refused = raise === undefined ? null : await this.host.raiseChild(located.task.id, raise);
+        // At the call: one that cannot be given leaves the question waiting, and says so.
+        const refused = raise === undefined ? null : await this.host.raiseChild(located.task, raise, actor.kind === 'user');
         if (refused) throw new Error(refused);
         if (raise !== undefined && this.host.waitAsked(located.task.id)?.asked !== waits?.asked) throw new Error(`The budget was raised, but ${label} no longer asks what you answered, so nothing was approved.`);
         // A child's question wants an answer, not a yes: only a rejection carries words to a runner.
         const said = located.task.type === 'delegated' ? reason : undefined;
-        const note = [said, raise === undefined ? undefined : `Your budget was raised by ${raise} tokens.`].filter(Boolean).join(' ') || undefined;
+        const note = [said, raise === undefined ? undefined : 'You were given more room, so go on with what was left.'].filter(Boolean).join(' ') || undefined;
         // The runner is told who answered (ADR-0025): a person's control on a child's task runs under a subplanner's authority but is still a person's word.
         const by = actor.kind === 'subplanner' && actor.person ? 'user' : actorAuthority(actor.kind);
         if (approve) this.controls.approveCheckpoint(located.task.id, note, by);
@@ -1740,6 +1747,40 @@ export class ExecutionCommands {
       },
     };
   }
+
+  /**
+   * The person's answer at their own token limit (ADR-0056 M5), the only one
+   * there is. The ledger has it first, so what the answer lets go on finds the
+   * room it gave. With no attempt left to hear it, after a restart, the task goes
+   * on in its child as a Continue does, and reports or works as it was told.
+   */
+  private prepareLimitAnswer(located: Located, command: Extract<ExecutionCommand, { command: 'answer_checkpoint' }>): Prepared {
+    const { task } = located;
+    const label = describe(located);
+    const words = this.host.waitAsked(task.id)?.words;
+    if (command.question !== undefined && words && command.question.trim() !== words) return { refusal: `${capitalize(label)} no longer asks what you answered, so nothing was done. It now asks: ${words}` };
+    const go = command.answer === 'approve';
+    return {
+      act: async () => {
+        // Two surfaces may answer at once, and the first word stands: the other would stop what was just let go on.
+        if (this.answeringLimit.has(task.id) || !this.located(task.id)?.task.atLimit) throw new Error(`${capitalize(label)} has its answer already, so nothing was done.`);
+        this.answeringLimit.add(task.id);
+        try {
+          const refused = await this.host.answerLimit(task.id, go ? { go, ...(command.raiseTokens !== undefined ? { tokens: command.raiseTokens } : {}) } : { go });
+          if (refused) throw new Error(refused);
+          if (!this.attempts.liveAttempt(task.id)) await this.controls.continueTask(task.id, PAST_THE_LIMIT, 'person');
+          else if (go) this.controls.approveCheckpoint(task.id, undefined, 'user');
+          else this.controls.rejectCheckpoint(task.id, undefined, 'user');
+        } finally {
+          this.answeringLimit.delete(task.id);
+        }
+        return { message: go ? `${capitalize(label)} goes on, with more to spend.` : `${capitalize(label)} stops here, and reports what is done.` };
+      },
+    };
+  }
+
+  /** The tasks whose answer at the person's limit is being carried out. */
+  private readonly answeringLimit = new Set<string>();
 
   /**
    * Why a planner's answer to what a task waits with is not given: it was not
@@ -1783,7 +1824,7 @@ export class ExecutionCommands {
     return {
       ...approval,
       act: async () => {
-        const refused = raise === undefined ? null : await this.host.raiseEndedChild(task, raise);
+        const refused = raise === undefined ? null : await this.host.raiseEndedChild(task, raise, actor.kind === 'user');
         if (refused) throw new Error(refused);
         await this.controls.continueTask(task.id, message, runOrigin(actor));
         if (this.host.runBlocked()) return { message: voice.blockedRun(this.lastCommitOffered) };
@@ -1871,6 +1912,9 @@ export class ExecutionCommands {
   }
 
   private prepareStopRun(actor: ExecutionActor): Prepared {
+    // It would end that wait with nobody asked, as a stop of the task alone would.
+    const theirs = actor.kind === 'user' ? undefined : this.all().find(({ task }) => task.atLimit);
+    if (theirs) return { refusal: `${limitIsTheirs(capitalize(describe(theirs)))} Stop them one at a time if they must end.` };
     const live = this.all().filter(({ task }) => this.running(task.id));
     // Execute is a fresh attempt, which discards a child (ADR-0055 D15), so the usual advice would lose what it landed.
     const children = live.filter(({ task }) => task.type === 'delegated');
@@ -2743,6 +2787,9 @@ function noteOf(actor: ExecutionActor, message: string | undefined): RetryNote |
   if (actor.kind === 'planner-turn' || actor.kind === 'subplanner') return { by: 'planner', text };
   return undefined;
 }
+
+/** What a child plan reads as it is opened again past the person's limit, a restart having ended the attempt that waited there. */
+const PAST_THE_LIMIT = 'Ordewell stopped while this plan waited for the user, and they have answered: it goes on now. Carry on from where you stopped.';
 
 /** Why a retry may not carry this raise: only a Continue of a delegated task has a child to go on with it. */
 function raiseRefusal({ from, raiseTokens }: Extract<ExecutionCommand, { command: 'retry_task' }>, { task, paused, landsKept }: Located): string | null {

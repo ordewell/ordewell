@@ -77,7 +77,9 @@ whether they get isolated worktrees.
 `/settings` walks autonomy, supervisor, merge automatically, autorun and parallel
 in one panel and saves only what you changed. Parallel is how many tasks run at once in a run:
 research tasks and its subplanners' tasks count, their planning and scripts that only wait
-outside the checkout don't, and each open run has its own limit. `/planner` walks harness, model and
+outside the checkout don't, and each open run has its own limit. With Subplanners on, Limit
+is the limit for each subplanner, and `n` there is no limit; `ordewell delegation` sets the same,
+with `no-limit` for none. `/planner` walks harness, model and
 effort in one flow, so there is no separate model or effort command. Press `?` in
 the plan pane for the full key sheet; the footer shows only the keys that apply
 to the selected task.

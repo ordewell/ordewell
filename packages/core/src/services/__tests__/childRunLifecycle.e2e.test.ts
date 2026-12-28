@@ -105,7 +105,7 @@ describe('a Stop, read below it', () => {
     parent.destroy();
   });
 
-  it('reaches every level: a grandchild\'s runner stops with its root, and its budget comes back', async () => {
+  it('reaches every level: a grandchild\'s runner stops with its root, and nothing of it stays open', async () => {
     const runner = fakeRunner({ a: ['a.txt'] }, { held: ['a'] });
     const nested = [
       { id: 'n', order: 1, title: 'Nested', description: 'n', type: 'delegated', goal: 'Write a', budget: { tokens: 3_000_000 }, protectedPaths: ['tests/'], sliceType: 'AFK', assignedRunner: 'claude-code', dependencies: [] },
@@ -119,11 +119,11 @@ describe('a Stop, read below it', () => {
     await parent.stopSubtree();
     expect(runner.stopped).toContain('a');
     const ledger = await parent.ledger();
-    expect(ledger.numbers('root').committed).toBe(0);
+    expect(ledger.below('root').filter((node) => node.open)).toEqual([]);
     parent.destroy();
   });
 
-  it('closes a child that was opening as the Stop came, so its budget comes back', async () => {
+  it('closes a child that was opening as the Stop came, so nothing of it stays open', async () => {
     const root = repo();
     const planner = stoppablePlanner([]);
     let built = false;
@@ -144,7 +144,7 @@ describe('a Stop, read below it', () => {
     await vi.waitFor(() => expect(built).toBe(true));
     await parent.stopSubtree();
     await wait(50);
-    expect((await parent.ledger()).numbers('root').committed).toBe(0);
+    expect((await parent.ledger()).below('root').filter((node) => node.open)).toEqual([]);
     expect(planner.asked).toEqual([]);
     parent.destroy();
   });
@@ -168,7 +168,7 @@ describe('a budget stop (ADR-0056 M5)', () => {
 });
 describe('a refused carve (ADR-0056 M5)', () => {
   it('leaves no name of a child that never existed', async () => {
-    const { parent } = tree([], { tasks: [delegated({ budget: { tokens: 9_000_000 } }), check()] });
+    const { parent } = tree([], { tasks: [delegated({ budget: { wallClockMs: 1_000 }, attemptUsage: [{ attempt: 1, runner: 'claude-code', startedAt: '2026-10-11T17:00:00Z', wallTimeMs: 1_000, totals: {} }] }), check()] });
     await parent.execute({ command: 'run_plan' }, { kind: 'user' });
     await vi.waitFor(() => expect(statusOf(parent, 'd')).toBe('failed'), { timeout: 20_000 });
     expect(childIdOf(parent, 'd')).toBeUndefined();
@@ -222,7 +222,7 @@ describe('a fresh attempt (ADR-0055 D15)', () => {
     await vi.waitFor(() => expect(statusOf(parent, 'd')).toBe('completed'), { timeout: 20_000 });
     expectStartedOver(root, parent, child, run);
     const ledger = await parent.ledger();
-    expect(ledger.numbers('root').committed).toBe(0);
+    expect(ledger.below('root').filter((node) => node.open)).toEqual([]);
     parent.destroy();
   });
 
@@ -246,18 +246,18 @@ describe('a fresh attempt (ADR-0055 D15)', () => {
     const { parent, planner } = await blockedChild({ runner: fakeRunner({ a: ['a.txt'] }, { usage: 2_100_000 }) });
     const asked = planner.asked.length;
     expect(await parent.execute({ command: 'retry_task', task: 'd', from: 'fresh' }, { kind: 'user' })).toMatchObject({ ok: true });
-    await vi.waitFor(() => expect(taskOf(parent, 'd').verdict).toMatchObject({ reported: 'blocked', reason: expect.stringContaining('has spent its budget') }), { timeout: 20_000 });
+    await vi.waitFor(() => expect(taskOf(parent, 'd').verdict).toMatchObject({ reported: 'blocked', reason: expect.stringContaining('has spent its token budget') }), { timeout: 20_000 });
     expect(planner.asked).toHaveLength(asked);
     parent.destroy();
   });
 
-  it('discards it as the task is removed, and its budget is back', async () => {
+  it('discards it as the task is removed, and nothing of it stays open', async () => {
     const { root, parent, child, run } = await stoppedChild({ tasks: [delegated(), check({ dependencies: [] })] });
     await parent.removeTask('d');
     await vi.waitFor(() => expect(worktreesOf(root, run)).toEqual([]));
     await vi.waitFor(() => expect(integrationOf(root, run)).toEqual([]));
     expect(loadChildSession({ baseDir: root, rootSessionId: 'session-root', sessionId: child })).not.toBeNull();
-    expect((await parent.ledger()).numbers('root').committed).toBe(0);
+    expect((await parent.ledger()).below('root').filter((node) => node.open)).toEqual([]);
     parent.destroy();
   });
 

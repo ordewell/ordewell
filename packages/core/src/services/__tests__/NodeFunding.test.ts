@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createTask, type Task } from '../../models/Task';
 import { ROOT_NODE } from '../../models/TreeEvent';
+import type { TokenLimit } from '../../models/TokenLimit';
 import type { UsageRecord } from '../../models/Usage';
 import { FakeEventStore, flushMicrotasks } from '../../testing';
 import { rootMandate, type Mandate } from '../Mandate';
@@ -12,7 +13,7 @@ import { SESSION_RESERVE_TOKENS as R, TreeLedger, type NodeBudget } from '../Tre
  * narrow host it reads: the seats a run would hold, its mandate and its plan.
  */
 
-const delegating = (tokens: number): Mandate => rootMandate({ level: 'act', autorun: true, autonomous: true, delegationTokens: tokens, runners: ['claude-code'], models: {} });
+const delegating = (tokens: TokenLimit): Mandate => rootMandate({ level: 'act', autorun: true, autonomous: true, delegationTokens: tokens ?? 1, delegationUnlimited: tokens === null, runners: ['claude-code'], models: {} });
 const used = (tokens: number): UsageRecord => ({ source: 'claude-code', inputTokens: tokens });
 const delegated = (id: string, over: Partial<Task> = {}): Task => createTask({ id, order: 1, title: `Task ${id}`, prompt: `do ${id}`, type: 'delegated', ...over });
 
@@ -35,8 +36,8 @@ function seats(...taskIds: string[]) {
   };
 }
 
-function root(limit: number, over: Partial<RootFundingHost> = {}) {
-  let tokens = limit;
+function root(limit: TokenLimit, over: Partial<RootFundingHost> = {}) {
+  let tokens: TokenLimit = limit;
   const store = new FakeEventStore();
   const run = seats('a', 'b');
   const warnings: string[] = [];
@@ -52,7 +53,7 @@ function root(limit: number, over: Partial<RootFundingHost> = {}) {
     childrenStopped: () => Promise.resolve(),
     ...over,
   };
-  return { funds: new RootFunding(host), host, store, run, warnings, setLimit: (next: number) => { tokens = next; } };
+  return { funds: new RootFunding(host), host, store, run, warnings, setLimit: (next: TokenLimit) => { tokens = next; } };
 }
 
 /** A child whose Session holds `mandate`, as its parent's carve saved it: a raise moves only the ledger. */
@@ -66,7 +67,8 @@ function child(budget: NodeBudget | undefined, mandate: Mandate = delegating(0),
     budget,
     stopped: vi.fn(),
     workStopped: vi.fn(),
-    low: vi.fn(),
+    pause: vi.fn(),
+    room: vi.fn(),
     raised: vi.fn(),
     ...over,
   };
@@ -83,29 +85,28 @@ describe('a root\'s funding (ADR-0056 M5)', () => {
   it('opens no log for a flat run, and reads as holding nothing', () => {
     const { funds, host } = root(10 * R);
     expect(funds.tree).toBeNull();
-    expect(funds.held()).toBeUndefined();
     expect(funds.path).toBe(ROOT_NODE);
     expect(host.openLog).not.toHaveBeenCalled();
   });
 
   it('refuses a carve that can never pass before it opens the log', async () => {
     const { funds, host, run } = root(10 * R);
-    const refused = await funds.carve('a', { tokens: 10 * R + 1 });
-    expect(refused).toEqual({ ok: false, refusal: { level: 0, field: 'limits.tokens', asked: String(10 * R + 1), there: String(10 * R) } });
+    const refused = await funds.carve('a', { runners: ['codex'] });
+    expect(refused).toEqual({ ok: false, refusal: { level: 0, field: 'limits.runners', asked: 'codex', there: 'claude-code' } });
     expect(host.openLog).not.toHaveBeenCalled();
     expect(run.requireChildSeat).not.toHaveBeenCalled();
   });
 
-  it('carves from what it has left, and names the child on the task\'s seat only once it took', async () => {
+  it('gives each child the whole of the limit, and names it on the task\'s seat only once it took', async () => {
     const { funds, run } = root(10 * R);
     const a = await carved(funds, 'a', 7 * R);
     expect(a.path).toBe('root/1');
     expect(run.held.get('a')).toBe(a.sessionId);
-    expect(funds.held()).toMatchObject({ limit: 10 * R, left: 3 * R });
+    expect((await carved(funds, 'b', 7 * R)).path).toBe('root/2');
 
-    const refused = await funds.carve('b', { tokens: 3 * R + 1 });
+    const refused = await funds.carve('a', { runners: ['codex'] });
     expect(refused.ok).toBe(false);
-    expect(run.held.get('b')).toBeUndefined();
+    expect(run.held.get('a')).toBe(a.sessionId);
   });
 
   it('carves a task with no seat nothing', async () => {
@@ -114,13 +115,17 @@ describe('a root\'s funding (ADR-0056 M5)', () => {
     expect(funds.tree).toBeNull();
   });
 
-  it('reads the user\'s limit afresh at each carve and in each tick', async () => {
-    const { funds, setLimit } = root(5 * R);
-    await carved(funds, 'a', 2 * R);
+  it('reads the user\'s limit afresh, for one at work too', async () => {
+    const { funds, run, setLimit } = root(5 * R);
+    const task = delegated('a');
+    await funds.carveFor(task);
+    expect(funds.rowUsed(task)).toEqual({ tokens: 0, limit: 5 * R });
     setLimit(8 * R);
-    expect(funds.held()).toMatchObject({ limit: 8 * R, left: 6 * R });
-    setLimit(10 * R);
-    expect((await carved(funds, 'b', 8 * R)).path).toBe('root/2');
+    expect(funds.rowUsed(task)).toEqual({ tokens: 0, limit: 8 * R });
+    setLimit(null);
+    expect(funds.rowUsed(task)).toBeUndefined();
+    funds.tree!.nodeOf(run.held.get('a')!)!.spent(used(R), { taskId: 'a', attempt: 1 });
+    expect(funds.rowUsed(task)).toEqual({ tokens: R });
   });
 
   it('carves a delegated task what it has left of its budget and every raise, closing what it left open', async () => {
@@ -129,14 +134,14 @@ describe('a root\'s funding (ADR-0056 M5)', () => {
     const first = await funds.carveFor(task);
     if (!first.ok) throw new Error('refused');
     first.budget.spent(used(R), { taskId: 'a', attempt: 1 });
-    expect(await funds.raise('a', R)).toBeNull();
+    expect(await funds.raise(task, R)).toBeNull();
 
     // A Continue's child is the next one: the task's last is closed before the carve.
     run.held.set('a', undefined);
     const second = await funds.carveFor(task);
     expect(second.ok && second.budget.path).toBe('root/2');
-    expect(funds.tree?.numbers('root/1')).toMatchObject({ spent: R });
-    expect(second.ok && funds.tree?.numbers('root/2').limit).toBe(4 * R);
+    expect(funds.childSpend(task)).toEqual({ spent: R, limit: 5 * R, estimated: false });
+    expect(second.ok && second.mandate.limits.tokens).toBe(4 * R);
   });
 
   it('refuses a delegated task\'s child once its tokens or its time are spent', async () => {
@@ -146,7 +151,7 @@ describe('a root\'s funding (ADR-0056 M5)', () => {
     if (!first.ok) throw new Error('refused');
     first.budget.spent(used(R), { taskId: 'a', attempt: 1 });
     run.held.set('a', undefined);
-    await expect(funds.carveFor(task)).rejects.toThrow(`Task "Task a" has spent its budget of ${R} tokens, so no child can start on it.`);
+    await expect(funds.carveFor(task)).rejects.toThrow(`Task "Task a" has spent its token budget, so no child can start on it.`);
 
     const timed = delegated('b', { budget: { tokens: R, wallClockMs: 1000 }, attemptUsage: [{ attempt: 1, runner: 'claude-code', startedAt: '2026-10-11T17:00:00Z', wallTimeMs: 1000, totals: {} }] });
     await expect(funds.carveFor(timed)).rejects.toThrow('Task "Task b" has spent its time of 1000 ms, so no child can start on it.');
@@ -159,42 +164,82 @@ describe('a root\'s funding (ADR-0056 M5)', () => {
     expect(given.ok && given.mandate.limits.wallClockMs).toBe(600);
   });
 
-  it('raises a task\'s child from what it has left, and says why not when it cannot', async () => {
+  it('raises the budget its planner wrote for a task, and says why not when it cannot', async () => {
     const { funds } = root(5 * R);
-    const a = await carved(funds, 'a', 3 * R);
-    expect(await funds.raise('a', 3 * R)).toBe(`Level 0 refused this raise: it asks ${3 * R} tokens, and ${2 * R} are left.`);
-    expect(await funds.raise('b', R)).toBe('That task has no child to raise.');
-    expect(await funds.raise('a', R)).toBeNull();
-    expect(funds.tree?.numbers(a.path).limit).toBe(4 * R);
+    const task = delegated('a', { budget: { tokens: 3 * R } });
+    await funds.carveFor(task);
+    expect(await funds.raise(delegated('b', { budget: { tokens: R } }), R)).toBe('That task has no child to raise.');
+    expect(await funds.raise(task, R)).toBeNull();
+    expect(funds.childSpend(task)?.limit).toBe(4 * R);
   });
 
-  it('takes back what a child did not spend when it closes', async () => {
+  it('takes the person\'s own raise of a task with no budget as an answer to their limit, and a planner\'s as none', async () => {
+    const { funds } = root(5 * R);
+    const task = delegated('a');
+    const given = await funds.carveFor(task);
+    if (!given.ok) throw new Error('refused');
+    given.budget.spent({ ...used(5 * R), aggregate: true }, { taskId: 'x', attempt: 1 });
+    expect(given.budget.paused()).toBe(true);
+    expect(await funds.raise(task, R)).toContain('which only they can lift');
+    expect(given.budget.paused()).toBe(true);
+    expect(await funds.raise(task, R, true)).toBeNull();
+    expect(given.budget.paused()).toBe(false);
+    expect(funds.rowUsed(task)).toEqual({ tokens: 5 * R, limit: 6 * R });
+  });
+
+  it('opens a main subplanner with no budget under the person\'s limit alone', async () => {
+    const { funds } = root(10 * R);
+    const given = await funds.carveFor(delegated('a'));
+    expect(given.ok && given.mandate.limits.tokens).toBe(10 * R);
+    expect(funds.childSpend(delegated('a'))).toBeUndefined();
+  });
+
+  it('counts no wait at the person\'s limit against a task\'s time', async () => {
+    vi.useFakeTimers({ now: 0 });
+    try {
+      const { funds, run } = root(10 * R);
+      const took = (wallTimeMs: number) => delegated('a', { budget: { wallClockMs: 1000 }, attemptUsage: [{ attempt: 1, runner: 'claude-code', startedAt: '2026-10-11T17:00:00Z', wallTimeMs, totals: {} }] });
+      const given = await funds.carveFor(took(0));
+      if (!given.ok) throw new Error('refused');
+      given.budget.spent(used(10 * R), { taskId: 'x', attempt: 1 });
+      vi.setSystemTime(5000);
+      await funds.answerLimit('a', { go: true });
+      run.held.set('a', undefined);
+      const next = await funds.carveFor(took(5400));
+      expect(next.ok && next.mandate.limits.wallClockMs).toBe(600);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('charges the plan above what a child spent when it closes', async () => {
     const { funds } = root(10 * R);
     const a = await carved(funds, 'a', 5 * R);
     a.spent(used(1000), { taskId: 'a', attempt: 1 });
     await funds.closeChild(a.sessionId);
     await funds.closeChild('no-such-child');
-    expect(funds.tree?.numbers(ROOT_NODE)).toEqual({ limit: 10 * R, committed: 0, spent: 1000, reserve: 0 });
+    expect(funds.tree?.nodeOf(a.sessionId)).toBeUndefined();
+    expect(funds.tree?.subtreeSpent(ROOT_NODE)).toBe(1000);
   });
 
   it('shows a delegated row\'s tokens: as stated before the log is read, then what the ledger says', async () => {
     const { funds, run } = root(10 * R);
-    expect(funds.rowTokens(delegated('a'))).toBeUndefined();
+    expect(funds.rowUsed(delegated('a'))).toEqual({ tokens: 0, limit: 10 * R });
     const task = delegated('a', { budget: { tokens: 2 * R } });
-    expect(funds.rowTokens(task)).toEqual({ budget: 2 * R, left: 2 * R });
-    expect(funds.rowTokens({ ...task, attempted: true })).toBeUndefined();
+    expect(funds.rowUsed(task)).toEqual({ tokens: 0, limit: 2 * R });
+    expect(funds.rowUsed({ ...task, attempted: true })).toBeUndefined();
 
     const given = await funds.carveFor(task);
     if (!given.ok) throw new Error('refused');
     given.budget.spent(used(R), { taskId: 'a', attempt: 1 });
-    await funds.raise('a', R);
-    expect(funds.rowTokens(task)).toEqual({ budget: 3 * R, left: 2 * R });
+    await funds.raise(task, R);
+    expect(funds.rowUsed(task)).toEqual({ tokens: R, limit: 3 * R });
 
     // Its child gone, what the task spent is read from every child it had.
     run.held.set('a', undefined);
-    expect(funds.rowTokens(task)).toEqual({ budget: 3 * R, left: 2 * R });
+    expect(funds.rowUsed(task)).toEqual({ tokens: R, limit: 3 * R });
     given.budget.spent(used(5 * R), { taskId: 'a', attempt: 1 });
-    expect(funds.rowTokens(task)).toEqual({ budget: 3 * R, left: 0 });
+    expect(funds.rowUsed(task)).toEqual({ tokens: 6 * R, limit: 3 * R });
   });
 
   it('lets its tree go with its session, writing what its children still spend first, and reopens it from the log', async () => {
@@ -260,21 +305,20 @@ describe('a root\'s funding (ADR-0056 M5)', () => {
     const funds: NodeFunding = root(R).funds;
     await funds.ledger();
     funds.stop('why');
-    funds.woken('anyone');
-    funds.parked();
+    funds.outOfRoom();
     funds.closeOwn();
-    expect(funds.turnRefusal()).toBeNull();
-    expect(funds.stoppedFor()).toBeNull();
-    expect(funds.tree?.numbers(ROOT_NODE)).toEqual({ limit: R, committed: 0, spent: 0, reserve: 0 });
+    expect([funds.turnRefusal(), funds.admitTurn(), funds.stoppedFor(), funds.workStopped(), funds.paused()]).toEqual([null, null, null, null, false]);
+    expect(funds.tree?.subtreeSpent(ROOT_NODE)).toBe(0);
   });
 });
 
 describe('a child\'s funding (ADR-0056 M5)', () => {
-  async function seated(limit: number, tokens: number) {
+  async function seated(limit: number, tokens?: number) {
     const parent = root(limit);
-    const given = await parent.funds.carve('a', { tokens });
+    const task = delegated('a', tokens !== undefined ? { budget: { tokens } } : {});
+    const given = await parent.funds.carveFor(task);
     if (!given.ok) throw new Error(JSON.stringify(given.refusal));
-    return { parent, budget: given.budget, ...child(given.budget, given.mandate) };
+    return { parent, task, budget: given.budget, ...child(given.budget, given.mandate) };
   }
 
   it('reads its parent\'s tree, which it never lets go of', async () => {
@@ -284,80 +328,76 @@ describe('a child\'s funding (ADR-0056 M5)', () => {
     await expect(funds.ledger()).resolves.toBe(parent.funds.tree);
     funds.letGo();
     expect(funds.tree).toBe(parent.funds.tree);
-    expect(funds.held()).toMatchObject({ limit: 4 * R, left: 3 * R });
   });
 
-  it('carves a grandchild from what it holds, and no further', async () => {
-    const { funds, run } = await seated(10 * R, 3 * R);
-    const refused = await funds.carve('a1', { tokens: 2 * R + 1 });
-    expect(refused.ok).toBe(false);
-    expect(run.held.get('a1')).toBeUndefined();
-    const given = await carved(funds, 'a1', 2 * R);
-    expect(given.path).toBe('root/1/1');
-    expect(funds.tree?.numbers('root/1')).toEqual({ limit: 3 * R, committed: 2 * R, spent: 0, reserve: R });
+  it('gives a grandchild no more than it has itself, whatever budget it writes for it', async () => {
+    const { budget, funds } = await seated(10 * R, 3 * R);
+    const given = await funds.carve('a1', { tokens: 8 * R });
+    if (!given.ok) throw new Error('refused');
+    expect(given.mandate.limits.tokens).toBe(3 * R);
+    expect(given.budget.path).toBe('root/1/1');
+    budget.spent({ ...used(2 * R), aggregate: true }, { taskId: 'x', attempt: 1 });
+    expect(given.budget.refusal()).toContain('Level 1 is out of budget');
   });
 
-  it('carves past its saved mandate once a raise moved its limit', async () => {
-    const { parent, funds } = await seated(10 * R, 2 * R);
-    await parent.funds.raise('a', 5 * R);
-    expect((await funds.carve('a1', { tokens: 5 * R })).ok).toBe(true);
+  it('tells its Session as the person\'s limit pauses it and lets it go on, and as others\' room is free', async () => {
+    const { parent, budget, funds, host } = await seated(4 * R);
+    const other = await funds.carve('a1', {});
+    if (!other.ok) throw new Error('refused');
+    const holds = [other.budget.hold(), other.budget.hold(), other.budget.hold()];
+    funds.outOfRoom();
+    holds.forEach((hold) => hold.release());
+    await flushMicrotasks();
+    expect(host.room).toHaveBeenCalledOnce();
+    budget.spent(used(4 * R), { taskId: 'x', attempt: 1 });
+    await flushMicrotasks();
+    expect(funds.paused()).toBe(true);
+    await parent.funds.answerLimit('a', { go: true });
+    await flushMicrotasks();
+    expect(vi.mocked(host.pause).mock.calls).toEqual([[true], [false]]);
+    expect(funds.paused()).toBe(false);
   });
 
   it('tells its Session when its budget stops it and when a raise takes', async () => {
-    const { parent, budget, funds, host } = await seated(10 * R, 2 * R);
+    const { parent, task, budget, funds, host } = await seated(10 * R, 2 * R);
     funds.stop('Out.');
     await flushMicrotasks();
     expect(host.stopped).toHaveBeenCalledWith('Out.');
     expect(funds.stoppedFor()).toBe('Out.');
     expect(budget.stoppedFor()).toBe('Out.');
-    await parent.funds.raise('a', R);
+    await parent.funds.raise(task, R);
     expect(host.raised).toHaveBeenCalledOnce();
     expect(funds.stoppedFor()).toBeNull();
   });
 
-  it('asks its budget whether its turn may start, and keeps a session\'s reserve when it parks', async () => {
-    const short = await seated(10 * R, R);
-    short.budget.turnSpent(used(R / 2));
-    expect(short.funds.turnRefusal()).toMatch(/^Level 1 refused this turn/);
-
-    const { budget, funds } = await seated(10 * R, 3 * R);
-    budget.turnSpent(used(R / 2));
-    expect(funds.turnRefusal()).toBeNull();
-    expect(funds.tree?.numbers(budget.path).reserve).toBe(R / 2);
-    funds.parked();
-    expect(funds.tree?.numbers(budget.path).reserve).toBe(R);
+  it('asks its budget whether its turn may start, and reaches a cap that has no room for it as one is to', async () => {
+    const { parent, budget, funds } = await seated(4 * R);
+    const below = await funds.carve('a1', {});
+    if (!below.ok) throw new Error('refused');
+    const under = child(below.budget, below.mandate).funds;
+    expect(under.admitTurn()).toBeNull();
+    budget.spent({ ...used(2 * R + 1), aggregate: true }, { taskId: 'x', attempt: 1 });
+    expect([under.turnRefusal(), parent.funds.paused(), under.paused()]).toEqual([null, false, false]);
+    expect(under.admitTurn()).toBeNull();
+    expect(under.paused()).toBe(true);
   });
 
-  it('has the child that woke its turn pay first for it', async () => {
-    const { budget, funds } = await seated(10 * R, 6 * R);
-    const first = await carved(funds, 'a1', 2 * R);
-    const woke = await carved(funds, 'a2', 2 * R);
-    funds.woken(woke.sessionId);
-    funds.woken('no-such-child');
-    budget.turnSpent(used(3 * R));
-    expect(funds.tree?.numbers(woke.path).limit).toBe(R);
-    expect(funds.tree?.numbers(first.path).limit).toBe(2 * R);
-  });
-
-  it('gives back what it did not spend when it closes itself', async () => {
+  it('ends in its parent\'s tree when it closes itself', async () => {
     const { parent, budget, funds } = await seated(10 * R, 4 * R);
     budget.spent(used(R), { taskId: 'x', attempt: 1 });
     funds.closeOwn();
-    expect(parent.funds.held()).toMatchObject({ left: 9 * R });
+    expect(parent.funds.tree?.nodeOf(budget.sessionId)).toBeUndefined();
   });
 
   it('holds nothing when it was seated before any carve', async () => {
     const { funds } = child(undefined);
     expect(funds.path).toBe(ROOT_NODE);
     expect(funds.tree).toBeNull();
-    expect(funds.held()).toBeUndefined();
     await expect(funds.ledger()).rejects.toThrow('This child holds no budget, so it has no tree to read.');
     funds.stop('why');
-    funds.woken('anyone');
-    funds.parked();
+    funds.outOfRoom();
     funds.closeOwn();
-    expect(funds.turnRefusal()).toBeNull();
-    expect(funds.stoppedFor()).toBeNull();
-    expect(funds.rowTokens(delegated('a1', { budget: { tokens: R } }))).toEqual({ budget: R, left: R });
+    expect([funds.turnRefusal(), funds.stoppedFor(), funds.workStopped(), funds.paused()]).toEqual([null, null, null, false]);
+    expect(funds.rowUsed(delegated('a1', { budget: { tokens: R } }))).toEqual({ tokens: 0, limit: R });
   });
 });

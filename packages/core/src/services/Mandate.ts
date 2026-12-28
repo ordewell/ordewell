@@ -1,5 +1,6 @@
 import type { ExecutionCommandName, SupervisorLevel } from '../models/Execution';
 import type { RunnerId, Task } from '../models/Task';
+import type { TokenLimit } from '../models/TokenLimit';
 import type { EffectRules } from './effectAllowlist';
 import { DEPTH_LIMIT } from './runSettingsDefaults';
 
@@ -28,8 +29,8 @@ const DEFAULT_CHILD_GRANTS: readonly Grant[] = ['delegate', 'research'];
 export const DEFAULT_CHILD_WALL_CLOCK_MS = 24 * 60 * 60 * 1000;
 
 export interface MandateLimits {
-  /** The node's token budget; the root's is the tree's, from the delegation setting (M3, M5). */
-  tokens: number;
+  /** The most this node may spend, null for no limit; the root's is what each subplanner of its plan may, from the setting (M3, M5). */
+  tokens: TokenLimit;
   /** Null: no limit, which only the root has. */
   wallClockMs: number | null;
   /** How many levels may still open below this node. */
@@ -73,8 +74,10 @@ export interface RootSettings {
   level: SupervisorLevel;
   autorun: boolean;
   autonomous: boolean;
-  /** The tree's budget; 0 is delegation off (ADR-0055 D21). */
+  /** The person's limit for each main subplanner; 0 is delegation off (ADR-0055 D21). */
   delegationTokens: number;
+  /** They chose no limit: `delegationTokens` then only says that delegation is on. */
+  delegationUnlimited?: boolean;
   /** How deep the user lets the tree go; absent is the default (ADR-0055 D19). */
   depth?: number;
   /** The effect allowlist, absent where nothing was read. */
@@ -91,7 +94,7 @@ export interface MandateRequest {
   readOnly?: boolean;
   grants?: readonly Grant[];
   autonomy?: Mandate['autonomy'];
-  /** A delegated task must carry one (M5). */
+  /** A budget its planner wrote; absent shares what is above it (M5). */
   tokens?: number;
   wallClockMs?: number;
   depth?: number;
@@ -151,7 +154,7 @@ export function rootMandate(settings: RootSettings): Mandate {
     grantable: new Set<Grant>(delegation ? [...DELEGATED_GRANTS, ...(effect ? ['effect' as const] : [])] : []),
     autonomy,
     limits: {
-      tokens: settings.delegationTokens,
+      tokens: settings.delegationUnlimited ? null : settings.delegationTokens,
       wallClockMs: null,
       depth: rootDepth(settings.depth),
       runners: settings.runners,
@@ -209,9 +212,10 @@ function intersectModels(parent: MandateLimits['models'], asked: MandateLimits['
 const childDepth = (depth: number, asked: number | undefined): number => Math.min(depth - 1, asked ?? depth - 1);
 
 const LIMIT_RULES: Rules<MandateLimits, MandateLimits> = {
+  // A cap, never a share: one past the parent's only means the parent's holds first, so nothing is refused for its size.
   tokens: ({ tokens }, { tokens: asked }) => {
-    if (asked === undefined || asked <= 0 || asked > tokens) return { refused: { field: 'limits.tokens', asked: asked === undefined ? 'none' : String(asked), there: String(tokens) } };
-    return { value: asked };
+    if (asked !== undefined && asked <= 0) return { refused: { field: 'limits.tokens', asked: String(asked), there: 'a budget above 0, or none written' } };
+    return { value: asked === undefined ? tokens : tokens === null ? asked : Math.min(tokens, asked) };
   },
   wallClockMs: ({ wallClockMs: left }, { wallClockMs: asked }) => {
     if (asked === undefined) return { value: left === null ? DEFAULT_CHILD_WALL_CLOCK_MS : Math.min(left, DEFAULT_CHILD_WALL_CLOCK_MS) };
@@ -287,8 +291,9 @@ function applyRules<Of extends object, From>(rules: Rules<Of, From>, parent: Fro
 /**
  * A child's mandate (M4), or the refusal that names the level that refused,
  * the field, what was asked and what is there. Pure, and written to be proved:
- * no result is wider than its parent. `parent.limits.tokens` and `wallClockMs`
- * are what the parent has left, which is the caller's to read.
+ * no result is wider than its parent. `parent.limits.wallClockMs` is what the
+ * parent has left, which is the caller's to read; what is spent of a token limit
+ * is the ledger's.
  */
 export function narrow(parent: Mandate, request: MandateRequest): Narrowed {
   const ruled = applyRules<Mandate, Mandate>(MANDATE_RULES, parent, request);
@@ -379,8 +384,8 @@ export interface DelegationStance {
  * The one answer to whether a node may delegate (ADR-0055 D19, D21): what its
  * planner is taught, what its plan is held to and what it hands a child are
  * read here, so none can promise what another refuses. `offered` is the build's
- * switch. What a budget still has room for is not asked: it moves as the tree
- * spends, and the check of each budget written answers for it.
+ * switch. What a limit still has room for is not asked: it moves as the tree
+ * spends, and a node that meets it stops or waits there.
  */
 export function delegationStance(mandate: Mandate, { offered, level }: { offered: boolean; level: number }): DelegationStance {
   const { limits: { depth }, unattended } = mandate;

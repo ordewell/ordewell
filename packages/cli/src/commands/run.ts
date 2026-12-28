@@ -1,4 +1,5 @@
 import { flag, hasFlag, readLastSession, workspaceOf } from '../utils';
+import { limitAnswers } from '../utils/limitAnswers';
 import { iconFor, screenRows, sessionGoalPreview } from '../utils/output';
 import type { ApiClient } from '../apiClient';
 import { visibleQuestion } from '../tui/ansi';
@@ -449,7 +450,8 @@ async function followRun(
     }
     if (event.type === 'checkpoint') {
       const ref = refs.get(String(event.taskId)) ?? String(event.taskId);
-      note(`· Checkpoint: ${ref} ${event.taskTitle}: ${truncateCheckpointSummary(visibleQuestion(event.summary))}: \`ordewell checkpoint ${bare(ref)} approve|reject [reason]\` answers it.${whoAnswers(level)}\n`);
+      if (event.atLimit) note(`· Token limit: ${ref} ${truncateCheckpointSummary(visibleQuestion(event.summary))} ${limitAnswers(bare(ref))}\n`);
+      else note(`· Checkpoint: ${ref} ${event.taskTitle}: ${truncateCheckpointSummary(visibleQuestion(event.summary))}: \`ordewell checkpoint ${bare(ref)} approve|reject [reason]\` answers it.${whoAnswers(level)}\n`);
     }
     if (event.type === 'status_update' && event.activity) runWaitsOnUser = event.activity.waitsOnUser === true;
     if (event.type === 'status_update' && event.escalations) {
