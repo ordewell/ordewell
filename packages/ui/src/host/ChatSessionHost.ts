@@ -59,6 +59,12 @@ export interface SessionPort extends TaskControlPort, MergePort {
    * composer attaches nothing need not have it.
    */
   attach?(files: readonly ComposerFile[]): Promise<Attachment[]>;
+  /**
+   * Keep a message for `sessionId`, which the window left while its files
+   * uploaded, until that session is on screen again. Absent where an upload
+   * cannot outlast the session on screen.
+   */
+  keepUnsent?(sessionId: string, message: HeldPrompt): void;
 }
 
 /** A planner queue the session keeps for all its clients (ADR-0084 M8). */
@@ -103,6 +109,7 @@ export class ChatSessionHost {
   async send(text: string, typed: boolean, runners?: readonly RunnerId[], files: readonly SentFile[] = []): Promise<void> {
     // Awaited only with files: a prompt alone is held in the same tick it arrived in, as before.
     const attachments = files.length > 0 ? await this.upload(text, files) : [];
+    if (!attachments) return;
     if (typed && this.port.generating()) {
       await this.holdOrQueue(text, [], attachments);
       return;
@@ -115,16 +122,25 @@ export class ChatSessionHost {
    * order attached; one the session keeps already (given back to the
    * composer) goes as it is. A refusal sends nothing: the words go back to
    * the composer with the files the session keeps, and the surface says why.
+   * Null once another session came on screen meanwhile: the message is kept
+   * for its own, and the one on screen is told nothing of it.
    */
-  private async upload(text: string, files: readonly SentFile[]): Promise<Attachment[]> {
-    if (files.length === 0) return [];
+  private async upload(text: string, files: readonly SentFile[]): Promise<Attachment[] | null> {
+    const here = this.port.sessionId();
+    const left = (attachments: Attachment[]): boolean => {
+      if (!this.port.keepUnsent || this.port.sessionId() === here) return false;
+      this.port.keepUnsent(here, { text, attachments });
+      return true;
+    };
     const fresh = files.filter((f): f is ComposerFile => !('kept' in f));
     try {
       if (fresh.length === 0) return keptOf(files);
       if (!this.port.attach) throw new Error('This window cannot send attachments.');
       const uploaded = await this.port.attach(fresh);
-      return files.map((f) => ('kept' in f ? f.kept : uploaded[fresh.indexOf(f)]));
+      const attachments = files.map((f) => ('kept' in f ? f.kept : uploaded[fresh.indexOf(f)]));
+      return left(attachments) ? null : attachments;
     } catch (error) {
+      if (left(keptOf(files))) return null;
       this.conversation.giveBack(text, keptOf(files));
       throw error;
     }
@@ -145,7 +161,8 @@ export class ChatSessionHost {
    */
   async hold(text: string, files: readonly SentFile[] = []): Promise<boolean> {
     if (!this.port.generating()) return false;
-    await this.holdOrQueue(text, [], files.length > 0 ? await this.upload(text, files) : []);
+    const attachments = files.length > 0 ? await this.upload(text, files) : [];
+    if (attachments) await this.holdOrQueue(text, [], attachments);
     return true;
   }
 
@@ -198,6 +215,7 @@ export class ChatSessionHost {
    */
   async sendNow(draft: string, files: readonly SentFile[] = []): Promise<void> {
     const own = files.length > 0 ? await this.upload(draft, files) : [];
+    if (!own) return;
     // Held and queued messages go only as far as the cap on a message's files; the rest follow.
     const taken = this.conversation.takeAll(draft, own.length);
     const { text } = taken;

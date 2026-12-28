@@ -71,7 +71,10 @@ start below Act stays the existing escalation (G9). Editing is confined to the c
   state at that moment and refuses with `confirm_stale`, naming the difference,
   when they differ. This follows how `revert_task` takes `confirmed` and the
   `seen` digest, and how Merge all takes `pastChecks`. A confirmation is never
-  implied by a flag the surface sets on its own.
+  implied by a flag the surface sets on its own. A discard that would remove a
+  file its confirmation does not name, such as a new or ignored one in a folder
+  made where a deleted file goes back, or one that is only staged there, is refused
+  before it touches anything.
 - **Amend only while unpushed (G4).** Amend is offered, and accepted, only when
   `HEAD` is on no remote-tracking branch. Rewriting a pushed commit is out of
   scope.

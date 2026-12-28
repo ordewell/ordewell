@@ -35,12 +35,12 @@ describe('task_complete length refusals', () => {
   });
 
   it('names the received length of a plain oversized summary, with no markup hint', async () => {
-    const summary = 's'.repeat(1501);
+    const summary = 's'.repeat(1900);
 
     const { text, isError } = await call({ status: 'done', summary });
 
     expect(isError).toBe(true);
-    expect(text).toContain(`summary is 1501 characters; the limit is 1500`);
+    expect(text).toContain(`summary is 1900 characters; the limit is 1500, 400 over: cut at least 400 characters`);
     expect(text).not.toMatch(/leaked/i);
   });
 
@@ -64,12 +64,12 @@ describe('task_complete length refusals', () => {
   });
 
   it("names a finding's field by its path and received length", async () => {
-    const title = 't'.repeat(201);
+    const title = 't'.repeat(221);
 
     const { text, isError } = await call({ status: 'done', summary: 'Short', findings: [{ severity: 'major', title }] });
 
     expect(isError).toBe(true);
-    expect(text).toContain(`findings[0].title is 201 characters; the limit is 200`);
+    expect(text).toContain(`findings[0].title is 221 characters; the limit is 200, 21 over: cut at least 21 characters`);
   });
 
   it('counts the items of an oversized list', async () => {
@@ -82,11 +82,11 @@ describe('task_complete length refusals', () => {
   });
 
   it('says by how much a summary is over, and where the rest belongs, so one retry is enough', async () => {
-    const { text } = await call({ status: 'done', summary: 's'.repeat(1650) });
+    const { text } = await call({ status: 'done', summary: 's'.repeat(1651) });
 
-    expect(text).toContain('summary is 1650 characters; the limit is 1500');
-    expect(text).toMatch(/150 (characters )?over/);
-    expect(text).toMatch(/cut at least 150 characters/i);
+    expect(text).toContain('summary is 1651 characters; the limit is 1500');
+    expect(text).toMatch(/151 (characters )?over/);
+    expect(text).toMatch(/cut at least 151 characters/i);
     expect(text).toContain('report');
   });
 
@@ -101,7 +101,59 @@ describe('task_complete length refusals', () => {
   });
 });
 
+/**
+ * One in five attempts was refused for a few characters, each a whole call
+ * more. The limits told stay; a text up to a tenth over is taken as it is.
+ */
+describe('task_complete takes a text slightly over its limit', () => {
+  const finding = (over: { title?: string; detail?: string }) => ({ severity: 'major', title: 'A race', ...over });
+
+  it.each([
+    ['a summary', 1650, (text: string) => ({ summary: text })],
+    ['a title', 220, (text: string) => ({ summary: 'Short', findings: [finding({ title: text })] })],
+    ['a detail', 2200, (text: string) => ({ summary: 'Short', findings: [finding({ detail: text })] })],
+  ])('takes %s of up to %i characters whole, and refuses one more', async (_what, most, args) => {
+    const text = `${'x'.repeat(most - 1)}.`;
+
+    const { isError, handler } = await call({ status: 'done', ...args(text) });
+
+    expect(isError).toBeFalsy();
+    expect(handler.taskComplete.mock.calls[0][0]).toMatchObject(args(text));
+    expect((await call({ status: 'done', ...args(`${text}.`) })).isError).toBe(true);
+  });
+
+  it('leaves the limits no text was refused for as they were', async () => {
+    for (const args of [{ report: 'r'.repeat(20_001) }, { commit: { subject: 'S'.repeat(101) } }, { commit: { subject: 'S', body: 'b'.repeat(501) } }]) {
+      expect((await call({ status: 'done', summary: 'Short', ...args })).isError).toBe(true);
+    }
+  });
+
+  // The shape of the 255 length refusals a study of finished tasks counted: how far over each text was, in tenths of a percent of its limit.
+  it('takes 193 of 255 texts refused before, spread as the study found them', async () => {
+    const spread = [...Array.from({ length: 160 }, (_, i) => 1 + (i % 50)), ...Array.from({ length: 33 }, (_, i) => 51 + (i % 50)), ...Array.from({ length: 22 }, (_, i) => 105 + i * 4), ...Array.from({ length: 40 }, (_, i) => 210 + i * 50)];
+    const fields = [
+      [1500, (text: string) => ({ summary: text })],
+      [200, (text: string) => ({ summary: 'Short', findings: [finding({ title: text })] })],
+      [2000, (text: string) => ({ summary: 'Short', findings: [finding({ detail: text })] })],
+    ] as const;
+    const replies = await Promise.all(spread.map((over, i) => {
+      const [limit, args] = fields[i % 3];
+      return call({ status: 'done', ...args('x'.repeat(limit + Math.max(1, Math.floor((limit * over) / 1000)))) });
+    }));
+
+    expect(replies).toHaveLength(255);
+    expect(replies.filter((reply) => !reply.isError)).toHaveLength(193);
+  });
+});
+
 describe('task_complete states its limits before the call', () => {
+  const listed = taskComplete.inputSchema as unknown as { properties: { summary: { maxLength: number }; findings: { items: { properties: Record<'title' | 'detail', { maxLength: number }> } } } };
+
+  it('lists the limits it tells, not the ones it refuses from', () => {
+    const { title, detail } = listed.properties.findings.items.properties;
+    expect([listed.properties.summary.maxLength, title.maxLength, detail.maxLength]).toEqual([1500, 200, 2000]);
+  });
+
   const schema = taskComplete.inputSchema as unknown as { properties: Record<string, { description?: string }> };
 
   it('puts the summary limit and where the long form goes in the tool description and the field\'s', () => {

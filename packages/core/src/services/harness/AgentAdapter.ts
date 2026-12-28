@@ -381,6 +381,9 @@ export interface AgentAdapter {
   /** The agent's native session id once it has announced one. Resumption hint only. */
   nativeSessionId(): string | null;
 
+  /** How long the provider keeps the main thread's prompt, by the usage of the last request that wrote any of it; undefined while none said (ADR-0057 R4). */
+  promptCacheSeenMs?(): number | undefined;
+
   /** The environment its process was spawned with, once it was: what its sign-in failure is judged under. */
   spawnedEnv?(): NodeJS.ProcessEnv | undefined;
 
@@ -468,6 +471,12 @@ export interface TaskModeAgentAdapter extends AgentAdapter {
    * C2). Without it the rules go in the first message.
    */
   readonly holdsRules?: true;
+  /**
+   * The runner's own word reaches `compaction` each time it compacts. Without
+   * it a compaction is at best guessed, so nothing it was told is counted on as
+   * still held (ADR-0047).
+   */
+  readonly tellsCompactions?: true;
   mcpAttached(sendFirstTurn?: () => Promise<unknown>): Promise<boolean | AttachState>;
   /**
    * Ask the running turn to stop, keeping the process and its session. Resolves

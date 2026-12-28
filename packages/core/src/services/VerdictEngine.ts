@@ -164,6 +164,12 @@ export class VerdictEngine {
     this.syncClock(taskId);
   }
 
+  /** The planner never heard of the silence just over, so it puts no later one off (ADR-0057 R4). */
+  silenceUntold(taskId: string): void {
+    const flags = this.idleFlags.get(taskId);
+    if (flags) this.idleFlags.set(taskId, flags - 1);
+  }
+
   resumeIdle(taskId: string): void {
     const gen = this.generations.get(taskId);
     if (!this.idlePaused.delete(taskId) || gen === undefined) return;

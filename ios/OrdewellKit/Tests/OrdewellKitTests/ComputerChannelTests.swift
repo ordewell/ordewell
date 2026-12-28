@@ -45,11 +45,50 @@ struct ComputerChannelTests {
         #expect(phone.daemon.sessions == 1)
     }
 
+    /// Its id is given and the computer takes no gap in them, so it is still sent, and may be done before it is let go.
+    @Test func aCallGivenUpWhileItWaitsToBeSentIsNotSaidToBeUnmade() async throws {
+        let phone = try await PairedPhone()
+        #expect(await waitUntil { phone.channel.state == .open })
+        let socket = try #require(phone.relay.sockets.last), channel = phone.channel
+        socket.hold()
+        let first = Task { await channel.call(.get, "/api/workspaces") }
+        #expect(await waitUntil { socket.holding == 1 })
+        let call = Task { await channel.call(.post, "/api/plans/s1/execute") }
+        await Task.yield()
+        call.cancel()
+        let outcome = await call.value
+        socket.release()
+        #expect(await first.value == .answer(status: 200, body: Data("{}".utf8)))
+        #expect(await waitUntil { phone.daemon.calls.count == 2 })
+        #expect(phone.daemon.calls.map(\.path) == ["/api/workspaces", "/api/plans/s1/execute"])
+        guard case .unanswered = outcome else { return #expect(Bool(false), "the computer did it") }
+    }
+
+    @Test func aCallGivenUpBeforeAnyOfItsBodyWentIsNotMade() async throws {
+        let phone = try await PairedPhone()
+        #expect(await waitUntil { phone.channel.state == .open })
+        let socket = try #require(phone.relay.sockets.last), channel = phone.channel
+        socket.hold()
+        let first = Task { await channel.call(.get, "/api/workspaces") }
+        #expect(await waitUntil { socket.holding == 1 })
+        let call = Task { await channel.call(.post, "/api/plans/s1/converse", body: Data("{}".utf8)) }
+        await Task.yield()
+        call.cancel()
+        guard case .notMade = await call.value else { return #expect(Bool(false), "the computer never has the whole of it") }
+        socket.release()
+        _ = await first.value
+        // What was queued behind it has gone before this one's answer.
+        _ = await channel.call(.get, "/api/server")
+        #expect(phone.daemon.calls.map(\.path) == ["/api/workspaces", "/api/server"])
+    }
+
     @Test func aCallWhileTheComputerIsOfflineIsNotMadeThenOrLater() async throws {
         let phone = try await PairedPhone()
         #expect(await waitUntil { phone.channel.state == .open })
+        #expect(phone.links.isLive(room: phone.paired.room))
         phone.relay.setComputerOnline(false)
         #expect(await waitUntil { phone.channel.state == .closed })
+        #expect(!phone.links.isLive(room: phone.paired.room))
         guard case .notMade = await phone.channel.call(.post, "/api/plans/s1/execute") else { return #expect(Bool(false), "nothing was sent") }
         phone.relay.setComputerOnline(true)
         #expect(await waitUntil { phone.channel.state == .open })

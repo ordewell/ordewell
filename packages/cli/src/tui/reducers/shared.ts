@@ -204,6 +204,8 @@ export type Action =
    */
   | { type: 'sessionCleared'; sessionId?: string; unreached?: true }
   | { type: 'sessionDeleted'; sessionId: string }
+  /** A short id typed after /delete, resolved: asked about before anything goes. `id`, not `sessionId`: it is for the screen it was typed on. */
+  | { type: 'deleteSessionResolved'; id: string; discardUnmerged?: true }
   /** A saved session's records, which the conversation is rebuilt from as a reload would show it. */
   | ChatRestored
   /**
@@ -379,6 +381,8 @@ export type Action =
   | { type: 'childFailed'; sessionId: string; message: string; code?: DaemonErrorCode; text?: string }
   /** The daemon no longer serves this child: the plans at and below it leave the screen. */
   | { type: 'childGone'; sessionId: string; message: string }
+  /** Typed words whose editor closed on send, and which the call did not land. */
+  | { type: 'wordsRefused'; sessionId: string; taskId?: string; text: string }
   | { type: 'spinnerTick' };
 
 export interface Step {

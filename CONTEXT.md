@@ -1301,7 +1301,8 @@ script with a `timeoutMs` over ten minutes after two hours or half of that
 limit, whichever is longer, and one outside the
 checkout never, since it waits by design and its own limit ends it. Only an
 alert that points to trouble wakes the supervisor at once; a *calm alert* waits
-for another update, two hours at most (ADR-0057, R4).
+for another update, two hours at most. Silence with nothing at work is held for
+twenty minutes at most, and any silence is dropped once it is over (ADR-0057, R4).
 *Avoid:* "stuck", "slow", "timeout" (a script task's limit, which does end it).
 
 **Completion reminder** (ADR-0018, W1) — the one message Ordewell sends a
@@ -1854,7 +1855,8 @@ task's handoff is its result; it must be authored in the completion call, never 
 short opening).
 
 **Handoff** (ADR-0047) — what a task tells its readers
-when an attempt ends: a `summary` of at most 1,500 characters, optional
+when an attempt ends: a `summary` of at most 1,500 characters (a call is
+refused only past a tenth more, as for a finding's title and detail), optional
 *Findings* and *Artifacts*, and an optional long `report` of at most 20,000.
 An AI task authors it in its *Completion call*; Ordewell derives one for a
 script task (the exit status and the end of its output) and a user task (that
@@ -1864,8 +1866,8 @@ event at the end of the attempt's *Task log*; the plan keeps a bounded digest
 dependent's *Prior task outputs* carry at most 4,000 characters of it per
 direct dependency: the summary, then findings whole in the producer's order,
 stopping before one that would not fit, then `+N more findings; read task #x`.
-A task reads the rest with `read` — the full handoff, and the report when
-asked, of itself, its transitive dependencies, and its loop's check or body —
+A task reads the rest with `read` — what its first message did not carry of it,
+or the full handoff, and the report when asked, of itself, its transitive dependencies, and its loop's check or body —
 never a transcript. A handoff is not a *Report* (the report is its long form,
 stored and never pushed), and not a *Verdict*: the verdict is what
 `VerdictEngine` derives from the completion call's status, and a finding's
@@ -1974,6 +1976,16 @@ ten minutes, what follows coalesced into the next. It reaches a subplanner with
 its next turn and opens none, since a landing does not wake a planner. It is
 Ordewell's own text, with each path and name a quoted value. *Avoid:* "message"
 (nobody sent it, and siblings have no messages), "notification".
+
+**Overlap line** (`SessionOverlap`; ADR-0057 R7) — the one line a root planner's
+next turn carries where the run of another session, open in a live host now, landed
+changes to files its own run landed changes to: that session's title, at most three
+files and how many more. It is information: it opens no turn, holds nothing back and
+reaches no other planner. Told once per overlap, again only for files that join, and
+at most three times in a run, all counted for the context the planner has: one that
+lost it to a restart or a compaction is told again. No surface draws it, and no
+transcript keeps it.
+*Avoid:* "conflict" for the overlap (git may merge both), "warning", "message".
 
 **Board** (`NodeBoard`, `models/Board.ts`; ADR-0057 R8) — what a *Delegated task*'s
 plan keeps for its tasks and the plans below it to pull: typed entries in through
@@ -2640,7 +2652,9 @@ commit git cannot author for want of `user.name`/`user.email` is the common
 one, and an isolated run checks for it (`git var GIT_AUTHOR_IDENT`) before it
 claims its first task, refusing the start rather than inventing an identity.
 Once the cause is fixed, landing the kept work (`retry_task` from `session`)
-lands it without running the task again.
+lands it without running the task again. Git is one of four causes a landing
+waits for: `landingStop` (`models/LandingStop.ts`) alone reads which from the
+verdict, and each reader gives it its own words.
 The `Landing` module (`services/Landing.ts`) owns it, and conflict repair,
 between the scheduler and the *isolation run controller*: given a passed
 attempt it lands through the controller and answers `landed`,
@@ -2711,6 +2725,9 @@ failure. A merge that Ordewell started and that failed is aborted, and that
 repository is left as it was. Even a single repo can be `blocked` if git
 refuses to overwrite a local edit. Any repos already merged stay merged. The
 result names them in `landed`, even when the outcome is `blocked` (ADR-0014).
+Sessions merging into the same checkout take turns, across processes
+(`takeCheckouts`): one that waited ten seconds answers `merge-in-progress`. A
+merge the user or another session began is never aborted (ADR-0013).
 `merged` on a settled run clears it up like a discard, except
 that each integration branch goes only where HEAD contains it, and the plan
 forgets it; any other answer deletes nothing. During a run, Merge all is available
@@ -4075,7 +4092,8 @@ never guessed and never zero, for a model or a kind of token models.dev has no
 price for, a price that depends on more than tokens, or an endpoint of the
 user's own (ADR-0017, U1).
 *Avoid:* a table of prices kept by hand; *Avoid:* pricing the tokens Ordewell
-estimates for an agent that reports none (`UsageRecord.estimate`).
+estimates for an agent that reports none (`UsageRecord.estimate`), whose cost is
+unknown unless the agent's own stated cost holds them (`costed`, goose).
 
 **Usage totals** (`UsageTotals`, `PlannerUsage`) — the running sum of usage
 records for the session. Token counts stay absent until some record reports
@@ -4548,7 +4566,9 @@ task failed, or went idle. It wakes nothing by itself, and goes with the next
 wake-up, or once the plan says it is time: nothing can start without a decision,
 its **Cohort** is done, a failure holds back work that would otherwise be ready,
 or it reaches its maximum age, 80% of the planner's prompt cache TTL (read as
-five minutes where the connector states none). A pass is not held: it starts no
+five minutes where the connector states none). A silence alone goes by the life
+the account was seen to get, twenty minutes at most, and is dropped once it is
+over. A pass is not held: it starts no
 clock, and rides along.
 *Avoid:* "debounced": that is the merge window, which only says what "at once" means.
 

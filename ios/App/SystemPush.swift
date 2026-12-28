@@ -11,8 +11,10 @@ final class SystemPush: NSObject, ObservableObject, PushSystem {
     @Published var tapped: PushTarget?
     /// The session whose screen is to show what waits, until it does.
     @Published var waiting: PushTarget?
-    /// The screen in front: a notice of its session would only repeat what is seen there.
+    /// The screen in front: a notice of its session would only repeat what is seen there, while its computer is connected.
     var front: Route?
+    /// Whether the computer of a room is connected, asked as a notice comes.
+    var isLive: (String) -> Bool = { _ in false }
 
     private let center = UNUserNotificationCenter.current()
     /// iOS gave another token than the last, unasked: late, or because it changed.
@@ -64,10 +66,14 @@ final class SystemPush: NSObject, ObservableObject, PushSystem {
 
     /// Whether a screen is of the session a notice is about.
     func isOpen(_ target: PushTarget, on route: Route) -> Bool {
+        session(on: route).map(target.isOf) ?? false
+    }
+
+    private func session(on route: Route) -> FrontSession? {
         switch route {
-        case .session(let room, let session, _): return room == target.room && session == target.session
-        case .newSession(let room): return room == target.room && target.session != nil && begun[room] == target.session?.id
-        default: return false
+        case .session(let room, let session, _): return FrontSession(room: room, id: session.id, workspace: session.workspace)
+        case .newSession(let room): return begun[room].map { FrontSession(room: room, id: $0, workspace: nil) }
+        default: return nil
         }
     }
 
@@ -96,7 +102,7 @@ extension SystemPush: @preconcurrency UNUserNotificationCenterDelegate {
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
         var isSeen = false
-        if let front, let about = target(of: notification) { isSeen = isOpen(about, on: front) }
+        if let front, let about = target(of: notification) { isSeen = about.isSeen(on: session(on: front), live: isLive(about.room)) }
         completionHandler(isSeen ? [] : [.banner, .list, .sound])
     }
 }

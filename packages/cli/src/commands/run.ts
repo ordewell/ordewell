@@ -2,6 +2,7 @@ import { flag, hasFlag, readLastSession, workspaceOf } from '../utils';
 import { limitAnswers } from '../utils/limitAnswers';
 import { iconFor, screenRows, sessionGoalPreview } from '../utils/output';
 import type { ApiClient } from '../apiClient';
+import { visibleQuestion } from '../tui/ansi';
 import { CLOSING_TURN_BOUND_MS, WAKE_DEBOUNCE_MS, handoffBranchName, holdLabel, isRepoGroup, loopBodyLabel, loopBodyRound, loopCheckLabel, loopCheckState, repairWaitLabel, repoResultLines, skippedLabel, SUPERVISOR_LEVEL_LABEL, taskStartedNotice, truncateCheckpointSummary, WAITS_FOR_APPROVAL_LABEL, walkPlan, type Escalation, type EscalationKind, type ExecutionSummary, type SerializedTaskStatus, type SupervisorLevel, type Task } from '@ordewell/core';
 import { allTasksOf } from '../utils/tasks';
 import { connect, headlessSignedOut, refuseBareWord, scriptBodyLines } from './shared';
@@ -449,8 +450,8 @@ async function followRun(
     }
     if (event.type === 'checkpoint') {
       const ref = refs.get(String(event.taskId)) ?? String(event.taskId);
-      if (event.atLimit) note(`· Token limit: ${ref} ${truncateCheckpointSummary(event.summary)} ${limitAnswers(bare(ref))}\n`);
-      else note(`· Checkpoint: ${ref} ${event.taskTitle}: ${truncateCheckpointSummary(event.summary)}: \`ordewell checkpoint ${bare(ref)} approve|reject [reason]\` answers it.${whoAnswers(level)}\n`);
+      if (event.atLimit) note(`· Token limit: ${ref} ${truncateCheckpointSummary(visibleQuestion(event.summary))} ${limitAnswers(bare(ref))}\n`);
+      else note(`· Checkpoint: ${ref} ${event.taskTitle}: ${truncateCheckpointSummary(visibleQuestion(event.summary))}: \`ordewell checkpoint ${bare(ref)} approve|reject [reason]\` answers it.${whoAnswers(level)}\n`);
     }
     if (event.type === 'status_update' && event.activity) runWaitsOnUser = event.activity.waitsOnUser === true;
     if (event.type === 'status_update' && event.escalations) {
@@ -459,7 +460,7 @@ async function followRun(
           // A task's id means nothing outside its plan, so it names none of the root's.
           if (waitsSaid.has(wait.id)) continue;
           waitsSaid.add(wait.id);
-          note(`· ${wait.task.ref} ${wait.task.title}: ${wait.reason.replace(/[.\s]+$/, '')}: \`ordewell checkpoint ${wait.task.ref} approve|reject [reason]\` answers it.\n`);
+          note(`· ${wait.task.ref} ${wait.task.title}: ${visibleQuestion(wait.reason).replace(/[.\s]+$/, '')}: \`ordewell checkpoint ${wait.task.ref} approve|reject [reason]\` answers it.\n`);
           continue;
         }
         if (wait.task) {
@@ -557,7 +558,7 @@ async function followRun(
   clearTimeout(standsCheck);
   if (outcome === 'waits') {
     api.endExecutionStream(sessionId);
-    for (const wait of unanswered()) process.stderr.write(`· Waits on a person: ${wait.task?.ref ?? ''} ${wait.task?.title ?? ''}: ${wait.reason.replace(/[.\s]+$/, '')}.\n`);
+    for (const wait of unanswered()) process.stderr.write(`· Waits on a person: ${wait.task?.ref ?? ''} ${wait.task?.title ?? ''}: ${(wait.kind === 'checkpoint' ? visibleQuestion(wait.reason) : wait.reason).replace(/[.\s]+$/, '')}.\n`);
     process.stderr.write('· The run waits on a person, and stays as it is in the daemon: nothing was answered, stopped or skipped. `ordewell status` shows where it stands.\n');
     return 'waits';
   }

@@ -458,8 +458,8 @@ interface ClaudeUsage {
   output_tokens?: number;
   cache_read_input_tokens?: number;
   cache_creation_input_tokens?: number;
-  /** What was written, by how long it is kept. A `message_delta` leaves it to its `message_start`. */
-  cache_creation?: { ephemeral_1h_input_tokens?: number };
+  /** What was written, by how long it is kept; the account decides which it gets. A `message_delta` leaves it to its `message_start`. */
+  cache_creation?: { ephemeral_5m_input_tokens?: number; ephemeral_1h_input_tokens?: number };
 }
 
 /** One Anthropic Messages streaming event, as `--include-partial-messages` relays it. */
@@ -618,6 +618,13 @@ function callUsage(usage: ClaudeUsage, model: string | undefined, subagentId?: s
   };
 }
 
+/** How long the shortest-lived part of what a call wrote to the cache is kept; undefined for one that wrote nothing, or does not say. */
+function cacheLifeOf(usage: ClaudeUsage | undefined): number | undefined {
+  const written = usage?.cache_creation;
+  if (written?.ephemeral_5m_input_tokens) return 5 * 60_000;
+  return written?.ephemeral_1h_input_tokens ? 60 * 60_000 : undefined;
+}
+
 /** The last call's usage an `Agent` result carries, and the model that made it. */
 function subagentFinalCall(result: unknown): { usage: ClaudeUsage; model?: string } | null {
   if (typeof result !== 'object' || result === null) return null;
@@ -698,6 +705,7 @@ function claudeContent(text: string, files: readonly TurnFile[] | undefined): Ar
 
 export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgentAdapter {
   readonly holdsRules = true as const;
+  readonly tellsCompactions = true as const;
   readonly agentId = 'claude-code';
 
   private controlCount = 0;
@@ -717,6 +725,8 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
   private replyRuns = new ReplyRuns();
   /** The model answering the planner's current message, and the message's id, as its `message_start` named them. */
   private plannerModel: string | undefined;
+  /** See {@link promptCacheSeenMs}. */
+  private cacheLifeMs: number | undefined;
   /** The CLI's version, from its first `init`; the native-shell check reads it (ADR-0036 N2). */
   private installedVersion: string | null = null;
   /**
@@ -747,6 +757,9 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
    * calls that streamed, so what is counted once is decided there.
    */
   private readonly usage = new UsageRecordBuilder(this.agentId);
+
+  promptCacheSeenMs(): number | undefined { return this.cacheLifeMs; }
+
   /** Kept across turns: a backgrounded subagent reports after its turn has ended. */
   private readonly subagents = new SubagentTracker(this.outcome);
   /** The open subagents whose `Agent` call returned at launch: only a completion notice ends them. */
@@ -1666,6 +1679,7 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
     if (event.type === 'message_start') {
       this.plannerModel = this.modelId(event.message?.model);
       this.streamingMessage = event.message?.id;
+      this.cacheLifeMs = cacheLifeOf(event.message?.usage) ?? this.cacheLifeMs;
       this.streamingCacheWrites = event.message?.usage?.cache_creation;
       this.followModel(this.plannerModel, emit);
     } else if (event.type === 'message_delta' && event.usage) {

@@ -378,11 +378,11 @@ describe('the handoff a task_complete call carries (ADR-0047)', () => {
   it('refuses a summary past its limit, naming the field and where the rest goes, and keeps the attempt open for a resend', async () => {
     const { complete, get } = await completing();
 
-    const refused = await complete({ summary: 'x'.repeat(1_501) });
+    const refused = await complete({ summary: 'x'.repeat(1_651) });
 
     expect(refused.isError).toBe(true);
     expect(text(refused)).toMatch(/summary/);
-    expect(text(refused)).toMatch(/summary is 1501 characters; the limit is 1500, 1 over: cut at least 1 character\. Move the detail into report \(up to 20000 characters\) or findings, and call again\./);
+    expect(text(refused)).toMatch(/summary is 1651 characters; the limit is 1500, 151 over: cut at least 151 characters\. Move the detail into report \(up to 20000 characters\) or findings, and call again\./);
     await new Promise((resolve) => setTimeout(resolve, 60));
     expect(get('t1').status).toBe('in_progress');
 

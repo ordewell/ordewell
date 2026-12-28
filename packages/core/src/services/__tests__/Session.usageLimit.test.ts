@@ -174,3 +174,25 @@ describe('a usage-limit pause of the last task at work', () => {
     await until(() => ended(env) === 1);
   });
 });
+
+describe('a task started alone that waits to retry a failed turn', () => {
+  it('starts again alone, and nothing else, once it moves to another runner', async () => {
+    const env = await supervised([task('t1', 1), task('t2', 2)], { settings: { supervisorLevel: 'act' }, execute: false });
+    await env.session.execute({ command: 'force_start', task: 't1' }, { kind: 'user' });
+    await until(() => env.run.spawnedIds().length === 1);
+    env.run.of('t1').emitEvent({ type: 'error', message: 'API Error: 502 Bad Gateway', usageLimit: false });
+    env.run.of('t1').emitTurnEnd('failed');
+    await until(() => taskOf(env.session, 't1')!.awaitingReason === 'turn-failed');
+    expect(taskOf(env.session, 't1')!.resumeAt).toBeTruthy();
+
+    await env.session.setTaskRunner('t1', 'codex');
+
+    await until(() => env.run.spawnedIds().length === 2);
+    // Past the retry's time: it went with the move.
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    await settled();
+    expect(env.run.spawnedIds()).toEqual(['t1', 't1']);
+    expect(env.run.runner.spawn.mock.calls[1][0].runner).toBe('codex');
+    expect(env.run.runner.spawn.mock.calls[1][0].resumeSessionId).toBeUndefined();
+  });
+});

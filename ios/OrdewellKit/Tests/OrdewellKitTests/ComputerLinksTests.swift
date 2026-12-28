@@ -50,6 +50,45 @@ struct ComputerLinksTests {
         #expect(links.state(of: paired) == .idle)
     }
 
+    /// The app as it starts while its list is still protected: before the phone's first unlock.
+    private func startedTooEarly() async throws -> (ComputerLinks, ComputerStore, URL) {
+        let (first, _) = try await paired()
+        first.setActive(false)
+        let file = store.file
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+        let late = ComputerStore(file: file)
+        let sleeps = sleeps
+        return (ComputerLinks(store: late, keys: keys, sockets: relay, sleep: { try await sleeps.sleep($0, $1) }), late, file)
+    }
+
+    @Test func aListThatCouldNotBeReadAtLaunchIsReadAndConnectedToOnceTheAppIsInFront() async throws {
+        let (links, late, file) = try await startedTooEarly()
+        links.setActive(true)
+        #expect(late.computers.isEmpty)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        // In front all along: Control Center came and went.
+        links.setActive(true)
+        let paired = try #require(late.computers.first)
+        #expect(await waitUntil { links.state(of: paired) == .connected })
+        links.setActive(false)
+    }
+
+    @Test func whileTheListCannotBeReadNoCodeIsUsedUpAndNoKeyDeleted() async throws {
+        let (links, _, file) = try await startedTooEarly()
+        links.setActive(true)
+        let before = try phone
+        let listed = computer.listed
+        let invite = relay.showCode()
+        await #expect(throws: CocoaError.self) { try await links.pair(invite, name: "Mac", phoneName: "Other", gated: false) }
+        #expect(computer.listed == listed)
+        let lock = AppLock(defaults: try #require(UserDefaults(suiteName: "links-\(UUID().uuidString)"))) { _, _ in }
+        await #expect(throws: CocoaError.self) { try await links.startOver(lock: lock) }
+        #expect(try phone == before)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        try await links.pair(invite, name: "Mac", phoneName: "Other", gated: false)
+        links.setActive(false)
+    }
+
     @Test func messagesTravelBothWaysInOrder() async throws {
         let (links, paired) = try await paired()
         let link = try #require(links.link(to: paired))

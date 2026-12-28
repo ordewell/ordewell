@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ensurePrivateDir, writePrivateFile } from '@ordewell/core';
+import { writePrivateFile } from '@ordewell/core';
+import { changeShared } from './sharedFile';
+
+const FILE = 'notices.json';
 
 /**
  * Why a phone is not sent its notices, as a person reads it after "Notices are
@@ -59,29 +62,34 @@ export class NoticeTroubles {
   /** `ms` is how long nothing is tried. */
   note(phoneId: string, trouble: NoticeTrouble, ms?: number): void {
     const now = Date.now();
-    const all = this.all();
-    this.write(all.set(phoneId, { ...all.get(phoneId), trouble, at: now, until: ms === undefined ? undefined : now + ms }));
+    this.change((all) => {
+      all.set(phoneId, { ...all.get(phoneId), trouble, at: now, until: ms === undefined ? undefined : now + ms });
+      return true;
+    });
   }
 
   missed(phoneId: string): void {
-    const all = this.all();
-    this.write(all.set(phoneId, { ...all.get(phoneId), missed: Date.now() }));
+    const now = Date.now();
+    this.change((all) => {
+      all.set(phoneId, { ...all.get(phoneId), missed: now });
+      return true;
+    });
   }
 
   /** It is told again. What it missed meanwhile it never heard of. */
   over(phoneId: string): void {
-    const all = this.all();
-    const entry = all.get(phoneId);
-    if (!entry?.trouble) return;
-    if (entry.missed === undefined) all.delete(phoneId);
-    else all.set(phoneId, { missed: entry.missed });
-    this.write(all);
+    this.change((all) => {
+      const entry = all.get(phoneId);
+      if (!entry?.trouble) return false;
+      if (entry.missed === undefined) all.delete(phoneId);
+      else all.set(phoneId, { missed: entry.missed });
+      return true;
+    });
   }
 
   /** It is not to be told any more. */
   clear(phoneId: string): void {
-    const all = this.all();
-    if (all.delete(phoneId)) this.write(all);
+    this.change((all) => all.delete(phoneId));
   }
 
   /** Whether its credential was refused, and it was not turned off since. */
@@ -117,13 +125,18 @@ export class NoticeTroubles {
     }
   }
 
-  private write(all: ReadonlyMap<string, Entry>): void {
-    ensurePrivateDir(this.dir);
-    writePrivateFile(this.file, `${JSON.stringify({ v: 1, phones: Object.fromEntries(all) }, null, 2)}\n`);
+  /** `apply` changes what the file holds, and answers false where there is nothing to write. */
+  private change(apply: (all: Map<string, Entry>) => boolean): void {
+    // Looked at without the lock first: after most notices there is nothing to take away.
+    if (!apply(this.all())) return;
+    changeShared(this.dir, FILE, () => {
+      const all = this.all();
+      if (apply(all)) writePrivateFile(this.file, `${JSON.stringify({ v: 1, phones: Object.fromEntries(all) }, null, 2)}\n`);
+    });
   }
 
   private get file(): string {
-    return join(this.dir, 'notices.json');
+    return join(this.dir, FILE);
   }
 }
 

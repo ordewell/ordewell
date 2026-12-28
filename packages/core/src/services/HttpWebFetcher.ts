@@ -10,6 +10,7 @@ import type { ISearchProvider } from '../interfaces/ISearchProvider';
 import type { ToolOutcome } from '../interfaces/IFileSystem';
 import { guardedLookup, resolveAll, type ResolveAll } from './egressGuard';
 import { DuckDuckGoSearchProvider } from './DuckDuckGoSearchProvider';
+import { GITHUB_API_ORIGIN, withoutApiLinks } from './gitHubJson';
 import { WebResponseCache } from './WebResponseCache';
 import type { DecideOptions, DecisionRecord, WebRead, WebReadDecision, WebReadPolicy } from './webReadPolicy';
 import { decodeEntities } from '../utils/htmlEntities';
@@ -326,7 +327,8 @@ export class HttpWebFetcher implements IWebFetcher {
 
   private async get(url: string, label: string, opts: WebReadOptions): Promise<ToolOutcome> {
     const cached = this.cache.getFetch(url);
-    if (cached) return this.render(label, cached.body, cached.isHtml, false);
+    // Only a body its own origin answered is cached.
+    if (cached) return this.render(cached.body, cached.isHtml, false, new URL(url).origin);
 
     const page = await this.request(url, opts);
     if (!page.ok) return { success: false, output: `${label} failed: ${page.error}`, truncated: false };
@@ -335,20 +337,22 @@ export class HttpWebFetcher implements IWebFetcher {
     if (page.cacheFor > 0 && !page.truncated && page.origin === new URL(url).origin) {
       this.cache.setFetch(url, { body: page.body, isHtml: page.isHtml }, page.cacheFor);
     }
-    return this.render(label, page.body, page.isHtml, page.truncated);
+    return this.render(page.body, page.isHtml, page.truncated, page.origin);
   }
 
-  private render(label: string, body: string, isHtml: boolean, byteTruncated: boolean): ToolOutcome {
-    const text = isHtml ? htmlToText(body) : body;
+  private render(body: string, isHtml: boolean, byteTruncated: boolean, origin: string): ToolOutcome {
+    const lean = origin === GITHUB_API_ORIGIN && !isHtml ? withoutApiLinks(body) : undefined;
+    const text = lean ?? (isHtml ? htmlToText(body) : body);
+    const note = lean === undefined ? '' : '\n\n[Links to the GitHub API and to avatars were left out.]';
     if (byteTruncated || text.length > this.maxChars) {
       const sliced = textHead(text, this.maxChars);
       return {
         success: true,
-        output: `${sliced}\n\n[... truncated to ${this.maxChars} chars, total ${text.length}${byteTruncated ? '+, body was byte-capped at the source' : ''}]`,
+        output: `${sliced}\n\n[... truncated to ${this.maxChars} chars, total ${text.length}${byteTruncated ? '+, body was byte-capped at the source' : ''}]${note}`,
         truncated: true,
       };
     }
-    return { success: true, output: text, truncated: false };
+    return { success: true, output: `${text}${note}`, truncated: false };
   }
 
   private async getSearchPage(url: string, opts: WebReadOptions): Promise<SearchPage> {

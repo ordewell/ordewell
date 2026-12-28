@@ -98,6 +98,35 @@ describe('Merge all', () => {
     expect(banner(store, 'changes.mergeAll')?.title).toBe('Merge all stopped: your changes could not be stashed');
   });
 
+  it.each([['merge', CLEAN], ['stash', OVERLAP]] as const)('merges and stashes nothing when another session came on screen before the answer (%s)', async (choice, preflight) => {
+    const { daemon, host, store } = await setup(preflight, choice);
+    await act(() => mergeAll(store.api, host, async () => { await host.open('s2'); return choice; }));
+    expect(host.sessionId).toBe('s2');
+    expect(daemon.calls('git.stash')).toEqual([]);
+    expect(daemon.calls('plans.isolationMerge')).toEqual([]);
+    expect(store.getSnapshot().banners).toEqual([]);
+  });
+
+  it('asks nothing when another session came on screen while the checkout was read', async () => {
+    let leave = async (): Promise<void> => undefined;
+    const { daemon, host, asked, run } = await setup(null, 'merge', { 'plans.mergePreflight': async () => { await leave(); return ok(CLEAN); } });
+    leave = () => host.open('s2');
+    await run();
+    expect(asked).toEqual([]);
+    expect(daemon.calls('plans.isolationMerge')).toEqual([]);
+  });
+
+  it('offers the stash back, and merges nothing, when another session came on screen while it was made', async () => {
+    let leave = async (): Promise<void> => undefined;
+    const { daemon, host, store, run } = await setup(OVERLAP, 'stash', {
+      'git.stash': async () => { await leave(); return ok({ repo: { repo: '.', branch: 'main' }, stash: { sha: SHA, message: 'm' } }); },
+    });
+    leave = () => host.open('s2');
+    await run();
+    expect(daemon.calls('plans.isolationMerge')).toEqual([]);
+    expect(banner(store, 'changes.restoreStash')?.title).toBe('The run did not merge. Your uncommitted changes are stashed.');
+  });
+
   it('hands Commit first over to the checkout\'s commit box with the overlapping files staged', async () => {
     const { daemon, store, run } = await setup(OVERLAP, 'commit', { 'git.stage': ok({ repo: { repo: '.', branch: 'main' } }) });
     const runCommand = vi.spyOn(store.api, 'runCommand');
