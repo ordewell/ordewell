@@ -100,6 +100,20 @@ describe('a delegated task\'s check (D8)', () => {
     expect(refusals([delegated('d'), spec('m', { dependencies: ['d'] }), readOnlyCheck('c', ['m'])])[0]).toMatch(/with no check/);
   });
 
+  it('may judge several delegated tasks, on a submitted plan and on an edit, and leaves one it does not depend on without a check', () => {
+    const both = [delegated('d'), delegated('e'), scriptCheck('c', ['d', 'e'])];
+    for (const joint of [both[2], readOnlyCheck('c', ['d', 'e'])]) expect(checked([both[0], both[1], joint])).toMatchObject({ ok: true });
+    expect(refusals([...both, delegated('f')])).toEqual([expect.stringContaining('"Task f" is a delegated task with no check')]);
+
+    const held = checked([delegated('d'), scriptCheck('c', ['d'])]);
+    if (!held.ok) throw new Error('expected a plan');
+    const added = (dependencies: string[]) => applyTaskOps(held.tasks, [
+      { op: 'add', handle: 'e', task: { ...delegated('e'), order: undefined } }, { op: 'update', taskId: 'c', changes: { dependencies } },
+    ] as unknown as TaskOp[], runners, { modelsByRunner: {}, runnerModes: modes }, undefined, { delegationRefusal: null });
+    expect(added(['d', 'e'])).toMatchObject({ ok: true });
+    expect(added(['d'])).toMatchObject({ ok: false });
+  });
+
   it('is a read-only AI task on a read-only delegated task, whose branch goes when it passes, and a script is refused there either way', () => {
     const quiet = delegated('d', { readOnly: true, protectedPaths: undefined });
     expect(refusals([quiet, scriptCheck('c', ['d'])])).toContainEqual(expect.stringContaining('is a read-only delegated task, which lands nothing, so a script has nothing to run on'));

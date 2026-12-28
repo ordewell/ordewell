@@ -79,7 +79,7 @@ function readOnlyGuide(runnerModes: Record<RunnerId, RunnerModeInfo[]> | undefin
     ...(tools
       ? ['A read-only task must go to a runner list_runners marks "readOnly": true.']
       : runnerModes ? [able.length > 0 ? `Runners with a read-only mode: ${able.join(', ')}.` : 'No runner here has a read-only mode, so do not set "readOnly".'] : []),
-    ...(research && possible && researchTasks ? researchTasksGuide(tools, below) : []),
+    ...(research && possible && researchTasks ? researchTasksGuide(below) : []),
   ].join('\n');
 }
 
@@ -89,11 +89,11 @@ function readOnlyGuide(runnerModes: Record<RunnerId, RunnerModeInfo[]> | undefin
  * is {@link whoExploresSection}'s to say; what a task does is the read-only
  * guide's. This only adds the report that comes back.
  */
-function researchTasksGuide(tools: boolean, below: boolean): string[] {
+function researchTasksGuide(below: boolean): string[] {
   return [
     `Add "research": true to a read-only top-level AI task whose report should come back to you, as WHO EXPLORES says. Its report is its task_complete summary, which wakes you when the task ends (passes, fails or is blocked), at every supervisor level, while you keep talking with the user. Never on a subtask, ${below ? '' : 'an ops task '}or a loop's body.`,
-    'Give each research task one narrow question, where to look and when to stop. Ask it for the evidence for and against with file:line references, what it ran and what came of it, and a short map of the code it read (file, lines, what is there).',
-    `Added with the plan, or ${tools ? 'with edit_plan' : 'in a task-ops reply'} later, it starts at once without asking. Begin the first fix as soon as one finding is confirmed, and start another search only if the last one gave something.`,
+    'Give each research task one narrow question, where to look and when to stop. Ask for the evidence for and against with file:line references, what it ran and with what result, and a short map of the code it read (file, lines, what is there).',
+    'It starts at once without asking, added with the plan or later. Begin the first fix as soon as one finding is confirmed, and start another search only if the last one gave something.',
   ];
 }
 
@@ -704,15 +704,15 @@ function delegationSection(delegation: PlannerDelegation, below: boolean, tools:
   const forbidden = taughtForbiddenFields('delegated').filter((field) => !below || (field !== 'userSteps' && field !== 'ops'));
   return [
     'DELEGATED TASKS:',
-    'A delegated task hands one part of the goal to a child plan, with its own planner and worktree. A flat plan stays the default: delegate only a separable subdomain with a clear boundary, such as a service or a package. One coherent feature, or a change with cross-cutting invariants, stays flat. Work you must first find starts with searches in this plan. Delegating is not how work goes parallel: a flat plan already fans out. Each child plan also pays for its own planning, so a small piece costs more delegated than done here.',
+    'A delegated task hands one part of the goal to a child plan, with its own planner and worktree. A flat plan stays the default: delegate only a separable part with a clear boundary, such as a service or a package, in which at least 12 to 15 tasks will really run, since each pays for its own planning and check. One coherent feature, a change with cross-cutting invariants, a list of known fixes or one search stays flat. Work you must first find starts with searches in this plan. A flat plan already runs in parallel. Where every part of a delegated task would be delegated again, delegate those parts from here.',
     ...(tools ? [LOAD_DELEGATION_RULES] : []),
     '{ "id": "api-1", "order": 3, "title": "Move the API to v2", "description": "The API serves v2", "type": "delegated", "goal": "What the child plan must achieve, standing alone: it sees nothing of this conversation", "protectedPaths": ["tests/", "package.json"], "dependencies": [], "sliceType": "AFK", "assignedRunner": "..." }',
-    `- ${TASK_KINDS.delegated.topLevelOnly ? 'Only a top-level task can be one. ' : ''}It has "goal" in place of "prompt". Leave out ${forbidden.map((f) => `"${f}"`).join(', ')} and "subtasks". "assignedRunner" and "assignedModel" are its planner's, which runs on that runner. An edit adds one with its check in the same batch; it cannot be merged, split or given another type.`,
+    `- ${TASK_KINDS.delegated.topLevelOnly ? 'Only a top-level task can be one. ' : ''}It has "goal" in place of "prompt". Leave out ${forbidden.map((f) => `"${f}"`).join(', ')} and "subtasks". "assignedRunner" and "assignedModel" are its planner's, which runs on that runner. An edit adds one with its check in the same batch.`,
     // A rule on spend, so it is not left to load (ADR-0024): told only there, two planners of six wrote a budget too small to plan in.
     '- "budget" is optional: { "wallClockMs": 7200000 } is a time limit, a day when left out. It also takes "tokens", a cap below what the task would share: write one only where the person asked for a smaller one. "raiseTokens" lifts it, on answer_checkpoint, or on retry_task from "session" for a child that ended for it.',
     '- A child plan works under this plan\'s approval settings: what they would ask about is refused there. While autonomy is Full with autorun on, its scripts run as yours do, so it can push and open a pull request itself, before its check has read the work and with "protectedPaths" holding only what lands; a "grants" list without "effect", or "readOnly" with no list, keeps them sealed. Otherwise only "effect" and a rule of the user\'s that covers the command unseal one. It has no ops or manual task, a runner\'s request that needs a person is denied, and it and its tasks may lack the user\'s connectors and MCP servers: plan here what needs those.',
     '- "protectedPaths" is required unless "readOnly" is true: the paths its child may not change, from the repository\'s root, whatever their case. List what its check runs and the configuration that runs it, since a child that rewrites the check turns it green without the work. A change to one fails the task.',
-    '- Every delegated task needs a check: a task that depends on it directly and is a read-only AI task, or a script task with "readOnly": true. Keep a check out of its child\'s reach: a goal never names it.',
+    '- Every delegated task needs a check that depends on it directly: a read-only AI task, or a script task with "readOnly": true. One check may judge several. Keep it out of the child\'s reach: a goal never names it.',
     `- A constraint you record reaches every plan below by itself, as a pin does, in the exact words of the ${below ? 'person' : 'user'}: never paraphrase it in a goal.`,
     ...(tools ? [] : delegationRules(below)),
     ...(below ? [] : delegationLimits(delegation)),
@@ -739,7 +739,7 @@ function delegationRules(below: boolean): string[] {
 /** The name a planner with tools loads {@link delegationRules} by; `load_skill` answers it before any skill of the user's. */
 const DELEGATION_RULES = 'delegation-rules';
 
-const LOAD_DELEGATION_RULES = `- Before you write or change a delegated task, answer its question or act on its report, call load_skill with "${DELEGATION_RULES}" and follow it: how a protected path is written, what its check may be, its scope, its questions and its report. A plan with none does not need it.`;
+const LOAD_DELEGATION_RULES = `- Before you write or change a delegated task, answer its question or act on its report, call load_skill with "${DELEGATION_RULES}" and follow it: how a protected path is written, what its check may be, its scope, its questions and its report.`;
 
 /** A text of Ordewell's own that `load_skill` answers, beside the skills a user keeps. */
 export interface PlannerRules {

@@ -196,6 +196,10 @@ the child cannot reach follows it in the parent's plan.**
   marked `readOnly`. What follows from the existing rules:
   - The check runs once the delegated task has landed on the parent's integration
     branch, so a dependent sees its work. It cannot hold that landing back.
+  - **One check may judge several delegated tasks.** It depends on each directly, starts
+    once all have landed, and holds every one's merge until it passes (D9); a retry of any
+    takes it back. A check for each and one more of all was the largest cost of the form in
+    the first large tree. What it costs: one late child holds the verdict on the others.
   - **A check starts by itself.** When a delegated task passes and its check is ready,
     the check starts, on every route that started the task: Execute, a `run_task`, a
     retry or a Continue. A scheduler does this anyway. With none, the passing attempt
@@ -707,8 +711,13 @@ the child cannot reach follows it in the parent's plan.**
   `delegate`: anywhere else its prompts and its tools do not change by a byte, and
   a flat root's change is refused in the words a build without delegation used. A flat plan
   stays the default even so: the prompt teaches delegating only a separable
-  subdomain with a clear boundary, and preferring a flat plan for one coherent
-  feature or a change with cross-cutting invariants. Delegation and parallelism are
+  part with a clear boundary, in which at least 12 to 15 tasks will really run, and
+  preferring a flat plan for one coherent feature or a change with cross-cutting
+  invariants. A child's fixed cost, its start, report, check and closing, was about a tenth
+  of the work at 15 tasks and a fifth at 8 in that tree. The size is a count of tasks, since a number of tokens
+  is told to no subplanner (D19), and it is taught, not enforced: only the planner can
+  judge how many will run. A delegated task whose every part would be delegated again only
+  hands on, so its parts are delegated from the plan above. Delegation and parallelism are
   separate: a child plan may be serial. Work that must first be found starts with
   searches in the planner's own plan, and a goal states the question or the result,
   never how many searches or rounds to run: a recipe in the goal binds a child that
@@ -965,3 +974,4 @@ the child cannot reach follows it in the parent's plan.**
 - 2026-12-26: D20: every surface shows a plan in the same four groups, a subplanner as a row that unfolds, where each had a list of plans and a ranking of its own.
 - 2026-12-28: D1, D19, D21: a delegated task's token budget is optional, the user's number is the limit of each main subplanner or none at all, and no subplanner is told a token number (ADR-0056 M5). Told their budgets, subplanners cut work short or filled the room, and two of three ran out all the same.
 - 2026-12-28: D21: work still to be found starts in the planner's own plan, and a goal never says how many searches to run.
+- 2026-12-28: D8, D21: one check may judge several delegated tasks, which the rules already allowed; the prompt says from what size a part is worth a plan of its own, as a count of tasks, and puts no plan between that only hands on.

@@ -413,7 +413,7 @@ describe('research tasks (ADR-0037)', () => {
     const guide = section(prompt(harness), 'READ-ONLY TASKS:');
     // A research task is a read-only task, so what the guide says of one (sealed runs, a throwaway worktree, nothing lands) is not restated.
     expect(guide).toMatch(/runs anything sealed.*throwaway worktree.*None of that lands/);
-    expect(guide).toMatch(/Give each research task one narrow question, where to look and when to stop\. Ask it for the evidence for and against with file:line references, what it ran and what came of it/);
+    expect(guide).toMatch(/Give each research task one narrow question, where to look and when to stop\. Ask for the evidence for and against with file:line references, what it ran and with what result/);
     // What a later task would otherwise read again (#769/F3).
     expect(guide).toMatch(/a short map of the code it read \(file, lines, what is there\)/);
     expect(section(prompt(harness), 'WHO EXPLORES:')).toMatch(/self-contained brief, since a task never sees this conversation: its goal, its inputs, what to report back, and how its result will be checked/);
@@ -1342,8 +1342,8 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
 
   it('teaches a flat plan as the default, a separable subdomain, the paths and a check', () => {
     const on = prompt({ delegation });
-    expect(on).toMatch(/flat plan stays the default: delegate only a separable subdomain/);
-    expect(on).toMatch(/One coherent feature, or a change with cross-cutting invariants, stays flat/);
+    expect(on).toMatch(/flat plan stays the default: delegate only a separable part with a clear boundary/);
+    expect(on).toMatch(/One coherent feature, a change with cross-cutting invariants, a list of known fixes or one search stays flat/);
     expect(on).toMatch(/"protectedPaths" is required unless "readOnly"/);
     expect(on).toMatch(/from the repository's root, whatever their case/);
     expect(on).toMatch(/Every delegated task needs a check/);
@@ -1357,7 +1357,7 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
       // Safety is never something to load first (ADR-0024).
       expect(on).toMatch(/so it can push and open a pull request itself, before its check has read the work/);
       expect(on).toMatch(/a child that rewrites the check turns it green without the work/);
-      expect(on).toMatch(/Keep a check out of its child's reach: a goal never names it/);
+      expect(on).toMatch(/Keep it out of the child's reach: a goal never names it/);
       expect(on).toMatch(/never paraphrase it in a goal/);
       expect(on).toMatch(/"budget" is optional: .*"tokens", a cap below what the task would share: write one only where the person asked for a smaller one/);
       expect(rules).toMatch(/In "protectedPaths", a folder covers everything in it/);
@@ -1370,6 +1370,15 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
     const on = prompt({ harness: false, delegation });
     for (const line of delegationRules().split('\n')) expect(on).toContain(line);
     expect(on).not.toContain('delegation-rules');
+  });
+
+  // The fixed part of a subplanner is worth about ten percent of fifteen tasks and twenty of eight, and a level that only forwarded was the largest cost of the form (#769/F2, F6).
+  it('says from what size a part is worth a plan of its own, puts no level between that only hands on, and lets one check judge several', () => {
+    for (const on of [prompt({ delegation }), prompt({ subplanner: brief, delegation }), prompt({ harness: false, delegation })]) {
+      expect(on).toMatch(/in which at least 12 to 15 tasks will really run/);
+      expect(on).toMatch(/Where every part of a delegated task would be delegated again, delegate those parts from here/);
+      expect(on).toMatch(/One check may judge several/);
+    }
   });
 
   // A goal that fixed three searches an area cost more than the whole form did (#769/F1).
@@ -1484,7 +1493,7 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
       expect(JSON.stringify(text.split('\n').filter((line) => line.includes('"type": "delegated"')))).not.toContain('tokens');
     }
     expect(prompt({ subplanner: brief }).match(/- Start with what matters most, finish and land work piece by piece so that a pause loses nothing, and do no work the goal does not need\./g)).toHaveLength(1);
-    expect(prompt({ delegation })).toContain('Each child plan also pays for its own planning');
+    expect(prompt({ delegation })).toContain('each pays for its own planning and check');
   });
 
   it('teaches a subplanner that holds `delegate` too', () => {

@@ -375,6 +375,22 @@ describe('the merge hold (ADR-0055 D9)', () => {
     parent.destroy();
   });
 
+  it('runs one check of two delegated tasks after both, and merges neither before it passes', async () => {
+    const { runner, ends } = verdictOnCall();
+    const { root, parent } = tree([SUBMIT([childTask('a', 1)]), DONE], {
+      runner, merges: true, below: { e: [SUBMIT([childTask('s', 1)]), DONE] },
+      tasks: [delegated(), delegated({ id: 'e', order: 2, title: 'Second subtree' }), check({ order: 3, taskMode: 'plan', dependencies: ['d', 'e'] })],
+    });
+    await parent.execute({ command: 'run_plan' }, { kind: 'user' });
+    await vi.waitFor(() => expect(ends).toHaveLength(1), { timeout: 20_000 });
+    expect([statusOf(parent, 'd'), statusOf(parent, 'e')]).toEqual(['completed', 'completed']);
+    expect(changed(root)).not.toEqual(expect.arrayContaining(['a.txt']));
+    expect(changed(root)).not.toEqual(expect.arrayContaining(['s.txt']));
+    ends[0](true);
+    await vi.waitFor(() => expect(changed(root)).toEqual(expect.arrayContaining(['a.txt', 's.txt'])), { timeout: 20_000 });
+    parent.destroy();
+  });
+
   it('holds past a failed check, and the user\'s Skip lets the next tick merge', async () => {
     const { root, parent } = tree([SUBMIT([childTask('a', 1)]), DONE], { runner: failingCheck(), tasks: [delegated(), readOnlyCheck()], merges: true });
     await parent.execute({ command: 'run_plan' }, { kind: 'user' });
