@@ -317,7 +317,6 @@ describe('the task-log registry (ADR-0018, V1)', () => {
 
   it.each([
     { type: 'sendQueuedTaskMessageNow', id: 'q1' },
-    { type: 'sendTaskMessageNow', text: 'now' },
     { type: 'interruptTask' },
     { type: 'cancelResume' },
     { type: 'resumeNow' },
@@ -334,14 +333,14 @@ describe('the task-log registry (ADR-0018, V1)', () => {
     await vi.waitFor(() => expect(posted(__panels[0])).toContainEqual({ type: 'showError', error: 'Task 1 has no such thing.' }));
   });
 
-  it('shows the seam\u2019s refusal of a task that cannot take a message', async () => {
+  it.each(['sendTaskMessage', 'sendTaskMessageNow'] as const)('shows the seam\u2019s refusal of a task that cannot take a message (%s)', async (type) => {
     const h = harness();
     h.session.execute.mockResolvedValue({ ok: false, outcome: 'refused', message: 'Task is not running.' });
     h.registry.open('t1');
     __panels[0].__receive({ type: 'ready' });
     __panels[0].webview.postMessage.mockClear();
 
-    __panels[0].__receive({ type: 'sendTaskMessage', text: 'hello' });
+    __panels[0].__receive({ type, text: 'hello' });
 
     await vi.waitFor(() => expect(posted(__panels[0])).toContainEqual({ type: 'showError', error: 'Task is not running.', draft: 'hello' }));
   });
@@ -435,7 +434,7 @@ describe('the task-log registry (ADR-0018, V1)', () => {
 
     __panels[0].__receive({ type: 'continueTask', text: 'more' });
 
-    await vi.waitFor(() => expect(posted(__panels[0])).toContainEqual({ type: 'showError', error: 'Task "Parse JSON" cannot be continued: its runner left no saved session to resume.' }));
+    await vi.waitFor(() => expect(posted(__panels[0])).toContainEqual({ type: 'showError', error: 'Task "Parse JSON" cannot be continued: its runner left no saved session to resume.', draft: 'more' }));
   });
 
   it('says the task waits for approval while its runner has a request open, and counts only its own', () => {

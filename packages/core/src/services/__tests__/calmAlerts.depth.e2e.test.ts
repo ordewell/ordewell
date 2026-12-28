@@ -79,7 +79,8 @@ describe('the health of a plan two levels down', () => {
     const { d, e } = await twoLevels();
     const quiet = (asked: string[]) => asked.filter((text) => text.includes('has gone quiet'));
 
-    await minutes(11);
+    // Ten minutes of silence, and four held.
+    await minutes(15);
     await vi.waitFor(() => expect(quiet(e.asked)).toHaveLength(1), WAIT);
     await minutes(40);
 

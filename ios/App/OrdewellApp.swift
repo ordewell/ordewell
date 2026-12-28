@@ -24,6 +24,7 @@ struct OrdewellApp: App {
             hides: { lock.isEnabled }
         )
         links.attach(push)
+        SystemPush.shared.isLive = { links.isLive(room: $0) }
         SystemPush.shared.tokenCame = { Task { await push.refresh() } }
         _computers = StateObject(wrappedValue: store)
         _links = StateObject(wrappedValue: links)
@@ -140,6 +141,7 @@ struct RootView: View {
     private func openTapped() {
         guard !lock.isLocked, let target = system.tapped else { return }
         system.tapped = nil
+        try? links.readComputers()
         guard paired(target.room) != nil else { return }
         guard let session = target.session else { return path = [.computer(room: target.room)] }
         // One already open stays as it is, with what was typed in it.

@@ -1300,7 +1300,8 @@ script with a `timeoutMs` over ten minutes after two hours or half of that
 limit, whichever is longer, and one outside the
 checkout never, since it waits by design and its own limit ends it. Only an
 alert that points to trouble wakes the supervisor at once; a *calm alert* waits
-for another update, two hours at most (ADR-0057, R4).
+for another update, two hours at most. Silence with nothing at work is held for
+twenty minutes at most, and any silence is dropped once it is over (ADR-0057, R4).
 *Avoid:* "stuck", "slow", "timeout" (a script task's limit, which does end it).
 
 **Completion reminder** (ADR-0018, W1) — the one message Ordewell sends a
@@ -1977,6 +1978,16 @@ its next turn and opens none, since a landing does not wake a planner. It is
 Ordewell's own text, with each path and name a quoted value. *Avoid:* "message"
 (nobody sent it, and siblings have no messages), "notification".
 
+**Overlap line** (`SessionOverlap`; ADR-0057 R7) — the one line a root planner's
+next turn carries where the run of another session, open in a live host now, landed
+changes to files its own run landed changes to: that session's title, at most three
+files and how many more. It is information: it opens no turn, holds nothing back and
+reaches no other planner. Told once per overlap, again only for files that join, and
+at most three times in a run, all counted for the context the planner has: one that
+lost it to a restart or a compaction is told again. No surface draws it, and no
+transcript keeps it.
+*Avoid:* "conflict" for the overlap (git may merge both), "warning", "message".
+
 **Board** (`NodeBoard`, `models/Board.ts`; ADR-0057 R8) — what a *Delegated task*'s
 plan keeps for its tasks and the plans below it to pull: typed entries in through
 `post`, read through `read` with `board`. A node reads its own board and its
@@ -2642,7 +2653,9 @@ commit git cannot author for want of `user.name`/`user.email` is the common
 one, and an isolated run checks for it (`git var GIT_AUTHOR_IDENT`) before it
 claims its first task, refusing the start rather than inventing an identity.
 Once the cause is fixed, landing the kept work (`retry_task` from `session`)
-lands it without running the task again.
+lands it without running the task again. Git is one of four causes a landing
+waits for: `landingStop` (`models/LandingStop.ts`) alone reads which from the
+verdict, and each reader gives it its own words.
 The `Landing` module (`services/Landing.ts`) owns it, and conflict repair,
 between the scheduler and the *isolation run controller*: given a passed
 attempt it lands through the controller and answers `landed`,
@@ -4554,7 +4567,9 @@ task failed, or went idle. It wakes nothing by itself, and goes with the next
 wake-up, or once the plan says it is time: nothing can start without a decision,
 its **Cohort** is done, a failure holds back work that would otherwise be ready,
 or it reaches its maximum age, 80% of the planner's prompt cache TTL (read as
-five minutes where the connector states none). A pass is not held: it starts no
+five minutes where the connector states none). A silence alone goes by the life
+the account was seen to get, twenty minutes at most, and is dropped once it is
+over. A pass is not held: it starts no
 clock, and rides along.
 *Avoid:* "debounced": that is the merge window, which only says what "at once" means.
 

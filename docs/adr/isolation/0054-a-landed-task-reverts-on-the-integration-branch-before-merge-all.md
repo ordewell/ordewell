@@ -125,7 +125,8 @@ revert adds commits and rewrites nothing.
 - **Refused while a dependent is live.** A dependent at work was cut from a tip
   holding the work being removed. It is named, as `refuseWhileLive` names what
   stops a clean-up. Live here also means Mark complete landing it, or paused on
-  a usage limit, whose reset would resume it. A resolver at work on a conflict
+  a usage limit, whose reset would resume it, or waiting to retry a failed turn
+  by itself. A resolver at work on a conflict
   of a task that goes is refused the same way: its merge would land the attempt
   the revert ends. So is a task at work whose branch took in a merge that
   goes (ADR-0013): no plan edge says so, and git, in the revert's turn, does.

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { CALM_ALERT_CEILING_MS, createWakePolicy, cut, planWakeFacts, UNKNOWN_CACHE_TTL_MS, wakeDue, type RunEvent, type WakeFacts } from '../WakePolicy';
+import { CALM_ALERT_CEILING_MS, createWakePolicy, QUIET_CEILING_MS, cut, planWakeFacts, UNKNOWN_CACHE_TTL_MS, wakeDue, type RunEvent, type WakeFacts } from '../WakePolicy';
 import { createTask, type Task } from '../../models/Task';
 import type { StartWait } from '../readiness';
 
@@ -25,7 +25,7 @@ describe('createWakePolicy', () => {
     expect(policy.poll(1_000_000)).toBeNull();
   });
 
-  it.each(['task_failed', 'waiting_input', 'waiting_approval', 'task_idle', 'landing_conflict', 'auto_merge_stopped', 'auto_merge_held'] as const)(
+  it.each(['task_failed', 'waiting_input', 'waiting_approval', 'landing_conflict', 'auto_merge_stopped', 'auto_merge_held'] as const)(
     'wakes for %s',
     (kind) => {
       const policy = createWakePolicy({ debounceMs: DEBOUNCE, facts: () => DUE });
@@ -112,7 +112,8 @@ describe('createWakePolicy', () => {
       policy.push(event('task_idle', 200, 't1'));
       policy.push(event('task_idle', 300, 't3'));
 
-      expect(policy.poll(DEBOUNCE)?.attention).toEqual([
+      // The failure takes the silences along.
+      expect(policy.poll(100 + DEBOUNCE)?.attention).toEqual([
         event('task_idle', 0, 't1'),
         event('task_failed', 100, 't2'),
         event('task_idle', 300, 't3'),
@@ -122,10 +123,10 @@ describe('createWakePolicy', () => {
     it('reports the same task idle again after a wake-up', () => {
       const policy = createWakePolicy({ debounceMs: DEBOUNCE, facts: () => DUE });
       policy.push(event('task_idle', 0, 't1'));
-      policy.poll(DEBOUNCE);
+      expect(policy.poll(240_000)?.attention).toHaveLength(1);
 
-      policy.push(event('task_idle', 2000, 't1'));
-      expect(policy.poll(2000 + DEBOUNCE)?.attention).toEqual([event('task_idle', 2000, 't1')]);
+      policy.push(event('task_idle', 300_000, 't1'));
+      expect(policy.poll(300_000 + 240_000)?.attention).toEqual([event('task_idle', 300_000, 't1')]);
     });
 
     it('keeps one running-long flag per task, at its first place and stamp, with the latest facts', () => {
@@ -165,7 +166,7 @@ describe('createWakePolicy', () => {
       policy.push(event('task_idle', 5000, 't1'));
       policy.push(working(5100, 't1'));
 
-      expect(policy.poll(5000 + DEBOUNCE)?.attention).toEqual([event('task_idle', 5000, 't1')]);
+      expect(policy.poll(5000 + 240_000)?.attention).toEqual([event('task_idle', 5000, 't1')]);
     });
 
     it('drops word that a task waits for something at work once it has ended', () => {
@@ -187,15 +188,12 @@ describe('createWakePolicy', () => {
       ]);
     });
 
-    it('keeps an idle report even when the task passes before the wake-up', () => {
+    it.each(['task_passed', 'task_failed', 'task_report', 'landing_conflict', 'landing_failed'] as const)('drops a silence once %s ends the task', (kind) => {
       const policy = createWakePolicy({ debounceMs: DEBOUNCE, facts: () => DUE });
       policy.push(event('task_idle', 0, 't1'));
-      policy.push(event('task_passed', 500, 't1'));
+      policy.push(event(kind, 500, 't1'));
 
-      expect(policy.poll(DEBOUNCE)).toEqual({
-        attention: [event('task_idle', 0, 't1')],
-        sinceLast: [event('task_passed', 500, 't1')],
-      });
+      expect(policy.snapshot().attention.map((e) => e.kind)).toEqual(kind === 'task_passed' ? [] : [kind]);
     });
   });
 
@@ -326,7 +324,7 @@ describe('wakeDue (ADR-0057 R4)', () => {
   });
 
   it('a run\'s end goes with no merge window, with what was held', () => {
-    expect(wakeDue([event('task_idle', 5, 't1'), event('run_finished', 900)], none, DEBOUNCE)).toEqual({ at: 5, reason: 'run_ended' });
+    expect(wakeDue([event('task_idle', 5, 't1'), event('run_finished', 900)], none, DEBOUNCE)).toEqual({ at: 900, reason: 'run_ended' });
   });
 
   it('an event due at once takes what was held with it, its window its own', () => {
@@ -344,8 +342,73 @@ describe('wakeDue (ADR-0057 R4)', () => {
     expect(wakeDue([working(0, 't1'), event('task_failed', 50_000, 't2')], slow, DEBOUNCE)).toEqual({ at: CALM_ALERT_CEILING_MS, reason: 'calm_ceiling' });
   });
 
-  it('silence with nothing at work wakes at once, and the plan is not read', () => {
-    expect(wakeDue([event('task_idle', 500, 't1')], none, DEBOUNCE)).toEqual({ at: 500 + DEBOUNCE, reason: 'at_once' });
+  describe('silence with nothing at work', () => {
+    const MINUTE = 60_000;
+    const HOUR = 60 * MINUTE;
+    const quiet = [event('task_idle', 0, 't1')];
+
+    it('waits four minutes where nothing says the cache lasts longer than five', () => {
+      for (const ttlMs of [undefined, 5 * MINUTE]) {
+        expect(wakeDue(quiet, facts({ ttlMs }), DEBOUNCE)).toEqual({ at: 4 * MINUTE, reason: 'max_age' });
+      }
+      expect(wakeDue(quiet, facts({ seenTtlMs: 5 * MINUTE }), DEBOUNCE)).toEqual({ at: 4 * MINUTE, reason: 'max_age' });
+    });
+
+    it('waits twenty minutes and no longer, however long the cache was seen to last', () => {
+      expect(QUIET_CEILING_MS).toBe(20 * MINUTE);
+      for (const seenTtlMs of [HOUR, 24 * HOUR]) {
+        expect(wakeDue(quiet, facts({ ttlMs: 5 * MINUTE, seenTtlMs }), DEBOUNCE)).toEqual({ at: 20 * MINUTE, reason: 'quiet_ceiling' });
+      }
+      expect(wakeDue(quiet, facts({ ttlMs: 24 * HOUR }), DEBOUNCE)).toEqual({ at: 20 * MINUTE, reason: 'quiet_ceiling' });
+    });
+
+    it('goes while the prefix is still warm, where that ends sooner', () => {
+      const warm = facts({ seenTtlMs: HOUR, requestAt: -40 * MINUTE });
+      expect(wakeDue(quiet, warm, DEBOUNCE)).toEqual({ at: 8 * MINUTE, reason: 'max_age' });
+    });
+
+    it('holds back neither a failure nor a question, and a longer cache does not delay a failure either', () => {
+      const hour = facts({ ttlMs: 5 * MINUTE, seenTtlMs: HOUR });
+      expect(wakeDue([event('task_failed', 0, 't2')], hour, DEBOUNCE)).toEqual({ at: 4 * MINUTE, reason: 'max_age' });
+      expect(wakeDue([...quiet, event('task_failed', MINUTE, 't2')], hour, DEBOUNCE)).toEqual({ at: 5 * MINUTE, reason: 'max_age' });
+      expect(wakeDue([...quiet, event('task_failed', MINUTE, 't2')], facts({ seenTtlMs: HOUR, blocksWork: new Set(['t2']) }), DEBOUNCE)).toEqual({ at: MINUTE + DEBOUNCE, reason: 'failure_blocks_work' });
+      for (const kind of ['waiting_input', 'waiting_approval'] as const) {
+        expect(wakeDue([...quiet, event(kind, MINUTE, 't2')], none, DEBOUNCE)).toEqual({ at: MINUTE + DEBOUNCE, reason: 'at_once' });
+      }
+    });
+  });
+
+  it('a clock set back holds nothing for longer than its own wait from then', () => {
+    const policy = createWakePolicy({ debounceMs: DEBOUNCE, facts: () => QUIET });
+    policy.push(event('task_idle', 10_000_000, 't1'));
+    expect(policy.nextLookAt(1_000)).toBe(1_000 + DEBOUNCE);
+    expect(policy.poll(1_000 + 239_999)).toBeNull();
+    policy.push(event('waiting_input', 10_000_000, 't2'));
+    expect(policy.poll(2_000)).toBeNull();
+    expect(policy.poll(2_000 + DEBOUNCE)?.attention.map((e) => e.kind)).toEqual(['task_idle', 'waiting_input']);
+  });
+
+  describe('a silence that is over', () => {
+    it('is dropped, of its own task alone, and says what it dropped', () => {
+      const policy = createWakePolicy({ debounceMs: DEBOUNCE, facts: () => QUIET });
+      policy.push(event('task_idle', 0, 't1'));
+      policy.push(working(5, 't2'));
+      policy.push(event('running_long', 6, 't1'));
+      policy.push(event('waiting_input', 7, 't1'));
+
+      expect(policy.quietOver('t1')).toEqual([event('task_idle', 0, 't1')]);
+      expect(policy.quietOver('t1')).toEqual([]);
+      expect(policy.poll(7 + DEBOUNCE)?.attention.map((e) => [e.kind, e.taskId])).toEqual([['task_idle', 't2'], ['running_long', 't1'], ['waiting_input', 't1']]);
+    });
+
+    it('leaves nothing to wake for, and the next one is held from its own start', () => {
+      const policy = createWakePolicy({ debounceMs: DEBOUNCE, facts: () => QUIET });
+      policy.push(event('task_idle', 0, 't1'));
+      policy.quietOver('t1');
+      expect(policy.dueAt()).toBeNull();
+      policy.push(event('task_idle', 100_000, 't1'));
+      expect(policy.dueAt()).toBe(100_000 + 240_000);
+    });
   });
 
   it('an alert that got worse keeps its place in line, and holds off nothing that came before it did', () => {

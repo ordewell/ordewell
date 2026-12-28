@@ -1,5 +1,6 @@
 import type { HeldFile } from '../chat/fileDraft';
 import type { KeptDraft } from '../chat/touch';
+import type { KeptSends, SentWords } from './sending';
 
 /** Where words are written in a session: the main planner's chat, a new session's goal, the notes on Needs you and the answers to subplanners' questions, a subplanner's chat, or a task's. */
 export const CHAT = 'chat';
@@ -39,6 +40,14 @@ export class PhoneDrafts {
     return [...this.held].flatMap(([where, text]) => (where.startsWith(FILES) ? readFiles(text) : []));
   }
 
+  /** What was sent from there and is not known to have arrived. */
+  sending(where: string): KeptSends {
+    return {
+      read: () => JSON.parse(this.held.get(SENDING + where) ?? '[]') as SentWords[],
+      write: (sends) => this.write(SENDING + where, sends.length === 0 ? '' : JSON.stringify(sends)),
+    };
+  }
+
   private write(where: string, text: string): void {
     if ((this.held.get(where) ?? '') === text) return;
     if (text === '') this.held.delete(where);
@@ -48,6 +57,7 @@ export class PhoneDrafts {
 }
 
 const FILES = 'files/';
+const SENDING = 'sending/';
 
 /** The page's own words, as every draft is. */
 function readFiles(text: string | undefined): readonly HeldFile[] {

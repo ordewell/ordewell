@@ -345,6 +345,20 @@ describe('deleting a root (ADR-0055 D11)', () => {
     expect(listChildSessions(ROOT_SESSION, root)).toEqual([]);
   });
 
+  it('takes nothing for a root\'s id in another letter case', async ({ skip }) => {
+    const root = repo(tempDir());
+    const { childRun, openCwd } = await saved(root);
+    const before = branches(root);
+    const otherCase = ROOT_SESSION.toUpperCase();
+    skip(!existsSync(join(root, '.ordewell', 'sessions', otherCase)), 'this disk tells letter case apart, so the other id names no children');
+
+    expect(await discardChildRuns(otherCase, root, isolation())).toEqual({ preserved: [], refused: [] });
+
+    expect(existsSync(openCwd)).toBe(true);
+    expect(existsSync(join(root, '.ordewell', 'worktrees', childRun.id))).toBe(true);
+    expect(branches(root)).toEqual(before);
+  });
+
   it('reaches a child whose delegated task\'s worktree is already gone', async () => {
     const root = repo(tempDir());
     const { parent, parentRun, delegated, childRun, openCwd, codeRoot } = await saved(root);

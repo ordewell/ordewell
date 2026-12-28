@@ -269,6 +269,8 @@ final class FakeSocket: RelaySocket, @unchecked Sendable {
     private var closedCode: Int?
     private var pingCount = 0
     private var sentFrames: [Data] = []
+    private var holds = false
+    private var held: [CheckedContinuation<Void, Never>] = []
 
     init(request: URLRequest, failPings: Bool = false) {
         self.request = request
@@ -299,7 +301,26 @@ final class FakeSocket: RelaySocket, @unchecked Sendable {
             if let failure { throw failure }
             sentFrames.append(frame)
         }
+        await withCheckedContinuation { continuation in
+            let goes = lock.withLock {
+                if holds { held.append(continuation) }
+                return !holds
+            }
+            if goes { continuation.resume() }
+        }
         onSend?(frame)
+    }
+
+    /// Frames that wait for `release`, as on a slow network.
+    var holding: Int { lock.withLock { held.count } }
+    func hold() { lock.withLock { holds = true } }
+    func release() {
+        let waiting = lock.withLock {
+            holds = false
+            defer { held = [] }
+            return held
+        }
+        for one in waiting { one.resume() }
     }
 
     func receive() async throws -> Data {

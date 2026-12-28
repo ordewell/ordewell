@@ -399,7 +399,7 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     runnerInstallation: services.runnerInstallation,
     settingsService: services.settingsService,
     secretStore: services.secretStore,
-    handleStartPlanning: (text) => handleStartPlanning(text, managerDeps, state.pendingRunners),
+    handleStartPlanning: async (text) => { await handleStartPlanning(text, managerDeps, state.pendingRunners); },
     // A runner switched on or off changes which lists are drawn, not what any holds: no agent is asked again.
     sendRunnerAndModels: () => discovery.show(),
     // The palette's key entry goes on to the planner model as /key-set does.
