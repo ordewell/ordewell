@@ -8,7 +8,8 @@ import { createTask, type DiscoveredModel, type RunnerId } from '../../models/Ta
 import { DEFAULT_PLANNER_MODES, type PlannerModes } from '../plannerModes';
 import { validatePlanTasks } from '../PlanValidator';
 import { taskOpsProtocol } from '../TaskOps';
-import { PLANNER_EXECUTION_TOOLS, PLANNER_TASK_READ_TOOLS, toolListing } from '../mcp/tools';
+import { PLANNER_EXECUTION_TOOLS, PLANNER_TASK_READ_TOOLS, PLANNER_TOOLS, toolListing } from '../mcp/tools';
+import { plannerToolDefinitions } from '../researchTools';
 import type { SkillInfo } from '../SkillsService';
 
 const modes = (over: Partial<PlannerModes> = {}): PlannerModes => ({ ...DEFAULT_PLANNER_MODES, ...over });
@@ -724,9 +725,20 @@ describe('sealed runs for the planner itself (ADR-0036)', () => {
   it('says what run_command with "sealed": true is for, and what a sealed run lacks, for the harness planner', () => {
     const phase = research(buildConversationSystemPrompt('goal', '', {}, ['claude-code'], undefined, { harness: true }));
     expect(phase).toMatch(/run_command with "sealed": true runs a command without asking anyone, for local computation over the workspace: a loop over files, a script, a pipe into an interpreter/);
-    expect(phase).toMatch(/no network, the workspace read-only, and no home directory or credentials/);
-    expect(phase).toMatch(/would be refused for being a loop, a here-document or a pipe into an interpreter runs sealed on its own where this machine has a sandbox/);
-    expect(phase).toMatch(/Never seal a command that needs the network or the user's accounts/);
+    expect(phase).toContain('Its description says what a sealed run lacks');
+  });
+
+  // Said once, where the model chooses the tool (S4): in the description and the parameter, for both planners.
+  it.each([
+    ['run_command', () => JSON.stringify(toolListing(PLANNER_TOOLS.filter((t) => t.name === 'run_command')))],
+    ['bash', () => JSON.stringify(plannerToolDefinitions(true).filter((t) => t.name === 'bash'))],
+  ])('has %s say what a sealed run lacks, what runs sealed by itself, and what stays refused', (_tool, sent) => {
+    const text = sent();
+    expect(text).toMatch(/no network, no home directory or credentials, and nothing it writes reaches the workspace/);
+    expect(text).toMatch(/would be refused without asking \(a loop, a here-document, a pipe into python3\) runs sealed instead/);
+    expect(text).toContain('Without a sandbox it is refused');
+    expect(text).toMatch(/Never for a command that needs the network or the user's accounts/);
+    expect(text).toContain('An allowlist exclusion and a command the user denied are refused either way');
   });
 
   it('says the same of bash for the API planner', () => {

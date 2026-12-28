@@ -112,12 +112,12 @@ function researchTasksGuide(tools: boolean, below: boolean): string[] {
 }
 
 /**
- * What `sealed: true` is for, and what a refusal leaves open (ADR-0036). The
- * planner is told the constraints it cannot see from its side: a sealed run
- * has no network and no home, so a command that needs either fails there.
+ * What `sealed: true` is for (ADR-0036). What a sealed run lacks, and what is
+ * refused either way, is in the tool's own description and its `sealed`
+ * parameter (`SEALED_RUNS`, `SEALED_PARAM`), which go out with every request.
  */
 function sealedGuide(tool: 'bash' | 'run_command'): string {
-  return `${tool} with "sealed": true runs a command without asking anyone, for local computation over the workspace: a loop over files, a script, a pipe into an interpreter. A sealed run has no network, the workspace read-only, and no home directory or credentials; $TMPDIR is a scratch directory the session's sealed runs share. A command that would be refused for being a loop, a here-document or a pipe into an interpreter runs sealed on its own where this machine has a sandbox, and you can ask for it yourself when you know a command is local computation. Never seal a command that needs the network or the user's accounts: it fails there. An allowlist exclusion and a command the user denied are refused either way, and without a sandbox a command that would run sealed is refused.`;
+  return `${tool} with "sealed": true runs a command without asking anyone, for local computation over the workspace: a loop over files, a script, a pipe into an interpreter. Its description says what a sealed run lacks.`;
 }
 
 /**
