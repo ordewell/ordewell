@@ -1,5 +1,7 @@
 import type { Command, Unregister } from './api';
-import { ACTIVITIES, activeTab, PLAN_GRAPH_TAB, PLANNER_TAB, shown, type ActivityId } from './layout';
+import { enterTab } from './enterTab';
+import { isMac, sidebarKeys, TAB_NUMBERS, tabKeys } from './keys';
+import { ACTIVITIES, activeTab, numberedTab, PLAN_GRAPH_TAB, PLANNER_TAB, shown, splitTo, tabKey, type ActivityId } from './layout';
 import type { FrameStore } from './store';
 import { THEME_CHOICES, setThemePref } from './themePref';
 
@@ -79,7 +81,7 @@ export function registerFrameCommands(store: FrameStore): Unregister {
     ...ACTIVITIES.map((activity, index): Command => ({
       id: `view.${activity}`,
       title: `Show ${activityTitle(activity)}`,
-      keys: `Mod+${index + 1}`,
+      keys: sidebarKeys(index + 1, isMac(store.platform)),
       // Again on the activity shown hides the sidebar, as a click on its item does.
       run: () => store.dispatch({ type: 'activity', activity, toggle: true }),
     })),
@@ -115,7 +117,28 @@ export function registerFrameCommands(store: FrameStore): Unregister {
         focusRegion('main', '[data-tab-kind="planner"]');
       },
     },
-    { id: 'planGraph.open', title: 'Open the plan graph', keys: 'Mod+Shift+G', run: () => api.openTab(PLAN_GRAPH_TAB) },
+    {
+      id: 'planGraph.open',
+      title: 'Go to the graph',
+      keys: 'Mod+Shift+G',
+      enabled: () => layout().groups.some((group) => group.tabs.some((tab) => tab.key === tabKey(PLAN_GRAPH_TAB))),
+      run: () => {
+        api.openTab(PLAN_GRAPH_TAB);
+        enterTab(store);
+      },
+    },
+    // Bound whether or not there is such a tab: a key that did nothing here would still type in a terminal.
+    ...TAB_NUMBERS.map((number): Command => ({
+      id: `tab.${number}`,
+      title: number === 9 ? 'Go to the last tab' : `Go to tab ${number}`,
+      keys: tabKeys(number),
+      unlisted: true,
+      run: () => {
+        if (!numberedTab(layout(), number)) return;
+        store.dispatch({ type: 'goTo', number });
+        enterTab(store);
+      },
+    })),
     {
       id: 'terminal.toggle',
       title: 'Toggle terminal',
@@ -138,13 +161,19 @@ export function registerFrameCommands(store: FrameStore): Unregister {
       id: 'tab.close',
       title: 'Close tab',
       keys: 'Mod+W',
-      // The planner tab never closes, so the shortcut does nothing on it rather than something surprising.
+      // Planner and Graph never close, so the shortcut does nothing on them rather than something surprising.
       enabled: () => { const group = layout().groups[layout().focusedGroup]; return !!group?.tabs.some((tab) => tab.key === group.active && !tab.fixed); },
       run: () => store.dispatch({ type: 'closeActive' }),
     },
     { id: 'tab.next', title: 'Next tab', keys: 'Ctrl+Tab', run: () => store.dispatch({ type: 'cycle', delta: 1 }) },
     { id: 'tab.previous', title: 'Previous tab', keys: 'Ctrl+Shift+Tab', run: () => store.dispatch({ type: 'cycle', delta: -1 }) },
-    { id: 'editor.split', title: 'Split editor right', keys: 'Mod+\\', run: () => store.dispatch({ type: 'split' }) },
+    {
+      id: 'editor.split',
+      title: 'Split editor',
+      keys: 'Mod+\\',
+      enabled: () => splitTo(layout(), layout().focusedGroup) !== undefined,
+      run: () => store.dispatch({ type: 'split' }),
+    },
     {
       id: 'preview.toggle',
       title: 'Toggle preview',

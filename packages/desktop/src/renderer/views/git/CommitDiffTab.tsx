@@ -107,5 +107,5 @@ function CommitDiff({ api, tab }: { api: FrameApi; tab: Tab }): JSX.Element {
 }
 
 export function register(api: FrameApi): Unregister {
-  return all(api.registerTabKind({ kind: 'commit-diff', icon: FileDiffIcon, render: (tab) => <CommitDiff key={tab.key} api={api} tab={tab} /> }));
+  return all(api.registerTabKind({ kind: 'commit-diff', icon: FileDiffIcon, entry: '.editor.modified .inputarea, .editor.modified .native-edit-context', render: (tab) => <CommitDiff key={tab.key} api={api} tab={tab} /> }));
 }

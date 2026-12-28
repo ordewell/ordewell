@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DaemonStatus } from '../../../shared/bridge';
 import type { TabRef } from '../api';
@@ -28,9 +28,9 @@ function mount(platform = 'linux', host?: string, workspace?: string): { store: 
   const { api } = store;
   offs.push(
     registerFrameCommands(store),
-    api.registerTabKind({ kind: 'planner', render: () => <textarea aria-label="Message the planner" /> }),
-    api.registerTabKind({ kind: 'plan-graph', render: () => <p>The graph</p> }),
-    api.registerTabKind({ kind: 'file', render: (tab) => <p>Contents of {tab.id}</p> }),
+    api.registerTabKind({ kind: 'planner', entry: 'textarea', render: () => <textarea aria-label="Message the planner" /> }),
+    api.registerTabKind({ kind: 'plan-graph', entry: '[data-card]', render: () => <div><button type="button">Now</button>The graph<button type="button" data-card>#1</button></div> }),
+    api.registerTabKind({ kind: 'file', entry: '[role="textbox"]', render: (tab) => <LateFile id={tab.id} /> }),
     api.registerTabKind({ kind: 'settings', render: () => <p>Settings page</p> }),
     api.registerSidebar({ activity: 'sessions', id: 'sessions', title: 'Sessions', render: () => <p>Session list</p> }),
     api.registerSidebar({ activity: 'explorer', id: 'files', title: 'Files', render: () => <p>File tree</p> }),
@@ -38,6 +38,13 @@ function mount(platform = 'linux', host?: string, workspace?: string): { store: 
   );
   render(<FrameProvider value={store}><Frame daemon={CONNECTED} /></FrameProvider>);
   return { store, persist };
+}
+
+/** A file as its editor comes: the tab first, the text a moment later. */
+function LateFile({ id }: { id: string }): JSX.Element {
+  const [there, setThere] = useState(false);
+  useEffect(() => { const timer = setTimeout(() => setThere(true), 5); return () => clearTimeout(timer); }, []);
+  return <div>Contents of {id}{there && <div role="textbox" tabIndex={0} aria-label={`Text of ${id}`} />}</div>;
 }
 
 const file = (id: string): TabRef => ({ kind: 'file', id, title: id });
@@ -107,9 +114,10 @@ describe('activity switching', () => {
 
   it('switches by shortcut, and hides the sidebar on the same shortcut again', () => {
     mount();
-    fireEvent.keyDown(window, { key: '3', code: 'Digit3', ctrlKey: true });
+    expect(within(views()).getByRole('tab', { name: 'Changes' })).toHaveAttribute('title', 'Changes (Alt+3)');
+    fireEvent.keyDown(window, { key: '3', code: 'Digit3', altKey: true });
     expect(screen.getByRole('navigation', { name: 'Changes' })).toHaveTextContent('Nothing here yet.');
-    fireEvent.keyDown(window, { key: '3', code: 'Digit3', ctrlKey: true });
+    fireEvent.keyDown(window, { key: '3', code: 'Digit3', altKey: true });
     expect(screen.queryByRole('navigation', { name: 'Changes' })).not.toBeInTheDocument();
     fireEvent.keyDown(window, { key: 'b', code: 'KeyB', ctrlKey: true });
     expect(screen.getByRole('navigation', { name: 'Changes' })).toBeInTheDocument();
@@ -161,11 +169,23 @@ describe('activity switching', () => {
 });
 
 describe('the plan panel', () => {
-  it('opens the plan graph as a tab beside the planner', () => {
-    mount();
-    fireEvent.click(screen.getByRole('button', { name: 'Open the plan graph' }));
-    expect(tabs()).toEqual(['Planner', 'Plan graph']);
-    expect(screen.getByRole('tabpanel')).toHaveTextContent('The graph');
+  it('goes to the Graph on G and on Mod+Shift+G, and has no button for it', () => {
+    const { store } = mount();
+    const plan = screen.getByRole('complementary', { name: 'Plan' });
+    const toGraph = [
+      () => fireEvent.keyDown(within(plan).getByRole('button', { name: 'Collapse the plan panel' }), { key: 'g', code: 'KeyG' }),
+      () => fireEvent.keyDown(window, { key: 'G', code: 'KeyG', ctrlKey: true, shiftKey: true }),
+    ];
+    // Before there is a plan there is nowhere to go.
+    for (const go of toGraph) go();
+    expect(tabs()).toEqual(['Planner']);
+    act(() => store.api.sessionHasPlan('s1'));
+    for (const go of toGraph) {
+      act(() => store.api.openTab({ kind: 'planner', id: 'planner', title: 'Planner' }));
+      go();
+      expect(screen.getByRole('tab', { name: 'Graph' })).toHaveAttribute('aria-selected', 'true');
+    }
+    expect(within(plan).queryByRole('button', { name: /graph/i })).not.toBeInTheDocument();
   });
 
   it('collapses to the rail and expands again, and keeps the choice', () => {
@@ -211,6 +231,114 @@ describe('the plan panel', () => {
     expect(within(drawer).getByRole('button', { name: 'Running, 1' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(within(drawer).getByRole('button', { name: 'Close the plan' }));
     expect(screen.queryByRole('complementary', { name: 'Plan' })).not.toBeInTheDocument();
+  });
+});
+
+describe('the Graph tab', () => {
+  it('appears with the first plan, says its key and that it is pinned, and takes neither the front nor the keyboard', () => {
+    const { store } = mount('darwin');
+    const box = screen.getByRole('textbox', { name: 'Message the planner' });
+    box.focus();
+    act(() => store.api.sessionHasPlan('s1'));
+    expect(tabs()).toEqual(['Planner', 'Graph']);
+    expect(box).toHaveFocus();
+    expect(screen.getByRole('tab', { name: 'Planner' })).toHaveAttribute('aria-selected', 'true');
+    const graph = screen.getByRole('tab', { name: 'Graph' });
+    expect(graph).toHaveAttribute('title', 'Graph (⌘2)');
+    expect(graph).toHaveAccessibleDescription('pinned');
+    expect(graph).toHaveAttribute('draggable', 'false');
+    expect(screen.queryByRole('button', { name: 'Close Graph' })).not.toBeInTheDocument();
+    fireEvent.keyDown(graph, { key: 'Delete' });
+    expect(tabs()).toEqual(['Planner', 'Graph']);
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  });
+
+  it('is drawn only while it is shown: the Planner alone keeps what it holds', () => {
+    const { store } = mount();
+    act(() => store.api.sessionHasPlan('s1'));
+    expect(screen.queryByText('The graph')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Graph' }));
+    expect(screen.getByRole('tabpanel')).toHaveTextContent('The graph');
+    fireEvent.click(screen.getByRole('tab', { name: 'Planner' }));
+    expect(screen.queryByText('The graph')).not.toBeInTheDocument();
+  });
+
+  it('stands beside the Planner by the split button, once, and its pane\'s button takes it back', () => {
+    const { store } = mount();
+    // The planner alone has nothing to put beside it.
+    expect(screen.queryByRole('button', { name: 'Split right' })).not.toBeInTheDocument();
+    act(() => store.api.sessionHasPlan('s1'));
+    fireEvent.click(screen.getByRole('button', { name: 'Split right' }));
+    expect(screen.getAllByRole('tab', { name: 'Graph' })).toHaveLength(1);
+    expect(screen.getAllByRole('tabpanel').map((panel) => panel.textContent)).toEqual(['', 'NowThe graph#1']);
+    expect(screen.queryByRole('button', { name: 'Split right' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Move Graph left' }));
+    expect(tabs()).toEqual(['Planner', 'Graph']);
+    expect(screen.queryByRole('tablist', { name: 'Editor tabs, right group' })).not.toBeInTheDocument();
+  });
+
+  it('keeps both fixed tabs out of what scrolls', () => {
+    const { store } = mount();
+    act(() => { store.api.sessionHasPlan('s1'); store.api.openTab(file('a.ts')); });
+    const scroller = document.querySelector('.frame-tabs')!;
+    expect(screen.getAllByRole('tab', { selected: undefined }).filter((tab) => scroller.contains(tab)).map((tab) => tab.textContent)).toEqual(['a.ts']);
+  });
+});
+
+describe('the number keys', () => {
+  const press = (digit: number, init: KeyboardEventInit = {}): void => {
+    fireEvent.keyDown(document.activeElement ?? window, { key: String(digit), code: `Digit${digit}`, ctrlKey: true, ...init });
+  };
+  const shown = (): string => screen.getAllByRole('tab', { selected: true }).filter((tab) => tab.closest('.frame-tabs-head')).map((tab) => tab.textContent).join('|');
+
+  it('go to the tabs from left to right, 9 to the last, and by one no tab has nowhere', () => {
+    const { store } = mount();
+    act(() => { store.api.openTab(file('a.ts')); store.api.openTab(file('b.ts')); });
+    press(2);
+    expect(shown()).toBe('a.ts');
+    act(() => store.api.sessionHasPlan('s1'));
+    press(2);
+    expect(shown()).toBe('Graph');
+    press(4);
+    expect(shown()).toBe('b.ts');
+    press(5);
+    expect(shown()).toBe('b.ts');
+    press(1);
+    expect(shown()).toBe('Planner');
+    press(9);
+    expect(shown()).toBe('b.ts');
+    press(3, { code: 'Numpad3' });
+    expect(shown()).toBe('a.ts');
+  });
+
+  it('leave a half-typed message as it is, and the keyboard where one goes on', async () => {
+    const { store } = mount();
+    act(() => { store.api.sessionHasPlan('s1'); store.api.openTab(file('a.ts')); });
+    press(1);
+    const box = screen.getByRole('textbox', { name: 'Message the planner' });
+    await waitFor(() => expect(box).toHaveFocus());
+    fireEvent.change(box, { target: { value: 'half-typed' } });
+    press(2);
+    // On a card, not on the first button of the strip above them.
+    await waitFor(() => expect(screen.getByRole('button', { name: '#1' })).toHaveFocus());
+    press(3);
+    // The editor comes after its tab: the keyboard waits for it.
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Text of a.ts' })).toHaveFocus());
+    press(1);
+    await waitFor(() => expect(box).toHaveFocus());
+    expect(box).toHaveValue('half-typed');
+  });
+
+  it('do nothing under the command palette, which does not list them', () => {
+    const { store } = mount();
+    act(() => store.api.sessionHasPlan('s1'));
+    fireEvent.keyDown(window, { key: 'k', code: 'KeyK', ctrlKey: true });
+    press(2);
+    expect(shown()).toBe('Planner');
+    const listed = screen.getAllByRole('option').map((option) => option.textContent);
+    expect(listed.filter((text) => /tab \d|Ctrl\+\d/.test(text ?? ''))).toEqual([]);
+    expect(listed).toContain('Show ExplorerAlt+2');
+    expect(listed).toContain('Go to the graphCtrl+Shift+G');
   });
 });
 
@@ -269,8 +397,9 @@ describe('tabs', () => {
   });
 
   it('scrolls the strip sideways on a wheel, and fades each edge with tabs past it', () => {
-    mount();
-    const strip = screen.getByRole('tablist', { name: 'Editor tabs' });
+    const { store } = mount();
+    act(() => store.api.openTab(file('a.ts')));
+    const strip = document.querySelector('.frame-tabs')!;
     Object.defineProperties(strip, { clientWidth: { configurable: true, value: 300 }, scrollWidth: { configurable: true, value: 900 } });
     fireEvent.scroll(strip);
     expect(strip).toHaveClass('frame-tabs-past-end');
