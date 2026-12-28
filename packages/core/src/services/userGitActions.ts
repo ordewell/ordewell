@@ -6,10 +6,12 @@ import type {
   GitChangesRequest, GitCommitRequest, GitDiscardRequest, GitRemoteRequest, GitRepoInfo, GitStashRefRequest, GitStashRequest,
   GitSwitchRequest, LandingBranchHeld,
 } from '../daemonContract';
+import { realPathOf } from '../utils/realPath';
 import { augmentedPath } from '../utils/shellPath';
 import { defaultExecFile, isAncestor, tryGit, type GitExecFn, type GitInvoker, type GitResult } from './gitExec';
 import { SELF_REPO } from './isolationRecord';
 import { interlock, type LandingCheckout, type LandingMove, type LandingRun } from './landingInterlock';
+import { insideOf } from './workspaceLinks';
 import { type CheckoutScope, type WorkspaceReader } from './workspaceReader';
 
 /**
@@ -299,7 +301,7 @@ export function createUserGit(deps: UserGitDeps) {
     ]);
     if (!entry.ok || !entry.stdout.startsWith('160000 ') || !modules.ok || !own.ok || !status.ok || status.stdout !== '') return false;
     const kept = path.resolve(root, modules.stdout.trim());
-    if (!fs.existsSync(kept) || !fs.realpathSync(own.stdout.trim()).startsWith(fs.realpathSync(kept) + path.sep)) return false;
+    if (!fs.existsSync(kept) || !insideOf(realPathOf(kept), realPathOf(own.stdout.trim()))) return false;
     for (const found of filesBelow(sub, '.')) {
       if (found !== './.git' && found.split('/').includes('.git')) return false;
     }

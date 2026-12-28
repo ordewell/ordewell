@@ -480,7 +480,13 @@ describe.skipIf(!hasGit)('user git actions (ADR-0062)', () => {
         else fs.symlinkSync(path.join(workspace, 'real'), path.join(workspace, 'vendor'), 'junction');
         await refuses(['vendor/sub'], 'vendor');
         expect(text(by === 'file' ? 'vendor' : 'vendor/sub/f.txt')).toBe('mine\n');
-        await discard('vendor', 'vendor/sub');
+        // Git for Windows does not list a junction as a change, so there it can only be moved away; unlinking it leaves what it leads to.
+        if (by === 'link' && process.platform === 'win32') {
+          fs.unlinkSync(path.join(workspace, 'vendor'));
+          await discard('vendor/sub');
+        } else {
+          await discard('vendor', 'vendor/sub');
+        }
         expect(fs.readdirSync(path.join(workspace, 'vendor/sub'))).toEqual([]);
         expect(porcelain(workspace)).toEqual([]);
         expect(text('real/sub/f.txt')).toBe('mine\n');
@@ -532,6 +538,14 @@ describe.skipIf(!hasGit)('user git actions (ADR-0062)', () => {
         // Bug: only its entry went, and its folder stayed behind as a new one.
         it('goes with its folder', async () => {
           await discard('.gitmodules', 'sub');
+          expect(porcelain(workspace)).toEqual([]);
+          expect(fs.existsSync(path.join(workspace, 'sub'))).toBe(false);
+        });
+
+        // Bug: git names its folder as the disk does, and one opened under another name (letter case, an 8.3 short name) did not match.
+        it.skipIf(!ignoresCase)('goes with its folder in a workspace opened in other letters', async () => {
+          const files = ['.gitmodules', 'sub'];
+          await userGit().discard({ workspace: path.join(tmp, 'WS') }, { paths: files, confirm: { files } });
           expect(porcelain(workspace)).toEqual([]);
           expect(fs.existsSync(path.join(workspace, 'sub'))).toBe(false);
         });
