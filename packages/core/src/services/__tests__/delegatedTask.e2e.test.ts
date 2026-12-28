@@ -350,7 +350,7 @@ describe('the merge hold (ADR-0055 D9)', () => {
 
   /** A runner whose check waits until told how it ends. */
   function verdictOnCall() {
-    const inner = writingRunner({ a: ['a.txt'], s: ['s.txt'] });
+    const inner = writingRunner({ a: ['a.txt'], s: ['s.txt'], s2: ['s2.txt'] });
     const ends: Array<(pass: boolean) => void> = [];
     const runner: IRunner = {
       ...inner,
@@ -388,6 +388,53 @@ describe('the merge hold (ADR-0055 D9)', () => {
     expect(changed(root)).not.toEqual(expect.arrayContaining(['s.txt']));
     ends[0](true);
     await vi.waitFor(() => expect(changed(root)).toEqual(expect.arrayContaining(['a.txt', 's.txt'])), { timeout: 20_000 });
+    parent.destroy();
+  });
+
+  const joint = () => [delegated(), delegated({ id: 'e', order: 2, title: 'Second subtree' }), check({ order: 3, taskMode: 'plan', dependencies: ['d', 'e'] })];
+
+  it('merges neither of two whose one check fails', async () => {
+    const { runner, ends } = verdictOnCall();
+    const { root, parent } = tree([SUBMIT([childTask('a', 1)]), DONE], { runner, merges: true, below: { e: [SUBMIT([childTask('s', 1)]), DONE] }, tasks: joint() });
+    await parent.execute({ command: 'run_plan' }, { kind: 'user' });
+    await vi.waitFor(() => expect(ends).toHaveLength(1), { timeout: 20_000 });
+    ends[0](false);
+    await vi.waitFor(() => expect(statusOf(parent, 'c')).toBe('failed'), { timeout: 20_000 });
+    await new Promise((resolve) => { setTimeout(resolve, 500); });
+    expect(changed(root)).toEqual(['README.md', 'tests/guard.txt']);
+    parent.destroy();
+  });
+
+  it('holds the one that passed while the other of its check failed, and past its skip until the check has passed', async () => {
+    const { runner, ends } = verdictOnCall();
+    const { root, parent } = tree([SUBMIT([childTask('a', 1)]), DONE], { runner, merges: true, below: { e: [NOTHING_THEN_BLOCKED] }, tasks: joint() });
+    await parent.execute({ command: 'run_plan' }, { kind: 'user' });
+    await vi.waitFor(() => expect([statusOf(parent, 'd'), statusOf(parent, 'e')]).toEqual(['completed', 'failed']), { timeout: 20_000 });
+    await new Promise((resolve) => { setTimeout(resolve, 500); });
+    expect(ends).toHaveLength(0);
+    expect(changed(root)).not.toContain('a.txt');
+    expect(await parent.execute({ command: 'skip_task', task: 'e' }, { kind: 'user' })).toMatchObject({ ok: true });
+    await parent.execute({ command: 'run_plan' }, { kind: 'user' });
+    await vi.waitFor(() => expect(ends).toHaveLength(1), { timeout: 20_000 });
+    expect(changed(root)).not.toContain('a.txt');
+    ends[0](true);
+    await vi.waitFor(() => expect(changed(root)).toContain('a.txt'), { timeout: 20_000 });
+    parent.destroy();
+  });
+
+  it('owes the check of two again when one of them runs again after it passed', async () => {
+    const { runner, ends } = verdictOnCall();
+    const { root, parent } = tree([SUBMIT([childTask('a', 1)]), DONE], { runner, below: { e: [SUBMIT([childTask('s', 1)]), DONE, SUBMIT([childTask('s2', 1)]), DONE] }, tasks: joint() });
+    await parent.execute({ command: 'run_plan' }, { kind: 'user' });
+    await vi.waitFor(() => expect(ends).toHaveLength(1), { timeout: 20_000 });
+    ends[0](true);
+    await vi.waitFor(() => expect(statusOf(parent, 'c')).toBe('completed'), { timeout: 20_000 });
+    expect(await parent.execute({ command: 'mark_not_done', task: 'e', confirmed: true }, { kind: 'user' })).toMatchObject({ ok: true });
+    expect(await parent.execute({ command: 'retry_task', task: 'e', from: 'fresh' }, { kind: 'user' })).toMatchObject({ ok: true });
+    expect(statusOf(parent, 'c')).toBe('pending');
+    await vi.waitFor(() => expect(ends).toHaveLength(2), { timeout: 20_000 });
+    expect(await parent.execute({ command: 'merge_all' }, { kind: 'supervisor', level: 'act' })).toMatchObject({ ok: false });
+    expect(changed(root)).toEqual(['README.md', 'tests/guard.txt']);
     parent.destroy();
   });
 

@@ -110,7 +110,9 @@ is no sibling chat, lock tool, wait tool or broadcast.**
   below one report of a real tree most of a hundred findings were information, and its reader paid for each
   line on every later turn. A finding has no state, so *still open* is read by code from the plan: the
   latest attempt found it, nothing superseded its plan, and no task that passed and landed work has a brief that
-  names it by reference (`#4/F3`), which is its planner's own word that it dealt with it. Those are counted
+  names it by reference (`#4/F3`, or `2:#4/F3` in a plan below), which is its planner's own word that it dealt
+  with it, unless a task that was given up or has not ended names it too: a brief also names what a sibling owns
+  as out of its scope. Those are counted
   apart and never said to be fixed. A brief that retold the finding leaves it shown, which is the side to err on.
   A blocker still open wakes the planner at once, as one in `open` does (R4).
 

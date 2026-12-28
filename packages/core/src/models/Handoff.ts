@@ -203,9 +203,9 @@ export interface SubtreeReport {
   open: ReportItem[];
   /** What the subplanner passed up. */
   promoted: ReportItem[];
-  /** The first blockers and then majors below that it neither passed up nor left open and no passed task was told to fix, by title: read by Ordewell. Absent for none. */
+  /** The first blockers and then majors below that it neither passed up nor left open and no passed task's brief names, by title: read by Ordewell. Absent for none. */
   stillOpen?: ReportItem[];
-  /** How many blockers and majors below, not passed up, a task that passed and landed was told to fix. */
+  /** How many blockers and majors below, not passed up, are named in the brief of a task that passed and landed. */
   takenUp?: number;
   /** What its branch changed outside its declared scope, first paths and how many (ADR-0056 M7). */
   outsideScope?: { paths: string[]; count: number };
@@ -729,7 +729,7 @@ export function severityCounts(findings: readonly Pick<HandoffFinding, 'severity
 function subtreeFindingLine(subtree: SubtreeReport, shown: readonly ReportItem[]): string {
   const parts = SEVERITIES.filter((severity) => subtree.findings[severity] > 0)
     .map((severity) => `${subtree.findings[severity]} ${severity} (${shown.filter((item) => item.ref && item.finding.severity === severity).length} shown)`);
-  const taken = subtree.takenUp ? ` A task that passed was told to fix ${subtree.takenUp} of the blockers and majors.` : '';
+  const taken = subtree.takenUp ? ` The briefs of passed tasks name ${subtree.takenUp} of the blockers and majors, not shown: read this task to see which.` : '';
   return `Findings below: ${parts.length > 0 ? parts.join(', ') : 'none'}.${taken}`;
 }
 

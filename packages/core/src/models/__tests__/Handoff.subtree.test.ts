@@ -96,7 +96,7 @@ describe('a report (R2)', () => {
     }), [finding('F1', 'major', 'My own finding'), finding('F2', 'info', 'My own note')]));
     expect(lines).toEqual([
       'Subtree: 3 done, 1 failed, 0 blocked, 1 skipped; 2 commits.',
-      'Findings below: 1 blocker (1 shown), 2 major (2 shown). A task that passed was told to fix 1 of the blockers and majors.',
+      'Findings below: 1 blocker (1 shown), 2 major (2 shown). The briefs of passed tasks name 1 of the blockers and majors, not shown: read this task to see which.',
       '  Commit: Do it',
       '',
       '  It is done.',

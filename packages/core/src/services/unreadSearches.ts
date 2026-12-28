@@ -51,7 +51,8 @@ function dependedOn(plan: readonly Task[], tasks: readonly Task[]): ReadonlySet<
  * long session rests on no search at all.
  */
 export function unreadSearches(before: readonly Task[], after: readonly Task[], readOnly: (task: Task) => boolean): string[] {
-  const found = after.filter((task) => task.type === 'ai' && readOnly(task) && task.status === 'completed' && (task.handoff?.findingCount ?? 0) > 0);
+  const ended = after.filter((task) => task.type === 'ai' && readOnly(task) && task.status === 'completed');
+  const found = ended.filter((task) => (task.handoff?.findingCount ?? 0) > 0);
   if (found.length === 0) return [];
   const all = flattenTasks(after);
   const stood = new Map(flattenTasks(before).map((task) => [task.id, briefOf(task)]));
@@ -64,7 +65,7 @@ export function unreadSearches(before: readonly Task[], after: readonly Task[], 
   const first = !before.some((task) => changesCode(task, readOnly));
   const told = written.flatMap((task) => {
     const read = dependedOn(after, [task]);
-    if (found.some((search) => read.has(search.id))) return [];
+    if (ended.some((search) => read.has(search.id))) return [];
     const missed = first ? unread : unread.filter((search) => restsOn(briefOf(task), search, after));
     return missed.length > 0 ? [{ task, missed }] : [];
   });

@@ -218,23 +218,40 @@ function droppedOf(plans: readonly NodePlan[]): Pick<SubtreeReport, 'dropped' | 
 /** How many findings a report Ordewell wrote names. */
 const SERIOUS_NAMED = 10;
 
-const CITED = /#\d+(?:\.\d+)*(?:@\d+)?\/F\d+/g;
+/** A finding as a brief names it, in its own plan or with the path of one below: `#4/F3`, `2:#4@2/F3`. */
+const CITED = /(?<![\w/])(?:((?:root\/)?\d+(?:\/\d+)*):)?(#\d+(?:\.\d+)*(?:@\d+)?\/F\d+)/g;
 
-const pinned = (taskId: string, attempt: number | undefined, finding: string): string => `${taskId}@${attempt ?? 1}/${finding}`;
+const pinned = (node: NodePath, taskId: string, attempt: number | undefined, finding: string): string => `${node}:${taskId}@${attempt ?? 1}/${finding}`;
+
+/** The findings that `task` of `plan` names in its brief. A path that names no plan of `plans`, or two, names nothing: that finding stays open. */
+function citedBy(task: Task, plan: NodePlan, plans: readonly NodePlan[]): string[] {
+  return [...`${task.prompt ?? ''}\n${task.goal ?? ''}`.matchAll(CITED)].flatMap(([, path, written]) => {
+    const at = path === undefined ? [plan] : nodesNamed(path, plan.node).flatMap((node) => plans.find((one) => one.node === node) ?? []);
+    const named = at.length === 1 ? resolveWrittenRef(at[0].tasks, written) : undefined;
+    return named?.finding && named.task.id !== task.id ? [pinned(at[0].node, named.task.id, named.attempt, named.finding)] : [];
+  });
+}
 
 /**
- * The findings of a plan that its planner had a task fix: named by reference in
- * the brief of one that passed and landed work. That is the planner's own word
- * that it dealt with them, read by code, and all there is: a finding has no
- * state. A reference with no attempt means the first, since a brief written
- * before a retry cannot mean what the retry found.
+ * The findings that planners had a task deal with: named by reference in the
+ * brief of one that passed and landed work, and in none that was given up or
+ * has not ended, since a brief also names what a sibling owns as out of its
+ * scope. That is read by code, and all there is: a finding has no state. A
+ * reference with no attempt means the first, since a brief written before a
+ * retry cannot mean what the retry found.
  */
-function takenUp({ tasks }: NodePlan): ReadonlySet<string> {
-  const fixed = flattenTasks(tasks).filter(({ status, handoff }) => status === 'completed' && (handoff?.commit !== undefined || handoff?.change !== undefined));
-  return new Set(fixed.flatMap((task) => [...`${task.prompt ?? ''}\n${task.goal ?? ''}`.matchAll(CITED)].flatMap(([written]) => {
-    const named = resolveWrittenRef(tasks, written);
-    return named?.finding && named.task.id !== task.id ? [pinned(named.task.id, named.attempt, named.finding)] : [];
-  })));
+function takenUp(plans: readonly NodePlan[]): ReadonlySet<string> {
+  const taken = new Set<string>();
+  const owed = new Set<string>();
+  for (const plan of plans) {
+    for (const task of flattenTasks(plan.tasks)) {
+      const { status, handoff } = task;
+      const landed = status === 'completed' && (handoff?.commit !== undefined || handoff?.change !== undefined);
+      if (!landed && (status === 'completed' || plan.superseded || gaveNothingUp(task))) continue;
+      for (const cited of citedBy(task, plan, plans)) (landed ? taken : owed).add(cited);
+    }
+  }
+  return new Set([...taken].filter((cited) => !owed.has(cited)));
 }
 
 interface FindingsBelow {
@@ -242,7 +259,7 @@ interface FindingsBelow {
   open: ReportItem[];
   /** Every other, the worst first. */
   rest: ReportItem[];
-  /** How many blockers and majors of `rest` a passed task was told to fix. */
+  /** How many blockers and majors of `rest` the brief of a passed task names. */
   takenUp: number;
 }
 
@@ -252,14 +269,14 @@ function findingsBelow(plans: readonly NodePlan[], shown: readonly ReportItem[] 
   const open: ReportItem[] = [];
   const rest: ReportItem[] = [];
   let taken = 0;
+  const dealtWith = takenUp(plans);
   for (const plan of plans) {
-    const dealtWith = takenUp(plan);
     for (const task of flattenTasks(plan.tasks)) {
       const handoff = handoffOf(plan, task.id, undefined);
       for (const { id, severity, title } of handoff?.findings ?? []) {
         const ref: TaskEvidence = { kind: 'task', node: plan.node, task: task.id, label: taskRefOf(plan.tasks, task.id) ?? task.id, ...(handoff?.attempt !== undefined ? { attempt: handoff.attempt } : {}), finding: id };
         if (held.has(handoffReferenceText(ref))) continue;
-        const fixed = dealtWith.has(pinned(task.id, handoff?.attempt, id));
+        const fixed = dealtWith.has(pinned(plan.node, task.id, handoff?.attempt, id));
         const serious = isSerious({ severity }) && !plan.superseded;
         if (serious && fixed) taken += 1;
         (serious && !fixed ? open : rest).push({ ref, finding: { id, severity, title } });

@@ -421,6 +421,9 @@ describe('a change task that follows finished searches and depends on none', () 
     expect(await notices([search({ handoff: { summary: 'Nothing.', findings: [], findingCount: 0 } })], {})).toEqual([]);
     expect(await notices([search({ status: 'in_progress', handoff: undefined })], {})).toEqual([]);
     expect(await notices([search()], { title: 'Look further', readOnly: true })).toEqual([]);
+    // It does depend on a finished search, one that found nothing, so the notice would be false.
+    const empty = search({ id: 'none', order: 2, title: 'Does the reader race?', handoff: { summary: 'Nothing.', findings: [], findingCount: 0 } });
+    expect(await notices([search(), empty], { dependencies: ['none'] })).toEqual([]);
   });
 
   it('is told in a plan that already changed code only where its brief names the search or a file the search cites', async () => {

@@ -120,7 +120,7 @@ describe('the listing a read of a report gives (ADR-0057 R2)', () => {
       expect(read('#1').at(-1)).toBe('+123 more (1 major, 1 minor, 121 info): read "#1@1/from:3".');
     });
 
-    it('lists each of the rest there by its reference, one a passed task was told to fix among them', () => {
+    it('lists each of the rest there by its reference, one that the brief of a passed task names among them', () => {
       const pages = [...read('#1@1/from:3'), ...read('#1@1/from:103')].filter((line) => line.startsWith('- 1/1:'));
       expect(pages).toHaveLength(123);
       expect(pages.slice(0, 2)).toEqual(['- 1/1:#1@1/F5 [major] F5 says so', '- 1/1:#1@1/F4 [minor] F4 says so']);
@@ -139,6 +139,33 @@ describe('the listing a read of a report gives (ADR-0057 R2)', () => {
       expect(shown({ ...child[0], handoff: { ...child[0].handoff!, attempt: 2 } }, { prompt: 'Fix #1@2/F5.' })).toBe(false);
     });
 
+    // A brief says what is out of its scope and who owns it, so a name alone is no word that the finding was dealt with.
+    it('keeps one open that a passed brief names while the task meant to fix it was given up or has not ended', () => {
+      const parent = ownPlan(delegated('d', 1, 'completed', 'child'));
+      const shown = (fix: Partial<Task>) => {
+        const plan = [child[0], { ...child[1], prompt: 'Fix #1/F2. Out of scope: #1/F3, which #3 owns.' }, { ...task('owner', 3, 'failed'), prompt: 'Fix #1/F3.', ...fix }];
+        const report = reported(treeOf(parent, [{ path: 'root/1/1', sessionId: 'child', taskId: 'd' }], { child: plan }), parent);
+        return report?.stillOpen?.some(({ finding: { id } }) => id === 'F3') ?? false;
+      };
+      expect(shown({})).toBe(true);
+      expect(shown({ status: 'pending' })).toBe(true);
+      expect(shown({ status: 'skipped', skipOrigin: 'supervisor' })).toBe(true);
+      expect(shown({ status: 'skipped', skipOrigin: 'replaced' })).toBe(false);
+      expect(shown({ status: 'completed' })).toBe(false);
+    });
+
+    it('reads a reference with a path as the plan it names, never as this plan\'s task of the same number', () => {
+      const open = (prompt: string) => {
+        const parent = ownPlan(task('s', 1, 'completed', digest(1, finding('F1', 'blocker'))), delegated('d', 2, 'completed', 'child'), { ...task('fix', 3, 'completed', { ...digest(1), commit: { subject: 'Fix it' } }), prompt });
+        const report = reported(treeOf(parent, [{ path: 'root/1/1', sessionId: 'child', taskId: 'd' }], { child: [task('deep', 1, 'completed', digest(1, finding('F1', 'blocker')))] }), parent);
+        return report?.stillOpen?.map(({ ref }) => ref?.node);
+      };
+      expect(open('Fix nothing.')).toEqual([HERE, 'root/1/1']);
+      expect(open('Fix #1/F1.')).toEqual(['root/1/1']);
+      for (const written of ['1:#1/F1', '1/1:#1@1/F1', 'root/1/1:#1/F1']) expect(open(`Fix ${written}.`)).toEqual([HERE]);
+      expect(open('Fix 7:#1/F1.')).toEqual([HERE, 'root/1/1']);
+    });
+
     it('gives its own blockers and majors whole, the rest of its own by title, and any one whole by its reference', () => {
       const own2 = [{ ...finding('F1', 'major'), detail: 'Why it matters.' }, { ...finding('F2', 'info'), detail: 'A long aside.' }];
       const withOwn = loggedReport({ ...reportAt('root/1/1'), findings: own2, findingCount: 2 });
@@ -150,7 +177,7 @@ describe('the listing a read of a report gives (ADR-0057 R2)', () => {
       expect(of('#1@1/F2')).toContain('  A long aside.');
     });
 
-    it('is kept on the report itself for a wake-up: what is still open by title, and how many a passed task was told to fix', () => {
+    it('is kept on the report itself for a wake-up: what is still open by title, and how many the briefs of passed tasks name', () => {
       const parent = ownPlan(delegated('d', 1, 'completed', 'child'));
       const report = reported(treeOf(parent, [{ path: 'root/1/1', sessionId: 'child', taskId: 'd' }], { child }), parent);
       expect(report?.stillOpen?.map((item) => [item.ref?.label, item.finding])).toEqual([['#1', finding('F3', 'blocker')], ['#1', finding('F2', 'major')]]);
