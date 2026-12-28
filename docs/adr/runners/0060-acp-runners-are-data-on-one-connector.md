@@ -645,7 +645,9 @@ That catalog is the build's, not the account's, so Copilot's headless server
 (`copilot --headless --stdio`, the one its SDK drives) is asked `models.list`
 first (`accountModels`): it names the account's models and whether `auto` runs,
 with no session opened, on every build tried from 1.0.105 to 1.0.129 (1.0.105
-names no tiers, so its empty list is followed by one start on `auto`). Starts
+names no tiers, so its empty list is followed by one start on `auto`). Beside
+named models `auto` is always listed: the tiers it reports are routing
+preferences, and none enabled does not say `auto` is refused. Starts
 cannot: up to 1.0.115 they open a session on any id, a made-up one too. Where
 the server gives no list, or `COPILOT_PROVIDER_BASE_URL` puts Copilot on the
 user's own provider, starts answer: the catalog is listed once one on its

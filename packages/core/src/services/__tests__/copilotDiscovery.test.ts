@@ -229,7 +229,8 @@ process.stdin.on('data', (chunk) => {
     it.each([
       ['every model', { models: [{ id: 'gpt-6.2-sol', name: 'GPT-6.2 Söl' }, { id: 'grok-4.7' }], auto: AUTO }, [['gpt-6.2-sol', 'GPT-6.2 Söl'], ['grok-4.7', 'grok-4.7'], ['auto', 'Auto']]],
       ['less those an organisation disabled', { models: [{ id: 'a', policy: { state: 'disabled' } }, { id: 'b', policy: { state: 'enabled' } }] }, [['b', 'b'], ['auto', 'Auto']]],
-      ['no automatic choice where it is off', { models: [{ id: 'a' }], auto: NO_AUTO }, [['a', 'a']]],
+      ['the automatic choice beside named models, whatever its routing preferences say', { models: [{ id: 'a' }], auto: NO_AUTO }, [['a', 'a'], ['auto', 'Auto']]],
+      ['the automatic choice beside named models, with no routing preference named', { models: [{ id: 'a' }], auto: { tiers: [] } }, [['a', 'a'], ['auto', 'Auto']]],
       ['the automatic choice alone', { models: [], auto: AUTO }, [['auto', 'Auto']]],
       ['no model at all', { models: [], auto: NO_AUTO }, []],
       ['the empty list of 1.0.105, which names no tiers', { models: [] }, []],
