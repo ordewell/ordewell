@@ -175,13 +175,17 @@ export class RelayConnection {
     let answered = true;
     let ping: NodeJS.Timeout | undefined;
     const unasked = new Allowance(UNASKED.burst, UNASKED.perSecond);
+    const end = (after: number | undefined): void => {
+      if (openedAt && Date.now() - openedAt >= SETTLED_MS) this.failures = 0;
+      this.lost(problem, after);
+    };
     const hangUp = (why: string, code: number, after?: number): void => {
       problem = why;
       socket.close(code);
       // Unread from here: a relay that ignores the close could otherwise go on taking this computer's time.
       socket.pause();
       setTimeout(() => socket.terminate(), GOODBYE_MS).unref();
-      this.lost(problem, after);
+      end(after);
     };
     const flooded = (): void => hangUp('The relay sent far more than any phone would. Trying again in a minute.', RELAY_CLOSE.rateLimited, RATE_LIMITED_MS);
     const count = (): void => {
@@ -235,10 +239,9 @@ export class RelayConnection {
     socket.on('close', (code) => {
       clearInterval(ping);
       if (!current()) return;
-      if (openedAt && Date.now() - openedAt >= SETTLED_MS) this.failures = 0;
       if (code === RELAY_CLOSE.replaced) problem = 'Another connection took this computer\'s place at the relay.';
       if (code === RELAY_CLOSE.rateLimited) wait = RATE_LIMITED_MS;
-      this.lost(problem, wait);
+      end(wait);
     });
   }
 
