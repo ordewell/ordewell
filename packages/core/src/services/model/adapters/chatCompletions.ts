@@ -555,7 +555,8 @@ function modelUsage(provider: AiProvider, u: ChunkUsage): ModelUsage | undefined
   if (cacheWrite !== undefined) usage.cacheWriteTokens = cacheWrite;
   const reasoning = u.completion_tokens_details?.reasoning_tokens;
   if (reasoning !== undefined) usage.reasoningTokens = reasoning;
-  if (reasoning && u.total_tokens === (u.prompt_tokens ?? 0) + (u.completion_tokens ?? 0) + reasoning) usage.reasoningApart = true;
+  // xAI counts its thoughts beside the reply, as only its total shows, and bills both as output.
+  if (reasoning && u.total_tokens === (u.prompt_tokens ?? 0) + (u.completion_tokens ?? 0) + reasoning) usage.outputTokens = (u.completion_tokens ?? 0) + reasoning;
   const cost = statedCost(provider, u);
   if (cost !== undefined) usage.cost = { amount: cost, currency: 'USD' };
   return Object.keys(usage).length > 0 ? usage : undefined;

@@ -1,8 +1,8 @@
 import type { AgentEvent } from './AgentAdapter';
-import type { BillableTokens, UsageRecord } from '../../models/Usage';
+import { partedPromptUsage, type UsageRecord } from '../../models/Usage';
 import type { AcpSessionUpdate, AcpToolCall, AcpTokenUsage } from './acpSchema';
 import type { TurnOutcome } from './turnOutcome';
-import { UsageRecordBuilder } from './usageBuilder';
+import { UsageRecordBuilder, withCacheWrites } from './usageBuilder';
 
 /**
  * The turn-by-turn translation of an ACP agent's `session/update`
@@ -41,6 +41,8 @@ export interface AcpTurn {
   readonly model?: string;
   /** Its agent counts thoughts beside a turn's output, not in it (`AcpProfile.thoughtsApart`). */
   readonly thoughtsApart?: boolean;
+  /** Its agent answers with the tokens of the turn's last call alone (`AcpProfile.usage`'s `last-call`). */
+  readonly lastCallOnly?: boolean;
   readonly runCount: number;
   /** Message runs in the order they began, kept to be sent whole at the end. */
   readonly messages: readonly Run[];
@@ -55,7 +57,7 @@ export interface AcpTurn {
 }
 
 /** `source` is the id usage is reported under; `model` is the one the task runs on, where known. */
-export function newTurn(opts: { source: string; model?: string; thoughtsApart?: boolean }): AcpTurn {
+export function newTurn(opts: { source: string; model?: string; thoughtsApart?: boolean; lastCallOnly?: boolean }): AcpTurn {
   return { ...opts, runCount: 0, messages: [], thoughts: [], messageOpen: false, thoughtOpen: false, open: {}, finished: [] };
 }
 
@@ -315,42 +317,46 @@ export function endTurn(turn: AcpTurn, stopReason: string | { unreadable: string
 }
 
 // A measure the agent leaves out stays out of the record: unknown, not zero.
-// `thoughtTokens` has no place in a record, and `totalTokens` is only a sum,
-// which says how the agent counts its cached tokens ({@link billableOf}).
 // The reducer keeps no state across turns and ACP names no call, so each
 // turn's builder has nothing to count twice. The usage is the turn's total
 // across its model calls: marked an aggregate, or a long turn would read as one
-// call, sizing a budget's reserve and filling the context meter with it.
+// call, sizing a budget's reserve and filling the context meter with it. Where
+// it is the last call's alone it is that call's record, and the turn's earlier
+// ones stay unreported (`UsageEstimator`).
 function usageRecord(turn: AcpTurn, usage: AcpTokenUsage | null | undefined, costStated: boolean): UsageRecord | null {
   if (!usage) return null;
-  const measure = (value: number | null | undefined) => (typeof value === 'number' ? value : undefined);
-  const inputTokens = measure(usage.inputTokens);
-  const outputTokens = measure(usage.outputTokens);
-  const cachedInputTokens = measure(usage.cachedReadTokens);
-  const billable = costStated ? 'stated' : billableOf(usage, turn.thoughtsApart === true);
+  const tokens = turnTokens(usage, turn.thoughtsApart === true);
+  const billable = costStated ? 'stated' : withCacheWrites(tokens, usage.cachedWriteTokens ?? undefined);
   const record = new UsageRecordBuilder(turn.source).call({
     ...(billable ? { billable } : {}),
     ...(turn.model !== undefined ? { model: turn.model } : {}),
-    ...(inputTokens !== undefined ? { inputTokens } : {}),
-    ...(outputTokens !== undefined ? { outputTokens } : {}),
-    ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
+    ...tokens,
+    ...(turn.lastCallOnly ? { contextTokens: (tokens.inputTokens ?? 0) + (tokens.outputTokens ?? 0) } : {}),
   });
-  return record && { ...record, aggregate: true };
+  return record && (turn.lastCallOnly ? record : { ...record, aggregate: true });
 }
 
 /**
- * What a turn's tokens are charged as. ACP counts cached tokens in
- * `inputTokens`; an agent whose own total only adds up with them beside it
- * (Antigravity) counts them apart, as Anthropic's API does.
+ * A turn's tokens as a record means them: the cached ones a share of the input,
+ * and the thoughts of the output. ACP counts them so. An agent whose own total
+ * only adds up with its cached tokens beside its input (Antigravity) counts
+ * those apart, as Anthropic's API does, and one can leave its thoughts out.
  */
-function billableOf(usage: AcpTokenUsage, thoughtsApart: boolean): BillableTokens | undefined {
-  const input = usage.inputTokens ?? 0;
+function turnTokens(usage: AcpTokenUsage, thoughtsApart: boolean): Pick<UsageRecord, 'inputTokens' | 'cachedInputTokens' | 'outputTokens'> {
+  const { inputTokens, totalTokens } = usage;
+  const cacheRead = usage.cachedReadTokens ?? undefined;
+  const cacheWrite = usage.cachedWriteTokens ?? undefined;
+  const cached = (cacheRead ?? 0) + (cacheWrite ?? 0);
+  const input = inputTokens ?? 0;
   const output = usage.outputTokens ?? 0;
-  const cacheRead = usage.cachedReadTokens ?? 0;
-  const cacheWrite = usage.cachedWriteTokens ?? 0;
-  const cached = cacheRead + cacheWrite;
-  const apart = cached > 0 && (cached > input || usage.totalTokens === input + output + cached);
-  const thoughts = thoughtsApart ? usage.thoughtTokens ?? 0 : 0;
-  if (!apart && cacheWrite === 0 && thoughts === 0) return undefined;
-  return { freshInput: apart ? input : Math.max(0, input - cached), cacheRead, ...(cacheWrite > 0 ? { cacheWrite } : {}), output: output + thoughts };
+  const apart = cached > 0 && (cached > input || totalTokens === input + output + cached);
+  const thoughts = (thoughtsApart && usage.thoughtTokens) || 0;
+  const outputTokens = thoughts > 0 ? output + thoughts : usage.outputTokens;
+  return {
+    ...(apart ? partedPromptUsage({ uncached: inputTokens, cacheRead, cacheWrite }) : {
+      ...(inputTokens !== undefined ? { inputTokens } : {}),
+      ...(cacheRead !== undefined ? { cachedInputTokens: cacheRead } : {}),
+    }),
+    ...(outputTokens !== undefined ? { outputTokens } : {}),
+  };
 }

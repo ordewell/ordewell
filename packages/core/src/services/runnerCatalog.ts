@@ -29,7 +29,7 @@ export interface RunnerCatalogEntry {
    * repeats what the agent's key route says, which a renderer cannot load.
    */
   plansOnKey?: readonly AiProvider[];
-  /** False for an agent whose recorded sessions state no tokens, or only how large its context is; see {@link reportsTokens}. */
+  /** False for an agent whose recorded sessions state no tokens, or only how large its context is or what a turn's last call took; see {@link reportsTokens}. */
   reportsTokens?: false;
   installDocs: string;
   /**
@@ -73,7 +73,7 @@ export const RUNNER_CATALOG: readonly RunnerCatalogEntry[] = [
   { id: 'cline', label: 'Cline', reportsTokens: false, installDocs: 'https://docs.cline.bot/getting-started/installing-cline' },
   { id: 'gemini-cli', label: 'Gemini CLI', installDocs: 'https://github.com/google-gemini/gemini-cli' },
   { id: 'cursor-agent', label: 'Cursor', reportsTokens: false, installDocs: `${RUNNERS_DOC}#supported-agents` },
-  { id: 'goose', label: 'goose', installDocs: 'https://goose-docs.ai/docs/getting-started/installation' },
+  { id: 'goose', label: 'goose', reportsTokens: false, installDocs: 'https://goose-docs.ai/docs/getting-started/installation' },
   { id: 'antigravity-cli', label: 'Antigravity CLI', installDocs: 'https://antigravity.google/docs/cli' },
   { id: 'deepseek-harness', label: 'DeepSeek Harness', plansOnKey: ['deepseek', 'openrouter'], reportsTokens: false, installDocs: 'https://github.com/deepseek-ai/deepseek-harness' },
   { id: 'grok-build', label: 'Grok Build', plansOnKey: ['openrouter'], installDocs: `${RUNNERS_DOC}#grok-build` },
@@ -92,7 +92,7 @@ export const RUNNER_INSTALL_DOCS: Readonly<Record<string, string>> = Object.from
 
 /**
  * Whether a runner, or an account of it, says what its turns used. One that
- * does not (or sizes only its context) is charged an estimate as it goes
+ * does not (or states only its context, or its last call) is charged an estimate as it goes
  * (`UsageEstimator`); one listed wrongly is only found out a turn later.
  */
 export function reportsTokens(runner: string): boolean {

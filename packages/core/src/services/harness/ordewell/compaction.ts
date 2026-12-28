@@ -421,7 +421,6 @@ function addUsage(a: ModelUsage | undefined, b: ModelUsage | undefined): ModelUs
     const value = sum(a[key], b[key]);
     if (value !== undefined) out[key] = value;
   }
-  if (a.reasoningApart || b.reasoningApart) out.reasoningApart = true;
   if (a.cost && b.cost && a.cost.currency === b.cost.currency) out.cost = { amount: a.cost.amount + b.cost.amount, currency: a.cost.currency };
   else if (a.cost ?? b.cost) out.cost = (a.cost ?? b.cost) as NonNullable<ModelUsage['cost']>;
   return out;
