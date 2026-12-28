@@ -285,6 +285,19 @@ describe('PlanGraph', () => {
     expect(order()).toEqual(['a', 'b', 'c']);
   });
 
+  it('says that a task needs somebody where the List says so, also one that only waits for a merge', async () => {
+    const plan = surfacePlan([surfaceTask({ id: 'a', order: 1, title: 'First' }), surfaceTask({ id: 'b', order: 2, title: 'Second' })]);
+    const { host, daemon } = await openedHost(plan);
+    render(<PlanGraph host={host} api={frameApi()} onCannotDraw={vi.fn()} />);
+    await screen.findByRole('button', { name: /^#1 / });
+    const wait = { id: 'merge-gate:b', kind: 'merge-gate', task: { id: 'b', ref: '#2', title: 'Second' }, reason: 'Merge #1 first.', options: [] };
+    const view = { ...runView(plan.tasks.map((t) => changesRunTask({ ...t, ...(t.id === 'b' ? { mergeGate: ['a'] } : {}) } as Parameters<typeof changesRunTask>[0]))), escalations: [wait] } as unknown as ReturnType<typeof runView>;
+    await act(async () => { daemon.push('s1', { type: 'run_snapshot', sessionId: 's1', view, stream: 'd1', seq: 0 }); });
+    expect(face(/^#2 Second, .*needs you$/)).toBeInTheDocument();
+    expect(face(/^#1 /)).not.toHaveAccessibleName(/needs you/);
+    expect(screen.getByText('Merge gate')).toHaveAttribute('data-tone', 'attention');
+  });
+
   it('puts every card, count and stage in one tab stop, and says what a count is of', async () => {
     const plan = surfacePlan([surfaceTask({ id: 'a', order: 1, title: 'Over', status: 'completed' }), surfaceTask({ id: 'b', order: 2, title: 'Next', dependencies: ['a'] }), surfaceTask({ id: 'c', order: 3, title: 'Last', dependencies: ['b'] })]);
     const { host } = await openedHost(plan);

@@ -42,6 +42,9 @@ const frames = (win: Page): Promise<Frame[]> => win.evaluate(() => new Promise<F
   };
   requestAnimationFrame(look);
   setTimeout(() => resolve(seen), 20_000);
+  // A minute goes by each second, by the clock the graph goes by: what else a run still does would start one minute's wait anew.
+  const clock = window as unknown as { later: number };
+  const passing = setInterval(() => { if (changed) clearInterval(passing); else clock.later += 61_000; }, 1_000);
 }));
 
 test('a finished task keeps its place, and at a calm moment cards and lines change together', async () => {
@@ -86,10 +89,7 @@ test('a finished task keeps its place, and at a calm moment cards and lines chan
     await expect(card).toHaveAttribute('data-over', 'true', { timeout: 90_000 });
     expect(await places(), 'nothing moves as a run starts and its task ends').toEqual(before);
 
-    // A minute later, as the clock the graph goes by has it.
-    const drawn = frames(win);
-    await win.evaluate(() => { (window as unknown as { later: number }).later += 61_000; });
-    const seen = await drawn;
+    const seen = await frames(win);
     expect(new Set(seen.map((frame) => frame.places)).size, 'one picture, then the next, and none between').toBe(2);
     expect(seen.flatMap((frame) => frame.loose), 'every line ends on its cards in every frame').toEqual([]);
     if (motion === 'reduce') expect(seen.every((frame) => frame.opacity === 1), 'nothing fades for who asked for less motion').toBe(true);

@@ -25,6 +25,8 @@ export interface TaskCardProps {
   item: LayoutItem;
   /** Over since the graph last put itself in order: it stays in its place, quieter, until a calm moment. */
   over: boolean;
+  /** It needs the person, as the List has it: also one that has not started and waits for a merge. */
+  asks: boolean;
   selected: boolean;
   /** Another task is selected and this one has nothing to do with it. */
   aside: boolean;
@@ -62,7 +64,7 @@ function noteOf(node: GraphNode): { text: string; tone?: 'attention' | 'failed';
  * A task in the graph: its title, who does it, and at most one more word. The
  * rest is in the List, one click away.
  */
-function TaskCardView({ node, item, over, selected, aside, tabbable, peek, subplanner = false }: TaskCardProps): JSX.Element {
+function TaskCardView({ node, item, over, asks, selected, aside, tabbable, peek, subplanner = false }: TaskCardProps): JSX.Element {
   const actions = useContext(CardActionsContext)!;
   const tab = tabbable ? 0 : -1;
   const nameOf = useRunnerName();
@@ -93,6 +95,7 @@ function TaskCardView({ node, item, over, selected, aside, tabbable, peek, subpl
       data-id={node.id}
       data-status={node.status.id}
       data-over={over || undefined}
+      data-asks={asks || undefined}
       data-selected={selected || undefined}
       data-aside={aside || undefined}
       onMouseEnter={() => actions.hover(node.id)}
@@ -104,7 +107,7 @@ function TaskCardView({ node, item, over, selected, aside, tabbable, peek, subpl
         className="graph-card-face"
         data-item={node.id}
         tabIndex={tab}
-        aria-label={node.label}
+        aria-label={asks && node.status.id !== 'needs-you' ? `${node.label}, needs you` : node.label}
         aria-description={node.description}
         aria-current={selected ? 'true' : undefined}
         aria-haspopup="menu"
@@ -115,7 +118,7 @@ function TaskCardView({ node, item, over, selected, aside, tabbable, peek, subpl
         <span className="graph-card-title" title={node.title}><span className="graph-card-order">#{node.orderLabel}</span> {node.title}</span>
         <span className="graph-card-foot">
           <span className="graph-card-who" title={node.assignment ?? undefined}>{who(node.lane, nameOf)}</span>
-          {note && <span className="graph-card-note" data-tone={note.tone} title={note.title}>{note.text}</span>}
+          {note && <span className="graph-card-note" data-tone={note.tone ?? (asks ? 'attention' : undefined)} title={note.title}>{note.text}</span>}
           {!note && !over && node.since && <ElapsedTime since={node.since} className="graph-card-note" />}
         </span>
       </button>
@@ -137,5 +140,5 @@ function TaskCardView({ node, item, over, selected, aside, tabbable, peek, subpl
 /** `viewKey` is the node's own word for "what I draw changed", so a status tick draws again only the card it is about. */
 export const TaskCard = memo(TaskCardView, (a, b) =>
   a.node.viewKey === b.node.viewKey && a.item.x === b.item.x && a.item.y === b.item.y && a.item.width === b.item.width
-  && a.over === b.over && a.selected === b.selected && a.aside === b.aside && a.tabbable === b.tabbable && a.subplanner === b.subplanner
+  && a.over === b.over && a.asks === b.asks && a.selected === b.selected && a.aside === b.aside && a.tabbable === b.tabbable && a.subplanner === b.subplanner
   && a.peek?.heading === b.peek?.heading && a.peek?.lines.join('\n') === b.peek?.lines.join('\n'));

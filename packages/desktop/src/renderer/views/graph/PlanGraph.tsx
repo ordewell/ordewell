@@ -82,8 +82,14 @@ export function PlanGraph({ host, api, onCannotDraw }: PlanGraphProps): JSX.Elem
   const standing = useMemo(() => {
     const over = new Set<string>();
     const live = new Set<string>();
-    for (const { id, rows } of list?.groups ?? []) for (const { task } of rows) if (id === 'done') over.add(task.id); else if (id !== 'next') live.add(task.id);
-    return { over, live };
+    const asks = new Set<string>();
+    for (const { id, rows } of list?.groups ?? []) {
+      for (const { task } of rows) {
+        if (id === 'done') over.add(task.id); else if (id !== 'next') live.add(task.id);
+        if (id === 'needs-you') asks.add(task.id);
+      }
+    }
+    return { over, live, asks };
   }, [list]);
   // A task that comes to the plan already over is folded at once: nobody saw it as a card.
   const arrivedOver = [...standing.over].filter((id) => !held.rank.has(id) && !drawn.current?.cards.includes(id)).join('\n');
@@ -375,7 +381,7 @@ export function PlanGraph({ host, api, onCannotDraw }: PlanGraphProps): JSX.Elem
                   if (!node) return item.kind === 'card' || item.ids.length === 0 ? null : piece(item);
                   return (
                     <TaskCard
-                      key={item.id} node={node} item={item} over={standing.over.has(item.id)}
+                      key={item.id} node={node} item={item} over={standing.over.has(item.id)} asks={standing.asks.has(item.id)}
                       selected={item.id === selectedId} aside={isAside(item)} subplanner={plansOf.has(item.id)} tabbable={item.id === tabbableId}
                       peek={item.id === peekId ? peekOf(node, state.taskOutput[item.id]) : null}
                     />
