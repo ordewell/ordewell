@@ -16,6 +16,7 @@ import {
   SessionHeldError,
   SessionNotFoundError,
   TaskControlError,
+  TelemetryInputError,
   UserGitError,
   WorkspaceNotFoundError,
   WorkspaceReadError,
@@ -117,7 +118,7 @@ function classify(err: unknown): Classified | undefined {
     if (err.code === 'landing_branch_held' || err.code === 'confirm_stale' || err.code === 'stale') return { status: 409, code: err.code };
     return { status: 400, code: err.code };
   }
-  if (err instanceof ConversationEditError || err instanceof PlanEditError || err instanceof TaskControlError) {
+  if (err instanceof ConversationEditError || err instanceof PlanEditError || err instanceof TaskControlError || err instanceof TelemetryInputError) {
     return { status: 400, code: 'refused' };
   }
   return undefined;

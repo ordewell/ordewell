@@ -12,7 +12,7 @@ import { addRunnerAccount, renameRunnerAccount, runnerAccountsFile, openTaskLog,
   type ConversationRequest, type ConversationTurn,
   PendingApprovals, approvalScopes, type ApprovalRequestMessage,
   AccountLimitMonitor, type AccountLimitCollector, type AccountLimitReading,
-  type IIsolationPreview, type IsolationPreview,
+  type IIsolationPreview, type IsolationPreview, type TelemetryHost,
 } from '@ordewell/core';
 import { FakeRunnerSession, FakeWorktreeIsolation } from '@ordewell/core/testing';
 // Delegation is offered unless the kill switch is set (ADR-0056 M9); the tests
@@ -389,6 +389,22 @@ describe('the extension host wires one state, one deps bag and one lifecycle', (
     h.host.dispose();
     expect(h.resolver.dispose).toHaveBeenCalledOnce();
     expect(h.installation.dispose).toHaveBeenCalledOnce();
+  });
+
+  it('starts the telemetry export with itself, and ends it once its session has, waiting for what is left', async () => {
+    const order: string[] = [];
+    let flushed = () => {};
+    h.services.telemetry = {
+      start: () => { order.push('start'); },
+      shutdown: () => { order.push('shutdown'); return new Promise<void>((resolve) => { flushed = resolve; }); },
+    } as unknown as TelemetryHost;
+    h.session.spies.destroy.mockImplementation(() => { order.push('session ended'); });
+    await h.host.start();
+    const disposed = h.host.dispose().then(() => order.push('disposed'));
+    expect(order).toEqual(['start', 'session ended', 'shutdown']);
+    flushed();
+    await disposed;
+    expect(order.at(-1)).toBe('disposed');
   });
 
   it('routes a child message through its directory handle, never through the root Session', async () => {

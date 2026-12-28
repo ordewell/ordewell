@@ -47,6 +47,9 @@ describe('the daemon route table', () => {
       'phones.setRemote',
       'settings.containers',
       'settings.updateContainers',
+      'settings.telemetry',
+      'settings.updateTelemetry',
+      'settings.testTelemetry',
     ]);
   });
 

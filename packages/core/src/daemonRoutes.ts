@@ -101,6 +101,10 @@ import type {
   TaskLogResponse,
   TaskMessageResponse,
   TaskRevertPreviewResponse,
+  TelemetrySettingsRequest,
+  TelemetrySettingsResponse,
+  TelemetryTestRequest,
+  TelemetryTestResponse,
   UnqueueMessageResponse,
   UserGitTarget,
   WorkspacesResponse,
@@ -423,6 +427,10 @@ export const DAEMON_ROUTES = {
   'settings.containers': row<ContainerStatus>()({ method: 'GET', path: '/api/settings/containers', query: ['workspace', 'prove'], phone: 'computer-only' }),
   // Its workspace rides in the body beside the one change, as `settings.update`'s does. The image is what the computer pulls and runs, and a login is a credential.
   'settings.updateContainers': row<ContainerChangeResponse, ContainerChange & { workspace?: string }>()({ method: 'PATCH', path: '/api/settings/containers', phone: 'computer-only' }),
+  // Where Ordewell's own telemetry goes, what text it may carry, and its keys, of which an answer says only which are saved. A phone reads and tests none of it either.
+  'settings.telemetry': row<TelemetrySettingsResponse>()({ method: 'GET', path: '/api/settings/telemetry', phone: 'computer-only' }),
+  'settings.updateTelemetry': row<TelemetrySettingsResponse, TelemetrySettingsRequest>()({ method: 'PUT', path: '/api/settings/telemetry', phone: 'computer-only' }),
+  'settings.testTelemetry': row<TelemetryTestResponse, TelemetryTestRequest>()({ method: 'POST', path: '/api/settings/telemetry/test', phone: 'computer-only' }),
 } as const;
 
 export type DaemonRouteId = keyof typeof DAEMON_ROUTES;

@@ -624,6 +624,11 @@ export class OrchestratorPool {
     this.settingsTelling.unref?.();
   }
 
+  /** The telemetry export runs on other settings or keys now, which the watch does not see where only a key changed. */
+  telemetryChanged(): void {
+    this.settingsChanged(['telemetry']);
+  }
+
   /** A session's planner has taken its change of Subplanners: a client that shows it waiting reads that it no longer does. */
   private delegationTold(): void {
     this.settingsChanged(['delegationTokens']);

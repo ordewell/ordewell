@@ -31,6 +31,7 @@ import { glued } from '../conversation/promptHold';
 import { checkHandoff, type HandoffCheck } from '../models/Handoff';
 import { runnerLabel, unregisteredRunnerMessage } from './RunnerAccounts';
 import { textHead } from '../utils/textCut';
+import { savedTelemetryValues } from '../telemetry/keys';
 
 /**
  * How long a soft interrupt may take before the runner is killed and resumed
@@ -1375,6 +1376,8 @@ export class StructuredRunner extends AbstractRunner<StructuredSession> {
 
     // Held before the process exists: a runner that never spawns one still echoes what it was handed.
     session.secrets.holdEnv(env);
+    // Never handed to it, but in a file an agent of the same user can read.
+    session.secrets.hold(...savedTelemetryValues());
     console.error(`[structured] Starting ${opts.runner} [${opts.mode ?? 'default'}] (${opts.modelId || 'default'}) for task ${opts.taskId.slice(0, 8)}`);
     this.registerSession(id, session);
     // Until the start resolves the caller holds no session to stop, so its
