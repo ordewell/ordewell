@@ -205,6 +205,14 @@ export function createUserGit(deps: UserGitDeps) {
     return `stash@{${index}}`;
   }
 
+  /** The files a stash holds a staged version of that is neither what it holds of the file itself nor what is staged now: a plain pop drops it. */
+  async function stagedOnlyIn(checkout: CheckoutScope, sha: string): Promise<string[]> {
+    const differ = async (...args: string[]): Promise<string[]> => (await run(checkout.root, ['diff', '--no-ext-diff', '--no-renames', '--name-only', '-z', ...args])).stdout.split('\0').filter(Boolean);
+    const edited = new Set(await differ(`${sha}^2`, sha));
+    const now = new Set(await differ('--cached', `${sha}^2`));
+    return (await differ(`${sha}^1`, `${sha}^2`)).filter((file) => edited.has(file) && now.has(file));
+  }
+
   return {
     /** G10: a write of a file read at `baseHash`, or of one that must not exist yet. */
     async save(scope: UserGitScope, request: FileSaveRequest): Promise<GitActionResponse> {
@@ -358,8 +366,18 @@ export function createUserGit(deps: UserGitDeps) {
 
     async stashPop(scope: UserGitScope, request: GitStashRefRequest): Promise<GitActionResponse> {
       const checkout = await open(scope);
-      await run(checkout.root, ['stash', 'pop', await stashIndex(checkout, request.stash)]);
-      return answer(checkout, scope.workspace);
+      const ref = await stashIndex(checkout, request.stash);
+      // A plain pop brings it all back unstaged. `--index` does not, but where it fails it unstages whatever else is staged.
+      if ((await tryGit(invoker, checkout.root, ['diff', '--cached', '--quiet'])).ok) {
+        const whole = await tryGit(invoker, checkout.root, ['stash', 'pop', '--index', ref]);
+        if (whole.ok) return answer(checkout, scope.workspace);
+        if ((await run(checkout.root, ['ls-files', '-u'])).stdout !== '') throw new UserGitError('git_failed', whole.stderr.trim() || whole.stdout.trim());
+      }
+      const lost = await stagedOnlyIn(checkout, request.stash);
+      await run(checkout.root, ['stash', lost.length > 0 ? 'apply' : 'pop', ref]);
+      return answer(checkout, scope.workspace, lost.length > 0
+        ? { warning: `Your files are back, but not what you had staged of ${list(lost)} before you edited it again: that is kept in stash ${request.stash.slice(0, 12)}.` }
+        : {});
     },
 
     async stashDrop(scope: UserGitScope, request: GitStashRefRequest): Promise<GitActionResponse> {

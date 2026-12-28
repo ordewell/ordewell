@@ -232,11 +232,18 @@ paths it adds: listing what is ignored would walk whole dependency folders. Buil
 dependencies and linked `.env` files therefore stop nothing unless the run
 committed that very path. Nor does what holds nothing to lose: an ignored file
 that already says what the run's says or a file both sides deleted (each made so
-again if the merge is taken back), a change staged as the run has it where the
-merge fast-forwards, work inside a submodule, or anything at all once HEAD holds
+again if the merge is taken back, and only while nothing else stands in its
+place), a change staged as the run has it where the
+merge fast-forwards, work inside a submodule the
+run left one, or anything at all once HEAD holds
 the run's work. The merge runs with `--no-autostash`, whatever the user's
 configuration says: an autostash puts their changes back unstaged, and what they
 had staged of a file they edited since is lost.
+
+No diff lists a file marked `--assume-unchanged` or `--skip-worktree`, so those
+the merge would write are compared by content; one a sparse checkout leaves out
+is not a deletion. Where the run put a file in a submodule's place git deletes
+the folder, so work in it, or a repository kept in it, stops the merge.
 
 Before any of that, every repo with work must be on the branch the run started
 on, or the answer is `blocked` with `wrong-branch`
@@ -465,4 +472,4 @@ Core, daemon, TUI, CLI and VS Code.
 - 2026-12-24 — a `node_modules` in the group's folder is mirrored, not linked whole: a task's `pnpm run` rewrote the user's through the link (#756, ADR-0013).
 - 2026-12-25 — a task given snapshots is told which repositories they are and that git there shows no local branches: a snapshot names no ref of the user's repo on purpose, and a task that listed its worktrees there took the empty answer for the user's.
 - 2026-12-27 — below Act the user may start a dirty group from its last commits, all repos with the one choice, where each has a commit (ADR-0013, which adds the rule for a lone repo's nested ones).
-- 2026-12-28 — in every run, Merge all stops on a file the user deleted or git ignores that it would write, and never autostashes. Seen on real git: both were merged over in silence, a conflicting merge deleted an ignored file as it was aborted, and an autostash lost a staged version.
+- 2026-12-28 — in every run, Merge all stops on a file the user deleted or git ignores that it would write, and never autostashes. Seen on real git: both were merged over in silence, a conflicting merge deleted an ignored file as it was aborted, and an autostash lost a staged version. So does what stands where both deleted a file, an edit under `--assume-unchanged`, and work in a submodule the run replaced: a merge taken back, or git's own, deleted each.

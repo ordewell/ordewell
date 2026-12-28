@@ -334,6 +334,9 @@ function collidingPaths(theirs: string[], incoming: ReadonlySet<string>): string
   return theirs.filter((file) => incoming.has(file) || incomingDirs.has(file) || directoriesOf(file).some((dir) => incoming.has(dir)));
 }
 
+/** A name as a disk that ignores case reads it. */
+const foldCase = (name: string): string => name.normalize('NFC').toLowerCase();
+
 /** Something on disk where a merge would write `file`: at its path, or a file where it needs a folder. */
 interface Standing {
   file: string;
@@ -349,12 +352,11 @@ interface Standing {
  * another case, accented letters included, is found as itself.
  */
 function standingAt(top: string, files: readonly string[]): Standing[] {
-  const fold = (name: string) => name.normalize('NFC').toLowerCase();
   const listed = new Map<string, Set<string>>();
   const spelled = (dir: string, name: string): string => {
     const names = listed.get(dir) ?? new Set(listDir(dir));
     listed.set(dir, names);
-    return names.has(name) ? name : [...names].find((n) => fold(n) === fold(name)) ?? name;
+    return names.has(name) ? name : [...names].find((n) => foldCase(n) === foldCase(name)) ?? name;
   };
   const found: Standing[] = [];
   for (const file of files) {
@@ -373,9 +375,21 @@ function standingAt(top: string, files: readonly string[]): Standing[] {
   return found;
 }
 
+/** The names git listed, each ended by a NUL. */
+const nulList = (outputs: readonly string[]): string[] => outputs.flatMap((out) => out.split('\0').filter(Boolean));
+
 /** Whether a side of {@link rawDiffStates} holds no file: it was deleted there. */
 const isGone = (state: string): boolean => state.startsWith('000000:');
 const isSubmodule = (state: string): boolean => state.startsWith('160000:');
+
+function isReadable(file: string): boolean {
+  try {
+    fs.accessSync(file, fs.constants.R_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** What a merge into one checkout runs into: why it may not start, or the files it leaves as the user has them. */
 interface MergeObstacles {
@@ -2125,7 +2139,13 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       if (files) [from, to, conflicted] = ['HEAD', trial.stdout.split('\0')[0], files];
     }
     try {
-      from ||= (await this.git(repo.root, ['merge-base', 'HEAD', to])).trim();
+      if (!from) {
+        const base = await this.tryGit(repo.root, ['merge-base', 'HEAD', to]);
+        // Nothing in common, as once the only commit was amended: git refuses that merge whole, and says why.
+        if (base.code === 1 && !conflicts) return {};
+        if (!base.ok) return block('git-error');
+        from = base.stdout.trim();
+      }
       const { inTheWay, same } = await this.editsInTheWay(repo, from, to, conflicted);
       return inTheWay.length > 0 ? block('uncommitted-changes', inTheWay) : { same };
     } catch {
@@ -2154,18 +2174,90 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     const touched = new Set([...incoming.keys(), ...conflicted, ...standing.map(({ at }) => at)]);
     // A file both sides deleted, or staged as the run has it, holds nothing to lose, and git goes on beside it.
     const stagedPaths = new Set(staged.map(([file]) => file));
-    const bothDeleted = unstaged.filter(([file, state]) => isGone(state) && !stagedPaths.has(file) && isGone(incoming.get(file) ?? '')).map(([file]) => file);
-    const agreed = new Set([...bothDeleted, ...staged.filter(([file, state]) => incoming.get(file) === state).map(([file]) => file)]);
-    const { inTheWay: untracked, same } = await this.untrackedAmong(top, standing, incoming);
+    const folds = (await this.tryGit(top, ['config', '--type=bool', '--get', 'core.ignorecase'])).stdout.trim() === 'true';
+    const bothGone = [...unstaged, ...staged].filter(([file, state]) => isGone(state) && isGone(incoming.get(file) ?? '')).map(([file]) => file);
+    const instead = await this.inPlaceOf(top, bothGone, stagedPaths, folds ? added : []);
+    const taken = new Set(instead.map(({ file }) => file));
+    const bothDeleted = bothGone.filter((file) => !stagedPaths.has(file) && !taken.has(file));
+    const agreed = new Set([...bothDeleted, ...staged.filter(([file, state]) => incoming.get(file) === state && !taken.has(file)).map(([file]) => file)]);
+    const { inTheWay: untracked, same } = await this.untrackedAmong(top, standing, incoming, folds);
+    // Unless the run put a file in the submodule's place: git then deletes its folder with all that is in it.
+    const replaced = Object.entries(await states('--diff-filter=T', to, 'HEAD')).filter(([file, state]) => isSubmodule(state) && incoming.has(file)).map(([file]) => file);
+    const worked: string[] = [];
+    for (const file of replaced) if (await this.holdsWork(path.join(top, file))) worked.push(file);
     return {
       inTheWay: [...new Set([
         ...collidingPaths([...unstaged.map(([file]) => file), ...stagedPaths].filter((file) => !agreed.has(file)), touched),
+        ...instead.map(({ at }) => at),
         ...untracked,
+        ...worked,
+        ...await this.overlooked(top, new Set([...incoming.keys(), ...conflicted].filter((file) => !agreed.has(file)))),
         // A merge commit is refused over anything staged, overlapping or not; a fast-forward is not.
         ...(staged.length > 0 && !(await this.fastForwards(repo)) ? stagedPaths : []),
       ])],
       same: [...same, ...bothDeleted],
     };
+  }
+
+  /** `args` over `files`, a batch at a time; `as` words each as a pathspec. */
+  private async inBatches(top: string, files: readonly string[], args: string[], as: (file: string) => string = (file) => `:(literal)${file}`): Promise<string[]> {
+    const out: string[] = [];
+    for (let i = 0; i < files.length; i += PATHS_PER_CALL) out.push(await this.git(top, [...args, '--', ...files.slice(i, i + PATHS_PER_CALL).map(as)]));
+    return out;
+  }
+
+  /** What each of `files` would hash to as git would add it, or, `raw`, as its bytes are. */
+  private async blobsOf(top: string, files: readonly string[], raw = false): Promise<string[]> {
+    return (await this.inBatches(top, files, ['hash-object', ...(raw ? ['--no-filters'] : [])], (file) => file)).flatMap((out) => out.split(/\r?\n/).filter(Boolean));
+  }
+
+  /**
+   * Of the files both sides deleted, those whose place the user has put
+   * something else in: git refuses over it, or deletes it where the merge is
+   * taken back. So does one of `added` that is the same name in another case,
+   * which would bring the file back. A file they only untracked and ignore
+   * stays on disk whatever git does.
+   */
+  private async inPlaceOf(top: string, files: readonly string[], untracked: ReadonlySet<string>, added: readonly string[]): Promise<{ file: string; at: string }[]> {
+    if (files.length === 0) return [];
+    const standing = standingAt(top, files);
+    const own = standing.filter(({ file, at, stat }) => untracked.has(file) && at === file && !stat.isDirectory()).map(({ file }) => file);
+    const listed = new Set(nulList(await this.inBatches(top, own, ['ls-files', '--others', '--exclude-standard', '-z'])));
+    const ignored = new Set(own.filter((file) => !listed.has(file)));
+    const again = new Set(added.map(foldCase));
+    return [...standing.filter(({ file }) => !ignored.has(file)), ...files.filter((file) => again.has(foldCase(file))).map((file) => ({ file, at: file }))];
+  }
+
+  /** Whether deleting a submodule's folder would lose anything: files its commit does not hold, or a repository kept in the folder itself. */
+  private async holdsWork(dir: string): Promise<boolean> {
+    const git = fs.lstatSync(path.join(dir, '.git'), { throwIfNoEntry: false });
+    if (!git) return listDir(dir).length > 0;
+    if (git.isDirectory()) return true;
+    const status = await this.tryGit(dir, ['status', '--porcelain', '--ignored', '-z']);
+    return !status.ok || status.stdout !== '';
+  }
+
+  /**
+   * The files among `paths` the user told git to overlook (`git update-index
+   * --assume-unchanged` or `--skip-worktree`) and then edited or deleted: no
+   * diff lists them. A sparse checkout leaves files out by the second mark,
+   * which deletes nothing of theirs.
+   */
+  private async overlooked(top: string, paths: ReadonlySet<string>): Promise<string[]> {
+    const marked = nulList([await this.git(top, ['ls-files', '-v', '-z'])]).filter((entry) => /^[a-zS]/.test(entry) && paths.has(entry.slice(2)));
+    if (marked.length === 0) return [];
+    const sparse = (await this.tryGit(top, ['config', '--type=bool', '--get', 'core.sparseCheckout'])).stdout.trim() === 'true';
+    const lost: string[] = [];
+    const present: string[] = [];
+    for (const entry of marked) {
+      const file = entry.slice(2);
+      const stat = fs.lstatSync(path.join(top, file), { throwIfNoEntry: false });
+      if (stat?.isFile() && isReadable(path.join(top, file))) present.push(file);
+      else if (stat ? stat.isFile() : !(sparse && /^s/i.test(entry))) lost.push(file);
+    }
+    const held = new Map(nulList(await this.inBatches(top, present, ['ls-files', '-s', '-z'])).map((entry) => [entry.slice(entry.indexOf('\t') + 1), entry.split(' ')[1]]));
+    const blobs = await this.blobsOf(top, present);
+    return [...lost, ...present.filter((file, i) => held.get(file) !== blobs[i])];
   }
 
   /**
@@ -2175,26 +2267,19 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
    * that holds what the merge would write is `same`: git refuses over an
    * identical file only where it is not ignored.
    */
-  private async untrackedAmong(top: string, standing: readonly Standing[], incoming: ReadonlyMap<string, string>): Promise<{ inTheWay: string[]; same: string[] }> {
-    const folds = (await this.tryGit(top, ['config', '--type=bool', '--get', 'core.ignorecase'])).stdout.trim() === 'true';
-    const key = (file: string) => (folds ? file.normalize('NFC').toLowerCase() : file);
-    const inBatches = async (files: readonly string[], args: string[], as: (file: string) => string = (file) => file): Promise<string[]> => {
-      const out: string[] = [];
-      for (let i = 0; i < files.length; i += PATHS_PER_CALL) out.push(await this.git(top, [...args, '--', ...files.slice(i, i + PATHS_PER_CALL).map(as)]));
-      return out;
-    };
-    const names = (outputs: string[]) => outputs.flatMap((out) => out.split('\0').filter(Boolean));
+  private async untrackedAmong(top: string, standing: readonly Standing[], incoming: ReadonlyMap<string, string>, folds: boolean): Promise<{ inTheWay: string[]; same: string[] }> {
+    const key = (file: string) => (folds ? foldCase(file) : file);
 
     const folders = standing.filter(({ stat }) => stat.isDirectory()).filter(({ file }) => !isSubmodule(incoming.get(file) ?? '')).map(({ at }) => at);
-    const within = names(await inBatches(folders, ['ls-files', '--others', '--directory', '--no-empty-directory', '-z'], (file) => `:(literal)${file}`));
+    const within = nulList(await this.inBatches(top, folders, ['ls-files', '--others', '--directory', '--no-empty-directory', '-z']));
 
     const files = standing.filter(({ stat }) => !stat.isDirectory());
-    const tracked = new Set(names(await inBatches(files.map(({ at }) => at), ['ls-files', '--cached', '-z'], (file) => `:(${folds ? 'literal,icase' : 'literal'})${file}`)).map(key));
+    const tracked = new Set(nulList(await this.inBatches(top, files.map(({ at }) => at), ['ls-files', '--cached', '-z'], (file) => `:(${folds ? 'literal,icase' : 'literal'})${file}`)).map(key));
     const theirs = files.filter(({ at }) => !tracked.has(key(at)));
-    const plain = theirs.filter(({ file, at, stat }) => at === file && stat.isFile() && incoming.get(file)?.startsWith('100'));
-    const blobs = (await inBatches(plain.map(({ at }) => at), ['hash-object', '--no-filters'])).flatMap((out) => out.split(/\r?\n/).filter(Boolean));
+    const plain = theirs.filter(({ file, at, stat }) => at === file && stat.isFile() && incoming.get(file)?.startsWith('100') && isReadable(path.join(top, at)));
+    const blobs = await this.blobsOf(top, plain.map(({ at }) => at), true);
     const alike = plain.filter(({ file }, i) => incoming.get(file)?.endsWith(`:${blobs[i]}`)).map(({ at }) => at);
-    const refused = new Set(names(await inBatches(alike, ['ls-files', '--others', '--exclude-standard', '-z'], (file) => `:(literal)${file}`)));
+    const refused = new Set(nulList(await this.inBatches(top, alike, ['ls-files', '--others', '--exclude-standard', '-z'])));
     const same = alike.filter((file) => !refused.has(file));
     const kept = new Set(same);
     return { inTheWay: [...theirs.map(({ at }) => at).filter((at) => !kept.has(at)), ...within], same };

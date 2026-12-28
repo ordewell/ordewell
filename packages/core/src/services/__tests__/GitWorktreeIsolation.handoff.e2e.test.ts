@@ -761,10 +761,10 @@ describe.skipIf(!hasGit)('WorktreeIsolation over a repo group', () => {
       expect(diff).not.toContain('docs');
     });
 
-    it('says which repository merged before one whose edit only git itself saw, as it does one the person told it not to look at', async () => {
+    it('says which repository merged before one whose edit only git itself saw, as it does one made since the check', async () => {
       const { dir, iso, run } = await handedOff();
-      git(join(dir, 'web'), 'update-index', '--assume-unchanged', 'web.txt');
-      writeFileSync(join(dir, 'web', 'web.txt'), 'uncommitted\n');
+      // The first repository's merge has the edit made in the second, after both were checked.
+      writeFileSync(join(dir, 'api', '.git', 'hooks', 'post-merge'), '#!/bin/sh\necho uncommitted > ../web/web.txt\n', { mode: 0o755 });
 
       expect(await iso.mergeIntoCheckedOut(run)).toEqual({ outcome: 'blocked', blocked: [{ repo: 'web', reason: 'uncommitted-changes', files: ['web.txt'] }], landed: ['api'] });
 

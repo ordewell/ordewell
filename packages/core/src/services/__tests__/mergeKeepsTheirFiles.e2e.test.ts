@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { fakeConfig, patient, removeDir } from '../../testing';
 import type { IsolationRun } from '../../interfaces/IWorktreeIsolation';
@@ -323,6 +323,131 @@ describe.skipIf(!hasGit)('what of the person\'s stops a merge', () => {
 
     expect(await iso.mergeIntoCheckedOut(run)).toMatchObject({ outcome: 'conflict', files: ['other.txt'] });
     expect(git(root, 'status', '--porcelain')).toBe('D gone.txt');
+  });
+
+  /** The run changed a file the person committed another change to, so its merge conflicts there and is taken back. */
+  function conflictsOver(root: string): void {
+    write(root, { 'other.txt': 'by hand\n' });
+    git(root, 'commit', '-q', '-m', 'by hand', 'other.txt');
+  }
+
+  it.each<[string, (root: string) => void, string[]]>([
+    ['a folder with a file in it', (root) => { rmSync(join(root, 'gone.txt')); write(root, { 'gone.txt/mine.txt': 'mine\n' }); }, ['gone.txt']],
+    ['a file where its folder was', (root) => { rmSync(join(root, 'dir'), { recursive: true }); write(root, { dir: 'mine\n' }); }, ['dir/a.txt', 'dir']],
+  ])('keeps what the person put in place of a file both deleted: %s', async (_, mine, files) => {
+    const root = initRepo(tempDir(), { ...FILES, 'dir/a.txt': 'a\n' });
+    const { iso, run } = await landed(root, (cwd) => {
+      rmSync(join(cwd, 'gone.txt'));
+      rmSync(join(cwd, 'dir'), { recursive: true });
+      write(cwd, { 'other.txt': 'by the run\n' });
+    });
+    conflictsOver(root);
+    mine(root);
+    const before = theirs(root);
+
+    expect(await iso.mergeIntoCheckedOut(run)).toEqual(inTheWay('.', ...files));
+    expect(theirs(root)).toEqual(before);
+  });
+
+  it('says so before it merges where both stopped tracking a file the person still has, unless they ignore it', async () => {
+    const root = initRepo(tempDir(), { ...FILES, '.env': 'A=1\n' });
+    const { iso, run } = await landed(root, (cwd) => git(cwd, 'rm', '-q', '.env'));
+    git(root, 'rm', '-q', '--cached', '.env');
+    write(root, { '.env': 'MINE=1\n' });
+
+    expect(await iso.mergeBlocks!(run)).toEqual(inTheWay('.', '.env').blocked);
+    ignore(root, '.env');
+    expect(await iso.mergeBlocks!(run)).toEqual([]);
+    expect(await iso.mergeIntoCheckedOut(run)).toEqual({ outcome: 'merged' });
+    expect(read(root, '.env')).toBe('MINE=1\n');
+  });
+
+  it('does not bring back a file the person deleted under the name the run gave it, where only the case differs', async () => {
+    const root = initRepo(tempDir(), { ...FILES, 'Readme.md': 'read me\n' });
+    const { iso, run } = await landed(root, (cwd) => git(cwd, 'mv', 'Readme.md', 'README.md'));
+    rmSync(join(root, 'Readme.md'));
+
+    expect(await iso.mergeIntoCheckedOut(run)).toEqual(foldsCase(root) ? inTheWay('.', 'Readme.md') : { outcome: 'merged' });
+  });
+
+  it.each<[string, (root: string) => void]>([
+    ['deleted', (root) => rmSync(join(root, 'other.txt'))],
+    ['edited', (root) => write(root, { 'other.txt': 'mine\n' })],
+  ])('keeps a file the person told git to overlook and %s, which no diff lists', async (_, mine) => {
+    for (const mark of ['--assume-unchanged', '--skip-worktree']) {
+      const root = initRepo(tempDir(), FILES);
+      const { iso, run } = await landed(root, (cwd) => write(cwd, { 'other.txt': 'by the run\n' }));
+      conflictsOver(root);
+      git(root, 'update-index', mark, 'other.txt');
+      expect(await iso.mergeIntoCheckedOut(run)).toMatchObject({ outcome: 'conflict' });
+      git(root, 'update-index', mark, 'other.txt');
+      mine(root);
+      const before = theirs(root);
+
+      expect(await iso.mergeIntoCheckedOut(run)).toEqual(inTheWay('.', 'other.txt'));
+      expect(theirs(root)).toEqual(before);
+    }
+  });
+
+  it('is not stopped by the files a sparse checkout leaves out', async () => {
+    const root = initRepo(tempDir(), { ...FILES, 'in/a.txt': 'a\n', 'out/b.txt': 'b\n' });
+    const { iso, run } = await landed(root, (cwd) => write(cwd, { 'in/a.txt': 'by the run\n', 'out/b.txt': 'by the run\n' }));
+    git(root, 'sparse-checkout', 'set', 'in');
+
+    expect(await iso.mergeIntoCheckedOut(run)).toEqual({ outcome: 'merged' });
+    expect(existsSync(join(root, 'out'))).toBe(false);
+  });
+
+  it('keeps the work in a submodule the run put a file in place of, and merges over one with none', async () => {
+    const dir = tempDir();
+    const sub = initRepo(join(dir, 'sub'), { 'lib.txt': 'one\n' });
+    const root = initRepo(join(dir, 'app'), FILES);
+    git(root, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', sub, 'lib');
+    git(root, 'commit', '-q', '-m', 'submodule');
+    const { iso, run } = await landed(root, (cwd) => {
+      rmSync(join(cwd, 'lib'), { recursive: true, force: true });
+      write(cwd, { lib: 'by the run\n' });
+    });
+    write(root, { 'lib/new.txt': 'mine\n' });
+
+    expect(await iso.mergeBlocks!(run)).toEqual(inTheWay('.', 'lib').blocked);
+    expect(await iso.mergeIntoCheckedOut(run)).toEqual(inTheWay('.', 'lib'));
+    expect(read(root, 'lib/new.txt')).toBe('mine\n');
+    rmSync(join(root, 'lib/new.txt'));
+    expect(await iso.mergeIntoCheckedOut(run)).toEqual({ outcome: 'merged' });
+    expect(read(root, 'lib')).toBe('by the run\n');
+  });
+
+  it('keeps a repository of the person\'s that the run put a file in place of', async () => {
+    const root = initRepo(tempDir(), FILES);
+    initRepo(join(root, 'lib'), { 'lib.txt': 'one\n' });
+    git(root, '-c', 'advice.addEmbeddedRepo=false', 'add', 'lib');
+    git(root, 'commit', '-q', '-m', 'embedded');
+    const { iso, run } = await landed(root, (cwd) => {
+      rmSync(join(cwd, 'lib'), { recursive: true, force: true });
+      write(cwd, { lib: 'by the run\n' });
+    });
+
+    expect(await iso.mergeIntoCheckedOut(run)).toEqual(inTheWay('.', 'lib'));
+    expect(existsSync(join(root, 'lib/.git/HEAD'))).toBe(true);
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('names an ignored file it cannot read', async () => {
+    const root = initRepo(tempDir(), FILES);
+    const { iso, run } = await landed(root, (cwd) => write(cwd, { 'local.env': 'RUN=1\n' }));
+    ignore(root, 'local.env');
+    write(root, { 'local.env': 'MINE=1\n' });
+    chmodSync(join(root, 'local.env'), 0);
+
+    expect(await iso.mergeIntoCheckedOut(run)).toEqual(inTheWay('.', 'local.env'));
+  });
+
+  it('says what git says where the person amended the only commit there was', async () => {
+    const root = initRepo(tempDir(), FILES);
+    const { iso, run } = await landed(root, (cwd) => write(cwd, { 'other.txt': 'by the run\n' }));
+    git(root, 'commit', '-q', '--amend', '-m', 'amended');
+
+    expect(await iso.mergeIntoCheckedOut(run)).toMatchObject({ outcome: 'failed', error: expect.stringContaining('unrelated histories') });
   });
 
   it('says the same to an automatic merge that looks again, merging nothing', async () => {

@@ -455,6 +455,57 @@ describe.skipIf(!hasGit)('user git actions (ADR-0062)', () => {
       expect(git(workspace, 'stash', 'list', '--format=%gs').trim()).toContain('on top');
     });
 
+    /** A file staged and then edited again, stashed by its name, with what the merge between brought. */
+    async function stagedApart(merged: () => void): Promise<string> {
+      write(workspace, { 'a.txt': 'top\n1\n2\n3\n4\nend\n' });
+      git(workspace, 'commit', '-q', '-am', 'long');
+      write(workspace, { 'a.txt': 'top\n1\n2\n3\n4\nstaged\n' });
+      git(workspace, 'add', 'a.txt');
+      write(workspace, { 'a.txt': 'top\n1\n2\n3\n4\nedited\n' });
+      const { stash } = await userGit().stash(at(), { paths: ['a.txt'] });
+      merged();
+      return stash!.sha;
+    }
+
+    it('gives back what was staged of a file edited since, beside what a merge changed in it', async () => {
+      const sha = await stagedApart(() => { write(workspace, { 'a.txt': 'merged\n1\n2\n3\n4\nend\n' }); git(workspace, 'commit', '-q', '-am', 'merge'); });
+
+      expect((await userGit().stashPop(at(), { stash: sha })).warning).toBeUndefined();
+
+      expect([git(workspace, 'show', ':a.txt'), fs.readFileSync(path.join(workspace, 'a.txt'), 'utf8')]).toEqual(['merged\n1\n2\n3\n4\nstaged\n', 'merged\n1\n2\n3\n4\nedited\n']);
+      expect(git(workspace, 'stash', 'list')).toBe('');
+    });
+
+    it('keeps the stash, and says so, where what was staged cannot be staged again beside what is staged now', async () => {
+      const sha = await stagedApart(() => { write(workspace, { 'b.txt': 'mine\n' }); git(workspace, 'add', 'b.txt'); });
+
+      expect((await userGit().stashPop(at(), { stash: sha })).warning).toContain('a.txt');
+
+      expect(porcelain(workspace)).toEqual([' M a.txt', 'M  b.txt']);
+      expect(git(workspace, 'show', `${sha}^2:a.txt`)).toContain('staged');
+      expect(git(workspace, 'stash', 'list', '--format=%H').trim()).toBe(sha);
+    });
+
+    it('leaves what else is staged, and the stash, where the files were edited again', async () => {
+      const sha = await stagedApart(() => { write(workspace, { 'a.txt': 'later\n', 'b.txt': 'mine\n' }); git(workspace, 'add', 'b.txt'); });
+
+      await expect(userGit().stashPop(at(), { stash: sha })).rejects.toMatchObject({ code: 'git_failed' });
+
+      expect(porcelain(workspace)).toEqual([' M a.txt', 'M  b.txt']);
+      expect(git(workspace, 'stash', 'list', '--format=%H').trim()).toBe(sha);
+    });
+
+    it('drops the stash of a file with one version of it, though another was staged all along', async () => {
+      write(workspace, { 'a.txt': 'A\n', 'b.txt': 'mine\n' });
+      git(workspace, 'add', 'b.txt');
+      const { stash } = await userGit().stash(at(), { paths: ['a.txt'] });
+
+      expect((await userGit().stashPop(at(), { stash: stash!.sha })).warning).toBeUndefined();
+
+      expect(porcelain(workspace)).toEqual([' M a.txt', 'M  b.txt']);
+      expect(git(workspace, 'stash', 'list')).toBe('');
+    });
+
     it('refuses a stash with nothing to stash', async () => {
       await expect(userGit().stash(at(), {})).rejects.toMatchObject({ code: 'refused' });
     });

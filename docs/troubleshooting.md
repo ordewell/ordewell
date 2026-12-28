@@ -312,6 +312,11 @@ merge automatically on, it looks again by itself and merges once they are gone.
   the run adds too), merge, then `git stash pop`.
 - **A file git ignores:** a stash leaves it where it is. Move or rename it, or
   delete it if you do not need it, then merge.
+- **A file `git status` does not list and git does not ignore:** you once told
+  git to overlook it. `git update-index --no-assume-unchanged <file>`, or
+  `--no-skip-worktree`, lists it again; then commit or stash it.
+- **A submodule the run replaced with a file:** merging deletes its folder.
+  Commit and push what is in it, or move it out, then merge.
 
 Where Stash and merge would not clear it, the desktop app says why in its place:
 
