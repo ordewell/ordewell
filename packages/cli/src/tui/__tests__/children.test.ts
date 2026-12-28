@@ -1609,3 +1609,18 @@ describe('a branch and a block below the root', () => {
     expect(screen(next)).toContain('The working tree has changes.');
   });
 });
+
+describe('words after a command that takes no argument, below the root', () => {
+  it.each([
+    ['/stop 2', 'Usage: /stop. To stop one task, use /cancel <id>.'],
+    ['/inbox now', 'Usage: /inbox'],
+    ['/plans all', 'Usage: /plans'],
+  ])('%s does nothing and says how it is written', (line, usage) => {
+    const { state, effects } = reduce(typed(inChild(), line), key('enter'));
+
+    expect(effects).toEqual([]);
+    expect(state.overlay).toBeNull();
+    expect(state.sessionId).toBe('c1');
+    expect(said(state)).toContain(usage);
+  });
+});
