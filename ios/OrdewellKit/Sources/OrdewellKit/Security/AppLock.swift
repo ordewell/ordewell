@@ -71,11 +71,11 @@ public final class AppLock: ObservableObject {
     private let defaults: UserDefaults
     private let authenticator: DeviceAuthenticator
     private let gateKey: KeyGate
-    /// How often the app has left, so which visit to it this is. A check counts only for the visit it was asked in.
+    /// Which visit to the app this is.
     private var visit = 0
-    /// The visit whose question is open. One left open by an earlier visit does not keep this one from asking.
+    /// The visit whose question is open.
     private var askingIn: Int?
-    /// The setting is being changed: one change at a time, whatever the visit.
+    /// One change of the setting at a time.
     private var changing = false
     private var askedOnReturn = false
 
@@ -150,6 +150,7 @@ public final class AppLock: ObservableObject {
 
     public func unlock() async {
         guard isLocked, askingIn != visit else { return }
+        askedOnReturn = true
         let askedIn = beginAsking()
         defer { endAsking(askedIn) }
         guard let passed = await authenticator.authenticate(reason: "Unlock Ordewell"), askedIn == visit else { return }

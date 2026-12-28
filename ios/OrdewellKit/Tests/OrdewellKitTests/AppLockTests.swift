@@ -166,7 +166,33 @@ struct AppLockTests {
         #expect(!lock.isLocked && lock.authentication != nil)
     }
 
-    @Test func theLockHoldsAfterTheAppLeft() async {
+    @Test func itAsksByItselfOnlyOnce() async throws {
+        let auth = WaitingAuthenticator()
+        let lock = AppLock(defaults: defaults(), authenticator: auth, gateKey: { _, _ in })
+        let turning = Task { await lock.setEnabled(true) }
+        try #require(await auth.isAsked(1))
+        lock.appDidEnterBackground()
+        lock.appDidBecomeActive()
+        await lock.unlockOnReturn()
+        auth.answer(1, passed: true)
+        #expect(await turning.value)
+        let unlocking = Task { await lock.unlock() }
+        try #require(await auth.isAsked(2))
+        auth.answer(2, passed: false)
+        await unlocking.value
+        let returning = Task { await lock.unlockOnReturn() }
+        #expect(await auth.isAsked(3) == false)
+        auth.answer(3, passed: false)
+        await returning.value
+        #expect(auth.asked == 2 && lock.isLocked)
+        let again = Task { await lock.unlock() }
+        try #require(await auth.isAsked(3))
+        auth.answer(3, passed: true)
+        await again.value
+        #expect(!lock.isLocked)
+    }
+
+    @Test func itStaysLocked() async {
         let auth = WaitingAuthenticator()
         let store = defaults()
         store.set(true, forKey: "ordewell.requireFaceID")
@@ -179,7 +205,7 @@ struct AppLockTests {
         #expect(lock.isLocked && lock.authentication == nil)
     }
 
-    @Test func comingBackAsksAgainWhileAnEarlierQuestionIsOpen() async throws {
+    @Test func itAsksOnReturn() async throws {
         let auth = WaitingAuthenticator()
         let store = defaults()
         store.set(true, forKey: "ordewell.requireFaceID")
@@ -190,7 +216,6 @@ struct AppLockTests {
         lock.appDidBecomeActive()
         let second = Task { await lock.unlockOnReturn() }
         try #require(await auth.isAsked(2))
-        // The earlier answer changes nothing, and the open question stays the only one.
         auth.answer(1, passed: true)
         await first.value
         #expect(lock.isLocked)
@@ -201,7 +226,7 @@ struct AppLockTests {
         #expect(!lock.isLocked && lock.authentication != nil)
     }
 
-    @Test func turnedOnAfterTheAppLeftItIsOnAndLocked() async throws {
+    @Test func itIsOnAndLocked() async throws {
         let auth = WaitingAuthenticator()
         let store = defaults()
         let lock = AppLock(defaults: store, authenticator: auth, gateKey: { _, _ in })
@@ -214,7 +239,7 @@ struct AppLockTests {
         #expect(store.bool(forKey: "ordewell.requireFaceID"))
     }
 
-    @Test func turnedOnWhileTheKeyWasStillMovingItIsOnAndLocked() async throws {
+    @Test func itIsOnAndLockedOnceTheKeyHasMoved() async throws {
         let auth = FakeAuthenticator()
         auth.answers = [true]
         let moving = WaitingAuthenticator()
@@ -227,7 +252,7 @@ struct AppLockTests {
         #expect(lock.isEnabled && lock.isLocked && lock.authentication == nil)
     }
 
-    @Test func turnedOnAfterTheAppLeftItAsksOnReturn() async throws {
+    @Test func itAsksOnReturnOnceTurnedOn() async throws {
         let auth = WaitingAuthenticator()
         let store = defaults()
         store.set(true, forKey: "ordewell.requireFaceID")
@@ -253,7 +278,7 @@ struct AppLockTests {
     }
 
     @Test(arguments: [true, false])
-    func turningItOffAcrossVisitsKeepsTheKeyAndTheSettingTogether(passed: Bool) async throws {
+    func turningItOffKeepsTheKeyAndTheSettingTogether(passed: Bool) async throws {
         let keychain = MockKeychain()
         let keys = PhoneKeyStore(backend: keychain, sharedAccessGroup: nil)
         _ = try keys.loadOrCreateIdentity(gated: true)
@@ -272,7 +297,6 @@ struct AppLockTests {
         #expect(await turning.value == !passed)
         #expect(store.bool(forKey: "ordewell.requireFaceID") == !passed)
         #expect(keychain.items[PhoneKeyStore.relayAccount]?.item.requiresBiometry == !passed)
-        // Whatever it ended with, coming back opens the app.
         let returning = Task { await lock.unlockOnReturn() }
         try #require(await auth.isAsked(3))
         auth.answer(3, passed: true)
@@ -280,7 +304,7 @@ struct AppLockTests {
         #expect(!lock.isLocked)
     }
 
-    @Test func theAppOpensWhileTurningItOffIsStillUnanswered() async throws {
+    @Test func theSettingChangesOneAtATime() async throws {
         let auth = WaitingAuthenticator()
         let store = defaults()
         store.set(true, forKey: "ordewell.requireFaceID")
