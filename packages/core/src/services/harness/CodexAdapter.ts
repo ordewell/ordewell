@@ -445,6 +445,7 @@ function withheld(servers: readonly string[]): Record<string, { enabled: false }
  */
 export class CodexAdapter extends StdioAgentAdapter implements TaskModeAgentAdapter {
   readonly holdsRules = true as const;
+  readonly tellsCompactions = true as const;
   readonly agentId = 'codex';
 
   private threadId: string | null = null;

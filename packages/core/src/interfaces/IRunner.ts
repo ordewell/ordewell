@@ -192,6 +192,8 @@ export interface IRunnerSession {
   remind(text: string, opts?: { hold?: boolean }): void;
   /** The runner's instructions hold the attempt's standing rules through a compaction, so a reminder leaves them out (ADR-0018 C2). */
   readonly holdsRules?: boolean;
+  /** The runner says itself when it compacts, so until it does its first message is still in its context (ADR-0047). */
+  readonly tellsCompactions?: boolean;
   /**
    * Force send (ADR-0023, F1–F3): interrupt the running turn, as
    * {@link interrupt} does, and deliver this message as the turn that

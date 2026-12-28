@@ -468,6 +468,12 @@ export interface TaskModeAgentAdapter extends AgentAdapter {
    * C2). Without it the rules go in the first message.
    */
   readonly holdsRules?: true;
+  /**
+   * The runner's own word reaches `compaction` each time it compacts. Without
+   * it a compaction is at best guessed, so nothing it was told is counted on as
+   * still held (ADR-0047).
+   */
+  readonly tellsCompactions?: true;
   mcpAttached(sendFirstTurn?: () => Promise<unknown>): Promise<boolean | AttachState>;
   /**
    * Ask the running turn to stop, keeping the process and its session. Resolves

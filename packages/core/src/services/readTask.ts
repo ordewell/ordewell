@@ -2,9 +2,10 @@ import { flattenTasks, type Task } from '../models/Task';
 import type { TaskLogEvent } from '../models/TaskLog';
 import { voidsReport } from '../models/settleFromLog';
 import type { TaskNumbers } from './TaskNumbers';
-import { byGoneId, goneRefText, handoffFrom, handoffLines, nodeText, parseListingPage, parsePlanPath, readableTaskIds, removedAttempt, resolveWrittenRef, wordsFrom, type HandoffDigest, type HandoffLogs, type HandoffTaskName, type StoredHandoff } from '../models/Handoff';
+import { artifactLines, byGoneId, findingLines, goneRefText, handoffFrom, handoffLines, nodeText, openingLines, parseListingPage, parsePlanPath, readableTaskIds, removedAttempt, resolveWrittenRef, wordsFrom, type HandoffDigest, type HandoffLogs, type HandoffTaskName, type StoredHandoff } from '../models/Handoff';
 import type { McpToolReply, ReadTaskArgs } from './mcp/tools';
 import { listed } from './harness/ordewellBinding';
+import type { CarriedHandoff } from './promptAugment';
 import { subtreeListing, type NodePlan, type Subtree } from './Subtree';
 import { taskRefOf, titledTaskRefOf } from './TaskRefs';
 
@@ -39,6 +40,8 @@ interface ReadScope {
   /** The reader's plan names its own tasks; a plan below names them with its path. */
   path: string;
   subtree: Subtree | null;
+  /** What the reader's first message carried, while its context holds it. */
+  carried?: ReadonlyMap<string, CarriedHandoff>;
   /** The numbers the plan gave, read only where a reference names no task of it. */
   numbers?: () => TaskNumbers | undefined;
 }
@@ -53,9 +56,10 @@ interface ReadScope {
  * names (ADR-0057 R1), of a task since removed too, when a handoff the reader
  * may read cites it; one with no attempt reads the newest such attempt. One
  * with a path, `3/2:#4@2/F3`, reads a plan below, as a delegated task's report
- * shows it, within what `subtree` reaches.
+ * shows it, within what `subtree` reaches. What `carried` says the reader
+ * holds already is left out unless it asks for the `whole`.
  */
-export function readTask(args: ReadTaskArgs, readerId: string | undefined, plan: readonly Task[], log: TaskLogReader, subtree: Subtree | null = null, numbers?: TaskNumbers): McpToolReply {
+export function readTask(args: ReadTaskArgs, readerId: string | undefined, plan: readonly Task[], log: TaskLogReader, subtree: Subtree | null = null, numbers?: TaskNumbers, carried?: ReadonlyMap<string, CarriedHandoff>): McpToolReply {
   const text = String(args.task);
   const readable = readerId === undefined ? new Set(flattenTasks(plan).map((t) => t.id)) : readableTaskIds(plan, readerId);
   const across = subtree && !resolveWrittenRef(plan, text) ? parsePlanPath(text) : undefined;
@@ -64,7 +68,7 @@ export function readTask(args: ReadTaskArgs, readerId: string | undefined, plan:
     if (!lower) return { isError: true, text: subtree?.unclear(across.path) ?? `${JSON.stringify(text)} names no plan below this one that you may read.` };
     return readIn({ ...args, task: across.rest }, belowScope(lower, subtree, across.path === lower.node));
   }
-  return readIn(args, { plan, log, readable, path: '', subtree, numbers: () => numbers });
+  return readIn(args, { plan, log, readable, path: '', subtree, numbers: () => numbers, ...(carried ? { carried } : {}) });
 }
 
 /** `whole`: the reader wrote the path from the root, as one that could name two plans has to be, so what it reads next is named so too. */
@@ -99,7 +103,12 @@ function readIn(args: ReadTaskArgs, scope: ReadScope): McpToolReply {
   const logged = attempt === undefined ? undefined : loggedHandoff(log.events(target.id, attempt));
   const at = `${taskName(target.id)}@${attempt}`;
   if (page) return listingPage(logged, `${name}, ${of}`, at, page.from, scope);
-  if (logged) return wholeHandoff(logged, `${name}, ${of}`, at, args, scope);
+  if (logged) {
+    const whole = wholeHandoff(logged, `${name}, ${of}`, at, args, scope);
+    const held = args.whole === true ? undefined : scope.carried?.get(target.id);
+    const rest = held && held.attempt === attempt ? uncarried(logged, held.text, `${name}, ${of}`, args, taskName) : undefined;
+    return rest !== undefined && rest.length < whole.text.length ? { text: rest } : whole;
+  }
   // A running attempt's handoff is still to come, and an old one read as if it were current misleads.
   const earlier = asked === undefined && !target.handoff && target.status !== 'in_progress' ? earlierHandoff(target, attempts, attempt, scope) : undefined;
   if (earlier) return earlier(args);
@@ -150,6 +159,29 @@ function namesIn({ plan, path }: ReadScope): HandoffTaskName {
 function wholeHandoff(handoff: StoredHandoff, of: string, at: string, args: ReadTaskArgs, scope: ReadScope): McpToolReply {
   const lines = storedLines(handoff, args.include_report === true, namesIn(scope));
   return { text: [handoffFrom(handoff, of), '', ...lines, ...(handoff.subtree ? subtreeListing(handoff.subtree, scope.subtree, at, 1) : [])].join('\n') };
+}
+
+/**
+ * A handoff without what its reader's first message carried, `held`, and a line
+ * saying where that is (ADR-0047). A part is left out only where `held` has it
+ * word for word, so the two together always hold the whole. Undefined where
+ * `held` lacks the opening, and for a delegated task's report, whose order and
+ * counts are read as one.
+ */
+function uncarried(handoff: StoredHandoff, held: string, of: string, args: ReadTaskArgs, taskName: HandoffTaskName): string | undefined {
+  const has = (lines: readonly string[]) => `\n${held}\n`.includes(`\n${lines.join('\n')}\n`);
+  if (handoff.subtree || handoff.held || !has(openingLines(handoff))) return undefined;
+  const findings = handoff.findings.filter((finding) => !has(findingLines(finding, taskName)));
+  const artifacts = artifactLines(handoff, taskName);
+  const missing = { ...handoff, findings, findingCount: findings.length, artifacts: has(artifacts) ? [] : handoff.artifacts, commit: undefined, outcome: undefined, summary: '' };
+  const below = findings.length > 0 || missing.artifacts?.length || (args.include_report === true && handoff.report);
+  const rest = below ? 'What is not below' : handoff.report ? 'All but its report' : 'All of it';
+  return [
+    handoffFrom(handoff, of),
+    `(${rest} is in your first message, under "Prior task outputs". If you no longer hold that, call read again with whole: true.)`,
+    // Its first line is the opening's, empty here.
+    ...storedLines(missing, args.include_report === true, taskName).slice(1),
+  ].join('\n');
 }
 
 /** A page of what a report left out, and no more: the handoff has been read already (ADR-0057 R2). */

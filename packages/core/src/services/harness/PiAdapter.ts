@@ -114,6 +114,7 @@ type PiDialog = { id: string; kind: 'read' | 'confirm' };
  */
 export class PiAdapter extends StdioAgentAdapter implements TaskModeAgentAdapter {
   readonly holdsRules = true as const;
+  readonly tellsCompactions = true as const;
   readonly agentId = PI_MANIFEST.name;
   private started: AgentStartOptions & { mcp: McpClientConfig } | null = null;
   /** Whose token's tools the start is handed; decided once, so the tools a start offers and how far it is restricted cannot disagree. */

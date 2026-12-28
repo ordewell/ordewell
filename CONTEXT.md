@@ -1851,7 +1851,8 @@ task's handoff is its result; it must be authored in the completion call, never 
 short opening).
 
 **Handoff** (ADR-0047) — what a task tells its readers
-when an attempt ends: a `summary` of at most 1,500 characters, optional
+when an attempt ends: a `summary` of at most 1,500 characters (a call is
+refused only past a tenth more, as for a finding's title and detail), optional
 *Findings* and *Artifacts*, and an optional long `report` of at most 20,000.
 An AI task authors it in its *Completion call*; Ordewell derives one for a
 script task (the exit status and the end of its output) and a user task (that
@@ -1861,8 +1862,8 @@ event at the end of the attempt's *Task log*; the plan keeps a bounded digest
 dependent's *Prior task outputs* carry at most 4,000 characters of it per
 direct dependency: the summary, then findings whole in the producer's order,
 stopping before one that would not fit, then `+N more findings; read task #x`.
-A task reads the rest with `read` — the full handoff, and the report when
-asked, of itself, its transitive dependencies, and its loop's check or body —
+A task reads the rest with `read` — what its first message did not carry of it,
+or the full handoff, and the report when asked, of itself, its transitive dependencies, and its loop's check or body —
 never a transcript. A handoff is not a *Report* (the report is its long form,
 stored and never pushed), and not a *Verdict*: the verdict is what
 `VerdictEngine` derives from the completion call's status, and a finding's
