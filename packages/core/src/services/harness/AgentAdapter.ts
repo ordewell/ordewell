@@ -32,6 +32,15 @@ export interface UsageLimitSignal {
   resetsAt?: string;
 }
 
+/**
+ * What a runner said of a limit as its turn failed: its account's usage limit
+ * and when that ends, a `throttle` that passes in seconds, a balance used up
+ * (`funds`), or `false` for any other cause. Read from the runner's
+ * structured field where its protocol has one, else from the messages its
+ * profile declares ({@link LimitMessages}).
+ */
+export type UsageLimitField = UsageLimitSignal | 'throttle' | 'funds' | false;
+
 /** A runner's start in another mode than the task's, in the runner's own words for each. */
 export interface ModeRefused {
   asked: string;
@@ -138,16 +147,16 @@ export type AgentEvent =
   | { type: 'message_dropped'; id: string }
   /**
    * The turn failed. Carries the agent's own words — never a Ordewell paraphrase.
-   * `usageLimit` is set where the runner's protocol says in a field, not only
-   * in words, whether its account's usage limit failed the turn: `false` when
-   * the field names another cause, which its words then cannot overrule.
+   * `usageLimit` is set where the runner's protocol says in a field, or a
+   * message its profile declares, whether its account's usage limit failed the
+   * turn: `false` for another cause, which its words then cannot overrule.
    * `modeRefused` is set where the runner started in another mode than the
    * one asked for, both in its own words (`cliValue`s): the task cannot run
    * as planned, and the mode it did start in is what the user may switch the
    * task to (ADR-0018 B2). `died` is set where the agent's process ended in
    * the turn, which had been sent: any other error may be of a call refused.
    */
-  | { type: 'error'; message: string; died?: true; usageLimit?: UsageLimitSignal | false; modeRefused?: ModeRefused }
+  | { type: 'error'; message: string; died?: true; usageLimit?: UsageLimitField; modeRefused?: ModeRefused }
   /**
    * What the runner loaded for this process from the user's and the
    * project's own setup (#66): its commands and skills, and its MCP servers.

@@ -6,6 +6,7 @@ import type { AcpToolCall } from './acpSchema';
 import { GOOSE_HOME, GOOSE_KEY_ROUTE, gooseUserConfigFile } from './gooseKeyRoute';
 import { GOOSE_REPO_CONFIG } from './gooseRepoConfig';
 import { readText } from './repoConfig';
+import type { LimitMessages } from './limitMessages';
 
 /** goose names an MCP tool `<extension>__<tool>` in what it shows the model; the extension is the server's name. */
 const SERVER_PREFIX = `${ORDEWELL_MCP_SERVER_NAME}__`;
@@ -60,6 +61,18 @@ const KIND_OF_TOOL: Readonly<Record<string, string>> = { write: 'edit', edit: 'e
 /** summon's subagent and knowledge tools, and the extension manager's switch, which would turn another on. */
 const DELEGATION_TOOLS = ['delegate', 'load', 'extensionmanager__manage_extensions'];
 
+const GOOSE_LIMITS: LimitMessages = {
+  messages: [
+    {
+      means: 'funds',
+      example: 'Credits exhausted: {details}',
+      says: /\bCredits exhausted\b/,
+      source: 'goose 1.57.0, goose-provider-types/src/errors.rs',
+    },
+  ],
+  none: 'goose words every 429 "Rate limit exceeded: …" with its provider\'s own details, quota and throttle alike, so only the shared words read it.',
+};
+
 /**
  * goose over ACP (`goose acp`), checked against the recordings in
  * `__tests__/fixtures/acp/goose/` (ADR-0060). It plans, under the restricted
@@ -68,6 +81,7 @@ const DELEGATION_TOOLS = ['delegate', 'load', 'extensionmanager__manage_extensio
  */
 export const GOOSE_PROFILE: AcpProfile = {
   manifest: GOOSE_MANIFEST,
+  limits: GOOSE_LIMITS,
   args: GOOSE_ACP_ARGS,
   // The version the recordings were made on.
   minVersion: '1.57.0',

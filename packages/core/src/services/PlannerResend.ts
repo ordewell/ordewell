@@ -8,6 +8,8 @@ export interface PlannerResendHost {
   plan(): LegacyPlanState | null;
   /** The runner the planner runs as now; null for a planner that is not a coding agent. */
   plannerRunner(): RunnerId | null;
+  /** What a planner that is not a coding agent is called: its provider. Absent reads as "Planner". */
+  plannerName?(): string;
   /** The wait ended at the reset: what waits may go now. */
   due(): void;
   /** The wait changed with no turn to say so: save and announce the plan. */
@@ -74,7 +76,7 @@ export class PlannerResend {
     const relapsed = this.resentAt !== null && now.getTime() - this.resentAt < RELAPSE_MS;
     this.resentAt = null;
     this.waits.clear();
-    const name = runner ? runnerLabel(runner) : 'Planner';
+    const name = this.nameOf(runner);
     // An API planner has no runner and no words to read, but its client's
     // error states the reset as a field, which `said` carries.
     const reset = relapsed ? null : readUsageLimitReset(runner ?? '', said, now);
@@ -114,7 +116,7 @@ export class PlannerResend {
     this.resentAt = null;
     this.waits.clear();
     const reset = readUsageLimitReset(runner ?? '', said, now);
-    const name = runner ? runnerLabel(runner) : 'Planner';
+    const name = this.nameOf(runner);
     if (!reset) return { text: `${name} usage limit. What the planner changed before it stays, and nothing waits to be sent again.`, resendAt: null, held: 'had already made its change', answered: true };
     const at = new Date(reset.getTime() + RESUME_MARGIN_MS);
     if (plan) plan.plannerResend = { runner, at: at.toISOString() };
@@ -166,6 +168,10 @@ export class PlannerResend {
   reset(): void {
     this.waits.clear();
     this.resentAt = null;
+  }
+
+  private nameOf(runner: RunnerId | undefined): string {
+    return runner ? runnerLabel(runner) : this.host.plannerName?.() ?? 'Planner';
   }
 
   private due(): void {

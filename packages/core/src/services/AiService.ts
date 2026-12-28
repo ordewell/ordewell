@@ -15,7 +15,7 @@ import type { OfferedResearchAgent } from './harness/researchAgentSetting';
 import type { IsolatedExecution, PlannerModes } from './plannerModes';
 import type { PlannerToolHandler } from './mcp';
 import type { SkillInfo } from './SkillsService';
-import type { TaskRunnerConfig, UsageLimitSignal } from './harness/AgentAdapter';
+import type { TaskRunnerConfig, UsageLimitField } from './harness/AgentAdapter';
 import type { TurnFile } from './harness/turnFiles';
 import type { RunnerSignIn } from './signInHint';
 import type { PlannerContextDeps } from './plannerContextBudget';
@@ -187,7 +187,7 @@ export type ConversationTurn =
    * `text` is one. An envelope's own run is not among them. Absent from a
    * backend that does not report runs.
    */
-  | { kind: 'message'; text: string; researchLog: ResearchLogEntry[]; aborted?: boolean; failed?: boolean; usageLimit?: UsageLimitSignal | false; signIn?: RunnerSignIn; runs?: TurnRun[] }
+  | { kind: 'message'; text: string; researchLog: ResearchLogEntry[]; aborted?: boolean; failed?: boolean; usageLimit?: UsageLimitField; signIn?: RunnerSignIn; runs?: TurnRun[] }
   | { kind: 'plan'; tasks: Task[]; text: string; researchLog: ResearchLogEntry[]; runs?: TurnRun[] }
   | { kind: 'task_ops'; ops: import('./TaskOps').TaskOp[]; text: string; researchLog: ResearchLogEntry[]; runs?: TurnRun[] }
   | { kind: 'task_query'; query: import('./TaskQuery').TaskQuery; text: string; researchLog: ResearchLogEntry[]; runs?: TurnRun[] };

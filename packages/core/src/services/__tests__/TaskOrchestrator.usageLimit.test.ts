@@ -532,6 +532,65 @@ describe('a usage-limit pause keeps the run open', () => {
   });
 });
 
+describe('a limit the task\'s own runner words its own way', () => {
+  const DAILY = 'You have exhausted your daily quota on this model.';
+  const start = async (assignedRunner: string) => {
+    const env = setup();
+    env.orchestrator.loadPlan([createTask({ id: 't1', order: 1, title: 'Only', prompt: 'do it', assignedRunner })], [assignedRunner]);
+    await env.orchestrator.forceStartTask('t1');
+    return env;
+  };
+
+  it('pauses the task, and names the agent and that it waits for the user where no time is known', async () => {
+    const { sessions, notifications, task } = await start('gemini-cli');
+    hitLimitInTurn(sessions[0], `Gemini CLI could not run the turn: ${DAILY}`);
+    await until(() => task('t1').status === 'awaiting_user');
+
+    expect(task('t1')).toMatchObject({ awaitingReason: 'usage-limit' });
+    expect(notifications.warn).toHaveBeenCalledWith(expect.stringContaining('Gemini CLI hit its usage limit. Retry it once the limit resets'));
+  });
+
+  it('goes on by itself at the time the words name', async () => {
+    const { sessions, spawn, notifications, task } = await start('gemini-cli');
+    hitLimitInTurn(sessions[0], 'You have exhausted your capacity on this model. Your quota will reset after 2h.');
+    await until(() => task('t1').status === 'awaiting_user');
+
+    expect(task('t1')).toMatchObject({ awaitingReason: 'usage-limit', resumeAt: '2026-10-11T19:01:00.000Z' });
+    expect(notifications.info).toHaveBeenCalledWith(expect.stringMatching(/Gemini CLI hit its usage limit\. It resumes on its own at /));
+    await vi.advanceTimersByTimeAsync(2 * 60 * 60_000 + 60_000);
+    await until(() => spawn.mock.calls.length === 2);
+  });
+
+  it('pauses a runner that prints it and exits, and one whose start it refuses', async () => {
+    const exited = await start('gemini-cli');
+    exited.sessions[0].emitOutput(DAILY);
+    exited.sessions[0].emitExit(1);
+    await until(() => exited.task('t1').status === 'awaiting_user');
+    expect(exited.task('t1')).toMatchObject({ awaitingReason: 'usage-limit' });
+
+    const refused = setup();
+    refused.orchestrator.loadPlan([createTask({ id: 't1', order: 1, title: 'Only', prompt: 'do it', assignedRunner: 'gemini-cli' })], ['gemini-cli']);
+    refused.spawn.mockRejectedValueOnce(new RunnerStartupExit(DAILY));
+    await refused.orchestrator.forceStartTask('t1');
+    await until(() => refused.task('t1').status === 'awaiting_user');
+    expect(refused.task('t1')).toMatchObject({ awaitingReason: 'usage-limit' });
+  });
+
+  it('waits for input, not for a limit, on a balance no waiting refills', async () => {
+    const { sessions, task } = await start('copilot-cli');
+    hitLimitInTurn(sessions[0], "You've reached your additional usage limit for your plan. Go to https://github.com/settings/copilot/features for more details.");
+    await until(() => task('t1').status === 'awaiting_user');
+    expect(task('t1').awaitingReason).toBe('input');
+  });
+
+  it('tries a throttle again instead of pausing on it', async () => {
+    const { sessions, task } = await start('copilot-cli');
+    hitLimitInTurn(sessions[0], 'Copilot received too many requests from your account in a short time, across all of your sessions.');
+    await flushMicrotasks(20);
+    expect(task('t1').status).toBe('in_progress');
+  });
+});
+
 describe('a limit is acted on only when it ended a turn Ordewell started', () => {
   it('pauses a start whose runner exits on the limit before its first turn, and resumes it at the reset', async () => {
     const { orchestrator, spawn, waits, task } = setup();

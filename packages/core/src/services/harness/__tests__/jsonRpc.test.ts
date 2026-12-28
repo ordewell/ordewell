@@ -22,6 +22,20 @@ describe('JsonRpcPeer', () => {
     ]);
   });
 
+  it.each([
+    ['its data\'s details', { details: ' 404 no such model ' }, '404 no such model'],
+    ['its data\'s message, beside a status', { message: 'usage balance exhausted', http_status: 402 }, 'usage balance exhausted'],
+    ['its data, a string', 'too many tokens', 'too many tokens'],
+    ['nothing where the data holds no words', { http_status: 500 }, undefined],
+    ['nothing where the words are blank', { details: '  ' }, undefined],
+  ])('takes the reason of a refusal from %s', (_from, data, details) => {
+    const { peer } = connection();
+    let answer: RpcResponse | undefined;
+    peer.send('session/prompt', {}, (response) => { answer = response; });
+    peer.dispatch({ id: 1, error: { code: -32603, message: 'Internal error', data } }, noEmit);
+    expect(answer).toEqual({ ok: false, closed: false, code: -32603, message: 'Internal error', ...(details ? { details } : {}) });
+  });
+
   it('sends a notification with no id, and drops one after close', () => {
     const { peer, written } = connection();
     peer.notify('session/cancel', { sessionId: 's1' });

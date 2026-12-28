@@ -57,7 +57,7 @@ const OPENCODE_SERVER_PREFIX = `${ORDEWELL_MCP_SERVER_NAME}_`;
  * no role.
  */
 const OPENCODE_ACP_PROFILE: AcpProfile = {
-  manifest: OPENCODE_ACP_MANIFEST,
+  manifest: OPENCODE_ACP_MANIFEST, limits: { messages: [], none: 'A fake agent has no limits.' },
   args: ['acp'],
   // OpenCode asks nothing by default, not even for a write outside its
   // directory, so its shell is set to ask: without it no request would reach

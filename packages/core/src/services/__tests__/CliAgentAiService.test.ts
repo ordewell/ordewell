@@ -1308,6 +1308,16 @@ describe('CliAgentAiService — a usage limit the agent says twice (#79)', () =>
     expect(shownReply(events)).toBe('');
   });
 
+  it('knows the limit of a planner that words its own', async () => {
+    const svc = new CliAgentAiService(fakeConfig({ aiProvider: 'gemini-cli' }), {
+      createAdapter: scriptedAdapter([[{ type: 'error', message: 'You have exhausted your daily quota on this model.' }]]),
+      workspaceRoot: () => '/repo',
+      mcpServer: fakeMcpServer(),
+    });
+
+    expect(await svc.startConversation(request({ onProgress: () => {} }))).toMatchObject({ kind: 'message', failed: true, usageLimit: {} });
+  });
+
   it('takes back a streamed copy of the limit too', async () => {
     const svc = scripted([
       { type: 'assistant_text_delta', runId: 'r1', text: limit },

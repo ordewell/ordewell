@@ -517,7 +517,18 @@ and completion evidence.
   ended did not stop the runner. Where the runner's protocol names the cause in
   a field, the field decides over the words (Codex's `codexErrorInfo`:
   `usageLimitExceeded` is the limit, with its reset from `account/rateLimits`;
-  any other named cause is not, though its words read like one), and the same
+  any other named cause is not, though its words read like one). Without a field,
+  the messages the runner's connector or ACP profile declares decide
+  (`limits`, `LimitMessages`), each with the source it was read in: only the
+  account's quota pauses. A throttle that passes in seconds, one ending within
+  two minutes included, is retried as E1 has it, and a used-up balance or a
+  model outside the plan is a failed turn no wait fixes. Every connector
+  declares its messages or writes down why it has none, and a test fails for one
+  that does neither. Words nobody declared are read by the shared pattern, as
+  a provider's own passed through are. A runner that sends its notice as the last
+  line of a reply and ends the turn as completed (Antigravity CLI, Cursor) fails
+  that turn; the whole last line must be the notice, since an answer may talk
+  about limits. The same
   reading serves the planner and the supervisor
   ([ADR-0044](../planner/0044-the-planners-usage-limit-waits-and-resends.md)). The attempt ends
   as a verdict would end it (L1), the task is `awaiting_user` with reason
@@ -538,8 +549,9 @@ and completion evidence.
   a failure — and goes back to that once released, so a task started alone
   never becomes a scheduled run, and an ended run is still the one a retry
   continues (`nextRunState`). When the runner's message says when the limit resets
-  (`readUsageLimitReset`, beside `classifyRunnerStop`: Claude Code and Codex
-  do; OpenCode passes its provider's error through and adds no time), the task
+  (`readUsageLimitReset`, beside `classifyRunnerStop`, by the connector's
+  `usageLimitReset`; a length such as "in 3h" counts from when the failure is
+  heard), the task
   gets a resume time, saved with the plan: the reset plus a minute. Tasks
   paused on one runner share one wait, at the latest of their resets, and
   resume together. A resume is a continue (K1) of the task's saved session —
@@ -927,3 +939,4 @@ transport is retained for take-over.
 - 2026-12-25 — C2: an attempt's standing rules moved from its first message into its runner's instructions; an ACP agent told by prompt is told again after a compaction. C3: the reminder says everything that binds the attempt, names its job in hand and keeps a check's verdict rule, reaches Claude Code in the first request after a compaction, waits at most once and never after `task_complete`; `read` answers `brief`. C4: ACP's own compaction updates are read, and a fall of 35% infers one.
 - 2026-12-26: W1: a script outside the checkout is never flagged quiet (ADR-0057 R4).
 - 2026-12-28: W1: a script with a limit over four hours is quiet once half of it has passed in silence, a call that states a longer time limit than an hour is flagged only past it, Claude Code says when its model waits for background work (`background_wait`), and which flags wake the supervisor at once is ADR-0057 R4's.
+- 2026-12-28: U1: each runner declares the messages it stops with at a limit, what each means and where it was read; a reply that ends with the runner's own limit notice fails its turn.
