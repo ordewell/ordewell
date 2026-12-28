@@ -4,7 +4,7 @@ import { TASK_QUERY_TASK_FIELDS, OUTPUT_LINES_MAX } from '../TaskQuery';
 import { TASK_LOG_KINDS } from '../taskLogRead';
 import type { ToolOutcome } from '../../interfaces/IFileSystem';
 import type { McpCaller } from './mcpCaller';
-import { HANDOFF_LIMITS, SUMMARY_TARGET_CHARS } from '../../models/Handoff';
+import { acceptedChars, HANDOFF_LIMITS, SUMMARY_TARGET_CHARS } from '../../models/Handoff';
 import { ONE_LINE } from '../../models/lineBreaks';
 import { DECISION_RECORD_KINDS, type TurnAuthority } from '../../models/Task';
 import { CONSTRAINT_CHARS, RECORD_LIMIT } from '../decisionRecord';
@@ -22,6 +22,15 @@ import { BOARD_LIMITS, BOARD_REF, BOARD_TYPES, TASK_ENTRY_TYPES, type BoardEntry
 
 /** A refinement and not a pattern: a refusal says the same, and a pattern's text would go out on every spawn. */
 const oneLine = (text: string): boolean => ONE_LINE.test(text);
+
+/**
+ * A text told to stay within `limit` and refused only past what
+ * {@link acceptedChars} takes: the schema a runner lists, and the refusal, name
+ * the limit, so an author never learns to aim for the room above it.
+ */
+const lenientMax = <T extends z.ZodString>(text: T, limit: number, message?: string): T => text.check((ctx) => {
+  if (ctx.value.length > acceptedChars(limit)) ctx.issues.push({ code: 'too_big', origin: 'string', maximum: limit, inclusive: true, input: ctx.value, ...(message ? { message } : {}) });
+}).meta({ maxLength: limit });
 
 const handoffReference = z.discriminatedUnion('kind', [
   z.object({
@@ -50,8 +59,8 @@ const handoffReference = z.discriminatedUnion('kind', [
 const handoffFinding = z.object({
   severity: z.enum(['blocker', 'major', 'minor', 'info'])
     .describe('How much it matters to the next reader. Advice only: it never changes the verdict.'),
-  title: z.string().trim().min(1).max(HANDOFF_LIMITS.title).refine(oneLine, 'A title is one line.').describe('One line.'),
-  detail: z.string().max(HANDOFF_LIMITS.detail).optional(),
+  title: lenientMax(z.string().trim().min(1), HANDOFF_LIMITS.title).refine(oneLine, 'A title is one line.').describe('One line.'),
+  detail: lenientMax(z.string(), HANDOFF_LIMITS.detail).optional(),
   evidence: z.array(handoffReference).max(HANDOFF_LIMITS.evidence).optional().describe('Where a reader can check it.'),
 });
 
@@ -68,7 +77,7 @@ const handoffCommit = z.object({
 const taskCompleteInput = z.object({
   status: z.enum(['done', 'blocked', 'failed'])
     .describe("'done' only when the task is fully complete; 'blocked' for an obstacle outside your control, never for how much work remains. 'blocked' or 'failed' end the attempt without passing."),
-  summary: z.string().max(HANDOFF_LIMITS.summary, `Move the detail into report (up to ${HANDOFF_LIMITS.report} characters) or findings, and call again.`)
+  summary: lenientMax(z.string(), HANDOFF_LIMITS.summary, `Move the detail into report (up to ${HANDOFF_LIMITS.report} characters) or findings, and call again.`)
     .describe(`The handoff the next task reads first, written for that reader: what changed and why, the interfaces and paths a dependent relies on, the assumptions you acted on, what is left. Aim for about ${SUMMARY_TARGET_CHARS} characters; at most ${HANDOFF_LIMITS.summary} characters, or the call is refused: what to act on goes in findings, the long form in report.`),
   reason: z.string().optional().describe("Why the task is blocked or failed. Expected for anything but 'done'."),
   commit: handoffCommit.optional()

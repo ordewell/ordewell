@@ -1847,7 +1847,8 @@ task's handoff is its result; it must be authored in the completion call, never 
 short opening).
 
 **Handoff** (ADR-0047) — what a task tells its readers
-when an attempt ends: a `summary` of at most 1,500 characters, optional
+when an attempt ends: a `summary` of at most 1,500 characters (a call is
+refused only past a tenth more, as for a finding's title and detail), optional
 *Findings* and *Artifacts*, and an optional long `report` of at most 20,000.
 An AI task authors it in its *Completion call*; Ordewell derives one for a
 script task (the exit status and the end of its output) and a user task (that
