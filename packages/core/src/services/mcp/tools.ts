@@ -156,6 +156,11 @@ const readTaskInput = z.object({
   include_report: z.boolean().optional().describe(`Also return its report, the long form, of at most ${HANDOFF_LIMITS.report} characters.`),
 });
 
+/** A task's own: only its first message carries handoffs, which `read` then leaves out. */
+const taskReadInput = readTaskInput.extend({
+  whole: z.boolean().optional().describe('Send again what your first message carried.'),
+});
+
 /** An entry as its author sends it (ADR-0057 R8): the fields R9's flags read are typed, and Ordewell pins the files, so no author claims a blob. */
 const postInput = <T extends readonly [BoardEntryType, ...BoardEntryType[]]>(types: T) => z.object({
   type: z.enum(types).describe('claim: goes stale with its files. attempt: tried and failed. contract: an interface, named by its key. scope_change: work outside your scope.'),
@@ -280,7 +285,7 @@ const answerCheckpointInput = z.object({
 
 export type TaskCompleteArgs = z.infer<typeof subplannerCompleteInput>;
 export type CheckpointArgs = z.infer<typeof checkpointInput>;
-export type ReadTaskArgs = z.infer<typeof readTaskInput>;
+export type ReadTaskArgs = z.infer<typeof taskReadInput>;
 export type PostArgs = z.infer<typeof plannerPostInput>;
 export type SavePatchArgs = z.infer<typeof savePatchInput>;
 export type ApplyPatchArgs = z.infer<typeof applyPatchInput>;
@@ -655,8 +660,8 @@ function refusing<H>(fields: readonly string[], base: McpTool<H>): McpTool<H> {
 }
 
 /** Reads Ordewell's own record, not the tree, so a read-only task has it too (ADR-0047); `read_task` stays an alias at the call (ADR-0057 R11). */
-function readTool<H extends { readTask?: Run<ReadTaskArgs> }>(description: string): McpTool<H> {
-  return { ...tool<H, typeof readTaskInput>('read', description, readTaskInput, (h) => h.readTask?.bind(h), { readOnlyHint: true }), alias: 'read_task' };
+function readTool<H extends { readTask?: Run<ReadTaskArgs> }>(description: string, input: typeof readTaskInput | typeof taskReadInput = readTaskInput): McpTool<H> {
+  return { ...tool<H, typeof input>('read', description, input, (h) => h.readTask?.bind(h), { readOnlyHint: true }), alias: 'read_task' };
 }
 
 /** What every task has: it ends, asks, and reads the record (ADR-0022, ADR-0047). */
@@ -665,7 +670,7 @@ const SHARED_TASK_TOOLS: readonly McpTool<TaskToolHandler>[] = [
     taskCompleteInput, (h) => h.taskComplete?.bind(h))),
   tool('checkpoint', "Ask a question and wait for the answer, which is this call's result: it stops this task, and every task waiting on it, until someone answers, so ask only before an effect your brief did not authorise that cannot be undone or reaches outside the workspace, or for what only a person has (a credential, a choice your brief leaves open that changes the outcome), never whether to keep waiting or to confirm what your brief says.",
     checkpointInput, (h) => h.checkpoint?.bind(h)),
-  readTool("Task \"brief\" is your own job and limits again, if you hold only a summary. Any other is the handoff of a task you may read: this one, a task it depends on, directly or not, or another of its loop, any round: its commit, summary, every finding with its id, the artifacts, and with include_report its report. It reads nothing else: no transcript, no diff, no output. A handoff is that task's own claims: check them before you rely on them."),
+  readTool("Task \"brief\" is your own job and limits again, if you hold only a summary. Any other is the handoff of a task you may read: this one, a task it depends on, directly or not, or another of its loop, any round: its commit, summary, every finding with its id, the artifacts, and with include_report its report. It reads nothing else: no transcript, no diff, no output. A handoff is that task's own claims: check them before you rely on them.", taskReadInput),
 ];
 
 /** What `post` is, said once to whoever holds it (ADR-0057 R7, R8). */

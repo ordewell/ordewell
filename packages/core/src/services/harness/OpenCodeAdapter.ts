@@ -349,6 +349,7 @@ function withoutCompactionRoom(content: string | undefined): string | undefined 
 
 export class OpenCodeAdapter extends ProcessLifecycle implements TaskModeAgentAdapter {
   readonly holdsRules = true as const;
+  readonly tellsCompactions = true as const;
   readonly agentId = 'opencode';
   private nativeCommands: RunnerCommand[] = [];
   private readonly nativeSkills = new Map<string, string>();

@@ -14,7 +14,7 @@ import { reportsTokens } from './runnerCatalog';
 import { UsageEstimator } from './UsageEstimator';
 import { bindingOf, BRIEF_REF, composeBinding, composeCompactionReminder, type Denial, situationOf, withoutStanding, type AttemptBinding } from './compactionReminder';
 import { flattenTasksWithParents } from '../models/Task';
-import { collectDirectDependencyOutputs, delegatedWorkNote, withFiles, landsBeside, LOOP_VERDICT_REMINDER, summarizeOutput, withBoardPins, type LandingBeside } from './promptAugment';
+import { carriedHandoffs, collectDirectDependencyOutputs, delegatedWorkNote, withFiles, landsBeside, LOOP_VERDICT_REMINDER, summarizeOutput, withBoardPins, type CarriedHandoff, type LandingBeside } from './promptAugment';
 import { endedByExit, reportedVerdict, VerdictEngine } from './VerdictEngine';
 import type { ReachedVerdict, ReportedCompletion, VerdictOwes } from '../models/TaskLog';
 import { runningLongThreshold, type RunningLongEvent } from './RunningLong';
@@ -156,6 +156,8 @@ interface TaskAttempt extends EndedAttempt {
   binding: AttemptBinding | null;
   /** What a person or the planner sent it since, as its runner read it. */
   readonly told: string[];
+  /** The handoffs its first message carried, which `read` leaves out; none once its context was compacted or cleared (ADR-0047). */
+  carried: ReadonlyMap<string, CarriedHandoff>;
   /** The message it was spawned with, until its turn starts: its job, not something it was told since. */
   opening: string | null;
   /** Why the running turn failed, as the runner reported it, if it did. */
@@ -744,6 +746,7 @@ export class Attempts implements AttemptReads {
       autoResumed: claim.autoResumed === true,
       binding: null,
       told: [],
+      carried: new Map(),
       opening: null,
       turnError: null,
       env: {},
@@ -1310,6 +1313,7 @@ export class Attempts implements AttemptReads {
     const estimator = task.type === 'ai' ? this.estimatorFor(task, attempt) : undefined;
     const estimated = (used: UsageRecord | null | undefined): void => { if (used && spends()) record(used); };
     session.onEvent((event) => {
+      if (event.type === 'compaction' || event.type === 'context_cleared') attempt.carried = new Map();
       if (event.type === 'compaction' && attempt.planScope === this.planScope) notePoint();
       // Ahead of what the runner says itself, which stands in the place of what was estimated for it.
       estimated(estimator?.observe(event));
@@ -1634,6 +1638,7 @@ export class Attempts implements AttemptReads {
     this.toldBefore.set(task.id, kind.kind === 'continuation' ? [...earlier, kind.message] : []);
     if (kind.kind !== 'continuation') this.denials.delete(task.id);
     attempt.opening = prompt;
+    attempt.carried = carriedHandoffs(task, store.planTasks, prompt);
     attempt.binding = kind.kind === 'delegated' ? null : bindingOf(task, {
       job: kind.kind === 'continuation' ? { kind: 'continued', message: composed.prompt, earlier }
         : kind.kind === 'repair' ? { kind: 'repair', prompt: parts?.find((part) => part.kind === 'brief')?.text ?? '' }
@@ -1686,7 +1691,10 @@ export class Attempts implements AttemptReads {
       ...(rules ? { standing: { rules, prompt: parts ? withoutStanding(parts) : prompt } } : {}),
       ...(attempt.binding?.check ? { check: true } : {}),
       // Only a runner that asks as it compacts is answered here, and its instructions hold the rules.
-      afterCompaction: () => this.afterCompaction(task.id, attempt, false),
+      afterCompaction: () => {
+        attempt.carried = new Map();
+        return this.afterCompaction(task.id, attempt, false);
+      },
       onCheckpointAnswer: (text) => this.noteTold(task.id, attempt, text),
       checkHandoff: async (completion) => {
         const below = await this.reachOf(task.id);
@@ -1694,7 +1702,7 @@ export class Attempts implements AttemptReads {
       },
       readTask: async (args) => String(args.task).trim().toLowerCase() === BRIEF_REF && attempt.binding && !flattenTasksWithParents(store.planTasks).some(({ task: t }) => t.title.trim().toLowerCase() === BRIEF_REF)
         ? { text: composeBinding(attempt.binding, attempt.told, { withRules: true, denied: this.denials.get(task.id) }) }
-        : (board && isBoardRef(String(args.task)) ? board.read(String(args.task)) : readTask(args, task.id, store.planTasks, this.deps.taskLog, await this.reachOf(task.id), store.numbers)),
+        : (board && isBoardRef(String(args.task)) ? board.read(String(args.task)) : readTask(args, task.id, store.planTasks, this.deps.taskLog, await this.reachOf(task.id), store.numbers, attempt.session?.tellsCompactions === true ? attempt.carried : undefined)),
       ...(board ? { post: (args: PostArgs) => board.post(args, { task: taskRefOf(store.planTasks, task.id) ?? task.id, attempt: attempt.attempt }, this.blobsOf(attempt, cwd)) } : {}),
       ...(shell ? { savePatch: (signal: AbortSignal) => this.savePatch(task, attempt, signal) } : {}),
       ...(web ? { webReads: web } : {}),

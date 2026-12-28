@@ -684,6 +684,10 @@ export class StructuredSession extends AbstractRunnerSession {
     return this.adapter?.holdsRules === true;
   }
 
+  get tellsCompactions(): boolean {
+    return this.adapter?.tellsCompactions === true;
+  }
+
   remind(text: string, { hold = false }: { hold?: boolean } = {}): void {
     if (this.reported() || this.exited || this.exiting || this.stopping) return;
     const waiting = this.queue.find((m) => m.reminder);

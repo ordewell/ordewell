@@ -1858,8 +1858,8 @@ event at the end of the attempt's *Task log*; the plan keeps a bounded digest
 dependent's *Prior task outputs* carry at most 4,000 characters of it per
 direct dependency: the summary, then findings whole in the producer's order,
 stopping before one that would not fit, then `+N more findings; read task #x`.
-A task reads the rest with `read` — the full handoff, and the report when
-asked, of itself, its transitive dependencies, and its loop's check or body —
+A task reads the rest with `read` — what its first message did not carry of it,
+or the full handoff, and the report when asked, of itself, its transitive dependencies, and its loop's check or body —
 never a transcript. A handoff is not a *Report* (the report is its long form,
 stored and never pushed), and not a *Verdict*: the verdict is what
 `VerdictEngine` derives from the completion call's status, and a finding's

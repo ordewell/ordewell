@@ -144,9 +144,15 @@ this decision, an attempt that ended without a completion call) falls back to
 
 ### Pulling the rest
 
-A task token gains **`read({task, attempt?, include_report?})`**: the full
+A task token gains **`read({task, attempt?, include_report?, whole?})`**: the full
 handoff of one task, from its attempt log, and its `report` when
-`include_report` is true. It reads a handoff and nothing else: no transcript,
+`include_report` is true. Of a handoff the task's own first message carried it
+answers with what that left out, the findings past the ceiling and the report,
+and one line saying where the rest is; `whole: true` sends it all. A part is
+left out only where the first message holds it word for word. It answers whole
+once the session was compacted or cleared, for another attempt, for a delegated
+task's report, in a continued session, and on a runner that does not itself say
+when it compacts (an ACP agent), since the first message may be gone. It reads a handoff and nothing else: no transcript,
 no tool calls, no diff, no command output.
 
 The **readable set** of a task is itself, its transitive dependencies, and
@@ -351,3 +357,4 @@ merges findings; and any new setting.
 - 2026-11-28 — a summary is given a target of about 1,100 characters beside its limit, and its refusal says to move the detail into `report` or `findings`.
 - 2026-12-08 — `change` also names the task's landing merge commits.
 - 2026-12-28 — a summary, title or detail up to a tenth over its limit is taken whole; the limits told, and named by a refusal, stay.
+- 2026-12-28 — `read` leaves out what the task's first message carried, unless `whole` is asked for or the session was compacted.

@@ -693,6 +693,7 @@ function claudeContent(text: string, files: readonly TurnFile[] | undefined): Ar
 
 export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgentAdapter {
   readonly holdsRules = true as const;
+  readonly tellsCompactions = true as const;
   readonly agentId = 'claude-code';
 
   private controlCount = 0;
