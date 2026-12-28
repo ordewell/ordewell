@@ -765,6 +765,46 @@ describe('VerdictEngine', () => {
       expect(flags).toHaveLength(4);
     });
 
+    const waits = (worksBelow?: () => boolean) => {
+      const engine = new VerdictEngine();
+      const flags: Array<[atMin: number, waiting?: boolean]> = [];
+      const from = Date.now();
+      engine.onIdleChange((_id, idleSince, _silentMs, waiting) => { if (idleSince) flags.push([(Date.now() - from) / 60_000, waiting]); });
+      const session = Object.assign(new FakeRunnerSession(), worksBelow ? { worksBelow } : {});
+      engine.watch(buildTask(), session);
+      return { flags, session };
+    };
+
+    it('a silence that was a wait for the background puts no real one off (ADR-0057 R4)', () => {
+      const { flags, session } = waits();
+      for (let i = 0; i < 3; i++) {
+        session.emitEvent({ type: 'background_wait', waiting: true });
+        vi.advanceTimersByTime(30 * 60_000);
+        session.emitEvent({ type: 'background_wait', waiting: false });
+        session.emitOutput('back\n');
+      }
+      vi.advanceTimersByTime(IDLE_TIMEOUT_MS);
+      expect(flags).toEqual([[10, true], [40, true], [70, true], [100, false]]);
+    });
+
+    it('nor does one while work went on below, whose end leaves the next a real one', () => {
+      let below = true;
+      const { flags, session } = waits(() => below);
+      vi.advanceTimersByTime(20 * 60_000);
+      session.emitOutput('.\n');
+      below = false;
+      vi.advanceTimersByTime(IDLE_TIMEOUT_MS);
+      expect(flags).toEqual([[10, true], [30, false]]);
+    });
+
+    it('is no wait for the background once a message was delivered: its model has something to answer', () => {
+      const { flags, session } = waits();
+      session.emitEvent({ type: 'background_wait', waiting: true });
+      session.emitEvent({ type: 'message_delivered', messageId: 'm1', text: 'And now?' });
+      vi.advanceTimersByTime(IDLE_TIMEOUT_MS);
+      expect(flags).toEqual([[10, false]]);
+    });
+
     it('does not flag a task asking for approval before it printed anything', () => {
       const engine = new VerdictEngine();
       const session = new FakeRunnerSession();

@@ -348,6 +348,14 @@ describe('wakeDue (ADR-0057 R4)', () => {
     expect(wakeDue([event('task_idle', 500, 't1')], none, DEBOUNCE)).toEqual({ at: 500 + DEBOUNCE, reason: 'at_once' });
   });
 
+  it('an alert that got worse keeps its place in line, and holds off nothing that came before it did', () => {
+    const policy = createWakePolicy({ debounceMs: DEBOUNCE, facts: none });
+    policy.push(working(0, 't1'));
+    policy.push(event('waiting_input', 5000, 't2'));
+    policy.push(event('task_idle', 5900, 't1'));
+    expect(policy.dueAt()).toBe(5000 + DEBOUNCE);
+  });
+
   it.each(['task_failed'] as const)('%s with nothing else to go by waits for the cache\'s age, and an unknown cache reads as five minutes', (kind) => {
     expect(wakeDue([event(kind, 1000, 't1')], facts(), DEBOUNCE)).toEqual({ at: 1000 + 0.8 * UNKNOWN_CACHE_TTL_MS, reason: 'max_age' });
     expect(UNKNOWN_CACHE_TTL_MS).toBe(300_000);
@@ -544,6 +552,15 @@ describe('a blocker reported in landed work', () => {
 });
 
 describe('a running-long flag held past its attempt', () => {
+  it.each(['task_report', 'landing_conflict', 'landing_failed'] as const)('is dropped by %s, which is that attempt\'s end too', (kind) => {
+    const policy = createWakePolicy({ debounceMs: DEBOUNCE, facts: () => QUIET });
+    policy.push(event('running_long', 0, 't1'));
+    policy.push(working(5, 't1'));
+    policy.push(working(5, 't2'));
+    policy.push(event(kind, 10, 't1'));
+    expect(policy.poll(10 + DEBOUNCE)?.attention.map((e) => [e.kind, e.taskId])).toEqual([['task_idle', 't2'], [kind, 't1']]);
+  });
+
   it('goes once its task passes or fails: it advised on an attempt that has ended', () => {
     const policy = createWakePolicy({ debounceMs: DEBOUNCE, facts: () => QUIET });
     policy.push(event('running_long', 0, 't1'));

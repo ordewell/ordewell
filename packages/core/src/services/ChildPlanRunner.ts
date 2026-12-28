@@ -665,6 +665,8 @@ export class ChildPlanSession extends AbstractRunnerSession {
   }
 
   onActivity(listener: () => void): void { this.lives.push(listener); }
+  /** A quiet plan below is its own planner's to weigh while anything runs there. */
+  worksBelow(): boolean { return (this.running()?.length ?? 0) > 0; }
   getOutput(): string { return this.output; }
   /** Nothing reads a child's input but a message. */
   write(): void {}

@@ -124,6 +124,7 @@ export function isCalmAlert(event: RunEvent): boolean {
  * something then at work. Any other silence stays: it says how the attempt
  * went, and its pass does not undo that.
  */
+const ATTEMPT_ENDS: ReadonlySet<RunEventKind> = new Set<RunEventKind>(['task_passed', 'task_failed', 'task_report', 'landing_conflict', 'landing_failed']);
 const mootOnceEnded = (event: RunEvent): boolean => event.kind === 'running_long' || isCalmAlert(event);
 
 /** Whether an event is held rather than waking at once. */
@@ -246,8 +247,9 @@ function dueWithout(held: readonly RunEvent[], facts: () => WakeFacts, debounceM
   if (!first) return null;
   // Nothing later in the run can join the batch.
   if (held.some((e) => e.kind === 'run_finished')) return { at: first.at, reason: 'run_ended' };
-  // A fixed window from the event: one that restarted on each event could be held off by tasks that keep settling.
-  const waited = held.find((e) => !isHeldEvent(e));
+  // A fixed window from the earliest: one that restarted on each event could be held off by tasks that keep settling.
+  // Not the first in line, whose place an alert that got worse keeps with a later stamp.
+  const waited = held.filter((e) => !isHeldEvent(e)).reduce<RunEvent | undefined>((earliest, e) => (earliest && earliest.at <= e.at ? earliest : e), undefined);
   // The turn that left a failure or hold standing is its context, so nothing is waited for to join it, and an unattended follower judges the wait soon after (ADR-0057 R4).
   const standing = held.find((e) => e.kind === 'failure_standing');
   if (waited) return { at: Math.min(waited.at + debounceMs, standing?.at ?? Number.POSITIVE_INFINITY), reason: 'at_once' };
@@ -397,7 +399,7 @@ export function createWakePolicy(options: WakePolicyOptions): WakePolicy {
   return {
     push(event) {
       // A held flag can wait past the attempt it was about; its end supersedes it.
-      if ((event.kind === 'task_passed' || event.kind === 'task_failed') && event.taskId !== undefined) {
+      if (ATTEMPT_ENDS.has(event.kind) && event.taskId !== undefined) {
         attention = attention.filter((e) => !(mootOnceEnded(e) && e.taskId === event.taskId));
       }
       // A denial below the root settled itself: nobody waits on it, so it rides along (ADR-0056 M8).

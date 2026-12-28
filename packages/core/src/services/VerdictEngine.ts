@@ -13,7 +13,7 @@ export type CheckpointWithdrawnListener = (taskId: string) => void;
 /**
  * Fires on every idleSince transition (null→timestamp on silence, timestamp→null on resume/teardown).
  * `longSilenceMs` is how long a script allowed a longer silence ({@link SCRIPT_SILENCE_MS}) has printed nothing;
- * `waiting` says the runner waits for a command it left in the background.
+ * `waiting` says something it waits for is seen to run: a command its runner left in the background, or work in the plan below.
  */
 export type IdleListener = (taskId: string, idleSince: string | null, longSilenceMs?: number, waiting?: boolean) => void;
 /** A running AI attempt ran long or compacted on its own (ADR-0018 W1): advisory, it settles nothing. */
@@ -111,7 +111,9 @@ export class VerdictEngine {
   /**
    * How often the current attempt has been flagged idle. Each flag doubles the
    * silence the next one needs: a long review that prints a line now and then
-   * was flagged again after every line, and each flag woke the planner.
+   * was flagged again after every line, and each flag woke the planner. A
+   * silence that was a wait counts for nothing here: it wakes nobody by
+   * itself, and would put off word of a real one (ADR-0057 R4).
    */
   private idleFlags = new Map<string, number>();
   /** The running scripts that may print nothing for longer than {@link IDLE_TIMEOUT_MS}, and for how long. */
@@ -213,9 +215,10 @@ export class VerdictEngine {
     this.idleTimers.set(taskId, setTimeout(() => {
       if (this.generations.get(taskId) !== gen) return;
       const now = new Date().toISOString();
-      this.idleFlags.set(taskId, (this.idleFlags.get(taskId) ?? 0) + 1);
+      const waiting = this.backgroundWaits.has(taskId) || this.sessions.get(taskId)?.worksBelow?.() === true;
+      if (!waiting) this.idleFlags.set(taskId, (this.idleFlags.get(taskId) ?? 0) + 1);
       this.idleSince.set(taskId, now);
-      for (const l of this.idleListeners) l(taskId, now, allowed === undefined ? undefined : silenceMs, this.backgroundWaits.has(taskId));
+      for (const l of this.idleListeners) l(taskId, now, allowed === undefined ? undefined : silenceMs, waiting);
     }, silenceMs));
   }
 
@@ -343,7 +346,11 @@ export class VerdictEngine {
         this.resumeIdle(task.id);
       }
       // Read mid-turn, a message voids what the runner reported before it just as a new turn does (ADR-0023).
-      else if (event.type === 'message_delivered') this.supersede(task.id);
+      else if (event.type === 'message_delivered') {
+        this.supersede(task.id);
+        // Its model has something to answer, so silence from here is no wait for the background.
+        this.backgroundWaits.delete(task.id);
+      }
       else if (event.type === 'permission_request' && !event.decided) this.waitOpened(this.openApprovals, task.id, event.id);
       else if (event.type === 'permission_decided' || event.type === 'permission_withdrawn') this.waitClosed(this.openApprovals, task.id, event.id, gen);
       else if (event.type === 'tool_call') {

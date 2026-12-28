@@ -163,6 +163,8 @@ export interface IRunnerSession {
   stop(): Promise<void>;
   /** Work went on that this session's own output does not show: a child plan's, further down. */
   onActivity?(listener: () => void): void;
+  /** Whether any of that work is under way now, so silence here is a wait (ADR-0057 R4). */
+  worksBelow?(): boolean;
   getOutput(): string;
   write(text: string): void;
   /** `working` while a turn runs; `idle` between turns, waiting for a message. */

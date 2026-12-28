@@ -26,6 +26,35 @@ describe('a call that fails the same way again and again (ADR-0057 R4)', () => {
     expect(times(20, () => seen.ended(bash(command), failing('pending')))).toEqual(times(20, () => undefined));
   });
 
+  const loops = (args: (i: number) => Record<string, unknown>, output: (i: number) => string = () => 'a', between?: Record<string, unknown>) => {
+    const seen = new RepeatedFailures();
+    return times(5, (i) => {
+      if (between) seen.ended({ name: 'Edit', args: between }, { output: 'ok', success: true });
+      return seen.ended({ name: 'Bash', args: args(i) }, failing(output(i)));
+    }).at(-1);
+  };
+
+  it('is one command whatever the model says of it and however long it allows it', () => {
+    expect(loops((i) => ({ command: 'npm test', description: `Run the tests, ${'abcde'[i]}`, timeout: 1000 * i }))).toBe(5);
+    expect(loops((i) => ({ command: `npm test -- ${'abcde'[i]}`, description: 'Run the tests' }))).toBeUndefined();
+  });
+
+  it('reads one duration in milliseconds, seconds or minutes as the same result', () => {
+    expect(loops(() => ({ command: 'npm test' }), (i) => `1 failed\nDuration ${['980ms', '1.02s', '1m 3s', '58s', '1:02'][i]}`)).toBe(5);
+  });
+
+  it('counts on where a file edited between says watch or sleep', () => {
+    expect(loops(() => ({ command: 'npm test' }), undefined, { file_path: 'src/watch.ts', new_string: 'await sleep(60)' })).toBe(5);
+  });
+
+  it.each(['npx vitest --watch=false', 'npx vitest --watch false', 'npx vitest src/watch.test.ts', 'npm start & sleep 5; npm run e2e'])('is no wait: %s', (command) => {
+    expect(loops(() => ({ command }))).toBe(5);
+  });
+
+  it.each(['gh run watch 12', 'watch gh pr checks', 'until gh pr checks 12; do sleep 5; done', 'sleep $DELAY; gh pr checks 12', 'sleep 1m; gh pr checks 12', 'Start-Sleep -Seconds 45; gh pr checks 12'])('is a wait: %s', (command) => {
+    expect(loops(() => ({ command }))).toBeUndefined();
+  });
+
   it('counts nothing for a call that succeeds each time', () => {
     const seen = new RepeatedFailures();
     expect(times(20, () => seen.ended(bash('git status'), { output: 'clean', success: true }))).toEqual(times(20, () => undefined));

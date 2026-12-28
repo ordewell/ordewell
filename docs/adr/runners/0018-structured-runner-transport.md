@@ -91,7 +91,8 @@ and completion evidence.
   tool call is in flight, from its `tool_call` until its `tool_result` or its
   turn's end, so a runner waiting on a long command it started is not flagged
   quiet while one with no call in flight and no output still is. Each flag in
-  an attempt doubles the silence the next one needs, and a new attempt starts
+  an attempt doubles the silence the next one needs, but for one raised while
+  what the task waits for ran (ADR-0057 R4), and a new attempt starts
   over, so a long run that prints now and then does not wake its reader again
   after every line. A script with a time limit over ten minutes is quiet
   only after two hours of silence, or half of a longer limit, and one outside the checkout never

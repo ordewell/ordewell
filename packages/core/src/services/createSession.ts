@@ -2549,9 +2549,7 @@ export class Session {
       },
       onModelSwitched: (switched) => { void this.followRunnerModel(switched); },
       onTaskIdle: ({ taskId, idleSince, longSilenceMs, waiting }) => {
-        // A quiet plan below is its own supervisor's to weigh while anything runs there.
-        const working = waiting || (this.childPlans.liveIn(taskId)?.length ?? 0) > 0;
-        this.supervision.observe({ kind: 'task_idle', taskId, detail: `${silenceDetail(idleSince, longSilenceMs)}${this.liveBelow(taskId)}`, ...(working ? { working } : {}) });
+        this.supervision.observe({ kind: 'task_idle', taskId, detail: `${silenceDetail(idleSince, longSilenceMs)}${this.liveBelow(taskId)}`, ...(waiting ? { working: true as const } : {}) });
       },
       // Advisory, as a quiet task's flag is (ADR-0018 W1): the supervisor weighs it, nothing stops.
       onTaskRunningLong: ({ taskId, runningLong }) => {
