@@ -282,7 +282,8 @@ short of finding the run each reuses, a failed lookup included, runs everything:
   `reuse-main-proof`, and the scope job finds that run, selects nothing and
   names it in its summary. Either is the proof of that exact commit; a run of
   any other SHA proves nothing. A queue run counts though it skipped `ios`: no
-  release ships the iOS app. The queue's run lets a tag cut right
+  release ships the iOS app. An app update is sent by hand, with the steps in
+  [ios/README.md](ios/README.md#update-the-app). The queue's run lets a tag cut right
   after a merge skip the full run while `main`'s push run is still queued.
 - A push to `main` of the commit the merge queue's run of `ci.yml` passed. The
   queue moves `main` to the very commit it tested, so the scope job names that
