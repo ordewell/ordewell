@@ -71,7 +71,12 @@ public final class AppLock: ObservableObject {
     private let defaults: UserDefaults
     private let authenticator: DeviceAuthenticator
     private let gateKey: KeyGate
-    private var asking = false
+    /// How often the app has left, so which visit to it this is. A check counts only for the visit it was asked in.
+    private var visit = 0
+    /// The visit whose question is open. One left open by an earlier visit does not keep this one from asking.
+    private var askingIn: Int?
+    /// The setting is being changed: one change at a time, whatever the visit.
+    private var changing = false
     private var askedOnReturn = false
 
     public init(
@@ -93,9 +98,13 @@ public final class AppLock: ObservableObject {
     /// ended with.
     @discardableResult
     public func setEnabled(_ enabled: Bool) async -> Bool {
-        guard enabled != isEnabled, !asking, isAvailable else { return isEnabled }
-        asking = true
-        defer { asking = false }
+        guard enabled != isEnabled, !changing, askingIn != visit, isAvailable else { return isEnabled }
+        changing = true
+        let askedIn = beginAsking()
+        defer {
+            changing = false
+            endAsking(askedIn)
+        }
         let reason = enabled ? "Turn on the lock" : "Turn off the lock"
         guard let passed = await authenticator.authenticate(reason: reason) else { return isEnabled }
         do {
@@ -103,8 +112,13 @@ public final class AppLock: ObservableObject {
         } catch {
             return isEnabled
         }
+        let isSameVisit = askedIn == visit
+        if enabled && !isSameVisit {
+            isLocked = true
+            askedOnReturn = false
+        }
         isEnabled = enabled
-        authentication = enabled ? passed : nil
+        authentication = enabled && isSameVisit ? passed : nil
         defaults.set(enabled, forKey: Self.key)
         return isEnabled
     }
@@ -118,6 +132,7 @@ public final class AppLock: ObservableObject {
     }
 
     public func appDidEnterBackground() {
+        visit += 1
         guard isEnabled else { return }
         isCovered = true
         isLocked = true
@@ -134,12 +149,21 @@ public final class AppLock: ObservableObject {
     }
 
     public func unlock() async {
-        guard isLocked, !asking else { return }
-        asking = true
-        defer { asking = false }
-        guard let passed = await authenticator.authenticate(reason: "Unlock Ordewell") else { return }
+        guard isLocked, askingIn != visit else { return }
+        let askedIn = beginAsking()
+        defer { endAsking(askedIn) }
+        guard let passed = await authenticator.authenticate(reason: "Unlock Ordewell"), askedIn == visit else { return }
         authentication = passed
         isLocked = false
+    }
+
+    private func beginAsking() -> Int {
+        askingIn = visit
+        return visit
+    }
+
+    private func endAsking(_ askedIn: Int) {
+        if askingIn == askedIn { askingIn = nil }
     }
 
     /// Turns the lock off without Face ID. Only for starting over, once the
