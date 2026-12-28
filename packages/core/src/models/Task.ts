@@ -1005,7 +1005,8 @@ export interface ReplyRun {
 export interface SkillLoad {
   invokedBy: 'user' | 'planner';
   name: string;
-  source: SkillSource;
+  /** `ordewell` is a text of Ordewell's own (`plannerRules`), which no folder holds. */
+  source: SkillSource | 'ordewell';
   /** The SKILL.md that won, home-abbreviated (`~/...`): which copy loaded is what a reader needs from it. */
   path: string;
   content: string;

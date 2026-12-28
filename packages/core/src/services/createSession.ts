@@ -131,7 +131,7 @@ import type { IsolationRunController } from './IsolationRunController';
 import { PlanEditor, type PlanEditRevision, type TaskEditOptions } from './PlanEditor';
 import { cardEditPatch, type CardEdit } from './CardEdit';
 import { cardEditNeedsUnstarted, runHoldsEditors } from '../taskRow';
-import type { PlannerDelegation, SubplannerBrief } from './PlanPrompts';
+import { plannerRules, type PlannerDelegation, type PlannerRules, type SubplannerBrief } from './PlanPrompts';
 import { PlanEditError } from './PlanEditError';
 import type { RunnerRegistry } from '../plugins/RunnerRegistry';
 import { ExecutionCommands, mergeStopped, type CommandOutcome, type ExecutionCommand, type ExecutionHost } from './ExecutionCommands';
@@ -993,6 +993,7 @@ export class Session {
   private readonly planChanges = new PlanChangeCheck({ ...this.changeScope(() => this.guardedEditor()), child: () => this.position.heldAuthority() });
   private readonly plannerTools: PlannerToolHandler = plannerToolHandler({
     skills: () => this.workspaceSkills().listSkills(),
+    rules: () => this.ownRules(),
     turnId: () => this.conversation.currentTurnId,
     recordSkillLoad: (skill) => this.conversation.recordPlannerSkill(skill),
     liveCatalog: (runners) => this.liveCatalog(runners),
@@ -1137,6 +1138,7 @@ export class Session {
       },
       delegationSetting: () => this.delegationSetting(),
       delegationTold: parts.onDelegationTold,
+      rules: () => this.ownRules().map(({ name }) => name),
       tasks: () => this.store.planTasks,
       numbers: () => this.store.numbers,
       // Before plan approval, only research has start rules to explain (ADR-0037 R4).
@@ -1898,6 +1900,11 @@ export class Session {
    */
   private get delegatesNoMore(): boolean {
     return this.delegationOffered && this.authority.depth === 0 && this.userRunSettings().delegationTokens === 0 && this.holdsDelegated;
+  }
+
+  /** Ordewell's own rules its planner may load: also the one that keeps a delegated task it may write no more of. */
+  private ownRules(): PlannerRules[] {
+    return plannerRules({ below: this.position.brief !== undefined, delegates: this.delegates || this.delegatesNoMore });
   }
 
   /**

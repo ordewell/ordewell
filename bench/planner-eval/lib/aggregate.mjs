@@ -33,6 +33,10 @@ export const NUMERIC = [
   ['researchTasks', 'research'],
   ['readOnlyTasks', 'read-only'],
   ['loopTasks', 'loops'],
+  ['delegatedTasks', 'delegated'],
+  ['ownSteps', 'tool calls'],
+  ['planCalls', 'plan calls'],
+  ['skillLoads', 'skill loads'],
   ['contextTokensAtSubmit', 'ctx@submit'],
   ['inputTokens', 'in'],
   ['outputTokens', 'out'],
@@ -214,6 +218,17 @@ export function verdict(records, goals, { cell, baseline, candidate }) {
   };
 }
 
+/** Goal ids in their own order: by name, g10 comes before g2. */
+const byNumber = (a, b) => a.localeCompare(b, 'en', { numeric: true });
+
+/** For each skill loaded before a plan, how many of `runs` had it; null where no run recorded any metric of it. */
+function skillCounts(runs) {
+  const told = runs.filter((r) => Array.isArray(r.metrics.skillsBeforePlan));
+  if (!told.length) return null;
+  const names = [...new Set(told.flatMap((r) => r.metrics.skillsBeforePlan))].sort();
+  return { of: told.length, loaded: Object.fromEntries(names.map((name) => [name, told.filter((r) => r.metrics.skillsBeforePlan.includes(name)).length])) };
+}
+
 /**
  * One row per goal for a backend: each side's key violations, width, critical
  * path, change path and task count (median and spread over its complete
@@ -223,7 +238,7 @@ export function verdict(records, goals, { cell, baseline, candidate }) {
  * plans must hold there.
  */
 export function goalRows(records, goals, { cell, baseline, candidate }) {
-  const ids = [...new Set(records.filter((r) => r.cell === cell && [baseline, candidate].includes(r.variant)).map((r) => r.goal))].sort();
+  const ids = [...new Set(records.filter((r) => r.cell === cell && [baseline, candidate].includes(r.variant)).map((r) => r.goal))].sort(byNumber);
   return ids.map((id) => {
     const runs = (variant) => records.filter((r) => r.cell === cell && r.goal === id && r.variant === variant);
     const side = (variant) => {
@@ -240,6 +255,8 @@ export function goalRows(records, goals, { cell, baseline, candidate }) {
         criticalPath: stat('criticalPath'),
         changePath: stat('changePath'),
         taskCount: stat('taskCount'),
+        // Which skills a run had before it first wrote a plan, as runs over runs that recorded it.
+        skillsBeforePlan: skillCounts(complete),
         endsInCheck: plans.length ? { yes: plans.filter((r) => r.metrics.endsInCheck).length, of: plans.length } : null,
       };
     };
@@ -300,7 +317,7 @@ export function markdown({ summaries, verdicts, goalRows: rows = [] }, { title =
     out.push(`| ${cellText(r.cell)} | ${r.variant} | ${r.runs} | ${r.complete} | ${fmt(r.runs ? r.complete / r.runs : null)} | ${r.timeouts} | ${r.pendingApprovalTimeouts} |`);
   }
   out.push('');
-  for (const goal of [...new Set(summaries.map((s) => s.goal))].sort()) {
+  for (const goal of [...new Set(summaries.map((s) => s.goal))].sort(byNumber)) {
     out.push(`## ${goal}`, '');
     out.push(`| backend | variant | runs | complete | plans | width in range | ${NUMERIC.map(([, label]) => label).join(' | ')} |`);
     out.push(`|${' --- |'.repeat(NUMERIC.length + 6)}`);
@@ -314,15 +331,16 @@ export function markdown({ summaries, verdicts, goalRows: rows = [] }, { title =
   for (const { baseline, candidate } of comparisons) {
     out.push(`## ${candidate} against ${baseline}, per goal`, '');
     out.push(`Each pair of columns is ${baseline} then ${candidate}. Holds: ${candidate}'s key violations on the goal are no more than ${baseline}'s plus the allowance, as in the verdicts. A guard goal is one a flatter plan breaks: a change must hold there.`, '');
-    const columns = ['key viol.', 'width', 'path', 'change path', 'tasks', 'ends in a check'];
+    const columns = ['key viol.', 'width', 'path', 'change path', 'tasks', 'ends in a check', 'skills loaded'];
     out.push(`| goal | backend | guard | complete | ${columns.map((p) => `${p} ${baseline} | ${p} ${candidate}`).join(' | ')} | key viol. holds |`);
     out.push(`|${' --- |'.repeat(columns.length * 2 + 5)}`);
-    for (const r of rows.filter((x) => x.baseline === baseline && x.candidate === candidate).sort((a, b) => `${a.goal}${a.cell}`.localeCompare(`${b.goal}${b.cell}`))) {
+    for (const r of rows.filter((x) => x.baseline === baseline && x.candidate === candidate).sort((a, b) => byNumber(a.goal, b.goal) || a.cell.localeCompare(b.cell))) {
       const [b, c] = [r.sides[baseline], r.sides[candidate]];
       const check = (s) => (s.endsInCheck ? `${s.endsInCheck.yes}/${s.endsInCheck.of}` : '–');
+      const loaded = ({ skillsBeforePlan: k }) => (k ? Object.entries(k.loaded).map(([name, n]) => `${name} ${n}/${k.of}`).join(', ') || 'none' : '–');
       const cols = [
         stat(b.keyViolations), stat(c.keyViolations), stat(b.width), stat(c.width), stat(b.criticalPath), stat(c.criticalPath),
-        stat(b.changePath), stat(c.changePath), stat(b.taskCount), stat(c.taskCount), check(b), check(c),
+        stat(b.changePath), stat(c.changePath), stat(b.taskCount), stat(c.taskCount), check(b), check(c), loaded(b), loaded(c),
       ];
       const holds = r.keyViolationsHold === null ? 'no data' : r.keyViolationsHold ? 'yes' : 'no';
       out.push(`| ${r.goal} | ${cellText(r.cell)} | ${r.guard ? 'yes' : ''} | ${b.complete}/${b.runs}, ${c.complete}/${c.runs} | ${cols.join(' | ')} | ${holds} |`);

@@ -1,6 +1,6 @@
 import { taughtForbiddenFields } from '../../models/TaskKind';
 import { describe, it, expect } from 'vitest';
-import { buildConflictRepairPrompt, buildConflictResolutionPrompt, buildConversationSystemPrompt, buildPlanWithResults, buildResearchPrompt, buildResearchToolsPrompt, buildSubagentSystemPrompt, inTurnAgents, NATIVE_SHELL_GUIDE, PARALLELISM_RULE, SUBPLANNER_WORDING, whoExploresSection } from '../PlanPrompts';
+import { buildConflictRepairPrompt, buildConflictResolutionPrompt, buildConversationSystemPrompt, buildPlanWithResults, buildResearchPrompt, buildResearchToolsPrompt, buildSubagentSystemPrompt, inTurnAgents, NATIVE_SHELL_GUIDE, PARALLELISM_RULE, plannerRules, SUBPLANNER_WORDING, whoExploresSection } from '../PlanPrompts';
 import { TASK_SEALED_LIMITS } from '../sandbox/plannerSandbox';
 import type { RepoGroupLayout } from '../../interfaces/IWorktreeIsolation';
 import { createTask, type DiscoveredModel, type RunnerId } from '../../models/Task';
@@ -13,6 +13,9 @@ import { plannerToolDefinitions } from '../researchTools';
 import type { SkillInfo } from '../SkillsService';
 
 const modes = (over: Partial<PlannerModes> = {}): PlannerModes => ({ ...DEFAULT_PLANNER_MODES, ...over });
+
+/** The text `load_skill` answers a planner that delegates with. */
+const delegationRules = (below = false): string => plannerRules({ below, delegates: true }).map((rules) => rules.content).join('\n');
 
 describe('model-invocable planner skill catalog', () => {
   const skill = (name: string, extra: Partial<SkillInfo> = {}): SkillInfo => ({
@@ -1344,6 +1347,33 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
     expect(on).toMatch(/Every delegated task needs a check/);
   });
 
+  it('has a planner with tools load the rest, and keeps in its instructions what a child may do and what binds it', () => {
+    for (const [below, on] of [[false, prompt({ delegation })], [true, prompt({ subplanner: brief, delegation })]] as const) {
+      const rules = delegationRules(below);
+      expect(on).toMatch(/Before you write or change a delegated task, answer its question or act on its report, call load_skill with "delegation-rules" and follow it/);
+      for (const line of rules.split('\n')) expect(on).not.toContain(line);
+      // Safety is never something to load first (ADR-0024).
+      expect(on).toMatch(/so it can push and open a pull request itself, before its check has read the work/);
+      expect(on).toMatch(/a child that rewrites the check turns it green without the work/);
+      expect(on).toMatch(/Keep a check out of its child's reach: a goal never names it/);
+      expect(on).toMatch(/never paraphrase it in a goal/);
+      expect(on).toMatch(/"budget" is optional: .*"tokens", a cap below what the task would share: write one only where the person asked for a smaller one/);
+      expect(rules).toMatch(/In "protectedPaths", a folder covers everything in it/);
+      expect(rules).toMatch(/A script check runs sealed in a throwaway worktree/);
+    }
+    expect(delegationRules(true)).not.toMatch(/\buser\b/i);
+  });
+
+  it('tells a planner without tools all of it, since it can load nothing', () => {
+    const on = prompt({ harness: false, delegation });
+    for (const line of delegationRules().split('\n')) expect(on).toContain(line);
+    expect(on).not.toContain('delegation-rules');
+  });
+
+  it('offers no rules on delegation to a planner that may not delegate', () => {
+    expect(plannerRules({ below: false, delegates: false })).toEqual([]);
+  });
+
   it('names no user to a subplanner, who has none, save the words of a plan\'s fields', () => {
     const lines = prompt({ subplanner: brief }).split('\n');
     const naming = lines.filter((line) => /\buser\b/i.test(line.replace(/"type": "ai\|user\|script"|"userSteps"|userSteps|"userStoriesCovered"|user stories|user story|"user"|users and sessions|user steps/g, '')));
@@ -1528,7 +1558,7 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
   });
 
   it('says when a child\'s report comes', () => {
-    const text = prompt({ delegation });
+    const text = delegationRules();
     expect(text).toContain('- When its child plan ends its report wakes you: a done one\'s with its check\'s verdict, or once no verdict can come by itself, and any other at once. It is one size');
   });
 
