@@ -51,6 +51,7 @@ import { sanitizeSlug } from '../utils/prdStore';
 import { absorbRemoval, handoffOf, integrationBranchFor, noRemoval, PrepareFailedError, repoRootOf, SELF_REPO } from './isolationRecord';
 import { refusedRunLine, runRecordFault } from './savedRunCheck';
 import { isTaskWorkspaceOf, refuseUsersCheckout, removableUnder, runRootFor, stateRootOf, worktreesDirOf } from './stateRoot';
+import { CHECKOUT_LOCK, takeCheckouts } from './checkoutTurn';
 import { integrationGoneNotice } from './mergeResultNotice';
 import { asPlumbing, cleanEnv, defaultExecFile, filtersOff, git, inEnglish, isAncestor, mergeDriversOff, plainDiff, tryGit, withoutHooks, type Ancestry, type GitExecFn, type GitInvoker, type GitResult } from './gitExec';
 import { IsolationLocks } from './isolationLocks';
@@ -89,6 +90,8 @@ export interface WorktreeIsolationDeps {
   /** Test seam: how a link is removed. Throws when it cannot be. */
   unlink?: (target: string) => void;
   mintRunId?: () => string;
+  /** Test seam: how long Merge all waits for another session's in the same checkout. */
+  checkoutWaitMs?: number;
   /** Whether the commits Ordewell writes end with the Planned-with trailer; read as each is written, so a change reaches the next landing. */
   plannedWith?: () => boolean;
 }
@@ -277,6 +280,11 @@ export function refusedOverChanges(merge: GitResult): string[] | null {
  */
 export function refusedByStrategy(merge: GitResult): boolean {
   return /^Merge with strategy \S+ failed\.$/m.test(`${merge.stderr}\n${merge.stdout}`);
+}
+
+/** Whether git refused a merge, before it began one, over a merge under way or files still unmerged. */
+export function refusedOverMerge(merge: GitResult): boolean {
+  return /^(?:fatal|error): (?:You have not concluded your merge|Merging is not possible because you have unmerged files)/m.test(`${merge.stderr}\n${merge.stdout}`);
 }
 
 /**
@@ -1991,9 +1999,28 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     const partial = await this.settleLanding(run);
     if (partial.length > 0) return { outcome: 'blocked', blocked: partial.map((repo) => ({ repo, reason: 'partial-landing', files: [] })) };
     const { repos, gone } = await this.reposWithWork(run);
-    const { blocks, same } = await this.obstacles(run, repos);
-    const blocked = [...gone, ...blocks];
-    return blocked.length > 0 ? { outcome: 'blocked', blocked } : this.mergeInTurn(run, repos, same);
+    // Preflight and merges are one turn: another session's merge between them would make the preflight's word stale.
+    const locks = await this.checkoutLocks(repos);
+    const turn = await takeCheckouts([...locks.keys()], this.deps.checkoutWaitMs);
+    if ('busy' in turn) return { outcome: 'blocked', blocked: [...gone, { repo: locks.get(turn.busy)!, reason: 'merge-in-progress', files: [] }] };
+    try {
+      const { blocks, same } = await this.obstacles(run, repos);
+      const blocked = [...gone, ...blocks];
+      return blocked.length > 0 ? { outcome: 'blocked', blocked } : await this.mergeInTurn(run, repos, same);
+    } finally {
+      turn.release();
+    }
+  }
+
+  /** The lock file of each repo's checkout, by which every session merging there knows it, to the repo. */
+  private async checkoutLocks(repos: readonly IsolationRepo[]): Promise<Map<string, string>> {
+    const locks = new Map<string, string>();
+    for (const repo of repos) {
+      const dir = await this.tryGit(repo.root, ['rev-parse', '--absolute-git-dir']);
+      // A repo git cannot read takes no merge, and its preflight says so.
+      if (dir.ok) locks.set(path.join(fs.realpathSync.native(dir.stdout.trim()), CHECKOUT_LOCK), repo.path);
+    }
+    return locks;
   }
 
   mergeBlocks(run: IsolationRun): Promise<IsolationMergeBlock[]> {
@@ -2316,6 +2343,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       if (await this.mergeInProgress(repo.root)) return kept(repo, 'merge-in-progress');
       const message = runMergeMessage(this.bringsToHead(run, repo), this.deps.plannedWith?.() ?? false);
       const putBack = await this.held(repo, same.get(repo.path) ?? []);
+      const tip = await this.tryGit(repo.root, ['rev-parse', '-q', '--verify', `${repo.integrationBranch}^{commit}`]);
       const merge = await this.tryGit(repo.root, [...VERBATIM, 'merge', '--no-edit', ...asTheyAre, ...(landsAsMergeCommit(repo) ? ['--no-ff'] : []), ...messageArgs(message), repo.integrationBranch]);
       if (merge.ok) {
         landed.push(repo.path);
@@ -2324,10 +2352,13 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       // Refused before it began, so there is nothing of ours to abort (ADR-0014).
       const inTheWay = refusedOverChanges(merge);
       if (inTheWay) return kept(repo, 'uncommitted-changes', refusedByStrategy(merge) ? await this.stagedPaths(repo.root) ?? inTheWay : inTheWay);
+      // One the user, or another session, began since the look above: git refused ours, and what is unmerged is theirs.
+      const under = await this.tryGit(repo.root, ['rev-parse', '-q', '--verify', 'MERGE_HEAD']);
+      const begun = under.ok && tip.ok && under.stdout === tip.stdout;
+      if (refusedOverMerge(merge) || (under.ok && !begun)) return kept(repo, 'merge-in-progress');
       const files = await this.unmergedPaths(repo.root);
       // Not `abortMerge`: its `reset --hard` fallback is for Ordewell's own
       // integration worktree, and here it would discard uncommitted work.
-      const begun = await this.mergeInProgress(repo.root);
       if (begun) {
         await this.tryGit(repo.root, ['merge', '--abort']);
         putBack();

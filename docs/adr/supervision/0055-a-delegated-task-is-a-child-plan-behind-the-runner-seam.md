@@ -796,7 +796,9 @@ the child cannot reach follows it in the parent's plan.**
   (#112).
 - **An admin lock shared by every isolation in the process.** Tried, and dropped: a
   git command that hangs in one session then stops every other in that workspace,
-  and a flat run's recovery from a crash waits on the attempt that crashed.
+  and a flat run's recovery from a crash waits on the attempt that crashed. The turn
+  sessions take at one checkout (ADR-0013) covers its merges alone, and nobody waits
+  long for it.
 - **Child worktrees inside the parent's.** The probe's shape, and how it found the
   prune and the swept `.gitignore`. Rejected, not patched: a state root removes both.
 - **Passing on a settled child alone.** Dropped: a child settles by skipping
