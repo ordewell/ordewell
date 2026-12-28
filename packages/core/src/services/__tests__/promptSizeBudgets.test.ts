@@ -101,11 +101,11 @@ const SIZES: [text: string, render: () => string, budget: number][] = [
   ['planner prompt: one-shot core', () => CORE_PLANNER_PROMPT, 9_050],
   ['planner prompt: one-shot, submit_plan', () => buildPlanWithResults('A goal', '', '', MODELS, RUNNERS, undefined, { ...DEFAULT_PLANNER_MODES, isolatedExecution: ISOLATED }, true), 12_000],
 
-  ['planner tools: flat', () => listing(PLANNER_TOOLS), 22_960],
-  ['planner tools: delegating', () => listing(plannerToolSet({ delegates: true })), 26_320],
-  ['planner tools: subplanner', () => listing(plannerToolSet({ subplanner: true })), 30_380],
-  ['planner tools: subplanner that may delegate', () => listing(plannerToolSet({ delegates: true, subplanner: true })), 31_810],
-  ['planner tools: with the research agent', () => listing(plannerToolSet({ research: true })), 23_990],
+  ['planner tools: flat', () => listing(PLANNER_TOOLS), 23_250],
+  ['planner tools: delegating', () => listing(plannerToolSet({ delegates: true })), 26_610],
+  ['planner tools: subplanner', () => listing(plannerToolSet({ subplanner: true })), 30_670],
+  ['planner tools: subplanner that may delegate', () => listing(plannerToolSet({ delegates: true, subplanner: true })), 32_100],
+  ['planner tools: with the research agent', () => listing(plannerToolSet({ research: true })), 24_280],
   ['planner tools: API', () => JSON.stringify(plannerToolDefinitions(true)), 22_080],
   ['planner tools: API, with a board', () => JSON.stringify(plannerToolDefinitions(true, true)), 23_250],
 

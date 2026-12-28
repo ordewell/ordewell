@@ -47,8 +47,10 @@ const modelAssignment = z.looseObject({
 
 /**
  * Every field, in the order `submit_plan` lists them. A description says which
- * task a field is for and what the value is; how to choose one, and what
- * follows from it, is PLAN FORMAT's in the planner's instructions.
+ * task a field is for and what the value does; how to choose one is PLAN
+ * FORMAT's in the planner's instructions. What a value does is said here too
+ * for a script task and a loop: a one-shot planner's instructions name
+ * neither, and a subplanner's say little of `outsideCheckout`.
  */
 const TASK_FIELDS: Record<string, TaskField> = {
   id: { schema: ref, newOnly: true, must: 'text or a number' },
@@ -80,12 +82,12 @@ const TASK_FIELDS: Record<string, TaskField> = {
   },
   subtasks: { schema: z.array(z.record(z.string(), z.unknown())), newOnly: true, must: 'a list of tasks' },
   // ADR-0035.
-  commands: { schema: z.array(z.array(z.string())).describe('A script task\'s argument vectors. Exactly one of commands or script.') },
+  commands: { schema: z.array(z.array(z.string())).describe('A script task\'s argument vectors, run in order with no shell, stopping at the first that fails. Exactly one of commands or script.') },
   script: { schema: z.string().describe('A script task\'s script, for what needs a shell.') },
-  timeoutMs: { schema: z.number().describe('A script task\'s time limit in milliseconds.') },
+  timeoutMs: { schema: z.number().describe('A script task\'s time limit in milliseconds; ten minutes when left out.') },
   // ADR-0020.
   outsideCheckout: {
-    schema: z.boolean().describe('Only for a script task that just waits or polls outside the repository.'),
+    schema: z.boolean().describe('A script task that only waits or polls outside the repository: run in a scratch folder, it holds and waits for no merge.'),
     must: 'true or false',
   },
   research: { schema: z.boolean().describe('A top-level read-only AI task whose report wakes you. Never in a loop body.'), must: 'true or false' },
@@ -93,8 +95,8 @@ const TASK_FIELDS: Record<string, TaskField> = {
   loop: {
     schema: z.looseObject({
       body: z.array(ref).describe('The top-level tasks that fix what this check finds; each depends on it.'),
-      maxRounds: z.number().optional().describe('1 to 10; 3 when left out.'),
-    }).describe('Makes this task a loop\'s check.'),
+      maxRounds: z.number().optional().describe('The most times this check runs, 1 to 10; 3 when left out.'),
+    }).describe('Makes this task a loop\'s check: while it fails with rounds left, Ordewell runs the body with its report, then runs it again.'),
   },
   // ADR-0053: which tasks may be named is `replacesRefusals`'s to judge, on the plan the change leaves.
   replaces: {

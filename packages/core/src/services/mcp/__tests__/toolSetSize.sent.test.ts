@@ -27,7 +27,8 @@ describe('the tool list a runner is actually sent', () => {
     // A task's `attachments` in `submit_plan`'s fields (v0.17.0), 259 bytes, every planner ceiling raised by exactly that: without it no file the user sent reached a task's runner.
     // A task's `replaces` in `submit_plan`'s fields and `edit_plan`'s ops (ADR-0053, #507), 195 bytes, every planner ceiling raised by exactly that: a failed task a replacement had redone stayed in Needs you for the rest of the run.
     // `record` retires entries and merges several, and says what a decision holds and never holds, and `task_query` lists the closed entries (ADR-0067), 720 bytes, every planner ceiling raised by exactly that: nothing could leave a record without a replacement, so a long session's grew to several times its summary and every checkpoint restated it whole.
-    ['PLANNER_TOOLS', PLANNER_TOOLS, 22_930],
+    // `submit_plan`'s fields say what a script task's values and a loop do, about 230 bytes in every planner's list: a one-shot planner's instructions name neither.
+    ['PLANNER_TOOLS', PLANNER_TOOLS, 23_220],
     // `checkpoint` says when to ask, since its description is all some runners read as they choose: a call stops the task and what waits on it.
     // `task_complete` says, where it is filled in, that `blocked` is an outside obstacle and not work left, and where a summary over its limit goes: runners stopped on a large brief, and overran the limit up to five times a run.
     // `wait_for` (ADR-0074), 1,042 bytes and the ceiling raised by exactly that: a task parks on a sibling's work instead of sleeping and polling inside its attempt, which held a slot for over an hour in a recorded run.
@@ -41,10 +42,10 @@ describe('the tool list a runner is actually sent', () => {
     // `retry_task`'s raise (ADR-0056 M5), 214 bytes and both delegating ceilings raised by exactly that: a child that ended for its budget could be given more only by starting over.
     // `post`'s `replaces` (ADR-0057 R12), 96 bytes, the ceiling of each planner with a board raised by exactly that: a correction could only be pinned beside the pin it corrected.
     // A pin's `why` and `lift` (ADR-0057 R10), paid for by shorter words in `post` itself: no ceiling raised.
-    ['a delegating planner', plannerToolSet({ delegates: true }), 26_290],
+    ['a delegating planner', plannerToolSet({ delegates: true }), 26_580],
     // A subplanner's `task_complete` and `checkpoint`, with `promote` and `open`, and that its question parks it (ADR-0056 M8), and its board's `read` and `post`.
-    ['a subplanner', plannerToolSet({ subplanner: true }), 30_350],
-    ['a subplanner that may delegate', plannerToolSet({ delegates: true, subplanner: true }), 31_780],
+    ['a subplanner', plannerToolSet({ subplanner: true }), 30_640],
+    ['a subplanner that may delegate', plannerToolSet({ delegates: true, subplanner: true }), 32_070],
   ])('keeps %s under its ceiling, counting annotations', (_name, tools, ceiling) => {
     expect(sentSize(tools)).toBeLessThanOrEqual(ceiling);
   });
@@ -79,6 +80,11 @@ describe('the tool list a runner is actually sent', () => {
     expect(await refused(PLANNER_TOOLS, 'task_output', { task: '' })).toContain("'task'");
     expect(await refused(PLANNER_TOOLS, 'edit_plan', { ops: [{ op: 'remove', taskId: 1.5 }] })).toContain("'ops[0].taskId'");
     expect(await refused(TASK_TOOLS, 'read', { task: -1 })).toContain("'task'");
+  });
+
+  it('says in submit_plan what a script task and a loop do, which a one-shot planner is told nowhere else', () => {
+    const submit = JSON.stringify(toolListing(PLANNER_TOOLS.filter((t) => t.name === 'submit_plan')));
+    for (const said of ['in order with no shell, stopping at the first that fails', 'ten minutes when left out', 'holds and waits for no merge', 'runs the body with its report, then runs it again', 'The most times this check runs']) expect(submit).toContain(said);
   });
 
   it('says once in edit_plan how an op names a task', () => {
