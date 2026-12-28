@@ -1,5 +1,5 @@
 import { flattenTasks, type Task } from '../models/Task';
-import { checkHandoff, DROPPED_LIMITS, handoffReferenceText, nodeText, pinReference, type BelowPlan, type DroppedTask, type FindingSeverity, type Handoff, type HandoffCheck, type HandoffDigest, type HandoffEvidence, type HandoffFinding, type HandoffPins, type ReportItem, type SubtreeReport, type TaskEvidence } from '../models/Handoff';
+import { checkHandoff, DROPPED_LIMITS, handoffReferenceText, isSerious, nodeText, pinReference, resolveWrittenRef, SEVERITIES, severityCounts, type BelowPlan, type DroppedTask, type FindingSeverity, type Handoff, type HandoffCheck, type HandoffDigest, type HandoffEvidence, type HandoffFinding, type HandoffPins, type ReportItem, type SubtreeReport, type TaskEvidence } from '../models/Handoff';
 import { onOneLine } from '../models/lineBreaks';
 import { ambiguousPath, nodesNamed, parentPath, type NodePath } from '../models/TreeEvent';
 import { textHead } from '../utils/textCut';
@@ -111,18 +111,20 @@ export class Subtree {
       .map((plan) => (this.superseded(nodes.get(plan.node), nodes) ? { ...plan, superseded: true } : plan));
   }
 
-  private superseded(node: SubtreeNode | undefined, nodes: ReadonlyMap<NodePath, SubtreeNode>): boolean {
-    if (!node) return false;
+  /** Whether a plan hangs from a task that needed no more, or one above it does, up to `session` or to here. */
+  private superseded(node: SubtreeNode | undefined, nodes: ReadonlyMap<NodePath, SubtreeNode>, session?: string): boolean {
+    if (!node || node.sessionId === session) return false;
     const above = nodes.get(parentPath(node.path) ?? '');
     const tasks = above ? this.source.plan(above) : this.source.tasks();
-    return flattenTasks(tasks ?? []).some((task) => task.id === node.taskId && gaveNothingUp(task)) || this.superseded(above, nodes);
+    return flattenTasks(tasks ?? []).some((task) => task.id === node.taskId && gaveNothingUp(task)) || this.superseded(above, nodes, session);
   }
 
   /** The plans a report from `node` stood on, whether or not that child still stands: a reference to the report means what it meant (ADR-0057 R1). */
   plansFrom(node: NodePath): NodePlan[] {
     const nodes = this.indexed();
     const session = nodes.get(node)?.sessionId;
-    return session === undefined ? [] : this.plansOf(this.nodes().filter((one) => this.stands(one, nodes, session)));
+    return session === undefined ? [] : this.plansOf(this.nodes().filter((one) => this.stands(one, nodes, session)))
+      .map((plan) => (this.superseded(nodes.get(plan.node), nodes, session) ? { ...plan, superseded: true } : plan));
   }
 
   /** The plan a pinned reference names, whichever of a child's nodes it was pinned against. */
@@ -216,16 +218,62 @@ function droppedOf(plans: readonly NodePlan[]): Pick<SubtreeReport, 'dropped' | 
 /** How many findings a report Ordewell wrote names. */
 const SERIOUS_NAMED = 10;
 
-/** The blockers and then the majors below, by title and pinned reference: what nobody was left to promote. */
-function seriousBelow(plans: readonly NodePlan[]): ReportItem[] {
-  const all = plans.filter((plan) => !plan.superseded).flatMap((plan) => flattenTasks(plan.tasks).flatMap((task) => {
-    const handoff = handoffOf(plan, task.id, undefined);
-    return (handoff?.findings ?? []).filter(({ severity }) => severity === 'blocker' || severity === 'major').map(({ id, severity, title }): ReportItem => ({
-      ref: { kind: 'task', node: plan.node, task: task.id, label: taskRefOf(plan.tasks, task.id) ?? task.id, ...(handoff?.attempt !== undefined ? { attempt: handoff.attempt } : {}), finding: id },
-      finding: { id, severity, title },
-    }));
-  }));
-  return [...all.filter((one) => one.finding.severity === 'blocker'), ...all.filter((one) => one.finding.severity === 'major')].slice(0, SERIOUS_NAMED);
+const CITED = /#\d+(?:\.\d+)*(?:@\d+)?\/F\d+/g;
+
+const pinned = (taskId: string, attempt: number | undefined, finding: string): string => `${taskId}@${attempt ?? 1}/${finding}`;
+
+/**
+ * The findings of a plan that its planner had a task fix: named by reference in
+ * the brief of one that passed and landed work. That is the planner's own word
+ * that it dealt with them, read by code, and all there is: a finding has no
+ * state. A reference with no attempt means the first, since a brief written
+ * before a retry cannot mean what the retry found.
+ */
+function takenUp({ tasks }: NodePlan): ReadonlySet<string> {
+  const fixed = flattenTasks(tasks).filter(({ status, handoff }) => status === 'completed' && (handoff?.commit !== undefined || handoff?.change !== undefined));
+  return new Set(fixed.flatMap((task) => [...`${task.prompt ?? ''}\n${task.goal ?? ''}`.matchAll(CITED)].flatMap(([written]) => {
+    const named = resolveWrittenRef(tasks, written);
+    return named?.finding && named.task.id !== task.id ? [pinned(named.task.id, named.attempt, named.finding)] : [];
+  })));
+}
+
+interface FindingsBelow {
+  /** The blockers, then the majors, that nothing says were dealt with. */
+  open: ReportItem[];
+  /** Every other, the worst first. */
+  rest: ReportItem[];
+  /** How many blockers and majors of `rest` a passed task was told to fix. */
+  takenUp: number;
+}
+
+/** What was found in `plans` and `shown` does not hold, each by title and pinned reference. A superseded plan's findings are nobody's to decide, so none is open. */
+function findingsBelow(plans: readonly NodePlan[], shown: readonly ReportItem[] = []): FindingsBelow {
+  const held = new Set(shown.flatMap(({ ref }) => (ref ? [handoffReferenceText(ref)] : [])));
+  const open: ReportItem[] = [];
+  const rest: ReportItem[] = [];
+  let taken = 0;
+  for (const plan of plans) {
+    const dealtWith = takenUp(plan);
+    for (const task of flattenTasks(plan.tasks)) {
+      const handoff = handoffOf(plan, task.id, undefined);
+      for (const { id, severity, title } of handoff?.findings ?? []) {
+        const ref: TaskEvidence = { kind: 'task', node: plan.node, task: task.id, label: taskRefOf(plan.tasks, task.id) ?? task.id, ...(handoff?.attempt !== undefined ? { attempt: handoff.attempt } : {}), finding: id };
+        if (held.has(handoffReferenceText(ref))) continue;
+        const fixed = dealtWith.has(pinned(task.id, handoff?.attempt, id));
+        const serious = isSerious({ severity }) && !plan.superseded;
+        if (serious && fixed) taken += 1;
+        (serious && !fixed ? open : rest).push({ ref, finding: { id, severity, title } });
+      }
+    }
+  }
+  const worstFirst = (items: ReportItem[]) => SEVERITIES.flatMap((severity) => items.filter(({ finding }) => finding.severity === severity));
+  return { open: worstFirst(open), rest: worstFirst(rest), takenUp: taken };
+}
+
+/** What a report keeps of the findings its author passed over: those still open, and how many were dealt with (ADR-0057 R2). */
+function passedOver(plans: readonly NodePlan[], shown: readonly ReportItem[]): Pick<SubtreeReport, 'stillOpen' | 'takenUp'> {
+  const { open, takenUp: taken } = findingsBelow(plans, shown);
+  return { ...(open.length > 0 ? { stillOpen: open.slice(0, SERIOUS_NAMED) } : {}), ...(taken > 0 ? { takenUp: taken } : {}) };
 }
 
 export interface ReportInput {
@@ -279,39 +327,51 @@ export function takeReport<H extends Handoff & { promote?: string[]; open?: stri
   const open = (report.open ?? []).flatMap((written, i) => (OWN_FINDING.test(written) ? own(written, `open[${i}]`) : pin(written, `open[${i}]`)) ?? []);
   if (refusals.length > 0) return { ok: false, refusal: [...refusals, 'Fix or drop each reference named, then call task_complete again; nothing was recorded.'].join('\n') };
   const plans = [plan, ...below];
-  return { ok: true, handoff: { ...checked.handoff, subtree: { node: plan.node, ...countsOf(plans, spend), open, promoted: report.byOrdewell ? seriousBelow(plans) : promoted, ...droppedOf(plans) } } };
+  // With no author left to promote, what is still open stands where the promoted would.
+  const passedUp = report.byOrdewell ? findingsBelow(plans).open.slice(0, SERIOUS_NAMED) : promoted;
+  const over = passedOver(plans, [...open, ...passedUp]);
+  return { ok: true, handoff: { ...checked.handoff, subtree: { node: plan.node, ...countsOf(plans, spend), open, promoted: passedUp, ...over, ...droppedOf(plans) } } };
 }
 
 /** How many findings one page of a listing holds. */
 const LISTED_MAX = 100;
 
+/** Every finding of a report's subtree that its author did not name, in the order a listing gives them: what is still open first. */
+function leftOut(report: SubtreeReport, tree: Subtree | null): { all: ReportItem[]; open: number } {
+  const { open, rest } = findingsBelow(tree?.plansFrom(report.node) ?? [], [...report.open, ...report.promoted]);
+  return { all: [...open, ...rest], open: open.length };
+}
+
+/** A report with all that is still open below it, as far as a page goes, where the tree can be read: the report keeps only the first few. */
+export function withStillOpen(report: SubtreeReport, tree: Subtree | null): SubtreeReport {
+  const { all, open } = leftOut(report, tree);
+  return all.length > 0 ? { ...report, stillOpen: all.slice(0, Math.min(open, LISTED_MAX)) } : report;
+}
+
+/** What a read of a report {@link withStillOpen} did not show, counted, with the page it starts on: most of it is information its reader never needs. */
+export function restOfSubtree(report: SubtreeReport, tree: Subtree | null, at: string): string[] {
+  const { all } = leftOut(report, tree);
+  const from = (report.stillOpen?.length ?? 0) + 1;
+  const rest = all.slice(from - 1);
+  return rest.length > 0 ? ['', `+${rest.length} more (${severityCounts(rest.map(({ finding }) => finding))}): read ${JSON.stringify(`${at}/from:${from}`)}.`] : [];
+}
+
 /**
  * What a report left out, each by its reference (ADR-0057 R2): every finding
- * of the subtree it did not show, so a reader can pull the one it wants. One
+ * of the subtree it did not name, so a reader can pull the one it wants. One
  * page of it, from entry `from`; `at` is the report as this reader names it,
  * which is how the next page is asked for.
  */
 export function subtreeListing(report: SubtreeReport, tree: Subtree | null, at: string, from: number): string[] {
-  const shown = new Set([...report.open, ...report.promoted].flatMap((item) => (item.ref ? [handoffReferenceText(item.ref)] : [])));
-  const listed: string[] = [];
-  for (const plan of tree?.plansFrom(report.node) ?? []) {
-    for (const task of flattenTasks(plan.tasks)) {
-      const handoff = handoffOf(plan, task.id, undefined);
-      const label = taskRefOf(plan.tasks, task.id) ?? task.id;
-      for (const finding of handoff?.findings ?? []) {
-        const ref = handoffReferenceText({ kind: 'task', node: plan.node, task: task.id, label, ...(handoff?.attempt !== undefined ? { attempt: handoff.attempt } : {}), finding: finding.id });
-        if (!shown.has(ref)) listed.push(`- ${ref} [${finding.severity}] ${onOneLine(finding.title)}`);
-      }
-    }
-  }
-  if (listed.length === 0) return [];
-  const page = listed.slice(from - 1, from - 1 + LISTED_MAX);
+  const { all } = leftOut(report, tree);
+  if (all.length === 0) return [];
+  const page = all.slice(from - 1, from - 1 + LISTED_MAX).flatMap(({ ref, finding }) => (ref ? [`- ${handoffReferenceText(ref)} [${finding.severity}] ${onOneLine(finding.title)}`] : []));
   const next = from + page.length;
-  const more = listed.length - next + 1;
+  const more = all.length - next + 1;
   return [
     '',
     'The rest of its subtree (each in its author\'s words):',
-    ...(page.length > 0 ? page : [`(nothing past entry ${listed.length})`]),
+    ...(page.length > 0 ? page : [`(nothing past entry ${all.length})`]),
     ...(page.length > 0 && more > 0 ? [`+${more} more: read ${JSON.stringify(`${at}/from:${next}`)}.`] : []),
   ];
 }

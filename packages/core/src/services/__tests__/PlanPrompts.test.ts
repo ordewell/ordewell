@@ -1576,7 +1576,7 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
 
   it('says when a child\'s report comes', () => {
     const text = delegationRules();
-    expect(text).toContain('- When its child plan ends its report wakes you: a done one\'s with its check\'s verdict, or once no verdict can come by itself, and any other at once. It is one size');
+    expect(text).toContain('- When its child plan ends its report wakes you: a done one\'s with its check\'s verdict, or once no verdict can come by itself, and any other at once. It shows what its planner left open and promoted and the blockers and majors below still open');
   });
 
   it.each(shapes)('teaches a child no task it cannot write, nor an outline or a push (delegates: %s, researches: %s)', (delegates, researches) => {

@@ -102,7 +102,61 @@ describe('the listing a read of a report gives (ADR-0057 R2)', () => {
     const lines = textOf(readTask({ task: '#1' }, undefined, own.tasks, log, subtree)).split('\n');
     expect(lines).toContain('- 1/1:#1@1/F100 [major] F100 says so');
     expect(lines).not.toContain('- 1/1:#1@1/F101 [major] F101 says so');
-    expect(lines.at(-1)).toBe('+50 more: read "#1@1/from:101".');
+    expect(lines.at(-1)).toBe('+50 more (50 major): read "#1@1/from:101".');
+  });
+
+  // Most of the hundred findings below one report were mere information, and its reader paid for each (#769).
+  describe('of a subtree with more than what is serious', () => {
+    const child = [
+      task('hunt', 1, 'completed', digest(1, finding('F1', 'info'), finding('F2', 'major'), finding('F3', 'blocker'), finding('F4', 'minor'), finding('F5', 'major'))),
+      { ...task('fix', 2, 'completed', { ...digest(1), commit: { subject: 'Fix it' } }), prompt: 'Fix #1/F5, and leave #1/F4.' },
+      task('more', 3, 'completed', digest(1, ...findings(120).map((one) => ({ ...one, severity: 'info' as const })))),
+    ];
+    const mixed = treeOf(own, [{ path: 'root/1/1', sessionId: 'child', taskId: 'd' }], { child });
+    const read = (ref: string) => textOf(readTask({ task: ref }, undefined, own.tasks, log, mixed)).split('\n');
+
+    it('shows the blockers and majors still open, and counts the rest with where to read it', () => {
+      expect(read('#1').filter((line) => line.startsWith('- 1/1:'))).toEqual(['- 1/1:#1@1/F3 [blocker] F3 says so', '- 1/1:#1@1/F2 [major] F2 says so']);
+      expect(read('#1').at(-1)).toBe('+123 more (1 major, 1 minor, 121 info): read "#1@1/from:3".');
+    });
+
+    it('lists each of the rest there by its reference, one a passed task was told to fix among them', () => {
+      const pages = [...read('#1@1/from:3'), ...read('#1@1/from:103')].filter((line) => line.startsWith('- 1/1:'));
+      expect(pages).toHaveLength(123);
+      expect(pages.slice(0, 2)).toEqual(['- 1/1:#1@1/F5 [major] F5 says so', '- 1/1:#1@1/F4 [minor] F4 says so']);
+      expect(pages.at(-1)).toBe('- 1/1:#3@1/F120 [info] F120 says so');
+    });
+
+    it('keeps one open that a task was told to fix and did not, that nothing landed for, or that a later attempt found', () => {
+      const shown = (hunt: Task, fix: Partial<Task>) => {
+        const tree = treeOf(own, [{ path: 'root/1/1', sessionId: 'child', taskId: 'd' }], { child: [hunt, { ...child[1], ...fix }] });
+        return textOf(readTask({ task: '#1' }, undefined, own.tasks, log, tree)).includes('F5 [major]');
+      };
+      expect(shown(child[0], {})).toBe(false);
+      expect(shown(child[0], { status: 'failed' })).toBe(true);
+      expect(shown(child[0], { handoff: digest(1) })).toBe(true);
+      expect(shown({ ...child[0], handoff: { ...child[0].handoff!, attempt: 2 } }, {})).toBe(true);
+      expect(shown({ ...child[0], handoff: { ...child[0].handoff!, attempt: 2 } }, { prompt: 'Fix #1@2/F5.' })).toBe(false);
+    });
+
+    it('gives its own blockers and majors whole, the rest of its own by title, and any one whole by its reference', () => {
+      const own2 = [{ ...finding('F1', 'major'), detail: 'Why it matters.' }, { ...finding('F2', 'info'), detail: 'A long aside.' }];
+      const withOwn = loggedReport({ ...reportAt('root/1/1'), findings: own2, findingCount: 2 });
+      const of = (ref: string) => textOf(readTask({ task: ref }, undefined, own.tasks, withOwn, mixed));
+      expect(of('#1')).toContain('- F1 [major] F1 says so\n  Why it matters.');
+      expect(of('#1')).toContain('- F2 [info] F2 says so\n');
+      expect(of('#1')).not.toContain('A long aside.');
+      expect(of('#1')).toContain('Those by title alone are read whole by reference, as "#1@1/F2".');
+      expect(of('#1@1/F2')).toContain('  A long aside.');
+    });
+
+    it('is kept on the report itself for a wake-up: what is still open by title, and how many a passed task was told to fix', () => {
+      const parent = ownPlan(delegated('d', 1, 'completed', 'child'));
+      const report = reported(treeOf(parent, [{ path: 'root/1/1', sessionId: 'child', taskId: 'd' }], { child }), parent);
+      expect(report?.stillOpen?.map((item) => [item.ref?.label, item.finding])).toEqual([['#1', finding('F3', 'blocker')], ['#1', finding('F2', 'major')]]);
+      expect(report?.takenUp).toBe(1);
+      expect(report?.findings).toEqual({ blocker: 1, major: 2, minor: 1, info: 121 });
+    });
   });
 
   it('reads on from there, every finding by its reference on some page, and repeats no report', () => {
@@ -162,7 +216,7 @@ describe('the listing a read of a report gives (ADR-0057 R2)', () => {
     });
     // Here `1/1` is also this plan's `1`'s own `1`, so it is refused with the form that names one plan, and every page keeps to that form.
     expect(textOf(readTask({ task: '1/1:#1' }, undefined, own.tasks, noLogs, below))).toContain('write the one you mean from the root, as "root/1/1"');
-    expect(textOf(readTask({ task: 'root/1/1:#1' }, undefined, own.tasks, noLogs, below)).split('\n').at(-1)).toBe('+50 more: read "root/1/1:#1@1/from:101".');
+    expect(textOf(readTask({ task: 'root/1/1:#1' }, undefined, own.tasks, noLogs, below)).split('\n').at(-1)).toBe('+50 more (50 major): read "root/1/1:#1@1/from:101".');
     expect(textOf(readTask({ task: 'root/1/1:#1@1/from:101' }, undefined, own.tasks, noLogs, below))).toContain('- 1/1/1:#1@1/F150 [major] F150 says so');
   });
 
@@ -174,7 +228,7 @@ describe('the listing a read of a report gives (ADR-0057 R2)', () => {
     it('lists what the report left out, as it does while the task stands', () => {
       const lines = textOf(readTask({ task: 'd@1' }, undefined, after.tasks, log, removed)).split('\n');
       expect(lines).toContain('- 1/1:#1@1/F100 [major] F100 says so');
-      expect(lines.at(-1)).toBe('+50 more: read "d@1/from:101".');
+      expect(lines.at(-1)).toBe('+50 more (50 major): read "d@1/from:101".');
     });
 
     it('reads on from there', () => {

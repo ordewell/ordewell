@@ -1955,7 +1955,9 @@ latest.
 *Handoff* carries past any task's, all from Ordewell: counts of its subtree, its
 findings by severity, what is `open` for the parent to decide and what its
 subplanner `promote`d, each by its *Pinned reference* and in its author's words,
-and the paths its branch changed outside its scope. It is pushed within the same
+the blockers and majors below that are `stillOpen`, by title, and the paths its
+branch changed outside its scope. Every other finding is counted and read by its
+reference. It is pushed within the same
 ceiling at every level, so a parent's context depends on its fan-out and not on
 its subtree. *Avoid:* "summary of the subtree": no model writes it.
 

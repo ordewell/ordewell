@@ -203,6 +203,10 @@ export interface SubtreeReport {
   open: ReportItem[];
   /** What the subplanner passed up. */
   promoted: ReportItem[];
+  /** The first blockers and then majors below that it neither passed up nor left open and no passed task was told to fix, by title: read by Ordewell. Absent for none. */
+  stillOpen?: ReportItem[];
+  /** How many blockers and majors below, not passed up, a task that passed and landed was told to fix. */
+  takenUp?: number;
   /** What its branch changed outside its declared scope, first paths and how many (ADR-0056 M7). */
   outsideScope?: { paths: string[]; count: number };
   /** Its branch is unchanged, and where its author says the work is instead: read by Ordewell, so an empty landing never passes unseen (ADR-0055 D6). */
@@ -699,7 +703,8 @@ export function handoffFrom(handoff: HandoffDigest, whose: string): string {
 /** Each pushed handoff's text ceiling, excluding artifacts (ADR-0047). */
 export const HANDOFF_PUSH_CHARS = 4_000;
 
-const SEVERITIES: readonly FindingSeverity[] = ['blocker', 'major', 'minor', 'info'];
+/** Every severity, the worst first. */
+export const SEVERITIES: readonly FindingSeverity[] = ['blocker', 'major', 'minor', 'info'];
 
 /** What Ordewell derived of a subtree, as one line. */
 function subtreeCountLine({ counts: { done, failed, blocked, skipped, commits } }: SubtreeReport): string {
@@ -707,11 +712,25 @@ function subtreeCountLine({ counts: { done, failed, blocked, skipped, commits } 
   return `Subtree: ${done} done, ${failed} failed, ${blocked} blocked, ${skipped} skipped; ${counted(commits, 'commit')}.`;
 }
 
+/** What a reader above is shown unasked: a finding of any other severity is counted, and read by its reference (ADR-0057 R2). */
+export function isSerious({ severity }: Pick<HandoffFinding, 'severity'>): boolean {
+  return severity === 'blocker' || severity === 'major';
+}
+
+/** Findings by severity, the worst first, as a count reads them: `1 major, 12 minor`. */
+export function severityCounts(findings: readonly Pick<HandoffFinding, 'severity'>[]): string {
+  return SEVERITIES.flatMap((severity) => {
+    const count = findings.filter((finding) => finding.severity === severity).length;
+    return count > 0 ? [`${count} ${severity}`] : [];
+  }).join(', ');
+}
+
 /** The subtree's findings by severity, and how many of each show below: what a subplanner left out shows without a pull. */
 function subtreeFindingLine(subtree: SubtreeReport, shown: readonly ReportItem[]): string {
   const parts = SEVERITIES.filter((severity) => subtree.findings[severity] > 0)
     .map((severity) => `${subtree.findings[severity]} ${severity} (${shown.filter((item) => item.ref && item.finding.severity === severity).length} shown)`);
-  return `Findings below: ${parts.length > 0 ? parts.join(', ') : 'none'}.`;
+  const taken = subtree.takenUp ? ` A task that passed was told to fix ${subtree.takenUp} of the blockers and majors.` : '';
+  return `Findings below: ${parts.length > 0 ? parts.join(', ') : 'none'}.${taken}`;
 }
 
 /** Its author's reference over its words: never reworded, and answerable to that author and not to whoever passed it on (ADR-0057 R3). */
@@ -722,6 +741,7 @@ function reportItemLines({ ref, finding }: ReportItem, taskName: HandoffTaskName
 const OPEN_HEADING = 'Open, for you to decide (each in its author\'s words):';
 const BELOW_HEADING = 'The serious findings below, by title (each in its author\'s words):';
 const PROMOTED_HEADING = 'Promoted (each in its author\'s words):';
+const STILL_OPEN_HEADING = 'Blockers and majors still open below, by title (each in its author\'s words):';
 
 /** How many of the places a report names for work that is not on its branch are kept. */
 const ELSEWHERE_NAMED = 3;
@@ -776,26 +796,32 @@ function droppedLines({ dropped = [], droppedMore = 0 }: SubtreeReport, fits: (l
   return [...lines.slice(0, shown), ...more(total - shown)];
 }
 
-/** Each section of what a report names, whole items of it in order: what is open comes first, since a cut leaves what matters least out. */
-function reportSections(handoff: HandoffDigest, subtree: SubtreeReport): { heading: string; items: ReportItem[] }[] {
+/** The findings of a report's own that no section above holds. */
+function ownFindings(handoff: HandoffDigest, subtree: SubtreeReport): HandoffFinding[] {
   const opened = new Set(subtree.open.flatMap((item) => (item.ref ? [] : [item.finding.id])));
+  return handoff.findings.filter((f) => !opened.has(f.id));
+}
+
+/** Each section of what a report names, whole items of it in order: what is open comes first, since a cut leaves what matters least out. Its own findings come last: `own` says which. */
+function reportSections(handoff: HandoffDigest, subtree: SubtreeReport, own: (finding: HandoffFinding) => boolean = () => true): { heading: string; items: ReportItem[] }[] {
   return [
     { heading: OPEN_HEADING, items: subtree.open },
     { heading: handoff.byOrdewell ? BELOW_HEADING : PROMOTED_HEADING, items: subtree.promoted },
-    { heading: 'Findings:', items: handoff.findings.filter((f) => !opened.has(f.id)).map((finding) => ({ finding })) },
+    { heading: STILL_OPEN_HEADING, items: subtree.stillOpen ?? [] },
+    { heading: 'Findings:', items: ownFindings(handoff, subtree).filter(own).map((finding) => ({ finding })) },
   ];
 }
 
 /** A delegated task's report within the same ceiling as any handoff (ADR-0057 R2), so a parent's context depends on its fan-out and not on its subtree. */
 function boundedReportLines(handoff: HandoffDigest, subtree: SubtreeReport, omission: (more: number) => string, taskName: HandoffTaskName, footer: string): string[] {
-  const sections = reportSections(handoff, subtree);
+  const sections = reportSections(handoff, subtree, isSerious);
   const scope = branchLines(subtree);
   // At its shortest, held back while its author's own open items go in: those are what the parent was asked to decide.
   const givenUp = droppedLines(subtree, () => false);
   const heads = (shown: readonly ReportItem[]) => [subtreeCountLine(subtree), subtreeFindingLine(subtree, shown)];
   // Every item shown is the widest this line can be, so what fits here still fits with the counts it ends on.
   const widest = heads(sections.flatMap((section) => section.items));
-  const items = sections.reduce((sum, { items: listed }) => sum + listed.length, 0) + handoff.findingCount - sections[2].items.length - subtree.open.filter((item) => !item.ref).length;
+  const items = sections.reduce((sum, { items: listed }) => sum + listed.length, 0) + handoff.findingCount - sections[sections.length - 1].items.length - subtree.open.filter((item) => !item.ref).length;
   const body = [...heldOpening(handoff), ...(scope.length > 0 ? ['', OPEN_HEADING, ...scope] : [])];
   const shown: ReportItem[] = [];
   const closing = (count: number) => [...(items > count ? [omission(items - count)] : []), ...(footer ? ['', footer] : [])];
@@ -893,19 +919,25 @@ export function handoffWakeLines(handoff: HandoffDigest, taskName: HandoffTaskNa
  * A handoff as text, for a reader with no structure to render it from: the
  * commit and summary, every finding it holds with its id, severity, detail
  * and evidence, how many the digest left out, the artifacts, and the report
- * when it has one.
+ * when it has one. Where a reader names a delegated task's report `at`, its
+ * minor and info findings are given by title (ADR-0057 R2), but for the one
+ * `asked` for: that reader can ask for another by its reference.
  */
-export function handoffLines(handoff: HandoffDigest | StoredHandoff, taskName: HandoffTaskName = () => undefined): string[] {
+export function handoffLines(handoff: HandoffDigest | StoredHandoff, taskName: HandoffTaskName = () => undefined, { asked, at }: { asked?: string; at?: string } = {}): string[] {
   const { subtree } = handoff;
   const lines = subtree
-    ? [subtreeCountLine(subtree), subtreeFindingLine(subtree, [...subtree.open, ...subtree.promoted]), ...heldOpening(handoff)]
+    ? [subtreeCountLine(subtree), subtreeFindingLine(subtree, [...subtree.open, ...subtree.promoted, ...subtree.stillOpen ?? []]), ...heldOpening(handoff)]
     : heldOpening(handoff);
   if (subtree) {
     const scope = [...droppedLines(subtree), ...branchLines(subtree)];
-    for (const { heading, items } of reportSections(handoff, subtree)) {
+    for (const { heading, items } of reportSections(handoff, subtree, at ? isSerious : undefined)) {
       const listed = [...(heading === OPEN_HEADING ? scope : []), ...items.flatMap((item) => reportItemLines(item, taskName))];
       if (listed.length > 0) lines.push('', heading, ...listed);
     }
+    const lesser = at ? ownFindings(handoff, subtree).filter((f) => !isSerious(f)) : [];
+    const byTitle = lesser.filter((f) => f.id !== asked);
+    if (lesser.length > 0) lines.push('', 'Its minor and info findings:', ...lesser.flatMap((f) => findingLines(f.id === asked ? f : { id: f.id, severity: f.severity, title: f.title }, taskName)));
+    if (byTitle.length > 0) lines.push(`Those by title alone are read whole by reference, as "${at}/${byTitle[0].id}".`);
   } else if (handoff.findings.length > 0) lines.push('', 'Findings:', ...handoff.findings.flatMap((f) => findingLines(f, taskName)));
   const more = handoff.findingCount - handoff.findings.length;
   if (more > 0) lines.push(`+${more} more finding${more === 1 ? '' : 's'}, in the attempt's log`);

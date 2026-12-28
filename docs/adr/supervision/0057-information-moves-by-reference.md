@@ -101,9 +101,18 @@ is no sibling chat, lock tool, wait tool or broadcast.**
   commit, summary
   open         what the parent must decide
   promoted     each verbatim, with its author's path and its evidence
-  findings     the subplanner's own
+  still open   the blockers and majors below it named in neither, by title, the first 10
+  findings     the subplanner's own blockers and majors
   +N more; read #4
   ```
+
+  A blocker or major is shown and any other finding counted, in the wake-up and in what a `read` gives:
+  below one report of a real tree most of a hundred findings were information, and its reader paid for each
+  line on every later turn. A finding has no state, so *still open* is read by code from the plan: the
+  latest attempt found it, nothing superseded its plan, and no task that passed and landed work has a brief that
+  names it by reference (`#4/F3`), which is its planner's own word that it dealt with it. Those are counted
+  apart and never said to be fixed. A brief that retold the finding leaves it shown, which is the side to err on.
+  A blocker still open wakes the planner at once, as one in `open` does (R4).
 
   Ordewell adds to what is open, whether or not the subplanner did, each task of the subtree that ended
   failed or that a planner or a person skipped: by its reference, with the reason and whether it had
@@ -115,8 +124,9 @@ is no sibling chat, lock tool, wait tool or broadcast.**
   The finding counts read the latest attempt of each task in the subtree as it stands: a child a
   fresh retry or a removal discarded no longer counts, and a Continue's two nodes count once. `+N more`
   counts what the ceiling cut, promoted items included. So what a subplanner leaves out
-  shows without a pull, and `read` on the delegated task lists it, each by its reference. The list
-  reads what stood on that report, a discarded child's too, so a reference to it means what it meant.
+  shows without a pull. `read` on the delegated task shows every blocker and major still open, up to a
+  page, its own minor and info findings by title, and the count of the rest with the page that lists them,
+  each by its reference. The list reads what stood on that report, a discarded child's too, so a reference to it means what it meant.
   A child's finding moves up only by reference. A subplanner adds its judgement as a finding of
   its own; it cannot edit a child's, and no model summarises one. `open` may also name one of its
   own findings, `F2`, which moves there. Paths its branch changed
@@ -707,5 +717,6 @@ is no sibling chat, lock tool, wait tool or broadcast.**
 - 2026-12-25 — R12, from review: a constraint of the user's reached a plan below only as its parent paraphrased it, and a pin never reached a running planner though its new tasks held it. Both now reach every running and later planner once, with no wake. R10: a pin past the ceiling is refused where the newest was dropped, and a pin can replace another.
 - 2026-12-26 — R10, R12: a rule says whose it is wherever it is shown, a pin carries its `why`, and a `lift` ends one with no new pin: a planner's rule read like the user's, and was obeyed long after its reason was gone.
 - 2026-12-26: R4: a script outside the checkout raises no `task_idle`: such a watcher woke the supervisor for nothing, over and over, and its own time limit ends it. Every other script with a long limit keeps the two hours.
+- 2026-12-28: R2: a report and a read of it show the blockers and majors still open below and count the rest, each still read by its reference; a blocker nobody passed up wakes the planner at once. A read listed every finding of the subtree, most of them information.
 - 2026-12-28: R4: a question a turn left open is told of again once, not again as the run goes idle, and not while the plan's own question waits above; and `plan_paused` tells the plan above that a planner below it is paused, until when, and what waits for it. Each of four questions left for one of its own had woken a subplanner again.
 - 2026-12-28: R4: an alert that points to no trouble opens no turn: it goes with the next update, or after two hours with all that gathered, and five signs of trouble wake at once, a silence that was a wait putting off no later one, a repeated failure and a plan below spending ahead of its work among them, both new. In a real session 28 of 58 run updates held only alerts, and 16 of those led to nothing.

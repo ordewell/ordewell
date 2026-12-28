@@ -138,7 +138,8 @@ describe('a report by reference (ADR-0057 R1, R2)', () => {
     expect(read.text).toContain('A race in the writer');
     const delegatedRead = await parent.reading.read({ task: '#1' });
     expect(delegatedRead.text).toContain('Promoted (each in its author\'s words):');
-    expect(delegatedRead.text).toContain('- 1:#1@1/F2 [minor] A stale comment');
+    expect(delegatedRead.text).toContain('+1 more (1 minor): read "#1@1/from:1".');
+    expect((await parent.reading.read({ task: '#1@1/from:1' })).text).toContain('- 1:#1@1/F2 [minor] A stale comment');
     expect(await parent.reading.read({ task: '9:#1/F1' })).toMatchObject({ isError: true });
     parent.destroy();
   });

@@ -89,12 +89,12 @@ const STARTING_COMMANDS: ReadonlySet<ExecutionCommandName> = new Set<ExecutionCo
 const WHY_CHARS = 240;
 
 /** Why a task failed, as a run update says it. A task that failed before its runner started has no verdict; its output summary says why, and what to do. */
-/** Whether a done child's report holds what its parent must decide on: what it lists as open, a blocker it reports or passes up, and a task it gave up. */
+/** Whether a done child's report holds what its parent must decide on: what it lists as open, a blocker it reports, passes up or left below, and a task it gave up. */
 function leftOpen(handoff: Task['handoff']): boolean {
   const { subtree } = handoff ?? {};
   const blocks = ({ severity }: { severity: string }) => severity === 'blocker';
   return (subtree?.open.length ?? 0) > 0 || (subtree?.dropped?.length ?? 0) > 0
-    || handoff?.findings.some(blocks) === true || subtree?.promoted.some(({ finding }) => blocks(finding)) === true;
+    || handoff?.findings.some(blocks) === true || [...subtree?.promoted ?? [], ...subtree?.stillOpen ?? []].some(({ finding }) => blocks(finding));
 }
 
 function failureWhy(task: Readonly<Task>): string {
