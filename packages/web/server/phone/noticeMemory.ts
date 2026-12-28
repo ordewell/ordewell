@@ -61,13 +61,23 @@ export class NoticeMemory {
 
   /** Writes only what changed. Undefined, or no phone in it, forgets the session. */
   keep(sessionId: string, kept: Kept | undefined): void {
-    const next = kept && Object.keys(kept.phones).length > 0 ? kept : undefined;
-    const differs = (all: Map<string, Kept>): boolean => JSON.stringify(all.get(sessionId)) !== JSON.stringify(next);
+    this.change(sessionId, () => kept);
+  }
+
+  /** As {@link keep}, for what is made of the entry as it stands: `to` sees it as read under the lock, so what another daemon has just put in can stay. */
+  change(sessionId: string, to: (kept: Kept | undefined) => Kept | undefined): void {
+    const made = (all: Map<string, Kept>): Kept | undefined => {
+      const kept = to(all.get(sessionId));
+      return kept && Object.keys(kept.phones).length > 0 ? kept : undefined;
+    };
+    const same = (all: Map<string, Kept>, next: Kept | undefined): boolean => JSON.stringify(all.get(sessionId)) === JSON.stringify(next);
     // Looked at without the lock first: at most looks there is nothing to write.
-    if (!differs(this.all())) return;
+    const seen = this.all();
+    if (same(seen, made(seen))) return;
     changeShared(this.dir, FILE, () => {
       const all = this.all();
-      if (!differs(all)) return;
+      const next = made(all);
+      if (same(all, next)) return;
       if (next) all.set(sessionId, next);
       else all.delete(sessionId);
       writePrivateFile(this.file, `${JSON.stringify({ v: 1, sessions: Object.fromEntries(all) }, null, 2)}\n`);

@@ -422,7 +422,12 @@ export class PhoneNotices {
       of.told.set(phoneId, { at, ids, ...(owed ? { owed } : {}) });
       if (owed || now - at < REST_MS) phones[phoneId] = { at, ids, ...(owed ? { owed } : {}) };
     }
-    this.memory.keep(sessionId, { workspace: of.workspace, ...(closed ? { closed: true as const } : {}), phones });
+    this.memory.change(sessionId, (kept) => {
+      // Another daemon may have the session open too: what it wrote of phones this one knows nothing of stays.
+      const all = { ...kept?.phones };
+      for (const phoneId of of.told.keys()) if (!phones[phoneId]) delete all[phoneId];
+      return { workspace: of.workspace, ...(closed ? { closed: true as const } : {}), phones: Object.assign(all, phones) };
+    });
   }
 
   /** `item`, and what an agent waits for that is not due yet: it is not to be taken for what whoever opens the session next saw. */
@@ -438,11 +443,12 @@ export class PhoneNotices {
 
   /** Marks what another daemon left as this one's to tell, or as anybody's again. */
   private take(phoneId: string, sessionId: string, taken: number | undefined): void {
-    const kept = this.memory.of(sessionId);
-    const told = kept?.phones[phoneId];
-    if (!kept || !told?.owed) return;
-    const { ids, words } = told.owed;
-    this.memory.keep(sessionId, { ...kept, phones: { ...kept.phones, [phoneId]: { ...told, owed: { ids, words, ...(taken === undefined ? {} : { taken }) } } } });
+    this.memory.change(sessionId, (kept) => {
+      const told = kept?.phones[phoneId];
+      if (!kept || !told?.owed) return kept;
+      const { ids, words } = told.owed;
+      return { ...kept, phones: { ...kept.phones, [phoneId]: { ...told, owed: { ids, words, ...(taken === undefined ? {} : { taken }) } } } };
+    });
   }
 
   /** What a daemon that is gone still owed, of the sessions nobody has opened since. */
@@ -492,8 +498,7 @@ export class PhoneNotices {
       this.keep(sessionId, of);
       return;
     }
-    const kept = this.memory.of(sessionId);
-    if (kept) this.memory.keep(sessionId, { ...kept, phones: { ...kept.phones, [phoneId]: { at: now, ids } } });
+    this.memory.change(sessionId, (kept) => kept && { ...kept, phones: { ...kept.phones, [phoneId]: { at: now, ids } } });
   }
 
   private heard(phone: PhoneThatAsked, item: Item, answer: NoticeAnswer): void {
