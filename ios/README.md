@@ -424,12 +424,29 @@ export ORDEWELL_APP_STORE_KEY_ID=ABC123
 export ORDEWELL_APP_STORE_ISSUER_ID=...
 node scripts/app-store.mjs             # what differs; changes nothing
 node scripts/app-store.mjs --upload    # makes App Store Connect the same; submits nothing
-node scripts/app-store.mjs --submit-for-review --build 20261225.173015
 ```
 
-The last one sends a build that is already in TestFlight to App Review, and only when
-App Store Connect holds exactly this page. An approved version waits until a person
-releases it.
+### Update the app
+
+With the key above, and no step on Apple's website:
+
+1. Write in `store/whats-new.txt` what changed in the app since the version in the
+   store, in English, the page's one language. Run `--check`, and merge it to `main`.
+2. [Send a build to TestFlight](#send-a-build-to-testflight). The run's summary names its
+   number. Its version is the root `package.json`'s, and must be higher than the
+   store's: if it is not, a release comes first.
+3. On that same commit, once Apple has processed the build:
+
+```sh
+node scripts/app-store.mjs --new-version --release-after-approval
+node scripts/app-store.mjs --upload --release-after-approval
+node scripts/app-store.mjs --submit-for-review --build 20261225.173015 --release-after-approval
+```
+
+The first opens the next version, the second fills in its page, and the third sends
+the build to App Review, only when App Store Connect holds exactly this page. Apple
+then releases it once it is approved. Without `--release-after-approval`, on all three,
+an approved version waits until a person releases it on the website.
 
 The script leaves alone what is set once and stays: the price (free) and the countries,
 which are all but China mainland, where Apple asks for declarations and filings on AI

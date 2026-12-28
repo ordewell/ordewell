@@ -40,6 +40,7 @@ export function writePreview(root, out) {
       <div class="shots" tabindex="0" role="group" aria-label="Pictures">${shots[folder].join('')}</div>
       <p class="devices dim">iPhone and iPad</p>
       <section class="words"><p>${text.promotionalText}</p><details><summary>more</summary><p>${text.description}</p></details></section>
+      <section><h3>What’s New</h3><p class="new">${text.whatsNew}</p></section>
       <section><h3>App Privacy</h3><div class="card"><b>Data Not Linked to You</b><p class="dim">The following data may be collected but it is not linked to your identity:</p><p>Identifiers</p></div></section>
       <section><h3>Information</h3><dl>
         <div><dt>Seller</dt><dd>Your name, as Apple has it</dd></div>
@@ -98,7 +99,8 @@ export function writePreview(root, out) {
   .store.pad .shots img { width: 440px; border-radius: 16px; }
   .devices { font-size: 12px; font-weight: 600; padding: 12px 0; border-bottom: .5px solid var(--line); }
   .words { padding: 16px 0 24px; font-size: 15px; }
-  .words p { white-space: pre-line; }
+  .words p, .new { white-space: pre-line; }
+  .new { font-size: 15px; }
   .words details { margin-top: 12px; }
   .words summary { color: var(--blue); cursor: pointer; list-style: none; text-align: right; }
   .words summary::-webkit-details-marker { display: none; }
