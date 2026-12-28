@@ -3,8 +3,10 @@ import type {
   TelemetrySettingsRequest, TelemetrySettingsResponse, TelemetryTestRequest, TelemetryTestResponse,
 } from '@ordewell/core';
 import { DaemonRefusal, type TelemetrySecretPatch, type TelemetrySettings, type TelemetryTestResults } from '@ordewell/core/plan-utils';
-import { messageOf } from '../../session/daemon';
+import type { DaemonHost } from '../../session/DaemonHost';
+import { callDaemon, messageOf } from '../../session/daemon';
 import { useDaemonReturns } from '../../useDaemonReturns';
+import { SETTINGS_TIMEOUT_MS, within } from './useSettings';
 import { refusal, sameValue, toForm, toSettings, withoutHiddenErrors, type TelemetryForm } from './telemetryForm';
 
 /** The daemon's three telemetry calls. */
@@ -12,6 +14,18 @@ export interface TelemetryHost {
   read(): Promise<TelemetrySettingsResponse>;
   save(request: TelemetrySettingsRequest): Promise<TelemetrySettingsResponse>;
   test(request: TelemetryTestRequest): Promise<TelemetryTestResponse>;
+  /** Tells of a settings change from anywhere, so the section reads again. Returns the undo. */
+  onChange?(listener: () => void): () => void;
+}
+
+export function daemonTelemetry(host: DaemonHost): TelemetryHost {
+  return {
+    read: () => within(callDaemon('settings.telemetry'), SETTINGS_TIMEOUT_MS, 'its export settings'),
+    save: (request) => callDaemon('settings.updateTelemetry', undefined, request),
+    // Unbounded here: each signal's request has the daemon's own time limit.
+    test: (request) => callDaemon('settings.testTelemetry', undefined, request),
+    onChange: (listener) => host.onCatalogChange((why) => { if (why === 'settings') listener(); }),
+  };
 }
 
 /** The parts that only ever send less or more, which a wrong field elsewhere must not hold back. */
@@ -49,12 +63,14 @@ export function useTelemetry(host: TelemetryHost) {
 
   const load = useCallback(async (): Promise<void> => {
     setLoadError(undefined);
+    const asked = version.current;
     try {
       const next = await host.read();
       // Only an answer that reads as one: one section must not take Settings down with it.
       if (!next?.settings?.content || !next.saved || !next.status) { setAbsent(true); return; }
       setAbsent(false);
-      if (pending.current > 0) return;
+      // A change made since this was asked is newer than its answer.
+      if (pending.current > 0 || version.current !== asked) return;
       // A draft with a field still wrong is the user's, not to be read over.
       const dirty = draft.current && sent.current && !sameValue(toSettings(draft.current), sent.current);
       receive(next);
@@ -66,6 +82,7 @@ export function useTelemetry(host: TelemetryHost) {
     }
   }, [host, draw, receive]);
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => host.onChange?.(() => { void load(); }), [host, load]);
   const returns = useDaemonReturns(loadError !== undefined);
   useEffect(() => { if (returns > 0) void load(); }, [returns, load]);
 

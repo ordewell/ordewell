@@ -29,6 +29,7 @@ function fakeHost(initial: Partial<TelemetrySettings> = {}, secrets: TelemetrySe
       return answer();
     }),
     test: vi.fn(async () => ({ results: world.results })),
+    onChange: undefined as ((listener: () => void) => () => void) | undefined,
   };
   return { world, host };
 }
@@ -370,5 +371,17 @@ describe('a daemon that cannot answer', () => {
     expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load the export settings: timed out");
     await click(screen.getByRole('button', { name: 'Retry' }));
     expect(screen.getByRole('checkbox', { name: /Export traces/ })).toBeInTheDocument();
+  });
+});
+
+describe('a change made elsewhere', () => {
+  it('is read again and drawn', async () => {
+    const world = on();
+    let tell = (): void => {};
+    await open({ ...world, host: { ...world.host, onChange: (listener: () => void) => { tell = listener; return () => {}; } } });
+    world.world.settings = { ...world.world.settings, shared: { ...world.world.settings.shared, port: 9999 } };
+    await act(async () => { tell(); });
+    await settle();
+    expect(port(shared())).toHaveValue('9999');
   });
 });
