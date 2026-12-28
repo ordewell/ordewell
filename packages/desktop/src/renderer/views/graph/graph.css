@@ -35,7 +35,9 @@
 .graph-card-foot { grid-column: 2; display: flex; gap: var(--ow-space-2); min-width: 0; color: var(--ow-fg-secondary); font: var(--ow-type-caption); line-height: 16px; }
 .graph-card-who { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .graph-card-note { flex: 0 1 auto; margin-inline-start: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.graph-card-note[data-tone='attention'] { color: var(--ow-status-attention); font-weight: 600; }
+.graph-card-note[data-tone='attention'] { flex: none; color: var(--ow-status-attention); font-weight: 600; }
+/* That a task needs you is read whole; whose it is gives way. */
+.graph-card-who:has(+ [data-tone='attention']) { flex: 0 1 auto; }
 .graph-card-note[data-tone='failed'] { color: var(--ow-status-failed); }
 
 /* What waits is an outline: only what happens now is filled. */

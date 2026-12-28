@@ -88,6 +88,11 @@ test('a finished task keeps its place, and at a calm moment cards and lines chan
     await end();
     await expect(card).toHaveAttribute('data-over', 'true', { timeout: 90_000 });
     expect(await places(), 'nothing moves as a run starts and its task ends').toEqual(before);
+    if (task === 'desktop-greeting') {
+      const asks = graph.locator('.graph-card[data-id="desktop-farewell"] .graph-card-note');
+      await expect(asks).toHaveText('Needs you', { timeout: 90_000 });
+      expect(await asks.evaluate((note) => note.scrollWidth <= note.clientWidth), 'that a task needs you is read whole on a narrow card').toBe(true);
+    }
 
     const seen = await frames(win);
     expect(new Set(seen.map((frame) => frame.places)).size, 'one picture, then the next, and none between').toBe(2);
@@ -96,6 +101,7 @@ test('a finished task keeps its place, and at a calm moment cards and lines chan
     else expect(Math.min(...seen.map((frame) => frame.opacity)), 'the new picture comes in').toBeLessThan(1);
     expect(seen.at(-1)!.opacity).toBe(1);
     await expect(card).toHaveCount(0);
-    await expect(graph.getByRole('button', { name: /^\d+ done$/ })).toBeVisible();
+    // One for each row that went on from it: how many there are hangs on how far the run is by then.
+    await expect(graph.getByRole('button', { name: /^\d+ done$/ }).first()).toBeVisible();
   }
 });

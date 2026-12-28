@@ -75,8 +75,6 @@ export interface GraphLayout {
 export interface LayoutOptions {
   /** The whole plan by stage, instead of what matters now. */
   whole: boolean;
-  /** Tasks inside a piece that a person must see all the same: one that was over and runs again. Each gets a row at the end, where it moves nothing. */
-  surfaced?: readonly string[];
 }
 
 export const CARD_HEIGHT = 72;
@@ -97,6 +95,8 @@ export const HEAD_HEIGHT = 60;
 export const MOST_IN_CHAIN = 8;
 /** So many rows that only wait are drawn; the rest is one counted piece. */
 export const MOST_WAITING_ROWS = 6;
+/** So many tasks that come to the plan while somebody looks get a card; the rest is one counted piece. */
+export const MOST_NEW = 12;
 /** A task that waits for more separate chains than this belongs to none of them, and has a row of its own. */
 const MOST_JOINED = 3;
 
@@ -242,12 +242,11 @@ function fit(stretches: readonly Stretch[], free: number[]): (column: number) =>
   return topOf;
 }
 
-export function layoutGraph(shape: PlanShape, arrangement: Arrangement, { whole, surfaced = [] }: LayoutOptions): GraphLayout {
+export function layoutGraph(shape: PlanShape, arrangement: Arrangement, { whole }: LayoutOptions): GraphLayout {
   const folded = arrangement.over;
   const open = shape.order.filter((id) => !folded.has(id));
   const rankOf = rankIn(shape, arrangement);
-  const again = new Set(surfaced);
-  const byRank = (ids: Iterable<string>): string[] => [...ids].filter((id) => !again.has(id)).sort((a, b) => rankOf(a) - rankOf(b));
+  const byRank = (ids: Iterable<string>): string[] => [...ids].sort((a, b) => rankOf(a) - rankOf(b));
   const { chains, links } = chainsOf(shape, arrangement, open);
 
   // Rows that only wait, past the first few, are one piece: they are not news.
@@ -299,7 +298,6 @@ export function layoutGraph(shape: PlanShape, arrangement: Arrangement, { whole,
     for (const { kind, column, lane } of items) if (kind !== 'card') stretches.push({ lane, from: column, to: column });
     return { key, items, links: drawn, stretches };
   });
-  for (const id of surfaced) drafts.push({ key: `again:${id}`, items: [{ id, kind: 'card', ids: [id], column: whole ? shape.stage.get(id)! - 1 : 0, lane: 0 }], links: [], stretches: [{ lane: 0, from: whole ? shape.stage.get(id)! - 1 : 0, to: whole ? shape.stage.get(id)! - 1 : 0 }] });
   if (hidden.size > 0) drafts.push({ key: 'later', items: [{ id: 'later:', kind: 'later', ids: byRank([...hidden].flatMap(({ ids }) => ids)), column: 0, lane: 0 }], links: [], stretches: [] });
 
   // The columns: each at one place for every row, so what is now stands under what is now.
@@ -307,11 +305,7 @@ export function layoutGraph(shape: PlanShape, arrangement: Arrangement, { whole,
   const used = new Set(drafts.flatMap(({ items }) => items.filter(({ kind }) => kind === 'card').map(({ column }) => column)));
   const count = Math.max(stages, 1, ...drafts.flatMap(({ items }) => items.map(({ column }) => column + 1)));
   const lead = !whole && drafts.some(({ items }) => items.some(({ column }) => column < 0));
-  const columns: RouteColumn[] = [{ left: PAD, right: lead ? PAD + PIECE_WIDTH : PAD, ids: [] }];
-  for (let i = 0; i < count; i += 1) {
-    const left = columns[i]!.right + (i > 0 || lead ? GAP : 0);
-    columns.push({ left, right: left + (whole ? (used.has(i) ? LATER_WIDTH : EMPTY_STAGE_WIDTH) : i === 0 ? NOW_WIDTH : LATER_WIDTH), ids: [] });
-  }
+  const columns = columnsOf(count, lead, whole, used);
 
   let top = PAD;
   // A piece may stand left of the first stage, in the column the lines count as the first.
@@ -330,8 +324,7 @@ export function layoutGraph(shape: PlanShape, arrangement: Arrangement, { whole,
       const height = card ? CARD_HEIGHT : PIECE_HEIGHT;
       return {
         ...item, lane, width, height,
-        // A piece before a card stands against the gap to it; one after stands at its column's start.
-        x: item.kind === 'done' || item.kind === 'after' ? column.right - width : column.left,
+        x: xIn(column, item.kind),
         y: topOf(item.column) + lane * STEP + (only ? 0 : (CARD_HEIGHT - height) / 2),
       };
     }).sort((a, b) => a.column - b.column || a.lane - b.lane);
@@ -339,17 +332,155 @@ export function layoutGraph(shape: PlanShape, arrangement: Arrangement, { whole,
     return { key, items: boxed, links: drawn };
   });
   const bottom = Math.max(...rows.flatMap(({ items }) => items.map(({ y, height }) => y + height)), whole ? HEAD_HEIGHT : PAD);
-  const placed = rows.flatMap(({ items }) => items);
-  columns.forEach((column, i) => { column.ids = placed.filter((item) => item.column + 1 === i).map(({ id }) => id); });
+  return finish(rows, columns, whole ? byRank(folded) : null, shape, bottom);
+}
 
-  const heads: StageHead[] = whole ? columns.slice(1).map(({ left, right }, i) => ({ stage: i + 1, left, width: right - left, done: [] })) : [];
-  if (whole) {
-    const done = heads.map((): string[] => []);
-    for (const id of byRank(folded)) if (shape.stage.has(id)) done[shape.stage.get(id)! - 1]!.push(id);
-    heads.forEach((head, i) => { head.done = done[i]!; });
+function columnsOf(count: number, lead: boolean, whole: boolean, used: ReadonlySet<number>): RouteColumn[] {
+  const columns: RouteColumn[] = [{ left: PAD, right: lead ? PAD + PIECE_WIDTH : PAD, ids: [] }];
+  for (let i = 0; i < count; i += 1) {
+    const left = columns[i]!.right + (i > 0 || lead ? GAP : 0);
+    columns.push({ left, right: left + (whole ? (used.has(i) ? LATER_WIDTH : EMPTY_STAGE_WIDTH) : i === 0 ? NOW_WIDTH : LATER_WIDTH), ids: [] });
   }
-  const cards = rows.flatMap(({ items }) => items.filter(({ kind }) => kind === 'card').map(({ id }) => id));
-  return { rows, stages: heads, columns, width: columns.at(-1)!.right + PAD, height: bottom + PAD, cards };
+  return columns;
+}
+
+/** A piece before a card stands against the gap to it; one after stands at its column's start, as a card does. */
+const xIn = (column: RouteColumn, kind: LayoutItem['kind']): number => (kind === 'done' || kind === 'after' ? column.right - PIECE_WIDTH : column.left);
+
+/** The picture from its rows: what stands in each column, and for the whole plan what is `over` in each stage. */
+function finish(rows: LayoutRow[], columns: RouteColumn[], over: readonly string[] | null, shape: PlanShape, bottom: number): GraphLayout {
+  const inColumn = columns.map((): string[] => []);
+  for (const { items } of rows) for (const { id, column } of items) inColumn[column + 1]!.push(id);
+  const done = columns.slice(1).map((): string[] => []);
+  for (const id of over ?? []) if (shape.stage.has(id)) done[shape.stage.get(id)! - 1]!.push(id);
+  return {
+    rows,
+    stages: over ? columns.slice(1).map(({ left, right }, i) => ({ stage: i + 1, left, width: right - left, done: done[i]! })) : [],
+    columns: columns.map((column, i) => ({ ...column, ids: inColumn[i]! })),
+    width: columns.at(-1)!.right + PAD,
+    height: bottom + PAD,
+    cards: rows.flatMap(({ items }) => items.filter(({ kind }) => kind === 'card').map(({ id }) => id)),
+  };
+}
+
+/**
+ * The picture after the plan or its run went on, while somebody may be
+ * looking: what `before` drew stays where it is, and only what it has no place
+ * for is added. That is each task the plan is new to, and each of `news`:
+ * what a count holds and a person must see all the same, a task that was over
+ * and runs again or one from further on that began. A new card goes on in the
+ * line of a task it waits for where that is free, and under everything else
+ * where it is not. A line follows its task's dependencies as they are now.
+ */
+export function growLayout(before: GraphLayout, shape: PlanShape, arrangement: Arrangement, { whole, news }: LayoutOptions & { news: ReadonlySet<string> }): GraphLayout {
+  const inPlan = (id: string): boolean => shape.stage.has(id);
+  const known = new Set([...before.rows.flatMap(({ items }) => items.flatMap(({ ids }) => ids)), ...before.stages.flatMap(({ done }) => done)]);
+  const standing = new Set(before.cards.filter(inPlan));
+  const isOver = (id: string): boolean => arrangement.over.has(id) && !news.has(id) && !standing.has(id);
+  const open = shape.order.filter((id) => !isOver(id));
+  const { links } = chainsOf(shape, arrangement, open);
+
+  // What stands, without what left the plan or its count.
+  const rows = before.rows.map((row): LayoutRow => ({
+    ...row, links: [...row.links],
+    items: row.items.flatMap((item): LayoutItem[] => {
+      if (item.kind === 'card') return standing.has(item.id) ? [item] : [];
+      const targets = row.links.filter(({ source }) => source === item.id).map(({ target }) => target).filter(inPlan);
+      const added = item.kind === 'later' ? [] : [...new Set(targets.flatMap((id) => [...reach(id, shape.dependsOn)]))].filter((id) => !known.has(id) && (item.kind === 'done') === isOver(id));
+      const ids = [...item.ids.filter((id) => inPlan(id) && (item.kind === 'after' || (item.kind === 'done' ? isOver(id) : !isOver(id) && !news.has(id)))), ...added];
+      return ids.length > 0 && (item.kind === 'later' || targets.length > 0) ? [{ ...item, ids }] : [];
+    }),
+  }));
+  /** Each task's item: its card, or the count further on that holds it. */
+  const holder = new Map(rows.flatMap(({ items }) => items.filter(({ kind }) => kind === 'card' || kind === 'later').flatMap((item) => item.ids.map((id) => [id, item] as const))));
+
+  let bottom = Math.max(before.height - PAD, ...rows.flatMap(({ items }) => items.map(({ y, height }) => y + height)));
+  const lead = before.columns[0]!.right > before.columns[0]!.left;
+  const all = rows.flatMap(({ items }) => items);
+  const below = (): number => (all.length > 0 ? bottom + ROW_GAP : whole ? HEAD_HEIGHT : PAD);
+  /** Whether a card can stand there and read as the next one of `from`'s line. */
+  const isFree = (column: number, y: number, from: LayoutItem): boolean => !all.some((item) => item !== from
+    && item.column >= from.column && item.column <= column + 1
+    && y < item.y + item.height + LANE_GAP && item.y < y + CARD_HEIGHT + LANE_GAP);
+  const put = (row: LayoutRow, item: Omit<LayoutItem, 'x' | 'width' | 'height'>): LayoutItem => {
+    const card = item.kind === 'card';
+    const placed = { ...item, x: 0, width: card ? LATER_WIDTH : PIECE_WIDTH, height: card ? CARD_HEIGHT : PIECE_HEIGHT };
+    row.items.push(placed);
+    all.push(placed);
+    bottom = Math.max(bottom, placed.y + placed.height);
+    return placed;
+  };
+
+  let room = MOST_NEW - before.cards.filter((id) => !arrangement.rank.has(id)).length;
+  const more: string[] = [];
+  for (const id of open) {
+    if (holder.has(id)) continue;
+    if (!whole && !news.has(id) && (room -= 1) < 0) { more.push(id); continue; }
+    const from = links.get(id)!.flatMap((dep) => holder.get(dep) ?? []).sort((a, b) => b.column - a.column);
+    const column = whole ? shape.stage.get(id)! - 1 : from.length > 0 ? from[0]!.column + 1 : 0;
+    const beside = from.find((item) => item.kind === 'card' && item.column < column && isFree(column, item.y, item));
+    const row = beside ? rows.find(({ items }) => items.includes(beside))! : { key: `new:${id}`, items: [], links: [] };
+    if (!beside) rows.push(row);
+    const card = put(row, { id, kind: 'card', ids: [id], column, lane: beside?.lane ?? 0, y: beside?.y ?? below() });
+    holder.set(id, card);
+    // What it goes on from that no line shows, where the picture has a column for that.
+    const waits = shape.dependsOn.get(id)!.filter((dep) => !isOver(dep));
+    if (from.length > 0 || (whole ? waits.length === 0 : !lead)) continue;
+    const ids = [...reach(id, shape.dependsOn)].filter((dep) => isOver(dep) === (waits.length === 0));
+    if (ids.length === 0) continue;
+    const kind = waits.length > 0 ? 'after' : 'done';
+    const piece = put(row, { id: `${kind}:${id}`, kind, ids, column: column - 1, lane: 0, y: card.y + (CARD_HEIGHT - PIECE_HEIGHT) / 2 });
+    row.links.push({ id: `${piece.id}->${id}`, source: piece.id, target: id });
+  }
+  if (more.length > 0) {
+    const at = all.find(({ id }) => id === 'later:new');
+    if (at) at.ids = [...at.ids, ...more];
+    else {
+      const row: LayoutRow = { key: 'later:new', items: [], links: [] };
+      rows.push(row);
+      put(row, { id: 'later:new', kind: 'later', ids: more, column: 0, lane: 0, y: below() });
+    }
+  }
+
+  // The columns there were keep their widths, but for a stage that had no card and has one now.
+  const used = new Set(all.filter(({ kind }) => kind === 'card').map(({ column }) => column));
+  before.columns.slice(1).forEach(({ left, right }, i) => { if (right - left > EMPTY_STAGE_WIDTH) used.add(i); });
+  const columns = columnsOf(Math.max(before.columns.length - 1, whole ? Math.max(0, ...shape.stage.values()) : 0, ...all.map(({ column }) => column + 1)), lead, whole, used);
+  const isDrawn = new Map(all.map((item) => [item.id, item]));
+  const grown = rows.filter(({ items }) => items.length > 0).map((row): LayoutRow => {
+    const items = row.items.map((item): LayoutItem => {
+      const column = columns[item.column + 1]!;
+      return { ...item, x: xIn(column, item.kind), width: item.kind === 'card' ? column.right - column.left : PIECE_WIDTH };
+    }).sort((a, b) => a.column - b.column || a.y - b.y);
+    const counted = row.links.filter(({ source, target }) => isDrawn.has(source) && isDrawn.has(target) && (isDrawn.get(source)!.kind !== 'card' || isDrawn.get(target)!.kind !== 'card'));
+    const lines = new Map(counted.map((link) => [link.id, link]));
+    for (const { id, kind, column } of items) {
+      if (kind !== 'card') continue;
+      for (const dep of links.get(id) ?? []) {
+        const source = holder.get(dep);
+        if (source && source.column < column) lines.set(`${source.id}->${id}`, { id: `${source.id}->${id}`, source: source.id, target: id });
+      }
+    }
+    return { ...row, items, links: [...lines.values()] };
+  });
+  const rankOf = rankIn(shape, arrangement);
+  const over = whole ? shape.order.filter(isOver).sort((a, b) => rankOf(a) - rankOf(b)) : null;
+  return finish(grown, columns, over, shape, bottom);
+}
+
+/** The picture to draw: `before` gone on with where any of its cards still stands, else one drawn from the start. */
+export function nextLayout(before: GraphLayout | null, shape: PlanShape, arrangement: Arrangement, options: LayoutOptions & { news: ReadonlySet<string> }): GraphLayout {
+  if (before?.cards.some((id) => shape.stage.has(id))) return growLayout(before, shape, arrangement, options);
+  const fresh = layoutGraph(shape, arrangement, options);
+  const drawn = new Set(fresh.cards);
+  return [...options.news].some((id) => shape.stage.has(id) && !drawn.has(id)) ? growLayout(fresh, shape, arrangement, options) : fresh;
+}
+
+/** A piece as the run stands now: tasks one waits for that are over since are not counted, and once all are it is what the row went on from. */
+export function pieceNow<T extends Pick<LayoutItem, 'kind' | 'ids'>>(item: T, over: ReadonlySet<string>): T {
+  if (item.kind !== 'after') return item;
+  const left = item.ids.filter((id) => !over.has(id));
+  return left.length > 0 ? { ...item, ids: left } : { ...item, kind: 'done' };
 }
 
 /** What a piece says: its count and one word. */
@@ -374,22 +505,22 @@ export const stageId = (stage: number): string => `stage:${stage}`;
 /**
  * Where a key moves from an item (design W5, Keys): ← and → along the lines,
  * offering a choice when there are several, since which one to follow is the
- * person's to say; ↑ and ↓ to the nearest item over or under it, the stages'
- * counts included; Home and End to the two ends of its lane.
+ * person's to say; ↑ and ↓ through its column, the stages' counts included, and
+ * on into the next one, which reaches every item; Home and End to the two ends
+ * of its lane.
  */
 export function navigate(layout: GraphLayout, from: string, key: NavKey): Move {
   const all = [
-    ...layout.rows.flatMap(({ items }) => items.map(({ id, x, y, height }) => ({ id, x, y: y + height / 2 }))),
-    ...layout.stages.filter(({ done }) => done.length > 0).map(({ stage, left }) => ({ id: stageId(stage), x: left, y: HEAD_HEIGHT / 2 })),
+    ...layout.rows.flatMap(({ items }) => items.map(({ id, x, y, height, column }) => ({ id, x, y: y + height / 2, column }))),
+    ...layout.stages.filter(({ done }) => done.length > 0).map(({ stage, left }) => ({ id: stageId(stage), x: left, y: HEAD_HEIGHT / 2, column: stage - 1 })),
   ];
   const at = all.find(({ id }) => id === from);
   if (!at) return null;
   const go = (id: string | undefined): Move => (id === undefined || id === from ? null : { kind: 'go', id });
   if (key === 'ArrowUp' || key === 'ArrowDown') {
-    const down = key === 'ArrowDown' ? 1 : -1;
-    // A step down is worth more than one aside: the next lane there is, and the nearest item in it.
-    const far = (to: { x: number; y: number }): number => (to.y - at.y) * down + Math.abs(to.x - at.x) / 2;
-    return go(all.filter(({ y }) => (y - at.y) * down > 1).sort((a, b) => far(a) - far(b))[0]?.id);
+    // Down a column and on at the top of the next, so nothing is out of reach, whatever lines there are.
+    const column = [...all].sort((a, b) => a.column - b.column || a.y - b.y);
+    return go(column[column.indexOf(at) + (key === 'ArrowDown' ? 1 : -1)]?.id);
   }
   const links = layout.rows.flatMap((row) => row.links);
   const lane = all.filter(({ y }) => Math.abs(y - at.y) < 1).sort((a, b) => a.x - b.x);
@@ -397,7 +528,8 @@ export function navigate(layout: GraphLayout, from: string, key: NavKey): Move {
   const back = key === 'ArrowLeft';
   if (layout.stages.some(({ stage }) => stageId(stage) === from)) return go(lane[lane.indexOf(at) + (back ? -1 : 1)]?.id);
   const ids = back ? links.filter(({ target }) => target === from).map(({ source }) => source) : links.filter(({ source }) => source === from).map(({ target }) => target);
-  return ids.length > 1 ? { kind: 'choose', ids } : go(ids[0]);
+  if (ids.length > 1) return { kind: 'choose', ids };
+  return go(ids[0]);
 }
 
 /** How long nobody has touched the window before the graph puts itself in order. */

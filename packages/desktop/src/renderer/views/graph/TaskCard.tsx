@@ -55,7 +55,11 @@ function noteOf(node: GraphNode): { text: string; tone?: 'attention' | 'failed';
   if (node.status.id === 'needs-you') return { text: 'Needs you', tone: 'attention', title: node.statusLine };
   const flag = flags[0];
   if (flag) return { text: flag.label, title: flag.title, ...(flag.kind === 'approval' || flag.kind === 'waits-for-approval' ? { tone: 'attention' as const } : {}) };
-  if (loop?.role === 'check') return { text: `Round ${loop.label.replace('/', ' of ')}`, title: loop.title };
+  if (loop?.role === 'check') {
+    const [round, most] = loop.label.split('/');
+    // Before its first round it is in none.
+    return { text: round === '1' && !node.task.attempted ? `Up to ${most} rounds` : `Round ${round} of ${most}`, title: loop.title };
+  }
   if (lane.kind === 'delegated' && row.delegated?.progress) return { text: row.delegated.progress, title: lane.counts ?? undefined };
   return null;
 }

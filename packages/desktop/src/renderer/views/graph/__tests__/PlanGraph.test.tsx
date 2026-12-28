@@ -476,4 +476,91 @@ describe('PlanGraph', () => {
       expect(places()).toEqual(at);
     });
   });
+
+  describe('comes back as it was left', () => {
+    const chain = (count: number, over: Parameters<typeof surfaceTask>[0][] = []) => surfacePlan([...Array.from({ length: count }, (_, i) => surfaceTask({ id: `t${i}`, order: i + 1, title: `Task ${i}` })), ...over.map((task) => surfaceTask(task))]);
+    const scroller = () => screen.getByRole('grid', { name: 'Plan graph' });
+    const scroll = (top: number) => { scroller().scrollTop = top; fireEvent.scroll(scroller()); };
+    const pressed = () => screen.getByRole('button', { name: 'Whole plan' }).getAttribute('aria-pressed');
+
+    it('on the whole plan and at the same card, for its session alone', async () => {
+      const { host, daemon } = await openedHost(chain(12));
+      const first = render(<PlanGraph host={host} api={frameApi()} onCannotDraw={vi.fn()} />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Whole plan' }));
+      scroll(300);
+      first.unmount();
+      const again = render(<PlanGraph host={host} api={frameApi()} onCannotDraw={vi.fn()} />);
+      expect(pressed()).toBe('true');
+      expect(scroller().scrollTop).toBe(300);
+
+      await act(() => host.open('s2'));
+      await act(async () => { daemon.push('s2', { type: 'connected', sessionId: 's2' }); });
+      expect(pressed()).toBe('false');
+      expect(scroller().scrollTop).toBe(0);
+      await act(() => host.open('s1'));
+      await act(async () => { daemon.push('s1', { type: 'connected', sessionId: 's1' }); });
+      expect(pressed()).toBe('true');
+      expect(scroller().scrollTop).toBe(300);
+      again.unmount();
+    });
+
+    it('in the other pane, where it is drawn before it is gone from the first', async () => {
+      const { host } = await openedHost(chain(12));
+      const pane = (key: string) => <PlanGraph key={key} host={host} api={frameApi()} onCannotDraw={vi.fn()} />;
+      const { rerender } = render(pane('left'));
+      fireEvent.click(await screen.findByRole('button', { name: 'Whole plan' }));
+      scroll(300);
+      rerender(pane('right'));
+      expect(pressed()).toBe('true');
+      expect(scroller().scrollTop).toBe(300);
+    });
+
+    it('at the present work where it had not been scrolled, or the card it stood at is gone', async () => {
+      const { host, daemon } = await openedHost(chain(6));
+      const draw = () => render(<PlanGraph host={host} api={frameApi()} onCannotDraw={vi.fn()} />);
+      const first = draw();
+      await screen.findByRole('button', { name: /^#1 / });
+      scroll(200);
+      first.unmount();
+      const over = runView(chain(6).tasks.map((t) => changesRunTask({ ...t, ...(t.id === 't2' ? { status: 'completed' } : {}) } as Parameters<typeof changesRunTask>[0])));
+      await act(async () => { daemon.push('s1', { type: 'run_snapshot', sessionId: 's1', view: over, stream: 'd1', seq: 0 }); });
+      const second = draw();
+      expect(screen.queryByRole('button', { name: /^#3 / })).toBeNull();
+      expect(scroller().scrollTop).toBe(0);
+      second.unmount();
+      draw();
+      expect(scroller().scrollTop).toBe(0);
+    });
+  });
+
+  it('says how many rounds a loop has at most until its check is in one', async () => {
+    const loop = { body: ['b'], maxRounds: 3 };
+    const plan = surfacePlan([surfaceTask({ id: 'a', order: 1, title: 'Check', loop }), surfaceTask({ id: 'b', order: 2, title: 'Mend' })]);
+    const { host, daemon } = await openedHost(plan);
+    render(<PlanGraph host={host} api={frameApi()} onCannotDraw={vi.fn()} />);
+    expect(await screen.findByText('Up to 3 rounds')).toBeInTheDocument();
+    const view = runView(plan.tasks.map((t) => changesRunTask({ ...t, ...(t.id === 'a' ? { status: 'in_progress', attempted: true } : {}) } as Parameters<typeof changesRunTask>[0])));
+    await act(async () => { daemon.push('s1', { type: 'run_snapshot', sessionId: 's1', view, stream: 'd1', seq: 0 }); });
+    expect(screen.getByText('Round 1 of 3')).toBeInTheDocument();
+  });
+
+  it('gives a task from further on a card once it runs, and keeps it there when it is done', async () => {
+    const plan = surfacePlan(Array.from({ length: 12 }, (_, i) => surfaceTask({ id: `t${i}`, order: i + 1, title: `Task ${i}`, dependencies: i ? [`t${i - 1}`] : [] })));
+    const { host, daemon } = await openedHost(plan);
+    render(<PlanGraph host={host} api={frameApi()} onCannotDraw={vi.fn()} />);
+    expect(await screen.findByRole('button', { name: '4 later' })).toBeInTheDocument();
+    const at = async (running: number, seq: number) => {
+      const view = runView(plan.tasks.map((t, i) => changesRunTask({ ...t, status: i < running ? 'completed' : i === running ? 'in_progress' : 'pending', ...(i <= running ? { attempted: true } : {}) } as Parameters<typeof changesRunTask>[0])));
+      await act(async () => { daemon.push('s1', { type: 'run_snapshot', sessionId: 's1', view, stream: 'd1', seq }); });
+    };
+    const place = (id: string) => document.querySelector<HTMLElement>(`.graph-card[data-id="${id}"]`)?.style.cssText;
+    await at(0, 0);
+    await at(8, 1);
+    const stood = place('t8');
+    expect(stood).toBeDefined();
+    await at(9, 2);
+    expect(place('t8')).toBe(stood);
+    expect(face(/^#9 Task 8, passed/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '2 later' })).toBeInTheDocument();
+  });
 });

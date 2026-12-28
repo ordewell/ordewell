@@ -29,7 +29,7 @@ export function TaskFocus({ task, before, after, statusOf, onPick, onAll, onClos
     <div className="graph-focus" role="region" aria-label={`#${task.order} ${task.title}`}>
       <Side title={before.some(({ status }) => status !== 'completed' && status !== 'skipped') ? 'Waits for' : 'Waited for'} none="Waited for nothing" tasks={before} statusOf={statusOf} onPick={onPick} onAll={(at) => onAll('Before it', before, at)} />
       <Icon icon={ArrowRight} size={14} />
-      <strong className="graph-focus-task" title={task.title}><span className="now-card-order">#{task.order}</span> {task.title}</strong>
+      <strong className="graph-focus-task" title={task.title}><span className="graph-card-order">#{task.order}</span> {task.title}</strong>
       <Icon icon={ArrowRight} size={14} />
       <Side title="Waits for it" none="Nothing waits for it" tasks={after} statusOf={statusOf} onPick={onPick} onAll={(at) => onAll('After it', after, at)} />
       <IconButton icon={X} size={14} label="Show all again" className="graph-focus-close" onClick={onClose} />

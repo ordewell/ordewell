@@ -300,6 +300,12 @@ describe('reduceLayout', () => {
       expect(front(layout, 1)).toBe('a');
     });
 
+    it('stays beside Planner when a file opens from there, so the next tab is the next one seen', () => {
+      const layout = run(s1, plan('s1'), { type: 'open', tab: file('a') });
+      expect(titles(layout)).toEqual(['Planner', 'Graph', 'a']);
+      expect(front(reduceLayout(reduceLayout(layout, { type: 'goTo', number: 1 }), { type: 'cycle', delta: 1 }))).toBe('Graph');
+    });
+
     it('is opened in the pane it stands in, never a second time', () => {
       let layout = run(s1, plan('s1'), activate(GRAPH), { type: 'split' }, { type: 'open', tab: PLAN_GRAPH_TAB, group: 0 });
       expect(layout.focusedGroup).toBe(1);
@@ -346,6 +352,37 @@ describe('reduceLayout', () => {
       expect(layout).toMatchObject({ drawer: undefined, planOpen: true });
       expect(front(layout)).toBe('Graph');
     });
+  });
+
+  it('has one Planner, one Graph for a session with a plan and no empty pane, whatever is done to the tabs', () => {
+    for (let seed = 1; seed <= 150; seed += 1) {
+      let at = seed * 7919;
+      const next = (below: number): number => { at = (at * 48271) % 2147483647; return at % below; };
+      const planned = new Set<string>();
+      let layout = initialLayout(WIDE, { graphSessions: ['s2'] });
+      for (let step = 0; step < 60; step += 1) {
+        const group = next(2);
+        const tabs = layout.groups[group]?.tabs ?? [];
+        const key = tabs[next(Math.max(1, tabs.length))]?.key ?? 'none';
+        const sessionId = `s${1 + next(3)}`;
+        const actions: LayoutAction[] = [
+          { type: 'open', tab: [file('a'), file('b'), PLAN_GRAPH_TAB, PLANNER_TAB][next(4)]!, group, preview: next(2) === 0 }, { type: 'activate', group, key }, { type: 'close', group, key }, { type: 'closeActive' },
+          { type: 'move', group, key, to: next(4) }, { type: 'split' }, { type: 'split' }, { type: 'goTo', number: 1 + next(9) }, { type: 'cycle', delta: 1 }, { type: 'focusGroup', group }, { type: 'session', sessionId }, { type: 'plan', sessionId },
+        ];
+        const action = actions[next(actions.length)]!;
+        if (action.type === 'plan') planned.add(action.sessionId);
+        layout = reduceLayout(layout, action);
+        const where = `${seed}, ${step}: ${JSON.stringify(action)}`;
+        const kinds = layout.groups.flatMap(({ tabs: all }) => all.map(({ kind }) => kind));
+        expect(kinds.filter((kind) => kind === 'planner'), where).toHaveLength(1);
+        expect(kinds.filter((kind) => kind === 'plan-graph'), where).toHaveLength(layout.session !== undefined && planned.has(layout.session) ? 1 : 0);
+        for (const one of layout.groups) {
+          expect(activeTab(one), where).toBeDefined();
+          expect(one.tabs.map(({ fixed }) => fixed), where).toEqual(one.tabs.map(({ fixed }) => fixed).sort((a, b) => Number(b) - Number(a)));
+        }
+        expect(layout.groups[layout.focusedGroup], where).toBeDefined();
+      }
+    }
   });
 
   it('keeps a file open once per view scope', () => {

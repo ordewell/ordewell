@@ -297,7 +297,8 @@ function open(layout: Layout, ref: TabRef, preview: boolean, index: number): Lay
     tabs[previewAt] = tab;
   } else {
     const activeAt = tabs.findIndex((candidate) => candidate.key === group.active);
-    tabs.splice(activeAt >= 0 ? activeAt + 1 : tabs.length, 0, tab);
+    // Behind the tab in front, but never between Planner and Graph.
+    tabs.splice(activeAt >= 0 ? Math.max(activeAt + 1, tabs.filter((candidate) => candidate.fixed).length) : tabs.length, 0, tab);
   }
   return { ...withGroup(layout, index, { tabs, active: key }), focusedGroup: index };
 }

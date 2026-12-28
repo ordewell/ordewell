@@ -9,7 +9,8 @@ import { useSession } from '../../session/useSession';
 import { signedOutByRunner, signInMessage } from '../../signIn';
 import { currentPlanList } from '../plan/currentPlanList';
 import { routeEdges, type Box } from './edgeRoutes';
-import { HEAD_HEIGHT, layoutGraph, NAV_KEYS, navigate, pieceLabel, pieceMeaning, reach, stageId, type GraphLayout, type LayoutItem, type NavKey } from './graphLayout';
+import { HEAD_HEIGHT, NAV_KEYS, navigate, nextLayout, pieceLabel, pieceMeaning, pieceNow, reach, stageId, type Arrangement, type GraphLayout, type LayoutItem, type NavKey } from './graphLayout';
+import { graphLooks } from './graphLooks';
 import { graphNodes, graphTasks, planShape, statusOfTask, type GraphNode, type PlanShape } from './graphModel';
 import { NodeMenu, type MenuAnchor } from './NodeMenu';
 import { nodeCommands, type NodeCommandId } from './nodeCommands';
@@ -36,6 +37,14 @@ type MenuState =
   /** A retried task leaves the plan of each attempt: which one to open is the user's to say. */
   | { kind: 'subplanners'; id: string; at: 'node'; plans: readonly ChildPlanEntry[] };
 
+/** What was drawn last, and by which arrangement: a picture is gone on with only under the same one. */
+interface Drawn { held: Arrangement; arrangement: Arrangement; whole: boolean; shape: PlanShape; layout: GraphLayout; cards: ReadonlySet<string> }
+
+/** The card nearest the top of what is in view, of those `still` drawn. */
+function firstInView({ rows }: GraphLayout, { left, top }: { left: number; top: number }, still?: ReadonlyMap<string, unknown>): LayoutItem | undefined {
+  return rows.flatMap(({ items }) => items).filter(({ id, kind, x, y, width, height }) => kind === 'card' && x + width > left && y + height > top && (still?.has(id) ?? true)).sort((a, b) => a.y - b.y || a.x - b.x)[0];
+}
+
 interface PickerState { label: string; ids: readonly string[]; at: DOMRect; from: string | null }
 
 /** Reads the shape again only when who waits for whom changed, so a status tick keeps the last one, and the layout with it. */
@@ -56,13 +65,19 @@ function useShape(tasks: readonly RunTask[]): ReturnType<typeof planShape> {
  * The structure is not editable here: every control is a command on a task,
  * run through the same host messages the List's buttons post.
  */
-export function PlanGraph({ host, api, onCannotDraw }: PlanGraphProps): JSX.Element {
+export function PlanGraph(props: PlanGraphProps): JSX.Element {
+  // One for each session: what is chosen, open and in view in one is nothing to another.
+  const { sessionId } = useSession(props.host);
+  return <SessionGraph key={sessionId} {...props} />;
+}
+
+function SessionGraph({ host, api, onCannotDraw }: PlanGraphProps): JSX.Element {
   const { state, children, sessionId } = useSession(host);
   const selection = useTaskSelection(host);
   const root = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
-  const [whole, setWhole] = useState(false);
+  const [whole, setWhole] = useState(() => graphLooks(host).get(sessionId)?.whole ?? false);
   const [active, setActive] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
   const [pinned, setPinned] = useState<string | null>(null);
@@ -76,9 +91,8 @@ export function PlanGraph({ host, api, onCannotDraw }: PlanGraphProps): JSX.Elem
   const shape = read.ok ? read.shape : null;
 
   // --- The arrangement, and what the run says that it does not know yet.
-  const drawn = useRef<GraphLayout | null>(null);
-  const scrolled = useRef(0);
-  const { arrangement: held, turn } = useArrangement(list, sessionId, state.run.tasks.length > 0);
+  const drawn = useRef<Drawn | null>(null);
+  const { arrangement: held, turn } = useArrangement(list, state.run.tasks.length > 0);
   const standing = useMemo(() => {
     const over = new Set<string>();
     const live = new Set<string>();
@@ -91,16 +105,17 @@ export function PlanGraph({ host, api, onCannotDraw }: PlanGraphProps): JSX.Elem
     }
     return { over, live, asks };
   }, [list]);
-  // A task that comes to the plan already over is folded at once: nobody saw it as a card.
-  const arrivedOver = [...standing.over].filter((id) => !held.rank.has(id) && !drawn.current?.cards.includes(id)).join('\n');
-  const arrangement = useMemo(() => (arrivedOver ? { ...held, over: new Set([...held.over, ...arrivedOver.split('\n')]) } : held), [held, arrivedOver]);
-  const placed = useMemo(() => shape && layoutGraph(shape, arrangement, { whole }), [shape, arrangement, whole]);
-  const surfaced = useMemo(() => {
-    if (!placed) return '';
-    const cards = new Set(placed.cards);
-    return [...byId.keys()].filter((id) => !cards.has(id) && (standing.live.has(id) || (arrangement.over.has(id) && !standing.over.has(id)))).join('\n');
-  }, [placed, byId, standing, arrangement]);
-  const layout = useMemo(() => (placed && shape && surfaced ? layoutGraph(shape, arrangement, { whole, surfaced: surfaced.split('\n') }) : placed), [placed, shape, arrangement, whole, surfaced]);
+  const before = drawn.current?.held === held && drawn.current.whole === whole ? drawn.current : null;
+  // A task that has no card and is over is folded at once: nobody saw it as one.
+  const foldedOver = [...standing.over].filter((id) => !held.over.has(id) && !before?.cards.has(id)).join('\n');
+  const arrangement = useMemo(() => (foldedOver ? { ...held, over: new Set([...held.over, ...foldedOver.split('\n')]) } : held), [held, foldedOver]);
+  // A task in a count that no longer says how it stands: it runs or asks, or was over and is not.
+  const news = [...byId.keys()].filter((id) => !before?.cards.has(id) && (standing.live.has(id) || (arrangement.over.has(id) && !standing.over.has(id)))).join('\n');
+  const layout = useMemo(() => {
+    if (!shape) return null;
+    if (before && !news && before.shape === shape && before.arrangement === arrangement) return before.layout;
+    return nextLayout(before?.layout ?? null, shape, arrangement, { whole, news: new Set(news ? news.split('\n') : []) });
+  }, [shape, arrangement, whole, news]);
 
   // --- What the cards say.
   const handoffPending = !!state.run.handoff || (state.run.runMerge?.landed.length ?? 0) > 0;
@@ -122,18 +137,33 @@ export function PlanGraph({ host, api, onCannotDraw }: PlanGraphProps): JSX.Elem
   const reason = read.ok ? null : read.reason;
   useEffect(() => { if (reason) onCannotDraw(reason); }, [reason, onCannotDraw]);
 
-  // The whole plan is wider than the window: it opens at the first thing that happens, not at its oldest stage.
+  // It opens where it was left, else at the present work: the whole plan is wider than the window, and its oldest stage is no news.
+  const scrolled = useRef({ left: 0, top: 0 });
+  const ready = !!layout && layout.rows.length > 0;
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (!el || !layout) return;
+    if (!el || !layout || !ready) return undefined;
+    const looks = graphLooks(host);
+    const last = looks.get(sessionId);
+    const at = last?.whole === whole ? last.at : null;
+    const card = at && layout.rows.flatMap((row) => row.items).find(({ id }) => id === at.id);
     const live = whole ? layout.rows.flatMap(({ items: all }) => all.filter(({ ids }) => ids.some((id) => arrangement.live.has(id))).map(({ column }) => column)) : [];
     const first = live.length > 0 ? Math.min(...live) : 0;
     // From the start where that shows it already, else with the stage before it, so its folded work is in view.
-    el.scrollLeft = first > 0 && layout.columns[first + 1]!.right > el.clientWidth ? layout.columns[first]!.left - 16 : 0;
-    el.scrollTop = 0;
-    scrolled.current = 0;
+    const start = { left: first > 0 && layout.columns[first + 1]!.right > el.clientWidth ? layout.columns[first]!.left - 16 : 0, top: 0 };
+    const to = card ? { left: Math.max(0, card.x - at.left), top: Math.max(0, card.y - at.top) } : start;
+    el.scrollLeft = to.left;
+    el.scrollTop = to.top;
+    scrolled.current = to;
+    // Said at once: moved to the other pane it is drawn there before it is gone here.
+    looks.set(sessionId, { whole, at: null });
+    return () => {
+      const { left, top } = scrolled.current;
+      const seen = left === start.left && top === start.top ? undefined : drawn.current && firstInView(drawn.current.layout, scrolled.current);
+      looks.set(sessionId, { whole, at: seen ? { id: seen.id, left: seen.x - left, top: seen.y - top } : null });
+    };
     // Only as the picture is chosen: what comes after is the person's own scrolling.
-  }, [whole, sessionId, !!layout]);
+  }, [whole, ready]);
 
   // --- Selection: made while the graph is open it steps the rest back; one it opened with is only marked.
   const selectedId = selection.taskId && byId.has(selection.taskId) ? selection.taskId : null;
@@ -179,20 +209,23 @@ export function PlanGraph({ host, api, onCannotDraw }: PlanGraphProps): JSX.Elem
   // --- The picture put in order anew, or the plan changed: what was at the top stays there, and the focus is not lost with a card that was folded.
   const focused = useRef<string | null>(null);
   useLayoutEffect(() => {
-    const before = drawn.current;
-    drawn.current = layout;
-    if (!before || !layout || before === layout) return;
+    const was = drawn.current;
+    drawn.current = layout && shape && { held, arrangement, whole, shape, layout, cards: new Set(layout.cards) };
+    if (!was || !layout || was.layout === layout) return;
     const el = scroller.current;
-    if (el && scrolled.current > 0 && before.stages.length > 0 === layout.stages.length > 0) {
-      const top = before.rows.flatMap((row) => row.items).filter(({ id, y, height }) => y + height > scrolled.current && items.has(id)).sort((a, b) => a.y - b.y)[0];
-      if (top) el.scrollTop = scrolled.current + items.get(top.id)!.y - top.y;
+    const top = was.whole === whole ? firstInView(was.layout, scrolled.current, items) : undefined;
+    if (el && top) {
+      const { left, top: down } = scrolled.current;
+      if (down > 0) el.scrollTop = down + items.get(top.id)!.y - top.y;
+      // A stage that had no card gets the width for one: what stands after it stays in its place on the screen.
+      if (was.held === held && items.get(top.id)!.x !== top.x) el.scrollLeft = left + items.get(top.id)!.x - top.x;
     }
     const lost = focused.current;
     if (lost && !faceOf(lost)) {
       const now = [...items.values()].find(({ ids }) => ids.includes(lost))?.id ?? layout.cards[0];
       if (now) { setActive(now); pendingFocus.current = now; }
     }
-  }, [layout]);
+  }, [layout, held, arrangement, shape, whole]);
 
   // One hover peek's timer, kept across renders: one closed over a render's own actions was never the one a leave cleared.
   const peekTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -236,7 +269,7 @@ export function PlanGraph({ host, api, onCannotDraw }: PlanGraphProps): JSX.Elem
   const nameOf = (id: string): string => {
     const task = byId.get(id);
     const item = items.get(id);
-    return task ? `#${task.order} ${task.title}` : item ? pieceLabel(item) : id;
+    return task ? `#${task.order} ${task.title}` : item ? pieceLabel(pieceNow(item, standing.over)) : id;
   };
   const menuCommands: readonly { id: string; label: string }[] = !menu ? []
     : menu.kind === 'choose' ? menu.ids.map((id) => ({ id, label: nameOf(id) }))
@@ -350,7 +383,7 @@ export function PlanGraph({ host, api, onCannotDraw }: PlanGraphProps): JSX.Elem
         )}
       </div>
       {layout.rows.length === 0 && <p className="graph-empty">{done.length > 0 ? 'All done.' : 'No tasks yet.'}</p>}
-      <div className="plan-graph-scroller" ref={scroller} role="grid" aria-label="Plan graph" onClick={onBackgroundClick} onScroll={(event) => { scrolled.current = event.currentTarget.scrollTop; }}>
+      <div className="plan-graph-scroller" ref={scroller} role="grid" aria-label="Plan graph" onClick={onBackgroundClick} onScroll={(event) => { scrolled.current = { left: event.currentTarget.scrollLeft, top: event.currentTarget.scrollTop }; }}>
         <div className="graph-canvas" data-turn={turn === 0 ? undefined : turn % 2 ? 'odd' : 'even'} role="presentation" style={{ width: layout.width, height: layout.height }}>
           {layout.stages.length > 0 && (
             <div className="graph-stages" role="row" aria-label="Stages">
@@ -378,7 +411,7 @@ export function PlanGraph({ host, api, onCannotDraw }: PlanGraphProps): JSX.Elem
               <div key={row.key} role="row" aria-label={`Row ${i + 1} of ${layout.rows.length}`}>
                 {row.items.map((item) => {
                   const node = item.kind === 'card' ? nodes.get(item.id) : undefined;
-                  if (!node) return item.kind === 'card' || item.ids.length === 0 ? null : piece(item);
+                  if (!node) return item.kind === 'card' ? null : piece(pieceNow(item, standing.over));
                   return (
                     <TaskCard
                       key={item.id} node={node} item={item} over={standing.over.has(item.id)} asks={standing.asks.has(item.id)}

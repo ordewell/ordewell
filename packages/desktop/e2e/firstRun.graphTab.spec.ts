@@ -46,6 +46,13 @@ test('the Graph comes with the plan, and the number keys go between it, the plan
   await press('2');
   await selected('Graph');
   await expect(editor.getByRole('grid', { name: 'Plan graph' }).getByRole('button', { name: /^#1 / })).toBeFocused();
+  // And back again, the graph is as it was left.
+  const whole = editor.getByRole('button', { name: 'Whole plan' });
+  await whole.click();
+  await press('1');
+  await expect(composer).toBeFocused();
+  await press('2');
+  await expect(whole).toHaveAttribute('aria-pressed', 'true');
   await press('1');
   await expect(composer).toBeFocused();
   await win.keyboard.type('ore');
@@ -88,6 +95,7 @@ test('the Graph comes with the plan, and the number keys go between it, the plan
   // Side by side: one graph, and both keep their numbers.
   await editor.getByRole('button', { name: 'Split right' }).click();
   await expect(editor.getByRole('grid', { name: 'Plan graph' })).toHaveCount(1);
+  await expect(whole).toHaveAttribute('aria-pressed', 'true');
   await press('1');
   await expect(composer).toBeFocused();
   await press('2');

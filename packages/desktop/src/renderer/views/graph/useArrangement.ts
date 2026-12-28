@@ -8,7 +8,7 @@ const EMPTY: Arrangement = { over: new Set(), live: new Set(), rank: new Map() }
 const same = (a: Arrangement, b: Arrangement): boolean => a.over.size === b.over.size && a.live.size === b.live.size && a.rank.size === b.rank.size
   && [...a.rank].every(([id, at]) => b.rank.get(id) === at) && [...b.over].every((id) => a.over.has(id)) && [...b.live].every((id) => a.live.has(id));
 
-interface Held { sessionId: string | null; heard: boolean; arrangement: Arrangement; turn: number }
+interface Held { heard: boolean; arrangement: Arrangement; turn: number }
 
 /**
  * The arrangement the graph is drawn by: taken as it opens and kept until a
@@ -17,7 +17,7 @@ interface Held { sessionId: string | null; heard: boolean; arrangement: Arrangem
  * its tasks stand: a session opens with its plan's file first, whose tasks may
  * be long over, and that is put right at once. A run that only starts is not.
  */
-export function useArrangement(list: Pick<PlanList<{ id: string }>, 'groups'> | undefined, sessionId: string | null, heard: boolean): { arrangement: Arrangement; turn: number } {
+export function useArrangement(list: Pick<PlanList<{ id: string }>, 'groups'> | undefined, heard: boolean): { arrangement: Arrangement; turn: number } {
   const [held, setHeld] = useState<Held | null>(null);
   const latest = useRef(list);
   latest.current = list;
@@ -37,7 +37,7 @@ export function useArrangement(list: Pick<PlanList<{ id: string }>, 'groups'> | 
   }, [list]);
 
   let current = held;
-  if (list && (!held || held.sessionId !== sessionId)) current = { sessionId, heard, arrangement: arrange(list), turn: 0 };
+  if (list && !held) current = { heard, arrangement: arrange(list), turn: 0 };
   else if (list && held && heard && !held.heard) {
     const arrangement = arrange(list);
     current = { ...held, heard, arrangement: [...arrangement.over].every((id) => held.arrangement.over.has(id)) ? held.arrangement : arrangement };

@@ -673,7 +673,7 @@ runner's limits.
 | `⌘⇧W` / `Ctrl+Shift+W` | Close the window, from the File menu |
 
 In the graph, the arrow keys move along the lines: left to what a task waits
-for, right to what waits for it, up and down to the nearest card; `Home` and
+for, right to what waits for it, up and down through the cards of a column and on into the next; `Home` and
 `End` go to the ends of a row, `Enter` shows the task in the plan panel, and
 `Space` shows its latest output. Every control is
 reachable with `Tab` in visual order and names its state; the app announces its

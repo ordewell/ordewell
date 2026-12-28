@@ -785,7 +785,7 @@ so a plan of hundreds of tasks reads like one of twenty.
     Each runs from the right edge of a task's card to the left edge of the next
     one's, through the gaps between columns, with rounded corners and no
     diagonals. A line that others already lead along is left out. A loop has no
-    line back: its check says "Round 2 of 3".
+    line back: its check says "Up to 3 rounds", and "Round 2 of 3" once it is in one.
   - *A selected task* has a 2 px `--ow-accent` ring. Everything that leads to
     it and on from it, at any distance, stays bright, its lines in
     `--ow-accent`; the rest steps back. A panel under the graph names what it
@@ -794,13 +794,23 @@ so a plan of hundreds of tasks reads like one of twenty.
 - **Nothing moves while somebody looks.** Where a card stands is read from who
   waits for whom, and from how the plan stood when the graph last put itself in
   order. A task that finishes turns pale in its place; one that starts is
-  filled in its place. One that was over and runs again gets a row at the end.
+  filled in its place. One that was over and runs again gets a row at the end,
+  and so does one from further on that begins.
+  - A plan that changes meanwhile moves nothing either. A new task goes on in
+    the row of what it waits for where that is free, else in a row at the end;
+    past twelve new ones the rest is a count. Lines follow the new
+    dependencies at once. Where none of the cards is left in the plan, the
+    picture is drawn anew.
   - The graph puts itself in order at a calm moment: at once while the window
     is hidden and each time the tab opens, else once nobody has moved the
     pointer, scrolled or pressed a key anywhere in the window for a minute, and
     no task has changed its group for as long. In a run where a task always
     just has, it waits two more minutes at most: once the window is left alone,
     the plan by itself does not hold it up.
+  - It comes back as it was left, for each session as long as the window is
+    open: on *Now* or *Whole plan*, and where it was scrolled to. Where it had
+    not been scrolled, or the card at that place is gone, it opens at the
+    present work.
   - Cards and lines never glide. The new picture comes in as a whole over
     `--ow-motion-base`, at once under reduced motion. What was at the top of
     the view stays there, and focus on a card that was folded goes to its count.
@@ -2495,7 +2505,7 @@ strokes converging on a teal dot. They are drawn on a 24 px grid, with a
 | G (plan panel focused) | Go to the Graph tab |
 | ↑ ↓ (plan panel) | Previous, next task, across the groups; → and ← unfold and fold what is inside one |
 | ← → (graph) | Along the lines, to what a task waits for and to what waits for it (a menu when there are several) |
-| ↑ ↓ (graph) | The nearest card or count over or under it |
+| ↑ ↓ (graph) | The card or count over or under it in its column, and past the column's end on into the next, so they reach everything |
 | Home / End (graph) | The two ends of the row |
 | ⏎ / Space (graph) | Show the task in the List / toggle its output peek |
 | ⏎ / Space (plan panel) | Open or close the selected card |
