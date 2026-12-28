@@ -86,10 +86,23 @@ function vacant(root: string, file: string): boolean {
 /** One spelling for names a disk may hold to be the same: letter case, and how an accent is written. */
 const folded = (name: string) => name.normalize('NFC').toLowerCase();
 
+/** The folders `file` is in, the outermost first. */
+function foldersAbove(file: string): string[] {
+  const parts = file.split('/');
+  return parts.slice(1).map((_, i) => parts.slice(0, i + 1).join('/'));
+}
+
 /** What the disk calls `name` in `dir`, which on a disk that ignores case may be spelled otherwise. */
 function nameOnDisk(dir: string, name: string): string {
   const names = fs.readdirSync(dir);
   return names.includes(name) ? name : names.find((n) => folded(n) === folded(name)) ?? name;
+}
+
+/** `file`, which is on disk, with each name as the disk spells it. */
+function spelledOnDisk(root: string, file: string): string {
+  let real = '';
+  for (const part of file.split('/')) real += `${real && '/'}${nameOnDisk(path.join(root, real), part)}`;
+  return real;
 }
 
 function* filesBelow(root: string, dir: string): Generator<string> {
@@ -102,26 +115,22 @@ function* filesBelow(root: string, dir: string): Generator<string> {
 
 /**
  * The other files git would remove to write `file`: all of a folder at its name, or what stands in place of a folder above it.
- * Read from the disk, as the status leaves out what git ignores. With `file` staged as `gone`, one spelled in other letters is another file too.
+ * Read from the disk, as the status leaves out what git ignores. With `file` staged as `gone`, one spelled in other letters, itself or a folder above it, is another file too.
  */
 function* inTheWay(root: string, file: string, gone: boolean): Generator<string> {
-  const parts = file.split('/');
-  const name = parts.pop() as string;
-  let dir = '';
-  for (const part of parts) {
-    const found = fs.lstatSync(path.join(root, dir, part), { throwIfNoEntry: false });
+  for (const dir of foldersAbove(file)) {
+    const found = fs.lstatSync(path.join(root, dir), { throwIfNoEntry: false });
     if (!found) return;
     if (!found.isDirectory()) {
-      yield dir + nameOnDisk(path.join(root, dir), part);
+      yield spelledOnDisk(root, dir);
       return;
     }
-    dir += `${part}/`;
   }
   const found = fs.lstatSync(path.join(root, file), { throwIfNoEntry: false });
   if (!found || (!found.isDirectory() && !gone)) return;
-  const real = nameOnDisk(path.join(root, dir), name);
-  if (found.isDirectory()) yield* filesBelow(root, dir + real);
-  else if (real.normalize('NFC') !== name.normalize('NFC')) yield dir + real;
+  const real = spelledOnDisk(root, file);
+  if (found.isDirectory()) yield* filesBelow(root, real);
+  else if (real.normalize('NFC') !== file.normalize('NFC')) yield real;
 }
 
 function sameEntry(a: string, b: string): boolean {
@@ -129,13 +138,22 @@ function sameEntry(a: string, b: string): boolean {
   return one !== undefined && other !== undefined && one.dev === other.dev && one.ino === other.ino;
 }
 
-/** Whether `file` itself is on disk as a file, and not a folder at its name or a file some link above it leads to. */
-function standsAsFile(root: string, file: string): boolean {
-  const parts = file.split('/');
-  return parts.every((_, i) => {
-    const found = fs.lstatSync(path.join(root, ...parts.slice(0, i + 1)), { throwIfNoEntry: false });
-    return found !== undefined && found.isDirectory() === (i < parts.length - 1);
-  });
+/** What `file` itself is on disk, and not what some link above it leads to. */
+function standsAs(root: string, file: string): 'file' | 'folder' | undefined {
+  const at = (name: string) => fs.lstatSync(path.join(root, name), { throwIfNoEntry: false });
+  if (!foldersAbove(file).every((dir) => at(dir)?.isDirectory())) return undefined;
+  const found = at(file);
+  return found && (found.isDirectory() ? 'folder' : 'file');
+}
+
+/**
+ * Which of `unnamed`, all with an entry in the index or in HEAD, git would drop from the index to put a file of HEAD back:
+ * one below its name, or at the name of a folder above it. The disk need not hold it any more.
+ */
+function stagedInTheWay(unnamed: readonly string[]): (file: string) => string | undefined {
+  const names = new Set(unnamed);
+  const below = new Map(unnamed.flatMap((name) => foldersAbove(name).map((dir): [string, string] => [dir, name])));
+  return (file) => below.get(file) ?? foldersAbove(file).find((dir) => names.has(dir));
 }
 
 /** Replaces an open file's content, whatever its size was. */
@@ -237,29 +255,55 @@ export function createUserGit(deps: UserGitDeps) {
    * The files of `named` that putting `files` back to HEAD replaces. Refused where it would replace one not named:
    * the confirmation is a discard's only safeguard, and the person never saw that file in it.
    */
-  async function replacedBy(checkout: CheckoutScope, files: readonly string[], named: readonly string[], gone: ReadonlySet<string>): Promise<Set<string>> {
+  async function replacedBy(checkout: CheckoutScope, files: readonly string[], named: readonly string[], gone: ReadonlySet<string>, staged: (file: string) => string | undefined = () => undefined): Promise<Set<string>> {
     const { root } = checkout;
     const spelled = new Map<string, string[]>();
     for (const name of named) spelled.set(folded(name), [...(spelled.get(folded(name)) ?? []), name]);
-    const blocked = files.flatMap((file): Array<{ file: string; replaced: string[]; unnamed?: string }> => {
+    const blocked = files.flatMap((file): Array<{ file: string; replaced: string[]; unnamed?: string; unstaged?: string }> => {
       const replaced: string[] = [];
+      const unstaged = staged(file);
       for (const found of inTheWay(root, file, gone.has(file))) {
         const names = (spelled.get(folded(found)) ?? []).filter((name) => name !== file);
         const name = names.find((n) => n === found) ?? names.find((n) => sameEntry(path.join(root, n), path.join(root, found)));
-        if (name === undefined) return [{ file, replaced, unnamed: found }];
+        if (name === undefined) return [{ file, replaced, unnamed: found, unstaged }];
         replaced.push(name);
       }
-      return replaced.length > 0 ? [{ file, replaced }] : [];
+      return replaced.length > 0 || unstaged !== undefined ? [{ file, replaced, unstaged }] : [];
     });
     if (blocked.length === 0) return new Set();
-    // Git writes nothing for a path HEAD lacks (a rename's new name), and leaves the folder of a submodule alone.
+    // Git puts nothing back for a path HEAD lacks (a rename's new name), and leaves the folder of a submodule alone, though not what stands in place of one above it.
     const entries = (await run(root, ['ls-tree', '-z', 'HEAD', '--', ...blocked.map(({ file }) => literal(file))])).stdout.split('\0');
-    const written = new Set(entries.filter((entry) => !entry.startsWith('160000 ')).map((entry) => entry.slice(entry.indexOf('\t') + 1)));
-    const replacing = blocked.filter(({ file }) => written.has(file));
-    for (const { file, unnamed } of replacing) {
+    const inHead = new Map(entries.map((entry) => [entry.slice(entry.indexOf('\t') + 1), entry.startsWith('160000 ')]));
+    const replacing = blocked.filter(({ file }) => inHead.has(file)).map((block) => (
+      inHead.get(block.file) && standsAs(root, block.file) === 'folder' ? { ...block, replaced: [], unnamed: undefined } : block
+    ));
+    for (const { file, unnamed, unstaged } of replacing) {
       if (unnamed !== undefined) refused(`Nothing was discarded: "${unnamed}" is where "${file}" would go back, and is not among the files you chose to discard. Move it away first.`);
+      if (unstaged !== undefined) refused(`Nothing was discarded: "${unstaged}" is staged where "${file}" would go back, and is not among the files you chose to discard. Commit it first, or choose it too.`);
     }
     return new Set(replacing.flatMap(({ replaced }) => replaced));
+  }
+
+  /**
+   * Whether the folder of the added submodule `file` holds nothing that would be lost with it: its history is kept in
+   * the repository's own git folder, all in it is committed, ignored files too, and no repository inside it is checked out.
+   */
+  async function spareSubmodule(root: string, file: string): Promise<boolean> {
+    if (standsAs(root, `${file}/.git`) !== 'file') return false;
+    const sub = path.join(root, file);
+    const [entry, modules, own, status] = await Promise.all([
+      tryGit(invoker, root, ['ls-files', '-s', '-z', '--', literal(file)]),
+      tryGit(invoker, root, ['rev-parse', '--git-path', 'modules']),
+      tryGit(invoker, sub, ['rev-parse', '--absolute-git-dir']),
+      tryGit(invoker, sub, ['status', '--porcelain', '--untracked-files=all', '--ignored', '--ignore-submodules=none']),
+    ]);
+    if (!entry.ok || !entry.stdout.startsWith('160000 ') || !modules.ok || !own.ok || !status.ok || status.stdout !== '') return false;
+    const kept = path.resolve(root, modules.stdout.trim());
+    if (!fs.existsSync(kept) || !fs.realpathSync(own.stdout.trim()).startsWith(fs.realpathSync(kept) + path.sep)) return false;
+    for (const found of filesBelow(sub, '.')) {
+      if (found !== './.git' && found.split('/').includes('.git')) return false;
+    }
+    return true;
   }
 
   /**
@@ -419,17 +463,22 @@ export function createUserGit(deps: UserGitDeps) {
       const now = requested.filter((f) => all.has(f));
       if (!same(shown, now)) stale('files', shown, now);
       const tracked = now.filter((f) => !untracked.has(f) && !added.has(f));
-      const replaced = await replacedBy(checkout, tracked, now, gone);
+      const chosen = new Set(now);
+      const staged = stagedInTheWay([...all].filter((f) => !untracked.has(f) && !chosen.has(f)));
+      const replaced = await replacedBy(checkout, tracked, now, gone, staged);
       const fresh = now.filter((f) => added.has(f));
       // An added file gone from the disk since is only unstaged: git would delete the file a link in place of its folder leads to, and fail on a folder at its name.
-      const [present, missing] = [true, false].map((there) => fresh.filter((f) => standsAsFile(checkout.root, f) === there));
+      const [present, missing] = [true, false].map((there) => fresh.filter((f) => (standsAs(checkout.root, f) === 'file') === there));
+      const spare: string[] = [];
+      for (const file of missing) if (await spareSubmodule(checkout.root, file)) spare.push(file);
       if (missing.length > 0) await run(checkout.root, ['rm', '--cached', '-f', '-q', '--', ...missing.map(literal)]);
+      for (const file of spare) fs.rmSync(path.join(checkout.root, file), { recursive: true, force: true });
       if (present.length > 0) await run(checkout.root, ['rm', '-f', '-q', '--', ...present.map(literal)]);
       if (tracked.length > 0) await run(checkout.root, ['restore', '--source=HEAD', '--staged', '--worktree', '--', ...tracked.map(literal)]);
       for (const file of now.filter((f) => untracked.has(f) && !replaced.has(f))) fs.rmSync(reader.entryOf(checkout.root, file), { force: true });
       // A rename goes back whole, or the file would be left under neither name. Anything made since at the old one is not the rename's to replace, ignored or not;
       // looked for only now, as on a Mac `B.txt` answers for `b.txt` until it is gone.
-      const before = now.flatMap((f) => movedFrom.get(f) ?? []).filter((f) => vacant(checkout.root, f));
+      const before = now.flatMap((f) => movedFrom.get(f) ?? []).filter((f) => vacant(checkout.root, f) && staged(f) === undefined);
       if (before.length > 0) await run(checkout.root, ['restore', '--source=HEAD', '--staged', '--worktree', '--', ...before.map(literal)]);
       record(scope, checkout, `discarded changes to ${list(now)}`);
       return answer(checkout, scope.workspace);

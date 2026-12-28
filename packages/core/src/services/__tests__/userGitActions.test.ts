@@ -469,7 +469,125 @@ describe.skipIf(!hasGit)('user git actions (ADR-0062)', () => {
         if (by === 'folder') expect(text('n/x.ts/new.ts')).toBe('mine too\n');
       });
 
+      it.each(['file', 'link'])('refuses for a new %s in place of the folder above a deleted submodule', async (by) => {
+        repo(path.join(workspace, 'vendor/sub'), { 'f.txt': '1\n' });
+        repo(path.join(workspace, 'real/sub'), { 'f.txt': 'mine\n' });
+        exclude('real');
+        git(workspace, 'add', 'vendor/sub');
+        git(workspace, 'commit', '-q', '-m', 'sub');
+        remove('vendor');
+        if (by === 'file') write(workspace, { vendor: 'mine\n' });
+        else fs.symlinkSync(path.join(workspace, 'real'), path.join(workspace, 'vendor'), 'junction');
+        await refuses(['vendor/sub'], 'vendor');
+        expect(text(by === 'file' ? 'vendor' : 'vendor/sub/f.txt')).toBe('mine\n');
+        await discard('vendor', 'vendor/sub');
+        expect(fs.readdirSync(path.join(workspace, 'vendor/sub'))).toEqual([]);
+        expect(porcelain(workspace)).toEqual([]);
+        expect(text('real/sub/f.txt')).toBe('mine\n');
+      });
+
+      it('puts back a deleted submodule, keeping the new files in its folder', async () => {
+        repo(path.join(workspace, 'sub'), { 'f.txt': '1\n' });
+        git(workspace, 'add', 'sub');
+        git(workspace, 'commit', '-q', '-m', 'sub');
+        git(workspace, 'rm', '-q', '--cached', 'sub');
+        remove('sub');
+        write(workspace, { 'sub/new.ts': 'mine\n' });
+        await discard('sub');
+        expect(git(workspace, 'diff', '--cached', '--name-only')).toBe('');
+        expect(text('sub/new.ts')).toBe('mine\n');
+      });
+
+      // Bug: git drops staged files that collide with the one it puts back, and with no copy on disk their text was gone.
+      it('refuses for a staged new file no longer on disk, below the deleted one or in place of its folder', async () => {
+        remove('b.txt');
+        remove('dir');
+        write(workspace, { 'b.txt/new.ts': 'mine\n', dir: 'mine too\n' });
+        git(workspace, 'add', '-A');
+        remove('b.txt');
+        remove('dir');
+        await refuses(['b.txt'], 'b.txt/new.ts');
+        await refuses(['dir/a.ts'], 'dir');
+        expect([git(workspace, 'show', ':b.txt/new.ts'), git(workspace, 'show', ':dir')]).toEqual(['mine\n', 'mine too\n']);
+        await discard('b.txt', 'b.txt/new.ts', 'dir', 'dir/a.ts');
+        expect(porcelain(workspace)).toEqual([]);
+        expect([text('b.txt'), text('dir/a.ts')]).toEqual(['b\n', 'a\n']);
+      });
+
+      it('keeps a staged new file no longer on disk at the old name of a rename it discards', async () => {
+        git(workspace, 'mv', 'b.txt', 'moved.txt');
+        write(workspace, { 'b.txt/new.ts': 'mine\n' });
+        git(workspace, 'add', '-A');
+        remove('b.txt');
+        await discard('moved.txt');
+        expect(git(workspace, 'show', ':b.txt/new.ts')).toBe('mine\n');
+      });
+
+      describe('a submodule just added', () => {
+        beforeEach(() => {
+          repo(path.join(tmp, 'source'), { 'f.txt': '1\n', '.gitignore': 'secret.env\n' });
+          git(workspace, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', path.join(tmp, 'source'), 'sub');
+        });
+
+        // Bug: only its entry went, and its folder stayed behind as a new one.
+        it('goes with its folder', async () => {
+          await discard('.gitmodules', 'sub');
+          expect(porcelain(workspace)).toEqual([]);
+          expect(fs.existsSync(path.join(workspace, 'sub'))).toBe(false);
+        });
+
+        it.each(['f.txt', 'new.ts', 'secret.env'])('keeps its folder while %s in it is committed nowhere', async (file) => {
+          write(workspace, { [`sub/${file}`]: 'mine\n' });
+          await discard('.gitmodules', 'sub');
+          expect(git(workspace, 'ls-files', 'sub')).toBe('');
+          expect(text(`sub/${file}`)).toBe('mine\n');
+        });
+
+        it('keeps the folder of a repository whose history is only there', async () => {
+          repo(path.join(workspace, 'own'), { 'f.txt': 'mine\n' });
+          git(workspace, 'add', 'own');
+          await discard('own');
+          expect(git(workspace, 'ls-files', 'own')).toBe('');
+          expect(git(path.join(workspace, 'own'), 'show', 'HEAD:f.txt')).toBe('mine\n');
+        });
+
+        it('keeps its folder while a repository inside it is checked out', async () => {
+          const sub = path.join(workspace, 'sub');
+          repo(path.join(sub, 'inner'), { 'f.txt': 'mine\n' });
+          git(sub, 'add', 'inner');
+          configure(sub);
+          git(sub, 'commit', '-q', '-m', 'inner');
+          await discard('.gitmodules', 'sub');
+          expect(text('sub/inner/f.txt')).toBe('mine\n');
+        });
+      });
+
       describe.skipIf(!ignoresCase)('on a disk that ignores case', () => {
+        it.each(['untracked', 'staged', 'ignored'])('refuses for a file in a folder spelled in other letters (%s)', async (state) => {
+          git(workspace, 'rm', '-q', '-r', 'dir');
+          if (state === 'ignored') exclude('Dir/');
+          write(workspace, { 'Dir/a.ts': 'mine\n' });
+          if (state === 'staged') git(workspace, 'add', 'Dir/a.ts');
+          await refuses(['dir/a.ts'], 'Dir/a.ts');
+          expect(text('Dir/a.ts')).toBe('mine\n');
+          if (state === 'ignored') return;
+          await discard('Dir/a.ts', 'dir/a.ts');
+          expect(porcelain(workspace)).toEqual([]);
+          expect(text('dir/a.ts')).toBe('a\n');
+        });
+
+        it('refuses the old name alone of a folder renamed to other letters, and takes the new one', async () => {
+          git(workspace, 'mv', 'dir', 'between');
+          git(workspace, 'mv', 'between', 'Dir');
+          write(workspace, { 'Dir/a.ts': 'a\nedit\n' });
+          await refuses(['dir/a.ts'], 'Dir/a.ts');
+          expect(text('Dir/a.ts')).toBe('a\nedit\n');
+          write(workspace, { 'Dir/a.ts': 'a\n' });
+          await discard('Dir/a.ts');
+          expect(porcelain(workspace)).toEqual([]);
+          expect(text('dir/a.ts')).toBe('a\n');
+        });
+
         it('refuses for a folder, a parent and a staged deletion\'s file spelled in other letters', async () => {
           remove('b.txt');
           remove('dir');
