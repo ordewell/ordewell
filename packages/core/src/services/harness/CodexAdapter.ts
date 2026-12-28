@@ -21,7 +21,7 @@ import { PermissionLedger } from './permissionLedger';
 import { ReplyRuns } from './replyRuns';
 import { codexSessionBilling, codexUsageLimitSignal, mergeCodexRateLimits, type CodexRateLimits } from './codexUsageLimit';
 import { SubagentTracker } from './subagentTracker';
-import { UsageRecordBuilder } from './usageBuilder';
+import { UsageRecordBuilder, withCacheWrites } from './usageBuilder';
 import { TurnOutcome, type TurnError } from './turnOutcome';
 import { fileOnDisk, placeFiles, type TurnFile } from './turnFiles';
 import { taskCompactAtOf, type TaskCompactAt } from '../taskCompactWindow';
@@ -158,6 +158,8 @@ interface TokenUsageBreakdown {
   inputTokens?: number;
   outputTokens?: number;
   cachedInputTokens?: number;
+  /** Part of `inputTokens`, as the cached share is. */
+  cacheWriteInputTokens?: number;
   reasoningOutputTokens?: number;
   /** Codex's `TokenUsage::total_tokens`, the count its own UI reads as in the context window. */
   totalTokens?: number;
@@ -1197,8 +1199,10 @@ export class CodexAdapter extends StdioAgentAdapter implements TaskModeAgentAdap
       ? last.totalTokens
       : (last.inputTokens !== undefined ? last.inputTokens + (last.outputTokens ?? 0) : undefined);
     if (!subagentId && typeof window === 'number') this.holdToWindow(window);
+    const billable = withCacheWrites(last, last.cacheWriteInputTokens);
     const record = this.usage.call({
       ...(model ? { model } : {}),
+      ...(billable ? { billable } : {}),
       ...(last.inputTokens !== undefined ? { inputTokens: last.inputTokens } : {}),
       ...(last.outputTokens !== undefined ? { outputTokens: last.outputTokens } : {}),
       ...(last.cachedInputTokens !== undefined ? { cachedInputTokens: last.cachedInputTokens } : {}),

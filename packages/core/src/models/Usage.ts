@@ -40,13 +40,23 @@ export interface UsageRecord {
   outputTokens?: number;
   /** The share of `inputTokens` served from the provider's prompt cache. */
   cachedInputTokens?: number;
-  /**
-   * Filled only from a provider's or runner's own report, never from a price
-   * table kept in Ordewell: prices go stale, and a subscription runner has no
-   * per-token price at all. No report means no cost, not a guessed one.
-   */
+  /** Filled only from a provider's or runner's own report; what Ordewell works out itself is `listCosts`. */
   reportedCost?: { amount: number; currency: string; kind?: 'estimate' | 'billed'; basis?: 'list' | 'managed' };
   sessionBilling?: SessionBilling;
+  /** This call alone counted against a plan, in a session that can pay for others another way (OpenCode's providers). */
+  onPlan?: true;
+  /**
+   * What the call comes to at its model's list price, where its reporter
+   * stated no cost of it (`ListCosts`); below zero where the reporter has
+   * since stated what was estimated, whose figure stands in its place.
+   */
+  listCosts?: readonly ListCost[];
+  /**
+   * What a list price counts and the measures above do not say, or `stated`
+   * where the reporter states the cost of these tokens in a record of its own.
+   * Taken off as the call is priced (`ListCosts`): never saved or logged.
+   */
+  billable?: BillableTokens | 'stated';
   /**
    * The model's context window: as the runner or provider reported it, or,
    * when it reported none, from that runner's or provider's own model listing
@@ -96,6 +106,44 @@ export interface UsageRecord {
 }
 
 /**
+ * Who a cost falls to, so that no sum adds money that was charged to value
+ * that was not: `charged`, on a provider's bill or an API key; `subscription`,
+ * at list price and covered by one; `list`, at list price, where nothing says
+ * how the agent is signed in; `stated`, a cost saved before that was kept.
+ */
+export type CostPayer = 'charged' | 'subscription' | 'list' | 'stated';
+
+/** Tokens of one model at its list price in USD, or the count of them where no price is known. */
+export interface ListCost {
+  model?: string;
+  payer: CostPayer;
+  usd?: number;
+  unpricedTokens?: number;
+}
+
+/** A call's tokens as a price list counts them. Absent, a call's input is what was not read from the cache, and its output what it states. */
+export interface BillableTokens {
+  /** Input neither read from the cache nor written to it. */
+  freshInput: number;
+  cacheRead: number;
+  cacheWrite?: number;
+  /** Of what was written, the share kept for an hour, which Anthropic charges more for. */
+  cacheWriteHour?: number;
+  /** Thoughts included, which every vendor bills as output. */
+  output: number;
+  /** Served faster at a price of its own. */
+  fast?: true;
+}
+
+/** Part of a sum of costs: one payer's, in one currency. */
+export interface CostShare {
+  payer: CostPayer;
+  currency: string;
+  amount: number;
+  estimated?: true;
+}
+
+/**
  * The plan's effort is never rewritten (ADR-0001), but an adapter maps a level
  * its provider lacks onto one it has, or sends none: this keeps the two apart.
  */
@@ -133,6 +181,10 @@ export interface UsageTotals {
   estimatedTokens?: number;
   reportedCost?: Record<string, number>;
   costProvenance?: Record<string, CostProvenance>;
+  /** The costs apart by payer, list prices included. Kept only where `reportedCost` and its provenance do not say it already: see {@link costShares}. */
+  costs?: CostShare[];
+  /** Tokens whose cost nobody stated and no price is known for. */
+  unpricedTokens?: number;
 }
 
 /**
@@ -171,13 +223,71 @@ export function addUsage(totals: UsageTotals, record: UsageRecord): UsageTotals 
   if (record.estimate) next.estimatedTokens = (totals.estimatedTokens ?? 0) + record.estimate.tokens;
   if (record.reportedCost) {
     const { amount, currency } = record.reportedCost;
-    const provenance: CostProvenance | undefined = record.reportedCost.kind || record.sessionBilling ? {
-      kind: record.reportedCost.kind ?? 'unknown', billing: record.sessionBilling?.type ?? 'unknown',
+    const billing = record.onPlan ? 'subscription' : record.sessionBilling?.type;
+    const provenance: CostProvenance | undefined = record.reportedCost.kind || billing ? {
+      kind: record.reportedCost.kind ?? 'unknown', billing: billing ?? 'unknown',
       ...(record.reportedCost.basis ? { basis: record.reportedCost.basis } : {}),
     } : undefined;
+    const shares = costShares(totals);
     addCost(next, currency, amount, provenance);
+    keepShares(next, withShare(shares, { payer: payerOf(provenance), currency, amount, ...(provenance?.kind === 'estimate' ? { estimated: true as const } : {}) }));
   }
+  for (const cost of record.listCosts ?? []) addListCost(next, cost);
   return next;
+}
+
+function addListCost(totals: UsageTotals, { payer, usd, unpricedTokens }: ListCost): void {
+  if (usd !== undefined) keepShares(totals, withShare(costShares(totals), { payer, currency: 'USD', amount: usd, estimated: true }));
+  if (unpricedTokens === undefined) return;
+  const left = (totals.unpricedTokens ?? 0) + unpricedTokens;
+  if (left > 0) totals.unpricedTokens = left;
+  else delete totals.unpricedTokens;
+}
+
+function payerOf(provenance: CostProvenance | undefined): CostPayer {
+  if (!provenance) return 'stated';
+  if (provenance.kind === 'billed' || provenance.billing === 'api-key') return 'charged';
+  if (provenance.billing === 'subscription') return 'subscription';
+  return provenance.kind === 'estimate' ? 'list' : 'stated';
+}
+
+/** What `reportedCost` and its provenance say on their own: one payer per currency. */
+function statedShares({ reportedCost, costProvenance }: UsageTotals): CostShare[] {
+  return Object.entries(reportedCost ?? {}).map(([currency, amount]) => {
+    const provenance = costProvenance?.[currency];
+    return { payer: payerOf(provenance), currency, amount, ...(provenance?.kind === 'estimate' ? { estimated: true as const } : {}) };
+  });
+}
+
+/**
+ * A sum's costs by payer. A sum saved before they were kept apart holds one
+ * figure for all of them; `byModel`, the rows of the same ledger, still tells
+ * most of it apart.
+ */
+export function costShares(totals: UsageTotals, byModel?: readonly ModelUsage[]): readonly CostShare[] {
+  if (totals.costs) return totals.costs;
+  const mixed = Object.values(totals.costProvenance ?? {}).some((p) => p.billing === 'mixed');
+  const rows = mixed ? (byModel ?? []).flatMap((m) => [...costShares(m.totals)]) : [];
+  return rows.length > 0 ? rows.reduce(withShare, []) : statedShares(totals);
+}
+
+/** Below what any price comes to: what an estimate and its withdrawal leave of each other in floating point. */
+const NO_COST = 1e-9;
+
+function withShare(shares: readonly CostShare[], add: CostShare): CostShare[] {
+  const at = shares.findIndex((share) => share.payer === add.payer && share.currency === add.currency);
+  if (at < 0) return [...shares, add];
+  const amount = shares[at].amount + add.amount;
+  if (add.amount < 0 && amount < NO_COST) return shares.filter((_, i) => i !== at);
+  return shares.map((share, i) => (i === at ? { ...share, amount, ...(add.estimated ? { estimated: true as const } : {}) } : share));
+}
+
+function keepShares(totals: UsageTotals, shares: CostShare[]): void {
+  const stated = statedShares(totals);
+  const said = shares.length === stated.length && shares.every((share) => stated.some((s) =>
+    s.payer === share.payer && s.currency === share.currency && s.estimated === share.estimated && Math.abs(s.amount - share.amount) < NO_COST));
+  if (said) delete totals.costs;
+  else totals.costs = shares;
 }
 
 function addCost(totals: UsageTotals, currency: string, amount: number, provenance?: CostProvenance): void {
@@ -255,10 +365,17 @@ export function addPlannerUsage(usage: PlannerUsage, record: UsageRecord): Plann
   if (record.sessionBilling && !record.reportedCost && record.inputTokens === undefined && record.outputTokens === undefined && record.cachedInputTokens === undefined && record.contextWindow === undefined) {
     // The fact belongs to the source that stated it: kept with no source, it
     // would be lent to whichever backend reports a cost next.
-    return record.subagentId ? usage : { ...usage, sessionBilling: record.sessionBilling, source: record.source };
+    if (record.subagentId) return usage;
+    // The calls before it can turn out to be on that login too, and their estimates with them.
+    const moved = record.listCosts ? { totals: addUsage(usage.totals, record), byModel: addModelUsage(usage.byModel ?? [], record) } : {};
+    return { ...usage, ...moved, sessionBilling: record.sessionBilling, source: record.source };
   }
   record = { ...record, sessionBilling: record.sessionBilling ?? (usage.source === undefined || record.source === usage.source ? usage.sessionBilling : undefined) };
-  const next: PlannerUsage = { ...usage, ...(!record.subagentId && record.sessionBilling ? { sessionBilling: record.sessionBilling } : {}), totals: addUsage(usage.totals, record), byModel: addModelUsage(usage.byModel ?? [], record) };
+  // A ledger saved before costs were kept apart goes on from what its rows tell apart.
+  const kept = costShares(usage.totals, usage.byModel);
+  const totals: UsageTotals = { ...usage.totals };
+  if (kept.length > 0) keepShares(totals, [...kept]);
+  const next: PlannerUsage = { ...usage, ...(!record.subagentId && record.sessionBilling ? { sessionBilling: record.sessionBilling } : {}), totals: addUsage(totals, record), byModel: addModelUsage(usage.byModel ?? [], record) };
   if (record.subagentId) {
     next.bySubagent = { ...usage.bySubagent, [record.subagentId]: addUsage(usage.bySubagent?.[record.subagentId] ?? {}, record) };
     return next;
@@ -289,7 +406,7 @@ export function addPlannerUsage(usage: PlannerUsage, record: UsageRecord): Plann
 /** Whether any measure was reported: a usage line of nothing but blanks says nothing. */
 export function isMeasured(totals: UsageTotals): boolean {
   return totals.inputTokens !== undefined || totals.outputTokens !== undefined || totals.cachedInputTokens !== undefined
-    || Object.keys(totals.reportedCost ?? {}).length > 0;
+    || costShares(totals).length > 0;
 }
 
 /**
@@ -367,9 +484,20 @@ export interface ModelUsage {
 }
 
 export function addModelUsage(models: readonly ModelUsage[], record: UsageRecord): ModelUsage[] {
+  const { listCosts, ...call } = record;
+  // A record can take back the estimates of several models: each is its own row's.
+  return (listCosts ?? []).reduce(
+    (rows, cost) => addToRow(rows, { source: call.source, model: cost.model, purpose: call.purpose, listCosts: [cost] }),
+    addToRow(models, call));
+}
+
+function addToRow(models: readonly ModelUsage[], record: UsageRecord): ModelUsage[] {
   const index = models.findIndex((m) => m.source === record.source && m.model === record.model && m.purpose === record.purpose);
-  if (index < 0) return [...models, { source: record.source, ...(record.model ? { model: record.model } : {}), ...(record.purpose ? { purpose: record.purpose } : {}), totals: addUsage({}, record) }];
-  return models.map((m, i) => i === index ? { ...m, totals: addUsage(m.totals, record) } : m);
+  if (index >= 0) return models.map((m, i) => i === index ? { ...m, totals: addUsage(m.totals, record) } : m);
+  const totals = addUsage({}, record);
+  // One that states a window or a login measured nothing: a row for it would read as a cost nobody stated.
+  if (!isMeasured(totals) && totals.unpricedTokens === undefined) return [...models];
+  return [...models, { source: record.source, ...(record.model ? { model: record.model } : {}), ...(record.purpose ? { purpose: record.purpose } : {}), totals }];
 }
 
 /**
@@ -441,6 +569,15 @@ export function countedSessionCost(attempts: readonly AttemptUsage[] | undefined
 }
 
 /**
+ * What the attempts in a runner session were estimated at and the session never
+ * stated: a continue of it can be told a total that holds those turns.
+ */
+export function unsettledListCost(attempts: readonly AttemptUsage[] | undefined, sessionId: string): number {
+  const left = (attempts ?? []).reduce((sum, usage) => sum + (usage.sessionId === sessionId ? listShare(usage.totals) : 0), 0);
+  return left > NO_COST ? left : 0;
+}
+
+/**
  * The model a continue's session last ran on and the window it was measured
  * against: the latest earlier attempt of that same runner session that
  * reported one. An attempt that measured nothing is skipped — a continuation
@@ -474,10 +611,14 @@ export interface PlanUsage {
   attempts: number;
 }
 
-export function addUsageTotals(totals: UsageTotals, addition: UsageTotals): UsageTotals {
+/** `byModel` is the addition's own rows, for one saved before its costs were kept apart. */
+export function addUsageTotals(totals: UsageTotals, addition: UsageTotals, byModel?: readonly ModelUsage[]): UsageTotals {
   const next = addUsage(totals, { source: '', inputTokens: addition.inputTokens, outputTokens: addition.outputTokens, cachedInputTokens: addition.cachedInputTokens });
   if (addition.estimatedTokens !== undefined) next.estimatedTokens = (next.estimatedTokens ?? 0) + addition.estimatedTokens;
   for (const [currency, amount] of Object.entries(addition.reportedCost ?? {})) addCost(next, currency, amount, addition.costProvenance?.[currency]);
+  if (addition.unpricedTokens !== undefined) next.unpricedTokens = (next.unpricedTokens ?? 0) + addition.unpricedTokens;
+  const added = costShares(addition, byModel);
+  if (added.length > 0) keepShares(next, added.reduce(withShare, [...costShares(totals)]));
   return next;
 }
 
@@ -492,7 +633,7 @@ export function planUsage(tasks: readonly UsageTask[]): PlanUsage {
     result.attempts += child.attempts;
     const models = [...child.byModel];
     for (const usage of task.attemptUsage ?? []) {
-      result.totals = addUsageTotals(result.totals, usage.totals);
+      result.totals = addUsageTotals(result.totals, usage.totals, usage.byModel);
       result.wallTimeMs += usage.wallTimeMs;
       result.attempts++;
       models.push(...usage.byModel ?? []);
@@ -524,7 +665,7 @@ export function taskUsageSummary(task: Pick<UsageTask, 'attemptUsage' | 'type'>)
   // A delegated task's usage is its whole subtree's (ADR-0055 D20): no one session's context, so it has no meter.
   const contextFill = latest && task.type !== 'delegated' ? attemptContextFill(latest) : undefined;
   return {
-    totals: attempts.reduce((sum, attempt) => addUsageTotals(sum, attempt.totals), {} as UsageTotals),
+    totals: attempts.reduce((sum, attempt) => addUsageTotals(sum, attempt.totals, attempt.byModel), {} as UsageTotals),
     attempts: attempts.length,
     ...(contextFill ? { contextFill } : {}),
   };
@@ -543,8 +684,7 @@ export function attemptContextFill(usage: AttemptUsage): ContextFill | undefined
 }
 
 // ── The text surfaces draw ───────────────────────────────────────────────────
-// Surfaces draw the main model's context and the money its runner reported,
-// never a token count, and word them here so none can disagree (ADR-0017 U1).
+// Surfaces draw the main model's context and the cost, never a token count, and word them here so none can disagree (ADR-0017 U1).
 
 /** `950`, `1.5k`, `61k`, `261k`, `1.2M`. */
 export function formatTokenCount(n: number): string {
@@ -609,19 +749,40 @@ export function contextMeterTitle(fill: ContextFill): string {
   return `${counts}. ${why}; /compact still condenses the conversation.`;
 }
 
-/** USD first, then the others by code, so a sum reads the same whichever attempt reported first. */
-function costParts(totals: UsageTotals): string[] {
+/** What was charged first, then what was not, so a line cut short keeps the bill. */
+const PAYERS: readonly { payer: CostPayer; words: string; beside?: string }[] = [
+  { payer: 'charged', words: '', beside: ' charged' },
+  { payer: 'stated', words: '' },
+  { payer: 'subscription', words: ' covered by subscription' },
+  { payer: 'list', words: ' at list price' },
+];
+
+/** One part per payer and currency, USD first and the others by code, so a sum reads the same whichever attempt reported first. */
+function costParts(shares: readonly CostShare[]): string[] {
   const rank = (currency: string): string => (currency.toLowerCase() === 'usd' ? '' : currency.toUpperCase());
-  return Object.entries(totals.reportedCost ?? {}).sort(([a], [b]) => rank(a).localeCompare(rank(b))).map(([currency, amount]) => {
-    const provenance = totals.costProvenance?.[currency];
-    const equivalent = provenance?.billing === 'subscription';
-    return `${provenance?.kind === 'estimate' || equivalent ? '≈' : ''}${formatCost(currency, amount)}${equivalent ? ' API-equivalent' : ''}`;
-  });
+  const alone = new Set(shares.map((share) => share.payer)).size < 2;
+  return PAYERS.flatMap(({ payer, words, beside }) => shares.filter((share) => share.payer === payer)
+    .sort((a, b) => rank(a.currency).localeCompare(rank(b.currency)))
+    .map(({ currency, amount, estimated }) => `${estimated || payer === 'subscription' ? '≈' : ''}${formatCost(currency, amount)}${alone ? words : beside ?? words}`));
 }
 
-/** The cost per currency as reported, joined by ` · `; null when none was reported. */
+/**
+ * The cost, each payer's part on its own and never added up, joined by ` · `;
+ * null when none is known: `$3.12 charged · ≈$7.89 covered by subscription`.
+ */
 export function costText(totals: UsageTotals): string | null {
-  const parts = costParts(totals);
+  const parts = costParts(costShares(totals));
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+/** One note for all of it, however many calls or agents it stands for. */
+function withUnknown(parts: readonly string[], unknown: boolean): string[] {
+  return unknown ? [...parts, parts.length > 0 ? 'some costs unknown' : 'cost unknown'] : [...parts];
+}
+
+/** The planner's cost, and that some of it is unknown, where it is: a sum of its own, as the Tasks total is. */
+export function plannerCostText(totals: UsageTotals): string | null {
+  const parts = withUnknown(costParts(costShares(totals)), (totals.unpricedTokens ?? 0) > 0);
   return parts.length > 0 ? parts.join(' · ') : null;
 }
 
@@ -631,26 +792,41 @@ export function usageText(usage: { totals: UsageTotals; contextFill?: ContextFil
   return parts.length > 0 ? parts.join(' · ') : null;
 }
 
-/** Each runner/model's reported cost for the cost's hover, leaving out models with none. */
+/** Each runner/model's cost for the cost's hover and whose figure it is, leaving out models with none. */
 export function modelCostTitle(byModel: readonly ModelUsage[]): string | undefined {
   const lines = byModel.flatMap((m) => {
-    const cost = costParts(m.totals);
-    const descriptions = [...new Set(Object.values(m.totals.costProvenance ?? {}).map((p) => {
+    const cost = costParts(costShares(m.totals));
+    if (cost.length === 0) return [];
+    const stated = Object.values(m.totals.costProvenance ?? {}).map((p) => {
       const source = runnerName(m.source);
       const basis = p.basis === 'list' ? ' at list price' : p.basis === 'managed' ? ' at managed price' : '';
-      const kind = p.kind === 'estimate' ? `${source}'s estimate${basis}` : p.kind === 'billed' ? `Amount billed by ${source}` : 'Reported cost';
-      return `${kind}${p.billing === 'subscription' ? '; not billed on a subscription' : ''}`;
-    }))];
-    return cost.length > 0 ? [`${m.source} / ${m.model ?? 'unattributed'}${m.purpose ? ` (${m.purpose})` : ''}: ${cost.join(' · ')}${descriptions.length ? ` — ${descriptions.join('; ')}` : ''}`] : [];
+      return p.kind === 'estimate' ? `${source}'s estimate${basis}` : p.kind === 'billed' ? `Amount billed by ${source}` : 'Reported cost';
+    });
+    const descriptions = [...new Set([...stated, ...(listShare(m.totals) > NO_COST ? ['Estimate at list price'] : [])])];
+    return [`${m.source} / ${m.model ?? 'unattributed'}${m.purpose ? ` (${m.purpose})` : ''}: ${cost.join(' · ')}${descriptions.length ? ` — ${descriptions.join('; ')}` : ''}`];
   });
   return lines.length > 0 ? lines.join('\n') : undefined;
 }
 
-/** Each subagent's reported cost for the subagent count's hover, or that it reported none. */
+/** What of a sum, in USD, is Ordewell's estimate at list price and not its reporter's figure. */
+export function listShare(totals: UsageTotals): number {
+  const all = costShares(totals).reduce((sum, share) => sum + (share.currency === 'USD' ? share.amount : 0), 0);
+  return totals.costs ? all - (totals.reportedCost?.USD ?? 0) : 0;
+}
+
+/** Tokens were used and no cost of them is known. */
+function costUnknown(totals: UsageTotals): boolean {
+  if ((totals.unpricedTokens ?? 0) > 0) return true;
+  return costShares(totals).length === 0 && (isMeasured(totals) || (totals.estimatedTokens ?? 0) > 0);
+}
+
+/** Each subagent's cost for the subagent count's hover, and one note for those whose cost is unknown. */
 export function subagentCostTitle(bySubagent: Readonly<Record<string, UsageTotals>>): string {
-  return Object.entries(bySubagent)
-    .map(([id, totals]) => `${id}: ${costParts(totals).join(' · ') || 'reported no cost'}`)
-    .join('\n');
+  const lines = Object.entries(bySubagent).flatMap(([id, totals]) => {
+    const cost = costText(totals);
+    return cost ? [`${id}: ${cost}`] : [];
+  });
+  return withUnknown(lines, Object.values(bySubagent).some(costUnknown)).join('\n');
 }
 
 function runnersOf(tasks: readonly UsageTask[]): AttemptUsage[] {
@@ -665,23 +841,16 @@ function runnerName(id: string): string {
 }
 
 /**
- * `Tasks total: $3.20 · Codex reports no cost`: the cost over every attempt,
- * then the runners none of whose attempts reported one, which make it partial;
- * null when no attempt reported any, as there is no total to show. Codex reports no
- * price, and a price table is not Ordewell's to keep (ADR-0017 U1). A runner is
- * named only once an attempt of it has ended having reported usage: Claude
- * Code states a cost only on a turn's last line, so a first attempt still in
- * its turn has not said yet, and one that never ran said nothing. A total has
- * no meter: each task's own model holds its own window.
+ * `Tasks total: $3.12 charged · ≈$7.89 covered by subscription · some costs
+ * unknown · without planner`: the cost over every attempt, each payer's part on
+ * its own, then one note where some of it is unknown (ADR-0017 U1), then that the
+ * planner's own use is not in it. Null before any attempt has said something of
+ * its cost. A cost is called unknown only once its attempt has ended having
+ * used tokens: one that never ran used none. A total has no meter: each task's
+ * own model holds its own window.
  */
 export function tasksTotalText(tasks: readonly UsageTask[]): string | null {
-  const attempts = runnersOf(tasks);
-  const cost = costParts(planUsage(tasks).totals);
-  if (cost.length === 0) return null;
-  const costed = (a: AttemptUsage): boolean => Object.keys(a.totals.reportedCost ?? {}).length > 0;
-  const costless = [...new Set(attempts.filter((a) => a.endedAt !== undefined && isMeasured(a.totals)).map((a) => a.runner))]
-    .filter((runner) => !attempts.some((a) => a.runner === runner && costed(a)))
-    .map(runnerName);
-  const note = costless.length === 0 ? [] : [`${costless.length === 1 ? costless[0] : `${costless.slice(0, -1).join(', ')} and ${costless.at(-1)}`} ${costless.length === 1 ? 'reports' : 'report'} no cost`];
-  return `Tasks total: ${[...cost, ...note].join(' · ')}`;
+  const cost = costParts(costShares(planUsage(tasks).totals));
+  const parts = withUnknown(cost, runnersOf(tasks).some((a) => a.endedAt !== undefined && costUnknown(a.totals)));
+  return parts.length > 0 ? `Tasks total: ${[...parts, 'without planner'].join(' · ')}` : null;
 }

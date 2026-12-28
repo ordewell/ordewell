@@ -66,31 +66,42 @@ own presentation; it never re-derives the conversation from raw messages.
 - **JSON envelopes stream as `plan_token` (J1).** A reply that is a plan or
   task-ops envelope never decays into visible prose; it is the "building plan"
   display, and becomes a plan marker block when it settles.
-- **Usage only from reports (U1).** Usage records carry only what a provider or
-  runner itself reported — tokens, cached tokens, a stated context window,
-  a stated cost. A source's own estimate is shown as stated, marked `≈`; a
-  billed amount has no mark. A cost whose every contribution ran on a
-  subscription reads `≈$7.89 API-equivalent`. The ledger keeps the reported
-  cost's provenance per currency (any estimate marks the sum), and the runner's
-  session billing fact with the source and the planner or attempt it belongs
-  to, saved and broadcast even without a cost, so a backend switched to before
-  its first cost is not shown as the old one's subscription. No price table or
-  estimate made by Ordewell: prices go stale, and a subscription runner has no
-  per-token price at all. Absent means "not reported", never zero. A turn's
+- **Usage from reports, a cost also from the list price (U1).** Usage records
+  carry what a provider or runner itself reported: tokens, cached tokens, a
+  stated context window, a stated cost. Where it states no cost of a call, the
+  call's own tokens are priced at the model's list price as models.dev states
+  it (ADR-0070 reads the same source), marked `≈`. A cost the runner states
+  later takes the estimate's place, so the two never add up: Claude Code states
+  one only as a turn ends, and an attempt stopped or gone before that keeps the
+  estimate. No price is guessed and no table of prices is kept by hand: a model
+  models.dev lacks, tokens it states no price for, a sum of calls that may
+  cross a long-prompt price, a price by the hour (DeepSeek) or an endpoint of
+  the user's own leaves the cost unknown, never zero.
+  What was charged and what a subscription covers are never one figure. Each
+  payer's part is drawn on its own:
+  `$3.12 charged · ≈$7.89 covered by subscription`; `at list price` is what
+  nothing says the payer of; a charge alone needs no word. The ledger keeps the
+  reported cost's provenance per currency, the split where that cannot say it,
+  and the runner's session billing fact with the source and the planner or
+  attempt it belongs to, saved and broadcast even without a cost, so a backend
+  switched to before its first cost is not shown as the old one's subscription.
+  A ledger saved before the split is read by its models' own rows and never
+  rewritten. Absent means "not reported", never zero. A turn's
   `result` states its own token sum: a call whose usage did not stream is taken
   from it once, as a turn total that never moves the meter. The usage line is one `usage` block, always last. Every
   count stays in the ledger, the saved session and the broadcast, but surfaces
   draw none of them: they draw the main model's context (`ctx 61k (6%)`, the
   share only when the window is known, nothing before a call was measured) and
-  the cost its runner reported, worded once in core (`usageText`) so the TUI,
+  the cost, worded once in core (`usageText`) so the TUI,
   `ordewell status` and VS Code cannot disagree. The meter is derived only from
   the main model's own calls, never a subagent's or a session breakdown's. It
   counts what a call left in the context the way that runner's own UI counts
   it, shows what a compaction left or nothing until the next call, and reads a
   window any stream of the Ordewell session was told for that model, saved with
-  the plan. The plan's Tasks total is the cost summed per currency, followed by the runners
-  that reported none (`Codex reports no cost`) once an attempt of theirs has
-  ended having reported usage, and left out while no attempt reported a cost; a price table stays forbidden.
+  the plan. The plan's Tasks total is the cost over every attempt, one note where some of it
+  is unknown once an attempt has ended (`some costs unknown`, or `cost unknown` alone), and
+  `without planner`, since the planner's own use is on its own line. A record that
+  holds no figure (a window, a login) counts as no usage and is not passed up a tree.
 - **The saved subset for reload (R1).** `fromTranscript` rebuilds the view a
   session reopens with from its persisted transcript, research log and pending
   turns: settled messages — a reply run by run, each at the time it began among
@@ -379,3 +390,4 @@ the same word.)
 - 2026-12-14 — R1: a surface that (re)joins a session while a planner turn runs draws what the turn has shown so far, from the daemon's `plannerTurn` in the load, before the frames after it. Seen live (#467): leaving a session in mid-turn and coming back in the desktop app lost the turn's tool rows and commands until it was reopened, and its streamed reply until the turn settled.
 - 2026-12-14 — R1: until the running turn's reply lands, a joining surface draws the transcript only as it stood when the turn started, and what it gained meanwhile from the record where it went out, so a mid-turn change's line, a compaction, a command's record or a skill the planner loaded is no longer drawn above the turn, or twice; the record keeps the turn's approval cards, and the desktop app puts back the cards the socket's greeting says still wait. A reasoning block the cap cuts into is led by `…`. Found in review of #467.
 - 2026-12-22 — U1: the Tasks total is drawn only when an attempt reported a cost, and names the runners that did not by their display names. Seen while recording a demo: `Tasks total: claude-code reports no cost` said nothing a reader could use.
+- 2026-12-28 — U1: a call whose runner states no cost is priced at list price from models.dev until one is stated; charged money and what a subscription covers are never added up; the Tasks total says once that some costs are unknown and that the planner is not in it. Reverses "no estimate made by Ordewell". Seen in one long run: 36 of 662 Claude Code attempts, one of 48 million tokens, held no cost, and $2,870 nobody was charged stood in one sum with the $3 that were, with no word to tell them apart.

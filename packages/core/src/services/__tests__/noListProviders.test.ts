@@ -181,7 +181,7 @@ describe('the store\'s suggestions', () => {
   });
 
   it('answers from the cache when it holds the provider, the snapshot otherwise', async () => {
-    const cached = { fetchedAt: 1, format: 3, table: { qwen: { 'qwen-new': entry('qwen-new') } } };
+    const cached = { fetchedAt: 1, format: 4, table: { qwen: { 'qwen-new': entry('qwen-new') } } };
     const { writeFileSync } = await import('fs');
     writeFileSync(join(dir, 'models-dev.json'), JSON.stringify(cached));
     const store = new ModelDetailsStore({ snapshot: { ...snapshot, qwen: { 'qwen-old': entry('qwen-old') } }, cacheDir: () => dir, env: { ORDEWELL_NO_MODELS_DEV: '1' }, now: () => 2 });

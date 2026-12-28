@@ -1,4 +1,4 @@
-import type { SessionBilling, UsageRecord } from '../../models/Usage';
+import type { BillableTokens, SessionBilling, UsageRecord } from '../../models/Usage';
 
 /**
  * What a runner's protocol said of one model call, already in a usage
@@ -15,6 +15,10 @@ export interface CallUsage {
   contextWindow?: number;
   /** The runner's own price for the call, in USD unless it names a currency. */
   cost?: { amount: number; currency?: string; kind?: 'estimate' | 'billed'; basis?: 'list' | 'managed' };
+  /** What the counts above do not say of what the call is charged for (`UsageRecord.billable`). */
+  billable?: UsageRecord['billable'];
+  /** The call counted against a plan (`UsageRecord.onPlan`). */
+  onPlan?: true;
   subagentId?: string;
   /** What a call outside the agent's own turns was for (OpenCode's `title`, `compaction`): it measures no context the agent works in. */
   purpose?: string;
@@ -68,6 +72,8 @@ export class UsageRecordBuilder {
     if (call.outputTokens !== undefined) record.outputTokens = call.outputTokens;
     if (call.cachedInputTokens !== undefined) record.cachedInputTokens = call.cachedInputTokens;
     if (call.cost && call.cost.amount > 0) record.reportedCost = reportedCost(call.cost);
+    else if (call.billable) record.billable = call.billable;
+    if (call.onPlan) record.onPlan = true;
     if (call.purpose) {
       record.aggregate = true;
       record.purpose = call.purpose;
@@ -167,4 +173,23 @@ export class UsageRecordBuilder {
 
 function reportedCost(cost: NonNullable<CallUsage['cost']>): NonNullable<UsageRecord['reportedCost']> {
   return { amount: cost.amount, currency: cost.currency ?? 'USD', ...(cost.kind ? { kind: cost.kind } : {}), ...(cost.basis ? { basis: cost.basis } : {}) };
+}
+
+/**
+ * What a call is charged for, where its prompt was also written to the cache:
+ * a write has a price of its own. Undefined where the counts of a record
+ * already say it all.
+ */
+export function withCacheWrites(call: { inputTokens?: number; cachedInputTokens?: number; outputTokens?: number }, cacheWrite: number | undefined, more: Pick<BillableTokens, 'cacheWriteHour' | 'fast'> = {}): BillableTokens | undefined {
+  if (!cacheWrite && !more.fast) return undefined;
+  const cacheRead = call.cachedInputTokens ?? 0;
+  const written = cacheWrite ?? 0;
+  return {
+    freshInput: Math.max(0, (call.inputTokens ?? 0) - cacheRead - written),
+    cacheRead,
+    ...(written > 0 ? { cacheWrite: written } : {}),
+    ...(more.cacheWriteHour ? { cacheWriteHour: more.cacheWriteHour } : {}),
+    output: call.outputTokens ?? 0,
+    ...(more.fast ? { fast: true as const } : {}),
+  };
 }

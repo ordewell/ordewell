@@ -143,8 +143,8 @@ describe('handleStatus --output', () => {
     const { handleStatus } = await import('../status');
     const { stdout } = await capture(() => handleStatus(['--session-id', 'session-1'], new ApiClient(srv.port)));
     const lines = stripAnsi(stdout).split('\n').map((l) => l.trim());
-    expect(lines).toContain('Tasks total: ≈$0.50 API-equivalent');
-    expect(lines).toContain('ctx 50 (25%) · ≈$0.50 API-equivalent');
+    expect(lines).toContain('Tasks total: ≈$0.50 covered by subscription · without planner');
+    expect(lines).toContain('ctx 50 (25%) · ≈$0.50 covered by subscription');
     expect(stdout).not.toMatch(/\bin ·|cached|\bout\b/);
     expect(stdout).not.toMatch(/\d+s\b|time unknown/);
     srv.close();

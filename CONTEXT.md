@@ -2406,19 +2406,19 @@ attempt, because only the current model's window says how full the next prompt
 is. It is the line the TUI task view's footer, `ordewell status` and VS Code's
 task-log panel show for one task — the latest attempt's meter, then the cost over
 every attempt (`ctx 61k (6%) · $1.75`) — and it carries no token count and no
-wall time. A part nobody reported is left out, the cost included. The plan's
-*Tasks total* is the cost summed per currency over every attempt, subtasks
-included, followed by the runners none of whose attempts reported a cost
-(`Tasks total: $3.20 · Codex reports no cost`), and is not drawn when none
-reported any; each runner is named only once an attempt
-of it has ended having reported usage: Claude Code states its cost only at a
-turn's end, so a first attempt still in its turn has not said yet. It has no
+wall time. A part nobody knows is left out, the cost included. The plan's
+*Tasks total* is the cost over every attempt, subtasks included, each payer's
+part on its own (*Usage totals*), then one note where some of it is unknown,
+then that the planner's own use is not in it
+(`Tasks total: $3.12 charged · ≈$7.89 covered by subscription · some costs
+unknown · without planner`; `cost unknown` where none is known). A cost is
+called unknown only once its attempt has ended having used tokens. It has no
 meter. A TUI plan row
 and a VS Code task card draw none. A task view or task-log panel with no attempt
 ledger — a log saved before ledgers existed — draws the loaded log's own last
 report in its place.
-*Avoid:* "attempt usage" for it; *Avoid:* a cost estimated by Ordewell or "cost unknown"
-filler; *Avoid:* drawing a token count.
+*Avoid:* "attempt usage" for it; *Avoid:* a note per attempt or runner that its
+cost is unknown, where the total says it once; *Avoid:* drawing a token count.
 
 **Attempt kind** (`AttemptKind`, `attemptKind.ts`) — what one attempt of a task
 is: `change`, `ops`, `repair` (a *conflict repair*, ADR-0015), `continuation`
@@ -4037,7 +4037,8 @@ context window when the reporter states one, and `reportedCost` only when the
 source itself states one. Its `kind` distinguishes a billed amount (OpenRouter)
 from the source's own estimate (Claude Code and OpenCode); Claude Code's
 `basis` keeps `list` or `managed`, and a model marked `unknown` has no reported
-cost. A record can also carry the runner's `sessionBilling` fact: a subscription
+cost. Where the source states none, `listCosts` holds what the call comes to at
+its model's *List price*. A record can also carry the runner's `sessionBilling` fact: a subscription
 or API-key login, with the plan when stated. A main-thread record carries
 `contextTokens`, the context its call left as that runner counts it (*Context
 fill*), which no total adds. A `compacted` record is no call: it says the runner
@@ -4052,21 +4053,33 @@ left at. Every runner adapter builds its records through one
 builder counts a call with an id once, records no call that reported only
 zeros (one that failed before its provider answered), and gives only the main
 thread's calls a context or a window.
-*Avoid:* filling a missing number from a price table or an estimate made by
-Ordewell — prices go stale and a subscription runner has no per-token price at
-all (ADR-0017);
+*Avoid:* a list price in `reportedCost`, which is the source's own figure alone;
 *Avoid:* treating a record as a statement about *who* called — it says nothing.
+
+**List price** (`listPriceOf`, `ListCosts`) — what a call's tokens come to at the
+price models.dev states for its model (`ModelDetails`, which also describes the
+models in the pickers): cached tokens, cache writes, prompts past a length and
+fast mode each at their own. An estimate for a call whose reporter states no
+cost, made as the call is reported, so an attempt that is stopped or dies keeps
+it; a cost its reporter states later takes it back in the same record. Unknown,
+never guessed and never zero, for a model or a kind of token models.dev has no
+price for, a price that depends on more than tokens, or an endpoint of the
+user's own (ADR-0017, U1).
+*Avoid:* a table of prices kept by hand; *Avoid:* pricing the tokens Ordewell
+estimates for an agent that reports none (`UsageRecord.estimate`).
 
 **Usage totals** (`UsageTotals`, `PlannerUsage`) — the running sum of usage
 records for the session. Token counts stay absent until some record reports
 them; cost is kept per currency because two runners may bill in different ones
 and no honest exchange rate folds them together. `costProvenance` keeps each
-currency's cost kind, session billing and price basis: any estimate marks the sum as an
-estimate, and only a sum whose every contribution ran on a subscription is
-API-equivalent. Surfaces show `≈$7.89` for an estimate,
-`≈$7.89 API-equivalent` for a subscription equivalent, and `$7.89` for a billed
-amount. Older costs without provenance stay unclassified; they cannot establish
-that a sum is all subscription usage. The planner ledger and each attempt
+currency's cost kind, session billing and price basis. `costShares` reads a sum
+by **payer** (`CostPayer`), and no surface adds two of them up: `charged`, on a
+provider's bill or an API key (`$7.89`, `≈$7.89` for an estimate, and
+`$7.89 charged` beside another); `subscription`, value at list price that one
+covers (`≈$7.89 covered by subscription`); `list`, where nothing says how the
+agent is signed in (`≈$7.89 at list price`); `stated`, a cost saved before that
+was kept. `costs` is saved only where the reported cost and its provenance do
+not say it already; an older mixed sum is read by its models' rows. The planner ledger and each attempt
 keep `sessionBilling` as a runner-session fact, saved and broadcast even when
 no cost is reported, for later budget and quota decisions. The fact belongs to
 the source that stated it, so a planner switched to another backend before its

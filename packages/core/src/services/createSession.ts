@@ -91,6 +91,8 @@ import type { SpendReading } from './SpendNews';
 import { heldBehindRefusal } from './modeRefusal';
 import { standingBlock, standingWords } from './runHolds';
 import { SessionWindows, withContextWindows } from './ContextWindowFill';
+import { withListCosts } from './ListCosts';
+import type { ListPricer } from './ListPrice';
 import { withTaskRunnerConfig } from './taskRunnerConfig';
 import { containerExecution } from './container/dockerLease';
 import type { TaskRunnerConfig } from './harness/AgentAdapter';
@@ -473,6 +475,7 @@ export function createSession(deps: SessionDeps): Session {
   // A window a runner or provider reports wins, and every later stream of the
   // session knows it; the catalogs the resolver already holds serve the rest.
   const windows = new SessionWindows((source, model) => deps.modelResolver.contextWindowFor?.(source, model));
+  const listPrice: ListPricer = (call) => deps.modelResolver.listPriceOf?.(call);
   // An API planner reads these before each call: its model's limits from the
   // catalogs already held (a fetch is started, never awaited, for a model they
   // lack), and the config file's switch, so a change applies from the next call.
@@ -561,7 +564,7 @@ export function createSession(deps: SessionDeps): Session {
   const orchestrator = TaskOrchestrator.compose({
     config: deps.config,
     notifications: deps.notifications,
-    runner: taskLogs.wrap(runnerApprovals.wrap(withContextWindows(withTaskRunnerConfig(deps.runner, () => deps.settings().taskRunnerConfig), windows))),
+    runner: taskLogs.wrap(runnerApprovals.wrap(withListCosts(withContextWindows(withTaskRunnerConfig(deps.runner, () => deps.settings().taskRunnerConfig), windows), listPrice))),
     scriptRunner: taskLogs.wrap(deps.scriptRunner ?? new ScriptRunner(scriptRunnerDeps)),
     childPlanRunner: taskLogs.wrap(childPlans),
     store,
@@ -622,7 +625,7 @@ export function createSession(deps: SessionDeps): Session {
     taskLog: { attempts: (taskId) => session.taskLogAttempts(taskId), events: (taskId, attempt) => session.taskLog(taskId, attempt), patch: (taskId, attempt) => readTaskPatch(session.taskLogLocation, taskId, attempt) },
     sessionHeld: () => session.heldElsewhere(),
   });
-  const usage = new PlannerUsageLedger(windows, () => aiService().plannerContextStatus?.());
+  const usage = new PlannerUsageLedger(windows, () => aiService().plannerContextStatus?.(), listPrice);
   const escalationNotifier = new EscalationNotifier({
     command: () => deps.config.notifyCommand,
     run: deps.runNotifyCommand ?? runNotifyCommand,

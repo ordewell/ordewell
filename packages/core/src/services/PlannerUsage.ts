@@ -1,11 +1,14 @@
 import {
   addPlannerUsage,
   isMeasured,
+  listShare,
   usageLine,
   type PlannerUsage,
   type UsageRecord,
 } from '../models/Usage';
 import type { SessionMessage } from './SessionMessage';
+import { ListCosts } from './ListCosts';
+import type { ListPricer } from './ListPrice';
 import { ContextWindowFill, SessionWindows } from './ContextWindowFill';
 import type { PlannerContextStatus } from './plannerContextBudget';
 
@@ -24,35 +27,48 @@ export type PlannerUsageMessage = Extract<SessionMessage, { type: 'planner_usage
 export class PlannerUsageLedger {
   private usage: PlannerUsage = { totals: {} };
   private windows: ContextWindowFill;
+  private costs: ListCosts | undefined;
 
   /**
    * `sessionWindows` serves the window of a planner model whose backend
    * reports none; `contextStatus`, what an API planner's automatic compaction
-   * does for its model now — undefined on a harness planner.
+   * does for its model now — undefined on a harness planner; `price`, what a
+   * call comes to at list price where its backend states no cost.
    */
   constructor(
     private readonly sessionWindows: SessionWindows = new SessionWindows(),
     private readonly contextStatus: () => PlannerContextStatus | undefined = () => undefined,
+    private readonly price?: ListPricer,
   ) {
     this.windows = new ContextWindowFill(sessionWindows);
+    this.costs = this.newCosts();
   }
 
-  /** Fold one model call's record into the totals; returns the running ledger. */
-  record(record: UsageRecord): PlannerUsage {
-    this.usage = addPlannerUsage(this.usage, this.windows.fill(record));
-    return this.usage;
+  /** `carried` is what a restored ledger's calls were estimated at: the session it resumes can yet state it. */
+  private newCosts(carried = 0): ListCosts | undefined {
+    return this.price && new ListCosts(this.price, carried);
+  }
+
+  /** Fold one model call's record into the totals; returns the record as it was counted, for whoever counts it too. */
+  record(record: UsageRecord): UsageRecord {
+    const filled = this.windows.fill(record);
+    const counted = this.costs ? this.costs.fill(filled) : filled;
+    this.usage = addPlannerUsage(this.usage, counted);
+    return counted;
   }
 
   /** Adopt a persisted ledger (a reopened session) or start from zero. */
   restore(usage: PlannerUsage | undefined): void {
     this.usage = usage ?? { totals: {} };
     this.windows = new ContextWindowFill(this.sessionWindows, this.usage);
+    this.costs = this.newCosts(Math.max(0, listShare(this.usage.totals)));
   }
 
   /** Start a fresh session's ledger from zero. */
   clear(): void {
     this.usage = { totals: {} };
     this.windows = new ContextWindowFill(this.sessionWindows);
+    this.costs = this.newCosts();
   }
 
   /** Whether the ledger has measures or session billing facts to broadcast. */

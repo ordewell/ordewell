@@ -166,9 +166,15 @@ function answerText(answer: Exclude<CheckpointAnswer, { kind: 'withdrawn' }>): s
 /** How many paths a report names of what its branch changed outside its scope. */
 const OUTSIDE_SCOPE_PATHS = 20;
 
-/** A child's usage as its delegated task's row reads it: spend, with no context meter, which is one session's and says nothing of a subtree. */
-function rolledUp({ contextWindow: _window, contextTokens: _tokens, ...spend }: UsageRecord): UsageRecord {
-  return spend;
+/**
+ * A child's usage as its delegated task's row reads it: spend, with no context
+ * meter, which is one session's and says nothing of a subtree. Null for a
+ * record of the meter or of a login alone, which would be counted, and logged,
+ * as usage nobody stated.
+ */
+function rolledUp({ contextWindow: _window, contextTokens: _tokens, ...spend }: UsageRecord): UsageRecord | null {
+  const { inputTokens, outputTokens, cachedInputTokens, reportedCost, listCosts, estimate } = spend;
+  return [inputTokens, outputTokens, cachedInputTokens, reportedCost, listCosts, estimate].some((figure) => figure !== undefined) ? spend : null;
 }
 
 /** How long a `task_complete` waits for the turn that made it to close before it is published anyway. */
@@ -268,7 +274,8 @@ export class ChildPlanSession extends AbstractRunnerSession {
         tell: (line) => { if (!this.ended) host.told(line); },
         usage: (record) => {
           this.showLife();
-          this.emitEvent({ type: 'usage', record: rolledUp(record) });
+          const spend = rolledUp(record);
+          if (spend) this.emitEvent({ type: 'usage', record: spend });
           host.passUp(record);
         },
         given: () => host.given(task.id),

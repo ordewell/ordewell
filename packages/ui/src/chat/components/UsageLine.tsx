@@ -1,13 +1,13 @@
 import React, { type ReactNode } from 'react';
-import { contextMeterText, contextMeterTitle, costText, hasAccountLimits, modelCostTitle, subagentCostTitle } from '@ordewell/core/plan-utils';
+import { contextMeterText, contextMeterTitle, hasAccountLimits, modelCostTitle, plannerCostText, subagentCostTitle } from '@ordewell/core/plan-utils';
 import type { AccountLimitSnapshot, UsageBlock } from '@ordewell/core';
 import { useTouch } from '../touch';
 import AccountLimitRows from './AccountLimitRows';
 import TouchUsage from './TouchUsage';
 
 /*
- * The planner's usage line (#53): the main model's context and the cost its
- * runner reported, pinned below the conversation. "Planner" is this footer's
+ * The planner's usage line (#53): the main model's context and its cost,
+ * pinned below the conversation. "Planner" is this footer's
  * own word — a task's footer draws the same meter without it — so it is added
  * here rather than to core's meter. Core words both, so the
  * surfaces agree; token counts stay in the ledger and are not drawn. The hovers
@@ -23,7 +23,7 @@ import TouchUsage from './TouchUsage';
 export default function UsageLine({ block, limits, inbox }: { block?: UsageBlock; limits: readonly AccountLimitSnapshot[]; inbox?: ReactNode }) {
   const touch = useTouch();
   const meter = contextMeterText(block?.contextFill);
-  const cost = block && costText(block.totals);
+  const cost = block && plannerCostText(block.totals);
   const agents = Object.entries(block?.bySubagent ?? {});
   const shownLimits = limits.filter(hasAccountLimits);
   if (!meter && !cost && agents.length === 0 && shownLimits.length === 0 && !inbox) return null;
@@ -31,7 +31,7 @@ export default function UsageLine({ block, limits, inbox }: { block?: UsageBlock
   if (touch) {
     return <TouchUsage context={block?.contextFill} limits={shownLimits} cost={cost} details={[
       { heading: 'Planner', text: meter, more: block?.contextFill && contextMeterTitle(block.contextFill) },
-      { heading: 'Cost', text: cost, more: block?.byModel && modelCostTitle(block.byModel) },
+      { heading: 'Planner cost', text: cost, more: block?.byModel && modelCostTitle(block.byModel) },
       { heading: 'Subagents', more: agents.length > 0 ? subagentCostTitle(block?.bySubagent ?? {}) : undefined },
     ]} />;
   }
