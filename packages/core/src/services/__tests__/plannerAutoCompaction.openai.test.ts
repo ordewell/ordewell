@@ -317,7 +317,8 @@ describe('an API planner that cannot prune enough room condenses the history tha
     let builds = 0;
     const kit = plannerSession(provider, fakeFileSystem({ bash: vi.fn(async () => out(builds++ < 2 ? 45_000 : 20, 'b')) }));
     await kit.session.continueConversation('run the build. Never add a runtime dependency.');
-    kit.catalog.windows['vendor/model'] = Math.ceil(provider.requests.at(-1)!.promptTokens * 1.6);
+    // Too small for the second build log to go unsummarised, and large enough to go on once the summaries fail: the middle of 1.62 to 1.75, which move with the prompt's size.
+    kit.catalog.windows['vendor/model'] = Math.ceil(provider.requests.at(-1)!.promptTokens * 1.68);
     kit.catalog.maxOutput = 4_096;
     await kit.session.continueConversation('run the tests');
     return { ...kit, provider };

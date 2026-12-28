@@ -19,34 +19,20 @@ import { TASK_SEALED_LIMITS } from './sandbox/plannerSandbox';
 const COMMIT_MERGE = 'git commit --no-edit --cleanup=strip';
 
 /**
- * The exploration tools as the planner reads them. The spawn tool is named
- * only where the backend can run it: a Gemini planner cannot, so advertising
- * it there would send it to a call that always fails.
+ * How an API planner works with its exploration tools. What each does, when to
+ * use it and what it takes is in its definition (`RESEARCH_TOOLS`), which goes
+ * out with every request. The spawn tool is named only where the backend can
+ * run it: a Gemini planner cannot, so advertising it there would send it to a
+ * call that always fails.
  */
 export function buildResearchToolsPrompt(subagents = true): string {
-  const lines = [
-    'You have access to the following tools to explore the workspace:',
-    '',
-    'read_file(path: string, offset?: number, limit?: number) - Read file contents with line numbers and optional pagination. offset is a 0-based line number (default 0). limit is max lines (default 2000). Output lines are prefixed with their line numbers. When a file has more lines than requested, a hint shows the offset to use next. Files larger than ~1 MB are rejected — use grep instead.',
-    'read_files(paths: string[]) - Read multiple files at once. Batch reads when you have several known paths — this is faster than calling read_file repeatedly.',
-    'glob(pattern: string) - Find files matching a glob pattern (e.g. "src/**/*.ts"). Use for finding files by name/path. Results sorted by modification time, newest first.',
-    'grep(pattern: string, include?: string) - Search for a regex pattern inside file contents. Use for finding code patterns, function definitions, imports, etc. Use "include" to filter by file type (e.g. "*.ts").',
-    'list_dir(path: string, depth?: number) - List directory contents as a tree. Use for orientation — to see what directories and files exist. Use depth=2 or depth=3 for a tree view.',
-    'bash(command: string) - Run a read-only shell command (ls, tree, git log/status/diff, cat, head, wc, etc.). Do NOT use bash for file search — use the dedicated glob and grep tools instead.',
-    '',
-    'TOOL CHOICE GUIDE:',
-    '- list_dir: for browsing/orientation and understanding project structure',
-    '- glob: for finding files by name/path pattern',
-    '- grep: for searching inside file contents',
-    '',
+  return [
+    'Explore the workspace with your tools: each one\'s description says when to use it and when not to.',
     'When multiple independent tool calls are needed, batch them in a single response to save round-trips. For example, if you need to read README.md and AGENTS.md, call read_files with both paths at once.',
     ...(subagents ? [
-      '',
-      'spawn_research_agent(prompt: string) - Launch a stateless read-only research agent that explores the workspace with its own tools and returns a digest within your tool round. Use it for orientation: a subsystem to map, or a "how does X work here" question, when only the conclusion matters to you. To explore several independent areas, launch the agents CONCURRENTLY: put multiple spawn_research_agent calls in one reply and they run in parallel.',
-      'The agent sees nothing of this conversation, so its prompt must be self-contained: the area or question, the paths/symbols to start from, and exactly what the digest must report back: the conclusion and file:line references, no pasted file bodies, a few lines per point. Do NOT use it on small or single-subsystem repos, or to read one known file — direct tools are faster there.',
+      'To explore several independent areas, put one spawn_research_agent call for each in one reply: they run in parallel. Ask each for the conclusion and file:line references, no pasted file bodies, a few lines per point. Do NOT use it on small or single-subsystem repos, or to read one known file.',
     ] : []),
-  ];
-  return lines.join('\n');
+  ].join('\n');
 }
 
 /**

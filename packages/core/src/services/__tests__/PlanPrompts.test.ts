@@ -219,13 +219,19 @@ describe('the model catalog a planner is shown', () => {
 });
 
 describe('research subagent prompts', () => {
-  it('tools prompt always mentions spawn_research_agent', () => {
+  it('describes each research tool once, in its definition, and says in the prompt only how to batch and fan out', () => {
     const on = buildResearchToolsPrompt();
     expect(on).toContain('spawn_research_agent');
     // Concurrency guidance (opencode-style): batch spawn calls in one reply.
-    expect(on).toMatch(/concurrent/i);
+    expect(on).toMatch(/in one reply: they run in parallel/);
     // Small repos should not be pushed into fan-out.
     expect(on).toMatch(/small|single-subsystem/i);
+    expect(on).toMatch(/batch them in a single response/);
+    const defined = plannerToolDefinitions();
+    for (const name of ['read_file', 'read_files', 'glob', 'grep', 'list_dir', 'bash', 'spawn_research_agent']) {
+      expect(defined.find((t) => t.name === name)?.description, name).toMatch(/When to use|When NOT to use/);
+      expect(on).not.toContain(`${name}(`);
+    }
   });
 
   it('subagent system prompt pins the read-only digest contract', () => {
@@ -609,9 +615,8 @@ describe('who explores: three tiers, search (ADR-0037 R5)', () => {
     expect(section(p, 'DEFAULTS:')).not.toMatch(/agents/);
   });
 
-  it('frames spawn_research_agent as orientation, with no research-task text for the one-shot planner it also reaches', () => {
+  it('says what the digest of a spawned agent holds, with no research-task text for the one-shot planner it also reaches', () => {
     const tools = buildResearchToolsPrompt();
-    expect(tools).toMatch(/Use it for orientation: a subsystem to map, or a "how does X work here" question, when only the conclusion matters to you/);
     expect(tools).toMatch(/the conclusion and file:line references, no pasted file bodies, a few lines per point/);
     expect(tools).not.toMatch(/research task|WHO EXPLORES/);
     expect(oneShot(LONE_REPO)).not.toMatch(/WHO EXPLORES|research task/);
