@@ -774,6 +774,7 @@ export class Attempts implements AttemptReads {
     };
     this.spawnCounts.set(task.id, attempt.attempt);
     this.live.set(task.id, attempt);
+    this.host.emit('onAttemptStep', { taskId: task.id, attempt: attempt.attempt });
     if (task.type === 'ai' && mode !== undefined && mode !== task.taskMode) this.relaunchedMode(task, runner, mode);
     this.deps.research?.started(task);
     // Before the status leaves: a surface may show its chat from the first
@@ -850,6 +851,7 @@ export class Attempts implements AttemptReads {
     }
     attempt?.lease.release(ending);
     attempt?.hold?.release();
+    if (attempt) this.host.emit('onAttemptStep', { taskId, attempt: attempt.attempt, ending });
     return attempt;
   }
 

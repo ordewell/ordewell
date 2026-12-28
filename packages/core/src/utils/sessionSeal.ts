@@ -264,6 +264,8 @@ export function distrustPlan(plan: LegacyPlanState, warn: (claimed: string) => v
   delete plan.decisionRecordOverBudget;
   // Its wake-ups are re-armed on load and reach the planner as reports.
   delete plan.supervision;
+  // A shipped plan cannot vouch for spans exported here.
+  delete plan.trace;
   // Its run's worktrees are a folder's to ship, `.git` and all: no git of Ordewell's runs the filters their config names.
   markForeign(plan);
   // The session's goal, its name, is the file's: the planner is never told it as the user's.

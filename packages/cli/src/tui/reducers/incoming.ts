@@ -275,6 +275,7 @@ export function applySettings(state: TuiState, settings: Partial<SettingsRespons
     plannerModels:
       settings.plannerModels && typeof settings.plannerModels === 'object' ? settings.plannerModels : state.plannerModels,
     maxParallel: typeof settings.maxParallel === 'number' ? settings.maxParallel : state.maxParallel,
+    otlp: typeof settings.otlp === 'string' ? settings.otlp : state.otlp,
     allowlist:
       settings.modelAllowlist && typeof settings.modelAllowlist === 'object'
         ? (settings.modelAllowlist as Record<string, string[]>)

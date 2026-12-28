@@ -51,7 +51,10 @@ async function fakeDaemon(state: {
       };
 
       if (req.url?.startsWith('/api/settings')) {
-        if (req.method === 'PATCH') Object.assign(settings, body ?? {});
+        if (req.method === 'PATCH') {
+          Object.assign(settings, body ?? {});
+          if (body?.env?.ORDEWELL_OTLP !== undefined) Object.assign(settings, { otlp: body.env.ORDEWELL_OTLP });
+        }
         return json(settings);
       }
       if (req.url?.startsWith('/api/models')) {
@@ -556,6 +559,46 @@ describe('ordewell parallel', () => {
     expect(stderr).toContain('Usage: ordewell parallel');
     expect(d.sent).toEqual([]);
     d.close();
+  });
+});
+
+describe('ordewell traces', () => {
+  it('enables a named target and saves it', async () => {
+    const d = await fakeDaemon();
+    try {
+      const { handleTraces } = await import('../traces');
+      const result = await capture(() => handleTraces(['otlp'], new ApiClient(d.port)));
+      expect(result.stdout).toContain('http://127.0.0.1:4318/v1/traces');
+      expect(d.sent[0]?.body.env).toEqual({ ORDEWELL_OTLP: 'otlp' });
+      const { readEnvFile } = await import('@ordewell/core');
+      expect(readEnvFile(findEnvFile()).ORDEWELL_OTLP).toBe('otlp');
+    } finally {
+      d.close();
+    }
+  });
+
+  it('round-trips custom JSON, refuses invalid input and turns export off', async () => {
+    const d = await fakeDaemon();
+    try {
+      const { handleTraces } = await import('../traces');
+      const { readEnvFile } = await import('@ordewell/core');
+      const api = new ApiClient(d.port);
+      const custom = '{"traces":{"port":14318,"path":"/collector"}}';
+      await capture(() => handleTraces([custom], api));
+      expect((await capture(() => handleTraces([], api))).stdout).toBe('Trace export: Custom (http://127.0.0.1:14318/collector)');
+      expect(readEnvFile(findEnvFile()).ORDEWELL_OTLP).toBe(custom);
+
+      const invalid = await capture(() => handleTraces(['{"traces":{"port":0}}'], api));
+      expect(invalid.exitCode).toBe(1);
+      expect(invalid.stderr).toContain('Use a whole port number');
+      expect(d.sent).toHaveLength(1);
+
+      expect((await capture(() => handleTraces(['off'], api))).stdout).toBe('Trace export: Off');
+      expect((await capture(() => handleTraces([], api))).stdout).toBe('Trace export: Off');
+      expect(readEnvFile(findEnvFile()).ORDEWELL_OTLP).toBe('');
+    } finally {
+      d.close();
+    }
   });
 });
 

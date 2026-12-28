@@ -8,11 +8,12 @@ import { RUN_SETTINGS_DEFAULTS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLAN
 import App from '../../test/ChatApp';
 import { api, post as send } from './webview';
 
-const settings = (run: Partial<GlobalRunSettings> = {}, extra: { autonomous?: boolean; maxParallel?: number } = {}) => send({
+const settings = (run: Partial<GlobalRunSettings> = {}, extra: { autonomous?: boolean; maxParallel?: number; otlp?: string } = {}) => send({
   type: 'setRunSettings',
   autonomous: extra.autonomous ?? true,
   run: { ...RUN_SETTINGS_DEFAULTS, ...run },
   maxParallel: extra.maxParallel ?? 5,
+  otlp: extra.otlp,
   // The daemon offers delegation, as every one does but a kill-switched one (ADR-0056 M9).
   delegationOffered: true,
 });
@@ -26,6 +27,15 @@ describe('run settings in the Settings panel', () => {
     settings();
     fireEvent.click(runToggle());
     api.post.mockClear();
+  });
+
+  it('offers trace export only when the host sends a destination setting', () => {
+    expect(screen.queryByRole('combobox', { name: 'Send traces to' })).toBeNull();
+    settings({}, { otlp: 'otlp' });
+    const target = screen.getByRole('combobox', { name: 'Send traces to' });
+    expect(screen.getByText('http://127.0.0.1:4318/v1/traces')).toBeInTheDocument();
+    fireEvent.change(target, { target: { value: '' } });
+    expect(api.post).toHaveBeenCalledWith({ type: 'changeSettings', change: { otlp: '' } });
   });
 
   it('starts collapsed with a summary of the current values and no rows', () => {

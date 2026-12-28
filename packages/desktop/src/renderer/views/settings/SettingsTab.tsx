@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { ChevronDown, ChevronRight, CircleAlert, KeyRound, LogIn, RotateCw } from 'lucide-react';
 import {
-  AUTONOMY, AUTORUN_HINT, Button, EmptyState, Icon, LoadingState, MERGE_AT_GATES_LABEL, PLANNER_HINT, retriesHint, RUNNERS_HINT, SUPERVISOR_LEVELS,
+  AUTONOMY, AUTORUN_HINT, Button, EmptyState, Icon, LoadingState, MERGE_AT_GATES_LABEL, PLANNER_HINT, retriesHint, RUNNERS_HINT, SUPERVISOR_LEVELS, TraceSettings,
 } from '@ordewell/ui/design';
 import type { DiscoveredModel, SettingsResponse, SupervisorLevel } from '@ordewell/core';
 import type { PlannerBackend } from '@ordewell/ui/protocol';
@@ -467,6 +467,8 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
           hint={(n) => parallelHint(n, settings.delegationOffered === true)}
           onCommit={(maxParallel) => { void update({ env: { ORDEWELL_MAX_PARALLEL: String(maxParallel) } }); }}
         />
+        <TraceSettings value={settings.otlp ?? ''} disabled={busy}
+          onChange={(otlp) => { void update({ env: { ORDEWELL_OTLP: otlp } }); }} />
       </section>
 
       <Phones host={machine} />

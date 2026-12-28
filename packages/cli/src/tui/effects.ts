@@ -919,6 +919,10 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
         if (effect.sessionId) await refreshPlan(deps, effect.sessionId);
       }
       if (effect.maxParallel !== undefined) await saveMaxParallel(deps, effect.maxParallel);
+      if (effect.otlp !== undefined) {
+        await api.updateSettings({ env: { ORDEWELL_OTLP: effect.otlp } });
+        deps.setEnvVar('ORDEWELL_OTLP', effect.otlp);
+      }
       const overridden = effect.autonomous !== undefined && (await deps.saveAutonomy(effect.autonomous)).overridden;
       dispatch({ type: 'notice', message: overridden
         ? `${effect.message}: ORDEWELL_AUTONOMOUS_MODE in the environment decides the autonomy level until it is unset.`

@@ -36,6 +36,7 @@ export interface ListStep extends StepBase {
    */
   typed?(state: TuiState, choices: StepChoices): { id(text: string): string; opensEmpty: boolean };
   number?: undefined;
+  text?: undefined;
 }
 
 export interface NumberFormat {
@@ -67,9 +68,21 @@ export interface NumberStep extends StepBase {
     as?: NumberFormat;
   };
   typed?: undefined;
+  text?: undefined;
 }
 
-export type StepDefinition = ListStep | NumberStep;
+interface TextStep extends StepBase {
+  text: {
+    current(state: TuiState): string;
+    error(state: TuiState, value: string): string | undefined;
+  };
+  typed?: undefined;
+  number?: undefined;
+  items?: undefined;
+  filterable?: undefined;
+}
+
+export type StepDefinition = ListStep | NumberStep | TextStep;
 
 /**
  * A command that sets several related values, one step each. It lives in the
@@ -136,7 +149,7 @@ export interface StepperState {
    * While `pristine` it still holds the pre-filled value, which the first
    * digit replaces rather than extends.
    */
-  entry?: { text: string; pristine: boolean };
+  entry?: { text: string; pristine: boolean; error?: string };
   /** Derived on every move so the renderer only has to read it. */
   trail: StepTrail[];
 }
@@ -202,6 +215,15 @@ export function handleStepperKey(state: TuiState, stepper: StepperState, key: Ke
   // for reaching one setting, not for answering every one on the way.
   if (key.name === 'tab' || key.name === 'right') return after === -1 ? reopen(stepper) : reopen(show(state, definition, choices, after));
   if (key.name === 'shift-tab' || key.name === 'left') return before === -1 ? reopen(stepper) : reopen(show(state, definition, choices, before));
+  if (def.text && entry) {
+    if (key.name === 'enter') {
+      const error = def.text.error(state, entry.text);
+      return error ? reopen({ ...stepper, entry: { ...entry, error } }) : choose(state, stepper, entry.text);
+    }
+    const replacing = entry.pristine && (key.name === 'char' || key.name === 'paste');
+    const text = editText(replacing ? '' : entry.text, key);
+    return text === entry.text && !replacing ? reopen(stepper) : reopen({ ...stepper, entry: { text, pristine: false } });
+  }
   if (def.number) {
     const { min, max, as } = def.number;
     const shown = entry ?? { text: shownNumber(choices[def.id], def.number), pristine: true };
@@ -317,6 +339,11 @@ function settle(
       choices[def.id] = String(countFor(wanted[def.id], def.number) ?? def.number.current(state, { ...choices }) ?? '');
       return [];
     }
+    if (def.text) {
+      choices[def.id] = wanted[def.id] ?? def.text.current(state);
+      return [];
+    }
+    if (!def.items) return [];
     const items = def.items(state, { ...choices });
     const open = items.filter((item) => !item.disabled);
     const asked = wanted[def.id];
@@ -335,7 +362,7 @@ function show(state: TuiState, definition: StepperDefinition, wanted: StepChoice
   const trail = lists.flatMap((list, i): StepTrail[] => {
     if (list === null) return [];
     const def = definition.steps[i];
-    const value = i >= current ? undefined : def.number ? shownNumber(choices[def.id], def.number) : list.find((item) => item.id === choices[def.id])?.label;
+    const value = i >= current ? undefined : def.number ? shownNumber(choices[def.id], def.number) : def.text ? choices[def.id] : list.find((item) => item.id === choices[def.id])?.label;
     return [{ label: def.label, active: i === current, ...(value !== undefined ? { value } : {}) }];
   });
   const def = definition.steps[current];
@@ -349,7 +376,7 @@ function show(state: TuiState, definition: StepperDefinition, wanted: StepChoice
     filter: '',
     ...(def.typed ? { typed: def.typed(state, choices).id } : {}),
     trail,
-    ...(def.number ? { entry: { text: shownNumber(id, def.number), pristine: true } } : {}),
+    ...(def.number || def.text ? { entry: { text: def.number ? shownNumber(id, def.number) : id, pristine: true } } : {}),
   };
 }
 

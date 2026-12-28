@@ -3,12 +3,14 @@ import type { GlobalRunSettings, SupervisorLevel } from '@ordewell/core';
 import { DEPTH_LIMIT, NOT_A_TREE_BUDGET, SUBPLANNER_ACCOUNTING, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, SUPERVISOR_LEVEL_LABEL, TASK_CONNECTORS_HINT, TREE_BUDGET_BUYS, TREE_BUDGET_SUGGESTION, TREE_BUDGET_UNIT, USE_SUGGESTED_BUDGET, keptDelegationBudget, parallelHint, supervisorPausedLine, parseCount, parseTreeBudget, treeBudgetField, treeBudgetHint, treeBudgetWarning, treeTokens } from '@ordewell/core/plan-utils';
 import { AUTONOMY, AUTORUN_HINT, MERGE_AT_GATES_HINT, retriesHint, SUPERVISOR_HINT, SUPERVISOR_LEVELS } from '../../design/runSettings';
 import { useDelegationOffered } from '../delegationOffered';
+import { TraceSettings } from '../../design/TraceSettings';
 import type { SettingsChange } from '../../shared/protocol';
 
 export interface RunSettingsValue {
   autonomous: boolean;
   run: GlobalRunSettings;
   maxParallel: number;
+  otlp?: string;
   /** Whether the host's daemon offers delegation (ADR-0056 M9); a webview cannot read it itself. */
   delegationOffered?: boolean;
   /** Whether a change of Subplanners still waits for the user's next message to reach the planner. */
@@ -271,6 +273,7 @@ function RunSettingsRows({ value, supervisorStopped, supervisorPausedUntil, onCh
         hint={(n) => parallelHint(n, offered)}
         onCommit={(maxParallel) => onChange({ maxParallel })}
       />
+      {value.otlp !== undefined && <TraceSettings value={value.otlp} onChange={(otlp) => onChange({ otlp })} />}
       {/* Absent from a host older than the setting, which loads them whatever is chosen here. */}
       {run.tasksUseClaudeAiConnectors !== undefined && (
         <PillRow label="Task connectors" options={TASK_CONNECTORS} current={run.tasksUseClaudeAiConnectors} onPick={(tasksUseClaudeAiConnectors) => onChange({ run: { tasksUseClaudeAiConnectors } })} />
