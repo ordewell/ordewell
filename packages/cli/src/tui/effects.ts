@@ -1171,6 +1171,12 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
         return;
       }
       const { sessionId } = resolved;
+      // Part of an id may have been meant as a row or a task number, so what it matched is asked about first.
+      if (sessionId !== effect.sessionId) {
+        await loadSessions(deps);
+        dispatch({ type: 'deleteSessionResolved', id: sessionId, ...(effect.discardUnmerged ? { discardUnmerged: true } : {}) });
+        return;
+      }
       const { ok, message } = await api.deleteSession(sessionId, workspace, { discardUnmerged: effect.discardUnmerged === true });
       await loadSessions(deps);
       // The session is gone: a reconnect would open a socket on nothing.
