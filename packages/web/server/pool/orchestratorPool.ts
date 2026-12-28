@@ -398,6 +398,8 @@ export class OrchestratorPool {
    * waited (ADR-0040).
    */
   private readonly plannerChanges = new PlannerChangeApplier();
+  /** The first messages of {@link startPlanning} that arrived and whose turns have not ended, from before their sessions are registered. */
+  private readonly opening = new Set<{ sessionId: string; workspace: string }>();
   /** The sessions a phone is starting now ({@link startOnce}). */
   private readonly startingOnce = new Set<string>();
   private projectsSeen: { at: number; folders: ReadonlySet<string> } = { at: 0, folders: new Set() };
@@ -994,6 +996,11 @@ export class OrchestratorPool {
 
   /** Whether the session open under this id is this workspace's: only then do the id's live accessors speak for it. */
   holds(sessionId: string, workspace: string): boolean { return this.heldHere(sessionId, workspace) !== undefined; }
+
+  /** Whether a session's first message arrived and still waits, for its planner to be found or asked: no plan is made or saved yet, so a load finds none. */
+  isOpening(sessionId: string, workspace: string): boolean {
+    return [...this.opening].some((first) => first.sessionId === sessionId && sameWorkspace(first.workspace, workspace)) && !this.heldHere(sessionId, workspace)?.planState;
+  }
 
   /** Whether the session open under this id is another workspace's: what the id's live accessors say is not this workspace's to read or act on. */
   heldElsewhere(sessionId: string, workspace: string): boolean { return this.sessions.has(sessionId) && !this.holds(sessionId, workspace); }
@@ -2362,9 +2369,15 @@ export class OrchestratorPool {
     // Another workspace's open under the id is refused as such first; one held here is this conversation's own, its goal sent again before the opening answered.
     if (!this.live(sessionId, workspace) && hasSavedSession(sessionId, workspace)) throw new SessionExistsError(sessionId);
     const { planner, inheritedPlanner, enabledRunners, ...planning } = options ?? {};
-    const opening = this.openPlanningSession(sessionId, runners, workspace, modelOverride, { ...(planner ? { planner } : {}), ...(inheritedPlanner ? { inheritedPlanner } : {}), ...(enabledRunners ? { enabledRunners } : {}) });
-    const session = opening instanceof Promise ? await opening : opening;
-    return this.firstTurn(sessionId, session, () => session.startPlanning(goal, runners, planning));
+    const first = { sessionId, workspace };
+    this.opening.add(first);
+    try {
+      const opening = this.openPlanningSession(sessionId, runners, workspace, modelOverride, { ...(planner ? { planner } : {}), ...(inheritedPlanner ? { inheritedPlanner } : {}), ...(enabledRunners ? { enabledRunners } : {}) });
+      const session = opening instanceof Promise ? await opening : opening;
+      return await this.firstTurn(sessionId, session, () => session.startPlanning(goal, runners, planning));
+    } finally {
+      this.opening.delete(first);
+    }
   }
 
   /**

@@ -284,6 +284,11 @@ function unsentBy(effect: Effect, err: unknown): { unsent?: string; unsentFiles?
   return {};
 }
 
+/** Why an answer has no effect to show: `never` only when it never arrived; the daemon's word, or that it may have been taken, otherwise. */
+function undelivered(err: unknown, never: string): string {
+  return deliveryOf(err) === 'refused' ? never : explain(err);
+}
+
 /** The failure a rejected call becomes, carrying the daemon's reason when it gave one. */
 function failedFrom(err: unknown): Extract<Action, { type: 'failed' }> {
   const code = err instanceof DaemonRefusal ? err.code : undefined;
@@ -538,7 +543,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
         // The planner's own timeout denies an unanswered request, so a lost
         // answer degrades to a denial rather than a stuck session. A refusal
         // is the daemon's word (answered elsewhere, timed out), not a lost answer.
-        dispatch({ type: 'failed', message: deliveryOf(err) === 'answered' ? (err as Error).message : 'Could not deliver the approval answer: the planner will treat it as denied.', sessionId: effect.sessionId });
+        dispatch({ type: 'failed', message: undelivered(err, 'Could not deliver the approval answer: the planner will treat it as denied.'), sessionId: effect.sessionId });
       }
       return;
     }
@@ -551,7 +556,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
         // A runner's request never times out, so a lost answer leaves it
         // waiting rather than denied. A refusal says the opposite: the request
         // is settled, and the daemon says how.
-        dispatch({ type: 'failed', message: deliveryOf(err) === 'answered' ? (err as Error).message : 'Could not deliver the answer: the task is still waiting for approval.', sessionId: effect.sessionId });
+        dispatch({ type: 'failed', message: undelivered(err, 'Could not deliver the answer: the task is still waiting for approval.'), sessionId: effect.sessionId });
       }
       return;
     }
@@ -1504,6 +1509,9 @@ async function settleLostReply(deps: EffectDeps, sessionId: string, how: { openi
   await readBackSession(deps, sessionId, { opening: how.opening, turnEnded: false, reason: how.reason });
 }
 
+/** How often a session the daemon is yet to open is asked for again. */
+const OPENING_LOOK_MS = 1000;
+
 /**
  * Adopting a live session returns the daemon's current state without
  * disturbing it. `turnEnded` is whether the stream has already said the turn is
@@ -1520,6 +1528,11 @@ async function readBackSession(deps: EffectDeps, sessionId: string, how: { openi
     // run settings may be the file's now, not the copy this view held (ADR-0030).
     await reloadSession(deps, sessionId);
   } catch (err) {
+    // The goal is there and waits for the planner to be found: there is no session to show yet, and nothing to send again.
+    if (err instanceof DaemonRefusal && err.opening && how.opening) {
+      await new Promise((resolve) => setTimeout(resolve, OPENING_LOOK_MS));
+      return readBackSession(deps, sessionId, how);
+    }
     if (err instanceof DaemonRefusal && err.code === 'session_not_found' && how.opening) {
       sessionLink(deps, sessionId).close();
       deps.dispatch({ type: 'sessionCleared', sessionId });

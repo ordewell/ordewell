@@ -1729,15 +1729,21 @@ export class DaemonSessionHost {
   /**
    * {@link startStands} for a daemon on this computer, which comes back soon
    * or not at all: once it answers, a session it does not hold never started.
+   * One it is yet to open is waited for as long as it says so.
    */
   private async startArrived(sessionId: string, sent: SessionPlannerChoice | null): Promise<Arrival> {
-    const until = Date.now() + (this.options.lostWaitMs ?? 0);
+    let until = Date.now() + (this.options.lostWaitMs ?? 0);
     const sleep = this.options.sleep ?? ((ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); }));
     for (;;) {
       if (!await this.within(until, this.reachable(), false)) return this.gone(sessionId) ? 'there' : 'unknown';
       try {
-        await this.continueKept(sessionId, sent);
+        const opening = await this.continueKept(sessionId, sent);
         if (this.gone(sessionId)) return 'there';
+        if (opening) {
+          await sleep(START_LOOK_MS);
+          until = Date.now() + (this.options.lostWaitMs ?? 0);
+          continue;
+        }
         if (this.fresh) return 'not-there';
         await this.within(until, new Promise<Redrawn>((resolve) => { this.redraws.push(resolve); }), 'unread');
         this.sayUnanswered(sessionId);
@@ -1794,18 +1800,19 @@ export class DaemonSessionHost {
    * about: a session it kept is loaded and continued, its goal still waiting
    * in it for the planner, so a start can never plan anew over it. None kept
    * leaves the session fresh, for the send to start; a daemon still away
-   * fails the send, and the one after asks again.
+   * fails the send, and the one after asks again. Answers whether the daemon
+   * has the first message and is yet to open its session.
    */
-  private async continueKept(sessionId: string, sent: SessionPlannerChoice | null = null): Promise<void> {
+  private async continueKept(sessionId: string, sent: SessionPlannerChoice | null = null): Promise<boolean> {
     let adopted: AdoptSessionResponse;
     try {
       adopted = await this.call('sessions.load', { id: sessionId, workspace: this.workspace });
     } catch (error) {
       if (!isNotFound(error)) throw error;
       if (sessionId === this.sessionId) this.unconfirmed = null;
-      return;
+      return error instanceof DaemonRefusal && error.opening;
     }
-    if (sessionId !== this.sessionId) return;
+    if (sessionId !== this.sessionId) return false;
     this.unconfirmed = null;
     this.fresh = false;
     this.releaseHeldPlanner(sessionId, this.heldPlanner, sent);
@@ -1815,6 +1822,7 @@ export class DaemonSessionHost {
     // The stream read nothing while the session was fresh: joined again, it reads the transcript the session kept.
     this.dispose();
     this.follow(sessionId);
+    return false;
   }
 
   /**
@@ -2712,7 +2720,7 @@ export class DaemonSessionHost {
       else if (choice === 'last_commit') await this.call('plans.isolationFromLastCommit', { sessionId: this.sessionId });
       else if (choice === 'shared_root') await this.call('plans.isolationRunWithout', { sessionId: this.sessionId });
     } catch (error) {
-      this.emit({ type: 'showError', error: `Could not continue the run: ${messageOf(error)}` });
+      this.showError(error instanceof LostCall ? error : new Error(`Could not continue the run: ${messageOf(error)}`));
     }
   }
 

@@ -24,7 +24,7 @@ const ok = (data: unknown): DaemonCallResult => ({ ok: true, status: 200, data }
 
 function daemon() {
   const calls: DaemonRouteId[] = [];
-  const held = { exists: true, history: [] as unknown[], more: {} as Record<string, unknown>, run: null as Record<string, unknown> | null };
+  const held = { exists: true, openingLooks: 0, history: [] as unknown[], more: {} as Record<string, unknown>, run: null as Record<string, unknown> | null };
   const answers = new Map<DaemonRouteId, DaemonCallResult>([['settings.get', ok({ run: RUN_SETTINGS_DEFAULTS })]]);
   let away = false;
   const plan = () => ({ ...PLAN, conversationHistory: held.history });
@@ -33,6 +33,10 @@ function daemon() {
     call: async (route) => {
       calls.push(route);
       if (answers.has(route)) return answers.get(route)!;
+      if (route === 'sessions.load' && held.openingLooks > 0) {
+        held.openingLooks -= 1;
+        return { ok: false, status: 404, error: 'Session not found', data: { error: 'Session not found', code: 'session_not_found', opening: true } };
+      }
       if (!held.exists && (route === 'sessions.load' || route === 'sessions.get')) return { ok: false, status: 404, error: 'Session not found', data: { error: 'Session not found', code: 'session_not_found' } };
       if (route === 'sessions.load') return ok({ ok: true, goal: 'Ship it', plan: plan(), ...held.more });
       if (route === 'sessions.get') return ok({ meta: { id: 's1', goal: 'Ship it' }, conversation: { conversationHistory: held.history }, plan: plan(), run: view() });
@@ -132,6 +136,19 @@ describe('a first message whose answer was lost', () => {
     expect(errors()).toEqual([]);
     expect(host.getSnapshot().goal).toBe('Ship it');
     expect(d.count('plans.converseStart')).toBe(1);
+  });
+
+  it('is waited for while the daemon has it and is yet to open its session', async () => {
+    const d = daemon();
+    d.held.openingLooks = 3;
+    const { host, errors, returned } = hostOver(d);
+    d.answers.set('plans.converseStart', UNANSWERED);
+    d.held.history = [user('Ship it'), planner('What first?')];
+    await host.handle({ type: 'sendMessage', text: 'Ship it', typed: true });
+    expect(returned()).toEqual([]);
+    expect(errors()).toEqual([]);
+    expect(d.count('plans.converseStart')).toBe(1);
+    expect(host.getSnapshot().goal).toBe('Ship it');
   });
 
   it('is back in the composer when the daemon has none, and asks for it again before the next start', async () => {

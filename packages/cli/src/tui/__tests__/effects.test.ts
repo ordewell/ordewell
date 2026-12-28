@@ -4,7 +4,7 @@ import { initialState, reduce, type Action } from '../reducer';
 import { pickerItemsFor } from '../reducers/pickers';
 import type { Effect } from '../reducer';
 import { fromTranscript, RUN_SETTINGS_DEFAULTS, type IsolationPreview, type ModelsResponse, type SessionMessage } from '@ordewell/core';
-import { type SessionSocket, type SocketEnd } from '../../apiClient';
+import { LostConnectionError, type SessionSocket, type SocketEnd } from '../../apiClient';
 import { DaemonRefusal } from '@ordewell/core';
 import type { TuiState } from '../state';
 import { chatOf, messagesOf } from './chat';
@@ -3134,8 +3134,17 @@ describe('a structured task\'s log, messages and interrupt', () => {
     expect(h.actions).toEqual([]);
   });
 
-  it('says a lost answer leaves the task waiting, not denied', async () => {
-    const h = harness({ respondToApproval: vi.fn().mockRejectedValue(new Error('HTTP 409')) } as Partial<OrdewellApi>);
+  it.each(['respondApproval', 'answerTaskApproval'] as const)('does not say that a lost %s never arrived: the daemon may have taken it', async (type) => {
+    const lost = new LostConnectionError(Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }), false);
+    const h = harness({ respondToApproval: vi.fn().mockRejectedValue(lost) } as Partial<OrdewellApi>);
+
+    await runEffect({ type, sessionId: 's1', approvalId: 'ap-1', granted: true, answer: { decision: 'allow' } } as Effect, h.deps);
+
+    expect(messageOf(h.actions, 'failed')).toMatch(/may or may not have been done/);
+  });
+
+  it('says an answer that never arrived leaves the task waiting, not denied', async () => {
+    const h = harness({ respondToApproval: vi.fn().mockRejectedValue(Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' })) } as Partial<OrdewellApi>);
 
     await runEffect({ type: 'answerTaskApproval', sessionId: 's1', approvalId: 'ap-1', answer: { decision: 'allow' } }, h.deps);
 
