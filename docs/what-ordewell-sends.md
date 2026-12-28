@@ -21,8 +21,9 @@ in the same way, also when you run your own relay. To send nothing, leave it off
 
 **Trace export** is off by default. When enabled, Ordewell sends run, task,
 and attempt traces only to a receiver at `127.0.0.1` on the machine running
-the plan. The payload omits task titles, prompts, replies, error text, and
-file and workspace paths. See [local trace export](telemetry.md).
+the plan. Traces include task numbers, times, results, the session ID and,
+when available, the agent, model and token counts. The payload omits task
+titles, prompts, replies, error text, and file and workspace paths. See [local trace export](telemetry.md).
 
 Only an installed copy sends that check. A copy run from a source checkout, the
 desktop app or the VS Code extension run for development, and any run with `CI`

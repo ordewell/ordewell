@@ -6,8 +6,8 @@ let queued = 0;
 let bytes = 0;
 let offline = false;
 
-export function send({ port, path }: OtlpEndpoint, body: Buffer): Promise<boolean> {
-  if (queued >= 128 || bytes + body.length > 4 * 1024 * 1024) return Promise.resolve(false);
+export function send({ port, path }: OtlpEndpoint, body: Buffer): Promise<void> {
+  if (queued >= 128 || bytes + body.length > 4 * 1024 * 1024) return Promise.resolve();
   bytes += body.length;
   queued++;
   const sent = pending.then(() => new Promise<void>((resolve, reject) => {
@@ -26,11 +26,9 @@ export function send({ port, path }: OtlpEndpoint, body: Buffer): Promise<boolea
     req.end(body);
   })).then(() => {
     offline = false;
-    return true;
   }, () => {
     if (!offline) console.warn('OTLP receiver unavailable. Dropping traces.');
     offline = true;
-    return false;
   }).finally(() => { queued--; bytes -= body.length; });
   pending = sent;
   return sent;

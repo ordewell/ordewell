@@ -12,51 +12,33 @@ Ordewell quits.
 Traces contain spans for the run, its numbered tasks (such as `T0001`), and
 their attempts. Spans carry start and end times, status, and the session ID.
 Attempt spans include the agent, model, and input and output token counts
-when available. Links connect runs, task dependencies, retries, and child
-runs to their parent tasks where trace references are available.
+when available. Within a run, links connect tasks to their dependencies
+and retries to the preceding attempt. A child run links to its parent task.
+Separate runs of the same plan share a session ID and have no links between them.
 
 Ordewell never includes task titles, prompts, replies, error text, or file
 and workspace paths in the trace payload.
 
 ## Turn it on
 
-- **Desktop.** In run settings, set **Send traces to** to **Standard OTLP/HTTP**
-  for port `4318` and path `/v1/traces`. For another endpoint, edit
-  **Port** or **Path** after that. The setting then shows **Custom**.
-- **CLI.** Run `ordewell traces` to see the current setting,
-  `ordewell traces otlp` for the standard endpoint, or `ordewell traces off`
-  to disable export. Pass a JSON object as one argument for a custom endpoint.
-  In the TUI, `/settings` has the same choices as the desktop app.
-- **VS Code.** Use the same controls in the Settings panel, or set
-  `ordewell.otlp.target` in your user settings to `off`, `otlp`, or `custom`.
-  With `custom`, set `ordewell.otlp.traces.port` and
-  `ordewell.otlp.traces.path`.
+In the desktop app or VS Code Settings panel, open **Run** and turn on
+**Send run traces to a local receiver**. In the terminal, open `/settings`
+and turn on the same switch. **Port** and **Path** appear below it.
 
-For example, to send to a local Phoenix receiver, use the command for your shell.
+The default port is `4318` and the default path is `/v1/traces`. Clear
+either field to restore its default. Turning export off keeps both values.
 
-POSIX shells
+Run `ordewell traces` to see all three values. Use `ordewell traces on`
+or `ordewell traces off` to switch export on or off. To enable export to
+a local Phoenix receiver, run `ordewell traces on --port 6006 --path /v1/traces`.
+You can also set either option on its own without changing the switch.
 
-```sh
-ordewell traces '{"traces":{"port":6006,"path":"/v1/traces"}}'
-```
+The saved settings are `ORDEWELL_TRACES` (`true` or `false`),
+`ORDEWELL_TRACES_PORT` and `ORDEWELL_TRACES_PATH`. In VS Code user settings,
+use `ordewell.traces.enabled`, `ordewell.traces.port` and `ordewell.traces.path`.
 
-PowerShell 7.3 or later with its default native argument handling
-
-```powershell
-ordewell traces '{"traces":{"port":6006,"path":"/v1/traces"}}'
-```
-
-Windows PowerShell or a Windows npm installation
-
-```powershell
-cmd.exe --% /c ordewell traces "{\"traces\":{\"port\":6006,\"path\":\"/v1/traces\"}}"
-```
-
-Windows Command Prompt (cmd)
-
-```cmd
-ordewell traces "{\"traces\":{\"port\":6006,\"path\":\"/v1/traces\"}}"
-```
+A receiver can pass traces on to other servers, and you configure forwarding
+in the receiver outside Ordewell.
 
 ## Local receivers
 

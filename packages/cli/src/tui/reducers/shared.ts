@@ -115,7 +115,7 @@ export type Effect =
   | { type: 'revertTask'; sessionId: string; taskId: string; seen: string[] }
   | { type: 'addTask'; sessionId: string; title: string; revision?: string }
   /** `/settings`: only the changed values, saved the way their headless commands save them, then `message` as one notice. */
-  | { type: 'saveSettings'; run: Partial<GlobalRunSettings>; autonomous?: boolean; maxParallel?: number; otlp?: string; message: string; sessionId?: string }
+  | { type: 'saveSettings'; run: Partial<GlobalRunSettings>; autonomous?: boolean; maxParallel?: number; traces?: Partial<import('@ordewell/core').TraceSettings>; message: string; sessionId?: string }
   | { type: 'updateTask'; sessionId: string; taskId: string; changes: Record<string, unknown>; message: string; revision?: string }
   | { type: 'removeTask'; sessionId: string; taskId: string; revision?: string }
   /** Reads a structured task's saved log (ADR-0018, P1) so its view opens with its history. `rootId`: the session is a child plan, read through this root. */

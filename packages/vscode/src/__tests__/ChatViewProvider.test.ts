@@ -60,9 +60,9 @@ describe('ChatViewProvider.setRunSettings', () => {
   it('tells the webview that delegation is offered, which only the host can read (ADR-0056 M9)', () => {
     const { provider, posted } = providerWithCapture();
 
-    provider.setRunSettings(true, { supervisorLevel: 'off' } as never, 5, false, 'otlp');
+    provider.setRunSettings(true, { supervisorLevel: 'off' } as never, 5, false, { enabled: true, port: 4318, path: '/v1/traces' });
 
-    expect(posted).toEqual([{ type: 'setRunSettings', autonomous: true, run: { supervisorLevel: 'off' }, maxParallel: 5, otlp: 'otlp', delegationOffered: true, delegationPending: false }]);
+    expect(posted).toEqual([{ type: 'setRunSettings', autonomous: true, run: { supervisorLevel: 'off' }, maxParallel: 5, traces: { enabled: true, port: 4318, path: '/v1/traces' }, delegationOffered: true, delegationPending: false }]);
   });
 
   it('tells it the opposite under the kill switch ORDEWELL_DELEGATION=0', () => {
@@ -70,9 +70,9 @@ describe('ChatViewProvider.setRunSettings', () => {
     try {
       const { provider, posted } = providerWithCapture();
 
-      provider.setRunSettings(true, { supervisorLevel: 'off' } as never, 5, false, '');
+      provider.setRunSettings(true, { supervisorLevel: 'off' } as never, 5, false, { enabled: false, port: 4318, path: '/v1/traces' });
 
-      expect(posted).toEqual([{ type: 'setRunSettings', autonomous: true, run: { supervisorLevel: 'off' }, maxParallel: 5, otlp: '', delegationOffered: false, delegationPending: false }]);
+      expect(posted).toEqual([{ type: 'setRunSettings', autonomous: true, run: { supervisorLevel: 'off' }, maxParallel: 5, traces: { enabled: false, port: 4318, path: '/v1/traces' }, delegationOffered: false, delegationPending: false }]);
     } finally {
       vi.unstubAllEnvs();
     }

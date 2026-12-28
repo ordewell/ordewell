@@ -19,9 +19,15 @@ Export sends run, task, and attempt IDs, times, status, usage, and links.
 Titles, prompts, replies, error text, and workspace paths stay out of the
 payload.
 
-A typed array of `OtlpTarget` entries supplies the named port and path
-settings. Custom settings can change those two fields. The sender fixes the
-host to `127.0.0.1` and attempts delivery after the run ends.
+The switch, port and path are independent settings, defaulting to off,
+`4318` and `/v1/traces`. Turning export off preserves the receiver settings.
+The sender fixes the host to `127.0.0.1` and attempts delivery after the run ends.
+
+Each span carries the session ID. Only the base agent name is exported,
+so signing in to another account does not disclose its name. Links live in
+memory for one run. Tasks link to dependencies, retries to the previous
+attempt and child runs to their parent task. Saving no trace references
+keeps delivery failures independent of session saves.
 
 ## Considered options
 

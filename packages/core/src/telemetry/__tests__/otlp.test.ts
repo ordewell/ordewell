@@ -1,26 +1,27 @@
 import { expect, it, vi } from 'vitest';
 import { EnvConfig } from '../../interfaces/EnvConfig';
-import { parseOtlp, serializeOtlp } from '../../plan-utils';
+import { traceSettings } from '../../plan-utils';
 import { exportRequest } from '../protobuf';
 import { attrs, decode } from './receiver';
 
-it('accepts only local trace endpoints and saves known targets by id', () => {
-  expect(parseOtlp('')).toBeUndefined();
-  const standard = { port: 4318, path: '/v1/traces' };
-  expect(parseOtlp('otlp')).toEqual(standard);
-  expect(serializeOtlp(standard)).toBe('otlp');
-  expect(parseOtlp('{"traces":{"port":1}}')).toEqual({ ...standard, port: 1 });
-  expect(parseOtlp('{"traces":{"path":"/x"}}')).toEqual({ ...standard, path: '/x' });
-  expect(serializeOtlp({ port: 65535, path: '/x' })).toBe('{"traces":{"port":65535,"path":"/x"}}');
-  for (const raw of ['other', '{', '{}', 'null', '{"traces":{},"host":"x"}',
-    ...[{ host: 'x' }, ...[0, 65536, 1.5, null, '1'].map(port => ({ port })),
-      ...['', 'x', '//x', '/\\', '/?', '/#', '/ ', '/\x7f', '/\ud800'].map(path => ({ path })),
-    ].map(traces => JSON.stringify({ traces }))]) expect(parseOtlp(raw)).toBeTypeOf('string');
+it('keeps receiver settings when off and resets empty fields independently', () => {
+  const config = new EnvConfig();
+  vi.stubEnv('ORDEWELL_TRACES', 'false');
+  vi.stubEnv('ORDEWELL_TRACES_PORT', '6006');
+  vi.stubEnv('ORDEWELL_TRACES_PATH', '/x');
+  expect(config.traces).toEqual({ enabled: false, port: 6006, path: '/x' });
+  vi.stubEnv('ORDEWELL_TRACES', 'true');
+  vi.stubEnv('ORDEWELL_TRACES_PORT', '');
+  expect(config.traces).toEqual({ enabled: true, port: 4318, path: '/x' });
+  vi.stubEnv('ORDEWELL_TRACES_PATH', '');
+  expect(config.traces).toEqual({ enabled: true, port: 4318, path: '/v1/traces' });
 });
 
-it('names a target the environment spells out, as every surface saves it', () => {
-  vi.stubEnv('ORDEWELL_OTLP', '{"traces":{"port":4318}}');
-  expect(new EnvConfig().otlp).toBe('otlp');
+it('rejects invalid ports and paths before export', () => {
+  for (const port of [0, 65536, 1.5, null, '1']) expect(traceSettings(true, port)).toBeTypeOf('string');
+  for (const path of ['x', '//x', '/\\', '/?', '/#', '/ ', '/\x7f', '/\ud800']) {
+    expect(traceSettings(true, 4318, path)).toBeTypeOf('string');
+  }
 });
 
 it('encodes counts past 2^53 and long text whole, and omits what is no count', () => {

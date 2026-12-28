@@ -65,6 +65,7 @@ export interface NumberStep extends StepBase {
     min: number;
     /** The most the setting takes, where it has a cap; a step with none takes any whole number from `min` up. */
     max?: number;
+    emptyDefault?: number;
     /** The value to pre-fill; null leaves the box empty, for a setting whose number only the user can say. */
     current(state: TuiState, choices: StepChoices): number | typeof NO_NUMBER | null;
     /** How the box holds the number where it is not typed as it is kept: a subplanner's limit, in millions. The choice stays the number itself. */
@@ -122,6 +123,7 @@ export function countFor(text: string | undefined, number: NumberStep['number'])
 
 /** The box's text as the number it comes to, and a number as the box's text. */
 function typedNumber(text: string | undefined, number: NumberStep['number']): number | typeof NO_NUMBER | null {
+  if (text === '' && number.emptyDefault !== undefined) return number.emptyDefault;
   if (number.as && text === number.as.none.label) return NO_NUMBER;
   return number.as ? number.as.read(text ?? '') : countFor(text, number);
 }

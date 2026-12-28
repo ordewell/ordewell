@@ -8,12 +8,12 @@ import { RUN_SETTINGS_DEFAULTS, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, TASK_CONNECT
 import App from '../../test/ChatApp';
 import { api, post as send } from './webview';
 
-const settings = (run: Partial<GlobalRunSettings> = {}, extra: { autonomous?: boolean; maxParallel?: number; otlp?: string } = {}) => send({
+const settings = (run: Partial<GlobalRunSettings> = {}, extra: { autonomous?: boolean; maxParallel?: number; traces?: import('@ordewell/core').TraceSettings } = {}) => send({
   type: 'setRunSettings',
   autonomous: extra.autonomous ?? true,
   run: { ...RUN_SETTINGS_DEFAULTS, ...run },
   maxParallel: extra.maxParallel ?? 5,
-  otlp: extra.otlp,
+  traces: extra.traces,
   // The daemon offers delegation, as every one does but a kill-switched one (ADR-0056 M9).
   delegationOffered: true,
 });
@@ -30,12 +30,23 @@ describe('run settings in the Settings panel', () => {
   });
 
   it('offers trace export only when the host sends a destination setting', () => {
-    expect(screen.queryByRole('combobox', { name: 'Send traces to' })).toBeNull();
-    settings({}, { otlp: 'otlp' });
-    const target = screen.getByRole('combobox', { name: 'Send traces to' });
-    expect(screen.getByText('http://127.0.0.1:4318/v1/traces')).toBeInTheDocument();
-    fireEvent.change(target, { target: { value: '' } });
-    expect(api.post).toHaveBeenCalledWith({ type: 'changeSettings', change: { otlp: '' } });
+    const name = 'Send run traces to a local receiver';
+    expect(screen.queryByRole('group', { name })).toBeNull();
+    settings({}, { traces: { enabled: true, port: 4318, path: '/v1/traces' } });
+    const port = screen.getByRole('spinbutton', { name: 'Port' });
+    fireEvent.change(port, { target: { value: '6006' } });
+    fireEvent.blur(port);
+    expect(api.post).toHaveBeenCalledWith({ type: 'changeSettings', change: { traces: { port: 6006 } } });
+    const path = screen.getByRole('textbox', { name: 'Path' });
+    fireEvent.change(path, { target: { value: '/coll' } });
+    settings({}, { traces: { enabled: true, port: 6006, path: '/v1/traces' } });
+    expect(path).toHaveValue('/coll');
+    fireEvent.blur(path);
+    expect(api.post).toHaveBeenCalledWith({ type: 'changeSettings', change: { traces: { path: '/coll' } } });
+    fireEvent.click(row(name).getByText('Off'));
+    expect(api.post).toHaveBeenCalledWith({ type: 'changeSettings', change: { traces: { enabled: false } } });
+    settings({}, { traces: { enabled: false, port: 6006, path: '/coll' } });
+    expect(screen.queryByLabelText('Path')).toBeNull();
   });
 
   it('starts collapsed with a summary of the current values and no rows', () => {

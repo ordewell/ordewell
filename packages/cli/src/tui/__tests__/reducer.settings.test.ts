@@ -50,33 +50,33 @@ const save = (run: object, message: string, extra: object = {}) =>
   ({ type: 'saveSettings', run, ...extra, message, sessionId: 's1' });
 
 describe('trace export in /settings', () => {
-  it('enables a named target beside Parallel', () => {
-    const target = walk(typed(base({ otlp: '' }), '/settings').state, ...Array<string>(6).fill('tab'));
-    expect(onScreen(target)).toEqual({ step: 'Send traces to', highlighted: 'Off' });
-    const enabled = press(walk(target, 'down'), 'enter');
-    expect(enabled.effects).toEqual([save({}, 'Settings: Traces http://127.0.0.1:4318/v1/traces', { otlp: 'otlp' })]);
-    expect(marked(enabled.state)).toBe('Standard OTLP/HTTP');
+  it('enables trace export beside Parallel', () => {
+    const target = walk(typed(base({ traces: { enabled: false, port: 4318, path: '/v1/traces' } }), '/settings').state, ...Array<string>(6).fill('tab'));
+    expect(onScreen(target)).toEqual({ step: 'Send run traces to a local receiver', highlighted: 'Off' });
+    const enabled = press(walk(target, 'up'), 'enter');
+    expect(enabled.effects).toEqual([save({}, 'Settings: Traces http://127.0.0.1:4318/v1/traces', { traces: { enabled: true } })]);
+    expect(marked(enabled.state)).toBe('On');
   });
 
   it('loads the daemon value and saves only valid edits, defaults and Off', () => {
     const loaded = reduce(base(), {
       type: 'settingsLoaded', sessionId: 's1', read: 1,
-      settings: { otlp: '{"traces":{"port":14318,"path":"/collector"}}' },
+      settings: { traces: { enabled: true, port: 14318, path: '/collector' } },
     }).state;
     const target = walk(typed(loaded, '/settings').state, ...Array<string>(6).fill('tab'));
-    expect(marked(target)).toBe('Custom');
+    expect(marked(target)).toBe('On');
     const port = walk(target, 'tab');
     expect(onScreen(port)).toEqual({ step: 'Port', highlighted: '14318' });
     const invalid = walk(type(port, '0'), 'enter');
-    expect(stripAnsi(render(invalid).join('\n'))).toContain('Use a whole port number');
+    expect(stripAnsi(render(invalid).join('\n'))).toContain('1 to 65535.');
     const reset = press(walk(invalid, 'ctrl-u'), 'enter');
-    expect(reset.effects[0]).toMatchObject({ otlp: '{"traces":{"port":4318,"path":"/collector"}}' });
+    expect(reset.effects[0]).toMatchObject({ traces: { port: 4318 } });
     const path = walk(reset.state, 'tab');
     expect(onScreen(path)).toEqual({ step: 'Path', highlighted: '/collector' });
     const edit = press(type(path, '/other'), 'enter');
-    expect(edit.effects[0]).toMatchObject({ otlp: '{"traces":{"port":4318,"path":"/other"}}' });
-    const off = press(walk(edit.state, 'shift-tab', 'shift-tab', 'up', 'up'), 'enter');
-    expect(off.effects[0]).toMatchObject({ otlp: '' });
+    expect(edit.effects[0]).toMatchObject({ traces: { path: '/other' } });
+    const off = press(walk(edit.state, 'shift-tab', 'shift-tab', 'down'), 'enter');
+    expect(off.effects[0]).toMatchObject({ traces: { enabled: false } });
     expect(marked(off.state)).toBe('Off');
     expect(onScreen(walk(off.state, 'tab')).step).toBe('Connectors');
   });

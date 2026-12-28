@@ -2524,8 +2524,7 @@ export class Session {
       ...relay,
       onAttemptStep: step => this.trace?.step(step),
       onRunEnded: ({ stopped, woundDown }) => {
-        // Saved with the run's own last save, and again only if the receiver took nothing.
-        void this.trace?.end(stopped, woundDown).then(sent => { if (!sent) this.saves.owed('usage'); });
+        void this.trace?.end(stopped, woundDown);
         this.trace = undefined;
       },
       onRunStarted: () => {
@@ -2587,7 +2586,7 @@ export class Session {
       },
     }, {
       onRunStarted: ({ origin }) => {
-        if (this.plan) this.trace = traceRun(this.config.otlp, this.sessionId, this.store, this.plan, this.parentTask);
+        if (this.plan) this.trace = traceRun(this.config.traces, this.sessionId, this.store, this.parentTask);
         if (this.plan) this.supervision.runStarted(origin);
       },
       onTaskSettled: ({ taskId }) => {

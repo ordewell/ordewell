@@ -37,7 +37,7 @@ function encode(s: Span, session: string): Buffer {
     attribute(9, 'session.id', session), attribute(9, 'ordewell.outcome', s.outcome),
     ...Object.entries(s.attributes ?? {}).flatMap(([k, v]) => v === undefined || (typeof v === 'number' && !(Number.isInteger(v) && v >= 0 && v < 2 ** 63)) ? [] : [attribute(9, k, v)]),
     ...(s.links ?? []).map(l => field(13, field(1, l.trace), field(2, l.span))),
-    field(15, Buffer.from([24, ok ? 1 : 2])));
+    ...(s.outcome === 'stopped' || s.outcome === 'awaiting_user' ? [] : [field(15, Buffer.from([24, ok ? 1 : 2]))]));
 }
 
 export function exportRequest(session: string, spans: Span[]): Buffer {

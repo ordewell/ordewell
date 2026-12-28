@@ -1137,7 +1137,7 @@ export interface SettingsResponse {
   /** Full (true) or Guarded (false), ADR-0001; the user's saved level (ADR-0030). */
   autonomousMode: boolean;
   maxParallel: number;
-  otlp?: string;
+  traces?: import('./telemetry/otlp').TraceSettings;
   modelAllowlist: UserSettings['modelAllowlist'];
   plannerModels: UserSettings['plannerModels'];
   /**

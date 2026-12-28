@@ -1278,8 +1278,6 @@ export interface SessionPlannerChoice {
 }
 
 export interface LegacyPlanState {
-  /** Only exported runs have links. Task numbers survive a reload, but a fork starts its own history. */
-  trace?: { session: string; run: string; tasks: Record<string, [run: string, attempt: number]> };
   /** Research profiles the planner approved as they landed: lifting one withdraws its approval (ADR-0037 R4). */
   researchApprovals?: string[];
   runSettings?: RunSettings;

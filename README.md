@@ -208,7 +208,7 @@ To write your own planner or task skills, see the [skills guide](docs/skills.md)
 If Codex's sandbox cannot start on your machine, see
 [troubleshooting](docs/troubleshooting.md). For the experimental container mode,
 off in published versions, see [running tasks in containers](docs/containers.md).
-To send run traces to a local receiver, see [local trace export](docs/telemetry.md).
+Use `ordewell traces on` to send run traces to a local receiver. See [local trace export](docs/telemetry.md).
 
 ## Contributing
 

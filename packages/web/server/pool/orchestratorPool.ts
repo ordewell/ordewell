@@ -5,8 +5,7 @@ import { resolve, sep } from 'path';
 import { WebSocket } from 'ws';
 import {
   AccountLimitMonitor,
-  parseOtlp,
-  serializeOtlp,
+  traceSettings,
   accountEnv,
   accountSignIn,
   accountRunnerLabel,
@@ -1405,7 +1404,7 @@ export class OrchestratorPool {
       // is reported the way the next plan will read it (ADR-0001, ADR-0030).
       autonomousMode: this.settingsService.autonomousMode(),
       maxParallel: config.maxParallelSessions,
-      otlp: config.otlp,
+      traces: config.traces,
       modelAllowlist: userSettings.modelAllowlist,
       // The model remembered per planner backend (this task), so a surface can
       // render what's remembered without a second round-trip.
@@ -1684,7 +1683,8 @@ export class OrchestratorPool {
         // Parallel tasks too (ADR-0030); the default planner choice is saved
         // where the default moves (`defaultStore`).
         if (envChanges.ORDEWELL_MAX_PARALLEL !== undefined) this.saveChoices({ ORDEWELL_MAX_PARALLEL: envChanges.ORDEWELL_MAX_PARALLEL });
-        if (envChanges.ORDEWELL_OTLP !== undefined) this.saveChoices({ ORDEWELL_OTLP: envChanges.ORDEWELL_OTLP });
+        const traces = Object.entries(envChanges).filter(([key]) => key.startsWith('ORDEWELL_TRACES'));
+        if (traces.length) this.saveChoices(Object.fromEntries(traces));
       }
       // The scheduler reads the limit on every tick, but a raised one would
       // only be seen at the next verdict; the runs waiting for a slot start now.
@@ -2760,13 +2760,10 @@ function admittedEnv(changes: Record<string, unknown>): ReturnType<typeof admitS
   const raw = changes.env;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
   const admission = admitSettingsEnv(raw as Record<string, unknown>);
-  if ('ORDEWELL_OTLP' in raw) {
-    const value = admission.accepted.ORDEWELL_OTLP;
-    if (value === undefined) throw new Error('ORDEWELL_OTLP must be a string');
-    const endpoint = parseOtlp(value);
-    if (typeof endpoint === 'string') throw new Error(endpoint);
-    admission.accepted.ORDEWELL_OTLP = serializeOtlp(endpoint);
-  }
+  const { ORDEWELL_TRACES: enabled, ORDEWELL_TRACES_PORT: port, ORDEWELL_TRACES_PATH: path } = admission.accepted;
+  if (enabled !== undefined && enabled !== 'true' && enabled !== 'false') throw new Error('Use true or false for ORDEWELL_TRACES.');
+  const traces = traceSettings(enabled === 'true', port ? Number(port) : undefined, path);
+  if (typeof traces === 'string') throw new Error(traces);
   return admission;
 }
 

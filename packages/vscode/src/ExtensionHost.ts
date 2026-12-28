@@ -566,15 +566,15 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     const run = shownRunSettings();
     // A session started next opens with the file, and with no plan open there is no run this can move.
     if (!managerDeps.session.planState) managerDeps.session.applyRunSettings(run);
-    services.chatProvider.setRunSettings(services.config.autonomousMode, run, services.config.maxParallelSessions, managerDeps.session.delegationPending, services.config.otlp);
+    services.chatProvider.setRunSettings(services.config.autonomousMode, run, services.config.maxParallelSessions, managerDeps.session.delegationPending, services.config.traces);
   }
 
   function shownRunBlock(): RunBlock {
-    return { autonomous: services.config.autonomousMode, run: shownRunSettings(), maxParallel: services.config.maxParallelSessions, otlp: services.config.otlp, delegationOffered: delegationOffered(), delegationPending: managerDeps.session.delegationPending };
+    return { autonomous: services.config.autonomousMode, run: shownRunSettings(), maxParallel: services.config.maxParallelSessions, traces: services.config.traces, delegationOffered: delegationOffered(), delegationPending: managerDeps.session.delegationPending };
   }
 
   /** A click in the Settings panel's Run block, its risks accepted. A limit that is no whole number from 1 up is not saved. */
-  async function saveRunBlock({ autonomous, run, maxParallel, otlp }: SettingsChange): Promise<RunBlock> {
+  async function saveRunBlock({ autonomous, run, maxParallel, traces }: SettingsChange): Promise<RunBlock> {
     if (autonomous !== undefined) services.settingsService.setAutonomousMode(autonomous);
     if (run) {
       services.settingsService.updateRunSettings(run);
@@ -584,7 +584,7 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     }
     const limit = maxParallel === undefined ? null : parseMaxParallel(maxParallel);
     if (limit !== null) await services.config.update('maxParallelSessions', limit);
-    if (otlp !== undefined) await services.config.updateOtlp(otlp);
+    if (traces !== undefined) await services.config.updateTraces(traces);
     return shownRunBlock();
   }
 

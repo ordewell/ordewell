@@ -27,7 +27,7 @@ export {
 } from './design/layout';
 export { Tabs, type TabsProps, type TabItem } from './design/Tabs';
 export { LoadingState, type LoadingStateProps } from './design/LoadingState';
-export { TraceSettings } from './design/TraceSettings';
+export { TracePath } from './design/TracePath';
 export {
   AUTONOMY, AUTORUN_HINT, depthHint, MERGE_AT_GATES_HINT, MERGE_AT_GATES_LABEL, PLANNER_HINT, retriesHint, RUNNERS_HINT, SUBPLANNERS_HINT, SUPERVISOR_HINT, SUPERVISOR_LEVELS,
 } from './design/runSettings';

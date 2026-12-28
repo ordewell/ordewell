@@ -5,7 +5,6 @@ import * as path from 'path';
 import { __setConfig, __setWorkspaceConfig, __resetConfig, configUpdates } from '../../test/vscode.mock';
 import { VsCodeConfig, moveAutonomyFromVsCodeSetting, moveEnabledRunnersFromVsCodeSetting } from '../VsCodeConfig';
 import { SecretStore } from '../SecretStore';
-import { OTLP_TARGETS } from '@ordewell/core/plan-utils';
 import { DEFAULT_WEB_READ_BUDGET, defaultEnabledRunners, getProviderMeta, ModelResolver, PROVIDER_DETECT_PRIORITY, PROVIDER_PRIORITY, recordInstalledPlanner, resetInstalledPlanner, RunnerInstallation, RunnerRegistry, setHostCredentials, SettingsService } from '@ordewell/core';
 
 /** Build a loaded SecretStore backed by an in-memory map. */
@@ -51,42 +50,26 @@ afterEach(() => {
   __resetConfig();
 });
 
-describe('VsCodeConfig.otlp', () => {
-  it('reads and validates the user’s custom destination', () => {
+describe('VsCodeConfig.traces', () => {
+  it('uses only user settings and keeps the receiver when disabled', async () => {
     const config = new VsCodeConfig();
-    __setConfig({ 'otlp.target': 'custom', 'otlp.traces.port': 14318, 'otlp.traces.path': '/collector' });
-    expect(config.otlp).toBe('{"traces":{"port":14318,"path":"/collector"}}');
+    __setWorkspaceConfig({ 'traces.enabled': true });
+    expect(config.traces).toEqual({ enabled: false, port: 4318, path: '/v1/traces' });
+    __setConfig({ 'traces.enabled': true, 'traces.port': 14318, 'traces.path': '/collector' });
+    expect(config.traces).toEqual({ enabled: true, port: 14318, path: '/collector' });
+    await expect(config.updateTraces({ path: '//host' })).rejects.toThrow(/single slash/);
+    await config.updateTraces({ enabled: false });
+    expect(config.traces).toEqual({ enabled: false, port: 14318, path: '/collector' });
+    await config.updateTraces({ port: 6006, path: '' });
+    expect(config.traces).toEqual({ enabled: false, port: 6006, path: '/v1/traces' });
   });
 
-  it('reads only the user setting and applies custom fields only to custom', () => {
-    const config = new VsCodeConfig();
-    __setWorkspaceConfig({ 'otlp.target': 'otlp' });
-    expect(config.otlp).toBe('');
-    __setConfig({ 'otlp.target': 'otlp', 'otlp.traces.port': 0, 'otlp.traces.path': 'invalid' });
-    expect(config.otlp).toBe('otlp');
-    __setConfig({ 'otlp.target': 'custom', 'otlp.traces.port': 0 });
-    expect(config.otlp).toBe('');
-  });
-
-  it('validates, saves and reads back custom and Off values', async () => {
-    const config = new VsCodeConfig();
-    const custom = '{"traces":{"port":14318,"path":"/collector"}}';
-    await config.updateOtlp(custom);
-    expect(config.otlp).toBe(custom);
-    await expect(config.updateOtlp('{"traces":{"path":"//collector"}}')).rejects.toThrow('Start the path with a single slash');
-    expect(config.otlp).toBe(custom);
-    await config.updateOtlp('');
-    expect(config.otlp).toBe('');
-  });
-
-  it('keeps the manifest choices and custom defaults in sync with core', () => {
+  it('declares application settings with the receiver defaults', () => {
     const manifest = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../../package.json'), 'utf8'));
     const properties = manifest.contributes.configuration.properties;
-    expect(properties['ordewell.otlp.target']).toMatchObject({
-      enum: ['off', ...OTLP_TARGETS.map(({ id }) => id), 'custom'], default: 'off',
-    });
-    expect(properties['ordewell.otlp.traces.port']).toMatchObject({ default: OTLP_TARGETS[0].traces.port, minimum: 1, maximum: 65535 });
-    expect(properties['ordewell.otlp.traces.path'].default).toBe(OTLP_TARGETS[0].traces.path);
+    expect(properties['ordewell.traces.enabled']).toMatchObject({ scope: 'application', default: false });
+    expect(properties['ordewell.traces.port']).toMatchObject({ default: 4318, minimum: 1, maximum: 65535 });
+    expect(properties['ordewell.traces.path'].default).toBe('/v1/traces');
   });
 });
 

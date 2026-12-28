@@ -1705,10 +1705,9 @@ describe('settings', () => {
 
   it('/settings persists a trace destination after the daemon accepts it', async () => {
     const h = harness();
-    const otlp = '{"traces":{"port":14318,"path":"/collector"}}';
-    await runEffect({ type: 'saveSettings', run: {}, otlp, message: 'Settings: Traces' }, h.deps);
-    expect(h.api.updateSettings).toHaveBeenCalledWith({ env: { ORDEWELL_OTLP: otlp } });
-    expect(h.env.ORDEWELL_OTLP).toBe(otlp);
+    await runEffect({ type: 'saveSettings', run: {}, traces: { port: 14318 }, message: 'Settings: Traces' }, h.deps);
+    expect(h.api.updateSettings).toHaveBeenCalledWith({ env: { ORDEWELL_TRACES_PORT: '14318' } });
+    expect(h.env.ORDEWELL_TRACES_PORT).toBe('14318');
   });
 });
 

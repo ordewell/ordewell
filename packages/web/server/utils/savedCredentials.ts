@@ -11,7 +11,7 @@ export function isSavedCredential(key: string): boolean {
  * choice, Parallel tasks (ADR-0030) and trace endpoint. The CLI and the TUI use the
  * same file, so the latest pick wins whichever surface made it.
  */
-export const SAVED_CHOICE_ENV: readonly string[] = [...PLANNER_CHOICE_ENV, 'ORDEWELL_MAX_PARALLEL', 'ORDEWELL_OTLP'];
+export const SAVED_CHOICE_ENV: readonly string[] = [...PLANNER_CHOICE_ENV, 'ORDEWELL_MAX_PARALLEL', 'ORDEWELL_TRACES', 'ORDEWELL_TRACES_PORT', 'ORDEWELL_TRACES_PATH'];
 
 /**
  * Provider keys and endpoints set through the daemon outlive it, in the file

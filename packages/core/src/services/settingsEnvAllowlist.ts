@@ -31,7 +31,7 @@ export const ORDEWELL_SETTABLE_ENV: readonly string[] = [
   'ORDEWELL_PLANNER_EFFORT',
   'ORDEWELL_RESEARCH_ENABLED',
   'ORDEWELL_MAX_PARALLEL',
-  'ORDEWELL_OTLP',
+  'ORDEWELL_TRACES', 'ORDEWELL_TRACES_PORT', 'ORDEWELL_TRACES_PATH',
   'ORDEWELL_CONFLICT_REPAIR_ATTEMPTS',
   // Where `web_search` sends queries, and a keyed backend's key and URL: the
   // user's, set with `/key-set`, and refused from a workspace (`WORKSPACE_ENV_REFUSED`).

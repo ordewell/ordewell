@@ -1,3 +1,4 @@
+import { traceEnv } from '@ordewell/core/plan-utils';
 import { execSync } from 'child_process';
 import {
   clipboardCopyCommand, getProviderMeta, isApiProvider, isCliProvider, isUserMessage, plannerKeyNeeded, runnerForProvider, describeRefusedPlannerModel, mergeOutcome, confirmedOverride, newTaskFields, taskActionCommand, TERMINAL_UI_COMMANDS, type HasBinFn, type SerializedConversationMessage, type SurfacePlan,
@@ -919,9 +920,10 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
         if (effect.sessionId) await refreshPlan(deps, effect.sessionId);
       }
       if (effect.maxParallel !== undefined) await saveMaxParallel(deps, effect.maxParallel);
-      if (effect.otlp !== undefined) {
-        await api.updateSettings({ env: { ORDEWELL_OTLP: effect.otlp } });
-        deps.setEnvVar('ORDEWELL_OTLP', effect.otlp);
+      if (effect.traces) {
+        const env = traceEnv(effect.traces);
+        await api.updateSettings({ env });
+        persistAfterDaemon(deps, env);
       }
       const overridden = effect.autonomous !== undefined && (await deps.saveAutonomy(effect.autonomous)).overridden;
       dispatch({ type: 'notice', message: overridden

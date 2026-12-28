@@ -19,7 +19,7 @@ function inertResolver(): ModelResolver {
 }
 
 const turn: ConversationTurn = { kind: 'message', text: 'hi', researchLog: [] };
-const PLANNER_ENV = ['AI_PROVIDER', 'ORCHESTRATOR_MODEL', 'ORDEWELL_PLANNER_EFFORT', 'ORDEWELL_MAX_PARALLEL', 'ORDEWELL_OTLP'] as const;
+const PLANNER_ENV = ['AI_PROVIDER', 'ORCHESTRATOR_MODEL', 'ORDEWELL_PLANNER_EFFORT', 'ORDEWELL_MAX_PARALLEL', 'ORDEWELL_TRACES', 'ORDEWELL_TRACES_PORT', 'ORDEWELL_TRACES_PATH'] as const;
 
 describe('the default planner choice saved by the daemon', () => {
   let dir: string;
@@ -36,20 +36,15 @@ describe('the default planner choice saved by the daemon', () => {
     pool = new OrchestratorPool({ modelResolver: inertResolver() });
   }
 
-  it('saves a local trace endpoint, rejects a host and can turn it off', async () => {
-    const set = (ORDEWELL_OTLP: string) => pool.writeSettings({ env: { ORDEWELL_OTLP } });
-    await set('{"traces":{"port":4318}}');
+  it('saves trace settings independently and rejects invalid edits before writing', async () => {
+    await pool.writeSettings({ env: { ORDEWELL_TRACES: 'true', ORDEWELL_TRACES_PORT: '6006', ORDEWELL_TRACES_PATH: '/x' } });
     restart();
-    expect(pool.getSettings().otlp).toBe('otlp');
-    await expect(set('{"traces":{"host":"remote"}}')).rejects.toThrow(/port and path/);
-    expect(pool.getSettings().otlp).toBe('otlp');
-    const custom = '{"traces":{"port":10428,"path":"/x"}}';
-    await set(custom);
+    expect(pool.getSettings().traces).toEqual({ enabled: true, port: 6006, path: '/x' });
+    await expect(pool.writeSettings({ env: { ORDEWELL_TRACES_PATH: '//host' } })).rejects.toThrow(/single slash/);
+    await expect(pool.writeSettings({ env: { ORDEWELL_TRACES_PORT: '65536' } })).rejects.toThrow(/whole port/);
+    await pool.writeSettings({ env: { ORDEWELL_TRACES: 'false' } });
     restart();
-    expect(pool.getSettings().otlp).toBe(custom);
-    await set('');
-    restart();
-    expect(pool.getSettings().otlp).toBe('');
+    expect(pool.getSettings().traces).toEqual({ enabled: false, port: 6006, path: '/x' });
   });
 
   beforeEach(() => {
@@ -68,7 +63,7 @@ describe('the default planner choice saved by the daemon', () => {
       AI_PROVIDER: 'openrouter',
       ORCHESTRATOR_MODEL: 'openrouter/auto',
       ORDEWELL_PLANNER_EFFORT: undefined,
-      ORDEWELL_MAX_PARALLEL: undefined, ORDEWELL_OTLP: undefined,
+      ORDEWELL_MAX_PARALLEL: undefined, ORDEWELL_TRACES: undefined, ORDEWELL_TRACES_PORT: undefined, ORDEWELL_TRACES_PATH: undefined,
     });
     mkdirSync(dirname(globalEnvFile()), { recursive: true });
     pool = new OrchestratorPool({ modelResolver: inertResolver() });
