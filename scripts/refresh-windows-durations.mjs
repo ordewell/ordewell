@@ -16,7 +16,8 @@ export function parseDurations(log) {
   for (const line of log.replace(/(?:\x1b|\^\[)\[[0-9;]*m/g, '').split('\n')) {
     const group = /group(?:::|\])(?:test|test:quick) in (packages\/\w+)/.exec(line);
     if (group) workspace = group[1];
-    const result = /[✓↓×❯] (.+\.test\.tsx?)\s+\(.*\)\s+(\d+)ms/.exec(line);
+    // A suite of several Vitest projects prints the project's name before the file.
+    const result = /[✓↓×❯] (?:.*\s)?(\S+\.test\.tsx?)\s+\(.*\)\s+(\d+)ms/.exec(line);
     if (workspace && result) {
       const key = [workspace, result[1].replaceAll('\\', '/')].join('/');
       files[key] = Math.max(files[key] ?? 0, Number(result[2]));
