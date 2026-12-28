@@ -5,14 +5,14 @@ import { promises as nodeFs } from 'fs';
 import {
   Session, LegacyPlanState, createEmptyPlan, Task, flattenTasks, flattenTasksWithParents,
   DEFAULT_RUNNERS, ModelResolver, RunnerRegistry, saveState, clearState,
-  listSessions, loadSession, readSession,
+  listSessions, loadSession, readSession, describeHeld, processLeaseHost,
   SettingsService, installedPlannerDetected,
   taskActionCommand, taskRowView, type ExecutionCommand, type RunnerInstallation, type TaskAction,
 } from '@ordewell/core';
 import { switchLosesAnswerConfirmation, switchStopsRunConfirmation } from '@ordewell/ui/host';
 import type { ChatViewProvider } from '../providers/ChatViewProvider';
 import { confirm } from '../plan/confirm';
-import { forkConversation, rewindConversation, compactConversation } from '../plan/conversation';
+import { forkConversation, rewindConversation, compactConversation, runUnderWay } from '../plan/conversation';
 import { VsCodeConfig } from '../adapters/VsCodeConfig';
 import { VsCodeFileSystem } from '../adapters/VsCodeFileSystem';
 import { admitWorkspaceFolder, workspaceFolderRoot } from '../adapters/workspaceFolder';
@@ -148,8 +148,8 @@ function applyLoadedSession(
  * finishes while its question is open can start a run.
  */
 async function mayLeaveSession({ session }: CommandDeps): Promise<boolean> {
-  if (session.isPlannerBusy && !session.isExecuting && (await confirm(switchLosesAnswerConfirmation())) !== 'switch') return false;
-  return !session.isExecuting || (await confirm(switchStopsRunConfirmation(session.isPlannerBusy))) === 'switch';
+  if (session.isPlannerBusy && !runUnderWay(session) && (await confirm(switchLosesAnswerConfirmation())) !== 'switch') return false;
+  return !runUnderWay(session) || (await confirm(switchStopsRunConfirmation(session.isPlannerBusy))) === 'switch';
 }
 
 /**
@@ -163,7 +163,14 @@ async function openSession(sessionId: string, deps: CommandDeps, asked = false):
   // One another host took over is only shown here: opening it again asks for it back.
   if (session.sessionId === sessionId && session.planState && !session.heldElsewhere()) return 'open';
   // Nothing is asked for a session that cannot be opened. It is read again after, since a question can stand for long.
-  if (!asked && (session.isExecuting || session.isPlannerBusy) && readSession(sessionId, workspace) && !(await mayLeaveSession(deps))) return null;
+  if (!asked && (runUnderWay(session) || session.isPlannerBusy) && readSession(sessionId, workspace)) {
+    const held = processLeaseHost().peek(sessionId, workspace);
+    if (held) {
+      vscode.window.showErrorMessage(`Failed to load session: ${describeHeld(held)}`);
+      return null;
+    }
+    if (!(await mayLeaveSession(deps))) return null;
+  }
   const loaded = loadSession(sessionId, workspace);
   if (!loaded) {
     vscode.window.showErrorMessage(unreadableSessionMessage(sessionId));

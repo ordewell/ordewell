@@ -4,7 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import {
-  BufferedTaskOutputSource, createSession, createTask, loadSession, PlannerTurnDiscardedError, RunnerRegistry, saveSession,
+  BufferedTaskOutputSource, createSession, createTask, LeaseHost, loadSession, PlannerTurnDiscardedError, RunnerRegistry, saveSession,
   type IAiService, type IRunner, type LegacyPlanState, type ModelResolver, type Session,
 } from '@ordewell/core';
 import { fakeConfig, fakeFileSystem, FakeRunnerSession } from '@ordewell/core/testing';
@@ -150,6 +150,49 @@ describe('switching to another session while this one is at work', () => {
     expect(await open('session-mine')).toBe(true);
     expect(session.sessionId).toBe('session-mine');
     expect(showWarningMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks about a run still on its way to its first task, which a switch stops too', async () => {
+    const starting = session.execute({ command: 'run_plan' }, { kind: 'user' });
+    expect(session.activity).toMatchObject({ starting: true, running: false });
+    showWarningMessage.mockResolvedValue(undefined);
+
+    expect(await open('session-other')).toBe(false);
+
+    expect(showWarningMessage.mock.calls).toEqual([[RUN_QUESTION, { modal: true }, RUN_YES]]);
+    await starting;
+    await vi.waitFor(() => expect(runners).toHaveLength(1));
+    expect(session.sessionId).toBe('session-mine');
+  });
+
+  it.each(['forkConversation', 'rewindConversation'])('asks for %s too about a run on its way to its first task', async (command) => {
+    const starting = session.execute({ command: 'run_plan' }, { kind: 'user' });
+    showWarningMessage.mockResolvedValue(undefined);
+
+    await commands.get(`ordewell.${command}`)!('2');
+
+    expect(showWarningMessage.mock.calls.map(([question]) => question)).toEqual([expect.stringContaining('Switching to the fork stops it')]);
+    await starting;
+    await vi.waitFor(() => expect(runners).toHaveLength(1));
+    expect(session.sessionId).toBe('session-mine');
+  });
+
+  it('asks nothing for a session another host has open, which it cannot open, and leaves the run going', async () => {
+    const daemon = new LeaseHost({ id: 'daemon' });
+    daemon.lease(() => undefined).claim('session-other', workspace);
+    try {
+      await run();
+      showWarningMessage.mockResolvedValue(RUN_YES);
+
+      expect(await open('session-other')).toBe(false);
+
+      expect(showWarningMessage).not.toHaveBeenCalled();
+      expect(vscode.window.showErrorMessage).toHaveBeenLastCalledWith(expect.stringMatching(/^Failed to load session: This session is open in another Ordewell host/));
+      expect(session.isExecuting).toBe(true);
+      expect(session.sessionId).toBe('session-mine');
+    } finally {
+      daemon.releaseAll();
+    }
   });
 
   it('does nothing when the session picked is the one already open, its run going on', async () => {

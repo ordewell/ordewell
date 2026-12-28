@@ -30,7 +30,7 @@ describe('loading a session from history', () => {
   it('keeps the loaded session\'s id in the restore state', async () => {
     const meta = saveSession(plan(), 'build me a parser', workspace);
     registerCommand.mockClear();
-    const session = { loadPlan: vi.fn(), runSnapshot: vi.fn(), sessionId: 'window', enabledRunnerList: () => undefined };
+    const session = { loadPlan: vi.fn(), runSnapshot: vi.fn(), sessionId: 'window', activity: { starting: false }, enabledRunnerList: () => undefined };
     const chatProvider = { restoreChat: vi.fn(), showPlan: vi.fn(), adoptRun: vi.fn() };
     registerCommands({ subscriptions: [] } as unknown as vscode.ExtensionContext, {
       session,
@@ -56,7 +56,7 @@ describe('loading a session from history', () => {
   it('answers that nothing opened, and leaves the window as it was, when the Session refuses the load', async () => {
     const meta = saveSession(plan(), 'build me a parser', workspace);
     registerCommand.mockClear();
-    const session = { loadPlan: vi.fn(() => { throw new Error('could not be saved'); }), runSnapshot: vi.fn(), sessionId: 'window', enabledRunnerList: () => undefined };
+    const session = { loadPlan: vi.fn(() => { throw new Error('could not be saved'); }), runSnapshot: vi.fn(), sessionId: 'window', activity: { starting: false }, enabledRunnerList: () => undefined };
     const chatProvider = { restoreChat: vi.fn(), showPlan: vi.fn(), adoptRun: vi.fn() };
     const setCurrentPlan = vi.fn();
     registerCommands({ subscriptions: [] } as unknown as vscode.ExtensionContext, {
@@ -86,7 +86,7 @@ describe('loading a session from history', () => {
     registerCommand.mockClear();
     const showErrorMessage = vscode.window.showErrorMessage as unknown as ReturnType<typeof vi.fn>;
     showErrorMessage.mockClear();
-    const session = { loadPlan: vi.fn(), runSnapshot: vi.fn(), sessionId: 'window', enabledRunnerList: () => undefined };
+    const session = { loadPlan: vi.fn(), runSnapshot: vi.fn(), sessionId: 'window', activity: { starting: false }, enabledRunnerList: () => undefined };
     registerCommands({ subscriptions: [] } as unknown as vscode.ExtensionContext, {
       session,
       chatProvider: { restoreChat: vi.fn(), showPlan: vi.fn(), adoptRun: vi.fn() },
@@ -112,7 +112,7 @@ describe('loading a session from history', () => {
   it('pushes this window\'s run settings once the loaded session is the one it shows', async () => {
     const meta = saveSession(plan(), 'build me a parser', workspace);
     registerCommand.mockClear();
-    const session = { loadPlan: vi.fn(), runSnapshot: vi.fn(), sessionId: 'window', enabledRunnerList: () => undefined };
+    const session = { loadPlan: vi.fn(), runSnapshot: vi.fn(), sessionId: 'window', activity: { starting: false }, enabledRunnerList: () => undefined };
     const chatProvider = { restoreChat: vi.fn(), showPlan: vi.fn(), adoptRun: vi.fn() };
     const sendRunSettings = vi.fn();
     registerCommands({ subscriptions: [] } as unknown as vscode.ExtensionContext, {
@@ -153,7 +153,7 @@ describe('the session commands in a window with no folder', () => {
 
   function register() {
     registerCommand.mockClear();
-    const session = { loadPlan: vi.fn(), runSnapshot: vi.fn(), sessionId: 'window', enabledRunnerList: () => undefined };
+    const session = { loadPlan: vi.fn(), runSnapshot: vi.fn(), sessionId: 'window', activity: { starting: false }, enabledRunnerList: () => undefined };
     const saveCurrentSession = vi.fn(() => null);
     registerCommands({ subscriptions: [] } as unknown as vscode.ExtensionContext, {
       session,

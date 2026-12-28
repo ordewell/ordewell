@@ -6,7 +6,7 @@ import { confirm } from './confirm';
 import { admitWorkspaceFolder } from '../adapters/workspaceFolder';
 
 export interface ConversationDeps {
-  session: Pick<Session, 'sessionId' | 'isExecuting' | 'planState' | 'forkConversation' | 'rewindTargets' | 'rewindConversation' | 'compactConversation'>;
+  session: Pick<Session, 'sessionId' | 'isExecuting' | 'activity' | 'planState' | 'forkConversation' | 'rewindTargets' | 'rewindConversation' | 'compactConversation'>;
   chatProvider: Pick<ChatViewProvider, 'showError'>;
   setCurrentPlan: PlanSetter;
   persistState: () => void;
@@ -28,13 +28,18 @@ function plannerIsAnswering(deps: ConversationDeps): boolean {
   return true;
 }
 
+/** A run whose first task is still on its way (its worktree being made) has none at work yet, and a load stops it all the same. */
+export function runUnderWay(session: Pick<Session, 'isExecuting' | 'activity'>): boolean {
+  return session.isExecuting || session.activity.starting;
+}
+
 /**
  * Loading the fork replaces the Session's plan and stops any run, which the
  * user would otherwise learn about only after the fact — and the run's own
  * session is the one left behind.
  */
 async function confirmLeavingRun(session: ConversationDeps['session']): Promise<boolean> {
-  if (!session.isExecuting) return true;
+  if (!runUnderWay(session)) return true;
   return (await confirm(forkStopsRunConfirmation())) === 'fork';
 }
 

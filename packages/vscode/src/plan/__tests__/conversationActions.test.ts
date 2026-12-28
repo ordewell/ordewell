@@ -23,6 +23,7 @@ function setup(overrides: {
   const session = {
     sessionId: 'sess-original',
     isExecuting: overrides.executing ?? false,
+    activity: { starting: false },
     planState: current,
     forkConversation: vi.fn(() => ({ sessionId: 'sess-fork', goal: 'the goal', workspace: '/ws' })),
     rewindTargets: vi.fn(() => [
