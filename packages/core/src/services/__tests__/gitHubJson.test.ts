@@ -88,6 +88,19 @@ describe('JSON read from the GitHub API', () => {
     expect((await read([ref])).json).toEqual([kept]);
   });
 
+  it('keeps the downloads the API itself serves: a tag\'s and a release\'s source, and a run\'s artifact', async () => {
+    const tag = { name: 'v1', zipball_url: `${API}/zipball/refs/tags/v1`, tarball_url: `${API}/tarball/refs/tags/v1`, commit: { sha: 'abc' } };
+    expect((await read([{ ...tag, commit: { sha: 'abc', url: `${API}/commits/abc` } }])).json).toEqual([tag]);
+
+    const artifact = { id: 4, name: 'dist', archive_download_url: `${API}/actions/artifacts/4/zip`, expired: false };
+    expect((await read({ total_count: 1, artifacts: [{ ...artifact, url: `${API}/actions/artifacts/4` }] })).json).toEqual({ total_count: 1, artifacts: [artifact] });
+  });
+
+  it('keeps an answer that is nothing but links, as the API\'s own index is', async () => {
+    const index = JSON.stringify({ current_user_url: 'https://api.github.com/user', current_user_authorizations_html_url: 'https://github.com/settings/connections/applications{/client_id}', gists_url: 'https://api.github.com/gists{/gist_id}' });
+    expect((await fetcher(index).fetch('https://api.github.com/')).output).toBe(index);
+  });
+
   it('is cut to size only once the links are gone, so more of the answer fits', async () => {
     const issues = Array.from({ length: 20 }, (_, i) => ({ number: i, title: `Issue ${i}`, html_url: `https://github.com/acme/parser/issues/${i}`, user: user('ada') }));
     const lean = JSON.stringify(issues.map((issue) => ({ ...issue, user: leanUser('ada') })));

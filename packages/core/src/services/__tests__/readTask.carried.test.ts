@@ -47,7 +47,13 @@ async function running(reviews: StoredHandoff[][], { tells = true }: { tells?: b
   orchestrator.loadPlan([...done, createTask({ id: 'fix', order: reviews.length + 1, title: 'Fix', prompt: 'Fix what the reviews found.', dependencies: done.map(({ id }) => id) })]);
   await orchestrator.forceStartTask('fix');
   const opts = spawn.mock.calls[0][0];
-  return { prompt: opts.prompt, session, logs, opts, read: async (args: Parameters<NonNullable<typeof opts.readTask>>[0]) => (await opts.readTask!(args)).text };
+  type Args = Parameters<NonNullable<typeof opts.readTask>>[0];
+  /** The attempt spawned last, and a read of its own. */
+  const latest = () => {
+    const now = spawn.mock.calls.at(-1)![0];
+    return { prompt: now.prompt, resumed: now.resumeSessionId, read: async (args: Args) => (await now.readTask!(args)).text };
+  };
+  return { ...latest(), latest, orchestrator, session, logs, opts };
 }
 
 describe('a read of a handoff the first message carried (ADR-0047)', () => {
@@ -118,6 +124,49 @@ describe('a read of a handoff the first message carried (ADR-0047)', () => {
     logs.get('r1')!.push(stored({ summary: 'A third look.', findings: [{ severity: 'info', title: 'All closed' }] }, 3));
 
     expect(await read({ task: '#1' })).toMatch(/A third look\.[^]*All closed/);
+  });
+
+  it('leaves out for a retry only what the retry\'s own first message carried of a newer attempt', async () => {
+    const { orchestrator, session, logs, latest } = await running([[stored(REVIEW)]]);
+    session.emitExit(1);
+    await vi.waitFor(() => expect(orchestrator.storeInstance.get('fix')!.status).toBe('failed'));
+    const again = stored({ ...REVIEW, summary: 'A second look, after the review was run again.' }, 2);
+    logs.get('r1')!.push(again);
+    orchestrator.storeInstance.update('r1', { handoff: handoffDigest(again) });
+
+    await orchestrator.retryTask('fix');
+    await orchestrator.forceStartTask('fix');
+
+    const { prompt, read } = latest();
+    expect(prompt).toContain('A second look');
+    expect(await read({ task: '#1' })).toMatch(/attempt 2 of 2[^]*in your first message[^]*F3 \[minor\]/);
+    expect(await read({ task: '#1@1' })).toMatch(/The parser drops[^]*F1 \[blocker\][^]*F2 \[major\][^]*F3 \[minor\]/);
+  });
+
+  it('sends it all in a continued session, whose first message is long ago', async () => {
+    const { orchestrator, session, latest } = await running([[stored(REVIEW)]]);
+    session.emitExit(1);
+    await vi.waitFor(() => expect(orchestrator.storeInstance.get('fix')!.status).toBe('failed'));
+
+    await orchestrator.continueTask('fix', 'Go on.');
+
+    const { resumed, read } = latest();
+    expect(resumed).toBe('native');
+    expect(await read({ task: '#1' })).toMatch(/The parser drops[^]*F1 \[blocker\][^]*F2 \[major\][^]*F3 \[minor\]/);
+  });
+
+  it('sends whole a dependency of a dependency, which no first message carries', async () => {
+    const { orchestrator, session, latest, logs } = await running([[stored(REVIEW)]]);
+    session.reportComplete({ status: 'done', summary: 'Fixed.' });
+    session.emitOutput('\n');
+    await vi.waitFor(() => expect(orchestrator.storeInstance.get('fix')!.status).toBe('completed'));
+    orchestrator.loadPlan([...orchestrator.storeInstance.planTasks, createTask({ id: 'after', order: 3, title: 'After', prompt: 'Go.', dependencies: ['fix'] })]);
+    logs.set('fix', [stored({ summary: 'Fixed.' })]);
+    await orchestrator.forceStartTask('after');
+
+    const { prompt, read } = latest();
+    expect(prompt).not.toContain('The parser drops');
+    expect(await read({ task: '#1' })).toMatch(/The parser drops[^]*F1 \[blocker\][^]*F2 \[major\][^]*F3 \[minor\]/);
   });
 
   it('never takes one dependency\'s finding for another\'s of the same words', async () => {
