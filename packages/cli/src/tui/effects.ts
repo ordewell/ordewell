@@ -9,6 +9,7 @@ import { RequestTimeoutError, UnreadableResponseError, deliveryOf, type ApiClien
 import { beforeOpenTurn, followPendingModels, DaemonRefusal, describeSignInOutcome, planEditChain, runnerEntryReadiness, TRIMMED_LOGS_NOTE, waitForSignIn, type LoginEnd, type SignInVerdict } from '@ordewell/core';
 import { normalizeCatalog, type Catalog } from '../catalog';
 import { plannerSwitchRecall, uninstalledPlannerRefusal } from '../plannerModelSwitch';
+import { SESSION_PREFIX, sessionIdMatches } from '../utils/sessionDelete';
 import type { Action, Effect } from './reducer';
 import { answerWords, type ChatRestored, type MergeYes } from './reducers/shared';
 import type { PickedPlanner, SessionView } from './state';
@@ -1705,12 +1706,9 @@ function fillModelsInBackground(deps: EffectDeps): void {
   });
 }
 
-const SESSION_PREFIX = 'session-';
-
 /**
- * Matches the CLI's short-id rule (`utils/session.ts#expandSessionId`) against
- * the daemon's session list rather than local files, since the workspace may
- * live on another machine.
+ * The CLI's short-id rule against the daemon's session list rather than local
+ * files, since the workspace may live on another machine.
  */
 async function resolveDeleteSessionId(
   id: string,
@@ -1718,17 +1716,11 @@ async function resolveDeleteSessionId(
 ): Promise<{ sessionId: string } | { error: string }> {
   if (!id || id.startsWith(SESSION_PREFIX)) return { sessionId: id };
   const sessions = await deps.api.getSessions(deps.workspace);
-  const matches = new Set<string>();
-  for (const s of sessions) {
-    const full = String(s.id);
-    if (full.endsWith(id) || (full.startsWith(SESSION_PREFIX) && full.slice(SESSION_PREFIX.length).startsWith(id))) {
-      matches.add(full);
-    }
+  const matches = sessionIdMatches(id, sessions.map((s) => String(s.id)));
+  if (matches.length > 1) {
+    return { error: `Could not delete ${id}: "${id}" matches more than one session (${matches.join(', ')}).` };
   }
-  if (matches.size > 1) {
-    return { error: `Could not delete ${id}: "${id}" matches more than one session (${[...matches].join(', ')}).` };
-  }
-  return { sessionId: matches.size === 1 ? [...matches][0] : id };
+  return { sessionId: matches[0] ?? id };
 }
 
 async function loadSessions(deps: EffectDeps): Promise<void> {

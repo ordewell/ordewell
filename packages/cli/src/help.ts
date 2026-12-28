@@ -182,6 +182,7 @@ ${HELP}`,
        ordewell sessions restore [--list]
        ordewell sessions restore <file|id> [--from <copy>] [--dry-run] [--yes]
 
+delete takes a full id at once; part of one is asked about first, and refused with no terminal.
 restore puts back a stripped session's conversation from its copy.
 
 Options:

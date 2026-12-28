@@ -1,9 +1,16 @@
 import { expandSessionId, hasFlag, positionals, saveLastSession, readLastSession, workspaceOf } from '../utils';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient } from '../apiClient';
-import { sessionGoalPreview, sessionStatusWord } from '../utils/output';
+import { sessionAgeWords, sessionGoalPreview, sessionStatusWord } from '../utils/output';
+import { deleteSessionQuestion, SESSION_PREFIX, sessionIdMatches } from '../utils/sessionDelete';
 import { handleSessionsRestore, RESTORE_USAGE } from './sessionRestore';
-import { listedStatusWord } from './shared';
+import { askYesNo, fail, listedStatusWord } from './shared';
+
+/** Where a test stands in for the person: whether one is at the keyboard, and their answer. */
+export interface SessionsIo {
+  interactive?: boolean;
+  confirm?: (question: string) => Promise<boolean>;
+}
 
 const USAGE = `Usage: ordewell sessions list|load <id>|delete <id> [--discard-unmerged] [--workspace /path] [--json]\n       ${RESTORE_USAGE.replace(/^Usage: /, '')}`;
 
@@ -12,13 +19,11 @@ const USAGE = `Usage: ordewell sessions list|load <id>|delete <id> [--discard-un
  * `load` just repoints the CLI's "last session" marker so `run`/`status`/task
  * commands target a past session.
  */
-export async function handleSessions(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
+export async function handleSessions(subArgs: string[], injectedApi?: ApiClient, io: SessionsIo = {}): Promise<void> {
   const [action, identifier] = positionals(subArgs);
   // On the files themselves, with this machine's key: no daemon to start, and none may hold the session.
   if (action === 'restore') return handleSessionsRestore(subArgs);
   const workspace = workspaceOf(subArgs);
-  // `status` prints the tail of an id; load/delete must accept what it printed.
-  const target = identifier ? expandSessionId(identifier, workspace) : undefined;
   const asJson = hasFlag(subArgs, '--json');
 
   const api = injectedApi || new ApiClient(await ensureDaemon(resolvePort(subArgs)), workspaceOf(subArgs));
@@ -44,6 +49,8 @@ export async function handleSessions(subArgs: string[], injectedApi?: ApiClient)
   }
 
   if (action === 'load') {
+    // `status` prints the tail of an id; load/delete must accept what it printed.
+    const target = identifier ? expandSessionId(identifier, workspace) : undefined;
     if (!target) {
       console.error(USAGE);
       process.exit(1);
@@ -67,10 +74,11 @@ export async function handleSessions(subArgs: string[], injectedApi?: ApiClient)
   }
 
   if (action === 'delete') {
-    if (!target) {
+    if (!identifier) {
       console.error(USAGE);
       process.exit(1);
     }
+    const target = await deleteTarget(api, identifier, workspace, io);
     try {
       // Without it, a session whose run holds work the user's branch lacks is refused, in the daemon's words.
       const result = await api.deleteSession(target, workspace, { discardUnmerged: hasFlag(subArgs, '--discard-unmerged') });
@@ -90,4 +98,31 @@ export async function handleSessions(subArgs: string[], injectedApi?: ApiClient)
   console.error(`Unknown sessions action: "${action}"`);
   console.error(USAGE);
   process.exit(1);
+}
+
+/**
+ * The session `delete` acts on. Part of an id may have been meant as a row or a
+ * task number, so what it matches is named and asked about first, as the
+ * terminal app does; anything else is left for the daemon to accept or refuse.
+ */
+async function deleteTarget(api: ApiClient, typed: string, workspace: string, io: SessionsIo): Promise<string> {
+  if (typed.startsWith(SESSION_PREFIX)) return typed;
+  const sessions = await api.getSessions(workspace).catch((err: unknown) => fail(`Failed to delete session: ${(err as Error).message}`));
+  const matches = sessionIdMatches(typed, sessions.map((s) => s.id));
+  if (matches.length > 1) fail(`Could not delete ${typed}: "${typed}" matches more than one session (${matches.join(', ')}).`);
+  const [id] = matches;
+  const session = sessions.find((s) => s.id === id);
+  if (!session || session.id === typed) return typed;
+
+  const question = deleteSessionQuestion(session.id, session);
+  if ('refusal' in question) fail(question.refusal);
+  const named = `${session.id} ("${sessionGoalPreview(session.goal, 80)}", created ${sessionAgeWords(session.createdAt)})`;
+  if (!(io.interactive ?? Boolean(process.stdin.isTTY))) {
+    fail(
+      `"${typed}" is only part of a session id: it matches ${named}. There is no terminal to confirm on, so nothing was deleted.`,
+      `To delete it, run the command again with the full id and the same options: ordewell sessions delete ${session.id}`,
+    );
+  }
+  if (!(await (io.confirm ?? askYesNo)(`"${typed}" matches ${named}. ${question.message}\nDelete it?`))) fail('Nothing was deleted.');
+  return session.id;
 }
