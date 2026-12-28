@@ -11,7 +11,7 @@ export { default as TaskSummary, type TaskSummaryDensity } from './chat/componen
 export { useFocusAfter } from './chat/focusAfter';
 export { escalationOrigin, escalationPlanTitle, taskLabel } from './chat/components/escalationAnswers';
 // How a wait on the user is answered, for a host that lists them its own way and holds what is written outside the list.
-export { AnswerNotes, AnswersInFlight, useAnswersInFlight, useRefusalTold, useWaitAnswers, type Refusal, type RefusalPlace, type WaitAnswers } from './chat/components/escalationAnswers';
+export { AnswerNotes, AnswersInFlight, useAnswersInFlight, useRefusalTold, useWaitAnswers, type Refusal, type RefusalPlace, type RefusalsTold, type SharedTold, type WaitAnswers } from './chat/components/escalationAnswers';
 export { Advice, GuideDetails, isRecommended, WITH_PLANNER } from './chat/components/EscalationGuideParts';
 export { childNames, type ChildOwner } from './chat/childAttempts';
 export { checkLabel, verdictSummary } from './chat/checkLabel';

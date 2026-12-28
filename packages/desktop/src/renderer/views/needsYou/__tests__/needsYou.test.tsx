@@ -400,6 +400,35 @@ describe('the Needs you list', () => {
     expect(within(sidebar).getByRole('textbox')).toHaveValue('for s1 alone');
   });
 
+  it('opens no other form when a refused answer is sent again, or its refusal dismissed', async () => {
+    const skippable: Escalation = { ...FAILED, options: [{ id: 'skip', label: 'Skip', note: 'optional' }] };
+    let answer!: (reply: typeof REFUSED) => void;
+    const replies = [REFUSED, REFUSED, new Promise<typeof REFUSED>((resolve) => { answer = resolve; })];
+    const { daemon } = await mount({ 'plans.answerEscalation': () => replies.shift()! }, { ...RUN, escalations: [APPROVAL, skippable] });
+    const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
+    const box = () => within(sidebar).getByRole('textbox');
+    const refuse = async (button: string, note: string, count: number) => {
+      fireEvent.click(within(sidebar).getByRole('button', { name: button }));
+      fireEvent.change(box(), { target: { value: note } });
+      fireEvent.submit(box().closest('form')!);
+      await waitFor(() => expect(within(sidebar).getAllByText(/Not done/)).toHaveLength(count));
+    };
+    await refuse('Deny: #2 Add SAML callback route', 'note A', 1);
+    await refuse('Skip: #1 Read the auth module', 'note B', 2);
+
+    fireEvent.submit(box().closest('form')!);
+    await waitFor(() => expect(daemon.calls('plans.answerEscalation')).toHaveLength(3));
+    expect(within(sidebar).queryByRole('textbox')).not.toBeInTheDocument();
+
+    // Refused once more, its own note is back.
+    await act(async () => { answer(REFUSED); });
+    expect(box()).toHaveValue('note B');
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(sidebar).getAllByRole('button', { name: 'Dismiss' })[1]!);
+    expect(within(sidebar).getAllByText(/Not done/)).toHaveLength(1);
+    expect(within(sidebar).queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
   describe('in the title bar\'s popover', () => {
     const popover = () => screen.getByRole('dialog', { name: 'Needs you' });
     const deny = () => within(popover()).getByRole('button', { name: 'Deny: #2 Add SAML callback route' });
@@ -418,6 +447,28 @@ describe('the Needs you list', () => {
       // Its form may be open still, or a click away.
       if (!within(popover()).queryByRole('textbox')) fireEvent.click(deny());
       expect(within(popover()).getByRole('textbox')).toHaveValue('use the one we vendor');
+    });
+
+    it('announces a refusal once, in the list it was answered in', async () => {
+      const { store } = await mount({ 'plans.answerEscalation': REFUSED });
+      const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
+      const alerts = () => [...document.querySelectorAll('.needs-refusal[role=alert]')];
+      act(() => store.setOverlay('needsYou'));
+      fireEvent.click(within(popover()).getByRole('button', { name: 'Retry: #1 Read the auth module' }));
+      await within(popover()).findByText(/Not done/);
+      expect(alerts()).toEqual([within(popover()).getByRole('alert')]);
+      expect(within(sidebar).getByText(/Not done/)).toBeInTheDocument();
+
+      // Said already: neither the list left behind nor the popover opened again says it once more.
+      leave();
+      expect(alerts()).toEqual([]);
+      act(() => store.setOverlay('needsYou'));
+      expect(within(popover()).getByText(/Not done/)).toBeInTheDocument();
+      expect(alerts()).toEqual([]);
+
+      fireEvent.click(within(sidebar).getByRole('button', { name: 'Retry: #1 Read the auth module' }));
+      await waitFor(() => expect(alerts()).toHaveLength(1));
+      expect(sidebar).toContainElement(alerts()[0] as HTMLElement);
     });
 
     it('shows a refusal that came while no list was drawn', async () => {

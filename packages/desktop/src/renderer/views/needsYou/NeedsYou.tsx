@@ -1,7 +1,7 @@
 import { useCallback, useId, type ReactNode } from 'react';
 import type { Escalation, EscalationOption } from '@ordewell/core';
 import { onPerson, waitWords } from '@ordewell/core/plan-utils';
-import { Advice, escalationOrigin, GuideDetails, isRecommended, taskLabel, useAnswersInFlight, useRefusalTold, useWaitAnswers, WITH_PLANNER, type Refusal, type RefusalPlace } from '@ordewell/ui';
+import { Advice, escalationOrigin, GuideDetails, isRecommended, taskLabel, useAnswersInFlight, useRefusalTold, useWaitAnswers, WITH_PLANNER, type Refusal, type RefusalPlace, type RefusalsTold } from '@ordewell/ui';
 import type { EscalationAnswer } from '@ordewell/ui/protocol';
 import type { FrameApi, Unregister } from '../../frame/api';
 import { PLANNER_TAB } from '../../frame/layout';
@@ -60,7 +60,7 @@ export function kindTone(kind: Escalation['kind']): KindTone {
   }
 }
 
-function Refused({ refusal, place, told, onDismiss, children }: { refusal: Refusal; place: RefusalPlace; told: Map<number, RefusalPlace>; onDismiss: () => void; children?: ReactNode }): JSX.Element {
+function Refused({ refusal, place, told, onDismiss, children }: { refusal: Refusal; place: RefusalPlace; told: RefusalsTold; onDismiss: () => void; children?: ReactNode }): JSX.Element {
   const { ref, first } = useRefusalTold(refusal.key, place, told);
   return (
     <div ref={ref} className="needs-refusal" role={first ? 'alert' : undefined}>
@@ -86,9 +86,9 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
   const merging = useStashMerging(host);
   const waits = (option: EscalationOption): boolean => merging && option.id === 'merge-all';
   const escalations = state.run.escalations ?? [];
-  const { flight, notes } = heldAnswers(host, sessionId);
+  const { flight, notes, told: sharedTold } = heldAnswers(host, sessionId);
   const send = useCallback((answer: EscalationAnswer) => { void host.handle({ type: 'answerEscalation', ...answer }); }, [host]);
-  const { sending, refusals, form, told, choose, write, submit, cancel, dismiss: dismissRefusal } = useWaitAnswers(escalations, useAnswersInFlight(flight, send), notes);
+  const { sending, refusals, form, told, choose, write, submit, cancel, dismiss: dismissRefusal } = useWaitAnswers(escalations, useAnswersInFlight(flight, send), notes, { sharedTold, reopenNewOnly: true });
   const idBase = useId();
 
   const open = (escalation: Escalation): void => {

@@ -1,7 +1,7 @@
 import React, { useContext, useEffect, useId, useRef, useState } from 'react';
 import type { Escalation, EscalationOption } from '@ordewell/core';
 import { onPerson, waitWords } from '@ordewell/core/plan-utils';
-import { AnswerNotes, escalationOrigin, escalationPlanTitle, taskLabel, useRefusalTold, useWaitAnswers, type EscalationAnswers, type Refusal, type RefusalPlace } from './escalationAnswers';
+import { AnswerNotes, escalationOrigin, escalationPlanTitle, taskLabel, useRefusalTold, useWaitAnswers, type EscalationAnswers, type Refusal, type RefusalPlace, type RefusalsTold } from './escalationAnswers';
 import { caretAtEnd } from '../caret';
 import { MergeHeldContext, MergeRunningContext } from '../mergeHeld';
 import type { KeptDraft } from '../touch';
@@ -25,7 +25,7 @@ interface RefusedProps {
   refusal: Refusal;
   place: RefusalPlace;
   /** Where each was first drawn, by key. */
-  told: Map<number, RefusalPlace>;
+  told: RefusalsTold;
   onDismiss: () => void;
 }
 

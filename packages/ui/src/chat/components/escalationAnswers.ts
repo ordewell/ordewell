@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import type { Escalation, EscalationOption, IsolationMergeBlock } from '@ordewell/core';
 import type { EscalationAnswer, HostToWebview } from '../../shared/protocol';
 import { useChatBridge } from '../../bridge';
@@ -147,6 +147,48 @@ function readNotes(kept: KeptDraft | undefined): Notes {
 /** Where a refusal is drawn: on the card it is about, or above the list once that has gone. */
 export type RefusalPlace = 'card' | 'list';
 
+/** What the lists that share their refusals have told of them: one list tells each. */
+export interface SharedTold {
+  readonly by: Map<number, { list: RefusalsTold; place: RefusalPlace }>;
+  /** The lists that are drawn. The last one answered in, or else opened, tells what comes next. */
+  readonly lists: RefusalsTold[];
+}
+
+/** One list's part in telling refusals. */
+export class RefusalsTold {
+  constructor(private readonly shared: SharedTold = { by: new Map(), lists: [] }) {}
+
+  readonly join = (): (() => void) => {
+    this.shared.lists.push(this);
+    return () => this.leave();
+  };
+
+  private leave(): void {
+    const at = this.shared.lists.indexOf(this);
+    if (at >= 0) this.shared.lists.splice(at, 1);
+  }
+
+  /** The person answers here, so this is where they look for the result. */
+  lead(): void {
+    this.leave();
+    this.shared.lists.push(this);
+  }
+
+  says(key: number, place: RefusalPlace): boolean {
+    const told = this.shared.by.get(key);
+    if (told) return told.list === this && told.place === place;
+    // A list being mounted has not joined yet.
+    return (this.shared.lists.at(-1) ?? this) === this;
+  }
+
+  /** True where it had not been told, and this list is the one to. */
+  tell(key: number, place: RefusalPlace): boolean {
+    if (this.shared.by.has(key) || !this.says(key, place)) return false;
+    this.shared.by.set(key, { list: this, place });
+    return true;
+  }
+}
+
 export class AnswerNotes extends Shared<Notes> {
   /** `kept` is where the notes outlive this page, `seen` the last refusal whose note has had its form back. */
   constructor(private readonly kept?: KeptDraft, public seen?: number) {
@@ -187,20 +229,28 @@ export interface WaitAnswers extends Pick<EscalationAnswers, 'sending' | 'refusa
   /** Left on purpose, so its note goes with it. */
   cancel(): void;
   /** For {@link useRefusalTold}. */
-  told: Map<number, RefusalPlace>;
+  told: RefusalsTold;
+}
+
+export interface WaitAnswersOptions {
+  /** Given by lists that share their refusals and may be drawn at once. */
+  sharedTold?: SharedTold;
+  /** Only a refusal that has just come reopens its form, not an older one left as the last when a newer goes. */
+  reopenNewOnly?: boolean;
 }
 
 /**
  * How a wait on the user is answered (ADR-0053), for a list that draws it its
  * own way: the chat's inbox, the phone's and Desktop's Needs you.
  */
-export function useWaitAnswers(escalations: readonly Escalation[], answers: EscalationAnswers, notes: AnswerNotes): WaitAnswers {
+export function useWaitAnswers(escalations: readonly Escalation[], answers: EscalationAnswers, notes: AnswerNotes, { sharedTold, reopenNewOnly = false }: WaitAnswersOptions = {}): WaitAnswers {
   const { drafting } = useSyncExternalStore(notes.subscribe, notes.get);
   const { sending, refusals, dismiss } = answers;
   // A form found open, or back after a refusal, was not asked for just now, so it takes no focus, and brings no keyboard up.
   const [asked, setAsked] = useState<Drafting | null>(null);
-  // Each list's own: two drawn at once both bring a refusal into sight, and so does one opened after it came.
-  const [told] = useState(() => new Map<number, RefusalPlace>());
+  const [told] = useState(() => new RefusalsTold(sharedTold));
+  // Before the effect that tells a refusal: a list just opened may have one to tell.
+  useLayoutEffect(() => told.join(), [told]);
 
   // A draft belongs to an escalation that may end under it: nothing is left to answer then.
   useEffect(() => {
@@ -211,14 +261,16 @@ export function useWaitAnswers(escalations: readonly Escalation[], answers: Esca
   const latest = refusals.at(-1);
   useEffect(() => {
     if (!latest || latest.key === notes.seen) return;
+    if (reopenNewOnly && notes.seen !== undefined && latest.key < notes.seen) return;
     notes.seen = latest.key;
     const refused = { escalationId: latest.escalationId, option: latest.option };
     if (!notes.get().drafting && notes.textOf(refused) && escalations.some((e) => e.id === refused.escalationId)) notes.draft(refused);
-  }, [latest, notes]);
+  }, [latest, notes, reopenNewOnly]);
 
   const send = (escalation: Escalation, option: EscalationOption, text: string, confirmed: boolean): void => {
     // The note stays until the answer is taken: a refused one is there to be answered again.
     notes.draft(null);
+    told.lead();
     answers.answer(escalation, option, text, confirmed);
   };
 
@@ -251,13 +303,11 @@ export function useWaitAnswers(escalations: readonly Escalation[], answers: Esca
 }
 
 /** A refusal is said and brought into sight where it is first drawn; one whose card goes later moves without a word. */
-export function useRefusalTold(key: number, place: RefusalPlace, told: Map<number, RefusalPlace>): { ref: RefObject<HTMLDivElement>; first: boolean } {
+export function useRefusalTold(key: number, place: RefusalPlace, told: RefusalsTold): { ref: RefObject<HTMLDivElement>; first: boolean } {
   const ref = useRef<HTMLDivElement>(null);
-  const first = (told.get(key) ?? place) === place;
+  const first = told.says(key, place);
   useEffect(() => {
-    if (told.has(key)) return;
-    told.set(key, place);
-    ref.current?.scrollIntoView({ block: 'nearest' });
-  }, [told, key, place]);
+    if (told.tell(key, place)) ref.current?.scrollIntoView({ block: 'nearest' });
+  }, [told, key, place, first]);
   return { ref, first };
 }
