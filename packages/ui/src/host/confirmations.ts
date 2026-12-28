@@ -29,7 +29,7 @@ export interface ConfirmationRequest<C extends string = string> {
 export type ConfirmationKind =
   | 'remove_task' | 'skip_task' | 'start_past_gate' | 'manual_override' | 'revert_task'
   | 'isolation_blocked' | 'merge_all' | 'merge_past_checks' | 'merge_beside_ops' | 'discard_run'
-  | 'stop_plan' | 'run_setting_risk' | 'fork_stops_run' | 'discard_changes' | 'remove_attachments';
+  | 'stop_plan' | 'run_setting_risk' | 'fork_stops_run' | 'switch_stops_run' | 'switch_loses_answer' | 'discard_changes' | 'remove_attachments';
 
 function yes<C extends string>(kind: ConfirmationKind, message: string, id: C, label: string, detail?: string): ConfirmationRequest<C> {
   return { kind, message, ...(detail !== undefined ? { detail } : {}), choices: [{ id, label }] };
@@ -182,6 +182,22 @@ export function lessAskingConfirmation(changes: { autonomous?: boolean; run?: Pa
 /** Loading a fork replaces the plan and stops the run, which the user would otherwise learn only after the fact. */
 export function forkStopsRunConfirmation(): ConfirmationRequest<'fork'> {
   return yes('fork_stops_run', 'A run is executing. Switching to the fork stops it; the original session is kept as it is.', 'fork', 'Fork and stop the run');
+}
+
+/** Opening another saved session stops the run of the one left. `answering`: its planner is at a reply too, which goes with it. */
+export function switchStopsRunConfirmation(answering = false): ConfirmationRequest<'switch'> {
+  return yes(
+    'switch_stops_run',
+    'A run is executing. Switching to another session stops it; this session is kept as it is.',
+    'switch',
+    'Switch and stop the run',
+    answering ? 'The planner is still answering, and that answer is lost.' : undefined,
+  );
+}
+
+/** The same with no run: the message the planner is answering stays in the session left, the reply does not. */
+export function switchLosesAnswerConfirmation(): ConfirmationRequest<'switch'> {
+  return yes('switch_loses_answer', 'The planner is still answering. Switching to another session loses that answer; this session is kept as it is.', 'switch', 'Switch and stop the planner');
 }
 
 /** Remove attachments deletes files nothing else keeps: the planner's own context may still hold what it read. */

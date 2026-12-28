@@ -3,7 +3,7 @@ import { createTask } from '@ordewell/core';
 import { DELEGATION_RISK, manualOverrideConfirmation, pastGateConfirmation } from '@ordewell/core/plan-utils';
 import {
   discardRunConfirmation, forkStopsRunConfirmation, mergeAllConfirmation, mergeBesideOpsQuestion, mergePastChecksQuestion, overrideConfirmation,
-  removalPrompt, runSettingRiskConfirmations, startPastGateConfirmation,
+  removalPrompt, runSettingRiskConfirmations, startPastGateConfirmation, switchLosesAnswerConfirmation, switchStopsRunConfirmation,
 } from '../confirmations';
 
 describe('confirmations as data', () => {
@@ -37,6 +37,11 @@ describe('confirmations as data', () => {
     expect(mergeBesideOpsQuestion('Ops task #3 is running in your checkout.', 'main')).toEqual({ kind: 'merge_beside_ops', message: 'Ops task #3 is running in your checkout. Merge main anyway?', choices: [{ id: 'merge', label: 'Merge anyway' }] });
     expect(discardRunConfirmation().choices).toEqual([{ id: 'discard', label: 'Discard' }]);
     expect(forkStopsRunConfirmation().choices).toEqual([{ id: 'fork', label: 'Fork and stop the run' }]);
+    expect(switchStopsRunConfirmation()).toEqual({
+      kind: 'switch_stops_run', message: 'A run is executing. Switching to another session stops it; this session is kept as it is.', choices: [{ id: 'switch', label: 'Switch and stop the run' }],
+    });
+    expect(switchStopsRunConfirmation(true).detail).toBe('The planner is still answering, and that answer is lost.');
+    expect(switchLosesAnswerConfirmation()).toMatchObject({ message: expect.stringMatching(/^The planner is still answering\. .*loses that answer/), choices: [{ id: 'switch', label: 'Switch and stop the planner' }] });
   });
 });
 
