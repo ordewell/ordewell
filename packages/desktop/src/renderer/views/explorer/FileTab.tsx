@@ -234,7 +234,8 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
       await filesApi.save(api.workspace, repo, path, next, hash);
       // The save route answers no hash; read it back so the next save has its base.
       const content = await filesApi.content(targetRef.current, path);
-      if (content.kind === 'text') baseHash.current = content.hash;
+      // Another program may have written since: its version is not one this text was edited from, so the old base stays and the next save is refused.
+      if (content.kind === 'text' && (!alone || content.text === next)) baseHash.current = content.hash;
       savedText.current = next;
       const later = alone && (onePane() || !mounted.current) ? typed.current : undefined;
       if (later !== undefined && later !== next) {

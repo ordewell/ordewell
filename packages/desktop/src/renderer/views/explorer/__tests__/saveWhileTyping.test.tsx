@@ -35,8 +35,8 @@ async function openSlowFile() {
     'sessions.list': () => [],
     'files.tree': ({ params }) => ({ at: {}, dir: params.dir, entries: [] }),
     'files.content': () => {
-      const read = { kind: 'text', text: disk.text, hash: disk.hash, size: disk.text.length };
-      return gate.on ? new Promise((resolve) => { gate.held.push(() => resolve(read)); }) : read;
+      const read = () => ({ kind: 'text', text: disk.text, hash: disk.hash, size: disk.text.length });
+      return gate.on ? new Promise((resolve) => { gate.held.push(() => resolve(read())); }) : read();
     },
     'files.save': ({ body }) => new Promise((resolve) => {
       held.push(() => {
@@ -194,6 +194,26 @@ describe('typing while a save is on its way', () => {
     expect(editors[0]!.getText()).toBe('one two three');
     expect(screen.getByRole('alert')).toHaveTextContent('changed on disk while you have unsaved changes');
     expect(file.disk.text).toBe('theirs');
+  });
+
+  it('is refused, not written over a change another program made between the save and its read-back', async () => {
+    const file = await openSlowFile();
+    type('one two');
+    await save();
+    type('one two three');
+    gate.on = true;
+    await file.answer();
+    file.disk.text = 'theirs';
+    file.disk.hash = 'hx';
+    // The read-back was held before it looked at the disk, so it finds the other program's text.
+    await act(async () => { gate.held[0]!(); });
+    gate.on = false;
+
+    await save();
+    await file.answer();
+    expect(file.disk.text).toBe('theirs');
+    expect(editors.at(-1)!.getText()).toBe('one two three');
+    expect(screen.getByRole('alert')).toHaveTextContent('it was not saved');
   });
 
   // The two panes share one draft: a save that moved the other one's base would let it write over this one's words.
