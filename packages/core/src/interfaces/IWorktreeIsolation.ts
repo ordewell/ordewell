@@ -420,6 +420,12 @@ export interface IsolationRun {
    * git-worktree check even if a partial delete already removed `.git`.
    */
   deferredRemovals?: string[];
+  /**
+   * What the planner was told of other sessions' runs changing the same files
+   * (ADR-0057 R7): how many lines, and by their run's id the files each
+   * overlap had by then. Kept with the run, so a reload tells nothing twice.
+   */
+  overlapsTold?: { lines: number; files: Record<string, string[]> };
 }
 
 /**

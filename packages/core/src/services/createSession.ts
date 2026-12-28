@@ -27,6 +27,9 @@ import { TaskControlError, TaskOrchestrator, type OrchestratorObserver, type Run
 import { ChildDirectory } from './ChildDirectory';
 import { ChildPlanRunner, type ChildHost, type ChildNode, type SubplannerLink } from './ChildPlanRunner';
 import { ScopeLines } from './ScopeLines';
+import { defaultExecFile } from './gitExec';
+import { augmentedPath } from '../utils/shellPath';
+import { SessionOverlap, type OverlapLine } from './SessionOverlap';
 import { delegationOffered, rememberDelegationBudget } from './runSettingsText';
 import { SURFACE_CONTROLS, UserSurface, surfaceSettingsBlock, type ClientSurface, type SurfaceSettings } from './surfaceControls';
 import { checksDelegatedTask, type DelegatedRow } from '../models/Delegation';
@@ -949,6 +952,8 @@ export class Session {
     changedPaths: (taskId) => this.changedPaths(taskId),
     send: (taskId, line) => this.orchestrator.addressTask(taskId, line),
   });
+  /** What the root's planner is told of other sessions' runs in its repositories (ADR-0057 R7). */
+  private readonly sessionOverlap = new SessionOverlap({ exec: defaultExecFile, resolvePath: () => augmentedPath() });
   private readonly hostSessionId?: string;
   private currentSessionId: string;
   private readonly skillsService: Pick<SkillsService, 'findSkill' | 'listSkills' | 'searchedDirs' | 'forRoot'>;
@@ -1138,6 +1143,7 @@ export class Session {
       broadcast: (msg) => this.broadcast(msg),
       broadcastPlan: (turnId) => this.announcePlan(turnId),
       updatesSent: (updates) => this.turns.updatesSent(updates),
+      overlapLine: () => this.overlapLine(),
       turnLanded: (turnId, settled) => this.turnRecord.landed(turnId, settled),
       planChanges: this.planChanges,
       notice: (level, message) => this.notice(level, message),
@@ -2402,6 +2408,19 @@ export class Session {
   /** Its report is what its verdict and landing go by (ADR-0055 D7). */
   get reported(): boolean {
     return this.position.reported;
+  }
+
+  /** Nothing below the root, whose planner hears it, and nothing while no run has a branch of its own. */
+  private overlapLine(): Promise<OverlapLine | undefined> | undefined {
+    const run = this.plan?.isolation?.run;
+    if (!run || this.position.answersToParent) return undefined;
+    return this.sessionOverlap.line(this.currentSessionId, run).then((line) => line && {
+      text: line.text,
+      told: () => {
+        line.told();
+        this.saves.after();
+      },
+    });
   }
 
   /** A line from the plan below, on this planner's next turn: it opens none (ADR-0057 R4). */

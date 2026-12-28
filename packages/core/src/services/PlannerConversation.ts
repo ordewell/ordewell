@@ -37,6 +37,7 @@ import type { StartWait, StartWaitKind } from './readiness';
 import { SubagentRuns } from './SubagentRuns';
 import type { ContextRestatement, ConversationCompactionHost, LandedHistory } from './budgetedChat';
 import { ContextSummaryError } from './contextSummary';
+import type { OverlapLine } from './SessionOverlap';
 import { redactSummaryText, type HeldValue } from '../utils/redactSecrets';
 import { PlannerContextExhaustedError } from './plannerContextBudget';
 import { boundedWakeUps } from './WakePolicy';
@@ -266,6 +267,8 @@ interface UserTurn {
   wakeUp?: WakeUpTurn;
   /** What the turn tells the planner besides its inputs; told only if the turn lands an answer the planner gave. */
   briefing?: TurnBriefing;
+  /** What it tells of another session's run: in no transcript, and told as the briefing is. */
+  overlap?: OverlapLine;
   /** The catalog and plan blocks it sends, held by the live context once it lands normally. */
   blocks?: TurnBlocks;
   /** A corrective retry was sent in it: the planner misread something, so its next turn is sent the whole plan again (ADR-0012 T10). */
@@ -457,6 +460,8 @@ export interface PlannerConversationHost {
   turnReleased?(): void;
   /** The run updates a turn is about to be sent, less those left out for room. */
   updatesSent?(updates: readonly string[]): void;
+  /** What this turn is told of another session's run (ADR-0057 R7); undefined where there is nothing to look for. */
+  overlapLine?(): Promise<OverlapLine | undefined> | undefined;
   /** A turn was let go without ending: abandoned with its plan, or hung. */
   turnDropped?(): void;
   /**
@@ -1656,6 +1661,12 @@ export class PlannerConversation {
   /** The turn's message to the planner, sent on the live context or a replay of the transcript. */
   private async sendTurn(message: SentMessage, wakeUps: readonly string[], userTurn: UserTurn, priorHistory: ConversationMessage[], fromUser: boolean): Promise<ConversationTurn> {
     const { signal } = userTurn;
+    const looking = this.host.overlapLine?.();
+    if (looking) {
+      userTurn.overlap = await looking;
+      this.assertCurrent(userTurn);
+    }
+    const overlap = userTurn.overlap?.text;
     // Decided before the briefing is built: a replay's opening states autorun
     // and the runners itself, so the briefing says neither again. A paused
     // turn taken up again from the transcript starts on a replay, whatever
@@ -1677,7 +1688,7 @@ export class PlannerConversation {
     const asides = userTurn.asides ?? [];
     // Never saved, as the brief is not: a replay is told it again from the record it is read from.
     const account = userTurn.wakeUp && !fromUser ? lastWakeAccount(this.requirePlan().conversationHistory ?? []) : undefined;
-    const updates = boundedWakeUps(wakeUps.filter((wakeUp) => !asides.includes(wakeUp)), account?.length);
+    const updates = boundedWakeUps(wakeUps.filter((wakeUp) => !asides.includes(wakeUp)), (account?.length ?? 0) + (overlap?.length ?? 0));
     this.host.updatesSent?.(updates);
     userTurn.briefing = this.briefing.brief(userTurn.wakeUp?.brief, updates, reopened ? native?.above : undefined);
     // The persisted transcript keeps the raw user message; the model gets the
@@ -1690,7 +1701,7 @@ export class PlannerConversation {
     const files = fromUser ? this.filesOf(message.attachments) : [];
     const { blocks: context } = userTurn.blocks;
     const { blocks: briefed, takenUp, wakeUps: digests, wakeBrief } = userTurn.briefing;
-    const worded = (briefing: readonly string[]) => plannerInput([[...context, ...briefing].join('\n\n'), ...asides, account, ...digests, wakeBrief, said]);
+    const worded = (briefing: readonly string[]) => plannerInput([[...context, ...briefing].join('\n\n'), ...asides, account, overlap, ...digests, wakeBrief, said]);
     const outgoing = worded(briefed);
     return reopened
       ? this.resume(reopened, outgoing, replay, signal, userTurn.stream.sink(), native && { session: native, message: takenUp ? worded(takenUp) : outgoing }, files)
@@ -1986,6 +1997,7 @@ export class PlannerConversation {
     if (!unheard && !userTurn.heard) {
       userTurn.heard = true;
       userTurn.briefing?.heard();
+      userTurn.overlap?.told();
       if (!userTurn.repaired) userTurn.blocks?.heard();
     }
     this.warnSkills(skillWarnings);

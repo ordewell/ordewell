@@ -386,6 +386,34 @@ is no sibling chat, lock tool, wait tool or broadcast.**
   dependency, and the start rule continues it once that work lands
   ([ADR-0074](0074-a-task-that-needs-a-siblings-unlanded-work-parks-and-continues-once-it-lands.md)).
   It holds no lock on the sibling and hears nothing from it.
+- **A planner hears of another session's run in one line (R7).** Two sessions can have open runs in
+  one repository, and neither planner knew. Where both have landed a change to the same file, the
+  root's planner is told so on its next turn (`SessionOverlap`):
+
+  > Information, not an instruction: another session, "Rework the login", also changed 5 files this
+  > run changed: "src/app.ts", "src/login.ts", "src/routes.ts", +2 more.
+
+  It lets a planner choose another order or leave a file alone, and does nothing else: no message
+  goes to the other planner, and no task waits, is locked or is held back.
+
+  - **It costs nothing where nothing overlaps.** No prompt, tool description or schema mentions it,
+    and a turn with no overlap carries no word of it. The line is at most 300 characters, comes once
+    per overlap and again only for files that join, and at most three times in a run. What was told is
+    kept on the run, so a reload repeats nothing, and a turn that did not land is told again.
+  - **It wakes nobody.** The look is made as a turn opens, by a user's message or a wake-up, and never
+    at an event. It adds nothing to the transcript.
+  - **Only landed work counts**, on both sides. A merge never changes, so git is asked of each one
+    once, and a session file is parsed again only once it was replaced. A running task's worktree
+    would have to be read whole for every turn, for each task of both runs. An overlap with work
+    still running is told once that work lands. A turn waits a second for the look at most; a slower
+    one is there for the turn after.
+  - **Lock files and generated files do not count**: by name, and by the repository's own
+    `linguist-generated` attribute.
+  - **The other session's title and the paths are quoted, shortened values** (R3), since they are
+    words from elsewhere.
+  - **A subplanner is told nothing.** Its work lands in the root's run, and the root is told.
+  - **People see nothing new.** The line is for whoever orders the tasks, and Merge all already names
+    a conflict to a person. A surface can be added if users miss it.
 
 ### The board
 
@@ -674,3 +702,4 @@ is no sibling chat, lock tool, wait tool or broadcast.**
 - 2026-12-26 — R10, R12: a rule says whose it is wherever it is shown, a pin carries its `why`, and a `lift` ends one with no new pin: a planner's rule read like the user's, and was obeyed long after its reason was gone.
 - 2026-12-26: R4: a script outside the checkout raises no `task_idle`: such a watcher woke the supervisor for nothing, over and over, and its own time limit ends it. Every other script with a long limit keeps the two hours.
 - 2026-12-28: R4: a question a turn left open is told of again once, not again as the run goes idle, and not while the plan's own question waits above; and `plan_paused` tells the plan above that a planner below it is paused, until when, and what waits for it. Each of four questions left for one of its own had woken a subplanner again.
+- 2026-12-28: R7: a root planner is told in one line, on its next turn, that another session's run landed changes to files its own run changed. Two sessions in one repository learned of each other only at a merge conflict. Still no messages, locks or waits.
