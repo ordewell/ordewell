@@ -133,6 +133,7 @@ function preferredFirst(models: DiscoveredModel[], manifest: RunnerManifest): Di
 }
 
 interface OpenCodeApiModel {
+  id?: unknown;
   modelID?: unknown;
   providerID?: unknown;
   name?: unknown;
@@ -144,9 +145,10 @@ interface OpenCodeApiModel {
 
 /**
  * Parse `opencode api model.list` output (opencode v2, which dropped
- * `models --verbose`). The server answers `{ "data": [ { providerID, modelID,
+ * `models --verbose`). The server answers `{ "data": [ { id, providerID, modelID,
  * name, enabled, variants: [{ id, settings }] } ] }`; the id Ordewell uses is
- * the same `providerID/modelID` that `opencode models` prints. A model the
+ * the same `providerID/id` that `opencode models` prints and `--model` takes:
+ * `modelID` is the provider's own name, which a config can list under another. A model the
  * server reports as not enabled is skipped, since the plain listing would
  * not offer it either.
  *
@@ -168,23 +170,24 @@ export function parseOpenCodeModelsApi(stdout: string, manifest: RunnerManifest)
   const models: DiscoveredModel[] = [];
 
   for (const entry of data as OpenCodeApiModel[]) {
-    if (!entry || typeof entry.providerID !== 'string' || typeof entry.modelID !== 'string') continue;
+    const id = typeof entry?.id === 'string' && entry.id ? entry.id : entry?.modelID;
+    if (!entry || typeof entry.providerID !== 'string' || typeof id !== 'string') continue;
     if (entry.enabled === false) continue;
-    const fullId = `${entry.providerID}/${entry.modelID}`;
+    const fullId = `${entry.providerID}/${id}`;
     if (seen.has(fullId)) continue;
     seen.add(fullId);
 
     const variantIds = Array.isArray(entry.variants)
       ? entry.variants.flatMap((v: unknown) => {
-          const id = (v as { id?: unknown } | null)?.id;
-          return typeof id === 'string' && id ? [id] : [];
+          const variant = (v as { id?: unknown } | null)?.id;
+          return typeof variant === 'string' && variant ? [variant] : [];
         })
       : [];
     models.push({
       modelId: fullId,
-      modelLabel: prefLabels.get(fullId) || (typeof entry.name === 'string' && entry.name) || entry.modelID,
+      modelLabel: prefLabels.get(fullId) || (typeof entry.name === 'string' && entry.name) || id,
       runnerProvider: entry.providerID,
-      variants: variantIds.map((id) => ({ id, label: id.charAt(0).toUpperCase() + id.slice(1) })),
+      variants: variantIds.map((v) => ({ id: v, label: v.charAt(0).toUpperCase() + v.slice(1) })),
       ...contextLimit(entry.limit),
     });
   }

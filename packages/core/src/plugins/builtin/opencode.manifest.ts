@@ -21,7 +21,7 @@ export const OPENCODE_MANIFEST: RunnerManifest = {
       // fast non-zero exit) and serves the same catalog, variants included, over
       // `api model.list`. v1 is asked first so it never reaches the `api` form.
       { command: 'opencode', args: ['models', '--verbose'], parser: parseOpenCodeModelsVerbose },
-      { command: 'opencode', args: ['api', 'model.list'], parser: parseOpenCodeModelsApi },
+      { command: 'opencode', args: ['api', 'model.list'], parser: parseOpenCodeModelsApi, answersWhileLoading: true },
       { command: 'opencode', args: ['models'], parser: parseOpenCodeModels },
     ],
     // No fallbackModels: the list must always reflect what `opencode models`

@@ -506,6 +506,49 @@ describe.skipIf(!hasGit)('user git actions (ADR-0062)', () => {
       expect(git(workspace, 'stash', 'list')).toBe('');
     });
 
+    // Bug: git made the stash and then failed on the path that was gone, so the changes stayed and each try left a stash.
+    it.each([
+      ['deletion', () => git(workspace, 'rm', '-q', 'b.txt'), ['D b.txt']],
+      ['rename', () => git(workspace, 'mv', 'b.txt', 'moved.txt'), ['A moved.txt', 'D b.txt']],
+    ])('stashes a staged %s with the rest, and pops it', async (_what, change, popped) => {
+      write(workspace, { 'a.txt': 'A\n', 'c.txt': 'c\n' });
+      change();
+      const { stash } = await userGit().stash(at(), {});
+      expect(porcelain(workspace)).toEqual([]);
+      expect(git(workspace, 'stash', 'list', '--format=%H').trim()).toBe(stash!.sha);
+      await userGit().stashPop(at(), { stash: stash!.sha });
+      expect(porcelain(workspace).map((line) => line.trim().replace(/\s+/, ' ')).sort()).toEqual(['M a.txt', '?? c.txt', ...popped].sort());
+    });
+
+    // Bug: Merge all names only the files the run changed too, and the other half of the rename stayed staged in the merge's way.
+    it.each(['b.txt', 'moved.txt'])('stashes a staged rename whole when only %s is named, and pops it', async (named) => {
+      git(workspace, 'mv', 'b.txt', 'moved.txt');
+      write(workspace, { 'a.txt': 'A\n', 'moved.txt': 'b\nedited\n' });
+      const { stash } = await userGit().stash(at(), { paths: [named] });
+      expect(porcelain(workspace)).toEqual([' M a.txt']);
+      expect(fs.readFileSync(path.join(workspace, 'b.txt'), 'utf8')).toBe('b\n');
+      await userGit().stashPop(at(), { stash: stash!.sha });
+      expect(fs.existsSync(path.join(workspace, 'b.txt'))).toBe(false);
+      expect(fs.readFileSync(path.join(workspace, 'moved.txt'), 'utf8')).toBe('b\nedited\n');
+      expect(git(workspace, 'stash', 'list')).toBe('');
+    });
+
+    // Unstaged and left so, the deletion would be missing from the merge the person then commits.
+    it('leaves a staged deletion staged when git refuses the stash', async () => {
+      git(workspace, 'switch', '-q', '-c', 'side');
+      git(workspace, 'rm', '-q', 'b.txt');
+      write(workspace, { 'a.txt': 'side\n' });
+      git(workspace, 'commit', '-q', '-a', '-m', 'side');
+      git(workspace, 'switch', '-q', 'main');
+      write(workspace, { 'a.txt': 'main\n' });
+      git(workspace, 'commit', '-q', '-a', '-m', 'main');
+      expect(() => git(workspace, 'merge', '-q', 'side')).toThrow();
+      const before = porcelain(workspace);
+      expect(before).toEqual(['D  b.txt', 'UU a.txt']);
+      await expect(userGit().stash(at(), {})).rejects.toMatchObject({ code: 'git_failed' });
+      expect(porcelain(workspace)).toEqual(before);
+    });
+
     it('refuses a stash with nothing to stash', async () => {
       await expect(userGit().stash(at(), {})).rejects.toMatchObject({ code: 'refused' });
     });
