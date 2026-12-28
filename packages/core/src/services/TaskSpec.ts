@@ -97,8 +97,8 @@ const TASK_FIELDS: Record<string, TaskField> = {
   // ADR-0055 D1, judged by `delegationErrors` once the task lands.
   goal: { schema: z.string().describe('A delegated task\'s goal: what its child plan must achieve, in place of a prompt.'), delegatedOnly: true },
   budget: {
-    schema: z.looseObject({ tokens: z.number(), wallClockMs: z.number().optional() })
-      .describe('A delegated task\'s budget, required: tokens, and a time limit in milliseconds if it has one. Carved from what this plan has left.'),
+    schema: z.looseObject({ tokens: z.number().optional(), wallClockMs: z.number().optional() })
+      .describe('A delegated task\'s budget, optional as each part is: wallClockMs, a time limit in milliseconds, and tokens, a cap.'),
     delegatedOnly: true,
   },
   protectedPaths: {
