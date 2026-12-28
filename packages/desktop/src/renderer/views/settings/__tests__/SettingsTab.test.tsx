@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_MAX_PARALLEL, RUN_SETTINGS_DEFAULTS, type SettingsResponse } from '@ordewell/core';
-import { RUNNER_CATALOG, TREE_BUDGET_SUGGESTION } from '@ordewell/core/plan-utils';
+import { defaultTelemetrySettings, RUNNER_CATALOG, TREE_BUDGET_SUGGESTION } from '@ordewell/core/plan-utils';
 import { registerFrameCommands } from '../../../frame/commands';
 import { Frame } from '../../../frame/Frame';
 import { FrameProvider, FrameStore } from '../../../frame/store';
@@ -1333,6 +1333,30 @@ describe('the Settings view', () => {
       expect(await screen.findByRole('checkbox', { name: /Planned-with line in commits/ })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Advanced' })).toHaveAttribute('aria-expanded', 'true');
       expect(advancedHeading()).toBeInTheDocument();
+    });
+
+    it('holds the OpenTelemetry export, asked of the daemon only once opened, with no secret in the prefs', async () => {
+      const { w } = await mount();
+      let held = { ...defaultTelemetrySettings(), enabled: true, shared: { ...defaultTelemetrySettings().shared, auth: 'bearer' as const } };
+      const answer = () => ok({ settings: held, saved: {}, status: { traces: { dropped: 0 }, metrics: { dropped: 0 }, logs: { dropped: 0 } } });
+      w.daemon.answers['settings.telemetry'] = answer;
+      w.daemon.answers['settings.updateTelemetry'] = (_params, body) => { held = (body as { settings: typeof held }).settings; return answer(); };
+      w.daemon.answers['settings.testTelemetry'] = () => ok({ results: { traces: { status: 200 } } });
+      await screen.findByRole('heading', { name: 'Run' });
+      expect(w.daemon.calls('settings.telemetry')).toHaveLength(0);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
+      const section = within(await screen.findByRole('group', { name: 'OpenTelemetry export' }));
+      fireEvent.change(await section.findByLabelText('Shared Token'), { target: { value: 'tok-only-the-daemon' } });
+      fireEvent.click(section.getByRole('button', { name: 'Save Shared Token' }));
+      await waitFor(() => expect(w.daemon.calls('settings.updateTelemetry')).toHaveLength(1));
+      expect(w.daemon.calls('settings.updateTelemetry')[0]?.[1]).toMatchObject({ secrets: { shared: { token: 'tok-only-the-daemon' } } });
+      expect(JSON.stringify(w.prefs.set.mock.calls)).not.toContain('tok-only-the-daemon');
+
+      fireEvent.click(within(section.getByRole('group', { name: 'Traces endpoint' })).getByRole('checkbox', { name: 'Traces' }));
+      fireEvent.click(section.getByRole('button', { name: 'Test' }));
+      expect(await section.findByText('Traces: Accepted')).toBeInTheDocument();
+      expect(w.daemon.calls('settings.testTelemetry')[0]?.[1]).toEqual({});
     });
 
     it('moves the planned-with line and wake-up reads out of Run, which keeps the rest', async () => {

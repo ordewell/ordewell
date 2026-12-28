@@ -156,6 +156,10 @@ const RENDERER_ROUTES = [
   'settings.update',
   'settings.containers',
   'settings.updateContainers',
+  // Settings' OpenTelemetry export: its settings, a save with write-only secrets, and Test.
+  'settings.telemetry',
+  'settings.updateTelemetry',
+  'settings.testTelemetry',
 ] as const satisfies readonly DaemonRouteId[];
 
 // Each row is core's own (`DAEMON_ROUTES`), which the daemon's routers are

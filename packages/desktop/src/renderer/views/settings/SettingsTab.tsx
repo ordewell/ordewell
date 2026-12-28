@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ChevronDown, ChevronRight, CircleAlert, KeyRound, LogIn, RotateCw } from 'lucide-react';
 import {
   AUTONOMY, AUTORUN_HINT, Button, EmptyState, Icon, LoadingState, MERGE_AT_GATES_LABEL, PLANNER_HINT, retriesHint, RUNNERS_HINT, SUPERVISOR_LEVELS,
@@ -27,7 +27,9 @@ import { OpenFilesWith } from './OpenFilesWith';
 import { Phones } from './Phones';
 import { SessionDeletion } from './SessionDeletion';
 import { Subplanners } from './Subplanners';
+import { Telemetry } from './Telemetry';
 import { runnerRowsFor, useSettings, type RunnerRow } from './useSettings';
+import { daemonTelemetry } from './useTelemetry';
 import './settings.css';
 
 /**
@@ -229,6 +231,7 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
   // Held here as well as in the prefs so the disclosure answers the click at once, not after the write.
   const [advancedChoice, setAdvancedChoice] = useState<boolean | undefined>(undefined);
   const advancedOpen = advancedChoice ?? prefs?.settingsAdvancedOpen ?? false;
+  const telemetry = useMemo(() => daemonTelemetry(host), [host]);
   if (loading && !settings) return <LoadingState label="Loading settings…" />;
   if (!settings) {
     return (
@@ -556,6 +559,8 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
               onCommit={(wakeUpReadBudget) => { void updateRun({ wakeUpReadBudget }); }}
             />
           )}
+          {/* Read only once Advanced is opened; closing it drops whatever was typed and not saved. */}
+          {advancedOpen && <Telemetry host={telemetry} machine={machine} />}
           {/* Settings that are not ready for everyone; the daemon says whether it offers subplanners at all. */}
           {settings.delegationOffered === true && (
             <div className="settings-group">
