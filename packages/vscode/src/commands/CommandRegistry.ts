@@ -5,11 +5,13 @@ import { promises as nodeFs } from 'fs';
 import {
   Session, LegacyPlanState, createEmptyPlan, Task, flattenTasks, flattenTasksWithParents,
   DEFAULT_RUNNERS, ModelResolver, RunnerRegistry, saveState, clearState,
-  listSessions, loadSession,
+  listSessions, loadSession, readSession,
   SettingsService, installedPlannerDetected,
   taskActionCommand, taskRowView, type ExecutionCommand, type RunnerInstallation, type TaskAction,
 } from '@ordewell/core';
+import { switchLosesAnswerConfirmation, switchStopsRunConfirmation } from '@ordewell/ui/host';
 import type { ChatViewProvider } from '../providers/ChatViewProvider';
+import { confirm } from '../plan/confirm';
 import { forkConversation, rewindConversation, compactConversation } from '../plan/conversation';
 import { VsCodeConfig } from '../adapters/VsCodeConfig';
 import { VsCodeFileSystem } from '../adapters/VsCodeFileSystem';
@@ -138,6 +140,36 @@ function applyLoadedSession(
   deps.sendRunSettings();
   deps.sendRunners();
   return true;
+}
+
+/**
+ * Loading another session ends this one's run and planner turn, which the user
+ * would otherwise learn only after the fact. The planner first: the plan it
+ * finishes while its question is open can start a run.
+ */
+async function mayLeaveSession({ session }: CommandDeps): Promise<boolean> {
+  if (session.isPlannerBusy && !session.isExecuting && (await confirm(switchLosesAnswerConfirmation())) !== 'switch') return false;
+  return !session.isExecuting || (await confirm(switchStopsRunConfirmation(session.isPlannerBusy))) === 'switch';
+}
+
+/**
+ * Open a saved session in this window: null when it was not, which the user
+ * has been told or chose, and 'open' when it is the one already here, which a
+ * load would stop too. `asked`: the caller has put the question about the run.
+ */
+async function openSession(sessionId: string, deps: CommandDeps, asked = false): Promise<NonNullable<ReturnType<typeof loadSession>> | 'open' | null> {
+  const { session } = deps;
+  const workspace = deps.fsAdapter.getWorkspaceRoot();
+  // One another host took over is only shown here: opening it again asks for it back.
+  if (session.sessionId === sessionId && session.planState && !session.heldElsewhere()) return 'open';
+  // Nothing is asked for a session that cannot be opened. It is read again after, since a question can stand for long.
+  if (!asked && (session.isExecuting || session.isPlannerBusy) && readSession(sessionId, workspace) && !(await mayLeaveSession(deps))) return null;
+  const loaded = loadSession(sessionId, workspace);
+  if (!loaded) {
+    vscode.window.showErrorMessage(unreadableSessionMessage(sessionId));
+    return null;
+  }
+  return applyLoadedSession(loaded, deps) ? loaded : null;
 }
 
 export function registerCommands(context: vscode.ExtensionContext, deps: CommandDeps): void {
@@ -413,28 +445,20 @@ export function registerCommands(context: vscode.ExtensionContext, deps: Command
         matchOnDetail: true,
       });
       if (!picked) return;
-      const loaded = loadSession(picked, workspace);
-      if (!loaded) {
-        vscode.window.showErrorMessage(unreadableSessionMessage(picked));
-        return;
-      }
-      if (!applyLoadedSession(loaded, deps)) return;
+      const loaded = await openSession(picked, deps);
+      if (loaded === null || loaded === 'open') return;
       recordSessionOpen(workspace, loaded.meta.id, deps.log);
       deps.log(`Loaded session: ${loaded.meta.id}: "${loaded.meta.goal}"`);
       vscode.window.showInformationMessage(`Loaded session: "${loaded.meta.goal}" (${loaded.meta.taskCount} tasks)`);
     }),
   );
   context.subscriptions.push(
-    // Answers whether the session was opened, so a caller does not say it was.
-    vscode.commands.registerCommand('ordewell.loadSessionById', async (sessionId: string): Promise<boolean> => {
+    // Answers whether the session is open now, so a caller does not say it was. A fork has asked about the run already.
+    vscode.commands.registerCommand('ordewell.loadSessionById', async (sessionId: string, { asked = false }: { asked?: boolean } = {}): Promise<boolean> => {
       if (!admitWorkspaceFolder()) return false;
-      const loaded = loadSession(sessionId, deps.fsAdapter.getWorkspaceRoot());
-      if (!loaded) {
-        vscode.window.showErrorMessage(unreadableSessionMessage(sessionId));
-        return false;
-      }
-      if (!applyLoadedSession(loaded, deps)) return false;
-      deps.log(`Loaded session by id: ${loaded.meta.id}`);
+      const loaded = await openSession(sessionId, deps, asked);
+      if (loaded === null) return false;
+      if (loaded !== 'open') deps.log(`Loaded session by id: ${loaded.meta.id}`);
       return true;
     }),
   );
