@@ -22,9 +22,10 @@
 </p>
 
 <p align="center">
-  Ordewell is an open source agent orchestrator. Give it one big goal: a planner
-  splits it into a plan, and Claude Code, Codex and other coding agents work on
-  the parts in parallel. You review and merge the result.
+  Ordewell is an open source agent orchestrator for your desktop, terminal and
+  VS Code. Give it one big goal: a planner splits it into a plan, and Claude Code,
+  Codex and other coding agents work on the parts in parallel, each code task in
+  its own git worktree. You review and merge the result.
 </p>
 
 <p align="center">

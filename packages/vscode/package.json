@@ -1,7 +1,7 @@
 {
   "name": "ordewell",
   "displayName": "Ordewell",
-  "description": "Open source agent orchestrator: turn one goal into an editable plan that runs on Claude Code, Codex, OpenCode and more, each task on its own git branch.",
+  "description": "Open source agent orchestrator: run Claude Code, Codex and OpenCode on the sign-ins you have, no extra API key. One goal becomes a plan, each code task in its own git worktree.",
   "version": "0.19.1",
   "private": true,
   "publisher": "ordewell",

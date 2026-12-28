@@ -1,7 +1,8 @@
 # Ordewell for VS Code
 
-Ordewell is an open source agent orchestrator: one goal becomes an editable plan of
-tasks that run on Claude Code, Codex, OpenCode and more, each on its own git branch.
+Ordewell is an open source agent orchestrator. It runs Claude Code, Codex and OpenCode
+on the sign-ins you already have, with no extra API key, and supports 11 more agents.
+One goal becomes an editable plan, each code task in its own git worktree.
 
 ![Ordewell in VS Code: a goal becomes a plan of tasks that run and land for review](https://raw.githubusercontent.com/ordewell/ordewell/main/assets/readme/vscode-panel-loop.gif)
 
@@ -9,8 +10,8 @@ tasks that run on Claude Code, Codex, OpenCode and more, each on its own git bra
 [![Open VSX version](https://img.shields.io/open-vsx/v/ordewell/ordewell?label=Open%20VSX)](https://open-vsx.org/extension/ordewell/ordewell)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/ordewell/ordewell/blob/main/LICENSE)
 
-**Plan once, run it across Claude Code, Codex and seven more coding agents, and review one branch.**
-One goal becomes an editable plan with a runner and model assigned to each AI task.
+**Plan once, run it across 14 coding agents, and review one branch.**
+The plan assigns a runner and model to each AI task.
 By default, submitted build plans wait for you to run them. Run settings let you
 automate execution and merging. Research tasks and consented script tasks can
 start during planning.
