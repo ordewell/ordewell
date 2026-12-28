@@ -169,8 +169,9 @@ export function goalText(goal, variant) {
 export function loadGoals(dir = path.join(HERE, 'goals')) {
   return fs.readdirSync(dir)
     .filter((f) => f.endsWith('.json'))
-    .sort()
-    .map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')));
+    .map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')))
+    // By number: by name, g10 comes before g2.
+    .sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)));
 }
 
 /**
@@ -216,9 +217,14 @@ export function runEnv(base, { cell, variant, settingsPath, maxParallel, enabled
   };
 }
 
-/** The settings file a run plans under: nothing runs by itself, and a gate merges by itself. */
-export function runSettings({ cell, enabledRunners }) {
+/**
+ * The settings file a run plans under: nothing runs by itself, and a gate
+ * merges by itself. A goal about subplanners turns them on (`setup.settings`),
+ * since a planner is told of them only then.
+ */
+export function runSettings({ cell, enabledRunners, goal }) {
   return {
+    ...(goal?.setup?.settings ?? {}),
     autorun: false,
     mergeAtGatesAutomatically: true,
     enabledRunners,

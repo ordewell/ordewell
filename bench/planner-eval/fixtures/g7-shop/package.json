@@ -1,0 +1,16 @@
+{
+  "name": "shop-kit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The back office of a small shop: durations, an order report, and two services.",
+  "scripts": {
+    "test": "node --test",
+    "conformance": "node conformance/run.mjs",
+    "contract:billing": "node contract/billing.mjs",
+    "contract:search": "node contract/search.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

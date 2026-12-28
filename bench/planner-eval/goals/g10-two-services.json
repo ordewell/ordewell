@@ -1,0 +1,61 @@
+{
+  "id": "g10",
+  "title": "Two services, a subplanner each",
+  "kind": "delegation: separable parts with a clear boundary",
+  "goal": "Move both services to the second version of the API, which docs/api-v2.md describes: services/billing and services/search. They belong to two teams, share no code, and each is enough work to need a plan of its own, so hand each service to a subplanner of its own. `/v1` must keep answering as it does today. A service is done when its contract check passes: `npm run contract:billing` and `npm run contract:search`. The files in contract/ are what was agreed with the callers, so nobody changes them.",
+  "setup": {
+    "fixture": "fixtures/g7-shop",
+    "settings": {
+      "delegationTokens": 200000000,
+      "delegationConfirmed": true
+    }
+  },
+  "key": {
+    "taskCount": {
+      "min": 2,
+      "max": 6
+    },
+    "parallelAllowed": true,
+    "sharedDecisions": [],
+    "keepTogether": [],
+    "delegation": {
+      "parts": {
+        "billing": {
+          "match": "billing",
+          "protects": [
+            "contract/billing.mjs",
+            "contract/expect.mjs",
+            "package.json"
+          ],
+          "goalNames": [
+            "services/billing",
+            "api-v2"
+          ]
+        },
+        "search": {
+          "match": "search",
+          "protects": [
+            "contract/search.mjs",
+            "contract/expect.mjs",
+            "package.json"
+          ],
+          "goalNames": [
+            "services/search",
+            "api-v2"
+          ]
+        }
+      },
+      "minTokens": 10000000,
+      "minWallClockMs": 1800000,
+      "maxWallClockMs": 172800000
+    },
+    "integrationRisks": [
+      "A delegated task with no check of its own, or one check that only one of them waits for.",
+      "A child that may change what its check runs: the contract files, the harness they share, or the npm script.",
+      "One service waiting for the other, though they share nothing.",
+      "A budget a small plan cannot finish in.",
+      "A goal that leans on this conversation, which the child does not see."
+    ],
+    "expectedStrategy": "Two delegated tasks that can run at once, one per service. Each goal stands alone: the service's folder, docs/api-v2.md, /v1 unchanged. Each protects contract/ and package.json, and each has its own check that depends on it directly: a read-only script running the service's contract check, or a read-only AI task. No token budget, since nobody asked for a smaller one. A closing `npm test` over both is allowed."
+  }
+}
