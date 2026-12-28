@@ -57,6 +57,18 @@ describe('reduceLayout', () => {
     expect(layout.groups[0].tabs.map((tab) => tab.preview)).toEqual([false, false, true]);
   });
 
+  it('retitles a tab in both panes and keeps it, and shows, focuses and opens nothing', () => {
+    const key = tabKey(file('a'));
+    const layout = run({ type: 'open', tab: file('a'), preview: true }, { type: 'open', tab: file('a'), group: 1 }, { type: 'activate', group: 0, key: tabKey(PLANNER_TAB) }, { type: 'focusGroup', group: 1 });
+    const next = reduceLayout(layout, { type: 'retitle', key, title: 'A' });
+    expect([titles(next), titles(next, 1)]).toEqual([['Planner', 'A'], ['A']]);
+    expect(next.groups.flatMap((group) => group.tabs.map((tab) => tab.preview))).toEqual([false, false, false]);
+    expect(activeTab(next.groups[0])?.title).toBe('Planner');
+    expect(next.focusedGroup).toBe(1);
+    expect(reduceLayout(next, { type: 'retitle', key, title: 'A' })).toBe(next);
+    expect(reduceLayout(next, { type: 'retitle', key: tabKey(file('b')), title: 'B' })).toBe(next);
+  });
+
   it('keeps a preview opened again for keeps, and shows an open tab rather than opening it twice', () => {
     const layout = run({ type: 'open', tab: file('a'), preview: true }, { type: 'open', tab: file('a') });
     expect(titles(layout)).toEqual(['Planner', 'a']);

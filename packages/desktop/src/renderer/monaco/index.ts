@@ -82,8 +82,8 @@ const BASE_OPTIONS: Monaco.editor.IEditorConstructionOptions & Monaco.editor.IDi
 
 export interface ModelSource {
   /**
-   * Names the model: two views of one file in two scopes need two, or they would
-   * share one buffer. Its extension picks the language.
+   * Names the file: two editors of one key are two views of one buffer, as a
+   * file in both split panes is, so one file in two scopes needs two.
    */
   key: string;
   /** The path whose extension picks the language. */
@@ -91,11 +91,39 @@ export interface ModelSource {
   text: string;
 }
 
-function modelFor(monaco: MonacoApi, source: ModelSource): Monaco.editor.ITextModel {
-  const uri = monaco.Uri.from({ scheme: 'ordewell', authority: encodeURIComponent(source.key), path: `/${source.path}` });
-  // A closed tab's model is disposed with its editor, but a reopened one must not collide with a straggler.
-  monaco.editor.getModel(uri)?.dispose();
+let modelCount = 0;
+
+/** Each model gets a name of its own: Monaco has one model per URI, and the same diff can be in both split panes. */
+function createModel(monaco: MonacoApi, source: ModelSource): Monaco.editor.ITextModel {
+  const uri = monaco.Uri.from({ scheme: 'ordewell', authority: encodeURIComponent(`${source.key}#${++modelCount}`), path: `/${source.path}` });
   return monaco.editor.createModel(source.text, undefined, uri);
+}
+
+/** A file's one buffer, for as long as an editor shows it. */
+interface SharedModel {
+  model: Monaco.editor.ITextModel;
+  editors: number;
+  /** A reload is being written into it, which is no edit in any of its editors. */
+  applying: boolean;
+}
+
+const shared = new Map<string, SharedModel>();
+
+/** The buffer the file's other editor has, whose text may be ahead of the disk's, or a new one with `source.text`. */
+function joinModel(monaco: MonacoApi, source: ModelSource): SharedModel {
+  let file = shared.get(source.key);
+  if (!file) {
+    file = { model: createModel(monaco, source), editors: 0, applying: false };
+    shared.set(source.key, file);
+  }
+  file.editors++;
+  return file;
+}
+
+function leaveModel(source: ModelSource, file: SharedModel): void {
+  if (--file.editors > 0) return;
+  shared.delete(source.key);
+  file.model.dispose();
 }
 
 export interface EditorOptions {
@@ -103,6 +131,7 @@ export interface EditorOptions {
   readOnly: boolean;
   /** Cmd/Ctrl+S inside the editor. */
   onSave?(): void;
+  /** An edit of the buffer, from this editor or the file's other one. */
   onChange?(text: string): void;
   /**
    * Cmd/Ctrl+Shift+V inside the editor, for a file with a source/preview
@@ -114,7 +143,7 @@ export interface EditorOptions {
 
 export interface EditorHandle {
   getText(): string;
-  /** Replaces the buffer, as after a reload; fires no change. */
+  /** Replaces the buffer, in the file's other editor too, as after a reload; fires no change. */
   setText(text: string): void;
   setReadOnly(readOnly: boolean): void;
   revealLine(line: number): void;
@@ -126,21 +155,21 @@ export interface EditorHandle {
 
 /** One file in Monaco. Read-only in a scope that has no files on disk, an editor in the checkout. */
 export function createEditor(monaco: MonacoApi, host: HTMLElement, options: EditorOptions): EditorHandle {
-  const model = modelFor(monaco, options.source);
+  const file = joinModel(monaco, options.source);
+  const { model } = file;
   const editor = monaco.editor.create(host, { ...BASE_OPTIONS, model, readOnly: options.readOnly, domReadOnly: options.readOnly });
-  let applying = false;
-  const subscription = model.onDidChangeContent(() => { if (!applying) options.onChange?.(model.getValue()); });
+  const subscription = model.onDidChangeContent(() => { if (!file.applying) options.onChange?.(model.getValue()); });
   editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => { options.onSave?.(); });
   const { onTogglePreview } = options;
   if (onTogglePreview) editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyV, () => { onTogglePreview(); });
   return {
     getText: () => model.getValue(),
-    setText: (text) => { applying = true; try { model.setValue(text); } finally { applying = false; } },
+    setText: (text) => { file.applying = true; try { model.setValue(text); } finally { file.applying = false; } },
     setReadOnly: (readOnly) => { editor.updateOptions({ readOnly, domReadOnly: readOnly }); },
     revealLine: (line) => { editor.revealLineInCenter(line); editor.setPosition({ lineNumber: line, column: 1 }); },
     line: () => editor.getPosition()?.lineNumber ?? 1,
     focus: () => { editor.focus(); },
-    dispose: () => { subscription.dispose(); editor.dispose(); model.dispose(); },
+    dispose: () => { subscription.dispose(); editor.dispose(); leaveModel(options.source, file); },
   };
 }
 
@@ -247,8 +276,8 @@ let zoneCount = 0;
 
 /** A diff of two texts, for the Changes and Git slices. */
 export function createDiffEditor(monaco: MonacoApi, host: HTMLElement, options: DiffEditorOptions): DiffEditorHandle {
-  const original = modelFor(monaco, options.original);
-  const modified = modelFor(monaco, options.modified);
+  const original = createModel(monaco, options.original);
+  const modified = createModel(monaco, options.modified);
   const editor = monaco.editor.createDiffEditor(host, {
     ...BASE_OPTIONS,
     readOnly: !options.editable,
