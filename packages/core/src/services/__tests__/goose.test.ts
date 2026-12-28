@@ -19,6 +19,10 @@ import { signedOutFromFailure } from '../runnerAuth';
 import { VENDORS } from '../apiProviders';
 import { fakeAcpSpawn, type FakeAcpAgent, type FakeAcpStep } from './fakeAcpAgent';
 import { setEnv } from '../../testing';
+import { ListCosts } from '../ListCosts';
+import { addAttemptUsage, costText, plannerCostText, startAttemptUsage, type AttemptUsage } from '../../models/Usage';
+import { reportsTokens } from '../runnerCatalog';
+import { STARTING_CONTEXT_TOKENS, UsageEstimator } from '../UsageEstimator';
 import { ModelDiscovery, type AcpClientImpl, type ExecImpl } from '../ModelDiscovery';
 import type { RunnerRegistry } from '../../plugins/RunnerRegistry';
 
@@ -164,6 +168,16 @@ async function turn(adapter: TaskModeAgentAdapter, answer?: 'allow' | 'deny'): P
 
 const permissionAnswers = (agent: FakeAcpAgent) =>
   agent.answers.filter((a) => a.method === 'session/request_permission').map((a) => (a.result as { outcome: unknown }).outcome);
+
+const costsOf = (events: AgentEvent[]) => events.flatMap((e) => (e.type === 'usage' && e.record.reportedCost ? [e.record.reportedCost.amount] : []));
+
+/** A task's ledger as an attempt keeps it, with the estimate the limit counts for what the runner does not state. */
+function limited(events: AgentEvent[]): AttemptUsage {
+  const costs = new ListCosts(() => undefined);
+  const estimator = new UsageEstimator({ source: 'goose', silent: !reportsTokens('goose') });
+  const heard = [{ type: 'turn_start' as const, text: 'go' }, ...events].flatMap((event) => [estimator.observe(event), event.type === 'usage' ? costs.fill(event.record) : null]);
+  return [...heard, estimator.finish()].reduce((usage: AttemptUsage, record) => (record ? addAttemptUsage(usage, record, '2026-12-28T10:00:00Z') : usage), startAttemptUsage(1, 'goose', '2026-12-28T10:00:00Z'));
+}
 
 const asked = (events: AgentEvent[]) => events.flatMap((e) => (e.type === 'permission_request' ? [e] : []));
 
@@ -314,6 +328,42 @@ describe('goose, replayed from goose 1.57.0', () => {
     await agent.finished;
   });
 
+  it('counts the cost goose states for its session as it grows, and never prices the same tokens as well', async () => {
+    const { mcp } = await taskToken();
+    const { agent, adapter } = goose(replay('load-first', completing('load-first')));
+    await adapter.start(taskStart(mcp));
+    const events = await turn(adapter);
+
+    // Recorded: 0.002196, then 0.00285, stated twice.
+    expect(costsOf(events)).toEqual([0.002196, expect.closeTo(0.000654, 9)]);
+    const costs = new ListCosts(() => 99);
+    const ledger = events.reduce((usage, e) => (e.type === 'usage' ? addAttemptUsage(usage, costs.fill(e.record), '2026-12-28T10:00:00Z') : usage), startAttemptUsage(1, 'goose', '2026-12-28T10:00:00Z'));
+    expect(ledger.totals.inputTokens).toBeGreaterThan(0);
+    expect(costText(ledger.totals)).toBe('≈$0.0029 at list price');
+    await agent.finished;
+  });
+
+  it.each([
+    // What each call of the turn came to, by the meter goose moved after it; its answer states the last one alone.
+    ['allow-all', [5_486, 5_526, 5_573]],
+    ['load-first', [5_415, 5_463]],
+    ['edit', [5_446, 5_493, 5_538]],
+  ])('counts every call of a turn, the ones before its last as an estimate, and still knows its whole cost: %s', async (name, calls) => {
+    const { mcp } = await taskToken();
+    const { agent, adapter } = goose(replay(name, name === 'allow-all' ? EAGER_CONTACT : completing(name)));
+    await adapter.start(taskStart(mcp, name === 'allow-all' ? 'auto' : 'approve'));
+    const { totals } = limited(await turn(adapter, 'allow'));
+
+    expect((totals.inputTokens ?? 0) + (totals.outputTokens ?? 0)).toBe(calls.at(-1));
+    const all = (totals.inputTokens ?? 0) + (totals.outputTokens ?? 0) + (totals.estimatedTokens ?? 0);
+    const made = calls.reduce((sum, call) => sum + call, 0);
+    expect(all).toBeGreaterThanOrEqual(made);
+    // Only the first call is sized before goose has said how large its context is.
+    expect(all - made).toBeLessThan(STARTING_CONTEXT_TOKENS);
+    expect(plannerCostText(totals)).toMatch(/^≈\$0\.00\d+ at list price$/);
+    await agent.finished;
+  });
+
   it('resumes a session with session/load, handing it the server again, and shows none of the history goose replays', async () => {
     const { mcp, completed } = await taskToken();
     const [loaded] = recordedOut('load', 'session/load') as Array<{ sessionId: string }>;
@@ -328,6 +378,9 @@ describe('goose, replayed from goose 1.57.0', () => {
     expect(sent.mcpServers.map((s) => s.name)).toEqual(['ordewell']);
     expect(agent.requests('session/new')).toEqual([]);
     expect(JSON.stringify(events)).not.toContain('noted');
+    // Recorded: $0.00285 when the first process went, $0.0044556 when this turn ended.
+    expect(costsOf(events).reduce((sum, amount) => sum + amount, 0)).toBeCloseTo(0.0044556 - 0.00285, 9);
+    expect(adapter.sessionCost?.()).toEqual({ sessionId: loaded.sessionId, usd: 0.0044556, modelUsd: {} });
     expect(completed).toHaveBeenCalledWith(expect.objectContaining({ status: 'done', summary: 'PINEAPPLE' }), expect.anything());
     expect(note('load', 'summary')?.attached).toBe('connected');
     await agent.finished;

@@ -140,10 +140,11 @@ const SIZES: [text: string, render: () => string, budget: number][] = [
   ['task message: compaction nudge', () => composeCompactionReminder(bindingOf(BRIEF_TASK, { job: { kind: 'brief' }, brief: BRIEF_TASK.prompt ?? '', lands: true, situation: [], rules: '', skills: [], priorTasks: [], pinned: false }), [], { withRules: false }), 480],
   ['task message: continue reminder', () => composeContinuationPrompt(BRIEF_TASK, 'Go on.'), 180],
 
-  ['task tools: change task', () => listing(TASK_TOOLS), 8_220],
-  ['task tools: read-only task', () => listing(READ_ONLY_TASK_TOOLS), 9_980],
-  ['task tools: change task on a board', () => listing(taskToolSet({ board: true })), 9_110],
-  ['task tools: read-only task on a board', () => listing(taskToolSet({ readOnly: true, board: true })), 10_870],
+  // `read`'s `whole` (ADR-0047), 87 characters and the four budgets below raised by exactly that: `read` leaves out what the first message carried, and a runner that no longer holds it needs a way to ask.
+  ['task tools: change task', () => listing(TASK_TOOLS), 8_307],
+  ['task tools: read-only task', () => listing(READ_ONLY_TASK_TOOLS), 10_067],
+  ['task tools: change task on a board', () => listing(taskToolSet({ board: true })), 9_197],
+  ['task tools: read-only task on a board', () => listing(taskToolSet({ readOnly: true, board: true })), 10_957],
   ['task tools: task_complete alone', () => listing(TASK_TOOLS.filter((t) => t.name === TASK_COMPLETE_TOOL)), 4_580],
 
   ['sealed header: planner, as asked', () => sealedRunHeader('asked'), 250],

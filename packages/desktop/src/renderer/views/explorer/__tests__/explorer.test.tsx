@@ -538,3 +538,25 @@ describe('a file in your checkout', () => {
     expect(harness.shell.reveal).toHaveBeenCalledWith({ repo: '.', path: 'README.md' });
   });
 });
+
+describe('the search results', () => {
+  it('keep the chosen file in view as the arrow keys move it', async () => {
+    const scrolled: string[] = [];
+    const spy = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) { scrolled.push(this.textContent ?? ''); });
+    try {
+      workspace(undefined, { 'files.find': () => ({ matches: [0, 1, 2, 3].map((i) => ({ path: `src/part${i}.ts` })), truncated: false }) });
+      await mount();
+      const box = screen.getByRole('searchbox', { name: 'Search file names' });
+      fireEvent.change(box, { target: { value: 'part' } });
+      await screen.findByRole('list', { name: 'Search results' });
+
+      fireEvent.keyDown(box, { key: 'ArrowDown' });
+      fireEvent.keyDown(box, { key: 'ArrowDown' });
+      expect(scrolled.at(-1)).toContain('part2.ts');
+      fireEvent.keyDown(box, { key: 'ArrowUp' });
+      expect(scrolled.at(-1)).toContain('part1.ts');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});

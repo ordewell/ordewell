@@ -46,7 +46,7 @@ describe('the usage line under a finger', () => {
     onPhone(<UsageLine limits={[]} tasks={tasks} />);
     expect(screen.getByRole('button').textContent).toBe('Usage');
     fireEvent.click(screen.getByRole('button'));
-    expect(screen.getByRole('region', { name: 'Usage' }).textContent).toBe('CostTasks total: $7.89');
+    expect(screen.getByRole('region', { name: 'Usage' }).textContent).toBe('CostTasks total: $7.89 · without planner');
   });
 
   it('stays the one line it was where there is a pointer', () => {

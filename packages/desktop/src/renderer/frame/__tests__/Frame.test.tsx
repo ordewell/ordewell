@@ -554,3 +554,35 @@ describe('a window on another machine (ADR-0084)', () => {
     expect(screen.queryByText('On devbox')).toBeNull();
   });
 });
+
+describe('the command palette\'s list', () => {
+  it('keeps the chosen command in view as the arrow keys move it', () => {
+    const scrolled: string[] = [];
+    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) { scrolled.push(this.id); });
+    offs.push(() => vi.restoreAllMocks());
+    const { store } = mount();
+    act(() => store.setOverlay('palette'));
+    const input = screen.getByRole('combobox', { name: 'Search commands' });
+    const options = screen.getAllByRole('option');
+
+    fireEvent.keyDown(input, { key: 'ArrowUp' });
+    expect(scrolled.at(-1)).toBe(options.at(-1)!.id);
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(scrolled.at(-1)).toBe(options[0]!.id);
+
+    // The pointer is already on what it chooses, so the list stays still under it.
+    const before = scrolled.length;
+    fireEvent.mouseMove(options[1]!);
+    expect(options[1]).toHaveAttribute('aria-selected', 'true');
+    expect(scrolled).toHaveLength(before);
+  });
+
+  it('starts at the top again when the search changes', () => {
+    const { store } = mount();
+    act(() => store.setOverlay('palette'));
+    const list = screen.getByRole('listbox', { name: 'Commands' });
+    list.scrollTop = 200;
+    fireEvent.change(screen.getByRole('combobox', { name: 'Search commands' }), { target: { value: 'o' } });
+    expect(list.scrollTop).toBe(0);
+  });
+});

@@ -25,7 +25,7 @@ function sleepSync(ms: number): void {
  * the file. On Windows these mean the lock is in someone's hands, as EEXIST
  * does; elsewhere they are a real refusal, and raised at once.
  */
-function refusedForAMoment(err: unknown): boolean {
+export function refusedForAMoment(err: unknown): boolean {
   if (process.platform !== 'win32') return false;
   const code = (err as NodeJS.ErrnoException).code;
   return code === 'EPERM' || code === 'EACCES' || code === 'EBUSY';

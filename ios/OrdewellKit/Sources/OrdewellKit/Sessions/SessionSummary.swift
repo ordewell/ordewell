@@ -45,6 +45,8 @@ public struct SessionSummary: Identifiable, Equatable, Sendable {
     public var status: SessionStatus
     public var taskCount: Int
     public var updatedAt: Date?
+    /// Whether its status is how it stands now, and not only how it was last seen.
+    public var isCurrent = true
 
     /// Two folders may hold the same session's copy.
     public var id: SessionRef { ref }
@@ -78,12 +80,15 @@ public struct SessionSummary: Identifiable, Equatable, Sendable {
         }
     }
 
-    /// The row once nothing is heard of its computer: what it was doing may be over.
-    var atRest: SessionSummary {
+    /// The row while nothing is heard of its computer: what it was doing may be over, or may not.
+    var lastKnown: SessionSummary {
         var row = self
-        if row.status.isLive { row.status = .resting("Last seen: \(row.status.text)") }
+        row.isCurrent = false
         return row
     }
+
+    /// Its status in words that hold whatever became of it since.
+    public var lastSeen: String { status.isLive ? "Last seen: \(status.text)" : status.text }
 
     private static func status(_ row: [String: Any], taskCount: Int) -> SessionStatus {
         if let waits = row["needsYou"] as? [String: Any], (waits["count"] as? Int ?? 0) > 0 {

@@ -115,17 +115,18 @@ URL) is at most 2,000 characters, so the digest remains bounded even when
 artifacts are outside the pushed text budget. Commit shas remain 4–64 hex
 characters.
 
-A handoff outside these limits is refused at the call with a result naming the
-field and the limit, and the attempt stays open for the runner to resend it
-(nothing is cut for the author: an author who is told learns, one who is cut
-silently does not). Each refusal costs the runner a model call, so the
+A handoff outside these limits (for a summary, title or detail, more than a
+tenth over, since most were over by a few characters and up to there it is taken
+whole) is refused at the call with a result naming the field and the limit, and
+the attempt stays open for the runner to resend it (nothing is cut for the
+author: an author who is told learns, one who is cut silently does not). Each refusal costs the runner a model call, so the
 `summary` parameter's description, which it reads as it writes one, states the
 limit, a target of about 1,100 characters well inside it, that a longer one is
 refused, and that what to act on goes in `findings` and the long form in
 `report`. Every limit is stated there alone, in the description of the field it
 bounds: the completion contract says what a handoff holds, and the tool's
-description that a call over a limit is refused whole. A refused summary is told its length, the limit, and to move the
-detail into `report` or `findings`.
+description that a call over a limit is refused whole. A refused summary is told
+its length, the limit, and to move the detail into `report` or `findings`.
 
 ### What a dependent is given
 
@@ -135,7 +136,7 @@ then the summary, then the findings **whole**,
 in the producer's order, each with its evidence references, stopping before a
 finding that would pass the ceiling, reserving room for the closing pointer.
 When findings remain, one line closes the block:
-`+N more findings; read task #x`. Ordewell never cuts a finding, and never cuts the summary (it cannot exceed its limit). Artifacts are not part of
+`+N more findings; read task #x`. Ordewell never cuts a finding, and never cuts the summary (it cannot exceed what a call is taken at). Artifacts are not part of
 the budgeted text; a task that wants the next reader to start from one says so
 in its summary. A task whose saved state has no handoff (a plan saved before
 this decision, an attempt that ended without a completion call) falls back to
@@ -143,9 +144,15 @@ this decision, an attempt that ended without a completion call) falls back to
 
 ### Pulling the rest
 
-A task token gains **`read({task, attempt?, include_report?})`**: the full
+A task token gains **`read({task, attempt?, include_report?, whole?})`**: the full
 handoff of one task, from its attempt log, and its `report` when
-`include_report` is true. It reads a handoff and nothing else: no transcript,
+`include_report` is true. Of a handoff the task's own first message carried it
+answers with what that left out, the findings past the ceiling and the report,
+and one line saying where the rest is; `whole: true` sends it all. A part is
+left out only where the first message holds it word for word. It answers whole
+once the session was compacted or cleared, for another attempt, for a delegated
+task's report, in a continued session, and on a runner that does not itself say
+when it compacts (an ACP agent), since the first message may be gone. It reads a handoff and nothing else: no transcript,
 no tool calls, no diff, no command output.
 
 The **readable set** of a task is itself, its transitive dependencies, and
@@ -349,4 +356,6 @@ merges findings; and any new setting.
 - 2026-11-24 — a done task shows what its landing changed, counted from git; the contract tells a runner to leave content its brief does not name and to say if it removed any.
 - 2026-11-28 — a summary is given a target of about 1,100 characters beside its limit, and its refusal says to move the detail into `report` or `findings`.
 - 2026-12-08 — `change` also names the task's landing merge commits.
+- 2026-12-28 — a summary, title or detail up to a tenth over its limit is taken whole; the limits told, and named by a refusal, stay.
+- 2026-12-28 — `read` leaves out what the task's first message carried, unless `whole` is asked for or the session was compacted.
 - 2026-12-28 — each limit is stated once, in the description of the field it bounds, and no longer in the completion contract or the tool's description too.

@@ -520,8 +520,7 @@ export class SessionEventRelay implements StatusGate {
         return;
       case 'usage': {
         if (!progress.record) return;
-        this.usage.record(progress.record);
-        this.spent(progress.record);
+        this.spent(this.usage.record(progress.record));
         this.broadcast(this.usage.message(turnId));
         return;
       }

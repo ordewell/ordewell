@@ -1,3 +1,4 @@
+import { listPriceOf, type PricedCall } from './ListPrice';
 import { ModelDiscovery, type AcpClientImpl, type ExecImpl, type UnlistedReason, type WorkspaceLayer } from './ModelDiscovery';
 import { ModelCatalog, type CatalogModel, type ListingPolicy } from './ModelCatalog';
 import type { RunnerRegistry } from '../plugins/RunnerRegistry';
@@ -471,6 +472,15 @@ export class ModelResolver {
       ? this.vendor.options?.find((o) => o.apiProvider === source && o.id === prefixModelId(source, stripModelPrefix(model, source)))?.contextWindow
       : this.discovery.getCached(source)?.find((m) => m.modelId === model)?.contextWindow;
     return window && window > 0 ? window : undefined;
+  }
+
+  /**
+   * What a call comes to at its model's list price, for a usage record whose
+   * reporter stated no cost. Reads what is already held, like
+   * {@link contextWindowFor}.
+   */
+  listPriceOf(call: PricedCall): number | undefined {
+    return listPriceOf(call, { baseUrlOf: (provider) => this.config.getProviderBaseUrl(provider) });
   }
 
   /**

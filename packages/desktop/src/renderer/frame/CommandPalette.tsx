@@ -24,6 +24,7 @@ export function CommandPalette(): JSX.Element {
   const [query, setQuery] = useState('');
   const [chosen, setChosen] = useState(0);
   const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLUListElement>(null);
   // Read once: the list is what could run when the palette opened.
   const [all] = useState(() => store.enabledCommands().filter((command) => command.id !== 'palette.open'));
   const shown = useMemo(() => filterCommands(all, query), [all, query]);
@@ -58,7 +59,9 @@ export function CommandPalette(): JSX.Element {
         event.preventDefault();
         if (shown.length === 0) return;
         const step = event.key === 'ArrowDown' ? 1 : -1;
-        setChosen((index + step + shown.length) % shown.length);
+        const next = (index + step + shown.length) % shown.length;
+        setChosen(next);
+        list.current?.children[next]?.scrollIntoView?.({ block: 'nearest' });
         return;
       }
       case 'Enter':
@@ -94,10 +97,10 @@ export function CommandPalette(): JSX.Element {
           placeholder="Type a command"
           spellCheck={false}
           value={query}
-          onChange={(event) => { setQuery(event.target.value); setChosen(0); }}
+          onChange={(event) => { setQuery(event.target.value); setChosen(0); if (list.current) list.current.scrollTop = 0; }}
           onKeyDown={onKeyDown}
         />
-        <ul id="frame-palette-list" className="frame-palette-list" role="listbox" aria-label="Commands">
+        <ul ref={list} id="frame-palette-list" className="frame-palette-list" role="listbox" aria-label="Commands">
           {shown.map((command, at) => (
             <li
               key={command.id}

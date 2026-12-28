@@ -104,7 +104,9 @@ attention events are:
 - a task is waiting for approval;
 - a task went idle;
 - a task ran long, or its runner compacted its context on its own
-  ([ADR-0018](../runners/0018-structured-runner-transport.md) W1);
+  ([ADR-0018](../runners/0018-structured-runner-transport.md) W1), or it repeats
+  a call that fails the same way;
+- a plan below spends ahead of its work;
 - a landing conflict (ADR-0015);
 - an automatic Merge all at a merge gate that stopped;
 - the run finished;
@@ -113,12 +115,12 @@ attention events are:
 - at Act, a task whose failed turn began retrying by itself, with its first try
   (ADR-0018). It is told once, however many tries follow.
 
-A failure, a task gone idle, one running long, a retrying task and a blocker
-reported in landed
+A failure, a retrying task and a blocker reported in landed
 work ([ADR-0073](0073-a-blocker-found-in-landed-work-reaches-the-supervisor-while-the-run-can-still-land-a-fix.md))
 need nobody yet, so they are held until the plan says it is time or the
-planner's prompt cache would go cold (ADR-0057 R4). Every other event wakes it
-at once.
+planner's prompt cache would go cold (ADR-0057 R4). Word of a task gone idle or
+running long that points to no trouble opens no turn of its own: it goes with
+the next update, or after two hours. Every other event wakes it at once.
 
 An ordinary pass never wakes it. Passes ride along as "since last time: tasks
 2, 3, 4 passed". A research task's end, passed, failed or blocked, is an
@@ -1126,3 +1128,4 @@ approval card.
 - 2026-12-26: a supervisor's `run_plan` counts and checks only the retries it would really start, leaves the ones a guard refuses and starts the rest; a re-arming edit counts as the retry it is; a pass clears a task's retries, skips and reverted-edit memory, and what the user was told of them. Seen in a run days long: a watcher that had failed, was fixed and was running made each `run_plan` one more retry of it, until nothing else could start.
 - 2026-12-26: the retry limit and the identical-retry guard hold a subplanner too, as ADR-0056 M10 said and the code did not; a start by `run_task` or `run_plan` counts also where the last attempt never got the status failed (its spawn threw, or it was stopped with no result), which had let a planner start it without end; and resuming a task paused on a usage limit no longer counts, with two resumes in a row into a limit still in force pausing the next for half an hour.
 - 2026-12-28: the wake-up rate counts idle turns, with a far higher ceiling on all of them; a new question opens a turn in a pause; a pause outlasts a restart; and below the root the plan above hears of it. Seen: a subplanner whose four long subplanners each asked it something was woken 7 times in 11 minutes, answered two, raised two budgets, and was paused as the fourth question came, which lay for the whole half hour with nobody told.
+- 2026-12-28: an alert about a task that is getting on opens no turn of its own, and one that points to trouble wakes at once (ADR-0057 R4).

@@ -2,6 +2,7 @@ import { flattenTasks, type Task } from '../models/Task';
 import { addPlannerUsage, type AttemptOutcome, type PlannerUsage, type UsageRecord } from '../models/Usage';
 import { toolHeadline } from '../conversation/format';
 import { textHead } from '../utils/textCut';
+import { RepeatedFailures } from './RepeatedFailures';
 
 /**
  * An attempt that has run this long is worth a look whatever its plan's
@@ -131,9 +132,10 @@ function endedWithout(task: Task): RunningLongRetry | undefined {
 export interface RunningLongFacts {
   /**
    * Its running time passed the threshold, its runner's session compacted on its own, its context passed
-   * {@link contextThresholdOf}, or one tool call has been open for {@link OPEN_CALL_CEILING_MS}.
+   * {@link contextThresholdOf}, one tool call has been open for {@link OPEN_CALL_CEILING_MS} or its own longer time
+   * limit, or one call keeps failing the same way.
    */
-  reason: 'duration' | 'compaction' | 'context' | 'open_call';
+  reason: 'duration' | 'compaction' | 'context' | 'open_call' | 'repeated_failure';
   /** Time the attempt has spent running, waits on a person and the pauses for a long tool call left out. */
   elapsedMs: number;
   /** The running time this flag was due at: the threshold, doubled for each duration flag before it, or twice {@link previousMs}. */
@@ -159,8 +161,21 @@ export interface RunningLongFacts {
   peakContextTokens?: number;
   /** Automatic compactions of the attempt's own runner session so far. */
   compactions: number;
-  /** The tool call open for {@link OPEN_CALL_CEILING_MS} or more, the longest open where several are. */
+  /** The tool call open past {@link hungAfterMs}, the longest open where several are. */
   openCall?: OpenCallFacts;
+  /** On a repeated-failure flag, the call and how often it has failed the same way. */
+  repeated?: { name: string; detail?: string; times: number };
+}
+
+/**
+ * Whether a flag points to trouble, so it wakes the supervisor at once
+ * (ADR-0057 R4). Time and a large context are what a task that reads or does a
+ * lot looks like. A compaction that is not routine has lost part of what the
+ * task knew, a call past its limit hangs, and a call that keeps failing the
+ * same way goes round in circles.
+ */
+export function flagsTrouble(facts: RunningLongFacts | undefined): boolean {
+  return facts?.reason === 'compaction' || facts?.reason === 'open_call' || facts?.reason === 'repeated_failure';
 }
 
 /** A tool call that has not returned, as its flag names it. */
@@ -170,6 +185,17 @@ export interface OpenCallFacts {
   detail?: string;
   /** How long it has been open, waits on a person left out. */
   openMs: number;
+}
+
+/**
+ * How long a call may be open before it hangs: {@link OPEN_CALL_CEILING_MS},
+ * or the time limit it was started with where that is longer, since the runner
+ * ends it then. Read where a runner names it in milliseconds; one that counts
+ * in seconds reads as short, which leaves the hour.
+ */
+function hungAfterMs({ args }: Pick<OpenCall, 'args'>): number {
+  const stated = args.timeout ?? args.timeout_ms ?? args.timeoutMs;
+  return typeof stated === 'number' && Number.isFinite(stated) ? Math.max(OPEN_CALL_CEILING_MS, stated) : OPEN_CALL_CEILING_MS;
 }
 
 /** A flag as the supervisor and the surfaces read it: the facts, of the attempt they were counted for. */
@@ -259,6 +285,7 @@ export class RunningLongClock {
   private readonly attended = new Stopwatch();
   /** The part of it that counts: a long call's pauses left out. */
   private readonly running = new Stopwatch();
+  private readonly failures = new RepeatedFailures();
   /** The calls with no result yet, longest open first. */
   private readonly calls = new Map<string, OpenCall>();
   /** The attended time since when some call has been open without a break. */
@@ -308,8 +335,14 @@ export class RunningLongClock {
     this.sync();
   }
 
-  callClosed(id: string): void {
-    if (this.calls.delete(id)) this.sync();
+  /** `result` where the call is the main thread's own: subagents may each run into the same failure. */
+  callClosed(id: string, result?: { output: string; success: boolean }): void {
+    const call = this.calls.get(id);
+    if (!call) return;
+    this.calls.delete(id);
+    this.sync();
+    const times = result && this.failures.ended(call, result);
+    if (times) this.raise({ ...this.facts('repeated_failure', this.due()), repeated: { ...namedCall(call), times } });
   }
 
   /** The turn they were made in has ended: none is in flight past it. */
@@ -454,7 +487,7 @@ export class RunningLongClock {
       longest.at + OPEN_CALL_COUNTED_MS - now,
       this.callsSince + OPEN_CALL_CEILING_MS - now,
       ...(this.running.going ? [] : [this.pauseLeft()]),
-      ...[...this.calls.values()].filter((call) => !call.flagged).map((call) => call.at + OPEN_CALL_CEILING_MS - now),
+      ...[...this.calls.values()].filter((call) => !call.flagged).map((call) => call.at + hungAfterMs(call) - now),
     ].filter((ms) => ms > 0);
   }
 
@@ -471,10 +504,10 @@ export class RunningLongClock {
     this.sync();
   }
 
-  /** One flag per call, and one for several that reach the ceiling together, naming the longest open. */
+  /** One flag per call, and one for several that pass their limit together, naming the longest open. */
   private flagOpenCall(): void {
     const now = this.attended.ms;
-    const hung = [...this.calls.values()].filter((call) => !call.flagged && now - call.at >= OPEN_CALL_CEILING_MS);
+    const hung = [...this.calls.values()].filter((call) => !call.flagged && now - call.at >= hungAfterMs(call));
     if (hung.length === 0) return;
     for (const call of hung) call.flagged = true;
     this.raise(this.facts('open_call', this.due()));
@@ -490,12 +523,9 @@ export class RunningLongClock {
   }
 
   private openCallFacts(): OpenCallFacts | undefined {
-    const call = this.longestOpen();
-    if (!call) return undefined;
-    const openMs = this.attended.ms - call.at;
-    if (openMs < OPEN_CALL_CEILING_MS) return undefined;
-    const detail = toolHeadline(call.name, JSON.stringify(call.args)).keyArg;
-    return { name: call.name, ...(detail ? { detail: detail.length > OPEN_CALL_DETAIL_CHARS ? `${textHead(detail, OPEN_CALL_DETAIL_CHARS - 1)}…` : detail } : {}), openMs };
+    const now = this.attended.ms;
+    const call = [...this.calls.values()].find((open) => now - open.at >= hungAfterMs(open));
+    return call && { ...namedCall(call), openMs: now - call.at };
   }
 
   private facts(reason: RunningLongFacts['reason'], thresholdMs: number): RunningLongFacts {
@@ -517,4 +547,10 @@ export class RunningLongClock {
       ...(openCall ? { openCall } : {}),
     };
   }
+}
+
+/** A call as a flag names it: its tool, and what it is about on one line. */
+function namedCall(call: OpenCall): { name: string; detail?: string } {
+  const detail = toolHeadline(call.name, JSON.stringify(call.args)).keyArg;
+  return { name: call.name, ...(detail ? { detail: detail.length > OPEN_CALL_DETAIL_CHARS ? `${textHead(detail, OPEN_CALL_DETAIL_CHARS - 1)}…` : detail } : {}) };
 }

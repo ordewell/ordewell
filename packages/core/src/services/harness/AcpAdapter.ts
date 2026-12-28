@@ -45,6 +45,8 @@ import { dirname } from 'path';
 import { spawnedCommand } from '../../plugins/types';
 import { taskCompletionContract, type McpClientConfig } from '../mcp';
 import { TurnOutcome } from './turnOutcome';
+import { UsageRecordBuilder } from './usageBuilder';
+import type { RunnerSessionCost } from '../../models/Usage';
 import { fileBase64, placeFiles, type TurnFile } from './turnFiles';
 import { failedRestrictionCheck, isUntestedBuild } from './acpRestrictionCheck';
 
@@ -118,6 +120,11 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
   /** Each request the agent waits on, by the ledger's id for it, with its own JSON-RPC id, the call it asks for and what settles its answer. */
   private readonly held = new Map<string, { rpcId: number | string; asked: AcpAskedCall; resolve(outcome: PermissionOutcome, meta?: Record<string, unknown>): void }>();
   private started: Started | null = null;
+  private readonly costs: UsageRecordBuilder;
+  /** What has been counted of the session's running cost; undefined while a resumed one has no count kept. */
+  private countedUsd: number | undefined = 0;
+  /** The agent states what its session costs, so its tokens are never priced as well. */
+  private statesCost = false;
   /**
    * The plan's model as the plan names it, which says the route a profile
    * with a key route starts on: a `sign-in:` id runs on the agent's own
@@ -209,6 +216,7 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     super(deps);
     this.profile = profile;
     this.agentId = profile.manifest.name;
+    this.costs = new UsageRecordBuilder(this.agentId);
     this.name = profile.manifest.displayName ?? profile.manifest.name;
     this.binding = acpOrdewellBinding(profile);
     this.ledger = new PermissionLedger<HeldRequest>(
@@ -631,6 +639,8 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
       throw new SessionNotResumable(`${this.name} could not resume session ${id}: on the key Ordewell hands it, it keeps its sessions in a home of each process's own, gone with the process that made it.`);
     }
     this.sessionId = id;
+    // With no count kept, the session's first figure only sets the baseline: it holds turns counted before.
+    this.countedUsd = started.resumeCost?.sessionId === id ? started.resumeCost.usd : undefined;
     const resumed = await this.setupCall(method, {
       sessionId: id,
       ...this.sessionParams(started),
@@ -794,7 +804,7 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
    */
   protected turnPayload(message: string, files?: readonly TurnFile[]): string {
     const started = this.requireStarted();
-    this.turn = newTurn({ source: this.agentId, ...(started.model ? { model: started.model } : {}) });
+    this.turn = newTurn({ source: this.agentId, ...(started.model ? { model: started.model } : {}), ...(this.profile.thoughtsApart ? { thoughtsApart: true } : {}), ...(this.profile.usage?.from === 'last-call' ? { lastCallOnly: true } : {}) });
     this.reports = new Map();
     this.callKinds = new Map();
     this.askedCalls = new Set();
@@ -844,6 +854,27 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     this.endAnswered(turn, response, answered);
   }
 
+  /**
+   * The session's cost so far, as ACP defines it, so a turn's is what it grew
+   * by: told as it comes, since an agent that is stopped or dies says no more.
+   * It never lowers, and one replayed outside a turn is kept for the next.
+   */
+  private noteCost(cost: { amount?: number; currency?: string } | null | undefined): void {
+    // A cost of nothing cannot tell a free model from one the agent has no price for.
+    if (typeof cost?.amount !== 'number' || cost.amount <= 0 || (cost.currency ?? 'USD').toUpperCase() !== 'USD') return;
+    this.statesCost = true;
+    this.countedUsd ??= cost.amount;
+    if (!this.turn && !this.trailing) return;
+    const record = this.costs.cost({ amount: cost.amount - this.countedUsd, kind: 'estimate', ...(this.started?.model ? { model: this.started.model } : {}) });
+    if (!record) return;
+    this.countedUsd = cost.amount;
+    this.announce({ type: 'usage', record });
+  }
+
+  sessionCost(): RunnerSessionCost | null {
+    return this.statesCost && this.sessionId !== null && this.countedUsd !== undefined ? { sessionId: this.sessionId, usd: this.countedUsd, modelUsd: {} } : null;
+  }
+
   /** Forgets the turn waiting for its meter, which then ends some other way or not at all. */
   private dropTrailing(): void {
     if (this.trailing) clearTimeout(this.trailing.timer);
@@ -858,7 +889,7 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
           ? { stopReason: parsed.value.stopReason, usage: parsed.value.usage ?? this.metaUsage(parsed.value._meta) }
           : { stopReason: { unreadable: parsed.error }, usage: undefined };
         const background = this.restricted && !this.outcome.requested && subagentStillWorking(turn);
-        for (const event of endTurn(turn, stopReason, usage, this.outcome)) if (!(background && event.type === 'turn_end')) this.announce(event);
+        for (const event of endTurn(turn, stopReason, usage, this.outcome, this.statesCost)) if (!(background && event.type === 'turn_end')) this.announce(event);
         if (background) this.failBackgroundSubagent();
       } else if (this.outcome.requested) {
         // Some agents answer a cancelled prompt with an error rather than a
@@ -918,6 +949,7 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
         return;
       }
     }
+    if (update.sessionUpdate === 'usage_update' && parentCall(update) === undefined) this.noteCost(update.cost);
     if (update.sessionUpdate === 'compaction_update') {
       if ((this.turn || this.trailing) && parentCall(update) === undefined) this.noteCompaction(update);
       return;

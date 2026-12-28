@@ -571,6 +571,25 @@ describe('OpenCode 2.x — the native shell (ADR-0036 N2)', () => {
 });
 
 describe('OpenCode 2.x — a turn', () => {
+  it('reports a command that exited with an error as failed, though OpenCode calls it a success', async () => {
+    const server = fakeServer();
+    const { adapter } = await start(server);
+    const events: AgentEvent[] = [];
+    const turn = adapter.send('go', (e) => events.push(e));
+    const stream = await server.stream();
+    await until(() => server.requests.some((r) => r.path.endsWith('/prompt')));
+    stream.push(started());
+    for (const [id, exit] of [['call_1', 1], ['call_2', 0]] as const) {
+      for (const f of call(id, { command: 'npm test' }, 'shell')) stream.push(f);
+      stream.push(frame('session.tool.success', { assistantMessageID: MSG, id, content: [{ type: 'text', text: 'ran' }], metadata: { status: 'exited', exit } }));
+    }
+    stream.push(succeeded());
+    await turn;
+
+    expect(events.flatMap((e) => (e.type === 'tool_result' ? [[e.id, e.success, e.output]] : []))).toEqual([['call_1', false, 'ran'], ['call_2', true, 'ran']]);
+    adapter.dispose();
+  });
+
   it('queues the prompt and reads the reply, tools, reasoning and usage off the stream', async () => {
     const server = fakeServer();
     const { adapter } = await start(server, plannerStart());

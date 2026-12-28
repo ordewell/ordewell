@@ -1,5 +1,5 @@
 import {
-  changeText, subtreeView, accountLimitsText, contextMeterText, type AccountLimitSnapshot, approvalKindText, approvalStatusText, compactionText, diffRows, diffSummary, handoffFindingsText, handoffReferenceText, loadedSkillTokens, outputPreview, planMarkerParts, savedPatchViews, severityLabel, taskDiffAbsence, usageText, wakeUpItems, worstSeverity, REPORT_PREVIEW_LINES,
+  changeText, subtreeView, accountLimitsText, contextMeterText, type AccountLimitSnapshot, approvalKindText, approvalStatusText, compactionText, diffRows, diffSummary, handoffFindingsText, handoffReferenceText, loadedSkillTokens, outputPreview, planMarkerParts, plannerCostText, savedPatchViews, severityLabel, taskDiffAbsence, wakeUpItems, worstSeverity, REPORT_PREVIEW_LINES,
   type DiffRow, type DiffStat,
   type ApprovalBlock, type DisplayBlock, type MessageBlock, type MessageRole, type MessageSectionGroup, type PlanBlock,
   type CommandBlock, type CommandStatus, type CompactionBlock, type RunnerLoadedBlock,
@@ -937,7 +937,7 @@ export function conversationTail(
 export function tokenLine(blocks: readonly DisplayBlock[], cols: number, limits: readonly AccountLimitSnapshot[] = []): string | null {
   const usage = blocks[blocks.length - 1];
   const context = usage?.type === 'usage' ? contextMeterText(usage.contextFill) : null;
-  const cost = usage?.type === 'usage' ? usageText({ totals: usage.totals }) : null;
+  const cost = usage?.type === 'usage' ? plannerCostText(usage.totals) : null;
   const text = [context ? `Planner ${context}` : null, ...limits.map(accountLimitsText), cost].filter(Boolean).join(' · ');
   return text ? style.grey(truncate(sanitize(text).replace(/\n/g, ' '), cols)) : null;
 }
