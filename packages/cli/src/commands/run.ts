@@ -556,7 +556,7 @@ async function followRun(
   clearTimeout(standsCheck);
   if (outcome === 'waits') {
     api.endExecutionStream(sessionId);
-    for (const wait of unanswered()) process.stderr.write(`· Waits on a person: ${wait.task?.ref ?? ''} ${wait.task?.title ?? ''}: ${wait.reason.replace(/[.\s]+$/, '')}.\n`);
+    for (const wait of unanswered()) process.stderr.write(`· Waits on a person: ${wait.task?.ref ?? ''} ${wait.task?.title ?? ''}: ${(wait.kind === 'checkpoint' ? visibleQuestion(wait.reason) : wait.reason).replace(/[.\s]+$/, '')}.\n`);
     process.stderr.write('· The run waits on a person, and stays as it is in the daemon: nothing was answered, stopped or skipped. `ordewell status` shows where it stands.\n');
     return 'waits';
   }
