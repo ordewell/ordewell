@@ -4914,6 +4914,17 @@ run's *escalations*; *Running* counts every task and subtask that runs, also
 under a row that needs the person. Before anything has started a plan keeps its own order.
 *Avoid:* a surface's own ranking, "attention list".
 
+**Plan graph tab** (`layoutGraph`, the desktop's `views/graph`) — the desktop
+app's picture of a plan. A row is a *chain*: tasks not over that wait for each
+other, rows in the **Plan list**'s order. What is over, and what is far off, is
+a *count* that opens as a list. *Now* starts at the present work; *Whole plan*
+gives each *stage* a column, a task's stage being one past the latest of its
+dependencies. Cards stand by the *arrangement*: how the plan stood when the
+graph last put itself in order, which it does only at a *calm moment* (the
+window hidden, or untouched for a minute), so nothing moves while somebody looks.
+*Avoid:* "Plan graph" alone in core (that is the module `PlanGraph`); "lane",
+"swimlane" for a row; "collapsed" for what is counted.
+
 **View scope** (ADR-0064 R2) — which tree a host's file and git reads look at,
 per repository: `checkout` (the *user's checkout* on disk), `integration` (a
 run's integration branch, read from git objects) or `task` (a task's worktree

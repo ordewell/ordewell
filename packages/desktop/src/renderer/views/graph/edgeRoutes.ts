@@ -28,16 +28,15 @@ export interface RouteEdge {
 
 type Point = readonly [number, number];
 
-/** Where an edge meets a card: its middle, but no lower than a collapsed Comfortable card's, so an opened fold does not drag it down. */
-const PORT_DROP = 48;
 /** How far a crossing keeps from a card above or below it. */
 const CLEARANCE = 4;
 /** Two vertical runs in a gap keep at least this far apart along it before they may share a lane. */
 const LANE_SEPARATION = 6;
 const CORNER = 6;
 
+/** Where an edge meets a card: its middle. */
 export function portY(box: Box): number {
-  return box.y + Math.min(box.height / 2, PORT_DROP);
+  return box.y + box.height / 2;
 }
 
 /** One vertical run in a gap: a source's fan-out, a target's fan-in, or one edge's own turn. */
@@ -46,6 +45,8 @@ interface Run {
   gap: number;
   low: number;
   high: number;
+  /** How far it leads down in all; under zero, up. */
+  down: number;
 }
 
 /**
@@ -70,9 +71,10 @@ export function routeEdges(
   const plans: Plan[] = [];
   const runs = new Map<string, Run>();
   const extend = (key: string, gap: number, a: number, b: number): void => {
-    const run = runs.get(key) ?? { key, gap, low: Infinity, high: -Infinity };
+    const run = runs.get(key) ?? { key, gap, low: Infinity, high: -Infinity, down: 0 };
     run.low = Math.min(run.low, a, b);
     run.high = Math.max(run.high, a, b);
+    run.down += b - a;
     runs.set(key, run);
   };
   const crossings: { y: number; from: number; to: number; source: string; target: string }[] = [];
@@ -166,10 +168,15 @@ function channel(
   return y;
 }
 
+/** More lanes than this in one gap stand too close to tell apart, so a gap that needs them takes as few as it can instead. */
+const MOST_ORDERED = 6;
+
 /**
  * Each run's x in its gap. Runs that overlap along the gap get lanes of their
- * own (interval colouring, first fit), and a gap's lanes are spread evenly
- * across it, so however many there are none touches a card.
+ * own, and a gap's lanes are spread evenly across it, so however many there
+ * are none touches a card. Lines that go the same way side by side keep clear
+ * of each other: of those that go down the lowest turns first, of those that
+ * go up the highest. Where that takes too many lanes, first fit has to do.
  */
 function lanes(runs: readonly Run[], columns: readonly RouteColumn[]): Map<string, number> {
   const byGap = new Map<number, Run[]>();
@@ -178,18 +185,36 @@ function lanes(runs: readonly Run[], columns: readonly RouteColumn[]): Map<strin
   for (const [gap, inGap] of byGap) {
     const left = columns[gap]!.right;
     const right = columns[gap + 1]!.left;
-    const sorted = [...inGap].sort((a, b) => a.low - b.low || a.high - b.high || a.key.localeCompare(b.key));
-    const ends: number[] = [];
-    const laneOf = new Map<string, number>();
-    for (const run of sorted) {
-      let lane = ends.findIndex((end) => end + LANE_SEPARATION <= run.low);
-      if (lane === -1) { lane = ends.length; ends.push(run.high); } else ends[lane] = run.high;
-      laneOf.set(run.key, lane);
-    }
-    const count = ends.length;
+    const turning = inGap.filter(({ low, high }) => high - low > 0.01);
+    for (const { key, low, high } of inGap) if (high - low <= 0.01) x.set(key, (left + right) / 2);
+    let laneOf = inOrder(turning);
+    if (Math.max(...laneOf.values()) >= MOST_ORDERED) laneOf = firstFit(turning);
+    const count = Math.max(...laneOf.values()) + 1;
     for (const [key, lane] of laneOf) x.set(key, left + ((right - left) * (lane + 1)) / (count + 1));
   }
   return x;
+}
+
+function inOrder(runs: readonly Run[]): Map<string, number> {
+  const upFirst = [...runs].sort((a, b) => Number(a.down > 0) - Number(b.down > 0) || (a.down > 0 ? b.low - a.low : a.low - b.low) || a.key.localeCompare(b.key));
+  const laneOf = new Map<string, number>();
+  upFirst.forEach((run, i) => {
+    const beside = upFirst.slice(0, i).filter((other) => run.low < other.high + LANE_SEPARATION && other.low < run.high + LANE_SEPARATION);
+    laneOf.set(run.key, Math.max(-1, ...beside.map(({ key }) => laneOf.get(key)!)) + 1);
+  });
+  return laneOf;
+}
+
+/** Interval colouring: as few lanes as the runs can stand in. */
+function firstFit(runs: readonly Run[]): Map<string, number> {
+  const ends: number[] = [];
+  const laneOf = new Map<string, number>();
+  for (const run of [...runs].sort((a, b) => a.low - b.low || a.high - b.high || a.key.localeCompare(b.key))) {
+    let lane = ends.findIndex((end) => end + LANE_SEPARATION <= run.low);
+    if (lane === -1) { lane = ends.length; ends.push(run.high); } else ends[lane] = run.high;
+    laneOf.set(run.key, lane);
+  }
+  return laneOf;
 }
 
 /** A polyline as a path with its corners rounded; points on a straight line and repeats are dropped first. */

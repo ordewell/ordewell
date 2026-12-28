@@ -54,7 +54,7 @@ async function mount(): Promise<FrameStore> {
 }
 
 const tabs = (store: FrameStore) => store.getSnapshot().layout.groups.flatMap((group) => group.tabs);
-const graphNode = async (name: RegExp) => (await screen.findAllByRole('button', { name })).find((b) => b.classList.contains('now-card-face'))!;
+const graphNode = async (name: RegExp) => (await screen.findAllByRole('button', { name })).find((b) => b.classList.contains('graph-card-face'))!;
 const listRow = (name: RegExp) => screen.queryAllByRole('button', { name }).find((b) => b.classList.contains('task-heading'));
 
 async function clickInGraph(store: FrameStore): Promise<void> {

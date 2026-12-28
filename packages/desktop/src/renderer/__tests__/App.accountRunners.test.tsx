@@ -81,6 +81,6 @@ describe('an account\'s runner in the desktop window', () => {
 
     const card = await screen.findByRole('button', { name: /^#1 Parse the config, / });
     expect(card.getAttribute('aria-description')).toContain('Claude Code · Client A · ');
-    expect(card.querySelector('.now-card-who')).toHaveTextContent('Claude Code · Client A');
+    expect(card.querySelector('.graph-card-who')).toHaveTextContent('Claude Code · Client A');
   });
 });

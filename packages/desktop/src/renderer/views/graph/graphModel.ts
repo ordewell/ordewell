@@ -1,26 +1,23 @@
 import type { RunTask, RunView, SurfacePlan, TaskRowAction, TaskRowSubject, TaskRowView, TaskType } from '@ordewell/core';
 import {
-  EMPTY_RUN, afterAllReader, waitsOnAll, formatElapsed, holdLabel, loopRowParts, loopRoundOf, reduceRun, scriptTaskLine, taskRowView,
+  EMPTY_RUN, afterAllReader, waitsOnAll, holdLabel, loopRowParts, loopRoundOf, reduceRun, scriptTaskLine, taskRowView, taskStatusKind,
   type TaskStatusKind,
 } from '@ordewell/core/plan-utils';
 import { effortLabel, modelLabel, runnerName, statusLineOf, statusOf, type StatusLook } from '@ordewell/ui/design';
 import type { SignInView } from '../../signIn';
-import { stagesOf } from './layout';
 
 /**
- * The Plan graph's drawing input, decided once and purely (design W5): which
- * nodes there are, what each says, which edges join them and which chain is
- * critical. Where a card sits is its stage alone, read from the shape, so a
- * status change restyles a card without moving anything.
+ * What the Plan graph draws, read once and purely (design W5): who waits for
+ * whom ({@link planShape}), and what each card says ({@link graphNodes}).
+ * Where a card sits is read from the shape, so a status change restyles a card
+ * without moving anything.
  */
 
-export type EdgeState = 'satisfied' | 'active' | 'failed' | 'blocked' | 'merge' | 'pending';
-
-/** A card's third line says what kind of work it is; script and manual are said by the second line, which names who does it. */
+/** What kind of work a task is, past who does it. The card's description says it. */
 export type BadgeKind = 'read-only' | 'research' | 'ops' | 'hitl' | 'delegated';
 export type FlagKind = 'approval' | 'waits-for-approval' | 'conflict' | 'repair' | 'merge-gate' | 'usage-limit' | 'hold' | 'checkpoint';
 
-export interface NodeBadge { kind: BadgeKind; label: string; title: string }
+export interface NodeBadge { kind: BadgeKind; label: string }
 export interface NodeFlag { kind: FlagKind; label: string; title: string }
 
 export interface LoopBadgeView {
@@ -33,33 +30,13 @@ export interface LoopBadgeView {
 }
 
 /**
- * Who does the task, for a card's second line. An AI task's parts stay apart
- * (ids and labels, not one string), so the card can shorten each on its own.
+ * Who does the task, for a card's foot.
  */
 export type LaneView =
-  | { kind: 'ai'; runner: string | null; model: string; effort: string | null; signIn?: SignInView }
+  | { kind: 'ai'; runner: string | null; model: string }
   | { kind: 'script'; command: string }
   | { kind: 'user' }
   | { kind: 'delegated'; counts: string | null };
-
-/** How long the latest attempt ran: counted on from `since` while it runs, else the time it took. */
-export type ElapsedView = { since: string } | { took: string };
-
-export interface SubtaskView {
-  id: string;
-  orderLabel: string;
-  title: string;
-  status: StatusLook;
-}
-
-/** What a folded node says of what it holds: subtasks, and a delegated task's child plan. */
-export interface FoldView {
-  subtasks: SubtaskView[];
-  /** A delegated task's child plan: its goal and counts, as the row words them. */
-  childPlan: { goal: string | null; counts: string | null } | null;
-  /** "3 subtasks", "Child plan · 2 of 4 done"; the node's fold toggle reads it. */
-  summary: string;
-}
 
 export interface GraphNode {
   id: string;
@@ -80,17 +57,16 @@ export interface GraphNode {
   statusLine: string;
   /** The verdict's reason, for the status line's tooltip; null before there is one. */
   verdictReason: string | null;
-  elapsed: ElapsedView | null;
-  fold: FoldView | null;
+  /** When the attempt that runs now started. */
+  since: string | null;
+  /** "3 subtasks", "Child plan · 2 of 4 done": what it holds, which the List shows. */
+  holds: string | null;
   actions: readonly TaskRowAction[];
   /** Ids of the nodes this one depends on, and of those that depend on it. */
   dependsOn: string[];
   dependents: string[];
-  critical: boolean;
-  /** Its column, from 1: one past the latest of its dependencies (design W5). */
+  /** Its column in the whole plan, from 1: one past the latest of its dependencies (design W5). */
   stage: number;
-  /** The node's fold is open. */
-  expanded: boolean;
   /** The accessible name and the description of its edges. */
   label: string;
   description: string;
@@ -98,23 +74,7 @@ export interface GraphNode {
   viewKey: string;
 }
 
-export interface GraphEdge {
-  id: string;
-  source: string;
-  target: string;
-  state: EdgeState;
-  critical: boolean;
-}
-
-export type GraphModel =
-  | { ok: true; nodes: GraphNode[]; edges: GraphEdge[]; layoutKey: string }
-  | { ok: false; reason: string };
-
 export interface GraphContext {
-  /** Ids of the nodes opened to show their subtasks. */
-  expanded: ReadonlySet<string>;
-  /** The scheduler is driving the plan: the critical path is drawn only then. */
-  executing: boolean;
   /** Mode lists by runner, for the row view's autonomy reading and a read-only mode's badge. */
   modesByRunner?: Record<string, readonly { id: string; autonomous?: boolean; readOnly?: boolean }[]>;
   /** Each signed-out agent, by runner id, so its card can name the way in. */
@@ -126,8 +86,6 @@ export interface GraphContext {
   now?: Date;
 }
 
-const isSettled = (kind: TaskStatusKind): boolean => kind === 'done' || kind === 'skipped';
-
 function assignmentOf(task: RunTask, nameOf: (id: string) => string): string | null {
   if (task.type !== 'ai') return null;
   const runner = task.assignedRunner ? nameOf(task.assignedRunner) : null;
@@ -135,15 +93,11 @@ function assignmentOf(task: RunTask, nameOf: (id: string) => string): string | n
   return [runner, modelLabel(task.assignedModel), effort && effortLabel(effort)].filter(Boolean).join(' · ');
 }
 
-function laneOf(task: RunTask, row: TaskRowView, signInByRunner: Readonly<Record<string, SignInView>> | undefined): LaneView {
+function laneOf(task: RunTask, row: TaskRowView): LaneView {
   if (row.kind === 'script') return { kind: 'script', command: scriptTaskLine(subjectOf(task)) };
   if (row.kind === 'delegated') return { kind: 'delegated', counts: row.delegated?.counts ?? null };
   if (task.type !== 'ai') return { kind: 'user' };
-  const signIn = task.assignedRunner ? signInByRunner?.[task.assignedRunner] : undefined;
-  return {
-    kind: 'ai', runner: task.assignedRunner || null, model: modelLabel(task.assignedModel), effort: task.assignedModel?.thinkingEffort ?? null,
-    ...(signIn ? { signIn } : {}),
-  };
+  return { kind: 'ai', runner: task.assignedRunner || null, model: modelLabel(task.assignedModel) };
 }
 
 type Modes = readonly { id: string; readOnly?: boolean }[];
@@ -152,33 +106,24 @@ function badgesOf(task: RunTask, row: TaskRowView, modes: Modes): NodeBadge[] {
   const badges: NodeBadge[] = [];
   // A run task says read-only only by its mode (ADR-0031); a research task is read-only by definition, so its own badge says both.
   const readOnly = task.type === 'ai' && modes.some((m) => m.readOnly && m.id === task.taskMode);
-  if (readOnly && !row.research) badges.push({ kind: 'read-only', label: 'Read-only', title: 'Read-only: it lands nothing' });
-  if (row.research) badges.push({ kind: 'research', label: 'Research', title: 'A research task: read-only, its report goes to the planner' });
-  if (row.kind === 'ops') badges.push({ kind: 'ops', label: 'Ops', title: 'An ops task: it changes no repository files' });
-  if (row.kind === 'delegated') badges.push({ kind: 'delegated', label: 'Delegated', title: 'A delegated task: a sub-planner plans and runs it as a child plan' });
+  if (readOnly && !row.research) badges.push({ kind: 'read-only', label: 'Read-only' });
+  if (row.research) badges.push({ kind: 'research', label: 'Research' });
+  if (row.kind === 'ops') badges.push({ kind: 'ops', label: 'Ops' });
+  if (row.kind === 'delegated') badges.push({ kind: 'delegated', label: 'Delegated' });
   // A manual task is the user's whole, so only an AI task's human touchpoints are news.
   if (task.type === 'ai' && (task.autonomy === 'HITL' || task.sliceType === 'HITL')) {
-    badges.push({ kind: 'hitl', label: 'HITL', title: 'Human in the loop: it needs your confirmation, review or input partway through' });
+    badges.push({ kind: 'hitl', label: 'HITL' });
   }
   return badges;
 }
 
 function laneWords(node: GraphNode): string {
   switch (node.lane.kind) {
-    case 'ai': return [node.assignment ?? '', node.lane.signIn ? 'signed out' : ''].filter(Boolean).join(', ');
+    case 'ai': return [node.assignment ?? '', node.signIn ? 'signed out' : ''].filter(Boolean).join(', ');
     case 'script': return node.lane.command ? `script: ${node.lane.command}` : 'script';
     case 'user': return 'you do it';
     case 'delegated': return ['child plan', node.lane.counts].filter(Boolean).join(', ');
   }
-}
-
-/** The latest attempt's time; a running one counts on from its start, so the card ticks without a rebuild. */
-function elapsedOf(task: RunTask, row: TaskRowView): ElapsedView | null {
-  const last = task.attemptUsage?.[task.attemptUsage.length - 1];
-  if (!last) return null;
-  if (!last.endedAt) return row.running ? { since: last.startedAt } : null;
-  const took = formatElapsed(last.wallTimeMs);
-  return took ? { took } : null;
 }
 
 function flagsOf(task: RunTask, row: TaskRowView): NodeFlag[] {
@@ -211,55 +156,19 @@ function subjectOf(task: RunTask): TaskRowSubject {
   return { ...task, type: task.type as TaskType, assignedModel: task.assignedModel ?? undefined };
 }
 
-function foldOf(task: RunTask, row: TaskRowView, parentLabel: string): FoldView | null {
-  const subtasks: SubtaskView[] = task.subtasks.map((sub) => ({
-    id: sub.id,
-    orderLabel: `${parentLabel}.${sub.order}`,
-    title: sub.title,
-    status: statusOf(taskRowView(subjectOf(sub), { parent: task, tasks: [task] }).status),
-  }));
-  const childPlan = row.delegated ? { goal: row.delegated.goal, counts: row.delegated.counts } : null;
-  if (subtasks.length === 0 && !childPlan) return null;
-  const parts = [
-    subtasks.length > 0 ? `${subtasks.length} ${subtasks.length === 1 ? 'subtask' : 'subtasks'}` : null,
-    childPlan ? ['Child plan', childPlan.counts].filter(Boolean).join(' · ') : null,
-  ].filter(Boolean);
-  return { subtasks, childPlan, summary: parts.join(' · ') };
+function holdsOf(task: RunTask, row: TaskRowView): string | null {
+  const count = task.subtasks.length;
+  return [
+    count > 0 && `${count} ${count === 1 ? 'subtask' : 'subtasks'}`,
+    row.delegated && ['Child plan', row.delegated.counts].filter(Boolean).join(' · '),
+  ].filter(Boolean).join(' · ') || null;
 }
 
-/** Core's reading of a task's edge to one of its dependencies. */
-export function edgeState(source: GraphNode, target: GraphNode): EdgeState {
-  const from = source.row.status;
-  if (from === 'failed') return 'failed';
-  if (from === 'done' || from === 'skipped') {
-    if (target.row.mergeGate?.includes(`#${source.orderLabel}`) || source.status.id === 'waiting-for-merge') return 'merge';
-    return target.row.running ? 'active' : 'satisfied';
-  }
-  if (from === 'blocked' || from === 'awaiting') return 'blocked';
-  return 'pending';
-}
-
-/** The longest chain, by tasks, of work not yet settled: where a delay would move the end. */
-function criticalPath(nodes: readonly GraphNode[], order: readonly string[]): string[] {
-  const byId = new Map(nodes.map((n) => [n.id, n]));
-  const best = new Map<string, string[]>();
-  for (const id of order) {
-    const node = byId.get(id)!;
-    if (isSettled(node.row.status)) continue;
-    let chain: string[] = [];
-    for (const dep of node.dependsOn) {
-      const candidate = best.get(dep);
-      if (candidate && candidate.length > chain.length) chain = candidate;
-    }
-    best.set(id, [...chain, id]);
-  }
-  let longest: string[] = [];
-  for (const id of order) {
-    const chain = best.get(id);
-    if (chain && chain.length > longest.length) longest = chain;
-  }
-  // A lone unfinished task is not a path; it is just a task.
-  return longest.length > 1 ? longest : [];
+/** Each task's stage, from 1: one past the latest of its dependencies, so every line points right. */
+function stagesOf(order: readonly string[], dependsOn: ReadonlyMap<string, readonly string[]>): Map<string, number> {
+  const stage = new Map<string, number>();
+  for (const id of order) stage.set(id, 1 + Math.max(0, ...dependsOn.get(id)!.map((dep) => stage.get(dep)!)));
+  return stage;
 }
 
 /** Kahn's algorithm; the ids that remain are in, or behind, a cycle. */
@@ -350,6 +259,11 @@ export function planShape(tasks: readonly RunTask[]): { ok: true; shape: PlanSha
   };
 }
 
+/** How a task stands, in one word. One that is done and landed still waits for Merge all. A card knows from its row that it is blocked; a line in a list goes by the task alone. */
+export function statusOfTask(task: RunTask, handoffPending: boolean, kind: TaskStatusKind = taskStatusKind(task)): StatusLook {
+  return statusOf(kind, { unmerged: kind === 'done' && handoffPending && task.isolation?.state === 'integrated' });
+}
+
 /** What each of `ids` draws. Only these are read in full, so a plan of hundreds costs what it shows. */
 export function graphNodes(tasks: readonly RunTask[], shape: PlanShape, ids: readonly string[], ctx: GraphContext): GraphNode[] {
   const now = ctx.now ?? new Date();
@@ -362,11 +276,8 @@ export function graphNodes(tasks: readonly RunTask[], shape: PlanShape, ids: rea
     if (!task) return [];
     const runnerModes = modes(task.assignedRunner);
     const row = taskRowView(subjectOf(task), { tasks, modes: runnerModes });
-    const unmerged = row.status === 'done' && ctx.handoffPending && task.isolation?.state === 'integrated';
-    const status = statusOf(row.status, { unmerged });
+    const status = statusOfTask(task, ctx.handoffPending, row.status);
     const orderLabel = row.orderLabel;
-    const fold = foldOf(task, row, orderLabel);
-    const expanded = ctx.expanded.has(task.id) && fold !== null;
     const node: GraphNode = {
       id: task.id,
       task,
@@ -375,21 +286,19 @@ export function graphNodes(tasks: readonly RunTask[], shape: PlanShape, ids: rea
       orderLabel,
       title: task.title,
       assignment: assignmentOf(task, ctx.nameOfRunner ?? runnerName),
-      lane: laneOf(task, row, ctx.signInByRunner),
+      lane: laneOf(task, row),
       ...(task.assignedRunner && ctx.signInByRunner?.[task.assignedRunner] ? { signIn: ctx.signInByRunner[task.assignedRunner] } : {}),
       badges: badgesOf(task, row, runnerModes),
       flags: flagsOf(task, row),
       loop: loopOf(task, row),
       statusLine: statusLineOf(row, status, task.idleSince, now),
       verdictReason: task.verdict?.reason || null,
-      elapsed: elapsedOf(task, row),
-      fold,
+      since: (row.running && task.attemptUsage?.at(-1)?.endedAt === undefined && task.attemptUsage?.at(-1)?.startedAt) || null,
+      holds: holdsOf(task, row),
       actions: row.actions,
       dependsOn: [...shape.dependsOn.get(id)!],
       dependents: [...shape.dependents.get(id)!],
-      critical: false,
       stage: shape.stage.get(id)!,
-      expanded,
       label: '',
       description: '',
       viewKey: '',
@@ -402,43 +311,16 @@ export function graphNodes(tasks: readonly RunTask[], shape: PlanShape, ids: rea
 /** A node's words for a screen reader, and the key of all it draws. */
 function describe(node: GraphNode, refOf: (id: string) => string): void {
   node.label = `#${node.orderLabel} ${node.title}, ${node.statusLine.charAt(0).toLowerCase()}${node.statusLine.slice(1)}`;
-  // The face's name is its first line; who runs it and what kind it is are its second and third, which a Compact card does not draw.
+  // The name is what the card is about; the description is what else it, or the List, says of the task.
   node.description = [
     `stage ${node.stage}`, describeEdges(node.dependsOn.map(refOf), node.dependents.map(refOf)),
     laneWords(node), node.signIn?.hint, ...node.badges.map((b) => b.label.toLowerCase()), node.loop?.spoken,
   ].filter(Boolean).join('; ');
   node.viewKey = JSON.stringify([
     node.status.id, node.statusLine, node.orderLabel, node.title, node.lane, node.description, node.badges.map((b) => b.label),
-    node.verdictReason, node.elapsed,
-    node.flags.map((f) => [f.label, f.title]), node.loop?.label, node.critical, node.stage, node.expanded,
-    node.fold && [node.fold.summary, node.fold.subtasks.map((s) => [s.title, s.status.id]), node.fold.childPlan?.goal],
-    node.actions,
+    node.verdictReason, node.since,
+    node.flags.map((f) => [f.label, f.title]), node.loop?.label, node.stage, node.holds, node.actions,
   ]);
-}
-
-export function buildGraph(tasks: readonly RunTask[], ctx: GraphContext): GraphModel {
-  const read = planShape(tasks);
-  if (!read.ok) return read;
-  const { shape } = read;
-  const refs = new Map(tasks.map((t) => [t.id, `#${t.order}`]));
-  const nodes = graphNodes(tasks, shape, tasks.map((t) => t.id), ctx);
-  const byId = new Map(nodes.map((n) => [n.id, n]));
-  const path = ctx.executing ? criticalPath(nodes, shape.order) : [];
-  for (const id of path) {
-    const node = byId.get(id)!;
-    node.critical = true;
-    describe(node, (of) => refs.get(of)!);
-  }
-
-  const pathEdges = new Set(path.slice(1).map((id, i) => `${path[i]}->${id}`));
-  const edges: GraphEdge[] = nodes.flatMap((target) => target.dependsOn.map((source) => {
-    const id = `${source}->${target.id}`;
-    return { id, source, target: target.id, state: edgeState(byId.get(source)!, target), critical: pathEdges.has(id) };
-  }));
-
-  // Position depends on shape alone: who depends on whom, and which folds are open.
-  const layoutKey = JSON.stringify([nodes.map((n) => [n.id, n.stage, n.expanded]), edges.map((e) => e.id)]);
-  return { ok: true, nodes, edges, layoutKey };
 }
 
 /** Past this many, a task's edges are counted and not named: nobody listens to seven hundred numbers. */

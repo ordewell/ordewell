@@ -497,16 +497,15 @@ starts, its tasks stand by stage. **Answer** and **Retry** are on the row
 itself. Clicking a row opens the task's card. `⌘⌥B`/`Ctrl+Alt+B` shows or hides
 the panel, and in a narrow window it folds to a rail of status counts.
 
-**Graph**, in the panel's header, opens the plan graph as a tab, since its
-columns need the width of the middle. Each column is a *stage*: the tasks
-whose dependencies all sit in earlier columns, so work reads left to right. The
-strip above the columns shows each stage's status and jumps to it. The wheel
-scrolls up and down; `Shift` and the wheel, a sideways swipe, or the ‹ and ›
-buttons move one stage at a time. There is nothing to drag. Click a card to
-open its task and light up its dependencies; **Compact** fits more on screen,
-and **Critical path** marks the longest chain of unfinished work. Subtasks
-and child plans fold into their parent with a count; **Open** beside a delegated
-task's count opens its subplanner.
+**Graph**, in the panel's header, opens the plan graph as a tab. Each row is one
+line of work, read from left to right: what needs you is on top, then what
+runs, then what waits. Finished work is a number; click it to see the tasks.
+Click a card to show its task in the plan panel, and to light up what came
+before it and what comes after, by name too, under the graph. **Whole plan**
+shows every stage of the plan from its first. Nothing moves while you look: a
+task that finishes turns pale where it is, and joins the number once you leave
+the window or have not touched it for a minute. The button on a delegated task's card
+opens its subplanner.
 
 **Open subplanner**, on a delegated task, opens that task's own plan in the
 planner's tab: what it has spent and has left, what it waits for, its tasks, its
@@ -661,9 +660,10 @@ runner's limits.
 | `F6` / `Shift+F6` | Move focus to the next or previous part of the window |
 | `⌘⇧W` / `Ctrl+Shift+W` | Close the window, from the File menu |
 
-In the graph, the arrow keys move along the edges: left to a dependency, right
-to a dependent, up and down within a stage; `Home` and `End` go to the first
-and last stage, and `Enter` opens the task. Every control is
+In the graph, the arrow keys move along the lines: left to what a task waits
+for, right to what waits for it, up and down to the nearest card; `Home` and
+`End` go to the ends of a row, `Enter` shows the task in the plan panel, and
+`Space` shows its latest output. Every control is
 reachable with `Tab` in visual order and names its state; the app announces its
 own messages — a reconnection, a sent comment, a refused action — in one polite
 live region, and streaming output is never announced as it arrives.

@@ -6,7 +6,7 @@ design for the orchestration-first desktop app asked for in
 task for the app reads it. This is its second version. The first build put the
 plan in the middle and the planner in a side panel. People found that layout
 disorienting, so this version puts the planner conversation in the centre, the
-plan in a panel on the right, and the plan graph in stage columns. It also
+plan in a panel on the right, and the plan graph in a tab of its own. It also
 gives the app a visual system with defined sizes, so nothing overlaps or
 disappears as the window narrows. The decisions behind the app are recorded in
 these ADRs:
@@ -24,10 +24,10 @@ holder's daemon. This spec gives only the user experience of a joined session.
 The vocabulary is [CONTEXT.md](../../CONTEXT.md)'s. The terms this design adds
 there are *Desktop app*, *Daemon bridge*, *Version handshake*, *Needs you*,
 *View scope*, *User principal*, *User's checkout*, *Landing branch*, *Live run*,
-*Merge all preflight* and *User git action*. One word here is not yet in
-CONTEXT.md: a **stage** is a column of the plan graph (see
-[W5](#w5-the-plan-graph-tab)). It has nothing to do with git's staging area,
-which this spec always calls *stage a file* or *Staged*. A word this spec uses
+*Merge all preflight*, *User git action* and *Plan graph tab*. A **stage** is a
+column of the whole plan in that tab (see [W5](#w5-the-plan-graph-tab)). It has
+nothing to do with git's staging area, which this spec always calls *stage a
+file* or *Staged*. A word this spec uses
 in a different sense from CONTEXT.md is a bug in this spec. For how to install
 the app, run it from source and find your way around it, see
 [the user guide](README.md).
@@ -148,9 +148,9 @@ left, where VS Code users look for it.
   button and a collapse button. Cmd/Ctrl+Alt+B toggles it. Collapsed, it is a
   44 px rail with status counts ([Sizing](#sizing-and-responsive-rules)).
   - The panel only ever shows the List. *Graph* opens the plan graph as a
-    centre tab, because stage columns read across, and they need the width only
-    the centre has. A graph squeezed into 360 px would show one stage at a
-    time, which is the List again with worse reading order.
+    centre tab, because its rows read across, and they need the width only the
+    centre has. A graph squeezed into 360 px would show one card of each row,
+    which is the List again with worse reading order.
   - Selection is shared between the List and the graph. Clicking a row opens
     the task tab as a preview; a double click keeps it.
 - **Terminal panel.** At the bottom of the centre column, under the centre
@@ -324,8 +324,7 @@ The app keeps the layout in its own preferences (`prefs`), per workspace:
 
 - the sidebar's width, whether it is open, and its activity;
 - the plan panel's width and whether it is collapsed;
-- the terminal's height and whether it is open;
-- the graph's density and its critical path toggle.
+- the terminal's height and whether it is open.
 
 For each session, the app keeps its kept tabs, their order, the split and the
 active tab. Restoring drops preview tabs, and tabs whose target is gone.
@@ -716,113 +715,101 @@ wireframes are drawn at about a 1512 px window. The sizes are the ones in
 ### W5. The plan graph tab
 
 ```
-│ Planner │ ⑃ Graph · Add SSO login ✕ │                                                                │
+│ Planner │ ⑃ Plan graph ✕ │                                                                                 │
 │ ┌──────────────────────────────────────────────────────────────────────────────────────────────────┐ │
-│ │ ‹  [Stage 1 ✓ 1/1] [Stage 2 ◆ 0/2] [Stage 3 ◐ 0/1] [Stage 4 ○ 0/1]  ›   ◇ Critical path  Comfortable│Compact │
-│ │    └──────────── in view ────────────┘                                                          │ │
+│ │ [Now│Whole plan]                                                                    ✓ 729 done   │ │
 │ ├──────────────────────────────────────────────────────────────────────────────────────────────────┤ │
-│ │ STAGE 1                       STAGE 2                       STAGE 3                     │ STAGE 4│ │
-│ │ ┌───────────────────────┐     ┌───────────────────────┐     ┌───────────────────────┐   │ ┌──────│ │
-│ │ │ ✓ #1 Read the auth    │━━┳━▶│ ◆ #2 Add SAML callback│━━━━▶│ ◐ #3 Add login button │━━━│▶│○ #4 R│ │
-│ │ │      module           │  ┃  │      route            │     │                       │   │ │      │ │
-│ │ │ ●Claude ▣ sonnet ◔ low│  ┃  │ ●Codex ▣ gpt-5 ◔ med  │     │ ●Claude Code ▣ sonnet │   │ │⎘ Scri│ │
-│ │ │ ⌕ Research Pa… 2m 10s │  ┃  │ ◆ Approval Needs you ▭│     │ Running      1m 02s ▭ │   │ │⟲ 1/3 │ │
-│ │ └───────────────────────┘  ┃  └───────────────────────┘     └───────────────────────┘   │ └──────│ │
-│ │                            ┃  ┌───────────────────────┐                                 │        │ │
-│ │                            ┗━▶│ ○ #5 Billing          │╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌▶│        │ │
-│ │                               │ ⑃ Child plan 3 tasks… │                                 │        │ │
-│ │                               │ ⑃ Delegated  Running  │                                 │        │ │
-│ │                               └───────────────────────┘                                 │        │ │
+│ │          ┌──────────────────────────┐   ┌───────────────────┐   ┌───────────────────┐            │ │
+│ │ (3 done)─│ ◆ #734 Merge authors     │───│ ○ #739 Check every│───│ ○ #740 Send reade…│            │ │
+│ │          │   OpenCode     Needs you │   │   Codex           │   │   OpenCode        │            │ │
+│ │          └──────────────────────────┘   └───────────────────┘   └───────────────────┘            │ │
+│ │          ┌──────────────────────────┐   ┌───────────────────┐                                    │ │
+│ │ (1 done)─│ ◐ #733 Rework how a room…│───│ ○ #745 Book a room│                                    │ │
+│ │          │   Subplanner     9 of 14 │   │   Codex           │                                    │ │
+│ │          └──────────────────────────┘   └───────────────────┘                                    │ │
+│ │          ┌──────────────────────────┐                                                            │ │
+│ │(after 20)│ ○ #750 Review the whole… │                                                            │ │
+│ │          └──────────────────────────┘                                                            │ │
+│ ├──────────────────────────────────────────────────────────────────────────────────────────────────┤ │
+│ │ Waited for               →  #733 Rework how a room is booked  →  Waits for it                  ✕ │ │
+│ │ ✓ #728 Draw the rooms                                            ○ #745 Book a room              │ │
 │ └──────────────────────────────────────────────────────────────────────────────────────────────────┘ │
-│   ━ edges of the selected task   ╌ other edges, faint   ⟲ n/max loop rounds on the check             │
-│   ● runner colour   ▣ model   ◔ thinking effort   ▭ Open chat                                        │
 ```
 
-- **Stages.** A *stage* is a column of the graph. Stage 1 holds the tasks with
-  no dependencies. Every other task sits in the stage after its latest
-  dependency: stage(t) = 1 + the largest stage among t's dependencies. So
-  every edge points right, and a task's dependencies are all in earlier
-  stages. Within a stage, tasks keep the plan's order. A loop is a `⟲ n/max`
-  badge on its check, with no back-edge.
+The graph answers what somebody opens it for: does anything need me, what
+runs, what comes next. It is as large as the work at hand, never as the plan,
+so a plan of hundreds of tasks reads like one of twenty.
+
 - **Shows.**
-  - *The stage strip,* at the top, 32 px high. It shows one chip per stage:
-    "Stage n", the stage's aggregate status shape and `done/total`.
-    - The aggregate is the first that applies, in this order: Needs you,
-      Failed, Running, Blocked, Waiting for merge, Not started, then Passed
-      when every task passed or was skipped.
-    - A bracket under the chips marks the stages in view.
-    - ‹ and › sit at the ends, and the density and critical path toggles at the
-      right.
-  - *Columns,* each headed "STAGE n" in `type.overline`, stacked top to bottom.
-    - Comfortable cards are 264 px wide and 104 px high (three rows, the
-      title's taking two lines). Compact cards are 216 px wide and 60 px
-      high (two rows). Every card of a density has the same height, so the
-      cards of a column line up and an edge always meets a card at the same
-      point, however long its title or model.
-    - Columns are 56 px apart, which leaves room for the edges' lanes. Cards in
-      a column are 12 px apart (Comfortable) or 8 px apart (Compact).
-    - Each column is a quiet lane: the `panel` step of the
-      [ladder](#surfaces) behind its head and its cards, rounded at the foot,
-      with no border. It paints under the edges, so an edge that skips a stage
-      crosses the lane, never a card.
-  - *Cards* show what the List row shows, laid out for a card, as
-    [the card](#task-row-card-and-header-contents) has it. Subtasks and child plans fold
-    into their parent card with a count ("▸ 3 tasks · 1 running") and expand
-    in place, below it.
-    - A card is a ladder card: `card` fill, `card-border` hairline,
-      `--ow-radius-lg` and `--ow-elevation-card`. Hover deepens it to
-      `card-hover` and tints its edge toward the accent.
-    - The selected card is `card-selected` inside a 2 px `--ow-accent` ring,
-      so the selection reads as teal in both themes and both densities, and its
-      edges carry the same accent.
-  - *Edges* are SVG paths drawn under the cards. Each runs from the right edge
-    of a dependency's card to the left edge of its dependent, through the gap
-    between columns, with rounded corners and no diagonal lines.
-    - With a task selected, its incoming and outgoing edges are drawn in
-      `--ow-accent` at 2 px, and the others fade to 35 % opacity.
-    - With no task selected, every edge is `--ow-border-control` at 1.5 px.
-  - *Critical path.* The longest chain of unfinished work by dependency. When
-    toggled on, its edges are drawn 2 px in `--ow-fg-secondary`, and its cards
-    get a 2 px left border.
+  - *Rows.* Tasks that wait for each other are a **chain**, and each chain is a
+    row, read from left to right. Rows stand in the List's order (core's
+    `planList`): what needs the person, then what runs, then what waits.
+  - *Counts.* What is over is no card. A row starts with a count of what it
+    went on from ("3 done"), a task that waits for many separate rows with a
+    count of those ("after 20"), and a long row ends in a count of what is
+    further off ("12 later"). The strip counts all that is done. A count opens
+    as a list over the graph, so it moves nothing.
+    - A row draws about eight cards, its nearest. Past six rows that only
+      wait, the rest is one count.
+  - *Now and Whole plan,* the one switch. *Now* is the default: its first
+    column is what happens now. *Whole plan* has a column for each **stage**
+    with the count of what is done in it. Stage 1 holds the tasks with no
+    dependencies, and every other task sits one stage after its latest
+    dependency, so every line points right. It opens at the first stage where
+    something happens.
+    - In Whole plan a row lies close under the one before it, and goes down a
+      step where that one branches. A row takes such a step only where it saves
+      room over several stages, so most lines stay straight.
+  - *Cards* are 72 px high; 232 px wide in Now's first column and 176 px
+    elsewhere. [The card](#task-row-card-and-header-contents) says what is on
+    one. What waits is an outline; only what happens now is filled.
+  - *Lines* are SVG paths under the cards, 1.5 px in `--ow-border-control`.
+    Each runs from the right edge of a task's card to the left edge of the next
+    one's, through the gaps between columns, with rounded corners and no
+    diagonals. A line that others already lead along is left out. A loop has no
+    line back: its check says "Round 2 of 3".
+  - *A selected task* has a 2 px `--ow-accent` ring. Everything that leads to
+    it and on from it, at any distance, stays bright, its lines in
+    `--ow-accent`; the rest steps back. A panel under the graph names what it
+    waited for and what waits for it, the finished ones too. A task that was
+    selected before the graph opened is only ringed.
+- **Nothing moves while somebody looks.** Where a card stands is read from who
+  waits for whom, and from how the plan stood when the graph last put itself in
+  order. A task that finishes turns pale in its place; one that starts is
+  filled in its place. One that was over and runs again gets a row at the end.
+  - The graph puts itself in order at a calm moment: at once while the window
+    is hidden and each time the tab opens, else once nobody has moved the
+    pointer, scrolled or pressed a key anywhere in the window for a minute, and
+    no task has changed its group for as long.
+  - Cards and lines never glide. The new picture comes in as a whole over
+    `--ow-motion-base`, at once under reduced motion. What was at the top of
+    the view stays there, and focus on a card that was folded goes to its count.
 - **Actions.**
   - *Click a card*, or Enter on it, to reveal it in the List: it is selected,
     the plan panel opens (the drawer, when the window is too narrow to dock
     it), and its card opens there, scrolled into view. No tab opens.
-    Selection is shared with the List.
-  - *Open chat* on a card opens the task tab on Chat. It is the only part of
-    a card that opens a tab; the context menu keeps its chat and diff items.
-  - The card's attention badge (an approval, say) opens the task tab on Chat at
-    that approval.
-  - *Scrolling.* The wheel scrolls vertically, and every column moves
-    together. Shift and the wheel, a horizontal trackpad swipe, or ‹ and ›
-    move by one stage and snap to a stage's left edge. Clicking a stage chip
-    scrolls that stage to the left edge.
-  - *Keys.*
-    - ← moves to a dependency and → to a dependent. When a task has several,
-      a small menu lists them.
-    - ↑ and ↓ move within a stage.
-    - Home and End go to the first and last stage.
-    - Space toggles the output peek, drawn as a popover beside the card.
+    Selection is shared with the List, and a task chosen there is scrolled into
+    view here. Esc, the panel's ✕ or a click beside the cards lets it go.
+  - *Open chat* on a card, seen on hover and on focus, opens the task tab on
+    Chat; on a delegated task *Open subplanner* stands in its place.
+  - *The context menu* has the task's commands that apply now, as the List has
+    them.
+  - *Hover* on a card with live output opens the output peek beside it; Space
+    opens it on any card.
+  - *Keys* are in [the shortcut table](#keyboard-and-screen-readers).
 
-  The graph has no drag, no pan by dragging, no free zoom and no minimap.
-  Density replaces zoom. The graph cannot add, remove or connect tasks:
-  structure is edited in the task tab.
-- **How it is built.**
-  - The scroller is a native overflow container with
-    `scroll-snap-type: x mandatory`. Each column has
-    `scroll-snap-align: start`, so a trackpad, a mouse and the keyboard all
-    land on a stage edge without a scroll library.
-  - Layout is a pure function of the plan's shape: stages, then order within a
-    stage, then edge lanes. It is computed again only when the shape changes. A
-    status change restyles a card without moving it.
-  - Cards are DOM elements (buttons inside a `grid` role), never pixels on a
-    canvas.
-- **Loading.** The stages and cards draw from the same snapshot as the List.
-  A plan still streaming adds cards at the bottom of their stage.
-- **Empty.** As W2's plan panel, with *Back to the planner*.
-- **Error.** A plan the layout cannot place (a cycle a validation missed) says
-  so in the tab, names the tasks in the cycle, and offers *Show the List*,
-  which focuses the plan panel.
+  The graph has no drag, no pan by dragging, no zoom and no minimap: there is
+  never so much to see that it would need them. It cannot add, remove or
+  connect tasks: structure is edited in the task tab.
+- **How it is built.** Layout is a pure function (`graphLayout.ts`) of the
+  plan's shape and the last arrangement, so nothing is measured and a status
+  change cannot move a card. Only what is drawn is read in full. Cards are DOM
+  elements (buttons inside a `grid` role), never pixels on a canvas.
+- **Loading.** The graph draws from the same snapshot as the List. A plan still
+  streaming adds rows at the bottom.
+- **Empty.** "No tasks yet.", and "All done." where every task is over.
+- **Error.** A plan with a dependency loop that validation missed says so in
+  the tab and names its tasks; the plan panel's List still shows them.
 
 ### W6. The task tab — Details and Chat
 
@@ -1694,63 +1681,47 @@ The layout of each variant:
     said: what it waits for, how long it has been quiet, or its question.
   - A row is 44 px with two lines and 64 px with three. A subtask row is
     indented 16 px under its parent, which folds.
-- **Card,** in the graph. Every card of a density has the same height
-  (Comfortable 104 px, Compact 60 px), so a long title, model or badge row
-  shortens inside the card and never moves its neighbours or the edges.
-  - *Row 1:* the status shape, the order and the title. The title runs to two
-    lines in Comfortable and one in Compact, ending in an ellipsis, with the
-    whole title in its tooltip.
-  - *Row 2:* who does the task. For an AI task, the runner badge (its colour
-    beside its name), then the model and the thinking effort, each behind its
-    own icon, so no separator character is needed. A script task shows a
-    *Script* badge and its first command in `type.code-small`; a manual task a
-    *You* badge; a delegated task a *Child plan* badge and its counts.
-    - When the row runs short it shortens one part at a time, and only at a
-      word: first the effort ("extra high" → "xhigh"), then the model (its
-      provider prefix, then its trailing words, ending in "…"), and the runner's
-      name ("Claude Code" → "Claude"). A row still too long keeps the
-      effort's icon alone, shorter than any word. Each part keeps its whole name in
-      its tooltip. The row is measured, not guessed, since a model id has no
-      width a rule could know.
-  - *Row 3, Comfortable only:* the badges (Read-only, Research, Ops, the loop's
-    round, HITL, Delegated, and any attention flag), then the status word with
-    the verdict's reason in its tooltip, then the elapsed time. The status word
-    shortens first. Compact puts all of row 3 in the card's accessible
-    description.
-  - Every icon on a card is drawn at one size from the spacing scale, inside a
-    box that keeps text clear of it. *Open chat* is a 28 px button at the end
-    of the last row, which leaves room for it so it covers no text.
+- **Card,** in the graph. Every card is 72 px high, so a long title shortens
+  inside it and never moves its neighbours or the lines.
+  - *Title:* the status shape, the order and the title, on up to two lines,
+    with the whole title in its tooltip.
+  - *Foot:* who does it (the runner's name, *Script*, *You* or *Subplanner*;
+    the model and the effort are in its tooltip), and at most one more word:
+    why it failed, *Needs you*, *Signed out*, what holds it, its loop's round,
+    a child plan's progress, or how long it has been running.
+  - Everything else the row says is in the card's accessible description, and
+    in the List one click away.
 - **Header,** in the task tab. Two lines: the row's first line with the status
   word, and the second line with everything else, plus the actions.
 
 | Content | Row (plan panel) | Card (graph) | Header (task tab) |
 |---|---|---|---|
-| Status: shape, colour and word ([vocabulary](#status-vocabulary)) | shape; word on line 3 | shape; word on row 3 (Compact: in the accessible name) | ✓ |
+| Status: shape, colour and word ([vocabulary](#status-vocabulary)) | shape; word on line 3 | shape; word in its tooltip and the accessible name | ✓ |
 | Order label and title (`#2`, `#2.1`) | ✓ | ✓ | ✓ |
-| Runner badge, model, effort | ✓ | ✓ row 2, shortening effort, then model, then runner | ✓ |
+| Runner badge, model, effort | ✓ | the runner's name; all three in its tooltip | ✓ |
 | Mode (Build / Read-only) | tooltip | tooltip | ✓ |
-| Badges: Research, Ops, Script, Manual, Delegated (child plan) | ✓ | ✓ | ✓ |
-| Approval waiting, with Allow / Deny | ✓ line 3 | badge; opens Chat at it | ✓ in Chat |
-| Checkpoint waiting, with its question | badge, question in tooltip | badge | ✓ in Chat |
-| Conflict and *Resolve* (resolve-conflict), Repair rounds | badge | badge | ✓ |
-| Merge gate ("not merged into your branch yet") with *Merge all* | badge | badge | ✓ |
-| Usage limit with *Resume now* / *Cancel resume* | badge, actions in `⋯` | badge | ✓ |
-| Loop rounds `n/max` on a check | ✓ | ✓ | ✓ |
-| Dependencies in (⇠) and out (⇢), each a link | in (⇠) on line 2 when waiting | edges | ✓ |
-| Isolation: branch, worktree, repositories, files changed | tooltip | peek | ✓ |
-| Elapsed time, quiet-for time | ✓ | ✓ | ✓ |
+| Badges: Research, Ops, Script, Manual, Delegated (child plan) | ✓ | Script, You and Subplanner in the runner's place; the rest in the description | ✓ |
+| Approval waiting, with Allow / Deny | ✓ line 3 | one word | ✓ in Chat |
+| Checkpoint waiting, with its question | badge, question in tooltip | one word, question in tooltip | ✓ in Chat |
+| Conflict and *Resolve* (resolve-conflict), Repair rounds | badge | one word | ✓ |
+| Merge gate ("not merged into your branch yet") with *Merge all* | badge | one word | ✓ |
+| Usage limit with *Resume now* / *Cancel resume* | badge, actions in `⋯` | one word | ✓ |
+| Loop rounds `n/max` on a check | ✓ | "Round 2 of 3" | ✓ |
+| Dependencies in (⇠) and out (⇢), each a link | in (⇠) on line 2 when waiting | lines, and by name for the selected task | ✓ |
+| Isolation: branch, worktree, repositories, files changed | tooltip | — | ✓ |
+| Elapsed time, quiet-for time | ✓ | while it runs; quiet in the accessible name | ✓ |
 | *Open chat*, output peek | *Open chat* button, tail in the open card | *Open chat* button, Space | Chat |
 | Edit of prompt, dependencies and assignment | — (task tab) | — (task tab) | ✓ |
 | Run, retry, revert (with preview), skip, remove, force start, mark complete / not done, stop, interrupt | first action on hover, the rest in `⋯` | context menu | first action, the rest in `⋯` |
-| Subtasks and child plans | indented, folding | folded into the parent, expanding below | links |
+| Subtasks and child plans | indented, folding | counted in the peek; *Open subplanner* | links |
 
 ## Status vocabulary
 
 Every status is a shape, a colour and a word, so none depends on colour alone.
 The mapping from core's `TaskStatusKind` is fixed here: the word is core's
 (`taskStatusLabel`), the same in the terminal and VS Code, and the shape and
-colour live in `packages/ui`. A shape drawn without its word (the rail, the stage strip, a
-Compact card) carries the word in its accessible name and its tooltip.
+colour live in `packages/ui`. A shape drawn without its word (the rail, a graph card)
+carries the word in its accessible name and its tooltip.
 
 | Word | Shape | Colour token | From core |
 |---|---|---|---|
@@ -2081,8 +2052,8 @@ Every step lifts off what it sits on by at least 1.05:1, in both themes:
   ([ADR-0003](../adr/routing/0003-per-runner-model-allowlist.md)). A runner turned off keeps its
   picker visible and disabled. The list is the unfiltered catalog
   (`modelsByRunner`), never the allowlist's view of it.
-- **Graph stages are lanes.** A column is `panel` with no hairline and no
-  shadow, under the edges: the ground the cards lift off, not a card itself.
+- **The graph stands on the canvas.** A card that waits is an outline on it; one
+  that runs, asks or failed is filled with `card`. No card casts a shadow.
 - **Overlays are the top step.** Title-bar menus and popovers, the command
   palette, the graph's menu and peek, confirms and dialogs, and toasts fill
   with `overlay` and cast `--ow-elevation-raised`.
@@ -2144,9 +2115,8 @@ that were already set:
 | Welcome project and runner cards, banners (`welcome.css`) | `--ow-bg-widget`, `--ow-border` | `--ow-surface-card`, `card-border`, card elevation | The light widget fill is the canvas's white, so the cards were held apart only by a hairline. |
 | A Welcome card's hover | `--ow-bg-hover` | `--ow-surface-card-hover` | One step deeper than the card, as every card's hover. |
 | A Welcome card's code line | `--ow-bg-code` | `--ow-surface-inset` with a `card-border` ring | The code fill is the light card's own step. |
-| Graph cards (`graph.css`) | `--ow-bg-widget`, `--ow-border`, `--ow-radius-md` | `--ow-surface-card`, `card-border`, `--ow-radius-lg`, card elevation | They lift off the lanes; lg is the scale's radius for a card. |
-| The selected graph card | `--ow-bg-selected` | `--ow-surface-card-selected` | The ladder's selected step, which lifts off the lane in both themes. |
-| Graph columns | transparent, head on `--ow-bg` | `--ow-surface-panel` lane | A stage reads as a quiet lane the cards stand on. |
+| Graph cards (`graph.css`) | `--ow-bg-widget`, `--ow-border`, `--ow-radius-md` | `--ow-surface-card`, `card-border`, `--ow-radius-lg`; an outline while it waits | What happens now lifts off the canvas; lg is the scale's radius for a card. |
+| The selected graph card | `--ow-bg-selected` | `--ow-surface-card-selected` | The ladder's selected step, which lifts off the canvas in both themes. |
 | Needs you items (`needsYou.css`) | flat, a rule between them | `--ow-surface-card` cards, 8 px apart | Each escalation is a discrete object; its hairline does the separating. |
 | Settings groups (`settings.css`) | `--ow-bg-widget`, `--ow-border` | `--ow-surface-card`, `card-border`, card elevation | The same reason as the Welcome cards. |
 | Settings fields, pills and runner rows | `--ow-bg-input`, `--ow-bg` | `--ow-surface-inset` | A field in a card steps back. |
@@ -2191,8 +2161,8 @@ number updates in place: elapsed times, counts and usage.
 
 | Token | Size / line height | Weight | Use |
 |---|---|---|---|
-| `--ow-type-caption` | 11 / 16 | 500 | badges, the status bar, stage chips, tab counts |
-| `--ow-type-overline` | 11 / 16, `letter-spacing: 0.06em`, uppercase | 600 | sidebar and section headers (SESSIONS, STAGE 2) |
+| `--ow-type-caption` | 11 / 16 | 500 | badges, the status bar, the graph's counts, tab counts |
+| `--ow-type-overline` | 11 / 16, `letter-spacing: 0.06em`, uppercase | 600 | sidebar and section headers (SESSIONS, NEEDS YOU) |
 | `--ow-type-small` | 12 / 18 | 400 | metadata, a row's second and third lines, tooltips |
 | `--ow-type-body` | 13 / 20 | 400 | UI body, rows' first lines, inputs, menus |
 | `--ow-type-label` | 13 / 20 | 500 | a button's label, a link that acts as one |
@@ -2229,7 +2199,7 @@ The roles rank what a surface says, and colour follows the rank:
 | Panel and sidebar headers, the title bar, dialog titles | 16 | 1.5 |
 | Buttons, tabs, menus, rows' first line, a group's or folder's chevron, a view switch's icons | 16 | 1.5 |
 | A mark on a row's or card's second line, the status bar, chips (never a first-line icon) | 14 | 1.5 |
-| Inside a badge, a stage chip, beside `type.caption` | 12 | 1.75 (so it doesn't thin out) |
+| Inside a badge, beside `type.caption` | 12 | 1.75 (so it doesn't thin out) |
 | Status shapes | 14 in rows and cards, 16 in the tab header, 12 in chips and the rail | — |
 
 An icon sits in a box exactly its size, `flex: none`, centred on the line's
@@ -2242,13 +2212,13 @@ cap height with `align-items: center`, never with a baseline nudge.
 | Title bar | 40 | traffic lights centred |
 | Status bar, Welcome footer | 24 | |
 | Tab strip, sidebar header, plan panel header | 36 | the three line up into one band |
-| Stage strip | 32 | |
+| The graph's strip | 32 | |
 | Activity bar item | 44 × 44 | in the 52 px bar |
 | Button: small / default / large | 24 / 28 / 36 | large on Welcome and in dialogs |
 | Input, select, title bar chip (scope, Needs you) | 28 | |
 | Composer | 64 to 40 % of the tab | grows with its text |
 | List row: one line / two / three | 28 / 44 / 64 | |
-| Graph card: Comfortable / Compact | 104 / 60 | |
+| Graph card / count | 72 / 28 | |
 | Welcome card | 112 | |
 | Hit target, minimum | 24 × 24 | an icon-only button is 28 × 28 |
 
@@ -2354,7 +2324,7 @@ This app, then Advanced. Every field in a card takes the `inset` surface.
   - The durations:
     - `--ow-motion-fast`, 120 ms: hover, press, a badge change;
     - `--ow-motion-base`, 160 ms: panels, popovers, a tab switch;
-    - `--ow-motion-slow` (new), 240 ms: an overlay drawer, a stage snap.
+    - `--ow-motion-slow` (new), 240 ms: an overlay drawer.
   - The easing is `cubic-bezier(0.2, 0, 0, 1)`.
   - A busy button's icon moves for as long as its action is pending. An
     icon that reads the same at any angle, such as Fetch's, turns once every
@@ -2364,8 +2334,7 @@ This app, then Advanced. Every field in a card takes the `inset` surface.
     its resting place, rests where the idle icon draws it, then speeds on and
     fades, clipped where it meets its line, which never moves.
   - Under `prefers-reduced-motion`, every duration is 0, the running shape
-    stops turning, a busy button's icon holds still at rest, and stage snaps
-    jump. The busy button still reads as working: it keeps full strength and
+    stops turning, and a busy button's icon holds still at rest. The busy button still reads as working: it keeps full strength and
     the progress cursor, and Pull's and Push's word says "Pulling" or
     "Pushing".
   - Nothing moves to celebrate.
@@ -2402,9 +2371,7 @@ title bar. These rules exist so that cannot happen. The checklist checks them.
    full value in a tooltip. Where a row holds a name and its metadata, the name shrinks last
    and the metadata keeps a share: a project menu item keeps at least a third
    of its row for its folder, which is what tells two same-named projects
-   apart. A model line on a graph card steps through shorter forms (effort,
-   then provider, then trailing words, then the runner's name) before it cuts
-   a word.
+   apart.
 4. **Actions reserve their space.** A row's hover actions take their width
    all the time (`visibility: hidden` until shown), so the title never
    reflows under the pointer. The one exception is a trailing slot, whose
@@ -2437,8 +2404,7 @@ a status.
 | Explorer | `files` | Changes | `file-diff` |
 | Git | `git-branch` | Commit | `git-commit-horizontal` |
 | Settings | `settings` | Command palette | `command` |
-| Plan graph (button and tab) | `workflow` | Critical path | `route` |
-| Previous / next stage | `chevron-left` / `chevron-right` | New session | `plus` |
+| Plan graph (button and tab) | `workflow` | New session | `plus` |
 | Open folder | `folder-open` | Drop a folder | `folder-down` |
 | Forget | `x` | Docs | `external-link` |
 | Joined | `link-2` | Watch read-only | `eye` |
@@ -2506,10 +2472,10 @@ strokes converging on a teal dot. They are drawn on a 24 px grid, with a
 | ⌘O / Ctrl+O | Open folder (Welcome, and the File menu) |
 | G (plan panel focused) | Open the plan graph tab |
 | ↑ ↓ (plan panel) | Previous, next task, across the groups; → and ← unfold and fold what is inside one |
-| ← → (graph) | To a dependency, to a dependent (a menu when there are several) |
-| ↑ ↓ (graph) | Previous, next task in the stage |
-| Home / End (graph) | First, last stage |
-| Shift+wheel, ‹ › (graph) | One stage left or right, snapping |
+| ← → (graph) | Along the lines, to what a task waits for and to what waits for it (a menu when there are several) |
+| ↑ ↓ (graph) | The nearest card or count over or under it |
+| Home / End (graph) | The two ends of the row |
+| ⏎ / Space (graph) | Show the task in the List / toggle its output peek |
 | ⏎ / Space (plan panel) | Open or close the selected card |
 | ⌘W / Ctrl+W, ⌃Tab / Ctrl+Tab | Close tab (never the planner tab), next tab |
 | ⌘\\ / Ctrl+\\ | Split the editor |
@@ -2529,11 +2495,14 @@ the panel, and the graph is a tab.
   `complementary` for the plan panel, `contentinfo` for the status bar).
 - **The plan panel** is a `treegrid`. Each row's accessible name is its order,
   title and status word ("#2 Add SAML callback route, needs you: approval").
-- **The graph** is a `grid` of stages, whose cards are buttons with the same
-  name as the row, plus a description of their edges ("stage 2; depends on
-  #1; #3 and #4 depend on it"). The edges are hidden from the accessibility
-  tree. The stage strip is a `tablist`-like row of buttons ("Stage 2, needs
-  you, 0 of 2 done"). The plan panel is the full equivalent.
+- **The graph** is a `grid` with a row for each chain, read from left to right.
+  It is one tab stop, and the arrow keys reach every card and count in it. A
+  card is a button with the same name as the List's row, plus a description of
+  who waits for whom ("stage 2; depends on #1; #3 and #4 depend on it"; past
+  eight, their number). A count is a button ("3 done") whose description says
+  what it is of; it opens a `dialog` with a button for each task, and Tab or
+  Esc closes it. In Whole plan the stages are column headers. The lines are
+  hidden from the accessibility tree. The plan panel is the full equivalent.
 - **The activity bar** is a `tablist` with vertical orientation. Each item
   names its area and its count.
 - **The tab strip** is a `tablist`. The planner tab says "pinned".
@@ -2665,14 +2634,16 @@ are permanent, so findings can cite them.
 
 - **G1.** Dragging the graph does nothing. There is no zoom control and no
   minimap.
-- **G2.** Shift and the wheel, or ‹ and ›, leave a stage's left edge aligned
-  with the scroller's left edge.
-- **G3.** No edge passes under or over a card. Edges run only in the gaps
+- **G2.** Nothing in the graph moves when a task starts, finishes or fails while
+  the window is in use. It puts itself in order only at a calm moment
+  ([W5](#w5-the-plan-graph-tab)), cards and lines together.
+- **G3.** No line passes under or over a card. Lines run only in the gaps
   between columns and cards.
-- **G4.** With a task selected, its edges are highlighted and every other edge
-  is faint.
-- **G5.** Every task in the plan panel is a card in the graph, and vice versa,
-  apart from folded subtasks, which their parent's count includes.
+- **G4.** With a task selected, everything it waited for and everything that
+  waits for it stays bright, the rest is faint, and its neighbours are named
+  under the graph.
+- **G5.** Every task in the plan panel is a card in the graph, or inside a count
+  that opens to it, apart from subtasks, which their parent stands for.
 
 ## The scope model
 
@@ -2870,7 +2841,7 @@ How it is built:
 - A cloud-HSM signing integration, and signing the Linux packages
   (ADR-0063 H9).
 - On the graph:
-  - dragging, panning by drag, free zoom and a minimap;
+  - dragging, panning by drag, zoom and a minimap;
   - drag-to-connect, and any structural editing.
 - Moving the plan panel or the planner to another side. User-chosen colours
   for areas or runners.
@@ -2921,10 +2892,10 @@ routes and the views' data stay as they are.
 5. **The plan panel, task tab and planner tab.** W2, W3, W4, W6, W7, W14 and
    W17 in the new frame, all built on `TaskSummary`. Done: row parity with the
    table above, and the plan card's effects gating Run in both places.
-6. **The plan graph.** [W5](#w5-the-plan-graph-tab): the stage layout
-   function, stage strip, snapping scroller, cards, edge lanes, highlight,
-   folding, the critical path, density and keys. Done: the layout function is
-   tested over plan shapes, and checklist G1 to G5 pass.
+6. **The plan graph.** [W5](#w5-the-plan-graph-tab): the layout function, rows,
+   counts, Now and Whole plan, lines, the selected task's panel, the calm moment
+   and keys. Done: the layout function is tested over plans of 20, 150 and 750
+   tasks, and checklist G1 to G5 pass.
 7. **The user's review.** The user reviews the redesigned core, and the next
    slices take their changes.
 8. **Explorer and Changes** in the new frame: W8, W9, W13.
@@ -2999,8 +2970,8 @@ them.
 9. **Attention, connection and settings.** Needs you (W7), Reconnecting and
    the mismatch card (W15), the held-session banner (W16), the tray and
    quitting (H5), and the Settings view over `/api/settings`.
-10. **Graph view.** A first graph with React Flow and dagre. The second
-    version replaces it with stage columns.
+10. **Graph view.** A first graph with React Flow and dagre, then stage columns,
+    now rows of chains with what is over counted (W5).
 11. **Explorer and Monaco.** W8: the scope switcher, the tree, the Monaco
     viewer, the checkout editor with `baseHash` saves, quick open, and Open in
     editor.

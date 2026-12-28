@@ -2,21 +2,22 @@ import { describe, expect, it } from 'vitest';
 import type { RunTask, SurfaceTask } from '@ordewell/core';
 import { planList } from '@ordewell/core/plan-utils';
 import { routeEdges } from '../edgeRoutes';
-import { planShape, type PlanShape } from '../graphModel';
-import { arrange, beside, CALM_MS, isCalm, layoutNow, MOST_WAITING_ROWS, pieceLabel, type Arrangement, type NowLayout } from '../nowLayout';
-import { runTask } from './fixtures';
+import { arrange, CALM_MS, CARD_HEIGHT, isCalm, layoutGraph, MOST_WAITING_ROWS, navigate, pieceLabel, type Arrangement, type GraphLayout } from '../graphLayout';
+import { runTask, shapeOf } from './fixtures';
 import { largePlan, middlePlan, smallPlan, type MadeUpPlan } from './plans';
 
-const listOf = ({ tasks, escalations }: Pick<MadeUpPlan, 'tasks' | 'escalations'>) => planList({ tasks: tasks as unknown as SurfaceTask[], run: { tasks, escalations, handoff: null, runMerge: null }, plans: [] });
-function shapeOf(tasks: readonly RunTask[]): PlanShape {
-  const read = planShape(tasks);
-  if (!read.ok) throw new Error(read.reason);
-  return read.shape;
+/** 160 tasks to go, each of which waits for up to three of the thirty before it, wherever they stand: what no plan looks like, for the lines. */
+function tangledPlan(): Pick<MadeUpPlan, 'tasks' | 'escalations'> {
+  let seed = 7;
+  const next = (below: number): number => { seed = (seed * 48271) % 2147483647; return seed % below; };
+  return { escalations: [], tasks: Array.from({ length: 160 }, (_, i) => runTask({ id: `t${i}`, order: i + 1, dependencies: [...new Set(Array.from({ length: i ? next(4) : 0 }, () => `t${Math.max(0, i - 1 - next(30))}`))] })) };
 }
-const drawn = (plan: Pick<MadeUpPlan, 'tasks' | 'escalations'>, whole = false): NowLayout => layoutNow(shapeOf(plan.tasks), arrange(listOf(plan)), { whole });
+
+const listOf = ({ tasks, escalations }: Pick<MadeUpPlan, 'tasks' | 'escalations'>) => planList({ tasks: tasks as unknown as SurfaceTask[], run: { tasks, escalations, handoff: null, runMerge: null }, plans: [] });
+const drawn = (plan: Pick<MadeUpPlan, 'tasks' | 'escalations'>, whole = false): GraphLayout => layoutGraph(shapeOf(plan.tasks), arrange(listOf(plan)), { whole });
 const plain = (tasks: RunTask[]): Pick<MadeUpPlan, 'tasks' | 'escalations'> => ({ tasks, escalations: [] });
-const refs = (layout: NowLayout): string[][] => layout.rows.map(({ items }) => [...items].sort((a, b) => a.x - b.x || a.y - b.y).map((item) => (item.kind === 'card' ? item.id : pieceLabel(item))));
-const places = (layout: NowLayout): Record<string, string> => Object.fromEntries(layout.rows.flatMap((row) => row.items.map((item) => [item.id, `${item.x},${row.top + item.y}`])));
+const refs = (layout: GraphLayout): string[][] => layout.rows.map(({ items }) => [...items].sort((a, b) => a.x - b.x || a.y - b.y).map((item) => (item.kind === 'card' ? item.id : pieceLabel(item))));
+const places = (layout: GraphLayout): Record<string, string> => Object.fromEntries(layout.rows.flatMap((row) => row.items.map((item) => [item.id, `${item.x},${item.y}`])));
 const open = (id: string, order: number, after: string[] = [], over: Partial<RunTask> = {}): RunTask => runTask({ id, order, dependencies: after, ...over });
 
 describe('what the graph shows of a plan of 750 tasks', () => {
@@ -76,6 +77,27 @@ describe('the whole plan', () => {
   });
 });
 
+describe('the whole plan leaves no tall gaps', () => {
+  /** The most empty room between two cards of each column, in cards. */
+  const gaps = (layout: GraphLayout): number[] => layout.columns.slice(1).map((_, i) => {
+    const column = layout.rows.flatMap(({ items }) => items).filter((item) => item.column === i).sort((a, b) => a.y - b.y);
+    return Math.max(0, ...column.slice(1).map((item, at) => (item.y - column[at]!.y - column[at]!.height) / CARD_HEIGHT));
+  });
+
+  it('where the work branches late, the next row lies close under the one before', () => {
+    const layout = drawn(middlePlan(), true);
+    // The rows branch at the sixth stage and at the ninth; before, two cards' room and more stood empty from the second on.
+    expect(gaps(layout).slice(0, 5).filter((gap) => gap > 0.3)).toEqual([]);
+    // Further on a row may stay straight past the end of another, for its last card.
+    expect(gaps(layout).filter((gap) => gap > 2.5).length).toBeLessThanOrEqual(1);
+  });
+
+  it('a line stays straight where nothing is in its way', () => {
+    const layout = drawn(plain([open('a', 1), open('b', 2, ['a']), open('c', 3, ['b']), open('x', 4), open('y', 5, ['x']), open('z', 6, ['y'])]), true);
+    for (const { items } of layout.rows) expect(new Set(items.map(({ y }) => y)).size).toBe(1);
+  });
+});
+
 describe('a picture as large as the work and not as the plan', () => {
   it('draws the nearest tasks of a long chain and counts the rest', () => {
     const layout = drawn(plain(Array.from({ length: 30 }, (_, i) => open(`t${i}`, i + 1, i ? [`t${i - 1}`] : []))));
@@ -105,22 +127,22 @@ describe('while somebody looks', () => {
   const plan = largePlan();
   const shape = shapeOf(plan.tasks);
   const held = arrange(listOf(plan));
-  const before = layoutNow(shape, held, { whole: false });
+  const before = layoutGraph(shape, held, { whole: false });
   const later = plan.tasks.map((t) => (t.id === 't732' ? { ...t, status: 'completed' as const } : t.id === 't741' ? { ...t, status: 'in_progress' as const, attempted: true as const } : t));
 
   it('moves no card when one finishes and the next starts', () => {
     expect(shapeOf(later).key).toBe(shape.key);
-    expect(layoutNow(shapeOf(later), held, { whole: false })).toEqual(before);
+    expect(layoutGraph(shapeOf(later), held, { whole: false })).toEqual(before);
   });
 
   it('folds the finished one and moves its chain up once it puts itself in order', () => {
-    const settled = layoutNow(shape, arrange(listOf({ tasks: later, escalations: plan.escalations })), { whole: false });
+    const settled = layoutGraph(shape, arrange(listOf({ tasks: later, escalations: plan.escalations })), { whole: false });
     expect(refs(settled).find((row) => row.includes('t741'))).toEqual(['5 done', 't741', 't742', 't743', 't744']);
     expect(settled.cards).not.toContain('t732');
   });
 
   it('adds a task that runs again at the end, where it moves nothing', () => {
-    const again = layoutNow(shape, held, { whole: false, surfaced: ['t727'] });
+    const again = layoutGraph(shape, held, { whole: false, surfaced: ['t727'] });
     expect(places(again)).toMatchObject(places(before));
     expect(again.rows.at(-1)!.items.map(({ id }) => id)).toEqual(['t727']);
     expect(again.rows[0]!.items.find(({ kind }) => kind === 'done')!.ids).not.toContain('t727');
@@ -128,7 +150,7 @@ describe('while somebody looks', () => {
 
   it('adds a new task after all the rows there are', () => {
     const grown = [...plan.tasks, open('new', 751)];
-    const layout = layoutNow(shapeOf(grown), held, { whole: false });
+    const layout = layoutGraph(shapeOf(grown), held, { whole: false });
     expect(places(layout)).toMatchObject(places(before));
     expect(layout.rows.at(-1)!.items.map(({ id }) => id)).toEqual(['new']);
   });
@@ -152,38 +174,51 @@ describe('the lines and the keys', () => {
     return points.slice(1).map((p, i) => [points[i]![0], points[i]![1], p[0], p[1]]);
   };
 
-  it.each([smallPlan, middlePlan, largePlan].flatMap((make) => [false, true].map((whole) => [make.name, whole, make] as const)))('%s, whole %s: no line crosses a card and no two cards overlap', (_, whole, make) => {
+  it.each([smallPlan, middlePlan, largePlan, tangledPlan].flatMap((make) => [false, true].map((whole) => [make.name, whole, make] as const)))('%s, whole %s: no line crosses a card and no two cards overlap', (_, whole, make) => {
     const layout = drawn(make(), whole);
-    const boxes = layout.rows.flatMap((row) => row.items.map((item) => ({ ...item, y: item.y + row.top })));
+    const boxes = layout.rows.flatMap(({ items }) => items);
     boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => expect(a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height, `${a.id} ${b.id}`).toBe(false)));
-    let lines = 0;
-    for (const row of layout.rows) {
-      const columns = layout.columns.map((column, i) => ({ ...column, ids: row.items.filter((item) => item.column + 1 === i).map(({ id }) => id) }));
-      for (const [id, d] of routeEdges(new Map(row.items.map((item) => [item.id, item])), columns, row.links)) {
-        lines += 1;
-        for (const [x1, y1, x2, y2] of segments(d)) {
-          for (const box of boxes) {
-            const crosses = Math.min(x1, x2) < box.x + box.width - 1 && Math.max(x1, x2) > box.x + 1
-              && Math.min(y1, y2) + row.top < box.y + box.height - 1 && Math.max(y1, y2) + row.top > box.y + 1;
-            expect(crosses, `${id} over ${box.id}`).toBe(false);
-          }
+    const links = layout.rows.flatMap((row) => row.links);
+    const paths = routeEdges(new Map(boxes.map((item) => [item.id, item])), layout.columns, links);
+    expect([...paths.keys()].sort()).toEqual(links.map(({ id }) => id).sort());
+    for (const [id, d] of paths) {
+      for (const [x1, y1, x2, y2] of segments(d)) {
+        for (const box of boxes) {
+          const crosses = Math.min(x1, x2) < box.x + box.width - 1 && Math.max(x1, x2) > box.x + 1
+            && Math.min(y1, y2) < box.y + box.height - 1 && Math.max(y1, y2) > box.y + 1;
+          expect(crosses, `${id} over ${box.id}`).toBe(false);
         }
       }
-      expect(row.links.every(({ source, target }) => row.items.some(({ id }) => id === source) && row.items.some(({ id }) => id === target))).toBe(true);
     }
-    expect(lines).toBe(layout.rows.reduce((sum, { links }) => sum + links.length, 0));
+    for (const row of layout.rows) expect(row.links.every(({ source, target }) => row.items.some(({ id }) => id === source) && row.items.some(({ id }) => id === target))).toBe(true);
   });
 
-  it('goes up and down to the nearest card, and to a lane\'s two ends', () => {
+  it('leads along the lines, up and down to the nearest card, and to a lane\'s two ends', () => {
     const layout = drawn(largePlan());
-    expect(beside(layout, 't739', 'ArrowDown')).toBe('t745');
-    expect(beside(layout, 't734', 'ArrowUp')).toBeNull();
-    expect(beside(layout, 't742', 'End')).toBe('t744');
-    expect(beside(layout, 't742', 'Home')).toBe('done:t744');
+    const go = (from: string, key: Parameters<typeof navigate>[2]): unknown => navigate(layout, from, key);
+    expect(go('t739', 'ArrowDown')).toEqual({ kind: 'go', id: 't745' });
+    expect(go('t734', 'ArrowUp')).toBeNull();
+    expect(go('t734', 'ArrowRight')).toEqual({ kind: 'go', id: 't739' });
+    expect(go('t734', 'ArrowLeft')).toEqual({ kind: 'go', id: 'done:t740' });
+    expect(go('t742', 'End')).toEqual({ kind: 'go', id: 't744' });
+    expect(go('t742', 'Home')).toEqual({ kind: 'go', id: 'done:t744' });
+  });
+
+  it('asks which line to follow where several go on', () => {
+    const layout = drawn(plain([open('a', 1), open('b', 2, ['a']), open('c', 3, ['a'])]));
+    expect(navigate(layout, 'a', 'ArrowRight')).toEqual({ kind: 'choose', ids: ['b', 'c'] });
+  });
+
+  it('reaches the count of each stage from the cards under it, and goes from count to count', () => {
+    const layout = drawn(middlePlan(), true);
+    const top = [...layout.rows.flatMap(({ items }) => items)].sort((a, b) => a.y - b.y || a.x - b.x)[0]!;
+    expect(navigate(layout, top.id, 'ArrowUp')).toEqual({ kind: 'go', id: 'stage:2' });
+    expect(navigate(layout, 'stage:2', 'ArrowLeft')).toEqual({ kind: 'go', id: 'stage:1' });
+    expect(navigate(layout, 'stage:2', 'ArrowDown')).toMatchObject({ kind: 'go' });
   });
 
   it('has nothing to draw where everything is over', () => {
     const all: Arrangement = { over: new Set(['a']), live: new Set(), rank: new Map([['a', 0]]) };
-    expect(layoutNow(shapeOf([open('a', 1)]), all, { whole: false }).rows).toEqual([]);
+    expect(layoutGraph(shapeOf([open('a', 1)]), all, { whole: false }).rows).toEqual([]);
   });
 });
