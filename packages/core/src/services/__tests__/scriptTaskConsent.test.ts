@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { taskOf } from './sessionTestKit';
+import type { Task } from '../../models/Task';
+import { fakeFs, sealingFs, taskOf } from './sessionTestKit';
 import { ctx, NOW, prose, settled, supervised, task, until, type Env } from './supervisorTestKit';
 import type { TaskOp } from '../TaskOps';
 
@@ -98,6 +99,93 @@ describe('consent to a script task does not outlive its type', () => {
 
     expect(env.run.spawnedIds()).toEqual(['t1']);
     expect(env.session.waitsForApproval('s2')).toBe(true);
+  });
+});
+
+describe('what an approved task may do, and the approval record', () => {
+  const DELEGATING = { config: { autonomousMode: false }, settings: { supervisorLevel: 'off' as const, autorun: false, delegationTokens: 5_000_000 }, delegationOffered: true, fsAdapter: { ...fakeFs(), ...sealingFs() } };
+  const T1 = { id: 't1', title: 'Task t1', prompt: 'do t1', sliceType: 'AFK' as const, autonomy: 'AFK' as const };
+  const S2 = { id: 's2', title: 'Task s2', type: 'script' as const, commands: push, sliceType: 'AFK' as const, dependencies: ['t1'] };
+  const script = (over: Partial<Task> = {}) => task('s2', 2, { type: 'script', prompt: undefined, taskMode: undefined, commands: push, dependencies: ['t1'], ...over });
+
+  /** The user's turn over a stopped run of `second` behind task 1, all approved, in which the planner writes the whole plan again. */
+  async function restated(second: Task, written: object): Promise<Env> {
+    const env = await supervised([task('t1', 1), second], DELEGATING);
+    expect(approved(env)).toEqual(['t1', second.id]);
+    env.session.stopExecution();
+    await settled();
+    void env.session.continueConversation('tidy the plan').catch(() => {});
+    await until(() => env.planner.calls.length === 1);
+    const submit = await env.planner.tools().submitPlan!({ tasks: [T1, written] as never }, ctx);
+    expect(submit.isError, submit.text).toBeFalsy();
+    env.planner.calls[0].finish(prose('Tidied it.'));
+    await settled();
+    return env;
+  }
+
+  it('waits for approval again when a whole plan writes an approved sealed script without its seal', async () => {
+    const env = await restated(script({ readOnly: true }), S2);
+
+    expect(taskOf(env.session, 's2')!.readOnly).not.toBe(true);
+    expect(approved(env)).toEqual(['t1']);
+    expect(env.session.waitsForApproval('s2')).toBe(true);
+  });
+
+  it('stays approved when a whole plan writes it sealed as it was, or seals it', async () => {
+    expect(approved(await restated(script({ readOnly: true }), { ...S2, readOnly: true }))).toEqual(['t1', 's2']);
+    expect(approved(await restated(script(), { ...S2, readOnly: true }))).toEqual(['t1', 's2']);
+  });
+
+  const review = (over: Partial<Task> = {}) => task('a2', 2, { taskMode: 'plan', dependencies: ['t1'], ...over });
+  const A2 = { id: 'a2', title: 'Task a2', prompt: 'do a2', sliceType: 'AFK' as const, autonomy: 'AFK' as const, dependencies: ['t1'] };
+
+  it('waits for approval again when a whole plan writes an approved read-only AI task as one that changes files', async () => {
+    const env = await restated(review(), A2);
+
+    expect(approved(env)).toEqual(['t1']);
+    expect(env.session.waitsForApproval('a2')).toBe(true);
+  });
+
+  it('waits for approval again when an approved change task is written as an ops task', async () => {
+    expect(approved(await restated(review({ taskMode: undefined }), { ...A2, ops: true }))).toEqual(['t1']);
+  });
+
+  it('stays approved when a whole plan writes an AI task as it was, or read-only', async () => {
+    expect(approved(await restated(review(), { ...A2, readOnly: true }))).toEqual(['t1', 'a2']);
+    expect(approved(await restated(review({ taskMode: undefined }), { ...A2, readOnly: true }))).toEqual(['t1', 'a2']);
+  });
+
+  it('waits for approval again when an edit or a re-arm lifts read-only, and stays approved when either sets it', async () => {
+    const edited = async (second: Task, op: TaskOp): Promise<string[]> => {
+      const env = await supervised([task('t1', 1), second], DELEGATING);
+      void env.session.continueConversation('change the review').catch(() => {});
+      await until(() => env.planner.calls.length === 1);
+      const edit = await env.planner.tools().editPlan!({ ops: [op] }, ctx);
+      expect(edit.isError, edit.text).toBeFalsy();
+      env.planner.calls[0].finish(prose('Changed it.'));
+      await settled();
+      return approved(env);
+    };
+
+    expect(await edited(review(), { op: 'update', taskId: 'a2', changes: { readOnly: false } })).toEqual(['t1']);
+    expect(await edited(review({ taskMode: undefined }), { op: 'update', taskId: 'a2', changes: { readOnly: true } })).toEqual(['t1', 'a2']);
+    expect(await edited(review({ status: 'failed' }), { op: 'rearm', taskId: 'a2', changes: { readOnly: false } })).toEqual(['t1']);
+  });
+
+  it('waits for approval of what a merge or a split makes of approved tasks', async () => {
+    const made = async (op: TaskOp): Promise<string[]> => {
+      const env = await supervised([task('t1', 1), review(), review({ id: 'a3', order: 3 })], DELEGATING);
+      void env.session.continueConversation('reshape it').catch(() => {});
+      await until(() => env.planner.calls.length === 1);
+      const edit = await env.planner.tools().editPlan!({ ops: [op] }, ctx);
+      expect(edit.isError, edit.text).toBeFalsy();
+      env.planner.calls[0].finish(prose('Reshaped it.'));
+      await settled();
+      return env.session.planTasks.filter((t) => env.session.waitsForApproval(t.id)).map((t) => t.title);
+    };
+
+    expect(await made({ op: 'merge', taskIds: ['a2', 'a3'], merged: { title: 'Both', readOnly: false } })).toEqual(['Both']);
+    expect(await made({ op: 'split', taskId: 'a2', parts: [{ title: 'One' }, { title: 'Two', readOnly: false }] })).toEqual(['One', 'Two']);
   });
 });
 

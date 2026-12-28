@@ -6,7 +6,7 @@ import { resolveTaskRef, resolveUserTaskRef } from './TaskRefs';
 import { shownMachine, type MachineLabel } from '../models/Machine';
 import { actorAuthority, type ExecutionActor, type ExecutionCommandName, type ExecutionRecord, type ScriptConsent, type ScriptResult, type SupervisorLevel } from '../models/Execution';
 import { landingStop, type LandingStop } from '../models/LandingStop';
-import { sameScriptBody, scriptBodyOf, scriptBodyText, type ScriptBody } from '../models/ScriptTask';
+import { scriptBodyOf, scriptBodyText, withinScriptConsent, type ScriptBody } from '../models/ScriptTask';
 import { reportEnded, scriptResultOf, taskReport } from './taskReport';
 import type { ApprovalDecision, ApprovalRequest, IApproval } from '../interfaces/IApproval';
 import type { RunnerRequestVerdict } from './runnerRequestShapes';
@@ -801,7 +801,7 @@ export class ExecutionCommands {
     }
     // The yes was to the body on the card: one changed meanwhile is not what was consented to.
     const now = this.located(draft.id);
-    if (!now || !sameScriptBody(now.task, draft) || (now.task.status !== 'pending' && now.task.status !== 'approved')) {
+    if (!now || !withinScriptConsent(draft, now.task) || (now.task.status !== 'pending' && now.task.status !== 'approved')) {
       return this.refuse(command, actor, now ?? added, `Script ${describe(added)} changed while the user was asked, so it was not started.`);
     }
     return { by: 'card' };
