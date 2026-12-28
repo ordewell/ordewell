@@ -144,6 +144,19 @@ describe('ordewell status on a delegated task', () => {
     ].join('\n'));
   });
 
+  it('shows the whole question of a checkpoint, control characters included', async () => {
+    const waits = at(1, 't-one', 'Rename the export', { status: 'awaiting_user', awaitingReason: 'checkpoint' });
+    const out = await status({
+      '/api/sessions/session-1': {
+        meta: META,
+        plan: { phase: 'executing', executionLog: [], pendingTasks: [waits] },
+        run: run([{ ...waits, checkpoint: 'Keep it?\r\n\topen \x1b]0; tail \u202eabc' }]),
+      },
+    });
+
+    expect(rowsOf(out)).toContain('      Checkpoint: Keep it?\n         open <U+001B>]0; tail <U+202E>abc\n');
+  });
+
   it('says what each answer does at the token limit the person set, and offers no raise or words', async () => {
     const out = await status({ '/api/sessions/session-1': session({ delegation, checkpoint: 'It reached your limit.', atLimit: true }) });
     expect(out).toContain('The token limit you set: `ordewell checkpoint 1 approve` continues it with the same amount again, and `ordewell checkpoint 1 reject` stops it there.');

@@ -6,12 +6,25 @@ import Foundation
 @MainActor
 public final class ComputerStore: ObservableObject {
     @Published public private(set) var computers: [PairedComputer] = []
-    private let file: URL
+    /// The file is there and did not open: it is protected until the phone's first unlock,
+    /// and iOS may start the app before that. `computers` is then not the list, and nothing is saved over it.
+    private(set) var isUnread = true
+    let file: URL
 
     public init(file: URL) {
         self.file = file
-        if let data = try? Data(contentsOf: file), let list = try? Self.decoder.decode([PairedComputer].self, from: data) {
-            computers = list
+        try? readIfUnread()
+    }
+
+    /// Reads the list if it could not be read before, and throws while it still cannot.
+    func readIfUnread() throws {
+        guard isUnread else { return }
+        do {
+            let data = try Data(contentsOf: file)
+            isUnread = false
+            if let list = try? Self.decoder.decode([PairedComputer].self, from: data) { computers = list }
+        } catch CocoaError.fileReadNoSuchFile {
+            isUnread = false
         }
     }
 
@@ -23,17 +36,20 @@ public final class ComputerStore: ObservableObject {
 
     /// Adds a computer, replacing one with the same room (a computer paired again).
     public func add(_ computer: PairedComputer) throws {
+        try readIfUnread()
         var next = computers.filter { $0.room != computer.room }
         next.append(computer)
         try save(next)
     }
 
     public func remove(room: String) throws {
+        try readIfUnread()
         try save(computers.filter { $0.room != room })
     }
 
     /// Notes that the computer removed this phone, or, with nil, that it may be asked again.
     public func setRemoved(room: String, at date: Date?) throws {
+        try readIfUnread()
         guard let index = computers.firstIndex(where: { $0.room == room }), computers[index].removedAt != date else { return }
         var next = computers
         next[index].removedAt = date

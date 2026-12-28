@@ -5,6 +5,7 @@ import { goneTaskText, type TaskNumbers } from './TaskNumbers';
 import { resolveTaskRef, resolveUserTaskRef } from './TaskRefs';
 import { shownMachine, type MachineLabel } from '../models/Machine';
 import { actorAuthority, type ExecutionActor, type ExecutionCommandName, type ExecutionRecord, type ScriptConsent, type ScriptResult, type SupervisorLevel } from '../models/Execution';
+import { landingStop, type LandingStop } from '../models/LandingStop';
 import { sameScriptBody, scriptBodyOf, scriptBodyText, type ScriptBody } from '../models/ScriptTask';
 import { reportEnded, scriptResultOf, taskReport } from './taskReport';
 import type { ApprovalDecision, ApprovalRequest, IApproval } from '../interfaces/IApproval';
@@ -1530,7 +1531,7 @@ export class ExecutionCommands {
       const now = this.located(task.id)?.task;
       const why = notLandedWhy(now, USER_VOICE.landKept);
       if (now?.status === 'completed') result.landed.push(task);
-      else result.left.push({ ...task, kind: 'landing', reason: refused ?? (why ? `Its kept work still did not land: ${why}` : 'Its kept work still did not land: git refused it again. Open it to see why, then land it again or retry it.'), ...(refused === undefined && lostWriteOnly(now) ? { retryOnly: true as const } : {}) });
+      else result.left.push({ ...task, kind: 'landing', reason: refused ?? (why ? `Its kept work still did not land: ${why.reason}` : 'Its kept work still did not land: git refused it again. Open it to see why, then land it again or retry it.'), ...(refused === undefined && why?.retryOnly ? { retryOnly: true as const } : {}) });
     }
     const underWay = this.orchestrator.isScheduling || this.orchestrator.hasLiveWork || this.orchestrator.runHeld || this.orchestrator.scheduledRun;
     if (!stopped() && !underWay) {
@@ -1848,7 +1849,7 @@ export class ExecutionCommands {
         await this.controls.landKeptWork(task.id);
         const now = this.located(task.id)?.task;
         const why = notLandedWhy(now, voice.landKept);
-        if (why) return { message: `${capitalize(label)}'s kept work still did not land: ${why}` };
+        if (why) return { message: `${capitalize(label)}'s kept work still did not land: ${why.reason}` };
         if (now?.status !== 'completed') return { message: `${capitalize(label)}'s kept work still did not land: git refused it again. ${voice.landKept}` };
         return { message: `Landed the kept work of ${label}, without running it again.` };
       },
@@ -2470,23 +2471,28 @@ function nothingLeftToRun(all: readonly Located[]): string {
     : `Nothing is left for a run to start: every AI and script task has ${skipped(agentTasks) ? 'completed or was skipped' : 'completed'}. ${capitalize(waits)}`;
 }
 
+/** What a task's landing stopped on last: a stop after the one Ordewell cut short is the news here. */
+function lastLandingStop(task: Readonly<Task>): LandingStop | undefined {
+  const stop = landingStop(task);
+  return stop?.cause === 'cut-short' ? stop.later ?? stop : stop;
+}
+
 /**
  * Why a landing of kept work left it waiting when git did not refuse it: it
  * wrote repos it did not declare, or a read-only snapshot it read was written,
- * as its landing marked it. Undefined for anything else, git's refusal included.
+ * as its landing marked it. Null for anything else, git's refusal included.
+ * After a lost write landing again would complete the task without it, so
+ * only a fresh retry is offered (`retryOnly`).
  */
-function notLandedWhy(now: Readonly<Task> | undefined, landKept: string): string | undefined {
-  if (now?.status !== 'awaiting_user') return undefined;
-  const undeclared = now.verdict?.undeclaredWrites;
-  if (undeclared?.length) return `${undeclaredWritesWords(undeclared)}. Once its repos include ${undeclared.join(', ')}, ${landKept.replace(/^Once git can commit, /, '')}`;
-  const lost = now.verdict?.lostSnapshotWrites;
-  if (lost?.length) return `${snapshotWrittenWords(lost)}. That write is gone, and landing again brings none of it back: retry it fresh.`;
-  return undefined;
-}
-
-/** Whether {@link notLandedWhy} names a lost write: landing again would complete the task without it, so only a fresh retry is offered. */
-function lostWriteOnly(now: Readonly<Task> | undefined): boolean {
-  return now?.status === 'awaiting_user' && !now.verdict?.undeclaredWrites?.length && !!now.verdict?.lostSnapshotWrites?.length;
+function notLandedWhy(now: Readonly<Task> | undefined, landKept: string): { reason: string; retryOnly?: true } | null {
+  const stop = now && lastLandingStop(now);
+  if (!stop) return null;
+  switch (stop.cause) {
+    case 'undeclared': return { reason: `${undeclaredWritesWords(stop.repos)}. Once its repos include ${stop.repos.join(', ')}, ${landKept.replace(/^Once git can commit, /, '')}` };
+    case 'lost-write': return { reason: `${snapshotWrittenWords(stop.repos)}. That write is gone, and landing again brings none of it back: retry it fresh.`, retryOnly: true };
+    case 'cut-short':
+    case 'git-refused': return null;
+  }
 }
 
 /** What Resume run did, in one answer: each part it did, then what it left for the user, with why. */
@@ -2559,13 +2565,21 @@ const STATUS_WORDS: Record<TaskStatus, string> = {
   skipped: 'was skipped',
 };
 
+function landingWords(stop: LandingStop): string {
+  switch (stop.cause) {
+    case 'undeclared': return `passed, and waits to land its kept work: ${undeclaredWritesWords(stop.repos)}`;
+    case 'lost-write': return `passed, and waits on a retry, none of its work landed: ${snapshotWrittenWords(stop.repos)}`;
+    case 'cut-short': return 'passed, and waits to land its kept work: Ordewell stopped before its work landed';
+    case 'git-refused': return 'passed, and waits to land the work git refused';
+  }
+}
+
 function statusWords(task: Readonly<Task>): string {
   if (task.status === 'awaiting_user' && task.awaitingReason === 'input') return 'is waiting for input';
   if (task.status === 'awaiting_user' && task.awaitingReason === 'checkpoint') return 'is waiting at a checkpoint for the user';
   if (task.status === 'awaiting_user' && task.awaitingReason === 'conflict') return 'is waiting on a merge conflict';
-  if (landingRefused(task) && task.verdict?.undeclaredWrites?.length) return `passed, and waits to land its kept work: ${undeclaredWritesWords(task.verdict.undeclaredWrites)}`;
-  if (landingRefused(task) && task.verdict?.lostSnapshotWrites?.length) return `passed, and waits on a retry, none of its work landed: ${snapshotWrittenWords(task.verdict.lostSnapshotWrites)}`;
-  if (landingRefused(task)) return 'passed, and waits to land the work git refused';
+  const stop = lastLandingStop(task);
+  if (stop) return landingWords(stop);
   if (pausedOnLimit(task)) return 'is paused on its runner\'s usage limit';
   if (waitsOnFailedTurn(task)) return task.resumeAt ? 'is waiting to retry a failed turn' : 'is waiting after a failed turn';
   return STATUS_WORDS[task.status];
@@ -2738,16 +2752,19 @@ export function mergeStopped(result: IsolationMergeResult): string {
       if (off.length > 0) return off.map((b) => `${b.repo === '.' ? 'the checkout' : b.repo} is ${b.actual ? `on ${b.actual}` : b.rebasing ? 'in the middle of a rebase' : 'on a detached HEAD'}, not ${b.expected}, which the run started on`).join('; ');
       // Only edits in the checkout overlap what it would merge; an index lock or a merge in progress is said as what it is.
       const overlap = 'the user\'s checkout has changes that overlap what it would merge';
-      const clauses = result.blocked.map((b) => {
+      // The return type makes a reason with no case here fail to compile.
+      const clauses = result.blocked.map((b): string => {
         const where = b.repo === SELF_REPO ? 'the user\'s checkout' : b.repo;
         switch (b.reason) {
+          case 'conflict': return `${where} would conflict in ${b.files.join(', ')}`;
           case 'uncommitted-changes': return result.landed?.length ? `${where} has uncommitted changes` : overlap;
           case 'index-locked': return `another git process held the index lock (.git/index.lock) of ${where}`;
           case 'merge-in-progress': return `${where} has a merge in progress`;
           case 'partial-landing': return `${where} holds part of a task whose landing could not be rolled back`;
           case 'integration-gone': return integrationGoneNotice(b.repo, b.branch);
           case 'git-error': return `git could not check ${where}`;
-          default: return overlap;
+          // Never reached: a repo off its branch is said above, alone.
+          case 'wrong-branch': return overlap;
         }
       });
       return [...new Set(clauses)].join('; ') || overlap;

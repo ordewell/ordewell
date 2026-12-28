@@ -2638,7 +2638,9 @@ commit git cannot author for want of `user.name`/`user.email` is the common
 one, and an isolated run checks for it (`git var GIT_AUTHOR_IDENT`) before it
 claims its first task, refusing the start rather than inventing an identity.
 Once the cause is fixed, landing the kept work (`retry_task` from `session`)
-lands it without running the task again.
+lands it without running the task again. Git is one of four causes a landing
+waits for: `landingStop` (`models/LandingStop.ts`) alone reads which from the
+verdict, and each reader gives it its own words.
 The `Landing` module (`services/Landing.ts`) owns it, and conflict repair,
 between the scheduler and the *isolation run controller*: given a passed
 attempt it lands through the controller and answers `landed`,

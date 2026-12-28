@@ -467,3 +467,90 @@ describe('ordewell task-model, task-effort, task-mode and task-runner on a task 
     d.close();
   });
 });
+
+describe('the task editors by task type', () => {
+  const MODEL = { modelId: 'sonnet', modelLabel: 'Sonnet', thinkingEffort: 'high', availableVariants: ['high'] };
+  const MIXED = {
+    tasks: [
+      { id: 'task-ai', order: 1, title: 'Implement', type: 'ai', status: 'pending', dependencies: [], assignedRunner: 'claude-code', taskMode: 'build', assignedModel: MODEL,
+        subtasks: [{ id: 'task-sub', order: 1, title: 'Part', type: 'ai', status: 'pending', dependencies: [] }] },
+      { id: 'task-script', order: 2, title: 'Push', type: 'script', status: 'pending', dependencies: [], assignedRunner: 'claude-code', commands: [['git', 'push']] },
+      { id: 'task-manual', order: 3, title: 'Sign off', type: 'user', status: 'pending', dependencies: [], assignedRunner: 'claude-code' },
+      { id: 'task-delegated', order: 4, title: 'Move the API', type: 'delegated', status: 'pending', dependencies: [], goal: 'The API serves v2', assignedRunner: 'claude-code', assignedModel: MODEL },
+      { id: 'task-ops', order: 5, title: 'Deploy', type: 'ai', status: 'pending', dependencies: [], assignedRunner: 'claude-code', ops: true },
+    ],
+  };
+  type Handler = 'handleTaskRunner' | 'handleTaskModel' | 'handleTaskEffort' | 'handleTaskMode' | 'handleTaskSkills' | 'handleTaskOps';
+
+  async function edit(handler: Handler, args: string[]) {
+    const d = await fakeDaemon(MIXED);
+    try {
+      const commands = await import('../task-assign');
+      const out = await capture(() => commands[handler]([...SESSION, ...args], new ApiClient(d.port)));
+      return { ...out, sent: updates(d.sent).map((r) => r.body) };
+    } finally { d.close(); }
+  }
+
+  it.each<[Handler, string[], Record<string, unknown>, string]>([
+    ['handleTaskRunner', ['1', 'codex'], { assignedRunner: 'codex' }, 'Task #1 runner set to codex: its model, effort and mode were re-picked for it.'],
+    ['handleTaskModel', ['1', 'sonnet'], { assignedModel: MODEL }, 'Task #1 model set to Sonnet.'],
+    ['handleTaskEffort', ['1', 'high'], { assignedModel: MODEL }, 'Task #1 thinking effort set to high.'],
+    ['handleTaskMode', ['1', 'plan'], { taskMode: 'plan' }, 'Task #1 mode set to Plan.'],
+    ['handleTaskSkills', ['1', 'none'], { skills: [] }, 'Task #1 has no skills attached.'],
+    ['handleTaskOps', ['5', 'on'], { ops: true }, 'Task #5 is an ops task: it runs in your checkout once the work it depends on is merged.'],
+    ['handleTaskOps', ['1', 'off'], { ops: false }, 'Task #1 is a change task: it runs in its own worktree.'],
+    // A subplanner has a runner, a model and an effort of its own.
+    ['handleTaskRunner', ['4', 'codex'], { assignedRunner: 'codex' }, 'Task #4 runner set to codex: its model, effort and mode were re-picked for it.'],
+    ['handleTaskModel', ['4', 'sonnet'], { assignedModel: MODEL }, 'Task #4 model set to Sonnet.'],
+    ['handleTaskEffort', ['4', 'high'], { assignedModel: MODEL }, 'Task #4 thinking effort set to high.'],
+    ['handleTaskMode', ['4', 'plan'], { taskMode: 'plan' }, 'Task #4 mode set to Plan.'],
+    ['handleTaskSkills', ['4', 'none'], { skills: [] }, 'Task #4 has no skills attached.'],
+  ])('%s %j sends one change and says it', async (handler, args, body, line) => {
+    expect(await edit(handler, args)).toEqual({ stdout: line, stderr: '', exitCode: null, sent: [body] });
+  });
+
+  it.each<[Handler, string[], string]>([
+    ['handleTaskRunner', ['3', 'codex'], 'Manual tasks do not run an executor, so they have no runner.'],
+    ['handleTaskModel', ['3', 'sonnet'], 'Manual tasks do not run an executor, so they have no executor model.'],
+    ['handleTaskEffort', ['3', 'high'], 'Manual tasks do not run an executor, so they have no thinking effort.'],
+    ['handleTaskMode', ['3', 'plan'], 'Manual tasks do not run an executor, so they have no executor mode.'],
+    ['handleTaskSkills', ['3', 'none'], 'Manual tasks do not run an executor, so they take no skills.'],
+    ['handleTaskRunner', ['2', 'codex'], 'A script task runs no model, so it has no runner.'],
+    ['handleTaskModel', ['2', 'sonnet'], 'A script task runs no model, so it has no model.'],
+    ['handleTaskEffort', ['2', 'high'], 'A script task runs no model, so it has no thinking effort.'],
+    ['handleTaskMode', ['2', 'plan'], 'A script task runs no model, so it has no mode.'],
+    ['handleTaskOps', ['3', 'on'], 'Only an AI task can be an ops task: a manual task already runs outside any worktree.'],
+    ['handleTaskOps', ['1.1', 'on'], 'A subtask runs with its parent; make the parent an ops task instead.'],
+  ])('%s %j is refused and sends nothing', async (handler, args, line) => {
+    expect(await edit(handler, args)).toEqual({ stdout: '', stderr: line, exitCode: 1, sent: [] });
+  });
+
+  it.each([
+    ['1', '#1 Implement is a change task: it runs in its own worktree.'],
+    ['3', '#3 Sign off is a change task: it runs in its own worktree.'],
+    ['4', '#4 Move the API is a change task: it runs in its own worktree.'],
+    ['5', '#5 Deploy is an ops task: it runs in your checkout once the work it depends on is merged.'],
+  ])('task-ops %s with no value says what the task is', async (ref, line) => {
+    const { stdout, sent } = await edit('handleTaskOps', [ref]);
+    expect(stdout.split('\n')[1]).toBe(line);
+    expect(sent).toEqual([]);
+  });
+
+  const SCRIPT_IS_OPS = 'A script task is an ops task already: it runs in your checkout.';
+
+  it.each<[Handler, string[], string]>([
+    ['handleTaskOps', ['2', 'on'], SCRIPT_IS_OPS],
+    ['handleTaskOps', ['2', 'off'], SCRIPT_IS_OPS],
+    ['handleTaskOps', ['4', 'on'], 'Only an AI task can be an ops task: a manual task already runs outside any worktree.'],
+    ['handleTaskOps', ['4', 'off'], 'Only an AI task can be an ops task: a manual task already runs outside any worktree.'],
+    ['handleTaskSkills', ['2', 'none'], 'A script task runs no model, so it takes no skills.'],
+  ])('%s %j is refused in the words of the TUI', async (handler, args, line) => {
+    expect(await edit(handler, args)).toEqual({ stdout: '', stderr: line, exitCode: 1, sent: [] });
+  });
+
+  it('task-ops on a script task with no value says it is an ops task already', async () => {
+    const { stdout, exitCode, sent } = await edit('handleTaskOps', ['2']);
+    expect(stdout.split('\n')[1]).toBe(SCRIPT_IS_OPS);
+    expect({ exitCode, sent }).toEqual({ exitCode: null, sent: [] });
+  });
+});

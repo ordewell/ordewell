@@ -14,6 +14,7 @@ import { guarded, stoppedByPerson, SupervisionMemory, type GuardTarget, type Gua
 import { SUPERVISOR_LEVEL_LABEL } from './runSettingsText';
 import { executionSummary } from './SessionMessage';
 import { blockingFailures, repeatingChecks } from './blocking';
+import { landingStop, type LandingStop } from '../models/LandingStop';
 import { betweenRounds, loopRoundOf, outOfRounds } from '../models/Loop';
 import { SpendNews, type SpendReading } from './SpendNews';
 import { reportEnded, researchReport, runUpdateReport } from './taskReport';
@@ -1232,6 +1233,18 @@ export class RunSupervision {
     return event && asked !== undefined ? { ...event, asked } : event;
   }
 
+  private landingEvent(taskId: string, stop: LandingStop): RunEventInput {
+    switch (stop.cause) {
+      case 'cut-short': return { kind: 'landing_failed', taskId, cutShort: true };
+      case 'undeclared': return { kind: 'landing_failed', taskId, undeclared: [...stop.repos] };
+      case 'lost-write': return { kind: 'landing_failed', taskId, snapshotWritten: [...stop.repos] };
+      case 'git-refused': {
+        const refused = this.host.landingError?.(taskId);
+        return { kind: 'landing_failed', taskId, ...(refused ? { detail: refused } : {}) };
+      }
+    }
+  }
+
   private settledKind(task: Readonly<Task>): RunEventInput | null {
     const taskId = task.id;
     if (task.status === 'completed') return { kind: 'task_passed', taskId };
@@ -1249,11 +1262,8 @@ export class RunSupervision {
       }
       case 'conflict': return { kind: 'landing_conflict', taskId };
       case 'landing-failed': {
-        if (task.verdict?.landingCutShort) return { kind: 'landing_failed', taskId, cutShort: true };
-        if (task.verdict?.undeclaredWrites?.length) return { kind: 'landing_failed', taskId, undeclared: [...task.verdict.undeclaredWrites] };
-        if (task.verdict?.lostSnapshotWrites?.length) return { kind: 'landing_failed', taskId, snapshotWritten: [...task.verdict.lostSnapshotWrites] };
-        const refused = this.host.landingError?.(taskId);
-        return { kind: 'landing_failed', taskId, ...(refused ? { detail: refused } : {}) };
+        const stop = landingStop(task);
+        return stop ? this.landingEvent(taskId, stop) : null;
       }
       case 'files-changed':
         return task.opsReverted
