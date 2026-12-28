@@ -178,7 +178,8 @@ is no sibling chat, lock tool, wait tool or broadcast.**
     prefix warm. Each connector states its TTL, the shortest it may be since that is the one a wake
     can count on, an unknown one reads as five minutes, and time is counted as the provider counts
     it, from the start of the request: the turn's opening stands for that, which can only make a
-    wake early. A prefix already cold has nothing to save, so the age then runs from the event.
+    wake early. A prefix already cold has nothing to save, so the age then runs from the event. A
+    silence alone goes by the life its account was last seen to get (below).
 
   **An alert wakes only where there is reason to look.** `task_idle` and `running_long` say how a
   task is, and most say that it is getting on. Over two days of one real session at Act, 28 of 58 run
@@ -187,15 +188,29 @@ is no sibling chat, lock tool, wait tool or broadcast.**
   forward, whatever the plan says of its task. It goes with the next update that comes for another
   reason, or, two hours after the first of them (`CALM_ALERT_CEILING_MS`, a judgement), all that
   gathered go in one turn. So such a wake is delayed up to a ceiling and never removed; a restart
-  keeps the time it began, and only the end of the attempt it advised on drops it. Nothing waits
+  keeps the time it began, and only the end of the attempt it advised on drops it, or of the silence. Nothing waits
   for one either: a run idle behind its holds is told of beside it. What points to trouble wakes at
-  once, at Watch as at Act, and takes the place of a calm alert about the same task. There are five, each read from what a runner or the
+  once, at Watch as at Act, silence apart, which is held a while, and takes the place of a calm alert about the same task. There are five, each read from what a runner or the
   ledger reports, with no model and no reading of what a task says:
   - **Silence with nothing at work**: ten minutes with no output and no call in flight, or a script's
     longer silence below. Where what a task waits for is seen to run it is calm: a command
     Claude Code's model left in the background and stopped for (`background_wait`), whose own time limit nobody states, or,
     for a delegated task, anything at work in the plan below, whose own planner is told first. So the
-    same rule holds at every depth. One that hangs is heard of at the ceiling.
+    same rule holds at every depth. One that hangs is heard of at the ceiling. Silence with nothing
+    at work is held first, since many end by themselves: for the maximum age above, and never for
+    more than twenty minutes (`QUIET_CEILING_MS`), whatever the cache. So a stuck task is heard of
+    within half an hour of its last word, the running time after which one is first said to run
+    long; a judgement, not a measurement. A script's longer silence is held for as long on top.
+    The age goes by what the account gets: Claude Code's usage records
+    count what a request wrote to the cache for an hour apart from what it wrote for five minutes, and
+    the main thread's last request that wrote any says which (`promptCacheSeenMs`), the shorter where
+    it wrote both. Until one has said, and with every other runner, the connector's shortest stands,
+    which is four minutes' wait. Nothing asks for a longer cache. A failure, a blocker and a retry are
+    held by the shortest still, so none is heard of later, and what goes at once takes the silence along.
+    A silence, calm or not, is dropped the moment it is over: the task speaks, opens a call, waits
+    on a person, or its attempt ends or starts anew. One that nobody was told of does not double
+    the silence the next one needs, as one that was told does ([ADR-0018](../runners/0018-structured-runner-transport.md) W1).
+    What is held counts from now where the clock was set back past its stamp, so it waits once more at most.
   - **A compaction that is not routine** ([ADR-0018](../runners/0018-structured-runner-transport.md) C4): the first where
     a large window filled, the third under a small one. Part of what the task knew is gone, and in
     the session above a planner that said the brief's main points again helped a task that way.
@@ -709,3 +724,4 @@ is no sibling chat, lock tool, wait tool or broadcast.**
 - 2026-12-26: R4: a script outside the checkout raises no `task_idle`: such a watcher woke the supervisor for nothing, over and over, and its own time limit ends it. Every other script with a long limit keeps the two hours.
 - 2026-12-28: R4: a question a turn left open is told of again once, not again as the run goes idle, and not while the plan's own question waits above; and `plan_paused` tells the plan above that a planner below it is paused, until when, and what waits for it. Each of four questions left for one of its own had woken a subplanner again.
 - 2026-12-28: R4: an alert that points to no trouble opens no turn: it goes with the next update, or after two hours with all that gathered, and five signs of trouble wake at once, a silence that was a wait putting off no later one, a repeated failure and a plan below spending ahead of its work among them, both new. In a real session 28 of 58 run updates held only alerts, and 16 of those led to nothing.
+- 2026-12-28: R4: silence with nothing at work is held for the cache's age, twenty minutes at most, by the cache life Claude Code's usage shows the account gets, and any silence is dropped once it is over. In a real session ten notices of checks waiting for CI each opened a turn that did nothing.
