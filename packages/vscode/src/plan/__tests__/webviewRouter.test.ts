@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { createSession, flattenTasks, loadSession, loadState, saveState, RunnerRegistry, BufferedTaskOutputSource, createTask, PlannerTurnStoppedError } from '@ordewell/core';
+import { createSession, flattenTasks, loadSession, loadState, saveState, RunnerRegistry, BufferedTaskOutputSource, createTask, PlannerNotReadyError, PlannerTurnStoppedError } from '@ordewell/core';
 import type { IAiService, IRunner, LegacyPlanState, ModelResolver, Session, SessionMessage } from '@ordewell/core';
 import { fakeConfig, fakeFileSystem } from '@ordewell/core/testing';
 import { ChatViewProvider } from '../../providers/ChatViewProvider';
@@ -669,6 +669,79 @@ describe('webview messages reach the session through one entry point each', () =
   });
 });
 
+const signedOut = () => new PlannerNotReadyError({ code: 'signed_out', provider: 'claude-code', label: 'Claude Code', runner: 'claude-code', signIn: { runner: 'claude-code', label: 'Claude Code', login: ['claude', 'auth', 'login'] } });
+
+describe('a message refused before its planner turn began', () => {
+  const typed = 'a long careful message';
+  const given = (h: ReturnType<typeof harness>) => h.posts.filter((m) => m.type === 'promptUnsent');
+  const drawn = (h: ReturnType<typeof harness>) => h.deps.chatProvider.conversation.blocks.flatMap((b) => (b.type === 'message' && b.role === 'user' ? [b.text] : []));
+  let h: ReturnType<typeof harness>;
+
+  beforeEach(() => { h = harness(); });
+  afterEach(() => { fs.rmSync(h.workspace, { recursive: true, force: true }); });
+
+  /** The window at its welcome, where a message is a new goal. */
+  function freshWindow() {
+    h.session.reset();
+    h.deps.setCurrentPlan({ ...plan(), tasks: [], conversationHistory: [] });
+  }
+
+  it('comes back to the composer once, and leaves the chat', async () => {
+    vi.spyOn(h.session, 'continueConversation').mockRejectedValue(signedOut());
+
+    await h.route({ type: 'sendMessage', text: typed, typed: true });
+
+    expect(h.posts).toContainEqual(expect.objectContaining({ type: 'showError', code: 'planner_not_ready' }));
+    expect(given(h)).toEqual([{ type: 'promptUnsent', text: typed }]);
+    expect(drawn(h)).not.toContain(typed);
+  });
+
+  it('comes back when it was the first message of a new goal', async () => {
+    freshWindow();
+    const start = vi.spyOn(h.session, 'startPlanning').mockRejectedValue(signedOut());
+
+    await h.route({ type: 'sendMessage', text: typed, typed: true });
+
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(h.posts).toContainEqual(expect.objectContaining({ type: 'showError', code: 'planner_not_ready' }));
+    expect(given(h)).toEqual([{ type: 'promptUnsent', text: typed }]);
+    expect(drawn(h)).not.toContain(typed);
+  });
+
+  it('comes back when no runner is enabled for a new goal', async () => {
+    freshWindow();
+    h.deps.config = { ...h.deps.config, enabledRunners: [] } as unknown as WebviewRouterDeps['config'];
+    const start = vi.spyOn(h.session, 'startPlanning');
+
+    await h.route({ type: 'sendMessage', text: typed, typed: true });
+
+    expect(start).not.toHaveBeenCalled();
+    expect(h.posts).toContainEqual({ type: 'showError', error: expect.stringContaining('No runner is enabled') });
+    expect(given(h)).toEqual([{ type: 'promptUnsent', text: typed }]);
+  });
+
+  it('takes what was held behind it along, instead of sending that into the same refusal', async () => {
+    const converse = vi.spyOn(h.session, 'continueConversation').mockRejectedValue(signedOut()).mockImplementationOnce(async () => {
+      h.deps.chatProvider.conversation.holdPrompt('and another thing');
+      throw signedOut();
+    });
+
+    await h.route({ type: 'sendMessage', text: typed, typed: true });
+
+    expect(converse).toHaveBeenCalledTimes(1);
+    expect(given(h)).toEqual([{ type: 'promptUnsent', text: `${typed}\nand another thing` }]);
+  });
+
+  it('stays in the chat when its turn began and then failed', async () => {
+    vi.spyOn(h.session, 'continueConversation').mockRejectedValue(new Error('rate limited'));
+
+    await h.route({ type: 'sendMessage', text: typed, typed: true });
+
+    expect(given(h)).toEqual([]);
+    expect(drawn(h)).toContain(typed);
+  });
+});
+
 describe('files the composer attached, in a window that holds the session itself', () => {
   // 3x2.png, as core's attachment fixtures hold it.
   const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAEElEQVR42mNwaDgAQQxwFgBXFAkBu3uNvAAAAABJRU5ErkJggg==';
@@ -701,6 +774,14 @@ describe('files the composer attached, in a window that holds the session itself
 
     expect(converse).not.toHaveBeenCalled();
     expect(h.posts).toContainEqual({ type: 'promptUnsent', text: 'this breaks' });
+  });
+
+  it('gives the files back with a message the planner refused before its turn began', async () => {
+    vi.spyOn(h.session, 'continueConversation').mockRejectedValue(signedOut());
+
+    await h.route({ type: 'sendMessage', text: 'this breaks', typed: true, attachments: [{ name: 'shot.png', mime: 'image/png', data: PNG }] });
+
+    expect(h.posts).toContainEqual({ type: 'promptUnsent', text: 'this breaks', attachments: [expect.objectContaining({ name: 'shot.png' })] });
   });
 
   it('removes the session\'s attachments once asked, and redraws the chat from its transcript', async () => {
