@@ -404,7 +404,7 @@ on Windows it skips only the bubblewrap sandbox suite, which is Linux's. Run it
 from Git Bash there, as CI does: some tests run a script through Git's `sh`,
 which a PowerShell or Command Prompt does not put on PATH. If you
 work on Linux or macOS, the Windows jobs on your pull request are where a
-POSIX-only assumption shows up. [AGENTS.md](AGENTS.md) lists the usual ones.
+POSIX-only assumption shows up. [docs/writing-tests.md](docs/writing-tests.md) lists the usual ones.
 
 ## Layout
 
