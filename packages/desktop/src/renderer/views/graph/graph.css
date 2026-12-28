@@ -335,3 +335,66 @@
 .graph-menu button:hover, .graph-menu button:focus-visible { background: var(--ow-bg-hover); }
 
 .plan-graph-note[role='alert'] { padding: var(--ow-space-3); }
+
+/* What matters now: rows of work, each card at a place of its own, so nothing is measured and nothing moves by itself. */
+.plan-graph-scroller:has(.now-canvas) { scroll-snap-type: none; }
+.graph-switch { display: inline-flex; flex: none; padding: 2px; border-radius: var(--ow-radius-md); background: var(--ow-bg-hover); }
+.graph-switch button { min-height: var(--ow-hit); padding: 0 var(--ow-space-3); border: 0; border-radius: var(--ow-radius-sm); background: transparent; color: var(--ow-fg-secondary); font: var(--ow-type-small); cursor: pointer; }
+.graph-switch button[aria-pressed='true'] { background: var(--ow-bg-selected); color: var(--ow-fg); }
+.graph-switch button:hover { color: var(--ow-fg); }
+.graph-done { display: inline-flex; flex: none; align-items: center; gap: var(--ow-space-1); min-height: var(--ow-hit); padding: 0 var(--ow-space-2); border: 0; border-radius: var(--ow-radius-sm); background: transparent; color: var(--ow-fg-secondary); font: var(--ow-type-small); font-variant-numeric: tabular-nums; cursor: pointer; }
+.graph-done:hover { background: var(--ow-bg-hover); color: var(--ow-fg); }
+.plan-graph :is(.graph-switch, .now-piece, .now-stage) button:focus-visible, .graph-done:focus-visible, .graph-line:focus-visible, .graph-focus-more:focus-visible, .now-card-face:focus-visible { outline: var(--ow-focus-width) solid var(--ow-focus-ring); outline-offset: calc(var(--ow-focus-offset) * -1); }
+
+.now-canvas { position: relative; min-width: 100%; }
+.now-row { position: absolute; inset-inline: 0; transition: top var(--ow-motion-base, 200ms) var(--ow-motion-easing); }
+.now-empty { padding: var(--ow-space-6); margin: 0; color: var(--ow-fg-secondary); font: var(--ow-type-body); }
+
+.now-card { position: absolute; box-sizing: border-box; border: 1px solid var(--ow-surface-card-border); border-radius: var(--ow-radius-lg); background: var(--ow-surface-card); transition: opacity var(--ow-motion-fast) var(--ow-motion-easing), left var(--ow-motion-base, 200ms) var(--ow-motion-easing), top var(--ow-motion-base, 200ms) var(--ow-motion-easing); }
+.now-card:hover { background: var(--ow-surface-card-hover); z-index: 2; }
+.now-card-face { display: grid; grid-template: minmax(0, 1fr) auto / 14px minmax(0, 1fr); gap: 2px var(--ow-space-2); width: 100%; height: 100%; padding: var(--ow-space-2) 10px; border: 0; border-radius: inherit; background: transparent; color: var(--ow-fg); text-align: start; cursor: pointer; }
+.now-card-shape { align-self: start; height: 17px; }
+.now-card-title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font: var(--ow-type-small); font-weight: 600; line-height: 17px; }
+.now-card-order { color: var(--ow-fg-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.now-card-foot { grid-column: 2; display: flex; gap: var(--ow-space-2); min-width: 0; color: var(--ow-fg-secondary); font: var(--ow-type-caption); line-height: 16px; }
+.now-card-who { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.now-card-note { flex: 0 1 auto; margin-inline-start: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.now-card-note[data-tone='attention'] { color: var(--ow-status-attention); font-weight: 600; }
+.now-card-note[data-tone='failed'] { color: var(--ow-status-failed); }
+
+/* What waits is an outline: only what happens now is filled. */
+.now-card:is([data-status='not-started'], [data-status='blocked']):not(:hover) { background: transparent; }
+.now-card:is([data-status='not-started'], [data-status='blocked']) .now-card-title { color: var(--ow-fg-secondary); font-weight: 500; }
+.now-card:is([data-status='running'], [data-status='stalled']) { border-color: color-mix(in srgb, var(--ow-status-running) 45%, transparent); }
+.now-card[data-status='needs-you'] { border-color: var(--ow-status-attention); }
+.now-card[data-status='failed'] { border-color: var(--ow-status-failed); }
+.now-card[data-over] { background: transparent; border-color: var(--ow-surface-card-border); }
+.now-card[data-over] .now-card-face { opacity: 0.6; }
+.now-card[data-selected] { background: var(--ow-surface-card-selected); border-color: var(--ow-accent); box-shadow: 0 0 0 1px var(--ow-accent); }
+:is(.now-card, .now-piece)[data-aside] { opacity: 0.32; }
+.now-card:has(.now-card-chat):hover .now-card-foot { padding-inline-end: 22px; }
+.now-card-chat { position: absolute; inset-block-end: 2px; inset-inline-end: 4px; opacity: 0; background: var(--ow-surface-card-hover); }
+.now-card:hover .now-card-chat, .now-card-chat:focus-visible { opacity: 1; }
+
+.now-piece { position: absolute; }
+.now-piece button, .now-stage button { border: 0; border-radius: var(--ow-radius-pill); background: var(--ow-bg-hover); color: var(--ow-fg-secondary); font: var(--ow-type-caption); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; }
+.now-piece button { width: 100%; height: 100%; padding: 0; }
+.now-piece button:hover, .now-stage button:hover { background: var(--ow-border-widget); color: var(--ow-fg); }
+.now-stages { position: sticky; top: 0; z-index: 3; height: 52px; background: var(--ow-bg); }
+.now-stage { position: absolute; top: var(--ow-space-2); display: flex; flex-direction: column; align-items: flex-start; gap: 2px; color: var(--ow-fg-muted); font: var(--ow-type-caption); }
+.now-stage button { height: 20px; padding: 0 var(--ow-space-2); }
+
+.graph-picker { position: fixed; z-index: 30; display: flex; flex-direction: column; width: 340px; max-width: calc(100vw - 16px); max-height: 380px; overflow-y: auto; padding: var(--ow-space-1); background: var(--ow-surface-overlay); border: 1px solid var(--ow-border-widget); border-radius: var(--ow-radius-lg); box-shadow: var(--ow-elevation-raised); }
+.graph-line { display: flex; flex: none; align-items: center; gap: var(--ow-space-2); width: 100%; min-width: 0; height: 28px; padding: 0 var(--ow-space-2); border: 0; border-radius: var(--ow-radius-sm); background: transparent; color: var(--ow-fg); font: var(--ow-type-small); text-align: start; cursor: pointer; content-visibility: auto; contain-intrinsic-height: 28px; }
+.graph-line:hover { background: var(--ow-bg-hover); }
+.graph-line-order { flex: none; color: var(--ow-fg-muted); font-variant-numeric: tabular-nums; }
+.graph-line-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.graph-focus { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 0.9fr) auto minmax(0, 1fr); flex: none; align-items: start; gap: var(--ow-space-3); height: 142px; box-sizing: border-box; padding: var(--ow-space-3) var(--ow-space-8, 32px) var(--ow-space-3) var(--ow-space-3); border-top: 1px solid var(--ow-border); background: var(--ow-surface-panel); color: var(--ow-fg-muted); }
+.graph-focus-side { align-self: start; min-width: 0; }
+.graph-focus-side h3 { margin: 0 0 2px; padding: 0 var(--ow-space-2); color: var(--ow-fg-secondary); font: var(--ow-type-caption); }
+.graph-focus > :is(svg, .ow-icon, .graph-focus-task) { margin-top: 24px; }
+.graph-focus-task { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; color: var(--ow-fg); font: var(--ow-type-small); font-weight: 600; }
+.graph-focus-more { min-height: 20px; padding: 0 var(--ow-space-2); border: 0; background: transparent; color: var(--ow-fg-link); font: var(--ow-type-caption); cursor: pointer; }
+.graph-focus-close { position: absolute; top: var(--ow-space-1); inset-inline-end: var(--ow-space-1); }
+@media (prefers-reduced-motion: reduce) { .now-row, .now-card { transition: none; } }

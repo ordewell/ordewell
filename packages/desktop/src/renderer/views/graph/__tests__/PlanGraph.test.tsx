@@ -1,4 +1,4 @@
-import { act, cleanup as cleanupGraph, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup as cleanupGraph, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { RUN_SETTINGS_DEFAULTS } from '@ordewell/core';
 import type { FrameApi } from '../../../frame/api';
@@ -19,7 +19,7 @@ beforeAll(() => {
 });
 
 const PLAN = surfacePlan([
-  surfaceTask({ id: 'a', order: 1, title: 'Read the spec', status: 'completed' }),
+  surfaceTask({ id: 'a', order: 1, title: 'Read the spec' }),
   surfaceTask({ id: 'b', order: 2, title: 'Parse the config', dependencies: ['a'] }),
   surfaceTask({ id: 'c', order: 3, title: 'Write the docs', dependencies: ['a'] }),
 ]);
@@ -130,14 +130,15 @@ describe('PlanGraph', () => {
     expect(open).toHaveBeenCalledWith('r', 'chat');
   });
 
-  it('draws a column per stage and steps between them from the strip', async () => {
+  it('draws a row per chain, and the stages of the whole plan at one switch', async () => {
     const { host } = await openedHost();
     render(<PlanGraph host={host} api={frameApi()} onCannotDraw={vi.fn()} />);
     await screen.findByRole('button', { name: /^#1 / });
-    expect(screen.getAllByRole('row').map((r) => r.getAttribute('aria-label'))).toEqual(['Stage 1', 'Stage 2']);
-    expect(screen.getByRole('button', { name: /^Stage 2, .*0 of 2 done/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Previous stage' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Next stage' })).toBeInTheDocument();
+    expect(screen.getAllByRole('row')).toHaveLength(1);
+    expect(screen.queryByText('Stage 1')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Whole plan' }));
+    expect(screen.getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['Stage 1', 'Stage 2']);
+    expect(document.querySelectorAll('.now-card')).toHaveLength(3);
   });
 
   it('offers Stop, Retry and Skip where each applies, by the same host messages the List posts', async () => {
@@ -157,9 +158,9 @@ describe('PlanGraph', () => {
   });
 
   it('opens a task\'s whole change on its tab\'s Changes view from Open diff', async () => {
-    const plan = surfacePlan([surfaceTask({ id: 'w', order: 1, title: 'Isolated', type: 'ai', assignedRunner: 'claude-code', status: 'completed' })]);
+    const plan = surfacePlan([surfaceTask({ id: 'w', order: 1, title: 'Isolated', type: 'ai', assignedRunner: 'claude-code', status: 'failed' })]);
     const { host, daemon } = await openedHost(plan);
-    const isolated = changesRunTask({ id: 'w', order: 1, title: 'Isolated', status: 'completed', isolation: worktree('integrated') });
+    const isolated = changesRunTask({ id: 'w', order: 1, title: 'Isolated', status: 'failed', isolation: worktree('integrated') });
     await act(async () => { daemon.push('s1', { type: 'run_snapshot', sessionId: 's1', view: runView([isolated]), stream: 'd1', seq: 0 }); });
     const open = vi.spyOn(host, 'openTask');
     const api = frameApi();
@@ -175,7 +176,7 @@ describe('PlanGraph', () => {
   it('shows no peek for a card the pointer left before the delay, across a render in between', async () => {
     const { host } = await openedHost();
     render(<PlanGraph host={host} api={frameApi()} onCannotDraw={vi.fn()} />);
-    const card = (await screen.findByRole('button', { name: /^#2 / })).closest('.graph-card');
+    const card = (await screen.findByRole('button', { name: /^#2 / })).closest('.now-card');
     if (!card) throw new Error('no card');
     vi.useFakeTimers();
     try {
@@ -221,9 +222,9 @@ describe('PlanGraph', () => {
     await act(() => host.open('s1'));
     render(<PlanGraph host={host} api={frameApi()} onCannotDraw={vi.fn()} />);
 
-    const card = (await screen.findByRole('button', { name: /^#1 Read the spec, / })).closest('.graph-card');
+    const card = (await screen.findByRole('button', { name: /^#1 Read the spec, / })).closest('.now-card');
     expect(card).toHaveTextContent('Signed out');
-    expect(card!.querySelector('.graph-card-signed-out')).toHaveAttribute('title', 'Codex is not signed in. Sign in with /login codex, or run codex login.');
+    expect(card!.querySelector('.now-card-note')).toHaveAttribute('title', 'Codex is not signed in. Sign in with /login codex, or run codex login.');
 
     const handle = vi.spyOn(host, 'handle').mockResolvedValue(undefined);
     fireEvent.contextMenu(card!, { clientX: 20, clientY: 20 });
@@ -267,6 +268,85 @@ describe('PlanGraph', () => {
       expect([first!.textContent, second!.textContent]).toEqual(['Reports · attempt 1, ended', 'Reports · attempt 2, working']);
       fireEvent.click(second!);
       expect(handle).toHaveBeenCalledWith({ type: 'openChild', childId: 'c2' });
+    });
+  });
+
+  describe('what is over', () => {
+    const plan = surfacePlan([
+      surfaceTask({ id: 'a', order: 1, title: 'Read the spec', status: 'completed' }),
+      surfaceTask({ id: 'z', order: 2, title: 'Something else', status: 'completed' }),
+      surfaceTask({ id: 'b', order: 3, title: 'Parse the config', dependencies: ['a'], status: 'in_progress', attempted: true }),
+      surfaceTask({ id: 'c', order: 4, title: 'Write the docs', dependencies: ['b'] }),
+      surfaceTask({ id: 'd', order: 5, title: 'Draw the icon' }),
+    ]);
+    const said = (status: Record<string, string>) => runView(plan.tasks.map((t) => changesRunTask({ ...t, status: status[t.id] ?? t.status, attempted: t.attempted } as Parameters<typeof changesRunTask>[0])));
+    let seq = 0;
+    async function shown() {
+      const { host, daemon } = await openedHost(plan);
+      const tell = (status: Record<string, string>) => act(async () => { daemon.push('s1', { type: 'run_snapshot', sessionId: 's1', view: said(status), stream: 'd1', seq: seq++ }); });
+      seq = 0;
+      await tell({});
+      const drawn = render(<PlanGraph host={host} api={frameApi()} onCannotDraw={vi.fn()} />);
+      await screen.findByRole('button', { name: /^#3 / });
+      const places = () => Object.fromEntries([...document.querySelectorAll<HTMLElement>('.now-card')].map((card) => [card.dataset.id, [card.style.left, card.style.top, card.closest<HTMLElement>('.now-row')!.style.top].join()]));
+      return { host, tell, places, drawn };
+    }
+
+    it('is a count at the start of its chain and one for the plan, and each opens to its tasks', async () => {
+      const { host } = await shown();
+      expect(screen.queryByRole('button', { name: /^#1 / })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: '1 done' }));
+      const list = screen.getByRole('dialog', { name: '1 done' });
+      expect(within(list).getAllByRole('button').map((line) => line.textContent)).toEqual(['#1Read the spec']);
+      fireEvent.keyDown(list, { key: 'Escape' });
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: '1 done' }));
+      fireEvent.click(document.querySelector('.graph-done')!);
+      fireEvent.click(within(screen.getByRole('dialog', { name: 'Done' })).getByRole('button', { name: /Something else/ }));
+      expect(selectedTask(host)).toBe('z');
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('is named, with what waits, for the task that is selected, while the rest steps back', async () => {
+      const { host } = await shown();
+      fireEvent.click(face(/^#3 /));
+      const near = screen.getByRole('region', { name: '#3 Parse the config' });
+      expect(within(near).getByRole('region', { name: 'Waited for' })).toHaveTextContent('Read the spec');
+      expect(within(near).getByRole('region', { name: 'Waits for it' })).toHaveTextContent('Write the docs');
+      expect([...document.querySelectorAll<HTMLElement>('.now-card[data-aside]')].map((card) => card.dataset.id)).toEqual(['d']);
+      fireEvent.click(screen.getByRole('button', { name: 'Show all again' }));
+      expect(selectedTask(host)).toBeNull();
+      expect(document.querySelector('[data-aside]')).toBeNull();
+    });
+
+    it('stays in its place until nobody has touched the window for a minute', async () => {
+      const { tell, places } = await shown();
+      vi.useFakeTimers();
+      try {
+        fireEvent.pointerMove(window);
+        const before = places();
+        await tell({ b: 'completed', c: 'in_progress' });
+        expect(places()).toEqual(before);
+        expect(document.querySelector('.now-card[data-id="b"]')).toHaveAttribute('data-over');
+        expect(screen.getByRole('button', { name: '1 done' })).toBeInTheDocument();
+        act(() => { vi.advanceTimersByTime(40_000); });
+        fireEvent.pointerMove(window);
+        act(() => { vi.advanceTimersByTime(40_000); });
+        expect(places()).toEqual(before);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('folds once the window is hidden, and what follows takes its place', async () => {
+      const { tell, places } = await shown();
+      const first = places().b;
+      await tell({ b: 'completed', c: 'in_progress' });
+      const seen = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+      seen.mockRestore();
+      expect(places().b).toBeUndefined();
+      expect(places().c).toBe(first);
+      expect(screen.getByRole('button', { name: '2 done' })).toBeInTheDocument();
     });
   });
 });

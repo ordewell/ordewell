@@ -1,6 +1,6 @@
 import type { RunTask, RunView, SurfacePlan, TaskRowAction, TaskRowSubject, TaskRowView, TaskType } from '@ordewell/core';
 import {
-  EMPTY_RUN, afterAllReader, formatElapsed, holdLabel, loopRowParts, loopRoundOf, reduceRun, scriptTaskLine, taskRowView,
+  EMPTY_RUN, afterAllReader, waitsOnAll, formatElapsed, holdLabel, loopRowParts, loopRoundOf, reduceRun, scriptTaskLine, taskRowView,
   type TaskStatusKind,
 } from '@ordewell/core/plan-utils';
 import { effortLabel, modelLabel, runnerName, statusLineOf, statusOf, type StatusLook } from '@ordewell/ui/design';
@@ -278,7 +278,7 @@ function topologicalOrder(ids: readonly string[], deps: ReadonlyMap<string, read
       if (left === 0) queue.push(next);
     }
   }
-  return { order, stuck: ids.filter((id) => !order.includes(id)) };
+  return { order, stuck: order.length === ids.length ? [] : ids.filter((id) => !order.includes(id)) };
 }
 
 /**
@@ -292,8 +292,23 @@ export function graphTasks(plan: SurfacePlan | null, run: RunView): RunTask[] {
   return reduceRun(EMPTY_RUN, { type: 'plan_snapshot', plan }).tasks.map((t) => held.get(t.id) ?? t);
 }
 
-export function buildGraph(tasks: readonly RunTask[], ctx: GraphContext): GraphModel {
-  const now = ctx.now ?? new Date();
+/** Who waits for whom, and nothing of how any of it stands: a status change leaves it as it is. */
+export interface PlanShape {
+  /** Every task, dependencies first. */
+  order: readonly string[];
+  dependsOn: ReadonlyMap<string, readonly string[]>;
+  dependents: ReadonlyMap<string, readonly string[]>;
+  /** Each task's stage, from 1. */
+  stage: ReadonlyMap<string, number>;
+  /** The tasks that wait for all the others (ADR-0077). */
+  afterAll: ReadonlySet<string>;
+  /** A loop's body tasks, each with the check it runs for: they belong together, with no line back. */
+  loopOf: ReadonlyMap<string, string>;
+  /** Changes exactly when any of the above does. */
+  key: string;
+}
+
+export function planShape(tasks: readonly RunTask[]): { ok: true; shape: PlanShape } | { ok: false; reason: string } {
   const top = tasks;
   const topIds = new Set(top.map((t) => t.id));
   // A dependency on a subtask is drawn on the top-level task that holds it: subtasks fold into their parent.
@@ -314,6 +329,8 @@ export function buildGraph(tasks: readonly RunTask[], ctx: GraphContext): GraphM
     }
     depsOf.set(task.id, [...deps]);
   }
+  const afterAll = new Set(top.filter(waitsOnAll).map((t) => t.id));
+  const loopOf = new Map(top.flatMap((t) => (t.loop?.body ?? []).filter((id) => topIds.has(id)).map((id) => [id, t.id] as const)));
   const { order, stuck } = topologicalOrder(top.map((t) => t.id), depsOf);
   if (stuck.length > 0) {
     const refs = stuck.map((id) => `#${top.find((t) => t.id === id)!.order}`);
@@ -324,12 +341,27 @@ export function buildGraph(tasks: readonly RunTask[], ctx: GraphContext): GraphM
   const dependentsOf = new Map<string, string[]>(top.map((t) => [t.id, []]));
   for (const [id, deps] of depsOf) for (const dep of deps) dependentsOf.get(dep)!.push(id);
 
+  return {
+    ok: true,
+    shape: {
+      order, dependsOn: depsOf, dependents: dependentsOf, stage: stages, afterAll, loopOf,
+      key: JSON.stringify([[...depsOf], [...loopOf], [...afterAll]]),
+    },
+  };
+}
+
+/** What each of `ids` draws. Only these are read in full, so a plan of hundreds costs what it shows. */
+export function graphNodes(tasks: readonly RunTask[], shape: PlanShape, ids: readonly string[], ctx: GraphContext): GraphNode[] {
+  const now = ctx.now ?? new Date();
+  const taskOf = new Map(tasks.map((t) => [t.id, t]));
   const modes = (runner: string | undefined): readonly { id: string; autonomous?: boolean; readOnly?: boolean }[] =>
     (runner && ctx.modesByRunner?.[runner]) || [];
 
-  const nodes: GraphNode[] = top.map((task) => {
+  return ids.flatMap((id) => {
+    const task = taskOf.get(id);
+    if (!task) return [];
     const runnerModes = modes(task.assignedRunner);
-    const row = taskRowView(subjectOf(task), { tasks: top, modes: runnerModes });
+    const row = taskRowView(subjectOf(task), { tasks, modes: runnerModes });
     const unmerged = row.status === 'done' && ctx.handoffPending && task.isolation?.state === 'integrated';
     const status = statusOf(row.status, { unmerged });
     const orderLabel = row.orderLabel;
@@ -353,37 +385,50 @@ export function buildGraph(tasks: readonly RunTask[], ctx: GraphContext): GraphM
       elapsed: elapsedOf(task, row),
       fold,
       actions: row.actions,
-      dependsOn: depsOf.get(task.id)!,
-      dependents: dependentsOf.get(task.id)!,
+      dependsOn: [...shape.dependsOn.get(id)!],
+      dependents: [...shape.dependents.get(id)!],
       critical: false,
-      stage: stages.get(task.id)!,
+      stage: shape.stage.get(id)!,
       expanded,
       label: '',
       description: '',
       viewKey: '',
     };
-    return node;
+    describe(node, (of) => `#${taskOf.get(of)!.order}`);
+    return [node];
   });
+}
 
+/** A node's words for a screen reader, and the key of all it draws. */
+function describe(node: GraphNode, refOf: (id: string) => string): void {
+  node.label = `#${node.orderLabel} ${node.title}, ${node.statusLine.charAt(0).toLowerCase()}${node.statusLine.slice(1)}`;
+  // The face's name is its first line; who runs it and what kind it is are its second and third, which a Compact card does not draw.
+  node.description = [
+    `stage ${node.stage}`, describeEdges(node.dependsOn.map(refOf), node.dependents.map(refOf)),
+    laneWords(node), node.signIn?.hint, ...node.badges.map((b) => b.label.toLowerCase()), node.loop?.spoken,
+  ].filter(Boolean).join('; ');
+  node.viewKey = JSON.stringify([
+    node.status.id, node.statusLine, node.orderLabel, node.title, node.lane, node.description, node.badges.map((b) => b.label),
+    node.verdictReason, node.elapsed,
+    node.flags.map((f) => [f.label, f.title]), node.loop?.label, node.critical, node.stage, node.expanded,
+    node.fold && [node.fold.summary, node.fold.subtasks.map((s) => [s.title, s.status.id]), node.fold.childPlan?.goal],
+    node.actions,
+  ]);
+}
+
+export function buildGraph(tasks: readonly RunTask[], ctx: GraphContext): GraphModel {
+  const read = planShape(tasks);
+  if (!read.ok) return read;
+  const { shape } = read;
+  const refs = new Map(tasks.map((t) => [t.id, `#${t.order}`]));
+  const nodes = graphNodes(tasks, shape, tasks.map((t) => t.id), ctx);
   const byId = new Map(nodes.map((n) => [n.id, n]));
-  const path = ctx.executing ? criticalPath(nodes, order) : [];
-  const onPath = new Set(path);
-  const refOf = (id: string): string => `#${byId.get(id)!.orderLabel}`;
-  for (const node of nodes) {
-    node.critical = onPath.has(node.id);
-    node.label = `#${node.orderLabel} ${node.title}, ${node.statusLine.charAt(0).toLowerCase()}${node.statusLine.slice(1)}`;
-    // The face's name is its first line; who runs it and what kind it is are its second and third, which a Compact card does not draw.
-    node.description = [
-      `stage ${node.stage}`, describeEdges(node.dependsOn.map(refOf), node.dependents.map(refOf)),
-      laneWords(node), node.signIn?.hint, ...node.badges.map((b) => b.label.toLowerCase()), node.loop?.spoken,
-    ].filter(Boolean).join('; ');
-    node.viewKey = JSON.stringify([
-      node.status.id, node.statusLine, node.orderLabel, node.title, node.lane, node.description, node.badges.map((b) => b.label),
-      node.verdictReason, node.elapsed,
-      node.flags.map((f) => [f.label, f.title]), node.loop?.label, node.critical, node.stage, node.expanded,
-      node.fold && [node.fold.summary, node.fold.subtasks.map((s) => [s.title, s.status.id]), node.fold.childPlan?.goal],
-      node.actions,
-    ]);  }
+  const path = ctx.executing ? criticalPath(nodes, shape.order) : [];
+  for (const id of path) {
+    const node = byId.get(id)!;
+    node.critical = true;
+    describe(node, (of) => refs.get(of)!);
+  }
 
   const pathEdges = new Set(path.slice(1).map((id, i) => `${path[i]}->${id}`));
   const edges: GraphEdge[] = nodes.flatMap((target) => target.dependsOn.map((source) => {
@@ -396,13 +441,17 @@ export function buildGraph(tasks: readonly RunTask[], ctx: GraphContext): GraphM
   return { ok: true, nodes, edges, layoutKey };
 }
 
+/** Past this many, a task's edges are counted and not named: nobody listens to seven hundred numbers. */
+const MOST_NAMED = 8;
+
 /** "depends on #1; #3 and #4 depend on it", or "no dependencies". */
 export function describeEdges(dependsOn: readonly string[], dependents: readonly string[]): string {
+  const named = (refs: readonly string[]): readonly string[] => (refs.length > MOST_NAMED ? [`${refs.length} tasks`] : refs);
   const list = (refs: readonly string[]): string =>
     refs.length <= 2 ? refs.join(' and ') : `${refs.slice(0, -1).join(', ')} and ${refs[refs.length - 1]}`;
   const parts = [
-    dependsOn.length > 0 ? `depends on ${dependsOn.join(', ')}` : null,
-    dependents.length > 0 ? `${list(dependents)} ${dependents.length === 1 ? 'depends' : 'depend'} on it` : null,
+    dependsOn.length > 0 ? `depends on ${named(dependsOn).join(', ')}` : null,
+    dependents.length > 0 ? `${list(named(dependents))} ${dependents.length === 1 ? 'depends' : 'depend'} on it` : null,
   ].filter(Boolean);
   return parts.length > 0 ? parts.join('; ') : 'no dependencies';
 }

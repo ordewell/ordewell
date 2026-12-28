@@ -335,3 +335,11 @@ describe('graphTasks', () => {
     expect(graphTasks(null, { ...idle, tasks: [only] })).toEqual([only]);
   });
 });
+
+describe('describeEdges', () => {
+  it('counts what is too much to listen to', () => {
+    const many = Array.from({ length: 700 }, (_, i) => `#${i + 1}`);
+    expect(describeEdges(many, ['#701'])).toBe('depends on 700 tasks; #701 depends on it');
+    expect(describeEdges([], many)).toBe('700 tasks depend on it');
+  });
+});

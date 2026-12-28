@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { Workflow } from 'lucide-react';
-import { planList, planProgressCount, withRunStatus } from '@ordewell/core/plan-utils';
-import type { SurfaceTask } from '@ordewell/core';
+import { planProgressCount, withRunStatus } from '@ordewell/core/plan-utils';
 import type { FrameApi, PlanProgress, Unregister } from '../../frame/api';
 import { daemonHost, type DaemonHost } from '../../session/DaemonHost';
 import { primaryAction, RUN_ACTION_LABEL, runActions, type RunAction } from '../../session/primaryAction';
 import { PlanGraph } from '../graph/PlanGraph';
 import { all } from '../Stub';
 import { PlanList } from './PlanList';
+import { currentPlanList } from './currentPlanList';
 
 /**
  * The plan graph, opened from the plan panel's header as a centre tab beside
@@ -36,25 +36,11 @@ export function planDone(host: DaemonHost): { done: number; total: number } | un
   return plan && plan.tasks.length > 0 ? planProgressCount(withRunStatus(plan.tasks, run.tasks)) : undefined;
 }
 
-/** What each host's progress was last read from: a session says it changed with every word its planner streams. */
-const read = new WeakMap<DaemonHost, { of: readonly unknown[]; progress: PlanProgress | undefined }>();
-
 /** The plan panel's progress and its filter's counts, by the rule its list is drawn by, so a count always finds its rows. */
 export function planProgress(host: DaemonHost): PlanProgress | undefined {
-  const { state, children } = host.getSnapshot();
-  const { plan, run } = state;
-  const plans = state.runSettings?.delegationOffered ? children : undefined;
-  const of = [plan, run, plans];
-  const last = read.get(host);
-  if (last && last.of.every((one, i) => one === of[i])) return last.progress;
-  const done = planDone(host);
-  let progress: PlanProgress | undefined;
-  if (done) {
-    const { counts, started } = planList<SurfaceTask>({ tasks: plan!.tasks, run, plans });
-    progress = { ...done, counts, started };
-  }
-  read.set(host, { of, progress });
-  return progress;
+  const list = currentPlanList(host);
+  const done = list && planDone(host);
+  return done ? { ...done, counts: list.counts, started: list.started } : undefined;
 }
 
 /** Keeps the plan panel's header and rail, and the Sessions item's live dot, on the session. */

@@ -57,7 +57,7 @@ describe('the plan graph tab', () => {
     render(<><PlanList host={host} /><PlanGraphTab host={host} api={api} /></>);
 
     // The graph's node and the list's row share one name; the node is the one with a menu.
-    const node = async (name: RegExp) => (await screen.findAllByRole('button', { name })).find((b) => b.classList.contains('graph-card-face'))!;
+    const node = async (name: RegExp) => (await screen.findAllByRole('button', { name })).find((b) => b.classList.contains('now-card-face'))!;
     const row = (name: RegExp) => screen.getAllByRole('button', { name }).find((b) => b.classList.contains('task-heading'))!;
 
     // The graph's click selects, and the list's open card is that task.
