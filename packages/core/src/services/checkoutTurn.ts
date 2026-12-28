@@ -48,7 +48,7 @@ export async function takeCheckouts(locks: readonly string[], waitMs = WAIT_MS):
 
 async function take(lock: string, deadline: number): Promise<(() => void) | null> {
   const mine = JSON.stringify({ pid: process.pid, host: os.hostname(), token: randomUUID() });
-  let seen: { state: string; since: number } | undefined;
+  let seen: { state: string; at: number; silentMs: number } | undefined;
   for (;;) {
     try {
       fs.writeFileSync(lock, mine, { flag: 'wx' });
@@ -60,9 +60,11 @@ async function take(lock: string, deadline: number): Promise<(() => void) | null
     const found = read(lock);
     if (found) {
       const state = `${found.mtimeMs} ${found.text}`;
-      if (seen?.state !== state) seen = { state, since: performance.now() };
-      const silent = performance.now() - seen.since >= SILENT_MS && Math.abs(Date.now() - found.mtimeMs) > SILENT_AGE_MS;
-      if ((silent || holderDied(found.text)) && removeDead(lock, found.text)) continue;
+      const at = performance.now();
+      // A gap between two looks counts as one short wait: the machine slept, and the holder with it.
+      seen = seen?.state === state ? { state, at, silentMs: seen.silentMs + Math.min(at - seen.at, 2 * POLL_MS) } : { state, at, silentMs: 0 };
+      const silent = seen.silentMs >= SILENT_MS && farFromNow(found);
+      if ((silent || holderDied(found.text)) && removeDead(lock, found)) continue;
     }
     if (performance.now() >= deadline) return null;
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
@@ -88,7 +90,11 @@ function hold(lock: string, mine: string): () => void {
   };
 }
 
-function read(lock: string): { text: string; mtimeMs: number } | null {
+interface Found { text: string; mtimeMs: number }
+
+const farFromNow = (found: Found): boolean => Math.abs(Date.now() - found.mtimeMs) > SILENT_AGE_MS;
+
+function read(lock: string): Found | null {
   try {
     return { text: fs.readFileSync(lock, 'utf8'), mtimeMs: fs.statSync(lock).mtimeMs };
   } catch {
@@ -107,21 +113,35 @@ function holderDied(text: string): boolean {
 }
 
 /**
- * Remove the lock that says `dead`; false where it stayed. Moved aside before it goes, since another
- * waiter may have removed it first and hold the name now: its lock is put back.
+ * Remove the lock found as `dead`; false where it stayed. One waiter at a time, each looking again once
+ * it is its turn: two who found the same dead one would otherwise remove the lock the first then took.
  */
-function removeDead(lock: string, dead: string): boolean {
-  const aside = `${lock}.${randomUUID()}`;
+function removeDead(lock: string, dead: Found): boolean {
+  const removing = `${lock}.removing`;
   try {
-    fs.renameSync(lock, aside);
+    fs.writeFileSync(removing, '', { flag: 'wx' });
   } catch {
+    const left = read(removing);
+    // Held for a moment only, so an old one is of a process that died with it.
+    if (left && farFromNow(left)) removeQuietly(removing);
     return false;
   }
   try {
-    if (fs.readFileSync(aside, 'utf8') !== dead) fs.copyFileSync(aside, lock, fs.constants.COPYFILE_EXCL);
-    fs.rmSync(aside, { force: true });
+    const now = read(lock);
+    if (now?.text !== dead.text || now.mtimeMs !== dead.mtimeMs) return false;
+    fs.unlinkSync(lock);
+    return true;
   } catch {
-    // Another took the name in between, or the file aside is held open: neither keeps this one from asking again.
+    return false;
+  } finally {
+    removeQuietly(removing);
   }
-  return true;
+}
+
+function removeQuietly(file: string): void {
+  try {
+    retryRefused(() => fs.rmSync(file, { force: true }));
+  } catch {
+    // It goes as an old one, at a later look.
+  }
 }

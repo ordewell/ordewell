@@ -2355,7 +2355,9 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       // One the user, or another session, began since the look above: git refused ours, and what is unmerged is theirs.
       const under = await this.tryGit(repo.root, ['rev-parse', '-q', '--verify', 'MERGE_HEAD']);
       const begun = under.ok && tip.ok && under.stdout === tip.stdout;
-      if (refusedOverMerge(merge) || (under.ok && !begun)) return kept(repo, 'merge-in-progress');
+      // Refused over the index lock, ours never began, so even a merge of this same tip is theirs. A merge that began and met the lock later says its conflict first.
+      const neverBegan = refusedOverMerge(merge) || (refusedOverIndexLock(merge) !== undefined && !/^CONFLICT /m.test(merge.stdout));
+      if (under.ok ? !begun || neverBegan : refusedOverMerge(merge)) return kept(repo, 'merge-in-progress');
       const files = await this.unmergedPaths(repo.root);
       // Not `abortMerge`: its `reset --hard` fallback is for Ordewell's own
       // integration worktree, and here it would discard uncommitted work.

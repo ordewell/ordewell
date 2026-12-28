@@ -457,8 +457,10 @@ everything below applies per repo of the group.
   answers `merge-in-progress`, which an automatic merge looks at again by itself
   (ADR-0029). The lock names its process and is touched while that lives: one
   whose process died is taken at once, one not touched for a minute after a short
-  watch, whatever its date says. And Merge all aborts only a merge it began: git
-  did not refuse it over another, and `MERGE_HEAD` is this run's integration tip.
+  watch, whatever its date says. The machine's sleep is no part of that watch,
+  since the holder slept too. And Merge all aborts only a merge it began: git
+  did not refuse it over another or over the index lock, and `MERGE_HEAD` is this
+  run's integration tip.
   Any other merge there is the user's or another session's, and is left as it is.
 - **Integration branches go once their work is merged, never before.** Ordewell
   never deletes landed work the user has not merged, and never touches a branch

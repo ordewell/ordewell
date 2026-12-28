@@ -2,7 +2,7 @@
 
 import { describe, it, expect, afterEach, beforeAll, afterAll } from 'vitest';
 import { spawn } from 'child_process';
-import { chmodSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'fs';
+import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { build } from 'esbuild';
@@ -141,6 +141,36 @@ describe.skipIf(!hasGit)('two sessions merging into one checkout at once', () =>
     expect({ result, under: git(dir, 'rev-parse', '-q', '--verify', 'MERGE_HEAD'), readme: readFileSync(join(dir, 'README.md'), 'utf8') }).toEqual({
       result: { outcome: 'blocked', blocked: [{ repo: '.', reason: 'merge-in-progress', files: [] }] },
       under: git(dir, 'rev-parse', 'theirs'),
+      readme: 'half resolved\n',
+    });
+  });
+
+  it('leaves the user\'s own merge of the same work under way, begun as their git held the index against ours', async () => {
+    const dir = repo();
+    const run = await landed(dir, 'Change the readme', { 'README.md': 'from the run\n' });
+    userCommits(dir, 'README.md', 'from the user\n');
+    const theirs = run.repos[0].integrationBranch;
+    const iso = create({
+      config: fakeConfig({ worktreeIsolation: true }),
+      execFileImpl: async (file, args, opts) => {
+        if (!args.includes('--no-edit') || opts.cwd !== dir) return defaultExecFile(file, args, opts);
+        const index = join(dir, '.git', 'index.lock');
+        writeFileSync(index, '');
+        try {
+          return await defaultExecFile(file, args, opts);
+        } finally {
+          rmSync(index);
+          expect(() => git(dir, 'merge', theirs)).toThrow();
+          writeFileSync(join(dir, 'README.md'), 'half resolved\n');
+        }
+      },
+    });
+
+    const result = await iso.mergeIntoCheckedOut(run);
+
+    expect({ result, under: git(dir, 'rev-parse', '-q', '--verify', 'MERGE_HEAD'), readme: readFileSync(join(dir, 'README.md'), 'utf8') }).toEqual({
+      result: { outcome: 'blocked', blocked: [{ repo: '.', reason: 'merge-in-progress', files: [] }] },
+      under: git(dir, 'rev-parse', theirs),
       readme: 'half resolved\n',
     });
   });

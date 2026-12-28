@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { spawn, spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -66,6 +66,40 @@ describe('the turn to merge into a checkout', () => {
       release();
     }));
     expect(most).toBe(1);
+  });
+
+  it('has a dead one\'s lock removed by one at a time, so that none removes the next holder\'s', async () => {
+    const removing = `${lock}.removing`;
+    fs.writeFileSync(lock, heldBy(endedPid()));
+    fs.writeFileSync(removing, '');
+    expect(await takeCheckouts([lock], 300)).toEqual({ busy: lock });
+
+    // Left by one that died removing it.
+    const old = new Date(Date.now() - 3_600_000);
+    fs.utimesSync(removing, old, old);
+    (await taken([lock], 2_000))();
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  it('stays with a holder that slept as the machine did, until it had time to say it lives', async () => {
+    fs.writeFileSync(lock, heldBy(process.pid));
+    const old = new Date(Date.now() - 3_600_000);
+    fs.utimesSync(lock, old, old);
+    const now = performance.now.bind(performance);
+    let slept = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now() + slept);
+    try {
+      let got = false;
+      const waiting = taken([lock], 200_000).then((free) => { got = true; return free; });
+      await new Promise((r) => setTimeout(r, 300));
+      slept = 75_000;
+      await new Promise((r) => setTimeout(r, 500));
+      expect(got).toBe(false);
+      fs.unlinkSync(lock);
+      (await waiting)();
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('is not judged by pid where another machine or container holds it', async () => {
