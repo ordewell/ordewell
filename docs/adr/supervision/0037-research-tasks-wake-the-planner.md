@@ -64,10 +64,14 @@ before the turn ends.**
 - **Starting one (R4).** A research task the planner adds is approved as it
   lands and starts without asking, under ADR-0046's shared read-only profile.
   Removing research or lifting read-only withdraws that approval. How many
-  research tasks a message starts is the planner's judgement: it starts a
-  research task for each independent question, and in a report turn starts
-  another when the report opens a genuinely new
-  question. That research's own report opens the next planner turn, so a
+  research tasks a message starts is the planner's judgement, within one rule:
+  each has one narrow question, a place to look and a point to stop, a fix
+  begins as soon as one finding is confirmed, and another search starts only if
+  the last one gave something. In one large tree twelve broad searches, three
+  for each area because its goal said so, took half of the tokens, and two over
+  one area read up to 72% of the same files. A search is also asked for a short
+  map of the code it read, so that the task that acts on it need not read as
+  much again. That research's own report opens the next planner turn, so a
   report → research → report chain continues with no user message in between.
   **The chain is deliberately not bounded per message.**
   Its bounds are the planner's judgement, the run's Parallel limit
@@ -223,3 +227,4 @@ before the turn ends.**
 - 2026-11-10 — the agent tier gets a checkable trigger (more than one package or directory tree, or about ten reads for one question), and a planner without agents delegates past it to research tasks instead of reading (R5).
 - 2026-11-10 — the agent tier is decided per area before reading, not by a count of reads, and the prompt names each backend's route (Codex's `spawn_agent`) (R5).
 - 2026-11-14 — a research-only first plan leaves the rest to its report turns at every supervisor level, since they keep the authority of the user's turn that added the research; a same-day claim that below Act it must hold the work the research feeds is withdrawn (R5).
+- 2026-12-28: R4: a search has one narrow question and a point to stop, the next one starts only if the last gave something, a fix begins at the first confirmed finding, and a report maps the code it read.

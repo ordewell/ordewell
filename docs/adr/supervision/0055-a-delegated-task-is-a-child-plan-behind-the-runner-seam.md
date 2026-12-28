@@ -709,7 +709,10 @@ the child cannot reach follows it in the parent's plan.**
   stays the default even so: the prompt teaches delegating only a separable
   subdomain with a clear boundary, and preferring a flat plan for one coherent
   feature or a change with cross-cutting invariants. Delegation and parallelism are
-  separate: a child plan may be serial.
+  separate: a child plan may be serial. Work that must first be found starts with
+  searches in the planner's own plan, and a goal states the question or the result,
+  never how many searches or rounds to run: a recipe in the goal binds a child that
+  sees more than its author did (ADR-0037 R4).
 
 ## Testing decisions
 
@@ -961,3 +964,4 @@ the child cannot reach follows it in the parent's plan.**
 - 2026-12-25 — D18: planners' turns and a delegated task's opening take no slot and wait for none; the turns have a ceiling of 8 and their commands one of 4. A subplanner's answer could wait behind long tasks, and planners and tasks took places from each other.
 - 2026-12-26: D20: every surface shows a plan in the same four groups, a subplanner as a row that unfolds, where each had a list of plans and a ranking of its own.
 - 2026-12-28: D1, D19, D21: a delegated task's token budget is optional, the user's number is the limit of each main subplanner or none at all, and no subplanner is told a token number (ADR-0056 M5). Told their budgets, subplanners cut work short or filled the room, and two of three ran out all the same.
+- 2026-12-28: D21: work still to be found starts in the planner's own plan, and a goal never says how many searches to run.
