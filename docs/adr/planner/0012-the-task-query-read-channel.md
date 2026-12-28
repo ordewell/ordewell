@@ -136,16 +136,21 @@ than cached or replayed.
   ([ADR-0009](0009-coding-agents-as-planners.md), T3), so every block a turn
   sends stays in the model's context. The plan block — its `<current_plan>`
   lines and the read and edit protocol after them — goes whole to a live
-  context that holds no intact copy. Past `PLAN_BLOCK_MAX_TASKS` it lists what
-  a planner acts on first, counts the rest and points at `task_query`
+  context that holds no intact copy. Past `PLAN_BLOCK_MAX_TASKS` it lists every
+  unfinished task, then the 12 that ended last (`PLAN_BLOCK_RECENT_FINISHED`),
+  counts the rest and points at `task_query`
   ([ADR-0057](../supervision/0057-information-moves-by-reference.md) R5). Every later turn sends a `<plan_changes>`
   block instead: the line, in the same format, of each task added or whose
   line changed since the turn before, a line naming each task removed, what
   runs and is locked now (or that nothing runs), and one line pointing to the
   protocol in the last whole block, and to `task_query` for a planner that
-  has lost it. With nothing changed it says so in one line. The fixed wording
-  of a change block, what a running plan allows and that last line, goes whole
-  to a context once and in a few words after; that execution runs and which
+  has lost it. With nothing changed it says so in one line. A
+  finished task that only leaves the list to make room gets no line, since
+  nothing about it changed; one that has just finished, or was just skipped, is
+  named once, listed or not. The fixed wording
+  of a change block, what a running plan allows, how to read a task not listed
+  and that last line, goes whole to a context once and in a few words after,
+  the count of tasks not listed among them; that execution runs and which
   tasks it locks is said every turn. The whole block
   goes again when the list stands in another order than the planner would read
   out of its own copy (a reorder, or a new task put between others: a change
@@ -406,3 +411,4 @@ ADR-0008's exploration envelope is unchanged.
 - 2026-12-23 — T10: a change block's fixed wording goes whole once per context, then in a few words.
 - 2026-12-25 — T11: adding a dependency moves no task, so a number keeps its meaning (M8).
 - 2026-12-25 — T11: a number is given once and never again, and a task's place is kept apart from it (M9, M10).
+- 2026-12-28 — T10: past its cap the plan block lists the unfinished tasks and the 12 that ended last, not the oldest finished ones, a finished task leaves the list without a line, and how to read one not listed is said once per context. On a long plan the oldest finished tasks filled most of the list, and each new task pushed one out and each finish pulled another in, a line each time.

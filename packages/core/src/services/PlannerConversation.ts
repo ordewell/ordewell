@@ -2411,7 +2411,7 @@ export class PlannerConversation {
       '<current_plan>',
       ...rows.map(({ line }) => line),
       '</current_plan>',
-      overflow,
+      overflow && `${overflow.counts} ${overflow.note}`,
       ...(settled ? [] : [
         'The block above is the CURRENT task plan — short fields only. Choose how to respond:',
         '- To answer a question or discuss, reply in plain prose (no JSON).',

@@ -1,5 +1,6 @@
 import type { DecisionRecordEntry, TaskStatus } from '../models/Task';
 import { heldOf, recordBlock, recordChanges, type RecordHeld } from './decisionRecord';
+import { isOver, type UnlistedSummary } from './planWindow';
 
 /** A task the plan block does not list, which it can still name by its reference. */
 export interface UnlistedRow {
@@ -23,8 +24,8 @@ export interface PlanView {
   rows: readonly PlanRow[];
   /** The rest, in plan order: counted in the block, not listed. */
   unlisted: readonly UnlistedRow[];
-  /** What the block says of the unlisted tasks; empty when there are none. */
-  overflow: string;
+  /** What the block says of the unlisted tasks; null when there are none. */
+  overflow: UnlistedSummary | null;
   /** The whole block: every listed line, then the read and edit protocol. */
   full: string;
   /** That execution runs and which tasks it locks; empty while nothing runs. */
@@ -100,9 +101,11 @@ interface Told {
   rules: string | null;
   /** Whether it was sent the note a change block ends on, about the tasks it does not list. */
   unlistedNote: boolean;
+  /** Whether it was sent the note on what a plan too large to list leaves out. */
+  overflowNote: boolean;
 }
 
-const NOTHING_TOLD: Told = { rules: null, unlistedNote: false };
+const NOTHING_TOLD: Told = { rules: null, unlistedNote: false, overflowNote: false };
 
 /** What the live context holds of the blocks. */
 interface Held extends Told {
@@ -141,7 +144,7 @@ const UNLISTED_AS_SHOWN = 'Unlisted tasks are as last shown.';
  * whole once per live context; each later turn sends only the lines that
  * changed since the turn before, and the catalog only when it changed. The
  * fixed wording a change block carries, the rules of a running plan and the
- * note on unlisted tasks, goes whole once per context too.
+ * notes on unlisted tasks, goes whole once per context too.
  * Whenever the live context may not hold an intact copy, the next turn sends
  * the whole block again: a stale plan in the planner's head costs more than a
  * long turn. An emptied plan has no whole block to send, so it is stated
@@ -257,7 +260,7 @@ export class PromptBlocks {
     // block, since the planner never held this plan's protocol.
     const heldPlan = rows.length > 0 ? { rows: byId(rows), unlisted: byId(plan?.unlisted ?? []), running: plan!.running } : null;
     const told: Told = planned?.told ?? base;
-    const now: Held = { catalog, plan: heldPlan, compactions, record: heldOf(record), skills: new Set([...base.skills, ...loaded]), rules: told.rules, unlistedNote: told.unlistedNote };
+    const now: Held = { catalog, plan: heldPlan, compactions, record: heldOf(record), skills: new Set([...base.skills, ...loaded]), rules: told.rules, unlistedNote: told.unlistedNote, overflowNote: told.overflowNote };
     const own: Held = {
       ...now, ...(saidCatalog === null ? { catalog: null } : {}), ...(planned?.whole ? {} : { plan: null, ...NOTHING_TOLD }), skills: new Set([...gone, ...message]),
     };
@@ -353,21 +356,25 @@ interface SaidPlan {
 function planBlock(plan: PlanView, held: HeldPlan | null, mayHoldTasks: boolean, told: Told): SaidPlan | null {
   // A block that says the plan runs leaves the rules said, whole in it or above it.
   const rules = plan.running ? plan.rules : told.rules;
-  const diff = (changes: PlanChanges): SaidPlan => ({ text: changesBlock(plan, changes, told), told: { rules, unlistedNote: true } });
+  const overflowNote = told.overflowNote || plan.overflow !== null;
+  const diff = (changes: PlanChanges): SaidPlan => ({ text: changesBlock(plan, changes, told), told: { rules, unlistedNote: true, overflowNote } });
   if (plan.rows.length === 0) {
     if (held && held.rows.size > 0) return diff({ changed: [], removed: [...held.rows.values()], left: [], unlisted: [] });
     return mayHoldTasks ? { text: noTasksBlock(plan, told), told: { ...told, rules } } : null;
   }
   // The whole block of a settled plan carries no protocol, and so no rules.
-  const whole: SaidPlan = { whole: true, text: plan.full, told: { ...told, rules: plan.full.includes(plan.rules) ? plan.rules : told.rules } };
+  const whole: SaidPlan = { whole: true, text: plan.full, told: { ...told, overflowNote, rules: plan.full.includes(plan.rules) ? plan.rules : told.rules } };
   const everyRow = [...plan.rows, ...plan.unlisted];
   if (!held || renumbered(everyRow, held) || moved(plan, held)) return whole;
-  const listed = new Set(plan.rows.map((row) => row.id));
   const exists = new Set(everyRow.map((row) => row.id));
   const changed = plan.rows.filter((row) => held.rows.get(row.id)?.line !== row.line);
   const removed = [...held.rows.values(), ...held.unlisted.values()].filter((row) => !exists.has(row.id));
-  // Still in the plan, but out of the list the planner holds a line of.
-  const left = plan.unlisted.filter((row) => held.rows.has(row.id) && !listed.has(row.id));
+  // Still in the plan, but out of the list the planner holds a line of. A
+  // finished one it was shown as it stands only made room: that is no news.
+  const left = plan.unlisted.filter((row) => {
+    const was = held.rows.get(row.id);
+    return was !== undefined && !(isOver(row.status) && was.fields === row.fields);
+  });
   const unlisted = plan.unlisted.flatMap((row) => {
     const was = heldUnlisted(row, held);
     return was === 'same' ? [] : [`${was}, not listed: ${row.fields.trim()}`];
@@ -379,7 +386,7 @@ function planBlock(plan: PlanView, held: HeldPlan | null, mayHoldTasks: boolean,
 
 const byId = <T extends UnlistedRow>(rows: readonly T[]): ReadonlyMap<string, T> => new Map(rows.map((row) => [row.id, row]));
 
-/** How a task not listed differs from the planner's view of it; one that held a line says so as it leaves the list. */
+/** How a task not listed differs from the planner's view of it; one that held a line is judged as it leaves the list. */
 function heldUnlisted(row: UnlistedRow, held: HeldPlan): 'same' | 'added' | 'changed' {
   if (held.rows.has(row.id)) return 'same';
   const was = held.unlisted.get(row.id);
@@ -448,7 +455,7 @@ function changesBlock(plan: PlanView, { changed, removed, left, unlisted }: Plan
   return [
     ...listed,
     ...(plan.rows.length === 0 ? ['The plan now has no tasks.'] : []),
-    ...(plan.overflow ? [plan.overflow] : []),
+    ...(plan.overflow ? [told.overflowNote ? plan.overflow.counts : `${plan.overflow.counts} ${plan.overflow.note}`] : []),
     runLine(plan, told),
     told.unlistedNote
       ? UNLISTED_AS_SHOWN

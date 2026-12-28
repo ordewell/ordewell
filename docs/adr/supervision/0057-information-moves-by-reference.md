@@ -334,8 +334,8 @@ is no sibling chat, lock tool, wait tool or broadcast.**
   the plan block; ADR-0029's "each turn" goes. Each level has its brief, and a context that never
   held the one a change reaches gets it whole: a line cannot carry a level's rules, the escalation
   rule among them, to a model that was never told them. The plan
-  block is bounded too: past its cap it shows live and waiting tasks, a count of the rest and a
-  `task_query` pointer. The 24,000 is a tuning value.
+  block is bounded too: past its cap it shows the unfinished tasks and the 12 that ended last, a count
+  of the rest and, once per context, a `task_query` pointer. The 24,000 is a tuning value.
 
   A subplanner is told less again. Its prompt names its own runner and that runner's models, so a
   plan takes no call to read them and no wake reminds it to ([ADR-0022](../runners/0022-ordewell-mcp-server.md)
@@ -674,3 +674,4 @@ is no sibling chat, lock tool, wait tool or broadcast.**
 - 2026-12-26 — R10, R12: a rule says whose it is wherever it is shown, a pin carries its `why`, and a `lift` ends one with no new pin: a planner's rule read like the user's, and was obeyed long after its reason was gone.
 - 2026-12-26: R4: a script outside the checkout raises no `task_idle`: such a watcher woke the supervisor for nothing, over and over, and its own time limit ends it. Every other script with a long limit keeps the two hours.
 - 2026-12-28: R4: a question a turn left open is told of again once, not again as the run goes idle, and not while the plan's own question waits above; and `plan_paused` tells the plan above that a planner below it is paused, until when, and what waits for it. Each of four questions left for one of its own had woken a subplanner again.
+- 2026-12-28: R5: past its cap the plan block shows the unfinished tasks and the 12 that ended last, and its pointer goes once per context (ADR-0012 T10).
