@@ -11,7 +11,7 @@ import { lookAtDeletionClock } from './deletionClock';
 import { ensureDir, ensureStateDirIgnored, getStateDir, writeFileAtomic } from './fsHelpers';
 import { mintSessionId } from './sessionId';
 import { lastOpenedTimes } from './sessionOpened';
-import { getSessionsDir, idSegment } from './sessionDir';
+import { getSessionsDir, hasOwnDataDir, idSegment } from './sessionDir';
 import { leaseFile, readLeaseRecord } from './leaseRecord';
 import { sessionTrimmedAt } from './sessionTrim';
 import { distrustPlan, holdsConversation, keepUnsealedCopy, savedOnThisMachine, sealJson, withoutSeal } from './sessionSeal';
@@ -164,7 +164,7 @@ function sessionFilename(session: SessionMeta): string {
  * and the one it gave before, the id's first eight characters, still on disk
  * for sessions saved then.
  */
-const filenameEndings = (sessionId: string): string[] =>
+export const filenameEndings = (sessionId: string): string[] =>
   [sessionId.replace(/^session-/, ''), sessionId].map((id) => `_${id.slice(0, 8)}.json`);
 
 /**
@@ -669,6 +669,7 @@ export function getLatestSession(baseDir?: string, logger: ILogger = defaultLogg
 
 /** A record that tells the session's holder of this delete stays for it to read, and to remove (ADR-0049 L9). */
 function removeSessionData(sessionId: string, baseDir?: string): void {
+  if (!hasOwnDataDir(sessionId, baseDir)) return;
   const dir = sessionDataDir(sessionId, baseDir);
   releaseTaskLogs(dir);
   const lease = leaseFile(sessionId, baseDir);

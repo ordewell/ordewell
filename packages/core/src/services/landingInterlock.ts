@@ -97,7 +97,7 @@ export function landingRuns(
  * JS realpath keeps a Windows 8.3 short name, and a record git named long
  * would not match the checkout it lands in.
  */
-function realPath(file: string): string {
+export function realPath(file: string): string {
   try {
     return fs.realpathSync.native(file);
   } catch {
@@ -108,7 +108,7 @@ function realPath(file: string): string {
 }
 
 /** The working tree a path is in: the nearest directory, itself or above, that holds `.git`. */
-function checkoutOf(file: string): string | null {
+export function checkoutOf(file: string): string | null {
   for (let dir = realPath(file); ; dir = path.dirname(dir)) {
     if (fs.existsSync(path.join(dir, '.git'))) return dir;
     if (path.dirname(dir) === dir) return null;

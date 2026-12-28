@@ -8,7 +8,7 @@ import { stripAnsi } from '../ansi';
 import type { AttemptUsage } from '@ordewell/core';
 
 const usage: AttemptUsage = { attempt: 1, runner: 'codex', startedAt: '', wallTimeMs: 5000, totals: { inputTokens: 12400, outputTokens: 3100, reportedCost: { USD: 0.42 } }, byModel: [{ source: 'codex', model: 'actual-model', totals: { inputTokens: 12400 } }], lastPromptTokens: 36000, contextWindow: 200000 };
-const TOTAL = 'Tasks total: $0.42';
+const TOTAL = 'Tasks total: $0.42 · without planner';
 const task = (over: Partial<TaskView> = {}): TaskView => ({ id: 't', order: 1, title: 'Work', type: 'ai', status: 'completed', dependencies: [], ...over });
 const lines = (tasks: TaskView[]) => planLayout(initialState({ tasks, rows: 40, cols: 140 }), 40, 140).lines.map(stripAnsi).join('\n');
 
@@ -90,18 +90,25 @@ describe('task row accounting', () => {
 describe('the plan total', () => {
   it('marks a subscription estimate in the plan total', () => {
     const estimate: AttemptUsage = { ...usage, runner: 'claude-code', totals: { reportedCost: { USD: 7.89 }, costProvenance: { USD: { kind: 'estimate', billing: 'subscription' } } } };
-    expect(lines([task({ attemptUsage: [estimate] })]).split('\n')).toContain('Tasks total: ≈$7.89 API-equivalent');
+    expect(lines([task({ attemptUsage: [estimate] })]).split('\n')).toContain('Tasks total: ≈$7.89 covered by subscription · without planner');
   });
 
-  it('is left out when no attempt reported a cost', () => {
+  it('is one short note when no cost is known', () => {
     const free: AttemptUsage = { ...usage, runner: 'claude-code', totals: { inputTokens: 5000 }, endedAt: '2026-10-19T10:00:05Z' };
-    expect(lines([task({ attemptUsage: [free] })])).not.toMatch(/Tasks total|no cost/);
+    expect(lines([task({ attemptUsage: [free] })]).split('\n')).toContain('Tasks total: cost unknown · without planner');
   });
 
-  it('names the runner whose attempts reported no cost, beside the cost of the others', () => {
+  it('breaks between its parts in a narrow pane, so what was not charged is never cut off', () => {
+    const both: AttemptUsage = { ...usage, runner: 'claude-code', totals: { costs: [{ payer: 'charged', currency: 'USD', amount: 3.12 }, { payer: 'subscription', currency: 'USD', amount: 2870, estimated: true }] } };
+    const drawn = planLayout(initialState({ sessionId: 's1', tasks: [task({ attemptUsage: [both] })] }), 20, 48);
+    expect(drawn.lines.map((line) => stripAnsi(line).trimEnd()).slice(1, 3)).toEqual(['Tasks total: $3.12 charged', '≈$2870.00 covered by subscription']);
+    expect(drawn.rowSpans[0].start).toBeGreaterThan(3);
+  });
+
+  it('says once that some costs are unknown, beside the ones that are known', () => {
     const free: AttemptUsage = { ...usage, runner: 'codex', totals: { inputTokens: 5000 }, endedAt: '2026-10-19T10:00:05Z' };
     const paid: AttemptUsage = { ...usage, runner: 'claude-code' };
-    expect(lines([task({ attemptUsage: [paid] }), task({ id: 'u', attemptUsage: [free] })]).split('\n')).toContain('Tasks total: $0.42 · Codex reports no cost');
+    expect(lines([task({ attemptUsage: [paid] }), task({ id: 'u', attemptUsage: [free] })]).split('\n')).toContain('Tasks total: $0.42 · some costs unknown · without planner');
   });
 });
 

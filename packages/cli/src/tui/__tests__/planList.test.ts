@@ -50,6 +50,19 @@ describe('the groups', () => {
     expect(text(pane())).not.toContain('Read the old service');
   });
 
+  it('say of a question a planner has that its planner answers it, and until when that one is paused', () => {
+    const asks = (pausedUntil?: number) => {
+      const state = pane([task(1, 'Rework the billing', { type: 'delegated', status: 'awaiting_user', awaitingReason: 'checkpoint', attempted: true })]);
+      return text({ ...state, run: { ...state.run, escalations: [], runSettings: { mergeAtGatesAutomatically: false, pausedUntil } } });
+    };
+    const until = new Date();
+    until.setHours(23, 58, 0, 0);
+
+    expect(asks()).toMatch(/RUNNING 1[\s\S]*#1 ⑂ Rework the billing +its planner answers$/m);
+    expect(asks(until.getTime())).toMatch(/#1 ⑂ Rework the billing +its planner answers, paused until 11:58pm$/m);
+    expect(asks()).not.toContain('NEEDS YOU');
+  });
+
   it('say on each row what the heading does not', () => {
     const out = text(pane());
     expect(out).toMatch(/◆ +#3 Delete the old records +checkpoint/);

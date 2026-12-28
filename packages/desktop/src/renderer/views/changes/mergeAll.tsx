@@ -114,14 +114,19 @@ async function stageOverlap(api: FrameApi, plan: Array<{ repo: string; paths: st
  * Merge all, preflight first (ADR-0062 G8): the daemon names the user's
  * uncommitted files the run also changed, and the person chooses before
  * anything moves. A Stash sets aside only those files, under the message the
- * daemon gave, and the stash is restored by its own sha after the merge.
+ * daemon gave, and the stash is restored by its own sha after the merge. The
+ * answer is for the session the preflight was read for: once another is on
+ * screen, nothing is stashed or merged for it.
  */
 export async function mergeAll(api: FrameApi, host: DaemonHost, ask: Ask = confirmWith): Promise<void> {
+  const { sessionId } = host;
+  const left = () => host.sessionId !== sessionId;
   let model;
   let stashMessage: string;
   let plan: Array<{ repo: string; paths: string[] }>;
   try {
-    const response = parsePreflight(await callDaemon('plans.mergePreflight', { sessionId: host.sessionId, workspace: api.workspace }));
+    const response = parsePreflight(await callDaemon('plans.mergePreflight', { sessionId, workspace: api.workspace }));
+    if (left()) return;
     if (!response) throw new Error('The daemon sent a preflight this app cannot read.');
     const { state } = host.getSnapshot();
     model = preflightModel(response, state.run.handoff ?? state.run.runMerge, state.isExecuting, opsRunning(state.run.tasks));
@@ -142,9 +147,11 @@ export async function mergeAll(api: FrameApi, host: DaemonHost, ask: Ask = confi
       api.runCommand(FOCUS_COMMIT_COMMAND);
       return;
     case 'merge':
+      if (left()) return;
       await host.mergeConfirmed();
       return;
     case 'stash': {
+      if (left()) return;
       const stashes: Array<{ repo: string; sha: string }> = [];
       try {
         for (const { repo, paths } of plan) {
@@ -157,7 +164,7 @@ export async function mergeAll(api: FrameApi, host: DaemonHost, ask: Ask = confi
         api.showBanner({ id: 'changes.mergeAll', tone: 'error', title: 'Merge all stopped: your changes could not be stashed', body: [messageOf(error), ...problems].join('\n') });
         return;
       }
-      const merged = await host.mergeConfirmed();
+      const merged = !left() && await host.mergeConfirmed();
       if (stashes.length > 0) offerRestore(api, stashes, merged);
       return;
     }

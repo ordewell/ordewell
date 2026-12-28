@@ -65,6 +65,10 @@ export class UsageEstimator {
   private estimate = 0;
   /** What of it was handed on. */
   private charged = 0;
+  /** What of that is in a cost the agent stated. */
+  private costed = 0;
+  /** The agent has stated a cost since the last call started. */
+  private costKnown = false;
   /** Model calls not handed on yet. */
   private calls = 0;
   /** This turn used a tool, or made room: a model was at work, and what it said is no notice of its program's own. */
@@ -77,6 +81,8 @@ export class UsageEstimator {
   private command = false;
   /** What the turn before was charged, while no report of it has come. */
   private unreported = 0;
+  /** What of that is in a cost the agent stated. */
+  private unreportedCosted = 0;
   /** The main context's calls sized without the agent having confirmed that size since. */
   private unconfirmed = 0;
   /** It reported a turn once: one without is an odd turn, not a silent agent. */
@@ -166,9 +172,12 @@ export class UsageEstimator {
 
   private begin(): void {
     this.unreported = this.reported.input ? 0 : this.charged;
+    this.unreportedCosted = this.costed;
     this.open = true;
     this.estimate = 0;
     this.charged = 0;
+    this.costed = 0;
+    this.costKnown = false;
     this.calls = 0;
     this.worked = false;
     this.died = false;
@@ -207,6 +216,7 @@ export class UsageEstimator {
     context.unread = false;
     this.estimate += context.tokens;
     this.calls += 1;
+    this.costKnown = false;
     if (context === this.main) this.unconfirmed += 1;
   }
 
@@ -225,8 +235,9 @@ export class UsageEstimator {
     if (input && this.open && this.unreported > 0 && this.estimate === 0 && this.believes(record.aggregate === true, spentTokens(record), this.unreported)) {
       const tokens = -this.unreported;
       this.unreported = 0;
-      return { source: this.options.source, aggregate: true, estimate: { tokens, context: this.held } };
+      return { source: this.options.source, aggregate: true, estimate: { tokens, ...(this.unreportedCosted ? { costed: -this.unreportedCosted } : {}), context: this.held } };
     }
+    if (record.reportedCost && spentTokens(record) === 0) this.costKnown = true;
     this.reported.tokens += spentTokens(record);
     if (input) this.reported.input = true;
     if (input && record.aggregate) this.reported.whole = true;
@@ -294,10 +305,12 @@ export class UsageEstimator {
   /** `due`: what this turn's estimate should now stand at. */
   private handOn(due: number): UsageRecord | null {
     const tokens = due - this.charged;
-    if (tokens === 0) return null;
+    const costed = (this.costKnown ? due : Math.min(this.costed, due)) - this.costed;
+    if (tokens === 0 && costed === 0) return null;
     const { calls } = this;
     this.charged = due;
+    this.costed += costed;
     this.calls = 0;
-    return { source: this.options.source, ...(calls > 1 ? { aggregate: true as const } : {}), estimate: { tokens, context: this.held } };
+    return { source: this.options.source, ...(calls > 1 ? { aggregate: true as const } : {}), estimate: { tokens, ...(costed !== 0 ? { costed } : {}), context: this.held } };
   }
 }

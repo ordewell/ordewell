@@ -23,6 +23,7 @@ function setup(overrides: {
   const session = {
     sessionId: 'sess-original',
     isExecuting: overrides.executing ?? false,
+    activity: { starting: false },
     planState: current,
     forkConversation: vi.fn(() => ({ sessionId: 'sess-fork', goal: 'the goal', workspace: '/ws' })),
     rewindTargets: vi.fn(() => [
@@ -77,7 +78,7 @@ describe('fork', () => {
     await forkConversation(deps);
 
     expect(session.forkConversation).toHaveBeenCalledTimes(1);
-    expect(executeCommand).toHaveBeenCalledWith('ordewell.loadSessionById', 'sess-fork');
+    expect(executeCommand).toHaveBeenCalledWith('ordewell.loadSessionById', 'sess-fork', { asked: true });
     const notice = showInformationMessage.mock.calls[0][0] as string;
     expect(notice).toContain('sess-original');
     expect(notice).toContain('sess-fork');
@@ -99,7 +100,7 @@ describe('fork', () => {
     const { deps } = setup({ executing: true });
     await forkConversation(deps);
 
-    expect(executeCommand).toHaveBeenCalledWith('ordewell.loadSessionById', 'sess-fork');
+    expect(executeCommand).toHaveBeenCalledWith('ordewell.loadSessionById', 'sess-fork', { asked: true });
   });
 
   it('reports a conversation-less session through the chat error', async () => {
@@ -128,7 +129,7 @@ describe('rewind', () => {
     await rewindConversation(deps);
 
     expect(session.rewindConversation).toHaveBeenCalledWith(2);
-    expect(executeCommand).toHaveBeenCalledWith('ordewell.loadSessionById', 'sess-rewound');
+    expect(executeCommand).toHaveBeenCalledWith('ordewell.loadSessionById', 'sess-rewound', { asked: true });
     const notice = showInformationMessage.mock.calls[0][0] as string;
     expect(notice).toContain('sess-original');
     expect(notice).toContain('sess-rewound');
@@ -194,7 +195,7 @@ describe('rewind', () => {
     await rewindConversation(deps, '2');
 
     expect(session.rewindConversation).toHaveBeenCalledWith(2);
-    expect(executeCommand).toHaveBeenCalledWith('ordewell.loadSessionById', 'sess-rewound');
+    expect(executeCommand).toHaveBeenCalledWith('ordewell.loadSessionById', 'sess-rewound', { asked: true });
   });
 });
 

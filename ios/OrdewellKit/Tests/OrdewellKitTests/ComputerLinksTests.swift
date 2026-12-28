@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import Testing
 @testable import OrdewellKit
@@ -47,6 +48,45 @@ struct ComputerLinksTests {
         #expect(computer.messages.isEmpty)
         links.setActive(false)
         #expect(links.state(of: paired) == .idle)
+    }
+
+    /// The app as it starts while its list is still protected: before the phone's first unlock.
+    private func startedTooEarly() async throws -> (ComputerLinks, ComputerStore, URL) {
+        let (first, _) = try await paired()
+        first.setActive(false)
+        let file = store.file
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+        let late = ComputerStore(file: file)
+        let sleeps = sleeps
+        return (ComputerLinks(store: late, keys: keys, sockets: relay, sleep: { try await sleeps.sleep($0, $1) }), late, file)
+    }
+
+    @Test func aListThatCouldNotBeReadAtLaunchIsReadAndConnectedToOnceTheAppIsInFront() async throws {
+        let (links, late, file) = try await startedTooEarly()
+        links.setActive(true)
+        #expect(late.computers.isEmpty)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        // In front all along: Control Center came and went.
+        links.setActive(true)
+        let paired = try #require(late.computers.first)
+        #expect(await waitUntil { links.state(of: paired) == .connected })
+        links.setActive(false)
+    }
+
+    @Test func whileTheListCannotBeReadNoCodeIsUsedUpAndNoKeyDeleted() async throws {
+        let (links, _, file) = try await startedTooEarly()
+        links.setActive(true)
+        let before = try phone
+        let listed = computer.listed
+        let invite = relay.showCode()
+        await #expect(throws: CocoaError.self) { try await links.pair(invite, name: "Mac", phoneName: "Other", gated: false) }
+        #expect(computer.listed == listed)
+        let lock = AppLock(defaults: try #require(UserDefaults(suiteName: "links-\(UUID().uuidString)"))) { _, _ in }
+        await #expect(throws: CocoaError.self) { try await links.startOver(lock: lock) }
+        #expect(try phone == before)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        try await links.pair(invite, name: "Mac", phoneName: "Other", gated: false)
+        links.setActive(false)
     }
 
     @Test func messagesTravelBothWaysInOrder() async throws {
@@ -114,6 +154,19 @@ struct ComputerLinksTests {
         relay.setComputerOnline(true)
         #expect(await waitUntil { links.state(of: paired) == .connected })
         #expect(relay.sockets.count == sockets)
+        links.setActive(false)
+    }
+
+    @Test func aConnectionLostOnceIsMadeAgainBeforeAnythingIsSaidToBeWrong() async throws {
+        let (links, paired) = try await paired()
+        var seen: [ComputerLink.State] = []
+        let watch = links.$states.compactMap { $0[paired.room] }.removeDuplicates().sink { seen.append($0) }
+        // From Wi-Fi to mobile data, say: the old network's socket ends, and the next attempt gets through.
+        relay.dropSockets()
+        computer.forgetSessions()
+        #expect(await waitUntil { seen.count > 1 && seen.last == .connected })
+        #expect(seen == [.connected, .connecting, .connected])
+        watch.cancel()
         links.setActive(false)
     }
 

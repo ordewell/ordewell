@@ -111,14 +111,14 @@ export interface SessionEventRelayDeps {
  * Run settings and automatic merge records change the plan the Session
  * announces, so Session owns those two observers. A wait on a usage limit, and
  * a failed turn's retry, and a task gone idle, reach surfaces as the task's
- * status; `onUsageLimitWait`, `onRetryWait` and `onTaskIdle` themselves are for
+ * status; `onUsageLimitWait`, `onRetryWait`, `onTaskIdle` and `onTaskQuietOver` themselves are for
  * the supervisor to wake on and the notify command to hear. The end-of-run
  * handoff is marked by supervision and remembered for a surface joining late,
  * so Session announces it too, and the run's end after it
  * ({@link SessionEventRelay.executionComplete}). A model switch is a plan edit,
  * which Session's editor announces as one.
  */
-export type RelayObserver = Required<Omit<OrchestratorObserver, 'onTaskSettled' | 'onRunStarted' | 'onAutoMerge' | 'onAutoMergeHeld' | 'onTookIn' | 'onUsageLimitWait' | 'onRetryWait' | 'onModelSwitched' | 'onTaskIdle' | 'onTaskRunningLong' | 'onIsolationHandoff' | 'onRunClosed' | 'onStartHeld' | 'onWaitingOnUser' | 'onScriptClaimed' | 'onRunnerSessionNoted' | 'onExecutionComplete'>>;
+export type RelayObserver = Required<Omit<OrchestratorObserver, 'onTaskSettled' | 'onRunStarted' | 'onAutoMerge' | 'onAutoMergeHeld' | 'onTookIn' | 'onUsageLimitWait' | 'onRetryWait' | 'onModelSwitched' | 'onTaskIdle' | 'onTaskQuietOver' | 'onTaskRunningLong' | 'onIsolationHandoff' | 'onRunClosed' | 'onStartHeld' | 'onWaitingOnUser' | 'onScriptClaimed' | 'onRunnerSessionNoted' | 'onExecutionComplete'>>;
 
 /**
  * Status updates held back until what they announce is saved, and let go
@@ -212,7 +212,7 @@ export class SessionEventRelay implements StatusGate {
       onCheckpoint: (data) => {
         // The message itself tells of the checkpoint, so past the first in a second it needs no status of its own.
         if (!this.waitsSent) this.flushStatus(plan());
-        this.broadcast({ type: 'checkpoint', taskId: data.taskId, taskTitle: data.taskTitle, summary: data.summary });
+        this.broadcast({ type: 'checkpoint', taskId: data.taskId, taskTitle: data.taskTitle, summary: data.summary, ...(this.store.allTasks.find(({ id }) => id === data.taskId)?.atLimit ? { atLimit: true as const } : {}) });
       },
       onTick: () => this.statusChanged(plan()),
       onUsageChanged: () => this.statusCanWait(plan()),
@@ -374,6 +374,8 @@ export class SessionEventRelay implements StatusGate {
     const tasks = this.store.allTasks.map((t) => {
       const facts: SessionFacts & Partial<LiveAttemptFacts> = {
         ...this.attempts.liveAttempt(t.id)?.facts,
+        // Its question outlives the attempt that asked it (ADR-0056 M5).
+        ...(t.atLimit && t.parkedQuestion ? { checkpoint: t.parkedQuestion } : {}),
         isolation: isolation ? isolation.tasks[t.id] ?? { state: 'none' } : null,
         awaitingApproval: this.awaitingApproval(t.id),
         mergeGate: this.orchestrator.getMergeGate(t.id),
@@ -518,8 +520,7 @@ export class SessionEventRelay implements StatusGate {
         return;
       case 'usage': {
         if (!progress.record) return;
-        this.usage.record(progress.record);
-        this.spent(progress.record);
+        this.spent(this.usage.record(progress.record));
         this.broadcast(this.usage.message(turnId));
         return;
       }

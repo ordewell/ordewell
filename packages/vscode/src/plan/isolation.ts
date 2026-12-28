@@ -30,6 +30,7 @@ export async function handleIsolationBlocked(
  */
 export function mergePort(deps: Pick<PlanManagerDeps, 'session'>): MergePort {
   return {
+    sessionId: () => deps.session.rootSessionId,
     handoff: () => deps.session.isolationView()?.handoff,
     isExecuting: () => deps.session.isExecuting,
     // The user's Merge all, through the command seam as the other controls are.

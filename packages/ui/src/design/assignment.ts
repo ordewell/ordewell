@@ -12,35 +12,10 @@ export function modelLabel(model: { modelId?: string; modelLabel?: string } | nu
   return model?.modelLabel || model?.modelId || DEFAULT_MODEL_LABEL;
 }
 
-/**
- * The model without its provider, for a line too narrow for the whole name:
- * "deepseek-v4.1-flash" for "opencode-go/deepseek-v4.1-flash". The provider is
- * the part a reader needs least once the runner beside it is named.
- */
-export function modelShortLabel(label: string): string {
-  const cut = label.lastIndexOf('/');
-  return cut > 0 && cut < label.length - 1 ? label.slice(cut + 1) : label;
-}
+/** The efforts whose id is no word: they are a runner's own variant ids, and most read as they are. */
+const EFFORT_WORDS: ReadonlyMap<string, string> = new Map([['xhigh', 'extra high']]);
 
-/**
- * Efforts are a runner's own variant ids, so one Ordewell has no word for
- * keeps its id. The long form is a phrase; the short one is never cut mid-word.
- */
-const EFFORT_WORDS: Readonly<Record<string, { long: string; short: string }>> = {
-  none: { long: 'none', short: 'none' },
-  minimal: { long: 'minimal', short: 'min' },
-  low: { long: 'low', short: 'low' },
-  medium: { long: 'medium', short: 'med' },
-  high: { long: 'high', short: 'high' },
-  xhigh: { long: 'extra high', short: 'xhigh' },
-  max: { long: 'max', short: 'max' },
-  ultra: { long: 'ultra', short: 'ultra' },
-  adaptive: { long: 'adaptive', short: 'adapt' },
-};
-
-/** A thinking effort in words: "extra high" for `xhigh`; `short` for a narrow line, with the long form kept for its tooltip. */
-export function effortLabel(effort: string, options: { short?: boolean } = {}): string {
-  const words = Object.hasOwn(EFFORT_WORDS, effort) ? EFFORT_WORDS[effort] : undefined;
-  if (!words) return effort;
-  return options.short ? words.short : words.long;
+/** A thinking effort in words: "extra high" for `xhigh`. */
+export function effortLabel(effort: string): string {
+  return EFFORT_WORDS.get(effort) ?? effort;
 }

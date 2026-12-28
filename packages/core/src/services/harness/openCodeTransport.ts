@@ -6,7 +6,7 @@ import { OPENCODE_ORDEWELL, OPENCODE_READ_TOOLS, OPENCODE_SEARCH_PROVIDER } from
 import { PermissionLedger, type LedgerStance, type RaisedRequest } from './permissionLedger';
 import { ReplyRuns } from './replyRuns';
 import { settleWithin } from './settleWithin';
-import type { CallUsage } from './usageBuilder';
+import { withCacheWrites, type CallUsage } from './usageBuilder';
 
 /**
  * The HTTP protocol work OpenCode's two server APIs share: 1.x (`/event`,
@@ -177,8 +177,11 @@ export function openCodeCall(tokens: OpenCodeTokens | undefined, call: { model?:
   if (!tokens) return undefined;
   const prompt = partedPromptUsage({ uncached: tokens.input, cacheRead: tokens.cache?.read, cacheWrite: tokens.cache?.write });
   const outputTokens = (tokens.output ?? 0) + (tokens.reasoning ?? 0);
+  const billable = withCacheWrites({ ...prompt, outputTokens }, tokens.cache?.write);
   return {
     ...prompt,
+    ...(billable ? { billable } : {}),
+    ...(onPlan(call.model, call.cost) ? { onPlan: true as const } : {}),
     outputTokens,
     contextTokens: (prompt.inputTokens ?? 0) + outputTokens,
     ...(call.model ? { model: call.model } : {}),
@@ -187,6 +190,15 @@ export function openCodeCall(tokens: OpenCodeTokens | undefined, call: { model?:
     ...(call.subagentId ? { subagentId: call.subagentId } : {}),
     ...(call.purpose ? { purpose: call.purpose } : {}),
   };
+}
+
+/**
+ * Whether a call counted against a plan, as OpenCode's own docs say it: OpenCode Go is a
+ * plan with an allowance, and an OpenAI model shows no cost only on a ChatGPT
+ * sign-in, whose plan it counts against.
+ */
+function onPlan(model: string | undefined, cost: number | undefined): boolean {
+  return model?.startsWith('opencode-go/') === true || (model?.startsWith('openai/') === true && cost === 0);
 }
 
 export type PermissionAnswer = 'once' | 'always' | 'reject';

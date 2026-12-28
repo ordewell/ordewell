@@ -1,5 +1,6 @@
 import { flattenTasks, resumesOnItsOwn, type AwaitingReason, type ConversationMessage, type Task } from '../models/Task';
 import type { ExecutionCommandName, ExecutionRecord } from '../models/Execution';
+import { landingStop, type LandingStop } from '../models/LandingStop';
 import { repeatingChecks } from './blocking';
 import { afterAllReader } from './AfterAll';
 import type { StartWait } from './readiness';
@@ -48,7 +49,8 @@ export interface RunHold {
 /**
  * What holds the plan's remaining tasks back from a person: each task on hold
  * and each waiting on a person, in plan order. A task paused on its runner's
- * usage limit is not one: the reset resumes it with nobody asked.
+ * usage limit is not one: the reset resumes it with nobody asked. Nor is one at
+ * the person's token limit, which no planner may answer.
  */
 export function runHolds(plan: readonly Task[], waits: ReadonlyMap<string, readonly StartWait[]>): RunHold[] {
   const tasks = flattenTasks([...plan]);
@@ -62,14 +64,24 @@ export function runHolds(plan: readonly Task[], waits: ReadonlyMap<string, reado
 /** A task's hold, if it has one: on hold, or waiting on a person for anything but a usage limit's reset or a failed turn's try. */
 function holdOf(task: Readonly<Task>, waits: ReadonlyMap<string, readonly StartWait[]>): RunHold['hold'] | undefined {
   if (task.status === 'awaiting_user') {
+    // The person's own answer at their token limit is all that moves it, so no planner is told to release it (ADR-0056 M5).
+    if (task.atLimit) return undefined;
     if (task.awaitingReason === 'usage-limit' || resumesOnItsOwn(task)) return undefined;
-    const cutShort = task.awaitingReason === 'landing-failed' && task.verdict?.landingCutShort;
-    const undeclared = task.awaitingReason === 'landing-failed' && !cutShort && task.verdict?.undeclaredWrites?.length ? task.verdict.undeclaredWrites : undefined;
-    const snapshotWritten = task.awaitingReason === 'landing-failed' && !cutShort && !undeclared && task.verdict?.lostSnapshotWrites?.length ? task.verdict.lostSnapshotWrites : undefined;
-    return { kind: 'waiting', ...(task.awaitingReason ? { reason: task.awaitingReason } : {}), ...(cutShort ? { cutShort: true as const } : {}), ...(undeclared ? { undeclared: [...undeclared] } : {}), ...(snapshotWritten ? { snapshotWritten: [...snapshotWritten] } : {}) };
+    const stop = landingStop(task);
+    return { kind: 'waiting', ...(task.awaitingReason ? { reason: task.awaitingReason } : {}), ...(stop ? landingHold(stop) : {}) };
   }
   const onHold = (waits.get(task.id) ?? []).find((w): w is Extract<StartWait, { kind: 'on-hold' }> => w.kind === 'on-hold');
   return onHold ? { kind: 'on-hold', ...(onHold.reason ? { reason: onHold.reason } : {}) } : undefined;
+}
+
+/** What a hold says of a landing that waits, beside its reason: nothing more where git refused it. */
+function landingHold(stop: LandingStop): Pick<Extract<RunHold['hold'], { kind: 'waiting' }>, 'cutShort' | 'undeclared' | 'snapshotWritten'> {
+  switch (stop.cause) {
+    case 'cut-short': return { cutShort: true };
+    case 'undeclared': return { undeclared: [...stop.repos] };
+    case 'lost-write': return { snapshotWritten: [...stop.repos] };
+    case 'git-refused': return {};
+  }
 }
 
 /** How many tasks not yet done need each task, however far down. */

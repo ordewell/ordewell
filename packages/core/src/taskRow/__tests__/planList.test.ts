@@ -164,6 +164,18 @@ describe('what a planner still has', () => {
     expect(rowOf(planList<Task>({ tasks, run: { ...EMPTY_RUN, escalations: undefined, tasks: tasks as unknown as RunTask[] } }), 'sub').standing).toBe('asks');
   });
 
+  it('says that planner answers it, and while its guard has it paused, until when', () => {
+    const tasks = [delegated('sub', 1, { status: 'awaiting_user', awaitingReason: 'checkpoint' })];
+    const answeredBy = (pausedUntil?: number) => rowOf(list(tasks, { run: { escalations: [], runSettings: { mergeAtGatesAutomatically: false, pausedUntil } } }), 'sub').answeredBy;
+    const later = new Date();
+    later.setHours(23, 58, 0, 0);
+
+    expect(answeredBy()).toBe('Its planner answers');
+    expect(answeredBy(later.getTime())).toBe('Its planner answers, paused until 11:58pm');
+    // One left to the person is theirs, and says nothing of a planner.
+    expect(rowOf(list(tasks, { run: { escalations: [wait('sub')] } }), 'sub').answeredBy).toBeUndefined();
+  });
+
   it('leaves a failure with the planner while its turn is on it', () => {
     const tasks = [task('f', 1, { status: 'failed' })];
     expect(rowOf(list(tasks, { run: { escalations: [wait('f', { kind: 'failed', withPlanner: true })] } }), 'f').group).toBe('running');

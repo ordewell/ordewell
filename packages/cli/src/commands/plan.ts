@@ -6,7 +6,7 @@ import { createApprovalHandler } from '../approvals';
 import { createStepLog, type LogLine } from './researchLog';
 import type { SerializedTask, DiscoveredModel, RunnersResponse, Task } from '@ordewell/core';
 import { AGENT_SIGN_IN_NOTE, agentInstallRoutes, isPlannerBackend } from '@ordewell/core';
-import { AFTER_ALL, AFTER_ALL_TEXT, costText, delegatedRowView, formatTokenCount, loopRowParts, mintSessionId, spendCount, taskOrderLabel, taskRowView, walkPlan } from '@ordewell/core';
+import { AFTER_ALL, AFTER_ALL_TEXT, costText, delegatedRowView, formatElapsed, formatTokenCount, loopRowParts, mintSessionId, spendCount, taskOrderLabel, taskRowView, walkPlan } from '@ordewell/core';
 import type { PlanBody, StartingPlanner, WsEvent } from '../apiClient';
 import { fail, headlessPlannerRefusal, headlessSignedOut, lostReplyHint, scriptBodyLines } from './shared';
 import { shellEnvValue } from '../utils/env';
@@ -151,7 +151,8 @@ function delegatedLines(task: Pick<Task, 'type' | 'goal' | 'budget' | 'protected
   const goal = delegatedRowView(task)?.goal?.replace(/\s+/g, ' ');
   return [
     ...(goal ? [`Goal: ${goal.length > GOAL_LIMIT ? `${goal.slice(0, GOAL_LIMIT - 1).trimEnd()}…` : goal}`] : []),
-    ...(task.budget ? [`Budget: ${formatTokenCount(task.budget.tokens)} tokens`] : []),
+    ...(task.budget?.tokens !== undefined ? [`Budget: ${formatTokenCount(task.budget.tokens)} tokens`] : []),
+    ...(task.budget?.wallClockMs !== undefined ? [`Time limit: ${formatElapsed(task.budget.wallClockMs)}`] : []),
     ...(task.protectedPaths?.length ? [`Protected paths: ${task.protectedPaths.join(', ')}`] : []),
   ];
 }
@@ -198,7 +199,7 @@ function printPlan(plan: PlanBody, sessionId: string, runners: string[], models:
     console.log('\n  [MAN] = manual step: run `ordewell tui` to work through it');
   }
   if (subCount > 0) {
-    console.log('  [SUB] = subplanner task: plans its goal into a child plan of its own, within the budget shown');
+    console.log('  [SUB] = subplanner task: plans its goal into a child plan of its own, within any limit shown');
   }
   if (tasks.some((t) => t.ops)) {
     console.log('  [OPS] = ops task: runs in your checkout once the work it depends on is merged (`ordewell merge`)');

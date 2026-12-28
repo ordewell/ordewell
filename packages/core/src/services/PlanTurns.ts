@@ -579,6 +579,26 @@ export class PlanTurns {
   }
 
   /**
+   * Its plan has one turn left, which says itself what became of the tasks, so
+   * nothing waiting here opens one before it on what is kept for that one
+   * (ADR-0056 M5). A run update goes with it, and what the plan above sent ends
+   * as a turn under way does. A person's words, a question, and a report the
+   * planner asked for stay: each is answered nowhere else.
+   */
+  oneTurnLeft(): void {
+    const plan = this.host.plan();
+    if (!plan) return;
+    const waiting = this.queued(plan).filter((t) => !this.running?.ids.has(t.id));
+    const fromAbove = waiting.filter((t) => t.source === 'user' && t.aside === undefined);
+    const updates = waiting.filter((t) => t.source === 'supervisor' && !t.rides && !t.asks && !t.report);
+    if (fromAbove.length + updates.length === 0) return;
+    for (const turn of updates) turn.rides = true;
+    this.take(plan, new Set(fromAbove.map((t) => t.id)));
+    this.host.persist();
+    for (const t of fromAbove) this.settle(t.id, (w) => w.reject(new PlannerTurnStoppedError()));
+  }
+
+  /**
    * Force send (ADR-0023, F5): stop the planner turn in flight — whatever
    * kind holds the conversation — and answer this input in the turn that
    * replaces it, alone, ahead of every input waiting but an earlier forced
@@ -752,6 +772,11 @@ export class PlanTurns {
     const taken = this.questionsTaken.get(taskId);
     if (taken === undefined) return undefined;
     return this.running?.startedAt === taken ? 'reading' : 'left';
+  }
+
+  /** A run update about this task waits for a turn, or is in the one under way. */
+  waitsFor(taskId: string): boolean {
+    return this.host.plan()?.pendingTurns?.some((t) => t.source === 'supervisor' && !t.rides && t.tasks?.includes(taskId)) ?? false;
   }
 
   /**

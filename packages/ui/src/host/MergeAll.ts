@@ -31,6 +31,8 @@ export type MergeCall = (yes: MergeYes) => Promise<MergeAnswer>;
 
 /** What Merge all needs of a surface: the run's handoff, a place to ask, and the seam. */
 export interface MergePort {
+  /** The session on screen: the opening yes counts only while it is still the one that was asked about. */
+  sessionId(): string;
   /** The run's handoff as the cards show it, to name the branch the merge lands on; none before one exists. */
   handoff(): MergeWordingHandoff | null | undefined;
   /** Whether a run is executing: Merge all then opens the merge gates and the run goes on (ADR-0020). */
@@ -63,14 +65,17 @@ export class MergeAll {
   /**
    * Merge all from the plan card or the handoff: the merge is confirmed first,
    * naming the branch it lands on and the rule that it must be checked out.
-   * Resolves whether it merged; false is a person's no. A refusal the seam
-   * makes is thrown, and the surface says it.
+   * Resolves whether it merged; false is a person's no, or a yes to a session
+   * the window has left. A refusal the seam makes is thrown, and the surface says it.
    */
   async run(): Promise<boolean> {
     const { port } = this;
+    const here = port.sessionId();
     const handoff = port.handoff();
     const rule = handoff ? checkoutRule(handoff) : '';
     if (await port.ask(mergeAllConfirmation(this.target(), rule, port.isExecuting(), port.trailerDisclosure?.())) !== 'merge') return false;
+    // Another session came on screen meanwhile: the yes was not for its run.
+    if (port.sessionId() !== here) return false;
     return this.merge();
   }
 

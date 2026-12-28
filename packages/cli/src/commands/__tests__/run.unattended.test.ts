@@ -182,6 +182,18 @@ describe('ordewell run --unattended', () => {
     expect(written.join('')).toContain(`· Waits on a person: #1 Migrate the schema: ${wait.reason.replace(/[.\s]+$/, '')}.\n`);
   });
 
+  it('shows the whole question of a checkpoint in its closing line, control characters included', async () => {
+    const { api, send } = daemon('watch');
+    const follower = await run(api, ['--unattended']);
+
+    send(waits({ ...checkpoint, reason: 'Checkpoint: open \x1b]0; tail \u202eabc' }));
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(follower.returned()).toBe(true);
+    await follower.done;
+    expect(written.join('')).toContain('· Waits on a person: #1 Migrate the schema: Checkpoint: open <U+001B>]0; tail <U+202E>abc.\n');
+  });
+
   it('returns 3 at Act on a checkpoint the supervisor\'s turn left standing', async () => {
     const { api, send } = daemon('act');
     const follower = await run(api, ['--unattended']);

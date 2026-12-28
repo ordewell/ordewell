@@ -3,7 +3,7 @@ import type { TreePlanRow } from '../models/TreeOverview';
 import { afterAllReader } from '../services/AfterAll';
 import { taskRefsOf } from '../services/TaskRefs';
 import { walkPlan } from '../services/PlanTree';
-import { NOT_STARTED, type TaskStatusKind } from './status';
+import { NOT_STARTED, resumeTime, type TaskStatusKind } from './status';
 import { taskRowView, type TaskRowSubject, type TaskRowView } from './view';
 import { onPerson } from './needsYou';
 import { planProgressCount } from './progress';
@@ -80,6 +80,8 @@ export interface PlanListRow<T> {
   waitsText: string | null;
   /** What a plan below it left to the person. */
   asks?: AsksBelow;
+  /** Of a question its planner has and no person needs to answer, who answers it: "Its planner answers, paused until 10:12am". */
+  answeredBy?: string;
   /** It stands here for one of its subtasks and not for itself. */
   forSubtask: boolean;
   /** How many run here: the task itself and its subtasks, also where the row stands under what needs the person. */
@@ -116,7 +118,7 @@ type PlanListTask<T> = TaskRowSubject & { title: string; subtasks?: readonly T[]
 export interface PlanListInput<T> {
   /** The plan, in its own order. */
   tasks: readonly T[];
-  run: Pick<RunView, 'tasks' | 'escalations' | 'handoff' | 'runMerge'>;
+  run: Pick<RunView, 'tasks' | 'escalations' | 'handoff' | 'runMerge' | 'runSettings'>;
   /** Every plan of the tree, as the surface was last told; absent where delegation is not offered, and then no row is a subplanner's. */
   plans?: readonly ChildPlanEntry[];
   /** The child plan `tasks` is of; absent for the session's own. */
@@ -249,6 +251,13 @@ function compare<T extends { id: string; order: number }>(a: PlanListRow<T>, b: 
 /** Only a delegated task's question goes to a planner first, and only the run's own list says who has it now. */
 const planned = (task: TaskRowSubject): boolean => task.type === 'delegated' && task.status === 'awaiting_user' && task.awaitingReason === 'checkpoint';
 
+/** Who answers a question that goes to a planner, and until when that one is paused by its wake-up guard (ADR-0029). */
+export function plannerAnswers(pausedUntil?: number, now?: Date): string {
+  return `Its planner answers${pausedUntil === undefined ? '' : `, paused until ${resumeTime(new Date(pausedUntil), now)}`}`;
+}
+
+const asksSomething = ({ awaitingReason }: TaskRowSubject): boolean => awaitingReason === 'checkpoint' || awaitingReason === 'input';
+
 /** Every plan below one, at any level. */
 const allUnder = (parent: string, plans: readonly ChildPlanEntry[]): ChildPlanEntry[] => plansUnder(parent, plans).flatMap((plan) => [plan, ...allUnder(plan.sessionId, plans)]);
 
@@ -342,6 +351,7 @@ export function planList<T extends PlanListTask<T>>({ tasks, run, plans: tree, c
       forSubtask: standing !== mine && !left, within: here.map(({ task: sub }) => sub.id),
       progress: row.delegated ? row.delegated.progress : subs.length > 0 ? `${subs.filter(({ row: of }) => of.status === 'done' || of.status === 'skipped').length} of ${subs.length}` : null,
       ...(left ? { asks: left.asks } : {}),
+      ...(mine === 'with-planner' && row.status === 'awaiting' && asksSomething(task) ? { answeredBy: plannerAnswers(run.runSettings?.pausedUntil) } : {}),
     };
   });
 

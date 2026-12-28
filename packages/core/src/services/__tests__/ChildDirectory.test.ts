@@ -18,7 +18,7 @@ const planOf = (tasks: Task[]) => ({ tasks }) as unknown as LegacyPlanState;
 
 describe('ChildDirectory', () => {
   it('finds the title of a child whose task is a subtask of the plan above, with no Session left to say it', async () => {
-    const tree = await TreeLedger.open(new FakeEventStore(), { sessionId: 'root', limit: 1_000 }, { sessionReserve: 10 });
+    const tree = await TreeLedger.open(new FakeEventStore(), { sessionId: 'root', limit: () => 1_000 }, { sessionReserve: 10 });
     const above = carve(tree, ROOT_NODE, 500, 'above', 'd');
     carve(tree, above, 100, 'below', 'n');
     const nested = createTask({ id: 'n', order: 2, title: 'Nested deep', type: 'delegated' });

@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { actorAuthority } from '../models/Execution';
 import { baselineCopyFile } from './configBaselineCopy';
 import type { TaskNumbers } from './TaskNumbers';
@@ -209,7 +210,12 @@ export interface OrchestratorObserver {
    * A live task's runner went silent (ADR-0018's idle timer); paused while it waits on input, a checkpoint or an approval.
    * `longSilenceMs` is how long a script that waits by design has printed nothing (ADR-0057 R4).
    */
-  onTaskIdle?(data: { taskId: string; idleSince: string; longSilenceMs?: number }): void;
+  onTaskIdle?(data: { taskId: string; idleSince: string; longSilenceMs?: number; waiting?: boolean }): void;
+  /**
+   * A silence `onTaskIdle` may have told of is over: the task spoke, waits for something else, or its attempt ended or starts anew.
+   * `untold` says the planner never heard of it, so the next one is not put off for it (ADR-0057 R4).
+   */
+  onTaskQuietOver?(data: { taskId: string; untold(): void }): void;
   /** A live AI attempt ran long, or its runner's session compacted on its own (ADR-0018 W1): advisory, it settles nothing. */
   onTaskRunningLong?(data: { taskId: string; runningLong: RunningLongEvent }): void;
   onReviewNeeded?(data: { tasks: Task[]; planRunners: RunnerId[] }): void;
@@ -1601,12 +1607,14 @@ export class TaskOrchestrator {
    * and one whose child cannot be reopened is held rather than started fresh.
    * So is a script or an ops task a restart cut or left waiting, and a script
    * someone stopped, since running one again could repeat what it did outside
-   * its worktree (ADR-0081).
+   * its worktree (ADR-0081). What a token limit cut goes on in its own session,
+   * a restart since or not (ADR-0056 M5).
    * Answers what was held and why, for its subplanner to decide.
    */
   owesChildren(message: string): string[] {
     const held: string[] = [];
     for (const task of this.store.allTasks) {
+      this.oweCut(task);
       if (task.type !== 'delegated' || task.status === 'completed' || task.status === 'skipped' || this.attempts.has(task.id)) continue;
       const reopens = continuability(task);
       if (reopens.ok) this.starts.oweReopen(task.id, { message: reopenMessage(task, message), resumeSessionId: reopens.sessionId });
@@ -2443,24 +2451,23 @@ export class TaskOrchestrator {
   }
 
   /**
-   * Its node's budget pays for no more of its tasks (ADR-0056 M5): each attempt
-   * that spends it ends as a Stop ends it, its session and worktree kept. Not a
-   * script, which spends nothing, nor a delegated task, whose child spends its
-   * own, nor an attempt that has already reported.
+   * A token limit pays for no more of its tasks (ADR-0056 M5): each attempt that
+   * spends it ends as a Stop ends it, its session and worktree kept. Not a
+   * script, which spends nothing, nor an attempt that has already reported, and
+   * a delegated task only with `children`: at the person's limit its child saves
+   * its own work where it stands, and goes on there.
    */
-  async stopSpending(): Promise<void> {
-    const spending = this.store.allTasks.filter((t) => t.type === 'ai' && this.attempts.has(t.id) && !this.completing.has(t.id) && !this.attempts.liveAttempt(t.id)?.facts.completionReceived);
+  async stopSpending({ children }: { children: boolean }): Promise<void> {
+    const spends = ({ type }: Readonly<Task>) => type === 'ai' || (children && type === 'delegated');
+    const spending = this.store.allTasks.filter((t) => spends(t) && this.attempts.has(t.id) && !this.completing.has(t.id) && !this.attempts.liveAttempt(t.id)?.facts.completionReceived);
     const gone = spending.map(({ id }) => {
       const { released } = this.ender.end(id, 'cancelled');
       const task = this.store.get(id);
       // A repair's conflict waits on its own answer instead.
       if (task?.status === 'pending') {
         this.starts.hold(id, OUT_OF_BUDGET_HOLD, 'out-of-budget');
-        const goesOn = continuability(task);
-        if (goesOn.ok) {
-          this.starts.oweReopen(id, { message: BUDGET_RAISED_MESSAGE, resumeSessionId: goesOn.sessionId });
-          this.cutForBudget.set(id, asBriefed(task));
-        }
+        this.store.cutAtLimit(id, asBriefed(task));
+        this.oweCut(task);
       }
       return released;
     });
@@ -2469,18 +2476,22 @@ export class TaskOrchestrator {
     await this.tick();
   }
 
-  /** What {@link stopSpending} cut with a session to go on in, and how each read then. */
-  private readonly cutForBudget = new Map<string, string>();
+  /** What {@link stopSpending} cut goes on in its own session, once something may start it. Edited since, it runs as it now reads: that session would go on with the old brief. */
+  private oweCut(task: Readonly<Task>): void {
+    if (task.cutAtLimit === undefined || task.status !== 'pending' || this.attempts.has(task.id)) return;
+    const goesOn = continuability(task);
+    // A child is told of an edited goal as it reopens.
+    if (goesOn.ok && (task.type === 'delegated' || asBriefed(task) === task.cutAtLimit)) this.starts.oweReopen(task.id, { message: BUDGET_RAISED_MESSAGE, resumeSessionId: goesOn.sessionId });
+    else this.starts.startAfresh(task.id);
+  }
 
-  /** The budget that stopped them was raised: what {@link stopSpending} ended goes on. */
+  /** There is room again under the limit that stopped them: what {@link stopSpending} ended goes on. */
   async budgetRaised(): Promise<void> {
-    for (const [id, briefed] of this.cutForBudget) {
-      const task = this.store.get(id);
-      // Edited since, it runs as it now reads: its session would go on with the old brief.
-      if (!task || asBriefed(task) !== briefed) this.starts.startAfresh(id);
-    }
-    this.cutForBudget.clear();
+    for (const task of this.store.allTasks) this.oweCut(task);
     this.starts.budgetRaised();
+    // What fell due while nothing could start goes now.
+    this.limitPauses.rearm();
+    this.turnRetries.rearm();
     if (this.isScheduling) await this.tick();
   }
 
@@ -2692,9 +2703,9 @@ export class TaskOrchestrator {
    */
   revertScope(taskId: string): RevertScope {
     const live = this.liveTaskIds();
-    // Mark complete's landing is at work with no attempt, and a usage-limit pause goes on by itself.
+    // Mark complete's landing is at work with no attempt, and a usage-limit pause or a failed turn's retry goes on by itself.
     for (const id of this.completing.keys()) live.add(id);
-    for (const t of this.store.allTasks) if (pausedOnLimit(t)) live.add(t.id);
+    for (const t of this.store.allTasks) if (pausedOnLimit(t) || resumesOnItsOwn(t)) live.add(t.id);
     return this.runs.revertScope(taskId, { tasks: this.store.allTasks, live, resolvers: (id) => this.landing.liveResolvers(id) });
   }
 
@@ -2961,20 +2972,25 @@ export class TaskOrchestrator {
    * on, as a retry would continue it, and a task started alone starts again
    * alone. That run is still open — a hold never closes one — and every edit
    * that calls this ticks once it is written, which starts the task.
+   *
+   * A failed turn's retry goes the same way, except that it holds no run: a
+   * hold it meets is another task's, so it stays and the task starts beside it.
    */
   releaseMovedResume(taskId: string, changes: Partial<Task>): Partial<Task> {
     const task = this.store.get(taskId);
-    if (!task || task.status !== 'awaiting_user' || task.awaitingReason !== 'usage-limit') return changes;
+    if (!task || !(pausedOnLimit(task) || resumesOnItsOwn(task))) return changes;
     const next = { ...task, ...changes };
     // No next attempt to route around the limit: the edit's landing releases a task it made manual (ADR-0053).
     if (next.type === 'user') return changes;
     // The limit belongs to the runner's account, so a model change on that
     // same runner must keep waiting for its reset.
     if ((next.assignedRunner ?? this.store.planRunners[0]) === this.store.resolveTaskRunner(task)) return changes;
-    const from = this.limitPauses.moved(taskId);
+    const failedTurn = waitsOnFailedTurn(task);
+    const from = failedTurn ? null : this.limitPauses.moved(taskId);
+    if (failedTurn) this.turnRetries.cancel(taskId);
     this.starts.moved(taskId);
     // Started alone, it starts again alone: no scheduler would claim it.
-    if (from === 'idle' || from === 'endedOnFailure') this.starts.queue(taskId, { pastGate: [] });
+    if (from === 'idle' || from === 'endedOnFailure' || (failedTurn && !this.isScheduling)) this.starts.queue(taskId, { pastGate: [] });
     return { ...changes, status: 'pending', awaitingReason: undefined, resumeAt: undefined, carriedFrom: this.store.resolveTaskRunner(task) };
   }
 
@@ -3074,6 +3090,8 @@ export class TaskOrchestrator {
     const refused = this.claimRefusal(task.id, admission);
     if (!refused) return true;
     if (!admission.current()) return false;
+    // The person's answer at their token limit is what brings it room, and it goes then: see {@link budgetRaised}.
+    if (!swept && this.deps.attempt.budget?.paused()) return false;
     // In a tree a slot is a wait, not a failure: nobody asked for this start, and its timer has fired, so it is kept for a tick to offer (ADR-0055 D18).
     if (!swept && this.pool.shared && this.startRefusal(task.id, admission) === null) {
       this.starts.keepResume(task.id);
@@ -3558,10 +3576,11 @@ export class TaskOrchestrator {
     this.emit('onAutoMergeHeld', { taskId: gate, holders });
   }
 
-  /** Why what is ready cannot start, with nothing live to free room for it: no event will tick this again (ADR-0056 M5). Null otherwise. */
+  /** Why what is ready cannot start, with nothing live here to free room for it: no event of this plan will tick this again (ADR-0056 M5). Null otherwise, at the person's limit too, whose answer starts it. */
   get refusedStart(): string | null {
-    const refused = this.deps.attempt.budget?.refusal() ?? null;
-    if (!refused || this.attempts.size > 0) return null;
+    const { budget } = this.deps.attempt;
+    const refused = budget?.refusal() ?? null;
+    if (!refused || this.attempts.size > 0 || budget?.paused()) return null;
     return this.readyNow().some((task) => task.type !== 'script' && task.type !== 'delegated' && this.stillReady(task.id)) ? refused : null;
   }
 
@@ -3587,7 +3606,7 @@ export class TaskOrchestrator {
   private movesBeside(waiting: ReadonlySet<string>): boolean {
     if (this.decisions > 0 || this.attempts.taskIds().some((id) => !waiting.has(id)) || this.runHeld || this.owesUnasked || this.store.allTasks.some(resumesOnItsOwn)) return true;
     if (!this.isScheduling) return false;
-    return this.waitsOnTree() || (this.refusedStart === null && !this.deps.nodeRefusal?.() && this.readyNow().length > 0);
+    return this.waitsOnTree() || this.deps.attempt.budget?.waitsForRoom() === true || (this.refusedStart === null && !this.deps.nodeRefusal?.() && this.readyNow().length > 0);
   }
 
   /**
@@ -3906,7 +3925,10 @@ export class TaskOrchestrator {
     if (this.merging && mergeExcludes(this.attempts.nextKind(taskId))) return `A Merge all is under way: ops task "${task.title}" can start once it has finished.`;
     // A script spends no tokens (ADR-0035), so a node out of them can still run its checks.
     // Nor does a delegated task's own attempt: what it spends is carved, and its carve answers for it.
-    return task.type === 'script' || this.startsChildPlan(task, continues) ? null : this.deps.attempt.budget?.refusal() ?? null;
+    if (task.type === 'script') return null;
+    const { budget } = this.deps.attempt;
+    // A child spends on its own node, but what is left here once its tasks were stopped is for the report.
+    return (this.startsChildPlan(task, continues) ? budget?.workStopped()?.why : budget?.refusal()) ?? null;
   }
 
   /** An explicit start's refusal, before it changes anything: its caller's answer, as a {@link TaskControlError}. */
@@ -3985,7 +4007,8 @@ const NO_CHILD_PLANS: IRunner = {
 };
 
 /** What a runner works from, as the plan holds it: a change to any of it makes a saved session the wrong place to go on. */
-const asBriefed = ({ title, prompt, skills, assignedRunner, assignedModel, taskMode }: Readonly<Task>): string => JSON.stringify([title, prompt, skills, assignedRunner, assignedModel, taskMode]);
+const asBriefed = ({ title, prompt, skills, assignedRunner, assignedModel, taskMode }: Readonly<Task>): string =>
+  createHash('sha256').update(JSON.stringify([title, prompt, skills, assignedRunner, assignedModel, taskMode])).digest('hex').slice(0, 16);
 
 const BUDGET_RAISED_MESSAGE = 'You were stopped before you finished, and your plan goes on now. Carry on with the task from where you stopped.';
 

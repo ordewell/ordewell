@@ -126,7 +126,7 @@
 .git-commit:hover .git-lanes { --git-lane-node: var(--ow-bg-hover); }
 .git-commit[aria-pressed='true'] .git-lanes { --git-lane-node: var(--ow-bg-selected); }
 
-/* The sidebar's two views. One narrow switch, as the plan graph's density is: the pressed half is the view shown. */
+/* The sidebar's two views. One narrow switch, as the plan graph's is: the pressed half is the view shown. */
 .git-mode { display: flex; margin: 0 var(--ow-space-3); border: 1px solid var(--ow-border-widget); border-radius: var(--ow-radius-sm); overflow: hidden; }
 .git-mode button { flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: var(--ow-space-1); min-height: var(--ow-hit); padding: 0 var(--ow-space-2); border: 0; background: transparent; color: var(--ow-fg-secondary); font: var(--ow-type-small); white-space: nowrap; cursor: pointer; }
 .git-mode button + button { border-inline-start: 1px solid var(--ow-border-widget); }

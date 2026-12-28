@@ -110,6 +110,8 @@ denyMessage = "Only Ordewell's MCP tools are on in this session."
  */
 export const GEMINI_CLI_PROFILE: AcpProfile = {
   manifest: GEMINI_CLI_MANIFEST,
+  // Every recorded turn's total is its input and output, with more thoughts beside them than output.
+  thoughtsApart: true,
   // An untrusted folder, which a new worktree is to Gemini, connects no MCP
   // server and refuses `yolo`, so Ordewell's server would never be reached
   // and the plan's autonomous mode never set: the `untrusted` and

@@ -1179,7 +1179,19 @@ describe('the command seam: merge_all', () => {
       outcome: 'blocked',
       blocked: [{ repo: '.', reason: 'uncommitted-changes', files: ['a.ts'] }, { repo: 'api', reason: 'index-locked', files: [] }],
     }, 'the user\'s checkout has changes that overlap what it would merge; another git process held the index lock (.git/index.lock) of api'],
+    ['uncommitted changes after a repo merged', { outcome: 'blocked', blocked: [{ repo: 'web', reason: 'uncommitted-changes', files: ['a.ts'] }], landed: ['api'] }, 'web has uncommitted changes'],
+    ['a partial landing', { outcome: 'blocked', blocked: [{ repo: '.', reason: 'partial-landing', files: [] }] }, 'the user\'s checkout holds part of a task whose landing could not be rolled back'],
+    ['a gone integration branch', { outcome: 'blocked', blocked: [{ repo: 'api', reason: 'integration-gone', files: [], branch: 'ordewell/x/integration' }] }, 'ordewell/x/integration is gone from api, and it held work this run landed there'],
+    ['a git error', { outcome: 'blocked', blocked: [{ repo: 'api', reason: 'git-error', files: [] }] }, 'git could not check api'],
+    ['another branch checked out', { outcome: 'blocked', blocked: [{ repo: '.', reason: 'wrong-branch', files: [], expected: 'main', actual: 'feature-x' }] }, 'the checkout is on feature-x, not main, which the run started on'],
   ])('words a Merge all held back by %s by its reason', (_why, result, clause) => {
+    expect(mergeStopped(result)).toBe(clause);
+  });
+
+  it.each<[string, Parameters<typeof mergeStopped>[0], string]>([
+    ['a repo of a group', { outcome: 'blocked', blocked: [{ repo: 'api', reason: 'conflict', files: ['a.ts'] }] }, 'api would conflict in a.ts'],
+    ['a workspace that is one repo', { outcome: 'blocked', blocked: [{ repo: '.', reason: 'conflict', files: ['a.ts', 'b.ts'] }] }, 'the user\'s checkout would conflict in a.ts, b.ts'],
+  ])('says %s would conflict, not that edits overlap', (_why, result, clause) => {
     expect(mergeStopped(result)).toBe(clause);
   });
 
@@ -1274,7 +1286,7 @@ describe('the command seam\'s extension points', () => {
       runPlan: vi.fn(), joinRun: vi.fn(async () => ''), startTask: vi.fn(), stopTask: vi.fn(async () => {}), stopRun: vi.fn(), stopAsked: vi.fn(), startAsked: vi.fn(),
       requestShape: () => undefined, answerRequest: vi.fn(), noteDenial: vi.fn(), mergeAll: vi.fn(), runMerged: () => false, record: vi.fn(), guardTripped: vi.fn(), turnHandle: () => undefined,
       draftScript: () => ({ ok: false, errors: ['not here'] }), addScript: vi.fn(), awaitEnd: vi.fn(async () => {}), owe: vi.fn(), reportTail: () => undefined,
-      escalations: () => [], resolveConflict: vi.fn(), continueRun: vi.fn(), switchMode: async () => null, moveOpsChange: async () => null, checksDelegatedTask: () => false, raiseChild: async () => null, raiseEndedChild: async () => null, mergeHold: () => [], opsInCheckout: () => [], unaskedLandedConfig: () => [],
+      escalations: () => [], resolveConflict: vi.fn(), continueRun: vi.fn(), switchMode: async () => null, moveOpsChange: async () => null, checksDelegatedTask: () => false, raiseChild: async () => null, raiseEndedChild: async () => null, answerLimit: async () => null, mergeHold: () => [], opsInCheckout: () => [], unaskedLandedConfig: () => [],
       ...over.host,
     };
     const orchestrator: RunReads = {

@@ -19,6 +19,32 @@ public struct PushTarget: Equatable, Sendable {
     public var title: String
     /// Something there waits on the person.
     public var waits: Bool
+
+    /// Whether `front` is of the session the notice is about.
+    public func isOf(_ front: FrontSession) -> Bool {
+        guard let session, room == front.room, session.id == front.id else { return false }
+        return front.workspace == nil || session.workspace == front.workspace
+    }
+
+    /// Whether the notice would only repeat what the screen in front shows. One that is not `live`,
+    /// its computer's channel not being open, does not show what the notice is about.
+    public func isSeen(on front: FrontSession?, live: Bool) -> Bool {
+        live && front.map(isOf) ?? false
+    }
+}
+
+/// The session a screen is of.
+public struct FrontSession: Equatable, Sendable {
+    public var room: String
+    public var id: String
+    /// None for one that began on the New session screen, which knows it by its id alone.
+    public var workspace: String?
+
+    public init(room: String, id: String, workspace: String?) {
+        self.room = room
+        self.id = id
+        self.workspace = workspace
+    }
 }
 
 public struct PushReceiver: Sendable {

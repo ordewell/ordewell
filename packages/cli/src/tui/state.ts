@@ -44,7 +44,7 @@ export interface TaskView {
   prompt?: string;
   /** What a delegated task's child plan must achieve, in place of a prompt (ADR-0055 D1). */
   goal?: string;
-  /** A delegated task's row: its child's tasks, what is left of its budget, a Stop still winding down (ADR-0055 D20). */
+  /** A delegated task's row: its child's tasks, what it used, a Stop still winding down (ADR-0055 D20). */
   delegation?: RunTask['delegation'];
   type: TaskType;
   status: string;
@@ -81,6 +81,8 @@ export interface TaskView {
   reverted?: true;
   /** The whole question of the checkpoint the task waits at, while it does. */
   checkpoint?: string;
+  /** Asked at the person's own token limit for a subplanner: Continue or Stop here, and nothing typed goes with either (ADR-0056 M5). */
+  atLimit?: true;
   /** A finished structured task the daemon can continue in its saved session (ADR-0018, K1). */
   continuable?: boolean;
   /** How many of its runner's tool requests wait for an answer (ADR-0018, A1); absent when none do. */
@@ -437,7 +439,7 @@ export type ConfirmAction =
   | { kind: 'stop-run'; rootId: string }
   /** Asked from there too: one task of a plan below the root, or that plan itself by the task it works for. */
   | ({ kind: 'stop-below' } & StopBelow)
-  | { kind: 'delete-session'; sessionId: string }
+  | { kind: 'delete-session'; sessionId: string; discardUnmerged?: true }
   /** Forgets a runner account; its folder is kept (ADR-0082). */
   | { kind: 'remove-account'; runnerId: string }
   | { kind: 'force-start-gated'; taskId: string }

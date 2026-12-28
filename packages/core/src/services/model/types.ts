@@ -136,7 +136,7 @@ export interface ModelUsage {
   cacheReadTokens?: number;
   cacheWriteTokens?: number;
   reasoningTokens?: number;
-  /** Only a provider's own figure (OpenRouter's); never a price-table estimate. */
+  /** Only a provider's own figure (OpenRouter's, xAI's); never a price-table estimate. */
   cost?: { amount: number; currency: string };
   /** The upstream an aggregator (OpenRouter) routed the call to, by the name it reports. */
   provider?: string;

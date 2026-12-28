@@ -1,5 +1,6 @@
 import { delegatedRowView, walkPlan, type ChildPlanView, type Escalation, type RunTask } from '@ordewell/core';
 import type { ApiClient } from '../apiClient';
+import { visibleQuestion } from '../tui/ansi';
 import { iconFor } from '../utils/output';
 import { planPath } from './belowRoot';
 
@@ -38,7 +39,7 @@ export async function readChildPlans(api: ApiClient, rootId: string): Promise<Ch
   return (parentId, taskId) => views.get(`${parentId}\n${taskId}`);
 }
 
-/** A delegated task's child at a glance: its counts, what is left of its budget, a Stop still winding down. */
+/** A delegated task's child at a glance: its counts, what it used, a Stop still winding down. */
 export function summaryLines(task: Parameters<typeof delegatedRowView>[0]): string[] {
   const row = delegatedRowView(task);
   if (!row) return [];
@@ -51,7 +52,7 @@ export function waitLines(task: RunTask | undefined, escalations: readonly Escal
   if (!task) return [];
   const lines: string[] = [];
   if (task.checkpoint) {
-    const [first, ...rest] = task.checkpoint.trimEnd().split(/\r?\n/);
+    const [first, ...rest] = visibleQuestion(task.checkpoint).trimEnd().split('\n');
     lines.push(`Checkpoint: ${first}`, ...rest.map((line) => `  ${line}`), answer.checkpoint);
   }
   for (const wait of escalations) {

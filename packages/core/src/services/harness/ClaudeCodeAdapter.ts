@@ -30,7 +30,7 @@ import { commandLineSessionId, commandLineValue } from '../runnerArgValue';
 import { SubagentTracker, subagentBrief } from './subagentTracker';
 import { TurnOutcome } from './turnOutcome';
 import { fileBase64, placeFiles, type TurnFile } from './turnFiles';
-import { UsageRecordBuilder, type CallUsage } from './usageBuilder';
+import { UsageRecordBuilder, withCacheWrites, type CallUsage } from './usageBuilder';
 import { modeRefusedMessage } from '../modeRefusal';
 import type { NativeShellLauncher } from '../sandbox/nativeShellLauncher';
 
@@ -458,6 +458,8 @@ interface ClaudeUsage {
   output_tokens?: number;
   cache_read_input_tokens?: number;
   cache_creation_input_tokens?: number;
+  /** What was written, by how long it is kept; the account decides which it gets. A `message_delta` leaves it to its `message_start`. */
+  cache_creation?: { ephemeral_5m_input_tokens?: number; ephemeral_1h_input_tokens?: number };
 }
 
 /** One Anthropic Messages streaming event, as `--include-partial-messages` relays it. */
@@ -465,7 +467,7 @@ interface ClaudeStreamEvent {
   type: string;
   /** The content block a `content_block_*` event is about, by its place in the message. */
   index?: number;
-  message?: { id?: string; model?: string };
+  message?: { id?: string; model?: string; usage?: ClaudeUsage };
   usage?: ClaudeUsage;
   delta?: { type?: string; text?: string; thinking?: string };
 }
@@ -557,6 +559,7 @@ interface ClaudeLine {
   usage?: ClaudeUsage;
   modelUsage?: Record<string, { contextWindow?: number; costUSD?: number; costBasis?: 'list' | 'managed' | 'unknown' }>;
   apiKeySource?: string;
+  fast_mode_state?: string;
   /** `background_tasks_changed`: every background task still running, not just the change. */
   tasks?: unknown[];
   /** `task_notification`: which `Agent` call finished, how, and what it reported. */
@@ -602,15 +605,24 @@ function sameModel(a: string | undefined, b: string | undefined): boolean {
  * + cache_creation_input_tokens + cache_read_input_tokens + output_tokens`, read
  * in the 2.1.303 CLI) for its own context warning and auto-compaction.
  */
-function callUsage(usage: ClaudeUsage, model: string | undefined, subagentId?: string): CallUsage {
+function callUsage(usage: ClaudeUsage, model: string | undefined, subagentId?: string, fast?: boolean): CallUsage {
   const prompt = partedPromptUsage({ uncached: usage.input_tokens, cacheRead: usage.cache_read_input_tokens, cacheWrite: usage.cache_creation_input_tokens });
+  const billable = withCacheWrites({ ...prompt, outputTokens: usage.output_tokens }, usage.cache_creation_input_tokens, { cacheWriteHour: usage.cache_creation?.ephemeral_1h_input_tokens, ...(fast ? { fast } : {}) });
   return {
     ...prompt,
+    ...(billable ? { billable } : {}),
     ...(usage.output_tokens !== undefined ? { outputTokens: usage.output_tokens } : {}),
     ...(prompt.inputTokens !== undefined ? { contextTokens: prompt.inputTokens + (usage.output_tokens ?? 0) } : {}),
     ...(model ? { model } : {}),
     ...(subagentId ? { subagentId } : {}),
   };
+}
+
+/** How long the shortest-lived part of what a call wrote to the cache is kept; undefined for one that wrote nothing, or does not say. */
+function cacheLifeOf(usage: ClaudeUsage | undefined): number | undefined {
+  const written = usage?.cache_creation;
+  if (written?.ephemeral_5m_input_tokens) return 5 * 60_000;
+  return written?.ephemeral_1h_input_tokens ? 60 * 60_000 : undefined;
 }
 
 /** The last call's usage an `Agent` result carries, and the model that made it. */
@@ -693,6 +705,7 @@ function claudeContent(text: string, files: readonly TurnFile[] | undefined): Ar
 
 export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgentAdapter {
   readonly holdsRules = true as const;
+  readonly tellsCompactions = true as const;
   readonly agentId = 'claude-code';
 
   private controlCount = 0;
@@ -712,6 +725,8 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
   private replyRuns = new ReplyRuns();
   /** The model answering the planner's current message, and the message's id, as its `message_start` named them. */
   private plannerModel: string | undefined;
+  /** See {@link promptCacheSeenMs}. */
+  private cacheLifeMs: number | undefined;
   /** The CLI's version, from its first `init`; the native-shell check reads it (ADR-0036 N2). */
   private installedVersion: string | null = null;
   /**
@@ -720,6 +735,10 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
    */
   private sessionModel: string | undefined;
   private streamingMessage: string | undefined;
+  /** How long what that message wrote to the cache is kept, which its `message_start` alone says. */
+  private streamingCacheWrites: ClaudeUsage['cache_creation'];
+  /** Fast mode as `init` last said it: its calls have a price of their own. */
+  private fastMode = false;
   /** The message the last `assistant` line was part of, and how many of its blocks the lines have carried. */
   private lineMessage: { id: string; blocks: number } | null = null;
   /**
@@ -738,6 +757,9 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
    * calls that streamed, so what is counted once is decided there.
    */
   private readonly usage = new UsageRecordBuilder(this.agentId);
+
+  promptCacheSeenMs(): number | undefined { return this.cacheLifeMs; }
+
   /** Kept across turns: a backgrounded subagent reports after its turn has ended. */
   private readonly subagents = new SubagentTracker(this.outcome);
   /** The open subagents whose `Agent` call returned at launch: only a completion notice ends them. */
@@ -911,6 +933,7 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
    */
   private restartCount(): void {
     this.reportedCostUsd = 0;
+    this.usage.costNeverStated = false;
     this.reportedModelCostUsd = new Map();
   }
 
@@ -918,6 +941,8 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
   private countFrom(sessionId: string, counted: RunnerSessionCost | undefined): void {
     const known = counted?.sessionId === sessionId ? counted : undefined;
     this.reportedCostUsd = known?.usd;
+    // Until a total says where to count from, none states what these calls cost.
+    this.usage.costNeverStated = known === undefined;
     this.reportedModelCostUsd = new Map(Object.entries(known?.modelUsd ?? {}));
   }
 
@@ -1334,8 +1359,7 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
       case 'assistant':
         if (!subagentId) {
           this.clearFollowOnTimer();
-          this.runnerTurn = this.turnClosed;
-          this.heldIdle = false;
+          this.goesOn(emit);
         }
         if (subagentId) {
           this.handleSubagentMessage(msg, subagentId, emit);
@@ -1406,6 +1430,7 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
         // context, so neither may move the task's meter or model.
         if (subagentId && (msg.subtype === 'init' || msg.subtype === 'compact_boundary')) return;
         if (msg.subtype === 'init') {
+          this.fastMode = msg.fast_mode_state === 'on';
           this.clearFollowOnTimer();
           if (msg.claude_code_version) this.installedVersion = msg.claude_code_version;
           if (this.refuseOtherMode(msg, emit)) return;
@@ -1458,6 +1483,7 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
           if (ending.type === 'turn_end' && !ending.interrupted && this.role === 'task' && this.backgroundTaskCount > 0) {
             this.resultHeld = true;
             this.heldIdle = true;
+            emit({ type: 'background_wait', waiting: true });
             this.mainToolCalls.clear();
             this.updateSteerWindow();
           } else {
@@ -1470,8 +1496,7 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
       case 'stream_event':
         // Only the planner's own messages stream; a subagent's arrive whole.
         if (msg.event && !subagentId) {
-          this.runnerTurn = this.turnClosed;
-          this.heldIdle = false;
+          this.goesOn(emit);
           // A model call starts only once every result of the last round is in.
           if (msg.event.type === 'message_start') this.mainToolCalls.clear();
           this.updateSteerWindow();
@@ -1581,6 +1606,13 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
     this.followOnTimer.unref?.();
   }
 
+  /** The model speaks: a wait for background work is over. */
+  private goesOn(emit: (event: AgentEvent) => void): void {
+    this.runnerTurn = this.turnClosed;
+    if (this.heldIdle) emit({ type: 'background_wait', waiting: false });
+    this.heldIdle = false;
+  }
+
   /** A subagent left running in the background outlives the turn, and a request it raised still waits on its answer. */
   private closeTurn(end: AgentEvent, emit: (event: AgentEvent) => void): void {
     this.turnClosed = true;
@@ -1647,9 +1679,11 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
     if (event.type === 'message_start') {
       this.plannerModel = this.modelId(event.message?.model);
       this.streamingMessage = event.message?.id;
+      this.cacheLifeMs = cacheLifeOf(event.message?.usage) ?? this.cacheLifeMs;
+      this.streamingCacheWrites = event.message?.usage?.cache_creation;
       this.followModel(this.plannerModel, emit);
     } else if (event.type === 'message_delta' && event.usage) {
-      const record = this.usage.call(callUsage(event.usage, this.plannerModel), this.streamingMessage);
+      const record = this.usage.call(callUsage({ cache_creation: this.streamingCacheWrites, ...event.usage }, this.plannerModel, undefined, this.fastMode), this.streamingMessage);
       if (record) emit({ type: 'usage', record });
     } else if (event.type === 'content_block_delta' && event.delta?.type === 'text_delta' && event.delta.text) {
       this.replyRuns.delta(`${this.streamingMessage ?? ''}:${event.index ?? 0}`, event.delta.text, emit);
@@ -1721,8 +1755,9 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
     const modelCosts = Object.entries(msg.modelUsage ?? {}).filter((entry): entry is [string, { contextWindow?: number; costUSD: number; costBasis?: 'list' | 'managed' }] => typeof entry[1].costUSD === 'number' && entry[1].costUSD > 0 && entry[1].costBasis !== 'unknown');
     const growth = canReport && typeof total === 'number' && total > 0 ? total - this.reportedCostUsd! : undefined;
     let emitted = 0;
+    const leavesOut = Object.entries(msg.modelUsage ?? {}).flatMap(([model, usage]) => (usage.costBasis === 'unknown' ? [model] : []));
     const emitCost = (spend: { model?: string; amount: number; basis?: 'list' | 'managed' }): void => {
-      const record = this.usage.cost({ ...spend, kind: 'estimate' });
+      const record = this.usage.cost({ ...spend, kind: 'estimate', leavesOut });
       if (!record) return;
       emitted += spend.amount;
       emit({ type: 'usage', record });
@@ -1753,6 +1788,7 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
     if (!canReport) {
       if (typeof total === 'number' && total > 0) this.reportedCostUsd = total;
       else if (modelCosts.length > 0) this.reportedCostUsd = modelCosts.reduce((sum, [, usage]) => sum + usage.costUSD, 0);
+      this.usage.costNeverStated = this.reportedCostUsd === undefined;
     } else {
       this.reportedCostUsd = (this.reportedCostUsd ?? 0) + emitted;
     }

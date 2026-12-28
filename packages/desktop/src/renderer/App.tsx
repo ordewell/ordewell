@@ -50,7 +50,11 @@ function WorkspaceWindow({ path, host, editor, status }: { path: string; host?: 
     if (!store) return;
     const offCommands = registerFrameCommands(store);
     const offViews = registerViews(store.api);
-    const offMenu = window.ordewell.app.onMenuCommand((id) => store.api.runCommand(id));
+    const offMenu = window.ordewell.app.onMenuCommand((id) => {
+      // Under a dialog of the frame's own a tab's key does nothing, by the menu as by the page (Frame's useShortcuts).
+      if (id.startsWith('tab.') && store.modal) return;
+      store.api.runCommand(id);
+    });
     return () => { offMenu(); offViews(); offCommands(); };
   }, [store]);
 

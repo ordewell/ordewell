@@ -1,12 +1,12 @@
 import {
-  changeText, subtreeView, accountLimitsText, contextMeterText, type AccountLimitSnapshot, approvalKindText, approvalStatusText, compactionText, diffRows, diffSummary, handoffFindingsText, handoffReferenceText, loadedSkillTokens, outputPreview, planMarkerParts, savedPatchViews, severityLabel, taskDiffAbsence, usageText, wakeUpItems, worstSeverity, REPORT_PREVIEW_LINES,
+  changeText, subtreeView, accountLimitsText, contextMeterText, type AccountLimitSnapshot, approvalKindText, approvalStatusText, compactionText, diffRows, diffSummary, handoffFindingsText, handoffReferenceText, loadedSkillTokens, outputPreview, planMarkerParts, plannerCostText, savedPatchViews, severityLabel, taskDiffAbsence, wakeUpItems, worstSeverity, REPORT_PREVIEW_LINES,
   type DiffRow, type DiffStat,
   type ApprovalBlock, type DisplayBlock, type MessageBlock, type MessageRole, type MessageSectionGroup, type PlanBlock,
   type CommandBlock, type CommandStatus, type CompactionBlock, type RunnerLoadedBlock,
   type FindingSeverity, type HandoffBlock, type HandoffFinding, type SubtreeItemView, type SubtreeReport,
   type SkillLoadBlock, type SubagentBlock, type SubagentStatus, type ThinkingDisplayBlock, type ToolBlock,
 } from '@ordewell/core';
-import { graphemes, hyperlink, linkifyText, pad, sanitize, style, truncate, urlRanges, width, wrap, wrapLines } from './ansi';
+import { graphemes, hyperlink, linkifyText, pad, sanitize, style, truncate, urlRanges, visibleQuestion, width, wrap, wrapLines } from './ansi';
 import { renderMarkdown } from './markdown';
 
 /*
@@ -584,13 +584,13 @@ function approvalKeysLine(block: ApprovalBlock, cols: number): string {
  * line of it is cut — a long one wraps and the pane scrolls. The keys come
  * after it, and say so when a tool request has to be answered first.
  */
-export function checkpointCardLines(order: number, question: string, cols: number, approvalFirst: boolean, delegated = false): string[] {
-  return questionCardLines(`Task ${order} asks`, question, cols, approvalFirst, delegated ? DELEGATED_CHOICES : CHECKPOINT_CHOICES);
+export function checkpointCardLines(order: number, question: string, cols: number, approvalFirst: boolean, { delegated = false, atLimit = false }: { delegated?: boolean; atLimit?: boolean } = {}): string[] {
+  return questionCardLines(atLimit ? `Task ${order} reached its token limit` : `Task ${order} asks`, question, cols, approvalFirst, atLimit ? LIMIT_CHOICES : delegated ? DELEGATED_CHOICES : CHECKPOINT_CHOICES);
 }
 
 /** The same card on a subplanner's own screen, where its task is the plan above's. A raise goes only where the root answers it. */
-export function subplannerCardLines(question: string, cols: number, raises: boolean): string[] {
-  return questionCardLines('Subplanner asks', question, cols, false, raises ? DELEGATED_CHOICES : CHECKPOINT_CHOICES);
+export function subplannerCardLines(question: string, cols: number, { raises, atLimit = false }: { raises: boolean; atLimit?: boolean }): string[] {
+  return questionCardLines(atLimit ? 'Token limit reached' : 'Subplanner asks', question, cols, false, atLimit ? LIMIT_CHOICES : raises ? DELEGATED_CHOICES : CHECKPOINT_CHOICES);
 }
 
 function questionCardLines(title: string, question: string, cols: number, approvalFirst: boolean, choices: ReadonlyArray<readonly [string, string]>): string[] {
@@ -598,7 +598,7 @@ function questionCardLines(title: string, question: string, cols: number, approv
   const first = approvalFirst ? wrap('answer the tool request above first (ctrl-y / ctrl-g), then:', room) : [];
   return [
     truncate(`${style.accent('◆')} ${style.bold(title)}`, cols),
-    ...wrap(sanitize(question).trim(), room).map((line) => `  ${line}`),
+    ...wrap(visibleQuestion(question).trim(), room).map((line) => `  ${line}`),
     ...first.map((line) => style.grey(`  ${line}`)),
     ...choices.flatMap(([key, text]) => choiceLines(key, text, room)),
   ];
@@ -611,6 +611,11 @@ const CHECKPOINT_CHOICES: ReadonlyArray<readonly [string, string]> = [
 ];
 /** A delegated task's Approve can carry a raise (ADR-0056 M5). */
 const DELEGATED_CHOICES: ReadonlyArray<readonly [string, string]> = CHECKPOINT_CHOICES.map(([key, text]) => (key === 'ctrl-y' ? [key, 'approve as is, or with a number typed here as a raise of its tokens'] : [key, text]));
+/** At the person's own token limit (ADR-0056 M5): the same two keys, and nothing typed goes with them. */
+const LIMIT_CHOICES: ReadonlyArray<readonly [string, string]> = [
+  ['ctrl-y', 'continue, with the same amount again'],
+  ['ctrl-g', 'stop here: it reports what is done'],
+];
 const CHOICE_KEY_WIDTH = 6;
 
 /** The key in the accent, then its meaning wrapped under itself, so a narrow pane never cuts either. */
@@ -932,7 +937,7 @@ export function conversationTail(
 export function tokenLine(blocks: readonly DisplayBlock[], cols: number, limits: readonly AccountLimitSnapshot[] = []): string | null {
   const usage = blocks[blocks.length - 1];
   const context = usage?.type === 'usage' ? contextMeterText(usage.contextFill) : null;
-  const cost = usage?.type === 'usage' ? usageText({ totals: usage.totals }) : null;
+  const cost = usage?.type === 'usage' ? plannerCostText(usage.totals) : null;
   const text = [context ? `Planner ${context}` : null, ...limits.map(accountLimitsText), cost].filter(Boolean).join(' · ');
   return text ? style.grey(truncate(sanitize(text).replace(/\n/g, ' '), cols)) : null;
 }

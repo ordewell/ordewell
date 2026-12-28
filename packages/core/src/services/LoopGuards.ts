@@ -17,11 +17,18 @@ import { RELAPSE_MS } from './LimitPauses';
  */
 
 /**
- * More wake-ups than `max` within `windowMs`, with no task passing in
- * between, and the supervisor is spinning: woken, acting, and nothing
- * getting done.
+ * More idle wake-ups than `max` within `windowMs`, with no task passing in
+ * between, and the supervisor is spinning. Idle: nothing new was asked, and
+ * its turn answered nothing and sent nobody a message.
  */
 export const WAKE_UP_RATE: WakeUpRate = { max: 6, windowMs: 30 * 60_000 };
+
+/**
+ * The ceiling on its wake-up turns of every kind with no pass in between, so
+ * that an exchange of questions that never ends is slowed down too. Far above
+ * what several long subplanners ask in their first hours.
+ */
+export const TURN_RATE: WakeUpRate = { max: 40, windowMs: 4 * 60 * 60_000 };
 
 export interface WakeUpRate {
   max: number;

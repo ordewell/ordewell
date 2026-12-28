@@ -8,7 +8,7 @@ import { cursorOn, scrollChat, scrollDelta, settlePanes } from './pointer';
 import { openInbox, waitsOnPerson } from './inbox';
 import { showSubplanners, treeReads } from './planList';
 import { keepCursor, selectedPlanRow, selectedTaskRow } from '../planView';
-import { answerCheckpoint, openTaskView } from './taskView';
+import { answerCheckpoint, openTaskView, rawQuestion } from './taskView';
 import { answerWords, reportError, stale, step, type Action, type Effect, type Step } from './shared';
 
 /**
@@ -193,14 +193,6 @@ export function onParent(state: TuiState, act: (parent: TuiState) => Step, byKey
   return { state: keepCursor(state, { ...state, ...shared(out.state), child: { ...state.child, parent: out.state } }), effects: out.effects };
 }
 
-function rawQuestion(tasks: readonly RunTask[], taskId: string): string | undefined {
-  for (const task of tasks) {
-    const found = task.id === taskId ? task.checkpoint : rawQuestion(task.subtasks, taskId);
-    if (found) return found;
-  }
-  return undefined;
-}
-
 /** `words`: what the person typed for an action refused here, which goes back to them with the `note`. */
 type Routed = { effects: Effect[]; note?: string; words?: string };
 
@@ -282,7 +274,9 @@ const emptied = (state: TuiState): TuiState => ({ ...state, editor: { ...state.e
 
 /** ctrl-y and ctrl-g on the question above, spoken for as a task view's are. */
 function answerKey(state: TuiState, key: Key): Step | null {
-  if (state.taskView || !questionAbove(state)) return null;
+  const asked = questionAbove(state);
+  if (state.taskView || !asked) return null;
+  if (asked.task.atLimit && (key.name === 'ctrl-y' || key.name === 'ctrl-g')) return answerAbove(state, key.name === 'ctrl-y' ? 'approve' : 'reject', '');
   const draft = state.editor.text.trim();
   if (key.name === 'ctrl-g') return answerAbove(draft ? emptied(state) : state, 'reject', draft);
   if (key.name !== 'ctrl-y') return null;
@@ -324,7 +318,9 @@ export function childKey(state: TuiState, key: Key): Step | null {
  * of the Esc that takes them back.
  */
 export function speakToChild(state: TuiState, cleared: TuiState, text: string): Step {
-  if (questionAbove(state)) return answerAbove(cleared, 'approve', text);
+  // Not at the person's token limit: words are none of its two answers, and this one would spend.
+  const asked = questionAbove(state);
+  if (asked && !asked.task.atLimit) return answerAbove(cleared, 'approve', text);
   if (plannerInFlight(state)) return step({ ...cleared, queuedPrompts: holdPrompt(state.queuedPrompts, text) });
   return sendToChild(cleared, text);
 }

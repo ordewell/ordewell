@@ -23,7 +23,8 @@ export const CARD_SELECTORS: readonly string[] = [
   '.ow-card',
   '.welcome-card:not(.welcome-empty)',
   '.welcome-banner',
-  '.graph-card',
+  // What waits, and what is over, is an outline on the canvas: only what happens now is filled (design W5).
+  ".graph-card:not([data-status='not-started'], [data-status='blocked'], [data-over])",
   '.needs-item',
   '.settings-section',
   '.settings-error',

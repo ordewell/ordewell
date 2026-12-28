@@ -124,6 +124,11 @@ export class SessionParts {
     return this.owed !== null && !this.shown;
   }
 
+  /** Whether the plan, and how its tasks stand, is still to be read for what the chat was read with. */
+  get owes(): boolean {
+    return this.owed !== null || this.wanted > this.got;
+  }
+
   /** The moment all that is on screen goes back to, while older messages are on the computer. */
   private get earlier(): string | undefined {
     return this.pages ? this.pages.earlier : this.chat?.earlier;

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { replayTaskLog, type TaskLogEvent } from '@ordewell/core';
+import { EMPTY_RUN, replayTaskLog, type RunTask, type TaskLogEvent } from '@ordewell/core';
 import { initialState, reduce, type Action } from '../reducer';
 import { render } from '../render';
 import { chatLayout, footerHints, helpLayout } from '../layout';
@@ -113,6 +113,42 @@ describe('the checkpoint card', () => {
 describe('a delegated task\'s card', () => {
   it('says a number typed there goes as a raise', () => {
     expect(bodyAt(opened({ tasks: [task({ type: 'delegated' })] }), 120).join('\n')).toContain('approve as is, or with a number typed here as a raise of its tokens');
+  });
+});
+
+describe('the question at the person\'s token limit (ADR-0056 M5)', () => {
+  const atLimit = () => opened({ tasks: [task({ type: 'delegated', atLimit: true })] });
+
+  it('offers Continue and Stop here, and nothing to type', () => {
+    const body = bodyAt(atLimit(), 120).join('\n');
+    expect(body).toContain('Task 2 reached its token limit');
+    expect(body).toMatch(/ctrl-y\s+continue, with the same amount again/);
+    expect(body).toMatch(/ctrl-g\s+stop here: it reports what is done/);
+    expect(body).not.toMatch(/a raise of its tokens|what you typed/);
+    expect(chatLayout(atLimit(), 60, 200).header.map(strip)[1]).toContain('ctrl-y continue · ctrl-g stop here');
+  });
+
+  it('takes the two keys alone, leaving what is typed where it is', () => {
+    for (const [name, answer] of [['ctrl-y', 'approve'], ['ctrl-g', 'reject']] as const) {
+      const { state, effects } = reduce(withDraft(atLimit(), '800000'), key(name));
+      expect(effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', question: QUESTION, answer }]);
+      expect(state.editor.text).toBe('800000');
+    }
+  });
+
+  it('sends the question exactly as it was asked, though the card spells a control character out', () => {
+    const exact = 'It reached\tyour limit \x1b]0; tail';
+    const tasks = [{ ...task({ type: 'delegated', atLimit: true, checkpoint: exact }), subtasks: [] }] as unknown as RunTask[];
+    const state = reduce(opened({ tasks: [] }), { type: 'runSnapshot', sessionId: 's1', view: { ...EMPTY_RUN, tasks } }).state;
+    expect(bodyAt(state, 120).join('\n')).toContain('your limit <U+001B>]0; tail');
+    for (const [name, answer] of [['ctrl-y', 'approve'], ['ctrl-g', 'reject']] as const) {
+      expect(reduce(state, key(name)).effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', question: exact, answer }]);
+    }
+  });
+
+  it('is not answered by words and enter: that one would spend', () => {
+    const { effects } = run('sounds good', atLimit());
+    expect(effects.filter(({ type }) => type === 'answerTaskCheckpoint')).toEqual([]);
   });
 });
 
@@ -235,7 +271,7 @@ describe('the question, from the daemon', () => {
 
     const base = initialState({ sessionId: 's1', focus: 'plan', rows: 20, cols: 180, tasks: [task({ status: 'in_progress', awaitingReason: undefined, checkpoint: undefined })] });
     const waiting = reduce(base, update!).state;
-    expect(waiting.tasks[0]).toMatchObject({ status: 'awaiting_user', awaitingReason: 'checkpoint', checkpoint: `Drop it?\n${'x'.repeat(10)}` });
+    expect(waiting.tasks[0]).toMatchObject({ status: 'awaiting_user', awaitingReason: 'checkpoint', checkpoint: `Drop it?<U+001B>[2J\n${'x'.repeat(10)}` });
 
     const settled = reduce(waiting, { type: 'runMessage', message: { type: 'status_update', tasks: [{ id: 't1', status: 'in_progress', verdict: null }] }, sessionId: 's1' }).state;
     expect(settled.tasks[0].checkpoint).toBeUndefined();
@@ -264,6 +300,11 @@ describe('the notice in the chat pane', () => {
   it('names the task and the first line of its question, and points at the view', () => {
     const state = reduce(initialState({ sessionId: 's1', tasks: [task()] }), asks()).state;
     expect(lastMessage(state)).toMatchObject({ role: 'system', text: 'Task #2 asks: Drop the users table?: tab to the plan, select task #2 and press enter (or /open #2) to answer' });
+  });
+
+  it('says the control characters of that line too', () => {
+    const state = reduce(initialState({ sessionId: 's1', tasks: [task()] }), asks({ summary: 'open\tosc \x1b]0; tail' })).state;
+    expect(lastMessage(state)?.text).toContain('asks: open osc <U+001B>]0; tail: tab to the plan');
   });
 
   it('arrives from the daemon\'s checkpoint message', () => {
@@ -325,6 +366,25 @@ describe('/checkpoint', () => {
       { type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', question: QUESTION, answer: 'reject', reason: 'Keep the Users table' },
     ]);
     expect(run('/checkpoint 2 reject', planned()).effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', question: QUESTION, answer: 'reject' }]);
+  });
+
+  it.each([
+    ['an unterminated OSC', 'open osc \x1b]0; tail', ['open osc <U+001B>]0; tail']],
+    ['a terminated OSC', 'open \x1b]0;title\x07 done', ['open <U+001B>]0;title<U+0007> done']],
+    ['a DCS', 'open \x1bPq data\x1b\\ done', ['open <U+001B>Pq data<U+001B>\\ done']],
+    ['a direction override', 'open \u202eabc', ['open <U+202E>abc']],
+    ['a colour', 'make \x1b[31mdeploy', ['make <U+001B>[31mdeploy']],
+    ['a tab', 'Deploy\twith this target?\n\tmake deploy', ['Deploy with this target?', ' make deploy']],
+    ['plain multi-line text', 'Drop the table?\r\nIt holds 40k rows.\n\nNo backup.', ['Drop the table?', 'It holds 40k rows.', '', 'No backup.']],
+  ])('sends the question exactly as it was asked, and draws the whole of it: %s', (_name, exact, drawn) => {
+    const tasks = [{ ...task({ checkpoint: exact, order: 1 }), subtasks: [] }] as unknown as RunTask[];
+    const state = reduce(initialState({ sessionId: 's1', focus: 'chat', rows: 30, cols: 160 }), { type: 'runSnapshot', sessionId: 's1', view: { ...EMPTY_RUN, tasks } }).state;
+
+    expect(run('/checkpoint 1 approve', state).effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', question: exact, answer: 'approve' }]);
+
+    const lines = bodyAt({ ...state, taskView: log() }, 80);
+    const at = lines.indexOf('◆ Task 1 asks') + 1;
+    expect(lines.slice(at, at + drawn.length + 1)).toEqual([...drawn.map((line) => `  ${line}`), '  enter   reply: the task goes on with what you typed']);
   });
 
   it('refuses an approval that carries a note, rather than dropping the note', () => {

@@ -545,7 +545,7 @@ describe('VerdictEngine', () => {
     });
 
     it('is flagged once it has printed nothing for two hours, once, saying how long', () => {
-      const { engine, flags } = quiet(script({ timeoutMs: 6 * HOUR }));
+      const { engine, flags } = quiet(script({ timeoutMs: 4 * HOUR }));
 
       vi.advanceTimersByTime(2 * HOUR - 1);
       expect(flags).toEqual([]);
@@ -557,8 +557,17 @@ describe('VerdictEngine', () => {
       expect(flags).toEqual([2 * HOUR]);
     });
 
+    it('is flagged only once half of a longer time limit has passed in silence', () => {
+      const { flags } = quiet(script({ timeoutMs: 24 * HOUR }));
+
+      vi.advanceTimersByTime(12 * HOUR - 1);
+      expect(flags).toEqual([]);
+      vi.advanceTimersByTime(1);
+      expect(flags).toEqual([12 * HOUR]);
+    });
+
     it('counts its silence from the last line it printed, and is watched again after a flag, for twice as long', () => {
-      const { session, flags } = quiet(script({ timeoutMs: 24 * HOUR }));
+      const { session, flags } = quiet(script({ timeoutMs: 4 * HOUR }));
 
       vi.advanceTimersByTime(HOUR);
       session.emitOutput('still pending\n');
@@ -754,6 +763,68 @@ describe('VerdictEngine', () => {
       engine.watch(buildTask(), new FakeRunnerSession());
       vi.advanceTimersByTime(IDLE_TIMEOUT_MS);
       expect(flags).toHaveLength(4);
+    });
+
+    it('a flag nobody was told of puts off no later one, and one that was told still does (ADR-0057 R4)', () => {
+      const engine = new VerdictEngine();
+      const flags: number[] = [];
+      const from = Date.now();
+      let told = false;
+      engine.onIdleChange((id, idleSince) => {
+        if (idleSince) flags.push((Date.now() - from) / 60_000);
+        else if (!told) engine.silenceUntold(id);
+      });
+      const session = new FakeRunnerSession();
+      engine.watch(buildTask(), session);
+      for (let i = 0; i < 3; i++) {
+        vi.advanceTimersByTime(IDLE_TIMEOUT_MS);
+        session.emitOutput('back\n');
+      }
+      vi.advanceTimersByTime(IDLE_TIMEOUT_MS);
+      told = true;
+      session.emitOutput('back\n');
+      vi.advanceTimersByTime(2 * IDLE_TIMEOUT_MS);
+      expect(flags).toEqual([10, 20, 30, 40, 60]);
+    });
+
+    const waits = (worksBelow?: () => boolean) => {
+      const engine = new VerdictEngine();
+      const flags: Array<[atMin: number, waiting?: boolean]> = [];
+      const from = Date.now();
+      engine.onIdleChange((_id, idleSince, _silentMs, waiting) => { if (idleSince) flags.push([(Date.now() - from) / 60_000, waiting]); });
+      const session = Object.assign(new FakeRunnerSession(), worksBelow ? { worksBelow } : {});
+      engine.watch(buildTask(), session);
+      return { flags, session };
+    };
+
+    it('a silence that was a wait for the background puts no real one off (ADR-0057 R4)', () => {
+      const { flags, session } = waits();
+      for (let i = 0; i < 3; i++) {
+        session.emitEvent({ type: 'background_wait', waiting: true });
+        vi.advanceTimersByTime(30 * 60_000);
+        session.emitEvent({ type: 'background_wait', waiting: false });
+        session.emitOutput('back\n');
+      }
+      vi.advanceTimersByTime(IDLE_TIMEOUT_MS);
+      expect(flags).toEqual([[10, true], [40, true], [70, true], [100, false]]);
+    });
+
+    it('nor does one while work went on below, whose end leaves the next a real one', () => {
+      let below = true;
+      const { flags, session } = waits(() => below);
+      vi.advanceTimersByTime(20 * 60_000);
+      session.emitOutput('.\n');
+      below = false;
+      vi.advanceTimersByTime(IDLE_TIMEOUT_MS);
+      expect(flags).toEqual([[10, true], [30, false]]);
+    });
+
+    it('is no wait for the background once a message was delivered: its model has something to answer', () => {
+      const { flags, session } = waits();
+      session.emitEvent({ type: 'background_wait', waiting: true });
+      session.emitEvent({ type: 'message_delivered', messageId: 'm1', text: 'And now?' });
+      vi.advanceTimersByTime(IDLE_TIMEOUT_MS);
+      expect(flags).toEqual([[10, false]]);
     });
 
     it('does not flag a task asking for approval before it printed anything', () => {

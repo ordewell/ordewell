@@ -42,6 +42,8 @@ public final class ComputerLink {
     private var sessions = 0
     /// Whether this link gave up the socket itself, so the relay is not at fault.
     private var droppedByUs = false
+    /// Whether an attempt failed since the relay was last reached.
+    private var missed = false
 
     /// `pairing` is the invite's id right after pairing, so the relay lets the
     /// phone in even if the computer has not allowed it yet.
@@ -113,13 +115,19 @@ public final class ComputerLink {
         if relay != .connected { forgetSession() }
         switch relay {
         case .idle: state = .idle
-        case .connected: droppedByUs = false
+        case .connected:
+            droppedByUs = false
+            missed = false
         case .connecting:
             // An attempt after a failure is not news until it ends otherwise.
             if case .retrying = state { return }
             if state != .notAnswering { state = .connecting }
         case .waiting(_, let failure):
-            if !droppedByUs {
+            // A network that changed ends its sockets: whether there is no way to the relay, the next attempt says.
+            if !droppedByUs, !missed, failure == .unreachable, state == .connected || state == .connecting {
+                state = .connecting
+                missed = true
+            } else if !droppedByUs {
                 state = .retrying(failure)
             } else if state != .notAnswering {
                 state = .connecting

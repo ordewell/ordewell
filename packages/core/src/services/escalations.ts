@@ -1,6 +1,7 @@
 import { mergeBesideOpsConfirmation, mergePastChecksConfirmation } from './mergeWording';
 import { createHash } from 'crypto';
 import { isRunnerApproval } from '../interfaces/IApproval';
+import { landingStop, type LandingStop } from '../models/LandingStop';
 import { betweenRounds, loopRoundOf, outOfRounds } from '../models/Loop';
 import { flattenTasksWithParents, type Task, type TaskWithParent } from '../models/Task';
 import { taskRowActions } from '../taskRow/actions';
@@ -26,6 +27,7 @@ import type { HeldByExclusion } from './effectAllowlist';
 import { scriptBodyOf, scriptLines } from '../models/ScriptTask';
 import { firstStepOf, type EscalationQuestion } from './escalationQuestion';
 import { textHead } from '../utils/textCut';
+import { LIMIT_OPTIONS } from './limitQuestion';
 
 /**
  * What an escalation waits on (ADR-0053). `approval`, `checkpoint`, `input`,
@@ -153,6 +155,12 @@ export interface Escalation {
    * as `question` is not. Absent from an older daemon.
    */
   script?: string;
+  /**
+   * A `checkpoint` of Ordewell's own, for the person whose token limit a
+   * subplanner reached (ADR-0056 M5): its two answers are all there is to give,
+   * with no words and no amount. A client from before it draws a checkpoint.
+   */
+  atLimit?: true;
   options: EscalationOption[];
   /**
    * The same wait in plain words for a first-time user (#505): why, what to
@@ -295,7 +303,7 @@ function completeOption(row: TaskWithParent, run: EscalationRun): EscalationOpti
 }
 
 /** A wait of the task, before the id and task every escalation carries; `on` is what its id adds to tell it from a later one. */
-type Wait = Pick<Escalation, 'kind' | 'reason' | 'options' | 'resolver' | 'heldBy' | 'question'> & { on?: string };
+type Wait = Pick<Escalation, 'kind' | 'reason' | 'options' | 'resolver' | 'heldBy' | 'question' | 'atLimit'> & { on?: string };
 
 function askedOf(row: TaskWithParent, pending: PendingApproval, attempt: number): Escalation {
   const { task, ref } = row;
@@ -364,6 +372,25 @@ function conflictWithResolver(row: TaskWithParent, resolverId: string, input: Es
   };
 }
 
+/** A passed task whose landing waits. Its work is kept, and landing it starts nothing, so what holds a new start does not hold it. */
+function unlanded(row: TaskWithParent, stop: LandingStop, input: EscalationInput, rows: Rows): Wait {
+  const again = [...retry(row, input), SKIP, ...completeOption(row, input.run)];
+  const kept = (reason: string): Wait => ({ kind: 'landing-failed', reason: naming(row, reason, input, rows), options: [{ id: 'land', label: 'Land its work' }, ...again] });
+  switch (stop.cause) {
+    case 'cut-short':
+      // Landing again would bring back none of a write lost since.
+      if (stop.later?.cause === 'lost-write') return unlanded(row, stop.later, input, rows);
+      return kept('It passed, but Ordewell stopped before its work landed, and the work is kept. Land it now.');
+    case 'undeclared':
+      return kept(`It passed, but ${undeclaredWritesWords(stop.repos)}, so none of its work landed. The work is kept: add ${stop.repos.length === 1 ? 'it' : 'them'} to its repos, then land it.`);
+    // A written run snapshot holds no kept work, and the write may be another task's: only a retry goes on.
+    case 'lost-write':
+      return { kind: 'landing-failed', reason: naming(row, `It passed, but ${snapshotWrittenWords(stop.repos)}, so none of its work landed. That write is gone: retry it, and it reads the run's start there.`, input, rows), options: again };
+    case 'git-refused':
+      return kept('It passed, but git refused to land its work, which is kept. Fix what git said, then land it.');
+  }
+}
+
 /** An `awaiting_user` task, but for one that resumes by itself at its usage limit's reset or its failed turn's try. */
 function awaiting(row: TaskWithParent, input: EscalationInput, rows: Rows): Wait | null {
   const { task } = row;
@@ -384,6 +411,8 @@ function awaiting(row: TaskWithParent, input: EscalationInput, rows: Rows): Wait
       return { kind: 'input', reason: naming(row, reason, input, rows), options: [...retry(row, input), SKIP, ...completeOption(row, input.run)] };
     }
     case 'checkpoint': {
+      // Before anything of its attempt: a restart ends that and not this, and no planner answers it.
+      if (task.atLimit) return { kind: 'checkpoint', atLimit: true, reason: input.checkpoint(task.id) ?? 'It reached the token limit you set for one subplanner.', options: [...LIMIT_OPTIONS] };
       if (!live) return { kind: 'checkpoint', ...ended(row, 'It stopped at a checkpoint, and no runner is left to hear an answer.', input, rows) };
       if (task.type === 'delegated' && input.plannerAnswers?.(task.id)) return null;
       const question = input.checkpoint(task.id);
@@ -405,25 +434,10 @@ function awaiting(row: TaskWithParent, input: EscalationInput, rows: Rows): Wait
         options: [...(input.resolvable(task.id) ? [{ id: 'resolve-conflict' as const, label: 'Add a resolver task' }] : []), ...retry(row, input), SKIP, ...completeOption(row, input.run)],
       };
     }
-    case 'landing-failed':
-      // A written run snapshot holds no kept work, and the write may be another task's: only a retry goes on.
-      if (task.verdict?.lostSnapshotWrites?.length) {
-        return {
-          kind: 'landing-failed',
-          reason: naming(row, `It passed, but ${snapshotWrittenWords(task.verdict.lostSnapshotWrites)}, so none of its work landed. That write is gone: retry it, and it reads the run's start there.`, input, rows),
-          options: [...retry(row, input), SKIP, ...completeOption(row, input.run)],
-        };
-      }
-      // It passed and its work is kept: landing it starts nothing, so what holds a new start does not hold it.
-      return {
-        kind: 'landing-failed',
-        reason: naming(row, task.verdict?.landingCutShort
-          ? 'It passed, but Ordewell stopped before its work landed, and the work is kept. Land it now.'
-          : task.verdict?.undeclaredWrites?.length
-            ? `It passed, but ${undeclaredWritesWords(task.verdict.undeclaredWrites)}, so none of its work landed. The work is kept: add ${task.verdict.undeclaredWrites.length === 1 ? 'it' : 'them'} to its repos, then land it.`
-            : 'It passed, but git refused to land its work, which is kept. Fix what git said, then land it.', input, rows),
-        options: [{ id: 'land', label: 'Land its work' }, ...retry(row, input), SKIP, ...completeOption(row, input.run)],
-      };
+    case 'landing-failed': {
+      const stop = landingStop(task);
+      return stop ? unlanded(row, stop, input, rows) : null;
+    }
     case 'files-changed':
       // At Act what its brief did not name was put back, and that change is work for a change task (ADR-0020).
       if (task.opsReverted) {
@@ -669,6 +683,7 @@ function ofTask(row: TaskWithParent, input: EscalationInput, rows: Rows, redone:
     ...(wait.heldBy ? { heldBy: wait.heldBy } : {}),
     ...((wait.kind === 'failed' || wait.kind === 'out-of-rounds') && input.withPlanner?.(task.id) ? { withPlanner: true as const } : {}),
     reason: wait.reason,
+    ...(wait.atLimit ? { atLimit: true as const } : {}),
     ...asking(wait.question),
     ...unapprovedScript(row, input),
     options: wait.options,

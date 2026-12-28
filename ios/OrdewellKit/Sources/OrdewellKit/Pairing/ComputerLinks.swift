@@ -88,10 +88,14 @@ public final class ComputerLinks: ObservableObject {
         return channel
     }
 
+    /// Whether a screen of the computer hears what happens there now.
+    public func isLive(room: String) -> Bool { channels[room]?.state == .open }
+
     /// Connects while the app is in front and unlocked, and holds neither a
     /// socket nor a key otherwise. `authentication` is the check that unlocked it.
     public func setActive(_ active: Bool, authentication: DeviceAuthentication? = nil) {
         self.authentication = authentication
+        try? readComputers()
         guard active != self.active else { return }
         self.active = active
         if active {
@@ -104,6 +108,13 @@ public final class ComputerLinks: ObservableObject {
             states = [:]
             identity = nil
         }
+    }
+
+    /// Reads the list of computers if it could not be read when the app started, and connects to those on it.
+    public func readComputers() throws {
+        guard store.isUnread else { return }
+        try store.readIfUnread()
+        connectAll()
     }
 
     public func networkChanged() {
@@ -125,6 +136,8 @@ public final class ComputerLinks: ObservableObject {
     /// Pairs with the computer that showed `invite`, saves it under `name` and connects to it.
     @discardableResult
     public func pair(_ invite: PairingInvite, name: String, phoneName: String, gated: Bool) async throws -> PairedComputer {
+        // Ahead of the pairing: one that could not be saved would use the code up.
+        try readComputers()
         // A computer makes both its keys once, together.
         if store.computers.contains(where: { $0.room == invite.room && $0.noise != invite.noise }) { throw PairingError.imposter }
         let identity = try await identityForPairing(gated: gated)
@@ -159,6 +172,7 @@ public final class ComputerLinks: ObservableObject {
 
     /// Forgets every computer and this phone's keys: the way on once the keys are lost.
     public func startOver(lock: AppLock) async throws {
+        try readComputers()
         await push?.takeBackAll()
         try keys.deleteIdentity()
         try push?.forgetAll()
@@ -193,7 +207,7 @@ public final class ComputerLinks: ObservableObject {
 
     private func connectAll() {
         // With no computer left, a credential may still be to take back.
-        guard active, !store.computers.isEmpty || push?.owes == true else { return }
+        guard active, !store.isUnread, !store.computers.isEmpty || push?.owes == true else { return }
         if let identity {
             for computer in store.computers { connect(computer, identity: identity) }
             return

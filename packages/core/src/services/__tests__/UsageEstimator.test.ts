@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
-import { spentTokens, type UsageRecord } from '../../models/Usage';
+import { addUsage, plannerCostText, spentTokens, type UsageRecord, type UsageTotals } from '../../models/Usage';
 import type { StructuredEvent } from '../../interfaces/IRunner';
 import { reportsTokens, RUNNER_IDS } from '../runnerCatalog';
 import { STARTING_CONTEXT_TOKENS as START, UsageEstimator } from '../UsageEstimator';
@@ -183,11 +183,35 @@ describe('an agent that reports its tokens', () => {
   });
 });
 
+describe('an agent that states what every call cost, and the tokens of its last one alone', () => {
+  const costs = (amount: number): StructuredEvent => used({ aggregate: true, reportedCost: { amount, currency: 'USD', kind: 'estimate' } });
+  const last = used({ inputTokens: START, outputTokens: 200 });
+  const totals = (events: readonly StructuredEvent[]): UsageTotals => {
+    const on = estimator();
+    const records = events.flatMap((event) => [on.observe(event), event.type === 'usage' ? event.record : null]);
+    return [...records, on.finish()].reduce<UsageTotals>((sum, record) => (record ? addUsage(sum, record) : sum), {});
+  };
+
+  it('is charged its last call once, and what came before it as an estimate whose cost is known', () => {
+    const sum = totals([turn(0), says(100), costs(1), result(0), says(100), costs(1), last, END]);
+    // Two calls: 20,000 and the 100 it wrote, then those and 100 more; the last is stated.
+    expect(sum).toMatchObject({ inputTokens: START, outputTokens: 200, estimatedTokens: START + 100, estimatedCosted: START + 100 });
+    expect(plannerCostText(sum)).toBe('≈$2.00 at list price');
+  });
+
+  it('has a call that was cut before its cost came told as one of unknown cost', () => {
+    const sum = totals([turn(0), says(100), costs(1), result(0), says(100)]);
+    expect(sum).toMatchObject({ estimatedTokens: START + 100 + START + 200, estimatedCosted: START + 100 });
+    expect(plannerCostText(sum)).toBe('≈$1.00 at list price · some costs unknown');
+  });
+});
+
 describe('which runners report no tokens', () => {
   const recorded = join(__dirname, 'fixtures', 'acp');
   it.each(readdirSync(recorded).filter((id) => (RUNNER_IDS as readonly string[]).includes(id)))('says of %s what its recordings show', (id) => {
     const dir = join(recorded, id);
-    const reports = readdirSync(dir).some((file) => /"(?:inputTokens|input_tokens)":\s*[1-9]/.test(readFileSync(join(dir, file), 'utf8')));
+    // goose answers with its last call's tokens alone, by its profile: the turn's stay unstated.
+    const reports = id !== 'goose' && readdirSync(dir).some((file) => /"(?:inputTokens|input_tokens)":\s*[1-9]/.test(readFileSync(join(dir, file), 'utf8')));
     expect(reportsTokens(id)).toBe(reports);
     expect(reportsTokens(`${id}:work`)).toBe(reports);
   });

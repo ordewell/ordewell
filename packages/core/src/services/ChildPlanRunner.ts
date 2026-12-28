@@ -1,5 +1,5 @@
 import { EventEmitter } from 'events';
-import type { IRunner, IRunnerSession, QueuedTaskMessage, StructuredEvent, StructuredTurnEnd, TaskMessageFrom } from '../interfaces/IRunner';
+import type { AskCheckpoint, IRunner, IRunnerSession, QueuedTaskMessage, StructuredEvent, StructuredTurnEnd, TaskMessageFrom } from '../interfaces/IRunner';
 import type { RunnerCommand } from '../models/RunnerCommand';
 import type { Task, VerificationCheck } from '../models/Task';
 import { checkHandoff, workElsewhere, type HandoffCheck, type SubtreeReport } from '../models/Handoff';
@@ -35,12 +35,14 @@ export interface NodeState {
   wakeOwed: boolean;
   /** Why this node stops now, or null: what ends it with no call of its own. */
   stoppedFor: NodeEnd | null;
-  /** Why its tasks may spend nothing more, and what its subplanner still has for its report; null while they may (ADR-0056 M5). */
-  workStopped: { why: string; tokens: number; working: boolean } | null;
+  /** Why its tasks may spend nothing more, though its subplanner has a turn left for its report; null while they may (ADR-0056 M5). `person`: they said to stop at their limit, so nobody else can give it more. */
+  workStopped: { why: string; person: boolean; working: boolean } | null;
   /** Why nothing may start here though what is in flight may finish, or null (ADR-0056 M10). */
   withdrawn: string | null;
-  /** Why what is ready cannot start, with nothing live to free room: its subplanner is told first, and it ends `blocked` if nothing comes of that (ADR-0056 M5). */
-  startRefused: string | null;
+  /** It waits for the person at their token limit: nothing here starts or ends, whatever else is true of it. `question` is what they are asked, on the one child the limit is for (ADR-0056 M5). */
+  paused: { question?: string } | null;
+  /** That wait cut its planner's turn, which goes on by {@link ChildNode.resumeTurn} once it is over. */
+  turnCut: boolean;
   /** One line per task, as a derived report lists them. */
   tasks: readonly { label: string; status: Task['status'] }[];
 }
@@ -55,7 +57,7 @@ export interface ChildNode {
   readonly protectedPaths: readonly string[];
   /** The time it has to run in (ADR-0056 M3). */
   readonly wallClockMs: number | null;
-  /** How much of the time since `since` its tree is held on a usage limit, which is not on its clock (M3). */
+  /** How much of the time since `since` its tree is held on a usage limit, or it waits for the person at their token limit: neither is on its clock (M3). */
   heldSince(since: number): number;
   startPlanning(goal: string): Promise<unknown>;
   continueConversation(text: string): Promise<unknown>;
@@ -65,9 +67,11 @@ export interface ChildNode {
   unread(): string | null;
   /** A line for the subplanner's next turn, which opens none (ADR-0057 R6): a landing is no reason to wake it. */
   hear(line: string): void;
-  /** Whether its subplanner waits on the plan above: what its own plan asks it waits too, on no deadline (ADR-0056 M8). */
+  /** Whether its subplanner waits on the plan above, or for the person at their limit: what its own plan asks it waits too, on no deadline (ADR-0056 M8). */
   holdQuestions(held: boolean): void;
   state(): NodeState;
+  /** Its planner goes on with the turn {@link NodeState.turnCut} cut, told `say` where that was not simply to carry on, or with `goal` where that turn would have planned it. */
+  resumeTurn(goal: string, say?: string): Promise<unknown>;
   /** A report held to its plan and subtree, its references pinned and what crosses a level read verbatim (ADR-0057 R1, R2). */
   takeReport(report: TakenReport): HandoffCheck<TakenReport>;
   /** The host is going: it and every plan under it are saved as they stand, and no more (ADR-0081). */
@@ -102,6 +106,8 @@ export interface SubplannerLink {
   alive(): void;
   /** A line for the plan above's next turn, which it does not open. */
   tell(line: string): void;
+  /** Its planner is paused by its wake-up guard: the plan above is told until when, and what waits (ADR-0029). */
+  paused(until: string, waits: string): void;
   /** When a person or the plan above last spoke to it, its start included: what a person stopped after that, it does not start on its own. */
   askedAt(): number;
   /** A turn a person's message opens: the attempt waits for it, and owes it nothing. */
@@ -130,6 +136,8 @@ export interface ChildHost {
   alive(): void;
   /** A child's line for this plan's next turn (ADR-0057 R4). */
   told(line: string): void;
+  /** A child's planner is paused: see {@link SubplannerLink.paused}. */
+  childPaused(taskId: string, until: string, waits: string): void;
   /** A child's tasks moved, so the row of its delegated task is stale (ADR-0055 D20). */
   moved(): void;
 }
@@ -140,8 +148,14 @@ const LONGEST_TIMER_MS = 2 ** 31 - 1;
 /** Once per attempt: a subplanner told this has no second turn to end without the call (ADR-0055 D6). */
 const COMPLETION_REMINDER = 'Your turn ended with nothing running and no `task_complete` call. If your child plan reached the goal, call `task_complete` with status `done`; if it cannot, call it with status `blocked` or `failed` and the reason. If work is left, start it now. A second turn that ends like this fails the delegated task.';
 
+/** The least a clock waits before it looks again while the person has not answered: what is left of it then stands still. */
+const PAUSED_LOOK_MS = 1000;
+
+/** A question for more, after the person said to stop. */
+const NOTHING_MORE = 'Nobody can give this plan more now: the person this run is for stopped it at their limit. Report what is done with task_complete.';
+
 /** Once per stop of its tasks: what is kept for the report pays for this turn and not for another (ADR-0056 M5). */
-const lastTurnText = ({ why, tokens }: { why: string; tokens: number }) => `${why} Your tasks were stopped and nothing more starts. This is your last turn: about ${tokens} tokens are kept for it, and every call is charged your whole context. Read what finished with \`read\`, all in one step, and call \`task_complete\`: status \`done\` if your plan reached the goal, else \`blocked\`, with what was found in \`findings\` and \`promote\`, and in the reason what is left and about how many tokens it needs. If a raise would let you finish, you may ask for it with \`checkpoint\` instead. End this turn without either, and the plan above gets only a list of your tasks.`;
+const lastTurnText = ({ why, person }: { why: string; person: boolean }, unread: readonly string[]) => `${why} Your tasks were stopped and nothing more starts. This is your last turn, for the report: keep it short. Read what finished with \`read\`, all in one step, and call \`task_complete\`: status \`done\` if your plan reached the goal, else \`blocked\`, with what was found in \`findings\` and \`promote\`, and in the reason what is left.${person ? '' : ' If more room would let you finish, you may ask for it with `checkpoint` instead.'} End this turn without ${person ? 'it' : 'either'}, and the plan above gets only a list of your tasks.${unread.length > 0 ? `\n\nSent to you before that, and read by no turn: heed it in the report.\n\n${unread.join('\n\n')}` : ''}`;
 
 /** A subplanner parks on its question: a call that blocked would hold a process and a slot for as long as a person takes (ADR-0056 M8). */
 const QUESTION_ASKED = 'Asked. End your turn now: the answer opens your next turn. A question nobody answers may be closed unanswered, which opens it too, or end with your time limit.';
@@ -166,9 +180,15 @@ function answerText(answer: Exclude<CheckpointAnswer, { kind: 'withdrawn' }>): s
 /** How many paths a report names of what its branch changed outside its scope. */
 const OUTSIDE_SCOPE_PATHS = 20;
 
-/** A child's usage as its delegated task's row reads it: spend, with no context meter, which is one session's and says nothing of a subtree. */
-function rolledUp({ contextWindow: _window, contextTokens: _tokens, ...spend }: UsageRecord): UsageRecord {
-  return spend;
+/**
+ * A child's usage as its delegated task's row reads it: spend, with no context
+ * meter, which is one session's and says nothing of a subtree. Null for a
+ * record of the meter or of a login alone, which would be counted, and logged,
+ * as usage nobody stated.
+ */
+function rolledUp({ contextWindow: _window, contextTokens: _tokens, ...spend }: UsageRecord): UsageRecord | null {
+  const { inputTokens, outputTokens, cachedInputTokens, reportedCost, listCosts, estimate } = spend;
+  return [inputTokens, outputTokens, cachedInputTokens, reportedCost, listCosts, estimate].some((figure) => figure !== undefined) ? spend : null;
 }
 
 /** How long a `task_complete` waits for the turn that made it to close before it is published anyway. */
@@ -216,11 +236,15 @@ export class ChildPlanSession extends AbstractRunnerSession {
   /** The last read of the branch is under way: the grace and a check can both reach it. */
   private publishing = false;
   /** How the attempt raises a question: as a runner's `checkpoint` does, so the parent's task waits as any task at one. */
-  private ask: ((question: string, signal: AbortSignal) => Promise<CheckpointAnswer>) | null = null;
+  private ask: AskCheckpoint | null = null;
   /** A question went up and has no answer: nothing is stuck, and only the wall clock ends the wait (ADR-0056 M8). */
   private asking = false;
   /** The answer came, and the turn it opens is to come or under way, or a usage limit cut it and it goes again; null once it was heard. */
   private heeding: 'turn' | 'limit' | null = null;
+  /** The question at the person's limit, while it waits: ended by their answer, or by a limit they moved out of its way. */
+  private limitQuestion: AbortController | null = null;
+  /** What was sent to its subplanner and lost its turn as the tasks were stopped: the last turn is the only one left to read it. */
+  private readonly unread: string[] = [];
   /** What the node was last told: see {@link syncHold}. */
   private holding = false;
   /** The attempt has its end: nothing after it counts. */
@@ -266,9 +290,11 @@ export class ChildPlanSession extends AbstractRunnerSession {
         reported: () => this.accepted !== null,
         alive: () => this.showLife(),
         tell: (line) => { if (!this.ended) host.told(line); },
+        paused: (until, waits) => { if (!this.ended) host.childPaused(task.id, until, waits); },
         usage: (record) => {
           this.showLife();
-          this.emitEvent({ type: 'usage', record: rolledUp(record) });
+          const spend = rolledUp(record);
+          if (spend) this.emitEvent({ type: 'usage', record: spend });
           host.passUp(record);
         },
         given: () => host.given(task.id),
@@ -285,6 +311,11 @@ export class ChildPlanSession extends AbstractRunnerSession {
     }
     if (this.tombstone) return;
     this.watchClock(this.node, Date.now());
+    // The person said to stop while no process was left to hear it: it opens for its report alone.
+    if (resume && this.node.state().workStopped) {
+      this.queueCheck();
+      return;
+    }
     // Read now: both may have changed while it opened.
     const goal = host.given(task.id)?.goal ?? task.goal ?? '';
     const early = this.early.splice(0);
@@ -303,7 +334,7 @@ export class ChildPlanSession extends AbstractRunnerSession {
       return;
     }
     // Past a timer's limit Node fires at once, so a longer clock waits in steps.
-    this.wallClock = setTimeout(() => this.watchClock(node, started), Math.min(left, LONGEST_TIMER_MS));
+    this.wallClock = setTimeout(() => this.watchClock(node, started), Math.min(Math.max(left, node.state().paused ? PAUSED_LOOK_MS : 0), LONGEST_TIMER_MS));
     this.wallClock.unref?.();
   }
 
@@ -317,7 +348,7 @@ export class ChildPlanSession extends AbstractRunnerSession {
         // A turn this ended itself is no failure of its planner, nor is one refused at the gate, whose end the check owes, and a limit's resend opens the next.
         if (this.tombstone || this.halting) return;
         const state = this.node?.state();
-        if (state?.stoppedFor || state?.workStopped || state?.withdrawn || state?.wakeOwed) return;
+        if (state?.stoppedFor || state?.workStopped || state?.withdrawn || state?.wakeOwed || state?.paused || state?.turnCut) return;
         this.end('failed', `Its planner could not go on: ${err instanceof Error ? err.message : String(err)}`);
       },
     );
@@ -363,7 +394,7 @@ export class ChildPlanSession extends AbstractRunnerSession {
     const state = node.state();
     this.say(state);
     if (this.heeding === 'limit' && !state.limitWaits) this.heeding = null;
-    this.syncHold();
+    this.syncHold(state);
     if (this.accepted) {
       if (!state.plannerBusy) void this.publish();
       return;
@@ -380,6 +411,21 @@ export class ChildPlanSession extends AbstractRunnerSession {
       if (!state.live && !state.plannerBusy) this.end('blocked', this.derived(state.withdrawn, state));
       return;
     }
+    if (state.paused) {
+      // Cut before it reported, so it is still owed.
+      if (state.turnCut) this.lastTurn = false;
+      // Behind a question of its subplanner's own, which has the one place a task's question has.
+      if (state.paused.question !== undefined && !this.asking) this.askAtLimit(state.paused.question);
+      return;
+    }
+    if (this.limitQuestion) {
+      this.limitQuestion.abort();
+      return;
+    }
+    if (state.turnCut && !state.workStopped) {
+      this.opened(node.resumeTurn(this.goalNow));
+      return;
+    }
     if (!state.workStopped) this.lastTurn = false;
     else if (!this.asking) {
       // Not `live`: a retry or a limit's reset still to come would be refused for budget, and hold the last turn for good.
@@ -387,21 +433,22 @@ export class ChildPlanSession extends AbstractRunnerSession {
       if (this.lastTurn) this.haltFor(state.workStopped.why);
       else {
         this.lastTurn = true;
-        this.opened(node.continueConversation(lastTurnText(state.workStopped)));
+        const say = lastTurnText(state.workStopped, this.unread.splice(0));
+        this.opened(state.turnCut ? node.resumeTurn(this.goalNow, say) : node.continueConversation(say));
       }
       return;
     }
     if (state.live || state.plannerBusy || state.wakeOwed || this.opening > 0 || this.heard > 0 || this.asking) return;
-    if (state.startRefused) {
-      this.haltFor(state.startRefused);
-      return;
-    }
     if (!this.reminded) {
       this.reminded = true;
       this.opened(node.continueConversation(COMPLETION_REMINDER));
       return;
     }
     this.end('failed', this.derived('its subplanner ended a second turn with nothing running and no task_complete call', state));
+  }
+
+  private get goalNow(): string {
+    return this.setup.host.given(this.taskId)?.goal ?? this.setup.task.goal ?? '';
   }
 
   /** The node stops as a Stop does, and the attempt ends once it has (ADR-0056 M3, M5). */
@@ -414,9 +461,9 @@ export class ChildPlanSession extends AbstractRunnerSession {
   /** A report nobody wrote, since no one is left to: only what the plan and run show, for the plan above to decide on. */
   private derived(why: string, state: NodeState): string {
     const tasks = state.tasks.map((t) => `${t.label}: ${t.status}`).join('; ');
-    const owed = state.completed > 0 && state.unfinished.length === 0
+    const owed = state.workStopped?.person ? ' Only that person can give it more, and a Continue asks them again.' : state.completed > 0 && state.unfinished.length === 0
       ? ` Everything it ran finished and only its report is missing: give it room and Continue it, since a fresh attempt starts its child over and discards that work.${RAISE_ENDED}`
-      : state.workStopped || state.startRefused || state.stoppedFor?.ends === 'blocked' ? ` To let it go on with what it finished, raise it and Continue it.${RAISE_ENDED}` : '';
+      : state.workStopped || state.stoppedFor?.ends === 'blocked' ? ` To let it go on with what it finished, raise it and Continue it.${RAISE_ENDED}` : '';
     return `The child plan ended without a report: ${why.replace(/\.$/, '')}.${tasks ? ` Its tasks: ${tasks}.` : ' It holds no tasks.'}${owed}`;
   }
 
@@ -479,6 +526,7 @@ export class ChildPlanSession extends AbstractRunnerSession {
   private checkpoint(question: string): McpToolReply {
     if (this.ended || this.accepted || this.tombstone || !this.ask) return { text: 'This attempt has ended: nobody will answer.', isError: true };
     if (this.asking) return { text: QUESTION_WAITS, isError: true };
+    if (this.node?.state().workStopped?.person) return { text: NOTHING_MORE, isError: true };
     this.asking = true;
     this.syncHold();
     this.ask(question, new AbortController().signal).then((answer) => {
@@ -503,13 +551,33 @@ export class ChildPlanSession extends AbstractRunnerSession {
   }
 
   /**
+   * The one question of the person's limit (ADR-0056 M5), as Ordewell's own:
+   * their answer is the ledger's to carry out, and what it lets go on is read
+   * off the state it leaves, as a limit they moved instead is.
+   */
+  private askAtLimit(question: string): void {
+    if (!this.ask) return;
+    const call = new AbortController();
+    this.limitQuestion = call;
+    this.asking = true;
+    const over = () => {
+      this.asking = false;
+      this.limitQuestion = null;
+      this.askedAt = Date.now();
+      this.queueCheck();
+    };
+    this.ask(question, call.signal, true).then(over, over);
+  }
+
+  /**
    * What its plan asks its subplanner is on no deadline while its own question
-   * is open, nor while the turn the answer opens waits to run: a busy tree or a
-   * usage limit would else throw away what a person said (ADR-0056 M8). A turn
+   * is open, while it waits for the person at their limit, nor while the turn the
+   * answer opens waits to run: a busy tree or a usage limit would else throw away
+   * what a person said (ADR-0056 M8). A turn
    * that runs is on the clock, so one that hangs holds nothing for ever.
    */
-  private syncHold(): void {
-    const held = this.asking || (this.heeding !== null && this.node?.state().plannerRunning === false);
+  private syncHold(state = this.node?.state()): void {
+    const held = this.asking || Boolean(state?.paused) || (this.heeding !== null && state?.plannerRunning === false);
     if (held === this.holding) return;
     this.holding = held;
     this.node?.holdQuestions(held);
@@ -660,6 +728,8 @@ export class ChildPlanSession extends AbstractRunnerSession {
   }
 
   onActivity(listener: () => void): void { this.lives.push(listener); }
+  /** A quiet plan below is its own planner's to weigh while anything runs there. */
+  worksBelow(): boolean { return (this.running()?.length ?? 0) > 0; }
   getOutput(): string { return this.output; }
   /** Nothing reads a child's input but a message. */
   write(): void {}
@@ -677,7 +747,10 @@ export class ChildPlanSession extends AbstractRunnerSession {
     else if (from === 'ordewell') this.node.hear(text);
     else {
       this.askedAt = Date.now();
-      this.opened(this.node.continueConversation(text));
+      const { node } = this;
+      const turn = node.continueConversation(text);
+      turn.catch(() => { if (node.state().workStopped) this.unread.push(text); });
+      this.opened(turn);
     }
     return `${this.id}-message`;
   }
@@ -695,7 +768,7 @@ export class ChildPlanSession extends AbstractRunnerSession {
   answerPermission(): boolean { return false; }
   onTaskComplete(listener: (report: TaskCompleteArgs, refuted?: VerificationCheck) => void): void { this.completes.push(listener); }
   /** A subplanner asks by its own token, not its attempt's, and this is how that question reaches the attempt. */
-  onToolCheckpoint(handler: (question: string, signal: AbortSignal) => Promise<CheckpointAnswer>): void { this.ask = handler; }
+  onToolCheckpoint(handler: AskCheckpoint): void { this.ask = handler; }
   onScriptExit(): void {}
 }
 

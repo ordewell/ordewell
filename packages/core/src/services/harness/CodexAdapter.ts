@@ -21,7 +21,7 @@ import { PermissionLedger } from './permissionLedger';
 import { ReplyRuns } from './replyRuns';
 import { codexSessionBilling, codexUsageLimitSignal, mergeCodexRateLimits, type CodexRateLimits } from './codexUsageLimit';
 import { SubagentTracker } from './subagentTracker';
-import { UsageRecordBuilder } from './usageBuilder';
+import { UsageRecordBuilder, withCacheWrites } from './usageBuilder';
 import { TurnOutcome, type TurnError } from './turnOutcome';
 import { fileOnDisk, placeFiles, type TurnFile } from './turnFiles';
 import { taskCompactAtOf, type TaskCompactAt } from '../taskCompactWindow';
@@ -158,6 +158,8 @@ interface TokenUsageBreakdown {
   inputTokens?: number;
   outputTokens?: number;
   cachedInputTokens?: number;
+  /** Part of `inputTokens`, as the cached share is. */
+  cacheWriteInputTokens?: number;
   reasoningOutputTokens?: number;
   /** Codex's `TokenUsage::total_tokens`, the count its own UI reads as in the context window. */
   totalTokens?: number;
@@ -443,6 +445,7 @@ function withheld(servers: readonly string[]): Record<string, { enabled: false }
  */
 export class CodexAdapter extends StdioAgentAdapter implements TaskModeAgentAdapter {
   readonly holdsRules = true as const;
+  readonly tellsCompactions = true as const;
   readonly agentId = 'codex';
 
   private threadId: string | null = null;
@@ -451,6 +454,8 @@ export class CodexAdapter extends StdioAgentAdapter implements TaskModeAgentAdap
   private command: string | null = null;
   /** The model Codex opened the thread with — usage records name it. */
   private threadModel: string | null = null;
+  /** A resumed thread has run no turn here yet: the usage Codex tells of it is its last call's, counted when that call was made. */
+  private retellsUsage = false;
   private readonly rpc = new CodexRpc((payload) => this.writeLine(payload));
   private startOpts: AgentStartOptions | null = null;
   private compactLimit: ReturnType<typeof codexCompactLimit>;
@@ -606,6 +611,7 @@ export class CodexAdapter extends StdioAgentAdapter implements TaskModeAgentAdap
     if (readOnlyTask(opts)) this.withheldServers = await this.configuredServers(opts.cwd);
     if (this.runsWindowsSandbox(opts)) this.windowsSandbox = await this.windowsSandboxReadiness();
     const resumeId = opts.resumeSessionId;
+    this.retellsUsage = resumeId !== undefined;
     let opened = await this.requestThread(resumeId);
     if ('reason' in opened && resumeId) {
       if (opts.kind === 'task') throw new Error(`Codex could not resume thread ${resumeId}: ${opened.reason}`);
@@ -1038,6 +1044,7 @@ export class CodexAdapter extends StdioAgentAdapter implements TaskModeAgentAdap
         // reset the planner turn's runs.
         if (this.subagentOf(msg.params?.threadId)) return;
         this.replyRuns = new ReplyRuns();
+        this.retellsUsage = false;
         const turn = msg.params?.turn as { id?: unknown } | undefined;
         this.turnStarted(turn?.id ?? msg.params?.turnId);
         return;
@@ -1180,6 +1187,10 @@ export class CodexAdapter extends StdioAgentAdapter implements TaskModeAgentAdap
    * total is `inputTokens + outputTokens`, not a sum of three — so reasoning is
    * not added a second time. Codex reports no price.
    *
+   * Answering `thread/resume`, Codex sends the thread's last update again
+   * (seen with codex-cli 0.172.0): it says how full the context is and adds
+   * nothing.
+   *
    * The main thread's context is what Codex itself shows as in its window:
    * `TokenUsage::tokens_in_context_window`, which is `total_tokens` over
    * `last` as codex-rs defines it. `total_tokens` is input plus output, and
@@ -1197,8 +1208,15 @@ export class CodexAdapter extends StdioAgentAdapter implements TaskModeAgentAdap
       ? last.totalTokens
       : (last.inputTokens !== undefined ? last.inputTokens + (last.outputTokens ?? 0) : undefined);
     if (!subagentId && typeof window === 'number') this.holdToWindow(window);
+    if (!subagentId && this.retellsUsage) {
+      const meter = this.usage.meter({ ...(model ? { model } : {}), contextTokens: inContext, contextWindow: window ?? undefined });
+      if (meter) emit({ type: 'usage', record: meter });
+      return;
+    }
+    const billable = withCacheWrites(last, last.cacheWriteInputTokens);
     const record = this.usage.call({
       ...(model ? { model } : {}),
+      ...(billable ? { billable } : {}),
       ...(last.inputTokens !== undefined ? { inputTokens: last.inputTokens } : {}),
       ...(last.outputTokens !== undefined ? { outputTokens: last.outputTokens } : {}),
       ...(last.cachedInputTokens !== undefined ? { cachedInputTokens: last.cachedInputTokens } : {}),

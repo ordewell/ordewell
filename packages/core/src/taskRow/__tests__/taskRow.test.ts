@@ -56,6 +56,11 @@ describe('labels', () => {
     expect(awaitingLabel({ status: 'awaiting_user' })).toBeNull();
   });
 
+  it('says a task waits at the token limit the person set, and only while it waits', () => {
+    expect(awaitingLabel({ status: 'awaiting_user', awaitingReason: 'checkpoint', atLimit: true })).toBe('Token limit reached');
+    expect(awaitingLabel({ status: 'failed', atLimit: true })).toBeNull();
+  });
+
   it.each([
     [undefined, null],
     [0, null],
@@ -787,6 +792,7 @@ describe('what the assignment flag means for the task, by where it stands', () =
     [{ status: 'failed' }, 'failed; a retry would run it there unless moved'],
     [{ status: 'awaiting_user', awaitingReason: 'usage-limit' as const, resumeAt: '2099-01-01T00:00:00.000Z' }, 'paused on a usage limit; resumes there at the reset unless moved'],
     [{ status: 'awaiting_user', awaitingReason: 'usage-limit' as const }, 'paused on a usage limit; a retry would run it there unless moved'],
+    [{ status: 'awaiting_user', awaitingReason: 'turn-failed' as const, resumeAt: '2099-01-01T00:00:00.000Z' }, 'runs as assigned unless moved'],
     [{ status: 'awaiting_user', awaitingReason: 'conflict' as const }, 'waiting for the user; what runs next runs there unless moved'],
     [{ status: 'awaiting_user', awaitingReason: 'files-changed' as const }, 'waiting for the user; what runs next runs there unless moved'],
     [{ status: 'awaiting_user', awaitingReason: 'checkpoint' as const }, 'already running as assigned'],
@@ -829,11 +835,21 @@ describe('a task row\'s usage', () => {
 describe('a delegated task\'s row (ADR-0055 D16, D20)', () => {
   const counts = { completed: 2, running: 1, waiting: 0, pending: 1, failed: 0, skipped: 0 };
 
-  it('says its goal, where its child stands and what is left of its budget', () => {
-    const row = taskRowView(subject({ type: 'delegated', goal: 'Write a and b', delegation: { tasks: counts, tokens: { budget: 2_000_000, left: 1_300_000 } } }));
-    expect(row.delegated).toEqual({ goal: 'Write a and b', counts: '2 of 4 done, 1 running', progress: '2 of 4', failed: 0, tokens: '1.3M of 2M tokens left', stopping: null });
-    const guessed = taskRowView(subject({ type: 'delegated', delegation: { tokens: { budget: 2_000_000, left: 1_300_000, estimated: true } } }));
-    expect(guessed.delegated?.tokens).toBe('≈1.3M of 2M tokens left');
+  it('says its goal, where its child stands and what it used of its limit', () => {
+    const row = taskRowView(subject({ type: 'delegated', goal: 'Write a and b', delegation: { tasks: counts, used: { tokens: 700_000, limit: 2_000_000 } } }));
+    expect(row.delegated).toEqual({ goal: 'Write a and b', counts: '2 of 4 done, 1 running', progress: '2 of 4', failed: 0, tokens: '700k of 2M tokens used', stopping: null });
+    const guessed = taskRowView(subject({ type: 'delegated', delegation: { used: { tokens: 700_000, limit: 2_000_000, estimated: true } } }));
+    expect(guessed.delegated?.tokens).toBe('≈700k of 2M tokens used');
+  });
+
+  it('says only what it used where nothing limits it', () => {
+    const row = taskRowView(subject({ type: 'delegated', delegation: { used: { tokens: 1_200_000 } } }));
+    expect(row.delegated?.tokens).toBe('1.2M tokens used');
+  });
+
+  it('reads a computer from before the amount used, which says what is left', () => {
+    const row = taskRowView(subject({ type: 'delegated', delegation: { tokens: { budget: 2_000_000, left: 1_300_000 } } }));
+    expect(row.delegated?.tokens).toBe('700k of 2M tokens used');
   });
 
   it('names what waits, failed and was skipped, and nothing that is none', () => {

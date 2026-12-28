@@ -153,6 +153,25 @@ describe('a structured turn that ends without a task_complete call', () => {
     }
   });
 
+  it('says once a silence is over, and as an attempt starts, so none from before a restart is still held (ADR-0057 R4)', async () => {
+    vi.useFakeTimers();
+    try {
+      const { orchestrator, structured } = await started();
+      const heard: string[] = [];
+      orchestrator.subscribe({ onTaskIdle: () => heard.push('quiet'), onTaskQuietOver: ({ taskId }) => heard.push(`over ${taskId}`) });
+      vi.advanceTimersByTime(IDLE_TIMEOUT_MS);
+      structured.emitOutput('back\n');
+      expect(heard).toEqual(['quiet', 'over t1']);
+
+      await orchestrator.cancelTask('t1');
+      void orchestrator.forceStartTask('t1');
+      for (let i = 0; i < 50 && heard.length < 3; i++) await flushMicrotasks();
+      expect(heard).toEqual(['quiet', 'over t1', 'over t1']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('is ignored once its attempt was cancelled', async () => {
     const { orchestrator, structured } = await started();
     await orchestrator.cancelTask('t1');

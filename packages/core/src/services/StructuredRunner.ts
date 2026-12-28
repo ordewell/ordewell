@@ -3,6 +3,7 @@ import { spawnAttached } from './harness/ordewellBinding';
 import { EventEmitter } from 'events';
 import { spawn as nodeSpawn } from 'child_process';
 import type {
+  AskCheckpoint,
   IRunnerSession,
   InvokedCommand,
   QueuedTaskMessage,
@@ -13,7 +14,7 @@ import type {
 import type { ApprovalDecision } from '../interfaces/IApproval';
 import type { RunnerCommand } from '../models/RunnerCommand';
 import type { RunnerSessionCost } from '../models/Usage';
-import { checkpointReply, commandReply, type CheckpointAnswer, type ApplyPatchArgs, type McpToolReply, type PostArgs, ReadTaskArgs, type TaskCompleteArgs, type WaitForArgs } from './mcp/tools';
+import { checkpointReply, commandReply, type ApplyPatchArgs, type McpToolReply, type PostArgs, ReadTaskArgs, type TaskCompleteArgs, type WaitForArgs } from './mcp/tools';
 import { sharedMcpServer, type OrdewellMcpServer, type TaskTokenScope } from './mcp/OrdewellMcpServer';
 import { mcpClientConfig } from './mcp/clientConfig';
 import type { ResearchToolType } from '../models/Task';
@@ -346,7 +347,7 @@ export class StructuredSession extends AbstractRunnerSession {
   private startOptions: TaskStartOptions;
   /** This attempt's MCP token, until the session ends (ADR-0022, A2). */
   private toolToken: string | null = null;
-  private checkpointHandler: ((question: string, signal: AbortSignal) => Promise<CheckpointAnswer>) | null = null;
+  private checkpointHandler: AskCheckpoint | null = null;
   /** The calls in flight that a subagent of the runner made, by the runner's id for each. */
   private readonly subagentCalls = new Set<string>();
   /** Set while the task's first turn is the attach check, until the caller hears it (ADR-0060, R5). */
@@ -394,7 +395,7 @@ export class StructuredSession extends AbstractRunnerSession {
     this.structuredEmitter.on('taskComplete', listener);
   }
 
-  onToolCheckpoint(handler: (question: string, signal: AbortSignal) => Promise<CheckpointAnswer>): void {
+  onToolCheckpoint(handler: AskCheckpoint): void {
     this.checkpointHandler = handler;
   }
 
@@ -682,6 +683,10 @@ export class StructuredSession extends AbstractRunnerSession {
 
   get holdsRules(): boolean {
     return this.adapter?.holdsRules === true;
+  }
+
+  get tellsCompactions(): boolean {
+    return this.adapter?.tellsCompactions === true;
   }
 
   remind(text: string, { hold = false }: { hold?: boolean } = {}): void {

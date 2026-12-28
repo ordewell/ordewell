@@ -34,6 +34,11 @@ describe('ordewell run when a task asks a checkpoint', () => {
     expect(await said({ type: 'checkpoint', taskId: 't1', taskTitle: 'Migrate the schema', summary: 'Drop the users table?\nIt holds 40k rows.' })).toContain('· Checkpoint: t1 Migrate the schema: Drop the users table?: `ordewell checkpoint t1 approve|reject [reason]` answers it.\n');
   });
 
+  it('says what each answer does at the token limit the person set', async () => {
+    const out = await said({ type: 'checkpoint', taskId: 't1', taskTitle: 'Parser', summary: '"Parser" reached your limit of 2 million tokens for one subplanner.', atLimit: true });
+    expect(out).toContain('· Token limit: t1 "Parser" reached your limit of 2 million tokens for one subplanner. `ordewell checkpoint t1 approve` continues it with the same amount again, and `ordewell checkpoint t1 reject` stops it there.\n');
+  });
+
   it('says once a question a subplanner left to the person, by its place in the tree', async () => {
     const wait = { type: 'status_update', tasks: [], escalations: [{
       id: 'below:c2:t1:0:x', kind: 'checkpoint', task: { id: 't1', ref: '1/2:#3', title: 'Pick a table' }, plan: { sessionId: 'c2', node: '1/2', titles: ['Parser', 'Nested'] },
@@ -43,6 +48,19 @@ describe('ordewell run when a task asks a checkpoint', () => {
 
     expect(out.match(/Pick a table/g)).toHaveLength(1);
     expect(out).toContain('· 1/2:#3 Pick a table: Checkpoint: Old or new? Its subplanner has not answered it: `ordewell checkpoint 1/2:#3 approve|reject [reason]` answers it.\n');
+  });
+
+  it('says the control characters of a question too, in the root\'s plan and below it', async () => {
+    const out = await said(
+      { type: 'checkpoint', taskId: 't1', taskTitle: 'Migrate the schema', summary: 'open\tosc \x1b]0; tail' },
+      { type: 'status_update', tasks: [], escalations: [{
+        id: 'below:c2:t1:0:x', kind: 'checkpoint', task: { id: 't1', ref: '1/2:#3', title: 'Pick a table' }, plan: { sessionId: 'c2', node: '1/2', titles: ['Parser', 'Nested'] },
+        reason: 'Checkpoint: Old \u202eor new?', options: [],
+      }] } as Event,
+    );
+
+    expect(out).toContain('Migrate the schema: open osc <U+001B>]0; tail: `ordewell checkpoint t1');
+    expect(out).toContain('Pick a table: Checkpoint: Old <U+202E>or new?: `ordewell checkpoint 1/2:#3');
   });
 });
 

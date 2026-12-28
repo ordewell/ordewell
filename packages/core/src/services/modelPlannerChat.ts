@@ -1,6 +1,6 @@
 import { v4 as uuidv4 } from 'uuid';
 import type { ConversationMessage } from '../models/Task';
-import type { UsageRecord } from '../models/Usage';
+import type { BillableTokens, UsageRecord } from '../models/Usage';
 import type { AiProvider } from '../interfaces/IConfig';
 import type { AbandonedPlanText, ResearchTurn, ToolResult } from './BaseAiService';
 import { BudgetedChat, type CallInput, type ChatCompaction } from './budgetedChat';
@@ -205,10 +205,24 @@ export const promptAndAnswer: ContextTokens = (u) =>
   u.inputTokens === undefined ? undefined : u.inputTokens + Math.max(0, (u.outputTokens ?? 0) - (u.reasoningTokens ?? 0));
 
 /**
+ * What a call is charged for that its record's counts do not say, where the
+ * provider states no cost: what it wrote to the cache.
+ */
+export function billableOf({ inputTokens = 0, outputTokens = 0, cacheReadTokens = 0, cacheWriteTokens = 0, cost }: ModelUsage): BillableTokens | undefined {
+  if (cost || cacheWriteTokens === 0) return undefined;
+  return {
+    freshInput: Math.max(0, inputTokens - cacheReadTokens - cacheWriteTokens),
+    cacheRead: cacheReadTokens,
+    cacheWrite: cacheWriteTokens,
+    output: outputTokens,
+  };
+}
+
+/**
  * The one record for a call, built only from what the provider reported: a
  * field it left out stays absent. The prompt counts cache reads and writes,
  * and the cached share is the reads alone, since a write is billed as fresh
- * input. A cost is the provider's own figure (OpenRouter's), never estimated.
+ * input. A cost is the provider's own figure (OpenRouter's), never estimated here.
  */
 export function usageRecordOf(source: string, model: string, usage: ModelUsage | undefined, contextTokens: ContextTokens = promptAndReply): UsageRecord | undefined {
   if (!usage) return undefined;
@@ -218,9 +232,11 @@ export function usageRecordOf(source: string, model: string, usage: ModelUsage |
   if (usage.outputTokens !== undefined) { record.outputTokens = usage.outputTokens; measured = true; }
   if (usage.cacheReadTokens !== undefined) { record.cachedInputTokens = usage.cacheReadTokens; measured = true; }
   if (usage.cost) {
-    record.reportedCost = { amount: usage.cost.amount, currency: usage.cost.currency, ...(source === 'openrouter' ? { kind: 'billed' as const } : {}) };
+    record.reportedCost = { amount: usage.cost.amount, currency: usage.cost.currency, kind: 'billed' };
     measured = true;
   }
+  const billable = billableOf(usage);
+  if (billable) record.billable = billable;
   const context = contextTokens(usage);
   if (context !== undefined) record.contextTokens = context;
   if (usage.provider) record.provider = usage.provider;

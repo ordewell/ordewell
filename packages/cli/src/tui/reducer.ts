@@ -7,7 +7,7 @@ import { endRunningCompactions, hear, say, sayPrompt, wiped } from './transcript
 import { announceMerge, askMergeHeld, blockedPicker, handoffArrived, showDiff } from './handoff';
 import { continuesTask, findTask, isTaskRunning, offeredGoal, planPaneOpen, plannerInFlight, rootFrame, scriptTaskView, viewOnly, waitingApproval, waitingCheckpoint, taskUnderWay, type RunStatus, type TaskView, type TuiState, draftStarted, startExamples } from './state';
 import type { Key } from './keys';
-import { handleOverlayKey } from './reducers/overlays';
+import { askDeleteSession, handleOverlayKey } from './reducers/overlays';
 import { syncApprovals } from './reducers/approvals';
 import { handlePlanKey } from './reducers/planPane';
 import { announceApprovals, announceCheckpoint, answerCheckpoint, continueTaskStep, handleTaskViewKey, openTaskView, takeBackNewest, taskMessageKept, taskLogAbandoned, taskLogArrived, taskLogLoaded } from './reducers/taskView';
@@ -15,7 +15,7 @@ import { newSession, pickRewindTarget, runCommand, STILL_OPENING, updatePlanned 
 import { refillAccounts } from './reducers/accounts';
 import { revertPreviewed } from './reducers/revert';
 import { adoptCompaction, followCompaction } from './reducers/compaction';
-import { disarmStop, drainQueue, forceSendPlanner, giveBackToEditor, giveBackUnsent, plannerEscape, queueToEditor, restoreForced, shareHeld, takenBack, unqueueNewest } from './reducers/turnQueue';
+import { disarmStop, drainQueue, forceSendPlanner, giveBackRefused, giveBackToEditor, giveBackUnsent, plannerEscape, queueToEditor, restoreForced, shareHeld, takenBack, unqueueNewest } from './reducers/turnQueue';
 import { applySettings, foldRun, followSession, leaveSession, planSnapshot, withRun } from './reducers/incoming';
 import { pulseAfter } from './plannerPulse';
 import { foldSavedFailure, reportTurnFailure } from './reducers/turnFailure';
@@ -209,6 +209,14 @@ function reduceAction(state: TuiState, action: Action): Step {
       if (action.sessionId !== (state.lastGoalHeld ?? state.lastGoal)?.sessionId) return step(state);
       // Under a draft the line stays until the new answer can take its place.
       return step(draftStarted(state) ? state : { ...state, lastGoal: undefined, lastGoalHeld: undefined }, [{ type: 'loadLastGoal' }]);
+
+    case 'deleteSessionResolved': {
+      const asked = askDeleteSession(state, action.id, state.sessions.find((s) => s.id === action.id)?.goal || action.id, action.discardUnmerged);
+      // It comes after a read, so another prompt may be open by now: that one keeps the screen and this waits behind it.
+      const question = asked.state.overlay;
+      if (!state.overlay || !question || question === state.overlay) return asked;
+      return { ...asked, state: { ...asked.state, overlay: state.overlay, overlaysBehind: [...state.overlaysBehind, question] } };
+    }
 
     case 'chatRestored':
       if (stale(state, action.sessionId)) return step(state);
@@ -755,6 +763,10 @@ function reduceAction(state: TuiState, action: Action): Step {
       if (stale(state, action.sessionId)) return step(state);
       return step(childMessaged(state, action.status));
 
+    // Another session's composer is no place for them.
+    case 'wordsRefused':
+      return step(stale(state, action.sessionId) ? state : giveBackRefused(state, action.text, action.taskId));
+
     case 'childFailed':
       return childFailed(state, action);
 
@@ -1199,7 +1211,7 @@ function submit(state: TuiState): Step {
     // answer: the text is the reason a rejection carries, and the runner goes
     // on in the same session following it. A tool request ahead of it is
     // answered first, and the draft stays for after.
-    if (!command && waitingCheckpoint(task)) {
+    if (!command && waitingCheckpoint(task) && !task?.atLimit) {
       if (waitingApproval(state.taskView)) {
         return step(say(state, 'system', 'A tool request is waiting ahead of the checkpoint: answer it first (ctrl-y to allow, ctrl-g to deny), then enter replies to the checkpoint.'));
       }

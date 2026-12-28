@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ExecutionRecord } from '../../models/Execution';
 import { makeSession, taskOf, testWorkspace } from './sessionTestKit';
 import { FakeWorktreeIsolation } from '../../testing';
-import { changeSettings, ctx, hitLimit, NOW, plan, prose, RESUME_AT, settled, supervised, task, until, waitForInput, wokenUp, type Env, type Options } from './supervisorTestKit';
+import { breaks, changeSettings, ctx, hitLimit, NOW, plan, prose, RESUME_AT, settled, spin, spinnable, SPINS, supervised, task, until, waitForInput, wokenUp, type Env, type Options } from './supervisorTestKit';
 import { WAKE_DEBOUNCE_MS } from '../Supervisor';
 import { WAKE_UP_RATE } from '../LoopGuards';
 
@@ -501,29 +501,58 @@ describe('the loop guards', () => {
   });
 
   it('pauses the supervisor at Act when it keeps waking with nothing passing, with a notice, and resumes it by itself after 30 minutes', async () => {
-    const env = await supervised([task('t1', 1)], ACT);
-    for (let i = 0; i < WAKE_UP_RATE.max + 1; i++) {
-      waitForInput(env.run.of('t1'));
-      await settled();
-      await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
-      if (i === WAKE_UP_RATE.max) break;
-      await until(() => env.planner.calls.length === i + 1);
-      env.planner.calls[i].finish(prose('Answered task 1.'));
-      await settled();
-      await env.session.execute({ command: 'message_task', task: 't1', text: 'carry on' }, { kind: 'user' });
-    }
+    const env = await supervised(spinnable(), { settings: SPINS });
+    await spin(env, WAKE_UP_RATE.max);
+    await breaks(env, 'it broke for good');
 
     expect(env.planner.calls).toHaveLength(WAKE_UP_RATE.max);
     expect(env.session.planState!.runSettings!.supervisorLevel).toBe('act');
     expect(env.notices).toContainEqual(expect.objectContaining({ level: 'warn', message: expect.stringMatching(/^Loop guard, wake-up rate: /) }));
-    expect(notes(env)).toContainEqual(expect.stringMatching(/^Loop guard, wake-up rate: I woke 7 times .* with no task passing.*pausing for 30 minutes and then I am back at Act by myself/));
+    expect(notes(env)).toContainEqual(expect.stringMatching(/^Loop guard, wake-up rate: I woke 7 times .* with nothing new to answer and no task passing.*pausing for 30 minutes and then I am back at Act by myself/));
 
     await vi.advanceTimersByTimeAsync(30 * 60_000 + WAKE_DEBOUNCE_MS);
     await until(() => env.planner.calls.length === WAKE_UP_RATE.max + 1);
 
-    expect(env.planner.calls.at(-1)!.message).toMatch(/task #1 "Task t1" is waiting for input/);
+    expect(env.planner.calls.at(-1)!.message).toMatch(/task #1 "Task t1" failed: .*it broke for good/);
     expect(env.planner.calls.at(-1)!.message).not.toMatch(/At Watch you only suggest/);
     expect(notes(env)).toContainEqual('Loop guard, wake-up rate: my pause is over, and I am back at Act.');
+  });
+});
+
+describe('the wake-up rate guard and the questions of a run at Act', () => {
+  const asks = async (env: Env, taskId: string, question: string) => {
+    void env.run.of(taskId).callCheckpoint(question);
+    await settled();
+    await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
+  };
+
+  it('is not tripped by more questions than the rate allows wake-ups, each left open', async () => {
+    const ids = Array.from({ length: WAKE_UP_RATE.max + 2 }, (_, i) => `t${i + 1}`);
+    const env = await supervised(ids.map((id, i) => task(id, i + 1)), { ...ACT, config: { maxParallelSessions: ids.length } });
+
+    for (const [i, id] of ids.entries()) {
+      await asks(env, id, `Question ${i + 1}?`);
+      await until(() => env.planner.calls.length === i + 1);
+      env.planner.calls[i].finish(prose('I leave it for now.'));
+      await settled();
+    }
+
+    expect(env.planner.calls.at(-1)!.message).toContain(`Question ${ids.length}?`);
+    expect(env.notices.filter((n) => n.message.startsWith('Loop guard'))).toEqual([]);
+  });
+
+  it('lets a new question open a turn while it is paused, and the pause goes on', async () => {
+    const env = await supervised(spinnable(), { settings: SPINS });
+    await spin(env, WAKE_UP_RATE.max);
+    await breaks(env, 'it broke for good');
+    const pausedUntil = env.session.planState!.runSettings!.pausedUntil;
+    expect(pausedUntil).toBeDefined();
+
+    await asks(env, 't2', 'May I drop the index?');
+
+    await until(() => env.planner.calls.length === WAKE_UP_RATE.max + 1);
+    expect(env.planner.calls.at(-1)!.message).toContain('May I drop the index?');
+    expect(env.session.planState!.runSettings!.pausedUntil).toBe(pausedUntil);
   });
 });
 

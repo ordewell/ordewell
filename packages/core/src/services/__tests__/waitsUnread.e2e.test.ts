@@ -74,9 +74,8 @@ describe('a question its planner does not get to', () => {
     expect(waits()).toEqual([]);
   }, patient(60_000));
 
-  it('is on the list at once where its planner was woken too often to be woken before the deadline', async () => {
+  it('still reaches a planner that left many before it, whose wake-up guard counts no new question, and is on the list once left too', async () => {
     const { parent, planners, held, waits } = await running(Array.from({ length: 8 }, () => REPLY));
-    // Each wakes its planner, which leaves it, until the guard on wake-ups trips.
     for (let i = 1; i <= 6; i += 1) {
       void held.sessions.get('a')!.callCheckpoint(`Question ${i}?`).catch(() => undefined);
       await minutes(1);
@@ -87,11 +86,9 @@ describe('a question its planner does not get to', () => {
     const woken = planners.d.asked.length;
     void held.sessions.get('a')!.callCheckpoint(QUESTION).catch(() => undefined);
     await minutes(1);
-    expect(planners.d.asked).toHaveLength(woken);
-    expect(waits()).toEqual(['1:#1']);
-    // The deadline waits for the planner's return, and the question stays where the person saw it.
-    await minutes(12);
-    expect(planners.d.asked).toHaveLength(woken);
+    expect(planners.d.asked).toHaveLength(woken + 1);
+    expect(planners.d.asked.at(-1)).toContain(QUESTION);
+    // Nothing waits on that task, so no reminder is owed, and the question is the person's at once.
     expect(waits()).toEqual(['1:#1']);
   }, patient(60_000));
 });

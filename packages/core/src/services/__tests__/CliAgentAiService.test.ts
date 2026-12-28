@@ -2027,6 +2027,13 @@ describe('CliAgentAiService — Codex', () => {
       .toEqual(['Checking how ', 'the planner is wired.']);
   });
 
+  it('is charged for what a Codex call wrote to the cache at the price of a write', async () => {
+    const { svc } = service('codex', [...codexHandshake(), fixture('codex', 'usage').replaceAll('"cacheWriteInputTokens":0', '"cacheWriteInputTokens":3000')]);
+    const { events, onProgress } = collector();
+    await svc.startConversation(request({ onProgress, runners: ['codex'] }));
+    expect(events.flatMap((e) => (e.type === 'usage' && e.record ? [e.record.billable] : []))[0]).toEqual({ freshInput: 13232 - 9984 - 3000, cacheRead: 9984, cacheWrite: 3000, output: 113 });
+  });
+
   it('reports one usage record per model call, never the cumulative thread total', async () => {
     const { svc } = service('codex', [...codexHandshake(), fixture('codex', 'usage')]);
     const { events, onProgress } = collector();
@@ -2807,7 +2814,13 @@ describe('CliAgentAiService — one-shot plan generation', () => {
  */
 describe('CliAgentAiService — Claude Code partial messages, usage and subagents', () => {
   const plannerTokens = (events: ResearchProgress[]) => events.filter((e) => e.type === 'text_delta').map((e) => e.text);
-  const usageRecords = (events: ResearchProgress[]) => events.flatMap((e) => (e.type === 'usage' && e.record ? [e.record] : []));
+  /** As they are counted: `billable` is for their price alone (connectorCosts.test.ts). */
+  const usageRecords = (events: ResearchProgress[]): UsageRecord[] => events.flatMap((e) => {
+    if (e.type !== 'usage' || !e.record) return [];
+    const counted = { ...e.record };
+    delete counted.billable;
+    return [counted];
+  });
 
   it('streams each run\'s deltas under its own segment, and joins the runs with a paragraph break', async () => {
     const { svc } = service('claude-code', [fixture('claude-code', 'stream-tool-rounds')]);
@@ -2869,6 +2882,46 @@ describe('CliAgentAiService — Claude Code partial messages, usage and subagent
       inputTokens: 38629, cachedInputTokens: 28030, outputTokens: 176, reportedCost: { USD: 0.049754 }, costProvenance: { USD: { kind: 'estimate', billing: 'unknown', basis: 'list' } },
     });
     expect(plannerContextFill(usage)).toEqual({ usedTokens: 20039, windowTokens: 1000000 });
+  });
+
+  describe('how long the account keeps the prompt (ADR-0057 R4)', () => {
+    const HOUR = 60 * 60_000;
+    const call = (written: object | undefined, subagent?: string) => [
+      ...(subagent ? [{ type: 'assistant', parent_tool_use_id: subagent, message: { id: 'sub', usage: { input_tokens: 1, cache_creation: written }, content: [] } }]
+        : [{ type: 'stream_event', event: { type: 'message_start', message: { model: 'claude-sonnet-5', usage: { input_tokens: 1, ...(written ? { cache_creation: written } : {}) } } } }]),
+    ];
+    const seen = async (...calls: object[][]) => {
+      const lines = [...calls.flat(), { type: 'assistant', message: { content: [{ type: 'text', text: 'Hi.' }] } }, { type: 'result', subtype: 'success' }];
+      const { svc } = service('claude-code', [lines.map((l) => `${JSON.stringify(l)}\n`).join('')]);
+      expect(svc.promptCacheSeenMs()).toBeUndefined();
+      await svc.startConversation(request());
+      return svc.promptCacheSeenMs();
+    };
+    const hour = { ephemeral_1h_input_tokens: 900, ephemeral_5m_input_tokens: 0 };
+    const five = { ephemeral_1h_input_tokens: 0, ephemeral_5m_input_tokens: 900 };
+
+    it('is an hour in a session recorded under a subscription', async () => {
+      const { svc } = service('claude-code', [fixture('claude-code', 'stream-tool-rounds')]);
+      await svc.startConversation(request());
+      expect(svc.promptCacheSeenMs()).toBe(HOUR);
+      expect(svc.promptCacheTtlMs()).toBe(5 * 60_000);
+    });
+
+    it('is not known where no call says', async () => {
+      expect(await seen(call(undefined))).toBeUndefined();
+      expect(await seen(call({ ephemeral_1h_input_tokens: 0, ephemeral_5m_input_tokens: 0 }))).toBeUndefined();
+    });
+
+    it('is what the last call that wrote says, the shorter where it wrote both', async () => {
+      expect(await seen(call(hour), call(undefined))).toBe(HOUR);
+      expect(await seen(call(hour), call(five))).toBe(5 * 60_000);
+      expect(await seen(call({ ...hour, ephemeral_5m_input_tokens: 5 }))).toBe(5 * 60_000);
+    });
+
+    it('is not a subagent\'s, whose prompt is another', async () => {
+      expect(await seen(call(five, 'toolu_1'))).toBeUndefined();
+      expect(await seen(call(hour), call(five, 'toolu_1'))).toBe(HOUR);
+    });
   });
 
   // A prompt of 0 would read as an empty context; absent is "not reported" (ADR-0017 U1).
@@ -3106,7 +3159,7 @@ describe('CliAgentAiService — Claude Code partial messages, usage and subagent
       spawned.processes[0].emitStdout(fixture('claude-code', 'stream-async-agent-report'));
 
       await vi.waitFor(() => expect(ledger.filter((r) => r.subagentId)).toHaveLength(2));
-      expect(ledger.filter((r) => r.subagentId)).toEqual([
+      expect(ledger.filter((r) => r.subagentId).map(({ billable: _billable, ...counted }) => counted)).toEqual([
         { source: 'claude-code', model: 'claude-sonnet-5', inputTokens: 11163, cachedInputTokens: 4271, subagentId: AGENT },
         { source: 'claude-code', model: 'claude-sonnet-5', inputTokens: 12698, cachedInputTokens: 11161, subagentId: AGENT },
       ]);

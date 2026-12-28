@@ -104,6 +104,15 @@ describe.each([
     expect(options.onClipboardError).not.toHaveBeenCalled();
   });
 
+  it('lets the number shortcuts by to the window, and keeps a digit for the shell', async () => {
+    await terminal(mac);
+    const held = mac ? { metaKey: true } : { ctrlKey: true };
+    // Ctrl+3 to 8 are Escape, Delete and the like to a terminal: none of them may reach the shell.
+    for (const digit of ['1', '3', '8', '9']) expect(press({ key: digit, code: `Digit${digit}`, ...held })).toEqual({ reachesXterm: false, prevented: false });
+    expect(press({ key: '2', code: 'Digit2', altKey: true, ...(mac ? { metaKey: true } : {}) })).toEqual({ reachesXterm: false, prevented: false });
+    expect(press({ key: '3', code: 'Digit3' })).toEqual({ reachesXterm: true, prevented: false });
+  });
+
   it('leaves the copy chord to xterm when nothing is selected, and copies nothing', async () => {
     await terminal(mac);
     expect(press({ key: 'c', ...chord })).toEqual({ reachesXterm: true, prevented: false });

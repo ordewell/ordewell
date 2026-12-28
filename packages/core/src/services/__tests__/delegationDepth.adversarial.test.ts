@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { IRunner } from '../../interfaces/IRunner';
 import { RUN_SETTINGS_DEFAULTS } from '../SettingsService';
 import { git, removeRepos, check, childTask, delegated, taskOf, tree, writingRunner, CALL, SUBMIT } from './delegationTestKit';
-import type { PlannerTurn as Turn } from './sessionTestKit';
 
 /* Two gates pressed on delegation (ADR-0055 D7, D18): a nested subtree held to every ancestor's protected paths, and a
  * tree that runs with one slot at two levels. Both hold today; they are kept as the shape a later change must not break. */
@@ -50,16 +49,12 @@ describe('a nested subtree cannot reach past its ancestors\' protected paths', (
   });
 });
 
-describe('a subplanner\'s plan is held to what its tree has left (ADR-0056 M5)', () => {
-  it('refuses budgets that together pass its room as it writes them, and takes them once they fit', async () => {
+describe('a subplanner\'s own budgets', () => {
+  it('are caps: ones that together pass what it has are taken, and both children work under it (ADR-0056 M5)', async () => {
     const replies: { text: string; isError?: boolean }[] = [];
-    const submitting = (tasks: unknown[]) => async (tools: Parameters<ReturnType<typeof SUBMIT>>[0]) => {
-      replies.push(await tools.submitPlan!({ tasks: tasks as never }, { signal: new AbortController().signal }));
-    };
-    // Its 8,000,000 less the 200,000 a subplanner keeps for its own turns.
-    const twins = (tokens: number) => [grandchild({ budget: { tokens } }), gate('gc', 'g'), grandchild({ id: 'h', order: 3, title: 'Second', budget: { tokens } }), gate('hc', 'h')];
+    const twins = [grandchild({ budget: { tokens: 7_000_000 } }), gate('gc', 'g'), grandchild({ id: 'h', order: 3, title: 'Second', budget: undefined }), gate('hc', 'h')];
     const { parent, planner } = tree(
-      [submitting(twins(4_000_000)), submitting(twins(3_900_000)), DONE],
+      [async (tools) => { replies.push(await tools.submitPlan!({ tasks: twins as never }, { signal: new AbortController().signal })); }, DONE],
       {
         runner: writingRunner({ a: ['a.txt'], b: ['b.txt'] }),
         tasks: [delegated({ grants: ['delegate'], budget: { tokens: 8_000_000 } }), check()],
@@ -71,38 +66,10 @@ describe('a subplanner\'s plan is held to what its tree has left (ADR-0056 M5)',
       },
     );
     await parent.execute({ command: 'run_plan' }, { kind: 'user' });
-    await vi.waitFor(() => expect(replies.length).toBe(2), { timeout: 30_000 });
-    expect(replies[0]).toMatchObject({ isError: true, text: expect.stringContaining('Level 1 refused limits.tokens: asked 8000000, and there is 7800000.') });
-    expect(planner.requests[0].delegation?.tokens).toBe(7_800_000);
-    expect(replies[1].isError).toBeFalsy();
-    await vi.waitFor(() => expect(['failed', 'completed']).toContain(statusOf(parent, 'd')), { timeout: 30_000 });
+    await vi.waitFor(() => expect(statusOf(parent, 'd')).toBe('completed'), { timeout: 30_000 });
+    expect(replies[0].isError).toBeFalsy();
+    expect(planner.requests[0].delegation).not.toHaveProperty('tokens');
     parent.destroy();
-  });
-});
-
-describe('a root\'s plan is held to what its tree has left (ADR-0056 M5)', () => {
-  it('counts what an open child holds, and reads the setting as it stands', async () => {
-    const replies: { text: string; isError?: boolean }[] = [];
-    const raise: Turn = async (tools) => {
-      replies.push(await tools.editPlan!({ ops: [{ op: 'update', taskId: 'e', changes: { budget: { tokens: 4_000_000 } } }] as never }, { signal: new AbortController().signal }));
-    };
-    const talkToRoot: Turn = async () => {
-      await rootTree.parent.continueConversation('Give e more.');
-      rootTree.parent.applyRunSettings({ delegationTokens: 7_000_000 });
-      await rootTree.parent.continueConversation('Now give e more.');
-    };
-    const rootTree = tree([talkToRoot, SUBMIT([childTask('a', 1)]), DONE], {
-      rootTurns: [raise, raise],
-      tasks: [delegated(), check(), delegated({ id: 'e', order: 3, title: 'Later subtree', budget: { tokens: 1_000_000 }, dependencies: ['c'] }), check({ id: 'ec', order: 4, title: 'Check later', dependencies: ['e'] })],
-    });
-    await rootTree.parent.execute({ command: 'run_plan' }, { kind: 'user' });
-    await vi.waitFor(() => expect(replies).toHaveLength(2), { timeout: 30_000 });
-
-    // Five million less the two the open child holds; the raise then fits what a seven million tree has left.
-    expect(replies[0]).toMatchObject({ isError: true, text: expect.stringContaining('Level 0 refused limits.tokens: asked 4000000, and there is 3000000.') });
-    expect(replies[1].isError).toBeFalsy();
-    expect(taskOf(rootTree.parent, 'e')?.budget?.tokens).toBe(4_000_000);
-    rootTree.parent.destroy();
   });
 });
 

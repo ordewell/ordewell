@@ -146,20 +146,22 @@ export interface TreeOptions {
   seals?: boolean;
   /** Turns of the root's own planner, as a test talks to it with a child running. */
   rootTurns?: Turn[];
+  /** How often the root planner's agent compacted its context. */
+  rootCompactions?: () => number;
   /** What the root's surfaces hear, as a test counts what asked the user. */
   broadcast?: SessionDeps['broadcast'];
   /** The web the whole tree reads. */
   web?: SessionDeps['web'];
 }
 
-export function tree(turns: Turn[], { runner = writingRunner({ a: ['a.txt'], b: ['b.txt'] }), tasks = [delegated(), check()], settings = {}, below = {}, parallel = 3, config, scriptRunner, seals = false, rootTurns, folder, broadcast, web }: TreeOptions = {}): Tree {
+export function tree(turns: Turn[], { runner = writingRunner({ a: ['a.txt'], b: ['b.txt'] }), tasks = [delegated(), check()], settings = {}, below = {}, parallel = 3, config, scriptRunner, seals = false, rootTurns, rootCompactions, folder, broadcast, web }: TreeOptions = {}): Tree {
   const root = folder ? workspaceIn(repo(), folder) : repo();
   const rootConfig = config ?? fakeConfig({ maxParallelSessions: parallel });
   const planner = scriptedPlanner(turns);
   const lower = Object.fromEntries(Object.entries(below).map(([id, script]) => [id, scriptedPlanner(script)]));
   const isolation = createWorktreeIsolation({ resolvePath: async () => process.env.PATH ?? '', config: fakeConfig({ worktreeIsolation: true }) });
   const parent = makeSession({
-    ...(rootTurns ? { aiService: { reset: vi.fn(), ...scriptedPlanner(rootTurns).service } as unknown as IAiService } : {}),
+    ...(rootTurns ? { aiService: { reset: vi.fn(), ...scriptedPlanner(rootTurns).service, ...(rootCompactions ? { compactions: rootCompactions } : {}) } as unknown as IAiService } : {}),
     ...(broadcast ? { broadcast } : {}), ...(web ? { web } : {}),
     runner, scriptRunner, isolation, workspaceRoot: () => root, saveSession, openTaskLog, leaseHost: new LeaseHost(), sessionId: 'session-root',
     config: rootConfig,

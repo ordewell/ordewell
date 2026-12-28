@@ -15,11 +15,12 @@ export {
   type StatusId, type StatusTone, type StatusLook, type StatusIndicatorProps,
 } from './design/status';
 export { Button, type ButtonProps, type ButtonVariant, type ButtonSize, type ButtonBusyMotion } from './design/Button';
+export { SubplannerLimit } from './design/SubplannerLimit';
 export { CopyCommandButton, InstallAgent, useLookForAgents } from './design/agentReady';
 export { Badge, type BadgeProps, type BadgeTone } from './design/Badge';
 export { runnerName, useRunnerName, RunnerNamesContext, RunnerBadge, type RunnerBadgeProps } from './design/runners';
 export { AGENT_SETTINGS_LABEL, AGENT_SETTINGS_HINT, AgentSettingsBadge, type AgentSettingsBadgeProps } from './design/agentSettings';
-export { DEFAULT_MODEL_LABEL, modelLabel, modelShortLabel, effortLabel } from './design/assignment';
+export { DEFAULT_MODEL_LABEL, modelLabel, effortLabel } from './design/assignment';
 export {
   SectionHeader, Card, EmptyState, Toolbar, Kbd,
   type SectionHeaderProps, type CardProps, type EmptyStateProps, type ToolbarProps,

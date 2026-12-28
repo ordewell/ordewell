@@ -67,6 +67,7 @@ function seated(over: Partial<ChildSeatHost> = {}) {
     listening: () => state.listening,
     alive: vi.fn(),
     tell: vi.fn(),
+    paused: vi.fn(),
     askedAt: () => 0,
     spoken: vi.fn((turn: () => Promise<unknown>) => { spoken.push(turn()); }),
   };
@@ -81,8 +82,9 @@ function seated(over: Partial<ChildSeatHost> = {}) {
     funds: {
       turnRefusal: () => state.turnRefusal,
       stoppedFor: () => state.stoppedFor,
-      workStoppedFor: () => null,
-      reportTokens: () => 0,
+      workStopped: () => null,
+      paused: () => false,
+      pausedSince: () => 0,
       closeOwn: vi.fn(() => { order.push('closeOwn'); }),
     },
     sessionId: () => 'child-session',
@@ -97,6 +99,10 @@ function seated(over: Partial<ChildSeatHost> = {}) {
     working: () => turns.turnRunning,
     turnUnderWay: () => turns.turnRunning,
     limitWaits: () => false,
+    limitQuestion: () => undefined,
+    goingOn: () => false,
+    turnCut: () => false,
+    turnResumed: vi.fn(),
     opened: () => state.plan !== null,
     stopperAbove: () => undefined,
     continuedFromAbove: vi.fn(),
@@ -117,7 +123,6 @@ function seated(over: Partial<ChildSeatHost> = {}) {
     owesChildren: () => ['A child is owed this.'],
     nodeRefusal: () => state.refusal,
     withdrawn: () => null,
-    refusedStart: () => null,
     atWork: () => false,
     runIsLive: () => false,
     unmerged: () => false,
@@ -381,7 +386,8 @@ describe('ChildSeat', () => {
         stoppedFor: null,
         workStopped: null,
         withdrawn: null,
-        startRefused: null,
+        paused: null,
+        turnCut: false,
         tasks: [{ label: '#1 "Task a"', status: 'completed' }, { label: '#2 "Task b"', status: 'in_progress' }],
       });
     });
