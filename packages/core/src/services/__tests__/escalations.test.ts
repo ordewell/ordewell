@@ -497,6 +497,12 @@ describe('what only a person can start', () => {
     expect(only.reason).toBe('Waits for Merge all: the work of #1 is not merged into your branch yet. Automatic merging stopped: merging into web conflicts in a.ts, b.ts: merge it with git and resolve the conflict, or change your branch so it no longer conflicts. Ordewell tries again by itself once your checked-out branch moves in web, or when you use Merge all.');
   });
 
+  it('asks nothing for a conflict an agent repairs', () => {
+    const stop = { outcome: 'conflict' as const, repo: '.', files: ['a.ts'], repairedBy: { taskId: 't9', title: 'Resolve conflicts with main' } };
+    const [only] = listFor(gated, { unmerged: ['t1'], run: { id: 'r1', mergeWait: { stop, byItself: false, blocked: [], nextLookAt: 0 } } });
+    expect(only.reason).toBe('Waits for Merge all: the work of #1 is not merged into your branch yet. It met a conflict, which "Resolve conflicts with main" repairs: it merges by itself once that has landed.');
+  });
+
   it('says what a stopped automatic merge waits out in the user\'s checkout', () => {
     const blocked = [{ repo: '.', reason: 'uncommitted-changes' as const, files: ['x'] }];
     const [only] = listFor(gated, { unmerged: ['t1'], run: { id: 'r1', mergeWait: { stop: { outcome: 'blocked', blocked }, byItself: true, blocked, nextLookAt: 0 } } });

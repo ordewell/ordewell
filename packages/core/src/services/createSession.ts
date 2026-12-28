@@ -578,6 +578,7 @@ export function createSession(deps: SessionDeps): Session {
     ...position.run(),
     ...(execution ? { execution } : {}),
     startRefused: (why) => session.startRefused(why),
+    addBranchRepair: (draft) => session.addBranchRepair(draft),
     autonomous: () => position.autonomous(deps.config.autonomousMode),
     inheritedProtectedPaths: () => position.inheritedProtectedPaths(),
     startUnsealed: (task) => position.startUnsealed(task),
@@ -3908,6 +3909,11 @@ export class Session {
   private requireSettledRun(): void {
     this.runs.requireRun();
     if (this.orchestrator.isRunning) throw new PlanEditError('The run is still running: stop it first');
+  }
+
+  /** See {@link PlanEditor.addBranchRepair}. */
+  addBranchRepair(draft: Partial<Task>): Readonly<Task> | null {
+    return this.editor.addBranchRepair(draft);
   }
 
   /** Add the task that merges a conflicted task's branch by hand; see {@link PlanEditor.addConflictResolver}. */

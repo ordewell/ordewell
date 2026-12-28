@@ -797,6 +797,7 @@ function mergeWaitNote(run: EscalationRun): string {
   if (heldByOps(run)) return ` Automatic merging waits for ${andList(run.opsInCheckout)}, which ${run.opsInCheckout.length === 1 ? 'runs' : 'run'} in ${checkoutWords(run.inChildPlan)}.`;
   const wait = run.mergeWait;
   if (!wait) return '';
+  if (wait.stop.repairedBy) return ` It met a conflict, which "${wait.stop.repairedBy.title}" repairs: it merges by itself once that has landed.`;
   if (!wait.byItself) return ` Automatic merging stopped: ${stoppedForYou(wait.stop, run.inChildPlan)}. ${retriesWhen(wait.stop, run.inChildPlan)}.`;
   return wait.blocked.length > 0 ? ` It is held back because ${blockNotices(wait.blocked, run.inChildPlan).join('; ')}; Ordewell looks again by itself and merges once that clears.` : '';
 }

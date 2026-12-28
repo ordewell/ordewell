@@ -66,6 +66,9 @@ export function revertMessage(from: LandingSubject, merge: string, plannedWith =
   return finish(`Revert: ${subject}\n\n${body}`, body, plannedWith);
 }
 
+/** What a commit that takes the user's new commits in after a repair is called (ADR-0015). */
+export const baseTakeInSubject = (branch: string): string => `Take in new commits from ${branch}`;
+
 /** The message of the merge that takes the user's new commits on `branch` into a run's integration branch (ADR-0013). */
 export function baseTakeInMessage(branch: string, plannedWith = false): string {
   return finish(`Merge: ${branch} (take in new commits)`, '', plannedWith);

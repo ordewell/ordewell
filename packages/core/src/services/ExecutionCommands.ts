@@ -2043,7 +2043,9 @@ export class ExecutionCommands {
         if (result.outcome !== 'merged') {
           const voice = this.voiceOf(actor);
           const changes = result.outcome === 'blocked' && result.blocked.some((b) => b.reason === 'uncommitted-changes');
-          const after = voice.afterMergeStop(result.landed ?? [], changes);
+          const after = result.repairedBy
+            ? `${landedNotice(result.landed ?? [])} "${result.repairedBy.title}" repairs it in the run: merge again once it has landed.`
+            : voice.afterMergeStop(result.landed ?? [], changes);
           throw new Stopped(`Merge all stopped: ${mergeStopped(result)}. ${after}`, payload);
         }
         return {
@@ -2703,6 +2705,7 @@ export function mergeStopped(result: IsolationMergeResult): string {
           case 'partial-landing': return `${where} holds part of a task whose landing could not be rolled back`;
           case 'integration-gone': return integrationGoneNotice(b.repo, b.branch);
           case 'git-error': return `git could not check ${where}`;
+          case 'conflict': return `it conflicts in ${where}${b.files.length > 0 ? `: ${b.files.slice(0, 5).join(', ')}` : ''}`;
           default: return overlap;
         }
       });

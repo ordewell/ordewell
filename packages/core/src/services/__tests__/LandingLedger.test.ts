@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { IsolationRun, IsolationTaskRecord, IsolationTaskStatus } from '../../interfaces/IWorktreeIsolation';
 import { createTask } from '../../models/Task';
 import {
-  alsoLandedBy, baseTakeInsIn, carriedTipsIn, dependentsOf, forgetReverted, freshLedger, hasLandingIn, hasReverted, integratedIn, isCarried, keepBaseTakeIns, keepLandedOn, landedIn,
+  alsoLandedBy, baseTakeInsIn, branchRepairOf, carriedTipsIn, dependentsOf, forgetReverted, freshLedger, hasLandingIn, hasReverted, integratedIn, isCarried, keepBaseTakeIns, keepLandedOn, landedIn,
   landedOnOf, landedReposOf, landedTaskOf, landedTitleOf, landedWork, landingsIn, landingsOf, marksRevertible, mayHaveLanded, mergedIn,
-  mayHoldWorkIn, recordCarried, recordedCommitsIn, recordLanding, recordlessRevertible, revertReach, startedOlder, unreadLanding,
+  mayHoldWorkIn, recordCarried, recordedCommitsIn, recordLanding, recordlessRevertible, revertReach, startedOlder, tookBaseIn, unreadLanding,
 } from '../LandingLedger';
 
 // The ledger's rules over plain runs: no git, no worktree, no fake isolation.
@@ -381,5 +381,19 @@ describe('keepBaseTakeIns', () => {
     expect(run.baseTakeIns).toEqual({ lib: [second] });
     keepBaseTakeIns(run, 'lib', []);
     expect(run).not.toHaveProperty('baseTakeIns');
+  });
+
+  it('tells a landing that took the user\'s commits in from one of the run\'s own work, and offers no revert of it', () => {
+    const run = runOf({ branchRepairs: [{ taskId: 't2', before: 0, sides: { '.': { ours: 'm1', theirs: 'u1' } } }] });
+    const [own, repair] = [record('t1'), record('t2')];
+    run.tasks = { t1: own, t2: repair };
+    recordLanding(run, own, [['.', 'm1']]);
+    recordLanding(run, repair, [['.', 'm2']]);
+    expect(marksRevertible(repair, run)).toBe(true);
+    keepBaseTakeIns(run, '.', [{ merge: 'm2', theirs: 'u1', base: 'u1' }]);
+    expect([tookBaseIn(run, 't1'), tookBaseIn(run, 't2')]).toEqual([false, true]);
+    expect([marksRevertible(own, run), marksRevertible(repair, run)]).toEqual([true, false]);
+    expect(recordlessRevertible(run)).toEqual(['t1']);
+    expect([branchRepairOf(run, 't1'), branchRepairOf(run, 't2')?.sides['.'].theirs, branchRepairOf(null, 't2')]).toEqual([undefined, 'u1', undefined]);
   });
 });

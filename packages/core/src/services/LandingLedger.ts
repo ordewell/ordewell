@@ -1,4 +1,4 @@
-import type { BaseTakeIn, IsolationRepoRevert, IsolationRun, IsolationTaskRecord, LandedTask } from '../interfaces/IWorktreeIsolation';
+import type { BaseTakeIn, BranchRepair, IsolationRepoRevert, IsolationRun, IsolationTaskRecord, LandedTask } from '../interfaces/IWorktreeIsolation';
 import type { Task } from '../models/Task';
 import { AFTER_ALL, afterAllReader, waitsOnAll } from './AfterAll';
 
@@ -69,6 +69,14 @@ export function keepBaseTakeIns(run: IsolationRun, repoPath: string, takeIns: re
   if (takeIns.length > 0) rest[repoPath] = [...takeIns];
   if (Object.keys(rest).length > 0) run.baseTakeIns = rest;
   else delete run.baseTakeIns;
+}
+
+/** The repair of a conflict with the user's branch this task is, if it is one (ADR-0015). */
+export const branchRepairOf = (run: Pick<IsolationRun, 'branchRepairs'> | null | undefined, taskId: string): BranchRepair | undefined => run?.branchRepairs?.find((repair) => repair.taskId === taskId);
+
+/** Whether a landing of the task is a merge that took the user's commits in: reverting it would take them back too, and the run's own work is not in it. */
+export function tookBaseIn(run: Pick<IsolationRun, 'landings' | 'baseTakeIns'>, taskId: string): boolean {
+  return Object.entries(run.landings?.[taskId] ?? {}).some(([repoPath, merges]) => run.baseTakeIns?.[repoPath]?.some(({ merge }) => merges.includes(merge)));
 }
 
 /** Whether anything ever landed in a repo, by the ledger or a record's tip. */
@@ -167,13 +175,13 @@ export function alsoLandedBy(run: IsolationRun, repoPath: string, taskId: string
 
 /**
  * Landed work a revert can undo (ADR-0054): a merge of its own in every repo it
- * changed, none of it in the user's branch yet, and nothing of it carried in by
- * a resolver. A task at work again keeps its mark off, and a revert would refuse
+ * changed, none of it in the user's branch yet, nothing of it carried in by a
+ * resolver, and none of the user's own commits brought by it. A task at work again keeps its mark off, and a revert would refuse
  * it. A run with no `carried` record, or none given, offers nothing: every
  * revert of such a run is refused.
  */
-export function marksRevertible(record: IsolationTaskRecord, run?: Pick<IsolationRun, 'landings' | 'carried'>): boolean {
-  if (record.inHead || record.status === 'active' || record.status === 'repairing' || !run?.carried || run.carried[record.taskId]) return false;
+export function marksRevertible(record: IsolationTaskRecord, run?: Pick<IsolationRun, 'landings' | 'carried' | 'baseTakeIns'>): boolean {
+  if (record.inHead || record.status === 'active' || record.status === 'repairing' || !run?.carried || run.carried[record.taskId] || tookBaseIn(run, record.taskId)) return false;
   const landings = run.landings?.[record.taskId];
   const changed = record.status === 'merged' ? Object.entries(record.repos).filter(([, r]) => r.changed).map(([repoPath]) => repoPath) : [];
   return (changed.length > 0 || landings !== undefined) && changed.every((repo) => record.repos[repo].landedTip || landings?.[repo]);
@@ -181,7 +189,7 @@ export function marksRevertible(record: IsolationTaskRecord, run?: Pick<Isolatio
 
 /** The tasks with merges on the branch and no record left, a retry having dropped it, that a revert can still take. */
 export function recordlessRevertible(run: IsolationRun): string[] {
-  return Object.keys(run.landings ?? {}).filter((taskId) => run.carried && !run.carried[taskId]);
+  return Object.keys(run.landings ?? {}).filter((taskId) => run.carried && !run.carried[taskId] && !tookBaseIn(run, taskId));
 }
 
 /**

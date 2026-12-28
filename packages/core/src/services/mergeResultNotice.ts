@@ -17,6 +17,8 @@ function tree(repo: string, inChildPlan: boolean): string {
 /** Build output a run committed can stand in a merge's way by the thousand. */
 const FILES_NAMED = 20;
 
+const inFiles = (files: readonly string[] | undefined): string => (files?.length ? ` in ${capConflictFiles([...files], FILES_NAMED)}` : '');
+
 /** One repo that kept "Merge all" from touching anything, as part of one line. */
 export function blockNotice({ repo, reason, files, expected, actual, rebasing, branch }: IsolationMergeBlock, inChildPlan = false): string {
   const where = tree(repo, inChildPlan);
@@ -90,6 +92,11 @@ function branchFix(blocked: IsolationMergeBlock[]): string {
     : ' Check out the branch each repository started on and press Merge all again.';
 }
 
+/** What repairs the conflict a merge met, and what is left to do; empty where nothing does. */
+function repairedByNotice(result: IsolationMergeResult): string {
+  return result.outcome !== 'merged' && result.repairedBy ? ` "${result.repairedBy.title}" repairs it in the run: merge again once it has landed.` : '';
+}
+
 /** Which repos a "Merge all" that stopped part-way had merged already; merges into the user's branches are never undone. */
 export function landedNotice(landed: string[]): string {
   if (landed.length === 0) return 'Nothing was merged.';
@@ -129,6 +136,11 @@ export function describeMergeResult(
   repaired: readonly IsolationLandedTask[] = [],
   inChildPlan = false,
 ): { level: 'info' | 'warn' | 'error'; message: string } {
+  const { level, message } = howItWent(result, branch, group, repaired, inChildPlan);
+  return { level, message: `${message}${repairedByNotice(result)}` };
+}
+
+function howItWent(result: IsolationMergeResult, branch: string, group: boolean, repaired: readonly IsolationLandedTask[], inChildPlan: boolean): { level: 'info' | 'warn' | 'error'; message: string } {
   const untouched = `${inChildPlan ? 'its delegated task\'s worktree' : 'your tree'} is as it was.`;
   switch (result.outcome) {
     case 'merged': {
@@ -150,7 +162,7 @@ export function describeMergeResult(
       return {
         level: 'warn',
         message: result.repo === SELF_REPO
-          ? `Merging ${branch} conflicted, so nothing changed.`
+          ? `Merging ${branch} conflicted${inFiles(result.files)}, so nothing changed.`
           : `Merging ${branch} conflicted in ${result.repo}${result.files?.length ? ` (${result.files.join(', ')})` : ''}, so it was aborted there. ${landedNotice(result.landed ?? [])}`,
       };
     case 'failed': {
@@ -183,9 +195,10 @@ export function mergeOutcome(
   repaired: readonly IsolationLandedTask[] = [],
 ): { ok: boolean; message: string } {
   const ok = result.outcome === 'merged';
-  if (!group && result.outcome === 'conflict') {
-    return { ok, message: `Merging ${branch} conflicted, so nothing changed. Merge it with git and resolve the conflict.` };
+  const underRepair = result.outcome !== 'merged' && result.repairedBy !== undefined;
+  if (!group && result.outcome === 'conflict' && !underRepair) {
+    return { ok, message: `Merging ${branch} conflicted${inFiles(result.files)}, so nothing changed. Merge it with git and resolve the conflict.` };
   }
   const { message } = describeMergeResult(result, branch, group, repaired);
-  return { ok, message: ok || !group ? message : `${message} Each repository's ${branch} is a plain branch you can merge by hand.` };
+  return { ok, message: ok || !group || underRepair ? message : `${message} Each repository's ${branch} is a plain branch you can merge by hand.` };
 }

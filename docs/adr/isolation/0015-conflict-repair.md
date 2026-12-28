@@ -113,6 +113,56 @@ it or removing it is the way on.
   limit, says what holds it, and a Stop withdraws it. With a scheduler it is
   claimed as any task is, exactly as before.
 
+### A conflict with the user's branch
+
+**When Merge all conflicts with what is new on the user's branch, the user's tip
+is held as a task whose landing on the run conflicted, and the repair above
+repairs it.** Until 2026-12-28 such a merge was aborted and the user was told to
+resolve it with git. There is one repair, not two: this one has the same
+worktree, prompt, evidence, count, slot, approvals and cost as any other.
+
+- **On the run's side only.** The task's branch starts at the user's tip, in a
+  worktree of the run's own. The agent merges the integration tip into it, and
+  its landing makes the integration branch contain the user's branch, so Merge all
+  is then clean. The user's checkout and branch are read, never written, and
+  the merge into them stays Merge all's: pressed again, or automatic where the
+  user turned that on.
+- **When: as Merge all conflicts, pressed or automatic, and never before a task
+  is cut.** Before a cut it would cost more than waiting: the next task would
+  stand still for a whole agent session, and the user, who is still committing,
+  would have one paid for each commit that conflicts, most of them out of date
+  by the time anything merges. One at the merge covers all of them, and many a
+  conflict is gone by then.
+- **It is a task in the plan,** the one exception to the rule below that a repair
+  adds none: no task's attempt this could be, and a person has to see it, stop it
+  and read its log. It is approved as it is added, since it goes on from
+  work that was. It takes the runner, model and mode of the task that last landed
+  a change to the files in conflict, so no mode or model is chosen for it.
+- **One at a time in a run, and never twice for the same two tips.**
+  `IsolationRun.branchRepairs` keeps each with the integration tip and the user's
+  tip it started for. A Merge all while one is at work names it. After one
+  failed, the next starts only once one of the two has moved, in a new task, and
+  the earlier one is skipped with why. One stopped or cut short by a restart did not
+  fail: the next Merge all goes on with that same task.
+- **The same limit.** `conflictRepairAttempts` counts across those tasks, until a
+  Merge all goes through. After it the user gets what they always got: nothing
+  changed, the files, and to resolve it with git.
+- **What the agent is told** is short: the files, up to five subjects of the
+  user's commits that touched them, and the titles of the tasks that did. They
+  are other people's words, so they are quoted and named as no instruction.
+- **Not where the run would not take the commits in anyway** (ADR-0013): another
+  branch checked out, history rewritten, runner configuration among the new
+  commits (ADR-0028), a child plan's run, a git too old to try a merge, or
+  `ORDEWELL_NO_TAKE_IN=1`, which stops this too.
+- **What it lands is a take-in, not the run's work.** Its merge is recorded in
+  `baseTakeIns`, so the run's diff leaves the user's commits out and keeps how the
+  conflict was settled. The task's own diff and its count are read against
+  what git makes of both sides by itself, conflicts marked, as
+  `git show --remerge-diff` does. It cannot be reverted: that would take the
+  user's own commits back out of their branch at the next Merge all.
+- **A conflict that goes away takes its repair with it.** A Merge all that goes
+  through stops a repair at work and skips it, so none is paid for nothing.
+
 ### How a repair runs
 
 - **Two operations on the isolation seam.** `reopen` hands a `conflict`
@@ -186,11 +236,20 @@ it or removing it is the way on.
 - **Reading a saved `pending` task with a conflict as still owed.** Rejected:
   nothing starts it after a load, so the inbox would leave out a conflict that
   will not move, and the row would say a repair is coming.
-- **Spawning resolver tasks automatically, added to the plan.** Rejected: it
+- **Spawning resolver tasks automatically, added to the plan.** Rejected for a
+  task's landing (a conflict with the user's branch has no task, see above): it
   grows the plan with work nobody planned, which is exactly what ADR-0001 tries
   to keep from happening implicitly. `resolveConflictAsTask` (the `x` action)
   already gives a human that option explicitly; a repair is a new attempt of
   the *same* task, not a new plan entry, and never adds one on its own.
+- **Repairing a conflict with the user's branch as an attempt of a landed task.**
+  Rejected: the conflict is with the whole run, not one task. Its task would go
+  back from completed to running, what depends on it would wait again, and a
+  repair that failed would leave finished work reading as unfinished.
+- **Repairing it in the user's checkout, or merging by itself once repaired.**
+  Rejected: the user works there, and what lands in their branch is theirs to
+  decide after they saw how the conflict came out.
+- **Repairing it as soon as the user commits.** Rejected for the cost above.
 - **Unbounded retries.** Rejected: a conflict that keeps recurring — because
   the two sides genuinely disagree, or because the tip keeps moving faster than
   the task can catch up — would retry forever with no signal that it should
@@ -216,6 +275,9 @@ it or removing it is the way on.
   so an old run's first conflict after upgrading still gets its full
   `conflictRepairAttempts`.
 
+- A conflict with the user's branch that was repaired but not merged yet can come
+  back as they go on committing; the limit is what ends that.
+
 ## History
 
 - 2026-09-26 — accepted and implemented.
@@ -223,3 +285,4 @@ it or removing it is the way on.
 - 2026-10-14 — a failed task blocks only its dependents instead of halting the run ([ADR-0034](../supervision/0034-a-failed-task-blocks-only-its-dependents.md)).
 - 2026-10-31 — one worker per conflict; a repair that waits says so, and a Stop or a load leaves its conflict waiting on the user; a resolver left behind is skipped, and one added outside a run is started.
 - 2026-11-01 — a delegated task's repair is a plain runner in the mode its autonomy resolves to, and `verifyRepair` reads conflict markers in a repo with no `repairBase` too, on every run (ADR-0055 D14).
+- 2026-12-28 — a conflict between a run and the user's branch, met by Merge all, is repaired on the run's side by the same repair, as a task of the plan.

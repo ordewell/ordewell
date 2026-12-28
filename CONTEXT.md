@@ -2685,9 +2685,25 @@ it is not a conflict to act on, and the *Escalation* list leaves it out. A Stop
 or a load withdraws it, and its conflict waits on the user, with no repair spent.
 A conflict has one worker: a repair or a resolver, never both and never two
 resolvers (`Landing.liveResolvers`; see *Isolation handoff*).
+A conflict between the run and the user's branch has a repair of its own kind of
+task: see *Branch repair*.
 *Avoid:* "auto-merge" (there is still a real merge conflict to resolve, not a
 fast-forward); "resolver" (that names `resolveConflictAsTask`, the explicit
 `x` action a person asks for — a repair runs before anyone is asked); "auto-resolve" (implies the model's word stands in for the Verdict, which it never does).
+
+**Branch repair** (`BranchRepairs`, `IsolationRun.branchRepairs`; ADR-0015) — the
+*conflict repair* of a conflict *Merge all* met between the run and what is new on the
+user's branch. The user's tip is held as the branch of a task added to the plan,
+"Resolve conflicts with main", whose landing conflicted, so everything above
+applies to it. It runs on the run's side, never in the user's checkout or on
+their branch, with the runner, model and mode of the task that last landed a
+change to the files in conflict. Its landing is a *base take-in*: the
+integration branch then contains the user's branch, Merge all is clean, and the
+user makes it. One at a time in a run; one that failed is not repeated until
+one of the two sides has moved; `conflictRepairAttempts` counts them until a Merge
+all goes through, and after that the user resolves it with git. It cannot be
+reverted. `ORDEWELL_NO_TAKE_IN=1` stops it. *Avoid:* "resolver", which a person
+asks for; "auto-merge": nothing reaches the user's branch by it.
 
 **Merge all** — the handoff's one merge, `merge_all` at the command seam
 (`TaskOrchestrator.mergeRun`). It merges each repo's integration branch
@@ -2875,7 +2891,9 @@ a rename, a reset or a rebase of this one, does not retarget the run.
 new commits on the user's branch into a running run's integration branch, so its
 next tasks build on them. Made only before a fresh worktree is cut and before
 *Merge all*, only in a repo where it merges cleanly and brings no runner
-configuration (ADR-0028), and saved on the run before the branch moves. It is
+configuration (ADR-0028), and saved on the run before the branch moves. Where it
+does not merge cleanly the run goes on without it, and a Merge all that meets
+the conflict has it repaired (*branch repair*), whose landing counts as one. It is
 never the run's work: a session's diff, a task's, protected paths, a revert and
 "has work" all leave it out. A child plan's run makes none. People see one line,
 "Took in 3 new commits from main"; the planner is told as much with its next

@@ -811,7 +811,7 @@ describe.skipIf(!hasGit)('WorktreeIsolation for merge gates and ops tasks (ADR-0
     git(root, 'commit', '-q', '-m', 'files');
     git(root, 'config', key, value);
     const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
-    const listener = { changed: vi.fn(), blocked: vi.fn(), handoff: vi.fn(), closed: vi.fn(), ended: vi.fn(), notice: vi.fn(), resolversEnded: vi.fn(), tookIn: vi.fn() };
+    const listener = { changed: vi.fn(), blocked: vi.fn(), handoff: vi.fn(), closed: vi.fn(), ended: vi.fn(), notice: vi.fn(), resolversEnded: vi.fn(), branchRepairEnded: vi.fn(), tookIn: vi.fn() };
     const runs = new IsolationRunController({ isolation: iso, config: fakeConfig(), notifications: fakeNotification(), workspaceRoot: () => root, listener, liveTasks: () => new Set(), landedOn: () => [] });
     const snapshot = await iso.snapshotTree(root, []);
     for (const [file, bytes] of Object.entries(edited)) writeFileSync(join(root, file), bytes);

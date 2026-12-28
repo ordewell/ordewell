@@ -290,12 +290,26 @@ its own work.
 
 It leaves your commits out, and goes on as it was, when:
 
-- they conflict with what the run did (Merge all then stops on the same conflict);
+- they conflict with what the run did: see
+  [below](#merge-all-met-a-conflict-with-my-branch);
 - they change an agent's configuration, such as `.mcp.json` or
   `.claude/settings.json`: start a new run to use it;
 - another branch is checked out, or the branch was renamed, reset or rebased.
 
-To turn this off, set `ORDEWELL_NO_TAKE_IN=1` in the environment Ordewell starts
+### Merge all met a conflict with my branch
+
+Merge all changes nothing then, and an agent repairs the conflict in the run: a
+task named **Resolve conflicts with main** appears in the plan, in a worktree of
+its own. Your checkout and your branch are not touched. Once it has landed, the
+review names it with the files that conflicted, and its diff shows how each was
+settled. Look at that, then press Merge all again.
+
+You resolve the conflict yourself, with git, when the repair failed or the limit
+(`conflictRepairAttempts`, 2 by default) is reached, when your commits change an
+agent's configuration, or when repairs are off. A repair that failed is not tried
+again until your branch or the run has changed.
+
+To turn both off, set `ORDEWELL_NO_TAKE_IN=1` in the environment Ordewell starts
 in, or in `~/.ordewell/.env`, and restart it.
 
 ## A merge waits on your uncommitted changes

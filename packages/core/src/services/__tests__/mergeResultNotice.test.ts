@@ -191,8 +191,18 @@ describe('mergeOutcome — the next step every surface gives', () => {
   it('tells a lone repo with a conflict to merge it with git', () => {
     expect(mergeOutcome({ outcome: 'conflict', repo: '.', files: ['a.txt'] }, branch, false)).toEqual({
       ok: false,
-      message: `Merging ${branch} conflicted, so nothing changed. Merge it with git and resolve the conflict.`,
+      message: `Merging ${branch} conflicted in a.txt, so nothing changed. Merge it with git and resolve the conflict.`,
     });
+  });
+
+  it('names what repairs a conflict instead of asking for it to be resolved by hand', () => {
+    const repairedBy = { taskId: 't9', title: 'Resolve conflicts with main' };
+    expect(mergeOutcome({ outcome: 'conflict', repo: '.', files: ['a.txt'], repairedBy }, branch, false)).toEqual({
+      ok: false,
+      message: `Merging ${branch} conflicted in a.txt, so nothing changed. "Resolve conflicts with main" repairs it in the run: merge again once it has landed.`,
+    });
+    expect(mergeOutcome({ outcome: 'blocked', blocked: [{ repo: 'api', reason: 'conflict', files: ['src/a.ts'] }], repairedBy }, branch, true).message)
+      .toBe('Merged nothing: api would conflict in src/a.ts. "Resolve conflicts with main" repairs it in the run: merge again once it has landed.');
   });
 
   it('tells a group that did not merge that each branch can be merged by hand', () => {

@@ -244,8 +244,8 @@ everything below applies per repo of the group.
   merges, each repo whose base branch has new commits has them merged into its
   integration branch (`takeInBase`). Each repo of a group on its own.
   - *Only where it is clean.* `git merge-tree` tries it with no tree touched. On
-    a conflict nothing changes and the run goes on as it did before; that is
-    where a repair will go. No merge driver or filter the repository's own
+    a conflict nothing changes and the run goes on as it did before; a Merge all
+    that meets it has it repaired (ADR-0015). No merge driver or filter the repository's own
     config names runs: nobody asked for this merge.
   - *Never under anything.* It holds the landing turn, so no landing is under
     way, and it touches no task's worktree: a running task takes in the
@@ -282,7 +282,8 @@ everything below applies per repo of the group.
     transcript, which a replay sends to the planner whole. The planner's next
     turn has the same line, once, however often it happened; no turn opens for
     it, and no prompt or tool mentions it.
-  - `ORDEWELL_NO_TAKE_IN=1` is the emergency stop: no run takes anything in, and
+  - `ORDEWELL_NO_TAKE_IN=1` is the emergency stop: no run takes anything in, no
+    conflict with the user's branch is repaired (ADR-0015), and
     what one took in before still counts as none of its work.
 - **A landing can be taken back until it is merged.** One merge per task is what
   makes a landing undoable on its own. Until the user's branch holds it, the user

@@ -316,6 +316,39 @@ export interface BaseTakeIn {
   base: string;
 }
 
+/** A repo whose integration branch conflicts with what is new on the user's branch: what a repair of it starts from (ADR-0015). */
+export interface BranchConflict {
+  repo: string;
+  /** The user's branch, by name. */
+  branch: string;
+  /** The integration tip and the tip of the user's branch it was read at. */
+  ours: string;
+  theirs: string;
+  /** From the repository's top. */
+  files: string[];
+  /** The tasks whose landings changed those files, newest first. */
+  changedBy: string[];
+  /** The subjects of the user's commits that changed them, newest first, a few at most. */
+  commits: string[];
+}
+
+/**
+ * One repair of a conflict with the user's branch: a task whose branch starts
+ * at the user's tip and whose landing on the run conflicted, so all that
+ * repairs a landing repairs it (ADR-0015).
+ */
+export interface BranchRepair {
+  taskId: string;
+  /** The repairs such conflicts had before this one, since a Merge all last went through: its own count goes on from there. */
+  before: number;
+  /** By repo path, the two tips it was started for. */
+  sides: Record<string, { ours: string; theirs: string }>;
+  /** It ended without landing, so nothing repeats it while both tips are what they were. */
+  failed?: true;
+  /** A Merge all went through since: it counts for nothing any more. */
+  over?: true;
+}
+
 /** What one take-in brought from one repo's base branch, as a person is told it. */
 export interface TookIn {
   repo: string;
@@ -438,6 +471,8 @@ export interface IsolationRun {
    * for nothing. Absent on a run that took in nothing.
    */
   baseTakeIns?: Record<string, BaseTakeIn[]>;
+  /** The repairs of its conflicts with the user's branch, oldest first (ADR-0015); each is saved before its task has a worktree. Absent before the first. */
+  branchRepairs?: BranchRepair[];
   /**
    * What the `.git` of each of the run's read-only snapshots held when the run
    * took it, as a digest, by repo path (ADR-0014). Kept here, where no task is
@@ -590,8 +625,10 @@ export interface IsolationMergeBlock {
  */
 export type IsolationMergeResult =
   | { outcome: 'merged' }
-  | { outcome: 'blocked'; blocked: IsolationMergeBlock[]; landed?: string[] }
-  | { outcome: 'conflict' | 'failed'; repo: string; files?: string[]; landed?: string[]; error?: string };
+  | ({ outcome: 'blocked'; blocked: IsolationMergeBlock[]; landed?: string[] } | { outcome: 'conflict' | 'failed'; repo: string; files?: string[]; landed?: string[]; error?: string }) & {
+    /** The task that repairs the conflict it met, on the run's side (ADR-0015): a later merge goes through once it landed. */
+    repairedBy?: { taskId: string; title: string };
+  };
 
 /**
  * What `discard` does with each repo's integration branch: `keep` it for review
@@ -822,7 +859,7 @@ export interface IWorktreeIsolation {
    * what is new on the user's branch (ADR-0013), wherever that merges cleanly;
    * nothing of it ever fails the call.
    */
-  prepare(task: Task, run: IsolationRun, intent?: PrepareIntent, opts?: { readOnly?: boolean; takeIn?: TakeInWatch }): Promise<PreparedTask>;
+  prepare(task: Task, run: IsolationRun, intent?: PrepareIntent, opts?: { readOnly?: boolean; takeIn?: TakeInWatch; holds?: readonly BranchConflict[] }): Promise<PreparedTask>;
 
   /**
    * Hand a conflicted task's kept workspace to a conflict repair (ADR-0015)
@@ -1047,6 +1084,14 @@ export interface IWorktreeIsolation {
    * user's branch, as `prepare` does.
    */
   mergeIntoCheckedOut(run: IsolationRun, takeIn?: TakeInWatch): Promise<IsolationMergeResult>;
+
+  /**
+   * What a repair of the conflicts a Merge all met in `repos` starts from
+   * (ADR-0015); null where the run cannot take the user's commits in at all,
+   * whoever resolves them: another branch checked out, history rewritten,
+   * or runner configuration among them (ADR-0028). Changes nothing.
+   */
+  branchConflicts?(run: IsolationRun, repos: readonly string[]): Promise<BranchConflict[] | null>;
 
   /**
    * What would keep {@link mergeIntoCheckedOut} back now, found as it finds

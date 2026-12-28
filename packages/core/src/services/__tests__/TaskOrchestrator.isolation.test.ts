@@ -929,7 +929,7 @@ describe('TaskOrchestrator with worktree isolation', () => {
 
     const warned = vi.mocked(notifications.warn).mock.calls.map((c) => String(c[0]));
     expect(warned).toContain('Task "Task t1" passed, but merging it into ordewell/run1/integration conflicted. Its worktree is kept: resolve it by hand and mark it complete, retry it, or resolve it as a task.');
-    expect(warned).toContain('Merging ordewell/run1/integration conflicted, so nothing changed.');
+    expect(warned).toContain('Merging ordewell/run1/integration conflicted in a.txt, so nothing changed.');
     expect(vi.mocked(notifications.error).mock.calls.map((c) => String(c[0]))).toContain(
       'Could not merge ordewell/run1/integration: finish or abort the merge already in progress, then try again.',
     );

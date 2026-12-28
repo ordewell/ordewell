@@ -20,7 +20,7 @@ import { readTaskPatch } from '../utils/taskLogStore';
 import { augmentedPath, withPath } from '../utils/shellPath';
 import { cleanEnv, defaultExecFile, MAX_BUFFER, NO_HOOKS, plainDiff, submodulesUnread, tryGit, type GitExecFn, type GitInvoker, type GitResult } from './gitExec';
 import { repoRootOf, SELF_REPO } from './isolationRecord';
-import { integratedIn, landingsIn } from './LandingLedger';
+import { branchRepairOf, integratedIn, landingsIn } from './LandingLedger';
 import { ownWorkBase } from './ownWork';
 import { hasGitEntry, workspaceRepoGroup } from './repoGroup';
 import { NEVER_SCANNED } from './worktreeBootstrap';
@@ -380,7 +380,7 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
     const prefix = await prefixOf(runRepo.root, repo);
     const start = entry.baseRef && SHA.test(entry.baseRef) ? entry.baseRef : null;
     // What the task took in from its siblings is theirs: its changes start at its fork point, as its diff's do (ADR-0013).
-    const forkOf = async (cwd: string, head: string): Promise<string | null> => start === null ? null
+    const forkOf = async (cwd: string, head: string): Promise<string | null> => start === null || branchRepairOf(run, record.taskId) ? start
       : taskForkPoint(invoker, cwd, await readOnlyGitArgs(invoker, cwd), { start, head, landedTip: entry.landedTip, ...(record.status === 'merged' ? {} : { integrated: integratedIn(run, repo) }) });
     const changedBy = { task: record.taskId };
     if (record.status !== 'merged' && fs.existsSync(entry.worktree)) {

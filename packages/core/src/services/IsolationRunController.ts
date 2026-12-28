@@ -17,6 +17,8 @@ import type {
   IsolationRun,
   IsolationTaskRecord,
   IsolationTaskRef,
+  BranchConflict,
+  BranchRepair,
   IsolationTaskStatus,
   IsolationView,
   IWorktreeIsolation,
@@ -42,7 +44,7 @@ import { describeMergeResult, repairedLanded } from './mergeResultNotice';
 import type { ChildSessionPlace } from '../utils/sessionStore';
 import { quotedList } from '../utils/quotedList';
 import { changedReposOf, handoffOf, layoutOf, PrepareFailedError, SELF_REPO, taskIsolationsOf } from './isolationRecord';
-import { hasLedgeredLanding, hasReverted, keepLandedOn, landedWork, landingsOf, revertReach } from './LandingLedger';
+import { branchRepairOf, hasLedgeredLanding, hasReverted, keepLandedOn, landedTaskOf, landedWork, landingsOf, revertReach } from './LandingLedger';
 import type { LandingSubject } from './landingMessage';
 import { revertScope, type RevertScope, type RevertScopeInput } from './taskRevert';
 import { handoffBranchName } from './mergeWording';
@@ -175,6 +177,8 @@ export interface IsolationRunListener {
   tookIn(took: readonly TookIn[]): void;
   /** A clean-up took the branches these resolver tasks would merge, and their links with them. */
   resolversEnded(resolverIds: readonly string[]): void;
+  /** The run is gone, and with it the conflict with the user's branch this task was to repair (ADR-0015). */
+  branchRepairEnded(taskId: string): void;
 }
 
 export interface IsolationRunControllerDeps {
@@ -532,11 +536,29 @@ export class IsolationRunController {
     return this.run?.tasks[taskId]?.repairs ?? 0;
   }
 
+  /** The repair of a conflict with the user's branch the task is, if it is one (ADR-0015). */
+  branchRepair(taskId: string): BranchRepair | undefined {
+    return branchRepairOf(this.run, taskId);
+  }
+
+  /** The last such repair since a Merge all went through. */
+  lastBranchRepair(): BranchRepair | undefined {
+    const last = this.run?.branchRepairs?.at(-1);
+    return last?.over ? undefined : last;
+  }
+
+  /** What to call what the task landed, as its commit does. */
+  landedTitle(taskId: string): string {
+    const landed = landedTaskOf(this.run, taskId);
+    return landed?.commit?.subject ?? landed?.title ?? taskId;
+  }
+
   /** What the task's latest landing brought, as git counted it then, with every merge that landed it; undefined where it has none. */
   landedChangeOf(taskId: string): HandoffChange | undefined {
     const run = this.run;
     const change = totalChange(Object.values(run?.tasks[taskId]?.repos ?? {}).map((entry) => entry.change));
-    if (!run || !change) return change;
+    // Its merge holds the user's own commits, so no diff is read from it: only what it settled is the task's.
+    if (!run || !change || branchRepairOf(run, taskId)) return change;
     const landings = run.repos.flatMap((repo) => landingsOf(run, taskId, repo.path).map((merge) => ({ repo: repo.path, merge })));
     return landings.length > 0 ? { ...change, landings } : change;
   }
@@ -983,13 +1005,64 @@ export class IsolationRunController {
    * from its own work.
    */
   private takeIn(run: IsolationRun): { takeIn?: TakeInWatch } {
-    if (truthy(process.env.ORDEWELL_NO_TAKE_IN)) return {};
+    if (!this.takesInBase) return {};
     return {
       takeIn: {
         persist: () => this.listener.changed(run === this.run ? undefined : run),
         took: (took) => { if (run === this.run) this.listener.tookIn(took); },
       },
     };
+  }
+
+  /** Whether the user's new commits come into the run at all, cleanly or through a repair (ADR-0015): see {@link takeIn}. */
+  get takesInBase(): boolean { return !truthy(process.env.ORDEWELL_NO_TAKE_IN); }
+
+  /** What a repair of the conflicts a Merge all met in `repos` starts from; null where the user resolves them. */
+  async branchConflicts(repos: readonly string[]): Promise<BranchConflict[] | null> {
+    return await this.isolation.branchConflicts?.(this.requireRun(), repos) ?? null;
+  }
+
+  /**
+   * Hold `conflicts` as the conflict of `task`, which `add` puts into the plan
+   * (ADR-0015). The run names it first, and the plan's save carries both: cut
+   * short after that, the task starts as any does and its landing is still
+   * known for what it brings. Null where the plan takes no task.
+   */
+  async holdBranchConflict<T extends Readonly<Task>>(task: Task, conflicts: readonly BranchConflict[], before: number, add: () => T | null): Promise<T | null> {
+    const run = this.requireRun();
+    const repair: BranchRepair = { taskId: task.id, before, sides: Object.fromEntries(conflicts.map(({ repo, ours, theirs }) => [repo, { ours, theirs }])) };
+    const earlier = run.branchRepairs;
+    run.branchRepairs = [...earlier ?? [], repair];
+    const added = add();
+    if (!added) {
+      if (earlier) run.branchRepairs = earlier;
+      else delete run.branchRepairs;
+      return null;
+    }
+    try {
+      const { copied, setupFailed } = await this.isolation.prepare({ ...task, order: added.order }, run, 'fresh', { holds: conflicts });
+      this.reportCopies(copied);
+      this.reportSetupFailures(setupFailed ?? []);
+    } catch (err) {
+      repair.failed = true;
+      throw err;
+    } finally {
+      this.listener.changed();
+    }
+    return added;
+  }
+
+  /** The repair ended without landing: nothing repeats it until one of its two sides has changed. */
+  branchRepairFailed(taskId: string): void {
+    const repair = this.branchRepair(taskId);
+    if (!repair || repair.failed) return;
+    repair.failed = true;
+    this.listener.changed();
+  }
+
+  /** A Merge all went through: a later conflict is a new one, with a count of its own. */
+  branchRepairsOver(): void {
+    for (const repair of this.run?.branchRepairs ?? []) repair.over = true;
   }
 
   /**
@@ -1315,12 +1388,13 @@ export class IsolationRunController {
    * left to hand over, so it is cleared up and forgotten; a branch the user's
    * HEAD somehow does not contain stays for the next run's sweep.
    * `says`: whether to say how it went, which an automatic merge that
-   * stopped the same way as before does not.
+   * stopped the same way as before does not. `follow`: what follows from how
+   * git went, before it is said and a settled run is cleared up.
    */
-  async merge(says: (result: IsolationMergeResult) => boolean = () => true): Promise<IsolationMergeResult> {
+  async merge(says: (result: IsolationMergeResult) => boolean = () => true, follow: (result: IsolationMergeResult) => Promise<IsolationMergeResult> = (result) => Promise.resolve(result)): Promise<IsolationMergeResult> {
     const run = this.requireRun();
     const repaired = repairedLanded(handoffOf(run));
-    const result = await this.isolation.mergeIntoCheckedOut(run, this.takeIn(run).takeIn);
+    const result = await follow(await this.isolation.mergeIntoCheckedOut(run, this.takeIn(run).takeIn));
     const branch = handoffBranchName(run);
     const group = run.repos.some((r) => r.path !== SELF_REPO);
     const { level, message } = describeMergeResult(result, branch, group, repaired, this.inChildPlan);
@@ -1399,7 +1473,7 @@ export class IsolationRunController {
       this.listener.changed();
       return;
     }
-    this.forget();
+    this.forget(run);
   }
 
   /** The records of tasks still live, whose worktrees no clean-up of the whole run may take. */
@@ -1457,12 +1531,13 @@ export class IsolationRunController {
     if (this.run !== null) {
       // That start's run is the plan's now; only the links to this one's branches end.
       if (Object.keys(resolvers).length > 0) this.listener.resolversEnded(Object.keys(resolvers));
+      this.endBranchRepair(run);
       return;
     }
     this.resolvers = resolvers;
     // Refused: the record is the one pointer to what could not be let go.
     if (!discarded) { this.run = run; this.merged = null; return; }
-    this.forget(run.id);
+    this.forget(run, run.id);
   }
 
   /**
@@ -1516,10 +1591,16 @@ export class IsolationRunController {
     if (ended.length > 0) this.listener.resolversEnded(ended);
   }
 
+  private endBranchRepair(run: IsolationRun): void {
+    const last = run.branchRepairs?.at(-1);
+    if (last) this.listener.branchRepairEnded(last.taskId);
+  }
+
   /** The run goes from the plan; `merged` names it as {@link mergedRun} when everything it landed was merged. */
-  private forget(merged?: string): void {
+  private forget(run: IsolationRun, merged?: string): void {
     this.run = null;
     this.endResolvers();
+    this.endBranchRepair(run);
     this.merged = merged ?? null;
     this.listener.ended();
     this.listener.changed();
