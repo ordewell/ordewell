@@ -28,7 +28,7 @@ public final class ComputerChannel: ObservableObject {
         case answer(status: Int, body: Data)
         /// The computer did not do it: it never left this phone, or was turned away before it was read.
         case notMade(String)
-        /// It left this phone and no answer came. The computer may have done it, so only a person asks again.
+        /// It left this phone, or could not be held back, and no answer came. The computer may have done it, so only a person asks again.
         case unanswered(String)
     }
 
@@ -119,10 +119,12 @@ public final class ComputerChannel: ObservableObject {
     /// `session`: ids start again in each, so one of the last is not this one's to close.
     private func giveUp(_ id: UInt32, _ session: Int) {
         guard session == generation, let call = calls.removeValue(forKey: id) else { return }
-        let left = departed.remove(id) != nil
+        // One still queued goes out all the same: the computer takes no gap in the ids. It does
+        // one with no body as it reads it, and never one whose body is not to follow.
+        let mayBeDone = departed.remove(id) != nil || channel?.sent(id) == nil
         channel?.close(id, ChannelClose(code: ChannelClose.cancelled))
         pump()
-        call.resume(returning: left ? .unanswered(Self.givenUp) : .notMade(Self.givenUp))
+        call.resume(returning: mayBeDone ? .unanswered(Self.givenUp) : .notMade(Self.givenUp))
     }
 
     /// Follows one of the daemon's sockets until it closes, which is always told, or `unfollow`.
