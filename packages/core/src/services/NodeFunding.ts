@@ -187,7 +187,7 @@ abstract class Funding implements NodeFunding {
   /** The person's own raise of a main subplanner's task that states no budget: what holds it is their limit. */
   private giveMore(tree: TreeLedger, taskId: string, tokens: number): string | null {
     if (this.path !== ROOT_NODE) return 'It shares the limit of the subplanner above it: raise that one.';
-    return tree.answerLimit(taskId, { go: true, tokens });
+    return tree.giveMore(taskId, tokens);
   }
 
   async answerLimit(taskId: string, answer: LimitAnswer): Promise<string | null> {

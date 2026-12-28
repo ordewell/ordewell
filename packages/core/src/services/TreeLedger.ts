@@ -482,7 +482,9 @@ export class TreeLedger {
         const last = this.workStops.get(path);
         if (last) return this.subtreeSpent(path) - last.from < last.allowance ? null : last.why;
         const cap = this.shortOfTurn(path);
-        return cap && !cap.person ? `${this.whose(cap)} has no room for another turn.` : null;
+        if (cap && !cap.person) return `${this.whose(cap)} has no room for another turn.`;
+        // What is kept above is for the report of the plan stopped there, not for a turn below it.
+        return this.workStopOver(path)?.why ?? null;
       },
       turnAsked: () => {
         if (this.paused(path)) return;
@@ -491,7 +493,7 @@ export class TreeLedger {
           if (this.subtreeSpent(path) - last.from >= last.allowance) this.spentOut(path);
           return;
         }
-        const cap = this.shortOfTurn(path);
+        const cap = this.workStopOver(path) ? undefined : this.shortOfTurn(path);
         if (cap) this.reached(cap);
       },
       turnSpent: (record) => this.spend(path, record, { turn: true }),
@@ -751,12 +753,28 @@ export class TreeLedger {
       this.tellPause(main.path, false);
       return null;
     }
-    const cap = this.personCap(main);
     // Given already, by an answer a crash cut short of the start it was for.
-    const again = main.limitState === 'continued' ? 0 : cap === null ? 0 : (answer.tokens ?? this.limit() ?? 0) + Math.max(0, -this.free(cap));
-    this.write({ kind: 'limit_continued', node: main.path, tokens: again, waitedMs });
-    this.tellPause(main.path, false);
+    this.letGoOn(main, main.limitState === 'continued' ? null : answer.tokens ?? this.limit() ?? 0, waitedMs);
     return null;
+  }
+
+  /** The person gives `taskId` more of their own accord, waiting at their limit or not: each time they say so counts. Null when it took; otherwise why not. */
+  giveMore(taskId: string, tokens: number): string | null {
+    if (!Number.isSafeInteger(tokens) || tokens < 1) return NOT_A_RAISE;
+    const main = this.childrenFor(ROOT_NODE, taskId).at(-1);
+    if (!main) return 'That task has had no subplanner, so it has reached no limit.';
+    this.letGoOn(main, tokens, this.paused(main.path) ? this.endPause(main.path) : 0);
+    return null;
+  }
+
+  /** `tokens` more from where the task stands, whatever it ran past; null gives nothing new. */
+  private letGoOn(main: TreeNode, tokens: number | null, waitedMs: number): void {
+    // A Stop whose report never opened is taken back by a later word.
+    if (main.taskId !== undefined) this.owedReport.delete(taskKey(this.sessionOf(ROOT_NODE), main.taskId));
+    const cap = this.personCap(main);
+    const given = tokens === null || cap === null ? 0 : tokens + Math.max(0, -this.free(cap));
+    this.write({ kind: 'limit_continued', node: main.path, tokens: given, waitedMs });
+    this.tellPause(main.path, false);
   }
 
   /** The person's limit moved: a subplanner waiting at the old one goes on by itself where the new one has room, since that is their word too. */
@@ -889,7 +907,9 @@ export class TreeLedger {
 
   /** Its tasks may spend nothing more: they stop, and its subplanner has one turn left, for which at least a turn's worth is paid even past the cap. */
   private stopWork(path: NodePath, stop: WorkStop): void {
-    if (this.workStops.has(path) || this.stopped.has(path)) return;
+    const before = this.workStops.get(path);
+    // The person's word stands over a planner's budget reached before it: no raise may undo it.
+    if (this.stopped.has(path) || (before && (before.person || !stop.person))) return;
     const left = this.capsOver(path).filter((cap) => cap.node.path === path && cap.person === stop.person).map((cap) => this.free(cap));
     this.workStops.set(path, { ...stop, from: this.subtreeSpent(path), allowance: Math.max(this.turnReserve(path), ...left) });
     const listener = this.workStopListeners.get(path);

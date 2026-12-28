@@ -241,6 +241,55 @@ describe('the person\'s answer (ADR-0056 M5)', () => {
     expect(below.paused()).toBe(true);
   });
 
+  it('gives what they raise it by each time, an answer given before or not', async () => {
+    const { ledger } = await waiting();
+    ledger.answerLimit('big', { go: true });
+    expect(ledger.giveMore('big', 50)).toBeNull();
+    expect(ledger.giveMore('big', 50)).toBeNull();
+    expect(ledger.reading(ROOT_NODE, 'big', undefined)).toEqual({ spent: 100, limit: 300 });
+    expect(ledger.giveMore('big', 0)).toBe('A raise is a whole number of tokens, 1 or more.');
+    expect(ledger.giveMore('other', 50)).toContain('no subplanner');
+  });
+
+  it('asks nothing again after Stop here, though a plan further down still has a turn waiting', async () => {
+    const { ledger, budget } = await waiting();
+    const below = child(ledger, budget.path, undefined, { taskId: 'inner' });
+    ledger.answerLimit('big', { go: false });
+    await flushMicrotasks();
+    expect(below.turnRefusal()).toBe('The person this run is for stopped it at the token limit they set for one subplanner.');
+    below.turnAsked();
+    expect(budget.paused()).toBe(false);
+  });
+
+  it('is Stop here though its planner\'s own budget had stopped its tasks before: no raise brings those back', async () => {
+    const ledger = await open(100);
+    const main = child(ledger, ROOT_NODE, 60, { taskId: 'big' });
+    main.onPause(() => undefined);
+    const told = vi.fn();
+    main.onWorkStop(told);
+    main.spent(used(50), T);
+    expect(main.workStopped()).toMatchObject({ person: false });
+    const beside = child(ledger, main.path);
+    ledger.raise(main.path, 500);
+    beside.spent(used(50), T);
+    expect(main.paused()).toBe(true);
+    ledger.answerLimit('big', { go: false });
+    await flushMicrotasks();
+    expect(told).toHaveBeenLastCalledWith(expect.objectContaining({ person: true }));
+    expect(ledger.raise(main.path, 500)).toContain('stopped it at the token limit');
+  });
+
+  it('takes back a Stop here whose report never opened', async () => {
+    const { store, ledger } = await waiting();
+    await ledger.flushed();
+    const reopened = await open(100, store);
+    reopened.answerLimit('big', { go: false });
+    reopened.answerLimit('big', { go: true });
+    reopened.closeChildren(ROOT_NODE, () => true);
+    const next = child(reopened, ROOT_NODE, undefined, { sessionId: 'main', taskId: 'big' });
+    expect([next.workStopped(), next.refusal()]).toEqual([null, null]);
+  });
+
   it('is on no clock: the wait counts for every plan under it, and is kept for the attempts after', async () => {
     vi.useFakeTimers({ now: 1_000_000 });
     try {

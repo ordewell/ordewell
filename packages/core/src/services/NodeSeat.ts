@@ -188,9 +188,9 @@ export class ChildSeat implements NodeSeat {
       heldSince: (since) => host.pool.heldSince(since) + host.funds.pausedSince(since),
       startPlanning: (goal) => host.startPlanning(goal),
       continueConversation: (text) => host.continueConversation(text),
-      resumeTurn: (goal) => {
+      resumeTurn: (goal, say) => {
         host.turnResumed();
-        return host.plan() ? host.continueConversation(GO_ON) : host.startPlanning(goal);
+        return host.plan() || say !== undefined ? host.continueConversation(say ?? GO_ON) : host.startPlanning(goal);
       },
       goOn: (text, goal, sent = []) => this.goOn(text, goal, sent),
       unread: () => host.unread(),

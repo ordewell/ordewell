@@ -263,9 +263,11 @@ Judgment stays the planner's.
     older client shows it with its own two buttons, which mean the same. It is on no clock (M3).
     It is saved on the task and in the log (`limit_reached`), so a restart keeps it, and
     `limit_continued` or `limit_stopped` is the answer. A limit the user raises or lifts in
-    the setting answers it too where the new one has room.
+    the setting answers it too where the new one has room. Of two answers given at once
+    the first stands. What fell due during the wait, a usage limit's reset or a retry, goes
+    once there is room, and a closing turn the wait cut is had again.
   - **No planner may answer it or get round it**, at any level and in any autonomy: an
-    answer, a raise, a stop, a skip, a retry and an edit that takes the task out are refused
+    answer, a raise, a stop, of the task or of the run, a skip, a retry and an edit that takes the task out are refused
     to every actor but the user while it waits. A raise moves a planner's own budget and
     never the user's limit, and what a task spent counts over all its attempts (M10), so
     a Continue or a fresh attempt of one stopped there asks the user again before it spends.

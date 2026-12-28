@@ -1761,15 +1761,25 @@ export class ExecutionCommands {
     const go = command.answer === 'approve';
     return {
       act: async () => {
-        const refused = await this.host.answerLimit(task.id, go ? { go, ...(command.raiseTokens !== undefined ? { tokens: command.raiseTokens } : {}) } : { go });
-        if (refused) throw new Error(refused);
-        if (!this.attempts.liveAttempt(task.id)) await this.controls.continueTask(task.id, PAST_THE_LIMIT, 'person');
-        else if (go) this.controls.approveCheckpoint(task.id, undefined, 'user');
-        else this.controls.rejectCheckpoint(task.id, undefined, 'user');
+        // Two surfaces may answer at once, and the first word stands: the other would stop what was just let go on.
+        if (this.answeringLimit.has(task.id) || !this.located(task.id)?.task.atLimit) throw new Error(`${capitalize(label)} has its answer already, so nothing was done.`);
+        this.answeringLimit.add(task.id);
+        try {
+          const refused = await this.host.answerLimit(task.id, go ? { go, ...(command.raiseTokens !== undefined ? { tokens: command.raiseTokens } : {}) } : { go });
+          if (refused) throw new Error(refused);
+          if (!this.attempts.liveAttempt(task.id)) await this.controls.continueTask(task.id, PAST_THE_LIMIT, 'person');
+          else if (go) this.controls.approveCheckpoint(task.id, undefined, 'user');
+          else this.controls.rejectCheckpoint(task.id, undefined, 'user');
+        } finally {
+          this.answeringLimit.delete(task.id);
+        }
         return { message: go ? `${capitalize(label)} goes on, with more to spend.` : `${capitalize(label)} stops here, and reports what is done.` };
       },
     };
   }
+
+  /** The tasks whose answer at the person's limit is being carried out. */
+  private readonly answeringLimit = new Set<string>();
 
   /**
    * Why a planner's answer to what a task waits with is not given: it was not
@@ -1901,6 +1911,9 @@ export class ExecutionCommands {
   }
 
   private prepareStopRun(actor: ExecutionActor): Prepared {
+    // It would end that wait with nobody asked, as a stop of the task alone would.
+    const theirs = actor.kind === 'user' ? undefined : this.all().find(({ task }) => task.atLimit);
+    if (theirs) return { refusal: `${limitIsTheirs(capitalize(describe(theirs)))} Stop them one at a time if they must end.` };
     const live = this.all().filter(({ task }) => this.running(task.id));
     // Execute is a fresh attempt, which discards a child (ADR-0055 D15), so the usual advice would lose what it landed.
     const children = live.filter(({ task }) => task.type === 'delegated');

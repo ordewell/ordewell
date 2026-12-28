@@ -24,7 +24,17 @@ export const REPORT: Turn = async (tools) => {
   await tools.taskComplete!({ status: 'blocked', summary: 'a found the leak; b never ran.', reason: 'a found the leak; b never ran.' }, { signal: new AbortController().signal });
 };
 
-export interface SpendingStep { record: Partial<UsageRecord>; passes?: boolean; after?: number; failsTurn?: true; fails?: true }
+export interface SpendingStep {
+  record: Partial<UsageRecord>;
+  passes?: boolean;
+  after?: number;
+  /** Counted from here on, where a test must order it after something else. */
+  when?: Promise<unknown>;
+  failsTurn?: true;
+  fails?: true;
+  /** Its account is at a usage limit until then. */
+  usageLimitUntil?: () => string;
+}
 
 /** Each spawn of a task takes the next of its steps: the usage it reports, then whether it passes or works on. */
 export function spendingRunner(steps: Record<string, SpendingStep[]>) {
@@ -40,7 +50,12 @@ export function spendingRunner(steps: Record<string, SpendingStep[]>) {
       const session = new FakeRunnerSession(`s-${opts.taskId}-${spawned.length}`, opts.taskId);
       byId.set(session.id, opts.taskId);
       const step = steps[opts.taskId]?.[nth] ?? { record: {}, passes: true };
-      setTimeout(() => {
+      const act = () => {
+        if (step.usageLimitUntil) {
+          session.emitEvent({ type: 'error', message: 'You\'ve hit your usage limit.', usageLimit: { resetsAt: step.usageLimitUntil() } });
+          session.emitTurnEnd('failed');
+          return;
+        }
         if (step.failsTurn) {
           session.emitEvent({ type: 'error', message: 'API Error: 502 Bad Gateway', usageLimit: false });
           session.emitTurnEnd('failed');
@@ -49,7 +64,9 @@ export function spendingRunner(steps: Record<string, SpendingStep[]>) {
         session.emitEvent({ type: 'usage', record: { source: 'claude-code', ...step.record } });
         if (step.fails) session.reportComplete({ status: 'failed', summary: 'It broke.', reason: 'It broke.' });
         if (step.passes) session.reportComplete({ status: 'done', summary: `${opts.taskId} is done.` });
-      }, step.after ?? 5);
+      };
+      if (step.when) void step.when.then(() => setTimeout(act, step.after ?? 5));
+      else setTimeout(act, step.after ?? 5);
       return session;
     }),
     stop: vi.fn(async (id: string) => { stopped.push(byId.get(id) ?? id); }),

@@ -2402,6 +2402,9 @@ export class TaskOrchestrator {
   async budgetRaised(): Promise<void> {
     for (const task of this.store.allTasks) this.oweCut(task);
     this.starts.budgetRaised();
+    // What fell due while nothing could start goes now.
+    this.limitPauses.rearm();
+    this.turnRetries.rearm();
     if (this.isScheduling) await this.tick();
   }
 
@@ -2995,6 +2998,8 @@ export class TaskOrchestrator {
     const refused = this.claimRefusal(task.id, admission);
     if (!refused) return true;
     if (!admission.current()) return false;
+    // The person's answer at their token limit is what brings it room, and it goes then: see {@link budgetRaised}.
+    if (!swept && this.deps.attempt.budget?.paused()) return false;
     // In a tree a slot is a wait, not a failure: nobody asked for this start, and its timer has fired, so it is kept for a tick to offer (ADR-0055 D18).
     if (!swept && this.pool.shared && this.startRefusal(task.id, admission) === null) {
       this.starts.keepResume(task.id);

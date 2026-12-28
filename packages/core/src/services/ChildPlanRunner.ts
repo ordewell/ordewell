@@ -70,8 +70,8 @@ export interface ChildNode {
   /** Whether its subplanner waits on the plan above, or for the person at their limit: what its own plan asks it waits too, on no deadline (ADR-0056 M8). */
   holdQuestions(held: boolean): void;
   state(): NodeState;
-  /** Its planner goes on with the turn {@link NodeState.turnCut} cut, or with `goal` where that was the one that would have planned it. */
-  resumeTurn(goal: string): Promise<unknown>;
+  /** Its planner goes on with the turn {@link NodeState.turnCut} cut, told `say` where that was not simply to carry on, or with `goal` where that turn would have planned it. */
+  resumeTurn(goal: string, say?: string): Promise<unknown>;
   /** A report held to its plan and subtree, its references pinned and what crosses a level read verbatim (ADR-0057 R1, R2). */
   takeReport(report: TakenReport): HandoffCheck<TakenReport>;
   /** The host is going: it and every plan under it are saved as they stand, and no more (ADR-0081). */
@@ -398,6 +398,8 @@ export class ChildPlanSession extends AbstractRunnerSession {
       return;
     }
     if (state.paused) {
+      // Cut before it reported, so it is still owed.
+      if (state.turnCut) this.lastTurn = false;
       // Behind a question of its subplanner's own, which has the one place a task's question has.
       if (state.paused.question !== undefined && !this.asking) this.askAtLimit(state.paused.question);
       return;
@@ -407,7 +409,7 @@ export class ChildPlanSession extends AbstractRunnerSession {
       return;
     }
     if (state.turnCut && !state.workStopped) {
-      this.opened(node.resumeTurn(this.setup.host.given(this.taskId)?.goal ?? this.setup.task.goal ?? ''));
+      this.opened(node.resumeTurn(this.goalNow));
       return;
     }
     if (!state.workStopped) this.lastTurn = false;
@@ -417,7 +419,8 @@ export class ChildPlanSession extends AbstractRunnerSession {
       if (this.lastTurn) this.haltFor(state.workStopped.why);
       else {
         this.lastTurn = true;
-        this.opened(node.continueConversation(lastTurnText(state.workStopped)));
+        const say = lastTurnText(state.workStopped);
+        this.opened(state.turnCut ? node.resumeTurn(this.goalNow, say) : node.continueConversation(say));
       }
       return;
     }
@@ -428,6 +431,10 @@ export class ChildPlanSession extends AbstractRunnerSession {
       return;
     }
     this.end('failed', this.derived('its subplanner ended a second turn with nothing running and no task_complete call', state));
+  }
+
+  private get goalNow(): string {
+    return this.setup.host.given(this.taskId)?.goal ?? this.setup.task.goal ?? '';
   }
 
   /** The node stops as a Stop does, and the attempt ends once it has (ADR-0056 M3, M5). */
