@@ -27,6 +27,9 @@ import { TaskControlError, TaskOrchestrator, type OrchestratorObserver, type Run
 import { ChildDirectory } from './ChildDirectory';
 import { ChildPlanRunner, type ChildHost, type ChildNode, type SubplannerLink } from './ChildPlanRunner';
 import { ScopeLines } from './ScopeLines';
+import { defaultExecFile } from './gitExec';
+import { augmentedPath } from '../utils/shellPath';
+import { SessionOverlap, type OverlapLine } from './SessionOverlap';
 import { delegationOffered, rememberDelegationBudget } from './runSettingsText';
 import { WAITS_AT_THE_LIMIT } from './TreeLedger';
 import { limitIsTheirs } from './limitQuestion';
@@ -960,6 +963,8 @@ export class Session {
     changedPaths: (taskId) => this.changedPaths(taskId),
     send: (taskId, line) => this.orchestrator.addressTask(taskId, line),
   });
+  /** What the root's planner is told of other sessions' runs in its repositories (ADR-0057 R7). */
+  private readonly sessionOverlap = new SessionOverlap({ exec: defaultExecFile, resolvePath: () => augmentedPath() });
   private readonly hostSessionId?: string;
   private currentSessionId: string;
   private readonly skillsService: Pick<SkillsService, 'findSkill' | 'listSkills' | 'searchedDirs' | 'forRoot'>;
@@ -1149,6 +1154,7 @@ export class Session {
       broadcast: (msg) => this.broadcast(msg),
       broadcastPlan: (turnId) => this.announcePlan(turnId),
       updatesSent: (updates) => this.turns.updatesSent(updates),
+      overlapLine: (fresh) => this.overlapLine(fresh),
       turnLanded: (turnId, settled) => this.turnRecord.landed(turnId, settled),
       planChanges: this.planChanges,
       notice: (level, message) => this.notice(level, message),
@@ -2422,6 +2428,13 @@ export class Session {
   /** Its report is what its verdict and landing go by (ADR-0055 D7). */
   get reported(): boolean {
     return this.position.reported;
+  }
+
+  /** Nothing below the root, whose planner hears it, and nothing while no run has a branch of its own. */
+  private overlapLine(fresh: boolean): Promise<OverlapLine | undefined> | undefined {
+    const run = this.plan?.isolation?.run;
+    if (!run || this.position.answersToParent) return undefined;
+    return this.sessionOverlap.line(this.currentSessionId, run, fresh);
   }
 
   /** A plan below was charged: one whose spending has run away from its work is news here, at every level of the tree (ADR-0057 R4). */
