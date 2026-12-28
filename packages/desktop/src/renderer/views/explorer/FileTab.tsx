@@ -34,6 +34,13 @@ type Load =
 /** What the user is told when the file on disk is not the one the buffer was read from. */
 type Conflict = 'changed' | 'stale';
 
+/**
+ * The save each tab has out, settled once it is answered and what was typed
+ * meanwhile is kept. A file in both split panes is never here: its two views
+ * share one draft, and a save of one must not touch what the other holds.
+ */
+const outgoing = new Map<string, Promise<void>>();
+
 /** The header's line on a link, for a tab on the link or one a link opened; undefined for any other file. */
 function useLinkNote(api: FrameApi, tab: Tab, link: FileLink | undefined, edits: boolean): JSX.Element | undefined {
   const via = useSyncExternalStore(linkOfTab.subscribe, () => linkOfTab.get(tab.key));
@@ -103,9 +110,25 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
     retitle(now);
   }, [retitle]);
 
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const onePane = (): boolean => !api.inBothPanes(tab);
+  /** An edit kept after the tab was left (save, below) could not mark its title then. */
+  const markKept = (): void => {
+    if (mounted.current && onePane() && tab.title !== withDirtyMark(baseTitle, true)) retitle(true);
+  };
+  // Through a ref, or a new title would read the file again.
+  const latest = useRef({ onePane, markKept });
+  latest.current = { onePane, markKept };
+
   /** Reads the file, and with it any draft left by a tab that was looked away from (drafts.ts). */
   const read = useCallback(async (): Promise<void> => {
     try {
+      // A tab come back to while its save is out: the answer decides what is on disk and what is a draft.
+      if (latest.current.onePane()) await outgoing.get(tab.key);
       const content = await filesApi.content(targetRef.current, path);
       if (content.kind !== 'text') { setLoad({ status: 'ready', content }); return; }
       const draft = editable ? getDraft(tab.key) : undefined;
@@ -116,6 +139,7 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
         setText(draft.text);
         dirtyNow.current = true;
         setDirty(true);
+        latest.current.markKept();
         // The edits began from another version of the file than the one on disk now.
         if (draft.baseHash !== content.hash) setConflict('changed');
         setLoad({ status: 'ready', content });
@@ -152,7 +176,8 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
       void (async () => {
         try {
           const content = await filesApi.content(targetRef.current, path);
-          if (content.kind !== 'text' || content.hash === baseHash.current) return;
+          // A save that is out changes the file itself.
+          if (content.kind !== 'text' || content.hash === baseHash.current || (latest.current.onePane() && outgoing.has(tab.key))) return;
           if ((typed.current ?? savedText.current) !== savedText.current) { setConflict('changed'); return; }
           // Nothing unsaved: take the disk's version quietly and say so.
           baseHash.current = content.hash;
@@ -165,7 +190,7 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
     };
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
-  }, [editable, path, api, baseTitle]);
+  }, [editable, path, api, baseTitle, tab.key]);
 
   // A draft outlives the tab being looked away from (drafts.ts).
   useEffect(() => () => {
@@ -195,6 +220,9 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
     const current = editor.current;
     if (!editable || !current || saving) return;
     const next = current.getText();
+    const alone = onePane();
+    let answered = (): void => {};
+    if (alone) outgoing.set(tab.key, new Promise((resolve) => { answered = resolve; }));
     setSaving(true);
     try {
       let hash = baseHash.current;
@@ -208,16 +236,25 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
       const content = await filesApi.content(targetRef.current, path);
       if (content.kind === 'text') baseHash.current = content.hash;
       savedText.current = next;
-      typed.current = undefined;
-      clearDraft(tab.key);
+      const later = alone && (onePane() || !mounted.current) ? typed.current : undefined;
+      if (later !== undefined && later !== next) {
+        // Typed since the save was sent: still unsaved, and edited from what the save wrote.
+        setDraft(tab.key, { text: later, baseHash: baseHash.current });
+        // Marking opens the tab, so one looked away from or closed is left where it is.
+        if (mounted.current) markDirty(true);
+      } else {
+        typed.current = undefined;
+        clearDraft(tab.key);
+        markDirty(false);
+      }
       setConflict(undefined);
       setSaveError(undefined);
-      markDirty(false);
       api.announce(`Saved ${baseTitle}.`);
     } catch (error) {
       if (error instanceof FilesError && error.code === 'stale') setConflict('stale');
       else { api.announce(describeError(error)); setSaveError(describeError(error)); }
     } finally {
+      if (alone) { outgoing.delete(tab.key); answered(); }
       setSaving(false);
     }
   };
