@@ -104,6 +104,8 @@ export interface UsageRecord {
   estimate?: {
     /** Below zero where the agent has since reported what was estimated: its report stands in the estimate's place. */
     tokens: number;
+    /** Of what was estimated so far, what more the agent's own stated cost holds: goose states every call's cost and only its last one's tokens. */
+    costed?: number;
     /** What the session's context is thought to hold, for a resume of it to go on from. */
     context: number;
   };
@@ -183,6 +185,8 @@ export interface UsageTotals {
   cachedInputTokens?: number;
   /** What Ordewell estimated beside them ({@link UsageRecord.estimate}). */
   estimatedTokens?: number;
+  /** Of `estimatedTokens`, those a stated cost holds, so their cost is not unknown. */
+  estimatedCosted?: number;
   reportedCost?: Record<string, number>;
   costProvenance?: Record<string, CostProvenance>;
   /** The costs apart by payer, list prices included. Kept only where `reportedCost` and its provenance do not say it already: see {@link costShares}. */
@@ -225,6 +229,7 @@ export function addUsage(totals: UsageTotals, record: UsageRecord): UsageTotals 
     if (reported !== undefined) next[field] = (totals[field] ?? 0) + reported;
   }
   if (record.estimate) next.estimatedTokens = (totals.estimatedTokens ?? 0) + record.estimate.tokens;
+  if (record.estimate?.costed) next.estimatedCosted = (totals.estimatedCosted ?? 0) + record.estimate.costed;
   if (record.reportedCost) {
     const { amount, currency } = record.reportedCost;
     const billing = record.onPlan ? 'subscription' : record.sessionBilling?.type;
@@ -619,6 +624,7 @@ export interface PlanUsage {
 export function addUsageTotals(totals: UsageTotals, addition: UsageTotals, byModel?: readonly ModelUsage[]): UsageTotals {
   const next = addUsage(totals, { source: '', inputTokens: addition.inputTokens, outputTokens: addition.outputTokens, cachedInputTokens: addition.cachedInputTokens });
   if (addition.estimatedTokens !== undefined) next.estimatedTokens = (next.estimatedTokens ?? 0) + addition.estimatedTokens;
+  if (addition.estimatedCosted !== undefined) next.estimatedCosted = (next.estimatedCosted ?? 0) + addition.estimatedCosted;
   for (const [currency, amount] of Object.entries(addition.reportedCost ?? {})) addCost(next, currency, amount, addition.costProvenance?.[currency]);
   if (addition.unpricedTokens !== undefined) next.unpricedTokens = (next.unpricedTokens ?? 0) + addition.unpricedTokens;
   const added = costShares(addition, byModel);
@@ -820,7 +826,7 @@ export function listShare(totals: UsageTotals): number {
 
 /** Tokens were used that nobody stated a cost of and no price is known for: a model without one, or an agent that reports no tokens. */
 function partUnknown(totals: UsageTotals): boolean {
-  return (totals.unpricedTokens ?? 0) > 0 || (totals.estimatedTokens ?? 0) > 0;
+  return (totals.unpricedTokens ?? 0) > 0 || (totals.estimatedTokens ?? 0) > (totals.estimatedCosted ?? 0);
 }
 
 /** Tokens were used and no cost of them, or of some of them, is known. */

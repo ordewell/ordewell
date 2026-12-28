@@ -4069,7 +4069,8 @@ never guessed and never zero, for a model or a kind of token models.dev has no
 price for, a price that depends on more than tokens, or an endpoint of the
 user's own (ADR-0017, U1).
 *Avoid:* a table of prices kept by hand; *Avoid:* pricing the tokens Ordewell
-estimates for an agent that reports none (`UsageRecord.estimate`).
+estimates for an agent that reports none (`UsageRecord.estimate`), whose cost is
+unknown unless the agent's own stated cost holds them (`costed`, goose).
 
 **Usage totals** (`UsageTotals`, `PlannerUsage`) — the running sum of usage
 records for the session. Token counts stay absent until some record reports

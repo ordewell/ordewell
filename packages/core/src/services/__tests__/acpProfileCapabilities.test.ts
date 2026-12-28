@@ -729,10 +729,10 @@ describe('the shipped profiles', () => {
   // A key route reaches only the agents that take a key saved in Ordewell: Qwen's, Cline's, Gemini's and goose's.
   const ROUTES = new Map<AcpProfile, AcpKeyRoute>([[QWEN_CODE_PROFILE, QWEN_KEY_ROUTE], [CLINE_PROFILE, CLINE_KEY_ROUTE], [GEMINI_CLI_PROFILE, GEMINI_KEY_ROUTE], [GOOSE_PROFILE, GOOSE_KEY_ROUTE]]);
 
-  it('use none of these capabilities, so each spawns and runs as before, but the key routes of the agents that take a saved key', () => {
+  it('use none of these capabilities, so each spawns and runs as before, but the key routes of the agents that take a saved key, and goose\'s answer for its last call', () => {
     for (const profile of SHIPPED) {
       expect({ name: profile.manifest.name, keyRoute: profile.keyRoute, modelAtSpawn: profile.modelAtSpawn, version: profile.version, usage: profile.usage, refusalMeta: profile.refusalMeta, envMode: profile.mode?.kind === 'env' })
-        .toEqual({ name: profile.manifest.name, keyRoute: ROUTES.get(profile), modelAtSpawn: undefined, version: undefined, usage: undefined, refusalMeta: undefined, envMode: false });
+        .toEqual({ name: profile.manifest.name, keyRoute: ROUTES.get(profile), modelAtSpawn: undefined, version: undefined, usage: profile === GOOSE_PROFILE ? { from: 'last-call' } : undefined, refusalMeta: undefined, envMode: false });
     }
   });
 
