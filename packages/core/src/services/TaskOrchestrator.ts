@@ -206,7 +206,7 @@ export interface OrchestratorObserver {
    * A live task's runner went silent (ADR-0018's idle timer); paused while it waits on input, a checkpoint or an approval.
    * `longSilenceMs` is how long a script that waits by design has printed nothing (ADR-0057 R4).
    */
-  onTaskIdle?(data: { taskId: string; idleSince: string; longSilenceMs?: number }): void;
+  onTaskIdle?(data: { taskId: string; idleSince: string; longSilenceMs?: number; waiting?: boolean }): void;
   /** A live AI attempt ran long, or its runner's session compacted on its own (ADR-0018 W1): advisory, it settles nothing. */
   onTaskRunningLong?(data: { taskId: string; runningLong: RunningLongEvent }): void;
   onReviewNeeded?(data: { tasks: Task[]; planRunners: RunnerId[] }): void;

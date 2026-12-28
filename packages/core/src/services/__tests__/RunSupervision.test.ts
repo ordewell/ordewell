@@ -6,6 +6,7 @@ import { withShapeNotes } from '../PlanFanOut';
 import type { StartWait } from '../readiness';
 import { RUN_SETTINGS_DEFAULTS, type GlobalRunSettings } from '../SettingsService';
 import type { SupervisorOptions } from '../Supervisor';
+import { CALM_ALERT_CEILING_MS } from '../WakePolicy';
 
 /** The ADR-0029 and ADR-0030 rules of one run's supervision, with no Session around it. */
 
@@ -820,7 +821,7 @@ describe('a wake about a task with a role in the plan\'s fan-out (ADR-0072 R5)',
 
     supervision.observe(runningLong('t1'));
     supervision.observe(runningLong('t2'));
-    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    await vi.advanceTimersByTimeAsync(CALM_ALERT_CEILING_MS);
 
     const [text] = host.deliver.mock.calls[0] as unknown as [string];
     expect(text).toContain('- task #1 "Task t1" has run long: 30m 00s running, past its 30m 00s threshold (the 30m 00s floor); it blocks tasks #2 "Task t2", #3 "Task t3", #4 "Task t4" and 2 more; it is the opening task, which may edit any file to make the project import and its tests collect\n');
@@ -835,7 +836,7 @@ describe('a wake about a task with a role in the plan\'s fan-out (ADR-0072 R5)',
     fanOut(tasks, 'Add the config loader in pkg/config.py only. Do not touch other modules.');
 
     supervision.observe(runningLong('t1'));
-    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    await vi.advanceTimersByTimeAsync(CALM_ALERT_CEILING_MS);
 
     const [text] = host.deliver.mock.calls[0] as unknown as [string];
     expect(text).toContain('- task #1 "Task t1" has run long: 30m 00s running, past its 30m 00s threshold (the 30m 00s floor); it blocks tasks #2 "Task t2", #3 "Task t3", #4 "Task t4" and 2 more\n');
@@ -854,7 +855,7 @@ describe('a wake about a task with a role in the plan\'s fan-out (ADR-0072 R5)',
 
     supervision.observe(runningLong('t0'));
     supervision.observe(runningLong('t1'));
-    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    await vi.advanceTimersByTimeAsync(CALM_ALERT_CEILING_MS);
 
     const [text] = host.deliver.mock.calls[0] as unknown as [string];
     expect(text).toContain('- task #0 "Task t0" has run long: 30m 00s running, past its 30m 00s threshold (the 30m 00s floor); it blocks tasks #1 "Task t1", #2 "Task t2", #3 "Task t3" and 3 more\n');
@@ -867,7 +868,7 @@ describe('a wake about a task with a role in the plan\'s fan-out (ADR-0072 R5)',
     plan.runSettings = { supervisorLevel: 'act' } as RunSettings;
 
     supervision.observe(runningLong('t1'));
-    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    await vi.advanceTimersByTimeAsync(CALM_ALERT_CEILING_MS);
 
     const [text] = host.deliver.mock.calls[0] as unknown as [string];
     expect(text).toContain('- task #1 "Task t1" has run long: 30m 00s running, past its 30m 00s threshold (the 30m 00s floor)\n');

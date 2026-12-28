@@ -545,7 +545,7 @@ describe('VerdictEngine', () => {
     });
 
     it('is flagged once it has printed nothing for two hours, once, saying how long', () => {
-      const { engine, flags } = quiet(script({ timeoutMs: 6 * HOUR }));
+      const { engine, flags } = quiet(script({ timeoutMs: 4 * HOUR }));
 
       vi.advanceTimersByTime(2 * HOUR - 1);
       expect(flags).toEqual([]);
@@ -557,8 +557,17 @@ describe('VerdictEngine', () => {
       expect(flags).toEqual([2 * HOUR]);
     });
 
+    it('is flagged only once half of a longer time limit has passed in silence', () => {
+      const { flags } = quiet(script({ timeoutMs: 24 * HOUR }));
+
+      vi.advanceTimersByTime(12 * HOUR - 1);
+      expect(flags).toEqual([]);
+      vi.advanceTimersByTime(1);
+      expect(flags).toEqual([12 * HOUR]);
+    });
+
     it('counts its silence from the last line it printed, and is watched again after a flag, for twice as long', () => {
-      const { session, flags } = quiet(script({ timeoutMs: 24 * HOUR }));
+      const { session, flags } = quiet(script({ timeoutMs: 4 * HOUR }));
 
       vi.advanceTimersByTime(HOUR);
       session.emitOutput('still pending\n');

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createWakePolicy, cut, planWakeFacts, UNKNOWN_CACHE_TTL_MS, wakeDue, type RunEvent, type WakeFacts } from '../WakePolicy';
+import { CALM_ALERT_CEILING_MS, createWakePolicy, cut, planWakeFacts, UNKNOWN_CACHE_TTL_MS, wakeDue, type RunEvent, type WakeFacts } from '../WakePolicy';
 import { createTask, type Task } from '../../models/Task';
 import type { StartWait } from '../readiness';
 
@@ -13,6 +13,9 @@ function event(kind: RunEvent['kind'], at: number, taskId?: string): RunEvent {
   return { kind, at, taskId };
 }
 
+/** Word that a quiet task waits for something seen to run: it points to no trouble. */
+const working = (at: number, taskId: string): RunEvent => ({ ...event('task_idle', at, taskId), working: true });
+
 describe('createWakePolicy', () => {
   it('never wakes for passes alone, however long it waits', () => {
     const policy = createWakePolicy({ debounceMs: DEBOUNCE, facts: () => DUE });
@@ -22,7 +25,7 @@ describe('createWakePolicy', () => {
     expect(policy.poll(1_000_000)).toBeNull();
   });
 
-  it.each(['task_failed', 'waiting_input', 'waiting_approval', 'task_idle', 'running_long', 'landing_conflict', 'auto_merge_stopped', 'auto_merge_held'] as const)(
+  it.each(['task_failed', 'waiting_input', 'waiting_approval', 'task_idle', 'landing_conflict', 'auto_merge_stopped', 'auto_merge_held'] as const)(
     'wakes for %s',
     (kind) => {
       const policy = createWakePolicy({ debounceMs: DEBOUNCE, facts: () => DUE });
@@ -135,24 +138,42 @@ describe('createWakePolicy', () => {
       policy.push(flag(200, 't1', 60));
       policy.push(flag(300, 't3', 30));
 
-      expect(policy.poll(DEBOUNCE)?.attention).toEqual([
+      expect(policy.poll(100 + DEBOUNCE)?.attention).toEqual([
         { ...flag(200, 't1', 60), at: 0 },
         event('task_failed', 100, 't2'),
         flag(300, 't3', 30),
       ]);
     });
 
-    it('holds a flag for a call open too long as any other of its kind, and keeps the latest', () => {
+    it('lets a flag for a call open too long take the place of one that points to no trouble, and wakes for it, whatever flag follows', () => {
       const policy = createWakePolicy({ debounceMs: DEBOUNCE, facts: () => QUIET });
       const openCall = { name: 'Bash', detail: 'npm test', openMs: 60 };
       const flag = (at: number, reason: 'open_call' | 'duration'): RunEvent => ({
         kind: 'running_long', taskId: 't1', at, runningLong: { reason, elapsedMs: 8, thresholdMs: 30, compactions: 0, attempt: 1, openCall },
       });
-      policy.push(flag(0, 'open_call'));
+      policy.push(flag(0, 'duration'));
       expect(policy.poll(DEBOUNCE)).toBeNull();
-      policy.push(flag(200, 'duration'));
+      policy.push(flag(2000, 'open_call'));
+      policy.push(flag(2200, 'duration'));
 
-      expect(policy.snapshot().attention).toEqual([{ ...flag(200, 'duration'), at: 0 }]);
+      expect(policy.poll(2000 + DEBOUNCE)?.attention).toEqual([flag(2000, 'open_call')]);
+    });
+
+    it('lets silence with nothing at work take the place of silence with something at work', () => {
+      const policy = createWakePolicy({ debounceMs: DEBOUNCE, facts: () => QUIET });
+      policy.push(working(0, 't1'));
+      policy.push(event('task_idle', 5000, 't1'));
+      policy.push(working(5100, 't1'));
+
+      expect(policy.poll(5000 + DEBOUNCE)?.attention).toEqual([event('task_idle', 5000, 't1')]);
+    });
+
+    it('drops word that a task waits for something at work once it has ended', () => {
+      const policy = createWakePolicy({ debounceMs: DEBOUNCE, facts: () => DUE });
+      policy.push(working(0, 't1'));
+      policy.push(event('task_passed', 500, 't1'));
+
+      expect(policy.poll(CALM_ALERT_CEILING_MS)).toBeNull();
     });
 
     it('collapses only silence: two waiting_input events from one task both reach the supervisor', () => {
@@ -312,7 +333,22 @@ describe('wakeDue (ADR-0057 R4)', () => {
     expect(wakeDue([event('task_failed', 0, 't1'), event('waiting_input', 90_000, 't2')], none, DEBOUNCE)).toEqual({ at: 90_000 + DEBOUNCE, reason: 'at_once' });
   });
 
-  it.each(['task_failed', 'task_idle', 'running_long'] as const)('%s with nothing else to go by waits for the cache\'s age, and an unknown cache reads as five minutes', (kind) => {
+  it.each([['silence with something at work', working(1000, 't1')], ['a task running long', event('running_long', 1000, 't1')]])('%s waits two hours, whatever the plan says of its task, which is not read', (_what, alert) => {
+    expect(wakeDue([alert], none, DEBOUNCE)).toEqual({ at: 1000 + 2 * 60 * 60_000, reason: 'calm_ceiling' });
+  });
+
+  it('an alert that points to no trouble neither brings a failure forward nor holds it off, and its own ceiling still stands', () => {
+    const cold = facts({ cohortDone: new Set(['t1']), ttlMs: 100_000 });
+    expect(wakeDue([working(0, 't1'), event('task_failed', 50_000, 't2')], cold, DEBOUNCE)).toEqual({ at: 130_000, reason: 'max_age' });
+    const slow = facts({ ttlMs: 24 * 60 * 60_000 });
+    expect(wakeDue([working(0, 't1'), event('task_failed', 50_000, 't2')], slow, DEBOUNCE)).toEqual({ at: CALM_ALERT_CEILING_MS, reason: 'calm_ceiling' });
+  });
+
+  it('silence with nothing at work wakes at once, and the plan is not read', () => {
+    expect(wakeDue([event('task_idle', 500, 't1')], none, DEBOUNCE)).toEqual({ at: 500 + DEBOUNCE, reason: 'at_once' });
+  });
+
+  it.each(['task_failed'] as const)('%s with nothing else to go by waits for the cache\'s age, and an unknown cache reads as five minutes', (kind) => {
     expect(wakeDue([event(kind, 1000, 't1')], facts(), DEBOUNCE)).toEqual({ at: 1000 + 0.8 * UNKNOWN_CACHE_TTL_MS, reason: 'max_age' });
     expect(UNKNOWN_CACHE_TTL_MS).toBe(300_000);
   });
@@ -345,24 +381,22 @@ describe('wakeDue (ADR-0057 R4)', () => {
     expect(wakeDue([event('task_failed', 0, 't1')], facts({ cohortDone: new Set(['t9']), ttlMs: TTL }), DEBOUNCE)?.reason).toBe('max_age');
   });
 
-  it('flushes a failure that blocks work, and not silence', () => {
+  it('flushes a failure that blocks work', () => {
     expect(wakeDue([event('task_failed', 0, 't1')], facts({ blocksWork: new Set(['t1']), ttlMs: TTL }), DEBOUNCE)).toEqual({ at: DEBOUNCE, reason: 'failure_blocks_work' });
-    expect(wakeDue([event('task_idle', 0, 't1')], facts({ blocksWork: new Set(['t1']), ttlMs: TTL }), DEBOUNCE)?.reason).toBe('max_age');
   });
 
   it('at Act, wakes a failure anything depends on after its own merge window, as if nothing held it', () => {
     const act = facts({ acting: true, blocksAny: new Set(['t1']), ttlMs: TTL });
-    expect(wakeDue([event('task_idle', 0, 't2'), event('task_failed', 500, 't1')], act, DEBOUNCE)).toEqual({ at: 500 + DEBOUNCE, reason: 'failure_has_dependents' });
+    expect(wakeDue([working(0, 't2'), event('task_failed', 500, 't1')], act, DEBOUNCE)).toEqual({ at: 500 + DEBOUNCE, reason: 'failure_has_dependents' });
   });
 
   it('at Act, still wakes sooner when the plan already calls for it', () => {
     const act = facts({ acting: true, blocksAny: new Set(['t1']), nothingCanStart: true, ttlMs: TTL });
-    expect(wakeDue([event('task_idle', 0, 't2'), event('task_failed', 500, 't1')], act, DEBOUNCE)).toEqual({ at: DEBOUNCE, reason: 'nothing_can_start' });
+    expect(wakeDue([working(0, 't2'), event('task_failed', 500, 't1')], act, DEBOUNCE)).toEqual({ at: 500 + DEBOUNCE, reason: 'nothing_can_start' });
   });
 
-  it('holds, even at Act, a failure nothing depends on, and silence', () => {
+  it('holds, even at Act, a failure nothing depends on', () => {
     expect(wakeDue([event('task_failed', 0, 't1')], facts({ acting: true, blocksAny: new Set(['t9']), ttlMs: TTL }), DEBOUNCE)?.reason).toBe('max_age');
-    expect(wakeDue([event('task_idle', 0, 't1')], facts({ acting: true, blocksAny: new Set(['t1']), ttlMs: TTL }), DEBOUNCE)?.reason).toBe('max_age');
   });
 
   it('holds at Watch a failure something depends on, until it blocks work that would be ready', () => {

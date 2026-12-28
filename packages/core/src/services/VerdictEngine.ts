@@ -12,9 +12,10 @@ export type CheckpointListener = (taskId: string, summary: string) => void;
 export type CheckpointWithdrawnListener = (taskId: string) => void;
 /**
  * Fires on every idleSince transition (null→timestamp on silence, timestamp→null on resume/teardown).
- * `longSilenceMs` is how long a script allowed a longer silence ({@link SCRIPT_SILENCE_MS}) has printed nothing.
+ * `longSilenceMs` is how long a script allowed a longer silence ({@link SCRIPT_SILENCE_MS}) has printed nothing;
+ * `waiting` says the runner waits for a command it left in the background.
  */
-export type IdleListener = (taskId: string, idleSince: string | null, longSilenceMs?: number) => void;
+export type IdleListener = (taskId: string, idleSince: string | null, longSilenceMs?: number, waiting?: boolean) => void;
 /** A running AI attempt ran long or compacted on its own (ADR-0018 W1): advisory, it settles nothing. */
 export type RunningLongListener = (taskId: string, facts: RunningLongFacts) => void;
 
@@ -35,8 +36,9 @@ export const IDLE_TIMEOUT_MS = 10 * 60_000;
 /**
  * The silence that marks a script idle when its `timeoutMs` lets it outlast
  * the ordinary watch (ADR-0057 R4): it has no tool call to say that it waits.
- * A hung one still surfaces after two hours, a judgement of how long such a
- * script may say nothing; where its own limit is shorter, that ends it first.
+ * A hung one still surfaces after two hours, or once half of a longer limit
+ * has passed, a judgement of how long such a script may say nothing; where its
+ * own limit is shorter, that ends it first.
  */
 export const SCRIPT_SILENCE_MS = 2 * 60 * 60_000;
 
@@ -49,7 +51,8 @@ export const SCRIPT_SILENCE_MS = 2 * 60 * 60_000;
 function silenceAllowed(task: Task): number {
   if (task.type !== 'script') return IDLE_TIMEOUT_MS;
   if (task.outsideCheckout === true) return Infinity;
-  return (task.timeoutMs ?? DEFAULT_SCRIPT_TIMEOUT_MS) > IDLE_TIMEOUT_MS ? SCRIPT_SILENCE_MS : IDLE_TIMEOUT_MS;
+  const limit = task.timeoutMs ?? DEFAULT_SCRIPT_TIMEOUT_MS;
+  return limit > IDLE_TIMEOUT_MS ? Math.max(SCRIPT_SILENCE_MS, limit / 2) : IDLE_TIMEOUT_MS;
 }
 
 /** What a quiet task's notice says of its silence. */
@@ -103,6 +106,8 @@ export class VerdictEngine {
    * no call in flight and no output still is.
    */
   private openCalls = new Map<string, Set<string>>();
+  /** The running tasks whose runner has stopped talking until a command it left in the background returns. */
+  private backgroundWaits = new Set<string>();
   /**
    * How often the current attempt has been flagged idle. Each flag doubles the
    * silence the next one needs: a long review that prints a line now and then
@@ -210,7 +215,7 @@ export class VerdictEngine {
       const now = new Date().toISOString();
       this.idleFlags.set(taskId, (this.idleFlags.get(taskId) ?? 0) + 1);
       this.idleSince.set(taskId, now);
-      for (const l of this.idleListeners) l(taskId, now, allowed === undefined ? undefined : silenceMs);
+      for (const l of this.idleListeners) l(taskId, now, allowed === undefined ? undefined : silenceMs, this.backgroundWaits.has(taskId));
     }, silenceMs));
   }
 
@@ -264,6 +269,7 @@ export class VerdictEngine {
     this.openApprovals.delete(taskId);
     this.openCalls.delete(taskId);
     this.idleFlags.delete(taskId);
+    this.backgroundWaits.delete(taskId);
     // Until its script runs, even one that may be silent for long has nothing to wait for.
     this.longSilences.delete(taskId);
     this.touchIdle(taskId, gen);
@@ -290,6 +296,7 @@ export class VerdictEngine {
     this.openApprovals.delete(task.id);
     this.openCalls.delete(task.id);
     this.idleFlags.delete(task.id);
+    this.backgroundWaits.delete(task.id);
     const allowed = silenceAllowed(task);
     if (allowed !== IDLE_TIMEOUT_MS) this.longSilences.set(task.id, allowed);
     else this.longSilences.delete(task.id);
@@ -315,6 +322,7 @@ export class VerdictEngine {
     this.sessions.set(task.id, session);
     session.onTurnEnd(() => {
       if (this.generations.get(task.id) !== gen) return;
+      this.backgroundWaits.delete(task.id);
       // A call whose result never came is not in flight past its turn.
       if (this.openCalls.delete(task.id)) {
         clock?.callsEnded();
@@ -342,8 +350,12 @@ export class VerdictEngine {
         clock?.callOpened(event.id, event.name, event.args);
         this.waitOpened(this.openCalls, task.id, event.id);
       } else if (event.type === 'tool_result') {
-        clock?.callClosed(event.id);
+        clock?.callClosed(event.id, event.subagentId ? undefined : event);
         this.waitClosed(this.openCalls, task.id, event.id, gen);
+      }
+      else if (event.type === 'background_wait') {
+        if (event.waiting) this.backgroundWaits.add(task.id);
+        else this.backgroundWaits.delete(task.id);
       }
       else if (event.type === 'usage') clock?.usage(event.record);
       else if (event.type === 'compaction') clock?.compaction(event.trigger, event.postTokens);
@@ -482,6 +494,7 @@ export class VerdictEngine {
     this.openApprovals.delete(taskId);
     this.openCalls.delete(taskId);
     this.idleFlags.delete(taskId);
+    this.backgroundWaits.delete(taskId);
     this.longSilences.delete(taskId);
     this.stopClock(taskId);
     this.clearIdle(taskId);
@@ -529,6 +542,7 @@ export class VerdictEngine {
     this.openApprovals.clear();
     this.openCalls.clear();
     this.idleFlags.clear();
+    this.backgroundWaits.clear();
     this.longSilences.clear();
     for (const clock of this.clocks.values()) clock.stop();
     this.clocks.clear();

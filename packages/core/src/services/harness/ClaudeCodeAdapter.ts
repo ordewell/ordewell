@@ -1334,8 +1334,7 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
       case 'assistant':
         if (!subagentId) {
           this.clearFollowOnTimer();
-          this.runnerTurn = this.turnClosed;
-          this.heldIdle = false;
+          this.goesOn(emit);
         }
         if (subagentId) {
           this.handleSubagentMessage(msg, subagentId, emit);
@@ -1458,6 +1457,7 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
           if (ending.type === 'turn_end' && !ending.interrupted && this.role === 'task' && this.backgroundTaskCount > 0) {
             this.resultHeld = true;
             this.heldIdle = true;
+            emit({ type: 'background_wait', waiting: true });
             this.mainToolCalls.clear();
             this.updateSteerWindow();
           } else {
@@ -1470,8 +1470,7 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
       case 'stream_event':
         // Only the planner's own messages stream; a subagent's arrive whole.
         if (msg.event && !subagentId) {
-          this.runnerTurn = this.turnClosed;
-          this.heldIdle = false;
+          this.goesOn(emit);
           // A model call starts only once every result of the last round is in.
           if (msg.event.type === 'message_start') this.mainToolCalls.clear();
           this.updateSteerWindow();
@@ -1579,6 +1578,13 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
       this.closeTurn(this.outcome.settle('completed'), emit);
     }, FOLLOW_ON_TURN_GRACE_MS);
     this.followOnTimer.unref?.();
+  }
+
+  /** The model speaks: a wait for background work is over. */
+  private goesOn(emit: (event: AgentEvent) => void): void {
+    this.runnerTurn = this.turnClosed;
+    if (this.heldIdle) emit({ type: 'background_wait', waiting: false });
+    this.heldIdle = false;
   }
 
   /** A subagent left running in the background outlives the turn, and a request it raised still waits on its answer. */

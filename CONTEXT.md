@@ -1294,8 +1294,11 @@ its wake line names the tasks it blocks. The
 supervisor weighs it as it weighs a quiet task (`task_idle`); it never stops or
 fails anything. A quiet task is silent, and a task running long may be busy.
 A task is quiet after ten minutes with no output and no tool call open; a
-script with a `timeoutMs` over ten minutes after two hours, and one outside the
-checkout never, since it waits by design and its own limit ends it.
+script with a `timeoutMs` over ten minutes after two hours or half of that
+limit, whichever is longer, and one outside the
+checkout never, since it waits by design and its own limit ends it. Only an
+alert that points to trouble wakes the supervisor at once; a *calm alert* waits
+for another update, two hours at most (ADR-0057, R4).
 *Avoid:* "stuck", "slow", "timeout" (a script task's limit, which does end it).
 
 **Completion reminder** (ADR-0018, W1) — the one message Ordewell sends a

@@ -362,6 +362,19 @@ describe('ClaudeCodeAdapter in task mode', () => {
       adapter.dispose();
     });
 
+    it('says that it waits for that work, from the result it is held at until the agent goes on', async () => {
+      const { processDeps } = deps([fixture('claude-code', 'task-background')]);
+      const adapter = new ClaudeCodeAdapter(processDeps);
+      await adapter.start(taskStart());
+      const events: AgentEvent[] = [];
+      await adapter.send('wait for it', (e) => events.push(e));
+
+      expect(events.filter((e) => e.type === 'background_wait')).toEqual([{ type: 'background_wait', waiting: true }, { type: 'background_wait', waiting: false }]);
+      const said = events.findIndex((e) => e.type === 'assistant_text' && e.text.includes('Waiting for the background command'));
+      expect(events.findIndex((e) => e.type === 'background_wait')).toBeGreaterThan(said);
+      adapter.dispose();
+    });
+
     it('ends the held turn once the work is done and the CLI starts no follow-on turn', async () => {
       vi.useFakeTimers();
       const { processDeps } = deps([fixture('claude-code', 'task-background-no-wake')]);
