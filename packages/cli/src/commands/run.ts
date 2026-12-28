@@ -1,4 +1,5 @@
 import { flag, hasFlag, readLastSession, workspaceOf } from '../utils';
+import { limitAnswers } from '../utils/limitAnswers';
 import { iconFor, screenRows, sessionGoalPreview } from '../utils/output';
 import type { ApiClient } from '../apiClient';
 import { CLOSING_TURN_BOUND_MS, WAKE_DEBOUNCE_MS, handoffBranchName, holdLabel, isRepoGroup, loopBodyLabel, loopBodyRound, loopCheckLabel, loopCheckState, repairWaitLabel, repoResultLines, skippedLabel, SUPERVISOR_LEVEL_LABEL, taskStartedNotice, truncateCheckpointSummary, WAITS_FOR_APPROVAL_LABEL, walkPlan, type Escalation, type EscalationKind, type ExecutionSummary, type SerializedTaskStatus, type SupervisorLevel, type Task } from '@ordewell/core';
@@ -448,7 +449,8 @@ async function followRun(
     }
     if (event.type === 'checkpoint') {
       const ref = refs.get(String(event.taskId)) ?? String(event.taskId);
-      note(`· Checkpoint: ${ref} ${event.taskTitle}: ${truncateCheckpointSummary(event.summary)}: \`ordewell checkpoint ${bare(ref)} approve|reject [reason]\` answers it.${whoAnswers(level)}\n`);
+      if (event.atLimit) note(`· Token limit: ${ref} ${truncateCheckpointSummary(event.summary)} ${limitAnswers(bare(ref))}\n`);
+      else note(`· Checkpoint: ${ref} ${event.taskTitle}: ${truncateCheckpointSummary(event.summary)}: \`ordewell checkpoint ${bare(ref)} approve|reject [reason]\` answers it.${whoAnswers(level)}\n`);
     }
     if (event.type === 'status_update' && event.activity) runWaitsOnUser = event.activity.waitsOnUser === true;
     if (event.type === 'status_update' && event.escalations) {

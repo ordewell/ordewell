@@ -297,12 +297,13 @@ Several sign-ins for one agent, each its own runner. For example:
 Options:
 ${PORT}
 ${HELP}`,
-  delegation: () => `Usage: ordewell delegation [on|off|<tokens>]
+  delegation: () => `Usage: ordewell delegation [on|off|no-limit|<tokens>] [--json]
 
-Turn Subplanners on or off, or set a tree's token budget: a count, or millions
-with an M (200M, 7.5M).
+Turn Subplanners on or off, or set the limit for each subplanner: a count of
+tokens, or millions with an M (200M, 7.5M). no-limit takes it away.
 
 Options:
+  --json              Output the setting as JSON; its limit is a count or "no-limit"
 ${PORT}
 ${HELP}`,
   parallel: () => `Usage: ordewell parallel [<n>]
@@ -456,7 +457,7 @@ Run settings (also in /settings, in the TUI and VS Code):
   ordewell trailer [on|off]       End Ordewell's commits with "Planned-with: Ordewell"; set only here or in settings.json
   ordewell autorun [on|off]       Start each plan the planner submits, without review
   ordewell connectors [on|off]    Let Claude Code tasks use your claude.ai connectors (default: off)
-  ordewell delegation [on|off|<tokens>]  Subplanners, and a tree's token budget
+  ordewell delegation [on|off|no-limit|<tokens>]  Subplanners, and the limit for each
   ordewell parallel [<n>]         How many tasks run at once
   ordewell traces [off|<target id>|<json>]  Show or change trace export
 

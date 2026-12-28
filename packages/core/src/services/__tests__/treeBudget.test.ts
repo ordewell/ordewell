@@ -10,7 +10,7 @@ import { foldTree, SESSION_RESERVE_TOKENS as R, type NodeBudget } from '../TreeL
 import { endTurn, newTurn } from '../harness/acpEvents';
 import { TurnOutcome } from '../harness/turnOutcome';
 import { fakeConfig, fakeFs, makeSession, memoryTaskLogs, sealingFs, taskOf } from './sessionTestKit';
-import { heldPlanner, NOW, plan, prose, recordingRunner, settled, task, until } from './supervisorTestKit';
+import { heldPlanner, NOW, plan, recordingRunner, settled, task, until } from './supervisorTestKit';
 
 /**
  * The budget ledger on real Sessions (ADR-0056 M5), side by side as
@@ -118,7 +118,7 @@ describe('a child\'s claim (ADR-0056 M5)', () => {
     await run(a);
     await until(() => started(a).includes('a1'));
     const refused = await a.session.execute({ command: 'run_task', task: 'a2' }, { kind: 'user' }).catch((err: Error) => err.message);
-    expect(String(JSON.stringify(refused))).toContain(`a session here needs ${R} tokens to start`);
+    expect(String(JSON.stringify(refused))).toContain('The token budget of level 1 has no room for another task');
     await settled();
     expect(started(a)).toEqual(['a1']);
   });
@@ -136,17 +136,16 @@ describe('a child\'s claim (ADR-0056 M5)', () => {
   });
 
   it('holds no allowance for a script while it runs', async () => {
-    const { root, child } = await tree(10 * R, ['a']);
+    const { child } = await tree(10 * R, ['a']);
     const scripted = vi.fn(async ({ taskId }: { taskId: string }) => new FakeRunnerSession('s1', taskId));
-    const a = await child('a', 3 * R, [sealedScript()], {
+    const a = await child('a', 2 * R, [sealedScript()], {
       ...seals(),
       scriptRunner: { spawn: scripted, stop: vi.fn(), stopAll: vi.fn(), activeCount: 0 },
     });
     await run(a);
     await until(() => scripted.mock.calls.length === 1);
-    const ledger = await root.ledger();
-    expect(ledger.numbers(a.budget.path).reserve).toBe(R);
-    expect(ledger.left(a.budget.path)).toBe(2 * R);
+    // Room for one session beside the report's share, which the script does not take.
+    expect(a.budget.refusal()).toBeNull();
   });
 
   it('has no budget at the root: its own tasks are charged nothing', async () => {
@@ -156,7 +155,7 @@ describe('a child\'s claim (ADR-0056 M5)', () => {
     await until(() => rootRun.spawnedIds().filter((id) => id === 'b').length === 2);
     rootRun.of('b').emitEvent({ type: 'usage', record: used(50 * R) });
     await settled();
-    expect((await root.ledger()).numbers(ROOT_NODE)).toEqual({ limit: 10 * R, committed: R, spent: 0, reserve: 0 });
+    expect((await root.ledger()).subtreeSpent(ROOT_NODE)).toBe(0);
   });
 });
 
@@ -174,7 +173,7 @@ describe('spending (ADR-0056 M5)', () => {
     const ledger = await root.ledger();
     const shown = spentTokens(taskUsageSummary(taskOf(a.session, 'a1')!).totals);
     expect(shown).toBe(1250);
-    expect(ledger.numbers(a.budget.path).spent).toBe(shown);
+    expect(ledger.subtreeSpent(a.budget.path)).toBe(shown);
   });
 
   it('takes an ACP runner\'s whole-turn total for no one call: it neither stops the node nor sizes its next start', async () => {
@@ -201,18 +200,17 @@ describe('spending (ADR-0056 M5)', () => {
     const session = a.run.of('a1');
     await a.session.execute({ command: 'stop_task', task: 'a1' }, { kind: 'user' });
     session.emitEvent({ type: 'usage', record: used(300) });
-    expect((await root.ledger()).numbers(a.budget.path).spent).toBe(300);
+    expect((await root.ledger()).subtreeSpent(a.budget.path)).toBe(300);
   });
 
   it('gives a slot\'s allowance back as its attempt ends', async () => {
-    const { root, child } = await tree(10 * R, ['a']);
-    const a = await child('a', 5 * R, [task('a1', 1)]);
+    const { child } = await tree(10 * R, ['a']);
+    const a = await child('a', 2 * R, [task('a1', 1)]);
     await run(a);
     await until(() => started(a).includes('a1'));
-    const ledger = await root.ledger();
-    expect(ledger.numbers(a.budget.path).reserve).toBe(2 * R);
+    expect(a.budget.refusal()).not.toBeNull();
     await pass(a, 'a1');
-    expect(ledger.numbers(a.budget.path).reserve).toBe(R);
+    expect(a.budget.refusal()).toBeNull();
   });
 
   it('stops the node at its limit, which ends what runs there and starts nothing more', async () => {
@@ -225,7 +223,7 @@ describe('spending (ADR-0056 M5)', () => {
     report(a, 'a1', used(3 * R));
     await settled();
 
-    expect(a.session.outOfBudget).toBe(`Level 1 is out of budget for its tasks: ${3 * R} of its ${3 * R} tokens are spent, and what is left is kept for its report.`);
+    expect(a.session.outOfBudget).toBe('Level 1 is out of budget for its tasks: what is left of its token budget is kept for its report.');
     expect(a.notices.join('\n')).toContain('Level 1 is out of budget');
     expect(a.run.runner.stop.mock.calls.flat()).toEqual([a.run.of('a1').id, a.run.of('a2').id]);
     expect(started(a)).toEqual(['a1', 'a2']);
@@ -240,8 +238,8 @@ describe('a start the budget refuses with nothing live', () => {
     await settled();
 
     expect(started(a)).toEqual([]);
-    expect(a.session.outOfBudget).toBe(`Level 1 refused this start: a session here needs ${R} tokens to start, and 5 of its ${R + 5} are left.`);
-    expect(a.notices.join('\n')).toContain('Level 1 refused this start');
+    expect(a.session.outOfBudget).toMatch(/^The token budget of level 1 has no room for another task/);
+    expect(a.notices.join('\n')).toContain('The token budget of level 1 has no room');
   });
 
   it('does not stop for a script that finished the plan: nothing it left needs tokens', async () => {
@@ -305,13 +303,13 @@ describe('a start the budget refuses with nothing live', () => {
     report(a, 'a1', used(2 * R + 5));
     await settled();
     expect(a.session.outOfBudget).toContain('Level 1 is out of budget');
-    expect(a.notices.filter((n) => n.startsWith('Level 1')).length).toBe(2);
+    expect(a.notices.filter((n) => /level 1/i.test(n)).length).toBe(2);
   });
 });
 
 describe('a tree under concurrent claims', () => {
-  it('cannot spend past its budget: siblings starting at once are held to what each was carved', async () => {
-    const { root, child } = await tree(6 * R, ['a', 'b']);
+  it('holds siblings starting at once each to its own budget', async () => {
+    const { root, child } = await tree(3 * R, ['a', 'b']);
     const tasks = (name: string) => [1, 2, 3, 4, 5].map((n) => task(`${name}${n}`, n));
     const a = await child('a', 3 * R, tasks('a'));
     const b = await child('b', 3 * R, tasks('b'));
@@ -319,7 +317,7 @@ describe('a tree under concurrent claims', () => {
     await Promise.all([run(a), run(b)]);
     await settled();
 
-    // Each child keeps one session for its turn, so each has room for two.
+    // Each has the whole limit, and keeps one session of it for its turn: room for two.
     expect(started(a).length).toBe(2);
     expect(started(b).length).toBe(2);
 
@@ -327,50 +325,25 @@ describe('a tree under concurrent claims', () => {
     for (const node of [a, b]) for (const id of started(node)) report(node, id, used(R));
     const ledger = await root.ledger();
     await settled();
-    const spent = ledger.numbers(a.budget.path).spent + ledger.numbers(b.budget.path).spent;
-    expect(spent).toBeLessThanOrEqual(6 * R);
-    expect(ledger.numbers(ROOT_NODE).limit).toBe(6 * R);
+    for (const node of [a, b]) expect(ledger.subtreeSpent(node.budget.path)).toBe(2 * R);
     expect((await root.carveChild('a', { tokens: 1 })).ok).toBe(false);
   });
 });
 
 describe('a subplanner\'s turn (ADR-0056 M5)', () => {
-  const progressOf = (node: Node) => node.planner.calls.at(-1)!.progress!;
-  const say = (node: Node, text: string) => node.planner.calls.at(-1)!.finish(prose(text));
-
-  it('spends what it kept first, and keeps twice its largest call again as it parks', async () => {
-    const { root, child } = await tree(10 * R, ['a']);
-    const a = await child('a', 5 * R, []);
-    const ledger = await root.ledger();
-    void a.session.continueConversation('hello').catch(() => undefined);
-    await until(() => a.planner.calls.length === 1);
-
-    progressOf(a)({ type: 'usage', record: used(R + 1000) });
-    expect(ledger.numbers(a.budget.path)).toEqual({ limit: 5 * R, committed: 0, spent: R + 1000, reserve: 0 });
-    expect(ledger.left(a.budget.path)).toBe(4 * R - 1000);
-
-    say(a, 'Done.');
-    await settled();
-
-    // One call of 201,000: its next turn's calls may be as large, and each one's next is already sent.
-    expect(ledger.numbers(a.budget.path)).toEqual({ limit: 5 * R, committed: 0, spent: R + 1000, reserve: 402_000 });
-  });
-
-  it('is not started when nothing can cover it, and the node stops', async () => {
+  it('is refused once its budget is spent and nobody is left to report it', async () => {
     const { child } = await tree(10 * R, ['a']);
     const a = await child('a', 2 * R, [task('a1', 1)]);
     await run(a);
     await until(() => started(a).includes('a1'));
-    // What a1 holds for its own calls is no turn's to spend, so one token short of its own share is too little.
-    a.budget.turnSpent(used(1));
+    report(a, 'a1', used(R, { aggregate: true }));
     await settled();
-    expect(a.session.outOfBudget).toBeNull();
+    expect(a.session.outOfBudget).toContain('kept for its report');
 
-    await expect(a.session.continueConversation('hello')).rejects.toThrow(`a turn here needs ${R} tokens to start`);
+    a.budget.turnSpent(used(R));
     await settled();
-
+    await expect(a.session.continueConversation('hello')).rejects.toThrow('Level 1 is out of budget');
     expect(a.planner.calls).toEqual([]);
-    expect(a.session.outOfBudget).toContain(`a turn here needs ${R} tokens to start`);
     expect(a.run.runner.stop.mock.calls.flat()).toEqual([a.run.of('a1').id]);
   });
 
@@ -381,7 +354,7 @@ describe('a subplanner\'s turn (ADR-0056 M5)', () => {
     await until(() => started(a).includes('a1'));
     report(a, 'a1', used(first));
     const ledger = await root.ledger();
-    while (ledger.numbers(a.budget.path).spent + 150_000 <= 2_250_000) report(a, 'a1', used(150_000));
+    while (ledger.subtreeSpent(a.budget.path) + 150_000 <= 2_250_000) report(a, 'a1', used(150_000));
     await settled();
     expect(a.session.outOfBudget).toBeNull();
     await pass(a, 'a1');
@@ -392,25 +365,16 @@ describe('a subplanner\'s turn (ADR-0056 M5)', () => {
     expect(a.planner.calls).toHaveLength(1);
   });
 
-  it('charges the root\'s turns nothing', async () => {
-    const { root, child } = await tree(10 * R, ['a']);
-    await child('a', R, []);
-    expect(root.mandate().limits.tokens).toBe(10 * R);
-    expect((await root.ledger()).numbers(ROOT_NODE).spent).toBe(0);
-  });
 });
 
 describe('what the parent does', () => {
-  it('reads what it has left from the ledger: a second child cannot be carved from the first one\'s', async () => {
+  it('holds nothing back for one child from another', async () => {
     const { root, child } = await tree(5 * R, ['a', 'b']);
-    await child('a', 3 * R, []);
-    expect(await root.carveChild('b', { tokens: 3 * R })).toEqual({
-      ok: false, refusal: { level: 0, field: 'limits.tokens', asked: String(3 * R), there: String(2 * R) },
-    });
-    expect((await root.carveChild('b', { tokens: 2 * R })).ok).toBe(true);
+    await child('a', 5 * R, []);
+    expect((await root.carveChild('b', { tokens: 5 * R })).ok).toBe(true);
   });
 
-  it('applies a raise from what it has left, which its child\'s next start reads', async () => {
+  it('applies a raise, which its child\'s next start reads', async () => {
     const { root, child } = await tree(10 * R, ['a']);
     const a = await child('a', 2 * R, [task('a1', 1), task('a2', 2)]);
     await run(a);
@@ -423,52 +387,40 @@ describe('what the parent does', () => {
     await settled();
 
     expect(started(a)).toEqual(['a1', 'a2']);
-    expect((await root.ledger()).numbers(a.budget.path).limit).toBe(3 * R);
   });
 
   it('says why a raise did not take, and for a task with no child that it has none', async () => {
     const { root, child } = await tree(5 * R, ['a', 'b']);
     await child('a', 3 * R, []);
-    expect(await root.raiseChild('a', 3 * R)).toBe(`Level 0 refused this raise: it asks ${3 * R} tokens, and ${2 * R} are left.`);
+    expect(await root.raiseChild('a', 0.5)).toBe('A raise is a whole number of tokens, 1 or more.');
     expect(await root.raiseChild('b', R)).toBe('That task has no child to raise.');
   });
 
-  it('has a grandchild carved from a child, and no further than it', async () => {
-    const { root, child } = await tree(10 * R, ['a']);
+  it('opens a grandchild under a child, and gives it no more than that has', async () => {
+    const { child } = await tree(10 * R, ['a']);
     const a = await child('a', 3 * R, [task('a1', 1)]);
     await run(a);
     await until(() => started(a).includes('a1'));
     await a.session.execute({ command: 'stop_task', task: 'a1' }, { kind: 'user' });
     await settled();
 
-    expect((await a.session.carveChild('a1', { tokens: 2 * R + 1 })).ok).toBe(false);
-    const carved = await a.session.carveChild('a1', { tokens: 2 * R });
-
-    expect(carved.ok && carved.budget.path).toBe('root/1/1');
+    const carved = await a.session.carveChild('a1', { tokens: 9 * R });
+    expect(carved.ok && [carved.budget.path, carved.mandate.limits.tokens]).toEqual(['root/1/1', 3 * R]);
     expect(a.session.hostChild('a1').budget?.path).toBe('root/1/1');
-    expect((await root.ledger()).numbers(a.budget.path)).toEqual({ limit: 3 * R, committed: 2 * R, spent: 0, reserve: R });
   });
 
-  it('carves a raised child\'s new budget, which only the ledger knows: its saved mandate holds what it was first given', async () => {
-    const { root, child } = await tree(10 * R, ['a']);
-    const a = await child('a', 2 * R, [task('a1', 1)]);
+  it('reads the user\'s limit as it stands, for a child at work too', async () => {
+    let limit = 2 * R;
+    const { root, child } = await tree(0, ['a'], { get delegationTokens() { return limit; } });
+    const a = await child('a', 9 * R, [task('a1', 1), task('a2', 2)]);
     await run(a);
     await until(() => started(a).includes('a1'));
-    await a.session.execute({ command: 'stop_task', task: 'a1' }, { kind: 'user' });
     await settled();
-    await root.raiseChild('a', 5 * R);
-    expect((await a.session.carveChild('a1', { tokens: 5 * R })).ok).toBe(true);
-  });
-
-  it('reads the user\'s budget as it stands at each carve', async () => {
-    let budget = 3 * R;
-    const { root, child, settings } = await tree(0, ['a', 'b'], { get delegationTokens() { return budget; } });
-    await child('a', 3 * R, []);
-    expect(settings().run.delegationTokens).toBe(3 * R);
-    budget = 5 * R;
-    root.applyRunSettings({ delegationTokens: budget });
-    expect((await root.carveChild('b', { tokens: 2 * R })).ok).toBe(true);
-    expect((await root.ledger()).numbers(ROOT_NODE)).toEqual({ limit: 5 * R, committed: 5 * R, spent: 0, reserve: 0 });
+    expect(started(a)).toEqual(['a1']);
+    limit = 5 * R;
+    root.applyRunSettings({ delegationTokens: limit });
+    await a.session.execute({ command: 'run_plan' }, { kind: 'user' }).catch(() => undefined);
+    await until(() => started(a).includes('a2'));
   });
 
   it('refuses a carve with delegation off and opens no log for it', async () => {
@@ -513,7 +465,7 @@ describe('a restart (ADR-0058 S3)', () => {
     report(a, 'a1', used(4242));
     const before = await root.ledger();
     await before.flushed();
-    const numbers = before.numbers(a.budget.path);
+    expect(before.subtreeSpent(a.budget.path)).toBe(4242);
 
     const held = root.hostChild('a').sessionId;
     root.destroy();
@@ -528,7 +480,7 @@ describe('a restart (ADR-0058 S3)', () => {
     });
     const ledger = await reopened.ledger();
 
-    expect(ledger.numbers(a.budget.path)).toEqual({ ...numbers, reserve: R });
+    expect(ledger.subtreeSpent(a.budget.path)).toBe(4242);
     expect(ledger.nodeOf(held)?.path).toBe(a.budget.path);
     expect(foldTree(store.events).get(a.budget.path)?.spent).toBe(4242);
   });

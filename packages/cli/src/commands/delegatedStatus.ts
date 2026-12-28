@@ -38,7 +38,7 @@ export async function readChildPlans(api: ApiClient, rootId: string): Promise<Ch
   return (parentId, taskId) => views.get(`${parentId}\n${taskId}`);
 }
 
-/** A delegated task's child at a glance: its counts, what is left of its budget, a Stop still winding down. */
+/** A delegated task's child at a glance: its counts, what it used, a Stop still winding down. */
 export function summaryLines(task: Parameters<typeof delegatedRowView>[0]): string[] {
   const row = delegatedRowView(task);
   if (!row) return [];

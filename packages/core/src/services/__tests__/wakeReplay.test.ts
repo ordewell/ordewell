@@ -8,7 +8,7 @@ import { replayCounts, replayWakes, type ReplayCounts, type ReplayScenario } fro
  */
 const TODAY: [name: string, scenario: ReplayScenario, counts: ReplayCounts][] = [
   ['scripts that sleep for hours', SLEEPING_SCRIPTS, { wakes: 1, advisoryOnly: 0, byKind: { run_finished: 1 } }],
-  ['AI tasks waiting on CI', WAITING_ON_CI, { wakes: 2, advisoryOnly: 1, byKind: { running_long: 1, run_finished: 1 } }],
+  ['AI tasks waiting on CI', WAITING_ON_CI, { wakes: 1, advisoryOnly: 0, byKind: { run_finished: 1 } }],
   ['failures and passes', FAILURES_AND_PASSES, {
     wakes: 7,
     advisoryOnly: 0,
@@ -31,34 +31,28 @@ describe('what wakes the planner over a long run', () => {
  * a notice fires may empty one of these: a wait is watched later, never not at all.
  */
 const STUCK: [name: string, scenario: ReplayScenario, wakes: [atMin: number, says: string][]][] = [
-  ['a script that hangs without a line, at the long-silence ceiling', HUNG_SCRIPT, [
-    [124, '"Task wait" has gone quiet (no output for 2h 00m)'],
+  ['a script that hangs without a line, once half its time limit has passed', HUNG_SCRIPT, [
+    [150.08, '"Task wait" has gone quiet (no output for 2h 30m)'],
     [300, '"Task wait" failed: timed out'],
   ]],
   ['a script outside the checkout that hangs, once its own time limit ends it', HUNG_WATCHER, [
     [300, '"Task wait" failed: timed out'],
   ]],
   ['an AI task in one call that never returns, at the open-call ceiling, and again as it runs on', HUNG_CALL, [
-    [69, '"Task stuck" may be stuck in one tool call: Bash (gh pr checks 12 --watch) has been open for 1h 00m with no result'],
-    [91, 'has been open for 1h 22m with no result'],
-    [121, 'has been open for 1h 52m with no result'],
-    [181, 'has been open for 2h 52m with no result'],
+    [65.08, '"Task stuck" may be stuck in one tool call: Bash (gh pr checks 12 --watch) has been open for 1h 00m with no result'],
+    [207, 'has been open for 2h 52m with no result'],
     [240, '"Task stuck" failed: stopped'],
   ]],
   ['a silent AI task with no call open, as soon as ever', SILENT_TASK, [
-    [18, '"Task silent" has gone quiet (no output since 2026-10-11T18:14:00.000Z)'],
-    [34, '"Task silent" has run long: 30m 00s running'],
-    [64, '"Task silent" has run long: 1h 00m running'],
+    [14.08, '"Task silent" has gone quiet (no output since 2026-10-11T18:14:00.000Z)'],
     [120, '"Task silent" failed: stopped'],
   ]],
   ['an AI task polling without end in back-to-back calls', ENDLESS_POLL, [
-    [94, '"Task poll" has run long: 30m 00s running'],
-    [184, '"Task poll" has run long: 1h 00m running'],
+    [210, '"Task poll" has run long: 1h 00m running'],
     [300, '"Task poll" failed: stopped'],
   ]],
   ['an AI task rerunning 45-minute calls without end, an hour later at most than without the pauses', ENDLESS_RERUNS, [
-    [94, '"Task rerun" has run long: 30m 00s running'],
-    [184, '"Task rerun" has run long: 1h 00m running'],
+    [210, '"Task rerun" has run long: 1h 00m running'],
     [271, '"Task rerun" failed: stopped'],
   ]],
 ];

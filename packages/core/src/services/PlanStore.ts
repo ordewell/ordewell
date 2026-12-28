@@ -48,7 +48,8 @@ function cloneTasks(tasks: ReadonlyArray<Readonly<Task>>): Task[] {
  * now (ADR-0045 L5).
  */
 export function readiedByRun(t: Readonly<Task>): boolean {
-  return t.type !== 'user' && t.status !== 'completed' && t.status !== 'skipped' && !betweenRounds(t);
+  // At the person's token limit a run starts nothing over: only their answer moves it, and its child is kept (ADR-0056 M5).
+  return t.type !== 'user' && t.status !== 'completed' && t.status !== 'skipped' && !t.atLimit && !betweenRounds(t);
 }
 
 /**
@@ -347,6 +348,19 @@ export class PlanStore {
     this.unlinkReplaced(id);
     const task = this.edit(id);
     if (task) delete task.waitsEnded;
+    if (task) delete task.cutAtLimit;
+  }
+
+  /** See {@link Task.atLimit}: beside the wait it explains. */
+  waitAtLimit(id: string): void {
+    const task = this.edit(id);
+    if (task) task.atLimit = true;
+  }
+
+  /** See {@link Task.cutAtLimit}. */
+  cutAtLimit(id: string, brief: string): void {
+    const task = this.edit(id);
+    if (task) task.cutAtLimit = brief;
   }
 
   /** Saved beside the wait it explains: see {@link Task.parkedQuestion}. */
@@ -483,6 +497,7 @@ export class PlanStore {
     task.status = status;
     delete task.awaitingReason;
     delete task.parkedQuestion;
+    delete task.atLimit;
     delete task.resumeAt;
     delete task.skipReason;
     delete task.skipOrigin;

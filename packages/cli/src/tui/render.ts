@@ -743,9 +743,9 @@ function renderStepper(state: TuiState, stepper: StepperState, rows: number, col
   const switchStep = trail.length > 1 ? [['←/→', 'switch step'] as const] : [];
   if (active.number || active.text) {
     const format = active.number?.as;
-    const input = `${style.brand('❯')} ${sanitize(stepper.entry?.text ?? '')}${style.grey('▏')}${format ? style.grey(` ${format.unit}`) : ''}`;
-    const footer = keyHints([enter, ...(active.number ? [['↑/↓', 'change'] as const] : []), ...switchStep, cancel]);
-    const takes = active.number && (format?.takes ?? (active.number.max === undefined ? `At least ${active.number.min}.` : `${active.number.min} to ${active.number.max}.`));
+    const input = `${style.brand('❯')} ${sanitize(stepper.entry?.text ?? '')}${style.grey('▏')}${format && stepper.entry?.text !== format.none.label ? style.grey(` ${format.unit}`) : ''}`;
+    const footer = keyHints([enter, ...(active.number ? [['↑/↓', 'change'] as const] : []), ...(format?.none.offered(state) ? [[format.none.key, format.none.label] as const] : []), ...switchStep, cancel]);
+    const takes = active.number && (format?.takes(stepper.entry?.text ?? '') ?? (active.number.max === undefined ? `At least ${active.number.min}.` : `${active.number.min} to ${active.number.max}.`));
     const error = stepper.entry?.error;
     const box = ['', input, ...(error ? [style.grey(error)] : takes ? [style.grey(takes)] : []), '', footer];
     return frame(definition.title, [...topOver(box.flatMap((line) => wrap(line, inner)).length), ...box], rows, cols);

@@ -93,7 +93,7 @@ describe('a report (R2)', () => {
       promoted: [item('root/1/1', '#4', 2, finding('F3', 'blocker', 'A race', 'It loses a write.'))],
     }), [finding('F1', 'info', 'My own note')]));
     expect(lines).toEqual([
-      'Subtree: 3 done, 1 failed, 0 blocked, 1 skipped; 2 commits; 1200 tokens.',
+      'Subtree: 3 done, 1 failed, 0 blocked, 1 skipped; 2 commits.',
       'Findings below: 1 blocker (1 shown), 2 major (1 shown).',
       '  Commit: Do it',
       '',
@@ -162,8 +162,8 @@ describe('a report (R2)', () => {
 
   it('reads whole in the long form and leads a compact surface with its counts', () => {
     const subtree = report({ promoted: [item('root/1', '#2', 1, finding('F1', 'major', 'A thing'))] });
-    expect(handoffLines(digest(subtree))).toEqual(expect.arrayContaining(['Subtree: 3 done, 1 failed, 0 blocked, 1 skipped; 2 commits; 1200 tokens.', '- 1:#2@1/F1 [major] A thing']));
-    expect(handoffPreviewLines(digest(subtree))[0]).toBe('Subtree: 3 done, 1 failed, 0 blocked, 1 skipped; 2 commits; 1200 tokens.');
+    expect(handoffLines(digest(subtree))).toEqual(expect.arrayContaining(['Subtree: 3 done, 1 failed, 0 blocked, 1 skipped; 2 commits.', '- 1:#2@1/F1 [major] A thing']));
+    expect(handoffPreviewLines(digest(subtree))[0]).toBe('Subtree: 3 done, 1 failed, 0 blocked, 1 skipped; 2 commits.');
   });
 });
 

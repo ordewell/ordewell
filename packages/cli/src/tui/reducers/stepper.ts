@@ -40,7 +40,7 @@ export interface ListStep extends StepBase {
 }
 
 export interface NumberFormat {
-  /** What the box's text comes to; null for none. */
+  /** What the box's text comes to; null for nothing it can save. */
   read(text: string): number | null;
   /** The number as the box shows it, which {@link read} reads back as that number. */
   show(n: number): string;
@@ -50,11 +50,14 @@ export interface NumberFormat {
   step: number;
   /** Follows the text in the box. */
   unit: string;
-  /** What the box takes, in place of the step's bounds. */
-  takes: string;
-  /** A key that fills the box with a number the hint suggests, for the user to confirm. */
-  offer: { key: string; number: number };
+  /** What the box takes, or what is wrong with its text, in place of the step's bounds. */
+  takes(text: string): string;
+  /** A key that puts a choice of no number in the box, {@link NO_NUMBER}, for enter to save; `offered` where the daemon knows it. */
+  none: { key: string; label: string; offered(state: TuiState): boolean };
 }
+
+/** A number step's choice of no number at all, where its {@link NumberFormat} has one. */
+export const NO_NUMBER = 'none';
 
 /** A whole number typed in, for a setting with no useful short list of values. */
 export interface NumberStep extends StepBase {
@@ -63,8 +66,8 @@ export interface NumberStep extends StepBase {
     /** The most the setting takes, where it has a cap; a step with none takes any whole number from `min` up. */
     max?: number;
     /** The value to pre-fill; null leaves the box empty, for a setting whose number only the user can say. */
-    current(state: TuiState, choices: StepChoices): number | null;
-    /** How the box holds the number where it is not typed as it is kept: a tree budget, in millions. The choice stays the number itself. */
+    current(state: TuiState, choices: StepChoices): number | typeof NO_NUMBER | null;
+    /** How the box holds the number where it is not typed as it is kept: a subplanner's limit, in millions. The choice stays the number itself. */
     as?: NumberFormat;
   };
   typed?: undefined;
@@ -118,10 +121,12 @@ export function countFor(text: string | undefined, number: NumberStep['number'])
 }
 
 /** The box's text as the number it comes to, and a number as the box's text. */
-function typedNumber(text: string | undefined, number: NumberStep['number']): number | null {
+function typedNumber(text: string | undefined, number: NumberStep['number']): number | typeof NO_NUMBER | null {
+  if (number.as && text === number.as.none.label) return NO_NUMBER;
   return number.as ? number.as.read(text ?? '') : countFor(text, number);
 }
 function shownNumber(choice: string, number: NumberStep['number']): string {
+  if (number.as && choice === NO_NUMBER) return number.as.none.label;
   return number.as && choice !== '' ? number.as.show(Number(choice)) : choice;
 }
 
@@ -236,7 +241,7 @@ export function handleStepperKey(state: TuiState, stepper: StepperState, key: Ke
       const to = Math.min(max ?? Infinity, Math.max(min, from + (key.name === 'up' ? by : -by)));
       return reopen({ ...stepper, entry: { text: shownNumber(String(to), def.number), pristine: true } });
     }
-    if (as && key.name === 'char' && key.char === as.offer.key) return reopen({ ...stepper, entry: { text: as.show(as.offer.number), pristine: true } });
+    if (as && key.name === 'char' && key.char === as.none.key && as.none.offered(state)) return reopen({ ...stepper, entry: { text: as.none.label, pristine: true } });
     const replacing = shown.pristine && (key.name === 'char' || key.name === 'paste');
     const text = editText(replacing ? '' : shown.text, key);
     const unchanged = text === shown.text && !replacing;
@@ -336,7 +341,8 @@ function settle(
   const lists = definition.steps.map((def) => {
     if (def.skip?.(state, { ...choices })) return null;
     if (def.number) {
-      choices[def.id] = String(countFor(wanted[def.id], def.number) ?? def.number.current(state, { ...choices }) ?? '');
+      const none = def.number.as && wanted[def.id] === NO_NUMBER ? NO_NUMBER : null;
+      choices[def.id] = String(none ?? countFor(wanted[def.id], def.number) ?? def.number.current(state, { ...choices }) ?? '');
       return [];
     }
     if (def.text) {

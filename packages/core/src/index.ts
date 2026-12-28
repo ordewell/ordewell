@@ -317,6 +317,8 @@ export type {
   ChildTaskControl,
   ChildControlOutcome,
 } from './services/SessionMessage';
+export { subplannerLimit } from './services/runSettingsDefaults';
+export { tokensUsed, type TokensUsed } from './models/Delegation';
 export type { TreeOverview, TreePlanRow, TreeTaskRow } from './models/TreeOverview';
 export { EMPTY_RUN, reduceRun } from './services/runView';
 // A session read in parts, put together by a client as the daemon took it apart.
@@ -448,7 +450,7 @@ export { sentFile } from './services/sentFile';
 export { mintSessionId } from './utils/sessionId';
 export { extractPrdBlock, savePrdMarkdown, sanitizeSlug } from './utils/prdStore';
 export type { PrdBlock } from './utils/prdStore';
-export { ACT_RISK, AUTORUN_RISK, delegationOffered, containersOffered, DELEGATION_NETWORK_RISK, DELEGATION_RISK, PLANNED_WITH_LABEL, parallelHint, parallelScope, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, taskConnectorsSummary, SUPERVISOR_LEVEL_LABEL, supervisorPausedLine, automergeSummary, autorunSummary, delegationSummary, keptDelegationBudget, rememberDelegationBudget, SUBPLANNER_ACCOUNTING, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, NOT_A_TREE_BUDGET, TREE_BUDGET_BUYS, TREE_BUDGET_SUGGESTION, TREE_BUDGET_UNIT, USE_SUGGESTED_BUDGET, parseTreeBudget, treeBudgetField, treeTokens, parseCount, parseDelegation, parseSwitch, supervisorSummary, trailerSummary, treeBudgetWarning, treeDepthSummary } from './services/runSettingsText';
+export { ACT_RISK, AUTORUN_RISK, delegationOffered, containersOffered, DELEGATION_NETWORK_RISK, DELEGATION_RISK, PLANNED_WITH_LABEL, parallelHint, parallelScope, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, taskConnectorsSummary, SUPERVISOR_LEVEL_LABEL, supervisorPausedLine, automergeSummary, autorunSummary, delegationSummary, rememberDelegationBudget, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, parseCount, parseDelegation, parseSwitch, supervisorSummary, trailerSummary, turnSubplannersOn, CHANGE_LIMIT, LIMIT_LABEL, LIMIT_UNIT, NO_LIMIT, limitField, limitHint, limitLine, limitWarning, readLimit, SUGGESTED_LIMIT, NO_LIMIT_WORD, NOT_A_LIMIT, limitRefusal, delegationDepthSummary } from './services/runSettingsText';
 export { CLOSING_TURN_BOUND_MS, WAKE_DEBOUNCE_MS } from './services/Supervisor';
 export { CLIENT_SURFACES, SURFACE_CONTROLS, clientSurface, type ClientSurface, type Surface } from './services/surfaceControls';
 export { SettingsService, getSettingsPath, runSettingsOf, RunSettingsError, type UserSettings } from './services/SettingsService';

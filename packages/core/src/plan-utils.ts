@@ -38,10 +38,14 @@ export { parallelHint } from './services/runSettingsText';
 export { betweenRounds, outOfRounds, loopRoundOf, checkOf, loopRemovalRefusal, type TaskLoop } from './models/Loop';
 // A checkpoint's answer and its refusal, built once for the webview hosts and the daemon (ADR-0063 H7).
 export { checkpointCommand, checkpointNotWaiting } from './services/checkpointAnswer';
+export { LIMIT_OPTIONS } from './services/limitQuestion';
+export { tokensUsed, type TokensUsed } from './models/Delegation';
+export { subplannerLimit } from './services/runSettingsDefaults';
+export type { TokenLimit } from './models/TokenLimit';
 // The run settings' own defaults, for a surface that restores them; pure, so a renderer may read them.
 export { DEFAULT_AUTONOMOUS_MODE, DEFAULT_SUPERVISOR_RETRY_LIMIT, DEFAULT_WAKE_UP_READ_BUDGET, MAX_LOG_CLEANUP_DAYS, MAX_SESSION_DELETION_DAYS, MIN_LOG_CLEANUP_DAYS, MIN_SESSION_DELETION_DAYS, RUN_SETTINGS_DEFAULTS, DEPTH_LIMIT, SUGGESTED_SESSION_DELETION_DAYS, type GlobalRunSettings } from './services/runSettingsDefaults';
 export { DEFAULT_MAX_PARALLEL } from './utils/maxParallel';
-export { ACT_RISK, AUTORUN_RISK, DELEGATION_NETWORK_RISK, DELEGATION_RISK, containersOffered, PLANNED_WITH_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, SUBPLANNER_ACCOUNTING, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, SUPERVISOR_LEVEL_LABEL, NOT_A_TREE_BUDGET, TREE_BUDGET_BUYS, TREE_BUDGET_SUGGESTION, TREE_BUDGET_UNIT, USE_SUGGESTED_BUDGET, parseTreeBudget, treeBudgetField, treeTokens, supervisorPausedLine, keptDelegationBudget, parseCount, plural, rememberDelegationBudget, treeBudgetHint, treeBudgetRefusal, treeBudgetWarning } from './services/runSettingsText';
+export { ACT_RISK, AUTORUN_RISK, DELEGATION_NETWORK_RISK, DELEGATION_RISK, containersOffered, PLANNED_WITH_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUPERVISOR_LEVEL_LABEL, supervisorPausedLine, parseCount, plural, rememberDelegationBudget, turnSubplannersOn, CHANGE_LIMIT, LIMIT_LABEL, LIMIT_UNIT, NO_LIMIT, limitField, limitHint, limitLine, limitWarning, readLimit, SUGGESTED_LIMIT } from './services/runSettingsText';
 export { CHILD_PLAN_ENDED, CHILD_PLAN_NOT_OPEN } from './services/childPlanText';
 // The empty planner composer's tips (#137), one table for both planner chats.
 export { COMPOSER_TIPS, composerTip, keyTipContext, type ComposerTip, type ComposerTipContext } from './services/composerTips';

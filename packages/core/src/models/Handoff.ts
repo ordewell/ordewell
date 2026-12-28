@@ -258,8 +258,9 @@ export interface Handoff {
 export const REPORT_MAX_CHARS = 20_000;
 
 /**
- * What a `task_complete` call may hand over. A call past one is refused, not
- * cut: an author who is told learns, one cut silently does not.
+ * What a `task_complete` call may hand over, as its author is told. A call past
+ * one is refused, not cut: an author who is told learns, one cut silently does
+ * not. A summary, title or detail is refused only past {@link acceptedChars}.
  */
 export const HANDOFF_LIMITS = {
   summary: 1_500,
@@ -274,6 +275,15 @@ export const HANDOFF_LIMITS = {
   artifacts: 20,
   report: REPORT_MAX_CHARS,
 } as const;
+
+/**
+ * The most a text told to stay within `limit` is taken at, whole: a tenth more.
+ * Most refusals were for a few characters, and each cost the runner a whole
+ * call, so what reads a handoff copes with this length and not only the limit.
+ */
+export function acceptedChars(limit: number): number {
+  return Math.floor(limit * 1.1);
+}
 
 /**
  * What a summary should aim for, well under {@link HANDOFF_LIMITS}' summary
@@ -692,8 +702,9 @@ export const HANDOFF_PUSH_CHARS = 4_000;
 const SEVERITIES: readonly FindingSeverity[] = ['blocker', 'major', 'minor', 'info'];
 
 /** What Ordewell derived of a subtree, as one line. */
-function subtreeCountLine({ counts: { done, failed, blocked, skipped, commits, tokens, estimatedTokens } }: SubtreeReport): string {
-  return `Subtree: ${done} done, ${failed} failed, ${blocked} blocked, ${skipped} skipped; ${counted(commits, 'commit')}; ${tokens} tokens${estimatedTokens ? `, ${estimatedTokens} of them estimated` : ''}.`;
+function subtreeCountLine({ counts: { done, failed, blocked, skipped, commits } }: SubtreeReport): string {
+  // What it cost is left to the surfaces: a planner reads this, and a subplanner is shown no token number (ADR-0055 D19).
+  return `Subtree: ${done} done, ${failed} failed, ${blocked} blocked, ${skipped} skipped; ${counted(commits, 'commit')}.`;
 }
 
 /** The subtree's findings by severity, and how many of each show below: what a subplanner left out shows without a pull. */

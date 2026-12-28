@@ -114,6 +114,21 @@ describe('a handoff a headless surface prints (ADR-0047)', () => {
     ]);
   });
 
+  it('carries a summary, title and detail a tenth over their limits whole, and counts the finding they leave no room for', () => {
+    const summary = `${'s'.repeat(1649)}.`;
+    const title = `${'t'.repeat(219)}.`;
+    const detail = `${'d'.repeat(2199)}.`;
+    const long = handoffDigest(storedHandoff({ summary, findings: [{ severity: 'major', title }, { severity: 'minor', title: 'Second', detail }, { severity: 'info', title: 'Third' }] })!);
+
+    expect(long).toMatchObject({ summary, findings: [{ title }, { detail }, {}] });
+    const wake = handoffWakeLines(long).join('\n');
+    expect(wake.length).toBeLessThanOrEqual(4000);
+    expect(wake).toContain(summary);
+    expect(wake).toContain(title);
+    expect(wake).not.toContain('Second');
+    expect(wake).toContain('+2 more findings; read with task_output.');
+  });
+
   it('gives a wake-up the top findings whole, detail and evidence included', () => {
     expect(handoffWakeLines(handoff).slice(0, 6)).toEqual([
       'The cache key omits the tenant.',

@@ -99,7 +99,7 @@ describe('a Continue below a Continue (ADR-0055 D15, D17)', () => {
     expect(grandchildOf(root, child).runnerSessionId).toBe(grandchild);
     const integration = parent.planState?.isolation?.run.repos[0].integrationBranch ?? '';
     expect(git(root, 'ls-tree', '-r', '--name-only', integration).split('\n')).toEqual(expect.arrayContaining(['a.txt', 'b.txt']));
-    expect((await parent.ledger()).numbers('root').committed).toBe(0);
+    expect((await parent.ledger()).below('root').filter((node) => node.open)).toEqual([]);
     parent.destroy();
   });
 

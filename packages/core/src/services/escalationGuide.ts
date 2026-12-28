@@ -130,6 +130,7 @@ function whyOf(escalation: Omit<Escalation, 'guide'>, facts: GuideFacts): string
     case 'approval':
       return 'Its runner asks for your permission.';
     case 'checkpoint':
+      if (escalation.atLimit) return `It reached the token limit you set for one subplanner. Its work is saved.${others}`;
       return offers(escalation, 'approve') ? 'It asks you a question.' : `It stopped at a checkpoint, and its runner is gone.${stopped}`;
     case 'input':
       if (offers(escalation, 'reply')) return 'It waits for your reply.';
@@ -181,6 +182,7 @@ function recommend(escalation: Omit<Escalation, 'guide'>, facts: GuideFacts): Re
     case 'approval':
       return none('Only you can tell whether it is safe.');
     case 'checkpoint':
+      if (escalation.atLimit) return none('Only you can say whether it is worth more.');
       return offers(escalation, 'approve') ? none('Only you can judge the answer.') : startAgain();
     case 'input':
       return pick('reply', 'It cannot go on without your answer.') ?? pick('resume', 'It picks up where it stopped.') ?? startAgain();
@@ -234,8 +236,12 @@ function effectOf(option: EscalationOption, escalation: Omit<Escalation, 'guide'
     case 'allow': return 'Lets its runner do this once.';
     case 'allow-for-task': return 'Lets its runner do this for the rest of the task, without asking again.';
     case 'deny': return 'Refuses it, and the task goes on without it.';
-    case 'approve': return 'Answers yes, and the task goes on.';
-    case 'reject': return 'Answers no, and the task goes on, following your reason.';
+    case 'approve':
+      if (escalation.atLimit) return 'Gives it the same amount again. It asks you again if it uses that up too.';
+      return 'Answers yes, and the task goes on.';
+    case 'reject':
+      if (escalation.atLimit) return 'It starts nothing more, and reports what is done.';
+      return 'Answers no, and the task goes on, following your reason.';
     case 'reply': return 'Sends your message, and the task goes on.';
     case 'resume': return 'Goes on where it stopped.';
     case 'continue': return 'Goes on from what it already did, with your message.';

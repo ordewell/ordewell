@@ -2,7 +2,8 @@ import { EventEmitter } from 'events';
 import type { IRunner, IRunnerSession, QueuedTaskMessage, ScriptExit, StructuredEvent, StructuredTurnEnd, TaskMessageFrom } from '../interfaces/IRunner';
 import type { ApprovalDecision } from '../interfaces/IApproval';
 import type { RunnerCommand } from '../models/RunnerCommand';
-import type { CheckpointAnswer, TaskCompleteArgs } from './mcp/tools';
+import type { AskCheckpoint } from '../interfaces/IRunner';
+import type { TaskCompleteArgs } from './mcp/tools';
 import { HeldSecrets } from './HeldSecrets';
 
 /** One source for the spawn options, so a runner built on this base cannot drift from the interface. */
@@ -54,7 +55,7 @@ export abstract class AbstractRunnerSession implements IRunnerSession {
   abstract invokeCommand(name: string, args?: string): string;
   abstract answerPermission(id: string, decision: ApprovalDecision): boolean | Promise<boolean>;
   abstract onTaskComplete(listener: (report: TaskCompleteArgs) => void): void;
-  abstract onToolCheckpoint(handler: (question: string, signal: AbortSignal) => Promise<CheckpointAnswer>): void;
+  abstract onToolCheckpoint(handler: AskCheckpoint): void;
   abstract onScriptExit(listener: (exit: ScriptExit) => void): void;
 }
 

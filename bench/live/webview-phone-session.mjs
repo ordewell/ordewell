@@ -108,7 +108,7 @@ export function phoneSession(now = Date.now(), count = 28) {
   ];
   const row = (entry, below, list) => ({
     node: entry.node, sessionId: entry.sessionId, title: entry.title, depth: entry.depth, state: entry.state, status: 'in_progress', below,
-    tasks: { pending: 0, running: 1, awaiting: 0, blocked: 0, completed: 1, failed: 0, skipped: 0, ...(list === undefined ? {} : { pending: list - 2 }) }, tokens: { spent: 412_000, left: 1_588_000 },
+    tasks: { pending: 0, running: 1, awaiting: 0, blocked: 0, completed: 1, failed: 0, skipped: 0, ...(list === undefined ? {} : { pending: list - 2 }) }, used: { tokens: 412_000, limit: 2_000_000 },
   });
   const childPlan = (entry, list) => ({
     child: entry, goal: entry.title,

@@ -1,5 +1,6 @@
 import type { BoardEntry } from './Board';
 import type { ScriptBody } from './ScriptTask';
+import type { TokenLimit } from './TokenLimit';
 
 /**
  * The floor of a live session's allowance for what it has in flight (ADR-0056
@@ -67,19 +68,23 @@ interface OfNode {
 }
 
 export type TreeFact = OfNode & (
-  /** A node joined the tree. Below the root its `limit` is carved from its parent, and `kept` of it stays for the subplanner's next turn (ADR-0056 M5). */
-  | { kind: 'node_opened'; sessionId: string; taskId?: string; limit: number; kept: number }
-  /** `node` confirmed closed: its parent holds its `limit` no longer, and is charged what it spent. */
+  /** A node joined the tree. Its `limit` is what is left of a budget its planner wrote for it, null where it shares what is above it (ADR-0056 M5); the root's is read by nothing. */
+  | { kind: 'node_opened'; sessionId: string; taskId?: string; limit: TokenLimit }
+  /** `node` confirmed closed: its parent is charged what it spent. */
   | { kind: 'node_closed' }
-  /** Tokens as a runner or planner reported them, `estimated` of them Ordewell's own estimate where it reported none; both below zero as a late report replaces one. A turn spends what its node kept first. `call`: one model call of `node`'s own sessions, not a sum, which sizes its reserve. */
+  /** Tokens as a runner or planner reported them, `estimated` of them Ordewell's own estimate where it reported none; both below zero as a late report replaces one. `turn`: its subplanner's. `call`: one model call of `node`'s own sessions, not a sum, which sizes its reserve. */
   | { kind: 'tokens_spent'; tokens: number; estimated?: number; turn?: true; call?: true; taskId?: string; attempt?: number }
-  /** A raise: `tokens` more on `node`'s limit, from its parent's room. */
+  /** A raise: `tokens` more on the budget `node`'s planner was given. */
   | { kind: 'budget_raised'; tokens: number }
-  /** Its parent's own spending took `tokens` of `node`'s room: `node`'s limit and its parent's `committed` fall together. */
+  /** `node`, a main subplanner, reached the person's limit: everything under it waits for their answer. */
+  | { kind: 'limit_reached' }
+  /** The person let it go on, with `tokens` more than their limit, after a wait of `waitedMs`. */
+  | { kind: 'limit_continued'; tokens: number; waitedMs?: number }
+  /** The person stopped it there: its report is all that is left to it. */
+  | { kind: 'limit_stopped'; waitedMs?: number }
+  /** Only in a log from before each main subplanner had a limit of its own, when one budget was shared out down the tree. Written no more, and a fold passes over them. */
   | { kind: 'budget_taken'; tokens: number }
-  /** A subplanner parked, keeping `tokens` more for its next turn. */
   | { kind: 'reserve_kept'; tokens: number }
-  /** The user set the root's limit, the tree's budget, to `limit`. */
   | { kind: 'limit_set'; limit: number }
   /** A script of `node`'s plan started unsealed, so it may act outside the repository: what ran, and which plan at which depth asked, kept past the plan itself (ADR-0056 M9). */
   | { kind: 'effect_started'; taskId: string; title: string; depth: number; body: ScriptBody }

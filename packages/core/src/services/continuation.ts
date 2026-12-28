@@ -17,7 +17,8 @@ export function sessionOwner(task: Task): string | undefined {
  * completed, failed, stopped or skipped task, or one paused on a usage limit, whose last
  * attempt left a session id behind. A conflict is resolved by its repair, not a
  * new turn — Retry covers it. A delegated task whose question a restart lost
- * still has its child, so Continue is what keeps that work (ADR-0055 D17).
+ * still has its child, so Continue is what keeps that work (ADR-0055 D17), and so
+ * has one that waits at the person's token limit (ADR-0056 M5).
  */
 export function continuability(task: Task): Continuability {
   const refuse = (reason: string): Continuability => ({ ok: false, reason: `Task "${task.title}" cannot be continued: ${reason}` });
@@ -32,7 +33,7 @@ export function continuability(task: Task): Continuability {
   // refused, the only way on was a fresh attempt that left the stopped one's commits on a preserved branch, unseen.
   // An edit of its goal since, which a Continue tells the child, may have approved a delegated one; its child is there as before.
   const stopped = (task.status === 'pending' || (delegated && task.status === 'approved')) && !!task.runnerSessionId;
-  const finished = task.status === 'completed' || task.status === 'failed' || task.status === 'skipped' || stopped || (delegated && (task.status === 'pending' || task.awaitingReason === 'question-lost'));
+  const finished = task.status === 'completed' || task.status === 'failed' || task.status === 'skipped' || stopped || (delegated && (task.status === 'pending' || task.awaitingReason === 'question-lost' || task.atLimit === true));
   // Not the general refusal below, which would call a stopped task one that cannot be continued by its status: it was stopped, and left nothing to go on in.
   if (!delegated && task.status === 'pending' && !task.runnerSessionId && task.attemptUsage?.at(-1)?.outcome === 'stopped') {
     return refuse('its stopped attempt left no saved session to resume. Use Retry instead.');
@@ -48,9 +49,10 @@ export function continuability(task: Task): Continuability {
 
 /** What a child reopened from above is told: a question a restart lost is still its own to ask (ADR-0055 D17). */
 export function reopenMessage(task: Task, message: string): string {
-  return task.parkedQuestion ? `${message}\n\nA restart lost the question its subplanner asked, unanswered: "${task.parkedQuestion}"` : message;
+  return task.parkedQuestion && !task.atLimit ? `${message}\n\nA restart lost the question its subplanner asked, unanswered: "${task.parkedQuestion}"` : message;
 }
 
+/** What a surface offers Continue by: never at the person's token limit, whose own two answers are all there is to give there. */
 export function canContinue(task: Task): boolean {
-  return continuability(task).ok;
+  return !task.atLimit && continuability(task).ok;
 }

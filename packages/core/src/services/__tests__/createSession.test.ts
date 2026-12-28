@@ -2,7 +2,8 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createTask, rejoinPlanTree, type LegacyPlanState, type Task } from '../../models/Task';
 import type { SkillInfo } from '../SkillsService';
 import { makeSession, FakeRunnerSession, fakeConfig, fakeFs, taskOf, saves, memoryTaskLogs } from './sessionTestKit';
-import { contextMeterText, plannerContextFill, taskUsageSummary, usageText, type UsageRecord } from '../../models/Usage';
+import type { ListPricer } from '../ListPrice';
+import { contextMeterText, plannerContextFill, tasksTotalText, taskUsageSummary, usageText, type UsageRecord } from '../../models/Usage';
 import { scriptedAdapter, fakeMcpServer, fakeSpawn, fixture } from './harnessTestKit';
 import { CliAgentAiService } from '../harness/CliAgentAiService';
 import { IDLE_TIMEOUT_MS } from '../VerdictEngine';
@@ -902,9 +903,9 @@ describe('session id stability (persist seam)', () => {
         },
         {
           type: 'planner_usage', turnId: 't1',
-          totals: { inputTokens: 1400, outputTokens: 140, reportedCost: { USD: 0.01 } },
-          byModel: [{ source: 'claude-code', totals: { inputTokens: 1400, outputTokens: 140, reportedCost: { USD: 0.01 } } }],
-          bySubagent: { sa1: { inputTokens: 400, outputTokens: 40 } },
+          totals: { inputTokens: 1400, outputTokens: 140, reportedCost: { USD: 0.01 }, unpricedTokens: 440 },
+          byModel: [{ source: 'claude-code', totals: { inputTokens: 1400, outputTokens: 140, reportedCost: { USD: 0.01 }, unpricedTokens: 440 } }],
+          bySubagent: { sa1: { inputTokens: 400, outputTokens: 40, unpricedTokens: 440 } },
           contextFill: { usedTokens: 1000, windowTokens: 200000 },
         },
       ]);
@@ -913,7 +914,7 @@ describe('session id stability (persist seam)', () => {
     it('carries the used tokens without a window while the window is unknown', async () => {
       const sent = await broadcastsFor([{ type: 'usage', record: { source: 'openai', inputTokens: 1000 } }]);
 
-      expect(sent).toEqual([{ type: 'planner_usage', totals: { inputTokens: 1000 }, contextFill: { usedTokens: 1000 }, byModel: [{ source: 'openai', totals: { inputTokens: 1000 } }] }]);
+      expect(sent).toEqual([{ type: 'planner_usage', totals: { inputTokens: 1000, unpricedTokens: 1000 }, contextFill: { usedTokens: 1000 }, byModel: [{ source: 'openai', totals: { inputTokens: 1000, unpricedTokens: 1000 } }] }]);
     });
 
     it('treats a reported window of zero as unknown, not as no room, and still carries the used tokens', async () => {
@@ -921,7 +922,7 @@ describe('session id stability (persist seam)', () => {
         { type: 'usage', record: { source: 'codex', inputTokens: 1000, contextWindow: 0 } },
       ]);
 
-      expect(sent).toEqual([{ type: 'planner_usage', totals: { inputTokens: 1000 }, contextFill: { usedTokens: 1000 }, byModel: [{ source: 'codex', totals: { inputTokens: 1000 } }] }]);
+      expect(sent).toEqual([{ type: 'planner_usage', totals: { inputTokens: 1000, unpricedTokens: 1000 }, contextFill: { usedTokens: 1000 }, byModel: [{ source: 'codex', totals: { inputTokens: 1000, unpricedTokens: 1000 } }] }]);
     });
 
     it('keeps costs reported in different currencies apart', async () => {
@@ -941,7 +942,7 @@ describe('session id stability (persist seam)', () => {
         { type: 'usage', record: { source: 'openai', outputTokens: 4 } },
       ]);
 
-      expect((sent.at(-1) as { totals: unknown }).totals).toEqual({ inputTokens: 10, outputTokens: 4 });
+      expect((sent.at(-1) as { totals: unknown }).totals).toEqual({ inputTokens: 10, outputTokens: 4, unpricedTokens: 14 });
     });
 
     it('persists the running totals onto the plan state', async () => {
@@ -1110,9 +1111,9 @@ describe('session id stability (persist seam)', () => {
 
       session.loadPlan(session.planState!, 'goal', '/repo');
 
-      expect(saves(session).mock.calls.at(-1)![0].plannerUsage?.totals).toEqual({ inputTokens: 150 });
+      expect(saves(session).mock.calls.at(-1)![0].plannerUsage?.totals).toEqual({ inputTokens: 150, unpricedTokens: 150 });
       const sent = broadcast.mock.calls.map(([m]) => m).filter((m) => m.type === 'planner_usage');
-      expect(sent.map((m) => m.totals)).toEqual([{ inputTokens: 150 }]);
+      expect(sent.map((m) => m.totals)).toEqual([{ inputTokens: 150, unpricedTokens: 150 }]);
     });
 
     it('does not re-broadcast usage for a plan that never recorded any', () => {
@@ -1672,7 +1673,7 @@ describe('idleSince on the status_update broadcast', () => {
 });
 
 describe('saving a run as its tasks settle', () => {
-  function twoTaskRun() {
+  function twoTaskRun(modelResolver?: { listPriceOf: ListPricer }) {
     const runnerSessions: FakeRunnerSession[] = [];
     const runner = {
       spawn: vi.fn().mockImplementation((req: { taskId: string }) => {
@@ -1692,10 +1693,10 @@ describe('saving a run as its tasks settle', () => {
     });
     const broadcast = (msg: SessionMessage) => {
       messages.push(msg);
-      if (msg.type === 'status_update') order.push(`status:${msg.tasks.find((t) => t.id === 't1')!.status}`);
+      if (msg.type === 'status_update') order.push(`status:${msg.tasks.find((t) => t.id === 't1')?.status}`);
       if (msg.type === 'execution_complete') order.push('complete');
     };
-    const session = makeSession({ runner, broadcast, saveSession });
+    const session = makeSession({ runner, broadcast, saveSession, ...(modelResolver ? { modelResolver: { modelsForRunners: vi.fn().mockResolvedValue({}), ...modelResolver } } : {}) });
     session.loadPlan({
       tasks: [
         createTask({ id: 't1', order: 1, title: 'First', prompt: 'a' }),
@@ -1759,8 +1760,28 @@ describe('saving a run as its tasks settle', () => {
     expect(usage && plannerContextFill(usage)).toEqual({ usedTokens: 1000, windowTokens: 400000 });
     // The task log is what a surface folds into the task's own meter.
     const logged = logs.files.get('t1')?.at(-1)?.find((e) => e.type === 'usage');
-    expect(logged).toEqual({ type: 'usage', record: { source: 'opencode', model: 'opencode/big-pickle', inputTokens: 1000, contextWindow: 400000 } });
+    expect(logged).toEqual({ type: 'usage', record: { source: 'opencode', model: 'opencode/big-pickle', inputTokens: 1000, contextWindow: 400000, listCosts: [{ model: 'opencode/big-pickle', payer: 'list', unpricedTokens: 1000 }] } });
     session.destroy();
+  });
+
+  // Claude Code states a cost only as a turn ends: 36 of 662 attempts of one long run were stopped or died before it.
+  it('keeps what an attempt used at list price when its runner dies before stating a cost, through a reload', async () => {
+    const env = twoTaskRun({ listPriceOf: ({ model, tokens }) => (model === 'claude-opus-5-6' ? tokens.freshInput / 1000 : undefined) });
+    await env.session.execute({ command: 'run_plan' }, { kind: 'user' });
+    const runner = env.runnerSession('t1');
+    runner.emitEvent({ type: 'usage', record: { source: 'claude-code', aggregate: true, sessionBilling: { type: 'subscription', plan: 'max' } } });
+    runner.emitEvent({ type: 'usage', record: { source: 'claude-code', model: 'claude-opus-5-6', inputTokens: 1000 } });
+    runner.emitEvent({ type: 'usage', record: { source: 'claude-code', model: 'claude-opus-5-6', inputTokens: 500 } });
+    runner.emitExit(1);
+    await vi.waitFor(() => expect(taskOf(env.session, 't1')?.attemptUsage?.[0].endedAt).toBeDefined());
+
+    expect(tasksTotalText(env.session.planTasks)).toBe('Tasks total: ≈$1.50 covered by subscription · without planner');
+    const persisted = structuredClone(env.session.planState!);
+    env.session.destroy();
+    const restored = makeSession();
+    restored.loadPlan(persisted, 'Usage', '/repo', { persist: false });
+    expect(tasksTotalText(restored.planTasks)).toBe('Tasks total: ≈$1.50 covered by subscription · without planner');
+    restored.destroy();
   });
 
   // Claude Code states a window only on a turn's last line, and a task is

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { RUN_SETTINGS_DEFAULTS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, TREE_BUDGET_SUGGESTION } from '@ordewell/core';
+import { RUN_SETTINGS_DEFAULTS, SUBPLANNER_CHILD, SUBPLANNER_SCOPE } from '@ordewell/core';
 import { initialState, reduce, type Step } from '../reducer';
 import { render } from '../render';
 import { stripAnsi } from '../ansi';
@@ -139,7 +139,8 @@ describe('the session\'s own run settings', () => {
   });
 });
 
-const LOW = 'Under 30 million tokens a tree may spend it all on planning and its first tasks and stop blocked: each delegated task needs at least 3 million.';
+const LOW = 'Under 30M tokens, a subplanner may stop to ask you before it gets much done.';
+const HINT = "Covers it and everything it starts. When it's reached, work pauses and Ordewell asks you.";
 
 describe('/settings', () => {
   it('says which values belong to this session and which apply to every session', () => {
@@ -342,9 +343,9 @@ describe('/settings', () => {
       expect(ownOlder.delegationOffered).toBe(true);
     });
 
-    it('is Off by default, with no budget step to show', () => {
+    it('is Off by default, with no limit step to show', () => {
       expect(onScreen(atSubplanners())).toEqual({ step: 'Subplanners', highlighted: 'Off' });
-      expect(stepper(atSubplanners()).trail.map((t) => t.label)).not.toContain('Tree budget');
+      expect(stepper(atSubplanners()).trail.map((t) => t.label)).not.toContain('Limit');
       expect(walk(atSubplanners(), 'right')).toSatisfy((s: TuiState) => onScreen(s).step === 'Subplanners');
     });
 
@@ -357,47 +358,24 @@ describe('/settings', () => {
       expect(loaded().delegationPending).toBe(false);
     });
 
-    it('says where delegated work stops, how it is counted and what runs unread', () => {
+    it('says where delegated work stops and what runs unread', () => {
       expect(hint(atSubplanners())).toContain(SUBPLANNER_SCOPE);
       expect(hint(atSubplanners())).toContain(SUBPLANNER_CHILD);
-      const budget = walk(atSubplanners(withBudget({ delegationTokens: 100, delegationBudget: 100 })), 'right');
-      expect(hint(budget)).toContain(SUBPLANNER_ACCOUNTING);
     });
 
-    // A budget sized from a guess spent itself planning (ADR-0055 D19): the box offers one, which the user confirms or changes.
-    it('offers a first budget the first time, saying why, and saves nothing until the confirmation', () => {
+    it('turns on at 200 million the first time after one confirmation that says what it accepts, with no number to type', () => {
       const asked = press(walk(atSubplanners(), 'up'), 'enter');
       expect(asked.effects).toEqual([]);
-      expect(asked.state.overlay).toMatchObject({ kind: 'stepper' });
-      expect(onScreen(asked.state)).toEqual({ step: 'Tree budget', highlighted: '200' });
-      expect(hint(asked.state)).toContain(TREE_BUDGET_SUGGESTION);
-
-      const confirm = press(asked.state, 'enter');
-      expect(confirm.effects).toEqual([]);
-      expect(confirm.state.overlay).toMatchObject({ kind: 'confirm', message: 'Settings: Subplanners on, 200 million tokens' });
-      expect(note(confirm.state)).not.toContain('Under 30 million');
-      expect(onScreen(walk(type(asked.state, '0'), 'enter')).highlighted).toBe('0');
-    });
-
-    it('warns of a budget too small to get past planning, as it turns on and as it changes', () => {
-      const warning = 'Under 30 million tokens a tree may spend it all on planning and its first tasks and stop blocked: each delegated task needs at least 3 million.';
-      const budget = press(walk(atSubplanners(), 'up'), 'enter').state;
-      expect(note(press(type(budget, '5'), 'enter').state)).toContain(warning);
-      const on = withBudget({ delegationTokens: 100_000_000, delegationBudget: 100_000_000 });
-      expect(press(type(walk(atSubplanners(on), 'right'), '2'), 'enter').effects).toEqual([save({ delegationTokens: 2000000 }, `Settings: Tree budget 2 million tokens. ${warning}`)]);
-    });
-
-    it('turns on at the typed budget after a confirmation that says what it accepts, and keeps that budget', () => {
-      const budget = press(walk(atSubplanners(), 'up'), 'enter').state;
-      const asked = press(type(budget, '5'), 'enter');
-      expect(asked.effects).toEqual([]);
-      expect(asked.state.overlay).toMatchObject({ kind: 'confirm', message: 'Settings: Subplanners on, 5 million tokens' });
+      expect(asked.state.overlay).toMatchObject({ kind: 'confirm', message: 'Settings: Subplanners on · Limit for each subplanner: 200M tokens' });
+      expect(note(asked.state)).toContain(HINT);
       expect(note(asked.state)).toContain('no person reads it');
+      expect(note(asked.state)).not.toContain(LOW);
 
       const confirmed = press(asked.state, 'enter');
-      expect(confirmed.effects).toEqual([save({ delegationTokens: 5000000 }, 'Settings: Subplanners on, 5 million tokens')]);
-      expect(confirmed.state.runSettings).toMatchObject({ delegationTokens: 5000000, delegationBudget: 5000000 });
-      expect(onScreen(confirmed.state)).toEqual({ step: 'Tree budget', highlighted: '5' });
+      expect(confirmed.effects).toEqual([save({ delegationTokens: 200_000_000 }, 'Settings: Subplanners on · Limit for each subplanner: 200M tokens')]);
+      expect(confirmed.state.runSettings).toMatchObject({ delegationTokens: 200_000_000, delegationBudget: 200_000_000, delegationUnlimited: false });
+      expect(onScreen(confirmed.state)).toEqual({ step: 'Subplanners', highlighted: 'On' });
+      expect(onScreen(walk(confirmed.state, 'right'))).toEqual({ step: 'Limit', highlighted: '200' });
     });
 
     // ADR-0055 D21: a planner already open was not taught to delegate, so "this session's run now" would not be true of it.
@@ -407,77 +385,91 @@ describe('/settings', () => {
       expect(note(asked.state)).not.toContain('run now');
     });
 
-    it('saves nothing when the first enable is cancelled, at the budget step or at the confirmation', () => {
-      const budget = press(walk(atSubplanners(), 'up'), 'enter').state;
-      const closed = press(type(budget, '5'), 'escape');
-      expect(closed.effects).toEqual([]);
-      expect(closed.state.overlay).toBeNull();
-      expect(closed.state.runSettings.delegationTokens).toBe(0);
-
-      const declined = press(press(type(budget, '5'), 'enter').state, 'escape');
+    it('saves nothing when the confirmation is declined', () => {
+      const declined = press(press(walk(atSubplanners(), 'up'), 'enter').state, 'escape');
       expect(declined.effects).toEqual([]);
       expect(declined.state.runSettings).toMatchObject({ delegationTokens: 0, delegationBudget: 0 });
       expect(onScreen(declined.state)).toEqual({ step: 'Subplanners', highlighted: 'Off' });
     });
 
-    it('turns back on at the kept budget, asking only for the confirmation', () => {
-      const kept = withBudget({ delegationTokens: 0, delegationBudget: 750000 });
-      const asked = press(walk(atSubplanners(kept), 'up'), 'enter');
-      expect(asked.state.overlay).toMatchObject({ kind: 'confirm', message: 'Settings: Subplanners on, 0.75 million tokens' });
-      expect(press(asked.state, 'enter').effects).toEqual([save({ delegationTokens: 750000 }, 'Settings: Subplanners on, 0.75 million tokens')]);
+    it('turns back on at the number kept, warning of a low one, or with no limit where that was chosen', () => {
+      const asked = press(walk(atSubplanners(withBudget({ delegationTokens: 0, delegationBudget: 750000 })), 'up'), 'enter');
+      expect(asked.state.overlay).toMatchObject({ kind: 'confirm', message: 'Settings: Subplanners on · Limit for each subplanner: 0.75M tokens' });
+      expect(note(asked.state)).toContain(LOW);
+      expect(press(asked.state, 'enter').effects).toMatchObject([{ run: { delegationTokens: 750000 } }]);
+
+      const none = press(walk(atSubplanners(withBudget({ delegationTokens: 0, delegationBudget: 750000, delegationUnlimited: true })), 'up'), 'enter');
+      expect(none.state.overlay).toMatchObject({ kind: 'confirm', message: 'Settings: Subplanners on · Limit for each subplanner: none' });
+      expect(note(none.state)).toContain('With a paid API key, this can get expensive.');
+      expect(press(none.state, 'enter').effects).toMatchObject([{ run: { delegationUnlimited: true } }]);
     });
 
-    it('turns off without asking, hides the budget step and keeps the budget', () => {
+    it('turns off without asking, hides the limit step and keeps the limit', () => {
       const on = withBudget({ delegationTokens: 100, delegationBudget: 100 });
-      expect(stepper(atSubplanners(on)).trail.map((t) => t.label)).toContain('Tree budget');
+      expect(stepper(atSubplanners(on)).trail.map((t) => t.label)).toContain('Limit');
 
       const off = press(walk(atSubplanners(on), 'down'), 'enter');
       expect(off.effects).toEqual([save({ delegationTokens: 0 }, 'Settings: Subplanners off')]);
       expect(off.state.runSettings).toMatchObject({ delegationTokens: 0, delegationBudget: 100 });
-      expect(stepper(off.state).trail.map((t) => t.label)).not.toContain('Tree budget');
+      expect(stepper(off.state).trail.map((t) => t.label)).not.toContain('Limit');
     });
 
-    it('changes the budget of a tree already on without asking, and takes only a positive number', () => {
-      const on = withBudget({ delegationTokens: 100, delegationBudget: 100 });
-      const open = walk(atSubplanners(on), 'right');
-      expect(onScreen(open)).toEqual({ step: 'Tree budget', highlighted: '0.0001' });
-      expect(press(type(open, '7.5'), 'enter').effects).toEqual([save({ delegationTokens: 7_500_000 }, `Settings: Tree budget 7.5 million tokens. ${LOW}`)]);
-      expect(press(type(open, '40'), 'enter').effects).toEqual([save({ delegationTokens: 40_000_000 }, 'Settings: Tree budget 40 million tokens')]);
-      expect(press(type(open, '0'), 'enter').effects).toEqual([]);
-    });
   });
 
-  describe('the tree budget\'s box, in millions of tokens', () => {
-    const budgetAt = (delegationTokens: number) => walk(typed(base({ runSettings: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'watch', delegationTokens, delegationBudget: delegationTokens } }), '/settings').state, ...Array<string>(8).fill('tab'));
+  describe('the limit for each subplanner, in millions of tokens', () => {
+    const limitAt = (delegationTokens: number, over: Partial<TuiState['runSettings']> = {}) => walk(typed(base({ runSettings: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'watch', delegationTokens, delegationBudget: delegationTokens, ...over } }), '/settings').state, ...Array<string>(8).fill('tab'));
     const box = (state: TuiState) => onScreen(state).highlighted;
+    const shown = (state: TuiState) => stripAnsi(render(state).join('\n')).replace(/[│\s]+/g, ' ');
 
-    it('reads a full count as tokens, so 200000000 is not 200 trillion', () => {
-      expect(press(type(budgetAt(100_000_000), '200000000'), 'enter').effects).toEqual([save({ delegationTokens: 200_000_000 }, 'Settings: Tree budget 200 million tokens')]);
+    it('says the limit and what it means, the unit beside the box, and the key for No limit after the change', () => {
+      const text = shown(limitAt(200_000_000));
+      expect(text).toContain('Limit for each subplanner: 200M tokens. Covers it and everything it starts.');
+      expect(text).toMatch(/200▏? million tokens/);
+      expect(text).toMatch(/↑\/↓ change.*n No limit/);
     });
 
-    it('moves by a million with the arrows, and saves nothing of a budget left as it was', () => {
-      expect(box(walk(budgetAt(100_000_000), 'up'))).toBe('101');
-      expect(box(walk(budgetAt(7_500_000), 'down'))).toBe('6.5');
-      expect(press(budgetAt(123_456_789), 'enter').effects).toEqual([]);
+    it('changes without asking, warns of a low one, and reads a full count as tokens', () => {
+      const open = limitAt(100_000_000);
+      expect(press(type(open, '7.5'), 'enter').effects).toEqual([save({ delegationTokens: 7_500_000 }, `Settings: Limit for each subplanner: 7.5M tokens. ${LOW}`)]);
+      expect(press(type(open, '40'), 'enter').effects).toEqual([save({ delegationTokens: 40_000_000 }, 'Settings: Limit for each subplanner: 40M tokens')]);
+      expect(press(type(open, '200000000'), 'enter').effects).toMatchObject([{ run: { delegationTokens: 200_000_000 } }]);
     });
 
-    it('warns of a low budget somebody kept, and fills in the suggestion only at a key, for enter to save', () => {
-      const low = budgetAt(10_000_000);
-      const step = stepper(low).definition.steps[stepper(low).current];
-      expect(step.hintFor?.(low)).toContain(LOW);
-      expect(step.hintFor?.(low)).toContain('Press s to fill in 200 million tokens.');
-      const offered = press(low, 'char', 's');
-      expect(offered.effects).toEqual([]);
-      expect(box(offered.state)).toBe('200');
-      expect(press(offered.state, 'enter').effects).toEqual([save({ delegationTokens: 200_000_000 }, 'Settings: Tree budget 200 million tokens')]);
+    it('refuses one under 3 million, saying so under the box', () => {
+      const low = type(limitAt(100_000_000), '2.9');
+      expect(shown(low)).toContain('At least 3M tokens: with less, a subplanner cannot plan.');
+      expect(press(low, 'enter').effects).toEqual([]);
+      expect(press(type(limitAt(100_000_000), '0'), 'enter').effects).toEqual([]);
     });
 
-    it('says the unit beside the box', () => {
-      expect(render(budgetAt(200_000_000)).join('\n')).toMatch(/200▏? million tokens/);
+    it('takes No limit at n and enter, says what that can cost, and a number typed over it takes it back', () => {
+      const none = press(limitAt(40_000_000), 'char', 'n');
+      expect(none.effects).toEqual([]);
+      expect(box(none.state)).toBe('No limit');
+      expect(shown(none.state)).toContain('Limit for each subplanner: none. With a paid API key, this can get expensive.');
+      expect(shown(none.state)).not.toContain('No limit▏ million');
+      const saved = press(none.state, 'enter');
+      expect(saved.effects).toEqual([save({ delegationUnlimited: true }, 'Settings: Limit for each subplanner: none. With a paid API key, this can get expensive.')]);
+      expect(saved.state.runSettings).toMatchObject({ delegationUnlimited: true, delegationTokens: 40_000_000 });
+      expect(onScreen(saved.state)).toEqual({ step: 'Limit', highlighted: 'No limit' });
+      expect(press(saved.state, 'enter').effects).toEqual([]);
+      expect(press(type(saved.state, '60'), 'enter').effects).toMatchObject([{ run: { delegationTokens: 60_000_000 } }]);
+    });
+
+    it('offers no No limit where the daemon is older than the choice', () => {
+      const old = limitAt(40_000_000, { delegationUnlimited: undefined as unknown as boolean });
+      expect(shown(old)).not.toContain('No limit');
+      expect(box(press(old, 'char', 'n').state)).toBe('40');
+    });
+
+    it('moves by a million with the arrows, and saves nothing of a limit left as it was', () => {
+      expect(box(walk(limitAt(100_000_000), 'up'))).toBe('101');
+      expect(box(walk(limitAt(7_500_000), 'down'))).toBe('6.5');
+      expect(press(limitAt(123_456_789), 'enter').effects).toEqual([]);
     });
   });
 
-  describe('the tree\'s depth, while Subplanners is on', () => {
+  describe('the depth, while Subplanners is on', () => {
     const on = () => base({ runSettings: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'watch', delegationTokens: 100, delegationBudget: 100, delegationDepth: 2 } });
     const at = (label: string, state: TuiState = on()): TuiState => {
       let s = typed(state, '/settings').state;
@@ -487,8 +479,8 @@ describe('/settings', () => {
     };
     const hint = (state: TuiState): string => stepper(state).definition.steps[stepper(state).current].hint ?? '';
 
-    it('follows the budget, as saved, and is the last step', () => {
-      expect(stepper(at('Tree budget')).trail.map((t) => t.label).slice(-2)).toEqual(['Tree budget', 'Depth']);
+    it('follows the limit, as saved, and is the last step', () => {
+      expect(stepper(at('Limit')).trail.map((t) => t.label).slice(-2)).toEqual(['Limit', 'Depth']);
       expect(onScreen(at('Depth'))).toEqual({ step: 'Depth', highlighted: '2' });
     });
 

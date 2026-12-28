@@ -24,12 +24,11 @@ describe('a raise (ADR-0056 M5)', () => {
   const ASK: Turn = async (tools) => { await tools.checkpoint!({ question: 'I need 500000 more tokens.' }, quiet()); };
   const AWAIT: Turn = async () => undefined;
   const limitOf = async (session: Session, id: string) => {
-    const tree = await session.ledger();
-    return tree.numbers(tree.nodeOf(session.planState?.isolation?.run.tasks[id].childSession ?? '')!.path).limit;
+    return (await session.ledger()).reading('root', id, session.planTasks.find((task) => task.id === id)?.budget?.tokens)?.limit;
   };
   const asking = (session: Session) => vi.waitFor(() => expect(session.planTasks.find((t) => t.id === 'd')?.awaitingReason).toBe('checkpoint'), { timeout: 20_000 });
 
-  it('comes with an approval, from what the parent has left, and tells the subplanner', async () => {
+  it('comes with an approval, and tells the subplanner there is more with no number', async () => {
     const { parent, planner } = tree([ASK, SUBMIT([childTask('a', 1)]), DONE]);
     await parent.execute({ command: 'run_plan' }, { kind: 'user' });
     await asking(parent);
@@ -37,7 +36,8 @@ describe('a raise (ADR-0056 M5)', () => {
     const answered = await parent.execute({ command: 'answer_checkpoint', task: 'd', answer: 'approve', raiseTokens: 500_000 }, { kind: 'user' });
     expect(answered).toMatchObject({ ok: true, message: expect.stringContaining('500000') });
     expect(await limitOf(parent, 'd')).toBe(2_500_000);
-    await vi.waitFor(() => expect(planner.asked[1]).toContain('500000'), { timeout: 20_000 });
+    await vi.waitFor(() => expect(planner.asked[1]).toContain('given more room'), { timeout: 20_000 });
+    expect(planner.asked[1]).not.toMatch(/500000|tokens/);
     await vi.waitFor(() => expect(statusOf(parent, 'd')).toBe('completed'), { timeout: 20_000 });
     parent.destroy();
   });
@@ -52,14 +52,13 @@ describe('a raise (ADR-0056 M5)', () => {
     parent.destroy();
   });
 
-  it('is refused past what the parent has left, and the question still waits', async () => {
+  it('moves the planner\'s budget alone: the user\'s limit holds over it as it did', async () => {
     const { parent } = tree([ASK], { tokens: () => 2_100_000 });
     await parent.execute({ command: 'run_plan' }, { kind: 'user' });
     await asking(parent);
     const answered = await parent.execute({ command: 'answer_checkpoint', task: 'd', answer: 'approve', raiseTokens: 500_000 }, { kind: 'user' });
-    expect(answered).toMatchObject({ ok: false, message: expect.stringContaining('refused this raise') });
-    expect(await limitOf(parent, 'd')).toBe(2_000_000);
-    expect(parent.awaitsCheckpoint('d')).toBe(true);
+    expect(answered).toMatchObject({ ok: true });
+    expect(await limitOf(parent, 'd')).toBe(2_100_000);
     parent.destroy();
   });
 
@@ -124,8 +123,7 @@ describe('a raise (ADR-0056 M5)', () => {
       const { parent, planner } = tree([SUBMIT([childTask('a', 1)]), ASK, AWAIT, DONE], { tasks: small(), runner: writingRunner({ a: ['a.txt'] }) });
       await parent.execute({ command: 'run_plan' }, { kind: 'user' });
       await asking(parent);
-      expect(planner.asked[1]).toContain('could not start');
-      expect(planner.asked[1]).not.toContain('are left..');
+      expect(planner.asked[1]).toContain('last turn');
       expect(await parent.execute({ command: 'answer_checkpoint', task: 'd', answer: 'approve', raiseTokens: 500_000 }, { kind: 'user' })).toMatchObject({ ok: true });
       await vi.waitFor(() => expect(statusOf(parent, 'd')).toBe('completed'), { timeout: 20_000 });
       parent.destroy();
@@ -135,7 +133,7 @@ describe('a raise (ADR-0056 M5)', () => {
       const { parent, planner } = tree([SUBMIT([childTask('a', 1)]), AWAIT], { tasks: small() });
       await parent.execute({ command: 'run_plan' }, { kind: 'user' });
       await vi.waitFor(() => expect(statusOf(parent, 'd')).toBe('failed'), { timeout: 20_000 });
-      expect(parent.planTasks.find((t) => t.id === 'd')?.verdict).toMatchObject({ reported: 'blocked', reason: expect.stringContaining('needs 200000 tokens') });
+      expect(parent.planTasks.find((t) => t.id === 'd')?.verdict).toMatchObject({ reported: 'blocked', reason: expect.stringContaining('out of budget for its tasks') });
       expect(planner.asked).toHaveLength(2);
       parent.destroy();
     });

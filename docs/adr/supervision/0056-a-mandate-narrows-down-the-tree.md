@@ -100,7 +100,7 @@ Judgment stays the planner's.
   | autorun | `approve`, read with `autonomy` as ADR-0030 reads the two together |
   | Full, Guarded | `autonomy` |
   | the effect allowlist | `effect`, its rules in `effectRules` |
-  | delegation on (ADR-0055 D21) | `delegate`, the tree's token budget, and fills `grantable` |
+  | delegation on (ADR-0055 D21) | `delegate`, the user's token limit, and fills `grantable` |
 
   The mandate replaces `SUPERVISOR_LEVELS` at the seam, as ADR-0029 said it would.
   A turn the user opened keeps ADR-0029's table: the user is present, and a person
@@ -134,7 +134,7 @@ Judgment stays the planner's.
 
   | limit | root | child |
   |---|---|---|
-  | token budget | the tree's, from the delegation setting | carved (M5) |
+  | tokens | the user's limit for each main subplanner, or none | the parent's, or its own budget where that is less (M5) |
   | wall-clock time | none | carved; a day when the task states none |
   | depth | ADR-0055 D19 | one level less |
   | allowed runners and models | what `SessionCatalog` allows | a subset |
@@ -149,7 +149,8 @@ Judgment stays the planner's.
   tasks a plan holds over its life (ADR-0055 D19).
 
   Wall-clock time stops while the tree is held on a usage limit, a task's or a
-  subplanner's own, up to that limit's reset: a resume waiting on a slot past it
+  subplanner's own, and while a main subplanner waits for the user at their token limit
+  (M5), up to the usage limit's reset or their answer: a resume waiting on a slot past it
   (ADR-0055 D18) is on the clock. The reset is what ends the hold, so a limit that
   lifts early gives a child that much more. When it runs out the node stops as a Stop
   does and ends `blocked`, so nothing waits for ever (M8).
@@ -164,7 +165,8 @@ Judgment stays the planner's.
   | `grants` | `(floor ∪ request) ∩ parent.grantable`, refused if that loses a floor grant |
   | `grantable` | the same set: a child hands on what it holds |
   | `autonomy` | the lower |
-  | tokens, wall-clock time | carved from what the parent has left |
+  | tokens | the lower of the parent's and the budget asked, if any; no limit is above every number |
+  | wall-clock time | carved from what the parent has left |
   | depth | the parent's less one, refused at 0 |
   | runners, models | intersect, refused where nothing is kept: a model list left empty allows any, so an empty result would be the widest answer |
   | exclusions | accumulate |
@@ -184,21 +186,16 @@ Judgment stays the planner's.
   no per-token price. Spend is what `UsageTotals` counts, input and output, cache
   reads included, the same number a surface shows. A long context is what burns them,
   and measured cost is mostly cache reads.
-  - A delegated task must carry one. Each node keeps `limit`, `committed` (what its
-    children hold), `spent` and `reserve`, with `spent + committed + reserve ≤ limit`.
-    A node's `spent` is its own and what its closed children spent, so an open child's
-    spending shows at its parent as what it holds.
-  - A plan is held to what its node has left together, not task by task. A change that
-    takes what its delegated tasks still ask past `limit` less the other three is
-    refused, naming the room it found. `TreeLedger.stillAsks` counts
-    a task its open child already holds as nothing, and a raise and what was spent as M10
-    does. One that lowers what they ask passes, so a plan the room fell under can come
-    down. That is the worst case: a child's unspent budget returns as it ends, so a run
-    of tasks in sequence can be refused what it could in fact have carved. The carve
-    stays what decides, since spending moves the room after a plan is accepted. With no
-    ledger open yet the check reads the mandate's limit. It binds a planner's changes: a
-    user's direct edit is the user's, and meets the carve. A planner's brief reads the
-    same number, as it starts.
+  - The user sets one number, the limit of **each** delegated task of the root's plan, a
+    *main subplanner*, for it and everything below it (`personLimit`). Two at once have the
+    whole of it each, and a finished one counts for nothing. No limit is a choice of its
+    own, `null` in the engine, never a large number and never 0, which is off (ADR-0030).
+  - A delegated task may carry a token budget and need not: without one it shares what is
+    above it. A budget is a **cap** on what that task and everything below it spend, and holds
+    nothing back from the plans beside it, so budgets may add up to more than there is, and
+    one larger than what is above it gives no more than that. Every cap over a node holds
+    at once: its own budget, each one above it, and the user's limit. A node's `spent` is its
+    own and what its closed children spent; an open child's is read from the child.
   - Spend is checked in `startRefusal`, which `claim` and `claimRefusal` both read, the
     one point every attempt passes: `tick`, `startRound`, `resumeTask` and
     `startOwedRepairs` never reach the command seam. It is the last check before the
@@ -213,27 +210,26 @@ Judgment stays the planner's.
     session's allowance is twice the largest single call its node's own sessions have
     reported (an aggregate across calls is no call, an ACP agent's total for its turn among them), since the call on its way and the one
     after are each as large as a long context has grown: never under a floor of 200,000,
-    which is what a node that has seen no call holds and what a carve keeps for its
-    subplanner's first turn, and never over a cap of five floors, 1,000,000, so one
-    outsized call cannot hold a parent's whole budget. A subplanner's turn is sized the
+    which is what a node that has seen no call holds, and never over a cap of five floors, 1,000,000, so one
+    outsized call cannot hold a whole budget. A subplanner's turn is sized the
     same way by its own calls alone, a task's context being none of its: finished work
     is not refused the turn that reports it for one large call a task made. The sizes
     are read from the log as the rest of the ledger is, so a restart keeps them. A claim
     that would breach a session's allowance is refused, and a turn that would breach a
-    turn's, naming the allowance asked. What is live is not logged: nothing is live
-    after a restart, so a rebuilt `reserve` is that share alone. An attempt's spending
-    past the node's room takes its children's room as a turn's does, so a node's own
-    work cannot spend what they hold.
-  - What the report needs is kept apart from the work. A node keeps back for its
-    subplanner eight of that planner's largest call, at most a fifth of the limit and
+    turn's, naming the cap and no number (ADR-0055 D19). What is live is not logged: nothing is live
+    after a restart. A start that finds no room only for what others under the same cap have
+    in flight waits, and is offered again as that ends.
+  - What the report needs is kept apart from the work. A cap keeps back for the
+    subplanner it is on eight of that planner's largest call, at most a fifth of the limit and
     never less than one turn's allowance, and neither a claim nor an attempt's spending
-    may take it. When what a node can reach beside that share would no longer pay for
+    may take it. When what a cap leaves beside that share would no longer pay for
     what is on its way, two calls of the size just reported for each live session and
-    never more than that session's allowance, an aggregate counting as a call of its size
-    since none in it was larger, its tasks stop: each attempt ends with its session and
+    never more than that session's allowance, whichever node under the cap it is at, an aggregate counting as a call of its size
+    since none in it was larger, the cap is reached. A budget a planner wrote ends in its
+    subplanner's report: its tasks and those below stop, each attempt ends with its session and
     worktree kept, a planner turn under way is cut, and nothing more starts. Its
-    subplanner then has one last turn, told why, about how many tokens it has and that
-    the turn is for the report, and may ask for a raise instead. That turn is paid for
+    subplanner then has one last turn, told why and that the turn is for the report, and may ask for a raise instead. Nothing
+    that waited opens a turn before it: a run update goes with it. That turn is paid for
     even where one total an agent reported at the end of its turn went past the limit,
     so a node can pass its limit by that turn's calls more, and it may spend the whole of its share. A last turn that ends with
     neither a report nor a question ends the node `blocked` with a derived report, and so
@@ -255,69 +251,58 @@ Judgment stays the planner's.
     they reported, the start weighing most where a session is short, and to 1.05 and 1.5
     times over two long Claude Code sessions. Hidden reasoning, and what an agent does
     without showing it, are not seen.
-  - A planner is told what was spent where it hears of its tasks, in the run update: a
-    subplanner its own plan's, and any planner each child's, each only once it moved by a
-    tenth of its budget since it was last said.
-  - A subplanner is told once, while it can still choose, when a third of its limit or
-    less is left for tasks: it leaves something out, or asks for more. A raise makes
-    both notices news again, and what the stop ended goes on in its saved session, unless
-    it was edited since.
+  - **The user's limit reached is one question to the user**, under Needs you, on the main
+    subplanner's task, whichever plan below it met the limit and once for them all:
+    Continue, which gives the same amount again from where the task stands, as often as
+    they like, or Stop here, which leaves its subplanner the last turn above and ends as a
+    budget does. Until they answer, nothing starts under that main subplanner, scripts and
+    child plans included, a turn waits at its gate, and what ran is cut with its session and
+    worktree kept, so that a Continue goes on in it, at every depth. The rest of the
+    session goes on. It is a checkpoint, marked `atLimit`, so it counts and notifies as one
+    ([ADR-0053](0053-what-waits-on-a-person-is-derived-and-answered-in-one-call.md)) and an
+    older client shows it with its own two buttons, which mean the same. It is on no clock (M3).
+    It is saved on the task and in the log (`limit_reached`), so a restart keeps it, and
+    `limit_continued` or `limit_stopped` is the answer. A limit the user raises or lifts in
+    the setting answers it too where the new one has room. Of two answers given at once
+    the first stands. What fell due during the wait, a usage limit's reset or a retry, goes
+    once there is room, and a closing turn the wait cut is had again.
+  - **No planner may answer it or get round it**, at any level and in any autonomy: an
+    answer, a raise, a stop, of the task or of the run, a skip, a retry and an edit that takes the task out are refused
+    to every actor but the user while it waits. A raise moves a planner's own budget and
+    never the user's limit, and what a task spent counts over all its attempts (M10), so
+    a Continue or a fresh attempt of one stopped there asks the user again before it spends.
+  - No subplanner is told a token number: not its budget, not what is left or was spent,
+    not what work typically costs (ADR-0055 D19 has why). The main planner hears in a run
+    update what a child has spent of a budget it wrote for it, once that moved by a tenth.
+    What a stop ended goes on in its saved session, unless it was edited since.
   - A child that ended for its budget is raised as it is continued: `retry_task` from
     `session` with `raiseTokens`, or `ordewell continue <task> <message> --raise <tokens>`.
-    The raise is a grant to the task (below), refused where the parent cannot pay for
-    what the task would then draw or where it would still leave nothing. Finished tasks
+    The raise is a grant to the task (below), refused where it would still leave nothing. Finished tasks
     stay finished, and the rest starts as on any Continue. The derived report says how.
-  - A child's plan is weighed as it is written: its open tasks at what an attempt
-    typically spends, 3,000,000 tokens for a change and 8,000,000 for a read-only
-    investigation or review, against what is left. One that comes to more is taken with
-    a warning, not refused, since that is an estimate. The planner above budgets by the
-    same two sizes, and a child is told its budget as it starts.
   - A ready task that waits for its plan's budget, or for a place among its tree's
     sessions, says so on its row and on its line in the plan its planner reads. Ready work refused with nothing
-    live to free room is another thing, since no event would tick it again: its
-    subplanner is woken once, so it can ask, and the node ends `blocked` with a derived
-    report once a turn ends with no question waiting and still no room. One with no
-    subplanner stops. A runner's own subagents add requests nobody sees until their
+    live under that cap to free room is another thing, since no event would tick it again: the
+    cap is then reached, as above. One with no subplanner stops. A runner's own subagents add requests nobody sees until their
     usage arrives, so the reserve is an estimate and not a guarantee.
-  - When a child ends, on confirmed close, what it did not spend returns to its parent,
-    and goes no further: a sibling gets it only by its parent's next carve. Its parent
-    is charged what it spent, and what still arrives from a runner winding down goes to
-    the nearest node still open. Every end closes it: its verdict, a Stop, a refused
-    open and its parent going. A crash cannot, so what a crash left open closes at the
-    next carve of its task, or of any task once its own has left the plan. A root's
-    ledger shuts only once its children have gone, so what they still spend, and their
-    close, reach the log.
-  - A child that needs more asks with a checkpoint. A raise is `answer_checkpoint` with
-    `raiseTokens`, or the same on the inbox's Approve or a surface's (the CLI's `--raise`, the TUI's typed number, VS Code's field), carved at the call
-    from what the parent has left, and recorded as a budget event ([ADR-0058](0058-a-tree-holds-many-nodes-and-few-live-sessions.md) S3)
-    and in the timeline. It goes only with an approval, and one the parent cannot pay
-    for is refused and leaves the question waiting. It moves numbers, so the child's
+  - When a child ends, on confirmed close, its parent is charged what it spent, and what
+    still arrives from a runner winding down goes to the nearest node still open. Every end
+    closes it: its verdict, a Stop, a refused open and its parent going. A crash cannot, so
+    what a crash left open closes at the next carve of its task, or of any task once its own
+    has left the plan. A root's ledger shuts only once its children have gone, so what they
+    still spend, and their close, reach the log.
+  - A child with a budget of its own that needs more asks with a checkpoint. A raise is `answer_checkpoint` with
+    `raiseTokens`, or the same on the inbox's Approve or a surface's (the CLI's `--raise`, the TUI's typed number, VS Code's field), given by the planner above
+    with nobody asked, and recorded as a budget event ([ADR-0058](0058-a-tree-holds-many-nodes-and-few-live-sessions.md) S3)
+    and in the timeline. It goes only with an approval. It moves numbers, so the child's
     Session starts its run again as it hears of one.
   - A raise is a grant to the task, not to one node. The tree keeps what it granted, in
     the budget events its log already holds, and what a raise gave outlives the child it
-    went to, so the task's next child is carved from it too (M10). What a parent's turn
-    takes back of a child's room is that child's `limit` and no part of the grant. Only
+    went to, so the task's next child is carved from it too (M10). Only
     an open child can be raised: a closed one has no Session to start again, so a parent
     that wants a task to have more raises the child it next opens.
-  - A subplanner's own turns come before what it carved. A node's room is `limit`
-    less the other three. A carve or a raise takes only room, and a subplanner keeps
-    one turn's `reserve` for its next turn while it is parked ([ADR-0055](0055-a-delegated-task-is-a-child-plan-behind-the-runner-seam.md) D18), so a carve of
-    everything leaves it a turn to answer a `checkpoint` or call `task_complete`. That
-    share is the turn's own allowance, not a second one. The turn spends it first,
-    `reserve` falling as `spent` rises, so nothing carved meanwhile can take it, and a
-    claim leaves a whole share beside it however far the turn has spent it down: a
-    claim comes at the end of the turn that started the run, and read as it stands the
-    share would pay for work the next turn then could not report. Past it the turn spends room, then its children's room, the child that woke it
-    first: that child's `limit` and the parent's `committed` fall together, as a budget
-    event. As it parks it keeps one turn's `reserve` again, from the same two. So a
-    child pays for answers its parent cannot, and only a raise needs the parent's own
-    room. A turn starts only if that share, room and its children's room come to one
-    turn's `reserve`. One they cannot cover is not started: the node stops
-    (ADR-0055 D16) and ends `blocked` with a derived report, as at its limit, since a
-    node with no turn left cannot say so itself.
-  - The root's budget bounds what is carved for delegated tasks, and only the user
-    raises it. The root's own tasks and planner are charged nothing: a flat run has no
-    budget.
+  - Only children are charged. The root's own tasks and planner are charged nothing: a flat
+    run has no budget and no limit. No sum bounds a whole tree: how many main subplanners a
+    session opens is its planner's to decide, and each has the user's whole limit.
 - **Authority stays at the seam (M6).** `consent()` in `ExecutionCommands` stays the one
   place. `ExecutionActor` gains `subplanner`, at its depth: every turn of a child acts as
   it, and consent is its grants alone, allow or refuse, never `ask`. `USERS_ONLY` is
@@ -357,7 +342,7 @@ Judgment stays the planner's.
   |---|---|
   | changing an interface outside its scope | detected: the paths its branch changed outside `scope` are derived as its report is taken and put in that report's `open` ([ADR-0057](0057-information-moves-by-reference.md) R2), since scopes are advisory (R6) |
   | widening its scope | `scope` is on the parent's plan, which the child cannot edit |
-  | spending more | refused at the claim (M5) |
+  | spending more | a planner's budget: refused at the claim, and its parent's to raise; the user's limit: theirs alone (M5) |
   | any outward effect | sealed (M9) |
 
   A subplanner is told to ask before the first of these; the code catches it afterwards,
@@ -508,22 +493,21 @@ Judgment stays the planner's.
   | merges Ordewell makes | into the delegated task's branch only (ADR-0055 D12) | the user's branch is judged by the check above and landed there |
   | ops and manual tasks | none (ADR-0055 D2) | they act from the user's checkout, or wait on a person |
   | protected paths | held at every level, on what lands (M4) | a child that rewrites its check passes it |
-  | `delegate`, `research` | asked for by default (M2) | bounded by the budget and the depth |
+  | `delegate`, `research` | asked for by default (M2) | bounded by the user's limit and the depth |
   | claude.ai connectors, for its tasks | the user's setting, once `taskRunnerConfig` is `user` | they come with the user's whole setup, in the next row |
   | claude.ai connectors, for its planner | none | the main planner has them because the user may ask it to use one, and no user speaks here; its tools act on the user's accounts, in reach of what a page says ([ADR-0028](../planner-envelope/0028-planners-never-run-repository-config.md)) |
   | the user's settings and MCP servers | not loaded unless the settings file says so ([ADR-0057](0057-information-moves-by-reference.md) R11) | not an approval: a subtree multiplies what each call carries |
   | saved sessions and private files | closed, as to a flat task | the same |
 - **Retries and revocation (M10).** Retries multiply across levels: three at each of three
-  levels is twenty-seven times the work. Budgets bound that, and each node keeps its own
+  levels is twenty-seven times the work. The user's limit and any budget bound that, and each node keeps its own
   loop guards (ADR-0029): a subplanner has the root's retry limit and may not retry unchanged,
   and one that is stopped goes on without the task or asks the plan above, never a person. So a parent's retry of a delegated task, a Continue
   (ADR-0055 D17) or a fresh retry (D15), spends what is left, and no retry mints
   budget. It is carved from what the tree granted the task, its stated tokens and every
-  raise (M5), less what every child of that task spent, closed ones included. A raise was
-  paid from its parent's room and what it did not spend went back there, so re-carving
-  it takes that room again. The time its attempts took comes off its clock, which a
-  crash's last attempt did not record. One with nothing left is refused, `blocked`,
-  naming the budget the tree granted it. A provider's error is another thing, and only one layer retries it
+  raise (M5), less what every child of that task spent, closed ones included, and a main
+  subplanner's from the user's limit and every Continue the same way. The time its attempts took comes off its clock, which a
+  crash's last attempt did not record. One with nothing left of its budget is refused,
+  `blocked`; one with nothing left of the user's limit asks them (M5). A provider's error is another thing, and only one layer retries it
   ([ADR-0058](0058-a-tree-holds-many-nodes-and-few-live-sessions.md) S5). The user can
   narrow or revoke at the root, and that holds for the subtree at once, by M1: a start
   under a lost grant is refused at its next check, which for a child's attempt is
@@ -543,16 +527,15 @@ Judgment stays the planner's.
   limit, with the type's exhaustiveness behind it.
 - M10 is tested on a live child: with delegation turned off nothing starts, its work in flight
   finishes, and it ends `blocked`. M1 is tested with a guard lowering an Act run.
-- The ledger runs on `FakeRunnerSession` usage: carve, reserve, a claim refused, a stop short
-  of the limit, a return on close, a raise, across a tree. A carve of all the room leaves a
-  parked subplanner its next turn, which spends its reserve first and keeps it again as
-  it parks, questions go on being answered from the child's room, and a turn nothing can
-  cover ends the node `blocked`. A start path added past
+- The ledger runs on `FakeRunnerSession` usage: a claim refused, a stop short of
+  each cap, the user's limit whole for each main subplanner, their two answers, a raise,
+  across a tree. `subplannerLimit.e2e.test.ts` and `subplannerLimit.tree.e2e.test.ts` hold the
+  question on real repositories: twice in a row, two levels down, after a restart, and
+  against every way round it a planner has. A start path added past
   `startRefusal` fails it.
-- `TreeLedger.test.ts` generates histories: nothing carved exceeds a parent's limit, what a
-  node commits is what its children hold, claims made in one step cannot together spend
-  past a tree's budget, and a replay of the log gives the live numbers, after a torn write
-  too. `treeBudget.test.ts` runs the same on real Sessions, and `treeLedger.flatRun.test.ts`
+- `TreeLedger.test.ts` generates histories: claims made in one step cannot together spend
+  past any cap over them, and a replay of the log answers as the live ledger does, after a torn
+  write too, a log from before 2026-12-28 included. `treeBudget.test.ts` runs the same on real Sessions, and `treeLedger.flatRun.test.ts`
   holds a flat run to no ledger.
 - Each leak in M6 gets a test through its own path, not through the seam.
 
@@ -578,12 +561,16 @@ Judgment stays the planner's.
 - **Enforcing the mandate in the prompt.** Rejected: ADR-0029's reason. A prompt is advice.
 - **Budgets at the command seam.** Rejected: the scheduler's starts never reach it.
 - **Dollars.** Rejected: no price table is kept in Ordewell, and a subscription has none.
-- **A carve that leaves a fixed number of the parent's turns, alone.** Rejected: any number
-  runs out while the child that asks still holds budget it has not spent.
-- **Charging a child for every turn it wakes.** Rejected: a child that asks for a raise has
-  no room to pay with.
-- **Releasing a parked reserve into room as its turn starts.** Rejected: a carve, a raise or
-  a claim in that turn could take it, and nothing would be left to keep as it parks.
+- **One budget for the whole tree, carved and held back as each child opens.** Built, and
+  dropped on 2026-12-28 (see History). Spending of children long finished counted, so a long
+  session ended up refusing its next one; a planner had to guess a number for each child, and
+  what one held back unspent another was refused; and a child out of tokens ended `blocked`
+  with the user never asked. It also took a parked reserve, room taken back from children
+  and a check of a plan's budgets together, none of which a cap needs.
+- **Asking the user at every level that meets the limit.** Rejected: one limit is met once,
+  and answers at three depths would each move the same number.
+- **Letting a planner at Act answer at the user's limit.** Rejected: the limit is what the
+  user leaves an unattended tree under, and a planner that lifts it leaves none.
 - **`effect` in a child's grants by default under Full with autorun.** Rejected for a
   field of its own: a saved grant would have outlived the mode, and covered a rule the
   user wrote for Guarded in a child nobody named `effect` for.
@@ -596,8 +583,6 @@ Judgment stays the planner's.
 - **A raise that moves one node's limit alone.** Dropped: a Continue or a fresh retry
   re-carved from the stated tokens, so a tree that granted a raise could refuse the
   attempt that would spend it, naming a budget nobody had set.
-- **What a child leaves flows to its siblings.** Rejected: a return would wake them all, and
-  replay would depend on the order children ended.
 - **`research` by default on a delegated task.** Dropped at first: a harness's subagents
   pass no claim and their usage arrives afterwards, so a task that left `grants` out would
   have turned on fan-out that nothing refuses. Adopted on 2026-12-21 (see History): every
@@ -621,8 +606,8 @@ Judgment stays the planner's.
   answers as well. A web page is data at every depth, and the outbound secret check, the
   private-address guard, the exclusions and the count of web reads hold in a child as
   they do above.
-- **Refusing a child's plan its budget would not carry.** Rejected: one attempt's spend
-  varies several times over, so a refusal would turn away plans that fit.
+- **Weighing a child's plan against its budget, refused or warned of.** Rejected, then dropped:
+  one attempt's spend varies several times over, and the warning told a subplanner numbers.
 - **One reserve for a node's work and its report.** Dropped: only claims left it alone, so
   a running task spent it and the node ended with its findings unreported.
 - **A fixed allowance of 200,000 per session.** Dropped: over 12,660 real calls the median
@@ -652,8 +637,9 @@ Judgment stays the planner's.
   report.
 - Every actor switch in the seam gains a case, and 36 prompt lines that name the user need a
   parent's wording. Refusals name a level.
-- Budget numbers are planners' guesses at first. A too-small budget ends a child `blocked`, which
-  costs a question.
+- A tree has no bound in tokens as a whole: a planner that opens many main subplanners can
+  spend the limit many times over. What bounds that is what runs at once, each one's limit
+  and time, and the user, who is asked by each that reaches it.
 - The reserve and the size of the next call are estimates, so overshoot is bounded only as
   well as a harness reports, and a call cut off by a stop is never reported at all.
 
@@ -696,4 +682,5 @@ Judgment stays the planner's.
 - 2026-12-25 — M5: an agent that reports no tokens is charged an estimate, marked as one, where it was charged nothing and only its time bounded it; and run updates say what a plan and its children have spent.
 - 2026-12-26: M10: a subplanner's retries are held by the retry limit and the identical-retry guard. The guards checked the actor `supervisor` alone, so only a child's budget had bounded them.
 - 2026-12-26: M8: a surface counts under Needs you only what is left to the person.
+- 2026-12-28: M3, M5, M10: the user's number is the limit of each main subplanner, whole for each and with finished ones counting for nothing, where it was one budget for all a session ever started. At the limit the user is asked, Continue or Stop here, where the child ended `blocked`; nobody else can answer. A planner's budget is optional and a cap that holds nothing back, no limit is a choice of its own, and no subplanner is told a token number. A log from before is read as it stands: a child at work keeps its own budget as its cap.
 - 2026-12-28: M8: a child whose wake-up guard paused it tells its parent, and still reads a new question from below. Its parent had heard nothing for half an hour.

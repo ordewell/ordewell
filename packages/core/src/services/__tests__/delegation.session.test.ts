@@ -5,12 +5,10 @@ import { rootMandate, type Mandate, type NodeAuthority } from '../Mandate';
 import { TreeLedger } from '../TreeLedger';
 import type { ChildPlacement } from '../createSession';
 import { ROOT_NODE } from '../../models/TreeEvent';
-import { createTask } from '../../models/Task';
 import { FakeEventStore, FakeWorktreeIsolation } from '../../testing';
 import { ChildDirectory } from '../ChildDirectory';
 import { SlotPool } from '../SlotPool';
 import { makeSession, scriptedPlanner, type PlannerTurn } from './sessionTestKit';
-import { plan } from './supervisorTestKit';
 
 /**
  * Who a Session lets write a delegated task, on the routes a planner has
@@ -67,11 +65,11 @@ describe('a planner\'s conversation', () => {
     session.destroy();
   });
 
-  it('teaches it, with the tree\'s budget, in any build once the user sets a budget', async () => {
+  it('teaches it, and tells it no token count, in any build once the user sets a limit', async () => {
     const { session, planner } = sessionWith([async () => undefined], { tokens: 5_000_000 });
     await session.startPlanning('A goal');
     expect(planner.requests[0].plannerTools?.delegates).toBe(true);
-    expect(planner.requests[0].delegation).toMatchObject({ tokens: 5_000_000 });
+    expect(planner.requests[0].delegation).toEqual({ depth: 2, grantable: ['research', 'delegate'] });
     session.destroy();
   });
 });
@@ -96,57 +94,22 @@ describe('a subplanner\'s conversation (ADR-0055 D19)', () => {
     const { session, planner } = sessionWith([async () => undefined], { child: node(2) });
     await session.startPlanning('A goal');
     expect(planner.requests[0].plannerTools?.delegates).toBe(true);
-    expect(planner.requests[0].delegation).toEqual({ tokens: 4_000_000, depth: 2, grantable: ['research', 'delegate'] });
+    expect(planner.requests[0].delegation).toEqual({ depth: 2, grantable: ['research', 'delegate'] });
     session.destroy();
   });
 });
 
-describe('a planner with less left than a delegated task takes (ADR-0055 D19)', () => {
-  const mandate = rootMandate({ level: 'act', autorun: true, autonomous: true, delegationTokens: 10_000_000, runners: ['claude-code'], models: {} });
-  const child: NodeAuthority = { depth: 1, mandate: () => ({ ...mandate, grants: mandate.grantable }) };
-  /** A child carved `tokens` from a real ledger, which keeps 200,000 of them for its own turns. */
-  async function seated(tokens: number) {
-    const ledger = await TreeLedger.open(new FakeEventStore(), { sessionId: 'root', limit: 10_000_000 });
-    const carved = ledger.carve(ROOT_NODE, mandate, { level: 0, tokens }, { sessionId: 'child', taskId: 'd' });
+describe('a subplanner with little left (ADR-0055 D19)', () => {
+  it('is offered delegation as before, and told nothing of its budget', async () => {
+    const mandate = rootMandate({ level: 'act', autorun: true, autonomous: true, delegationTokens: 10_000_000, runners: ['claude-code'], models: {} });
+    const ledger = await TreeLedger.open(new FakeEventStore(), { sessionId: 'root', limit: () => 10_000_000 });
+    const carved = ledger.carve(ROOT_NODE, mandate, { level: 0, tokens: 1_234_567 }, { sessionId: 'child', taskId: 'd' });
     if (!carved.ok) throw new Error('refused');
-    const placement = { ...placementOf(), budget: carved.budget };
-    return { ledger, budget: carved.budget, placement };
-  }
-  const offered = (request: ReturnType<typeof sessionWith>['planner']['requests'][number]) => ({ tool: request.plannerTools?.delegates === true, taught: request.delegation !== undefined });
-
-  it('is neither offered nor taught what every use of would be refused, at the root as below it', async () => {
-    const { placement } = await seated(3_000_000);
-    const below = sessionWith([async () => undefined], { child, placement });
-    await below.session.startPlanning('A goal');
-    expect(offered(below.planner.requests[0])).toEqual({ tool: false, taught: false });
-    below.session.destroy();
-
-    const root = sessionWith([async () => undefined], { tokens: 2_999_999 });
-    await root.session.startPlanning('A goal');
-    expect(offered(root.planner.requests[0])).toEqual({ tool: false, taught: false });
-    root.session.destroy();
-  });
-
-  it('is offered it from the least that takes one, and reopened with less left while its plan holds one', async () => {
-    const enough = sessionWith([async () => undefined], { child, placement: (await seated(3_200_000)).placement });
-    await enough.session.startPlanning('A goal');
-    expect(offered(enough.planner.requests[0])).toEqual({ tool: true, taught: true });
-    enough.session.destroy();
-
-    const { session, planner } = sessionWith([async () => undefined], { child, placement: (await seated(3_000_000)).placement });
-    session.loadPlan(plan([createTask({ id: 'd', order: 1, title: 'A subtree', type: 'delegated', goal: 'Reach it', budget: { tokens: 3_000_000 } })]), 'A goal', '/repo/.ordewell/worktrees/run1/d');
-    await session.continueConversation('Go on');
-    expect(offered(planner.requests[0])).toEqual({ tool: true, taught: true });
-    session.destroy();
-  });
-
-  it('is offered it at its next opening once a raise makes room', async () => {
-    const { placement, ledger, budget } = await seated(3_000_000);
-    const { session, planner } = sessionWith([async () => undefined, async () => undefined], { child, placement });
+    const { session, planner } = sessionWith([async () => undefined], { child: { depth: 1, mandate: () => ({ ...carved.mandate, grants: mandate.grantable }) }, placement: { ...placementOf(), budget: carved.budget } });
     await session.startPlanning('A goal');
-    expect(ledger.raise(budget.path, 1_000_000)).toBeNull();
-    await session.startPlanning('Another goal');
-    expect(planner.requests.map(offered)).toEqual([{ tool: false, taught: false }, { tool: true, taught: true }]);
+    const [request] = planner.requests;
+    expect({ tool: request.plannerTools?.delegates === true, taught: request.delegation !== undefined }).toEqual({ tool: true, taught: true });
+    expect(JSON.stringify([request.subplanner, request.delegation])).not.toMatch(/1234567|10000000|oken/);
     session.destroy();
   });
 });

@@ -45,10 +45,10 @@ describe('a delegated task\'s card', () => {
     expect(button.className).toBe('task-row-action');
     expect(button.closest('.task-summary-row')).not.toBeNull();
   });
-  it('says where its child stands and what is left of its budget, on the collapsed card', () => {
+  it('says where its child stands and what it used, on the collapsed card', () => {
     render(<TaskCard task={task()} models={[]} isExecuting run={{ delegation }} />);
     const line = document.querySelector('.task-delegated-line') as HTMLElement;
-    expect(line.textContent).toBe('2 of 4 done, 1 running · 1.3M of 2M tokens left');
+    expect(line.textContent).toBe('2 of 4 done, 1 running · 700k of 2M tokens used');
   });
 
   it('shows its goal once opened', () => {
@@ -66,7 +66,7 @@ describe('a delegated task\'s card', () => {
     render(<TaskCard task={task({ status: 'pending' })} models={[]} run={{ delegation: { ...delegation, stopping: true } }} />);
     expect(document.querySelector('.task-delegated-line')).toBeNull();
     expect(screen.queryByText(/winding down/)).toBeNull();
-    expect(screen.queryByText(/tokens left/)).toBeNull();
+    expect(screen.queryByText(/tokens used/)).toBeNull();
   });
 
   it('draws no delegated line on another kind of task', () => {

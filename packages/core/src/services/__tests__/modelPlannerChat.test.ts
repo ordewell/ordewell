@@ -77,6 +77,7 @@ describe('usageRecordOf', () => {
   it('counts the whole prompt, cache writes included, and the cached share as the reads alone', () => {
     expect(usageRecordOf('anthropic', 'claude', { inputTokens: 1200, outputTokens: 50, cacheReadTokens: 800, cacheWriteTokens: 300 })).toEqual({
       source: 'anthropic', model: 'claude', inputTokens: 1200, outputTokens: 50, cachedInputTokens: 800, contextTokens: 1250,
+      billable: { freshInput: 100, cacheRead: 800, cacheWrite: 300, output: 50 },
     });
   });
 

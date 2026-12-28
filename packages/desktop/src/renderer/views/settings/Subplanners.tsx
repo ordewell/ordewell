@@ -1,15 +1,13 @@
 import { useState } from 'react';
-import { Badge, Button, depthHint, SUBPLANNERS_HINT } from '@ordewell/ui/design';
+import { Badge, Button, depthHint, SubplannerLimit, SUBPLANNERS_HINT } from '@ordewell/ui/design';
 import type { GlobalRunSettings } from '@ordewell/core';
-import { DELEGATION_NETWORK_RISK, DEPTH_LIMIT, keptDelegationBudget, NOT_A_TREE_BUDGET, parseTreeBudget, SUBPLANNER_ACCOUNTING, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, SUGGESTED_TREE_BUDGET, TREE_BUDGET_BUYS, TREE_BUDGET_SUGGESTION, treeBudgetField, treeBudgetHint, treeTokens } from '@ordewell/core/plan-utils';
+import { DELEGATION_NETWORK_RISK, DEPTH_LIMIT, limitHint, limitLine, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, subplannerLimit, turnSubplannersOn } from '@ordewell/core/plan-utils';
 import NumberField from './NumberField';
-import TreeBudgetField, { TreeBudgetInput, UseSuggestedBudget } from './TreeBudgetField';
 
 /**
- * Subplanners (ADR-0055 D19, ADR-0056 M9): one switch, a tree budget of 0 being off.
- * Turning off writes only the budget, so the daemon keeps it and the tree's
- * depth for next time. Turning on asks first, and a first budget is the
- * user's to confirm: the box offers core's suggestion, and nothing is saved
+ * Subplanners (ADR-0055 D19, ADR-0056 M9): one switch, a limit of 0 being off.
+ * Turning off writes only that, so the daemon keeps the limit and the depth for
+ * next time. Turning on asks first, at the limit it names, and nothing is saved
  * until Turn on.
  */
 export function Subplanners({ run, pending, busy, onChange }: {
@@ -38,20 +36,17 @@ export function Subplanners({ run, pending, busy, onChange }: {
         <span className="settings-hint">{SUBPLANNERS_HINT}</span>
         <span className="settings-hint">{SUBPLANNER_APPLIES}</span>
         {pending && <span className="settings-hint" role="status">{SUBPLANNER_PENDING_HINT}</span>}
-        {!on && keptDelegationBudget(run) !== null && (
-          <span className="settings-hint">Your budget of {treeTokens(run.delegationBudget)} is kept. Turning Subplanners on asks first.</span>
-        )}
       </label>
       {asking && !on && (
         <TurnOn
-          kept={keptDelegationBudget(run)}
+          change={turnSubplannersOn(run)}
           onCancel={() => setAsking(false)}
-          onTurnOn={(delegationTokens) => { void onChange({ delegationTokens }).finally(() => setAsking(false)); }}
+          onTurnOn={(change) => { void onChange(change).finally(() => setAsking(false)); }}
         />
       )}
       {on && (
         <div className="settings-subplanners">
-          <TreeBudgetField value={run.delegationTokens} busy={busy} onCommit={(delegationTokens) => { void onChange({ delegationTokens }); }} />
+          <SubplannerLimit run={run} disabled={busy} onChange={(change) => { void onChange(change); }} />
           <NumberField
             label="Maximum depth"
             value={run.delegationDepth}
@@ -67,23 +62,16 @@ export function Subplanners({ run, pending, busy, onChange }: {
   );
 }
 
-/** The confirmation CONTEXT.md's Delegation entry asks for: what a subplanner may do unread, and how the budget is counted. */
-function TurnOn({ kept, onCancel, onTurnOn }: { kept: number | null; onCancel(): void; onTurnOn(tokens: number): void }): JSX.Element {
-  const [typed, setTyped] = useState(treeBudgetField(SUGGESTED_TREE_BUDGET));
-  const [held, setHeld] = useState(kept);
-  const tokens = held ?? parseTreeBudget(typed);
+/** The confirmation CONTEXT.md's Delegation entry asks for: what a subplanner may do unread, and the limit it starts with. */
+function TurnOn({ change, onCancel, onTurnOn }: { change: Partial<GlobalRunSettings>; onCancel(): void; onTurnOn(change: Partial<GlobalRunSettings>): void }): JSX.Element {
+  const limit = subplannerLimit({ delegationTokens: 0, delegationUnlimited: false, ...change });
   return (
     <div className="settings-confirm settings-asks-first" role="group" aria-label="Turn Subplanners on">
       <span className="settings-confirm-text">Turn Subplanners on?</span>
       <p className="settings-hint">{SUBPLANNER_CHILD} {DELEGATION_NETWORK_RISK}</p>
-      <p className="settings-hint">{SUBPLANNER_ACCOUNTING}</p>
-      <p className="settings-hint">{held === null ? TREE_BUDGET_SUGGESTION : TREE_BUDGET_BUYS}</p>
-      {held === null
-        ? <TreeBudgetInput text={typed} hint={tokens === null ? NOT_A_TREE_BUDGET : treeBudgetHint(tokens)} onText={setTyped} />
-        : <p className="settings-hint">{treeBudgetHint(held)}</p>}
-      <UseSuggestedBudget budget={tokens ?? 0} onUse={(suggested) => { if (held === null) setTyped(treeBudgetField(suggested)); else setHeld(suggested); }} />
+      <p className="settings-hint">{limitLine(limit)}. {limitHint(limit)}</p>
       <div className="settings-confirm-actions">
-        <Button size="sm" variant="primary" disabled={tokens === null} onClick={() => { if (tokens !== null) onTurnOn(tokens); }}>Turn on</Button>
+        <Button size="sm" variant="primary" onClick={() => onTurnOn(change)}>Turn on</Button>
         <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
       </div>
     </div>

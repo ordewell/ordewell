@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   addAttemptUsage, addPlannerUsage, endAttemptUsage, startAttemptUsage, plannerContextFill, usageLine, usageText, contextMeterText, contextMeterTitle,
-  formatCost, formatTokenCount, costText, tasksTotalText, modelCostTitle, subagentCostTitle, taskUsageSummary, type UsageRecord,
+  formatCost, formatTokenCount, costText, tasksTotalText, modelCostTitle, subagentCostTitle, taskUsageSummary, plannerCostText,
+  type AttemptUsage, type CostPayer, type UsageRecord,
 } from '../Usage';
 import { createTask } from '../Task';
 
@@ -152,45 +153,48 @@ describe('Tasks total', () => {
       attemptUsage: [attempt(1, 'claude-code', { source: 'claude-code', reportedCost: usd(1) }), attempt(2, 'claude-code', { source: 'claude-code', reportedCost: usd(0.5) })],
       subtasks: [createTask({ attemptUsage: [attempt(1, 'opencode', { source: 'opencode', reportedCost: { amount: 2, currency: 'EUR' } })] })],
     })];
-    expect(tasksTotalText(tasks)).toBe('Tasks total: $1.50 · 2.00 EUR');
+    expect(tasksTotalText(tasks)).toBe('Tasks total: $1.50 · 2.00 EUR · without planner');
   });
 
-  it('names the runners whose attempts reported no cost at all', () => {
+  it('says once that some costs are unknown, however many runners stated none', () => {
     const tasks = [
       createTask({ attemptUsage: [attempt(1, 'claude-code', { source: 'claude-code', reportedCost: usd(3.2) })] }),
-      createTask({ attemptUsage: [ended(1, 'codex', { source: 'codex', inputTokens: 10 })] }),
+      createTask({ attemptUsage: [ended(1, 'codex', { source: 'codex', inputTokens: 10 }), ended(2, 'codex', { source: 'codex', inputTokens: 10 })] }),
+      createTask({ attemptUsage: [ended(1, 'my-plugin', { source: 'my-plugin', inputTokens: 10 })] }),
     ];
-    expect(tasksTotalText(tasks)).toBe('Tasks total: $3.20 · Codex reports no cost');
+    expect(tasksTotalText(tasks)).toBe('Tasks total: $3.20 · some costs unknown · without planner');
   });
 
-  it('does not name a runner when any of its attempts reported a cost', () => {
+  it('says so for an attempt that stated none beside one of the same runner that did', () => {
     const tasks = [createTask({ attemptUsage: [ended(1, 'opencode', { source: 'opencode', inputTokens: 1 }), attempt(2, 'opencode', { source: 'opencode', reportedCost: usd(0.1) })] })];
-    expect(tasksTotalText(tasks)).toBe('Tasks total: $0.10');
+    expect(tasksTotalText(tasks)).toBe('Tasks total: $0.10 · some costs unknown · without planner');
   });
 
-  it('says nothing when no attempt reported a cost: there is no total to show', () => {
+  it('says so for an attempt that used an agent reporting no tokens beside one that states its cost', () => {
+    const subtree = attempt(1, 'claude-code', { source: 'claude-code', reportedCost: { amount: 1, currency: 'USD', kind: 'billed' } }, { source: 'qwen-code', estimate: { tokens: 90_000, context: 9 } });
+    expect(tasksTotalText([{ attemptUsage: [{ ...subtree, endedAt: at }] }])).toBe('Tasks total: $1.00 · some costs unknown · without planner');
+    expect(plannerCostText(subtree.totals)).toBe('$1.00 · some costs unknown');
+  });
+
+  it('says so for an attempt the app went away under, once another followed it', () => {
+    const cut = attempt(1, 'codex', { source: 'codex', inputTokens: 10 });
+    const next = attempt(2, 'codex', { source: 'codex', reportedCost: { amount: 1, currency: 'USD', kind: 'billed' } });
+    expect(tasksTotalText([{ attemptUsage: [cut, next] }])).toBe('Tasks total: $1.00 · some costs unknown · without planner');
+  });
+
+  it('is one short note when nothing is known of any cost', () => {
     const tasks = [
       createTask({ attemptUsage: [ended(1, 'claude-code', { source: 'claude-code', inputTokens: 10, contextWindow: 100 })] }),
       createTask({ attemptUsage: [ended(1, 'opencode', { source: 'opencode', inputTokens: 10 })] }),
     ];
-    expect(tasksTotalText(tasks)).toBeNull();
-  });
-
-  it('names several runners as people know them, an account by its agent and name, and carries no meter', () => {
-    const tasks = [
-      createTask({ attemptUsage: [ended(1, 'claude-code', { source: 'claude-code', reportedCost: usd(1), contextWindow: 100 })] }),
-      createTask({ attemptUsage: [ended(1, 'codex', { source: 'codex', inputTokens: 10 })] }),
-      createTask({ attemptUsage: [ended(1, 'claude-code:work', { source: 'claude-code', inputTokens: 10 })] }),
-      createTask({ attemptUsage: [ended(1, 'my-plugin', { source: 'my-plugin', inputTokens: 10 })] }),
-    ];
-    expect(tasksTotalText(tasks)).toBe('Tasks total: $1.00 · Codex, Claude Code · work and my-plugin report no cost');
+    expect(tasksTotalText(tasks)).toBe('Tasks total: cost unknown · without planner');
   });
 
   it('is nothing before any attempt ran', () => {
     expect(tasksTotalText([createTask({})])).toBeNull();
   });
 
-  it('does not say a runner reports no cost before an attempt of it has ended having reported usage', () => {
+  it('does not call a cost unknown before its attempt has ended having reported usage', () => {
     // Claude Code states a cost only on a turn's last line: its first attempt's
     // calls report tokens for as long as that turn runs.
     const running = attempt(1, 'claude-code', { source: 'claude-code', model: 'opus', inputTokens: 40_000, contextTokens: 41_000 });
@@ -198,12 +202,12 @@ describe('Tasks total', () => {
       createTask({ attemptUsage: [running] }),
       createTask({ attemptUsage: [ended(1, 'opencode', { source: 'opencode', reportedCost: usd(0.4) })] }),
     ];
-    expect(tasksTotalText(tasks)).toBe('Tasks total: $0.40');
+    expect(tasksTotalText(tasks)).toBe('Tasks total: $0.40 · without planner');
     // An attempt that never ran (its runner failed to start) says nothing about cost either.
     const unstarted = endAttemptUsage(startAttemptUsage(1, 'codex', at), at);
     expect(tasksTotalText([createTask({ attemptUsage: [unstarted] })])).toBeNull();
 
-    expect(tasksTotalText([...tasks, createTask({ attemptUsage: [ended(1, 'codex', { source: 'codex', inputTokens: 10 })] })])).toBe('Tasks total: $0.40 · Codex reports no cost');
+    expect(tasksTotalText([...tasks, createTask({ attemptUsage: [ended(1, 'codex', { source: 'codex', inputTokens: 10 })] })])).toBe('Tasks total: $0.40 · some costs unknown · without planner');
   });
 });
 
@@ -234,8 +238,9 @@ describe('hovers', () => {
     expect(modelCostTitle([{ source: 'codex', totals: { inputTokens: 4 } }])).toBeUndefined();
   });
 
-  it('gives each subagent’s reported cost or says it reported none', () => {
-    expect(subagentCostTitle({ a: { reportedCost: { USD: 0.01 } }, b: { inputTokens: 5 } })).toBe('a: $0.01\nb: reported no cost');
+  it('gives each subagent’s cost, and one note for all whose cost is unknown', () => {
+    expect(subagentCostTitle({ a: { reportedCost: { USD: 0.01 } }, b: { inputTokens: 5 }, c: { inputTokens: 5 } })).toBe('a: $0.01\nsome costs unknown');
+    expect(subagentCostTitle({ b: { inputTokens: 5 }, c: { inputTokens: 5 } })).toBe('cost unknown');
   });
 });
 
@@ -244,7 +249,7 @@ describe('the cost alone', () => {
     const first = addPlannerUsage({ totals: {} }, { source: 'claude-code', model: 'opus', sessionBilling: { type: 'subscription' }, reportedCost: { amount: 1, currency: 'USD', kind: 'estimate' } });
     const switched = addPlannerUsage(first, { source: 'openrouter', model: 'gpt', reportedCost: { amount: 2, currency: 'USD', kind: 'billed' } });
     const next = addPlannerUsage(switched, { source: 'openrouter', model: 'gpt', reportedCost: { amount: 3, currency: 'USD', kind: 'billed' } });
-    expect(costText(next.totals)).toBe('≈$6.00');
+    expect(costText(next.totals)).toBe('$5.00 charged · ≈$1.00 covered by subscription');
     expect(costText(next.byModel![1].totals)).toBe('$5.00');
     expect(next.sessionBilling).toBeUndefined();
   });
@@ -263,12 +268,12 @@ describe('the cost alone', () => {
     const subscription = attempt(1, 'claude-code',
       { source: 'claude-code', aggregate: true, sessionBilling: { type: 'subscription', plan: 'max' } },
       { source: 'claude-code', aggregate: true, model: 'opus', reportedCost: { amount: 7.89, currency: 'USD', kind: 'estimate', basis: 'list' } });
-    expect(usageText(subscription)).toBe('≈$7.89 API-equivalent');
-    expect(tasksTotalText([{ attemptUsage: [subscription] }])).toBe('Tasks total: ≈$7.89 API-equivalent');
-    expect(modelCostTitle(subscription.byModel ?? [])).toBe("claude-code / opus: ≈$7.89 API-equivalent — Claude Code's estimate at list price; not billed on a subscription");
+    expect(usageText(subscription)).toBe('≈$7.89 covered by subscription');
+    expect(tasksTotalText([{ attemptUsage: [subscription] }])).toBe('Tasks total: ≈$7.89 covered by subscription · without planner');
+    expect(modelCostTitle(subscription.byModel ?? [])).toBe("claude-code / opus: ≈$7.89 covered by subscription — Claude Code's estimate at list price");
     const mixed = attempt(2, 'opencode', { source: 'opencode', reportedCost: { amount: 1, currency: 'USD', kind: 'estimate' } });
-    expect(tasksTotalText([{ attemptUsage: [subscription, mixed] }])).toBe('Tasks total: ≈$8.89');
-    expect(usageText(mixed)).toBe('≈$1.00');
+    expect(tasksTotalText([{ attemptUsage: [subscription, mixed] }])).toBe('Tasks total: ≈$7.89 covered by subscription · ≈$1.00 at list price · without planner');
+    expect(usageText(mixed)).toBe('≈$1.00 at list price');
     expect(usageText(attempt(3, 'openrouter', { source: 'openrouter', reportedCost: { amount: 7.89, currency: 'USD', kind: 'billed' } }))).toBe('$7.89');
   });
 
@@ -280,7 +285,7 @@ describe('the cost alone', () => {
     expect(from('acme', 'estimate')).toContain("acme's estimate");
   });
 
-  it('never calls an API-key session API-equivalent', () => {
+  it('never calls an API-key session covered by subscription', () => {
     const apiKey = attempt(1, 'claude-code',
       { source: 'claude-code', aggregate: true, sessionBilling: { type: 'api-key' } },
       { source: 'claude-code', model: 'opus', reportedCost: { amount: 7.89, currency: 'USD', kind: 'estimate', basis: 'list' } });
@@ -291,5 +296,82 @@ describe('the cost alone', () => {
   it('is each currency as reported, or nothing', () => {
     expect(costText({ reportedCost: { USD: 7.89 } })).toBe('$7.89');
     expect(costText({ inputTokens: 5 })).toBeNull();
+  });
+});
+
+describe('what was charged and what a subscription covers', () => {
+  const usd = (amount: number) => ({ amount, currency: 'USD' });
+  const claude = (amount: number): UsageRecord => ({ source: 'claude-code', model: 'opus', sessionBilling: { type: 'subscription', plan: 'max' }, reportedCost: { ...usd(amount), kind: 'estimate', basis: 'list' } });
+  const billed = (amount: number): UsageRecord => ({ source: 'ordewell', model: 'openrouter:glm', reportedCost: { ...usd(amount), kind: 'billed' } });
+
+  it('never adds the two into one figure, in the total, a task and one ledger alike', () => {
+    const mixed = attempt(1, 'ordewell', claude(2870), billed(2.5), billed(0.6));
+    const parts = '$3.10 charged · ≈$2870.00 covered by subscription';
+    expect(costText(mixed.totals)).toBe(parts);
+    expect(usageText(taskUsageSummary({ attemptUsage: [mixed] }))).toBe(parts);
+    expect(tasksTotalText([{ attemptUsage: [attempt(1, 'claude-code', claude(2870))] }, { attemptUsage: [attempt(1, 'openrouter', billed(3.1))] }])).toBe(`Tasks total: ${parts} · without planner`);
+  });
+
+  it('counts an API key as charged, marked as the estimate it is', () => {
+    const key = attempt(1, 'claude-code', { ...claude(2), sessionBilling: { type: 'api-key' } });
+    expect(costText(key.totals)).toBe('≈$2.00');
+    expect(tasksTotalText([{ attemptUsage: [key, attempt(2, 'claude-code', claude(5))] }])).toBe('Tasks total: ≈$2.00 charged · ≈$5.00 covered by subscription · without planner');
+  });
+
+  it('splits an attempt saved before the split was kept by what its models hold', () => {
+    const saved: AttemptUsage = {
+      attempt: 1, runner: 'ordewell', startedAt: at, endedAt: at, wallTimeMs: 0,
+      totals: { inputTokens: 30, reportedCost: { USD: 12 }, costProvenance: { USD: { kind: 'estimate', billing: 'mixed' } } },
+      byModel: [
+        { source: 'claude-code', model: 'opus', totals: { inputTokens: 10, reportedCost: { USD: 10 }, costProvenance: { USD: { kind: 'estimate', billing: 'subscription', basis: 'list' } } } },
+        { source: 'ordewell', model: 'glm', totals: { inputTokens: 20, reportedCost: { USD: 2 }, costProvenance: { USD: { kind: 'billed', billing: 'unknown' } } } },
+      ],
+    };
+    const before = structuredClone(saved);
+    expect(tasksTotalText([{ attemptUsage: [saved] }])).toBe('Tasks total: $2.00 charged · ≈$10.00 covered by subscription · without planner');
+    expect(usageText(taskUsageSummary({ attemptUsage: [saved] }))).toBe('$2.00 charged · ≈$10.00 covered by subscription');
+    // A planner's ledger goes on across the update, from the same split.
+    expect(costText(addPlannerUsage(saved, billed(1)).totals)).toBe('$3.00 charged · ≈$10.00 covered by subscription');
+    expect(saved).toEqual(before);
+  });
+});
+
+describe('a list price where the runner stated no cost', () => {
+  const call = (model: string, usd: number, payer: CostPayer = 'subscription'): UsageRecord => ({ source: 'claude-code', model, inputTokens: 100, outputTokens: 10, listCosts: [{ model, payer, usd }] });
+
+  it('is drawn as an estimate and enters the total', () => {
+    const cut = endAttemptUsage(attempt(1, 'claude-code', call('opus', 1.25), call('opus', 0.25)), at);
+    expect(tasksTotalText([{ attemptUsage: [cut] }])).toBe('Tasks total: ≈$1.50 covered by subscription · without planner');
+    expect(cut.totals.reportedCost).toBeUndefined();
+    expect(modelCostTitle(cut.byModel ?? [])).toBe('claude-code / opus: ≈$1.50 covered by subscription — Estimate at list price');
+  });
+
+  it('makes way for the cost the runner states later', () => {
+    const settled = attempt(1, 'claude-code', call('opus', 1.25), call('haiku', 0.25), {
+      source: 'claude-code', model: 'opus', aggregate: true, sessionBilling: { type: 'subscription' }, reportedCost: { amount: 1.6, currency: 'USD', kind: 'estimate', basis: 'list' },
+      listCosts: [{ model: 'opus', payer: 'subscription', usd: -1.25 }, { model: 'haiku', payer: 'subscription', usd: -0.25 }],
+    });
+    expect(costText(settled.totals)).toBe('≈$1.60 covered by subscription');
+    expect(settled.byModel?.map((m) => costText(m.totals))).toEqual(['≈$1.60 covered by subscription', null]);
+  });
+
+  it('is unknown where no price is known, and never zero', () => {
+    const unpriced = endAttemptUsage(attempt(1, 'codex', { source: 'codex', model: 'x', inputTokens: 9, listCosts: [{ model: 'x', payer: 'list', unpricedTokens: 9 }] }), at);
+    expect(tasksTotalText([{ attemptUsage: [unpriced] }])).toBe('Tasks total: cost unknown · without planner');
+    expect(tasksTotalText([{ attemptUsage: [endAttemptUsage(attempt(1, 'claude-code', call('opus', 2)), at), unpriced] }])).toBe('Tasks total: ≈$2.00 covered by subscription · some costs unknown · without planner');
+    expect(plannerCostText(unpriced.totals)).toBe('cost unknown');
+    expect(costText(unpriced.totals)).toBeNull();
+  });
+
+  it('is unknown for an agent whose tokens Ordewell only estimated', () => {
+    const silent = endAttemptUsage(attempt(1, 'kimi-code', { source: 'kimi-code', estimate: { tokens: 50_000, context: 20_000 } }), at);
+    expect(tasksTotalText([{ attemptUsage: [silent] }])).toBe('Tasks total: cost unknown · without planner');
+  });
+
+  it('says nothing for a record that holds no figure', () => {
+    const empty = endAttemptUsage(attempt(1, 'claude-code', { source: 'claude-code', model: 'opus' }, { source: 'claude-code', aggregate: true, sessionBilling: { type: 'subscription' } }), at);
+    expect(empty.byModel).toEqual([]);
+    expect(tasksTotalText([{ attemptUsage: [empty] }])).toBeNull();
+    expect(plannerCostText(empty.totals)).toBeNull();
   });
 });

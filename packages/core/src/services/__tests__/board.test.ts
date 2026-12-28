@@ -17,11 +17,11 @@ import type { EventStore } from '../eventStore';
 /** A board on a real ledger and log: what it holds, who reads it, and what a reader is told of it (ADR-0057 R8 to R10, R3). */
 
 const delegating = (tokens: number): Mandate => rootMandate({ level: 'act', autorun: true, autonomous: true, delegationTokens: tokens, runners: ['claude-code'], models: {} });
-const open = (store: EventStore = new FakeEventStore()) => TreeLedger.open(store, { sessionId: 'root-session', limit: 1_000 }, { sessionReserve: 10 });
+const open = (store: EventStore = new FakeEventStore()) => TreeLedger.open(store, { sessionId: 'root-session', limit: () => 1_000 }, { sessionReserve: 10 });
 
 let children = 0;
 function child(ledger: TreeLedger, parent: NodePath, sessionId = `child-${++children}`): NodePath {
-  const carved = ledger.carve(parent, delegating(ledger.numbers(parent).limit), { level: parent.split('/').length - 1, tokens: Math.floor(ledger.left(parent) / 3) }, { sessionId, taskId: `task-${sessionId}` });
+  const carved = ledger.carve(parent, delegating(1_000), { level: parent.split('/').length - 1 }, { sessionId, taskId: `task-${sessionId}` });
   if (!carved.ok) throw new Error(JSON.stringify(carved.refusal));
   return carved.budget.path;
 }

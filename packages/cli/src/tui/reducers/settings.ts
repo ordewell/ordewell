@@ -1,11 +1,11 @@
 import type { GlobalRunSettings, SupervisorLevel } from '@ordewell/core';
 import { OTLP_TARGETS, parseOtlp, serializeOtlp, type OtlpEndpoint } from '@ordewell/core/plan-utils';
 import {
-  ACT_RISK, AUTORUN_RISK, DELEGATION_RISK, NOT_A_TREE_BUDGET, DEPTH_LIMIT, SUBPLANNER_ACCOUNTING, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, SUPERVISOR_LEVEL_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, TREE_BUDGET_SUGGESTION, TREE_BUDGET_UNIT,
-  autonomyLevelLabel, codexSandboxNotice, keptDelegationBudget, parallelScope, parseCount, parseTreeBudget, rememberDelegationBudget, treeBudgetField, treeBudgetWarning, treeTokens,
+  ACT_RISK, AUTORUN_RISK, DELEGATION_RISK, DEPTH_LIMIT, LIMIT_UNIT, NO_LIMIT, NOT_A_LIMIT, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUPERVISOR_LEVEL_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL,
+  autonomyLevelLabel, codexSandboxNotice, limitField, limitHint, limitLine, limitWarning, parallelScope, parseCount, readLimit, rememberDelegationBudget, subplannerLimit, turnSubplannersOn,
 } from '@ordewell/core';
 import type { ConfirmAction, PickerItem, TuiState } from '../state';
-import { countFor, openStepper, reopenStepper, type NumberFormat, type StepChoices, type StepDefinition, type StepperDefinition } from './stepper';
+import { countFor, NO_NUMBER, openStepper, reopenStepper, type NumberFormat, type StepChoices, type StepDefinition, type StepperDefinition } from './stepper';
 import { step, type Effect, type Step } from './shared';
 
 /**
@@ -36,16 +36,15 @@ const supervisorOff = (_state: TuiState, choices: StepChoices): boolean => choic
 // their minimum up, with no ceiling (parseCount, parseMaxParallel).
 const subplannersOff = (_state: TuiState, choices: StepChoices): boolean => choices.subplanners !== 'on';
 
-/** `s` for suggested: a digit, a point, a comma and an `m` are what a budget is typed with. */
-const OFFER_KEY = 's';
 const IN_MILLIONS: NumberFormat = {
-  read: parseTreeBudget,
-  show: treeBudgetField,
+  read: (text) => readLimit(text).tokens,
+  show: limitField,
   typing: /^[\d.,]*m?$/i,
   step: 1_000_000,
-  unit: TREE_BUDGET_UNIT,
-  takes: NOT_A_TREE_BUDGET,
-  offer: { key: OFFER_KEY, number: SUGGESTED_TREE_BUDGET },
+  unit: LIMIT_UNIT,
+  takes: (text) => (text === '' || text === NO_LIMIT ? NOT_A_LIMIT : readLimit(text).error ?? NOT_A_LIMIT),
+  // Absent from a daemon older than the choice, which would save nothing of it.
+  none: { key: 'n', label: NO_LIMIT, offered: (state) => state.runSettings.delegationUnlimited !== undefined },
 };
 
 function traceEndpoint(state: TuiState): OtlpEndpoint | undefined {
@@ -81,6 +80,13 @@ function traceField(field: keyof OtlpEndpoint, label: string): StepDefinition {
       },
     },
   };
+}
+
+/** The limit in the box as it stands, or the saved one while the text is none: what the line above it says. */
+function limitShown(state: TuiState): number | null {
+  const typed = state.overlay?.kind === 'stepper' ? state.overlay.stepper.entry?.text : undefined;
+  if (typed === NO_LIMIT) return null;
+  return (typed === undefined ? null : readLimit(typed).tokens) ?? subplannerLimit(state.runSettings);
 }
 
 export const SETTINGS: StepperDefinition = {
@@ -171,11 +177,8 @@ export const SETTINGS: StepperDefinition = {
         "Tasks start without your account's connectors",
       ),
     },
-    // Offered where the daemon says so (ADR-0056 M9). The budget is a step of
-    // its own, shown only while Subplanners is on, so Off leaves a single row;
-    // until the user has entered one its box offers core's suggestion, and
-    // turning on asks for it first (ADR-0056 M5, ADR-0055 D19). The tree's
-    // shape follows it.
+    // Offered where the daemon says so (ADR-0056 M9). The limit is a step of
+    // its own, shown only while Subplanners is on, so Off leaves a single row.
     {
       id: 'subplanners',
       label: 'Subplanners',
@@ -184,21 +187,16 @@ export const SETTINGS: StepperDefinition = {
       items: (state) => switchItems(
         state.runSettings.delegationTokens > 0,
         'A plan may hand a separable part of its goal to a subplanner',
-        'Plans stay flat; the tree budget is kept for next time',
+        'Plans stay flat',
       ),
-      onward: (state, choices) => choices.subplanners === 'on' && state.runSettings.delegationTokens === 0,
     },
     {
-      id: 'budget',
-      label: 'Tree budget',
-      hintFor: (state) => {
-        // What the box holds as it opened, or as it was last set: a low budget somebody kept is warned of and never raised for them.
-        const held = state.runSettings.delegationTokens || keptDelegationBudget(state.runSettings) || SUGGESTED_TREE_BUDGET;
-        // The warning and the key first: a small terminal cuts a hint at its end.
-        return [`For the whole tree, in ${TREE_BUDGET_UNIT}.`, treeBudgetWarning(held), `Press ${OFFER_KEY} to fill in ${treeTokens(SUGGESTED_TREE_BUDGET)}.`, TREE_BUDGET_SUGGESTION, SUBPLANNER_ACCOUNTING].filter(Boolean).join(' ');
-      },
+      id: 'limit',
+      // Named in full by the line under the header, which a narrow terminal cuts.
+      label: 'Limit',
+      hintFor: (state) => `${limitLine(limitShown(state))}. ${limitHint(limitShown(state))}`,
       skip: subplannersOff,
-      number: { min: 1, as: IN_MILLIONS, current: (state) => (state.runSettings.delegationTokens > 0 ? state.runSettings.delegationTokens : keptDelegationBudget(state.runSettings) ?? SUGGESTED_TREE_BUDGET) },
+      number: { min: 1, as: IN_MILLIONS, current: (state) => subplannerLimit(turnedOn(state.runSettings)) ?? NO_NUMBER },
     },
     {
       id: 'depth',
@@ -210,6 +208,9 @@ export const SETTINGS: StepperDefinition = {
   ],
   save: saveChoices,
 };
+
+/** The settings as they are while Subplanners is on, and as turning it on would have them while it is off. */
+const turnedOn = (run: GlobalRunSettings): GlobalRunSettings => (run.delegationTokens > 0 ? run : { ...run, ...rememberDelegationBudget(turnSubplannersOn(run), run) });
 
 export const openSettings = (state: TuiState): Step => openStepper(state, SETTINGS);
 
@@ -265,16 +266,19 @@ function saveChoices(state: TuiState, choices: StepChoices): Step {
   }
   // A step that is not offered has no choice, which leaves its setting as it is.
   if (choices.subplanners !== undefined) {
-    // Turning on takes the budget on screen; without a whole number there is nothing to turn on at.
-    // A first budget is only offered until the user confirms it at its own step (ADR-0056 M5), so On alone saves nothing yet.
-    const stepper = state.overlay?.kind === 'stepper' ? state.overlay.stepper : null;
-    const offered = stepper?.definition.steps[stepper.current]?.id === 'subplanners' && state.runSettings.delegationTokens === 0 && keptDelegationBudget(state.runSettings) === null;
-    const tokens = choices.subplanners === 'on' ? (offered ? null : parseCount(choices.budget, 1)) : 0;
-    if (tokens !== null && tokens !== state.runSettings.delegationTokens) {
-      run.delegationTokens = tokens;
-      const wasOn = state.runSettings.delegationTokens > 0;
-      // Turning on asks, and its confirmation carries the warning; a change to a tree already on asks nothing, so its message does.
-      changed.push(tokens === 0 ? 'Subplanners off' : wasOn ? [`Tree budget ${treeTokens(tokens)}`, treeBudgetWarning(tokens)].filter(Boolean).join('. ') : `Subplanners on, ${treeTokens(tokens)}`);
+    const wasOn = state.runSettings.delegationTokens > 0;
+    const limit = choices.limit === NO_NUMBER ? null : parseCount(choices.limit, 1) ?? undefined;
+    if (choices.subplanners !== 'on') {
+      if (wasOn) {
+        run.delegationTokens = 0;
+        changed.push('Subplanners off');
+      }
+    } else if (limit !== undefined && (!wasOn || limit !== subplannerLimit(state.runSettings))) {
+      if (limit === null) run.delegationUnlimited = true;
+      else run.delegationTokens = limit;
+      // Turning on asks, and its question says what the limit means; a change asks nothing, so its message says what is worth knowing.
+      const note = limit === null ? limitHint(limit) : limitWarning(limit);
+      changed.push(...(wasOn ? [] : ['Subplanners on']), wasOn && note ? `${limitLine(limit)}. ${note}` : limitLine(limit));
     }
   }
   // The depth step only applies while Subplanners is on; skipped, it leaves the depth as it is (ADR-0055 D19).
@@ -286,9 +290,9 @@ function saveChoices(state: TuiState, choices: StepChoices): Step {
 
   if (changed.length === 0) return step(state);
   const effect: SaveSettingsEffect = { ...save, message: `Settings: ${changed.join(' · ')}` };
-  const delegationOn = state.runSettings.delegationTokens === 0 && (run.delegationTokens ?? 0) > 0;
-  const tooSmall = delegationOn ? treeBudgetWarning(run.delegationTokens ?? 0) : null;
-  const risks = [...(run.supervisorLevel === 'act' ? [ACT_RISK] : []), ...(run.autorun ? [AUTORUN_RISK] : []), ...(delegationOn ? [DELEGATION_RISK] : []), ...(tooSmall ? [tooSmall] : [])];
+  const delegationOn = state.runSettings.delegationTokens === 0 && (run.delegationUnlimited === true || (run.delegationTokens ?? 0) > 0);
+  const limit = run.delegationUnlimited ? null : run.delegationTokens ?? 0;
+  const risks = [...(run.supervisorLevel === 'act' ? [ACT_RISK] : []), ...(run.autorun ? [AUTORUN_RISK] : []), ...(delegationOn ? [limitHint(limit), DELEGATION_RISK] : [])];
   if (risks.length === 0) return saveSettings(state, effect);
   // Turning subplanners on is a save of its own, which an open planner takes with the user's next message (ADR-0055 D21).
   const applies = delegationOn ? 'to this session with your next message' : "to this session's run now";
@@ -326,6 +330,6 @@ export function saveSettings(state: TuiState, effect: SaveSettingsEffect): Step 
     ...(effect.autonomous !== undefined ? { autonomous: effect.autonomous } : {}),
     ...(effect.maxParallel !== undefined ? { maxParallel: effect.maxParallel } : {}),
     ...(effect.otlp !== undefined ? { otlp: effect.otlp } : {}),
-    runSettings: { ...state.runSettings, ...rememberDelegationBudget(effect.run) },
+    runSettings: { ...state.runSettings, ...rememberDelegationBudget(effect.run, state.runSettings) },
   }, [effect]);
 }

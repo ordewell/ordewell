@@ -447,6 +447,21 @@ everything below applies per repo of the group.
   workspace takes its turn too: a group's integration tips are consistent only
   between landings, and a branch cut from one a landing had merged into some
   repos but not yet the others would keep that merge after its rollback.
+- **Sessions take turns at a checkout.** The queue above is one session's, and
+  several may merge into the same checkout, from one process or from several (the
+  desktop app, a terminal, VS Code). So Merge all holds `ordewell-merge.lock` in
+  the git directory of every checkout it merges into, from its preflight to its
+  last merge and for nothing else. They are taken in one order, so two groups
+  that share repositories cannot wait on each other. A session waits ten seconds
+  at most, so a git command that hangs in one never stops another. It then
+  answers `merge-in-progress`, which an automatic merge looks at again by itself
+  (ADR-0029). The lock names its process and is touched while that lives: one
+  whose process died is taken at once, one not touched for a minute after a short
+  watch, whatever its date says. The machine's sleep is no part of that watch,
+  since the holder slept too. And Merge all aborts only a merge it began: git
+  did not refuse it over another or over the index lock, and `MERGE_HEAD` is this
+  run's integration tip.
+  Any other merge there is the user's or another session's, and is left as it is.
 - **Integration branches go once their work is merged, never before.** Ordewell
   never deletes landed work the user has not merged, and never touches a branch
   it does not own. A Merge all that answers `merged` on a settled run clears it
@@ -916,3 +931,4 @@ literal git command lines or private fields.
 - 2026-12-24 — a package manager's store (`.pnpm`, `.store`, `.bun`) and records are out of the mirror: pnpm 12 installs before `pnpm run`, and through the linked store a task rewrote the user's hoisted links, which broke with its worktree (#756). The install check sees that damage.
 - 2026-12-27 — below Act the user may start a run from their last commit, their edits left alone: the rejection was of doing it unasked. Such a run never falls back to their checkout, and Merge all stops on a file they deleted or ignore. Seen: git merged over both in silence, a failed `git worktree add` ran the tasks beside the edits, a task wrote a staged `.env.example` through its link and an edited nested repository, and an autostash lost a staged version.
 - 2026-12-28 — what Merge all keeps of the user's in a run from their last commit it keeps in every run ([ADR-0014](0014-multi-repo-workspaces.md)).
+- 2026-12-28 — sessions take turns to merge into one checkout, across processes, and Merge all aborts only a merge it began. Seen on real git: a session whose merge was refused over another's aborted that one, so neither landed or each reported the other's conflict, and a merge the user had just begun by hand lost its half-made resolution.

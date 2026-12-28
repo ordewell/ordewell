@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ChildPlanEntry, Task } from '@ordewell/core';
-import { planProgressCount, planStanding, walkPlan, withRunStatus } from '@ordewell/core/plan-utils';
+import { planProgressCount, planStanding, tokensUsed, walkPlan, withRunStatus } from '@ordewell/core/plan-utils';
 import { ChatBridgeContext } from '../bridge';
 import { childNames } from '../chat/childAttempts';
 import type { ChildComposer, KeptAnswers } from '../chat/childDrafts';
@@ -117,7 +117,7 @@ export function ChildScreen({ childId, host, look, onLook, land, composer, answe
                   {tries.map((one, i) => one.sessionId !== childId && <button key={one.sessionId} type="button" className="phone-row" onClick={() => onOpenChild(one.sessionId)}>{childNames(tries, [...walkPlan(holder.run)].find((placed) => placed.task.id === entry.taskId)?.task)[i]}</button>)}
                 </section>
               )}
-              {view.row && (view.row.tokens || view.row.waitsFor) && <section aria-label="Budget"><h3>Budget</h3><PlanFacts row={view.row} /></section>}
+              {view.row && (tokensUsed(view.row) || view.row.waitsFor) && <section aria-label="Progress"><h3>Progress</h3><PlanFacts row={view.row} /></section>}
               {task && <TaskFacts task={task} tasks={holder.plan} onReadFull={() => onLook({ ...look, view: 'chat' })} />}
               <section aria-label="Goal"><h3>Goal</h3><pre className="phone-prompt">{view.goal ?? entry.title}</pre></section>
             </div>

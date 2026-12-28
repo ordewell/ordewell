@@ -666,56 +666,88 @@ describe('ordewell supervisor, automerge, trailer and autorun (ADR-0030)', () =>
     d.close();
   });
 
-  it('turns delegation on with the tree\'s budget, and off again, saying what it accepts', async () => {
+  const HINT = "Covers it and everything it starts. When it's reached, work pauses and Ordewell asks you.";
+  const LOW = 'Under 30M tokens, a subplanner may stop to ask you before it gets much done.';
+
+  it('turns Subplanners on with a limit, and off again, saying what it accepts', async () => {
     const d = await fakeDaemon({ settings: { run: { ...RUN, delegationTokens: 0, delegationDepth: 3 }, delegationOffered: true } });
     const { handleDelegation } = await import('../runSettings');
 
     const shown = await capture(() => handleDelegation([], new ApiClient(d.port)));
-    expect(shown.stdout).toContain('Delegation: off');
-    expect(shown.stdout).toContain('Tree depth: up to 3 levels below the root');
+    expect(shown.stdout).toContain('Subplanners: off\nDepth: up to 3 levels below your plan');
+    expect(shown.stdout).toContain('[on|off|no-limit|<tokens>]');
     expect(d.sent).toEqual([]);
 
     const on = await capture(() => handleDelegation(['5000000'], new ApiClient(d.port)));
     expect(d.sent.at(-1)?.body).toMatchObject({ run: { delegationTokens: 5000000 } });
-    expect(on.stdout).toContain('Delegation: on, 5 million tokens for a tree');
+    expect(on.stdout).toContain('Subplanners: on, for new sessions.');
+    expect(on.stdout).toContain(`Limit for each subplanner: 5M tokens\n  ${HINT} ${LOW}`);
     expect(on.stdout).toContain('Sessions already open keep their own setting: change it in each, with /settings or its Settings.');
-    expect(on.stdout).toContain('Under 30 million tokens a tree may spend it all on planning and its first tasks and stop blocked');
     expect(on.stdout).toMatch(/no person reads it/);
 
     const off = await capture(() => handleDelegation(['off'], new ApiClient(d.port)));
     expect(d.sent.at(-1)?.body).toMatchObject({ run: { delegationTokens: 0 } });
-    expect(off.stdout).toContain('Delegation: off');
-    expect(off.stdout).not.toMatch(/no person reads it|Under 30 million/);
+    expect(off.stdout).toContain('Subplanners: off');
+    expect(off.stdout).not.toMatch(/no person reads it|Limit for each/);
 
     const enough = await capture(() => handleDelegation(['30M'], new ApiClient(d.port)));
     expect(d.sent.at(-1)?.body).toMatchObject({ run: { delegationTokens: 30_000_000 } });
-    expect(enough.stdout).toContain('Delegation: on, 30 million tokens for a tree');
-    expect(enough.stdout).not.toContain('Under 30 million');
+    expect(enough.stdout).toContain('Limit for each subplanner: 30M tokens');
+    expect(enough.stdout).not.toContain(LOW);
     d.close();
   });
 
-  it('turns delegation on at the kept budget with `on`, and asks for a number when none was ever entered', async () => {
-    const kept = await fakeDaemon({ settings: { run: { ...RUN, delegationTokens: 0, delegationBudget: 750000 }, delegationOffered: true } });
+  it('turns on with `on` at the number kept, and at 200 million where none was', async () => {
     const { handleDelegation } = await import('../runSettings');
-
-    const shown = await capture(() => handleDelegation([], new ApiClient(kept.port)));
-    expect(shown.stdout).toContain('Delegation: off, 0.75 million tokens kept for a tree');
-
-    const on = await capture(() => handleDelegation(['on'], new ApiClient(kept.port)));
-    expect(kept.sent.at(-1)?.body).toMatchObject({ run: { delegationTokens: 750000 } });
-    expect(on.stdout).toMatch(/no person reads it/);
-    kept.close();
-
-    const none = await fakeDaemon({ settings: { run: { ...RUN, delegationTokens: 0, delegationBudget: 0 }, delegationOffered: true } });
-    const refused = await capture(() => handleDelegation(['on'], new ApiClient(none.port)));
-    expect(refused.exitCode).toBe(1);
-    expect(refused.stderr).toContain('ordewell delegation <tokens>');
-    expect(refused.stderr).toContain('200 million tokens is a reasonable first budget');
-    expect(none.sent).toEqual([]);
-    none.close();
+    for (const [delegationBudget, delegationTokens] of [[750000, 750000], [0, 200_000_000]]) {
+      const d = await fakeDaemon({ settings: { run: { ...RUN, delegationTokens: 0, delegationBudget, delegationUnlimited: false }, delegationOffered: true } });
+      const on = await capture(() => handleDelegation(['on'], new ApiClient(d.port)));
+      expect(on.exitCode ?? 0).toBe(0);
+      expect(d.sent.at(-1)?.body).toMatchObject({ run: { delegationTokens } });
+      expect(on.stdout).toMatch(/no person reads it/);
+      d.close();
+    }
   });
 
-  it('sets the tree\'s depth, for new sessions, kept while delegation is off', async () => {
+  it('takes the limit away with `no-limit`, says what that can cost, and says the word in --json', async () => {
+    const d = await fakeDaemon({ settings: { run: { ...RUN, delegationTokens: 200_000_000, delegationUnlimited: false, delegationDepth: 2 }, delegationOffered: true } });
+    const { handleDelegation } = await import('../runSettings');
+    const before = await capture(() => handleDelegation(['--json'], new ApiClient(d.port)));
+    expect(JSON.parse(before.stdout)).toEqual({ subplanners: 'on', limit: 200_000_000, depth: 2 });
+
+    await capture(() => handleDelegation(['no-limit'], new ApiClient(d.port)));
+    expect((d.sent.at(-1)?.body as { run: unknown }).run).toEqual({ delegationUnlimited: true });
+    d.close();
+
+    // The daemon's own answer: a number beside it that only says Subplanners is on.
+    const taken = await fakeDaemon({ settings: { run: { ...RUN, delegationTokens: 200_000_000, delegationUnlimited: true, delegationDepth: 2 }, delegationOffered: true } });
+    const shown = await capture(() => handleDelegation([], new ApiClient(taken.port)));
+    expect(shown.stdout).toContain('Limit for each subplanner: none\n  With a paid API key, this can get expensive.');
+    expect(shown.stdout).not.toMatch(/200M tokens\n/);
+    const after = await capture(() => handleDelegation(['--json'], new ApiClient(taken.port)));
+    expect(JSON.parse(after.stdout)).toEqual({ subplanners: 'on', limit: 'no-limit', depth: 2 });
+    taken.close();
+
+    const flat = await fakeDaemon({ settings: { run: { ...RUN, delegationTokens: 0, delegationUnlimited: true, delegationDepth: 2 }, delegationOffered: true } });
+    const off = await capture(() => handleDelegation(['--json'], new ApiClient(flat.port)));
+    expect(JSON.parse(off.stdout)).toEqual({ subplanners: 'off', depth: 2 });
+    flat.close();
+  });
+
+  it('refuses a limit no subplanner could plan with, and no limit from a daemon that does not know it, sending nothing', async () => {
+    const old = await fakeDaemon({ settings: { run: { ...RUN, delegationTokens: 5_000_000, delegationUnlimited: undefined }, delegationOffered: true } });
+    const { handleDelegation } = await import('../runSettings');
+    const low = await capture(() => handleDelegation(['2.9M'], new ApiClient(old.port)));
+    expect(low.exitCode).toBe(1);
+    expect(low.stderr).toContain('At least 3M tokens: with less, a subplanner cannot plan.');
+    const none = await capture(() => handleDelegation(['no-limit'], new ApiClient(old.port)));
+    expect(none.exitCode).toBe(1);
+    expect(none.stderr).toContain('older than no limit');
+    expect(old.sent).toEqual([]);
+    old.close();
+  });
+
+  it('sets the depth, for new sessions, kept while delegation is off', async () => {
     const d = await fakeDaemon({ settings: { run: { ...RUN, delegationTokens: 0, delegationDepth: 2 }, delegationOffered: true } });
     const { handleDelegation } = await import('../runSettings');
 
@@ -725,7 +757,7 @@ describe('ordewell supervisor, automerge, trailer and autorun (ADR-0030)', () =>
 
     const depth = await capture(() => handleDelegation(['depth', '3'], new ApiClient(d.port)));
     expect(d.sent.at(-1)?.body).toMatchObject({ run: { delegationDepth: 3 } });
-    expect(depth.stdout).toContain('Tree depth: up to 3 levels below the root');
+    expect(depth.stdout).toContain('Depth: up to 3 levels below your plan');
     expect(depth.stdout).toContain('for new sessions');
 
     d.close();
@@ -773,7 +805,7 @@ describe('ordewell supervisor, automerge, trailer and autorun (ADR-0030)', () =>
       const { exitCode, stdout, stderr } = await capture(() => handleDelegation(args, new ApiClient(d.port)));
       expect(exitCode).toBe(1);
       expect(stderr).toMatch(/does not offer subplanners/);
-      expect(stdout).not.toContain('Delegation: on');
+      expect(stdout).not.toContain('Subplanners: on');
     }
     expect(d.sent).toEqual([]);
     d.close();

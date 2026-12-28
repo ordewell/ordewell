@@ -343,3 +343,24 @@
 .ow-trace-settings input[inputmode="numeric"] { width: 10ch; }
 .ow-trace-settings output { color: var(--ow-fg-secondary); overflow-wrap: anywhere; }
 .ow-trace-settings :is([role="alert"], [aria-invalid="true"]) { color: var(--ow-status-failed); }
+
+/* The limit of each subplanner: its line, its two choices beside it, and one line under both. */
+.ow-limit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ow-space-1) var(--ow-space-3); min-width: 0; font: var(--ow-type-body); color: var(--ow-fg); }
+.ow-limit-line { min-width: 0; overflow-wrap: anywhere; }
+.ow-limit-actions, .ow-limit-number { display: inline-flex; flex-wrap: wrap; align-items: center; max-width: 100%; gap: var(--ow-space-2); }
+.ow-limit-number input {
+  box-sizing: border-box;
+  width: 10ch;
+  min-height: var(--ow-height-input);
+  padding: 0 var(--ow-space-2);
+  border: 1px solid var(--ow-border-control);
+  border-radius: var(--ow-radius-sm);
+  background: var(--ow-surface-inset, var(--ow-bg-widget));
+  color: var(--ow-fg);
+  font: inherit;
+}
+.ow-limit-number input:focus-visible { outline: var(--ow-focus-width) solid var(--ow-focus-ring, var(--ow-accent)); outline-offset: var(--ow-focus-offset); }
+.ow-limit-number input[aria-invalid='true'] { border-color: var(--ow-status-failed); }
+.ow-limit-hint { flex: 1 0 100%; margin: 0; color: var(--ow-fg-secondary); font: var(--ow-type-small); overflow-wrap: anywhere; }
+.ow-limit-hint:empty { display: none; }
+.ow-limit-error { color: var(--ow-status-failed); }

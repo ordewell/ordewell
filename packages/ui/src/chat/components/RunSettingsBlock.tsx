@@ -1,7 +1,8 @@
 import React, { forwardRef, useEffect, useId, useState } from 'react';
 import type { GlobalRunSettings, SupervisorLevel } from '@ordewell/core';
-import { DEPTH_LIMIT, NOT_A_TREE_BUDGET, SUBPLANNER_ACCOUNTING, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, SUPERVISOR_LEVEL_LABEL, TASK_CONNECTORS_HINT, TREE_BUDGET_BUYS, TREE_BUDGET_SUGGESTION, TREE_BUDGET_UNIT, USE_SUGGESTED_BUDGET, keptDelegationBudget, parallelHint, supervisorPausedLine, parseCount, parseTreeBudget, treeBudgetField, treeBudgetHint, treeBudgetWarning, treeTokens } from '@ordewell/core/plan-utils';
+import { DEPTH_LIMIT, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUPERVISOR_LEVEL_LABEL, TASK_CONNECTORS_HINT, parallelHint, supervisorPausedLine, parseCount, turnSubplannersOn } from '@ordewell/core/plan-utils';
 import { AUTONOMY, AUTORUN_HINT, MERGE_AT_GATES_HINT, retriesHint, SUPERVISOR_HINT, SUPERVISOR_LEVELS } from '../../design/runSettings';
+import { SubplannerLimit } from '../../design/SubplannerLimit';
 import { useDelegationOffered } from '../delegationOffered';
 import { TraceSettings } from '../../design/TraceSettings';
 import type { SettingsChange } from '../../shared/protocol';
@@ -83,84 +84,6 @@ function NumberRow({ label, value, min, max, hint, host, onCommit }: { label: st
   );
 }
 
-/** A box for a tree budget, in millions of tokens; the caller keeps the text and says what it comes to. */
-function BudgetBox({ id, text, invalid, onText, onKey, onBlur }: { id: string; text: string; invalid: boolean; onText(text: string): void; onKey(key: string): void; onBlur?(): void }) {
-  return (
-    <>
-      <input
-        id={id}
-        type="text"
-        inputMode="decimal"
-        autoComplete="off"
-        className="run-setting-number"
-        value={text}
-        aria-invalid={invalid}
-        onChange={(e) => onText(e.target.value)}
-        onKeyDown={(e) => onKey(e.key)}
-        onBlur={onBlur}
-      />
-      {' '}<span className="run-setting-hint">{TREE_BUDGET_UNIT}</span>{' '}
-    </>
-  );
-}
-
-/** Beside a budget warned of: core's suggestion in one click. A saved budget is never raised without it. */
-function UseSuggestedBudget({ budget, onUse }: { budget: number; onUse(tokens: number): void }) {
-  if (treeBudgetWarning(budget) === null) return null;
-  // Pressed without taking focus: leaving the box would first send the budget this replaces.
-  return (
-    <div className="run-setting-hint">
-      <button type="button" className="planner-pill" onMouseDown={(e) => e.preventDefault()} onClick={() => onUse(SUGGESTED_TREE_BUDGET)}>{USE_SUGGESTED_BUDGET}</button>
-    </div>
-  );
-}
-
-/** The budget of a tree already on, sent on Enter or blur as a {@link NumberRow} is. */
-function BudgetRow({ value, host, onCommit }: { value: number; host: RunSettingsValue; onCommit(tokens: number): void }) {
-  const id = useId();
-  const [draft, setDraft] = useState(treeBudgetField(value));
-  useEffect(() => setDraft(treeBudgetField(value)), [host, value]);
-  const parsed = parseTreeBudget(draft);
-  const commit = (): void => {
-    if (parsed === null) return;
-    setDraft(treeBudgetField(parsed));
-    if (parsed !== value) onCommit(parsed);
-  };
-  return (
-    <div className="run-setting">
-      <label className="run-setting-label" htmlFor={id}>Tree budget</label>
-      <div><BudgetBox id={id} text={draft} invalid={parsed === null} onText={setDraft} onKey={(key) => { if (key === 'Enter') commit(); }} onBlur={commit} /></div>
-      <div className="run-setting-hint">{parsed === null ? NOT_A_TREE_BUDGET : `${treeBudgetHint(parsed)} ${TREE_BUDGET_BUYS} ${SUBPLANNER_ACCOUNTING}`}</div>
-      <UseSuggestedBudget budget={parsed ?? value} onUse={(tokens) => { setDraft(treeBudgetField(tokens)); onCommit(tokens); }} />
-    </div>
-  );
-}
-
-/**
- * The first Subplanners budget, which only the user can confirm: a box that
- * offers core's suggestion and two explicit buttons, with no blur that could
- * send one. Nothing leaves the webview until Turn on; Cancel leaves the
- * setting Off.
- */
-function FirstBudget({ onTurnOn, onCancel }: { onTurnOn(tokens: number): void; onCancel(): void }) {
-  const id = useId();
-  const [draft, setDraft] = useState(treeBudgetField(SUGGESTED_TREE_BUDGET));
-  const parsed = parseTreeBudget(draft);
-  const turnOn = (): void => { if (parsed !== null) onTurnOn(parsed); };
-  return (
-    <div className="run-setting">
-      <label className="run-setting-label" htmlFor={id}>Tree budget</label>
-      <div>
-        <BudgetBox id={id} text={draft} invalid={draft.trim() !== '' && parsed === null} onText={setDraft} onKey={(key) => { if (key === 'Enter') turnOn(); else if (key === 'Escape') onCancel(); }} />
-        <button type="button" className="planner-pill" disabled={parsed === null} onClick={turnOn}>Turn on</button>
-        <button type="button" className="planner-pill" onClick={onCancel}>Cancel</button>
-      </div>
-      <div className="run-setting-hint">{parsed === null && draft.trim() !== '' ? NOT_A_TREE_BUDGET : `${parsed === null ? 'Enter what the whole tree may spend.' : treeBudgetHint(parsed)} ${TREE_BUDGET_SUGGESTION} ${SUBPLANNER_ACCOUNTING}`}</div>
-      <UseSuggestedBudget budget={parsed ?? 0} onUse={(tokens) => setDraft(treeBudgetField(tokens))} />
-    </div>
-  );
-}
-
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
 const SUPERVISOR: PillOption<SupervisorLevel>[] = SUPERVISOR_LEVELS
@@ -233,8 +156,6 @@ function RunSettingsRows({ value, supervisorStopped, supervisorPausedUntil, onCh
   const offered = useDelegationOffered();
   const { run } = value;
   const on = run.delegationTokens > 0;
-  const kept = keptDelegationBudget(run);
-  const [firstBudget, setFirstBudget] = useState(false);
   return (
     <>
       <div className="setup-block-hint">Supervisor, automerge and autorun apply to this session and new ones.</div>
@@ -278,34 +199,16 @@ function RunSettingsRows({ value, supervisorStopped, supervisorPausedUntil, onCh
       {run.tasksUseClaudeAiConnectors !== undefined && (
         <PillRow label="Task connectors" options={TASK_CONNECTORS} current={run.tasksUseClaudeAiConnectors} onPick={(tasksUseClaudeAiConnectors) => onChange({ run: { tasksUseClaudeAiConnectors } })} />
       )}
-      {/* Offered where the daemon says so (ADR-0056 M9); its budget is the user's to set. */}
+      {/* Offered where the daemon says so (ADR-0056 M9); its limit is the user's to set. */}
       {offered && (
         <>
           <div className="setup-block-hint run-settings-scope-note">{SUBPLANNER_APPLIES}</div>
           {value.delegationPending && <div className="setup-block-hint" role="status">{SUBPLANNER_PENDING_HINT}</div>}
           <PillRow
-            label="Subplanners" options={SUBPLANNERS} current={firstBudget || on}
-            onPick={(turnOn) => {
-              if (!turnOn) return firstBudget ? setFirstBudget(false) : onChange({ run: { delegationTokens: 0 } });
-              // The budget the user kept brings it back; with none kept, only the user can say one.
-              return kept === null ? setFirstBudget(true) : onChange({ run: { delegationTokens: kept } });
-            }}
+            label="Subplanners" options={SUBPLANNERS} current={on}
+            onPick={(turnOn) => onChange({ run: turnOn ? turnSubplannersOn(run) : { delegationTokens: 0 } })}
           />
-          {!on && !firstBudget && kept !== null && (
-            <div className="run-setting">
-              <div className="run-setting-hint">Turning it on again uses the {treeTokens(kept)} you kept for a tree.{treeBudgetWarning(kept) && ` ${treeBudgetWarning(kept)}`}</div>
-              <UseSuggestedBudget budget={kept} onUse={(delegationTokens) => onChange({ run: { delegationTokens } })} />
-            </div>
-          )}
-          {firstBudget && !on && (
-            <FirstBudget
-              onCancel={() => setFirstBudget(false)}
-              onTurnOn={(delegationTokens) => { setFirstBudget(false); onChange({ run: { delegationTokens } }); }}
-            />
-          )}
-          {on && (
-            <BudgetRow value={run.delegationTokens} host={value} onCommit={(delegationTokens) => onChange({ run: { delegationTokens } })} />
-          )}
+          {on && <SubplannerLimit run={run} onChange={(change) => onChange({ run: change })} />}
           {on && (
             <NumberRow
               label="Depth" value={run.delegationDepth} min={1} max={DEPTH_LIMIT.hard} host={value}
