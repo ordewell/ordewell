@@ -32,6 +32,16 @@ export function sessionStatusWord({ run, status }: { run?: SessionRunActivity; s
     : 'running';
 }
 
+/** How long ago a session was made, for a question that has to tell two apart. */
+export function sessionAgeWords(createdAt: string, now: number = Date.now()): string {
+  const at = Date.parse(createdAt);
+  if (Number.isNaN(at)) return 'at an unknown time';
+  const minutes = Math.floor((now - at) / 60_000);
+  if (minutes < 1) return 'just now';
+  const [count, unit] = minutes < 60 ? [minutes, 'minute'] : minutes < 24 * 60 ? [Math.floor(minutes / 60), 'hour'] : [Math.floor(minutes / (24 * 60)), 'day'];
+  return `${count} ${unit}${count === 1 ? '' : 's'} ago`;
+}
+
 /** One preview row, regardless of the whitespace in the saved goal. */
 export function sessionGoalPreview(goal: string, maxWidth: number): string {
   return truncate(sanitize(goal).replace(/\s+/g, ' ').trim(), maxWidth);

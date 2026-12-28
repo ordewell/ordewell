@@ -2,6 +2,7 @@ import { writeFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from 
 import { join } from 'path';
 import { getStateDir } from '@ordewell/core';
 import { optionArgs } from './args';
+import { SESSION_PREFIX, sessionIdMatches } from './sessionDelete';
 
 const LAST_SESSION_FILENAME = 'last-session.json';
 
@@ -35,8 +36,6 @@ export function readLastSession(workspace: string): { sessionId: string; goal: s
   return null;
 }
 
-const SESSION_PREFIX = 'session-';
-
 /**
  * A full session id from the short form `ordewell status` prints (its last
  * eight characters) or any other unambiguous piece of one, looked up among the
@@ -51,14 +50,15 @@ export function expandSessionId(id: string, workspace: string): string {
   } catch {
     return id;
   }
-  const matches = new Set<string>();
+  const saved: string[] = [];
   for (const file of files) {
     try {
       const full = JSON.parse(readFileSync(join(getStateDir(workspace), 'sessions', file), 'utf8'))?.meta?.id;
-      if (typeof full === 'string' && (full.endsWith(id) || full.slice(SESSION_PREFIX.length).startsWith(id))) matches.add(full);
+      if (typeof full === 'string') saved.push(full);
     } catch { /* a half-written session is no candidate */ }
   }
-  return matches.size === 1 ? [...matches][0] : id;
+  const matches = sessionIdMatches(id, saved);
+  return matches.length === 1 ? matches[0] : id;
 }
 
 /** Expand the first --session-id in place, preserving the spelling the command received. */
