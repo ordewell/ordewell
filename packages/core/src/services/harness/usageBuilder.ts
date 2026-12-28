@@ -49,6 +49,8 @@ export class UsageRecordBuilder {
   private readonly counted = new Set<string>();
   private streamed = { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 };
   private sessionBilling: SessionBilling | undefined;
+  /** While set, the runner will not state what the calls cost (`UsageRecord.neverStated`). */
+  costNeverStated = false;
 
   constructor(readonly source: string) {}
 
@@ -74,6 +76,7 @@ export class UsageRecordBuilder {
     if (call.cost && call.cost.amount > 0) record.reportedCost = reportedCost(call.cost);
     else if (call.billable) record.billable = call.billable;
     if (call.onPlan) record.onPlan = true;
+    if (this.costNeverStated) record.neverStated = true;
     if (call.purpose) {
       record.aggregate = true;
       record.purpose = call.purpose;
@@ -110,15 +113,16 @@ export class UsageRecordBuilder {
       ...(inputTokens > 0 ? { inputTokens } : {}),
       ...(inputTokens > 0 && cachedInputTokens > 0 ? { cachedInputTokens } : {}),
       ...(outputTokens > 0 ? { outputTokens } : {}),
+      ...(this.costNeverStated ? { neverStated: true as const } : {}),
     };
   }
 
   /**
    * Spend the runner states for the session rather than for one call — a
    * running total's growth, a model's share of it — carrying the login it was
-   * spent on. Nothing when the amount is no spend.
+   * spent on and the models it leaves out. Nothing when the amount is no spend.
    */
-  cost(spend: NonNullable<CallUsage['cost']> & { model?: string }): UsageRecord | null {
+  cost(spend: NonNullable<CallUsage['cost']> & { model?: string; leavesOut?: readonly string[] }): UsageRecord | null {
     if (!(spend.amount > 0)) return null;
     return {
       source: this.source,
@@ -126,6 +130,7 @@ export class UsageRecordBuilder {
       aggregate: true,
       ...(this.sessionBilling ? { sessionBilling: this.sessionBilling } : {}),
       reportedCost: reportedCost(spend),
+      ...(spend.leavesOut?.length ? { costLeavesOut: spend.leavesOut } : {}),
     };
   }
 

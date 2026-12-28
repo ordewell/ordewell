@@ -59,6 +59,16 @@ describe('ListCosts', () => {
     expect(costText(ledger([subscription, call(1000), stated(1)], new ListCosts(price, 2)).totals)).toBe('≈$1.00 covered by subscription');
   });
 
+  it('keeps the estimate of a call its reporter will not state, and of a model it leaves out', () => {
+    // A session resumed with no count kept: its first total only says where to count from.
+    const uncounted: UsageRecord = { ...call(2000), neverStated: true };
+    expect(costText(ledger([subscription, uncounted, call(1000), stated(1.1)], new ListCosts(price, 5)).totals)).toBe('≈$3.10 covered by subscription');
+    const partly: UsageRecord = { ...stated(2), costLeavesOut: ['secret'] };
+    expect(plannerCostText(ledger([subscription, call(2000), call(700, 'secret[1m]'), partly]).totals)).toBe('≈$2.00 covered by subscription · some costs unknown');
+    expect(new ListCosts(price).fill(uncounted)).not.toHaveProperty('neverStated');
+    expect(new ListCosts(price).fill(partly)).not.toHaveProperty('costLeavesOut');
+  });
+
   it('takes nothing saved or logged from what only its price reads', () => {
     const costs = new ListCosts(({ tokens }) => tokens.cacheWrite);
     expect(costs.fill({ source: 'codex', model: 'gpt', inputTokens: 10, billable: { freshInput: 3, cacheRead: 0, cacheWrite: 7, output: 0 } }))

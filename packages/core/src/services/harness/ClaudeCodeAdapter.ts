@@ -920,6 +920,7 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
    */
   private restartCount(): void {
     this.reportedCostUsd = 0;
+    this.usage.costNeverStated = false;
     this.reportedModelCostUsd = new Map();
   }
 
@@ -927,6 +928,8 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
   private countFrom(sessionId: string, counted: RunnerSessionCost | undefined): void {
     const known = counted?.sessionId === sessionId ? counted : undefined;
     this.reportedCostUsd = known?.usd;
+    // Until a total says where to count from, none states what these calls cost.
+    this.usage.costNeverStated = known === undefined;
     this.reportedModelCostUsd = new Map(Object.entries(known?.modelUsd ?? {}));
   }
 
@@ -1732,8 +1735,9 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
     const modelCosts = Object.entries(msg.modelUsage ?? {}).filter((entry): entry is [string, { contextWindow?: number; costUSD: number; costBasis?: 'list' | 'managed' }] => typeof entry[1].costUSD === 'number' && entry[1].costUSD > 0 && entry[1].costBasis !== 'unknown');
     const growth = canReport && typeof total === 'number' && total > 0 ? total - this.reportedCostUsd! : undefined;
     let emitted = 0;
+    const leavesOut = Object.entries(msg.modelUsage ?? {}).flatMap(([model, usage]) => (usage.costBasis === 'unknown' ? [model] : []));
     const emitCost = (spend: { model?: string; amount: number; basis?: 'list' | 'managed' }): void => {
-      const record = this.usage.cost({ ...spend, kind: 'estimate' });
+      const record = this.usage.cost({ ...spend, kind: 'estimate', leavesOut });
       if (!record) return;
       emitted += spend.amount;
       emit({ type: 'usage', record });
@@ -1764,6 +1768,7 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
     if (!canReport) {
       if (typeof total === 'number' && total > 0) this.reportedCostUsd = total;
       else if (modelCosts.length > 0) this.reportedCostUsd = modelCosts.reduce((sum, [, usage]) => sum + usage.costUSD, 0);
+      this.usage.costNeverStated = this.reportedCostUsd === undefined;
     } else {
       this.reportedCostUsd = (this.reportedCostUsd ?? 0) + emitted;
     }

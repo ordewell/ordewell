@@ -170,6 +170,18 @@ describe('Tasks total', () => {
     expect(tasksTotalText(tasks)).toBe('Tasks total: $0.10 · some costs unknown · without planner');
   });
 
+  it('says so for an attempt that used an agent reporting no tokens beside one that states its cost', () => {
+    const subtree = attempt(1, 'claude-code', { source: 'claude-code', reportedCost: { amount: 1, currency: 'USD', kind: 'billed' } }, { source: 'qwen-code', estimate: { tokens: 90_000, context: 9 } });
+    expect(tasksTotalText([{ attemptUsage: [{ ...subtree, endedAt: at }] }])).toBe('Tasks total: $1.00 · some costs unknown · without planner');
+    expect(plannerCostText(subtree.totals)).toBe('$1.00 · some costs unknown');
+  });
+
+  it('says so for an attempt the app went away under, once another followed it', () => {
+    const cut = attempt(1, 'codex', { source: 'codex', inputTokens: 10 });
+    const next = attempt(2, 'codex', { source: 'codex', reportedCost: { amount: 1, currency: 'USD', kind: 'billed' } });
+    expect(tasksTotalText([{ attemptUsage: [cut, next] }])).toBe('Tasks total: $1.00 · some costs unknown · without planner');
+  });
+
   it('is one short note when nothing is known of any cost', () => {
     const tasks = [
       createTask({ attemptUsage: [ended(1, 'claude-code', { source: 'claude-code', inputTokens: 10, contextWindow: 100 })] }),

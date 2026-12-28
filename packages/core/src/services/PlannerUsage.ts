@@ -44,9 +44,9 @@ export class PlannerUsageLedger {
     this.costs = this.newCosts();
   }
 
-  /** `carried` is what a restored ledger's calls were estimated at: the session it resumes can yet state it. */
-  private newCosts(carried = 0): ListCosts | undefined {
-    return this.price && new ListCosts(this.price, carried);
+  /** `carried` is what the calls of a restored ledger's latest backend, `of`, were estimated at: the session it resumes can yet state those, and no other backend's. */
+  private newCosts(carried = 0, of?: string): ListCosts | undefined {
+    return this.price && new ListCosts(this.price, carried, of);
   }
 
   /** Fold one model call's record into the totals; returns the record as it was counted, for whoever counts it too. */
@@ -61,7 +61,9 @@ export class PlannerUsageLedger {
   restore(usage: PlannerUsage | undefined): void {
     this.usage = usage ?? { totals: {} };
     this.windows = new ContextWindowFill(this.sessionWindows, this.usage);
-    this.costs = this.newCosts(Math.max(0, listShare(this.usage.totals)));
+    const { source, byModel = [] } = this.usage;
+    const carried = byModel.reduce((sum, row) => sum + (row.source === source ? listShare(row.totals) : 0), 0);
+    this.costs = this.newCosts(Math.max(0, carried), source);
   }
 
   /** Start a fresh session's ledger from zero. */

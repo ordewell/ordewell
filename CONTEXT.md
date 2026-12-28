@@ -2412,8 +2412,8 @@ part on its own (*Usage totals*), then one note where some of it is unknown,
 then that the planner's own use is not in it
 (`Tasks total: $3.12 charged · ≈$7.89 covered by subscription · some costs
 unknown · without planner`; `cost unknown` where none is known). A cost is
-called unknown only once its attempt has ended having used tokens. It has no
-meter. A TUI plan row
+called unknown only once its attempt has ended, or another has followed it,
+having used tokens. It has no meter. A TUI plan row
 and a VS Code task card draw none. A task view or task-log panel with no attempt
 ledger — a log saved before ledgers existed — draws the loaded log's own last
 report in its place.
@@ -4061,7 +4061,9 @@ price models.dev states for its model (`ModelDetails`, which also describes the
 models in the pickers): cached tokens, cache writes, prompts past a length and
 fast mode each at their own. An estimate for a call whose reporter states no
 cost, made as the call is reported, so an attempt that is stopped or dies keeps
-it; a cost its reporter states later takes it back in the same record. Unknown,
+it; a cost its reporter states later takes it back in the same record, except
+for a call that cost does not hold: a model marked unknown (`costLeavesOut`), or
+a turn of a session resumed with no count kept (`neverStated`). Unknown,
 never guessed and never zero, for a model or a kind of token models.dev has no
 price for, a price that depends on more than tokens, or an endpoint of the
 user's own (ADR-0017, U1).

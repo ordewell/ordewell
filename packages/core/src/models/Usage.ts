@@ -57,6 +57,10 @@ export interface UsageRecord {
    * Taken off as the call is priced (`ListCosts`): never saved or logged.
    */
   billable?: BillableTokens | 'stated';
+  /** The reporter will not state what this call cost: a session resumed with no count kept takes its first total as where to count from. Taken off like `billable`. */
+  neverStated?: true;
+  /** Models whose calls the reporter leaves out of the cost it states here. Taken off like `billable`. */
+  costLeavesOut?: readonly string[];
   /**
    * The model's context window: as the runner or provider reported it, or,
    * when it reported none, from that runner's or provider's own model listing
@@ -782,7 +786,7 @@ function withUnknown(parts: readonly string[], unknown: boolean): string[] {
 
 /** The planner's cost, and that some of it is unknown, where it is: a sum of its own, as the Tasks total is. */
 export function plannerCostText(totals: UsageTotals): string | null {
-  const parts = withUnknown(costParts(costShares(totals)), (totals.unpricedTokens ?? 0) > 0);
+  const parts = withUnknown(costParts(costShares(totals)), partUnknown(totals));
   return parts.length > 0 ? parts.join(' · ') : null;
 }
 
@@ -814,10 +818,14 @@ export function listShare(totals: UsageTotals): number {
   return totals.costs ? all - (totals.reportedCost?.USD ?? 0) : 0;
 }
 
-/** Tokens were used and no cost of them is known. */
+/** Tokens were used that nobody stated a cost of and no price is known for: a model without one, or an agent that reports no tokens. */
+function partUnknown(totals: UsageTotals): boolean {
+  return (totals.unpricedTokens ?? 0) > 0 || (totals.estimatedTokens ?? 0) > 0;
+}
+
+/** Tokens were used and no cost of them, or of some of them, is known. */
 function costUnknown(totals: UsageTotals): boolean {
-  if ((totals.unpricedTokens ?? 0) > 0) return true;
-  return costShares(totals).length === 0 && (isMeasured(totals) || (totals.estimatedTokens ?? 0) > 0);
+  return partUnknown(totals) || (costShares(totals).length === 0 && isMeasured(totals));
 }
 
 /** Each subagent's cost for the subagent count's hover, and one note for those whose cost is unknown. */
@@ -829,8 +837,9 @@ export function subagentCostTitle(bySubagent: Readonly<Record<string, UsageTotal
   return withUnknown(lines, Object.values(bySubagent).some(costUnknown)).join('\n');
 }
 
-function runnersOf(tasks: readonly UsageTask[]): AttemptUsage[] {
-  return tasks.flatMap((task) => [...task.attemptUsage ?? [], ...runnersOf(task.subtasks ?? [])]);
+/** Every attempt that is over. One the app went away under was never given its end, but a later attempt says it. */
+function overAttempts(tasks: readonly UsageTask[]): AttemptUsage[] {
+  return tasks.flatMap(({ attemptUsage = [], subtasks = [] }) => [...attemptUsage.filter((a, i) => a.endedAt !== undefined || i < attemptUsage.length - 1), ...overAttempts(subtasks)]);
 }
 
 /** A runner as people know it, an account's as its agent and the account's id: the store holding its label is Node-only. One Ordewell does not ship keeps its id. */
@@ -851,6 +860,6 @@ function runnerName(id: string): string {
  */
 export function tasksTotalText(tasks: readonly UsageTask[]): string | null {
   const cost = costParts(costShares(planUsage(tasks).totals));
-  const parts = withUnknown(cost, runnersOf(tasks).some((a) => a.endedAt !== undefined && costUnknown(a.totals)));
+  const parts = withUnknown(cost, overAttempts(tasks).some((a) => costUnknown(a.totals)));
   return parts.length > 0 ? `Tasks total: ${[...parts, 'without planner'].join(' · ')}` : null;
 }
