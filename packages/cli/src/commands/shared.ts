@@ -8,6 +8,7 @@ import { saveEnvVar } from '../utils/env';
 import { positionals, workspaceOf } from '../utils';
 import { allTasksOf } from '../utils/tasks';
 import type { TaskView } from '../tui/state';
+import { taskTypeOf } from '../tui/taskAssignment';
 import { describePlannerNotReady, HEADLESS_CLI_COMMANDS, rewordSignIn, TERMINAL_UI_COMMANDS, type SerializedPlan, type SerializedTask, type SettingsUpdateResponse } from '@ordewell/core';
 import type { PlanBody, SessionMeta } from '../apiClient';
 import { sessionStatusWord } from '../utils/output';
@@ -194,7 +195,7 @@ export function toTaskView(task: SerializedTask & { status?: string }): TaskView
     title: task.title,
     description: task.description,
     prompt: task.prompt ?? undefined,
-    type: task.type === 'user' || task.type === 'script' ? task.type : 'ai',
+    type: taskTypeOf(task.type),
     status: task.status ?? 'pending',
     dependencies: task.dependencies ?? [],
     assignedRunner: task.assignedRunner || undefined,
