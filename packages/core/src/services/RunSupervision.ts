@@ -310,6 +310,11 @@ export class RunSupervision {
     return this.supervisor.pausedUntil;
   }
 
+  /** When that pause began. */
+  get pausedSince(): number | undefined {
+    return this.supervisor.pausedSince;
+  }
+
   /** When a failed wake-up turn is next tried at Act; undefined while no try waits. */
   get retryAt(): number | undefined {
     return this.supervisor.retryAt;
@@ -780,6 +785,7 @@ export class RunSupervision {
       if (!now || standingKey(now) !== key) this.standingWoken.delete(taskId);
     }
     const closing = runEnd && !this.running;
+    if (this.questionsHeld && this.level === 'act') this.leaveWhileHeld(tasks);
     if (this.level !== 'act' || (!closing && (!this.running || this.idleHolds()))) return;
     // A turn that failed is retried with the same inputs, which see the task as it stands.
     if ((this.host.plan()?.pendingTurns ?? []).some((t) => t.source === 'supervisor' && !t.rides)) return;
@@ -789,13 +795,19 @@ export class RunSupervision {
       if (!standing || standing.holdsBack === 0 || this.guards.allStopped([taskId]) || this.stoppedAbove.has(taskId)) continue;
       const key = standingKey(standing);
       if (this.standingWoken.get(taskId) === key) continue;
-      if (!this.owesReminder(taskId, standing.block)) {
-        if (this.questionsHeld) this.leftWhileHeld.add(taskId);
-        continue;
-      }
+      if (!this.owesReminder(taskId, standing.block)) continue;
       this.standingWoken.set(taskId, key);
       this.remind(taskId);
       this.gather({ kind: 'failure_standing', taskId, detail: standingDetail(standing, describe, closing), ...(closing ? { closing: true as const } : {}) });
+    }
+  }
+
+  /** Keep which of these wait at a question not told of again yet, for {@link turnEnded}. */
+  private leaveWhileHeld(tasks: readonly string[]): void {
+    for (const taskId of tasks) {
+      const block = standingBlock(this.host.tasks(), this.host.startWaits(), taskId)?.block;
+      const asked = block?.kind === 'waiting' && block.reason === 'checkpoint' ? this.host.waitAsked?.(taskId) : undefined;
+      if (asked !== undefined && !this.reminded.has(asked)) this.leftWhileHeld.add(taskId);
     }
   }
 
@@ -835,7 +847,14 @@ export class RunSupervision {
     if (this.questionsHeld || this.leftWhileHeld.size === 0) return;
     const left = [...this.leftWhileHeld];
     this.leftWhileHeld.clear();
-    this.failuresStanding(left, false);
+    const idle = this.idleHolds();
+    if (!idle) {
+      this.failuresStanding(left, false);
+      return;
+    }
+    // The run went idle behind it meanwhile, which was not told while the question waited above.
+    if (idle.holds.some(({ taskId }) => left.includes(taskId))) this.holdsSeen = undefined;
+    this.runIdle();
   }
 
   /**
@@ -949,10 +968,13 @@ export class RunSupervision {
   /**
    * The plan above continues this child (ADR-0055 D17), which is to it what the
    * user's start is to the root: what the guards remember begins afresh, since
-   * the plan above counts the Continue as its own retry.
+   * the plan above counts the Continue as its own retry. So does the wake-up
+   * rate, and a pause the reopened plan came back with is over.
    */
   continuedFromAbove(): void {
     this.guards.forget();
+    this.supervisor.setByUser();
+    this.showPause();
   }
 
   /** A call went through the seam: a supervisor's retry is counted, and a hold it left is told. */

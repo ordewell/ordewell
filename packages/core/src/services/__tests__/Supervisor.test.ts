@@ -1229,6 +1229,36 @@ describe('Supervisor', () => {
         vi.useRealTimers();
       });
 
+      it('counts what tells of a paused plan below, which it may answer for ever, though never as idle', async () => {
+        vi.useFakeTimers();
+        const below = (n: number): RunEventInput => ({ kind: 'plan_paused', taskId: 't1', resumeAt: `2026-12-28T1${n}:00:00Z` });
+        const { h, supervisor } = spinner({ turnRate: { max: 5, windowMs: 60_000 } }, (s) => s.answered());
+
+        await wakes(supervisor, [1, 2, 3, 4, 5].map(below));
+        expect(h.paused).not.toHaveBeenCalled();
+        await wakes(supervisor, [below(6), below(7), below(8)]);
+
+        expect(h.paused).toHaveBeenCalledTimes(1);
+        expect(h.paused).toHaveBeenCalledWith(expect.any(String), 30 * minute, expect.anything(), true);
+        expect(h.deliver).toHaveBeenCalledTimes(5);
+        vi.useRealTimers();
+      });
+
+      it('lets no more questions through in one pause than the ceiling, however many tasks ask', async () => {
+        vi.useFakeTimers();
+        const { h, supervisor } = spinner(ceiling);
+        await wakes(supervisor, flood(1, 4));
+        h.deliver.mockClear();
+
+        await wakes(supervisor, Array.from({ length: 10 }, (_, i) => question(`new${i}`, `its first ${i}`)));
+
+        // The one that tipped it was the first of the three.
+        expect(h.deliver).toHaveBeenCalledTimes(2);
+        await vi.advanceTimersByTimeAsync(30 * minute);
+        expect(h.deliver).toHaveBeenCalledTimes(3);
+        vi.useRealTimers();
+      });
+
       it('is far above the idle rate as Ordewell sets both', () => {
         expect(TURN_RATE.max).toBeGreaterThan(5 * WAKE_UP_RATE.max);
       });

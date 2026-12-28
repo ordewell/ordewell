@@ -206,7 +206,7 @@ no turn will read before its ten minutes at Act are over
 ([ADR-0056](0056-a-mandate-narrows-down-the-tree.md) M8): the subplanner is
 paused on its context, wakes for nothing, or waits out a usage limit that ends
 later. A pause of its wake-up guard makes no question a person's: a new one
-opens a turn in it, the ten minutes run from its end, and it ends by itself. Half-way through those ten minutes it is a
+opens a turn in it, the ten minutes run from its end, and it ends by itself. One that was a person's before it stays theirs. Half-way through those ten minutes it is a
 person's too, whatever keeps the planner from it: a full tree, a long turn, a
 planner that is signed out. No question ends with nobody having seen it. The
 root's list then holds it, once. It is read off the question, never off how

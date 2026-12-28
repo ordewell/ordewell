@@ -238,7 +238,7 @@ is no sibling chat, lock tool, wait tool or broadcast.**
   `plan_paused` tells a plan that the planner of one below it is paused by its wake-up guard
   (ADR-0029): until when, what waits for it, and that a message has it act sooner. It is raised as
   the pause begins with something waiting, and for a question that then has to wait. The pause ends
-  by itself, so the rate guard does not count the wake.
+  by itself, so the rate guard never counts the wake as idle, only towards its ceiling.
 
   The closing turn, the one on `run_finished`, is held to the same rule, with no idle backstop
   behind it: once the run has ended nothing else wakes the supervisor. Its turn was on the whole

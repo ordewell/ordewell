@@ -122,8 +122,8 @@ function failsAndAsks() {
   return { runner, asker };
 }
 
-describe('a subplanner at the third level that turns in circles', () => {
-  it('is paused, which the plan right above it is told at once, and a question of its task still reaches it and is no person\'s', async () => {
+/** Three levels down, `g` starts its failing task again and again. */
+async function circlesAtTheThirdLevel() {
     const root = repo();
     const { runner, asker } = failsAndAsks();
     const handsTo = (id: string, title: string, tokens: number): Turn => SUBMIT([
@@ -149,6 +149,12 @@ describe('a subplanner at the third level that turns in circles', () => {
     parent.loadPlan(planOf([delegated({ title: 'Level one', grants: ['delegate'], budget: { tokens: 30_000_000 } }), check()]), 'the root goal', root, { sessionId: 'session-root' });
     await parent.execute({ command: 'run_plan' }, { kind: 'user' });
 
+    return { parent, planners, asker };
+}
+
+describe('a subplanner at the third level that turns in circles', () => {
+  it('is paused, which the plan right above it is told at once, and a question of its task still reaches it and is no person\'s', async () => {
+    const { parent, planners, asker } = await circlesAtTheThirdLevel();
     // Each round is a failure, its wake-up's debounce and a turn that starts it again.
     await vi.waitFor(async () => {
       await vi.advanceTimersByTimeAsync(5_000);
@@ -172,5 +178,23 @@ describe('a subplanner at the third level that turns in circles', () => {
     expect(level.view().run.tasks.find((t) => t.id === 'asker')?.checkpoint).toBe('May I drop the index?');
     expect(parent.escalations().filter((e) => e.kind === 'checkpoint')).toEqual([]);
     expect((await parent.children.list()).find((plan) => plan.taskId === 'g')?.leftToPerson).toBeUndefined();
+  }, patient(120_000));
+
+  it('leaves with the person, in its pause too, a question it had read and left before', async () => {
+    const { parent, planners, asker } = await circlesAtTheThirdLevel();
+    const listed = async () => (await parent.children.list()).find((plan) => plan.taskId === 'g');
+    await vi.waitFor(() => expect(asker.session).toBeDefined(), WAIT);
+    void asker.session!.callCheckpoint('May I drop the index?');
+    await vi.waitFor(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect((await listed())?.leftToPerson).toBeDefined();
+    }, WAIT);
+
+    await vi.waitFor(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(planners.e.asked.join('\n')).toContain('is paused by its wake-up guard until');
+    }, WAIT);
+
+    expect((await listed())?.leftToPerson).toBeDefined();
   }, patient(120_000));
 });

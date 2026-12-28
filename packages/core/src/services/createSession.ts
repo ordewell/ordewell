@@ -3984,12 +3984,15 @@ export class Session {
    */
   private questionWithPlanner(taskId: string): boolean {
     const stands = this.supervision.questionGathered(taskId) ? 'queued' : this.turns.questionStands(taskId);
+    const toldAgain = () => this.supervision.gathered(taskId) || this.turns.waitsFor(taskId) || this.supervision.reminderDue(taskId);
     // Its deadline runs from the pause's end, and this planner goes on by itself then: nobody else is needed for it.
-    if (this.supervision.pausedUntil !== undefined && stands !== undefined) return true;
+    // One that was a person's before the pause stays theirs: nothing at its end tells the planner of it again.
+    const { pausedSince } = this.supervision;
+    if (pausedSince !== undefined && stands !== undefined && (stands !== 'left' || (this.turns.questionTakenAt(taskId) ?? 0) >= pausedSince || toldAgain())) return true;
     const deadline = this.orchestrator.attemptReads.checkpointDeadline(taskId);
     if (deadline?.halfOver) return false;
     // Left once, it is told of once more, and only then is it a person's.
-    if (stands === 'left') return this.supervision.gathered(taskId) || this.turns.waitsFor(taskId) || this.supervision.reminderDue(taskId);
+    if (stands === 'left') return toldAgain();
     if (stands === 'reading') return true;
     if (this.turns.heldOnContext) return false;
     const reset = this.plan?.plannerResend;

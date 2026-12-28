@@ -1258,6 +1258,27 @@ describe('the wake-up rate guard below the root', () => {
     expect(all.supervision.pausedUntil).toBeDefined();
   });
 
+  it('starts afresh as the plan above continues it, a pause a restart kept included', async () => {
+    vi.useFakeTimers();
+    const before = harness({ supervisorLevel: 'act' }, tight, { subplanner: () => true });
+    takesTurns(before);
+    before.supervision.runStarted('user');
+    await wakes(before.supervision, 2);
+    const all = harness({ supervisorLevel: 'act' }, tight, { subplanner: () => true });
+    takesTurns(all);
+    all.plan.runSettings = { ...before.plan.runSettings! };
+    all.supervision.restore(JSON.parse(JSON.stringify(before.supervision.snapshot())));
+    expect(all.supervision.pausedUntil).toBeDefined();
+
+    all.supervision.continuedFromAbove();
+    all.supervision.runStarted('supervisor');
+    await wakes(all.supervision, 1);
+
+    expect(all.supervision.pausedUntil).toBeUndefined();
+    expect(all.plan.runSettings!.pausedUntil).toBeUndefined();
+    expect(all.host.deliver).toHaveBeenCalled();
+  });
+
   it('counts no turn that raised a budget, or asked the plan above', async () => {
     vi.useFakeTimers();
     const all = harness({ supervisorLevel: 'act' }, tight);
@@ -1276,7 +1297,10 @@ describe('the reminder of a question left open', () => {
 
   function asking() {
     let asked = 'q1';
-    const all = harness({ supervisorLevel: 'act' }, {}, { waitAsked: (taskId) => (taskId === 't1' ? asked : undefined) });
+    const all = harness({ supervisorLevel: 'act' }, {}, {
+      waitAsked: (taskId) => (taskId === 't1' ? asked : undefined),
+      startWaits: () => new Map<string, readonly StartWait[]>([['t1', [{ kind: 'started' }]], ['t2', [{ kind: 'dependencies', waiting: ['t1'] }]], ['t3', [{ kind: 'started' }]]]),
+    });
     all.tasks[0] = { ...all.tasks[0], status: 'awaiting_user', awaitingReason: 'checkpoint' };
     all.tasks.push(task('t2', 2, { dependencies: ['t1'] }), task('t3', 3, { status: 'in_progress' }));
     takesTurns(all);
@@ -1317,6 +1341,27 @@ describe('the reminder of a question left open', () => {
     supervision.turnEnded();
     await vi.advanceTimersByTimeAsync(50);
     expect(reminders(host)).toBe(1);
+  });
+
+  it('comes once its own question was answered, also where the run went idle meanwhile', async () => {
+    vi.useFakeTimers();
+    const { supervision, tasks, host, ask } = asking();
+    supervision.questionsWaitAbove(true);
+    await ask('q1');
+    tasks[2] = { ...tasks[2], status: 'completed' };
+    supervision.runIdle();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(host.deliver).toHaveBeenCalledTimes(1);
+
+    supervision.questionsWaitAbove(false);
+    supervision.turnEnded();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(host.deliver).toHaveBeenCalledTimes(2);
+
+    supervision.turnEnded();
+    supervision.runIdle();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(host.deliver).toHaveBeenCalledTimes(2);
   });
 
   it('is not made up for by the update on an idle run, which knows it was told', async () => {

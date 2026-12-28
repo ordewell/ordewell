@@ -621,17 +621,19 @@ is below):
     starting again and failing is what spinning looks like. A turn a person or
     the plan above opened is no wake-up, and one only for waits that end by
     themselves (a usage limit with a resume time, a request with its deadline,
-    a scheduled retry, a plan below that is paused itself) is not counted.
+    a scheduled retry) is not counted. One only for a plan below that is
+    paused is never idle, but the ceiling counts it.
   - *A ceiling on all of them.* More than 40 wake-up turns of any kind within 4
     hours with no pass (`TURN_RATE`) pauses it too, or an exchange of questions
     that never ends would go on for ever.
   - *A question gets through.* In a pause a new question opens one turn, once
     for each question, and that turn takes along what waited. Past the ceiling
-    it is once for each task that asks. Everything else waits for the end, and
+    it is once for each task that asks, and no more in one pause than the
+    ceiling itself. Everything else waits for the end, and
     a checkpoint's ten minutes run from there.
   - *A pause outlasts a restart*, with its count of trips: starting Ordewell
     again is no sign that a supervisor stopped spinning. The user's start of a
-    run ends it.
+    run ends it, and so does the plan above continuing a child.
   - *Below the root* the plan above is told (`plan_paused`,
     [ADR-0057](0057-information-moves-by-reference.md) R4), and the guard's
     words name no setting, since nobody sets one there: a message is what has a

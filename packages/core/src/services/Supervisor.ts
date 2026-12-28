@@ -88,10 +88,19 @@ export interface SupervisorSnapshot {
   stopped?: true;
 }
 
+/** What a wake-up turn is opened by, for the guard: a new question, a paused plan below alone, which only its ceiling counts, or anything else. */
+type Brings = 'question' | 'wake' | 'paused-below';
+
+/** What a turn brings that takes both along: a question before all, and what only the ceiling counts last. */
+function bringsMost(one: Brings | null, other: Brings | null): Brings | null {
+  return (['question', 'wake', 'paused-below'] as const).find((brings) => one === brings || other === brings) ?? null;
+}
+
 /** A pause the wake-up rate guard began. */
 export interface GuardPause {
+  since: number;
   until: number;
-  /** The ceiling on all turns began it, so one question of each task opens a turn in it, and not every question. */
+  /** The ceiling on all turns began it, so one question of each task opens a turn in it, and not every question, and no more of them than the ceiling. */
   ceiling?: true;
   /** What opened a turn in it already: the questions, or past the ceiling the tasks that asked. */
   opened: string[];
@@ -225,8 +234,8 @@ export class Supervisor {
   private wakeUps: number[] = [];
   /** When every wake-up turn since the last pass began, for the guard's ceiling. */
   private turns: number[] = [];
-  /** What the wake-ups that wait for a turn bring it: a new question, or nothing that is; null while none the guard counts waits. */
-  private brings: 'question' | 'wake' | null = null;
+  /** What the wake-ups that wait for a turn bring it; null while none the guard counts waits. */
+  private brings: Brings | null = null;
   /** The questions a wake-up carried already: told again, one is not new. */
   private readonly asked = new Set<string>();
   /** The wake-up turn under way answered something, or sent somebody a message. */
@@ -325,6 +334,11 @@ export class Supervisor {
   /** When the pause the wake-up rate guard began ends; undefined while none is under way. */
   get pausedUntil(): number | undefined {
     return this.pause?.until;
+  }
+
+  /** When that pause began. */
+  get pausedSince(): number | undefined {
+    return this.pause?.since;
   }
 
   /** Something is gathered that a wake-up will deliver by itself, with a turn behind it. */
@@ -431,13 +445,13 @@ export class Supervisor {
 
   /** What it gathered but has not delivered, for the plan (ADR-0029). */
   snapshot(): SupervisorSnapshot {
-    const { until, ceiling, opened } = this.pause ?? {};
+    const { pause } = this;
     return {
       policy: this.policy.snapshot(),
       wakeUps: [...this.wakeUps],
       turns: [...this.turns],
       ...(this.trips > 0 ? { trips: this.trips } : {}),
-      ...(until !== undefined && opened ? { pause: { until, ...(ceiling ? { ceiling } : {}), opened: [...opened] } } : {}),
+      ...(pause ? { pause: { since: pause.since, until: pause.until, ...(pause.ceiling ? { ceiling: true as const } : {}), opened: [...pause.opened] } } : {}),
       ...(this.stopped ? { stopped: true } : {}),
     };
   }
@@ -596,7 +610,7 @@ export class Supervisor {
     } catch (err) {
       const failure = timedOut && !discarded ? new WakeUpTimeoutError(this.turnTimeoutMs) : err;
       // Its inputs wait for the turn that is tried again, which is the one to count.
-      if (brings !== null && !(failure instanceof PlannerTurnStoppedError || failure instanceof PlannerTurnDiscardedError)) this.brings = brings === 'question' ? brings : this.brings ?? brings;
+      if (brings !== null && !(failure instanceof PlannerTurnStoppedError || failure instanceof PlannerTurnDiscardedError)) this.brings = bringsMost(brings, this.brings);
       this.failed(failure, authority);
       throw failure;
     } finally {
@@ -709,7 +723,7 @@ export class Supervisor {
   }
 
   /** A wake-up turn is over: what the guard counts of it. */
-  private countTurn(began: number, brings: 'question' | 'wake' | null): void {
+  private countTurn(began: number, brings: Brings | null): void {
     if (brings === null || this.level !== 'act') return;
     this.turns.push(began);
     if (brings === 'wake' && !this.acted) this.wakeUps.push(began);
@@ -780,9 +794,20 @@ export class Supervisor {
     }, Math.max(0, due - this.now()));
   }
 
-  /** Whether the guard counts the turn these open: a load's, one about tasks the user stopped and one on waits that end by themselves are no sign of spinning. */
+  /**
+   * Whether the guard counts the turn these open: a load's, one about tasks the
+   * user stopped and one on waits that end by themselves are no sign of
+   * spinning. A paused plan below is such a wait, yet its ceiling counts it: two
+   * planners would else have each other act for ever, one by its pauses and the
+   * other by its messages.
+   */
   private counts(own: readonly RunEvent[]): boolean {
-    return own.length > 0 && !this.idle(own) && !this.host.stoppedByUser(tasksOf(own)) && !own.every(isSelfResolvingWait);
+    return own.length > 0 && !this.idle(own) && !this.host.stoppedByUser(tasksOf(own)) && !own.every((e) => isSelfResolvingWait(e) && e.kind !== 'plan_paused');
+  }
+
+  private bringsOf(own: readonly RunEvent[]): Brings {
+    if (own.some((e) => this.isNew(e))) return 'question';
+    return own.every(isSelfResolvingWait) ? 'paused-below' : 'wake';
   }
 
   /** A question no wake-up has carried yet. */
@@ -793,10 +818,13 @@ export class Supervisor {
   /**
    * Whether this opens a turn in the pause under way: a new question does, or
    * whoever asked would wait on a planner that has not read it. Past the
-   * ceiling it is the questions that never end, so each task has one.
+   * ceiling it is the questions that never end, so each task has one, and all
+   * of them, added tasks included, no more than the ceiling.
    */
   private opensInPause(event: RunEvent): boolean {
-    return this.pause !== null && this.isNew(event) && !this.pause.opened.includes(openedBy(event, this.pause));
+    const { pause } = this;
+    if (!pause || !this.isNew(event) || pause.opened.includes(openedBy(event, pause))) return false;
+    return !pause.ceiling || pause.opened.length < this.turnRate.max;
   }
 
   /**
@@ -813,7 +841,7 @@ export class Supervisor {
     const idle = [...this.wakeUps, now];
     const all = [...this.turns, now];
     const ceiling = wakeUpRateTripped(all, now, this.turnRate);
-    if (!ceiling && (this.pause || own.some((e) => this.isNew(e)) || !wakeUpRateTripped(idle, now, this.wakeUpRate))) return false;
+    if (!ceiling && (this.pause || this.bringsOf(own) !== 'wake' || !wakeUpRateTripped(idle, now, this.wakeUpRate))) return false;
     const { windowMs } = ceiling ? this.turnRate : this.wakeUpRate;
     const counted = (ceiling ? all : idle).filter((at) => now - at < windowMs);
     const minutes = Math.max(1, Math.round((now - counted[0]) / 60_000));
@@ -822,7 +850,7 @@ export class Supervisor {
     this.trips += 1;
     const pauseMs = runawayPauseMs(this.trips);
     this.endPause();
-    this.beginPause({ until: now + pauseMs, ...(ceiling ? { ceiling } : {}), opened: [] });
+    this.beginPause({ since: now, until: now + pauseMs, ...(ceiling ? { ceiling } : {}), opened: [] });
     const span = `${counted.length} times in ${minutes < 120 ? `${minutes} minute${minutes === 1 ? '' : 's'}` : `${Math.round(minutes / 60)} hours`}`;
     this.host.paused(`woke ${span} with ${ceiling ? '' : 'nothing new to answer and '}no task passing in between`, pauseMs, own.filter((e) => !this.opensInPause(e)), ceiling);
     return true;
@@ -864,7 +892,7 @@ export class Supervisor {
   private deliver(batch: WakeBatch): void {
     const { own, theirs } = turnsOf(batch);
     const questions = own.filter((e) => this.isNew(e));
-    if (this.counts(own)) this.brings = questions.length > 0 || this.brings === 'question' ? 'question' : 'wake';
+    if (this.counts(own)) this.brings = bringsMost(this.bringsOf(own), this.brings);
     for (const question of questions) {
       this.asked.add(question.asked!);
       this.pause?.opened.push(openedBy(question, this.pause));
