@@ -1,8 +1,9 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { ChildPlanRunner, type ChildHost, type ChildNode, type NodeState, type SubplannerLink } from '../ChildPlanRunner';
 import { createTask } from '../../models/Task';
+import type { UsageRecord } from '../../models/Usage';
 
-const IDLE_BUT_LIVE: NodeState = { unfinished: [], completed: 0, live: true, plannerBusy: false, plannerRunning: false, limitWaits: false, wakeOwed: false, stoppedFor: null, workStopped: null, withdrawn: null, startRefused: null, tasks: [] };
+const IDLE_BUT_LIVE: NodeState = { unfinished: [], completed: 0, live: true, plannerBusy: false, plannerRunning: false, limitWaits: false, wakeOwed: false, stoppedFor: null, workStopped: null, withdrawn: null, paused: null, turnCut: false, tasks: [] };
 
 /** A child whose state a test sets, behind the runner seam: what its clock does, with no Session under it. */
 function child(wallClockMs: number) {
@@ -17,6 +18,7 @@ function child(wallClockMs: number) {
     hear: () => undefined,
     holdQuestions: vi.fn(),
     goOn: () => Promise.resolve(),
+    resumeTurn: () => Promise.resolve(),
     state: () => state,
     halt: vi.fn(async () => { state.live = false; }),
     close: vi.fn(async () => undefined),
@@ -51,6 +53,23 @@ describe('what reaches a subplanner in a run (ADR-0057 R6)', () => {
     await vi.advanceTimersByTimeAsync(1);
     return { session, hear, go };
   }
+
+  it('passes on what was used and what it comes to, and no record that holds no figure', async () => {
+    const built = child(60_000);
+    const passedUp: UsageRecord[] = [];
+    const session = await new ChildPlanRunner({ ...built.host, openChild: built.host.openChild, passUp: (record) => { passedUp.push(record); } }).spawn({ taskId: 'd', runner: 'claude-code', prompt: '', cwd: '/w', delegated: createTask({ id: 'd', order: 1, title: 'D', type: 'delegated', goal: 'g' }) } as never);
+    const used: unknown[] = [];
+    session.onEvent?.((event) => { if (event.type === 'usage') used.push(event.record); });
+    await vi.advanceTimersByTimeAsync(1);
+    // What a Claude Code turn ends with: its cost, then a window and a login that measure nothing.
+    const cost: UsageRecord = { source: 'claude-code', model: 'opus', aggregate: true, reportedCost: { amount: 1, currency: 'USD', kind: 'estimate' } };
+    const priced: UsageRecord = { source: 'codex', model: 'gpt', inputTokens: 9, listCosts: [{ model: 'gpt', payer: 'list', usd: 2 }] };
+    const told: UsageRecord[] = [{ ...priced, contextTokens: 9 }, cost, { source: 'claude-code', model: 'opus', contextWindow: 200_000 }, { source: 'claude-code', aggregate: true, sessionBilling: { type: 'subscription' } }];
+    for (const record of told) built.links[0].usage(record);
+    expect(used).toEqual([priced, cost]);
+    // The levels above still get each as it came.
+    expect(passedUp).toEqual(told);
+  });
 
   it('holds Ordewell\'s own line for its next turn, and opens none', async () => {
     const { session, hear, go } = await running();

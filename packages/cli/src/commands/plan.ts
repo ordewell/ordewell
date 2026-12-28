@@ -151,7 +151,7 @@ function delegatedLines(task: Pick<Task, 'type' | 'goal' | 'budget' | 'protected
   const goal = delegatedRowView(task)?.goal?.replace(/\s+/g, ' ');
   return [
     ...(goal ? [`Goal: ${goal.length > GOAL_LIMIT ? `${goal.slice(0, GOAL_LIMIT - 1).trimEnd()}…` : goal}`] : []),
-    ...(task.budget ? [`Budget: ${formatTokenCount(task.budget.tokens)} tokens`] : []),
+    ...(task.budget?.tokens !== undefined ? [`Budget: ${formatTokenCount(task.budget.tokens)} tokens`] : []),
     ...(task.protectedPaths?.length ? [`Protected paths: ${task.protectedPaths.join(', ')}`] : []),
   ];
 }

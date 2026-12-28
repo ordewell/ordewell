@@ -91,6 +91,27 @@ describe('a delegated task\'s question (ADR-0056 M5, M8)', () => {
   });
 });
 
+describe('the question at the person\'s token limit (ADR-0056 M5)', () => {
+  it('has its two answers and nothing to type, each given at once', () => {
+    const given: unknown[][] = [];
+    render(<CheckpointPanel {...props} summary="It reached your limit." delegated atLimit onApprove={(...args) => given.push(['go', ...args])} onReject={(...args) => given.push(['stop', ...args])} />);
+    expect(screen.queryByLabelText('Your answer')).toBeNull();
+    expect(screen.queryByLabelText('Raise its budget by (tokens)')).toBeNull();
+    expect(screen.queryByText('Reject')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop here' }));
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(given).toEqual([['go'], ['stop', '']]);
+  });
+
+  it('gives nothing left over from another question on it', () => {
+    const given: unknown[][] = [];
+    render(<CheckpointPanel {...props} summary="It reached your limit." delegated atLimit draft={{ words: 'Round up.', reason: 'no', rejecting: true, raise: 'x' }} onDraft={() => {}} onApprove={(...args) => given.push(args)} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(given).toEqual([[]]);
+  });
+});
+
 describe('a rejection half written', () => {
   const draft = { words: '', reason: 'Not on a Friday', rejecting: true };
   const reason = () => screen.getByPlaceholderText<HTMLTextAreaElement>('Why are you rejecting this checkpoint?');

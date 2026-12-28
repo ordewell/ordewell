@@ -141,7 +141,10 @@ function modelKey(source: string | undefined, model: string | undefined): string
  */
 export function withContextWindows(runner: IRunner, windows: SessionWindows): IRunner {
   return {
-    spawn: async (opts) => windowedSession(await runner.spawn(opts), new ContextWindowFill(windows, opts.resumeWindow)),
+    spawn: async (opts) => {
+      const fill = new ContextWindowFill(windows, opts.resumeWindow);
+      return filledSession(await runner.spawn(opts), (record) => fill.fill(record));
+    },
     stop: (sessionId) => runner.stop(sessionId),
     stopAll: () => runner.stopAll(),
     get activeCount() { return runner.activeCount; },
@@ -149,10 +152,10 @@ export function withContextWindows(runner: IRunner, windows: SessionWindows): IR
 }
 
 /** `session`, with each usage event filled once, before any of its listeners sees it. */
-function windowedSession(session: IRunnerSession, windows: ContextWindowFill): IRunnerSession {
+export function filledSession(session: IRunnerSession, fill: (record: UsageRecord) => UsageRecord): IRunnerSession {
   const listeners: Array<(event: StructuredEvent) => void> = [];
   session.onEvent((event) => {
-    const filled = event.type === 'usage' ? { ...event, record: windows.fill(event.record) } : event;
+    const filled = event.type === 'usage' ? { ...event, record: fill(event.record) } : event;
     for (const listener of listeners) listener(filled);
   });
   const onEvent: IRunnerSession['onEvent'] = (listener) => { listeners.push(listener); };

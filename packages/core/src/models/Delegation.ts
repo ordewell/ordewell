@@ -4,9 +4,9 @@ import { ONE_LINE, splitLines } from './lineBreaks';
 import { taggedReadOnlyMode, type RunnerModeInfo } from '../services/ModeResolver';
 import { afterAllReader } from '../services/AfterAll';
 
-/** A delegated task's budget: tokens, and optionally wall-clock time (ADR-0056 M5). */
+/** A delegated task's budget, each part optional: tokens where its planner caps it below what it would share, and wall-clock time (ADR-0056 M5). */
 export interface DelegatedBudget {
-  tokens: number;
+  tokens?: number;
   wallClockMs?: number;
 }
 
@@ -22,6 +22,25 @@ export interface ChildTaskCounts {
 }
 
 /**
+ * What a delegated task has used, every child it has had counted, and of how
+ * much where a limit holds it (ADR-0056 M5). For the person: a planner reads none of it.
+ */
+export interface TokensUsed {
+  tokens: number;
+  /** The least limit that holds the task; absent with none. */
+  limit?: number;
+  /** Part of it is Ordewell's estimate. */
+  estimated?: true;
+}
+
+/** What a row used, read from a daemon that says only what is left too. */
+export function tokensUsed(row: { used?: TokensUsed; tokens?: { budget: number; left: number; spent?: number; estimated?: true } } | undefined): TokensUsed | undefined {
+  if (row?.used || !row?.tokens) return row?.used;
+  const { budget, left, spent = budget - left, estimated } = row.tokens;
+  return { tokens: spent, limit: budget, ...(estimated ? { estimated } : {}) };
+}
+
+/**
  * What a delegated task's row says beyond any task's (ADR-0055 D16, D20): all of
  * it derived where it is read, from the child's plan, the tree's ledger and the
  * Stop, never kept. Every part is absent when there is nothing to say.
@@ -29,7 +48,9 @@ export interface ChildTaskCounts {
 export interface DelegatedRow {
   /** The child's tasks by where they stand; absent with no child session open. */
   tasks?: ChildTaskCounts;
-  /** The task's token budget, and what the tree has not yet spent of it, across every child it has had (ADR-0056 M10). */
+  /** What it used, absent before it has used any with no limit over it. */
+  used?: TokensUsed;
+  /** {@link used} as a client from before it reads it, which knows only a limit and what is left of one; absent with none. */
   tokens?: { budget: number; left: number; estimated?: true };
   /** A Stop is still winding the subtree down, though the task already reads as not started (D16). */
   stopping?: true;
@@ -84,7 +105,7 @@ export interface DelegationRules {
 function isBudget(value: unknown): value is DelegatedBudget {
   if (typeof value !== 'object' || value === null) return false;
   const { tokens } = value as { tokens?: unknown };
-  return typeof tokens === 'number' && Number.isInteger(tokens) && tokens > 0;
+  return tokens === undefined || (typeof tokens === 'number' && Number.isInteger(tokens) && tokens > 0);
 }
 
 /** A positive whole number of milliseconds, or none at all. */
@@ -140,8 +161,8 @@ export function delegationErrors(tasks: readonly Task[], rules: DelegationRules 
   for (const task of delegated) {
     const where = `Task "${task.title}"`;
     if (typeof task.goal !== 'string' || !task.goal.trim()) fail(task, 'goal', `${where} is a delegated task with no "goal": say what its child plan must achieve`);
-    if (!isBudget(task.budget)) fail(task, 'budget', `${where} is a delegated task with no "budget": give it {"tokens": <a whole number>}, and "wallClockMs" if it has a time limit`);
-    else if (!wallClockOk(task.budget)) fail(task, 'budget', `${where} has a "wallClockMs" that is not a whole number of milliseconds above 0`);
+    if (task.budget !== undefined && !isBudget(task.budget)) fail(task, 'budget', `${where} has a "budget" that is not {"wallClockMs": <a whole number>, "tokens": <a whole number>}: each is optional, and so is the budget`);
+    else if (task.budget && !wallClockOk(task.budget)) fail(task, 'budget', `${where} has a "wallClockMs" that is not a whole number of milliseconds above 0`);
     const paths = task.protectedPaths;
     if (!task.readOnly && (!Array.isArray(paths) || paths.length === 0 || !paths.every((p) => typeof p === 'string' && p.trim()))) {
       fail(task, 'protectedPaths', `${where} is a delegated task that lands, with no "protectedPaths": name the paths its child may not change, what its check runs and the configuration that runs it`);

@@ -162,6 +162,8 @@ export interface FrameApi {
 
   openTab(tab: TabRef, options?: OpenTabOptions): void;
   closeTab(tab: Pick<TabRef, 'kind' | 'id' | 'scope'>): void;
+  /** Whether both split panes hold this tab, shown or behind another one. */
+  inBothPanes(tab: Pick<TabRef, 'kind' | 'id' | 'scope'>): boolean;
   showActivity(activity: ActivityId): void;
   /** Dock the plan panel, or open it as a drawer where the window is too narrow to dock it. */
   showPlan(): void;

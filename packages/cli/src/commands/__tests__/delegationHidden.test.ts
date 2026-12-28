@@ -46,14 +46,14 @@ describe('delegation in the CLI', () => {
   it('is an `ordewell` command in --help, with no variable set', async () => {
     const { commands, help, checkpoint } = await helpWith(undefined);
     expect(commands).toContain('delegation');
-    expect(help).toContain('ordewell delegation [on|off|<tokens>]');
+    expect(help).toContain('ordewell delegation [on|off|no-limit|<tokens>]');
     for (const option of ['--raise <tokens>', '--answer <words>']) expect(checkpoint).toContain(option);
   });
 
   it('is in --help under this shell\'s kill switch too: only its daemon says whether it is offered', async () => {
     const { commands, help, checkpoint } = await helpWith('0');
     expect(commands).toContain('delegation');
-    expect(help).toContain('ordewell delegation [on|off|<tokens>]');
+    expect(help).toContain('ordewell delegation [on|off|no-limit|<tokens>]');
     for (const option of ['--raise <tokens>', '--answer <words>']) expect(checkpoint).toContain(option);
   });
 

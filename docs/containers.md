@@ -6,7 +6,7 @@
 > from a git checkout of this repository, with `ORDEWELL_CONTAINERS=1` set, and the
 > daemon is a process of its own, so it needs that variable as well as your shell.
 > A child plan's tasks run in containers only where delegation is on as well, which a
-> Subplanners budget turns on in any build. [Checking it yourself](#checking-it-yourself)
+> Subplanners turns on in any build. [Checking it yourself](#checking-it-yourself)
 > says what has been run so far, and what has not.
 
 A task's runner can do whatever you can do on your machine. A container takes that
@@ -410,7 +410,7 @@ should reach them.
 ### A child plan in a real VS Code window
 
 The automated tests drive VS Code's host and its webview apart, so the two together are
-by hand. With a tree budget set, run a plan with
+by hand. With Subplanners on, run a plan with
 a delegated task whose child plan delegates again, then:
 
 1. Open each child plan from its row, and read a task's log.

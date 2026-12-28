@@ -72,6 +72,7 @@ function eventText(event: TaskLogEvent): string {
       const r = event.record;
       return [r.source, r.model, r.subagentId,
         ...Object.entries(r).filter(([k, v]) => typeof v === 'number' && k !== 'reportedCost').map(([k, v]) => `${k}=${v}`),
+        ...(r.listCosts?.some((c) => c.usd) ? [`listCost=${r.listCosts.reduce((sum, c) => sum + (c.usd ?? 0), 0)} USD`] : []),
         ...(r.reportedCost ? [`cost=${r.reportedCost.amount} ${r.reportedCost.currency}`] : []),
       ].filter(Boolean).join(' ');
     }

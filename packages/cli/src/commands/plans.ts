@@ -1,4 +1,4 @@
-import { spendCount, type ChildPlanEntry, type TreeOverview, type TreePlanRow } from '@ordewell/core';
+import { tokensUsed, tokensUsedText, type ChildPlanEntry, type TreeOverview, type TreePlanRow } from '@ordewell/core';
 import type { ApiClient } from '../apiClient';
 import { expandSessionId, flag, hasFlag, positionals, readLastSession, workspaceOf } from '../utils';
 import { iconFor } from '../utils/output';
@@ -60,7 +60,8 @@ function planLines(plan: TreePlanRow, waits: string[]): string[] {
   const over = plan.state === 'ended';
   const total = plan.tasks && Object.values(plan.tasks).reduce((sum: number, n: number) => sum + n, 0);
   const counts = plan.tasks ? [`${plan.tasks.completed} of ${total} done`, ...COUNTS.flatMap(([key, word]) => (plan.tasks?.[key] ? [`${plan.tasks[key]} ${word}`] : []))].join(', ') : '';
-  const tokens = plan.tokens ? `${spendCount(plan.tokens.spent, plan.tokens.estimated)} tokens spent${over ? '' : `, ${spendCount(plan.tokens.left, plan.tokens.estimated)} left`}` : '';
+  const used = tokensUsed(plan);
+  const tokens = used ? tokensUsedText(used) : '';
   const doing = [counts, tokens].filter(Boolean).join(' · ');
   return [
     `${path}  ${oneLine(plan.title)} (task ${plan.task}): ${over ? ENDED[plan.status] ?? 'ended' : plan.state}`,

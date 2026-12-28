@@ -1,6 +1,6 @@
 import type { RunTask, RunView, SurfacePlan, TaskRowAction, TaskRowSubject, TaskRowView, TaskType } from '@ordewell/core';
 import {
-  EMPTY_RUN, afterAllReader, formatElapsed, holdLabel, loopRowParts, loopRoundOf, reduceRun, scriptTaskText, taskRowView,
+  EMPTY_RUN, afterAllReader, formatElapsed, holdLabel, loopRowParts, loopRoundOf, reduceRun, scriptTaskLine, taskRowView,
   type TaskStatusKind,
 } from '@ordewell/core/plan-utils';
 import { effortLabel, modelLabel, runnerName, statusLineOf, statusOf, type StatusLook } from '@ordewell/ui/design';
@@ -136,7 +136,7 @@ function assignmentOf(task: RunTask, nameOf: (id: string) => string): string | n
 }
 
 function laneOf(task: RunTask, row: TaskRowView, signInByRunner: Readonly<Record<string, SignInView>> | undefined): LaneView {
-  if (row.kind === 'script') return { kind: 'script', command: scriptTaskText(subjectOf(task)).split('\n')[0] ?? '' };
+  if (row.kind === 'script') return { kind: 'script', command: scriptTaskLine(subjectOf(task)) };
   if (row.kind === 'delegated') return { kind: 'delegated', counts: row.delegated?.counts ?? null };
   if (task.type !== 'ai') return { kind: 'user' };
   const signIn = task.assignedRunner ? signInByRunner?.[task.assignedRunner] : undefined;

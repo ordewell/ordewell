@@ -107,6 +107,21 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 @keyframes phone-returns { from { transform: translateX(-30%); } }
 @media (prefers-reduced-motion: reduce) { .phone-enters, .phone-returns { animation: none; } }
 
+/* Only last known: what was at work keeps its shape and its place, and neither moves, counts nor is lit. */
+.phone[data-behind] { --ow-status-running: var(--ow-fg-secondary); }
+.phone[data-behind] .ow-status-turning > svg,
+.phone[data-behind] .ow-status-pulsing > svg,
+.phone[data-behind] .chat-msg-spinner,
+.phone[data-behind] .chat-msg-cursor,
+.phone[data-behind] .cmd-row[data-status='pending'] .cmd-row-icon,
+.phone[data-behind] .activity-group[data-state='running'] .activity-group-toggle > .disclosure-chevron,
+.phone[data-behind] .plan-dot.active,
+.phone[data-behind] .pgt-icon.streaming,
+.phone[data-behind] .queue-dot,
+.phone[data-behind] .task-check.running::before { animation: none; }
+.phone[data-behind] .chat-msg-spinner { border-top-color: currentColor; }
+.phone[data-behind] :is(.chat-msg-working-time, .task-log-activity-time) { visibility: hidden; }
+
 /* ui sizes a chat to its window; here it fills its view. */
 .phone .chat-container, .phone .task-log-container { flex: 1; height: 100%; min-height: 0; }
 
@@ -383,8 +398,6 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone .task-list-rows > :not(:is(.plan-stage-head, .plan-group-head)) + :not(:is(.plan-stage-head, .plan-group-head)) { border-top: 1px solid var(--ow-border); }
 .phone .task-list-rows > :is(:first-child, :is(.plan-stage-head, .plan-group-head) + *):not(:is(.plan-stage-head, .plan-group-head)) { border-start-start-radius: var(--phone-card); border-start-end-radius: var(--phone-card); }
 .phone .task-list-rows > :is(:last-child, :has(+ :is(.plan-stage-head, .plan-group-head))) { border-end-start-radius: var(--phone-card); border-end-end-radius: var(--phone-card); }
-/* A filter is asked for its tasks: what else stands over them would push them down a small screen. */
-.phone [data-filter] .plan-usage { display: none; }
 /* Under a filter the rows left are one card, whichever of the stages they are from. */
 .phone [data-filter] .task-list-rows { margin-top: var(--ow-space-2); overflow: hidden; border-radius: var(--phone-card); }
 /* A tap opens the task, never the card in place, so its grid for that is not needed, and it cuts a wrapped title. */
@@ -412,10 +425,18 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone .plan-group-fold { min-height: calc(44px / var(--phone-scale)); margin: calc(-1 * var(--ow-space-2)) 0; font: inherit; }
 .phone .plan-group-more > .task-row-action { width: 100%; min-height: calc(44px / var(--phone-scale)); border: 0; background: none; color: var(--ow-fg-link); font: var(--ow-type-label); }
 .phone .plan-branch { margin: 0 0 0 var(--ow-space-4); }
-.phone .plan-branch-open { min-height: calc(44px / var(--phone-scale)); padding-block: var(--ow-space-2); }
+.phone .plan-branch-row { flex-wrap: wrap; }
+/* Its count ends where the count of the task's own row does, at every level, and goes under a title it leaves no room for. */
+.phone .plan-branch-open { --mark: calc(14px + var(--ow-space-2)); display: flex; flex-wrap: wrap; flex-basis: 100%; min-height: calc(44px / var(--phone-scale)); padding-block: var(--ow-space-2); padding-inline-end: var(--ow-space-3); }
+.phone .plan-branch-open > .plan-branch-title { flex: 1 1 min(7em, calc(100% - var(--mark))); }
+.phone .plan-branch-open > .plan-branch-line { flex: 1 0 100%; padding-inline-start: var(--mark); }
+.phone :is(.plan-branch-open, .task-row-head) > .plan-progress { margin-inline-start: auto; }
 .phone .plan-branch-title { white-space: normal; overflow: visible; overflow-wrap: anywhere; font: 500 13px/20px var(--ow-font-sans); }
 .phone .plan-branch-toggle { min-width: calc(44px / var(--phone-scale)); min-height: calc(44px / var(--phone-scale)); }
-.phone .plan-branch-words { padding: 0 var(--ow-space-3); border: 0; background: var(--phone-fill); color: var(--ow-fg-link); font: var(--ow-type-label); }
+.phone .plan-branch-words { max-width: 100%; padding: 0 min(var(--ow-space-3), 6%); white-space: normal; text-align: start; border: 0; background: var(--phone-fill); color: var(--ow-fg-link); font: var(--ow-type-label); }
+/* Under the title, or from the edge where the text is too large for that. */
+.phone .task-summary-row > .plan-branch-words { margin-inline-start: clamp(0px, calc(100% - 12em), calc(14px + var(--ow-space-2))); }
+.phone .plan-branch-row > .plan-branch-words { flex: 0 1 auto; margin: 0 0 var(--ow-space-1) clamp(0px, calc(100% - 12em), calc(14px + var(--ow-space-2) + var(--ow-space-1))); }
 .phone .plan-list-empty { padding: var(--ow-space-4) var(--ow-space-3); }
 .phone .task-row-item .task-type-badge { flex: none; }
 
@@ -486,12 +507,13 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone .approval-card-note { width: 100%; min-height: var(--phone-hit); padding: 0 var(--ow-space-3); border: 0; border-radius: var(--ow-space-3); background: var(--ow-bg-code); color: var(--ow-fg); font: inherit; }
 .phone .approval-card-actions { flex-direction: column; }
 
-/* Subplanners' settings: a box for a number, what is wrong with it, and its buttons. */
-.phone-number { display: inline-flex; margin-inline-start: auto; align-items: center; gap: var(--ow-space-2); color: var(--ow-fg-secondary); }
-.phone-number input { margin: 0; width: 5.5em; min-height: var(--phone-hit); padding: 0 var(--ow-space-2); border: 0; border-radius: var(--ow-space-2); background: var(--phone-fill); color: var(--ow-fg); font: inherit; text-align: end; }
-.phone-number input[aria-invalid='true'] { box-shadow: inset 0 0 0 1px var(--ow-status-failed); }
-.phone-number input:disabled { opacity: .6; }
-.phone-number-error:not(:empty) { padding-bottom: var(--ow-space-1); }
-.phone-number-error { margin: 0; color: var(--ow-status-failed); font: var(--ow-type-small); overflow-wrap: anywhere; }
-.phone-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--ow-space-2); padding-block: var(--ow-space-2); }
+/* The limit of each subplanner: its choices under its line, each as tall as a finger. */
+.phone .ow-limit { gap: 0 var(--ow-space-3); padding-top: var(--ow-space-1); }
+.phone .ow-limit-line { flex: 1 0 100%; }
+.phone .ow-limit .ow-button { min-height: var(--phone-hit); padding-inline: var(--ow-space-3); }
+.phone .ow-limit-actions { margin-block: var(--ow-space-1); }
+.phone .ow-limit-number input { margin: 0; margin-block: var(--ow-space-1); width: 5.5em; min-height: var(--phone-hit); border: 0; border-radius: var(--ow-space-2); background: var(--phone-fill); text-align: end; }
+.phone .ow-limit-number input[aria-invalid='true'] { box-shadow: inset 0 0 0 1px var(--ow-status-failed); }
+.phone .ow-limit-hint { padding-bottom: var(--ow-space-1); color: var(--ow-fg-muted); }
+.phone .ow-limit-error { color: var(--ow-status-failed); }
 .phone-details .phone-subplanners > * ~ .phone-field { border-top: 1px solid var(--ow-border); }

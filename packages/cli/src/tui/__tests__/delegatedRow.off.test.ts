@@ -20,6 +20,6 @@ describe('a delegated task\'s row where delegation is not offered', () => {
     const updated = reduce(loaded, { type: 'runMessage', message: { type: 'status_update', tasks: [{ id: 'd', status: 'pending', verdict: null, delegation }] }, sessionId: 's1' }).state;
     const text = planLayout(updated, 40, 100).lines.join('\n');
     expect(text).toContain('Import ledger');
-    expect(text).not.toMatch(/tokens left|of 4 done|stopping|winding/);
+    expect(text).not.toMatch(/tokens used|of 4 done|stopping|winding/);
   });
 });

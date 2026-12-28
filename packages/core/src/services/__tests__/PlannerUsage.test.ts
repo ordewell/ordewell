@@ -1,6 +1,34 @@
 import { describe, it, expect } from 'vitest';
+import { plannerCostText, type UsageRecord } from '../../models/Usage';
 import { PlannerUsageLedger } from '../PlannerUsage';
 import { ContextWindowFill, SessionWindows } from '../ContextWindowFill';
+
+describe('what a planner\'s turn comes to before its cost is stated', () => {
+  const told = (amount: number): UsageRecord => ({ source: 'claude-code', model: 'opus', aggregate: true, reportedCost: { amount, currency: 'USD', kind: 'estimate' } });
+  const ledger = (): PlannerUsageLedger => new PlannerUsageLedger(undefined, undefined, ({ tokens }) => tokens.freshInput / 1000);
+
+  it('is not counted again when a reopened session states it', () => {
+    const first = ledger();
+    first.record({ source: 'claude-code', model: 'opus', inputTokens: 2000 });
+    const reopened = ledger();
+    reopened.restore(first.snapshot());
+    reopened.record({ source: 'claude-code', model: 'opus', inputTokens: 1000 });
+    reopened.record(told(3));
+    expect(plannerCostText(reopened.snapshot().totals)).toBe('≈$3.00 at list price');
+  });
+
+  it('is kept where a reopened planner has moved to another backend, which states its own turns alone', () => {
+    const first = ledger();
+    first.record({ source: 'codex', model: 'gpt', inputTokens: 5000 });
+    first.record({ source: 'claude-code', model: 'opus', inputTokens: 1000 });
+    first.record(told(1));
+    const reopened = ledger();
+    reopened.restore(first.snapshot());
+    reopened.record({ source: 'claude-code', model: 'opus', inputTokens: 1000 });
+    reopened.record(told(3));
+    expect(plannerCostText(reopened.snapshot().totals)).toBe('≈$9.00 at list price');
+  });
+});
 
 describe('PlannerUsageLedger', () => {
   it('saves and broadcasts billing facts without a cost, preserving the measured model context', () => {

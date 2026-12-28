@@ -18,7 +18,7 @@ export { assignedRunnerOf, assignmentIssue, assignmentIssueText } from '../servi
 export type { AssignmentScope, AssignmentIssue } from '../services/AssignmentScope';
 export { loopCheckState, loopCheckLabel, loopBodyRound, loopBodyLabel } from './loop';
 export type { LoopCheckState, LoopCheckFacts } from './loop';
-export { delegatedRowView, progressText, subtreeView, STOPPING_LABEL } from './delegated';
+export { delegatedRowView, tokensUsedText, progressText, subtreeView, STOPPING_LABEL } from './delegated';
 export type { SubtreeItemView, SubtreeView, TaskRowDelegated } from './delegated';
 export { asksBelow, byStanding, doneNote, filterPlanList, groupOf, isPlanListFilter, planList, planListFilters, planStanding, plansUnder, runningNote, waitsForLabel, withRunFacts, PLAN_FILTER_EMPTY, PLAN_FILTER_LABELS, PLAN_GROUPS } from './planList';
 export type { AsksBelow, PlanGroupId, PlanList, PlanListFilter, PlanListGroup, PlanListInput, PlanListRow, PlanStanding, RunFacts } from './planList';

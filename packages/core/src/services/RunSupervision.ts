@@ -78,7 +78,7 @@ function standingCandidates(plan: readonly Task[], waits: ReadonlyMap<string, re
 
 /** The calls that start a task again: a start is no settle, so what a Stop marked told must be forgotten here, for a hold a failed start leaves is Ordewell's. */
 /** What the last turn of a node whose tasks spent its budget says itself (ADR-0056 M5): each would open a turn of its own on what is kept for that one. A question, or a result asked for, is told nowhere else. */
-const TOLD_BY_LAST_TURN: ReadonlySet<RunEventInput['kind']> = new Set<RunEventInput['kind']>(['task_passed', 'task_failed', 'turn_retry', 'usage_limit', 'start_refused', 'budget_low', 'run_finished', 'run_held', 'failure_standing']);
+const TOLD_BY_LAST_TURN: ReadonlySet<RunEventInput['kind']> = new Set<RunEventInput['kind']>(['task_passed', 'task_failed', 'turn_retry', 'usage_limit', 'run_finished', 'run_held', 'failure_standing']);
 
 /** The calls that answer something or tell somebody something: a wake-up turn that made one is not idle to the wake-up rate guard (ADR-0029). */
 const ANSWERING_COMMANDS: ReadonlySet<ExecutionCommandName> = new Set<ExecutionCommandName>(['answer_checkpoint', 'answer_approval', 'message_task']);
@@ -131,10 +131,12 @@ export interface RunSupervisionHost extends Pick<SupervisorHost, 'deliver' | 'pu
   tasks(): readonly Task[];
   /** Why each task cannot start now, the plan judged once (ADR-0034). */
   startWaits(): ReadonlyMap<string, readonly StartWait[]>;
-  /** What this plan and each of its delegated tasks have spent of their budgets, for a run update to say. */
+  /** What its delegated tasks have spent of the budgets its planner wrote, for a run update to say. */
   spending?(): SpendReading[];
   /** This node's tasks have spent their budget: one turn is left, for its report, and its attempt opens it (ADR-0056 M5). */
   workStopped?(): boolean;
+  /** This node waits for the person at their token limit: what is quiet in it is meant to be. */
+  paused?(): boolean;
   /** The planner's prompt cache as its provider counts it (ADR-0057 R4). */
   plannerCache(): WakeCacheClock;
   /** What a task waiting at a checkpoint asked, if it said. */
@@ -509,6 +511,7 @@ export class RunSupervision {
   /** Every event goes to the supervisor through here, so what it gathered is known to have been told (see {@link told}). */
   private gather(event: RunEventInput): void {
     if (TOLD_BY_LAST_TURN.has(event.kind) && this.host.workStopped?.()) return;
+    if ((event.kind === 'task_idle' || event.kind === 'running_long') && this.host.paused?.()) return;
     if (!this.supervisor.observe(event)) return;
     for (const taskId of event.taskIds ?? (event.taskId === undefined ? [] : [event.taskId])) this.told.add(taskId);
   }
@@ -1244,6 +1247,8 @@ export class RunSupervision {
     if (task.status !== 'awaiting_user') return null;
     switch (task.awaitingReason) {
       case 'checkpoint': {
+        // The person's question at their own limit: no planner may answer it, so none is woken to (ADR-0056 M5).
+        if (task.atLimit) return null;
         const question = this.host.checkpointQuestion(taskId);
         return { kind: 'waiting_input', taskId, detail: `at a checkpoint${question ? `: ${question}` : ''}` };
       }

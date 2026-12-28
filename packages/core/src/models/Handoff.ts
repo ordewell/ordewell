@@ -692,8 +692,9 @@ export const HANDOFF_PUSH_CHARS = 4_000;
 const SEVERITIES: readonly FindingSeverity[] = ['blocker', 'major', 'minor', 'info'];
 
 /** What Ordewell derived of a subtree, as one line. */
-function subtreeCountLine({ counts: { done, failed, blocked, skipped, commits, tokens, estimatedTokens } }: SubtreeReport): string {
-  return `Subtree: ${done} done, ${failed} failed, ${blocked} blocked, ${skipped} skipped; ${counted(commits, 'commit')}; ${tokens} tokens${estimatedTokens ? `, ${estimatedTokens} of them estimated` : ''}.`;
+function subtreeCountLine({ counts: { done, failed, blocked, skipped, commits } }: SubtreeReport): string {
+  // What it cost is left to the surfaces: a planner reads this, and a subplanner is shown no token number (ADR-0055 D19).
+  return `Subtree: ${done} done, ${failed} failed, ${blocked} blocked, ${skipped} skipped; ${counted(commits, 'commit')}.`;
 }
 
 /** The subtree's findings by severity, and how many of each show below: what a subplanner left out shows without a pull. */

@@ -4,6 +4,7 @@ import { render } from '@testing-library/react';
 import TaskCard from '../TaskCard';
 import SubTaskCard from '../SubTaskCard';
 import PlanCardGroup from '../PlanCardGroup';
+import { TouchContext } from '../../touch';
 import type { Task, AttemptUsage } from '@ordewell/core';
 import { EMPTY_RUN } from '@ordewell/core/plan-utils';
 
@@ -27,13 +28,19 @@ describe('task card usage', () => {
   it('marks estimates and subscription equivalents in the plan total', () => {
     const estimate: AttemptUsage = { ...usage, runner: 'claude-code', totals: { reportedCost: { USD: 7.89 }, costProvenance: { USD: { kind: 'estimate', billing: 'subscription' } } } };
     const { container } = render(<PlanCardGroup run={EMPTY_RUN} tasks={[task({ attemptUsage: [estimate] })]} models={[]} />);
-    expect(container.querySelector('.plan-usage')?.textContent).toBe('Tasks total: ≈$7.89 API-equivalent');
+    expect(container.querySelector('.plan-usage')?.textContent).toBe('Tasks total: ≈$7.89 covered by subscription · without planner');
   });
 
   it('keeps the plan-wide Tasks total sum of all attempts', () => {
     const parent = task({ attemptUsage: [usage, { ...usage, attempt: 2 }] });
     const { container } = render(<PlanCardGroup run={EMPTY_RUN} tasks={[parent]} models={[]} />);
-    expect(container.querySelector('.plan-usage')?.textContent).toBe('Tasks total: $0.84');
+    expect(container.querySelector('.plan-usage')?.textContent).toBe('Tasks total: $0.84 · without planner');
     expect(container.textContent).toContain('Tasks total');
+  });
+
+  it('leaves the total to the usage line on a phone', () => {
+    const { container } = render(<TouchContext.Provider value={{ commands: [] }}><PlanCardGroup rows run={EMPTY_RUN} tasks={[task({ attemptUsage: [usage] })]} models={[]} /></TouchContext.Provider>);
+    expect(container.textContent).toContain('Work');
+    expect(container.textContent).not.toContain('Tasks total');
   });
 });

@@ -1785,19 +1785,18 @@ test('the visual tour', async () => {
     await page.getByRole('heading', { name: 'Experimental' }).scrollIntoViewIfNeeded();
   });
 
-  // A fresh settings file keeps no tree budget, so the confirmation asks for one.
-  await state(win, 'settings-subplanners-confirm', 'Advanced: Subplanners asking to turn on, a first tree budget typed', async () => {
+  await state(win, 'settings-subplanners-confirm', 'Advanced: Subplanners asking to turn on, at the limit it offers first', async () => {
     const page = need(win);
     await page.getByRole('checkbox', { name: /Subplanners/ }).click();
     const ask = page.getByRole('group', { name: 'Turn Subplanners on' });
     await expect(ask).toBeVisible();
-    await ask.getByRole('textbox', { name: /Tree budget/ }).fill('40');
+    await expect(ask).toContainText('Limit for each subplanner: 200M tokens');
     await expect(ask.getByRole('button', { name: 'Turn on' })).toBeEnabled();
     // The box is taller than a short window's spare room: its buttons are what must show.
     await ask.getByRole('button', { name: 'Cancel' }).scrollIntoViewIfNeeded();
   });
 
-  await state(win, 'settings-subplanners-on', 'Advanced with Subplanners on: tree budget and depth', async () => {
+  await state(win, 'settings-subplanners-on', 'Advanced with Subplanners on: the limit for each and the depth', async () => {
     const page = need(win);
     await page.getByRole('group', { name: 'Turn Subplanners on' }).getByRole('button', { name: 'Turn on' }).click();
     await expect(page.getByRole('checkbox', { name: /Subplanners/ })).toBeChecked({ timeout: 30_000 });
@@ -1808,7 +1807,7 @@ test('the visual tour', async () => {
   // Restore defaults is disabled while every setting is at its default, so one is moved first.
   await state(win, 'settings-restore-confirm', 'Run asking whether to restore its defaults', async () => {
     const page = need(win);
-    // Subplanners go off again, so nothing after this tour state runs with a tree on.
+    // Subplanners go off again, so nothing after this tour state runs with them on.
     await page.getByRole('checkbox', { name: /Subplanners/ }).click();
     await expect(page.getByRole('checkbox', { name: /Subplanners/ })).not.toBeChecked({ timeout: 30_000 });
     const parallel = page.getByRole('textbox', { name: /^Parallel tasks/ });

@@ -5,6 +5,7 @@ import { asksBelow, byStanding, planStanding, plansUnder, progressText } from '@
 import { StatusIndicator, statusOf } from '../../design/status';
 import { useChatBridge } from '../../bridge';
 import { rowWords, usePlanFilter } from '../planFilter';
+import { useTouch } from '../touch';
 import { useTreePages } from '../treePages';
 
 interface Branches {
@@ -81,6 +82,7 @@ export function BranchToggle({ plan, words = false }: { plan: ChildPlanEntry; wo
 /** The words after "Waits for" and the title may be an author's: text, and nothing else. */
 function BranchRow({ plan, row }: { plan: ChildPlanEntry; row: TreePlanRow | undefined }) {
   const { tree, open } = useBranches()!;
+  const touch = useTouch() !== null;
   const asks = asksBelow(plan, tree);
   const { standing, kind } = planStanding(plan, row, asks !== undefined);
   const look = statusOf(kind);
@@ -100,7 +102,8 @@ function BranchRow({ plan, row }: { plan: ChildPlanEntry; row: TreePlanRow | und
         {progress && <span className="plan-progress">{progress}</span>}
         {shown && <span className="plan-branch-line task-row-status-text" title={line}>{shown}</span>}
       </button>
-      <BranchToggle plan={plan} />
+      {/* Under a finger it is as wide as a count, so it goes below, as on a task's own row, and the counts stay in line. */}
+      <BranchToggle plan={plan} words={touch} />
     </div>
     <PlanBranch plan={plan} />
   </li>;

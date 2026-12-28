@@ -1,5 +1,5 @@
 import React from 'react';
-import { loopRowParts, scriptTaskText, taskStatusLabel } from '@ordewell/core/plan-utils';
+import { loopRowParts, scriptTaskLine, taskStatusLabel } from '@ordewell/core/plan-utils';
 import type { Task, TaskRowView, TaskStatusKind } from '@ordewell/core';
 // The design kit's runner badge and status shape, by path: chat stays free of
 // Lucide, which neither runners.tsx nor status.tsx imports.
@@ -129,8 +129,8 @@ export default function TaskSummary(props: TaskSummaryProps) {
 /** The second line of a row: who runs it and how, or for a script the command it runs. */
 function rowAssignment(task: Task, row: TaskRowView): React.ReactNode {
   if (row.kind === 'script') {
-    const command = scriptTaskText(task).split('\n')[0];
-    return <code className="task-row-command" title={command}>{command}</code>;
+    const command = scriptTaskLine(task);
+    return command && <code className="task-row-command" title={command}>{command}</code>;
   }
   if (task.type !== 'ai') return null;
   const effort = task.assignedModel?.thinkingEffort;
@@ -215,7 +215,7 @@ function KindBadges({ task, row, ai = true }: { task: Task; row: Pick<TaskRowVie
   );
 }
 
-/** How far a delegated task's child plan is and what its budget has left, and that a Stop is still winding it down. */
+/** How far a delegated task's child plan is and what it used, and that a Stop is still winding it down. */
 export function DelegatedMeta({ delegated }: { delegated: TaskRowView['delegated'] }) {
   if (!delegated || !(delegated.counts || delegated.tokens || delegated.stopping)) return null;
   return (

@@ -8,7 +8,7 @@ import type { TuiState } from '../state';
 
 /*
  * A delegated task's row in the plan pane (ADR-0055 D16, D20): its goal, what
- * is left of its budget, where its child stands, and a Stop still winding down.
+ * it used, where its child stands, and a Stop still winding down.
  * The tasks arrive as the daemon sends them: a plan, then status updates.
  */
 
@@ -36,12 +36,12 @@ describe('a delegated task in the plan pane', () => {
     expect(loaded().tasks[0]).toMatchObject({ type: 'delegated', goal: 'Move the importer behind the new interface' });
   });
 
-  it('says where its child stands and what is left of its budget, beside the title', () => {
+  it('says where its child stands and what it used, beside the title', () => {
     const running = update(loaded(), { delegation });
     expect(lines(running)).toMatch(/#1 ⑂ Import ledger +2 of 4/);
     const text = lines({ ...running, expandedTaskId: 'd' });
     expect(text).toContain('2 of 4 done, 1 running');
-    expect(text).toContain('1.3M of 2M tokens left');
+    expect(text).toContain('700k of 2M tokens used');
   });
 
   it('says it is stopping while a Stop winds its child down, though the task reads as not started', () => {
@@ -76,7 +76,7 @@ describe('a delegated task in the plan pane', () => {
 
   it('draws nothing of it on a task that is not delegated', () => {
     const text = lines(loaded());
-    expect(text.split('\n').filter((line) => line.includes('Report'))[0]).not.toMatch(/tokens left|done/);
+    expect(text.split('\n').filter((line) => line.includes('Report'))[0]).not.toMatch(/tokens used|done/);
     expect(render(loaded()).join('\n')).toBeTruthy();
   });
 });

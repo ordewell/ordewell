@@ -66,7 +66,8 @@ const AWAITING_LABELS: Record<AwaitingReason, string> = {
 };
 
 /** What an awaiting_user task waits on (ADR-0018, W1); null when no reason was saved. */
-export function awaitingLabel(task: { status: string; awaitingReason?: AwaitingReason }): string | null {
+export function awaitingLabel(task: { status: string; awaitingReason?: AwaitingReason; atLimit?: true }): string | null {
+  if (task.status === 'awaiting_user' && task.atLimit) return 'Token limit reached';
   return task.status === 'awaiting_user' && task.awaitingReason ? AWAITING_LABELS[task.awaitingReason] : null;
 }
 

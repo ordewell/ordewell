@@ -48,7 +48,7 @@ afterEach(() => {
 
 function register() {
   registerCommand.mockClear();
-  const session = { loadPlan: vi.fn(), runSnapshot: vi.fn(), sessionId: 'window', enabledRunnerList: () => undefined };
+  const session = { loadPlan: vi.fn(), runSnapshot: vi.fn(), sessionId: 'window', activity: { starting: false }, enabledRunnerList: () => undefined };
   registerCommands({ subscriptions: [] } as unknown as vscode.ExtensionContext, {
     session,
     chatProvider: { restoreChat: vi.fn(), showPlan: vi.fn(), adoptRun: vi.fn() },

@@ -360,6 +360,8 @@ export class ChildDirectory {
     const stated = task.budget?.tokens;
     const spent = tree.taskSpent(node);
     const budget = stated === undefined ? undefined : stated + tree.raisedOn(over, task.id);
+    const limit = tree.reading(over, task.id, stated)?.limit;
+    const estimated = tree.taskSpent(node, 'estimated') > 0 ? { estimated: true as const } : {};
     const waitsFor = state === 'ended' ? undefined : this.waitOf(entry, task.id);
     const news = (state === 'ended' ? endNews(task) : undefined) ?? (own && planNews(own, tree.boardOf(sessionId)));
     return {
@@ -371,7 +373,8 @@ export class ChildDirectory {
       state,
       status: task.status,
       ...(own ? { tasks: planCounts(own) } : {}),
-      ...(budget !== undefined ? { tokens: { spent, budget, left: Math.max(0, budget - spent), ...(tree.taskSpent(node, 'estimated') > 0 ? { estimated: true as const } : {}) } } : {}),
+      ...(budget !== undefined ? { tokens: { spent, budget, left: Math.max(0, budget - spent), ...estimated } } : {}),
+      ...(spent > 0 || limit !== undefined ? { used: { tokens: spent, ...(limit !== undefined ? { limit } : {}), ...estimated } } : {}),
       ...(waitsFor ? { waitsFor } : {}),
       ...(news ? { news } : {}),
       below,

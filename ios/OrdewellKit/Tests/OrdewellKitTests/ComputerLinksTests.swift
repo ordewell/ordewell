@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import Testing
 @testable import OrdewellKit
@@ -114,6 +115,19 @@ struct ComputerLinksTests {
         relay.setComputerOnline(true)
         #expect(await waitUntil { links.state(of: paired) == .connected })
         #expect(relay.sockets.count == sockets)
+        links.setActive(false)
+    }
+
+    @Test func aConnectionLostOnceIsMadeAgainBeforeAnythingIsSaidToBeWrong() async throws {
+        let (links, paired) = try await paired()
+        var seen: [ComputerLink.State] = []
+        let watch = links.$states.compactMap { $0[paired.room] }.removeDuplicates().sink { seen.append($0) }
+        // From Wi-Fi to mobile data, say: the old network's socket ends, and the next attempt gets through.
+        relay.dropSockets()
+        computer.forgetSessions()
+        #expect(await waitUntil { seen.count > 1 && seen.last == .connected })
+        #expect(seen == [.connected, .connecting, .connected])
+        watch.cancel()
         links.setActive(false)
     }
 

@@ -28,7 +28,7 @@ import { NODE_REPORTED } from '../plannerTools';
 import { LeaseHost, SessionHeldError, type SessionHeld, type SessionLease } from '../sessionLease';
 import { SlotPool } from '../SlotPool';
 import { worktreesDirOf } from '../stateRoot';
-import { SESSION_RESERVE_TOKENS as R, type NodeBudget } from '../TreeLedger';
+import { SESSION_RESERVE_TOKENS as R, type NodeBudget, WAITS_AT_THE_LIMIT } from '../TreeLedger';
 
 /**
  * A Session's place in its tree, root and child, with that Session faked as
@@ -138,9 +138,9 @@ function nodeHost(workspace: string, over: Partial<NodeHost> & { tasks?: Task[];
     childrenStopped: () => Promise.resolve(),
     waitsBelowMoved: () => undefined,
     stopSubtree: vi.fn(() => Promise.resolve()),
-    raised: vi.fn(),
-    refusedStart: vi.fn(),
-    lowBudget: vi.fn(),
+    raised: vi.fn(async () => undefined),
+    roomFreed: vi.fn(),
+    turnsFreed: vi.fn(),
     stopWork: vi.fn(async () => undefined),
     child: vi.fn(() => built ?? builtChild()),
     seat: unreachedSeat,
@@ -246,7 +246,7 @@ describe('a root position', () => {
   });
 
   it('refuses nothing at its node, and stops its funds when nothing ready can start', () => {
-    const { position, host } = rootAt(stateDir());
+    const { position } = rootAt(stateDir());
     expect(position.nodeRefusal()).toBeNull();
     expect(position.startRefusal()).toBeNull();
     expect(position.reported).toBe(false);
@@ -254,7 +254,6 @@ describe('a root position', () => {
     const stop = vi.spyOn(position.funds, 'stop');
     position.startRefused('Nothing fits.');
     expect(stop).toHaveBeenCalledWith('Nothing fits.');
-    expect(host.refusedStart).not.toHaveBeenCalled();
   });
 
   it('seats a child in a task\'s worktree under the root\'s state, lease and slots', async () => {
@@ -370,24 +369,32 @@ describe('a child position', () => {
     expect(position.startRefusal()).toBe(NODE_REPORTED);
   });
 
-  it('tells its subplanner once that nothing ready can start, and again after a raise', async () => {
+  it('saves what runs as the person\'s limit pauses it, starts nothing meanwhile, and starts it again once they let it go on', async () => {
     const stateRoot = stateDir();
     const workspace = worktreeOf(stateRoot);
-    const parent = rootAt(stateDir(), { tasks: [delegated('a', { budget: { tokens: 2 * R } })] });
-    const position = new ChildPosition({ placement: placementUnder(stateRoot, { budget: await carvedBudget(2 * R, parent) }), workspace, link: link().link });
-    const { host } = nodeHost(workspace, { depth: 1 });
+    const parent = rootAt(stateDir(), { tasks: [delegated('a')] });
+    const carved = await parent.position.funds.carveFor(delegated('a'));
+    if (!carved.ok) throw new Error('refused');
+    const position = new ChildPosition({ placement: placementUnder(stateRoot, { budget: carved.budget }), workspace, link: link().link });
+    let saved = () => {};
+    const stopWork = vi.fn(() => new Promise<void>((resolve) => { saved = resolve; }));
+    const { host } = nodeHost(workspace, { depth: 1, stopWork, seat: { ...unreachedSeat, turnUnderWay: () => false } });
     position.bind(host);
 
-    position.startRefused('Nothing fits.');
-    position.startRefused('Nothing fits.');
-    expect(host.refusedStart).toHaveBeenCalledTimes(1);
-    expect(host.refusedStart).toHaveBeenCalledWith('Nothing fits.');
-    expect(position.funds.stoppedFor()).toBeNull();
+    carved.budget.spent(used(10 * R), { taskId: 't', attempt: 1 });
+    await flushMicrotasks();
+    expect(stopWork).toHaveBeenCalledOnce();
+    expect(host.stopSubtree).not.toHaveBeenCalled();
+    expect(position.startRefusal()).toBe(WAITS_AT_THE_LIMIT);
 
-    expect(await parent.position.funds.raise('a', R)).toBeNull();
-    expect(host.raised).toHaveBeenCalled();
-    position.startRefused('Nothing fits.');
-    expect(host.refusedStart).toHaveBeenCalledTimes(2);
+    // The answer may come before all of it is saved.
+    await parent.position.funds.answerLimit('a', { go: true });
+    await flushMicrotasks();
+    expect(host.raised).not.toHaveBeenCalled();
+    saved();
+    await flushMicrotasks();
+    expect(host.raised).toHaveBeenCalledOnce();
+    expect(position.startRefusal()).toBeNull();
   });
 
   it('stops its subtree when its budget stops it, unless its Session is gone', async () => {
@@ -506,7 +513,7 @@ const heldBelow = (over: Partial<Mandate> & { granted?: readonly Grant[] } = {})
   return { ...delegating(R), grants: new Set(granted), autonomy: 'guarded', ...rest };
 };
 const authorityAt = (depth: number, mandate: Mandate): NodeAuthority => ({ depth, mandate: () => mandate });
-const brief: SubplannerBrief = { protectedPaths: ['secrets'], readOnly: false, runner: 'claude-code', budgetTokens: 10, wallClockMs: null };
+const brief: SubplannerBrief = { protectedPaths: ['secrets'], readOnly: false, runner: 'claude-code', wallClockMs: null };
 const rootSettings = (): Omit<RootSettings, 'level'> => ({ autorun: false, autonomous: false, delegationTokens: 0, runners: ['claude-code'], models: {} });
 const push = (): Task => createTask({ id: 'push', order: 1, title: 'Push', type: 'script', commands: [['git', 'push']] });
 const noTools: PlannerToolHandler = {};

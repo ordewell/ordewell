@@ -3,7 +3,7 @@
  * Draw the delegation views of the VS Code chat webview (ADR-0055 D16, D20,
  * D21) against the built bundle, as a real page, and assert what is on it:
  *
- *   - a delegated task's card: its child's tasks, the budget left, and the
+ *   - a delegated task's card: its child's tasks, what it used, and the
  *     Stop still winding it down, on the collapsed card; its goal once opened
  *   - its checkpoint card, which takes the answer's words and a raise of its
  *     budget, and posts both with the approval
@@ -71,10 +71,10 @@ for (const offered of [true, false]) {
 
   const live = task({ status: 'in_progress' });
   await send({ type: 'planUpdated', plan: plan(live) });
-  await send({ type: 'runView', view: view({ ...live, delegation: { tasks: { completed: 2, running: 1, waiting: 0, pending: 1, failed: 0, skipped: 0 }, tokens: { budget: 2_000_000, left: 1_300_000 } } }) });
+  await send({ type: 'runView', view: view({ ...live, delegation: { tasks: { completed: 2, running: 1, waiting: 0, pending: 1, failed: 0, skipped: 0 }, used: { tokens: 700_000, limit: 2_000_000 } } }) });
   await page.waitForSelector('.task-card');
   const line = await text(page, '.task-delegated-line');
-  check(offered ? line === '2 of 4 done, 1 running · 1.3M of 2M tokens left' : line === null, offered ? 'the collapsed card says where its child stands and what is left of its budget' : 'the card says nothing of its child');
+  check(offered ? line === '2 of 4 done, 1 running · 700k of 2M tokens used' : line === null, offered ? 'the collapsed card says where its child stands and what it used of its limit' : 'the card says nothing of its child');
   if (offered) await page.screenshot({ path: `${OUT}/delegation-row.png` });
 
   const stopped = task({ status: 'pending' });
@@ -89,7 +89,7 @@ for (const offered of [true, false]) {
 
   const asking = task({ status: 'awaiting_user', awaitingReason: 'checkpoint' });
   await send({ type: 'planUpdated', plan: plan(asking) });
-  await send({ type: 'runView', view: view({ ...asking, checkpoint: 'Round half up or to even?', delegation: { tokens: { budget: 2_000_000, left: 120_000 } } }) });
+  await send({ type: 'runView', view: view({ ...asking, checkpoint: 'Round half up or to even?', delegation: { used: { tokens: 1_880_000, limit: 2_000_000 } } }) });
   await page.waitForSelector('.checkpoint-panel');
   const answer = await page.$('.checkpoint-delegated textarea');
   check(offered ? answer !== null : answer === null, offered ? 'its question takes an answer\'s words and a raise' : 'its question is the plain card');

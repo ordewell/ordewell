@@ -159,7 +159,6 @@ describe('a child whose last turn says nothing', () => {
     // A reopened child's planner is a new process, with that attempt's own token.
     planner.service.hasActiveConversation = () => false;
     const more = { command: 'retry_task', task: 'd', from: 'session', message: 'Finish b.' } as const;
-    expect(await parent.execute({ ...more, raiseTokens: 9_000_000 }, { kind: 'user' })).toMatchObject({ ok: false, message: expect.stringContaining('are left') });
     expect(await parent.execute({ ...more, raiseTokens: 1_500_000 }, { kind: 'user' })).toMatchObject({ ok: true, message: expect.stringContaining('1500000') });
     await vi.waitFor(() => expect(statusOf(parent, 'd')).toBe('completed'), soon);
     expect(spawned.filter((id) => id === 'a')).toHaveLength(1);
@@ -169,28 +168,12 @@ describe('a child whose last turn says nothing', () => {
 });
 
 describe('what a plan is told of its spending', () => {
-  it('tells a subplanner what its plan has spent and has left once, as it hears of its tasks', async () => {
+  it('is no number to a subplanner, in anything it reads', async () => {
     const { runner } = spendingRunner({ a: [{ record: { inputTokens: 600_000, aggregate: true }, passes: true }] });
     const { parent, planner } = tree([SUBMIT([reading('a', 1)]), DONE], { runner, tasks: readOnlyTree() });
     await parent.execute({ command: 'run_plan' }, { kind: 'user' });
     await vi.waitFor(() => expect(statusOf(parent, 'd')).toBe('completed'), soon);
-    const told = planner.asked.filter((text) => text.includes('Tokens spent:'));
-    expect(told).toHaveLength(1);
-    expect(told[0]).toContain('Tokens spent: yours 600k of 2M, 1.4M left');
-    parent.destroy();
-  });
-});
-
-describe('a child whose budget runs low', () => {
-  it('is told once, while it can still choose, and hears again only after a raise', async () => {
-    const step = { record: { inputTokens: 100_000 }, passes: true };
-    const { runner } = spendingRunner({ a: [{ record: { inputTokens: 1_300_000, aggregate: true }, passes: true }], b: [step], c1: [step] });
-    const { parent, planner } = tree([SUBMIT([reading('a', 1), reading('b', 2, ['a']), reading('c1', 3, ['b'])]), AWAIT, DONE, DONE], { runner, tasks: readOnlyTree() });
-    await parent.execute({ command: 'run_plan' }, { kind: 'user' });
-    await vi.waitFor(() => expect(statusOf(parent, 'd')).toBe('completed'), soon);
-    const low = planner.asked.filter((text) => text.includes('your budget is low'));
-    expect(low).toHaveLength(1);
-    expect(low[0]).toContain('500000 of its 2000000 tokens are left for tasks');
+    expect(planner.asked.join('\n')).not.toMatch(/Tokens spent|\d[\d.,]*\s*(k|M|million)?\s*tokens|600000|2000000/i);
     parent.destroy();
   });
 });
