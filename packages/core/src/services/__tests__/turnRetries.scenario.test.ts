@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Session } from '../createSession';
 import type { NotifyRun } from '../escalationNotifier';
+import type { CommandOutcome } from '../ExecutionCommands';
+import { taskRowView } from '../../taskRow/view';
 import { ctx } from './supervisorTestKit';
 import { expectNoHumanWait, runScenario, task, type RunnerStep, type ScenarioOptions, type ScenarioResult, type TurnErrorKind, type WorkspaceKind } from './scenarioKit';
 
@@ -138,6 +140,104 @@ describe('a retry the user cancels', () => {
     expect(result.runner.runner.spawn.mock.calls).toHaveLength(2);
     expect(result.runner.runner.spawn.mock.calls[1][0].resumeSessionId).toEqual(expect.any(String));
     await vi.waitFor(() => expect(result.session.planTasks[0].status).toBe('completed'));
+  });
+});
+
+/** Calls `act` once, as the user, when the task waits on its failed turn: looked for on the clock, since git takes its own time. */
+function onceWaiting(session: Session, taskId: string, act: () => void): void {
+  const timer = setInterval(() => {
+    if (session.planTasks.find((t) => t.id === taskId)?.awaitingReason !== 'turn-failed') return;
+    clearInterval(timer);
+    act();
+  }, 5_000);
+}
+
+describe.each<WorkspaceKind>(['non-git', 'git'])('a task moved to another runner while it waits on its retry, in a %s workspace', (workspace) => {
+  it('starts there at once in a session of its own, told whose files it goes on from', async () => {
+    const result = await runScenario({
+      workspace, supervisorLevel: 'act', autonomy: 'full', autorun: true, settings: { mergeAtGatesAutomatically: true },
+      plan: [task('t1', 1)], runnerScript: { t1: [...failing('transient', 1), { do: 'complete' }] },
+      onSession: (s) => onceWaiting(s, 't1', () => { void s.setTaskRunner('t1', 'codex'); }),
+    });
+
+    expectNoHumanWait(result);
+    expect(result.tasks[0].status).toBe('completed');
+    const spawns = result.runner.runner.spawn.mock.calls.map(([o]) => o);
+    expect(spawns.map((o) => o.runner)).toEqual(['claude-code', 'codex']);
+    expect(spawns[1].resumeSessionId).toBeUndefined();
+    expect(spawns[1].prompt).toContain('previous attempt on claude-code');
+  });
+});
+
+describe('a task moved to another runner after its failed turn', () => {
+  it('does not wait for the usage limit of another task, whose hold on the run stays', async () => {
+    const result = await runScenario({
+      workspace: 'non-git', supervisorLevel: 'act', autonomy: 'full', autorun: true,
+      plan: [task('t1', 1), task('t2', 2), task('t3', 3, { dependencies: ['t1'] })],
+      runnerScript: { t1: [...failing('transient', 1), { do: 'complete' }], t2: [{ do: 'usage-limit', resetInMs: 3 * 60 * MINUTE }, { do: 'complete' }] },
+      onSession: (s) => onceWaiting(s, 't1', () => { void s.setTaskRunner('t1', 'codex'); }),
+    });
+
+    expectNoHumanWait(result);
+    const spawned = result.runner.log.filter((e) => e.kind === 'spawn');
+    const start = spawned[0].at;
+    const second = (id: string) => spawned.filter((e) => e.taskId === id)[1].at - start;
+    expect(result.runner.runner.spawn.mock.calls.filter(([o]) => o.taskId === 't1').map(([o]) => o.runner)).toEqual(['claude-code', 'codex']);
+    expect(second('t1')).toBeLessThan(MINUTE);
+    expect(second('t2')).toBeGreaterThanOrEqual(3 * 60 * MINUTE);
+    expect(spawned.find((e) => e.taskId === 't3')!.at - start).toBeGreaterThanOrEqual(3 * 60 * MINUTE);
+  });
+
+  it.each(['fresh', 'session'] as const)('waits for the user as before once its retry was cancelled, and a retry from %s takes no session across', async (from) => {
+    const answers: CommandOutcome[] = [];
+    const result = await runScenario({
+      workspace: 'non-git', supervisorLevel: 'act', autonomy: 'full', autorun: true, horizonMs: 60 * MINUTE,
+      plan: [task('t1', 1)], runnerScript: { t1: [...failing('auth', 1), { do: 'complete' }] },
+      onSession: (s) => onceWaiting(s, 't1', () => {
+        void (async () => {
+          await s.execute({ command: 'cancel_resume', task: 't1' }, { kind: 'user' });
+          await s.setTaskRunner('t1', 'codex');
+          answers.push(await s.execute({ command: 'retry_task', task: 't1', from }, { kind: 'user' }));
+        })();
+      }),
+    });
+
+    const later = result.runner.runner.spawn.mock.calls.slice(1).map(([o]) => o);
+    expect(later.every((o) => o.runner === 'codex' && o.resumeSessionId === undefined)).toBe(true);
+    if (from === 'fresh') expect(later).toHaveLength(1);
+    else expect(answers[0]).toMatchObject({ ok: false, message: expect.stringContaining('belongs to claude-code') });
+  });
+});
+
+describe('a revert of landed work a task waiting on its retry depends on', () => {
+  it('is refused, as the retry would go on from that work', async () => {
+    const answers: CommandOutcome[] = [];
+    const result = await runScenario({
+      workspace: 'git', supervisorLevel: 'act', autonomy: 'full', autorun: true, horizonMs: 60 * MINUTE,
+      plan: [task('t1', 1), task('t2', 2, { dependencies: ['t1'] })],
+      runnerScript: { t1: [{ do: 'write', file: 'a.txt' }, { do: 'complete' }], t2: [...failing('transient', 1), { do: 'complete' }] },
+      onSession: (s) => onceWaiting(s, 't2', () => {
+        void s.execute({ command: 'revert_task', task: 't1', confirmed: true }, { kind: 'user' }).then((a) => answers.push(a));
+      }),
+    });
+
+    expect(answers).toEqual([expect.objectContaining({ ok: false, message: expect.stringContaining('"Task t2" depends on it and is still running or waiting on you') })]);
+    expect(result.tasks.map((t) => t.status)).toEqual(['completed', 'completed']);
+  });
+});
+
+describe('the assignment flag of a task waiting on its retry', () => {
+  it('says it runs there unless moved, not that it is running', async () => {
+    const flags: (string | null)[] = [];
+    await runScenario({
+      workspace: 'non-git', supervisorLevel: 'act', autonomy: 'full', autorun: true,
+      plan: [task('t1', 1)], runnerScript: { t1: [...failing('transient', 1), { do: 'complete' }] },
+      onSession: (s) => onceWaiting(s, 't1', () => {
+        flags.push(taskRowView(s.planTasks[0], { runnerScope: { enabledRunners: ['codex'], allowlist: {} } }).assignmentConsequence);
+      }),
+    });
+
+    expect(flags).toEqual(['runs as assigned unless moved']);
   });
 });
 

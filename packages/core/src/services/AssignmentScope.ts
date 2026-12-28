@@ -88,7 +88,7 @@ export interface AssignmentStanding {
 /**
  * What happens to a flagged task as assigned, which depends on where it stands:
  * a failed one only runs again if retried, and a pause whose attempt ended (a
- * usage limit, work that did not land) has nothing running, whatever its
+ * usage limit, a failed turn's retry, work that did not land) has nothing running, whatever its
  * status says. The planner's note and every surface's flag read this one text.
  */
 export function assignmentConsequence({ status, awaitingReason, resumeAt }: AssignmentStanding): string {
@@ -97,6 +97,8 @@ export function assignmentConsequence({ status, awaitingReason, resumeAt }: Assi
     return resumeAt ? 'paused on a usage limit; resumes there at the reset unless moved' : 'paused on a usage limit; a retry would run it there unless moved';
   }
   if (status === 'awaiting_user' && (awaitingReason === 'conflict' || awaitingReason === 'landing-failed' || awaitingReason === 'files-changed')) return 'waiting for the user; what runs next runs there unless moved';
+  // Its retry starts it by itself, as the scheduler starts one that is ready.
+  if (status === 'awaiting_user' && awaitingReason === 'turn-failed' && resumeAt) return 'runs as assigned unless moved';
   if (status === 'in_progress' || status === 'awaiting_user') return 'already running as assigned';
   return 'runs as assigned unless moved';
 }
