@@ -118,12 +118,14 @@ export function register(api: FrameApi): Unregister {
     };
     try {
       const { result } = await callDaemon('plans.resumeRun', { sessionId, workspace: api.workspace });
+      if (host.getSnapshot().sessionId !== sessionId) return;
       const words = resumedWords(result);
       const open = result.left.slice(0, OPEN_BUTTONS).map((task) => ({ label: `Open ${task.ref}`, run: () => host.openTask(task.id, 'chat') }));
       outcome({ tone: words.tone, title: words.title, body: words.lines.join('\n') }, open);
       api.announce(words.lines.join(' '));
       host.resync();
     } catch (error) {
+      if (host.getSnapshot().sessionId !== sessionId) return;
       if (error instanceof DaemonRefusal && error.status === 404 && error.code === undefined) {
         await host.handle({ type: 'sendSystemCommand', command: 'executePlan' });
         return;
@@ -246,7 +248,10 @@ export function register(api: FrameApi): Unregister {
     }
     if (shownFor !== snapshot.sessionId) {
       // An outcome belongs to the session it was asked for.
-      if (shownFor !== undefined) hide('takeover');
+      if (shownFor !== undefined) {
+        hide('takeover');
+        hide('resumed');
+      }
       shownFor = snapshot.sessionId;
     }
 
