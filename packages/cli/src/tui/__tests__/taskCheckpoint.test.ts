@@ -136,6 +136,16 @@ describe('the question at the person\'s token limit (ADR-0056 M5)', () => {
     }
   });
 
+  it('sends the question exactly as it was asked, though the card spells a control character out', () => {
+    const exact = 'It reached\tyour limit \x1b]0; tail';
+    const tasks = [{ ...task({ type: 'delegated', atLimit: true, checkpoint: exact }), subtasks: [] }] as unknown as RunTask[];
+    const state = reduce(opened({ tasks: [] }), { type: 'runSnapshot', sessionId: 's1', view: { ...EMPTY_RUN, tasks } }).state;
+    expect(bodyAt(state, 120).join('\n')).toContain('your limit <U+001B>]0; tail');
+    for (const [name, answer] of [['ctrl-y', 'approve'], ['ctrl-g', 'reject']] as const) {
+      expect(reduce(state, key(name)).effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', question: exact, answer }]);
+    }
+  });
+
   it('is not answered by words and enter: that one would spend', () => {
     const { effects } = run('sounds good', atLimit());
     expect(effects.filter(({ type }) => type === 'answerTaskCheckpoint')).toEqual([]);
