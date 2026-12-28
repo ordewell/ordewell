@@ -36,7 +36,7 @@ export function stoppedIn(stop: StoppedMerge): string[] {
 export function stopKey(stop: StoppedMerge): string {
   const sorted = (files: readonly string[] | undefined) => [...(files ?? [])].sort();
   if (stop.outcome !== 'blocked') return JSON.stringify([stop.outcome, stop.repo, sorted(stop.files), stop.error ?? '']);
-  const blocks = stop.blocked.map((b) => JSON.stringify([b.repo, b.reason, sorted(b.files), b.expected ?? '', b.actual ?? '', b.rebasing ?? false])).sort();
+  const blocks = stop.blocked.map((b) => JSON.stringify([b.repo, b.reason, sorted(b.files), b.expected ?? '', b.actual ?? '', b.rebasing ?? false, b.setting ?? ''])).sort();
   return JSON.stringify(['blocked', blocks]);
 }
 

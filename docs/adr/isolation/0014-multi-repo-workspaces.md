@@ -251,7 +251,8 @@ on, or the answer is `blocked` with `wrong-branch`
 
 It merges all repos only if every repo passes; otherwise it merges none and
 answers `blocked` with each repo, its reason (`merge-in-progress`, `conflict`,
-`uncommitted-changes`, `partial-landing`, `wrong-branch`, `git-error`) and its files. A merge
+`uncommitted-changes`, `partial-landing`, `wrong-branch`, `git-setting`,
+`git-error`) and its files. A merge
 that still fails part-way answers `conflict` or `failed`, naming the repo it
 stopped in and the repos already `landed`, which stay merged; a `failed` one
 carries the first line git said, which the notice quotes. A repo that stops it

@@ -44,7 +44,7 @@ describe('a change task in an isolated run is told of the work landing beside it
 
     for (const id of ['t1', 't2']) {
       expect(promptOf(id)).toContain('## Work landing beside yours');
-      expect(promptOf(id)).toContain(`git merge --no-edit -m 'Merge: Task ${id} (take in landed work)' ordewell/run1/integration`);
+      expect(promptOf(id)).toContain(`git merge --ff --no-log --no-verify-signatures --no-rerere-autoupdate --no-edit -m 'Merge: Task ${id} (take in landed work)' ordewell/run1/integration`);
     }
   });
 

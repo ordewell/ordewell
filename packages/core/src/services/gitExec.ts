@@ -81,6 +81,16 @@ export const NO_REPO_COMMANDS = ['-c', 'core.fsmonitor=false', '-c', 'submodule.
  */
 export const CONFLICTS_STAY = ['-c', 'rerere.autoUpdate=false'];
 
+/**
+ * How Ordewell's own branches are merged into each other, by Ordewell and by
+ * a runner it asks to: as git merges out of the box, over settings a person
+ * keeps for their own branches. `merge.ff=only` refuses the merge once both
+ * sides moved, `merge.verifySignatures` refuses every commit a runner did not
+ * sign, `merge.log` writes the internal branch names into history, and
+ * `rerere.autoUpdate` stages a conflict away. A later `--no-ff` wins.
+ */
+export const OWN_MERGE = ['--ff', '--no-log', '--no-verify-signatures', '--no-rerere-autoupdate'];
+
 const FILTER_KEYS = '^filter\\..*\\.(clean|smudge|process|required)$';
 
 /**
@@ -160,12 +170,13 @@ export function withGitConfig(env: NodeJS.ProcessEnv, entries: ReadonlyArray<rea
  * `b/` that `git apply` strips, `color.diff=always`, an external diff tool or a
  * textconv driver writes what no `git apply` takes, `diff.context=0` leaves it
  * nothing to place a hunk by, and `diff.suppressBlankEmpty` drops the mark of a
- * blank context line. The last two go as `-c`: there is no option for the
+ * blank context line. `diff.submodule` puts a log in the place of a moved
+ * submodule's patch. Context and blank mark go as `-c`: there is no option for the
  * blank mark, and `--unified` would add a patch to a `--numstat`.
  */
 export const plainDiff = (...options: string[]): string[] => [
   '-c', 'diff.context=3', '-c', 'diff.suppressBlankEmpty=false',
-  'diff', '--no-ext-diff', '--no-textconv', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', ...options,
+  'diff', '--no-ext-diff', '--no-textconv', '--no-color', '--submodule=short', '--src-prefix=a/', '--dst-prefix=b/', ...options,
 ];
 
 /** The subcommands that write the commits a landing makes, which run the user's commit hooks as the user's own commit would. */
@@ -176,10 +187,17 @@ const COMMIT_WRITERS = new Set(['commit', 'merge', 'revert', 'cherry-pick']);
  * submodule recursion anywhere, and no hook but on a commit it writes. Its
  * branches, worktrees, resets and reads are bookkeeping, and a read-only run
  * makes no commit, so the repository's hooks run nothing for it.
+ *
+ * Its diffs name every change, by its path from the repository's top: with
+ * `diff.ignoreSubmodules=all` a task's moved submodule read as no change and
+ * was dropped, and `diff.relative` hides what is outside a workspace folder.
+ * An option a call gives still wins, and `untracked` is what git does unset.
  */
 export const asPlumbing = (exec: GitExecFn): GitExecFn => (file, args, opts) => {
   const entries: Array<[string, string]> = [['core.fsmonitor', 'false'], ['submodule.recurse', 'false']];
-  if (!COMMIT_WRITERS.has(subcommandOf(args))) entries.push(['core.hooksPath', '/dev/null']);
+  const sub = subcommandOf(args);
+  if (!COMMIT_WRITERS.has(sub)) entries.push(['core.hooksPath', '/dev/null']);
+  if (sub === 'diff') entries.push(['diff.ignoreSubmodules', 'untracked'], ['diff.relative', 'false']);
   return exec(file, args, { ...opts, env: withGitConfig(opts.env, entries) });
 };
 

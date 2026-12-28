@@ -913,7 +913,7 @@ describe('the resolver task prompt', () => {
   it('reads as it always has for a repository that is the whole workspace, its merge named for the task', () => {
     expect(buildConflictResolutionPrompt(conflicted, { branch: 'ordewell/r1/3-edit-both', message: 'Merge: Edit both (resolve conflicts with integration)', repos: ['.'], conflictRepo: '.' }, 'ordewell/r1/integration')).toBe([
       'Task #3 "Edit both" passed, but merging its branch `ordewell/r1/3-edit-both` into `ordewell/r1/integration` conflicted.',
-      'This working tree starts at the tip of `ordewell/r1/integration`. Run `git merge --no-ff -m \'Merge: Edit both (resolve conflicts with integration)\' ordewell/r1/3-edit-both` here and resolve every conflict so that both sides\' intent survives: keep the work already integrated and add what the task contributed. Do not drop either side wholesale.',
+      'This working tree starts at the tip of `ordewell/r1/integration`. Run `git merge --ff --no-log --no-verify-signatures --no-rerere-autoupdate --no-ff -m \'Merge: Edit both (resolve conflicts with integration)\' ordewell/r1/3-edit-both` here and resolve every conflict so that both sides\' intent survives: keep the work already integrated and add what the task contributed. Do not drop either side wholesale.',
       'Build and test the result the way this project does, then commit the merge with `git commit --no-edit --cleanup=strip`.',
       '',
       'What the task was asked to do:\nchange the API and its client',
@@ -925,7 +925,7 @@ describe('the resolver task prompt', () => {
 
     expect(p).toContain('conflicted in web');
     expect(p).toMatch(/lands in every repository it changed or in none/);
-    expect(p).toContain('In each repository the task changed — api, web — run `git merge --no-ff -m \'Merge: Edit both (resolve conflicts with integration)\' ordewell/r1/3-edit-both` inside that repository');
+    expect(p).toContain('In each repository the task changed — api, web — run `git merge --ff --no-log --no-verify-signatures --no-rerere-autoupdate --no-ff -m \'Merge: Edit both (resolve conflicts with integration)\' ordewell/r1/3-edit-both` inside that repository');
     expect(p).toContain('commit the merge in each repository with `git commit --no-edit --cleanup=strip`');
     expect(p).toContain('change the API and its client');
   });
@@ -952,7 +952,7 @@ describe('the conflict repair prompt', () => {
     const conflict = { branch: 'ordewell/r1/3-edit-both', message: 'Merge: Edit both (resolve conflicts with integration)', repos: ['.'], conflictRepo: '.', conflictFiles: ['src/api.ts', 'src/client.ts'] };
     expect(buildConflictRepairPrompt(conflicted, conflict, 'ordewell/r1/integration')).toBe([
       'Task #3 "Edit both" passed, but merging its branch `ordewell/r1/3-edit-both` into `ordewell/r1/integration` conflicted in src/api.ts, src/client.ts. None of its work has landed yet.',
-      'This is the task\'s own worktree, on `ordewell/r1/3-edit-both`, with its work committed. Run `git merge --no-edit -m \'Merge: Edit both (resolve conflicts with integration)\' ordewell/r1/integration` here and resolve every conflict so that both sides\' intent survives: keep the work already integrated and add what the task contributed. Never drop either side wholesale, and never abort the merge or reset it away.',
+      'This is the task\'s own worktree, on `ordewell/r1/3-edit-both`, with its work committed. Run `git merge --ff --no-log --no-verify-signatures --no-rerere-autoupdate --no-edit -m \'Merge: Edit both (resolve conflicts with integration)\' ordewell/r1/integration` here and resolve every conflict so that both sides\' intent survives: keep the work already integrated and add what the task contributed. Never drop either side wholesale, and never abort the merge or reset it away.',
       'Build and test the result the way this project does, commit the merge with `git commit --no-edit --cleanup=strip`, and only then call `task_complete`.',
       '',
       'What the task was asked to do:\nchange the API and its client',
@@ -970,7 +970,7 @@ describe('the conflict repair prompt', () => {
 
     expect(p).toContain('landing its branch `ordewell/r1/3-edit-both` on `ordewell/r1/integration` conflicted in web (web.txt)');
     expect(p).toMatch(/lands in every repository it changed or in none/);
-    expect(p).toContain('In each repository the task changed — api, web — run `git merge --no-edit -m \'Merge: Edit both (resolve conflicts with integration)\' ordewell/r1/integration` inside that repository\'s directory');
+    expect(p).toContain('In each repository the task changed — api, web — run `git merge --ff --no-log --no-verify-signatures --no-rerere-autoupdate --no-edit -m \'Merge: Edit both (resolve conflicts with integration)\' ordewell/r1/integration` inside that repository\'s directory');
     expect(p).toMatch(/Never drop either side wholesale, and never abort a merge or reset it away/);
     expect(p).toContain('commit the merge in each repository with `git commit --no-edit --cleanup=strip`, and only then call `task_complete`');
     expect(p).toContain('What the task was asked to do:\nchange the API and its client');
