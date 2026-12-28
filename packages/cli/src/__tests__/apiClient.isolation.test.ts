@@ -63,6 +63,7 @@ describe('ApiClient isolation endpoints', () => {
     ['discardRun', '/api/plans/s1/isolation/discard?workspace=%2Fw'],
     ['cleanupRun', '/api/plans/s1/isolation/cleanup?workspace=%2Fw'],
     ['continueWithStash', '/api/plans/s1/isolation/stash-and-continue?workspace=%2Fw'],
+    ['continueFromLastCommit', '/api/plans/s1/isolation/from-last-commit?workspace=%2Fw'],
     ['continueWithoutIsolation', '/api/plans/s1/isolation/run-without?workspace=%2Fw'],
   ] as const)('%s posts to its route', async (method, url) => {
     const { api, seen } = await client(200, { ok: true });

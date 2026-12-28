@@ -43,8 +43,8 @@ public final class PushNotifications: ObservableObject {
     static let offeredKey = "ordewell.notificationsOffered"
 
     @Published public private(set) var setting: Setting
-    /// The short offer after the first pairing is to be shown.
-    @Published public var offers = false
+    /// The short offer is to be shown.
+    @Published public private(set) var offers = false
     /// The rooms of the computers whose Ordewell is too old to notify.
     @Published public private(set) var tooOld: Set<String> = []
     /// The rooms of the computers that cannot notify this phone yet, or now. Empty while the switch is off.
@@ -64,6 +64,9 @@ public final class PushNotifications: ObservableObject {
     /// Whether iOS has been asked what is allowed: until then nothing is taken for turned off.
     private var isKnown = false
     private var isEntitled = true
+    /// Nothing else has the person's attention.
+    private var isCalm = false
+    private var isConnected = false
     private var token: String?
     private var identity: PhoneIdentity?
     private var kept: PushCredentials?
@@ -164,12 +167,34 @@ public final class PushNotifications: ObservableObject {
         }
     }
 
-    /// The first computer is paired: the one time the app offers this by itself.
-    func pairedFirst() {
-        guard setting == .off, !defaults.bool(forKey: Self.offeredKey) else { return }
+    // MARK: - The offer
+
+    /// Whether an offer would be on top of nothing: not a pairing, Face ID, a question or the demo.
+    public func calmChanged(_ isCalm: Bool) {
+        self.isCalm = isCalm
+        // Taken away with no answer, it is made again at the next calm moment.
+        if isCalm { offer() } else { offers = false }
+    }
+
+    /// Whether a paired computer is connected.
+    func connectedChanged(_ isConnected: Bool) {
+        self.isConnected = isConnected
+        offer()
+    }
+
+    /// Either answer is the last one: after a no, the switch is the way back.
+    public func answerOffer(turnsOn: Bool) {
+        offers = false
+        defaults.set(true, forKey: Self.offeredKey)
+        if turnsOn { Task { await turn(on: true) } }
+    }
+
+    /// Once to everybody with a computer whom iOS never asked, however long ago it was paired.
+    private func offer() {
+        var isDue: Bool { isCalm && isConnected && !offers && setting == .off && !defaults.bool(forKey: Self.offeredKey) }
+        guard isDue else { return }
         Task {
-            guard await system.permission() == .notAsked, setting == .off else { return }
-            defaults.set(true, forKey: Self.offeredKey)
+            guard await system.permission() == .notAsked, isDue else { return }
             offers = true
         }
     }

@@ -10,6 +10,7 @@ function deps() {
   const session = {
     continueWithStash: vi.fn().mockResolvedValue(undefined),
     continueWithoutIsolation: vi.fn().mockResolvedValue(undefined),
+    continueFromLastCommit: vi.fn().mockResolvedValue(undefined),
     execute: vi.fn().mockResolvedValue({ ok: true, message: 'Merged the run\'s landed work into your branch. Tasks waiting at a merge gate for it can start.', payload: { kind: 'merge', result: { outcome: 'merged' } } }),
     planState: null,
     isExecuting: false,
@@ -54,6 +55,19 @@ describe('isolation_blocked host modal (ADR-0013)', () => {
 
     expect(session.continueWithoutIsolation).toHaveBeenCalledTimes(1);
     expect(session.continueWithStash).not.toHaveBeenCalled();
+  });
+
+  it('starts from the last commit when asked, where it is offered', async () => {
+    showWarningMessage.mockResolvedValue('Start from my last commit');
+    const { d, session } = deps();
+    await handleIsolationBlocked(isolationBlockedConfirmation('You have uncommitted changes.', true), d);
+
+    const [, options, ...choices] = showWarningMessage.mock.calls[0] as unknown as [string, { detail?: string }, ...string[]];
+    expect(choices).toEqual(['Stash and continue', 'Start from my last commit', 'Run without isolation', 'Cancel']);
+    expect(options.detail).toBe('Start from my last commit: your edits stay as they are, and the agents do not see them.');
+    expect(session.continueFromLastCommit).toHaveBeenCalledTimes(1);
+    expect(session.continueWithStash).not.toHaveBeenCalled();
+    expect(session.continueWithoutIsolation).not.toHaveBeenCalled();
   });
 
   it('does nothing when the modal is dismissed', async () => {

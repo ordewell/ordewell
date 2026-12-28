@@ -84,6 +84,7 @@ function harness(aiService: Partial<IAiService> = { hasActiveConversation: () =>
     log: () => {},
     extension: fakeExtensionHandlers(),
     getPendingRunners: () => pending,
+    runnersListed: () => true,
     setPendingRunners: (r) => { pending = r; },
   };
   const route = (msg: WebviewToHost) => routeWebviewMessage(msg, deps);

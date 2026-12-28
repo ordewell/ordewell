@@ -5,7 +5,7 @@ import { activeToken, argCompletions, argContext, composerCompletions, findComma
 import { applyKey, commit } from './editor';
 import { endRunningCompactions, hear, say, sayPrompt, wiped } from './transcript';
 import { announceMerge, askMergeHeld, blockedPicker, handoffArrived, showDiff } from './handoff';
-import { continuesTask, findTask, isTaskRunning, planPaneOpen, plannerInFlight, rootFrame, scriptTaskView, viewOnly, waitingApproval, waitingCheckpoint, taskUnderWay, type RunStatus, type TaskView, type TuiState, draftStarted, startExamples } from './state';
+import { continuesTask, findTask, isTaskRunning, offeredGoal, planPaneOpen, plannerInFlight, rootFrame, scriptTaskView, viewOnly, waitingApproval, waitingCheckpoint, taskUnderWay, type RunStatus, type TaskView, type TuiState, draftStarted, startExamples } from './state';
 import type { Key } from './keys';
 import { handleOverlayKey } from './reducers/overlays';
 import { syncApprovals } from './reducers/approvals';
@@ -398,7 +398,7 @@ function reduceAction(state: TuiState, action: Action): Step {
     case 'isolationBlocked': {
       if (stale(state, action.sessionId)) return step(state);
       if (state.child) return step(reportError(state, action.message));
-      return step(blockedPicker(state, action.message, action.repos));
+      return step(blockedPicker(state, action.message, action.repos, action.fromLastCommit));
     }
 
     case 'handoffDiff': {
@@ -1109,6 +1109,9 @@ function handleKey(state: TuiState, key: Key): Step {
     return step({ ...state, openingLast: true }, [{ type: 'loadSession', sessionId: state.lastGoal.sessionId }]);
   }
   if (key.name === 'enter') return submit(state);
+  // At the end of an empty line → moves nothing, so it takes what is offered there, as a shell's own suggestion.
+  const goal = key.name === 'right' ? offeredGoal(state) : undefined;
+  if (goal) return step({ ...state, editor: { ...state.editor, text: goal, cursor: goal.length, historyIndex: state.editor.history.length, draft: '' } });
   // Esc takes back only this terminal's queued messages, so another client's have a key of their own, a task chat's.
   if (key.name === 'ctrl-r' && !state.child && !state.taskView) {
     const removed = unqueueNewest(state);

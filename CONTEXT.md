@@ -2719,6 +2719,20 @@ absent once everything landed is merged. VS Code offers the action quietly
 without a gate and keeps its mid-run card for a gate wait.
 *Avoid:* per-repo merge — there is none, by design (ADR-0014).
 
+**Next goal** (`nextGoal`; `RunView.nextGoal`) — the one *finding* a merged run
+left open, offered in the empty planner composer in the tip's place and put
+there on a click (→ in the TUI) for the person to edit and send; nothing starts
+by itself. It is the worst `blocker`, `major` or `minor` finding that no agent's
+work began after, so nothing can have taken it up, and there is none otherwise;
+one whose title says it was fixed is not open.
+The Session derives it from the plan and its transcript, with no model call and
+nothing saved: it is there only while the run is over and merged, no task or
+planner turn is under way and nothing waits on the person, and it is gone for
+good once they send another message. A session opened after its merge was taken
+back out of the branch offers none.
+*Avoid:* "suggestion", "recommendation" (nobody judged it), "tip" (#137, which
+names a command).
+
 **Change task** — a task whose result is a change to repository files: it runs
 in a worktree and lands on the integration branch. Every AI task is one unless
 it is marked `ops` (ADR-0020) or is a *read-only task* (ADR-0046).
@@ -2989,13 +3003,17 @@ branch, only in the expanded detail.
 
 **Blocked run** — a run `isolation_blocked` turned away, below a supervisor at
 Act, because tracked files are
-modified (in any repo of the group, under ADR-0014, which the notice names). The daemon parks the start until it hears `continueWithStash` or
+modified (in any repo of the group, under ADR-0014, which the notice names). The daemon parks the start until it hears `continueWithStash`, `continueFromLastCommit` or
 `continueWithoutIsolation`, so the run's execution stream stays open through the block, showing the ops
 tasks still running, and the choice's own stream replaces it. Cancelling is `stopExecution`, not a dismissal: a
 parked start swallows a re-run. A stash that succeeded is always said, with
-how to get the changes back, even when a Stop came while it ran. The TUI asks with a three-way picker (Stash and
-continue / Run without isolation / Cancel); `ordewell run` takes `--stash` and
-`--without-isolation`, and without either releases the run and says so. The block
+how to get the changes back, even when a Stop came while it ran. The TUI asks with a picker (Stash and
+continue / Start from my last commit / Run without isolation / Cancel); `ordewell run` takes `--stash`,
+`--from-last-commit` and `--without-isolation`, and without any releases the run and says so.
+*Start from my last commit* isolates the run from committed HEAD and leaves the
+edits where they are, unseen by the agents; it is offered only where every
+repository of the group has a commit and none nested in a lone one has edits,
+since tasks work in those directly. The block
 is broadcast from inside the call that starts the run, so every surface opens its
 execution stream before making that call — one opened after it never hears the
 block. At Act there is none: the run isolates from committed HEAD with a notice

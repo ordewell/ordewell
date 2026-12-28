@@ -135,6 +135,24 @@ describe('DaemonSessionStream', () => {
     expect(screen.posts).toContainEqual({ type: 'taskCommands', taskId: 't1', commands: [] });
   });
 
+  it('offers the last commit beside the other two only where the daemon says the run can start from it', () => {
+    const { cues } = inProcess([{ type: 'isolation_blocked', reason: 'dirty', fromLastCommit: true, message: 'You have uncommitted changes. How should this run start?' }]);
+    expect(cues).toEqual([{
+      type: 'confirm',
+      request: {
+        kind: 'isolation_blocked',
+        message: 'You have uncommitted changes. How should this run start?',
+        detail: 'Start from my last commit: your edits stay as they are, and the agents do not see them.',
+        choices: [
+          { id: 'stash', label: 'Stash and continue' },
+          { id: 'last_commit', label: 'Start from my last commit' },
+          { id: 'shared_root', label: 'Run without isolation' },
+          { id: 'cancel', label: 'Cancel' },
+        ],
+      },
+    }]);
+  });
+
   it('draws nothing before the load it follows, then every frame held behind it', async () => {
     let resolve!: (state: DaemonSessionState) => void;
     const got = daemon(() => new Promise((r) => { resolve = r; }));

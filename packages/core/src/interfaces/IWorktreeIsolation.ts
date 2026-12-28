@@ -24,13 +24,17 @@ export type IsolationAvailability =
 
 /**
  * A `dirty` group as a run started from each repository's committed HEAD
- * would isolate it, which a run at Act does rather than wait on the user:
- * the layout, and how many tracked files are uncommitted in each dirty repo,
- * by its path (`.` for the workspace's own).
+ * would isolate it, which a run at Act does rather than wait on the user, and
+ * one below Act where the user chooses to start from their last commit:
+ * the layout, how many tracked files are uncommitted in each dirty repo,
+ * by its path (`.` for the workspace's own), and the repos whose uncommitted
+ * work every task would share live: one of the group with no commit, and one
+ * nested in a lone repository with changes of its own. Absent when there is none.
  */
 export interface DirtyGroup {
   layout: RepoGroupLayout;
   dirtyFiles: Record<string, number>;
+  live?: string[];
 }
 
 /** The files a landing brought into one repo that the user's checkout there holds uncommitted edits to, by the repo's path. */
@@ -318,6 +322,12 @@ export interface IsolationRun {
    * and Ordewell's own files go. Absent on a flat run, whose workspace is both.
    */
   stateRoot?: string;
+  /**
+   * The user chose, below Act, to start it from their last commit with edits
+   * left in their checkout (ADR-0013): a retry that needs a new run keeps the
+   * choice, and Merge all looks for what git would write over in silence.
+   */
+  fromLastCommit?: true;
   repos: IsolationRepo[];
   /**
    * Workspace paths outside every isolated repo, linked live into each task
@@ -927,6 +937,12 @@ export interface IWorktreeIsolation {
   taskDiff?(run: IsolationRun, taskId: string, options: TaskDiffRead): Promise<TaskDiffResult>;
   /** What a task changed, read from the merges that landed it under `root`, for one whose record is gone with its run. */
   landedDiff?(root: string, landings: readonly HandoffLanding[], options: TaskDiffRead): Promise<TaskDiffResult>;
+  /**
+   * Whether the person took one of these landings back out after it was merged:
+   * no branch of theirs holds it any more, whichever is checked out. False
+   * where git cannot say. A `git revert` keeps it in the branch, and is not seen.
+   */
+  takenOut?(root: string, landings: readonly HandoffLanding[]): Promise<boolean>;
 
   /**
    * The blob `file` holds on `branch`, relative to `root`, the workspace

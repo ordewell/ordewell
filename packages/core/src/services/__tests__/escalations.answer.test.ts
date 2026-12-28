@@ -106,7 +106,7 @@ describe('answerEscalation', () => {
     expect(await commands.answerEscalation('e1', 'resolve-conflict')).toEqual({ ok: false, outcome: 'refused', message: 'Task #1 "Task t1" has no conflict left to resolve.' });
   });
 
-  it.each([['stash', 'stash', 'Stashed your changes: the run goes on.'], ['run-without-isolation', 'shared', 'The run goes on without isolation, this once.']])('%s continues a blocked run', async (option, how, message) => {
+  it.each([['stash', 'stash', 'Stashed your changes: the run goes on.'], ['from-last-commit', 'last-commit', 'The run starts from your last commit. Your edits stay as they are.'], ['run-without-isolation', 'shared', 'The run goes on without isolation, this once.']])('%s continues a blocked run', async (option, how, message) => {
     const { commands, host } = setup([live({ kind: 'blocked-run', task: undefined, options: [{ id: option as EscalationOptionId, label: option }] })]);
 
     expect(await commands.answerEscalation('e1', option)).toEqual({ ok: true, message });

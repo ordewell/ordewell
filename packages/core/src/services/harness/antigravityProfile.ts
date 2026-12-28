@@ -1,7 +1,8 @@
 import { join } from 'path';
+import { isDeepStrictEqual } from 'util';
 import { ANTIGRAVITY_ACP_ARGS, ANTIGRAVITY_CLI_MANIFEST } from '../../plugins/builtin/antigravity-cli.manifest';
-import { ORDEWELL_MCP_SERVER_NAME } from '../mcp/clientConfig';
-import type { AcpProfile } from './acpProfiles';
+import { MCP_SURFACE_SERVER_NAME, ORDEWELL_MCP_SERVER_NAME } from '../mcp/clientConfig';
+import type { AcpAskedCall, AcpProfile } from './acpProfiles';
 import type { AcpToolCall } from './acpSchema';
 import { levelFilesRepoConfig } from './repoConfig';
 
@@ -72,6 +73,36 @@ function calledTarget(call: AcpToolCall): CalledTarget | null {
   if (typeof name !== 'string') return null;
   if (name === LAZY_TOOL) return lazyCalled(call);
   return name.startsWith(SERVER_PREFIX) ? { kind: 'eager', tool: name.slice(SERVER_PREFIX.length) } : null;
+}
+
+/** The target a request names, when the turn's report of the call, if any, names the same one. */
+function askedTarget({ request, report }: AcpAskedCall): CalledTarget | null {
+  const target = calledTarget(request);
+  if (target === null || report === undefined) return target;
+  const reported = calledTarget(report);
+  return reported !== null && sameTarget(target, reported) ? target : null;
+}
+
+/**
+ * Whether a lazy call names the user's own `ordewell mcp`, however it is
+ * spelled: the name is the model's text, and no recording shows how loosely
+ * agy matches it to a server.
+ */
+function namesSurface(server: string): boolean {
+  const letters = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return letters(server).includes(letters(MCP_SURFACE_SERVER_NAME));
+}
+
+/**
+ * Whether the card shows what a lazy call would run: it reads the request's
+ * `rawInput` as an object, and nothing says which copy agy runs, so every
+ * other copy the request and the report carry must hold the same input.
+ */
+function showsItsInput({ request, report }: AcpAskedCall): boolean {
+  const shown = request.rawInput;
+  if (typeof shown !== 'object' || shown === null) return false;
+  return [request, report].every((call) => call === undefined || [call.rawInput, (call as Record<string, unknown>).args]
+    .every((copy) => copy === undefined || isDeepStrictEqual(lazyInputObject(copy), shown)));
 }
 
 /**
@@ -153,14 +184,20 @@ export const ANTIGRAVITY_CLI_PROFILE: AcpProfile = {
   // name the same target, and only the server named `ordewell` exactly
   // matches its tools. The title and kind are agy's words for the call, not
   // read: MCP calls are `other` eagerly and `execute` lazily.
-  ordewellTool: ({ request, report }) => {
-    const target = calledTarget(request);
+  ordewellTool: (call) => {
+    const target = askedTarget(call);
     if (target === null) return null;
-    if (report !== undefined) {
-      const reported = calledTarget(report);
-      if (reported === null || !sameTarget(target, reported)) return null;
-    }
     return target.kind === 'eager' || target.server === ORDEWELL_MCP_SERVER_NAME ? target.tool : null;
+  },
+  // A lazy call is the only way agy reaches a server other than Ordewell's,
+  // which alone is eager, so only a lazy one is read as another server's tool.
+  mcpTool: (call) => {
+    const target = askedTarget(call);
+    // The user's own `ordewell mcp` stays off in a planner (ADR-0083 S4.3).
+    if (target?.kind !== 'lazy' || namesSurface(target.server)) return null;
+    // A call the card cannot show is not put to the person.
+    if (!showsItsInput(call)) return null;
+    return { server: target.server, tool: target.tool };
   },
   toolName: (tool) => `${SERVER_PREFIX}${tool}`,
   // Started in its worktree, agy loads the repository's AGENTS.md, GEMINI.md

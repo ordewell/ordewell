@@ -87,6 +87,9 @@ export function isRefused(start: IsolationStart | 'checkout'): start is Isolatio
   return typeof start === 'object' && 'refused' in start;
 }
 
+/** How the user lets a start a dirty tree turned away go on: each for this run only, and for its whole group. */
+export type BlockedRunAnswer = 'stash' | 'last-commit' | 'shared';
+
 const DECISION_CLOSED = 'The isolation decision changed or closed before this attempt could start.';
 
 /**
@@ -211,8 +214,8 @@ export interface IsolationRunControllerDeps {
 type SharedRootReason = Exclude<IsolationInactiveReason, 'dirty'>;
 
 type RunDecision =
-  | { mode: 'isolated'; continuing: boolean; layout: RepoGroupLayout; dirtyFiles?: Record<string, number> }
-  | { mode: 'blocked'; repos: string[] }
+  | { mode: 'isolated'; continuing: boolean; layout: RepoGroupLayout; dirtyFiles?: Record<string, number>; fromLastCommit?: true }
+  | { mode: 'blocked'; repos: string[]; fromLastCommit: boolean }
   | { mode: 'shared'; reason: SharedRootReason; repos: string[] };
 
 const SHARED_ROOT_TAIL = 'tasks run in the workspace root without worktree isolation.';
@@ -225,6 +228,13 @@ const UNNAMED_RUN = 'Ordewell could not tell which session made this plan\'s sav
 
 const PLAN_REPLACED_REVERT = 'Another plan was loaded while this revert was under way, so nothing was reverted.';
 
+const NO_LAST_COMMIT = 'This run cannot start from your last commit: tasks would work directly in a repository that has no commit yet, or in one nested inside this one that has uncommitted changes. Nothing was started.';
+
+/** The user chose their last commit so that no task would touch their edits, which a run in their checkout would: there is no such run without worktrees. */
+const lastCommitRefused = (why: string): string => `Nothing was started, and your edits are as they were. This run cannot start from your last commit: ${why.replace(/[.:\s]+$/, '')}.`;
+
+const LAST_COMMIT_STARTED = 'Started from your last commit. Your edits stay as they are, and the agents do not see them.';
+
 /** What a run at Act started over uncommitted edits says once: whose, and that its tasks never see them. */
 function dirtyStartNotice(dirtyFiles: Record<string, number>): string {
   const counted = (n: number) => `${n} tracked file${n === 1 ? '' : 's'}`;
@@ -236,6 +246,16 @@ function dirtyStartNotice(dirtyFiles: Record<string, number>): string {
 function uncommittedOverlapNotice(task: Task, repo: string, files: readonly string[]): string {
   const where = repo === SELF_REPO ? 'your checkout' : `\`${repo}\``;
   return `Task "${task.title}" landed changes to ${quotedList(files)}, which you are editing in ${where} without committing. Nothing was changed in your checkout, and Merge all will not merge over those edits.`;
+}
+
+/** Why there are no worktrees to give a run, in a few words. */
+function sharedReason(reason: SharedRootReason): string {
+  switch (reason) {
+    case 'disabled': return 'worktree isolation is off';
+    case 'git-missing': return 'git was not found';
+    case 'no-commits': return 'there is no commit yet';
+    case 'not-git': return 'git could not read the repository';
+  }
 }
 
 /** Why a run fell back to the shared workspace root, as the one line the user is told. */
@@ -362,6 +382,10 @@ export class IsolationRunController {
   private turnedAway = 0;
   /** The dirty repos behind {@link blockedStart}, for the stash notice. */
   private blockedRepos: string[] = [];
+  /** {@link blockedStart} could go on from the last commit: no repo's uncommitted work would be shared live. */
+  private lastCommitOffered = false;
+  /** The user chose the last commit for the start about to be replayed; the run it opens keeps the choice on its record. */
+  private fromLastCommit = false;
   /** The record each attempt's open made, null for none, by the decision it was claimed under, which is that attempt's own; see {@link stillToLetGo}. */
   private readonly made = new WeakMap<IsolationDecision, { run: IsolationRun; record: IsolationTaskRecord } | null>();
   /**
@@ -426,8 +450,11 @@ export class IsolationRunController {
   /** The open run executes in worktrees. */
   get isolating(): boolean { return this.mode === 'isolated' && this.run !== null; }
 
-  /** A run is waiting on the user to stash or to go on without isolation. */
+  /** A run is waiting on the user to stash, to start from their last commit or to go on without isolation. */
   get blocked(): boolean { return this.blockedStart !== null; }
+
+  /** The parked start can go on from the last commit. */
+  get offersLastCommit(): boolean { return this.blockedStart !== null && this.lastCommitOffered; }
 
   /** How many starts a dirty tree has turned away: what tells one wait on it from the next (ADR-0053). */
   get blockedStarts(): number { return this.turnedAway; }
@@ -805,12 +832,14 @@ export class IsolationRunController {
 
   /**
    * Go on with the start a dirty tree turned away. `stash` puts the user's
-   * tracked changes on the git stash first, so the run isolates; `shared` runs
+   * tracked changes on the git stash first, so the run isolates; `last-commit`
+   * isolates this one run from each repo's committed HEAD, as a run at Act
+   * does, and leaves those changes where they are; `shared` runs
    * this one run in the workspace root, knowingly; `reread` does nothing to the
    * tree, so the replay asks about it again (ADR-0053). Returns the parked start
    * for the caller to replay; null when nothing was parked.
    */
-  async continueBlocked(how: 'stash' | 'shared' | 'reread'): Promise<(() => Promise<void>) | null> {
+  async continueBlocked(how: BlockedRunAnswer | 'reread'): Promise<(() => Promise<void>) | null> {
     const resume = this.blockedStart;
     if (!resume) return null;
     if (how === 'stash') {
@@ -823,6 +852,11 @@ export class IsolationRunController {
         : 'Stashed your uncommitted changes: `git stash pop` brings them back.');
       if (this.blockedStart !== resume) return null;
       this.blockedStart = null;
+    } else if (how === 'last-commit') {
+      // Parked still: the user has the other answers.
+      if (!this.lastCommitOffered) throw new PlanEditError(NO_LAST_COMMIT);
+      this.blockedStart = null;
+      this.fromLastCommit = true;
     } else if (how === 'reread') {
       this.blockedStart = null;
     } else {
@@ -952,14 +986,15 @@ export class IsolationRunController {
     const outcome = await this.isolation.integrate(task, run, () => this.listener.changed(), commit, this.placeOf?.(task.id)).catch((): IsolationOutcome => 'failed');
     if (outcome === 'merged') this.keepLandedOn(run, task.id);
     this.listener.changed();
-    // Below Act there is nothing to say, and the landing settles on the same tick as it always has.
-    if (outcome === 'merged' && this.actsForUser()) await this.sayUncommittedOverlap(run, task);
+    // A run no edits were left beside has nothing to say, and its landing settles on the same tick as it always has.
+    if (outcome === 'merged' && (this.actsForUser() || run.fromLastCommit)) await this.sayUncommittedOverlap(run, task);
     return outcome;
   }
 
   /**
-   * At Act, what a landing brought that the user is editing in their checkout
-   * now, said once per repository and run. Advisory only: the landing went
+   * At Act, or in a run started from the user's last commit, what a landing
+   * brought that they are editing in their checkout now, said once per
+   * repository and run. Advisory only: the landing went
    * into Ordewell's own worktree, and Merge all's own check is what keeps it
    * from merging over those edits.
    */
@@ -1163,6 +1198,7 @@ export class IsolationRunController {
 
   private endActivation(): void {
     this.mode = null;
+    this.fromLastCommit = false;
     this.activations++;
     this.opening = null;
   }
@@ -1209,6 +1245,12 @@ export class IsolationRunController {
   get integrationBranch(): string | undefined {
     const repos = this.run?.repos ?? [];
     return (repos.find((repo) => repo.path === SELF_REPO) ?? repos[0])?.integrationBranch;
+  }
+
+  /** See {@link IWorktreeIsolation.takenOut}: of the last landing in each repository, which holds those before it. `tasks`: in the order they ended. */
+  async mergeTakenOut(tasks: readonly Readonly<Task>[]): Promise<boolean> {
+    const last = new Map(tasks.flatMap(landingsKept).map((landing) => [landing.repo, landing]));
+    return await this.isolation.takenOut?.(this.workspaceRoot(), [...last.values()]).catch(() => false) ?? false;
   }
 
   /** See {@link IWorktreeIsolation.blobOn}. */
@@ -1481,8 +1523,13 @@ export class IsolationRunController {
       // At Act nobody is there to choose, and a run from committed HEAD touches nothing of theirs: landing
       // is in Ordewell's own worktrees, and Merge all will not merge over a file they are editing.
       const fromHead = availability.fromHead;
+      // Below Act the same run is the user's to choose, where it shares no repo live that holds their edits.
+      const offered = fromHead !== undefined && fromHead.live === undefined;
+      // A retry of a run whose work is still unmerged is that run going on, though its records have gone: the choice holds.
+      const chosen = this.fromLastCommit || (spent === null && this.run?.workspaceRoot === root && this.run.fromLastCommit === true);
+      if (fromHead && offered && chosen) return { mode: 'isolated', continuing: false, layout: fromHead.layout, dirtyFiles: fromHead.dirtyFiles, fromLastCommit: true };
       if (fromHead && this.actsForUser()) return { mode: 'isolated', continuing: false, layout: fromHead.layout, dirtyFiles: fromHead.dirtyFiles };
-      return { mode: 'blocked', repos: availability.repos ?? [] };
+      return { mode: 'blocked', repos: availability.repos ?? [], fromLastCommit: offered };
     }
     return { mode: 'shared', reason: availability.reason, repos: availability.repos ?? [] };
   }
@@ -1498,10 +1545,12 @@ export class IsolationRunController {
       this.blockedStart = resume;
       this.turnedAway += 1;
       this.blockedRepos = decision.repos;
+      this.lastCommitOffered = decision.fromLastCommit;
       this.listener.blocked(decision.repos);
       return 'blocked';
     }
     if (decision.mode === 'shared') {
+      if (this.fromLastCommit) return this.refuseLastCommit(sharedReason(decision.reason));
       this.tell('info', sharedRootNotice(decision.reason, decision.repos));
       this.begin('shared');
       this.checkInstalls();
@@ -1509,16 +1558,25 @@ export class IsolationRunController {
     }
     const refusal = await this.isolation.commitRefusal?.(root, decision.layout.repos);
     if (interrupted()) return ended();
-    if (refusal) return { refused: `No task was started, since Ordewell commits each task's work as it lands: ${refusal}. Start again once git can commit.` };
+    if (refusal) {
+      this.fromLastCommit = false;
+      return { refused: `No task was started, since Ordewell commits each task's work as it lands: ${refusal}. Start again once git can commit.` };
+    }
     if (!decision.continuing) {
       try {
-        if (!(await this.mint(root, interrupted)) || interrupted()) return ended();
+        const edited = decision.fromLastCommit ? Object.keys(decision.dirtyFiles ?? {}) : undefined;
+        if (!(await this.mint(root, interrupted, edited)) || interrupted()) return ended();
       } catch (err) {
         if (interrupted()) return ended();
         // Not git's refusal: another host holds this session, or a child's root (ADR-0049, ADR-0055 D13), and a run without worktrees would change what it holds.
         if (err instanceof SessionHeldError) throw err;
         // Git can still refuse every repo of the group once a run is minted — the one check `isActive` cannot make.
-        this.tell('info', `${err instanceof Error ? err.message : String(err)}: ${SHARED_ROOT_TAIL}`);
+        const why = err instanceof Error ? err.message : String(err);
+        if (this.fromLastCommit || decision.fromLastCommit) {
+          this.listener.changed();
+          return this.refuseLastCommit(why);
+        }
+        this.tell('info', `${why}: ${SHARED_ROOT_TAIL}`);
         this.listener.changed();
         this.begin('shared');
         this.checkInstalls();
@@ -1527,12 +1585,21 @@ export class IsolationRunController {
     }
     this.begin('isolated');
     this.checkInstalls();
-    if (decision.dirtyFiles) this.tell('info', dirtyStartNotice(decision.dirtyFiles));
+    if (decision.dirtyFiles) this.tell('info', decision.fromLastCommit ? LAST_COMMIT_STARTED : dirtyStartNotice(decision.dirtyFiles));
     await this.sweep();
     if (interrupted()) return ended();
     await this.sayGitShortfall();
     if (interrupted()) return ended();
     return this.decision;
+  }
+
+  /** The choice goes with the start it was made for: the next one asks again. */
+  private refuseLastCommit(why: string): IsolationRefused {
+    this.fromLastCommit = false;
+    const refused = lastCommitRefused(why);
+    // The scheduler tells only the notifications of a start it is refused, which a daemon has none of.
+    this.listener.notice('error', refused);
+    return { refused };
   }
 
   private begin(mode: 'isolated' | 'shared'): void {
@@ -1627,8 +1694,11 @@ export class IsolationRunController {
    * False when `interrupted` came while git was minting: a newer activation
    * may be minting its own run, so this one is never installed over it, and
    * is discarded rather than left as branches no record names.
+   *
+   * `edited`, in a run the user started from their last commit, is the repos
+   * that hold their edits: throws where git would share one of them live.
    */
-  private async mint(root: string, interrupted: () => boolean): Promise<boolean> {
+  private async mint(root: string, interrupted: () => boolean, edited?: readonly string[]): Promise<boolean> {
     const previous = this.run;
     const live = previous ? this.liveRecords(previous) : [];
     if (previous && live.length > 0) {
@@ -1647,6 +1717,12 @@ export class IsolationRunController {
       await this.isolation.discard(run, { integration: 'delete' }).catch(() => null);
       return false;
     }
+    const refused = run.sharedRepos.filter((repo) => edited?.includes(repo));
+    if (refused.length > 0) {
+      await this.isolation.discard(run, { integration: 'delete' }).catch(() => null);
+      throw new Error(`git refused a worktree in ${refused.join(', ')}`);
+    }
+    if (edited) run.fromLastCommit = true;
     this.run = run;
     this.resolvers = {};
     this.reportedCopies.clear();

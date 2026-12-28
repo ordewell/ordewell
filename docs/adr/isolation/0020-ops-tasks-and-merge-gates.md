@@ -264,7 +264,7 @@ that depends on.**
 An ops task needs no isolation, so a run decides whether it isolates **when its
 first change task starts**, not when it opens: an ops-only run never asks and is
 never blocked by a dirty tree, and a run that begins with ops tasks asks at its
-first change task, with the same stash or continue-without choice (ADR-0013).
+first change task, with the same choice of how to go on (ADR-0013).
 Ops tasks already running carry on while it waits. Once decided, a run keeps
 it.
 

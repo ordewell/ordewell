@@ -22,3 +22,11 @@ export function textTail(text: string, length: number): string {
   const from = Math.max(0, text.length - Math.max(0, length));
   return text.slice(splitsPair(text, from) ? from + 1 : from);
 }
+
+/** `text` as one line of at most `max` characters, with nothing in it that draws as anything but itself: no control, no direction mark, no character that is not seen. */
+export function plainLine(text: string, max: number): string {
+  // The start only, so words pasted by the page cost no more than a few.
+  // eslint-disable-next-line no-control-regex
+  const flat = [...text.slice(0, max * 8).replace(/[\s\u0085]+/g, ' ').replace(/[\u0000-\u001f\u007f-\u009f\u061c\ufeff\u200b-\u200f\u2028-\u202e\u2060-\u2069\p{Default_Ignorable_Code_Point}]/gu, '').trim()];
+  return flat.length > max ? `${flat.slice(0, max - 1).join('')}…` : flat.join('');
+}

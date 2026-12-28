@@ -1,7 +1,7 @@
 import type * as vscode from 'vscode';
 import {
-  codexSandboxNotice, detectInstalledPlanner, endpointUrlProblem, getProviderMeta, inProcessProvider, isProviderRunner, ModelResolver, PROVIDER_PRIORITY, PROVIDER_SHORT_LABEL, runnerForProvider, runnerReadiness,
-  type AiProvider, type PlannerBackendId, type CodexSandboxAvailability, type DiscoveredModel, type RunnerId, type RunnerInstallation, type RunnerRegistry,
+  codexSandboxNotice, detectInstalledPlanner, installedPlannerDetected, endpointUrlProblem, getProviderMeta, inProcessProvider, isProviderRunner, ModelResolver, PROVIDER_PRIORITY, PROVIDER_SHORT_LABEL, runnerForProvider, runnerReadiness,
+  type AiProvider, type PlannerBackendId, type CodexSandboxAvailability, type DiscoveredModel, type RunnerId, type RunnerInstallation, type RunnerReadiness, type RunnerRegistry,
 } from '@ordewell/core';
 import type { ChatViewProvider } from './providers/ChatViewProvider';
 import type { VsCodeConfig } from './adapters/VsCodeConfig';
@@ -18,6 +18,8 @@ export interface ModelDiscoveryDeps {
   chatProvider: ChatViewProvider;
   /** The runners on in this window as of now. */
   enabledRunners: () => RunnerId[];
+  /** Whether that list and who plans are the user's own or detected, not a guess made before detection answered; absent, they always are. */
+  choicesKnown?: () => { runners: boolean; planner: boolean };
   /** The user's model allowlist as of now, sent with the runner list so task cards flag a model that is off it. */
   modelAllowlist: () => Record<string, string[]>;
   secretStore: SecretStore;
@@ -44,6 +46,11 @@ export class ModelDiscovery {
   private inFlight: { reprobe: boolean; done: Promise<void> } | null = null;
   /** Set once a discovery has drawn the lists: only the first, or a Refresh, shows them loading. */
   private drawn = false;
+  /** Each installed runner's readiness as last judged; one being judged again keeps its own until it has answered. */
+  private readonly readiness = new Map<RunnerId, RunnerReadiness>();
+  /** Whether every runner has been judged once: until then the webview's list is short, and says nothing of what the user has on. */
+  private judged = false;
+  get runnersListed(): boolean { return this.judged; }
   private lastDegradedWarnAt = 0;
   // Keyed separately from the runner-discovery warning so neither throttles
   // the other.
@@ -92,36 +99,44 @@ export class ModelDiscovery {
     const held: Record<RunnerId, DiscoveredModel[]> = Object.fromEntries(d.runnerRegistry.list().map((p) => [p.manifest.name, d.modelResolver.getCachedRunnerModels(p.manifest.name)]));
     if (reprobe) d.modelResolver.refreshRunnerModels();
     // A Refresh, or the first read, shows the pickers loading; a settled list drawn again does not.
-    const showLoading = reprobe || !this.drawn;
+    if (reprobe || !this.drawn) d.chatProvider.setModelDiscovery('loading');
     // Only a Refresh asks the host and every CLI again; drawing the lists after
     // a pick, a dropdown opening or a key change reads the verdicts held, so no
     // agent's --version or sign-in probe is spawned for it. A runner never probed
     // is still asked below, and an in-process runner's check is never held.
-    if (reprobe) {
-      // The runner list is being refreshed, so the host is asked again: a user
-      // who fixed it while the window was open sees the modes come back.
-      await d.codexSandbox?.refresh();
-      // Same refresh, same reason: a CLI installed since the last look is
-      // otherwise left out by the cached "not installed" verdict.
-      d.runnerInstallation.refresh();
-    }
+    // A CLI installed since the last look is otherwise left out by the cached
+    // "not installed" verdict.
+    if (reprobe) d.runnerInstallation.refresh();
+    // The runner list is being refreshed, so the host is asked again: a user
+    // who fixed it while the window was open sees the modes come back. It
+    // starts Codex, so only Codex's own modes wait for it.
+    const sandbox = reprobe ? d.codexSandbox?.refresh() : undefined;
+    let sandboxAnswered = sandbox === undefined;
     // With no saved choice the enabled runners and the planner are the installed
     // agents, so the host is asked again here and not only at activation: an
     // agent installed while the window was open otherwise never becomes the
     // default until the window is reloaded.
-    await detectInstalledPlanner(d.runnerInstallation);
+    const detected = detectInstalledPlanner(d.runnerInstallation).then(() => installedPlannerDetected());
     // The planner pills read the config and the install probe alone, so push
     // them before model discovery: a cold runner CLI can take tens of seconds,
     // and the picker must not sit empty behind a catalog it does not need.
     void d.refreshPlannerState().catch((err) => d.log(`Planner state refresh failed: ${err}`));
-    const enabled = d.enabledRunners();
-    // Resolve installed runners up front so a discovery that returns nothing for
-    // an *installed* runner can be surfaced as a real failure (see below).
-    const allRunners = d.runnerRegistry.list();
-    const installedIds = new Set(
-      await d.runnerInstallation.filterInstalled(allRunners.map((p) => p.manifest.name)),
-    );
 
+    const allRunners = d.runnerRegistry.list();
+    // Every runner is judged and asked for its models on its own, and what it
+    // answers is shown as it lands: a cold CLI can take tens of seconds, or
+    // never answer, and nothing of another agent's may wait for it. The picker
+    // says the catalog is still loading until the last one has.
+    const installedIds = new Set<RunnerId>();
+    const { readiness } = this;
+    // One the user has on whose CLI has not answered yet is listed as being
+    // checked: left out, its pill and its tasks would read as switched off.
+    const unanswered = new Set(allRunners.map((p) => p.manifest.name));
+    const listedRunners = () => {
+      const on = known().runners ? d.enabledRunners() : [];
+      return allRunners.filter(({ manifest: { name } }) => readiness.has(name) || (unanswered.has(name) && on.includes(name)));
+    };
+    const known = () => d.choicesKnown?.() ?? { runners: true, planner: true };
     // Discovery must cover every runner the UI lets the user pick for a task or
     // as planner — the per-task runner dropdown and the planner backend pills
     // both offer every *installed* runner, not just the "enabled" (auto-assign)
@@ -129,17 +144,11 @@ export class ModelDiscovery {
     // enabled runner's catalog empty, and the model picker's degraded-runner
     // fallback then silently substituted another runner's models —
     // indistinguishable from that runner's own catalog to the user.
-    const discoverable = [...new Set([...enabled, ...installedIds])];
-    const installedRunners = allRunners.filter((p) => installedIds.has(p.manifest.name));
-
-    // Each runner is asked on its own, and the picker shows every list as it
-    // lands: a cold CLI can take tens of seconds, and the runners that have
-    // answered must not wait for it. The picker says the catalog is still
-    // loading until the last one has.
+    const discoverable = () => [...new Set([...(known().runners ? d.enabledRunners() : []), ...allRunners.map((p) => p.manifest.name).filter((r) => installedIds.has(r))])];
     const byRunner: Partial<Record<RunnerId, DiscoveredModel[]>> = Object.fromEntries(Object.entries(held).filter(([, models]) => models.length > 0));
     const showCatalog = (): void => {
       const allModels: DiscoveredModel[] = [];
-      for (const r of discoverable) {
+      for (const r of discoverable()) {
         for (const m of byRunner[r] ?? []) {
           if (!allModels.find((x) => x.modelId === m.modelId)) allModels.push(m);
         }
@@ -155,42 +164,95 @@ export class ModelDiscovery {
       d.chatProvider.setModelDiscoveryErrors(errors, d.modelResolver.getRunnerDiscoveryErrors(), d.modelResolver.getPlannerDiscoveryErrors(), d.modelResolver.getStaleListings());
       return errors;
     };
-    if (showLoading) d.chatProvider.setModelDiscovery('loading');
-    const listing = Promise.all(discoverable.map(async (r) => {
-      const found = await d.modelResolver.modelsForRunners([r]);
-      byRunner[r] = found[r] ?? [];
-      showCatalog();
-      sendDiscoveryErrors();
-    }));
-    // Awaited below, after what needs no catalog is shown: a failure meanwhile is not unhandled.
-    listing.catch(() => undefined);
+    const asked = new Map<RunnerId, Promise<void>>();
+    const list = (r: RunnerId): Promise<void> => {
+      const running = asked.get(r) ?? (async () => {
+        const found = await d.modelResolver.modelsForRunners([r]);
+        byRunner[r] = found[r] ?? [];
+        showCatalog();
+        sendDiscoveryErrors();
+        if (!installedIds.has(r)) return;
+        // Its readiness reads what it just answered, for its runner pill and its planner's.
+        void d.refreshPlannerState().catch((err) => d.log(`Planner state refresh failed: ${err}`));
+        await judge(r);
+      })();
+      asked.set(r, running);
+      return running;
+    };
 
-    // Each runner's readiness rides along (ADR-0052), read from what discovery
-    // has said so far, and again once it has answered.
-    const sendRunnerList = async (): Promise<void> => {
-      const unlisted = d.modelResolver.getRunnerUnlisted();
-      d.chatProvider.setRunnerList(await Promise.all(installedRunners.map(async (p) => ({
+    const sendModes = (): void => {
+      const modesByRunner: Record<string, { id: string; label: string; description: string; cliValue?: string; autonomous?: boolean; unavailable?: string }[]> = {};
+      for (const { manifest } of listedRunners()) {
+        if (!sandboxAnswered && (manifest.account?.runner ?? manifest.name) === 'codex') continue;
+        modesByRunner[manifest.name] = (manifest.modes ?? []).map((m) => ({
+          id: m.id, label: m.label, description: m.description, cliValue: m.cliValue, autonomous: m.autonomous, unavailable: m.unavailable,
+        }));
+      }
+      d.chatProvider.setModesByRunner(modesByRunner, codexSandboxNotice(modesByRunner));
+    };
+    const sendRunnerList = (): void => {
+      // With nothing saved, what is on is detection's to say: until it has, the pills would show a guess.
+      if (!known().runners) return;
+      // Nor is an empty list sent early: it reads as no agent installed.
+      if (!this.judged && readiness.size === 0) return;
+      const shown = listedRunners();
+      // Read at each draw: a runner switched on or off while the CLIs answered
+      // is saved already, and a list from before it would undo the pill the
+      // user just clicked. Set ahead of the list, so no list is drawn with every runner off.
+      d.chatProvider.setEnabledRunnerIds(d.enabledRunners().filter((r) => shown.some((p) => p.manifest.name === r)));
+      d.chatProvider.setRunnerList(shown.map((p) => ({
         id: p.manifest.name,
         displayName: p.manifest.displayName,
-        readiness: runnerReadiness(await d.runnerInstallation.runnerUsability(p.manifest.name), unlisted[p.manifest.name]),
-      }))));
+        readiness: readiness.get(p.manifest.name) ?? { kind: 'pending' as const },
+      })));
+      sendModes();
     };
-    await sendRunnerList();
-    // Read again rather than reusing `enabled`: a runner switched on or off
-    // while the CLIs answered is saved already, and a list from before it would
-    // undo the pill the user just clicked.
-    d.chatProvider.setEnabledRunnerIds(d.enabledRunners().filter((r) => installedIds.has(r)));
-    d.chatProvider.setModelAllowlist(d.modelAllowlist());
+    // Each runner's readiness rides along (ADR-0052), read from what discovery
+    // has said so far, and again once it has answered.
+    const judge = async (r: RunnerId): Promise<void> => {
+      try {
+        const usability = await d.runnerInstallation.runnerUsability(r);
+        readiness.set(r, runnerReadiness(usability, d.modelResolver.getRunnerUnlisted()[r]));
+      } catch (err) {
+        // One runner's failed check leaves it out, and not the others with it.
+        d.log(`Could not check ${r}: ${err instanceof Error ? err.message : String(err)}`);
+        return;
+      }
+      sendRunnerList();
+    };
+    const judging = Promise.all(allRunners.map(async ({ manifest: { name } }) => {
+      if (!(await d.runnerInstallation.filterInstalled([name])).includes(name)) {
+        readiness.delete(name);
+        unanswered.delete(name);
+        sendRunnerList();
+        return;
+      }
+      installedIds.add(name);
+      void list(name).catch(() => undefined);
+      await judge(name);
+      unanswered.delete(name);
+    }));
+    const sandboxed = Promise.resolve(sandbox).finally(() => {
+      sandboxAnswered = true;
+      sendRunnerList();
+    });
+    const listing = (async () => {
+      await Promise.all([judging, detected]);
+      this.judged = true;
+      sendRunnerList();
+      // A runner that is on though not installed is listed too: its models are what its tasks are shown with.
+      await Promise.all(discoverable().map(list));
+    })();
+    // Awaited below, after what needs no catalog is shown: a failure meanwhile is not unhandled.
+    listing.catch(() => undefined);
+    sandboxed.catch(() => undefined);
 
-    const modesByRunner: Record<string, { id: string; label: string; description: string; cliValue?: string; autonomous?: boolean; unavailable?: string }[]> = {};
-    for (const entry of installedRunners) {
-      modesByRunner[entry.manifest.name] = (entry.manifest.modes ?? []).map((m) => ({
-        id: m.id, label: m.label, description: m.description, cliValue: m.cliValue, autonomous: m.autonomous, unavailable: m.unavailable,
-      }));
-    }
-    d.chatProvider.setModesByRunner(modesByRunner, codexSandboxNotice(modesByRunner));
+    d.chatProvider.setModelAllowlist(d.modelAllowlist());
     d.chatProvider.sendConfiguredProviders(d.config.configuredProviders);
-    this.sendModelConfig();
+    // The planner's model follows from who plans, which with nothing saved is detection's to say.
+    const showModelConfig = (): void => { if (known().planner) this.sendModelConfig(); };
+    showModelConfig();
+    void detected.then(showModelConfig);
     // What the vendors hold stays drawn while a changed one is asked again; the built-ins are the cold start's.
     const heldOptions = d.modelResolver.getCachedPickerOptions();
     d.chatProvider.setModelOptions(heldOptions.length > 0 ? heldOptions : ModelResolver.builtinOptions());
@@ -198,7 +260,7 @@ export class ModelDiscovery {
     this.options().then((opts) => {
       d.chatProvider.setModelOptions(opts);
       // The vendor label reads the catalog, which only now has the options.
-      this.sendModelConfig();
+      showModelConfig();
       // Flag any configured provider whose catalog fetch failed — both in the
       // webview (persistent banner) and as a one-shot toast.
       this.warnProviderDiscoveryErrors(sendDiscoveryErrors());
@@ -206,6 +268,7 @@ export class ModelDiscovery {
 
     try {
       await listing;
+      await sandboxed;
       // The whole catalog once more, so one with no runner to ask is sent too.
       showCatalog();
     } finally {
@@ -217,7 +280,7 @@ export class ModelDiscovery {
     // Read once discovery answered, so a list that came back empty is told from one still asked.
     const unlisted = d.modelResolver.getRunnerUnlisted();
     const degraded: string[] = [];
-    for (const r of discoverable) {
+    for (const r of discoverable()) {
       const models = byRunner[r] ?? [];
       // Provider breakdown in the output channel — a shrunken list here (e.g.
       // only the runner's free tier) means the runner CLI couldn't see its own
@@ -239,9 +302,6 @@ export class ModelDiscovery {
     // A provider runner has no CLI to be cold: what failed is its catalog, read with its key.
     const inProcess = new Map(allRunners.flatMap((p) => (inProcessProvider(p.manifest) ? [[p.manifest.name, p.manifest.displayName] as const] : [])));
     this.warnDegradedDiscovery(degraded.filter((r) => !inProcess.has(r)), degraded.flatMap((r) => inProcess.get(r) ?? []), d.modelResolver.getRunnerDiscoveryErrors());
-    await sendRunnerList();
-    // The planner pills went out before discovery; their readiness reads its answers too.
-    void d.refreshPlannerState().catch((err) => d.log(`Planner state refresh failed: ${err}`));
   }
 
   /** `cliRunners` by id; `providerRunners` by name, the built-in runner on each provider whose catalog came back empty; `reasons` as core words them. */

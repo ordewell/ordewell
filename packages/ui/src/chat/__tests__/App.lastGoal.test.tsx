@@ -44,6 +44,22 @@ describe('the empty screen\'s last session', () => {
     expect(screen.queryByText('Add rate limiting')).toBeNull();
   });
 
+  it('stands alone after a merged run is left for a new session: what that run left open went with it', () => {
+    render(<App />);
+    canPlan();
+    post({ type: 'plannerTurn', active: true });
+    post({ type: 'plannerTurn', active: false });
+    post({ type: 'runView', view: { tasks: [], runMerge: null, handoff: null, mergeResult: null, nextGoal: 'Take care of #1/F1' } });
+    expect(screen.getByRole('button', { name: /^Next: / })).toBeInTheDocument();
+
+    post({ type: 'restoreChat' });
+    post({ type: 'setState', state: 'empty' });
+    post({ type: 'lastGoal', last: { ...LAST, merge: 'merged' } });
+
+    expect(screen.getByRole('button', { name: /^Last: Add rate limiting/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Next: / })).toBeNull();
+  });
+
   it('is never asked for on the phone, whose app lists the sessions itself', () => {
     render(<TouchContext.Provider value={{ commands: [] }}><App /></TouchContext.Provider>);
     canPlan();

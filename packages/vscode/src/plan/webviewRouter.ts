@@ -22,6 +22,8 @@ export interface WebviewRouterDeps extends PlanManagerDeps {
   /** The runner set the webview last planned with, for the next plan started from chat. */
   getPendingRunners(): RunnerId[] | undefined;
   setPendingRunners(runners: RunnerId[] | undefined): void;
+  /** Whether the webview was sent every runner once; before, the ones it names are those that answered, not the ones the user has on. */
+  runnersListed(): boolean;
 }
 
 /**
@@ -70,7 +72,7 @@ function sessionPort(deps: WebviewRouterDeps): SessionPort {
       markWalkthroughStep('goalGiven');
       if (turn.now) return handleSendMessageNow(text, deps, turn.attachments);
       // A turn that started reported its own failure; one refused before it began is given back.
-      return handleSendMessage(text, deps, turn.runners ? [...turn.runners] : deps.getPendingRunners(), deps.setPendingRunners, turn.attachments);
+      return handleSendMessage(text, deps, turn.runners && deps.runnersListed() ? [...turn.runners] : deps.getPendingRunners(), deps.setPendingRunners, turn.attachments);
     },
     attach: (files) => handleAttachFiles(files, deps),
   };

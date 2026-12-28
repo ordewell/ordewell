@@ -504,7 +504,7 @@ sent it, and the surfaces only explain them. First, it is refused while
 anything could still move the task on without being asked: the plan starting,
 a scheduler driving it, an attempt starting, running or integrating, a start
 admitted and not yet claimed, a force start queued, a start a dirty checkout
-parked for Stash and continue, or a usage-limit hold or scheduled resume. That holds for a task that has not started, failed, waits,
+parked for the user's answer, or a usage-limit hold or scheduled resume. That holds for a task that has not started, failed, waits,
 or already completed. The refusal tells the user to Stop the run first, and
 the Stop makes the override possible once its attempts have settled. A run that
 ended on a failure is not in the way, since nothing advances until a retry or a

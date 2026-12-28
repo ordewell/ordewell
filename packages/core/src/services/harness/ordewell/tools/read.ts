@@ -91,6 +91,7 @@ async function readPage(file: string, offset: number, limit: number): Promise<To
   } finally {
     lines.close();
   }
+  if (lineNo === 0) return { text: '(Empty file)', isError: false, paged: true, details: { endOfFile: true } };
   if (shown.length === 0) {
     return failure(`offset ${offset} is past the end of the file (${lineNo} lines).`);
   }

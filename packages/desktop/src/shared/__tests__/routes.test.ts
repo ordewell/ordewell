@@ -78,12 +78,13 @@ describe('buildRequest: the IPC allowlist', () => {
       ok: true,
       request: { method: 'POST', path: '/api/plans/s/tasks/t/checkpoint/reject', body: '{"reason":"no"}' },
     });
-    const paths = (['plans.isolationDiscard', 'plans.isolationCleanup', 'plans.isolationStash', 'plans.isolationRunWithout'] as const)
+    const paths = (['plans.isolationDiscard', 'plans.isolationCleanup', 'plans.isolationStash', 'plans.isolationFromLastCommit', 'plans.isolationRunWithout'] as const)
       .map((id) => { const built = buildRequest(id, { sessionId: 's' }); return built.ok ? built.request.path : built.error; });
     expect(paths).toEqual([
       '/api/plans/s/isolation/discard',
       '/api/plans/s/isolation/cleanup',
       '/api/plans/s/isolation/stash-and-continue',
+      '/api/plans/s/isolation/from-last-commit',
       '/api/plans/s/isolation/run-without',
     ]);
   });

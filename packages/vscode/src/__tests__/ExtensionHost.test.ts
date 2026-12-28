@@ -361,8 +361,14 @@ function harness(overrides: {
     ...(overrides.isolationPreview ? { isolationPreview: overrides.isolationPreview } : {}),
   };
 
+  const host = createExtension(services, vscodeApi.api);
   return {
-    host: createExtension(services, vscodeApi.api),
+    host,
+    /** The window as it stands once every agent has answered, which start() does not wait for. */
+    settled: async () => {
+      await host.start();
+      await vi.waitFor(() => expect(services.outputChannel.appendLine).toHaveBeenCalledWith(expect.stringContaining('Models discovered')));
+    },
     workspace,
     vscodeApi,
     chat,
@@ -600,7 +606,7 @@ describe('the extension host wires one state, one deps bag and one lifecycle', (
   });
 
   it('replays plan, planner state and models when the webview reconnects', async () => {
-    await h.host.start();
+    await h.settled();
 
     h.chat.messages.fire({ type: 'sendMessage', text: 'build a parser', typed: true });
     await vi.waitFor(() => expect(h.session.spies.startPlanning).toHaveBeenCalled());
@@ -823,7 +829,7 @@ describe('the extension host wires one state, one deps bag and one lifecycle', (
   });
 
   it('draws nothing of the planner for a setting that is not the planner\'s', async () => {
-    await h.host.start();
+    await h.settled();
     h.chat.provider.setModelConfig.mockClear();
 
     h.config.fire('autonomousMode');
@@ -887,7 +893,7 @@ describe('the extension host wires one state, one deps bag and one lifecycle', (
     const resolver = fakeResolver({});
     const local = harness({ modelResolver: resolver });
     try {
-      await local.host.start();
+      await local.settled();
 
       expect(local.vscodeApi.showWarningMessage).toHaveBeenCalledTimes(1);
       expect(local.vscodeApi.showWarningMessage.mock.calls[0][0]).toContain('claude-code');
@@ -935,7 +941,7 @@ describe('the extension host wires one state, one deps bag and one lifecycle', (
       ['it fails', () => Promise.reject(new Error('rate limited'))],
     ])('is sent once when %s', async (_case, compact) => {
       h.session.spies.compactConversation.mockImplementation(compact);
-      await h.host.start();
+      await h.settled();
       nextPrompt().mockReturnValueOnce({ text: 'typed during the compaction' });
 
       await registered('ordewell.compactConversation')();
@@ -958,7 +964,7 @@ describe('the extension host wires one state, one deps bag and one lifecycle', (
     // `/compact` runs the same command, then the chat's own drain runs after it:
     // the second finds the planner busy with the first prompt and sends nothing.
     it('sends one prompt, not two, when /compact releases it from both the command and the chat', async () => {
-      await h.host.start();
+      await h.settled();
       (commands.executeCommand as unknown as ReturnType<typeof vi.fn>).mockImplementationOnce((id: string) => registered(id)());
       plannerTakesTheTurn();
       nextPrompt().mockReturnValueOnce({ text: 'first' }).mockReturnValueOnce({ text: 'second' });
@@ -1096,6 +1102,253 @@ describe('the runner header with no saved runner choice', () => {
     } finally {
       fs.rmSync(h.workspace, { recursive: true, force: true });
     }
+  });
+});
+
+// The first thing someone who just installed the extension sees: VS Code draws the view only once `start()` has answered.
+describe('the first screen while the agents are still being asked', () => {
+  const never = new Promise<never>(() => {});
+  const hosts: Array<ReturnType<typeof harness>> = [];
+  const files: string[] = [];
+
+  afterEach(() => {
+    for (const h of hosts.splice(0)) { h.host.dispose(); fs.rmSync(h.workspace, { recursive: true, force: true }); }
+    for (const dir of files.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+    resetInstalledPlanner();
+  });
+
+  /** A window whose `hung` agents never answer anything; every other one of `installed` answers at once. */
+  function window_(options: { hung: string[]; installed?: string[]; saved?: string[]; planner?: AiProvider | RunnerId; workspace?: string; settingsPath?: string; sessionFactory?: ExtensionServices['sessionFactory']; lastGoal?: ExtensionServices['lastGoal'] }) {
+    const { hung, installed = ['claude-code', 'codex'] } = options;
+    const installation = fakeRunnerInstallation(installed);
+    const judge = async (runner?: string): Promise<PlannerUsability> => (hung.includes(runner!) ? never : { usable: installed.includes(runner!) });
+    installation.plannerUsability.mockImplementation(judge);
+    installation.runnerUsability.mockImplementation(judge);
+    installation.filterInstalled.mockImplementation(async (runners: string[]) => (runners.some((r) => hung.includes(r)) ? never : runners.filter((r) => installed.includes(r))));
+    const catalog: Record<string, DiscoveredModel[]> = { 'claude-code': models, codex: [{ modelId: 'gpt-5', modelLabel: 'GPT-5', variants: [] }] };
+    const resolver = fakeResolver(catalog);
+    resolver.getCachedRunnerModels.mockImplementation(() => []);
+    resolver.modelsForRunners.mockImplementation(async (runners: string[]) => (runners.some((r) => hung.includes(r)) ? never : Object.fromEntries(runners.map((r) => [r, catalog[r] ?? []]))));
+    let settingsPath = options.settingsPath;
+    if (!settingsPath) {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-first-'));
+      files.push(dir);
+      settingsPath = path.join(dir, 'settings.json');
+    }
+    const file = new SettingsService(settingsPath);
+    if (options.saved) file.setEnabledRunners(options.saved);
+    const chat = liveChat();
+    const h = harness({ runnerInstallation: installation, modelResolver: resolver, settingsService: file, chatProvider: chat.provider, workspace: options.workspace, sessionFactory: options.sessionFactory, lastGoal: options.lastGoal });
+    Object.defineProperty(h.config.config, 'enabledRunners', { get: () => file.getEnabledRunners() ?? defaultEnabledRunners() });
+    Object.defineProperty(h.config.config, 'unsavedEnabledRunners', { get: () => defaultEnabledRunners() });
+    if (options.planner) Object.assign(h.config.values, { rawAiProvider: options.planner, aiProvider: options.planner });
+    hosts.push(h);
+    const last = <T extends HostToWebview['type']>(type: T) => chat.posted.filter((m): m is Extract<HostToWebview, { type: T }> => m.type === type).at(-1);
+    return { h, chat, file, settingsPath, last };
+  }
+
+  it('starts the window without waiting for an agent that never answers, saying the models are being looked for', async () => {
+    const w = window_({ hung: ['claude-code', 'codex'] });
+
+    await w.h.host.start();
+    w.chat.reload();
+
+    await vi.waitFor(() => expect(w.last('modelDiscovery')).toEqual({ type: 'modelDiscovery', state: 'loading' }));
+    expect(w.last('setState')).toEqual({ type: 'setState', state: 'empty' });
+  });
+
+  it('says the last session while every agent is still being asked', async () => {
+    const last = { sessionId: 'session-old', goal: 'Add rate limiting', done: 1, total: 1, merge: 'unmerged' as const };
+    const w = window_({ hung: ['claude-code', 'codex'], saved: ['codex'], planner: 'codex', lastGoal: async () => last });
+
+    await w.h.host.start();
+    w.chat.reload();
+    w.chat.send({ type: 'readLastGoal' });
+
+    await vi.waitFor(() => expect(w.last('lastGoal')).toEqual({ type: 'lastGoal', last }));
+    expect(w.last('modelDiscovery')?.state).toBe('loading');
+  });
+
+  const pills = (w: ReturnType<typeof window_>) => w.last('setRunners')?.runners.map((r) => [r.id, r.enabled]);
+  /** What the user has asked of every window: the shared default, as another process reads it. */
+  const savedRunners = (w: ReturnType<typeof window_>) => new SettingsService(w.settingsPath).getEnabledRunners();
+
+  it('shows the agents that answered, their models among them, while another never does', async () => {
+    const w = window_({ hung: ['claude-code'], saved: ['claude-code', 'codex'], planner: 'codex' });
+
+    await w.h.host.start();
+
+    await vi.waitFor(() => expect(w.last('setModelsByRunner')?.modelsByRunner).toMatchObject({ codex: [{ modelId: 'gpt-5' }] }));
+    await vi.waitFor(() => expect(pills(w)).toEqual([['claude-code', true], ['codex', true]]));
+    await vi.waitFor(() => expect(w.last('setPlannerBackends')).toMatchObject({ provider: 'codex', runner: 'codex' }));
+    expect(w.last('setPlannerBackends')?.backends.map((b) => b.id)).not.toContain('claude-code');
+    expect(w.last('modelDiscovery')?.state).toBe('loading');
+  });
+
+  it('never says no agent was found while they are still being asked', async () => {
+    const w = window_({ hung: ['claude-code', 'codex'], saved: ['codex'], planner: 'codex' });
+
+    await w.h.host.start();
+    w.chat.reload();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+
+    expect(w.last('setRunners')).toBeUndefined();
+    const planners = w.last('setPlannerBackends')?.backends ?? [];
+    expect(planners.map((b) => b.id)).not.toContain('claude-code');
+    expect(planners.find((b) => b.id === 'codex')).toMatchObject({ usable: true, readiness: { kind: 'pending' } });
+  });
+
+  it('names no planner, model or runner of its own while nothing is saved and an agent is still out', async () => {
+    const w = window_({ hung: ['claude-code'] });
+
+    await w.h.host.start();
+
+    await vi.waitFor(() => expect(w.last('setPlannerBackends')?.backends.map((b) => b.id)).toContain('codex'));
+    expect(w.chat.posted.flatMap((m) => (m.type === 'setPlannerBackends' ? [m.provider] : [])).every((p) => p === '')).toBe(true);
+    expect(w.last('setModelConfig')).toBeUndefined();
+    expect(w.last('setRunners')).toBeUndefined();
+  });
+
+  it('plans with every runner the user has on, not only those that have answered', async () => {
+    const w = window_({ hung: ['claude-code'], saved: ['claude-code', 'codex'], planner: 'codex' });
+    await w.h.host.start();
+    await vi.waitFor(() => expect(pills(w)).toEqual([['claude-code', true], ['codex', true]]));
+
+    // The webview sends the pills it has drawn.
+    w.chat.send({ type: 'sendMessage', text: 'build a parser', typed: true, runners: ['codex'] });
+
+    await vi.waitFor(() => expect(w.h.session.spies.startPlanning).toHaveBeenCalled());
+    expect((w.h.session.spies.startPlanning.mock.calls[0] as unknown[])[1] ?? ['claude-code', 'codex']).toEqual(['claude-code', 'codex']);
+    expect(w.h.session.spies.enabledRunnerList()).toEqual(['claude-code', 'codex']);
+    expect(savedRunners(w)).toEqual(['claude-code', 'codex']);
+  });
+
+  it.each([
+    ['the planner and runners are saved', { saved: ['codex'], planner: 'codex' as const }, true],
+    ['the saved planner is the agent that hangs', { saved: ['codex'], planner: 'claude-code' as const }, false],
+    ['no planner is saved', { saved: ['codex'] }, false],
+    ['no runners are saved', { planner: 'codex' as const }, false],
+  ])('lets a goal go ahead of an agent that hangs only where nothing it uses is a guess: %s', async (_case, choices, goes) => {
+    const w = window_({ hung: ['claude-code'], ...choices });
+    await w.h.host.start();
+    await vi.waitFor(() => expect(w.last('setPlannerBackends')?.backends.map((b) => b.id)).toContain('codex'));
+
+    expect(w.h.sessionDeps.current!.choicesMade!()).toBe(goes);
+  });
+
+  it('keeps a started session off a guess when another window saves the first default before the agents answered', async () => {
+    const w = window_({ hung: ['claude-code'] });
+    w.h.session.spies.planState = planWithOneTask('restored');
+    await w.h.host.start();
+    new SettingsService(w.settingsPath).setEnabledRunners(['codex']);
+
+    w.chat.send({ type: 'sendMessage', text: 'go on', typed: true });
+
+    await vi.waitFor(() => expect(w.h.session.spies.startPlanning).toHaveBeenCalled());
+    expect(w.h.session.spies.chooseRunners).not.toHaveBeenCalled();
+    expect(savedRunners(w)).toEqual(['codex']);
+  });
+
+  it('never draws a saved runner or planner as off or gone while its agent is still being asked', async () => {
+    const w = window_({ hung: ['claude-code'], saved: ['claude-code', 'codex'], planner: 'claude-code' });
+
+    await w.h.host.start();
+
+    await vi.waitFor(() => expect(w.last('setPlannerBackends')?.backends.map((b) => b.id)).toContain('codex'));
+    await vi.waitFor(() => expect(pills(w)?.map(([id]) => id)).toContain('codex'));
+    const lists = w.chat.posted.flatMap((m) => (m.type === 'setRunners' ? [m.runners.map((r) => [r.id, r.enabled])] : []));
+    for (const list of lists) expect(list).toContainEqual(['claude-code', true]);
+    expect(w.last('setPlannerBackends')?.backends.find((b) => b.id === 'claude-code')).toMatchObject({ usable: true, readiness: { kind: 'pending' } });
+  });
+
+  it('drops a runner that is on but not installed from the list as soon as that is known, though another never answers', async () => {
+    const w = window_({ hung: ['claude-code'], installed: ['codex'], saved: ['claude-code', 'codex', 'opencode'], planner: 'codex' });
+
+    await w.h.host.start();
+
+    await vi.waitFor(() => expect(pills(w)).toEqual([['claude-code', true], ['codex', true]]));
+  });
+
+  it('writes no default from a session the user has since left, once detection answers', async () => {
+    const w = window_({ hung: [] });
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => { answer = resolve; });
+    const judge = async (): Promise<PlannerUsability> => { await held; return { usable: true }; };
+    w.h.installation.plannerUsability.mockImplementation(judge);
+    w.h.session.spies.planState = planWithOneTask('restored');
+    await w.h.host.start();
+    new SettingsService(w.settingsPath).setEnabledRunners(['codex']);
+
+    w.chat.send({ type: 'sendMessage', text: 'go on', typed: true });
+    await vi.waitFor(() => expect(w.h.session.spies.startPlanning).toHaveBeenCalled());
+    // Another saved session, with a list of its own, is opened before the agents answer.
+    w.h.session.spies.sessionId = 's2';
+    w.h.session.spies.enabledRunnerList.mockImplementation(() => ['claude-code']);
+    answer();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(savedRunners(w)).toEqual(['codex']);
+  });
+
+  describe('a session restored at start', () => {
+    const restored = (runners: string[], folder?: string): string => {
+      const workspace = folder ?? fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-restored-'));
+      const plan = planWithOneTask('build it');
+      plan.tasks[0].assignedModel = { modelId: 'gpt-5', modelLabel: 'GPT-5', provider: 'openai' } as never;
+      saveState({ ...plan, enabledRunners: runners } as LegacyPlanState, workspace, 'restored');
+      return workspace;
+    };
+    /** The real Session, over a runner that records what it was asked to start. */
+    const realSession = () => {
+      const spawns: Parameters<IRunner['spawn']>[0][] = [];
+      const runner = { spawn: vi.fn(async (opts: Parameters<IRunner['spawn']>[0]) => { spawns.push(opts); return new FakeRunnerSession('s1', opts.taskId, 'native'); }), stop: vi.fn(), stopAll: vi.fn(), activeCount: 0 } as unknown as IRunner;
+      let session: Session | undefined;
+      const factory = (deps: SessionDeps) => (session = createSession({
+        ...deps, runner, scriptRunner: runner,
+        config: Object.assign(Object.create(deps.config) as SessionDeps['config'], { workspaceRepos: [], worktreeIsolation: false, approvalDefaults: true, approvalPreApproved: [], effectAllowlist: [] }),
+        settings: () => sessionRuntimeSettings({}),
+        aiService: { hasActiveConversation: () => false, plannerToolsAttached: () => false, reset: vi.fn(), restart: vi.fn() } as never,
+      }));
+      return { factory, spawns, session: () => session! };
+    };
+
+    it('keeps its runners and models through a window reload, in each of two folders, though no agent ever answers', async () => {
+      const shared = window_({ hung: ['claude-code', 'codex'], saved: ['claude-code'] });
+      const folders = [['codex'], ['codex', 'claude-code']].map((runners) => ({ runners, workspace: restored(runners) }));
+      files.push(...folders.map((f) => f.workspace));
+
+      for (let reload = 0; reload < 2; reload++) {
+        const open = [];
+        for (const { runners, workspace } of folders) {
+          const real = realSession();
+          const w = window_({ hung: ['claude-code', 'codex'], settingsPath: shared.settingsPath, workspace, sessionFactory: real.factory });
+          await w.h.host.start();
+          w.chat.reload();
+          open.push({ w, real, runners });
+        }
+        for (const { real, runners } of open) {
+          expect(real.session().enabledRunnerList()).toEqual(runners);
+          expect(real.session().planTasks[0]).toMatchObject({ assignedRunner: 'claude-code', assignedModel: { modelId: 'gpt-5' } });
+        }
+        for (const { w } of open) w.h.host.dispose();
+      }
+
+      for (const { runners, workspace } of folders) expect(loadState(workspace)?.plan).toMatchObject({ enabledRunners: runners, tasks: [{ assignedModel: { modelId: 'gpt-5' } }] });
+      expect(savedRunners(shared)).toEqual(['claude-code']);
+    });
+
+    it('runs its tasks on the model they were saved with, though that agent\'s models are not listed yet', async () => {
+      const workspace = restored(['claude-code']);
+      const real = realSession();
+      const w = window_({ hung: ['claude-code', 'codex'], saved: ['codex'], workspace, sessionFactory: real.factory });
+      await w.h.host.start();
+
+      w.chat.send({ type: 'sendSystemCommand', command: 'executePlan' });
+
+      await vi.waitFor(() => expect(real.spawns).toHaveLength(1));
+      expect(JSON.stringify(real.spawns[0])).toContain('gpt-5');
+      expect(real.session().planTasks[0]).toMatchObject({ assignedRunner: 'claude-code', assignedModel: { modelId: 'gpt-5' } });
+    });
   });
 });
 
@@ -1669,7 +1922,7 @@ describe("a runner pill click changes this window's list and the default", () =>
 
   it('saves Codex off as exactly the two allowed runners, and tells the webview the list it now holds', async () => {
     const p = pillHost();
-    await p.h.host.start();
+    await p.h.settled();
     expect(p.shown()).toEqual(ALL);
 
     p.setRunnerEnabled('codex', false);
@@ -2081,7 +2334,7 @@ describe('the repositories and branches the startup view shows', () => {
   });
 
   it('does not hold the model discovery or the composer behind git either', async () => {
-    await h.host.start();
+    await h.settled();
 
     // Discovery has finished and the first screen's other state is out, with git still unanswered.
     expect(h.chat.provider.setModelsByRunner).toHaveBeenCalled();

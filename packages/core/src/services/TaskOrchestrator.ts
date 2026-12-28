@@ -33,7 +33,7 @@ import { taskPlacement } from './PlanTree';
 import { replacedReason } from './Replaces';
 import { andList, refusedAlike, refusedAlikeHold, refusedAlikeNotice, type ModeRefusal } from './modeRefusal';
 import { lostWaits, owedPark, parkPastUnrun, waitsOnTask } from './Parking';
-import { IsolationRunController, isRefused, type IsolationDecision, type IsolationStart } from './IsolationRunController';
+import { IsolationRunController, isRefused, type BlockedRunAnswer, type IsolationDecision, type IsolationStart } from './IsolationRunController';
 import { completesTask, Landing, type LandingMessage, type LandingOutcome, type UnlandedOutcome } from './Landing';
 import { LimitPauses, type LimitWait, type ResumeNow } from './LimitPauses';
 import { TurnRetries, type RetryWait } from './TurnRetries';
@@ -218,8 +218,8 @@ export interface OrchestratorObserver {
    * release that outlived a plan load — for the session it belongs to.
    */
   onIsolationChanged?(detached?: IsolationRun): void;
-  /** A run did not start: the tree is dirty, and the user picks stash or no isolation. `repos` names the dirty repos of a group. */
-  onIsolationBlocked?(data: { reason: 'dirty'; repos: string[] }): void;
+  /** A run did not start: the tree is dirty, and the user picks how it goes on. `repos` names the dirty repos of a group; `fromLastCommit` is set where starting from the last commit is one of the answers. */
+  onIsolationBlocked?(data: { reason: 'dirty'; repos: string[]; fromLastCommit?: true }): void;
   /** An isolated run settled; emitted before `onExecutionComplete`, which surfaces treat as terminal. */
   onIsolationHandoff?(handoff: IsolationHandoff): void;
   /** The isolated run was cleared up and forgotten, by a Merge all that left nothing to hand over or by a discard. */
@@ -634,7 +634,7 @@ export class TaskOrchestrator {
       ...(options.stateRoot !== undefined ? { stateRoot: options.stateRoot } : {}),
       listener: {
         changed: (detached) => orchestrator.emit('onIsolationChanged', detached),
-        blocked: (repos) => orchestrator.emit('onIsolationBlocked', { reason: 'dirty', repos }),
+        blocked: (repos) => orchestrator.emit('onIsolationBlocked', { reason: 'dirty', repos, ...(runs.offersLastCommit ? { fromLastCommit: true } : {}) }),
         handoff: (handoff) => orchestrator.emit('onIsolationHandoff', handoff),
         closed: () => orchestrator.emit('onRunClosed'),
         ended: () => orchestrator.endCarriedLoops(),
@@ -3881,11 +3881,12 @@ export class TaskOrchestrator {
 
   /**
    * Replay the start a dirty tree turned away. `stash` puts the user's tracked
-   * changes on the git stash first, so the run isolates; `shared` runs this one
+   * changes on the git stash first, so the run isolates; `last-commit` isolates
+   * it from committed HEAD and leaves those changes alone; `shared` runs this one
    * run in the workspace root, knowingly; `reread` reads the tree again, which
    * may turn the start away again.
    */
-  async continueBlockedRun(how: 'stash' | 'shared' | 'reread'): Promise<void> {
+  async continueBlockedRun(how: BlockedRunAnswer | 'reread'): Promise<void> {
     const resume = await this.runs.continueBlocked(how);
     if (resume) await resume();
   }

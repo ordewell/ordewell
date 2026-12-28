@@ -13,7 +13,9 @@ public final class ComputerLinks: ObservableObject {
     }
 
     /// By room. A computer with no entry is `idle`.
-    @Published public private(set) var states: [String: ComputerLink.State] = [:]
+    @Published public private(set) var states: [String: ComputerLink.State] = [:] {
+        didSet { push?.connectedChanged(states.values.contains(.connected)) }
+    }
     @Published public private(set) var keyProblem: KeyProblem?
 
     private let store: ComputerStore
@@ -125,7 +127,6 @@ public final class ComputerLinks: ObservableObject {
     public func pair(_ invite: PairingInvite, name: String, phoneName: String, gated: Bool) async throws -> PairedComputer {
         // A computer makes both its keys once, together.
         if store.computers.contains(where: { $0.room == invite.room && $0.noise != invite.noise }) { throw PairingError.imposter }
-        let isFirst = store.computers.isEmpty
         let identity = try await identityForPairing(gated: gated)
         pairingRoom = invite.room
         drop(room: invite.room)
@@ -145,7 +146,6 @@ public final class ComputerLinks: ObservableObject {
             self.identity = identity
             connect(computer, identity: identity, pairing: invite.pairing)
         }
-        if isFirst { push?.pairedFirst() }
         return computer
     }
 

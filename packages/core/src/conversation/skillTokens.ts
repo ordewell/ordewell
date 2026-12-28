@@ -34,6 +34,11 @@ export function skillTokens(text: string): SkillToken[] {
   return tokens;
 }
 
+/** `text` with every `/name` in it quoted, so that sent as a message it reads the same and invokes nothing. */
+export function quotedSkillTokens(text: string): string {
+  return text.replace(SKILL_TOKEN, '$1"/$2"$3');
+}
+
 /** The tokens in a sent message that loaded one of `loaded` — what a surface highlights in the user's bubble. */
 export function loadedSkillTokens(text: string, loaded: readonly string[]): SkillToken[] {
   return skillTokens(text).filter((t) => loaded.includes(t.name));

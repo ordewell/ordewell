@@ -27,7 +27,7 @@ const SESSION_ROUTES = [
   'children.checkpointApprove', 'children.checkpointReject', 'children.tree', 'children.taskStop', 'children.taskDiff',
   'plans.converseStart', 'plans.cardEdit', 'plans.execute', 'plans.stopPlanning', 'plans.executeCommand', 'plans.answerEscalation', 'plans.taskCommands', 'plans.taskMessage',
   'plans.mergeGate', 'plans.revertPreview', 'plans.taskDiff',
-  'plans.isolationMerge', 'plans.isolationDiscard', 'plans.isolationCleanup', 'plans.isolationStash', 'plans.isolationRunWithout',
+  'plans.isolationMerge', 'plans.isolationDiscard', 'plans.isolationCleanup', 'plans.isolationStash', 'plans.isolationFromLastCommit', 'plans.isolationRunWithout',
   'plans.checkpointApprove', 'plans.checkpointReject', 'plans.resolveConflict',
   'plans.converseMessage', 'plans.converseMessageNow', 'plans.queueMessage', 'plans.unqueueMessage', 'plans.cancelResend',
   'plans.compact', 'plans.retryCompact', 'approvals.decide',

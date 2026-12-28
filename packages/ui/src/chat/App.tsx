@@ -1824,6 +1824,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
         disabled={false}
         placeholder={getPlaceholder()}
         hint={replyCue()}
+        nextGoal={plannerBusy || isExecuting || isStarting || held.length + queue.length > 0 ? undefined : run.nextGoal}
         tipContext={tipContext}
         isTurnRunning={plannerBusy}
         unsent={unsent}

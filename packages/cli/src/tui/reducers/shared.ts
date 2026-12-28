@@ -95,7 +95,7 @@ export type Effect =
   | { type: 'isolationDiscard'; sessionId: string; branch: string }
   | { type: 'isolationCleanup'; sessionId: string; branch: string }
   /** Replays a run a dirty tree parked; `stash` puts tracked changes aside first, `shared` runs in the working tree this once. */
-  | { type: 'isolationContinue'; sessionId: string; mode: 'stash' | 'shared' }
+  | { type: 'isolationContinue'; sessionId: string; mode: 'stash' | 'last-commit' | 'shared' }
   /** `watch`: the resolver may start now, and no stream is open to show it. */
   | { type: 'resolveConflict'; sessionId: string; taskId: string; watch?: true }
   | { type: 'closeSession'; sessionId: string }
@@ -266,7 +266,7 @@ export type Action =
   /** The run as the daemon sends it when a socket connects, before the next update. */
   | { type: 'runSnapshot'; view: RunView; approvals?: ApprovalRequestMessage[]; sessionId?: string }
   /** The edit the open planner turn holds, as it would leave the plan; null once it landed or was dropped. */
-  | { type: 'isolationBlocked'; message: string; repos?: string[]; sessionId?: string }
+  | { type: 'isolationBlocked'; message: string; repos?: string[]; fromLastCommit?: true; sessionId?: string }
   | { type: 'handoffDiff'; diff: string; sessionId?: string }
   /** A merge request this pane made ended without a merge to answer it (a transport failure), so the next merge result is not its own. */
   | { type: 'mergeAbandoned'; sessionId?: string }

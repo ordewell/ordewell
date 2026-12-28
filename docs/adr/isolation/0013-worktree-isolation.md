@@ -255,13 +255,33 @@ everything below applies per repo of the group.
   Act, `dirty` starts no change
   task: an `isolation_blocked` message names the dirty repos, and the start is
   parked until `Session.continueWithStash` (a `git stash push` in every dirty
-  repo, through the module like every other git operation) or
-  `Session.continueWithoutIsolation` (this run only, the whole group) replays it,
+  repo, through the module like every other git operation),
+  `Session.continueFromLastCommit` (below) or
+  `Session.continueWithoutIsolation` (each this run only, the whole group) replays it,
   or Execute does, which reads the tree again and keeps the run and what failed
   in it ([ADR-0053](../supervision/0053-what-waits-on-a-person-is-derived-and-answered-in-one-call.md)).
   Ops tasks already running carry on meanwhile. Continuing a run on a dirty tree
   is not blocked — its base is already fixed, so the user's edits could not
   reach it either way.
+- **Below Act the user may start from their last commit.** The parked start's
+  third answer isolates the run from each repo's committed HEAD, by the path Act
+  takes, and leaves the user's files, index and untracked files as they are. It
+  is never the default and never taken for them: the choice says that the agents
+  do not see the edits. It is offered only where no repo that is shared live, its
+  files open to every task, holds their work: one of the group with no commit, or
+  one nested in a lone repo with tracked changes (`isolation_blocked`'s
+  `fromLastCommit`, absent from an older daemon, whose surfaces keep the other two). What the user was promised is held to where Act's
+  notice only informs: where git gives no worktree the start is refused rather
+  than run in their checkout, and Merge all also stops, naming the files, on two
+  things git merges over in silence: a file they deleted without staging it, and
+  an ignored one, which may be ignored only by a `.gitignore` edit the run never
+  saw. Its merge turns `merge.autoStash` off, which would drop what they staged of
+  a file edited since, and its tasks are not linked an artifact (`.env*`,
+  `.claude`) that is new and not ignored, which is an edit too. The choice is the run's (`IsolationRun.fromLastCommit`): a retry that needs
+  a new run before the work is merged keeps it, and the next run asks again.
+  What every isolated run shares live (linked ignored artifacts, repositories
+  nested in a lone one, a group's loose files) is shared here too, and an ops
+  task still works in the checkout ([ADR-0020](0020-ops-tasks-and-merge-gates.md)).
 - **At Act a dirty tree does not block.** The run isolates from each repo's
   committed HEAD, as `isActive` reports it would (`fromHead`), with one notice
   naming each dirty repo and its count of uncommitted tracked files; nothing is
@@ -634,15 +654,15 @@ everything below applies per repo of the group.
   with no runner.
 - **Surfaces.** The daemon passes `isolation_blocked` and `isolation_handoff`
   through unchanged and has routes for the handoff steps (`/isolation/diff`,
-  `merge`, `cleanup`, `discard`), the blocked run's two ways on
-  (`stash-and-continue`, `run-without`), `resolve-conflict` and
+  `merge`, `cleanup`, `discard`), the blocked run's three ways on
+  (`stash-and-continue`, `from-last-commit`, `run-without`), `resolve-conflict` and
   `revert-preview`. The TUI marks a
   conflicted task in the plan pane and shows a branch and worktree only in a
   task's expanded detail; the handoff overlay (`/merge`) opens on
   `isolation_handoff` when nothing else is open, and a blocked run asks with a
-  three-way picker. The CLI has `ordewell merge
+  picker. The CLI has `ordewell merge
   [review|discard|cleanup]` (`ordewell handoff` is its deprecated name) and `ordewell run --stash` /
-  `--without-isolation`. VS Code shows the same marks on its task cards, a
+  `--from-last-commit` / `--without-isolation`. VS Code shows the same marks on its task cards, a
   handoff card, and a host modal for a blocked run; merge and discard are
   confirmed first everywhere. Each surface offers Merge all mid-run whenever
   landed work is unmerged, with a quiet count; a gated task still waits for
@@ -896,3 +916,4 @@ literal git command lines or private fields.
 - 2026-12-23 — where the user turned it on, the same sweep deletes sessions unused for their `sessionDeletionDays` (ADR-0030), counts them in `leftovers_swept` as `deleted`, and says `sessions_changed`; a session whose plan still names a run is never one.
 - 2026-12-24 — the packages of a pnpm workspace get their `node_modules` too: only `package.json`'s `workspaces` was read, so in a pnpm monorepo a task found no package's dependencies.
 - 2026-12-24 — a package manager's store (`.pnpm`, `.store`, `.bun`) and records are out of the mirror: pnpm 12 installs before `pnpm run`, and through the linked store a task rewrote the user's hoisted links, which broke with its worktree (#756). The install check sees that damage.
+- 2026-12-27 — below Act the user may start a run from their last commit, their edits left alone: the rejection was of doing it unasked. Such a run never falls back to their checkout, and Merge all stops on a file they deleted or ignore. Seen: git merged over both in silence, a failed `git worktree add` ran the tasks beside the edits, a task wrote a staged `.env.example` through its link and an edited nested repository, and an autostash lost a staged version.

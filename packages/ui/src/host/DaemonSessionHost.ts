@@ -2596,6 +2596,7 @@ export class DaemonSessionHost {
     const choice = await this.env.confirm(request);
     try {
       if (choice === 'stash') await this.call('plans.isolationStash', { sessionId: this.sessionId });
+      else if (choice === 'last_commit') await this.call('plans.isolationFromLastCommit', { sessionId: this.sessionId });
       else if (choice === 'shared_root') await this.call('plans.isolationRunWithout', { sessionId: this.sessionId });
     } catch (error) {
       this.emit({ type: 'showError', error: `Could not continue the run: ${messageOf(error)}` });

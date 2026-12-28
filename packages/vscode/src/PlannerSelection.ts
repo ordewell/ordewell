@@ -1,5 +1,5 @@
 import {
-  CLI_PROVIDERS, getProviderMeta, isPlannerBackend, listRunnerAccounts, PlannerChangeApplier, plannerBackendEntries, runnerForProvider, runnerReadiness,
+  CLI_PROVIDERS, getProviderMeta, installedPlannerDetected, isPlannerBackend, listRunnerAccounts, PlannerChangeApplier, plannerBackendEntries, runnerForProvider, runnerReadiness,
   type PlannerBackendId, type PlannerChangeHost, type ModelResolver, type PlannerModelMemory,
   type PlannerSelectionChange, type PlannerSelectionResult, type PlannerUsability, type RunnerInstallation,
 } from '@ordewell/core';
@@ -17,8 +17,13 @@ export interface PlannerSelectionDeps {
   sendModelConfig: () => void;
   /** Refuse a switch to a coding agent whose readiness blocks a new pick (ADR-0052); absent, every switch is let through. */
   refuseBlockedRunner?: (runner: string) => Promise<void>;
+  /** Whether who plans is the user's own choice or detected, not a guess made before detection answered; absent, it always is. */
+  plannerKnown?: () => boolean;
   log: (msg: string) => void;
 }
+
+/** How long the planner list waits to be sent whole; past it, each agent is shown as it answers, so one that hangs holds back only itself. */
+const WHOLE_LIST_MS = 300;
 
 function agentStates(backends: PlannerBackend[]): string {
   return JSON.stringify(backends.map((backend) => [backend.id, backend.usable, backend.auth?.state]));
@@ -64,20 +69,42 @@ export class PlannerSelection {
    * it.
    */
   async backends(): Promise<PlannerBackend[]> {
-    const usability: Record<string, PlannerUsability> = {};
+    await Promise.all(this.ask());
+    return this.listed();
+  }
+
+  /** Every planner agent's latest verdict; one being asked again keeps its own until it has answered. */
+  private readonly usability: Record<string, PlannerUsability> = {};
+
+  /** Whether `provider`'s own agent has answered; a vendor has none to ask. */
+  answered(provider: PlannerBackendId): boolean {
+    const runner = runnerForProvider(provider);
+    return !runner || this.usability[runner] !== undefined;
+  }
+
+  /** Ask every agent that plans, each on its own. */
+  private ask(): Promise<void>[] {
     const agents = CLI_PROVIDERS.map((id) => runnerForProvider(id)!);
     // Each account of an agent that plans is a planner with a sign-in of its own (ADR-0082).
     const accounts = listRunnerAccounts();
     const planners = [...agents, ...accounts.filter((a) => agents.includes(a.runner)).map((a) => a.runnerId)];
-    await Promise.all(planners.map(async (runner) => {
-      usability[runner] = await this.deps.runnerInstallation.plannerUsability(runner);
-    }));
+    return planners.map(async (runner) => {
+      this.usability[runner] = await this.deps.runnerInstallation.plannerUsability(runner);
+    });
+  }
+
+  /** The planners as the agents have answered so far; one that never has is left out, unless it is `asking`, listed as being checked. */
+  private listed(asking?: PlannerBackendId): PlannerBackend[] {
+    const { usability } = this;
+    const accounts = listRunnerAccounts();
     // Each agent's readiness, from the same probe and this window's discovery
     // answers its pick is judged by, for the pickers to word (ADR-0052).
     const unlisted = this.deps.modelResolver.getRunnerUnlisted();
-    return plannerBackendEntries(usability, this.deps.config.configuredProviders, accounts).map((entry) => {
-      const status = entry.kind === 'harness' && entry.runner ? usability[entry.runner] : undefined;
-      return status ? { ...entry, readiness: runnerReadiness(status, unlisted[entry.runner!]) } : entry;
+    return plannerBackendEntries(usability, this.deps.config.configuredProviders, accounts).flatMap((entry) => {
+      if (entry.kind !== 'harness' || !entry.runner) return [entry];
+      const status = usability[entry.runner];
+      if (status) return [{ ...entry, readiness: runnerReadiness(status, unlisted[entry.runner]) }];
+      return entry.id === asking ? [{ ...entry, usable: true, reason: undefined, readiness: { kind: 'pending' as const } }] : [];
     });
   }
 
@@ -146,15 +173,42 @@ export class PlannerSelection {
   }
 
   async sendState(): Promise<void> {
-    const backends = await this.backends();
+    let sending = false;
+    const asked = this.ask().map(async (answer) => {
+      await answer;
+      if (sending) this.send(false);
+    });
+    const all = Promise.all(asked);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const waited = new Promise<void>((resolve) => { timer = setTimeout(resolve, WHOLE_LIST_MS); }).then(() => {
+      sending = true;
+      this.send(false);
+    });
+    try {
+      await Promise.race([all, waited]);
+      await all;
+    } finally {
+      clearTimeout(timer);
+      sending = false;
+    }
+    if (this.deps.plannerKnown?.() === false) await installedPlannerDetected();
+    this.send(true);
+  }
+
+  /** Before every agent has answered, a list with none usable would read as none installed: that is not sent. */
+  private send(whole: boolean): void {
+    const backends = this.listed();
+    if (!whole && !backends.some((b) => b.usable)) return;
     this.sent = agentStates(backends);
     // Read the choice only once readiness has answered: a refresh started
     // before a pick, unqueued, must not publish the planner it began with.
-    const provider = this.deps.config.aiProvider;
+    // Until who plans is known none is named, rather than one the user may not have.
+    const provider = whole || this.deps.plannerKnown?.() !== false ? this.deps.config.aiProvider : undefined;
     this.deps.chatProvider.setPlannerBackends(
-      backends,
-      provider,
-      runnerForProvider(provider) ?? undefined,
+      // The planner in use stays on show while its agent is still being asked: left out, it reads as gone.
+      whole ? backends : this.listed(provider),
+      provider ?? '',
+      (provider && runnerForProvider(provider)) ?? undefined,
       this.deps.config.plannerThinkingEffort,
       this.deps.config.unusedPlanningKey() ?? undefined,
     );

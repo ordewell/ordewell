@@ -142,6 +142,27 @@ describe('what a turn at the gate tells the surfaces', () => {
     expect(env.told()).toEqual(['waiting', 'answered', 'turn']);
   });
 
+  it('lets a turn on choices the user made through while an agent never answers the probe, and holds one on a guess', async () => {
+    heldProbe();
+    let made = false;
+    const config = keylessConfig();
+    Object.defineProperty(config, 'aiProvider', { get: () => (made ? 'codex' : 'openrouter') });
+    const { aiService, providers } = recordingPlanner(config);
+    const held = makeSession({ aiService, config, choicesMade: () => made });
+    held.loadPlan(savedPlan(), 'build it', testWorkspace, { persist: false });
+
+    const stop = new AbortController();
+    const waiting = held.compactConversation(stop.signal).catch((err: unknown) => err);
+    await settle();
+    expect(providers).toEqual([]);
+    stop.abort();
+    await waiting;
+
+    made = true;
+    await held.continueConversation('next step');
+    expect(providers).toEqual(['codex']);
+  });
+
   it('says nothing of a turn the gate lets through at once', async () => {
     recordInstalledPlanner('claude-code');
     const env = session();

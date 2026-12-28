@@ -273,6 +273,7 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone .chat-input-inner { padding: 2px; border: 1px solid var(--ow-border); border-radius: 21px; background: var(--ow-surface-card); }
 .phone .chat-input-inner:focus-within { border-color: var(--ow-border); box-shadow: none; }
 .phone :is(.chat-input-inner textarea, .chat-input-highlight-backdrop) { min-height: 0; padding: 7px 4px 7px 12px; font-size: 13px; line-height: 1.5; letter-spacing: normal; }
+.phone .chat-input-next { min-height: var(--phone-hit); padding: 0 12px; }
 .phone .chat-input-inner textarea::placeholder { font-size: 13px; white-space: nowrap; }
 /* A field is as wide as its row leaves it: at its own width it pushed the button that sends off a large text size's screen. */
 .phone .chat-input-highlight-wrap, .phone .chat-input-row textarea { min-width: 0; }

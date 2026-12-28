@@ -77,6 +77,7 @@ function harness(initialFolders: readonly string[] | undefined) {
     log: () => {},
     extension: fakeExtensionHandlers(),
     getPendingRunners: () => undefined,
+    runnersListed: () => true,
     setPendingRunners: () => {},
   };
   const startPlanning = vi.spyOn(session, 'startPlanning');

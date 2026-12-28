@@ -319,6 +319,8 @@ export const DAEMON_ROUTES = {
   'plans.isolationDiscard': row<OkResponse>()({ method: 'POST', path: '/api/plans/:sessionId/isolation/discard', query: WS, live: 'sessionId', phone: 'in-project' }),
   'plans.isolationCleanup': row<OkResponse>()({ method: 'POST', path: '/api/plans/:sessionId/isolation/cleanup', query: WS, live: 'sessionId', phone: 'in-project' }),
   'plans.isolationStash': row<OkResponse>()({ method: 'POST', path: '/api/plans/:sessionId/isolation/stash-and-continue', query: WS, live: 'sessionId', phone: 'in-project' }),
+  // Added without a contract raise (ADR-0063 H3): `isolation_blocked` says whether this daemon offers it, and a surface asks for it only then.
+  'plans.isolationFromLastCommit': row<OkResponse>()({ method: 'POST', path: '/api/plans/:sessionId/isolation/from-last-commit', query: WS, live: 'sessionId', phone: 'in-project' }),
   'plans.isolationRunWithout': row<OkResponse>()({ method: 'POST', path: '/api/plans/:sessionId/isolation/run-without', query: WS, live: 'sessionId', phone: 'in-project' }),
   'plans.checkpointApprove': row<OkResponse, CheckpointRequest | undefined>()({ method: 'POST', path: '/api/plans/:sessionId/tasks/:taskId/checkpoint/approve', query: WS, live: 'sessionId', phone: 'in-project' }),
   'plans.checkpointReject': row<OkResponse, CheckpointRequest | undefined>()({ method: 'POST', path: '/api/plans/:sessionId/tasks/:taskId/checkpoint/reject', query: WS, live: 'sessionId', phone: 'in-project' }),

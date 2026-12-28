@@ -75,6 +75,7 @@ import { plannedSkillLookup, type SkillCatalogLookup } from './taskSkills';
 import { claimTrailerDisclosure, TRAILER_DISCLOSURE } from './TrailerDisclosure';
 import { executionSummary, surfacePlan, type QueuedPlannerMessage, type RunActivity, type RunMergeView, type RunView, type SessionBroadcaster, type PlannerTurnReplay, type SessionMessage, type SessionNotice } from './SessionMessage';
 import { feedbackDue } from './FirstRunFeedback';
+import { nextGoal } from './nextGoal';
 import { OpenTurnRecord } from './OpenTurnRecord';
 import { EMPTY_RUN, reduceRun } from './runView';
 import { SessionEventRelay } from './SessionEventRelay';
@@ -323,6 +324,8 @@ export interface SessionDeps {
   onNotice?: (notice: SessionNotice) => void;
   /** How the planner gate asks a signed-out planner's agent again; absent, the record alone judges. */
   signIn?: SessionSignIn;
+  /** Whether who plans and the enabled runners are known without the installed-planner probe, so a turn need not wait for it; absent, every turn does. */
+  choicesMade?: () => boolean;
   /** Shared across sessions — sole producer of model catalogs and routing lists. */
   modelResolver: ModelResolver;
   /**
@@ -633,6 +636,7 @@ export function createSession(deps: SessionDeps): Session {
     delegation: (taskId) => session.delegatedRow(taskId),
     escalations: (): Escalation[] => session.escalations(),
     escalationsSent: (list) => escalationNotifier.changed(list),
+    nextGoal: () => session.nextGoal(),
   });
 
   const approvalPolicy = new ApprovalPolicy({
@@ -726,6 +730,7 @@ export function createSession(deps: SessionDeps): Session {
     onNotice: deps.onNotice,
     onDeletedElsewhere: deps.onDeletedElsewhere,
     ...(deps.signIn ? { signIn: { ...deps.signIn, manifests: deps.registry } } : {}),
+    choicesMade: deps.choicesMade,
     modelResolver: deps.modelResolver,
     settings,
     hostSessionId: position.sessionId(deps.sessionId),
@@ -795,6 +800,7 @@ export interface SessionParts {
   onNotice?: (notice: SessionNotice) => void;
   onDeletedElsewhere?: () => void;
   signIn?: SessionSignIn & Pick<RunnerSignInCheck, 'manifests'>;
+  choicesMade?: () => boolean;
   modelResolver: ModelResolver;
   settings: () => SessionRuntimeSettings;
   hostSessionId?: string;
@@ -1170,7 +1176,7 @@ export class Session {
     this.gate = new TurnGate({
       reserve: () => this.orchestrator.reserveTurn(),
       placed: () => this.position.turnsPlaced,
-      plannerAnswered: installedPlannerAnswered,
+      plannerAnswered: () => installedPlannerAnswered() || parts.choicesMade?.() === true,
       plannerDetected: installedPlannerDetected,
       detecting: (waiting) => this.broadcast({ type: 'planner_detection', waiting }),
       refuseHeld: () => this.refuseHeld(),
@@ -1290,7 +1296,11 @@ export class Session {
         if (handoff) this.broadcast({ type: 'isolation_handoff', ...handoff });
       },
       // An end that stands only because the planner cannot go on is not the moment: it may be waiting for the person.
-      runConcluded: (held) => this.events.runConcluded(held === undefined && this.feedbackDue(), held),
+      runConcluded: (held) => {
+        this.events.runConcluded(held === undefined && this.feedbackDue(), held);
+        // The end standing moves no task, and is what the next goal waited for.
+        if (this.nextGoal() !== undefined) this.events.waitsMayHaveChanged(this.plan);
+      },
       landedPaths: (taskId) => this.runs.changedPaths(taskId),
       nodes: () => this.funds.tree?.openingsOf(this.funds.path) ?? [this.funds.path],
       // Async so a failed save rejects, as a turn's failure does: the input already waits on the plan, and a Stop that took must not throw.
@@ -1404,7 +1414,7 @@ export class Session {
         mergeHold: this.mergeHold(),
         opsInCheckout: this.opsInCheckout(),
         id: this.runs.planIsolation?.run.id ?? null,
-        blocked: this.runs.blocked ? { start: this.runs.blockedStarts, repos: this.runs.blockedIn } : null,
+        blocked: this.runs.blocked ? { start: this.runs.blockedStarts, repos: this.runs.blockedIn, fromLastCommit: this.runs.offersLastCommit } : null,
         ...this.plannerWaits(),
       },
     });
@@ -1444,6 +1454,23 @@ export class Session {
       waiting: this.runMergeView() !== null || this.escalations().length > 0 || this.approvals.outstanding().length > 0
         || this.plan?.plannerResend !== undefined || this.plan?.plannerContextPause !== undefined,
     });
+  }
+
+  /** The merged run whose work git no longer finds in a branch of the person's, as it was when the plan was loaded: what it left open is nothing to go on with. */
+  private takenOutRun: string | undefined;
+
+  /**
+   * What the merged run left open, to go on with (`nextGoal.ts`): only once
+   * the run is over and merged, and nothing is under way or waiting that
+   * could still take it up. A child's plan answers its parent, not a person.
+   */
+  nextGoal(): string | undefined {
+    const plan = this.plan;
+    if (!plan || this.position.answersToParent || !this.runs.mergedRun || this.runs.mergedRun === this.takenOutRun) return undefined;
+    const { scheduled, resumable } = this.orchestrator.activity;
+    if (scheduled || resumable || this.plannerAtWork || this.supervision.endUnsettled || this.supervision.standing().running) return undefined;
+    if ((plan.pendingTurns?.length ?? 0) > 0 || plan.plannerResend || plan.plannerContextPause || this.approvals.outstanding().length > 0) return undefined;
+    return nextGoal(this.store.planTasks, plan.conversationHistory ?? []);
   }
 
   /** What holds a merge nobody asked for here, as a list or a refusal names it (ADR-0055 D9). */
@@ -1536,6 +1563,7 @@ export class Session {
       wakeUp: () => this.conversation.currentWakeUp !== undefined,
       maxParallel: () => this.config.maxParallelSessions,
       runBlocked: () => this.runs.blocked,
+      offersLastCommit: () => this.runs.offersLastCommit,
       heldRefusal: () => {
         const held = this.heldElsewhere();
         return held && describeHeld(held);
@@ -1589,7 +1617,13 @@ export class Session {
       reportTail: (taskId) => this.reportTail(taskId),
       escalations: () => this.escalations(),
       resolveConflict: async (taskId) => (await this.resolveConflictAsTask(taskId)) !== null,
-      continueRun: (how) => (how === 'stash' ? this.continueWithStash() : this.continueWithoutIsolation()),
+      continueRun: (how) => {
+        switch (how) {
+          case 'stash': return this.continueWithStash();
+          case 'last-commit': return this.continueFromLastCommit();
+          case 'shared': return this.continueWithoutIsolation();
+        }
+      },
       switchMode: (taskId) => this.switchRefusedMode(taskId),
       moveOpsChange: (taskId) => this.moveOpsChange(taskId),
       stopBelow: (written, by) => this.children.stopTask(written, this.funds.path, by),
@@ -2007,7 +2041,8 @@ export class Session {
       this.conversation.recordExecution(record, text);
       return true;
     }, () => this.broadcast({ type: 'execution_action', record, text }), 'after');
-    if (answers) this.events.waitsMayHaveChanged(this.plan);
+    // A merge's own status went out before this line of it was written, which the next goal is read from.
+    if (answers || (record.command === 'merge_all' && this.nextGoal() !== undefined)) this.events.waitsMayHaveChanged(this.plan);
   }
 
   /** Whether the user approved this task to run; see {@link ApprovalRecord.isApproved}. */
@@ -3747,6 +3782,13 @@ export class Session {
     await this.saves.control(() => this.orchestrator.continueBlockedRun('stash'));
   }
 
+  /** Replay a run a dirty tree blocked, from each repository's last commit, leaving the user's changes as they are, for this run only. */
+  async continueFromLastCommit(): Promise<void> {
+    // Refused here, with the choice still parked, as without isolation: nothing is stashed first that would ask.
+    this.refuseHeld();
+    await this.saves.control(() => this.orchestrator.continueBlockedRun('last-commit'));
+  }
+
   /** Replay a run a dirty tree blocked, in the workspace root, for this run only. */
   async continueWithoutIsolation(): Promise<void> {
     // Refused here, with the choice still parked: a shared run asks the leased isolation nothing (ADR-0049).
@@ -4149,12 +4191,26 @@ export class Session {
    */
   private async adoptRun(plan: LegacyPlanState, persists: boolean): Promise<void> {
     const outcome = await this.runs.adopt(plan.isolation ?? null, plan.mergedRun);
-    if (this.closed || this.plan !== plan || outcome === 'unchanged') return;
-    plan.isolation = this.runs.planIsolation ?? undefined;
-    plan.mergedRun = this.runs.mergedRun ?? undefined;
-    if (persists) this.saves.after();
+    if (this.closed || this.plan !== plan) return;
+    if (outcome !== 'unchanged') {
+      plan.isolation = this.runs.planIsolation ?? undefined;
+      plan.mergedRun = this.runs.mergedRun ?? undefined;
+      if (persists) this.saves.after();
+      this.events.status(plan);
+      if (outcome === 'cleared') this.broadcast({ type: 'run_closed' });
+    }
+    await this.lookForMerge(plan);
+  }
+
+  /** Ask git whether the merge still stands, where something is offered on it: the plan cannot know what the person did with git since. */
+  private async lookForMerge(plan: LegacyPlanState): Promise<void> {
+    this.takenOutRun = undefined;
+    const run = this.runs.mergedRun;
+    if (!run || this.nextGoal() === undefined) return;
+    const ended = [...this.store.allTasks].sort((a, b) => (a.verdict?.decidedAt ?? '').localeCompare(b.verdict?.decidedAt ?? ''));
+    if (!await this.runs.mergeTakenOut(ended) || this.closed || this.plan !== plan) return;
+    this.takenOutRun = run;
     this.events.status(plan);
-    if (outcome === 'cleared') this.broadcast({ type: 'run_closed' });
   }
 
   /**
