@@ -109,7 +109,7 @@ few plans need can be loaded the same way instead of standing in every prompt.
 `load_skill` answers it by name (`plannerRules` in `PlanPrompts.ts`), ahead of
 a skill of that name, and keeps it as a skill-load entry whose source is
 `ordewell`. So it is replayed as it was read, and after a compaction the next
-turn names it as gone, like any skill.
+turn names it as gone, like any skill, to a planner that can load it again.
 - It is not a file in `~/.ordewell/skills/`. It describes this build's tools,
   and an edited copy there would be kept while the tools moved on.
 - The prompt keeps when to use the thing and when not, the fields without

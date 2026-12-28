@@ -100,8 +100,8 @@ const SIZES: [text: string, render: () => string, budget: number][] = [
   ['planner prompt: subplanner', () => conversationPrompt({ ...HARNESS, subplanner: SUBPLANNER }), 29_050],
   ['planner prompt: subplanner that may delegate', () => conversationPrompt({ ...HARNESS, subplanner: SUBPLANNER, delegation: DELEGATION }), 32_260],
   // Loaded only by a planner that writes a delegated task (ADR-0024).
-  ['planner rules: delegation, on demand', () => rulesText(false), 3_370],
-  ['planner rules: delegation, on demand, for a subplanner', () => rulesText(true), 2_610],
+  ['planner rules: delegation, on demand', () => rulesText(false), 3_310],
+  ['planner rules: delegation, on demand, for a subplanner', () => rulesText(true), 2_550],
   ['planner prompt: API, with its research tools', () => `${conversationPrompt({ isolatedExecution: ISOLATED, execution: true, autorun: false })}\n\n${buildResearchToolsPrompt()}`, 29_020],
   ['planner prompt: one-shot core', () => CORE_PLANNER_PROMPT, 9_050],
   ['planner prompt: one-shot, submit_plan', () => buildPlanWithResults('A goal', '', '', MODELS, RUNNERS, undefined, { ...DEFAULT_PLANNER_MODES, isolatedExecution: ISOLATED }, true), 12_000],
