@@ -2610,9 +2610,9 @@ export class TaskOrchestrator {
    */
   revertScope(taskId: string): RevertScope {
     const live = this.liveTaskIds();
-    // Mark complete's landing is at work with no attempt, and a usage-limit pause goes on by itself.
+    // Mark complete's landing is at work with no attempt, and a usage-limit pause or a failed turn's retry goes on by itself.
     for (const id of this.completing.keys()) live.add(id);
-    for (const t of this.store.allTasks) if (pausedOnLimit(t)) live.add(t.id);
+    for (const t of this.store.allTasks) if (pausedOnLimit(t) || resumesOnItsOwn(t)) live.add(t.id);
     return this.runs.revertScope(taskId, { tasks: this.store.allTasks, live, resolvers: (id) => this.landing.liveResolvers(id) });
   }
 
@@ -2879,20 +2879,25 @@ export class TaskOrchestrator {
    * on, as a retry would continue it, and a task started alone starts again
    * alone. That run is still open — a hold never closes one — and every edit
    * that calls this ticks once it is written, which starts the task.
+   *
+   * A failed turn's retry goes the same way, except that it holds no run: a
+   * hold it meets is another task's, so it stays and the task starts beside it.
    */
   releaseMovedResume(taskId: string, changes: Partial<Task>): Partial<Task> {
     const task = this.store.get(taskId);
-    if (!task || task.status !== 'awaiting_user' || task.awaitingReason !== 'usage-limit') return changes;
+    if (!task || !(pausedOnLimit(task) || resumesOnItsOwn(task))) return changes;
     const next = { ...task, ...changes };
     // No next attempt to route around the limit: the edit's landing releases a task it made manual (ADR-0053).
     if (next.type === 'user') return changes;
     // The limit belongs to the runner's account, so a model change on that
     // same runner must keep waiting for its reset.
     if ((next.assignedRunner ?? this.store.planRunners[0]) === this.store.resolveTaskRunner(task)) return changes;
-    const from = this.limitPauses.moved(taskId);
+    const failedTurn = waitsOnFailedTurn(task);
+    const from = failedTurn ? null : this.limitPauses.moved(taskId);
+    if (failedTurn) this.turnRetries.cancel(taskId);
     this.starts.moved(taskId);
     // Started alone, it starts again alone: no scheduler would claim it.
-    if (from === 'idle' || from === 'endedOnFailure') this.starts.queue(taskId, { pastGate: [] });
+    if (from === 'idle' || from === 'endedOnFailure' || (failedTurn && !this.isScheduling)) this.starts.queue(taskId, { pastGate: [] });
     return { ...changes, status: 'pending', awaitingReason: undefined, resumeAt: undefined, carriedFrom: this.store.resolveTaskRunner(task) };
   }
 

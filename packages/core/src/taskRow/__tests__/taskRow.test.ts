@@ -787,6 +787,7 @@ describe('what the assignment flag means for the task, by where it stands', () =
     [{ status: 'failed' }, 'failed; a retry would run it there unless moved'],
     [{ status: 'awaiting_user', awaitingReason: 'usage-limit' as const, resumeAt: '2099-01-01T00:00:00.000Z' }, 'paused on a usage limit; resumes there at the reset unless moved'],
     [{ status: 'awaiting_user', awaitingReason: 'usage-limit' as const }, 'paused on a usage limit; a retry would run it there unless moved'],
+    [{ status: 'awaiting_user', awaitingReason: 'turn-failed' as const, resumeAt: '2099-01-01T00:00:00.000Z' }, 'runs as assigned unless moved'],
     [{ status: 'awaiting_user', awaitingReason: 'conflict' as const }, 'waiting for the user; what runs next runs there unless moved'],
     [{ status: 'awaiting_user', awaitingReason: 'files-changed' as const }, 'waiting for the user; what runs next runs there unless moved'],
     [{ status: 'awaiting_user', awaitingReason: 'checkpoint' as const }, 'already running as assigned'],
