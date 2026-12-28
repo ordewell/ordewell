@@ -4677,14 +4677,17 @@ retry however it is asked for, a re-arming edit included, as is one of a task wh
 it retried counts against the same limit, which a pass of the task clears; no skip of a task its own edit adds in the same reply; no run,
 retry or re-arming edit of a skipped task; no re-adding a task it removed or
 reverting its own edit, on the edit path; and a wake-up-rate limit (`WAKE_UP_RATE`) in the
-`Supervisor`, which pauses an Act supervisor for 30 minutes, doubling to four
-hours while no task passes, and resumes it at its level. What they remember
+`Supervisor`, which pauses an Act supervisor whose wake-up turns are idle
+(opened by nothing new, answering nobody) for 30 minutes, doubling to four
+hours while no task passes, and resumes it at its level, with a far higher
+ceiling on all its turns (`TURN_RATE`). A new question still opens a turn in
+the pause, and below the root the plan above is told of it. What they remember
 (`SupervisionMemory`, kept by **Run supervision**) lasts from the user's start
 of a run to their next, and is saved on the plan (`supervision`, beside the
 wake policy's undelivered events) so a daemon restart picks it up where it
 was. Each refusal is a note to the model naming the guard and what would be
 accepted; each tripped guard posts a supervisor message to the user, once. A subplanner is
-held by the two retry guards, and asks the plan above, never a person.
+held by the two retry guards and the wake-up rate, and asks the plan above, never a person.
 *Avoid:* "rate limit" for the set — only one guard is about rate.
 
 ---

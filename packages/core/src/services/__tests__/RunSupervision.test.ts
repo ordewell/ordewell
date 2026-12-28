@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { createTask, type PendingPlanTurn, type RunSettings, type Task, type TaskReportTo } from '../../models/Task';
 import type { ExecutionRecord } from '../../models/Execution';
 import { RunSupervision, runOrigin, type RunSupervisionHost } from '../RunSupervision';
@@ -14,7 +14,7 @@ const task = (id: string, order: number, over: Partial<Task> = {}): Task =>
 
 const SUPERVISOR_RETRY: ExecutionRecord = { command: 'retry_task', actor: 'supervisor', level: 'act', outcome: 'done', task: { id: 't1', ref: '#1', title: 'Task t1' }, at: '2026-10-13T00:00:00Z' };
 
-function harness(user: Partial<GlobalRunSettings> = {}, options: SupervisorOptions = {}, extra: Pick<RunSupervisionHost, 'landedPaths' | 'workStopped'> = {}) {
+function harness(user: Partial<GlobalRunSettings> = {}, options: SupervisorOptions = {}, extra: Partial<Pick<RunSupervisionHost, 'landedPaths' | 'workStopped' | 'subplanner' | 'tellPaused' | 'waitAsked' | 'startWaits'>> = {}) {
   const tasks = [task('t1', 1)];
   const plan: { runSettings?: RunSettings; pendingTurns?: PendingPlanTurn[] } = {};
   const settings: GlobalRunSettings = { ...RUN_SETTINGS_DEFAULTS, ...user };
@@ -48,13 +48,18 @@ function harness(user: Partial<GlobalRunSettings> = {}, options: SupervisorOptio
     notify: vi.fn(),
     ...extra,
   } satisfies RunSupervisionHost;
-  const supervision = new RunSupervision(host, { debounceMs: 10, ...options });
+  const supervision: RunSupervision = new RunSupervision(host, { debounceMs: 10, ...options });
   return { supervision, plan, settings, tasks, transcript, host };
 }
 
 afterEach(() => {
   vi.useRealTimers();
 });
+
+/** Every wake-up delivered opens a turn, which does what `acts` says and nothing else. */
+function takesTurns({ supervision, host }: Pick<ReturnType<typeof harness>, 'supervision' | 'host'>, acts: () => void = () => undefined): void {
+  host.deliver.mockImplementation(() => supervision.wakeUp(async () => { acts(); }));
+}
 
 /**
  * A wake-up turn's reply that fails as the planner exiting does: its input
@@ -446,6 +451,7 @@ describe('an automatic lowering', () => {
   it('pauses a spinning Act supervisor at Act, tells the user in its voice and through the notify command once, and resumes it by itself', async () => {
     vi.useFakeTimers();
     const { supervision, plan, host, transcript } = harness({ supervisorLevel: 'act' }, { wakeUpRate: { max: 1, windowMs: 60_000 } });
+    takesTurns({ supervision, host });
     supervision.runStarted('user');
 
     for (let i = 0; i < 2; i++) {
@@ -473,6 +479,7 @@ describe('an automatic lowering', () => {
   it('lets the user\'s level set in a pause win, even to the Act it was already at, and keeps the guards\' memory', async () => {
     vi.useFakeTimers();
     const { supervision, plan, host } = harness({ supervisorLevel: 'act' }, { wakeUpRate: { max: 1, windowMs: 60_000 } });
+    takesTurns({ supervision, host });
     supervision.runStarted('user');
     supervision.executed(SUPERVISOR_RETRY);
     for (let i = 0; i < 2; i++) {
@@ -1159,6 +1166,7 @@ describe('a run idle behind a failure no wake was delivered about (ADR-0057 R4)'
   it('counts against the wake-up rate guard as any wake does', async () => {
     vi.useFakeTimers();
     const { supervision, tasks, plan, host } = harness({ supervisorLevel: 'act' }, { wakeUpRate: { max: 1, windowMs: 60_000 } });
+    takesTurns({ supervision, host });
     tasks.push(task('t2', 2, { dependencies: ['t1'] }), task('t3', 3));
     supervision.runStarted('user');
     await vi.advanceTimersByTimeAsync(50);
@@ -1187,5 +1195,140 @@ describe('a node whose tasks spent its budget (ADR-0056 M5)', () => {
     supervision.observe({ kind: 'waiting_input', taskId: 'a', detail: 'Which schema?' });
     await vi.advanceTimersByTimeAsync(10);
     expect(host.deliver.mock.calls.map(([said]) => said)).toEqual([expect.stringContaining('Which schema?')]);
+  });
+});
+
+describe('the wake-up rate guard below the root', () => {
+  const tight = { wakeUpRate: { max: 1, windowMs: 60_000 } };
+  const wakes = async (supervision: RunSupervision, count: number) => {
+    for (let i = 0; i < count; i++) {
+      supervision.observe({ kind: 'waiting_input', taskId: 't1', detail: 'the ops task changed tracked files' });
+      await vi.advanceTimersByTimeAsync(10);
+    }
+  };
+
+  it('tells the plan above until when it is paused and what waits, and names no setting nobody has there', async () => {
+    vi.useFakeTimers();
+    const tellPaused = vi.fn();
+    const all = harness({ supervisorLevel: 'act' }, tight, { subplanner: () => true, tellPaused });
+    takesTurns(all);
+    all.supervision.runStarted('user');
+
+    await wakes(all.supervision, 2);
+
+    expect(tellPaused).toHaveBeenCalledTimes(1);
+    expect(tellPaused).toHaveBeenCalledWith(new Date(all.supervision.pausedUntil!).toISOString(), 'Waiting for it: task #1 "Task t1" is waiting for input: the ops task changed tracked files.');
+    expect(all.transcript.at(-1)!.text).toMatch(/pausing for 30 minutes and then I go on by myself\. A new question still reaches me, and so does a message; what else happens waits for me then\.$/);
+  });
+
+  it('names the setting at the root, where a person has it', async () => {
+    vi.useFakeTimers();
+    const all = harness({ supervisorLevel: 'act' }, tight);
+    takesTurns(all);
+    all.supervision.runStarted('user');
+
+    await wakes(all.supervision, 2);
+
+    expect(all.transcript.at(-1)!.text).toMatch(/To take over sooner, set the supervisor level in \/settings\.$/);
+  });
+
+  it.each(['answer_checkpoint', 'answer_approval', 'message_task'] as const)('counts no turn that made a %s that took', async (command) => {
+    vi.useFakeTimers();
+    const all = harness({ supervisorLevel: 'act' }, tight);
+    takesTurns(all, () => all.supervision.executed({ command, actor: 'subplanner', depth: 1, outcome: 'done', at: '2026-12-28T10:00:00Z' }));
+    all.supervision.runStarted('user');
+
+    await wakes(all.supervision, 4);
+
+    expect(all.supervision.pausedUntil).toBeUndefined();
+  });
+
+  it.each([
+    ['one that was refused', { command: 'message_task', actor: 'supervisor', outcome: 'refused' }],
+    ['a person\'s', { command: 'answer_checkpoint', actor: 'subplanner', person: true, outcome: 'done' }],
+    ['a retry', { command: 'retry_task', actor: 'supervisor', outcome: 'done' }],
+  ] as const)('counts a turn beside %s', async (_which, record) => {
+    vi.useFakeTimers();
+    const all = harness({ supervisorLevel: 'act' }, tight);
+    takesTurns(all, () => all.supervision.executed({ ...record, at: '2026-12-28T10:00:00Z' }));
+    all.supervision.runStarted('user');
+
+    await wakes(all.supervision, 2);
+
+    expect(all.supervision.pausedUntil).toBeDefined();
+  });
+
+  it('counts no turn that raised a budget, or asked the plan above', async () => {
+    vi.useFakeTimers();
+    const all = harness({ supervisorLevel: 'act' }, tight);
+    let turn = 0;
+    takesTurns(all, () => (turn++ % 2 ? all.supervision.raised() : all.supervision.questionsWaitAbove(true)));
+    all.supervision.runStarted('user');
+
+    await wakes(all.supervision, 5);
+
+    expect(all.supervision.pausedUntil).toBeUndefined();
+  });
+});
+
+describe('the reminder of a question left open', () => {
+  const reminders = (host: { deliver: Mock }) => host.deliver.mock.calls.filter(([digest]) => /is still waiting at a checkpoint after your turn/.test(String(digest))).length;
+
+  function asking() {
+    let asked = 'q1';
+    const all = harness({ supervisorLevel: 'act' }, {}, { waitAsked: (taskId) => (taskId === 't1' ? asked : undefined) });
+    all.tasks[0] = { ...all.tasks[0], status: 'awaiting_user', awaitingReason: 'checkpoint' };
+    all.tasks.push(task('t2', 2, { dependencies: ['t1'] }), task('t3', 3, { status: 'in_progress' }));
+    takesTurns(all);
+    all.supervision.runStarted('user');
+    return { ...all, ask: async (next: string) => {
+      asked = next;
+      all.supervision.taskSettled(all.tasks[0]);
+      await vi.advanceTimersByTimeAsync(50);
+    } };
+  }
+
+  it('comes once for each question, whatever else wakes the planner about its task', async () => {
+    vi.useFakeTimers();
+    const { supervision, host, ask } = asking();
+    await ask('q1');
+    expect(reminders(host)).toBe(1);
+
+    await ask('q1');
+    supervision.observe({ kind: 'task_idle', taskId: 't1' });
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(reminders(host)).toBe(1);
+
+    await ask('q2');
+    expect(reminders(host)).toBe(2);
+  });
+
+  it('does not come while the planner\'s own question waits above, and does once that was answered', async () => {
+    vi.useFakeTimers();
+    const { supervision, host, ask } = asking();
+    supervision.questionsWaitAbove(true);
+    await ask('q1');
+    supervision.turnEnded();
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(reminders(host)).toBe(0);
+    expect(supervision.reminderDue('t1')).toBe(false);
+
+    supervision.questionsWaitAbove(false);
+    supervision.turnEnded();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(reminders(host)).toBe(1);
+  });
+
+  it('is not made up for by the update on an idle run, which knows it was told', async () => {
+    vi.useFakeTimers();
+    const { supervision, tasks, host, ask } = asking();
+    await ask('q1');
+    expect(host.deliver).toHaveBeenCalledTimes(2);
+    tasks[2] = { ...tasks[2], status: 'completed' };
+
+    supervision.runIdle();
+    await vi.advanceTimersByTimeAsync(50);
+
+    expect(host.deliver).toHaveBeenCalledTimes(2);
   });
 });

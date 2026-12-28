@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, type Mock } from 'vitest';
-import { LANDED_BLOCKER_ADVICE, RETRY_ESCALATION, Supervisor, wakeUpDigest, type RunEventInput, type SupervisedRun, type SupervisorHost } from '../Supervisor';
+import { LANDED_BLOCKER_ADVICE, RETRY_ESCALATION, Supervisor, wakeUpDigest, type RunEventInput, type SupervisedRun, type SupervisorHost, type SupervisorOptions } from '../Supervisor';
+import { TURN_RATE, WAKE_UP_RATE } from '../LoopGuards';
 import { adviceOnce } from '../wakeAdvice';
 import { boundedWakeUps, WAKE_MAX_CHARS, type RunEvent } from '../WakePolicy';
 import { isSelfResolvingWait } from '../selfResolvingWaits';
@@ -395,7 +396,7 @@ describe('Supervisor', () => {
   /** What each delivery says and whose it is; which tasks it is about is its own test's. */
   const delivered = (h: { deliver: ReturnType<typeof vi.fn> }) => h.deliver.mock.calls.map((call) => call.slice(0, call[2] ? 3 : 2));
 
-  function host(run: SupervisedRun | null): SupervisorHost & { deliver: ReturnType<typeof vi.fn>; paused: Mock<(reason: string, pauseMs: number) => void>; resumed: Mock<() => void> } {
+  function host(run: SupervisedRun | null): SupervisorHost & { deliver: ReturnType<typeof vi.fn>; paused: Mock<SupervisorHost['paused']>; resumed: Mock<() => void> } {
     return {
       run: () => run, deliver: vi.fn(async () => undefined), pump: vi.fn(), saveState: vi.fn(), stoppedByUser: () => false, digestReader: () => ({ describe: describeTask, blockedBy: () => [] }),
       // Nothing left to wait for: what is held goes at the window, as the tests here want it to (WakePolicy.test.ts holds the rest).
@@ -1002,20 +1003,26 @@ describe('Supervisor', () => {
         await vi.advanceTimersByTimeAsync(20);
       }
     }
+    /** An update that asks nothing new: `asked` is what makes a wait a question. */
     const input = (taskId: string): RunEventInput => ({ kind: 'waiting_input', taskId });
+    const question = (taskId: string, asked: string): RunEventInput => ({ kind: 'waiting_input', taskId, asked, detail: asked });
+    /** A supervisor whose every delivery opens a turn, which does what `acts` says. */
+    function spinner(options: SupervisorOptions = {}, acts: (supervisor: Supervisor) => void = () => undefined, h = host({ level: 'act' })) {
+      const supervisor: Supervisor = new Supervisor(h, { debounceMs: 10, wakeUpRate: rate, ...options });
+      h.deliver.mockImplementation(() => supervisor.turn(async () => { acts(supervisor); }));
+      return { h, supervisor };
+    }
 
     it('pauses an Act supervisor on the wake-up past the rate, holding that wake-up, and leaves the level at Act', async () => {
       vi.useFakeTimers();
-      const h = host({ level: 'act' });
       const order: string[] = [];
-      h.deliver.mockImplementation(async () => { order.push('deliver'); });
+      const { h, supervisor } = spinner({}, () => { order.push('deliver'); });
       h.paused.mockImplementation(() => { order.push('pause'); });
-      const supervisor = new Supervisor(h, { debounceMs: 10, wakeUpRate: rate });
 
       await wakes(supervisor, [input('t1'), input('t2'), input('t3')]);
 
       expect(order).toEqual(['deliver', 'deliver', 'pause']);
-      expect(h.paused).toHaveBeenCalledWith('woke 3 times in 1 minute with no task passing in between', 30 * minute);
+      expect(h.paused).toHaveBeenCalledWith('woke 3 times in 1 minute with nothing new to answer and no task passing in between', 30 * minute, [expect.objectContaining({ taskId: 't3' })], false);
       expect(supervisor.level).toBe('act');
       expect(supervisor.pausedUntil).toBe(Date.now() - 10 + 30 * minute);
       expect(supervisor.wakeOwed).toBe(true);
@@ -1024,8 +1031,7 @@ describe('Supervisor', () => {
 
     it('holds what comes in the pause, and after 30 minutes resumes by itself and delivers it all in one wake-up', async () => {
       vi.useFakeTimers();
-      const h = host({ level: 'act' });
-      const supervisor = new Supervisor(h, { debounceMs: 10, wakeUpRate: rate });
+      const { h, supervisor } = spinner();
       await wakes(supervisor, [input('t1'), input('t2'), input('t3')]);
       await wakes(supervisor, [input('t4')]);
 
@@ -1043,8 +1049,7 @@ describe('Supervisor', () => {
 
     it('lengthens each pause the run trips again, 30 minutes, 1 hour, 2 hours, then 4 hours at most, until a task passes', async () => {
       vi.useFakeTimers();
-      const h = host({ level: 'act' });
-      const supervisor = new Supervisor(h, { debounceMs: 10, wakeUpRate: rate });
+      const { h, supervisor } = spinner();
       const pauses = () => h.paused.mock.calls.map(([, ms]) => (ms as number) / minute);
       const trip = async (n: number) => {
         await wakes(supervisor, [input(`a${n}`), input(`b${n}`), input(`c${n}`)]);
@@ -1063,8 +1068,7 @@ describe('Supervisor', () => {
     it('ends the pause when the user sets the level, which then holds', async () => {
       vi.useFakeTimers();
       const run: SupervisedRun = { level: 'act' };
-      const h = host(run);
-      const supervisor = new Supervisor(h, { debounceMs: 10, wakeUpRate: rate });
+      const { h, supervisor } = spinner({}, undefined, host(run));
       await wakes(supervisor, [input('t1'), input('t2'), input('t3')]);
 
       run.level = 'watch';
@@ -1079,25 +1083,160 @@ describe('Supervisor', () => {
       vi.useRealTimers();
     });
 
-    it('keeps the pause in memory only: a restore ends it, and what it held goes out', async () => {
+    it('keeps a pause through a restart to its own end, with its trips: a restart is no sign it stopped spinning', async () => {
       vi.useFakeTimers();
-      const h = host({ level: 'act' });
-      const supervisor = new Supervisor(h, { debounceMs: 10, wakeUpRate: rate });
+      const { supervisor } = spinner();
       await wakes(supervisor, [input('t1'), input('t2'), input('t3')]);
-      const reloaded = new Supervisor(h, { debounceMs: 10, wakeUpRate: rate });
+      const until = supervisor.pausedUntil!;
+      const { h, supervisor: reloaded } = spinner();
+      const saved = JSON.parse(JSON.stringify(supervisor.snapshot()));
+      await vi.advanceTimersByTimeAsync(10 * minute);
 
-      reloaded.restore(supervisor.snapshot());
+      reloaded.restore(saved);
+      await wakes(reloaded, [input('t4')]);
+
+      expect(reloaded.pausedUntil).toBe(until);
+      h.deliver.mockClear();
+      await wakes(reloaded, [input('t5')]);
+      expect(h.deliver).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(20 * minute);
+      expect(reloaded.pausedUntil).toBeUndefined();
+      expect(h.deliver).toHaveBeenCalledTimes(1);
+      await wakes(reloaded, [input('a'), input('b'), input('c')]);
+      expect(h.paused).toHaveBeenLastCalledWith(expect.any(String), 60 * minute, expect.anything(), false);
+      vi.useRealTimers();
+    });
+
+    it('is not under way after a restart that came past its end', async () => {
+      vi.useFakeTimers();
+      const { supervisor } = spinner();
+      await wakes(supervisor, [input('t1'), input('t2'), input('t3')]);
+      const saved = supervisor.snapshot();
+      await vi.advanceTimersByTimeAsync(31 * minute);
+      const { supervisor: reloaded } = spinner();
+
+      reloaded.restore(saved);
 
       expect(reloaded.pausedUntil).toBeUndefined();
-      expect(reloaded.snapshot()).not.toHaveProperty('paused');
-      expect(reloaded.wakeOwed).toBe(true);
       vi.useRealTimers();
+    });
+
+    it('counts no turn a new question opened, and counts one told of a question again', async () => {
+      vi.useFakeTimers();
+      const { h, supervisor } = spinner();
+
+      await wakes(supervisor, ['q1', 'q2', 'q3', 'q4', 'q5'].map((asked) => question('t1', asked)));
+      expect(h.paused).not.toHaveBeenCalled();
+      await wakes(supervisor, [question('t1', 'q5'), question('t1', 'q5'), question('t1', 'q5')]);
+
+      expect(h.paused).toHaveBeenCalledTimes(1);
+      vi.useRealTimers();
+    });
+
+    it('counts no turn that answered something, and none of what a message\'s turn took along', async () => {
+      vi.useFakeTimers();
+      const { h, supervisor } = spinner({}, (s) => s.answered());
+      await wakes(supervisor, [input('t1'), input('t2'), input('t3'), input('t4')]);
+      h.deliver.mockImplementation(async () => { supervisor.carried(); });
+      await wakes(supervisor, [input('t5'), input('t6'), input('t7'), input('t8')]);
+
+      expect(h.paused).not.toHaveBeenCalled();
+      expect(supervisor.snapshot()).toMatchObject({ wakeUps: [], turns: expect.objectContaining({ length: 4 }) });
+      vi.useRealTimers();
+    });
+
+    it('counts a turn that failed and was tried again once, for what it brought', async () => {
+      vi.useFakeTimers();
+      const { h, supervisor } = spinner();
+      h.deliver.mockImplementation(async () => {
+        await supervisor.turn(async () => { throw new Error('planner exited'); }).catch(() => undefined);
+        await supervisor.turn(async () => undefined);
+      });
+
+      await wakes(supervisor, [input('t1')]);
+      expect(supervisor.snapshot().wakeUps).toHaveLength(1);
+      await wakes(supervisor, [question('t2', 'q')]);
+
+      expect(supervisor.snapshot().wakeUps).toHaveLength(1);
+      expect(supervisor.snapshot().turns).toHaveLength(2);
+      vi.useRealTimers();
+    });
+
+    it('opens one turn for each new question in a pause, which goes on to its end', async () => {
+      vi.useFakeTimers();
+      const { h, supervisor } = spinner();
+      await wakes(supervisor, [input('t1'), input('t2'), input('t3')]);
+      const until = supervisor.pausedUntil;
+      h.deliver.mockClear();
+
+      await wakes(supervisor, [question('t4', 'q1'), question('t4', 'q1'), question('t5', 'q2'), question('t4', 'q3')]);
+
+      expect(h.deliver).toHaveBeenCalledTimes(3);
+      expect(h.deliver.mock.calls[0][0]).toMatch(/task #3 "Task t3" is waiting for input[\s\S]*task #4 "Task t4" is waiting for input: q1/);
+      expect(supervisor.pausedUntil).toBe(until);
+      vi.useRealTimers();
+    });
+
+    it('says how often it woke within the window it is judged by, not since the last pass', async () => {
+      vi.useFakeTimers();
+      const { h, supervisor } = spinner();
+      await wakes(supervisor, [input('t1'), input('t2')]);
+      await vi.advanceTimersByTimeAsync(rate.windowMs);
+      await wakes(supervisor, [input('t3'), input('t4'), input('t5')]);
+
+      expect(h.paused).toHaveBeenCalledWith(expect.stringMatching(/^woke 3 times in 1 minute /), 30 * minute, expect.anything(), false);
+      vi.useRealTimers();
+    });
+
+    describe('past its ceiling on all turns', () => {
+      const ceiling = { turnRate: { max: 3, windowMs: 60_000 } };
+      const flood = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => question('t1', `q${from + i}`));
+
+      it('pauses for questions that never end, each task still with one turn in the pause', async () => {
+        vi.useFakeTimers();
+        const { h, supervisor } = spinner(ceiling);
+        const waitsInPause = vi.fn();
+        h.waitsInPause = waitsInPause;
+
+        await wakes(supervisor, flood(1, 4));
+        expect(h.paused).toHaveBeenCalledWith('woke 4 times in 1 minute with no task passing in between', 30 * minute, [], true);
+        // The one that tipped it had its task's turn.
+        expect(h.deliver).toHaveBeenCalledTimes(4);
+
+        await wakes(supervisor, [...flood(5, 9), question('t2', 'its first')]);
+        expect(h.deliver).toHaveBeenCalledTimes(5);
+        expect(h.deliver.mock.calls[4][0]).toContain('its first');
+        expect(waitsInPause).toHaveBeenCalledTimes(5);
+
+        await wakes(supervisor, flood(10, 12));
+        expect(h.deliver).toHaveBeenCalledTimes(5);
+        await vi.advanceTimersByTimeAsync(30 * minute);
+        expect(h.deliver).toHaveBeenCalledTimes(6);
+        expect(h.deliver.mock.calls[5][0]).toMatch(/q10[\s\S]*q12/);
+        vi.useRealTimers();
+      });
+
+      it('takes over a pause for idle turns: the questions let through in it end too', async () => {
+        vi.useFakeTimers();
+        const { h, supervisor } = spinner({ turnRate: { max: 3, windowMs: 60 * minute } });
+        await wakes(supervisor, [input('t1'), input('t2'), input('t3')]);
+        expect(h.paused).toHaveBeenLastCalledWith(expect.any(String), 30 * minute, expect.anything(), false);
+
+        await wakes(supervisor, flood(1, 8));
+
+        expect(h.paused).toHaveBeenLastCalledWith(expect.any(String), 60 * minute, [], true);
+        expect(h.deliver).toHaveBeenCalledTimes(2 + 3 + 1);
+        vi.useRealTimers();
+      });
+
+      it('is far above the idle rate as Ordewell sets both', () => {
+        expect(TURN_RATE.max).toBeGreaterThan(5 * WAKE_UP_RATE.max);
+      });
     });
 
     it('counts no wake-up for a wait that ends by itself: a usage limit with its resume set, a runner request on its deadline', async () => {
       vi.useFakeTimers();
-      const h = host({ level: 'act' });
-      const supervisor = new Supervisor(h, { debounceMs: 10, wakeUpRate: rate });
+      const { h, supervisor } = spinner();
 
       await wakes(supervisor, [
         { kind: 'usage_limit', taskId: 't1', runner: 'codex', resumeAt: '2026-12-02T10:00:00.000Z' },
@@ -1113,8 +1252,7 @@ describe('Supervisor', () => {
 
     it('counts a usage limit nobody resumes, and a wake-up whose plain wait came with a question', async () => {
       vi.useFakeTimers();
-      const h = host({ level: 'act' });
-      const supervisor = new Supervisor(h, { debounceMs: 10, wakeUpRate: rate });
+      const { h, supervisor } = spinner();
 
       supervisor.observe({ kind: 'waiting_approval', taskId: 't1' });
       supervisor.observe(input('t2'));
@@ -1127,8 +1265,7 @@ describe('Supervisor', () => {
 
     it('starts counting again after a pass, and ignores wake-ups outside the window', async () => {
       vi.useFakeTimers();
-      const h = host({ level: 'act' });
-      const supervisor = new Supervisor(h, { debounceMs: 10, wakeUpRate: rate });
+      const { h, supervisor } = spinner();
 
       await wakes(supervisor, [input('t1'), input('t2'), { kind: 'task_passed', taskId: 't9' }, input('t3')]);
       await vi.advanceTimersByTimeAsync(rate.windowMs);
@@ -1141,8 +1278,7 @@ describe('Supervisor', () => {
 
     it('leaves a Watch supervisor be: it does nothing a pause would stop', async () => {
       vi.useFakeTimers();
-      const h = host({ level: 'watch' });
-      const supervisor = new Supervisor(h, { debounceMs: 10, wakeUpRate: rate });
+      const { h, supervisor } = spinner({}, undefined, host({ level: 'watch' }));
 
       await wakes(supervisor, [input('t1'), input('t2'), input('t3'), input('t4')]);
 
