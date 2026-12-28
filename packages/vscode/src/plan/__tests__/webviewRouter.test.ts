@@ -3,8 +3,8 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { createSession, flattenTasks, loadSession, loadState, saveState, RunnerRegistry, BufferedTaskOutputSource, createTask, PlannerNotReadyError, PlannerTurnStoppedError } from '@ordewell/core';
-import type { IAiService, IRunner, LegacyPlanState, ModelResolver, Session, SessionMessage } from '@ordewell/core';
+import { createSession, flattenTasks, loadSession, loadState, saveState, RunnerRegistry, BufferedTaskOutputSource, createTask, detectInstalledPlanner, PlannerNotReadyError, PlannerTurnStoppedError, resetInstalledPlanner } from '@ordewell/core';
+import type { IAiService, IRunner, LegacyPlanState, ModelResolver, PlannerUsability, Session, SessionMessage } from '@ordewell/core';
 import { fakeConfig, fakeFileSystem } from '@ordewell/core/testing';
 import { ChatViewProvider } from '../../providers/ChatViewProvider';
 import type { HostToWebview, WebviewToHost } from '@ordewell/ui/protocol';
@@ -37,7 +37,7 @@ function taskOf(session: Pick<Session, 'planTasks'>, taskId: string) {
   return flattenTasks(session.planTasks).find((t) => t.id === taskId);
 }
 
-function harness(aiService: Partial<IAiService> = { hasActiveConversation: () => false }) {
+function harness(aiService: Partial<IAiService> = { hasActiveConversation: () => false }, config = fakeConfig()) {
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-router-'));
   const broadcasts: SessionMessage[] = [];
   const posts: HostToWebview[] = [];
@@ -45,7 +45,7 @@ function harness(aiService: Partial<IAiService> = { hasActiveConversation: () =>
   chatProvider.postMessage = (msg) => { posts.push(msg); };
   const runner = { spawn: vi.fn(), stop: vi.fn(), stopAll: vi.fn(), activeCount: 0 } as unknown as IRunner;
   const session = createSession({
-    config: fakeConfig(),
+    config,
     notifications: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), confirm: vi.fn().mockResolvedValue(undefined) },
     runner,
     registry: new RunnerRegistry(),
@@ -739,6 +739,76 @@ describe('a message refused before its planner turn began', () => {
 
     expect(given(h)).toEqual([]);
     expect(drawn(h)).toContain(typed);
+  });
+});
+
+/** The Session's own gate, held on the activation probe: nothing here stands in for the refusal. */
+describe('messages sent while the planner gate is still asking', () => {
+  let h: ReturnType<typeof harness>;
+  let answer: (found: PlannerUsability) => void;
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const drawn = () => h.deps.chatProvider.conversation.blocks.flatMap((b) => (b.type === 'message' && b.role === 'user' ? [b.text] : []));
+  /** The composer once each returned message was put above what it held. */
+  const composer = () => h.posts.reduce((text, m) => (m.type === 'promptUnsent' ? [m.text, text].filter(Boolean).join('\n') : text), '');
+  async function sent(msg: WebviewToHost) {
+    const done = h.route(msg);
+    await settle();
+    return { done };
+  }
+
+  beforeEach(() => {
+    h = harness(undefined, fakeConfig({ aiProvider: 'openrouter', apiKey: '', getProviderApiKey: () => '' }));
+    resetInstalledPlanner();
+    const gate = new Promise<PlannerUsability>((resolve) => { answer = resolve; });
+    void detectInstalledPlanner({ plannerUsability: () => gate });
+  });
+  afterEach(() => {
+    h.session.destroy();
+    resetInstalledPlanner();
+    fs.rmSync(h.workspace, { recursive: true, force: true });
+  });
+
+  it.each(['sendMessage', 'holdPrompt'] as const)('holds a second one (%s) behind the first, and gives both back in order', async (type) => {
+    const one = await sent({ type: 'sendMessage', text: 'one', typed: true });
+    const two = await sent(type === 'sendMessage' ? { type, text: 'two', typed: true } : { type, text: 'two' });
+    expect(drawn()).toEqual(['one']);
+
+    answer({ usable: false });
+    await Promise.all([one.done, two.done]);
+
+    expect(h.posts.filter((m) => m.type === 'promptUnsent')).toEqual([{ type: 'promptUnsent', text: 'one\ntwo' }]);
+    expect(h.posts.filter((m) => m.type === 'showError')).toHaveLength(1);
+    expect(drawn()).toEqual([]);
+  });
+
+  it.each([['a reply', false], ['a new goal', true]])('gives a Send now back below %s it was sent behind, and leaves neither in the chat', async (_what, fresh) => {
+    if (fresh) {
+      h.session.reset();
+      h.deps.setCurrentPlan({ ...plan(), tasks: [], conversationHistory: [] });
+    }
+    const one = await sent({ type: 'sendMessage', text: 'one', typed: true });
+    const held = await sent({ type: 'holdPrompt', text: 'two' });
+    const now = await sent({ type: 'sendMessageNow', text: 'three' });
+
+    answer({ usable: false });
+    await Promise.all([one.done, held.done, now.done]);
+
+    expect(composer()).toBe('one\ntwo\nthree');
+    expect(drawn()).toEqual([]);
+  });
+
+  it('Stop gives back only what was held, and the next message is sent', async () => {
+    const one = await sent({ type: 'sendMessage', text: 'one', typed: true });
+    await sent({ type: 'holdPrompt', text: 'two' });
+    await h.route({ type: 'stopResearch' });
+    await one.done;
+    expect(composer()).toBe('two');
+
+    const converse = vi.spyOn(h.session, 'continueConversation');
+    const next = await sent({ type: 'sendMessage', text: 'next', typed: true });
+    expect(converse).toHaveBeenCalledTimes(1);
+    answer({ usable: false });
+    await next.done;
   });
 });
 
