@@ -182,7 +182,7 @@ describe('the JSONL backend across a crash', () => {
 
   it('keeps bytes whole across a read: a name with accents does not break a line', async () => {
     const store = jsonlStore(file());
-    const named: TreeFact = { kind: 'node_opened', at: AT, node: 'root/1', sessionId: 'é'.repeat(70_000), limit: 10, kept: 0 };
+    const named: TreeFact = { kind: 'node_opened', at: AT, node: 'root/1', sessionId: 'é'.repeat(70_000), limit: 10 };
     await store.append([named]);
     const [event] = await all(jsonlStore(file()));
     expect(event.kind === 'node_opened' && event.sessionId).toBe(named.sessionId);

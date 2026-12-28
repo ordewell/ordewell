@@ -1,4 +1,5 @@
 import { childPath, isWithin, parentPath, ROOT_NODE, SESSION_RESERVE_CAP_TOKENS, SESSION_RESERVE_TOKENS, type NodePath, type TreeFact } from '../models/TreeEvent';
+import type { TokenLimit } from '../models/TokenLimit';
 import { BOARD_LIMITS, type BoardDraft, type BoardEntry } from '../models/Board';
 import { spentTokens, type UsageRecord } from '../models/Usage';
 import type { ScriptBody } from '../models/ScriptTask';
@@ -11,25 +12,27 @@ export { SESSION_RESERVE_CAP_TOKENS, SESSION_RESERVE_TOKENS };
 const REPORT_CALLS = 8;
 /** The most of a node's limit its report is kept, so a small budget still pays for work. */
 const REPORT_SHARE = 1 / 5;
-/** What is left for work, as a part of the limit, when its subplanner is told: early enough to leave something out. */
-const LOW_SHARE = 1 / 3;
+/** Where a main subplanner stands with the person's limit: it waits for their answer, or had it. */
+export type LimitState = 'asked' | 'continued' | 'stopped';
 
 /** One node as the log leaves it. */
 export interface TreeNode {
   path: NodePath;
   sessionId: string;
   taskId?: string;
-  limit: number;
-  /** What its open children hold. */
-  committed: number;
+  /** What this opening may spend of a budget its planner wrote, raises with it; null shares what is above it. */
+  limit: TokenLimit;
   /** Its own, and what its closed children spent. */
   spent: number;
   /** Of `spent`, what no agent reported and Ordewell estimated; absent for none. */
   estimated?: number;
-  /** The subplanner's share of `reserve`, held for its next turn. */
-  kept: number;
-  /** What raises gave it: a grant to its task, which outlives this node, so what a parent's turn takes back comes off `limit` and not off this (M5). */
+  /** What raises gave it: a grant to its task, which outlives this node (M5). */
   raised: number;
+  /** What the person gave past their limit, each Continue: a grant to its task too. */
+  given: number;
+  /** How long it waited for the person at their limit, which is on no clock (M3). */
+  waitedMs: number;
+  limitState?: LimitState;
   open: boolean;
   /** Children it has ever opened: the next one's id. */
   opened: number;
@@ -55,23 +58,25 @@ function addEstimate(node: TreeNode, tokens = 0): void {
   else delete node.estimated;
 }
 
+/** The person answered: every plan that waited under `main` waited as long. */
+function answered(tree: TreeState, main: TreeNode, state: LimitState, waitedMs = 0): void {
+  main.limitState = state;
+  if (waitedMs > 0) for (const node of tree.values()) if (node.open && isWithin(node.path, main.path)) node.waitedMs += waitedMs;
+}
+
 /** One fact on `tree`. It only does arithmetic: what to take from whom was decided as the fact was written. */
 function applyFact(tree: TreeState, fact: TreeFact): void {
   const node = tree.get(fact.node);
   const parent = parentOf(tree, fact.node);
   switch (fact.kind) {
     case 'node_opened':
-      tree.set(fact.node, { path: fact.node, sessionId: fact.sessionId, ...(fact.taskId !== undefined ? { taskId: fact.taskId } : {}), limit: fact.limit, committed: 0, spent: 0, kept: fact.kept, raised: 0, open: true, opened: 0 });
-      if (parent) {
-        parent.committed += fact.limit;
-        parent.opened += 1;
-      }
+      tree.set(fact.node, { path: fact.node, sessionId: fact.sessionId, ...(fact.taskId !== undefined ? { taskId: fact.taskId } : {}), limit: parent ? fact.limit : null, spent: 0, raised: 0, given: 0, waitedMs: 0, open: true, opened: 0 });
+      if (parent) parent.opened += 1;
       return;
     case 'node_closed':
       if (!node) return;
       node.open = false;
       if (parent) {
-        parent.committed -= node.limit;
         parent.spent += node.spent;
         addEstimate(parent, node.estimated);
       }
@@ -80,25 +85,28 @@ function applyFact(tree: TreeState, fact: TreeFact): void {
       if (!node) return;
       node.spent += fact.tokens;
       addEstimate(node, fact.estimated);
-      if (fact.turn) node.kept = Math.max(0, node.kept - fact.tokens);
       return;
     case 'budget_raised':
       if (!node) return;
       node.raised += fact.tokens;
       // Raised after it closed: granted to its task, whose next child is carved from it.
-      if (!node.open) return;
-      node.limit += fact.tokens;
-      if (parent) parent.committed += fact.tokens;
+      if (node.open && node.limit !== null) node.limit += fact.tokens;
       return;
+    case 'limit_reached':
+      if (node) node.limitState = 'asked';
+      return;
+    case 'limit_continued':
+      if (!node) return;
+      node.given += fact.tokens;
+      answered(tree, node, 'continued', fact.waitedMs);
+      return;
+    case 'limit_stopped':
+      if (node) answered(tree, node, 'stopped', fact.waitedMs);
+      return;
+    // An older log's, from when a budget was held back from the plan above: a cap holds nothing back.
     case 'budget_taken':
-      if (node) node.limit -= fact.tokens;
-      if (parent) parent.committed -= fact.tokens;
-      return;
     case 'reserve_kept':
-      if (node) node.kept += fact.tokens;
-      return;
     case 'limit_set':
-      if (node) node.limit = fact.limit;
       return;
     case 'board_posted':
       if (node) (node.board ??= []).push(fact.entry);
@@ -115,13 +123,21 @@ export function foldTree(facts: readonly TreeFact[]): TreeState {
   return tree;
 }
 
-/** A node's four numbers (ADR-0056 M5). `spent + committed + reserve ≤ limit`, unless `spent` overshot, as nothing can recall a request. */
-export interface BudgetNumbers {
-  limit: number;
-  committed: number;
+/** A budget as a surface shows it: what its task has spent, every child it has had counted, of the least that holds it. */
+export interface BudgetReading {
   spent: number;
-  reserve: number;
+  limit: number;
 }
+
+/** One cap over a node: a budget its planner wrote for `node`, or the person's limit, which every main subplanner has whole. */
+interface Cap {
+  node: TreeNode;
+  tokens: number;
+  person: boolean;
+}
+
+/** The person's answer at their limit. `tokens` is an amount they typed in place of the same again. */
+export type LimitAnswer = { go: true; tokens?: number } | { go: false };
 
 /** What a claim holds until its attempt ends. */
 export interface BudgetHold {
@@ -138,32 +154,43 @@ export interface NodeBudget {
   readonly tree: TreeLedger;
   /** Why a new session may not start here, or null. Changes nothing: a claim's refusal is also asked with no claim to follow. */
   refusal(): string | null;
+  /** What refuses a start is only what others under the same cap have in flight, so it is a wait: their end offers it again. */
+  waitsForRoom(): boolean;
   /** In the claim's synchronous step, so concurrent claims each see the last one's. */
   hold(): BudgetHold;
   spent(record: UsageRecord, on: { taskId: string; attempt: number }): void;
-  /** Why a subplanner's turn may not start, or null: that share, room and its children's room must come to one session. */
+  /** Why a subplanner's turn may not start, or null. One the person's limit leaves no room waits for them, and is not refused. */
   turnRefusal(): string | null;
+  /** A turn is to start now: a cap with no room for it is reached. */
+  turnAsked(): void;
   turnSpent(record: UsageRecord): void;
-  /** `child` asked this turn: it pays first for what the turn cannot (M5). */
-  woken(child: NodePath): void;
-  /** The turn ended: keep one session again, from room, then from the children's. */
-  parked(): void;
+  /** What is ready cannot start and nothing here is live: wait for others' room, or the cap that refused it is reached. */
+  outOfRoom(): void;
   /** Nothing here can go on, for this reason. Said once, until a raise. */
   stop(why: string): void;
   /** Why it stopped, or null: what a parent reads to end it `blocked`. */
   stoppedFor(): string | null;
-  /** Why its tasks may spend nothing more though its subplanner still has a turn for its report, or null. */
-  workStoppedFor(): string | null;
-  /** What its next turn can spend. */
-  reportTokens(): number;
-  /** Tell `listener` why, once until a raise, when its tasks have spent all but what is kept for the report. */
-  onWorkStop(listener: (why: string) => void): void;
-  /** Tell `listener`, once until a raise, when little is left for its tasks. */
-  onLow(listener: (left: string) => void): void;
+  /** Why its tasks may spend nothing more though its subplanner still has a turn for its report, or null; `person` where the person stopped it at their limit. */
+  workStopped(): WorkStop | null;
+  /** The person has not answered at their limit: nothing starts in this whole subtree, and what ran is saved. */
+  paused(): boolean;
+  /** Tell `listener` what stopped, once until a raise, when its tasks have spent all but what is kept for the report. */
+  onWorkStop(listener: (stop: WorkStop) => void): void;
+  /** Tell `listener` each time the person's limit pauses this node, and each time their answer lets it go on. */
+  onPause(listener: (paused: boolean) => void): void;
+  /** Tell `listener` when what others held is free again and a start here waited for it. */
+  onRoom(listener: () => void): void;
   /** Tell `listener` why, each time this node stops. Returns how to stop being told. */
   onStop(listener: (why: string) => void): () => void;
   /** Tell `listener` each time a raise takes: it only moves numbers, so what the node's Session starts again is its own. */
   onRaised(listener: () => void): void;
+}
+
+/** Its tasks may spend nothing more. */
+export interface WorkStop {
+  why: string;
+  /** The person said to stop at their limit, so nothing but they can give it more. */
+  person: boolean;
 }
 
 export interface TreeLedgerOptions {
@@ -172,6 +199,16 @@ export interface TreeLedgerOptions {
   /** The log refused a write. What it refused waits and goes with the next. */
   failed?: (err: unknown) => void;
 }
+
+const NOT_A_RAISE = 'A raise is a whole number of tokens, 1 or more.';
+/** A task with none shares what the main subplanner above it has, which is the person's to give. */
+const NO_BUDGET_TO_RAISE = 'That task has no token budget of its own to raise: it goes on inside the user\'s limit, which only they can lift.';
+
+/** What a node is told when the person said to stop it at their limit. No number: a model cuts good work short, or fills the room, by one (ADR-0055 D19). */
+const STOPPED_BY_PERSON = 'The person this run is for stopped it at the token limit they set for one subplanner.';
+
+/** Why nothing starts while the person has not answered. */
+export const WAITS_AT_THE_LIMIT = 'It waits for the user at their token limit for one subplanner: what ran is saved, and goes on once they say so.';
 
 const taskKey = (parentSession: string, taskId: string): string => `${parentSession}\n${taskId}`;
 
@@ -190,6 +227,11 @@ const levelOf = (node: NodePath): number => node.split('/').length - 1;
  * goes to the log behind it, whole, in the order it was decided. Only budgets
  * are here: a child's mandate and what to spend it on are its Session's.
  *
+ * A budget is a cap on what a node and everything below it spend, and holds
+ * nothing back from the plans beside it. Each main subplanner, a child of the
+ * root, is under the person's limit, whole for each, and only they lift it;
+ * any node may be under one its planner wrote.
+ *
  * What is live is held here and never logged: nothing is live after a restart.
  */
 export class TreeLedger {
@@ -201,20 +243,23 @@ export class TreeLedger {
   /** The largest its subplanner's turns reported alone: what sizes a turn's. */
   private readonly largestTurnCall = new Map<NodePath, number>();
   private readonly failed: (err: unknown) => void;
+  /** The last call each node's sessions reported: what is on its way is about as large. */
+  private readonly lastCall = new Map<NodePath, number>();
   /** Sessions holding an allowance, by node. */
   private readonly live = new Map<NodePath, number>();
-  /** Who pays first for the turn under way, by node. */
-  private readonly wakers = new Map<NodePath, NodePath>();
   private readonly listeners = new Map<NodePath, Set<(why: string) => void>>();
   private readonly raiseListeners = new Map<NodePath, () => void>();
-  private readonly workStopListeners = new Map<NodePath, (why: string) => void>();
-  private readonly lowListeners = new Map<NodePath, (left: string) => void>();
-  /** Why each node's tasks may spend nothing more, which a raise clears. */
-  private readonly workStopped = new Map<NodePath, string>();
-  /** The nodes told that little is left, which a raise clears. */
-  private readonly toldLow = new Set<NodePath>();
-  /** The nodes whose last turn has been paid for past their limit: once a stop, or a turn after it would be paid for as well. */
-  private readonly lastTurnKept = new Set<NodePath>();
+  private readonly workStopListeners = new Map<NodePath, (stop: WorkStop) => void>();
+  private readonly pauseListeners = new Map<NodePath, (paused: boolean) => void>();
+  private readonly roomListeners = new Map<NodePath, () => void>();
+  /** The nodes with something ready that only what others have in flight holds back. */
+  private readonly waitingForRoom = new Set<NodePath>();
+  /** Why each node's tasks may spend nothing more, and what its last turn may: `from` what it had spent as they stopped. A raise clears it. */
+  private readonly workStops = new Map<NodePath, WorkStop & { from: number; allowance: number }>();
+  /** When each main subplanner was paused, and until when: what no clock below it counts (M3). */
+  private readonly pauses = new Map<NodePath, { from: number; to?: number }[]>();
+  /** Tasks the person stopped with no process left to report: their next child opens for its report alone. By {@link taskKey}. */
+  private readonly owedReport = new Set<string>();
   /** Why each stopped node did, which a raise clears (M5). */
   private readonly stopped = new Map<NodePath, string>();
   /** Open children by parent, oldest first. The tree only grows, by thousands over a run's life, and a usage record asks this. */
@@ -229,17 +274,22 @@ export class TreeLedger {
 
   private readonly tree: TreeState = new Map();
 
-  private constructor(private readonly store: EventStore, options: TreeLedgerOptions) {
+  private constructor(private readonly store: EventStore, private readonly limit: () => TokenLimit, options: TreeLedgerOptions) {
     this.reserveFloor = options.sessionReserve ?? SESSION_RESERVE_TOKENS;
     this.reserveCap = this.reserveFloor * (SESSION_RESERVE_CAP_TOKENS / SESSION_RESERVE_TOKENS);
     this.failed = options.failed ?? (() => undefined);
   }
 
-  /** Rebuild from the log, and from nothing else (ADR-0058 S3). A log with no root gets one: this is the first carve of a tree. */
-  static async open(store: EventStore, root: { sessionId: string; limit: number }, options: TreeLedgerOptions = {}): Promise<TreeLedger> {
-    const ledger = new TreeLedger(store, options);
+  /**
+   * Rebuild from the log, and from nothing else (ADR-0058 S3). A log with no
+   * root gets one: this is the first carve of a tree. `limit` is the person's
+   * for each main subplanner, read afresh each time, so a change of it holds
+   * for those at work.
+   */
+  static async open(store: EventStore, root: { sessionId: string; limit: () => TokenLimit }, options: TreeLedgerOptions = {}): Promise<TreeLedger> {
+    const ledger = new TreeLedger(store, root.limit, options);
     for await (const event of store.read(0)) ledger.apply(event);
-    if (!ledger.tree.has(ROOT_NODE)) ledger.write({ kind: 'node_opened', node: ROOT_NODE, sessionId: root.sessionId, limit: root.limit, kept: 0 });
+    if (!ledger.tree.has(ROOT_NODE)) ledger.write({ kind: 'node_opened', node: ROOT_NODE, sessionId: root.sessionId, limit: null });
     return ledger;
   }
 
@@ -292,6 +342,11 @@ export class TreeLedger {
     })();
   }
 
+  /** The person's limit for each main subplanner, as it stands. */
+  get personLimit(): TokenLimit {
+    return this.limit();
+  }
+
   /** Everything decided so far has been offered to the log. */
   async flushed(): Promise<void> {
     while (this.writing) await this.writing;
@@ -332,56 +387,78 @@ export class TreeLedger {
   }
 
   /**
-   * What a node's tasks never spend: enough for its subplanner to read what
-   * finished and report it, sized by that planner's own calls, and at least a turn.
+   * What tasks never spend of a cap: enough for the subplanner it is on to read
+   * what finished and report it, sized by that planner's own calls, and at
+   * least a turn.
    */
-  private reportReserve(node: TreeNode): number {
+  private reportReserve({ node, tokens }: Cap): number {
     const calls = REPORT_CALLS * (this.largestTurnCall.get(node.path) ?? 0);
-    return Math.max(node.kept, this.turnReserve(node.path), Math.min(calls, Math.floor(node.limit * REPORT_SHARE)));
+    return Math.max(this.turnReserve(node.path), Math.min(calls, Math.floor(tokens * REPORT_SHARE)));
   }
 
   private reserveOf(largest = 0): number {
     return Math.min(this.reserveCap, Math.max(this.reserveFloor, 2 * largest));
   }
 
-  private liveReserve(node: NodePath): number {
-    return (this.live.get(node) ?? 0) * this.reserve(node);
+  /** The main subplanner `path` is or is under; null at the root. */
+  private mainOf(path: NodePath): TreeNode | null {
+    const [root, main] = path.split('/');
+    return main === undefined ? null : this.at(childPath(root, main));
   }
 
-  /** What `limit` leaves once its node's spending and children are paid: its reserve and room. */
-  private free({ limit, spent, committed }: TreeNode): number {
-    return limit - spent - committed;
+  /** What the person's limit leaves this opening of a main subplanner: their limit and every Continue, less what its task spent in the openings before. */
+  private personCap(main: TreeNode): Cap | null {
+    const limit = this.limit();
+    if (limit === null) return null;
+    const openings = main.taskId === undefined ? [main] : this.childrenFor(ROOT_NODE, main.taskId);
+    const given = openings.reduce((total, node) => total + node.given, 0);
+    const before = openings.reduce((total, node) => total + (node === main ? 0 : node.spent), 0);
+    return { node: main, tokens: limit + given - before, person: true };
   }
 
-  private room(node: TreeNode): number {
-    return node.open ? Math.max(0, this.free(node) - node.kept - this.liveReserve(node.path)) : 0;
+  /** Every cap over `path`, its own first. */
+  private capsOver(path: NodePath): Cap[] {
+    const caps: Cap[] = [];
+    for (let at: NodePath | null = path; at !== null && at !== ROOT_NODE; at = parentPath(at)) {
+      const node = this.at(at);
+      if (node.limit !== null) caps.push({ node, tokens: node.limit, person: false });
+    }
+    const main = this.mainOf(path);
+    const person = main && this.personCap(main);
+    return person ? [...caps, person] : caps;
   }
 
-  /**
-   * What a claim can take. A turn spends its subplanner's share down until it
-   * parks, and a claim comes at that turn's end: read as it stands, the share
-   * would pay for the claim, and the turn that follows the work would find
-   * nothing and could not report it.
-   */
-  private claimRoom(path: NodePath): number {
-    const node = this.at(path);
-    return node.open ? Math.max(0, this.free(node) - this.reportReserve(node) - this.liveReserve(path)) : 0;
+  private free({ node, tokens }: Cap): number {
+    return tokens - this.subtreeSpent(node.path);
   }
 
-  /** What a node's tasks can still reach before the report's share: its own, then its children's room. Below 0 where they went past it. */
-  private workReach(node: TreeNode): number {
-    return this.openChildren(node.path).reduce((total, child) => total + this.room(child), this.free(node) - this.reportReserve(node));
+  /** What the live sessions at `path` and below hold, each `each` of its node. */
+  private inFlight(path: NodePath, each: (node: NodePath) => number): number {
+    return [...this.live].reduce((total, [node, count]) => (count > 0 && isWithin(node, path) ? total + count * each(node) : total), 0);
   }
 
-  numbers(path: NodePath): BudgetNumbers {
-    const node = this.at(path);
-    const { limit, committed, spent, kept } = node;
-    return { limit, committed, spent, reserve: Math.min(kept + this.liveReserve(path), Math.max(0, this.free(node))) };
+  /** The first cap over `path` with no room left for a session here beside the report's share, and what is live where `beside`. */
+  private short(path: NodePath, beside: boolean): Cap | undefined {
+    return this.capsOver(path).find((cap) => this.free(cap) - this.reportReserve(cap) - (beside ? this.inFlight(cap.node.path, (node) => this.reserve(node)) : 0) < this.reserve(path));
   }
 
-  /** What a node can still carve or claim: `limit` less the other three. What `narrow` is handed as the parent's tokens (M4). */
-  left(path: NodePath): number {
-    return this.room(this.at(path));
+  /** The cap that leaves no turn of `path`'s subplanner room; its own cap is what its report is kept from, so that share is no reason. */
+  private shortOfTurn(path: NodePath): Cap | undefined {
+    return this.capsOver(path).find((cap) => this.free(cap) - (cap.node.path === path ? 0 : this.reportReserve(cap)) < this.turnReserve(path));
+  }
+
+  /** The nearest node at `path` or above it whose tasks were stopped, and why. */
+  private workStopOver(path: NodePath): WorkStop | undefined {
+    for (let at: NodePath | null = path; at !== null; at = parentPath(at)) {
+      const stop = this.workStops.get(at);
+      if (stop) return stop;
+    }
+    return undefined;
+  }
+
+  private paused(path: NodePath): boolean {
+    const main = this.mainOf(path);
+    return main?.open === true && main.limitState === 'asked';
   }
 
   node(path: NodePath): NodeBudget {
@@ -391,22 +468,34 @@ export class TreeLedger {
       sessionId,
       tree: this,
       refusal: () => {
-        const stopped = this.workStopped.get(path);
-        if (stopped) return stopped;
-        const left = this.claimRoom(path);
-        const needs = this.reserve(path);
-        return left >= needs ? null : `Level ${levelOf(path)} refused this start: a session here needs ${needs} tokens to start, and ${left} of its ${this.at(path).limit} are left.`;
+        if (this.paused(path)) return WAITS_AT_THE_LIMIT;
+        const stop = this.workStopOver(path);
+        if (stop) return stop.why;
+        const cap = this.short(path, true);
+        return cap ? `${this.whose(cap)} has no room for another task beside what is running and what is kept for the report.` : null;
       },
+      waitsForRoom: () => !this.paused(path) && !this.workStopOver(path) && this.short(path, true) !== undefined && this.short(path, false) === undefined,
       hold: () => this.hold(path),
       spent: (record, { taskId, attempt }) => this.spend(path, record, { taskId, attempt }),
       turnRefusal: () => {
-        const left = this.turnCover(path);
-        const needs = this.turnReserve(path);
-        return left >= needs ? null : `Level ${levelOf(path)} refused this turn: a turn here needs ${needs} tokens to start, and ${left} are left across this node and its children.`;
+        if (this.paused(path)) return null;
+        const last = this.workStops.get(path);
+        if (last) return this.subtreeSpent(path) - last.from < last.allowance ? null : last.why;
+        const cap = this.shortOfTurn(path);
+        return cap && !cap.person ? `${this.whose(cap)} has no room for another turn.` : null;
+      },
+      turnAsked: () => {
+        if (this.paused(path)) return;
+        const last = this.workStops.get(path);
+        if (last) {
+          if (this.subtreeSpent(path) - last.from >= last.allowance) this.spentOut(path);
+          return;
+        }
+        const cap = this.shortOfTurn(path);
+        if (cap) this.reached(cap);
       },
       turnSpent: (record) => this.spend(path, record, { turn: true }),
-      woken: (child) => { this.wakers.set(path, child); },
-      parked: () => this.park(path),
+      outOfRoom: () => this.outOfRoom(path),
       stop: (why) => this.stopNode(path, why),
       stoppedFor: () => this.stopped.get(path) ?? null,
       onStop: (listener) => {
@@ -415,12 +504,18 @@ export class TreeLedger {
         listeners.add(listener);
         return () => { listeners.delete(listener); };
       },
-      workStoppedFor: () => this.workStopped.get(path) ?? null,
-      reportTokens: () => this.turnCover(path),
+      workStopped: () => this.workStops.get(path) ?? null,
+      paused: () => this.paused(path),
       onWorkStop: (listener) => { this.workStopListeners.set(path, listener); },
-      onLow: (listener) => { this.lowListeners.set(path, listener); },
+      onPause: (listener) => { this.pauseListeners.set(path, listener); },
+      onRoom: (listener) => { this.roomListeners.set(path, listener); },
       onRaised: (listener) => { this.raiseListeners.set(path, listener); },
     };
+  }
+
+  /** Whose room ran out, in words with no number: a model reads them (ADR-0055 D19). */
+  private whose({ node, person }: Cap): string {
+    return person ? 'The user\'s token limit for one subplanner' : `The token budget of level ${levelOf(node.path)}`;
   }
 
   /** Every node ever opened under `path`, closed ones too, nearest first: a reference outlives the child it names (ADR-0057 R1). */
@@ -511,10 +606,31 @@ export class TreeLedger {
     return this.childrenFor(parent, taskId).reduce((total, node) => total + node.raised, 0);
   }
 
-  /** What a task stating `stated` can still draw on `parent`: nothing while a child holds its limit in `committed`, else what the tree granted it less what it spent (ADR-0056 M5, M10). */
-  stillAsks(parent: NodePath, taskId: string, stated: number): number {
-    if (this.childrenFor(parent, taskId).some((child) => child.open)) return 0;
-    return Math.max(0, stated + this.raisedOn(parent, taskId) - this.spentOn(parent, taskId));
+  /** What a task has spent of the least that caps it, every child it has had counted; undefined where nothing does. `stated` is its planner's budget. */
+  reading(parent: NodePath, taskId: string, stated: number | undefined): BudgetReading | undefined {
+    const children = this.childrenFor(parent, taskId);
+    const limit = parent === ROOT_NODE ? this.limit() : null;
+    const caps = [
+      ...(stated !== undefined ? [stated + this.raisedOn(parent, taskId)] : []),
+      ...(limit !== null ? [limit + children.reduce((total, node) => total + node.given, 0)] : []),
+    ];
+    return caps.length === 0 ? undefined : { spent: this.spentByTask(parent, taskId), limit: Math.min(...caps) };
+  }
+
+  /** What every child of a task has spent, with what is open below the one at work. */
+  spentByTask(parent: NodePath, taskId: string, of: Spending = 'spent'): number {
+    return this.childrenFor(parent, taskId).reduce((total, node) => total + (node.open ? this.subtreeSpent(node.path, of) : node[of] ?? 0), 0);
+  }
+
+  /** How long a task's children waited for the person at their limit (M3). */
+  waitedOn(parent: NodePath, taskId: string): number {
+    return this.childrenFor(parent, taskId).reduce((total, node) => total + node.waitedMs, 0);
+  }
+
+  /** How much of the time since `since` this node waited for the person at their limit, the wait under way with it (M3). */
+  pausedSince(path: NodePath, since: number): number {
+    const main = this.mainOf(path);
+    return (main ? this.pauses.get(main.path) ?? [] : []).reduce((total, { from, to = Date.now() }) => total + Math.max(0, to - Math.max(from, since)), 0);
   }
 
   /** Under every opening of `parent`'s session: a Continue opens a new node for the same child, and what its tasks spent before stays spent (ADR-0055 D17, ADR-0056 M10). */
@@ -536,103 +652,152 @@ export class TreeLedger {
         released = true;
         const live = this.live.get(path) ?? 0;
         if (live > 0) this.live.set(path, live - 1);
+        this.offerRoom(path);
       },
     };
+  }
+
+  /** Something in flight ended: what waited for its room looks again. */
+  private offerRoom(path: NodePath): void {
+    const main = this.mainOf(path);
+    if (!main) return;
+    for (const node of [...this.waitingForRoom]) {
+      if (!isWithin(node, main.path)) continue;
+      this.waitingForRoom.delete(node);
+      const listener = this.roomListeners.get(node);
+      if (listener) queueMicrotask(listener);
+    }
+  }
+
+  private outOfRoom(path: NodePath): void {
+    if (this.paused(path) || this.workStopOver(path)) return;
+    const cap = this.short(path, false);
+    if (cap) this.reached(cap);
+    else this.waitingForRoom.add(path);
   }
 
   private openChildren(path: NodePath): TreeNode[] {
     return [...(this.openUnder.get(path)?.values() ?? [])];
   }
 
-  /** What a turn can reach: its own share, or what its node has beside its live sessions where that is more, and its children's room. */
-  private turnCover(path: NodePath): number {
-    const node = this.at(path);
-    const own = Math.max(node.kept, this.free(node) - this.liveReserve(path));
-    return this.openChildren(path).reduce((total, child) => total + this.room(child), own);
-  }
-
   /**
-   * A child's mandate, carved from what `parent` has left (ADR-0056 M4, M5). One
-   * synchronous step, so no second carve can read the same room.
+   * A child's mandate, and its place under what caps it (ADR-0056 M4, M5). One
+   * synchronous step, so no session of a task can be opened twice.
    */
   carve(parent: NodePath, mandate: Mandate, request: MandateRequest, child: { sessionId: string; taskId: string }): Carved {
-    const left = this.left(parent);
-    const narrowed = narrow({ ...mandate, limits: { ...mandate.limits, tokens: left } }, request);
+    const narrowed = narrow(mandate, request);
     if (!narrowed.ok) return narrowed;
     if (this.nodeOf(child.sessionId)) {
-      return { ok: false, refusal: { level: request.level, field: 'limits.tokens', asked: String(request.tokens), there: 'a budget this child already holds' } };
+      return { ok: false, refusal: { level: request.level, field: 'limits.tokens', asked: 'a second start', there: 'a child already at work on it' } };
     }
-    const limit = narrowed.mandate.limits.tokens;
     const path = childPath(parent, String(this.at(parent).opened + 1));
-    this.write({ kind: 'node_opened', node: path, sessionId: child.sessionId, taskId: child.taskId, limit, kept: Math.min(limit, this.reserveFloor) });
+    this.write({ kind: 'node_opened', node: path, sessionId: child.sessionId, taskId: child.taskId, limit: request.tokens ?? null });
+    if (this.owedReport.delete(taskKey(this.sessionOf(parent), child.taskId))) this.stopWork(path, { why: STOPPED_BY_PERSON, person: true });
     return { ok: true, mandate: narrowed.mandate, budget: this.node(path) };
   }
 
   /**
-   * A raise, for the parent's answer to a checkpoint to apply (M5): from what
-   * the parent has left, the child's limit and the parent's `committed` rising
-   * together. Null when it took; otherwise why not.
+   * A raise of a budget a planner wrote (M5). It moves that budget alone: the
+   * person's limit holds over it as it did, so a planner may give what it likes
+   * inside it, with nobody asked. Null when it took; otherwise why not.
    */
   raise(path: NodePath, tokens: number): string | null {
-    const parent = parentPath(path);
-    if (parent === null) return 'Only the user raises the tree\'s budget.';
-    if (!Number.isSafeInteger(tokens) || tokens < 1) return 'A raise is a whole number of tokens, 1 or more.';
-    if (!this.at(path).open) return 'That child has closed, so nothing can raise its budget.';
-    const left = this.left(parent);
-    if (tokens > left) return `Level ${levelOf(parent)} refused this raise: it asks ${tokens} tokens, and ${left} are left.`;
+    if (path === ROOT_NODE) return 'Only the user sets the limit of a subplanner.';
+    if (!Number.isSafeInteger(tokens) || tokens < 1) return NOT_A_RAISE;
+    const node = this.at(path);
+    if (!node.open) return 'That child has closed, so nothing can raise its budget.';
+    if (node.limit === null) return NO_BUDGET_TO_RAISE;
+    if (this.workStops.get(path)?.person) return STOPPED_BY_PERSON;
     this.write({ kind: 'budget_raised', node: path, tokens });
     this.stopped.delete(path);
-    this.workStopped.delete(path);
-    this.toldLow.delete(path);
-    this.lastTurnKept.delete(path);
+    this.workStops.delete(path);
     this.raiseListeners.get(path)?.();
     return null;
   }
 
   /**
    * More for a task whose child has closed, stating `stated`: a raise as an
-   * open child's is, but the next carve of the task takes it, so what the task
-   * could then draw must be there now. Null when it took; otherwise why not.
+   * open child's is, which the next carve of the task takes. Null when it took;
+   * otherwise why not.
    */
-  grant(parent: NodePath, taskId: string, tokens: number, stated: number): string | null {
-    if (!Number.isSafeInteger(tokens) || tokens < 1) return 'A raise is a whole number of tokens, 1 or more.';
+  grant(parent: NodePath, taskId: string, tokens: number, stated: number | undefined): string | null {
+    if (!Number.isSafeInteger(tokens) || tokens < 1) return NOT_A_RAISE;
     const last = this.childrenFor(parent, taskId).at(-1);
     if (!last) return 'That task has had no child, so its budget is what its task states: change that instead.';
-    const spent = this.spentOn(parent, taskId);
-    const asks = stated + this.raisedOn(parent, taskId) + tokens - spent;
-    if (asks <= 0) return `That raise leaves the task nothing to go on with: it has spent ${spent} tokens, ${1 - asks} more than it would then have been given.`;
-    const left = this.left(parent);
-    if (asks > left) return `Level ${levelOf(parent)} refused this raise: the task would go on with ${asks} tokens, and ${left} are left.`;
+    if (stated === undefined) return NO_BUDGET_TO_RAISE;
+    const asks = stated + this.raisedOn(parent, taskId) + tokens - this.spentOn(parent, taskId);
+    if (asks <= 0) return 'That raise leaves the task nothing to go on with: it has already spent more than it would then have been given.';
     this.write({ kind: 'budget_raised', node: last.path, tokens });
     return null;
   }
 
-  /** Where the user keeps the tree's budget (ADR-0056 M5), read as a carve or a raise is asked for. */
-  setRootLimit(limit: number): void {
-    if (this.at(ROOT_NODE).limit !== limit) this.write({ kind: 'limit_set', node: ROOT_NODE, limit });
+  /**
+   * The person's word on a main subplanner's limit: `tokens` more for `taskId`,
+   * or its report and no more. A Continue gives the same amount again from where
+   * the task stands, whatever it ran past, so it always has the whole of it to go
+   * on with. Kept on the task, so a restart between the question and the answer
+   * loses neither. Null when it took; otherwise why not.
+   */
+  answerLimit(taskId: string, answer: LimitAnswer): string | null {
+    const main = this.childrenFor(ROOT_NODE, taskId).at(-1);
+    if (!main) return 'That task has had no subplanner, so it has reached no limit.';
+    const waits = this.paused(main.path);
+    const waitedMs = waits ? this.endPause(main.path) : 0;
+    const alive = this.pauseListeners.has(main.path);
+    if (!answer.go) {
+      this.write({ kind: 'limit_stopped', node: main.path, waitedMs });
+      if (alive) this.stopWork(main.path, { why: STOPPED_BY_PERSON, person: true });
+      else this.owedReport.add(taskKey(this.sessionOf(ROOT_NODE), taskId));
+      this.tellPause(main.path, false);
+      return null;
+    }
+    const cap = this.personCap(main);
+    // Given already, by an answer a crash cut short of the start it was for.
+    const again = main.limitState === 'continued' ? 0 : cap === null ? 0 : (answer.tokens ?? this.limit() ?? 0) + Math.max(0, -this.free(cap));
+    this.write({ kind: 'limit_continued', node: main.path, tokens: again, waitedMs });
+    this.tellPause(main.path, false);
+    return null;
+  }
+
+  /** The person's limit moved: a subplanner waiting at the old one goes on by itself where the new one has room, since that is their word too. */
+  limitChanged(): void {
+    for (const main of this.openChildren(ROOT_NODE)) if (this.paused(main.path)) this.lift(main);
+  }
+
+  private lift(main: TreeNode): void {
+    const cap = this.personCap(main);
+    if (cap && this.free(cap) - this.reportReserve(cap) < this.reserve(main.path)) return;
+    this.write({ kind: 'limit_continued', node: main.path, tokens: 0, waitedMs: this.endPause(main.path) });
+    this.tellPause(main.path, false);
+  }
+
+  private endPause(main: NodePath): number {
+    const pause = this.pauses.get(main)?.at(-1);
+    if (!pause || pause.to !== undefined) return 0;
+    pause.to = Date.now();
+    return pause.to - pause.from;
+  }
+
+  private tellPause(main: NodePath, paused: boolean): void {
+    for (const [path, listener] of this.pauseListeners) if (isWithin(path, main)) queueMicrotask(() => listener(paused));
   }
 
   /**
-   * A child ended, on confirmed close: what it did not spend returns to its
-   * parent and goes no further (M5), so a sibling gets it only by the parent's
-   * next carve. What is still open under it closes first, in the same step.
+   * A child ended, on confirmed close: what it spent is its parent's too (M5).
+   * What is still open under it closes first, in the same step.
    */
   close(path: NodePath): void {
     if (!this.at(path).open) return;
     this.closeUnder(path);
-    const parent = parentPath(path);
-    if (parent !== null) this.settle(parent);
+    this.offerRoom(path);
   }
 
   private closeUnder(path: NodePath): void {
     for (const child of this.openChildren(path)) this.closeUnder(child.path);
     this.write({ kind: 'node_closed', node: path });
     this.live.delete(path);
-    this.wakers.delete(path);
-    this.listeners.delete(path);
-    this.raiseListeners.delete(path);
-    this.workStopListeners.delete(path);
-    this.lowListeners.delete(path);
+    this.waitingForRoom.delete(path);
+    for (const told of [this.listeners, this.raiseListeners, this.workStopListeners, this.pauseListeners, this.roomListeners]) told.delete(path);
   }
 
   private nearestOpen(path: NodePath): NodePath {
@@ -651,14 +816,13 @@ export class TreeLedger {
       return;
     }
     if (tokens <= 0) return;
-    // A runner winds down after its attempt: what it reports still has to be paid for, and not from a turn's share.
+    // A runner winds down after its attempt: what it reports still has to be paid for.
     const node = this.nearestOpen(path);
     const { turn, ...on } = tag;
     const own = node === path;
     this.write({ kind: 'tokens_spent', node, tokens, ...(record.estimate ? { estimated: record.estimate.tokens } : {}), ...on, ...(turn && own ? { turn } : {}), ...(oneCall && own ? { call: true as const } : {}) });
-    this.settle(node, turn === true);
-    this.stopShortOfLimit(node, tokens, turn === true);
-    this.sayLow(node);
+    if (own) this.lastCall.set(node, tokens);
+    this.stopShort(node, turn === true && own);
   }
 
   /**
@@ -672,133 +836,68 @@ export class TreeLedger {
       const back = Math.min(tokens, this.at(node).estimated ?? 0);
       if (back > 0) this.write({ kind: 'tokens_spent', node, tokens: -back, estimated: -back });
     }
-    if (this.workStopped.has(open) && !this.stopped.has(open) && this.workReach(this.at(open)) > this.reserve(open)) {
-      this.workStopped.delete(open);
-      this.toldLow.delete(open);
-      this.lastTurnKept.delete(open);
-    }
+    const main = this.mainOf(open);
+    if (main && this.paused(open)) this.lift(main);
+    const stop = this.workStops.get(open);
+    const own = this.capsOver(open).find((cap) => cap.node.path === open && !cap.person);
+    if (stop && !stop.person && own && !this.stopped.has(open) && this.free(own) - this.reportReserve(own) > this.reserve(open)) this.workStops.delete(open);
   }
 
   /**
    * A call's usage arrives with the next already sent, and nothing recalls a
-   * request, so a node that stopped at its limit would always pass it, by a call
-   * or more. It stops while what it can reach still pays for what is on its way:
-   * the next call of each live session and the one after, each the size of the
-   * one just reported, which a long context only grows from. An estimate, never
-   * more than the reserve that is held for it, which twice the largest call
-   * sizes. A sum across calls says only that none of them was larger, so its
-   * estimate is the smaller of twice it and that reserve too. No live session
-   * means a runner winding down, with no call to follow.
+   * request, so work that stopped at its cap would always pass it, by a call
+   * or more. It stops while what is left beside the report's share still pays
+   * for what is on its way: the next call of each live session under that cap
+   * and the one after, each the size of the last its node reported, which a long
+   * context only grows from. An estimate, never more than the reserve held for
+   * it. No live session means a runner winding down, with no call to follow.
    *
-   * Its tasks stop first, short of what is kept for the report, and only its
-   * subplanner's own turn can stop the node.
+   * The last turn of a subplanner whose tasks have stopped may spend all it was
+   * kept, and nothing past it.
    */
-  private stopShortOfLimit(path: NodePath, call: number, turn: boolean): void {
-    const node = this.at(path);
-    const estimate = Math.min(2 * call, this.reserve(path));
-    const live = this.live.get(path) ?? 0;
-    if (live > 0 && this.workReach(node) <= live * estimate) this.stopWork(path);
-    // The last turn may spend all it was kept: stopped two calls short, a small share was over before the report.
-    if (!turn || this.workStopped.has(path)) return;
-    const reach = this.openChildren(path).reduce((total, child) => total + this.room(child), Math.max(node.kept, this.free(node)));
-    if (reach <= estimate) this.spentOut(path);
-  }
-
-  /** Little is left for work and there is still some: said once, while the subplanner can choose what to leave out. */
-  private sayLow(path: NodePath): void {
-    const node = this.at(path);
-    const left = this.workReach(node);
-    if (!node.open || this.toldLow.has(path) || this.workStopped.has(path) || this.stopped.has(path)) return;
-    if (left <= 0 || left > node.limit * LOW_SHARE) return;
-    this.toldLow.add(path);
-    const listener = this.lowListeners.get(path);
-    if (listener) queueMicrotask(() => listener(`${node.estimated ? 'about ' : ''}${left} of its ${node.limit} tokens are left for tasks`));
-  }
-
-  /** Its tasks have spent all but what its report is kept: they stop, and its subplanner has one turn left. */
-  private stopWork(path: NodePath): void {
-    if (this.workStopped.has(path) || this.stopped.has(path)) return;
-    const { limit } = this.at(path);
-    const why = `Level ${levelOf(path)} is out of budget for its tasks: ${this.spentWords(path)} of its ${limit} tokens are spent, and what is left is kept for its report.`;
-    this.workStopped.set(path, why);
-    // Now, and not only as a turn parks: one parked while its live sessions held all the room had nothing to keep.
-    this.topUpTurn(path);
-    const listener = this.workStopListeners.get(path);
-    if (listener) queueMicrotask(() => listener(why));
-  }
-
-  /**
-   * Past what it can pay, a node's spending takes its children's room; with
-   * none left its tasks are out, and the node too once a turn of its own has
-   * spent what its report was kept.
-   */
-  private settle(path: NodePath, turn = false): void {
-    const node = this.at(path);
-    const short = -this.free(node);
-    if (short > 0) this.takeFromChildren(path, short);
-    if (this.free(node) > 0) return;
-    if (turn && node.kept <= 0) this.spentOut(path);
-    else this.stopWork(path);
-  }
-
-  /** Take up to `short` of the children's room, the child that woke the turn first and then the oldest. Returns what it took. */
-  private takeFromChildren(path: NodePath, short: number): number {
-    const waker = this.wakers.get(path);
-    const children = this.openChildren(path).sort((a, b) => Number(b.path === waker) - Number(a.path === waker));
-    let taken = 0;
-    for (const child of children) {
-      const tokens = Math.min(short - taken, this.room(child));
-      if (tokens <= 0) continue;
-      this.write({ kind: 'budget_taken', node: child.path, tokens });
-      taken += tokens;
-      if (this.free(child) <= 0) this.stopWork(child.path);
+  private stopShort(path: NodePath, turn: boolean): void {
+    const last = this.workStops.get(path);
+    if (last) {
+      if (turn && this.subtreeSpent(path) - last.from >= last.allowance) this.spentOut(path);
+      return;
     }
-    return taken;
-  }
-
-  /**
-   * A task's usage can arrive as one total, past the limit and past what a turn
-   * under way had spent of its share: the report is still kept its turn, over
-   * the limit, once.
-   */
-  private keepLastTurn(path: NodePath): void {
-    if (!this.workStopped.has(path) || this.lastTurnKept.has(path)) return;
-    this.lastTurnKept.add(path);
-    this.topUpTurn(path);
-  }
-
-  private topUpTurn(path: NodePath): void {
-    const tokens = this.turnReserve(path) - this.at(path).kept;
-    if (tokens > 0) this.write({ kind: 'reserve_kept', node: path, tokens });
-  }
-
-  private park(path: NodePath): void {
-    const node = this.at(path);
-    if (node.open) {
-      const want = this.reportReserve(node) - node.kept;
-      if (want > 0) {
-        const fromRoom = Math.min(want, this.room(node));
-        // Its children give up room for one turn, not for the whole of its report's share.
-        const forTurn = Math.max(0, this.turnReserve(path) - node.kept - fromRoom);
-        const tokens = fromRoom + this.takeFromChildren(path, forTurn);
-        if (tokens > 0) this.write({ kind: 'reserve_kept', node: path, tokens });
+    if (this.paused(path)) return;
+    const next = (node: NodePath) => Math.min(2 * (this.lastCall.get(node) ?? Infinity), this.reserve(node));
+    for (const cap of this.capsOver(path)) {
+      if (this.workStops.has(cap.node.path)) continue;
+      const ahead = this.inFlight(cap.node.path, next) + (turn ? next(path) : 0);
+      if (this.free(cap) - this.reportReserve(cap) <= ahead) {
+        this.reached(cap);
+        return;
       }
-      this.keepLastTurn(path);
     }
-    this.wakers.delete(path);
   }
 
-  /** A person reads this too, so what is not the agents' own count says so. */
-  private spentWords(path: NodePath): string {
-    const { spent, estimated } = this.at(path);
-    return estimated ? `about ${spent} (${estimated} of it estimated)` : String(spent);
+  /** A cap is reached: a planner's ends in its subplanner's report, and the person's waits for them. */
+  private reached(cap: Cap): void {
+    if (cap.person) this.pause(cap.node);
+    else this.stopWork(cap.node.path, { why: `Level ${levelOf(cap.node.path)} is out of budget for its tasks: what is left of its token budget is kept for its report.`, person: false });
+  }
+
+  /** Everything under this main subplanner stops where it is, saved, until the person answers: one question, whichever level met the limit. */
+  private pause(main: TreeNode): void {
+    if (this.paused(main.path)) return;
+    this.write({ kind: 'limit_reached', node: main.path });
+    this.pauses.set(main.path, [...this.pauses.get(main.path) ?? [], { from: Date.now() }]);
+    this.tellPause(main.path, true);
+  }
+
+  /** Its tasks may spend nothing more: they stop, and its subplanner has one turn left, for which at least a turn's worth is paid even past the cap. */
+  private stopWork(path: NodePath, stop: WorkStop): void {
+    if (this.workStops.has(path) || this.stopped.has(path)) return;
+    const left = this.capsOver(path).filter((cap) => cap.node.path === path && cap.person === stop.person).map((cap) => this.free(cap));
+    this.workStops.set(path, { ...stop, from: this.subtreeSpent(path), allowance: Math.max(this.turnReserve(path), ...left) });
+    const listener = this.workStopListeners.get(path);
+    if (listener) queueMicrotask(() => listener(stop));
   }
 
   private spentOut(path: NodePath): void {
-    const node = this.at(path);
-    const { limit } = node;
-    const left = this.free(node) > 0 ? 'what it holds would not pay for its next model calls' : 'nothing it holds is left to spend';
-    this.stopNode(path, `Level ${levelOf(path)} is out of budget: it has spent ${this.spentWords(path)} of its ${limit} tokens, and ${left}.`);
+    this.stopNode(path, `Level ${levelOf(path)} is out of budget: what was kept for its report is spent too.`);
   }
 
   private stopNode(path: NodePath, why: string): void {

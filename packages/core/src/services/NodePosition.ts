@@ -1,6 +1,7 @@
 import type { ExecutionActor } from '../models/Execution';
 import type { LegacyPlanState, Task } from '../models/Task';
 import type { UsageRecord } from '../models/Usage';
+import type { TokenLimit } from '../models/TokenLimit';
 import type { INotification } from '../interfaces/INotification';
 import type { IConfig } from '../interfaces/IConfig';
 import type { IWorktreeIsolation } from '../interfaces/IWorktreeIsolation';
@@ -32,7 +33,8 @@ import type { SlotPool } from './SlotPool';
 import { workspaceRepoGroup } from './repoGroup';
 import { refuseUsersCheckout } from './stateRoot';
 import type { TaskOrchestratorOptions } from './TaskOrchestrator';
-import type { NodeBudget } from './TreeLedger';
+import { WAITS_AT_THE_LIMIT, type NodeBudget } from './TreeLedger';
+import { limitQuestionText } from './limitQuestion';
 import { hasTreeEventLog } from '../utils/treeEventLog';
 import { loadChildSession, saveChildSession, saveSession } from '../utils/sessionStore';
 import type { TaskLogLocation } from '../utils/taskLogStore';
@@ -58,7 +60,7 @@ export interface BuiltChild {
 }
 
 /** The parts of a seat's host only the Session has; the position adds where the node sits and what it may start. */
-export type SeatHost = Omit<ChildSeatHost, 'link' | 'depth' | 'directory' | 'pool' | 'funds' | 'nodeRefusal' | 'withdrawn'>;
+export type SeatHost = Omit<ChildSeatHost, 'link' | 'depth' | 'directory' | 'pool' | 'funds' | 'nodeRefusal' | 'withdrawn' | 'limitQuestion' | 'goingOn' | 'turnCut' | 'turnResumed'>;
 
 /** The parts of a reading's host only the Session has; the position adds the ledger and the state root. */
 export type ReadingParts = Omit<ReadingHost, 'funds' | 'delegationOffered' | 'stateRoot' | 'directory' | 'tellAbove'>;
@@ -83,21 +85,21 @@ export interface NodeHost {
   /** The plan changed: save it as the Session saves after a change. */
   saved(): void;
   heldElsewhere(): SessionHeld | null;
-  /** The tree's token limit as the user keeps it, read at each carve and raise. */
-  delegationLimit(): number;
+  /** The person's limit for each main subplanner, as they keep it now. */
+  delegationLimit(): TokenLimit;
   notice(level: SessionNotice['level'], message: string): void;
   childrenStopped(): Promise<unknown>;
   /** What a plan below leaves to a person may have moved, and the root's list holds it (ADR-0053). */
   waitsBelowMoved(): void;
   stopSubtree(): Promise<void>;
-  /** A raise took: what its room lets start is the run's to start (ADR-0056 M5). */
-  raised(): void;
-  /** Its subplanner is told, once, that nothing ready can start (ADR-0056 M5). */
-  refusedStart(why: string): void;
-  /** Its subplanner is told, once, that little is left for its tasks (ADR-0056 M5). */
-  lowBudget(left: string): void;
-  /** What spends tokens here stops, its subplanner excepted (ADR-0056 M5). */
-  stopWork(): Promise<void>;
+  /** There is room again: what it lets start is the run's to start (ADR-0056 M5). Resolves once that is asked for. */
+  raised(): Promise<void>;
+  /** What others in the tree had in flight is free: a start that waited for its room looks again. */
+  roomFreed(): void;
+  /** What spends tokens here stops, its subplanner's turn with it; the plans below it too with `children`, which else save their own work (ADR-0056 M5). */
+  stopWork(how: { children: boolean }): Promise<void>;
+  /** The turns that waited at the person's limit go to the gate again. */
+  turnsFreed(): void;
   /** A child Session from `createSession`, the only place one is built (ADR-0055 D3, D12). */
   child(spec: ChildSpec): BuiltChild;
   readonly seat: SeatHost;
@@ -134,9 +136,6 @@ interface Bound {
  */
 export abstract class NodePosition {
   private bound: Bound | undefined;
-  /** The subplanner was told a start was refused; a raise makes it news again (ADR-0056 M5). */
-  private toldStartRefused = false;
-
   private readonly given: NodeAuthority | undefined;
   /** What its planner is told of the delegated task it plans; none at the root. */
   readonly brief: SubplannerBrief | undefined;
@@ -204,12 +203,6 @@ export abstract class NodePosition {
   private placed(): Bound {
     if (!this.bound) throw new Error('This position has no Session yet.');
     return this.bound;
-  }
-
-  /** A raise took: the start it refused is news to its subplanner again. */
-  protected raised(): void {
-    this.toldStartRefused = false;
-    this.host.raised();
   }
 
   /** What this node may do, read at each check: what its parent gave it, or the root's settings at the level each caller names (ADR-0056 M1). */
@@ -359,26 +352,25 @@ export abstract class NodePosition {
     return this.reported ? NODE_REPORTED : null;
   }
 
-  /** {@link nodeRefusal}, and a report: a turn can still read a person's message, but no task may start from it. */
+  /**
+   * {@link nodeRefusal}, and a report: a turn can still read a person's message,
+   * but no task may start from it. And the wait for the person at their limit,
+   * where a turn waits at its own gate instead: nothing starts there, a script
+   * or a child plan no more than a task that spends (ADR-0056 M5).
+   */
   startRefusal(): string | null {
-    return this.nodeRefusal() ?? this.changeRefusal();
+    return this.nodeRefusal() ?? this.changeRefusal() ?? (this.funds.paused() ? WAITS_AT_THE_LIMIT : null);
   }
 
   /**
-   * What is ready cannot start and nothing live will free room for it, so
-   * nothing ticks this again (ADR-0056 M5). A subplanner is woken, once, so it
-   * can ask; {@link ChildPlanSession} ends it if nothing comes of that. A node
-   * with no planner to wake stops.
+   * What is ready cannot start and nothing live here will free room for it, so
+   * nothing ticks this again (ADR-0056 M5): the limit that refused it is
+   * reached, or what the plans beside it hold is waited for. A node with no
+   * planner to report stops.
    */
   startRefused(why: string): void {
-    if (!this.link) {
-      this.funds.stop(why);
-      return;
-    }
-    // Its last turn says why, and is owed whatever is still ready.
-    if (this.toldStartRefused || this.funds.workStoppedFor()) return;
-    this.toldStartRefused = true;
-    this.host.refusedStart(why);
+    if (this.link) this.funds.outOfRoom();
+    else this.funds.stop(why);
   }
 
   /**
@@ -425,7 +417,7 @@ export abstract class NodePosition {
     const authority: NodeAuthority = { depth: host.depth + 1, mandate: () => heldMandate(mandate, [host.mandate()]) };
     const effects = unsealedEffects(mandate);
     const outward = mandate.unattended ? { outward: mandate.effectRules.some(userExclusions) ? 'but-excluded' as const : 'as-root' as const } : {};
-    const brief: SubplannerBrief = { protectedPaths: mandate.exclusions.protectedPaths, readOnly: task.readOnly === true, runner: task.assignedRunner, budgetTokens: mandate.limits.tokens, wallClockMs: mandate.limits.wallClockMs, ...(task.scope ? { scope: task.scope } : {}), ...(effects ? { effects } : {}), ...outward };
+    const brief: SubplannerBrief = { protectedPaths: mandate.exclusions.protectedPaths, readOnly: task.readOnly === true, runner: task.assignedRunner, wallClockMs: mandate.limits.wallClockMs, ...(task.scope ? { scope: task.scope } : {}), ...(effects ? { effects } : {}), ...outward };
     const placement = this.hostChild(task.id);
     // Saved as it is seated: what a crash from here on leaves to reopen it by, or discard it (D17).
     host.store().setTaskRunnerSessionId(task.id, placement.sessionId, host.store().resolveTaskRunner(task));
@@ -551,6 +543,12 @@ export class ChildPosition extends NodePosition {
   readonly budget: NodeBudget | undefined;
   readonly turnsPlaced = true;
   private readonly placement: ChildPlacement;
+  /** The person's limit cut its planner's turn, which has not gone on. */
+  private turnCut = false;
+  /** What that limit stopped is still winding down: nothing goes on before it has. */
+  private saving: Promise<unknown> = Promise.resolve();
+  /** The person let it go on, and what was saved is not started yet: till then it is no plan with nothing running. */
+  private goingOn = false;
 
   constructor({ placement, link, workspace, saveSession: save, ...given }: ChildPositionDeps) {
     super(link, given);
@@ -598,17 +596,43 @@ export class ChildPosition extends NodePosition {
         host.notice('warn', why);
         void host.stopSubtree();
       },
-      workStopped: (why) => {
+      workStopped: ({ why, person }) => {
         if (host.closed()) return;
         // With no subplanner there is no report to keep a turn for.
         if (!this.link) { this.funds.stop(why); return; }
-        host.notice('warn', why);
-        void host.stopWork().catch((err: unknown) => host.notice('error', `Its tasks could not be stopped: ${err instanceof Error ? err.message : String(err)}`));
+        // What the person said themselves is no news to them.
+        if (!person) host.notice('warn', why);
+        this.turnCut = false;
+        this.saveWork(host, { children: true });
         this.link.changed();
       },
-      low: (left) => { if (!host.closed() && this.link) host.lowBudget(left); },
-      raised: () => this.raised(),
+      pause: (paused) => {
+        if (host.closed()) return;
+        if (paused) {
+          this.turnCut ||= !this.reported && host.seat.turnUnderWay();
+          this.saveWork(host, { children: false });
+        } else {
+          this.goingOn = true;
+          void this.saving.then(() => (host.closed() || this.funds.paused() || this.funds.workStopped() ? undefined : host.raised())).finally(() => {
+            this.goingOn = false;
+            this.link?.changed();
+          });
+          host.turnsFreed();
+        }
+        this.link?.changed();
+      },
+      room: () => { if (!host.closed()) host.roomFreed(); },
+      raised: () => { void host.raised(); },
     });
+  }
+
+  private saveWork(host: NodeHost, how: { children: boolean }): void {
+    this.saving = host.stopWork(how).catch((err: unknown) => host.notice('error', `Its tasks could not be stopped: ${err instanceof Error ? err.message : String(err)}`));
+  }
+
+  /** What the person is asked at their limit: on a main subplanner alone, whichever plan below it met the limit. */
+  private limitQuestion(depth: number): string | undefined {
+    return depth === 1 ? limitQuestionText(this.link?.given()?.title ?? '', this.funds.tree?.personLimit ?? null) : undefined;
   }
 
   protected seating(host: NodeHost, funds: NodeFunding): NodeSeat {
@@ -622,6 +646,10 @@ export class ChildPosition extends NodePosition {
       funds,
       nodeRefusal: () => this.nodeRefusal(),
       withdrawn: () => this.withdrawn(),
+      limitQuestion: () => this.limitQuestion(host.depth),
+      goingOn: () => this.goingOn,
+      turnCut: () => this.turnCut,
+      turnResumed: () => { this.turnCut = false; },
     });
   }
 

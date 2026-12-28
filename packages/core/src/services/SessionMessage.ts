@@ -67,6 +67,8 @@ export type SerializedTaskStatus = {
   skipOrigin?: SkipOrigin;
   /** The whole question of the checkpoint the task waits at; absent when it waits at none. */
   checkpoint?: string;
+  /** That question is Ordewell's own, at the token limit the person set for a subplanner (ADR-0056 M5): Continue or Stop here, with no words and no amount. Absent from an older daemon. */
+  atLimit?: true;
   /** Messages waiting for a structured task's turn to end, oldest first; absent when there are none. */
   queued?: QueuedTaskMessage[];
   /** Set when the task can be continued in its saved runner session (ADR-0018, K1); the id itself stays in the daemon. */
@@ -381,7 +383,8 @@ export type SessionMessage =
   | { type: 'status_update'; tasks: SerializedTaskStatus[]; runMerge?: RunMergeView; usage?: PlanUsage; activity?: RunActivity; escalations?: Escalation[]; nextGoal?: string }
   | { type: 'review_needed'; tasks: SerializedTask[] }
   | { type: 'review_approved' }
-  | { type: 'checkpoint'; taskId: string; taskTitle: string; summary: string }
+  /** `atLimit`: see {@link SerializedTaskStatus.atLimit}. */
+  | { type: 'checkpoint'; taskId: string; taskTitle: string; summary: string; atLimit?: true }
   | { type: 'execution_complete'; summary: ExecutionSummary }
   /**
    * The run's end stands for a follower that cannot answer it (ADR-0029):
@@ -482,7 +485,7 @@ export type PlanSnapshot = { type: 'plan_snapshot'; plan: SurfacePlan | SurfaceP
 /** What only the status stream says about a task; a plan refresh keeps these as they were. */
 export type RunTaskStatus = Partial<Pick<
   SerializedTaskStatus,
-  'verdict' | 'idleSince' | 'completionReceived' | 'attaching' | 'runningLong' | 'isolation' | 'checkpoint' | 'queued' | 'continuable' | 'awaitingApproval' | 'mergeGate' | 'forcedPastGate' | 'waitsForApproval' | 'holdReason' | 'roomWait' | 'loopStranded' | 'handoff' | 'attempted' | 'delegation'
+  'verdict' | 'idleSince' | 'completionReceived' | 'attaching' | 'runningLong' | 'isolation' | 'checkpoint' | 'atLimit' | 'queued' | 'continuable' | 'awaitingApproval' | 'mergeGate' | 'forcedPastGate' | 'waitsForApproval' | 'holdReason' | 'roomWait' | 'loopStranded' | 'handoff' | 'attempted' | 'delegation'
 >>;
 
 /** A task in the run view: the plan's fields, then the status stream's. */
@@ -667,7 +670,7 @@ export function serializeTaskStatus(
     ...(isolation ? { isolation } : {}),
     ...(t.status === 'awaiting_user' && t.awaitingReason ? { awaitingReason: t.awaitingReason } : {}),
     ...(resumesOnItsOwn(t) && t.resumeAt ? { resumeAt: t.resumeAt } : {}),
-    ...(t.status === 'awaiting_user' && t.awaitingReason === 'checkpoint' && checkpoint ? { checkpoint } : {}),
+    ...(t.status === 'awaiting_user' && t.awaitingReason === 'checkpoint' && checkpoint ? { checkpoint, ...(t.atLimit ? { atLimit: true as const } : {}) } : {}),
     ...(t.status === 'skipped' && t.skipReason ? { skipReason: t.skipReason } : {}),
     ...(t.status === 'skipped' && t.skipOrigin ? { skipOrigin: t.skipOrigin } : {}),
     ...(queued.length > 0 ? { queued: queued.map((m) => ({ ...m })) } : {}),

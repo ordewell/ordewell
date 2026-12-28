@@ -165,7 +165,8 @@ export function footerHints(state: TuiState): string[] {
   // away. A tool request waiting ahead answers first, and its card says how.
   const readOnly = viewOnly(state);
   const asked = !readOnly && (tv ? !script && waitingCheckpoint(findTask(state.tasks, tv.taskId)) && !waitingApproval(tv) : questionAbove(state));
-  const checkpointHints = asked ? ['enter reply', 'ctrl-y approve', 'ctrl-g reject'] : [];
+  const askedOf = tv ? findTask(state.tasks, tv.taskId) : questionAbove(state)?.task;
+  const checkpointHints = !asked ? [] : askedOf?.atLimit ? ['ctrl-y continue', 'ctrl-g stop here'] : ['enter reply', 'ctrl-y approve', 'ctrl-g reject'];
 
   if (state.focus === 'plan') {
     // `expandedTaskId` alone only means subtask rows are revealed — the editor
@@ -363,7 +364,7 @@ function taskHeaderLines(state: TuiState, tv: NonNullable<TuiState['taskView']>,
     : approval
       ? ['ctrl-y allow', ...(approval.allowForTask ? ['ctrl-t allow for task'] : []), 'ctrl-g deny (composer text is the note)']
       : waitingCheckpoint(task)
-        ? ['enter reply', 'ctrl-y approve', 'ctrl-g reject', 'ctrl-x stop runner']
+        ? task?.atLimit ? ['ctrl-y continue', 'ctrl-g stop here'] : ['enter reply', 'ctrl-y approve', 'ctrl-g reject', 'ctrl-x stop runner']
         : header.resumes
           ? ['ctrl-x don\'t resume']
           : [...(runnerStoppable(state) ? ['ctrl-x stop runner'] : []), 'ctrl-r remove queued'];
@@ -651,9 +652,10 @@ function chatParts(state: TuiState, rows: number, cols: number): ChatParts {
   // Not a block of the runner's log, so it stays out of the memoised body.
   const checkpoint = tv && !viewOnly(state) ? waitingCheckpoint(findTask(state.tasks, tv.taskId)) : undefined;
   // Only the root's route carries a raise (ADR-0056 M5).
-  const card = tv && checkpoint ? checkpointCardLines(findTask(state.tasks, tv.taskId)?.order ?? 0, checkpoint, cols, waitingApproval(tv) !== undefined, !state.child && findTask(state.tasks, tv.taskId)?.type === 'delegated') : [];
+  const viewed = tv && findTask(state.tasks, tv.taskId);
+  const card = tv && checkpoint ? checkpointCardLines(viewed?.order ?? 0, checkpoint, cols, waitingApproval(tv) !== undefined, { delegated: !state.child && viewed?.type === 'delegated', atLimit: viewed?.atLimit }) : [];
   const above = tv ? null : questionAbove(state);
-  const asked = above ? subplannerCardLines(above.question, cols, !state.child?.parent.child) : [];
+  const asked = above ? subplannerCardLines(above.question, cols, { raises: !state.child?.parent.child, atLimit: above.task.atLimit }) : [];
   // Every block but a usage one draws at least a line, so whether the
   // transcript is empty is known without laying any of it out.
   const drawsAny = blocks.some((block) => block.type !== 'usage');
@@ -832,7 +834,7 @@ function childStanding(state: TuiState, cols: number): string {
 /** A child's runner takes messages and an answer: its stop and queue keys have no route. */
 function childTaskKeys(state: TuiState, task: TaskView | undefined): string[] {
   if (viewOnly(state)) return ['read-only'];
-  if (waitingCheckpoint(task)) return ['enter reply', 'ctrl-y approve', 'ctrl-g reject'];
+  if (waitingCheckpoint(task)) return task?.atLimit ? ['ctrl-y continue', 'ctrl-g stop here'] : ['enter reply', 'ctrl-y approve', 'ctrl-g reject'];
   return taskUnderWay(task) ? ['enter messages its runner'] : ['not running: ask its subplanner to go on with it'];
 }
 

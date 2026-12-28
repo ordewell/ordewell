@@ -56,6 +56,11 @@ describe('labels', () => {
     expect(awaitingLabel({ status: 'awaiting_user' })).toBeNull();
   });
 
+  it('says a task waits at the token limit the person set, and only while it waits', () => {
+    expect(awaitingLabel({ status: 'awaiting_user', awaitingReason: 'checkpoint', atLimit: true })).toBe('Token limit reached');
+    expect(awaitingLabel({ status: 'failed', atLimit: true })).toBeNull();
+  });
+
   it.each([
     [undefined, null],
     [0, null],

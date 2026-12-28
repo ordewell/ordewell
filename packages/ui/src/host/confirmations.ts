@@ -159,8 +159,10 @@ export function runSettingRiskConfirmations(
   if (changes.autorun === true) {
     asked.push(yes('run_setting_risk', 'Start plans without review?', 'accept', 'Turn autorun on', `Each plan starts at once. ${AUTORUN_RISK}`));
   }
-  if (delegationOffered && delegationTokens === 0 && (changes.delegationTokens ?? 0) > 0) {
-    asked.push(yes('run_setting_risk', 'Turn Subplanners on?', 'accept', 'Turn Subplanners on', `${treeBudgetHint(changes.delegationTokens ?? 0)} ${SUBPLANNER_ACCOUNTING} ${DELEGATION_RISK}`));
+  const { delegationUnlimited: unlimited = false, delegationTokens: limit = 0 } = changes;
+  if (delegationOffered && delegationTokens === 0 && (unlimited || limit > 0)) {
+    const spends = unlimited ? 'A subplanner has no token limit.' : `${treeBudgetHint(limit)} ${SUBPLANNER_ACCOUNTING}`;
+    asked.push(yes('run_setting_risk', 'Turn Subplanners on?', 'accept', 'Turn Subplanners on', `${spends} ${DELEGATION_RISK}`));
   }
   return asked;
 }

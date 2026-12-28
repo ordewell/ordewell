@@ -49,7 +49,7 @@ export interface ChildSeatHost {
   readonly directory: Pick<ChildDirectory, 'seat'>;
   /** The root's, which knows how long the tree was held on a usage limit (ADR-0056 M3). */
   readonly pool: Pick<SlotPool, 'heldSince'>;
-  readonly funds: Pick<NodeFunding, 'turnRefusal' | 'stoppedFor' | 'workStoppedFor' | 'reportTokens' | 'closeOwn'>;
+  readonly funds: Pick<NodeFunding, 'turnRefusal' | 'stoppedFor' | 'workStopped' | 'paused' | 'pausedSince' | 'closeOwn'>;
   sessionId(): string;
   goal(): string;
   plan(): LegacyPlanState | null;
@@ -96,7 +96,14 @@ export interface ChildSeatHost {
   nodeRefusal(): string | null;
   /** Why nothing may start here, what is in flight finishing first (ADR-0056 M10). */
   withdrawn(): string | null;
-  refusedStart(): string | null;
+  /** What the person is asked at their limit, on the child it is for. */
+  limitQuestion(): string | undefined;
+  /** They let it go on, and what was saved is being started again. */
+  goingOn(): boolean;
+  /** Their limit cut its planner's turn, which has not gone on. */
+  turnCut(): boolean;
+  /** That turn goes on now, or is made up for by another. */
+  turnResumed(): void;
   /** An attempt is live or work is merging: not what a retry or a limit's reset would start later. */
   atWork(): boolean;
   runIsLive(): boolean;
@@ -113,6 +120,9 @@ export interface ChildSeatHost {
   destroy(): Promise<void>;
   leaveAsItStands(): void;
 }
+
+/** What a planner whose turn the person's limit cut is told as it goes on. */
+const GO_ON = 'Ordewell paused this plan in the middle of your turn, and it goes on now. Your tasks go on where they stopped. Carry on from where you were.';
 
 const THEIRS_TO_ACT_ON = ' (their words to that plan, which acts on them: do not repeat or undo it).';
 
@@ -175,9 +185,13 @@ export class ChildSeat implements NodeSeat {
       sessionId: host.sessionId(),
       protectedPaths: mandate.exclusions.protectedPaths,
       wallClockMs: mandate.limits.wallClockMs,
-      heldSince: (since) => host.pool.heldSince(since),
+      heldSince: (since) => host.pool.heldSince(since) + host.funds.pausedSince(since),
       startPlanning: (goal) => host.startPlanning(goal),
       continueConversation: (text) => host.continueConversation(text),
+      resumeTurn: (goal) => {
+        host.turnResumed();
+        return host.plan() ? host.continueConversation(GO_ON) : host.startPlanning(goal);
+      },
       goOn: (text, goal, sent = []) => this.goOn(text, goal, sent),
       unread: () => host.unread(),
       hear: (line) => {
@@ -383,16 +397,23 @@ export class ChildSeat implements NodeSeat {
       stoppedFor: this.stoppedFor(),
       workStopped: this.workStopped(),
       withdrawn: host.withdrawn(),
-      startRefused: host.refusedStart(),
+      paused: this.pausedAtLimit(),
+      turnCut: host.turnCut(),
       tasks: tasks.map((task) => ({ label: label(task), status: task.status })),
     };
   }
 
   /** Its tasks have spent all but its report's share (ADR-0056 M5). */
   private workStopped(): NodeState['workStopped'] {
-    const { funds } = this.host;
-    const why = funds.workStoppedFor();
-    return why === null ? null : { why, tokens: funds.reportTokens(), working: this.host.atWork() };
+    const stop = this.host.funds.workStopped();
+    return stop && { ...stop, working: this.host.atWork() };
+  }
+
+  /** It waits for the person at their limit (ADR-0056 M5). */
+  private pausedAtLimit(): NodeState['paused'] {
+    if (!this.host.funds.paused()) return this.host.goingOn() ? {} : null;
+    const question = this.host.limitQuestion();
+    return question === undefined ? {} : { question };
   }
 
   /** Why this node stops now: a child has nobody else to wait for (ADR-0056 M5, M8). */

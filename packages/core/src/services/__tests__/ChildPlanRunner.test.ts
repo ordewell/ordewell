@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { ChildPlanRunner, type ChildHost, type ChildNode, type NodeState, type SubplannerLink } from '../ChildPlanRunner';
 import { createTask } from '../../models/Task';
 
-const IDLE_BUT_LIVE: NodeState = { unfinished: [], completed: 0, live: true, plannerBusy: false, plannerRunning: false, limitWaits: false, wakeOwed: false, stoppedFor: null, workStopped: null, withdrawn: null, startRefused: null, tasks: [] };
+const IDLE_BUT_LIVE: NodeState = { unfinished: [], completed: 0, live: true, plannerBusy: false, plannerRunning: false, limitWaits: false, wakeOwed: false, stoppedFor: null, workStopped: null, withdrawn: null, paused: null, turnCut: false, tasks: [] };
 
 /** A child whose state a test sets, behind the runner seam: what its clock does, with no Session under it. */
 function child(wallClockMs: number) {
@@ -17,6 +17,7 @@ function child(wallClockMs: number) {
     hear: () => undefined,
     holdQuestions: vi.fn(),
     goOn: () => Promise.resolve(),
+    resumeTurn: () => Promise.resolve(),
     state: () => state,
     halt: vi.fn(async () => { state.live = false; }),
     close: vi.fn(async () => undefined),

@@ -359,10 +359,10 @@ describe('a Continue (ADR-0055 D17)', () => {
     parent.destroy();
   });
 
-  it('names what the tree granted when that is spent too', async () => {
+  it('starts no fresh one once that is spent too', async () => {
     const { parent } = await raisedThenBlocked(500_000, 2_600_000);
     expect(await parent.execute({ command: 'retry_task', task: 'd', from: 'fresh' }, { kind: 'user' })).toMatchObject({ ok: true });
-    await vi.waitFor(() => expect(taskOf(parent, 'd').verdict).toMatchObject({ reported: 'blocked', reason: expect.stringContaining('its budget of 2500000 tokens') }), { timeout: 20_000 });
+    await vi.waitFor(() => expect(taskOf(parent, 'd').verdict).toMatchObject({ reported: 'blocked', reason: expect.stringContaining('has spent its token budget') }), { timeout: 20_000 });
     parent.destroy();
   });
 
@@ -462,11 +462,11 @@ describe('a crash in the middle of a child run (ADR-0055 D17)', () => {
     expect(planner.asked.join('\n')).toContain('pick it up');
     const integration = parent.planState?.isolation?.run.repos[0].integrationBranch ?? '';
     expect(git(root, 'ls-tree', '-r', '--name-only', integration).split('\n')).toEqual(expect.arrayContaining(['a.txt', 'b.txt']));
-    expect((await parent.ledger()).numbers('root').committed).toBe(0);
+    expect((await parent.ledger()).below('root').filter((node) => node.open)).toEqual([]);
     parent.destroy();
   });
 
-  it('starts over on a fresh retry instead: the child it left goes, and the budget it held comes back', async () => {
+  it('starts over on a fresh retry instead: the child it left goes, and nothing it opened stays open', async () => {
     const { root, image, child } = await midRun();
     const run = childRunId(root, child)!;
     const runner = fakeRunner({ a: ['a.txt'] });
@@ -474,7 +474,7 @@ describe('a crash in the middle of a child run (ADR-0055 D17)', () => {
     expect(await parent.execute({ command: 'retry_task', task: 'd', from: 'fresh' }, { kind: 'user' })).toMatchObject({ ok: true });
     await vi.waitFor(() => expect(statusOf(parent, 'd')).toBe('completed'), { timeout: 20_000 });
     expect(worktreesOf(root, run)).toEqual([]);
-    expect((await parent.ledger()).numbers('root').committed).toBe(0);
+    expect((await parent.ledger()).below('root').filter((node) => node.open)).toEqual([]);
     parent.destroy();
   });
 });

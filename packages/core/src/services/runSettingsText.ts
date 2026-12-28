@@ -119,14 +119,25 @@ export const DELEGATION_NETWORK_RISK = 'A subplanner\'s change tasks keep their 
 export const DELEGATION_RISK = `${SUBPLANNER_CHILD} ${DELEGATION_NETWORK_RISK} Its tasks run in a container only with the containers setting, which is opt-in.`;
 
 /**
- * `changes` with the budget it turns delegation on at also kept as the user's
- * (see `GlobalRunSettings.delegationBudget`). Off keeps what was kept, and a
- * budget named in `changes` is never overridden. Every writer of a run
- * setting — the file, a session's copy — goes through this one rule.
+ * `changes` as the one rule of every writer of a run setting, the file and a
+ * session's copy, settles them against what is `held`. The limit that turns
+ * delegation on is kept as the user's (`GlobalRunSettings.delegationBudget`),
+ * off keeps what was kept, and a kept budget named in `changes` is never
+ * overridden. No limit is a choice of its own: chosen, it turns delegation on
+ * with a number beside it that only says so, for a client that knows no such
+ * choice, and a number chosen after it takes it back.
  */
-export function rememberDelegationBudget<T extends Partial<GlobalRunSettings>>(changes: T): T {
-  if (changes.delegationBudget !== undefined || !((changes.delegationTokens ?? 0) > 0)) return changes;
-  return { ...changes, delegationBudget: changes.delegationTokens };
+export function rememberDelegationBudget<T extends Partial<GlobalRunSettings>>(changes: T, held?: Pick<GlobalRunSettings, 'delegationTokens' | 'delegationBudget'>): T {
+  const settled = { ...changes };
+  if (settled.delegationUnlimited === true && settled.delegationTokens === undefined && !((held?.delegationTokens ?? 0) > 0)) {
+    settled.delegationTokens = held && held.delegationBudget > 0 ? held.delegationBudget : SUGGESTED_TREE_BUDGET;
+  }
+  const chosen = settled.delegationTokens ?? 0;
+  if (chosen <= 0) return settled;
+  settled.delegationUnlimited ??= false;
+  // The number beside no limit is nobody's choice, so it is not kept as one.
+  if (!settled.delegationUnlimited) settled.delegationBudget ??= chosen;
+  return settled;
 }
 
 /** What the Subplanners setting tells a user on every surface (ADR-0055, ADR-0056): where delegated work stops, how it is counted, and what runs unread. */

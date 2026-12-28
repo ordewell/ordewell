@@ -1,6 +1,6 @@
 import React, { useState, useId } from 'react';
 import type { EscalationOption } from '@ordewell/core';
-import { truncateCheckpointSummary } from '@ordewell/core/plan-utils';
+import { LIMIT_OPTIONS, truncateCheckpointSummary } from '@ordewell/core/plan-utils';
 import { caretAtEnd } from '../caret';
 import { Advice, type EscalationGuide, GuideDetails, isRecommended } from './EscalationGuideParts';
 
@@ -10,6 +10,8 @@ interface CheckpointPanelProps {
   summary: string;
   /** A delegated task's question: its approval can carry the answer's words and a raise of its budget (ADR-0056 M5, M8). */
   delegated?: boolean;
+  /** The question at the person's own token limit for a subplanner: its two answers are all there is to give (ADR-0056 M5). */
+  atLimit?: boolean;
   /** Off for a person answering inside a child plan: no raise reaches a child's control (ADR-0055 D20). */
   raisable?: boolean;
   /**
@@ -50,9 +52,11 @@ const OPTIONS: readonly EscalationOption[] = [
 ];
 
 /** What a task asks and the ways to answer it: whose question it is, the row around it says. */
-export default function CheckpointPanel({ taskId, summary, delegated = false, raisable = true, draft, onDraft, guide, onApprove, onReject }: CheckpointPanelProps) {
+export default function CheckpointPanel({ taskId, summary, delegated = false, atLimit = false, raisable = true, draft, onDraft, guide, onApprove, onReject }: CheckpointPanelProps) {
   const [own, setOwn] = useState<CheckpointDraft>({ words: '', reason: '', rejecting: false });
-  const { words, reason, rejecting: showRejectInput, raise = '' } = draft ?? own;
+  const { words, reason, rejecting, raise = '' } = draft ?? own;
+  const showRejectInput = rejecting && !atLimit;
+  const options = atLimit ? LIMIT_OPTIONS : OPTIONS;
   const write = (patch: Partial<CheckpointDraft>) => {
     const next = { words, reason, rejecting: showRejectInput, raise, ...patch };
     setOwn(next);
@@ -87,7 +91,7 @@ export default function CheckpointPanel({ taskId, summary, delegated = false, ra
         )}
       </div>
 
-      {delegated && !showRejectInput && (
+      {delegated && !atLimit && !showRejectInput && (
         <div className="checkpoint-delegated">
           <label>
             Your answer
@@ -111,22 +115,22 @@ export default function CheckpointPanel({ taskId, summary, delegated = false, ra
               className={guide && !isRecommended(guide, 'approve') ? 'checkpoint-reject-btn' : 'checkpoint-approve-btn'}
               aria-describedby={isRecommended(guide, 'approve') ? adviceId : undefined}
               title={guide?.effects.approve}
-              disabled={raiseTokens === null}
-              onClick={() => (delegated ? onApprove(words.trim() || undefined, raiseTokens ?? undefined) : onApprove())}
+              disabled={!atLimit && raiseTokens === null}
+              onClick={() => (delegated && !atLimit ? onApprove(words.trim() || undefined, raiseTokens ?? undefined) : onApprove())}
             >
-              Approve &amp; Continue
+              {options[0].label}
             </button>
             <button
               className="checkpoint-reject-btn"
               aria-describedby={isRecommended(guide, 'reject') ? adviceId : undefined}
               title={guide?.effects.reject}
-              onClick={() => { setAsked(true); write({ rejecting: true }); }}
+              onClick={() => { if (atLimit) { onReject(''); return; } setAsked(true); write({ rejecting: true }); }}
             >
-              Reject
+              {options[1].label}
             </button>
           </div>
           <Advice guide={guide} id={adviceId} />
-          <GuideDetails guide={guide} options={OPTIONS} />
+          <GuideDetails guide={guide} options={options} />
         </>
       ) : (
         <div className="checkpoint-reject-form">

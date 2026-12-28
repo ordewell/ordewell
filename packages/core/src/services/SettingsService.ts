@@ -66,6 +66,10 @@ const RUN_SETTING_CHECKS: { [K in keyof GlobalRunSettings]: { valid: (v: unknown
     valid: (v): v is number => Number.isSafeInteger(v) && (v as number) >= 0,
     refusal: 'The delegation budget must be a whole number of tokens; 0 turns delegation off.',
   },
+  delegationUnlimited: {
+    valid: (v): v is boolean => typeof v === 'boolean',
+    refusal: 'No limit for a subplanner must be on or off.',
+  },
   delegationBudget: {
     valid: (v): v is number => Number.isSafeInteger(v) && (v as number) >= 0,
     refusal: 'The kept delegation budget must be a whole number of tokens.',
@@ -118,6 +122,7 @@ export interface UserSettings {
    * turns it off; no run setting, so a session never reads it.
    */
   delegationConfirmed?: boolean;
+  delegationUnlimited?: boolean;
   delegationBudget?: number;
   delegationDepth?: number;
   /**
@@ -231,7 +236,7 @@ export function runSettingsOf(settings: UserSettings): GlobalRunSettings {
     if (settings[key] !== undefined) (out as Record<keyof GlobalRunSettings, unknown>)[key] = settings[key];
   }
   // A file from before the budget was kept holds the one in force.
-  if (out.delegationBudget === 0) out.delegationBudget = out.delegationTokens;
+  if (out.delegationBudget === 0 && !out.delegationUnlimited) out.delegationBudget = out.delegationTokens;
   // Off until confirmed, its budget kept, so turning on asks as it always does.
   if (settings.delegationConfirmed !== true) out.delegationTokens = 0;
   if (settings.sessionDeletionSince === undefined) out.sessionDeletionDays = 0;
@@ -533,7 +538,7 @@ export class SettingsService {
 
   /** Checks every value before writing any, so a refused change saves nothing. */
   updateRunSettings(given: Partial<GlobalRunSettings>): GlobalRunSettings {
-    const changes = rememberDelegationBudget(given);
+    const changes = rememberDelegationBudget(given, this.getRunSettings());
     for (const key of RUN_SETTING_KEYS) {
       if (changes[key] !== undefined && !RUN_SETTING_CHECKS[key].valid(changes[key])) {
         throw new RunSettingsError(RUN_SETTING_CHECKS[key].refusal);

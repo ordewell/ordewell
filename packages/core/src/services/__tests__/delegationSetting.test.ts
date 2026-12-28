@@ -5,6 +5,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { sessionRuntimeSettings } from '../createSession';
+import { subplannerLimit } from '../runSettingsDefaults';
 import { makeSession, testWorkspace } from './sessionTestKit';
 import { task } from './supervisorTestKit';
 
@@ -42,6 +43,73 @@ describe('the delegation setting (ADR-0055 D21)', () => {
     fs.writeFileSync(file, JSON.stringify({ delegationTokens: 'lots' }));
 
     expect(new SettingsService(file).getRunSettings().delegationTokens).toBe(0);
+  });
+
+  describe('no limit (ADR-0056 M5)', () => {
+    const service = () => new SettingsService(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-delegation-')), 'settings.json'));
+
+    it('is a choice of its own: on, with a number beside it that only tells an older client so', () => {
+      const settings = service();
+      const run = settings.updateRunSettings({ delegationUnlimited: true });
+      expect(run).toMatchObject({ delegationUnlimited: true, delegationTokens: SUGGESTED_TREE_BUDGET, delegationBudget: 0 });
+      expect(subplannerLimit(run)).toBeNull();
+      expect(keptDelegationBudget(run)).toBeNull();
+    });
+
+    it('keeps the number the person had, for when they take it back', () => {
+      const settings = service();
+      settings.updateRunSettings({ delegationTokens: 30_000_000 });
+      const run = settings.updateRunSettings({ delegationUnlimited: true });
+      expect(run).toMatchObject({ delegationUnlimited: true, delegationTokens: 30_000_000, delegationBudget: 30_000_000 });
+      const back = settings.updateRunSettings({ delegationUnlimited: false });
+      expect(subplannerLimit(back)).toBe(30_000_000);
+    });
+
+    it('ends as an older client types a number, and stays as it changes anything else', () => {
+      const settings = service();
+      settings.updateRunSettings({ delegationUnlimited: true });
+      expect(subplannerLimit(settings.updateRunSettings({ delegationDepth: 3, autorun: true }))).toBeNull();
+      const run = settings.updateRunSettings({ delegationTokens: 40_000_000 });
+      expect(run).toMatchObject({ delegationUnlimited: false, delegationTokens: 40_000_000, delegationBudget: 40_000_000 });
+    });
+
+    it('is never read as off, and off is never read as it', () => {
+      const settings = service();
+      settings.updateRunSettings({ delegationUnlimited: true });
+      const on = makeSession({ settings: () => ({ run: settings.getRunSettings() }) });
+      expect([on.mandate().grants.has('delegate'), on.mandate().limits.tokens]).toEqual([true, null]);
+      on.destroy();
+      expect(settings.updateRunSettings({ delegationTokens: 0 }).delegationTokens).toBe(0);
+      const off = makeSession({ settings: () => ({ run: settings.getRunSettings() }) });
+      expect(off.mandate().grants.has('delegate')).toBe(false);
+      off.destroy();
+    });
+
+    it('is off until confirmed where it was written in by hand, as a number is', () => {
+      const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-delegation-')), 'settings.json');
+      fs.writeFileSync(file, JSON.stringify({ delegationUnlimited: true, delegationTokens: 5_000_000 }));
+      const settings = new SettingsService(file);
+      expect(settings.getRunSettings().delegationTokens).toBe(0);
+      expect(subplannerLimit(settings.updateRunSettings({ delegationUnlimited: true }))).toBeNull();
+      expect(new SettingsService(file).getRunSettings().delegationTokens).toBeGreaterThan(0);
+    });
+
+    it('is taken by an open session as by the file', () => {
+      const session = makeSession({ settings: () => ({ run: { ...RUN_SETTINGS_DEFAULTS } }) });
+      session.applyRunSettings({ delegationUnlimited: true });
+      expect([session.mandate().grants.has('delegate'), session.mandate().limits.tokens]).toEqual([true, null]);
+      session.applyRunSettings({ delegationTokens: 7_000_000 });
+      expect(session.mandate().limits.tokens).toBe(7_000_000);
+      session.destroy();
+    });
+  });
+
+  it('keeps a saved number as it is, now the limit of each subplanner', () => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-delegation-')), 'settings.json');
+    fs.writeFileSync(file, JSON.stringify({ delegationTokens: 25_000_000, delegationBudget: 25_000_000, delegationConfirmed: true }));
+    const run = new SettingsService(file).getRunSettings();
+    expect(run).toMatchObject({ delegationTokens: 25_000_000, delegationBudget: 25_000_000, delegationUnlimited: false });
+    expect(subplannerLimit(run)).toBe(25_000_000);
   });
 
   describe('the kept budget', () => {

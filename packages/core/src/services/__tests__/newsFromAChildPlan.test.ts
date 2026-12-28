@@ -149,7 +149,7 @@ describe('a path that can name two plans', () => {
 
 describe('a change a subplanner posts', () => {
   const boards = async () => {
-    const tree = await TreeLedger.open(new FakeEventStore(), { sessionId: 'root', limit: 10_000 }, { sessionReserve: 10 });
+    const tree = await TreeLedger.open(new FakeEventStore(), { sessionId: 'root', limit: () => 10_000 }, { sessionReserve: 10 });
     const mandate = rootMandate({ level: 'act', autorun: true, autonomous: true, delegationTokens: 1_000, runners: ['claude-code'], models: {} });
     const carved = tree.carve('root', mandate, { level: 0, tokens: 1_000 }, { sessionId: 'c', taskId: 'd' });
     if (!carved.ok) throw new Error('refused');

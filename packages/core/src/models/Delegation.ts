@@ -4,9 +4,9 @@ import { ONE_LINE, splitLines } from './lineBreaks';
 import { taggedReadOnlyMode, type RunnerModeInfo } from '../services/ModeResolver';
 import { afterAllReader } from '../services/AfterAll';
 
-/** A delegated task's budget: tokens, and optionally wall-clock time (ADR-0056 M5). */
+/** A delegated task's budget, each part optional: tokens where its planner caps it below what it would share, and wall-clock time (ADR-0056 M5). */
 export interface DelegatedBudget {
-  tokens: number;
+  tokens?: number;
   wallClockMs?: number;
 }
 
@@ -29,7 +29,7 @@ export interface ChildTaskCounts {
 export interface DelegatedRow {
   /** The child's tasks by where they stand; absent with no child session open. */
   tasks?: ChildTaskCounts;
-  /** The task's token budget, and what the tree has not yet spent of it, across every child it has had (ADR-0056 M10). */
+  /** The least token limit that holds this task, and what it has not yet spent of it, across every child it has had (ADR-0056 M5, M10); absent with none. */
   tokens?: { budget: number; left: number; estimated?: true };
   /** A Stop is still winding the subtree down, though the task already reads as not started (D16). */
   stopping?: true;
@@ -84,7 +84,7 @@ export interface DelegationRules {
 function isBudget(value: unknown): value is DelegatedBudget {
   if (typeof value !== 'object' || value === null) return false;
   const { tokens } = value as { tokens?: unknown };
-  return typeof tokens === 'number' && Number.isInteger(tokens) && tokens > 0;
+  return tokens === undefined || (typeof tokens === 'number' && Number.isInteger(tokens) && tokens > 0);
 }
 
 /** A positive whole number of milliseconds, or none at all. */
@@ -140,8 +140,8 @@ export function delegationErrors(tasks: readonly Task[], rules: DelegationRules 
   for (const task of delegated) {
     const where = `Task "${task.title}"`;
     if (typeof task.goal !== 'string' || !task.goal.trim()) fail(task, 'goal', `${where} is a delegated task with no "goal": say what its child plan must achieve`);
-    if (!isBudget(task.budget)) fail(task, 'budget', `${where} is a delegated task with no "budget": give it {"tokens": <a whole number>}, and "wallClockMs" if it has a time limit`);
-    else if (!wallClockOk(task.budget)) fail(task, 'budget', `${where} has a "wallClockMs" that is not a whole number of milliseconds above 0`);
+    if (task.budget !== undefined && !isBudget(task.budget)) fail(task, 'budget', `${where} has a "budget" that is not {"wallClockMs": <a whole number>, "tokens": <a whole number>}: each is optional, and so is the budget`);
+    else if (task.budget && !wallClockOk(task.budget)) fail(task, 'budget', `${where} has a "wallClockMs" that is not a whole number of milliseconds above 0`);
     const paths = task.protectedPaths;
     if (!task.readOnly && (!Array.isArray(paths) || paths.length === 0 || !paths.every((p) => typeof p === 'string' && p.trim()))) {
       fail(task, 'protectedPaths', `${where} is a delegated task that lands, with no "protectedPaths": name the paths its child may not change, what its check runs and the configuration that runs it`);

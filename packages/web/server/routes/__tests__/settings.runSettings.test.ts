@@ -36,7 +36,7 @@ describe('run settings over /api/settings', () => {
   it('answers the run settings, each at its default until the user sets it', async () => {
     const body = await (await app.request('/api/settings')).json() as SettingsResponse;
 
-    expect(body.run).toEqual({ supervisorLevel: 'watch', mergeAtGatesAutomatically: false, plannedWithTrailer: true, tasksUseClaudeAiConnectors: false, logCleanupDays: 60, sessionDeletionDays: 0, autorun: false, supervisorRetryLimit: 2, wakeUpReadBudget: 12, delegationTokens: 0, delegationBudget: 0, delegationDepth: 2 });
+    expect(body.run).toEqual({ supervisorLevel: 'watch', mergeAtGatesAutomatically: false, plannedWithTrailer: true, tasksUseClaudeAiConnectors: false, logCleanupDays: 60, sessionDeletionDays: 0, autorun: false, supervisorRetryLimit: 2, wakeUpReadBudget: 12, delegationTokens: 0, delegationBudget: 0, delegationUnlimited: false, delegationDepth: 2 });
   });
 
   it('says whether this daemon offers delegation: in any build, unless ORDEWELL_DELEGATION=0 (ADR-0055 D21)', async () => {

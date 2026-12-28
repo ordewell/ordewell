@@ -38,6 +38,9 @@ export { parallelHint } from './services/runSettingsText';
 export { betweenRounds, outOfRounds, loopRoundOf, checkOf, loopRemovalRefusal, type TaskLoop } from './models/Loop';
 // A checkpoint's answer and its refusal, built once for the webview hosts and the daemon (ADR-0063 H7).
 export { checkpointCommand, checkpointNotWaiting } from './services/checkpointAnswer';
+export { LIMIT_OPTIONS } from './services/limitQuestion';
+export { subplannerLimit } from './services/runSettingsDefaults';
+export type { TokenLimit } from './models/TokenLimit';
 // The run settings' own defaults, for a surface that restores them; pure, so a renderer may read them.
 export { DEFAULT_AUTONOMOUS_MODE, DEFAULT_SUPERVISOR_RETRY_LIMIT, DEFAULT_WAKE_UP_READ_BUDGET, MAX_LOG_CLEANUP_DAYS, MAX_SESSION_DELETION_DAYS, MIN_LOG_CLEANUP_DAYS, MIN_SESSION_DELETION_DAYS, RUN_SETTINGS_DEFAULTS, DEPTH_LIMIT, SUGGESTED_SESSION_DELETION_DAYS, type GlobalRunSettings } from './services/runSettingsDefaults';
 export { DEFAULT_MAX_PARALLEL } from './utils/maxParallel';

@@ -18,6 +18,17 @@ describe('confirmations as data', () => {
     expect(runSettingRiskConfirmations({ autorun: false }, 0, true)).toEqual([]);
   });
 
+  it('asks before no limit turns Subplanners on too, and names no number for it', () => {
+    const [asked, ...more] = runSettingRiskConfirmations({ delegationUnlimited: true }, 0, true);
+    expect(asked.message).toBe('Turn Subplanners on?');
+    expect(asked.detail).toContain('no token limit');
+    expect(asked.detail).toContain(DELEGATION_RISK);
+    expect(asked.detail).not.toMatch(/\d+ (million|tokens)/);
+    expect(more).toEqual([]);
+    expect(runSettingRiskConfirmations({ delegationUnlimited: true }, 50_000, true)).toEqual([]);
+    expect(runSettingRiskConfirmations({ delegationUnlimited: true }, 0, false)).toEqual([]);
+  });
+
   it('says once that no person reads a subplanner\'s plan, beside the budget and the network risk', () => {
     const [asked] = runSettingRiskConfirmations({ delegationTokens: 200_000_000 }, 0, true);
     expect(asked.detail).toContain('up to 200 million tokens');

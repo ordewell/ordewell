@@ -212,7 +212,7 @@ export class SessionEventRelay implements StatusGate {
       onCheckpoint: (data) => {
         // The message itself tells of the checkpoint, so past the first in a second it needs no status of its own.
         if (!this.waitsSent) this.flushStatus(plan());
-        this.broadcast({ type: 'checkpoint', taskId: data.taskId, taskTitle: data.taskTitle, summary: data.summary });
+        this.broadcast({ type: 'checkpoint', taskId: data.taskId, taskTitle: data.taskTitle, summary: data.summary, ...(this.store.allTasks.find(({ id }) => id === data.taskId)?.atLimit ? { atLimit: true as const } : {}) });
       },
       onTick: () => this.statusChanged(plan()),
       onUsageChanged: () => this.statusCanWait(plan()),
@@ -374,6 +374,8 @@ export class SessionEventRelay implements StatusGate {
     const tasks = this.store.allTasks.map((t) => {
       const facts: SessionFacts & Partial<LiveAttemptFacts> = {
         ...this.attempts.liveAttempt(t.id)?.facts,
+        // Its question outlives the attempt that asked it (ADR-0056 M5).
+        ...(t.atLimit && t.parkedQuestion ? { checkpoint: t.parkedQuestion } : {}),
         isolation: isolation ? isolation.tasks[t.id] ?? { state: 'none' } : null,
         awaitingApproval: this.awaitingApproval(t.id),
         mergeGate: this.orchestrator.getMergeGate(t.id),

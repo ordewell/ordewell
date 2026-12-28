@@ -81,6 +81,8 @@ export interface TaskView {
   reverted?: true;
   /** The whole question of the checkpoint the task waits at, while it does. */
   checkpoint?: string;
+  /** Asked at the person's own token limit for a subplanner: Continue or Stop here, and nothing typed goes with either (ADR-0056 M5). */
+  atLimit?: true;
   /** A finished structured task the daemon can continue in its saved session (ADR-0018, K1). */
   continuable?: boolean;
   /** How many of its runner's tool requests wait for an answer (ADR-0018, A1); absent when none do. */

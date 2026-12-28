@@ -122,8 +122,9 @@ There is no per-plan value and no per-workspace override.
 | unused-session deletion (`sessionDeletionDays`, desktop Settings Advanced only) | whole number of days, 30 to 3650; 0 is off | **0** |
 | supervisor retry limit | whole number ≥ 0 | 2 |
 | wake-up read budget (not in the panels) | whole number ≥ 1 | 12 |
-| delegation (ADR-0055 D21), shown as Subplanners | off, or a tree's budget in tokens | **off** |
-| kept tree budget (`delegationBudget`, not in the panels) | whole number ≥ 0; 0 is none entered | 0 |
+| delegation (`delegationTokens`, ADR-0055 D21), shown as Subplanners | off, or the token limit of each main subplanner | **off** |
+| no limit for a subplanner (`delegationUnlimited`, ADR-0056 M5) | on, off | off |
+| kept limit (`delegationBudget`, not in the panels) | whole number ≥ 0; 0 is none entered | 0 |
 | a tree's depth (`delegationDepth`, ADR-0055 D19) | whole number, 1 to 4 | 2 |
 
 Watch becomes the default because it only reads and writes notes to the user:
@@ -200,9 +201,14 @@ has its own limit.
 Choosing Act or turning autorun on asks to confirm and says what it allows,
 ops tasks on real systems included. Turning delegation on asks too, and says
 what it accepts below the root
-([ADR-0056](0056-a-mandate-narrows-down-the-tree.md) M9); a change to the budget
+([ADR-0056](0056-a-mandate-narrows-down-the-tree.md) M9); a change to the limit
 of a tree already on accepts nothing new, so it does not. One value holds both, the
-budget in tokens with 0 for off, so delegation is never on with no budget. The
+limit in tokens with 0 for off. No limit is a value of its own beside it,
+`delegationUnlimited`, never a huge number and never 0. While it holds, `delegationTokens`
+stays above 0, the kept limit or else the suggested one, and says only that delegation is
+on: a client from before it reads that as on with a number, turns it off with 0 and takes it
+back by setting a number, and any other change it makes leaves it as it was. That number is
+nobody's choice, so it is not kept as one. The
 surfaces show it as a Subplanners switch with the budget as a row only while on.
 The budget last entered is kept while off and across restarts, in its own field
 that turns nothing on and that the mandate never reads: turning on again uses it.
@@ -709,3 +715,4 @@ the daemon reads it from there at generation.
 - 2026-12-25: the phone's session settings hold Subplanners, its tree budget and depth, and refuse a typed budget under the 3,000,000 tokens a delegated task needs at least (ADR-0055 D19).
 - 2026-12-25 — `delegatedTasksPerPlan` and `tasksPerChildPlan` are removed (ADR-0055 D19): a saved one is dropped, one an older client sends is ignored, and their two `ordewell delegation` words say the limit is gone.
 - 2026-12-25 — Parallel counts working tasks alone: subplanners' turns no longer take a place (ADR-0055 D18).
+- 2026-12-28: `delegationTokens` is the limit of each main subplanner, where it was one budget for all of a session's, and `delegationUnlimited` says there is none (ADR-0056 M5). A saved number stays as it is.

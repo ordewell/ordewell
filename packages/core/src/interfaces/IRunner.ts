@@ -124,6 +124,9 @@ export interface QueuedTaskMessage {
   from?: TaskMessageFrom;
 }
 
+/** How an attempt raises a question. `atLimit`: it is Ordewell's own, for the person whose token limit a subplanner reached (ADR-0056 M5), and no planner's to answer. */
+export type AskCheckpoint = (question: string, signal: AbortSignal, atLimit?: boolean) => Promise<CheckpointAnswer>;
+
 export interface IRunnerSession {
   id: string;
   taskId: string;
@@ -249,7 +252,7 @@ export interface IRunnerSession {
    * open until the returned promise settles, and its result is the answer.
    * `signal` aborts when the caller goes away.
    */
-  onToolCheckpoint(handler: (question: string, signal: AbortSignal) => Promise<CheckpointAnswer>): void;
+  onToolCheckpoint(handler: AskCheckpoint): void;
   /**
    * A script task's end (ADR-0035): its exit status, the attempt's evidence in
    * place of a `task_complete` call, for `VerdictEngine` to weigh. Handed once,

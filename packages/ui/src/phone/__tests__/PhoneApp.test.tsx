@@ -125,6 +125,16 @@ describe('the session screen on a phone', () => {
     expect(document.querySelector('#view-plan')?.textContent).not.toContain('Publish the numbers?');
   });
 
+  it('asks at the token limit with the two answers the computer names, and nothing to write', async () => {
+    const phone = computer();
+    phone.held.run = runView([{ ...waits, id: 'checkpoint:t1:1', kind: 'checkpoint', atLimit: true, reason: '"Parse the config" reached your limit of 2 million tokens for one subplanner.', options: [{ id: 'approve', label: 'Continue' }, { id: 'reject', label: 'Stop here' }] }]);
+    await show(phone);
+    const view = document.querySelector('#view-needs')!;
+    expect(view.textContent).toContain('reached your limit of 2 million tokens');
+    expect([...view.querySelectorAll('button')].map((button) => button.textContent)).toEqual(expect.arrayContaining(['Continue', 'Stop here']));
+    expect(view.querySelector('textarea, input')).toBeNull();
+  });
+
   it('runs the plan', async () => {
     const phone = await show();
     fireEvent.click(tab(/^Plan/));

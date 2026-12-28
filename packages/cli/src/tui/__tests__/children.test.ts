@@ -185,7 +185,7 @@ describe('opening a child plan', () => {
 });
 
 /** The viewed child, with a question on it: `status_update` is what carries one, a read does not (ChildDirectory.view). */
-const statuses = (sessionId: string, ...tasks: Array<{ id: string; status: 'pending' | 'running' | 'failed' | 'awaiting_user'; continuable?: boolean; awaitingReason?: 'checkpoint'; checkpoint?: string }>): Action =>
+const statuses = (sessionId: string, ...tasks: Array<{ id: string; status: 'pending' | 'running' | 'failed' | 'awaiting_user'; continuable?: boolean; awaitingReason?: 'checkpoint'; checkpoint?: string; atLimit?: true }>): Action =>
   ({ type: 'runMessage', message: { type: 'status_update', tasks: tasks.map((task) => ({ verdict: null, attempted: true, ...task })) }, sessionId }) as Action;
 
 const asked = (state: TuiState, sessionId: string, taskId: string, checkpoint: string): TuiState =>
@@ -714,6 +714,14 @@ describe('a subplanner\'s question', () => {
 
     expect(effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 'root', taskId: 'd', question: QUESTION, answer: 'approve', raiseTokens: 5000, below: true }]);
     expect(state.editor.text).toBe('');
+  });
+
+  it('at the person\'s token limit takes the two keys alone: words and enter answer nothing', () => {
+    const limit = step(inChild(), statuses('root', { id: 'd', status: 'awaiting_user', awaitingReason: 'checkpoint', checkpoint: QUESTION, atLimit: true }));
+    expect(render(limit).join('\n')).toContain('Token limit reached');
+    expect(effectsOf(typed(limit, '5000'), key('ctrl-y'))).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 'root', taskId: 'd', question: QUESTION, answer: 'approve', below: true }]);
+    expect(effectsOf(typed(limit, 'no'), key('ctrl-g'))).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 'root', taskId: 'd', question: QUESTION, answer: 'reject', below: true }]);
+    expect(effectsOf(typed(limit, 'yes, go on'), key('enter')).filter(({ type }) => type === 'answerTaskCheckpoint')).toEqual([]);
   });
 
   describe('refused on the root\'s route', () => {

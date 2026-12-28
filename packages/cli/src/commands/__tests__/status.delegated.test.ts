@@ -144,6 +144,12 @@ describe('ordewell status on a delegated task', () => {
     ].join('\n'));
   });
 
+  it('says what each answer does at the token limit the person set, and offers no raise or words', async () => {
+    const out = await status({ '/api/sessions/session-1': session({ delegation, checkpoint: 'It reached your limit.', atLimit: true }) });
+    expect(out).toContain('The token limit you set: `ordewell checkpoint 1 approve` continues it with the same amount again, and `ordewell checkpoint 1 reject` stops it there.');
+    expect(out).not.toContain('--raise');
+  });
+
   it('names the session in the command when it is not the last one used here', async () => {
     lastSession = { sessionId: 'session-9', goal: 'other' };
     const out = await status({ '/api/sessions/session-1': session({ delegation, checkpoint: 'May I?' }) });
