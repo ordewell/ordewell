@@ -58,11 +58,14 @@ struct SessionListTests {
         #expect(list.sessions.map(\.status.text) == ["Needs you", "Running 1/4"])
 
         phone.relay.setComputerOnline(false)
-        #expect(await waitUntil { list.sessions.allSatisfy { !$0.status.isLive } })
-        #expect(Set(list.sessions.map(\.status.text)) == ["Last seen: Needs you", "Last seen: Running 1/4"])
+        #expect(await waitUntil { list.sessions.allSatisfy { !$0.isCurrent } })
+        // As it was, in the place it had, and never as if it had ended.
+        #expect(list.sessions.map(\.status.text) == ["Needs you", "Running 1/4"])
+        #expect(list.sessions.map(\.lastSeen) == ["Last seen: Needs you", "Last seen: Running 1/4"])
 
         phone.relay.setComputerOnline(true)
-        #expect(await waitUntil { list.sessions.map(\.status.text) == ["Needs you", "Running 1/4"] })
+        #expect(await waitUntil { list.sessions.allSatisfy(\.isCurrent) })
+        #expect(list.sessions.map(\.status.text) == ["Needs you", "Running 1/4"])
     }
 
     @Test func aFolderThatCannotBeReadKeepsItsRowsAndSaysWhy() async throws {
@@ -79,6 +82,60 @@ struct SessionListTests {
         await list.refresh()
         #expect(list.sessions.map(\.goal) == ["One"])
         #expect(list.problem == "The folder is gone")
+        // How they stand is not known any more, and nothing is on its way to say it.
+        #expect(list.sessions.allSatisfy { !$0.isCurrent })
+        #expect(!list.isCatchingUp)
+    }
+
+    @Test func aFolderThatAnswersLaterStaysAsItWasLastKnownUntilThen() async throws {
+        let phone = try await PairedPhone()
+        let late = Flag()
+        phone.daemon.answers = { call in
+            switch call.path {
+            case "/api/workspaces": return (200, #"{"workspaces":["/a","/b"]}"#)
+            case "/api/sessions?workspace=%2Fa": return (200, #"[{"id":"s1","goal":"One","run":{"live":true}}]"#)
+            default: return late.isSet ? nil : (200, #"[{"id":"s2","goal":"Two","planner":{"live":true}}]"#)
+            }
+        }
+        let list = SessionList(channel: phone.channel, sleep: { try await Task.sleep(for: .seconds($0 == SessionList.liveSeconds ? 0.05 : 3600)) })
+        list.setShowing(true)
+        #expect(await waitUntil { !list.isCatchingUp })
+        let read = list.readAt
+
+        late.isSet = true
+        phone.relay.setComputerOnline(false)
+        #expect(await waitUntil { list.isCatchingUp })
+        phone.relay.setComputerOnline(true)
+        #expect(await waitUntil { list.sessions.first?.isCurrent == true })
+        #expect(list.sessions.map(\.status.text) == ["Running", "Planning"])
+        #expect(list.sessions.map(\.isCurrent) == [true, false])
+        #expect(list.isCatchingUp && list.readAt == read)
+        // The others are read again meanwhile.
+        let asked = phone.daemon.calls.count
+        #expect(await waitUntil { phone.daemon.calls.dropFirst(asked).contains { $0.path.hasSuffix("%2Fa") } })
+    }
+
+    @Test func aListNobodyReadForLongIsNotShownAsItStandsNow() async throws {
+        let phone = try await PairedPhone()
+        phone.daemon.answers = { call in
+            call.path == "/api/workspaces" ? (200, #"{"workspaces":["/a"]}"#) : (200, #"[{"id":"s1","goal":"One","run":{"live":true}}]"#)
+        }
+        var time = Date(timeIntervalSince1970: 1_800_000_000)
+        let list = SessionList(channel: phone.channel, now: { time }, sleep: { _ in try await Task.sleep(for: .seconds(3600)) })
+        list.setShowing(true)
+        #expect(await waitUntil { !list.isCatchingUp })
+
+        // A look into a session and back, then an hour in one.
+        list.setShowing(false)
+        time += 5
+        list.setShowing(true)
+        #expect(list.sessions.map(\.isCurrent) == [true])
+        #expect(await waitUntil { list.readAt == time })
+        list.setShowing(false)
+        time += 3600
+        list.setShowing(true)
+        #expect(list.sessions.map(\.isCurrent) == [false])
+        #expect(await waitUntil { list.sessions.map(\.isCurrent) == [true] && !list.isCatchingUp })
     }
 }
 

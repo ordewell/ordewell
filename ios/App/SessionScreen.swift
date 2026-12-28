@@ -13,6 +13,8 @@ struct SessionScreen: View {
     @Environment(\.openURL) private var openURL
     @ObservedObject private var channel: ComputerChannel
     @StateObject private var page: PageHolder
+    /// When the connection was last there, while this screen was.
+    @State private var seen: Date?
 
     init(computer: PairedComputer, session: SessionRef, title: String, projects: [String]? = nil, channel: ComputerChannel, route: Route, kept: ScreenKeeper<Route>, drafts: SessionDrafts, memory: SessionMemory, path: Binding<[Route]>) {
         self.computer = computer
@@ -30,7 +32,7 @@ struct SessionScreen: View {
                 ConnectionView(connection: connection, computer: computer, path: $path)
             } else if let web = page.web {
                 VStack(spacing: 0) {
-                    ConnectionBanner(connection: connection)
+                    ConnectionBanner(connection: connection, seen: seen)
                     // The page is clear until it has something to show, so there is one wait and no flash.
                     SessionPageView(web: web).opacity(page.isShown ? 1 : 0).overlay { if !page.isShown { ProgressView() } }
                 }
@@ -39,7 +41,8 @@ struct SessionScreen: View {
                 Notice("The session screen is missing", symbol: "exclamationmark.triangle", text: "This build was made without it: see ios/README.md.")
             }
         }
-        .barTitle(page.inner?.title ?? page.title, on: computer)
+        .barTitle(page.inner?.title ?? page.title, on: computer, connecting: connection == .connecting ? connecting(seen: seen) : nil)
+        .onChange(of: connection.isOpen) { was, _ in if was { seen = Date() } }
         // One way back at a time: from a task or the settings to the session, and from there to the list.
         .navigationBarBackButtonHidden(page.inner != nil && !connection.isFinal)
         .toolbar {

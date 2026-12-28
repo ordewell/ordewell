@@ -1,7 +1,7 @@
 // The sessions of one paired computer, from every folder it knows, kept fresh
 // while a screen shows them. The rows outlive the connection, in memory alone,
-// so a list on screen when the computer goes away says what it last knew and
-// when, and never that something is still at work.
+// so a list on screen when the computer goes away keeps each in its place, as it
+// was last known: never that something is still at work, nor that it has ended.
 import Combine
 import Foundation
 
@@ -10,6 +10,8 @@ public final class SessionList: ObservableObject {
     @Published public private(set) var sessions: [SessionSummary] = []
     /// When the rows were last read whole; nil before the first time.
     @Published public private(set) var readAt: Date?
+    /// Whether the rows are still to be read since the connection came, or was lost.
+    @Published public private(set) var isCatchingUp = true
     /// Why the last read failed, while the computer is there.
     @Published public private(set) var problem: String?
 
@@ -22,16 +24,21 @@ public final class SessionList: ObservableObject {
     private let channel: ComputerChannel
     private let routes = SessionRoutes.bundled
     private let sleep: @Sendable (Double) async throws -> Void
+    private let now: () -> Date
     private var byFolder: [String: [SessionSummary]] = [:]
     private var showing = false
-    private var loop: Task<Void, Never>?
+    private var loops: [Task<Void, Never>] = []
+    /// The folders whose answer is still out.
+    private var asked: Set<String> = []
     private var watch: AnyCancellable?
 
     public init(
-        channel: ComputerChannel, sleep: @escaping @Sendable (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
+        channel: ComputerChannel, now: @escaping () -> Date = Date.init,
+        sleep: @escaping @Sendable (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
     ) {
         self.channel = channel
         self.sleep = sleep
+        self.now = now
         // The new value, before the property holds it: the next turn of the main actor reads it.
         watch = channel.$state.removeDuplicates().sink { [weak self] _ in Task { self?.connectionChanged() } }
     }
@@ -40,6 +47,8 @@ public final class SessionList: ObservableObject {
     public func setShowing(_ showing: Bool) {
         guard showing != self.showing else { return }
         self.showing = showing
+        // Nobody read them while another screen was over the list.
+        if showing, let readAt, now().timeIntervalSince(readAt) > Self.allSeconds { outdate() }
         connectionChanged()
     }
 
@@ -50,27 +59,37 @@ public final class SessionList: ObservableObject {
     }
 
     private func connectionChanged() {
-        if channel.state != .open { byFolder = byFolder.mapValues { $0.map(\.atRest) }; publish() }
+        if channel.state != .open { outdate() }
         guard showing, channel.state == .open else {
-            loop?.cancel()
-            loop = nil
+            for loop in loops { loop.cancel() }
+            loops = []
             return
         }
-        guard loop == nil else { return }
-        loop = Task { [weak self, sleep] in
-            while !Task.isCancelled {
-                await self?.readAll()
-                var waited = 0.0
-                while waited < Self.allSeconds {
-                    guard (try? await sleep(Self.liveSeconds)) != nil, !Task.isCancelled else { return }
-                    waited += Self.liveSeconds
-                    await self?.readLive()
+        guard loops.isEmpty else { return }
+        // Apart, so that a folder slow to answer does not keep the others from being read.
+        loops = [
+            Task { [weak self, sleep] in
+                while !Task.isCancelled {
+                    await self?.readAll()
+                    guard (try? await sleep(Self.allSeconds)) != nil else { return }
                 }
-            }
-        }
+            },
+            Task { [weak self, sleep] in
+                while (try? await sleep(Self.liveSeconds)) != nil, !Task.isCancelled { await self?.readLive() }
+            },
+        ]
+    }
+
+    /// What is known of each stays, and so does its place, until its folder is read again.
+    private func outdate() {
+        byFolder = byFolder.mapValues { $0.map(\.lastKnown) }
+        isCatchingUp = true
+        publish()
     }
 
     private func readAll() async {
+        // One the connection cut off is made again with it.
+        defer { if channel.state == .open, !Task.isCancelled { isCatchingUp = false } }
         guard let request = routes.listRequest("workspaces.list"), let answer = await answer(request) else { return }
         guard let folders = ((try? JSONSerialization.jsonObject(with: answer)) as? [String: Any])?["workspaces"] as? [String] else {
             problem = "The computer sent a list this app cannot read."
@@ -78,20 +97,22 @@ public final class SessionList: ObservableObject {
         }
         guard await read(folders) else { return }
         byFolder = byFolder.filter { folders.contains($0.key) }
-        readAt = Date()
+        readAt = now()
         problem = nil
         publish()
     }
 
     private func readLive() async {
-        let live = byFolder.filter { $0.value.contains(where: \.status.isLive) }.keys.sorted()
-        if !live.isEmpty, await read(live) { readAt = Date() }
+        let live = byFolder.filter { !asked.contains($0.key) && $0.value.contains(where: \.status.isLive) }.keys.sorted()
+        // From when the rows are is the oldest's to say.
+        if !live.isEmpty, await read(live), sessions.allSatisfy(\.isCurrent) { readAt = now() }
     }
 
     /// Whether every folder answered. One whose list cannot be read keeps the rows it had.
     private func read(_ folders: [String]) async -> Bool {
         var next = folders.makeIterator()
         var whole = true
+        asked.formUnion(folders)
         await withTaskGroup(of: (String, Data?).self) { group in
             func add() {
                 guard let folder = next.next(), let request = routes.listRequest("sessions.list", workspace: folder) else { return }
@@ -99,7 +120,13 @@ public final class SessionList: ObservableObject {
             }
             for _ in 0..<Self.atOnce { add() }
             for await (folder, body) in group {
-                if let body, let rows = SessionSummary.list(body, workspace: folder) { byFolder[folder] = rows } else { whole = false }
+                asked.remove(folder)
+                if let body, let rows = SessionSummary.list(body, workspace: folder) {
+                    byFolder[folder] = channel.state == .open ? rows : rows.map(\.lastKnown)
+                } else {
+                    byFolder[folder] = byFolder[folder]?.map(\.lastKnown)
+                    whole = false
+                }
                 publish()
                 add()
             }
@@ -114,8 +141,10 @@ public final class SessionList: ObservableObject {
             let said = ((try? JSONSerialization.jsonObject(with: body)) as? [String: Any])?["error"] as? String
             problem = said ?? "The computer answered with an error (\(status))."
             return nil
-        // The link says why: it ended, or was never there.
-        case .notMade, .unanswered: return nil
+        case .notMade(let why), .unanswered(let why):
+            // Where it ended, or was never there, the link says why.
+            if channel.state == .open, !Task.isCancelled { problem = why }
+            return nil
         }
     }
 
