@@ -1,4 +1,5 @@
 import type { ScriptResult } from '../models/Execution';
+import { landingStop, type LandingStop } from '../models/LandingStop';
 import type { Task } from '../models/Task';
 import { onOneLine } from '../models/lineBreaks';
 import { endedUnreported, HANDOFF_PUSH_CHARS, handoffWakeLines, heldHandoff, heldWords, wordsFrom, type HandoffDigest, type HandoffTaskName } from '../models/Handoff';
@@ -32,24 +33,28 @@ function heldReason(task: Reported, reason: string): string {
 /** How the kept work of a task whose landing git refused lands, once the cause is fixed, without redoing it. */
 export const LAND_KEPT_HINT = 'retry_task from "session" lands its kept work without redoing it';
 
+/** Why a passed task's work did not land, and what lands it, which a delegated task's report leaves out. */
+function unlandedText(stop: LandingStop, delegated: boolean): string {
+  switch (stop.cause) {
+    case 'cut-short': return `It passed, but Ordewell stopped before its work landed, which is kept${delegated ? '.' : `: ${LAND_KEPT_HINT}.`}`;
+    case 'undeclared': return `It passed, but ${undeclaredWritesWords(stop.repos)}, so none of its work landed. The work is kept${delegated ? '.' : `; once its repos include ${stop.repos.join(', ')}, ${LAND_KEPT_HINT}.`}`;
+    case 'lost-write': return `It passed, but ${snapshotWrittenWords(stop.repos)}, so none of its work landed. That write is gone${delegated ? '.' : ': retry_task from "fresh" runs it again on the run\'s start there.'}`;
+    case 'git-refused': return `It passed, but git refused to land its work, which is kept${delegated ? '.' : `: once what git refused is fixed, ${LAND_KEPT_HINT}.`}`;
+  }
+}
+
 /** How a task ended, as every report opens. */
 function endedText(task: Reported): string {
   const reason = task.verdict?.reason?.trim() ?? '';
   switch (scriptResultOf(task)) {
     case 'passed': return 'It passed.';
     case 'failed': return `It failed${reasonLabel(task)}: ${heldReason(task, reason) || 'no reason was given.'}`;
-    case 'changed-files':
+    case 'changed-files': {
       if (task.awaitingReason === 'conflict') return `It passed, but its work conflicts and could not land${task.type === 'delegated' ? '.' : ': it waits for the user.'}`;
-      if (task.awaitingReason === 'landing-failed' && task.verdict?.landingCutShort) return `It passed, but Ordewell stopped before its work landed, which is kept${task.type === 'delegated' ? '.' : `: ${LAND_KEPT_HINT}.`}`;
-      if (task.awaitingReason === 'landing-failed' && task.verdict?.undeclaredWrites?.length) {
-        const undeclared = task.verdict.undeclaredWrites;
-        return `It passed, but ${undeclaredWritesWords(undeclared)}, so none of its work landed. The work is kept${task.type === 'delegated' ? '.' : `; once its repos include ${undeclared.join(', ')}, ${LAND_KEPT_HINT}.`}`;
-      }
-      if (task.awaitingReason === 'landing-failed' && task.verdict?.lostSnapshotWrites?.length) {
-        return `It passed, but ${snapshotWrittenWords(task.verdict.lostSnapshotWrites)}, so none of its work landed. That write is gone${task.type === 'delegated' ? '.' : ': retry_task from "fresh" runs it again on the run\'s start there.'}`;
-      }
-      if (task.awaitingReason === 'landing-failed') return `It passed, but git refused to land its work, which is kept${task.type === 'delegated' ? '.' : `: once what git refused is fixed, ${LAND_KEPT_HINT}.`}`;
+      const stop = landingStop(task);
+      if (stop) return unlandedText(stop, task.type === 'delegated');
       return 'It passed, but changed tracked files in the user\'s checkout: nothing was committed, and it waits for the user to look at the changes, then mark it complete or retry it.';
+    }
     default: return 'It was stopped before it ended, so it has no verdict.';
   }
 }

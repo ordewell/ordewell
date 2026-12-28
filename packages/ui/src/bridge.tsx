@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react';
 import type { HostToWebview, WebviewToHost } from './shared/protocol';
 import type { HostToTaskLog, TaskLogToHost } from './shared/taskLogProtocol';
+import type { KeptDraft } from './chat/touch';
 
 /**
  * How a surface talks to the host that draws it: the VS Code webview over
@@ -18,7 +19,10 @@ export interface HostBridge<Out, In> {
 }
 
 export type ChatBridge = HostBridge<WebviewToHost, HostToWebview>;
-export type TaskLogBridge = HostBridge<TaskLogToHost, HostToTaskLog>;
+export interface TaskLogBridge extends HostBridge<TaskLogToHost, HostToTaskLog> {
+  /** Where refused words go while no view is there to take them back. */
+  keepIn?(draft: KeptDraft): void;
+}
 
 /**
  * Null outside a provider, so a component that only listens when there is a

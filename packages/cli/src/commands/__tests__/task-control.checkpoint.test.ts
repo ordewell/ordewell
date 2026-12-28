@@ -91,6 +91,18 @@ describe('ordewell checkpoint', () => {
     srv.close();
   });
 
+  it('shows the whole question, control characters included, and sends it as it was asked', async () => {
+    const checkpoint = 'open\tosc \x1b]0; tail \u202eabc';
+    const run = { tasks: [{ id: 'task-abc-123', order: 3, title: 'Third', status: 'awaiting_user', awaitingReason: 'checkpoint', checkpoint, subtasks: [] }] };
+    const { srv, hits, api } = await daemon(200, { ok: true }, { ...PLAN, run });
+    const { handleCheckpoint } = await import('../task-control');
+    const confirm = vi.fn(async () => true);
+    await capture(() => handleCheckpoint(['--session-id', 'session-1', '3', 'approve'], api, confirm));
+    expect(confirm).toHaveBeenCalledWith('3 asks: open osc <U+001B>]0; tail <U+202E>abc\nApprove it?');
+    expect(hits).toEqual([`POST /api/plans/session-1/tasks/3/checkpoint/approve ${JSON.stringify({ question: checkpoint })}`]);
+    srv.close();
+  });
+
   it('says what became of a number whose task is gone, and approves nothing', async () => {
     const run = { tasks: [{ id: '3f2a', order: 4, title: 'Fourth', status: 'awaiting_user', awaitingReason: 'checkpoint', checkpoint: 'Drop it?', subtasks: [] }] };
     const taskNumbers = { last: 4, gone: [{ number: '3', id: 'x', title: 'Third', how: 'removed' }] };

@@ -78,12 +78,12 @@ export type HostToTaskLog =
   /**
    * A refused control. `draft` is what the box gave up to send, handed back;
    * `takeBack` names the queued message whose take-back the runner beat, so
-   * what Esc put in the box for it comes out again (ADR-0018 V1).
+   * what Esc put in the box for it (`filled`) comes out again (ADR-0018 V1).
    */
-  | { type: 'showError'; error: string; draft?: string; attachments?: Attachment[]; takeBack?: string };
+  | { type: 'showError'; error: string; draft?: string; attachments?: Attachment[]; takeBack?: string; filled?: string };
 
 /** What a refused control hands back to the box, which only the host knows was refused. */
-export type TaskLogRefund = Pick<Extract<HostToTaskLog, { type: 'showError' }>, 'draft' | 'attachments' | 'takeBack'>;
+export type TaskLogRefund = Pick<Extract<HostToTaskLog, { type: 'showError' }>, 'draft' | 'attachments' | 'takeBack' | 'filled'>;
 
 export type TaskLogToHost =
   | { type: 'ready' }
@@ -93,7 +93,8 @@ export type TaskLogToHost =
   | { type: 'sendTaskMessage'; text: string; attachments?: Attachment[] }
   /** Delete every file of the session, once asked: answered with `attachmentsRemoved` if they went. */
   | { type: 'removeAttachments' }
-  | { type: 'removeQueuedTaskMessage'; id: string }
+  /** `filled`: what Esc put in a box whose words outlive the view, which may be gone when a refusal comes. */
+  | { type: 'removeQueuedTaskMessage'; id: string; filled?: string }
   /** Force send (ADR-0023, F1): interrupt the running turn and deliver `text` next. */
   | { type: 'sendTaskMessageNow'; text: string }
   /** Force send a message still queued. */

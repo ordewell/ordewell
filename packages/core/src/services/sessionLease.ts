@@ -6,6 +6,7 @@ import { ensureStateDirIgnored } from '../utils/fsHelpers';
 import { ensurePrivateDir, writePrivateFile } from '../utils/privateFile';
 import { groupAlive, onRunnerGroupStarted, processAlive, runnerGroups } from '../utils/processTree';
 import { LEASE_STALE_MS, holderLives, leaseFile, readLeaseRecord, type LeaseHostKind, type SessionLeaseRecord } from '../utils/leaseRecord';
+import { hasOwnDataDir } from '../utils/sessionDir';
 
 /**
  * One live host per session (ADR-0049). A host — the process that runs
@@ -340,6 +341,7 @@ export class LeaseHost {
    * there either refuses the delete or finds the session gone and stops.
    */
   markDeleted(sessionId: string, workspace: string): SessionLeaseRecord | null {
+    if (!hasOwnDataDir(sessionId, workspace)) return null;
     const file = leaseFile(sessionId, workspace);
     const heldLive = (): SessionLeaseRecord | null => {
       const record = readLeaseRecord(file);

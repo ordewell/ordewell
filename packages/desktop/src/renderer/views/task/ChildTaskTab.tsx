@@ -8,6 +8,7 @@ import { Button, RunnerBadge, StatusIndicator, Tabs, statusLineOf, statusOf } fr
 import type { FrameApi, Tab, TabRef } from '../../frame/api';
 import type { DaemonHost } from '../../session/DaemonHost';
 import { useSession } from '../../session/useSession';
+import { taskDraft } from './taskDrafts';
 import { assignmentOf, openFileTab, openTaskLogLink, TaskDetails, useAssignedRunnerName } from './taskParts';
 
 export const CHILD_TASK_KIND = 'child-task';
@@ -117,7 +118,8 @@ export function ChildTaskTab({ tab, host, api }: { tab: Tab; host: DaemonHost; a
               <TaskLogBridgeContext.Provider value={child.log(taskId)}>
                 <OpenLinkContext.Provider value={openTaskLogLink}>
                   <MermaidContext.Provider value={renderMermaid}>
-                    <TaskLogApp composerLabel={`Message ${taskRefBelow(view.child.node, `#${placed.label}`)}${runnerId ? ` · ${runnerName(runnerId)}` : ''}, in ${plan}`} onShowCheckpoint={openPlan} />
+                    <TaskLogApp key={`${host.sessionId}/${tab.id}`} draft={taskDraft(host.sessionId, tab.id)}
+                      composerLabel={`Message ${taskRefBelow(view.child.node, `#${placed.label}`)}${runnerId ? ` · ${runnerName(runnerId)}` : ''}, in ${plan}`} onShowCheckpoint={openPlan} />
                   </MermaidContext.Provider>
                 </OpenLinkContext.Provider>
               </TaskLogBridgeContext.Provider>

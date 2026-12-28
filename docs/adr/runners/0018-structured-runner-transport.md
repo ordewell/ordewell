@@ -633,7 +633,8 @@ and completion evidence.
     half an hour, with no last try (`TurnRetries`). This replaces the
     30/60/120-second tries for the task. The first of a run of failures is told
     to the user, the supervisor and the notify command; a turn that goes through
-    starts the delay over; the user may resume at once or cancel. A failure no
+    starts the delay over; the user may resume at once or cancel. A move to
+    another runner ends the wait as U1's does, and the task starts there. A failure no
     wait fixes, a repair's turn and a delegated task's wait as before. The tries
     are in memory, so a reload leaves the task for the user.
 - **Unserved control requests are answered.** Claude Code asks more over its

@@ -159,6 +159,18 @@ export function giveBackToEditor(state: TuiState, texts: readonly string[]): Tui
   return { ...state, editor: { ...state.editor, text, cursor: text.length } };
 }
 
+/**
+ * Refused words from a prompt editor or an inbox note, which are not the
+ * composer's own. In another task's view the composer speaks to that task, so
+ * there they only join its history.
+ */
+export function giveBackRefused(state: TuiState, text: string, taskId: string | undefined): TuiState {
+  if (!state.taskView || state.taskView.taskId === taskId) return giveBackToEditor(state, [text]);
+  const { history, historyIndex } = state.editor;
+  const browsing = historyIndex < history.length;
+  return { ...state, editor: { ...state.editor, history: [...history, text], historyIndex: browsing ? historyIndex : history.length + 1 } };
+}
+
 /** A message taken back one at a time refills an empty composer, its files with it, and is dropped beside a draft. */
 export function takenBack(state: TuiState, text: string, files?: readonly ComposerFile[]): TuiState {
   return state.editor.text.trim() ? state : filesBack(giveBackToEditor(state, [text]), files);
