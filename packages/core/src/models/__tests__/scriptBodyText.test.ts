@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { commandLine, scriptBodyText, scriptTaskText, timeLimitText } from '../ScriptTask';
+import { commandLine, scriptBodyText, scriptTaskLine, scriptTaskText, timeLimitText } from '../ScriptTask';
 
 /**
  * A script task's body as a reader is shown it (ADR-0035): the approval card
@@ -49,5 +49,25 @@ describe('scriptTaskText', () => {
   it('says so when the plan holds no valid body, or the task is no script task', () => {
     expect(scriptTaskText({ type: 'script' })).toBe('This script task has no valid body, so it cannot run.');
     expect(scriptTaskText({ type: 'ai', script: 'echo hi' })).toBe('This script task has no valid body, so it cannot run.');
+  });
+});
+
+describe('scriptTaskLine', () => {
+  const line = (script: string): string => scriptTaskLine({ type: 'script', script });
+
+  it('is the first line of a script that says something, past its #! line', () => {
+    expect(line('#!/bin/bash\n# Watches the build and ends when it is green\nset -e\nmake')).toBe('# Watches the build and ends when it is green');
+    expect(line('#!/usr/bin/env bash\r\n\r\n#\r\n# -----\r\n# shellcheck disable=SC2086\r\nset -euo pipefail\r\n  npm test\r\n')).toBe('npm test');
+    expect(line('set -e; make')).toBe('set -e; make');
+    expect(line('npm test\nnpm run lint')).toBe('npm test');
+  });
+
+  it('is nothing where no line says anything, and never the time limit', () => {
+    expect(line('#!/bin/bash\nset -e\n')).toBe('');
+  });
+
+  it('is the first command of a list, and says when a body cannot run', () => {
+    expect(scriptTaskLine({ type: 'script', commands: [['git', 'push'], ['git', 'push', '--tags']] })).toBe('git push');
+    expect(scriptTaskLine({ type: 'script' })).toBe('This script task has no valid body, so it cannot run.');
   });
 });
