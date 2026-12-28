@@ -73,6 +73,14 @@ export const withoutHooks = (exec: GitExecFn): GitExecFn => (file, args, opts) =
  */
 export const NO_REPO_COMMANDS = ['-c', 'core.fsmonitor=false', '-c', 'submodule.recurse=false'];
 
+/**
+ * For a merge whose conflicts Ordewell reports. With `rerere.autoUpdate`, git
+ * stages a resolution it remembers and still stops, so nothing is left unmerged
+ * and the conflict would read as a failure; `apply --3way` even fails over the
+ * index lock it holds itself.
+ */
+export const CONFLICTS_STAY = ['-c', 'rerere.autoUpdate=false'];
+
 const FILTER_KEYS = '^filter\\..*\\.(clean|smudge|process|required)$';
 
 /**
