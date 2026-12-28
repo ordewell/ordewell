@@ -224,15 +224,15 @@ function fit(stretches: readonly Stretch[], free: number[]): (column: number) =>
   for (const need of least) {
     const step = heights.map((height, i) => {
       let best = i;
-      let least = cost[i]!;
+      let price = cost[i]!;
       heights.forEach((other, j) => {
-        const by = i === j ? least : cost[j]! + stepCost(Math.abs(height - other) / STEP);
-        if (by < least) { best = j; least = by; }
+        const by = i === j ? price : cost[j]! + stepCost(Math.abs(height - other) / STEP);
+        if (by < price) { best = j; price = by; }
       });
-      return { best, least };
+      return { best, price };
     });
     cameFrom.push(step.map(({ best }) => best));
-    cost = heights.map((height, i) => (height < need ? Infinity : step[i]!.least + (Number.isFinite(need) ? (height - need) / STEP : 0)));
+    cost = heights.map((height, i) => (height < need ? Infinity : step[i]!.price + (Number.isFinite(need) ? (height - need) / STEP : 0)));
   }
   let at = cost.indexOf(Math.min(...cost));
   const tops: number[] = [];
