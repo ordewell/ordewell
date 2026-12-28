@@ -124,7 +124,8 @@ public final class SessionList: ObservableObject {
                 if let body, let rows = SessionSummary.list(body, workspace: folder) {
                     byFolder[folder] = channel.state == .open ? rows : rows.map(\.lastKnown)
                 } else {
-                    byFolder[folder] = byFolder[folder]?.map(\.lastKnown)
+                    // One given up here, for another screen, says nothing of how they stand.
+                    if !Task.isCancelled { byFolder[folder] = byFolder[folder]?.map(\.lastKnown) }
                     whole = false
                 }
                 publish()

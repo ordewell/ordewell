@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import Testing
 @testable import OrdewellKit
@@ -136,6 +137,31 @@ struct SessionListTests {
         list.setShowing(true)
         #expect(list.sessions.map(\.isCurrent) == [false])
         #expect(await waitUntil { list.sessions.map(\.isCurrent) == [true] && !list.isCatchingUp })
+    }
+
+    @Test func aReadGivenUpForAnotherScreenLeavesTheRowsAsTheyStood() async throws {
+        let phone = try await PairedPhone()
+        let slow = Flag()
+        phone.daemon.answers = { call in
+            if call.path == "/api/workspaces" { return (200, #"{"workspaces":["/a"]}"#) }
+            return slow.isSet ? nil : (200, #"[{"id":"s1","goal":"One","run":{"live":true}}]"#)
+        }
+        let list = SessionList(channel: phone.channel, sleep: { try await Task.sleep(for: .seconds($0 == SessionList.liveSeconds ? 0.05 : 3600)) })
+        list.setShowing(true)
+        #expect(await waitUntil { !list.isCatchingUp })
+
+        // A session is opened while its folder is being read again, and left at once: nothing was lost.
+        slow.isSet = true
+        let asked = phone.daemon.calls.count
+        #expect(await waitUntil { phone.daemon.calls.count > asked })
+        var seen: [Bool] = []
+        let watch = list.$sessions.sink { seen += $0.map(\.isCurrent) }
+        list.setShowing(false)
+        try await Task.sleep(for: .seconds(0.2))
+        list.setShowing(true)
+        #expect(!seen.contains(false))
+        #expect(list.problem == nil)
+        watch.cancel()
     }
 }
 
