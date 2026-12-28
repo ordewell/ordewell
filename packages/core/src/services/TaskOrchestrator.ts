@@ -786,6 +786,11 @@ export class TaskOrchestrator {
     this.attempts.delegationChanged();
   }
 
+  /** See {@link Attempts.restartQuestionTime}. */
+  restartQuestionTime(held: (taskId: string) => boolean): void {
+    this.attempts.restartQuestionTime(held);
+  }
+
   /** See {@link Attempts.holdQuestions}. */
   holdQuestions(held: boolean): void {
     this.attempts.holdQuestions(held);

@@ -518,6 +518,8 @@ export type FakeIsolationCall =
  */
 export class FakeWorktreeIsolation implements IWorktreeIsolation {
   availability: IsolationAvailability = { active: true };
+  /** Where its worktrees are said to be: a child plan's must be under its run's own `.ordewell/worktrees`. */
+  worktrees = '/fake-worktrees';
   /** What `gitShortfall` answers. */
   gitShortfallText: string | null = null;
   /** The repo paths `startRun` groups: a group of one at `.` unless set. */
@@ -650,7 +652,7 @@ export class FakeWorktreeIsolation implements IWorktreeIsolation {
     this.log({ op: 'prepare', taskId: task.id });
     if (opts.takeIn) this.takeInNew(opts.takeIn);
     const name = `${task.order}-${task.id}`;
-    const cwd = `/fake-worktrees/${run.id}/${name}`;
+    const cwd = `${this.worktrees}/${run.id}/${name}`;
     const branch = `ordewell/${run.id}/${name}`;
     run.tasks[task.id] = {
       taskId: task.id, order: task.order, title: task.title, branch, workspace: cwd, status: 'active',
