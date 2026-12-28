@@ -211,7 +211,8 @@ does a pause keep one from a person: one read and left is theirs, before the
 pause or in it, unless its reminder is still to come, at the latest as the pause
 ends. Other news of its task is no reminder. Half-way through those ten minutes it is a
 person's too, whatever keeps the planner from it: a full tree, a long turn, a
-planner that is signed out. No question ends with nobody having seen it. The
+planner that is signed out. That holds in a pause as well, but for what the pause
+itself holds back, which has its whole time from the pause's end. No question ends with nobody having seen it. The
 root's list then holds it, once. It is read off the question, never off how
 busy its planner is, nor off when it read it. A row whose question a planner has says "Its planner
 answers", and in a pause until when, in every surface's plan list.
@@ -670,4 +671,4 @@ reader takes it (`workspaceEnv.test.ts`, `VsCodeConfig.test.ts`).
 - 2026-12-26: a script the user has not approved shows what it runs on its card (`Escalation.script`), above its answers; one their `!` exclusion holds names the rule, or says Ordewell cannot tell whether one excludes it, and no start is advised. A script no exclusion holds no longer says it was added after the run, which nothing records. Seen: a held `git push` waited behind "It was added after you ran the plan" and a filled Start.
 - 2026-12-27: a run a dirty checkout turned away may also be started from the last commit, where ADR-0013 offers it.
 - 2026-12-28: a question a planner has says that its planner answers it, and while the wake-up guard has that one paused, until when, instead of being listed as the person's; one it left stays with it through its one reminder. Seen: a question to a paused subplanner stood in the app as the person's, who took the main planner to have stopped.
-- 2026-12-28: a question read and left in its planner's pause is the person's at once, as outside one, and only a reminder still to come keeps it the planner's. Found while looking into a test that failed on slow machines: one first read in the pause, or with other news of its task waiting, stood as the planner's until the pause ended, up to four hours, though nothing would tell the planner of it again.
+- 2026-12-28: a question read and left in its planner's pause is the person's at once, as outside one, and only a reminder still to come keeps it the planner's. Found while looking into a test that failed on slow machines: one first read in the pause, or with other news of its task waiting, stood as the planner's until the pause ended, up to four hours, though nothing would tell the planner of it again. So did one whose reminder was skipped for another question's turn, one in a turn that went on, and one behind a turn the user stopped: a reminder counts only while one is really to come, and half-way holds in a pause.

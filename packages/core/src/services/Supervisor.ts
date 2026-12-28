@@ -924,7 +924,7 @@ export class Supervisor {
       const reminds = remindedIn(own);
       const asks = own.flatMap((e) => (e.kind === 'waiting_input' && e.taskId !== undefined ? [e.taskId] : []));
       if (this.idle(own)) void this.host.deliver(text, undefined, true, tasks).catch(() => {});
-      else void this.host.deliver(text, asked, undefined, tasks, ...(reminds.length > 0 ? [asks, shows, reminds] : shows.length > 0 ? [asks, shows] : asks.length > 0 ? [asks] : [])).then(() => false, (err: unknown) => err instanceof PlannerTurnStoppedError).then((stopped) => {
+      else void this.host.deliver(text, asked, undefined, tasks, ...(reminds.length > 0 ? [asks.length + shows.length > 0 ? asks : undefined, shows, reminds] : shows.length > 0 ? [asks, shows] : asks.length > 0 ? [asks] : [])).then(() => false, (err: unknown) => err instanceof PlannerTurnStoppedError).then((stopped) => {
         if (runEnd) this.runEndPending = false;
         this.host.wakeUpEnded(tasks, runEnd, stopped);
       });

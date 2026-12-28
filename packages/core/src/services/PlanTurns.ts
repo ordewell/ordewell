@@ -772,9 +772,8 @@ export class PlanTurns {
    */
   questionStands(taskId: string): 'queued' | 'reading' | 'left' | undefined {
     if (this.host.plan()?.pendingTurns?.some((t) => t.asks?.includes(taskId) && !this.running?.ids.has(t.id))) return 'queued';
-    const taken = this.questionsTaken.get(taskId);
-    if (taken === undefined) return undefined;
-    return this.running?.startedAt === taken ? 'reading' : 'left';
+    if (this.running?.batch.some((t) => t.asks?.includes(taskId))) return 'reading';
+    return this.questionsTaken.has(taskId) ? 'left' : undefined;
   }
 
   /** An input that tells of this task again as still waiting has a turn to come, or is in the one under way. */

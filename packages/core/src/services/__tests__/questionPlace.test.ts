@@ -11,6 +11,7 @@ import { createTask, failInterruptedTasks } from '../../models/Task';
 import { FakeWorktreeIsolation } from '../../testing';
 import type { IAiService } from '../AiService';
 import { WAKE_UP_RATE } from '../LoopGuards';
+import { PLANNER_DECISION_MS } from '../RunnerApprovals';
 import { RUN_SETTINGS_DEFAULTS } from '../SettingsService';
 import { WAKE_DEBOUNCE_MS } from '../Supervisor';
 import { closeSessions, fakeFs, makeSession, scriptedPlanner, testWorkspace, type PlannerTurn } from './sessionTestKit';
@@ -26,32 +27,39 @@ afterEach(async () => {
   await closeSessions();
 });
 
-/** A run at Act with a task to spin on and a subplanner, `d`, that asks once told to; `behind` has a task wait for `d`. */
-async function withSubplanner({ behind = false, spins = false } = {}) {
-  let ask = () => undefined as void;
-  const told = new Promise<void>((resolve) => { ask = resolve; });
+/** A run at Act with a task to spin on and a subplanner, `d`, that asks once told to; `behind` has a task wait for `d`, and `second` adds another subplanner, `e`. */
+async function withSubplanner({ behind = false, spins = false, second = false } = {}) {
   const again: PlannerTurn = async (tools, text) => {
     if (/"Write x" failed/.test(text)) await tools.retryTask!({ task: 'x', from: 'fresh', message: `Try ${Date.now()}.` }, ctx);
   };
-  const child = scriptedPlanner([async (tools, text) => {
+  const asker = (): { told: Promise<void>; ask(): void } => {
+    let ask = () => undefined as void;
+    const told = new Promise<void>((resolve) => { ask = resolve; });
+    return { told, ask: () => ask() };
+  };
+  const planner = (told: Promise<void>) => scriptedPlanner([async (tools, text) => {
     if (spins) await SUBMIT([childTask('x', 1), childTask('y', 2, ['x']), childTask('z', 3)])(tools, text);
     await told;
     const reply = await tools.checkpoint!({ question: QUESTION }, ctx);
     if (reply.isError) throw new Error(reply.text);
   }, ...Array.from({ length: 20 }, () => again)]);
-  const d = createTask({ id: 'd', order: 4, title: 'Task d', type: 'delegated', goal: 'Look', readOnly: true, budget: { tokens: 2_000_000 } });
+  const children = Object.fromEntries((second ? ['d', 'e'] : ['d']).map((id) => {
+    const { told, ask } = asker();
+    return [id, { ask, planner: planner(told) }];
+  }));
+  const delegated = Object.keys(children).map((id, i) => createTask({ id, order: 6 + i, title: `Task ${id}`, type: 'delegated', goal: 'Look', readOnly: true, budget: { tokens: 2_000_000 } }));
   const isolation = new FakeWorktreeIsolation();
   isolation.worktrees = join(testWorkspace, '.ordewell', 'worktrees');
-  const env = await supervised([...spinnable(), d, ...(behind ? [task('t5', 5, { dependencies: ['d'] })] : [])], {
+  const env = await supervised([...spinnable(), ...delegated, ...(behind ? [task('t5', 5, { dependencies: ['d'] })] : [])], {
     isolation, workspace: testWorkspace, settings: { ...SPINS, delegationTokens: 40_000_000, delegationDepth: 2 }, delegationOffered: true, config: { maxParallelSessions: 8 },
-    childDeps: () => ({ aiService: { reset: vi.fn(), ...child.service } as unknown as IAiService, fsAdapter: fakeFs() }),
+    childDeps: (of) => ({ aiService: { reset: vi.fn(), ...children[of.id].planner.service } as unknown as IAiService, fsAdapter: fakeFs() }),
   });
-  await until(() => child.asked.length === 1);
+  await until(() => Object.values(children).every((child) => child.planner.asked.length === 1));
   return {
     ...env,
-    asks: async () => {
-      ask();
-      await until(() => env.session.awaitsCheckpoint('d'));
+    asks: async (id = 'd') => {
+      children[id].ask();
+      await until(() => env.session.awaitsCheckpoint(id));
     },
     /** Its own task fails until its wake-up guard pauses it too. */
     childPauses: async () => {
@@ -66,7 +74,7 @@ async function withSubplanner({ behind = false, spins = false } = {}) {
   };
 }
 
-const withPerson = (env: Env) => env.session.escalations().some((e) => e.kind === 'checkpoint' && e.task?.id === 'd');
+const withPerson = (env: Env, id = 'd') => env.session.escalations().some((e) => e.kind === 'checkpoint' && e.task?.id === id);
 const pausedUntil = (env: Env) => env.session.supervisorAwayUntil;
 const mentions = (env: Env) => env.planner.calls.filter((call) => call.message.includes(QUESTION) || /"Task d" is still waiting at a checkpoint/.test(call.message)).length;
 
@@ -167,6 +175,72 @@ describe('where a question is as the wake-up guard pauses its planner', () => {
     expect(withPerson(env)).toBe(true);
   });
 
+  it('is the person\'s once left with no reminder to come, as another question took the next turn', async () => {
+    const env = await withSubplanner({ behind: true, second: true });
+    await spin(env, WAKE_UP_RATE.max);
+    await pauses(env);
+    const turn = await turnOpens(env, env.asks);
+    await env.asks('e');
+    await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
+
+    await ends(env, turn);
+    await until(() => env.planner.calls.length === turn + 2);
+    await ends(env, turn + 1);
+
+    expect(pausedUntil(env)).toBeDefined();
+    expect(env.session.planState!.supervision!.wake!.policy.attention).toEqual([]);
+    expect([withPerson(env), withPerson(env, 'e')]).toEqual([true, true]);
+  });
+
+  it('is the person\'s half-way through its time in the pause while the turn that reads it goes on', async () => {
+    const env = await withSubplanner({ behind: true });
+    await spin(env, WAKE_UP_RATE.max);
+    await pauses(env);
+    await turnOpens(env, env.asks);
+    expect(withPerson(env)).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(PLANNER_DECISION_MS);
+
+    expect(pausedUntil(env)).toBeDefined();
+    expect(withPerson(env)).toBe(true);
+  });
+
+  it('is the person\'s at once when they stop the planner\'s turn it waited behind, which no turn follows in the pause', async () => {
+    const env = await withSubplanner({ second: true });
+    await spin(env, WAKE_UP_RATE.max);
+    await pauses(env);
+    const turn = await turnOpens(env, env.asks);
+    await env.asks('e');
+    await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
+    await settled();
+    expect(withPerson(env, 'e')).toBe(false);
+
+    env.session.stopPlanner();
+    await settled();
+    await settled();
+
+    expect(env.planner.calls).toHaveLength(turn + 1);
+    expect(withPerson(env, 'e')).toBe(true);
+  });
+
+  it('is never the person\'s as the pause ends and its reminder goes out, and has its whole time again from there', async () => {
+    const env = await withSubplanner({ behind: true });
+    await spin(env, WAKE_UP_RATE.max);
+    await pauses(env);
+    await ends(env, await turnOpens(env, env.asks));
+
+    await vi.advanceTimersByTimeAsync(pausedUntil(env)! - Date.now());
+    expect(pausedUntil(env)).toBeUndefined();
+    expect(withPerson(env)).toBe(false);
+    await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
+    await until(() => mentions(env) === 2);
+    expect(withPerson(env)).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(PLANNER_DECISION_MS);
+    expect(withPerson(env)).toBe(true);
+    expect(env.session.awaitsCheckpoint('d')).toBe(true);
+  });
+
   it('is the person\'s in the pause when the planner is paused on its context as well, which only they end', async () => {
     const env = await withSubplanner();
     await spin(env, WAKE_UP_RATE.max);
@@ -195,6 +269,20 @@ describe('where a question is as the wake-up guard pauses its planner', () => {
 
     expect(again.supervisorAwayUntil).toBe(pausedUntil(env));
     expect(again.escalations().find((e) => e.task?.id === 'd')).toMatchObject({ kind: 'checkpoint', reason: expect.stringContaining(QUESTION) });
+  });
+});
+
+describe('what waits beside a question once the subplanner may start no more work', () => {
+  it('still opens a turn for a runner\'s request', async () => {
+    const env = await supervised(spinnable(), { settings: SPINS });
+    (env.session as unknown as { funds: { workStopped(): unknown } }).funds.workStopped = () => ({ why: 'its limit' });
+
+    env.run.of('t2').requestPermission('p1', 'Bash', { command: 'npm publish' });
+    await settled();
+    await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
+    await until(() => env.planner.calls.length === 1);
+
+    expect(env.planner.calls[0].message).toContain('npm publish');
   });
 });
 

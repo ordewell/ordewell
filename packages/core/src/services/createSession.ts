@@ -1322,7 +1322,8 @@ export class Session {
       landedPaths: (taskId) => this.runs.changedPaths(taskId),
       nodes: () => this.funds.tree?.openingsOf(this.funds.path) ?? [this.funds.path],
       // Async so a failed save rejects, as a turn's failure does: the input already waits on the plan, and a Stop that took must not throw.
-      deliver: async (digest, report, idle, tasks, asks, shows, reminds) => this.turns.enqueue({ source: 'supervisor', text: digest, ...(report ? { report } : {}), ...(idle ? { idle } : {}), ...(tasks ? { tasks } : {}), ...(asks ? { asks } : {}), ...(shows ? { shows } : {}), ...(reminds ? { reminds } : {}), ...(this.funds.workStopped() && !asks?.length && !report ? { rides: true } : {}) }),
+      deliver: async (digest, report, idle, tasks, asks, shows, reminds) => this.turns.enqueue({ source: 'supervisor', text: digest, ...(report ? { report } : {}), ...(idle ? { idle } : {}), ...(tasks ? { tasks } : {}), ...(asks ? { asks } : {}), ...(shows ? { shows } : {}), ...(reminds ? { reminds } : {}), ...(this.funds.workStopped() && !asks && !report ? { rides: true } : {}) }),
+      pauseEnded: () => this.orchestrator.restartQuestionTime((taskId) => this.supervision.gatheredToTell(taskId)),
       pump: () => this.turns.pump(),
       restartPlanner: () => this.backend.current().restart?.(),
       abandonTurn: () => this.conversation.abandonHungTurn(),
@@ -4008,21 +4009,23 @@ export class Session {
    * nothing tells the planner of it again, and one still to be told is the
    * planner's only if a turn will tell it before its deadline. Half-way there
    * it is a person's too, whatever keeps the planner from it: a full tree, a
-   * long turn, a sign-in. None may end with nobody having seen it.
+   * long turn, a sign-in. None may end with nobody having seen it. Only what the
+   * wake-up guard's pause itself holds waits for its end, and has its time from there.
    */
   private questionWithPlanner(taskId: string): boolean {
+    const gathered = this.supervision.gatheredToTell(taskId);
     const stands = this.supervision.questionGathered(taskId) ? 'queued' : this.turns.questionStands(taskId);
     const deadline = this.orchestrator.attemptReads.checkpointDeadline(taskId);
-    // The wake-up guard's pause ends by itself, and the deadline runs from there: no pause makes a question a person's, and none keeps one from them.
-    const pauseEnds = stands === undefined ? undefined : this.supervision.pausedUntil;
+    // The pause ends by itself and what it holds goes out then, which nothing else that keeps a planner from a question does.
+    const pauseEnds = gathered ? this.supervision.pausedUntil : undefined;
     if (pauseEnds === undefined && deadline?.halfOver) return false;
     // Left once, it is told of once more, and only then is it a person's.
-    const toldAgain = () => this.supervision.remindsOf(taskId) || this.turns.remindsOf(taskId) || this.supervision.reminderDue(taskId);
-    if (stands === 'left' && !toldAgain()) return false;
+    if (stands === 'left' && !gathered && !this.turns.remindsOf(taskId) && !this.supervision.reminderDue(taskId)) return false;
     if (stands === 'reading') return true;
-    if (this.turns.heldOnContext) return false;
+    // Behind a turn the user stopped, what waits opens none by itself.
+    if (this.turns.heldOnContext || (this.turns.parked && !gathered)) return false;
     const reset = this.plan?.plannerResend;
-    const opensAt = reset ? (reset.at === undefined ? Infinity : Date.parse(reset.at)) : this.supervisorAwayUntil;
+    const opensAt = reset ? (reset.at === undefined ? Infinity : Date.parse(reset.at)) : gathered ? this.supervisorAwayUntil : this.supervision.retryAt;
     if (opensAt !== undefined) return opensAt <= (pauseEnds ?? deadline?.since ?? Date.now()) + ACT_DECISION_MS;
     return this.turns.turnRunning || this.isPlannerBusy || this.supervision.mayWake();
   }
