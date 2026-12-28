@@ -4,7 +4,7 @@ import { modelInvocablePlannerSkills, snapshotSkill } from './skillInvocation';
 import { autonomyLevelLabel, readOnlyMode } from './ModeResolver';
 import type { AssignmentAdjustment } from './TaskAssignment';
 import {
-  fitTail, readsInCap, readTask, taskReadDetail, verdictRead, outputSummaryRead, taskQuerySignature,
+  fitTail, handoffDetail, readsInCap, readTask, taskReadDetail, verdictRead, outputSummaryRead, taskQuerySignature,
   OUTPUT_LINES_DEFAULT, OUTPUT_LINES_MAX, OUTPUT_TAIL_MAX_CHARS, TASK_QUERY_TASK_FIELDS, TASK_READ_ANSWER_OR_EDIT,
   type LiveOutputLookup, type TaskQuery, type TaskQueryCatalog, type TaskQueryField,
 } from './TaskQuery';
@@ -352,7 +352,7 @@ export function plannerToolHandler(host: PlannerToolsHost): PlannerToolHandler {
           if (selected === undefined || !attempts.includes(selected)) {
             // A forked session has the plan's digests and none of the logs behind them (ADR-0057 R1).
             if (selected !== undefined && task.handoff?.attempt === selected) {
-              return { ...head, attempt: selected, attempts, reason: 'No saved log holds this attempt: this is what the plan keeps of it.', handoff: namedHandoff(host.tasks(), task.handoff) };
+              return { ...head, attempt: selected, attempts, reason: 'No saved log holds this attempt: this is what the plan keeps of it.', handoff: handoffDetail(namedHandoff(host.tasks(), task.handoff)) };
             }
             return { ok: false, error: selected === undefined ? 'No saved task log is available for this task.' : `No saved log for attempt ${selected}.`, attempts };
           }
@@ -483,7 +483,7 @@ function endedHandoffDetail(host: PlannerToolsHost, task: Task) {
   const attempt = host.taskLogAttempts(task.id).at(-1);
   const events = attempt === undefined ? [] : host.taskLog(task.id, attempt);
   const logged = events.filter((e): e is Extract<TaskLogEvent, { type: 'handoff' }> => e.type === 'handoff').at(-1);
-  const handoff = namedHandoff(plan, logged?.handoff ?? task.handoff);
+  const handoff = handoffDetail(namedHandoff(plan, logged?.handoff ?? task.handoff));
   return logged?.handoff.subtree ? { ...handoff, rest: `Read what its report left out of its subtree with task_output: ${JSON.stringify(`${refOf(plan, task)}@${attempt}/from:1`)}.` } : handoff;
 }
 

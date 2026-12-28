@@ -43,7 +43,7 @@ describe('what Ordewell adds to a planner\'s context over a long session', () =>
     });
     const ops = added.map((t) => ({ op: 'add', task: { title: t.title, prompt: 'x' } })) as unknown as TaskOp[];
 
-    within('edit_plan: first of a context', (await handler.editPlan!({ ops }, CONTEXT)).text.length, 430);
+    within('edit_plan: first of a context', (await handler.editPlan!({ ops }, CONTEXT)).text.length, 420);
     within('edit_plan: every later one', (await handler.editPlan!({ ops }, CONTEXT)).text.length, 200);
   });
 
@@ -63,8 +63,8 @@ describe('what Ordewell adds to a planner\'s context over a long session', () =>
     const events: TaskLogEvent[] = [{ type: 'handoff', timestamp: '2026-01-01T00:00:00Z', handoff: longHandoff() } as unknown as TaskLogEvent];
     const handler = handlerOver({ tasks: () => [task], taskLogAttempts: () => [1], taskLog: () => events, liveOutput: () => null, lastAttempt: () => null });
 
-    within('handoff: task_query', (await handler.taskQuery!({ tasks: ['#1'], fields: ['handoff'] }, CONTEXT)).text.length, 4_800);
-    within('handoff: task_output', (await handler.taskOutput!({ task: '#1' }, CONTEXT)).text.length, 4_870);
-    within('handoff: read', readTask({ task: '#1' }, undefined, [task], { attempts: () => [1], events: () => events }).text.length, 3_610);
+    within('handoff: task_query', (await handler.taskQuery!({ tasks: ['#1'], fields: ['handoff'] }, CONTEXT)).text.length, 3_950);
+    within('handoff: task_output', (await handler.taskOutput!({ task: '#1' }, CONTEXT)).text.length, 4_120);
+    within('handoff: read', readTask({ task: '#1' }, undefined, [task], { attempts: () => [1], events: () => events }).text.length, 3_580);
   });
 });
