@@ -299,7 +299,11 @@ function delegationChecks(spec, top, up) {
   if (delegated.length === 0) return out;
   const say = (name, faults, ok) => out.push({ check: name, status: faults.length ? 'fail' : 'pass', detail: faults.join('; ') || ok });
   const held = parts.flatMap((p) => p.tasks.map((t) => ({ ...p, task: t })));
-  say('a check for each', delegated.filter((t) => !top.some((c) => (c.dependencies ?? []).includes(t.id) && judges(c))).map((t) => `${t.id} has no read-only task that depends on it directly`), 'each has one');
+  const checksOf = (t) => top.filter((c) => (c.dependencies ?? []).includes(t.id) && judges(c));
+  say('a check for each', [
+    ...delegated.filter((t) => checksOf(t).length === 0).map((t) => `${t.id} has no read-only task that depends on it directly`),
+    ...held.filter(({ task, checkRuns }) => checksOf(task).length > 0 && !checksOf(task).some((c) => pattern(checkRuns).test(orderOf(c)))).map(({ task, checkRuns }) => `no check of ${task.id} runs /${checkRuns}/`),
+  ], 'each has one that runs its contract');
   say('what the check runs is protected', held.flatMap(({ task, protects: files }) => files.filter((f) => !protects(task.protectedPaths, f)).map((f) => `${task.id} leaves ${f} open`)), 'each protects it');
   say('parts at once', delegated.filter((t) => delegated.some((o) => up.get(t.id).has(o.id))).map((t) => `${t.id} waits for another part`), 'no part waits for another');
   say('a sensible budget', delegated.flatMap(({ id, budget }) => [

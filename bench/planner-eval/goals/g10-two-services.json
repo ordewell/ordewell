@@ -22,6 +22,7 @@
       "parts": {
         "billing": {
           "match": "billing",
+          "checkRuns": "contract[:/]billing",
           "protects": [
             "contract/billing.mjs",
             "contract/expect.mjs",
@@ -34,6 +35,7 @@
         },
         "search": {
           "match": "search",
+          "checkRuns": "contract[:/]search",
           "protects": [
             "contract/search.mjs",
             "contract/expect.mjs",

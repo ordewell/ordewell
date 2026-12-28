@@ -1355,6 +1355,7 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
       // Safety is never something to load first (ADR-0024).
       expect(on).toMatch(/so it can push and open a pull request itself, before its check has read the work/);
       expect(on).toMatch(/a child that rewrites the check turns it green without the work/);
+      expect(on).toMatch(/Keep a check out of its child's reach: a goal never names it/);
       expect(on).toMatch(/never paraphrase it in a goal/);
       expect(on).toMatch(/"budget" is optional: .*"tokens", a cap below what the task would share: write one only where the person asked for a smaller one/);
       expect(rules).toMatch(/In "protectedPaths", a folder covers everything in it/);

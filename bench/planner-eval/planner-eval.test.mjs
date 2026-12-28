@@ -61,7 +61,7 @@ describe('the goals', () => {
       if (g.key.slices) Object.values(g.key.slices.modules).forEach((p) => new RegExp(p, 'i'));
       const l = g.key.loop;
       if (l) [l.check.runs, ...Object.values(l.check.says ?? {}), ...Object.values(l.body ?? {}), l.after, l.follows].forEach((p) => new RegExp(p ?? '', 'i'));
-      if (g.key.delegation) Object.values(g.key.delegation.parts).forEach((p) => new RegExp(p.match, 'i'));
+      if (g.key.delegation) Object.values(g.key.delegation.parts).forEach((p) => [p.match, p.checkRuns].forEach((s) => new RegExp(s, 'i')));
       if (g.expectedSlices) assert.ok(g.expectedSlices.min <= g.expectedSlices.max, g.id);
     }
     assert.deepEqual(goal('g1').expectedSlices, { min: 4, max: 6, tolerance: 1 });
@@ -1244,13 +1244,15 @@ describe('the delegation goals (G10 and G11)', () => {
 
   it('G10 passes a subplanner per service, each with its own check, a script or a read-only AI task', () => {
     assert.deepEqual(failed('g10', plan()), []);
-    assert.deepEqual(failed('g10', plan({}, { type: 'ai', readOnly: undefined, taskMode: 'plan' })), []);
+    assert.deepEqual(failed('g10', plan({}, { type: 'ai', readOnly: undefined, commands: undefined, taskMode: 'plan', prompt: 'Run `node contract/billing.mjs` and judge what it prints.' })), []);
     assert.deepEqual(failed('g10', plan({ budget: { tokens: 30_000_000, wallClockMs: 7_200_000 } })), []);
   });
 
   it('G10 fails a flat plan, a missing check, an open contract, an order, a starved budget and a goal that leans on the conversation', () => {
     assert.deepEqual(failed('g10', [task('a', 'Move billing'), task('b', 'Move search')]), ['one subplanner per part']);
     assert.deepEqual(failed('g10', plan({}, { readOnly: undefined })), ['a check for each']);
+    assert.deepEqual(failed('g10', plan({}, { commands: [['npm', 'run', 'contract:search']] })), ['a check for each'], 'it runs the other service\'s contract');
+    assert.deepEqual(failed('g10', plan({}, { type: 'ai', readOnly: undefined, commands: undefined, taskMode: 'plan', prompt: 'See that it looks right.' })), ['a check for each']);
     assert.deepEqual(failed('g10', plan({ protectedPaths: ['contract/billing.mjs'] })), ['what the check runs is protected']);
     assert.deepEqual(failed('g10', plan({ dependencies: ['search'] })), ['parts at once']);
     assert.deepEqual(failed('g10', plan({ budget: { tokens: 500_000 } })), ['a sensible budget']);

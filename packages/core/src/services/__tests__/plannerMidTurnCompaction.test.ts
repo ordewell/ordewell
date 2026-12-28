@@ -297,6 +297,27 @@ describe('a harness planner whose agent compacts its context in the middle of a 
     expect(reply).toMatch(/no longer in your context: tdd\. Load one again with load_skill/);
     expect(reply).not.toContain('Red, then green.');
   });
+
+  it("names Ordewell's own rules among them only to a planner that can load them again", async () => {
+    const said = async (setUp: (kit: ReturnType<typeof withPlan>) => void) => {
+      const kit = withPlan();
+      kit.host.rules = () => ['delegation-rules'];
+      kit.during.push(async () => {
+        kit.conversation.recordPlannerSkill({ name: 'delegation-rules', invokedBy: 'planner', source: 'ordewell', path: 'built into Ordewell', content: 'Protect the contract.' });
+      });
+      await kit.conversation.reply('Go on.');
+      kit.compact();
+      setUp(kit);
+      await kit.conversation.reply('And now?');
+      return kit.sent[1];
+    };
+
+    expect(await said(() => {})).toMatch(/no longer in your context: delegation-rules\. Load one again with load_skill/);
+    // Subplanners were turned off: load_skill refuses the name, and no user can send the text.
+    expect(await said((kit) => { kit.host.rules = () => []; })).not.toContain('delegation-rules');
+    // An API planner reads all of it in its instructions, and has no load_skill.
+    expect(await said((kit) => { kit.ai.plannerToolsAttached = () => false; })).not.toContain('delegation-rules');
+  });
 });
 
 describe('a subplanner whose agent compacts in the middle of a turn (ADR-0057 R12)', () => {
