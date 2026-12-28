@@ -245,4 +245,54 @@ describe('typing while a save is on its way', () => {
     await file.answer();
     expect(getDraft(file.key)).toEqual({ text: 'one two three', baseHash: 'h2' });
   });
+
+  it('refuses the other split pane that saves before the first save is answered', async () => {
+    const file = await openSlowFile();
+    await act(async () => { store.dispatch({ type: 'split' }); });
+    await waitFor(() => expect(editors).toHaveLength(2));
+    const [left, right] = [editors[0]!, editors[1]!];
+    act(() => right.type('one, other'));
+    act(() => left.type('one two'));
+    await act(async () => { left.save(); });
+    await act(async () => { right.save(); });
+    await file.answer();
+    await file.answer();
+    expect(file.disk.text).toBe('one two');
+    expect(left.getText()).toBe('one two');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+  });
+
+  it('refuses the other split pane when the one that saved was left and come back to', async () => {
+    const file = await openSlowFile();
+    await act(async () => { store.dispatch({ type: 'split' }); });
+    await waitFor(() => expect(editors).toHaveLength(2));
+    const [left, right] = [editors[0]!, editors[1]!];
+    act(() => right.type('one, other'));
+    act(() => left.type('one two'));
+    await act(async () => { left.save(); });
+    await file.leave();
+    await file.back();
+    await file.answer();
+    await act(async () => { right.save(); });
+    await file.answer();
+    expect(file.disk.text).toBe('one two');
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+  });
+
+  it('does not mark an undo of a refused save unsaved on the way back', async () => {
+    const file = await openSlowFile();
+    type('one two');
+    await save();
+    // Makes this save be refused.
+    file.disk.hash = 'hx';
+    type('one');
+    await file.leave();
+    await file.answer();
+    file.disk.hash = 'h1';
+    await file.back();
+    expect(editors.at(-1)!.getText()).toBe('one');
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
+    expect(titles()).not.toContain('\u25cf a.ts');
+    expect(getDraft(file.key)).toBeUndefined();
+  });
 });

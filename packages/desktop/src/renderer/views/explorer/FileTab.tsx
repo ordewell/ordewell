@@ -36,13 +36,13 @@ type Conflict = 'changed' | 'stale';
 
 /**
  * Takes a save that has written `sent`, with the file's hash after it where that could be read.
- * `beside`: the view that saved is still up, so this one is the other split pane.
+ * `beside`: this view was up when another one sent the save, so it is the other split pane.
  */
 type Landing = (sent: string, hash: string | undefined, beside: boolean) => void;
 /** The mounted source views' of each tab: two in a split, and a tab come back to is a newer view than the one that saved. */
 const landings = new Map<string, Set<Landing>>();
-/** The last save each tab has out: the text the disk will hold, and the hash it left once it is done. */
-const outgoing = new Map<string, { text: string; done: Promise<string | undefined> }>();
+/** The last save each tab has out: the text the disk will hold, and when it has been answered. */
+const outgoing = new Map<string, { text: string; done: Promise<void> }>();
 
 /** The header's line on a link, for a tab on the link or one a link opened; undefined for any other file. */
 function useLinkNote(api: FrameApi, tab: Tab, link: FileLink | undefined, edits: boolean): JSX.Element | undefined {
@@ -125,7 +125,10 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
     try {
       const content = await filesApi.content(targetRef.current, path);
       if (content.kind !== 'text') { setLoad({ status: 'ready', content }); return; }
-      const draft = editable ? getDraft(tab.key) : undefined;
+      const kept = editable ? getDraft(tab.key) : undefined;
+      // A draft holding the disk's own text is no edit, unless a save is out and about to change the disk.
+      const draft = kept && (kept.text !== content.text || outgoing.has(tab.key)) ? kept : undefined;
+      if (kept && !draft) clearDraft(tab.key);
       if (draft) {
         savedText.current = content.text;
         typed.current = draft.text;
@@ -264,13 +267,16 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
     const next = current.getText();
     // `saving` is this view's alone: a save another view of the tab has out goes first, or this one is refused for it.
     const prior = outgoing.get(tab.key);
-    let finish: (hash: string | undefined) => void = () => {};
-    const mine = { text: next, done: new Promise<string | undefined>((resolve) => { finish = resolve; }) };
+    let finish = (): void => {};
+    const mine = { text: next, done: new Promise<void>((resolve) => { finish = resolve; }) };
     outgoing.set(tab.key, mine);
-    let written: string | undefined;
+    // The views whose text did not come from this save: any made later starts from it.
+    const peers = new Set(landings.get(tab.key));
     setSaving(true);
     try {
-      let hash = (prior ? await prior.done : undefined) ?? baseHash.current;
+      await prior?.done;
+      // The landing of that save has moved the base of a view whose text came from it, and of no other.
+      let hash = baseHash.current;
       if (overwrite) {
         // The user chose to replace what is on disk: save against what is there now.
         const onDisk = await filesApi.content(targetRef.current, path);
@@ -279,16 +285,16 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
       await filesApi.save(api.workspace, repo, path, next, hash);
       // The save route answers no hash; read it back so the next save has its base.
       const content = await filesApi.content(targetRef.current, path);
-      written = content.kind === 'text' ? content.hash : undefined;
+      const written = content.kind === 'text' ? content.hash : undefined;
       const views = landings.get(tab.key);
       if (!views) own.current(next, written, false);
-      else for (const view of views) view(next, written, view !== own.current && views.has(own.current));
+      else for (const view of views) view(next, written, view !== own.current && peers.has(view));
       api.announce(`Saved ${baseTitle}.`);
     } catch (error) {
       if (error instanceof FilesError && error.code === 'stale') setConflict('stale');
       else { api.announce(describeError(error)); setSaveError(describeError(error)); }
     } finally {
-      finish(written);
+      finish();
       if (outgoing.get(tab.key) === mine) outgoing.delete(tab.key);
       setSaving(false);
     }
