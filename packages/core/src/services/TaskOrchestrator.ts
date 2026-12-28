@@ -60,6 +60,7 @@ import { declaredWrites } from './plannerModes';
 import { quotedList } from '../utils/quotedList';
 import { namedInBriefs } from './taskStartConfig';
 import { sessionDataDir } from '../utils/sessionStore';
+import type { AttemptStep } from '../telemetry';
 import { landedOnOf } from './LandingLedger';
 import { inBranchRefusal, type RevertScope, type TaskRevertPreview } from './taskRevert';
 import type { RunMergeView, RunActivity } from './SessionMessage';
@@ -145,6 +146,8 @@ type Claim = { spawned: Promise<void> } | { refused: string };
 export interface OrchestratorObserver {
   /** Any task-shaped state changed (store mutation, checkpoint, retry, …). */
   onTaskChanged?(): void;
+  /** An attempt was claimed, goes on after a passing failure, or ended: for its trace, and nothing acts on it. */
+  onAttemptStep?(step: AttemptStep): void;
   /** A script attempt was claimed and its task is in progress, before anything of it has run (ADR-0035). */
   onScriptClaimed?(): void;
   /**
@@ -222,6 +225,8 @@ export interface OrchestratorObserver {
   onIsolationBlocked?(data: { reason: 'dirty'; repos: string[] }): void;
   /** An isolated run settled; emitted before `onExecutionComplete`, which surfaces treat as terminal. */
   onIsolationHandoff?(handoff: IsolationHandoff): void;
+  /** The run closed with no end told after it: nothing of it is left at work, and the next start opens another. */
+  onRunEnded?(): void;
   /** The isolated run was cleared up and forgotten, by a Merge all that left nothing to hand over or by a discard. */
   onRunClosed?(): void;
   /**
@@ -1131,6 +1136,7 @@ export class TaskOrchestrator {
     }
     this.attempts.runEnded();
     await this.runs.close();
+    if (!this.endFollows) this.emit('onRunEnded');
   }
 
   /** A hold is no merge that stopped (ADR-0055 D9): the tick after its check's pass or Skip merges, the run closed or not. */

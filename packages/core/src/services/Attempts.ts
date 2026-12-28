@@ -774,6 +774,7 @@ export class Attempts implements AttemptReads {
     };
     this.spawnCounts.set(task.id, attempt.attempt);
     this.live.set(task.id, attempt);
+    this.host.emit('onAttemptStep', { taskId: task.id, attempt: attempt.attempt, step: 'claimed', kind: kind.kind });
     if (task.type === 'ai' && mode !== undefined && mode !== task.taskMode) this.relaunchedMode(task, runner, mode);
     this.deps.research?.started(task);
     // Before the status leaves: a surface may show its chat from the first
@@ -850,6 +851,7 @@ export class Attempts implements AttemptReads {
     }
     attempt?.lease.release(ending);
     attempt?.hold?.release();
+    if (attempt) this.host.emit('onAttemptStep', { taskId, attempt: attempt.attempt, step: 'ended', ending });
     return attempt;
   }
 
@@ -2089,6 +2091,7 @@ export class Attempts implements AttemptReads {
   private retryTurn(taskId: string, attempt: TaskAttempt, session: IRunnerSession): void {
     const delay = PROVIDER_RETRY_DELAYS_MS[attempt.providerRetries];
     attempt.providerRetries += 1;
+    this.host.emit('onAttemptStep', { taskId, attempt: attempt.attempt, step: 'turn_retry', delayMs: delay });
     // The runner's words go to the user and back to it, redacted as all its text is.
     const error = clip(redactAgentText(attempt.turnError?.message ?? ''));
     const title = this.deps.store.get(taskId)?.title ?? taskId;

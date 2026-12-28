@@ -78,14 +78,20 @@ it('traces a run: its task, each attempt with its turns and tools, and the wait 
 
   const { named, parent } = await sent();
   expect(['run', 'task', 'attempt', 'runner_turn', 'execute_tool', 'usage_limit', 'waiting', 'resume'].map(name => named(name).length))
-    .toEqual([1, 1, 2, 2, 1, 1, 1, 1]);
+    .toEqual([2, 2, 2, 2, 1, 1, 1, 1]);
   expect(['task', 'attempt', 'runner_turn', 'execute_tool', 'waiting', 'resume'].map(name => parent(named(name)[0])))
     .toEqual(['run', 'task', 'attempt', 'runner_turn', 'task', 'attempt']);
   expect(named('attempt').map(s => [s.attrs['ordewell.attempt'], s.attrs['gen_ai.provider.name'], s.failed]))
     .toEqual([[1, 'claude-code', true], [2, 'claude-code', false]]);
   expect(named('attempt')[1].links).toEqual([[named('waiting')[0].trace, named('waiting')[0].span]]);
   expect(JSON.stringify(named('execute_tool')[0].attrs)).toContain('a file');
-  expect(new Set(named('attempt').map(s => s.trace)).size).toBe(1);
+  // The hours between are in no span: the run's ended with the wait, and goes on in a trace of its own.
+  const runs = named('run');
+  expect(new Set(runs.map(s => s.attrs['ordewell.run.id'])).size).toBe(1);
+  expect(runs[0].trace).not.toBe(runs[1].trace);
+  expect([runs[0].attrs['ordewell.outcome'], runs[1].attrs['ordewell.run.trigger']]).toEqual(['waiting', 'resume']);
+  expect(runs[1].linked).toEqual({ previous: runs[0].span, cause: named('waiting')[0].span });
+  expect(runs[0].end - runs[0].start < 3_600_000_000_000n).toBe(true);
 });
 
 it('traces a one-shot plan, failed or not, and says nothing for a session destroyed or with nothing on', async () => {
