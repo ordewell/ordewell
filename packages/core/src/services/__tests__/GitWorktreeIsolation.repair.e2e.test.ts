@@ -145,6 +145,25 @@ describe.skipIf(!hasGit)('WorktreeIsolation conflict repair', () => {
     expect(git(root, 'log', '-1', '--format=%B', integration)).toBe('Merge: Say right\n\nLeft was wrong.');
   });
 
+  it('brings kept work back with a merge when the user\'s git only fast-forwards (merge.ff=only)', async () => {
+    const root = repo({ 'shared.txt': 'base\n' });
+    git(root, 'config', 'merge.ff', 'only');
+    const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+    const run = await iso.startRun(root);
+    const [t1, t2] = [task(1, 'Stopped'), task(2, 'Elsewhere')];
+    const a = await iso.prepare(t1, run);
+    writeFileSync(join(a.cwd, 'half.txt'), 'half done\n');
+    const b = await iso.prepare(t2, run);
+    writeFileSync(join(b.cwd, 'other.txt'), 'other\n');
+    expect(await iso.integrate(t2, run)).toBe('merged');
+
+    const again = await iso.prepare(t1, run, 'restore');
+
+    expect(again.restoration).toBe('restored');
+    expect(readFileSync(join(again.cwd, 'half.txt'), 'utf8')).toBe('half done\n');
+    expect(readFileSync(join(again.cwd, 'other.txt'), 'utf8')).toBe('other\n');
+  });
+
   it('leaves no internal branch name in history when the repair merges with the message its prompt gives', async () => {
     const { root, iso, run, t2, b, integration } = await conflicted();
     await iso.reopen(t2, run);
