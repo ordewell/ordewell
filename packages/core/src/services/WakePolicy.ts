@@ -431,6 +431,11 @@ export function createWakePolicy(options: WakePolicyOptions): WakePolicy {
 
   const dueAt = (): number | null => wakeDue(attention, facts, debounceMs)?.at ?? null;
 
+  /** The clock was set back past an event's stamp: it counts from now, or it would wait for as long as the clock went back. */
+  const heedClock = (now: number): void => {
+    if (attention.some((e) => e.at > now)) attention = attention.map((e) => (e.at > now ? { ...e, at: now } : e));
+  };
+
   return {
     push(event) {
       // A held flag can wait past the attempt it was about; its end supersedes it.
@@ -499,6 +504,7 @@ export function createWakePolicy(options: WakePolicyOptions): WakePolicy {
     },
 
     poll(now) {
+      heedClock(now);
       const due = dueAt();
       if (due === null || now < due) return null;
       const batch = { attention, sinceLast };
@@ -510,6 +516,7 @@ export function createWakePolicy(options: WakePolicyOptions): WakePolicy {
     dueAt,
 
     nextLookAt(now) {
+      heedClock(now);
       const windowEnd = (attention.find((e) => !isCalmAlert(e))?.at ?? Number.NEGATIVE_INFINITY) + debounceMs;
       return now < windowEnd && attention.every(isHeldEvent) ? windowEnd : dueAt();
     },

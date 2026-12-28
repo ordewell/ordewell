@@ -439,13 +439,13 @@ export class Supervisor {
 
   /**
    * The task's silence is over, so what is still held of it goes (ADR-0057 R4).
-   * True when that was a silence with nothing at work, which the planner then
-   * never heard of.
+   * True when the planner never heard of it: a silence with nothing at work
+   * that was still held, or any at an Off the user chose, which gathers none.
    */
   quietOver(taskId: string): boolean {
     const dropped = this.policy.quietOver(taskId);
     if (dropped.length > 0) this.host.saveState();
-    return dropped.some((e) => !isCalmAlert(e));
+    return dropped.some((e) => !isCalmAlert(e)) || (this.runLevel === 'off' && !this.failedForRun);
   }
 
   /** The supervisor failed for the run at a level the user set above Off: it stopped, and was not turned off. */

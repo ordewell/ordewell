@@ -210,6 +210,7 @@ is no sibling chat, lock tool, wait tool or broadcast.**
     A silence, calm or not, is dropped the moment it is over: the task speaks, opens a call, waits
     on a person, or its attempt ends or starts anew. One that nobody was told of does not double
     the silence the next one needs, as one that was told does ([ADR-0018](../runners/0018-structured-runner-transport.md) W1).
+    What is held counts from now where the clock was set back past its stamp, so it waits once more at most.
   - **A compaction that is not routine** ([ADR-0018](../runners/0018-structured-runner-transport.md) C4): the first where
     a large window filled, the third under a small one. Part of what the task knew is gone, and in
     the session above a planner that said the brief's main points again helped a task that way.

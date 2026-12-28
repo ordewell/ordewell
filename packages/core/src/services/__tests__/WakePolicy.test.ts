@@ -378,6 +378,16 @@ describe('wakeDue (ADR-0057 R4)', () => {
     });
   });
 
+  it('a clock set back holds nothing for longer than its own wait from then', () => {
+    const policy = createWakePolicy({ debounceMs: DEBOUNCE, facts: () => QUIET });
+    policy.push(event('task_idle', 10_000_000, 't1'));
+    expect(policy.nextLookAt(1_000)).toBe(1_000 + DEBOUNCE);
+    expect(policy.poll(1_000 + 239_999)).toBeNull();
+    policy.push(event('waiting_input', 10_000_000, 't2'));
+    expect(policy.poll(2_000)).toBeNull();
+    expect(policy.poll(2_000 + DEBOUNCE)?.attention.map((e) => e.kind)).toEqual(['task_idle', 'waiting_input']);
+  });
+
   describe('a silence that is over', () => {
     it('is dropped, of its own task alone, and says what it dropped', () => {
       const policy = createWakePolicy({ debounceMs: DEBOUNCE, facts: () => QUIET });
