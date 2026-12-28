@@ -163,6 +163,8 @@ export class PromptBlocks {
   /** The backend's count when a turn last landed, or a context opened: a turn that failed told it nothing for certain. */
   private counted: number | undefined;
   private open: OpenBlocks | null = null;
+  /** The fixed wording of tool answers the live context was sent, the backend's count as it was said, and whether the turns that said it settled. */
+  private answered: { compactions: number; texts: Set<string>; heard: boolean } | null = null;
   /** What the turn's context holds of the record once a cleanup outside it changed the rest; null while none did. */
   private unseenPast: RecordHeld | null = null;
 
@@ -172,6 +174,7 @@ export class PromptBlocks {
   next(): TurnBlocks {
     const compactions = this.source.compactions();
     const held = this.held?.compactions === compactions ? this.held : null;
+    if (!held || !this.answered?.heard) this.answered = null;
     const base = held ?? this.unvouched(compactions);
     // Taken, not read: only a turn that lands normally puts it back. One that
     // fails, is stopped or is sent again may have been cut off before the
@@ -187,6 +190,27 @@ export class PromptBlocks {
   opening(): TurnBlocks {
     const none = this.nothing(this.source.compactions());
     return this.opened({ blocks: [], now: none, own: none, binding: false }, none.record);
+  }
+
+  /**
+   * Whether a tool answer in the open turn says `text`, fixed wording, for the
+   * first time to the live context: false once that holds it. It counts as held
+   * by a later turn only where the turn that said it settled, and nothing was
+   * compacted since. A call that commits proves its message was read, so the
+   * blocks are held from then; it does not prove its own answer was.
+   */
+  firstInAnswer(text: string): boolean {
+    const compactions = this.source.compactions();
+    if (this.answered?.compactions !== compactions) this.answered = { compactions, texts: new Set(), heard: false };
+    if (this.answered.texts.has(text)) return false;
+    this.answered.texts.add(text);
+    this.answered.heard = false;
+    return true;
+  }
+
+  /** The open turn settled with an answer the planner gave, so it read what its calls were answered with. */
+  answersHeard(): void {
+    if (this.answered) this.answered.heard = true;
   }
 
   private opened({ blocks, now, own }: Said, toldRecord: RecordHeld): TurnBlocks {
@@ -314,6 +338,7 @@ export class PromptBlocks {
   /** The live context is gone or replaced: it holds none of the blocks. What it was told of a plan with tasks is kept: a replay may still carry that. */
   forget(): void {
     this.held = null;
+    this.answered = null;
     this.open = null;
     this.counted = this.source.compactions();
   }

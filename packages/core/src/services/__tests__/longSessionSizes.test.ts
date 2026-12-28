@@ -36,12 +36,15 @@ describe('what Ordewell adds to a planner\'s context over a long session', () =>
 
   it('keeps the answer to an edit that adds five tasks within budget', async () => {
     const added = [1, 2, 3, 4, 5].map((n) => ({ id: `00000000-0000-4000-8000-00000000000${n}`, ref: `#${760 + n}`, title: titleOf(n) }));
+    const said = new Set<string>();
     const handler = handlerOver({
+      firstInAnswer: (text) => !said.has(text) && Boolean(said.add(text)),
       editPlan: async () => ({ ok: true, summary: added.map((t) => `Added "${t.title}"`), tasks: added, handles: Object.fromEntries(added.map((t, i) => [`step-${i + 1}`, t])) }),
     });
     const ops = added.map((t) => ({ op: 'add', task: { title: t.title, prompt: 'x' } })) as unknown as TaskOp[];
 
-    within('edit_plan: five added', (await handler.editPlan!({ ops }, CONTEXT)).text.length, 1_800);
+    within('edit_plan: first of a context', (await handler.editPlan!({ ops }, CONTEXT)).text.length, 430);
+    within('edit_plan: every later one', (await handler.editPlan!({ ops }, CONTEXT)).text.length, 200);
   });
 
   it('keeps the answer to a run_plan with ten tasks running within budget', async () => {

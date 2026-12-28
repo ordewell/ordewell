@@ -89,5 +89,5 @@ export function longHandoff(): StoredHandoff {
     })),
     artifacts: evidence(9),
     report: 'The long form.',
-  });
+  })!;
 }

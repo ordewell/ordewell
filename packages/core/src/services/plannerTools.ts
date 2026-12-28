@@ -9,7 +9,7 @@ import {
   type LiveOutputLookup, type TaskQuery, type TaskQueryCatalog, type TaskQueryField,
 } from './TaskQuery';
 import { checkpointCommand } from './checkpointAnswer';
-import type { TaskOp } from './TaskOps';
+import { addedLine, type TaskOp } from './TaskOps';
 import type { CheckedChange, PlanChangeError } from './PlanChangeCheck';
 import type { RecordAnswer, ToolRead } from './PlannerConversation';
 import { closedEntries, RECORD_BUDGET_TOKENS, type RecordChange } from './decisionRecord';
@@ -62,6 +62,8 @@ export interface PlannerToolsHost {
   submitPlan(tasks: Task[], turn: string): Promise<PlanEditOutcome>;
   /** No person reads this planner's replies, so an answer asks for one line (ADR-0057 R5). */
   unread?(): boolean;
+  /** Whether the planner's live context does not hold this fixed wording yet, which this answer then says; absent, it is always said. */
+  firstInAnswer?(text: string): boolean;
   /** Check a batch against the live catalog and commit it now, whole or not at all, in the planner turn `turn` the call was made in. */
   editPlan(ops: TaskOp[], turn: string): Promise<PlanEditOutcome>;
   /** Change the decision record in the planner turn `turn` the call was made in, or in the cleanup a checkpoint opens with (ADR-0067). */
@@ -387,21 +389,27 @@ export function plannerToolHandler(host: PlannerToolsHost): PlannerToolHandler {
       });
     },
 
-    async editPlan({ ops }) {
+    async editPlan({ ops }, context) {
       // The applier checks each op's fields one by one, so a loose shape is its to refuse.
       const taskOps = ops as unknown as TaskOp[];
       const turn = host.turnId();
       if (turn === undefined) return { isError: true, text: JSON.stringify({ ok: false, errors: [{ message: 'No planning turn is open to take the edit.' }] }) };
       const outcome = await host.editPlan(taskOps, turn);
       if (!outcome.ok) return { isError: true, text: JSON.stringify({ ok: false, errors: outcome.errors.map(opErrorReply) }) };
+      const added = addedTasks(outcome);
+      // An added task is named below, so its line here would name it twice.
+      const lines = new Set(outcome.tasks.map(({ title }) => addedLine(title)));
+      const summary = outcome.summary.filter((line) => !lines.has(line));
+      const next = host.unread?.() ? `The edit is applied: the plan holds it now.${added.length > 0 ? ' What it added starts as your turn ends, if your budget still pays for tasks.' : ''} A further edit_plan call is a batch of its own.` : 'The edit is applied: the plan holds it now, and the user is shown what changed. A further edit_plan call is a batch of its own, against the plan as it is now. Tell the user briefly; do not repeat it as JSON.';
+      // What a subagent is told, the planner's own context does not hold.
+      const say = context?.caller?.subagent || (host.firstInAnswer?.(next) ?? true);
       return answer({
         ok: true,
-        summary: outcome.summary,
-        ...(outcome.tasks.length > 0 ? { added: outcome.tasks } : {}),
-        ...(outcome.handles ? { handles: outcome.handles } : {}),
+        ...(summary.length > 0 ? { summary } : {}),
+        ...(added.length > 0 ? { added } : {}),
         ...(outcome.coerced?.length ? { coerced: outcome.coerced } : {}),
         ...(outcome.warnings?.length ? { warnings: outcome.warnings } : {}),
-        next: host.unread?.() ? `The edit is applied: the plan holds it now.${outcome.tasks.length > 0 ? ' What it added starts as your turn ends, if your budget still pays for tasks.' : ''} A further edit_plan call is a batch of its own.` : 'The edit is applied: the plan holds it now, and the user is shown what changed. A further edit_plan call is a batch of its own, against the plan as it is now. Tell the user briefly; do not repeat it as JSON.',
+        ...(say ? { next } : {}),
       });
     },
 
@@ -409,6 +417,15 @@ export function plannerToolHandler(host: PlannerToolsHost): PlannerToolHandler {
       return Promise.resolve(recordReply(host.record?.(change, host.turnId()) ?? { ok: false, errors: ['No planning turn is open to take the entries.'] }));
     },
   };
+}
+
+/** Each task an edit added, once: by its reference, with the handle the planner knows it by, or its title where it gave none. */
+function addedTasks({ tasks, handles }: Extract<PlanEditOutcome, { ok: true }>): ({ ref: string } & ({ handle: string } | { title: string }))[] {
+  const handleOf = new Map(Object.entries(handles ?? {}).map(([handle, { id }]) => [id, handle]));
+  return tasks.map(({ id, ref, title }) => {
+    const handle = handleOf.get(id);
+    return handle === undefined ? { ref, title } : { ref, handle };
+  });
 }
 
 /** What a `record` call is answered with: the ids it gave, those it retired, and once, that the record has outgrown its budget. */

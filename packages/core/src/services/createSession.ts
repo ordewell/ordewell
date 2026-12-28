@@ -993,6 +993,7 @@ export class Session {
     planRefused: (turn) => this.conversation.toolWakeUpRefusal(turn, 'plan'),
     submitPlan: (tasks, turn) => this.submitPlanFromTool(tasks, turn),
     unread: () => this.position.answersToParent,
+    firstInAnswer: (text) => this.conversation.firstInAnswer(text),
     editPlan: (ops, turn) => this.editPlanFromTool(ops, turn),
     record: (change, turn) => this.conversation.recordFromTool(change, turn),
     decisionRecord: () => this.planState?.decisionRecord ?? [],

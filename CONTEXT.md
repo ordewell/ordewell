@@ -465,8 +465,8 @@ plan change lands (ADR-0022, P2): a successful `submit_plan` or `edit_plan` is
 held to the *Plan change check* and adopted, saved and broadcast in one step,
 before the call answers and while the turn is still open, so `task_query`, the
 next call, every surface and the saved session read the changed plan. Its
-answer names the tasks it produced by id and reference, and the task each
-handle names. Each `edit_plan` call is a batch of its own, whole or not at
+answer names a plan's tasks by id and reference, and each task an edit added
+once, by its reference and its handle, or its title without one. Each `edit_plan` call is a batch of its own, whole or not at
 all, against the plan as it stands; a later call, `run_task` or `retry_task`
 of the same turn names a task an earlier call added by its handle
 (`PlannerConversation.turnHandle`). The first commit lands the turn's inputs

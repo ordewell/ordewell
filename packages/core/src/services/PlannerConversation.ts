@@ -1191,6 +1191,11 @@ export class PlannerConversation {
     return this.openTurn?.handles.get(name);
   }
 
+  /** Whether a tool's answer has this fixed wording to say: the live context does not hold it yet (ADR-0012 T10). */
+  firstInAnswer(text: string): boolean {
+    return this.blocks.firstInAnswer(text);
+  }
+
   /** The handles the open turn's committed edits gave, for its next edit to name their tasks by. */
   turnHandles(): ReadonlyMap<string, string> {
     return this.openTurn?.handles ?? new Map();
@@ -1988,6 +1993,7 @@ export class PlannerConversation {
       userTurn.briefing?.heard();
       if (!userTurn.repaired) userTurn.blocks?.heard();
     }
+    if (settles && !unheard) this.blocks.answersHeard();
     this.warnSkills(skillWarnings);
     return plan!;
   }
