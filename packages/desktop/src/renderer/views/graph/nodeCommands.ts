@@ -1,6 +1,6 @@
 import type { GraphNode } from './graphModel';
 
-export type NodeCommandId = 'login' | 'subplanner' | 'message' | 'stop' | 'retry' | 'skip' | 'diff' | 'fold';
+export type NodeCommandId = 'login' | 'subplanner' | 'message' | 'stop' | 'retry' | 'skip' | 'diff';
 
 export interface NodeCommand {
   id: NodeCommandId;
@@ -13,7 +13,7 @@ export interface NodeCommand {
  * exactly when it is on that card. Structure (add, remove, rewire) is not
  * here: the canvas cannot edit it.
  */
-export function nodeCommands(node: GraphNode, expanded: boolean, subplanner = false): NodeCommand[] {
+export function nodeCommands(node: GraphNode, subplanner = false): NodeCommand[] {
   const commands: NodeCommand[] = [];
   // A signed-out agent's own way in is the first fix a failed task has.
   if (node.signIn) commands.push({ id: 'login', label: node.signIn.action === 'key' ? 'Set API key…' : 'Log in' });
@@ -23,6 +23,5 @@ export function nodeCommands(node: GraphNode, expanded: boolean, subplanner = fa
   if (node.actions.includes('retry')) commands.push({ id: 'retry', label: 'Retry' });
   if (node.actions.includes('skip')) commands.push({ id: 'skip', label: 'Skip' });
   if (node.task.isolation && node.task.isolation.state !== 'none') commands.push({ id: 'diff', label: 'Open diff' });
-  if (node.fold) commands.push({ id: 'fold', label: expanded ? 'Fold subtasks' : 'Expand subtasks' });
   return commands;
 }

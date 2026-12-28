@@ -1,4 +1,5 @@
 import '@xterm/xterm/css/xterm.css';
+import { isNumberShortcut } from '../../frame/keys';
 import { clipboardChord } from './clipboard';
 import { findLinks } from './links';
 import { macWordChord } from './wordKeys';
@@ -81,6 +82,8 @@ export async function createTerm(options: TermOptions, mac: boolean): Promise<Te
     if (event.type !== 'keydown') return true;
     // Ctrl+` toggles the panel (the frame's command), so it must reach the window, not the shell.
     if (event.key === '`' && event.ctrlKey && !event.metaKey && !event.altKey) return false;
+    // The number shortcuts are the window's too: Ctrl+3 to 8 would send the shell Escape, Delete and the like.
+    if (isNumberShortcut(event, mac)) return false;
     const word = macWordChord(event, mac);
     if (word) {
       event.preventDefault();

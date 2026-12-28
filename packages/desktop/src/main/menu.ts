@@ -71,6 +71,12 @@ export function menuTemplate({ platform, dev, appName, recents, actions }: MenuO
     {
       label: 'View',
       submenu: [
+        // Bound here and in the page: whichever hears the key first, the tab it names is shown. The sidebar's
+        // keys are not here, since those toggle, and heard twice would do nothing.
+        { label: 'Planner', accelerator: 'CmdOrCtrl+1', click: () => command('tab.1') },
+        // By its key it is the second tab, whatever that is before there is a plan.
+        { label: 'Graph', accelerator: 'CmdOrCtrl+2', click: (_item, _window, event) => command(event.triggeredByAccelerator ? 'tab.2' : 'planGraph.open') },
+        separator,
         ...(dev ? [{ role: 'reload' } as const, { role: 'toggleDevTools' } as const, separator] : []),
         { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, separator,
         { role: 'togglefullscreen' }, separator,

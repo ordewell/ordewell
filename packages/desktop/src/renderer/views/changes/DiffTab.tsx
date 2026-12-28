@@ -346,7 +346,7 @@ function DiffTab({ api, tab }: { api: FrameApi; tab: Tab }): JSX.Element {
 
 export function register(api: FrameApi): Unregister {
   return all(
-    api.registerTabKind({ kind: 'diff', icon: FileDiffIcon, render: (tab) => <DiffTab api={api} tab={tab} /> }),
+    api.registerTabKind({ kind: 'diff', icon: FileDiffIcon, entry: '.editor.modified .inputarea, .editor.modified .native-edit-context', render: (tab) => <DiffTab api={api} tab={tab} /> }),
     api.registerCommand({ id: 'changes.nextChange', title: 'Next change', keys: 'F7', enabled: () => active !== undefined, run: () => active?.goToChange('next') }),
     api.registerCommand({ id: 'changes.previousChange', title: 'Previous change', keys: 'Shift+F7', enabled: () => active !== undefined, run: () => active?.goToChange('previous') }),
   );
