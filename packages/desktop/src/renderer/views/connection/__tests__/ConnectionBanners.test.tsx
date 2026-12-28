@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { DaemonStatus } from '../../../../shared/bridge';
+import type { DaemonCallResult, DaemonStatus } from '../../../../shared/bridge';
 import { registerFrameCommands } from '../../../frame/commands';
 import { Frame } from '../../../frame/Frame';
 import { FrameProvider, FrameStore } from '../../../frame/store';
@@ -418,6 +418,38 @@ describe('the restored-session banner', () => {
     expect(done.textContent).not.toContain('\u2014');
     fireEvent.click(within(done).getByRole('button', { name: 'Dismiss' }));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Run resumed' })).not.toBeInTheDocument());
+  });
+
+  it('removes the Resume run outcome when the user opens another session', async () => {
+    restored({ 'plans.resumeRun': ok(RESUMED) });
+    const { host } = mount(CONNECTED);
+    await act(() => host.open('s1'));
+    fireEvent.click(within(await screen.findByRole('region', { name: 'Restored from disk' })).getByRole('button', { name: 'Resume run' }));
+    await screen.findByRole('region', { name: 'Run resumed' });
+
+    await act(() => host.open('s2'));
+
+    expect(screen.queryByRole('region', { name: 'Run resumed' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['a successful reply', ok(RESUMED)],
+    ['a reply from an older daemon', { ok: false, status: 404, error: 'Not Found', data: '404 Not Found' }],
+  ] as const)('ignores %s to Resume run after switching sessions', async (_label, answer) => {
+    let reply!: (result: DaemonCallResult) => void;
+    const pending = new Promise<DaemonCallResult>((resolve) => { reply = resolve; });
+    const w = restored({ 'plans.resumeRun': pending });
+    const { host } = mount(CONNECTED);
+    const handle = vi.spyOn(host, 'handle');
+    await act(() => host.open('s1'));
+    fireEvent.click(within(await screen.findByRole('region', { name: 'Restored from disk' })).getByRole('button', { name: 'Resume run' }));
+    await waitFor(() => expect(w.daemon.calls('plans.resumeRun')).toHaveLength(1));
+
+    await act(() => host.open('s2'));
+    await act(async () => { reply(answer); });
+
+    expect(screen.queryByRole('region', { name: 'Run resumed' })).not.toBeInTheDocument();
+    expect(handle).not.toHaveBeenCalledWith({ type: 'sendSystemCommand', command: 'executePlan' });
   });
 
   it('lists the tasks it did not re-run with their reasons, each with a way to open it', async () => {
