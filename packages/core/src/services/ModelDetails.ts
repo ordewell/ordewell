@@ -36,7 +36,7 @@ export interface ModelDetails {
   inputLimit?: number;
   maxOutputTokens?: number;
   /** USD per million tokens; a field models.dev does not state is absent. */
-  pricing?: { input: number; output: number; cacheRead?: number; cacheWrite?: number };
+  pricing?: ModelPricing;
   tools?: boolean;
   reasoning?: boolean;
   /** Effort levels the model takes, when models.dev lists them. */
@@ -45,6 +45,18 @@ export interface ModelDetails {
   inputs?: string[];
   /** What the model writes, when models.dev lists it. */
   outputs?: string[];
+}
+
+/** One set of token prices, USD per million. */
+export interface TokenPrices { input: number; output: number; cacheRead?: number; cacheWrite?: number }
+
+export interface ModelPricing extends TokenPrices {
+  /** What every token of a call costs once its prompt is longer than `over`, shortest first. */
+  tiers?: (TokenPrices & { over: number })[];
+  /** What a call served in the vendor's fast mode costs. */
+  fast?: TokenPrices;
+  /** Set where thoughts are priced apart from the reply: few reporters tell the two apart. */
+  reasoning?: number;
 }
 
 /** A snapshot or cache body: our provider id, then the model's normalized key. */
@@ -117,6 +129,8 @@ function lookupIn(table: DetailsTable | undefined, key: string, model: string): 
   return entries[model.toLowerCase()] ?? entries[normalizeModelKey(model)];
 }
 
+interface RawPrices { input?: unknown; output?: unknown; cache_read?: unknown; cache_write?: unknown }
+
 interface RawModel {
   id?: unknown;
   name?: unknown;
@@ -124,12 +138,40 @@ interface RawModel {
   tool_call?: unknown;
   reasoning_options?: unknown;
   limit?: { context?: unknown; input?: unknown; output?: unknown };
-  cost?: { input?: unknown; output?: unknown; cache_read?: unknown; cache_write?: unknown };
+  cost?: RawPrices & { reasoning?: unknown; tiers?: unknown };
+  experimental?: { modes?: { fast?: { cost?: RawPrices } } };
   modalities?: { input?: unknown; output?: unknown };
 }
 
 const positive = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined);
 const price = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined);
+
+function pricesFromRaw(raw: RawPrices | undefined): TokenPrices | undefined {
+  const input = price(raw?.input);
+  const output = price(raw?.output);
+  if (input === undefined || output === undefined) return undefined;
+  const cacheRead = price(raw?.cache_read);
+  const cacheWrite = price(raw?.cache_write);
+  return { input, output, ...(cacheRead !== undefined ? { cacheRead } : {}), ...(cacheWrite !== undefined ? { cacheWrite } : {}) };
+}
+
+function pricingFromRaw({ cost, experimental }: RawModel): ModelPricing | undefined {
+  const prices = pricesFromRaw(cost);
+  if (!prices) return undefined;
+  const tiers = (Array.isArray(cost?.tiers) ? cost.tiers as (RawPrices & { tier?: { type?: unknown; size?: unknown } })[] : []).flatMap((raw) => {
+    const over = raw?.tier?.type === 'context' ? positive(raw.tier.size) : undefined;
+    const tier = over === undefined ? undefined : pricesFromRaw(raw);
+    return over !== undefined && tier ? [{ over, ...tier }] : [];
+  }).sort((a, b) => a.over - b.over);
+  const fast = pricesFromRaw(experimental?.modes?.fast?.cost);
+  const reasoning = price(cost?.reasoning);
+  return {
+    ...prices,
+    ...(tiers.length > 0 ? { tiers } : {}),
+    ...(fast ? { fast } : {}),
+    ...(reasoning !== undefined && reasoning !== prices.output ? { reasoning } : {}),
+  };
+}
 
 function detailsFromRaw(raw: RawModel): ModelDetails {
   const out: ModelDetails = {};
@@ -141,15 +183,8 @@ function detailsFromRaw(raw: RawModel): ModelDetails {
   if (inputLimit !== undefined) out.inputLimit = inputLimit;
   const output = positive(raw.limit?.output);
   if (output !== undefined) out.maxOutputTokens = output;
-  const input = price(raw.cost?.input);
-  const completion = price(raw.cost?.output);
-  if (input !== undefined && completion !== undefined) {
-    out.pricing = { input, output: completion };
-    const cacheRead = price(raw.cost?.cache_read);
-    const cacheWrite = price(raw.cost?.cache_write);
-    if (cacheRead !== undefined) out.pricing.cacheRead = cacheRead;
-    if (cacheWrite !== undefined) out.pricing.cacheWrite = cacheWrite;
-  }
+  const pricing = pricingFromRaw(raw);
+  if (pricing) out.pricing = pricing;
   if (typeof raw.tool_call === 'boolean') out.tools = raw.tool_call;
   if (typeof raw.reasoning === 'boolean') out.reasoning = raw.reasoning;
   const inputs = listedInputs(raw.modalities?.input);
@@ -208,11 +243,11 @@ const CACHE_FILE = 'models-dev.json';
 interface CacheFile {
   fetchedAt: number;
   table: DetailsTable;
-  /** Raised when the table's keys change meaning: format 2 added the China entries, so an older cache's `kimi` was China's; format 3 added each entry's canonical id, which suggestions list by. */
+  /** Raised when the table's keys change meaning: format 2 added the China entries, so an older cache's `kimi` was China's; format 3 added each entry's canonical id, which suggestions list by; format 4 the prices of long prompts and of fast mode. */
   format: number;
 }
 
-const CACHE_FORMAT = 3;
+const CACHE_FORMAT = 4;
 
 export interface ModelDetailsOptions {
   /** The bundled snapshot; replaceable so a test controls the offline answer. */

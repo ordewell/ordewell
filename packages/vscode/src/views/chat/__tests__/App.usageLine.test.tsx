@@ -76,8 +76,8 @@ describe('usage line', () => {
     const totals = { reportedCost: { USD: 7.89 }, costProvenance: { USD: { kind: 'estimate' as const, billing: 'subscription' as const, basis: 'list' as const } } };
     host.session(turnStarted, usage({ totals, byModel: [{ source: 'claude-code', model: 'opus', totals }] }));
     const cost = document.querySelector('.usage-line-cost')!;
-    expect(cost.textContent).toBe('≈$7.89 API-equivalent');
-    expect(cost.getAttribute('title')).toBe("claude-code / opus: ≈$7.89 API-equivalent — Claude Code's estimate at list price; not billed on a subscription");
+    expect(cost.textContent).toBe('≈$7.89 covered by subscription');
+    expect(cost.getAttribute('title')).toBe("claude-code / opus: ≈$7.89 covered by subscription — Claude Code's estimate at list price");
   });
 
   it('keeps the subagent count, whose hover gives each one\'s cost or says it reported none', () => {
@@ -88,7 +88,7 @@ describe('usage line', () => {
 
     const agents = document.querySelector('.usage-line-subagents')!;
     expect(agents.textContent).toBe('2 subagents');
-    expect(agents.getAttribute('title')).toBe('sub-1: $0.02\nsub-2: reported no cost');
+    expect(agents.getAttribute('title')).toBe('sub-1: $0.02\nsome costs unknown');
     expect(document.querySelector('.usage-line')!.textContent).not.toMatch(/\bin\b|\bout\b/);
   });
 });
