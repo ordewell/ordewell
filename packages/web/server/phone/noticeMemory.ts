@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ensurePrivateDir, writePrivateFile, type PushNotice } from '@ordewell/core';
+import { writePrivateFile, type PushNotice } from '@ordewell/core';
+import { changeShared } from './sharedFile';
 
 /** What was held back from a phone in the quiet after its last notice, as it would be told now. */
 export interface Owed {
@@ -25,6 +26,8 @@ export interface Kept {
   closed?: true;
   phones: Record<string, Told>;
 }
+
+const FILE = 'rang.json';
 
 /** As long as Apple keeps a notice for a phone it cannot reach. */
 const KEPT_MS = 86_400_000;
@@ -58,17 +61,21 @@ export class NoticeMemory {
 
   /** Writes only what changed. Undefined, or no phone in it, forgets the session. */
   keep(sessionId: string, kept: Kept | undefined): void {
-    const all = this.all();
     const next = kept && Object.keys(kept.phones).length > 0 ? kept : undefined;
-    if (JSON.stringify(all.get(sessionId)) === JSON.stringify(next)) return;
-    if (next) all.set(sessionId, next);
-    else all.delete(sessionId);
-    ensurePrivateDir(this.dir);
-    writePrivateFile(this.file, `${JSON.stringify({ v: 1, sessions: Object.fromEntries(all) }, null, 2)}\n`);
+    const differs = (all: Map<string, Kept>): boolean => JSON.stringify(all.get(sessionId)) !== JSON.stringify(next);
+    // Looked at without the lock first: at most looks there is nothing to write.
+    if (!differs(this.all())) return;
+    changeShared(this.dir, FILE, () => {
+      const all = this.all();
+      if (!differs(all)) return;
+      if (next) all.set(sessionId, next);
+      else all.delete(sessionId);
+      writePrivateFile(this.file, `${JSON.stringify({ v: 1, sessions: Object.fromEntries(all) }, null, 2)}\n`);
+    });
   }
 
   private get file(): string {
-    return join(this.dir, 'rang.json');
+    return join(this.dir, FILE);
   }
 }
 
