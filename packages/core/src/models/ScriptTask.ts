@@ -182,6 +182,21 @@ export function scriptTaskText(task: BodyFields): string {
   return body ? scriptBodyText(body) : 'This script task has no valid body, so it cannot run.';
 }
 
+/** Lines of a script that tell a reader nothing: blank, a rule of `#` or `-`, the `#!` line, shell options and a linter's directive. */
+const SAYS_NOTHING = /^(?:[#=*~\s-]*|#!.*|set\s+[-+][^;&|]*|#\s*shellcheck\s.*)$/;
+
+/**
+ * A script task in one line, for a row that has room for no more: the first
+ * command, or a script's first line that says something, be it a comment or a
+ * command. Empty when a script has none.
+ */
+export function scriptTaskLine(task: BodyFields): string {
+  const body = scriptBodyOf(task);
+  if (!body) return scriptTaskText(task);
+  const lines = scriptLines(body).split('\n').map((line) => line.trim());
+  return ('commands' in body ? lines[0] : lines.find((line) => !SAYS_NOTHING.test(line))) ?? '';
+}
+
 /** A time limit in the largest units it is a whole number of: "10 minutes", "90 seconds". */
 export function timeLimitText(ms: number): string {
   const units: [number, string][] = [[3_600_000, 'hour'], [60_000, 'minute'], [1_000, 'second'], [1, 'millisecond']];
