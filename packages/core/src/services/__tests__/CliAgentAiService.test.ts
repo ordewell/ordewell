@@ -2871,6 +2871,46 @@ describe('CliAgentAiService — Claude Code partial messages, usage and subagent
     expect(plannerContextFill(usage)).toEqual({ usedTokens: 20039, windowTokens: 1000000 });
   });
 
+  describe('how long the account keeps the prompt (ADR-0057 R4)', () => {
+    const HOUR = 60 * 60_000;
+    const call = (written: object | undefined, subagent?: string) => [
+      ...(subagent ? [{ type: 'assistant', parent_tool_use_id: subagent, message: { id: 'sub', usage: { input_tokens: 1, cache_creation: written }, content: [] } }]
+        : [{ type: 'stream_event', event: { type: 'message_start', message: { model: 'claude-sonnet-5', usage: { input_tokens: 1, ...(written ? { cache_creation: written } : {}) } } } }]),
+    ];
+    const seen = async (...calls: object[][]) => {
+      const lines = [...calls.flat(), { type: 'assistant', message: { content: [{ type: 'text', text: 'Hi.' }] } }, { type: 'result', subtype: 'success' }];
+      const { svc } = service('claude-code', [lines.map((l) => `${JSON.stringify(l)}\n`).join('')]);
+      expect(svc.promptCacheSeenMs()).toBeUndefined();
+      await svc.startConversation(request());
+      return svc.promptCacheSeenMs();
+    };
+    const hour = { ephemeral_1h_input_tokens: 900, ephemeral_5m_input_tokens: 0 };
+    const five = { ephemeral_1h_input_tokens: 0, ephemeral_5m_input_tokens: 900 };
+
+    it('is an hour in a session recorded under a subscription', async () => {
+      const { svc } = service('claude-code', [fixture('claude-code', 'stream-tool-rounds')]);
+      await svc.startConversation(request());
+      expect(svc.promptCacheSeenMs()).toBe(HOUR);
+      expect(svc.promptCacheTtlMs()).toBe(5 * 60_000);
+    });
+
+    it('is not known where no call says', async () => {
+      expect(await seen(call(undefined))).toBeUndefined();
+      expect(await seen(call({ ephemeral_1h_input_tokens: 0, ephemeral_5m_input_tokens: 0 }))).toBeUndefined();
+    });
+
+    it('is what the last call that wrote says, the shorter where it wrote both', async () => {
+      expect(await seen(call(hour), call(undefined))).toBe(HOUR);
+      expect(await seen(call(hour), call(five))).toBe(5 * 60_000);
+      expect(await seen(call({ ...hour, ephemeral_5m_input_tokens: 5 }))).toBe(5 * 60_000);
+    });
+
+    it('is not a subagent\'s, whose prompt is another', async () => {
+      expect(await seen(call(five, 'toolu_1'))).toBeUndefined();
+      expect(await seen(call(hour), call(five, 'toolu_1'))).toBe(HOUR);
+    });
+  });
+
   // A prompt of 0 would read as an empty context; absent is "not reported" (ADR-0017 U1).
   it('leaves the prompt out of a call that reported only its output, rather than counting it as zero', async () => {
     const lines = [

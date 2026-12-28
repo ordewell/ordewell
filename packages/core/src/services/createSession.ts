@@ -1280,7 +1280,7 @@ export class Session {
       startWaits: () => this.orchestrator.planStartWaits(),
       workStopped: () => this.funds.workStoppedFor() !== null,
       spending: () => this.spending(),
-      plannerCache: () => ({ ttlMs: this.backend.current().promptCacheTtlMs?.(), requestAt: this.conversation.lastRequestAt }),
+      plannerCache: () => ({ ttlMs: this.backend.current().promptCacheTtlMs?.(), seenTtlMs: this.backend.current().promptCacheSeenMs?.(), requestAt: this.conversation.lastRequestAt }),
       checkpointQuestion: (taskId) => this.orchestrator.attemptReads.liveAttempt(taskId)?.facts.checkpoint,
       waitAsked: (taskId) => this.waitAsked(taskId)?.asked,
       latestAttempt: (task) => this.orchestrator.attemptReads.latestAttempt(task),
@@ -2550,6 +2550,9 @@ export class Session {
       onModelSwitched: (switched) => { void this.followRunnerModel(switched); },
       onTaskIdle: ({ taskId, idleSince, longSilenceMs, waiting }) => {
         this.supervision.observe({ kind: 'task_idle', taskId, detail: `${silenceDetail(idleSince, longSilenceMs)}${this.liveBelow(taskId)}`, ...(waiting ? { working: true as const } : {}) });
+      },
+      onTaskQuietOver: ({ taskId, untold }) => {
+        if (this.supervision.quietOver(taskId)) untold();
       },
       // Advisory, as a quiet task's flag is (ADR-0018 W1): the supervisor weighs it, nothing stops.
       onTaskRunningLong: ({ taskId, runningLong }) => {

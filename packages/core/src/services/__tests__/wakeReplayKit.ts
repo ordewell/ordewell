@@ -70,6 +70,8 @@ export interface ReplayOptions {
   level?: SupervisorLevel;
   /** The planner's prompt cache lifetime; the policy's default when unset. */
   cacheTtlMs?: number;
+  /** How long the planner's provider said it keeps its prompt; not said when unset. */
+  seenTtlMs?: number;
 }
 
 export interface Wake {
@@ -128,7 +130,7 @@ export async function replayWakes(scenario: ReplayScenario, options: ReplayOptio
   }
 }
 
-async function replay(scenario: ReplayScenario, { level = 'watch', cacheTtlMs }: ReplayOptions): Promise<Replay> {
+async function replay(scenario: ReplayScenario, { level = 'watch', cacheTtlMs, seenTtlMs }: ReplayOptions): Promise<Replay> {
   const store = new PlanStore();
   store.load(scenario.tasks.map((t, i) => createTask({
     id: t.id,
@@ -176,7 +178,7 @@ async function replay(scenario: ReplayScenario, { level = 'watch', cacheTtlMs }:
       describe,
       blockedBy: (id) => [...blockingFailures(store.planTasks)].flatMap(([task, failures]) => (failures.includes(id) ? [task] : [])),
     }),
-    wakeFacts: () => ({ ...planWakeFacts(store.planTasks, planStartWaits(startRule), true), ttlMs: cacheTtlMs, requestAt }),
+    wakeFacts: () => ({ ...planWakeFacts(store.planTasks, planStartWaits(startRule), true), ttlMs: cacheTtlMs, seenTtlMs, requestAt }),
     readBudget: () => 5,
     retryLimit: () => 2,
     restartPlanner: () => {},
@@ -216,6 +218,7 @@ async function replay(scenario: ReplayScenario, { level = 'watch', cacheTtlMs }:
   const engine = new VerdictEngine({ runningLongThreshold: (id) => runningLongThreshold(store.planTasks, id) });
   engine.onIdleChange((taskId, idleSince, longSilenceMs, waiting) => {
     if (idleSince) supervisor.observe({ kind: 'task_idle', taskId, detail: silenceDetail(idleSince, longSilenceMs), ...(waiting ? { working: true as const } : {}) });
+    else if (supervisor.quietOver(taskId)) engine.silenceUntold(taskId);
   });
   engine.onRunningLong((taskId, facts) => {
     supervisor.observe({ kind: 'running_long', taskId, runningLong: { ...facts, attempt: attempts.get(taskId) ?? 1 } });

@@ -765,6 +765,28 @@ describe('VerdictEngine', () => {
       expect(flags).toHaveLength(4);
     });
 
+    it('a flag nobody was told of puts off no later one, and one that was told still does (ADR-0057 R4)', () => {
+      const engine = new VerdictEngine();
+      const flags: number[] = [];
+      const from = Date.now();
+      let told = false;
+      engine.onIdleChange((id, idleSince) => {
+        if (idleSince) flags.push((Date.now() - from) / 60_000);
+        else if (!told) engine.silenceUntold(id);
+      });
+      const session = new FakeRunnerSession();
+      engine.watch(buildTask(), session);
+      for (let i = 0; i < 3; i++) {
+        vi.advanceTimersByTime(IDLE_TIMEOUT_MS);
+        session.emitOutput('back\n');
+      }
+      vi.advanceTimersByTime(IDLE_TIMEOUT_MS);
+      told = true;
+      session.emitOutput('back\n');
+      vi.advanceTimersByTime(2 * IDLE_TIMEOUT_MS);
+      expect(flags).toEqual([10, 20, 30, 40, 60]);
+    });
+
     const waits = (worksBelow?: () => boolean) => {
       const engine = new VerdictEngine();
       const flags: Array<[atMin: number, waiting?: boolean]> = [];
