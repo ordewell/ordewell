@@ -705,25 +705,26 @@ describe('the coordinator role and its defaults (#5)', () => {
   // 22 more to say a running script or ops task holds automatic merging: a sleep and a poll script kept two merge gates closed for over a day.
   // 95 more for the "outsideCheckout" mark that lets such a script hold no merge (ADR-0020): its rule, its PLAN FORMAT line and example.
   // 14 more for what a recorded decision is and is not (ADR-0067): a long session's record filled with releases, star counts and task numbers, and every fresh context was told all of it.
+  // Lowered by 617 once it stopped repeating the tools' own descriptions. Whoever adds words here takes out as many elsewhere.
   it('keeps the harness prompt within its word budget', () => {
     const p = buildConversationSystemPrompt('goal', '', {}, ['claude-code'], undefined, {
       harness: true, runner: 'claude-code', autorun: true, execution: true, isolatedExecution: { repos: ['.'], shared: [] },
     });
-    expect(words(p)).toBeLessThanOrEqual(5497);
+    expect(words(p)).toBeLessThanOrEqual(4880);
   });
 
   it('keeps a Codex planner, named its spawn_agent tool, within the same budget', () => {
     const p = buildConversationSystemPrompt('goal', '', {}, ['claude-code'], undefined, {
       harness: true, runner: 'codex', autorun: true, execution: true, isolatedExecution: { repos: ['.'], shared: [] },
     });
-    expect(words(p)).toBeLessThanOrEqual(5497);
+    expect(words(p)).toBeLessThanOrEqual(4880);
   });
 
   it('keeps an OpenCode planner with the research agent within the same budget (ADR-0066)', () => {
     const p = buildConversationSystemPrompt('goal', '', {}, ['claude-code'], undefined, {
       harness: true, runner: 'opencode', researchAgent: true, autorun: true, execution: true, isolatedExecution: { repos: ['.'], shared: [] },
     });
-    expect(words(p)).toBeLessThanOrEqual(5497);
+    expect(words(p)).toBeLessThanOrEqual(4880);
   });
 });
 

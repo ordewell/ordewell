@@ -21,9 +21,9 @@ import { adviceOnce } from '../wakeAdvice';
  * it is sent: the planner's system prompt and tools, what a later turn repeats,
  * the supervisor's advice, a runner's first message and tools, and a sealed
  * run's header. Each budget sits just above today's size, so a text that grows
- * fails here and has to be argued for: raise its budget in the same change and
- * say what the words buy. A change that saves lowers the budget, so the saving
- * stays.
+ * fails here: take out as much elsewhere, or argue for it, raising its budget in
+ * the same change and saying what the words buy. A change that saves lowers the
+ * budget, so the saving stays.
  *
  * The inputs are fixed, so only Ordewell's words move a size. The tool lists
  * also have their own ceilings in `mcp/__tests__/toolSetSize.sent.test.ts`.
@@ -91,23 +91,23 @@ function composedPart(kind: PromptPartKind, opts: ComposeOptions): string {
 const sealedTask = (worktree: boolean) => sealedRunHeader('asked', { worktree });
 
 const SIZES: [text: string, render: () => string, budget: number][] = [
-  ['planner prompt: flat', () => conversationPrompt(HARNESS), 32_310],
+  ['planner prompt: flat', () => conversationPrompt(HARNESS), 28_640],
   // What an attempt and a review typically spend, what six investigations need, and how a child that ran out goes on: children were given too little and ended with no report.
   // Beside it, what binds the plans below and how a pin reaches them (ADR-0057 R12); a subplanner's is measured with its budget line, as it is sent.
-  ['planner prompt: delegating', () => conversationPrompt({ ...HARNESS, delegation: DELEGATION }), 39_400],
-  ['planner prompt: subplanner', () => conversationPrompt({ ...HARNESS, subplanner: SUBPLANNER }), 32_180],
-  ['planner prompt: subplanner that may delegate', () => conversationPrompt({ ...HARNESS, subplanner: SUBPLANNER, delegation: DELEGATION }), 38_620],
-  ['planner prompt: API, with its research tools', () => `${conversationPrompt({ isolatedExecution: ISOLATED, execution: true, autorun: false })}\n\n${buildResearchToolsPrompt()}`, 34_180],
+  ['planner prompt: delegating', () => conversationPrompt({ ...HARNESS, delegation: DELEGATION }), 34_850],
+  ['planner prompt: subplanner', () => conversationPrompt({ ...HARNESS, subplanner: SUBPLANNER }), 29_050],
+  ['planner prompt: subplanner that may delegate', () => conversationPrompt({ ...HARNESS, subplanner: SUBPLANNER, delegation: DELEGATION }), 34_490],
+  ['planner prompt: API, with its research tools', () => `${conversationPrompt({ isolatedExecution: ISOLATED, execution: true, autorun: false })}\n\n${buildResearchToolsPrompt()}`, 29_020],
   ['planner prompt: one-shot core', () => CORE_PLANNER_PROMPT, 9_050],
   ['planner prompt: one-shot, submit_plan', () => buildPlanWithResults('A goal', '', '', MODELS, RUNNERS, undefined, { ...DEFAULT_PLANNER_MODES, isolatedExecution: ISOLATED }, true), 12_000],
 
-  ['planner tools: flat', () => listing(PLANNER_TOOLS), 26_710],
-  ['planner tools: delegating', () => listing(plannerToolSet({ delegates: true })), 30_400],
-  ['planner tools: subplanner', () => listing(plannerToolSet({ subplanner: true })), 35_230],
-  ['planner tools: subplanner that may delegate', () => listing(plannerToolSet({ delegates: true, subplanner: true })), 36_750],
-  ['planner tools: with the research agent', () => listing(plannerToolSet({ research: true })), 27_810],
-  ['planner tools: API', () => JSON.stringify(plannerToolDefinitions(true)), 22_800],
-  ['planner tools: API, with a board', () => JSON.stringify(plannerToolDefinitions(true, true)), 24_100],
+  ['planner tools: flat', () => listing(PLANNER_TOOLS), 22_960],
+  ['planner tools: delegating', () => listing(plannerToolSet({ delegates: true })), 26_320],
+  ['planner tools: subplanner', () => listing(plannerToolSet({ subplanner: true })), 30_380],
+  ['planner tools: subplanner that may delegate', () => listing(plannerToolSet({ delegates: true, subplanner: true })), 31_810],
+  ['planner tools: with the research agent', () => listing(plannerToolSet({ research: true })), 23_990],
+  ['planner tools: API', () => JSON.stringify(plannerToolDefinitions(true)), 22_080],
+  ['planner tools: API, with a board', () => JSON.stringify(plannerToolDefinitions(true, true)), 23_250],
 
   ['turn trailer: plan unchanged, idle', () => planTrailer({ running: false, tools: true }), 160],
   ['turn trailer: plan unchanged, running', () => planTrailer({ running: true, tools: true }), 240],
@@ -127,7 +127,7 @@ const SIZES: [text: string, render: () => string, budget: number][] = [
   ['task message: previous attempt', () => part('ops', 'previousAttempt'), 310],
   ['task message: work carried over', () => part('carried over', 'carriedOver'), 280],
   ['task message: task skills', () => part('change, beside and retried', 'skills'), 140],
-  ['task message: read-only', () => part('read-only', 'readOnly'), 530],
+  ['task message: read-only', () => part('read-only', 'readOnly'), 310],
   ['task message: installs, worktree', () => composedPart('installs', { installs: { in: 'worktree', checkouts: ['/repo'], links: ['node_modules'] } }), 1_090],
   ['task message: installs, checkout', () => composedPart('installs', { installs: { in: 'checkout', installs: ['node_modules'] } }), 660],
   ['task message: repositories only read', () => composedPart('snapshots', { snapshots: ['web'] }), 110],
@@ -135,16 +135,16 @@ const SIZES: [text: string, render: () => string, budget: number][] = [
   ['task message: retry note', () => part('change, beside and retried', 'retryNote'), 300],
   ['task message: checkpoints', () => part('attended change', 'checkpoint'), 700],
   ['task message: loop check', () => part('loop check, next round', 'loopCheck'), 810],
-  ['task message: completion contract', () => taskCompletionContract({}), 2_440],
-  ['task message: completion contract, commits', () => taskCompletionContract({ commits: true }), 3_050],
+  ['task message: completion contract', () => taskCompletionContract({}), 2_060],
+  ['task message: completion contract, commits', () => taskCompletionContract({ commits: true }), 2_450],
   ['task message: compaction nudge', () => composeCompactionReminder(bindingOf(BRIEF_TASK, { job: { kind: 'brief' }, brief: BRIEF_TASK.prompt ?? '', lands: true, situation: [], rules: '', skills: [], priorTasks: [], pinned: false }), [], { withRules: false }), 480],
   ['task message: continue reminder', () => composeContinuationPrompt(BRIEF_TASK, 'Go on.'), 180],
 
-  ['task tools: change task', () => listing(TASK_TOOLS), 9_600],
-  ['task tools: read-only task', () => listing(READ_ONLY_TASK_TOOLS), 11_360],
-  ['task tools: change task on a board', () => listing(taskToolSet({ board: true })), 10_710],
-  ['task tools: read-only task on a board', () => listing(taskToolSet({ readOnly: true, board: true })), 12_460],
-  ['task tools: task_complete alone', () => listing(TASK_TOOLS.filter((t) => t.name === TASK_COMPLETE_TOOL)), 5_440],
+  ['task tools: change task', () => listing(TASK_TOOLS), 8_220],
+  ['task tools: read-only task', () => listing(READ_ONLY_TASK_TOOLS), 9_980],
+  ['task tools: change task on a board', () => listing(taskToolSet({ board: true })), 9_110],
+  ['task tools: read-only task on a board', () => listing(taskToolSet({ readOnly: true, board: true })), 10_870],
+  ['task tools: task_complete alone', () => listing(TASK_TOOLS.filter((t) => t.name === TASK_COMPLETE_TOOL)), 4_580],
 
   ['sealed header: planner, as asked', () => sealedRunHeader('asked'), 250],
   ['sealed header: planner, instead of a refusal', () => sealedRunHeader('refused'), 270],

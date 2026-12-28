@@ -14,6 +14,7 @@ function sentSize(tools: readonly McpTool<never>[]): number {
 }
 
 describe('the tool list a runner is actually sent', () => {
+  // Every ceiling came down once schemas stopped carrying what only repeats a check, and each limit and field was described once (3,600 to 4,900 characters a planner, 1,400 to 1,500 a task). The notes below say what each older text bought, in the sizes of its day.
   it.each([
     // `record` is in every planner's list (ADR-0067): the decision record a checkpoint seeds the next context with.
     // Every planner's `submit_plan` lists its task's fields from one table (`TaskSpec`): an id or ref may be a number, as a text reply's always could, and the top-level `thinkingEffort` the intake reads is named.
@@ -26,24 +27,24 @@ describe('the tool list a runner is actually sent', () => {
     // A task's `attachments` in `submit_plan`'s fields (v0.17.0), 259 bytes, every planner ceiling raised by exactly that: without it no file the user sent reached a task's runner.
     // A task's `replaces` in `submit_plan`'s fields and `edit_plan`'s ops (ADR-0053, #507), 195 bytes, every planner ceiling raised by exactly that: a failed task a replacement had redone stayed in Needs you for the rest of the run.
     // `record` retires entries and merges several, and says what a decision holds and never holds, and `task_query` lists the closed entries (ADR-0067), 720 bytes, every planner ceiling raised by exactly that: nothing could leave a record without a replacement, so a long session's grew to several times its summary and every checkpoint restated it whole.
-    ['PLANNER_TOOLS', PLANNER_TOOLS, 26_572],
+    ['PLANNER_TOOLS', PLANNER_TOOLS, 22_930],
     // `checkpoint` says when to ask, since its description is all some runners read as they choose: a call stops the task and what waits on it.
     // `task_complete` says, where it is filled in, that `blocked` is an outside obstacle and not work left, and where a summary over its limit goes: runners stopped on a large brief, and overran the limit up to five times a run.
     // `wait_for` (ADR-0074), 1,042 bytes and the ceiling raised by exactly that: a task parks on a sibling's work instead of sleeping and polling inside its attempt, which held a slot for over an hour in a recorded run.
-    ['TASK_TOOLS', TASK_TOOLS, 9_642],
+    ['TASK_TOOLS', TASK_TOOLS, 8_190],
     // `task_complete` names a summary's target, about 1,100 characters, beside its limit: 48 bytes, and the read-only ceilings raised by exactly that (the others had room). About three in ten first calls were refused a little over the limit, each re-sending the runner's context.
-    ['READ_ONLY_TASK_TOOLS', READ_ONLY_TASK_TOOLS, 11_298],
+    ['READ_ONLY_TASK_TOOLS', READ_ONLY_TASK_TOOLS, 9_950],
     // A board's cost to a runner in a subtree (ADR-0057 R8, R11): `post` and nothing else, `read` taking "board" as it stands.
-    ['a task on a board', taskToolSet({ board: true }), 10_640],
-    ['a read-only task on a board', taskToolSet({ readOnly: true, board: true }), 12_296],
+    ['a task on a board', taskToolSet({ board: true }), 9_080],
+    ['a read-only task on a board', taskToolSet({ readOnly: true, board: true }), 10_840],
     // Delegation's cost, past the flat list (ADR-0057 R11): what `submit_plan` adds to take a delegated task, `read`, `post`, and a raise on `answer_checkpoint` (ADR-0056 M5).
     // `retry_task`'s raise (ADR-0056 M5), 214 bytes and both delegating ceilings raised by exactly that: a child that ended for its budget could be given more only by starting over.
     // `post`'s `replaces` (ADR-0057 R12), 96 bytes, the ceiling of each planner with a board raised by exactly that: a correction could only be pinned beside the pin it corrected.
     // A pin's `why` and `lift` (ADR-0057 R10), paid for by shorter words in `post` itself: no ceiling raised.
-    ['a delegating planner', plannerToolSet({ delegates: true }), 30_401],
+    ['a delegating planner', plannerToolSet({ delegates: true }), 26_290],
     // A subplanner's `task_complete` and `checkpoint`, with `promote` and `open`, and that its question parks it (ADR-0056 M8), and its board's `read` and `post`.
-    ['a subplanner', plannerToolSet({ subplanner: true }), 35_143],
-    ['a subplanner that may delegate', plannerToolSet({ delegates: true, subplanner: true }), 36_745],
+    ['a subplanner', plannerToolSet({ subplanner: true }), 30_350],
+    ['a subplanner that may delegate', plannerToolSet({ delegates: true, subplanner: true }), 31_780],
   ])('keeps %s under its ceiling, counting annotations', (_name, tools, ceiling) => {
     expect(sentSize(tools)).toBeLessThanOrEqual(ceiling);
   });
