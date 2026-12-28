@@ -230,6 +230,24 @@ describe.skipIf(!hasGit)('WorktreeIsolation: a run takes in what is new on the u
     });
   });
 
+  it('asks git no more often after many take-ins', async () => {
+    const dir = repo();
+    let asked = 0;
+    const iso = create({ config: fakeConfig({ worktreeIsolation: true }), execFileImpl: (file, args, opts) => { asked++; return defaultExecFile(file, args, opts); } });
+    const run = await iso.startRun(dir);
+    const asks = async (order: number): Promise<number> => {
+      userCommits(dir, { 'user.txt': `${order}\n` });
+      asked = 0;
+      await iso.prepare(task(order, 'Next'), run, 'fresh', { takeIn: watching() });
+      return asked;
+    };
+    await asks(1);
+    const early = await asks(2);
+    for (const order of [3, 4, 5]) await asks(order);
+    expect(run.baseTakeIns!['.']).toHaveLength(5);
+    expect(await asks(6)).toBe(early);
+  });
+
   it('asks git no more often in a repository with many branches', async () => {
     const dir = repo();
     for (let i = 0; i < 40; i++) git(dir, 'branch', `topic-${i}`);

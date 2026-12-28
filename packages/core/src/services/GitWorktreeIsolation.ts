@@ -1263,10 +1263,11 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
 
   /** Forget a take-in whose merge the integration branch does not hold: it was saved, and a crash came before the branch moved, or the branch was made again since. */
   private async dropUnmadeTakeIns(run: IsolationRun, repo: IsolationRepo): Promise<void> {
-    const made: BaseTakeIn[] = [];
     const saved = baseTakeInsIn(run, repo.path);
-    for (const each of saved) if ((await this.isAncestor(repo.root, each.merge, `refs/heads/${repo.integrationBranch}`)) !== 'no') made.push(each);
-    if (made.length < saved.length) keepBaseTakeIns(run, repo.path, made);
+    // Each was made on top of those before it, so from the newest the branch holds, it holds them all.
+    let made = saved.length;
+    while (made > 0 && (await this.isAncestor(repo.root, saved[made - 1].merge, `refs/heads/${repo.integrationBranch}`)) === 'no') made--;
+    if (made < saved.length) keepBaseTakeIns(run, repo.path, saved.slice(0, made));
   }
 
   /**
@@ -2445,8 +2446,9 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
    * it would have. A later take-in contains the earlier ones, so the last is asked.
    */
   private async wouldBringBack(run: IsolationRun, repo: IsolationRepo): Promise<string[] | null> {
-    let last: BaseTakeIn | undefined;
-    for (const each of baseTakeInsIn(run, repo.path)) if ((await this.isAncestor(repo.root, each.merge, repo.integrationBranch)) === 'yes') last = each;
+    const made = [...baseTakeInsIn(run, repo.path)];
+    while (made.length > 0 && (await this.isAncestor(repo.root, made.at(-1)!.merge, repo.integrationBranch)) === 'no') made.pop();
+    const last = made.at(-1);
     if (!last || (await this.isAncestor(repo.root, last.theirs, 'HEAD')) === 'yes') return null;
     const [plain, own] = await Promise.all([
       this.tryGit(repo.root, ['merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', 'HEAD', repo.integrationBranch]),

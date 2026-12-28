@@ -54,6 +54,20 @@ describe.skipIf(!hasGit)('WorktreeIsolation: taking in the user\'s new commits i
     expect(existsSync(join(dir, 'api', 'own.txt'))).toBe(true);
   });
 
+  it('merges none of them where one would bring back what the user took off its branch', async () => {
+    const dir = pair();
+    const iso = isolation();
+    const run = await iso.startRun(dir);
+    userCommits(join(dir, 'web'), { 'user.txt': 'user\n' }, 'Too early');
+    await land(iso, run, 1, { 'api/own.txt': 'own\n', 'web/own.txt': 'own\n' });
+    git(join(dir, 'web'), 'reset', '-q', '--hard', 'HEAD~1');
+    const heads = () => ['api', 'web'].map((name) => git(join(dir, name), 'rev-parse', 'HEAD'));
+    const before = heads();
+
+    expect(await iso.mergeIntoCheckedOut(run, watching())).toEqual({ outcome: 'blocked', blocked: [{ repo: 'web', reason: 'dropped-commits', files: [], branch: 'main', commits: ['Too early'] }] });
+    expect(heads()).toEqual(before);
+  });
+
   it('has a task read a repository it does not declare as the run last took it in, without a sibling\'s work', async () => {
     const dir = pair();
     const iso = isolation();
