@@ -55,7 +55,7 @@ const COPILOT_CLI_LIMITS: LimitMessages = {
     {
       means: 'usage-limit',
       example: "You've run out of your included AI credits for the month. Manage budget: https://github.com/settings/copilot/features",
-      says: /\brun out of your included AI credits for the month\b/,
+      says: /\bYou['’]ve run out of your included AI credits for the month\b/,
       source: 'Copilot CLI 1.0.129, runtime.node',
     },
     {
@@ -67,7 +67,7 @@ const COPILOT_CLI_LIMITS: LimitMessages = {
     {
       means: 'funds',
       example: "You've reached your additional usage limit for your plan. Go to https://github.com/settings/copilot/features for more details.",
-      says: /\breached your additional usage limit for your plan\b/,
+      says: /\bYou['’]ve reached your additional usage limit for your plan\b/,
       source: 'Copilot CLI 1.0.129, runtime.node',
     },
   ],
