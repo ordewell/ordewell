@@ -18,8 +18,7 @@ afterEach(async () => {
 
 describe.skipIf(!hasGit)('WorktreeIsolation conflict repair', () => {
   /** Task 1 landed `left`; task 2, cut beside it, wrote `right` and conflicted. */
-  async function conflicted() {
-    const root = repo({ 'shared.txt': 'base\n' });
+  async function conflicted(root = repo({ 'shared.txt': 'base\n' })) {
     const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
     const run = await iso.startRun(root);
     const [t1, t2] = [task(1, 'Left'), task(2, 'Right')];
@@ -215,6 +214,46 @@ describe.skipIf(!hasGit)('WorktreeIsolation conflict repair', () => {
     expect(run.tasks['task-2']).toMatchObject({ status: 'conflict', repairs: 2 });
     expect(run.tasks['task-2'].repairBase).toBeUndefined();
     expect(existsSync(b.cwd)).toBe(true);
+  });
+
+  describe('with a resolution git remembers and stages itself (rerere.autoUpdate)', () => {
+    function remembering(): string {
+      const root = repo({ 'shared.txt': 'base\n' });
+      git(root, 'config', 'rerere.enabled', 'true');
+      git(root, 'config', 'rerere.autoUpdate', 'true');
+      return root;
+    }
+
+    // Bug: git staged what the first run's repair had resolved, so the same conflict in the next run read as a failed landing, which nothing repairs.
+    it('reports the conflict of a landing, and restores no kept work over it', async () => {
+      const root = remembering();
+      const first = await conflicted(root);
+      await first.iso.reopen(first.t2, first.run);
+      mergeAndResolve(first.b.cwd, first.integration);
+
+      const { iso, run, t2 } = await conflicted(root);
+
+      expect(run.tasks['task-2']).toMatchObject({ status: 'conflict', conflictFiles: ['shared.txt'] });
+      expect((await iso.prepare(t2, run, 'restore')).restoration).toBe('fallback');
+    });
+
+    it('reports the conflict of a Merge all, and leaves the checkout as it was', async () => {
+      const root = remembering();
+      const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+      const run = await iso.startRun(root);
+      const t1 = task(1, 'Right');
+      const a = await iso.prepare(t1, run);
+      writeFileSync(join(a.cwd, 'shared.txt'), 'right\n');
+      expect(await iso.integrate(t1, run)).toBe('merged');
+      writeFileSync(join(root, 'shared.txt'), 'left\n');
+      git(root, 'commit', '-qam', 'left');
+      // The user merged it by hand once, and took that merge back.
+      mergeAndResolve(root, run.repos[0].integrationBranch);
+      git(root, 'reset', '-q', '--hard', 'HEAD^');
+
+      expect(await iso.mergeIntoCheckedOut(run)).toEqual({ outcome: 'conflict', repo: '.', files: ['shared.txt'] });
+      expect(git(root, 'status', '--porcelain', '--untracked-files=no')).toBe('');
+    });
   });
 
   it('refuses to reopen a task that has no conflict', async () => {

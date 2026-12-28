@@ -53,7 +53,7 @@ import { refusedRunLine, runRecordFault } from './savedRunCheck';
 import { isTaskWorkspaceOf, refuseUsersCheckout, removableUnder, runRootFor, stateRootOf, worktreesDirOf } from './stateRoot';
 import { CHECKOUT_LOCK, takeCheckouts } from './checkoutTurn';
 import { integrationGoneNotice } from './mergeResultNotice';
-import { asPlumbing, cleanEnv, defaultExecFile, filtersOff, git, inEnglish, isAncestor, mergeDriversOff, plainDiff, tryGit, withoutHooks, type Ancestry, type GitExecFn, type GitInvoker, type GitResult } from './gitExec';
+import { asPlumbing, cleanEnv, CONFLICTS_STAY, defaultExecFile, filtersOff, git, inEnglish, isAncestor, mergeDriversOff, plainDiff, tryGit, withoutHooks, type Ancestry, type GitExecFn, type GitInvoker, type GitResult } from './gitExec';
 import { IsolationLocks } from './isolationLocks';
 import { IDENTITY_FIX, identityRefusal, lacksIdentity } from './gitIdentity';
 import { bootstrap, installDirs, isDefaultLink, isEnvFile, lexists, LINKED_ARTIFACTS, listDir, SetupCommandError } from './worktreeBootstrap';
@@ -1220,7 +1220,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       const { worktree } = record.repos[kept.repo];
       try {
         // Named for the task: git's default names the internal branch, and this merge lands with the task.
-        await this.git(worktree, [...VERBATIM, 'merge', '--no-edit', ...messageArgs(this.message('restore-merge', record)), kept.commit]);
+        await this.git(worktree, [...VERBATIM, ...CONFLICTS_STAY, 'merge', '--no-edit', ...messageArgs(this.message('restore-merge', record)), kept.commit]);
       } catch (err) {
         const unmerged = await this.git(worktree, ['diff', '--name-only', '--diff-filter=U']);
         if (!unmerged.trim()) throw err;
@@ -2344,7 +2344,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       const message = runMergeMessage(this.bringsToHead(run, repo), this.deps.plannedWith?.() ?? false);
       const putBack = await this.held(repo, same.get(repo.path) ?? []);
       const tip = await this.tryGit(repo.root, ['rev-parse', '-q', '--verify', `${repo.integrationBranch}^{commit}`]);
-      const merge = await this.tryGit(repo.root, [...VERBATIM, 'merge', '--no-edit', ...asTheyAre, ...(landsAsMergeCommit(repo) ? ['--no-ff'] : []), ...messageArgs(message), repo.integrationBranch]);
+      const merge = await this.tryGit(repo.root, [...VERBATIM, ...CONFLICTS_STAY, 'merge', '--no-edit', ...asTheyAre, ...(landsAsMergeCommit(repo) ? ['--no-ff'] : []), ...messageArgs(message), repo.integrationBranch]);
       if (merge.ok) {
         landed.push(repo.path);
         continue;
@@ -2965,7 +2965,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     }
     const off = await this.integrationOffBranch(run, repo);
     if (off) return { outcome: 'failed', files: [], error: `its integration worktree ${dir} is ${off}` };
-    const merge = await this.tryGit(dir, [...VERBATIM, 'merge', '--no-ff', '--no-edit', ...messageArgs(this.message('merge', record)), record.branch]);
+    const merge = await this.tryGit(dir, [...VERBATIM, ...CONFLICTS_STAY, 'merge', '--no-ff', '--no-edit', ...messageArgs(this.message('merge', record)), record.branch]);
     if (merge.ok) {
       const tip = await this.mergeMade(run, repo, record);
       return tip ? { outcome: 'merged', tip } : { outcome: 'failed', files: [], error: `its merge did not reach the integration branch: the integration worktree ${dir} left it` };
