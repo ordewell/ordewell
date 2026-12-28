@@ -68,6 +68,8 @@ test('a finished task keeps its place, and at a calm moment cards and lines chan
     const before = await places();
     await card.click({ button: 'right' });
     await win.getByRole('menuitem', { name: 'Skip' }).click();
+    // Others wait for it, so the app asks first.
+    await win.getByRole('dialog').getByRole('button', { name: 'Skip', exact: true }).click();
     await expect(graph.getByRole('button', { name: new RegExp(`^#${task} .*, skipped`) })).toBeVisible();
     expect(await places(), 'nothing moves as the task ends').toEqual(before);
 
