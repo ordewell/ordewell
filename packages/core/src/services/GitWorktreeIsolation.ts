@@ -1220,7 +1220,8 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       const { worktree } = record.repos[kept.repo];
       try {
         // Named for the task: git's default names the internal branch, and this merge lands with the task.
-        await this.git(worktree, [...VERBATIM, 'merge', '--no-edit', ...messageArgs(this.message('restore-merge', record)), kept.commit]);
+        // `--ff` is git's own default, over a user's `merge.ff=only`, which refuses the work once another task has landed.
+        await this.git(worktree, [...VERBATIM, 'merge', '--ff', '--no-edit', ...messageArgs(this.message('restore-merge', record)), kept.commit]);
       } catch (err) {
         const unmerged = await this.git(worktree, ['diff', '--name-only', '--diff-filter=U']);
         if (!unmerged.trim()) throw err;
