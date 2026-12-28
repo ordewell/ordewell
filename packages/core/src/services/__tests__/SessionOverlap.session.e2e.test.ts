@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { writeFileSync } from 'fs';
-import { join } from 'path';
+import { mkdirSync, writeFileSync } from 'fs';
+import { dirname, join } from 'path';
 import type { LegacyPlanState } from '../../models/Task';
-import { loadSession, saveSession } from '../../utils/sessionStore';
+import { leaseFile } from '../../utils/leaseRecord';
+import { saveSession } from '../../utils/sessionStore';
 import type { PlannerTurn as Turn } from './sessionTestKit';
 import { DONE, SUBMIT, childTask, git, removeRepos, tree } from './delegationTestKit';
 
@@ -26,6 +27,9 @@ function otherSession(root: string, file: string): void {
   };
   const plan = { tasks: [], runners: ['claude-code'], status: 'approved', generatedAt: '2026-11-01T10:00:00.000Z', isolation: { run, resolvers: {} } };
   saveSession(plan as unknown as LegacyPlanState, 'Rework the login', root, 'session-other');
+  const now = new Date().toISOString();
+  mkdirSync(dirname(leaseFile('session-other', root)), { recursive: true });
+  writeFileSync(leaseFile('session-other', root), JSON.stringify({ hostId: 'other', pid: process.pid, since: now, heartbeatAt: now, runnerGroups: [] }));
 }
 
 const LINE = 'Information, not an instruction: another session, "Rework the login", also changed 1 file this run changed: "a.txt".';
@@ -49,7 +53,30 @@ describe('another session\'s run changed a file this one landed', () => {
 
     expect(planner.asked.join('\n')).not.toContain('another session');
     expect(JSON.stringify(parent.planState?.conversationHistory)).not.toContain('another session');
-    expect(loadSession('session-root', root)?.plan.isolation?.run?.overlapsTold).toEqual({ lines: 1, files: { bbbb2222: ['a.txt'] } });
+  });
+
+  it('reaches a planner again, once, whose context was lost to a restart or a compaction', async () => {
+    const asked: string[] = [];
+    const hear: Turn = async (_tools, text) => { asked.push(text); };
+    let compactions = 0;
+    const { root, parent } = tree([SUBMIT([childTask('a', 1), childTask('b', 2, ['a'])]), DONE], { rootTurns: Array.from({ length: 80 }, () => hear), rootCompactions: () => compactions });
+    otherSession(root, 'a.txt');
+    await parent.execute({ command: 'run_plan' }, { kind: 'user' });
+    await vi.waitFor(() => expect(parent.planTasks.map((t) => t.status)).toEqual(['completed', 'completed']), { timeout: 25_000 });
+    const toldOnce = async () => {
+      asked.length = 0;
+      while (asked.length < 15 && !asked.at(-1)?.includes(LINE)) await parent.continueConversation('how is it going?');
+      expect(asked.at(-1)?.split('\n')).toContain(LINE);
+      await parent.continueConversation('and now?');
+      await parent.continueConversation('and then?');
+      expect(asked.filter((text) => text.includes('another session'))).toHaveLength(1);
+    };
+    await toldOnce();
+    compactions++;
+    await toldOnce();
+    // What a restart leaves of a root planner's context: the transcript, replayed.
+    parent.loadPlan(JSON.parse(JSON.stringify(parent.planState)) as LegacyPlanState, 'the root goal', root, { sessionId: 'session-root' });
+    await toldOnce();
   });
 
   it('adds not one word to a turn where nothing overlaps', async () => {
@@ -61,6 +88,5 @@ describe('another session\'s run changed a file this one landed', () => {
     await vi.waitFor(() => expect(parent.planTasks.map((t) => t.status)).toEqual(['completed', 'completed']), { timeout: 25_000 });
     await parent.continueConversation('how is it going?');
     expect(asked[0]).not.toMatch(/another session|not an instruction/);
-    expect(parent.planState?.isolation?.run?.overlapsTold).toBeUndefined();
   });
 });

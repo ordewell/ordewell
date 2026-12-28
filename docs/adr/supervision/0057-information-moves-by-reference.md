@@ -398,8 +398,15 @@ is no sibling chat, lock tool, wait tool or broadcast.**
 
   - **It costs nothing where nothing overlaps.** No prompt, tool description or schema mentions it,
     and a turn with no overlap carries no word of it. The line is at most 300 characters, comes once
-    per overlap and again only for files that join, and at most three times in a run. What was told is
-    kept on the run, so a reload repeats nothing, and a turn that did not land is told again.
+    per overlap and again only for files that join, and at most three times in a run. A turn that did
+    not land is told again.
+  - **It is counted for the context the planner has.** No transcript keeps the line, so a planner
+    started again from its transcript, or one whose context was compacted, holds none: it is told how
+    the overlap stands then, once, and the count starts over.
+  - **Only a session that is open counts**, by its lease (ADR-0049). One closed, deleted or left by a
+    host that died is at work on nothing, and its file is not read, however many a workspace keeps. A
+    session whose tasks have all ended counts while it is open and its run is not merged: that work
+    can still conflict.
   - **It wakes nobody.** The look is made as a turn opens, by a user's message or a wake-up, and never
     at an event. It adds nothing to the transcript.
   - **Only landed work counts**, on both sides. A merge never changes, so git is asked of each one

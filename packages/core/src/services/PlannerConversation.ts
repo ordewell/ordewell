@@ -460,8 +460,8 @@ export interface PlannerConversationHost {
   turnReleased?(): void;
   /** The run updates a turn is about to be sent, less those left out for room. */
   updatesSent?(updates: readonly string[]): void;
-  /** What this turn is told of another session's run (ADR-0057 R7); undefined where there is nothing to look for. */
-  overlapLine?(): Promise<OverlapLine | undefined> | undefined;
+  /** What this turn is told of another session's run (ADR-0057 R7), `fresh` where the planner's context holds no such line; undefined where there is nothing to look for. */
+  overlapLine?(fresh: boolean): Promise<OverlapLine | undefined> | undefined;
   /** A turn was let go without ending: abandoned with its plan, or hung. */
   turnDropped?(): void;
   /**
@@ -752,6 +752,8 @@ export class PlannerConversation {
   private requestedAt: number | null = null;
   /** The Subplanners setting the live context opened on; null with no live context. */
   private toldDelegation: string | null = null;
+  /** The context losses counted as the live context was sent an overlap line; null while it holds none. */
+  private overlapHeldAt: number | null = null;
   /** The skills the live context's replay left out of a transcript too long for one message. */
   private replayCut: ReadonlySet<string> = new Set();
   /** The skills the planner loaded in the turn that paused: its writes are dropped, while a Retry goes on in the context that read them. */
@@ -1063,6 +1065,7 @@ export class PlannerConversation {
     const sent = () => {
       blocks.sent();
       briefing.sent();
+      if (lost === 'all' || lost.landed) this.overlapHeldAt = null;
     };
     const said = [...blocks.blocks, ...briefing.blocks];
     if (said.length === 0) {
@@ -1261,6 +1264,7 @@ export class PlannerConversation {
   /** Drop the live model context alone: the next turn replays from the transcript. */
   private dropContext(): void {
     this.host.aiService().reset();
+    this.overlapHeldAt = null;
     this.blocks.forget();
     this.replayCut = new Set();
     this.requestedAt = null;
@@ -1661,12 +1665,6 @@ export class PlannerConversation {
   /** The turn's message to the planner, sent on the live context or a replay of the transcript. */
   private async sendTurn(message: SentMessage, wakeUps: readonly string[], userTurn: UserTurn, priorHistory: ConversationMessage[], fromUser: boolean): Promise<ConversationTurn> {
     const { signal } = userTurn;
-    const looking = this.host.overlapLine?.();
-    if (looking) {
-      userTurn.overlap = await looking;
-      this.assertCurrent(userTurn);
-    }
-    const overlap = userTurn.overlap?.text;
     // Decided before the briefing is built: a replay's opening states autorun
     // and the runners itself, so the briefing says neither again. A paused
     // turn taken up again from the transcript starts on a replay, whatever
@@ -1685,6 +1683,12 @@ export class PlannerConversation {
     const whole = new Set(skillsNamed(bounded));
     this.replayCut = new Set(skillsNamed(priorHistory).filter((name) => !whole.has(name)));
     const replay = reopened && !native ? this.briefing.replayed(bounded) : priorHistory;
+    const looking = this.overlapFor();
+    if (looking) {
+      userTurn.overlap = await looking;
+      this.assertCurrent(userTurn);
+    }
+    const overlap = userTurn.overlap?.text;
     const asides = userTurn.asides ?? [];
     // Never saved, as the brief is not: a replay is told it again from the record it is read from.
     const account = userTurn.wakeUp && !fromUser ? lastWakeAccount(this.requirePlan().conversationHistory ?? []) : undefined;
@@ -1706,6 +1710,24 @@ export class PlannerConversation {
     return reopened
       ? this.resume(reopened, outgoing, replay, signal, userTurn.stream.sink(), native && { session: native, message: takenUp ? worded(takenUp) : outgoing }, files)
       : this.host.aiService().continueConversation(outgoing, userTurn.stream.sink(), signal, ...(files.length > 0 ? [files] : []));
+  }
+
+  /** What the turn is told of another session's run: again whole where no transcript or context holds what was told before. */
+  private overlapFor(): Promise<OverlapLine | undefined> | undefined {
+    const compactions = this.contextLosses();
+    return this.host.overlapLine?.(this.overlapHeldAt !== compactions)?.then((line) => line && {
+      text: line.text,
+      told: () => {
+        line.told();
+        this.overlapHeldAt = compactions;
+      },
+    });
+  }
+
+  /** How often an agent compacted the context it holds. Ordewell's own chat counts a pruned tool result too, which loses no message: there {@link restate} says when one is lost. */
+  private contextLosses(): number {
+    const ai = this.host.aiService();
+    return ai.condenseContext ? 0 : ai.compactions?.() ?? 0;
   }
 
   /** A message's files where the session keeps them, for the planner to be handed in place. */

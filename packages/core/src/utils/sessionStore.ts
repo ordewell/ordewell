@@ -164,7 +164,7 @@ function sessionFilename(session: SessionMeta): string {
  * and the one it gave before, the id's first eight characters, still on disk
  * for sessions saved then.
  */
-const filenameEndings = (sessionId: string): string[] =>
+export const filenameEndings = (sessionId: string): string[] =>
   [sessionId.replace(/^session-/, ''), sessionId].map((id) => `_${id.slice(0, 8)}.json`);
 
 /**

@@ -6,6 +6,7 @@ import * as path from 'path';
 import type { IsolationRun } from '../../interfaces/IWorktreeIsolation';
 import { createTask, type LegacyPlanState } from '../../models/Task';
 import { removeDir } from '../../testing';
+import { leaseFile, type SessionLeaseRecord } from '../../utils/leaseRecord';
 import { saveSession } from '../../utils/sessionStore';
 import { defaultExecFile, type GitExecFn } from '../gitExec';
 import { SessionOverlap } from '../SessionOverlap';
@@ -64,6 +65,14 @@ describe('a run that changes what another session changed', () => {
   function save(sessionId: string, title: string, run: IsolationRun | undefined, workspace = root): void {
     const plan = { tasks: [createTask({ id: 't0', title: 'T' })], runners: ['claude-code'], status: 'approved', generatedAt: '2026-11-01T10:00:00.000Z', ...(run ? { isolation: { run, resolvers: {} } } : {}) };
     saveSession(plan as unknown as LegacyPlanState, title, workspace, sessionId);
+    hold(sessionId, {}, workspace);
+  }
+
+  /** The lease a host keeps while it has the session open. */
+  function hold(sessionId: string, over: Partial<SessionLeaseRecord> = {}, workspace = root): void {
+    const now = new Date().toISOString();
+    fs.mkdirSync(path.dirname(leaseFile(sessionId, workspace)), { recursive: true });
+    fs.writeFileSync(leaseFile(sessionId, workspace), JSON.stringify({ hostId: 'host', pid: process.pid, since: now, heartbeatAt: now, runnerGroups: [], ...over }));
   }
 
   const exec: GitExecFn = async (file, args, opts) => { calls.push(args); await slow; return defaultExecFile(file, args, opts); };
@@ -71,8 +80,8 @@ describe('a run that changes what another session changed', () => {
   const overlap = (waitMs = 60_000) => new SessionOverlap({ exec, resolvePath: async () => process.env.PATH ?? '' }, waitMs);
 
   /** One planner turn that lands: what it was told. */
-  async function turn(from: SessionOverlap, run: IsolationRun): Promise<string | undefined> {
-    const line = await from.line('mine', run);
+  async function turn(from: SessionOverlap, run: IsolationRun, fresh = false): Promise<string | undefined> {
+    const line = await from.line('mine', run, fresh);
     line?.told();
     return line?.text;
   }
@@ -118,18 +127,35 @@ describe('a run that changes what another session changed', () => {
     };
     expect(await landed('a.ts')).toContain('also changed 1 file this run changed: "a.ts".');
     expect(await turn(told, mine)).toBeUndefined();
-    // Another process that loads the saved run was not told either way.
-    expect(await turn(overlap(), JSON.parse(JSON.stringify(mine)) as IsolationRun)).toBeUndefined();
     expect(await landed('b.ts')).toContain('also changed 1 more file this run changed: "b.ts".');
     expect(await landed('c.ts')).toContain('"c.ts"');
     expect(await landed('d.ts')).toBeUndefined();
+    // A planner whose context holds none of them is told how it stands, once.
+    expect(await turn(told, mine, true)).toContain('also changed 4 files this run changed: "a.ts", "b.ts", "c.ts", +1 more.');
+    expect(await turn(told, mine)).toBeUndefined();
+  });
+
+  it.each<[string, (id: string) => void]>([
+    ['closed', (id) => fs.rmSync(leaseFile(id, root))],
+    ['left by a host that crashed', (id) => hold(id, { pid: 2 ** 30 })],
+    ['left long ago by a host whose pid another process has now', (id) => hold(id, { heartbeatAt: '2026-11-01T10:00:00.000Z' })],
+    ['deleted under the host that has it open', (id) => hold(id, { deleted: true })],
+  ])('says nothing of a session %s, and has it once it is open again', async (_how, leave) => {
+    const mine = runOf('aaaa1111', [land('aaaa1111', ['a.ts'])]);
+    save('other', 'Theirs', runOf('bbbb2222', [land('bbbb2222', ['a.ts'])]));
+    leave('other');
+    const from = overlap();
+    expect(await turn(from, mine)).toBeUndefined();
+    expect(calls).toEqual([]);
+    hold('other');
+    expect(await turn(from, mine)).toContain('"Theirs"');
   });
 
   it('comes again when the turn that carried it did not land', async () => {
     const mine = runOf('aaaa1111', [land('aaaa1111', ['a.ts'])]);
     save('other', 'Theirs', runOf('bbbb2222', [land('bbbb2222', ['a.ts'])]));
     const from = overlap();
-    const first = await from.line('mine', mine);
+    const first = await from.line('mine', mine, false);
     expect(await turn(from, mine)).toBe(first?.text);
   });
 
@@ -190,9 +216,8 @@ describe('a run that changes what another session changed', () => {
     slow = new Promise((resolve) => { go = resolve; });
     const from = overlap(20);
     expect(await turn(from, mine)).toBeUndefined();
-    expect(mine.overlapsTold).toBeUndefined();
     go();
     slow = undefined;
-    await expect.poll(async () => (await from.line('mine', mine))?.text, { timeout: 10_000 }).toContain('"Theirs"');
+    await expect.poll(async () => (await from.line('mine', mine, false))?.text, { timeout: 10_000 }).toContain('"Theirs"');
   });
 });

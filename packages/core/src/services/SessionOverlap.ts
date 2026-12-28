@@ -3,7 +3,8 @@ import * as path from 'path';
 import type { IsolationRun } from '../interfaces/IWorktreeIsolation';
 import { quotedLine } from '../models/lineBreaks';
 import { getSessionsDir } from '../utils/sessionDir';
-import { hasOwnHeader } from '../utils/sessionStore';
+import { filenameEndings, hasOwnHeader } from '../utils/sessionStore';
+import { listLiveHolders } from '../utils/leaseRecord';
 import { redactAgentText } from '../utils/redactSecrets';
 import { plainLine, textTail } from '../utils/textCut';
 import { asPlumbing, tryGit, type GitInvoker } from './gitExec';
@@ -14,7 +15,7 @@ import { runRecordFault } from './savedRunCheck';
 /** How long the line is at most, whatever the other session and the files are called. */
 export const OVERLAP_LINE_CHARS = 300;
 
-/** How many lines one run's planner gets, over every other session: past it the runs overlap for good, and it knows. */
+/** How many lines of one run a planner's context gets, over every other session: past it the runs overlap for good, and it knows. */
 export const OVERLAP_LINES_PER_RUN = 3;
 
 /** How long a turn waits for the look; one that takes longer finishes behind it, for the turn after. */
@@ -88,15 +89,23 @@ async function openRunOf(file: string): Promise<OtherRun | null> {
   }
 }
 
-/** The open runs of the sessions saved in `folders`. */
-async function openRuns(folders: Iterable<string>): Promise<OtherRun[]> {
+/**
+ * The open runs of the other sessions saved in `folders` that a live host has
+ * open now, by their lease (ADR-0049). One closed, deleted, or left by a host
+ * that died is nobody's work at the moment, and its file is not even read: a
+ * workspace keeps hundreds.
+ */
+async function openRuns(folders: Iterable<string>, own: string): Promise<OtherRun[]> {
   const runs: OtherRun[] = [];
   for (const folder of folders) {
+    const open = new Set(listLiveHolders(folder).map(({ sessionId }) => sessionId).filter((id) => id !== own));
+    if (open.size === 0) continue;
+    const endings = [...open].flatMap(filenameEndings);
     const dir = getSessionsDir(folder);
     const names = await fs.promises.readdir(dir).catch((): string[] => []);
-    for (const name of names.filter((one) => one.endsWith('.json'))) {
+    for (const name of names.filter((one) => endings.some((ending) => one.endsWith(ending)))) {
       const run = await openRunOf(path.join(dir, name));
-      if (run) runs.push(run);
+      if (run && open.has(run.sessionId)) runs.push(run);
     }
   }
   return runs;
@@ -142,6 +151,8 @@ export class SessionOverlap {
   /** The files each merge changed, from the top of its repository. */
   private readonly changed = new Map<string, readonly string[]>();
   private looking = false;
+  /** What the planner's context holds of this: the lines, and the files each other run's overlap had by then. */
+  private held: { runId: string; lines: number; files: Map<string, ReadonlySet<string>> } | undefined;
 
   private readonly git: GitInvoker;
 
@@ -149,11 +160,15 @@ export class SessionOverlap {
     this.git = { ...git, exec: asPlumbing(git.exec) };
   }
 
-  /** The line this turn owes the planner of `run`, if any. Never throws, and never holds a turn for long. */
-  async line(sessionId: string, run: IsolationRun): Promise<OverlapLine | undefined> {
-    if (this.looking || (run.overlapsTold?.lines ?? 0) >= OVERLAP_LINES_PER_RUN) return undefined;
+  /**
+   * The line this turn owes the planner of `run`, if any: `fresh` where its
+   * context holds none told before. Never throws, and never holds a turn for long.
+   */
+  async line(sessionId: string, run: IsolationRun, fresh: boolean): Promise<OverlapLine | undefined> {
+    const held = !fresh && this.held?.runId === run.id ? this.held : { runId: run.id, lines: 0, files: new Map<string, ReadonlySet<string>>() };
+    if (this.looking || held.lines >= OVERLAP_LINES_PER_RUN) return undefined;
     this.looking = true;
-    const look = this.look(sessionId, run).catch(() => undefined).finally(() => { this.looking = false; });
+    const look = this.look(sessionId, run, held).catch(() => undefined).finally(() => { this.looking = false; });
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), this.waitMs); });
     try {
@@ -163,18 +178,14 @@ export class SessionOverlap {
     }
   }
 
-  private async look(sessionId: string, run: IsolationRun): Promise<OverlapLine | undefined> {
+  private async look(sessionId: string, run: IsolationRun, held: NonNullable<SessionOverlap['held']>): Promise<OverlapLine | undefined> {
     const mine = landingsIn(run);
     const repos = mine.repos.filter((repo) => repo.merges.length > 0);
     if (repos.length === 0) return undefined;
-    const others = (await openRuns(new Set(repos.flatMap((repo) => foldersFrom(repo.root))))).filter((other) => other.sessionId !== sessionId && other.runId !== run.id);
+    const others = (await openRuns(new Set(repos.flatMap((repo) => foldersFrom(repo.root))), sessionId)).filter((other) => other.runId !== run.id);
     if (others.length === 0) return undefined;
     // A session it was never told of comes before more of one it was.
-    const toldOf = (other: OtherRun): readonly string[] => {
-      const files = run.overlapsTold?.files;
-      return files && Object.hasOwn(files, other.runId) ? files[other.runId] : [];
-    };
-    others.sort((a, b) => Number(toldOf(a).length > 0) - Number(toldOf(b).length > 0));
+    others.sort((a, b) => Number(held.files.has(a.runId)) - Number(held.files.has(b.runId)));
     const beside = repos.flatMap((repo) => {
       const checkout = checkoutOf(repo.root);
       if (!checkout) return [];
@@ -187,21 +198,21 @@ export class SessionOverlap {
       if (landed.length > 0) await this.read(checkout, [...repo.merges, ...landed]);
     }
     for (const other of others) {
-      const known = toldOf(other);
+      const known = held.files.get(other.runId) ?? new Set<string>();
       const shared: string[] = [];
       for (const { repo, checkout, theirs } of beside) {
         const landed = this.filesOf(theirs.get(other) ?? []);
         if (landed.size === 0) continue;
         const named = (file: string) => (repo.path === '.' ? file : `${repo.path}/${file}`);
-        const both = [...this.filesOf(repo.merges)].filter((file) => landed.has(file) && byHand(file) && !known.includes(named(file)));
+        const both = [...this.filesOf(repo.merges)].filter((file) => landed.has(file) && byHand(file) && !known.has(named(file)));
         shared.push(...(await this.withoutGenerated(checkout, both)).map(named));
       }
       if (shared.length === 0) continue;
       const files = shared.sort();
       return {
-        text: lineOf(other.title, files, known.length > 0),
+        text: lineOf(other.title, files, known.size > 0),
         told: () => {
-          run.overlapsTold = { lines: (run.overlapsTold?.lines ?? 0) + 1, files: { ...run.overlapsTold?.files, [other.runId]: [...known, ...files] } };
+          this.held = { runId: run.id, lines: held.lines + 1, files: new Map(held.files).set(other.runId, new Set([...known, ...files])) };
         },
       };
     }

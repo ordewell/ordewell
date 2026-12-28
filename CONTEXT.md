@@ -1969,11 +1969,13 @@ Ordewell's own text, with each path and name a quoted value. *Avoid:* "message"
 (nobody sent it, and siblings have no messages), "notification".
 
 **Overlap line** (`SessionOverlap`; ADR-0057 R7) — the one line a root planner's
-next turn carries where another session's open run landed changes to files its own
-run landed changes to: that session's title, at most three files and how many
-more. It is information: it opens no turn, holds nothing back and reaches no other
-planner. Told once per overlap, again only for files that join, and at most three
-times in a run; no surface draws it, and no transcript keeps it.
+next turn carries where the run of another session, open in a live host now, landed
+changes to files its own run landed changes to: that session's title, at most three
+files and how many more. It is information: it opens no turn, holds nothing back and
+reaches no other planner. Told once per overlap, again only for files that join, and
+at most three times in a run, all counted for the context the planner has: one that
+lost it to a restart or a compaction is told again. No surface draws it, and no
+transcript keeps it.
 *Avoid:* "conflict" for the overlap (git may merge both), "warning", "message".
 
 **Board** (`NodeBoard`, `models/Board.ts`; ADR-0057 R8) — what a *Delegated task*'s

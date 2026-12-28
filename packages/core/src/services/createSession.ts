@@ -1143,7 +1143,7 @@ export class Session {
       broadcast: (msg) => this.broadcast(msg),
       broadcastPlan: (turnId) => this.announcePlan(turnId),
       updatesSent: (updates) => this.turns.updatesSent(updates),
-      overlapLine: () => this.overlapLine(),
+      overlapLine: (fresh) => this.overlapLine(fresh),
       turnLanded: (turnId, settled) => this.turnRecord.landed(turnId, settled),
       planChanges: this.planChanges,
       notice: (level, message) => this.notice(level, message),
@@ -2411,16 +2411,10 @@ export class Session {
   }
 
   /** Nothing below the root, whose planner hears it, and nothing while no run has a branch of its own. */
-  private overlapLine(): Promise<OverlapLine | undefined> | undefined {
+  private overlapLine(fresh: boolean): Promise<OverlapLine | undefined> | undefined {
     const run = this.plan?.isolation?.run;
     if (!run || this.position.answersToParent) return undefined;
-    return this.sessionOverlap.line(this.currentSessionId, run).then((line) => line && {
-      text: line.text,
-      told: () => {
-        line.told();
-        this.saves.after();
-      },
-    });
+    return this.sessionOverlap.line(this.currentSessionId, run, fresh);
   }
 
   /** A line from the plan below, on this planner's next turn: it opens none (ADR-0057 R4). */
