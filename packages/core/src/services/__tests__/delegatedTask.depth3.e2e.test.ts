@@ -44,10 +44,8 @@ describe('three levels down, at a depth limit of 3 (ADR-0055 D19, ADR-0056 M2)',
       d: scriptedPlanner([SUBMIT([subtree('e', 10_000_000), checkOf('f', 'e')]), landed('Land level 1')]),
       e: scriptedPlanner([
         async (tools, text) => {
-          // A level can never hand a child more than it has.
-          const past = await tools.submitPlan!({ tasks: [subtree('g', 10_000_001), checkOf('h', 'g')] as never }, quiet());
-          refused.push(past.isError ? past.text : 'accepted');
-          await SUBMIT([subtree('g', 4_000_000), checkOf('h', 'g')])(tools, text);
+          // More than it has itself: a cap its own holds over either way.
+          await SUBMIT([subtree('g', 40_000_000), checkOf('h', 'g')])(tools, text);
         },
         landed('Land level 2'),
       ]),
@@ -79,7 +77,6 @@ describe('three levels down, at a depth limit of 3 (ADR-0055 D19, ADR-0056 M2)',
     expect(planners.g.requests[0].delegation).toBeUndefined();
     expect(planners.g.requests[0].plannerTools?.delegates).toBeUndefined();
     expect(refused).toEqual([
-      expect.stringContaining('Level 2 refused limits.tokens'),
       expect.stringContaining('Level 3 refused limits.depth: asked a child, and there is no depth left.'),
     ]);
 

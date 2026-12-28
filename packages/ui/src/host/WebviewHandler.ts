@@ -362,7 +362,10 @@ export class WebviewHandler {
     // The panel shows no delegation row where it is not offered (ADR-0056 M9), and never sets the kept
     // budget, which follows the one Subplanners are turned on at: a change with either did not come from it.
     const offered = held.delegationOffered === true;
-    if (!offered) delete run.delegationTokens;
+    if (!offered) {
+      delete run.delegationTokens;
+      delete run.delegationUnlimited;
+    }
     delete run.delegationBudget;
     for (const request of runSettingRiskConfirmations(run, held.run.delegationTokens, offered)) {
       if (await this.surface.ask(request) !== 'accept') {

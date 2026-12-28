@@ -111,6 +111,7 @@ function runTaskToView(t: RunTask, subtasks: TaskView[] | undefined): TaskView {
     ...(Array.isArray(t.replaces) && t.replaces.length > 0 ? { replaces: t.replaces.map((id) => planLabel(id)) } : {}),
     ...(t.reverted === true ? { reverted: true as const } : {}),
     checkpoint: typeof t.checkpoint === 'string' ? sanitize(t.checkpoint) : undefined,
+    atLimit: t.atLimit === true ? true : undefined,
     continuable: t.continuable === true,
     awaitingApproval: t.awaitingApproval,
     ...(t.waitsForApproval === true ? { waitsForApproval: true } : {}),

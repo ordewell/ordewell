@@ -24,6 +24,7 @@
    "supervisorRetryLimit": 2,
    "wakeUpReadBudget": 12,
    "delegationTokens": 6000000,
+   "delegationUnlimited": false,
    "delegationBudget": 6000000,
    "delegationDepth": 2
   },

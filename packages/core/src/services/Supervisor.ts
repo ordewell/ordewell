@@ -1099,8 +1099,6 @@ const OVERFLOW_WORDS: Record<RunEventKind, string> = {
   turn_retry: 'retrying a failed turn',
   auto_merge_stopped: 'with a merge stopped',
   auto_merge_held: 'with a merge waiting',
-  start_refused: 'refused a start',
-  budget_low: 'low on budget',
   plan_paused: 'with a paused planner',
   run_finished: 'ended',
   run_held: 'holding the run',
@@ -1236,8 +1234,6 @@ function attentionLine(event: RunEvent, describe: (taskId: string) => string, bl
       const one = holders.length === 1;
       return `automatic Merge all at the merge gate of ${task} waits for ${andList(holders.map((id) => `task ${describe(id)}`))}, which ${one ? 'runs' : 'run'} in the user's checkout; it merges when ${one ? 'that ends' : 'those end'}, and until then only the user may Merge all`;
     }
-    case 'start_refused': return `work could not start${colon}. Ask the plan above for more with checkpoint, or end this with task_complete`;
-    case 'budget_low': return `your budget is low${colon}, beside what is kept for your report. What runs goes on. Choose now: skip or stop what matters least, or ask the plan above for more with checkpoint, saying how many tokens. Once those are spent your tasks are stopped, and you have one turn for the report`;
     // Whole: until when, and what waits, are what the plan above decides on.
     case 'plan_paused': return `${task}: its planner is paused by its wake-up guard until ${event.resumeAt ?? 'a later time'} and then goes on by itself. ${event.detail ?? ''} A message_task to it has it act sooner`;
     case 'run_finished': return `the run finished${colon}`;

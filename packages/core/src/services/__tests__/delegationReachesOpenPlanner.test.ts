@@ -70,12 +70,16 @@ describe('a change of the Subplanners setting in an open session', () => {
     env.session.destroy();
   });
 
-  it('tells the planner a new budget and shape too, which its prompt states', async () => {
+  it('tells the planner a new depth, which its prompt states, and opens nothing again for a new limit, which it does not', async () => {
     const env = await open({ settings: ON });
-    changeSettings(env, { delegationTokens: 80_000_000, delegationDepth: 1 });
+    changeSettings(env, { delegationTokens: 80_000_000 });
     await say(env, 'Go on');
-    expect(openings(env).map(({ delegation }) => delegation && { tokens: delegation.tokens, depth: delegation.depth }))
-      .toEqual([{ tokens: 50_000_000, depth: 2 }, { tokens: 80_000_000, depth: 1 }]);
+    changeSettings(env, { delegationUnlimited: true });
+    await say(env, 'Go on');
+    expect(openings(env)).toHaveLength(1);
+    changeSettings(env, { delegationDepth: 1 });
+    await say(env, 'Go on');
+    expect(openings(env).map(({ delegation }) => delegation?.depth)).toEqual([2, 1]);
     env.session.destroy();
   });
 

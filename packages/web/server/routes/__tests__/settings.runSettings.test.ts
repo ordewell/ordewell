@@ -36,7 +36,7 @@ describe('run settings over /api/settings', () => {
   it('answers the run settings, each at its default until the user sets it', async () => {
     const body = await (await app.request('/api/settings')).json() as SettingsResponse;
 
-    expect(body.run).toEqual({ supervisorLevel: 'watch', mergeAtGatesAutomatically: false, plannedWithTrailer: true, tasksUseClaudeAiConnectors: false, logCleanupDays: 60, sessionDeletionDays: 0, autorun: false, supervisorRetryLimit: 2, wakeUpReadBudget: 12, delegationTokens: 0, delegationBudget: 0, delegationDepth: 2 });
+    expect(body.run).toEqual({ supervisorLevel: 'watch', mergeAtGatesAutomatically: false, plannedWithTrailer: true, tasksUseClaudeAiConnectors: false, logCleanupDays: 60, sessionDeletionDays: 0, autorun: false, supervisorRetryLimit: 2, wakeUpReadBudget: 12, delegationTokens: 0, delegationBudget: 0, delegationUnlimited: false, delegationDepth: 2 });
   });
 
   it('says whether this daemon offers delegation: in any build, unless ORDEWELL_DELEGATION=0 (ADR-0055 D21)', async () => {
@@ -167,14 +167,14 @@ describe('run settings over /api/settings', () => {
     expect(applyRunSettings).not.toHaveBeenCalled();
   });
 
-  it('saves the tree\'s depth within ADR-0055 D19\'s cap, and refuses one past it', async () => {
+  it('saves the depth within ADR-0055 D19\'s cap, and refuses one past it', async () => {
     const saved = await patch({ run: { delegationDepth: 4 } });
     expect(saved.status).toBe(200);
     expect(((await saved.json()) as SettingsResponse).run).toMatchObject({ delegationDepth: 4 });
 
     const deep = await patch({ run: { delegationDepth: 5 } });
     expect(deep.status).toBe(400);
-    expect(((await deep.json()) as { error: string }).error).toBe("The tree's depth must be a whole number of levels, 1 to 4.");
+    expect(((await deep.json()) as { error: string }).error).toBe("The subplanner depth must be a whole number of levels, 1 to 4.");
     expect(new SettingsService().getRunSettings()).toMatchObject({ delegationDepth: 4 });
   });
 

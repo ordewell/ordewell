@@ -86,12 +86,12 @@ describe('ordewell plans', () => {
       '3 plans: 2 parked, 1 ended.',
       '',
       '1  Parser (task #1): parked',
-      '   2 of 9 done, 1 running, 1 failed · 1.2M tokens spent, 2.8M left',
+      '   2 of 9 done, 1 running, 1 failed · 1.2M of 4M tokens used',
       '   waits for #3 to end',
       '  1/2  Nested (task 1:#3): parked',
       '       waits for you: `ordewell plans 1/2` shows what',
       '2  Docs (task #2): done',
-      '   4 of 4 done · 1.2M tokens spent',
+      '   4 of 4 done · 1.2M of 4M tokens used',
     ].join('\n'));
   });
 

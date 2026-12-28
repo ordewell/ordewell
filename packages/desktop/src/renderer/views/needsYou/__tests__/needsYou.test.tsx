@@ -147,6 +147,16 @@ describe('the Needs you list', () => {
     expect(JSON.stringify(daemon.calls('plans.answerEscalation'))).toContain('checkpoint:below:1');
   });
 
+  it('asks at the token limit the person set with Continue and Stop here, each one press', async () => {
+    const limit: Escalation = { id: 'checkpoint:t2:9', kind: 'checkpoint', atLimit: true, task: { id: 't2', ref: '#2', title: 'Add SAML callback route' }, reason: '"Add SAML callback route" reached your limit of 2 million tokens for one subplanner.', options: [{ id: 'approve', label: 'Continue' }, { id: 'reject', label: 'Stop here' }] };
+    const { daemon } = await mount({ 'plans.answerEscalation': ok({ ok: true }) }, { ...RUN, escalations: [limit] });
+    const sidebar = within(screen.getByRole('navigation', { name: 'Sessions' }));
+    expect(sidebar.getByRole('button', { name: /^Continue/ })).toBeInTheDocument();
+    fireEvent.click(sidebar.getByRole('button', { name: /^Stop here/ }));
+    await waitFor(() => expect(daemon.calls('plans.answerEscalation')).toHaveLength(1));
+    expect(JSON.stringify(daemon.calls('plans.answerEscalation'))).toContain('reject');
+  });
+
   it('leads each item with its task title and gives the kind a status word in the colour of its status', async () => {
     await mount();
     const sidebar = screen.getByRole('navigation', { name: 'Sessions' });

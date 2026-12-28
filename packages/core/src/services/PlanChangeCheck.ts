@@ -15,7 +15,7 @@ import { resolveAssignments, type AssignmentAdjustment, type AssignmentCatalog }
 import { checkOpSkills, checkPlanSkills, unprovidedSkills, type SkillCheck, type SkillLookup } from './taskSkills';
 import { SCRIPT_PAST_THE_RULES, delegatedRequest, delegationStance, mandateRefusalText, missingGrant, narrow, type Grant, type Mandate, type NodeAuthority } from './Mandate';
 import { scopeOverlaps } from '../models/Delegation';
-import { MIN_DELEGATED_TOKENS, TYPICAL_ATTEMPT_TOKENS, TYPICAL_REVIEW_TOKENS } from './runSettingsDefaults';
+import { MIN_DELEGATED_TOKENS } from './runSettingsDefaults';
 import { scriptBodyOf } from '../models/ScriptTask';
 import { effectRuleFor, userExcludes, userNames } from './effectAllowlist';
 import type { IsolatedExecution } from './plannerModes';
@@ -82,15 +82,6 @@ export type CheckedChange =
 
 export type PassedChange = Extract<CheckedChange, { ok: true }>;
 
-/** A node's budget as its ledger holds it (ADR-0056 M5): `limit` is where a raise, or a parent's turn taking room back, has moved it past the saved mandate. */
-export interface NodeFunds {
-  limit: number;
-  /** What a carve can take now. */
-  left: number;
-  /** What a delegated task can still draw on this node: an open child's limit is already spoken for in `left`. */
-  stillAsks(task: Pick<Task, 'id' | 'budget'>): number;
-}
-
 /** What a change is checked against, read as each check runs: a session's live state, or a one-shot planner's request. */
 export interface PlanChangeScope {
   /** The plan's tasks as they stand. */
@@ -106,10 +97,9 @@ export interface PlanChangeScope {
    * root it stands, read as each check runs (ADR-0056 M4). Absent or undefined,
    * nothing may delegate: a one-shot planner has no node. `offered` is whether
    * the build offers delegation: where it does not, a change meets none of a
-   * node's limits (ADR-0055 D21). `budget` is absent while no ledger is open:
-   * the mandate's limit is then all this node knows.
+   * node's limits (ADR-0055 D21).
    */
-  node?(): { mandate: Mandate; level: number; offered: boolean; budget?: NodeFunds } | undefined;
+  node?(): { mandate: Mandate; level: number; offered: boolean } | undefined;
   /** Whether a script can run sealed here (ADR-0036 S6): a change that brings a read-only one waits on this, as an attached skill waits on its lookup. */
   canSeal?(): Promise<boolean>;
   /** Where attached skill names are looked up; absent, none are. */
@@ -291,7 +281,7 @@ export class PlanChangeCheck {
       if (phase === 'land') broken.push(...replacesRefusals(before, tasks).map((r) => ({ ...r, field: 'replaces' })));
       skillErrors.push(...unprovided(tasks));
       if (broken.length > 0 || skillErrors.length > 0) return this.refused(change, [...broken, ...skillErrors]);
-      const warnings = [...(read?.ok ? read.warnings ?? [] : []), ...normal.notes ?? [], ...skills.warnings, ...unreadableInGoals(before, tasks), ...unsealedReadOnly(normal, canSeal), ...pastBudget(before, tasks, catalog, this.scope.node?.())];
+      const warnings = [...(read?.ok ? read.warnings ?? [] : []), ...normal.notes ?? [], ...skills.warnings, ...unreadableInGoals(before, tasks), ...unsealedReadOnly(normal, canSeal)];
       if (phase !== 'land') return { ok: true, tasks, adjustments: normal.adjustments, warnings, summary: [], handles: new Map() };
       // A rewrite that keeps any of the plan's tasks lands in the order it was written, which is its word on what starts first (ADR-0012 T11).
       const had = new Set(before.map((t) => t.id));
@@ -319,7 +309,7 @@ export class PlanChangeCheck {
       ok: true,
       tasks: resolved.tasks,
       adjustments: [...applied.adjustments ?? [], ...resolved.adjustments],
-      warnings: [...skills.warnings, ...broughtOverlaps(before, resolved.tasks), ...unreadableInGoals(before, resolved.tasks), ...unsealedReadOnly(normal, canSeal), ...pastBudget(before, resolved.tasks, catalog, this.scope.node?.())],
+      warnings: [...skills.warnings, ...broughtOverlaps(before, resolved.tasks), ...unreadableInGoals(before, resolved.tasks), ...unsealedReadOnly(normal, canSeal)],
       summary: applied.summary,
       handles: applied.handles ?? new Map(),
       ...(applied.numbers ? { numbers: applied.numbers } : {}),
@@ -338,20 +328,17 @@ export class PlanChangeCheck {
 
   /**
    * What a change leaves past this node's limits (ADR-0055 D2, D19): each
-   * delegated task it wrote narrowed as it is written (ADR-0056 M4), the plan's
-   * budgets together held to what a carve could give them (M5), and a child held
-   * to the kinds of task a child plan may have. Only what this change wrote or made bigger: what
-   * stands in the plan is not this edit's to answer for, so a plan past its room
-   * can still come down. Whatever passes here, the carve is what decides: spending
-   * moves the room after a plan is accepted. How many tasks a plan holds over its
-   * life is no limit; a child's unfinished ones meet {@link MAX_UNFINISHED_CHILD_TASKS}.
+   * delegated task it wrote narrowed as it is written (ADR-0056 M4), and a child
+   * held to the kinds of task a child plan may have. Only what this change wrote:
+   * what stands in the plan is not this edit's to answer for. No budget is refused
+   * for its size past the least one, since each is a cap and the limit over it
+   * holds either way (M5). How many tasks a plan holds over its life is no limit;
+   * a child's unfinished ones meet {@link MAX_UNFINISHED_CHILD_TASKS}.
    */
   private pastMandate(before: readonly Task[], after: readonly Task[]): PlanChangeError[] {
     const node = this.scope.node?.();
     if (!node?.offered) return [];
-    const { level } = node;
-    const funds = node.budget ?? { limit: node.mandate.limits.tokens, left: node.mandate.limits.tokens, stillAsks: statedBudget };
-    const mandate = { ...node.mandate, limits: { ...node.mandate.limits, tokens: funds.limit } };
+    const { level, mandate } = node;
     const said = ({ status: _status, ...task }: Task) => JSON.stringify(task);
     const was = new Map(flattenTasks(before).map((task) => [task.id, said(task)]));
     const written = flattenTasks(after).filter((task) => was.get(task.id) !== said(task));
@@ -360,16 +347,13 @@ export class PlanChangeCheck {
     for (const task of written.filter(({ type }) => type === 'delegated')) {
       const tokens = task.budget?.tokens ?? 0;
       if (tokens > 0 && tokens < MIN_DELEGATED_TOKENS && tokens !== stood.get(task.id)) {
-        errors.push({ taskId: task.id, field: 'budget', message: `Task "${task.title}" asks a budget of ${tokens} tokens, and a delegated task needs at least ${MIN_DELEGATED_TOKENS}: its subplanner spends much of that planning. Give it more, or keep the work in this plan.` });
+        errors.push({ taskId: task.id, field: 'budget', message: `Task "${task.title}" has a token budget too small for a subplanner to plan with. Leave "tokens" out, and it shares the limit that holds here, or keep the work in this plan.` });
         continue;
       }
       const narrowed = narrow(mandate, delegatedRequest(task, level));
       if (!narrowed.ok) errors.push({ taskId: task.id, field: 'budget', message: mandateRefusalText(narrowed.refusal) });
     }
     const finished = new Set(flattenTasks(before).filter(({ status }) => status === 'completed' || status === 'skipped').map(({ id }) => id));
-    const stillAsked = (tasks: readonly Task[]) => tasks.reduce((sum, task) => sum + (task.type !== 'delegated' || finished.has(task.id) ? 0 : funds.stillAsks(task)), 0);
-    const asked = stillAsked(after);
-    if (errors.length === 0 && asked > funds.left && asked > stillAsked(before)) errors.push({ field: 'tasks', message: mandateRefusalText({ level, field: 'limits.tokens', asked: String(asked), there: String(funds.left) }) });
     if (level === 0) return errors;
     const unfinished = (tasks: readonly Task[]) => flattenTasks(tasks).filter(({ id }) => !finished.has(id)).length;
     const open = unfinished(after);
@@ -396,10 +380,6 @@ export class PlanChangeCheck {
  * shows, so the budget may be late to stop its subplanner. High enough that real work never meets it.
  */
 const MAX_UNFINISHED_CHILD_TASKS = 500;
-
-function statedBudget({ budget }: Pick<Task, 'budget'>): number {
-  return budget?.tokens ?? 0;
-}
 
 /**
  * Only a change whose result brings a read-only script waits on the probe, so
@@ -471,27 +451,6 @@ function rewriteBreaches(
 
 /** Read-only is the mode a runner tags so (ADR-0046), as the plan stores it; a task saved with the flag reads so too. */
 const readOnlyIn = (catalog: Normalized['catalog']) => (task: Task): boolean => task.type === 'ai' && (task.readOnly === true || isReadOnly(task, catalog));
-
-/** What the tasks still to run that spend this node's own budget typically come to, and how many they are. */
-function typicalSpend(tasks: readonly Task[], readOnly: (task: Task) => boolean): { count: number; tokens: number } {
-  const open = flattenTasks([...tasks]).filter((task) => task.type === 'ai' && task.status !== 'completed' && task.status !== 'skipped');
-  return { count: open.length, tokens: open.reduce((sum, task) => sum + (readOnly(task) ? TYPICAL_REVIEW_TOKENS : TYPICAL_ATTEMPT_TOKENS), 0) };
-}
-
-/**
- * A child's plan its budget would not carry to the end, said as it is written
- * (ADR-0056 M5): six investigations on 25 million ran three and stopped. Said,
- * not refused, since what an attempt spends is only an estimate.
- */
-function pastBudget(before: readonly Task[], after: readonly Task[], catalog: Normalized['catalog'], node: ReturnType<NonNullable<PlanChangeScope['node']>>): string[] {
-  if (!node?.offered || node.level === 0) return [];
-  const left = node.budget?.left ?? node.mandate.limits.tokens;
-  const readOnly = readOnlyIn(catalog);
-  const { count, tokens } = typicalSpend(after, readOnly);
-  if (count === 0 || tokens <= left || tokens <= typicalSpend(before, readOnly).tokens) return [];
-  const million = (n: number) => `${Math.round(n / 100_000) / 10} million`;
-  return [`This plan may not fit its budget: ${count} ${count === 1 ? 'task' : 'tasks'} still to run typically come to about ${million(tokens)} tokens (${million(TYPICAL_ATTEMPT_TOKENS)} for a change, ${million(TYPICAL_REVIEW_TOKENS)} for a read-only investigation or review), and ${million(left)} are left for tasks. Those the budget does not reach are stopped unfinished. Choose now: join or leave out tasks, run what matters most first, or ask the plan above for more with checkpoint.`];
-}
 
 /** The overlaps an edit brought (ADR-0057 R6): what stood before it was answered then. */
 function broughtOverlaps(before: readonly Task[], after: readonly Task[]): string[] {

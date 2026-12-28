@@ -584,13 +584,13 @@ function approvalKeysLine(block: ApprovalBlock, cols: number): string {
  * line of it is cut — a long one wraps and the pane scrolls. The keys come
  * after it, and say so when a tool request has to be answered first.
  */
-export function checkpointCardLines(order: number, question: string, cols: number, approvalFirst: boolean, delegated = false): string[] {
-  return questionCardLines(`Task ${order} asks`, question, cols, approvalFirst, delegated ? DELEGATED_CHOICES : CHECKPOINT_CHOICES);
+export function checkpointCardLines(order: number, question: string, cols: number, approvalFirst: boolean, { delegated = false, atLimit = false }: { delegated?: boolean; atLimit?: boolean } = {}): string[] {
+  return questionCardLines(atLimit ? `Task ${order} reached its token limit` : `Task ${order} asks`, question, cols, approvalFirst, atLimit ? LIMIT_CHOICES : delegated ? DELEGATED_CHOICES : CHECKPOINT_CHOICES);
 }
 
 /** The same card on a subplanner's own screen, where its task is the plan above's. A raise goes only where the root answers it. */
-export function subplannerCardLines(question: string, cols: number, raises: boolean): string[] {
-  return questionCardLines('Subplanner asks', question, cols, false, raises ? DELEGATED_CHOICES : CHECKPOINT_CHOICES);
+export function subplannerCardLines(question: string, cols: number, { raises, atLimit = false }: { raises: boolean; atLimit?: boolean }): string[] {
+  return questionCardLines(atLimit ? 'Token limit reached' : 'Subplanner asks', question, cols, false, atLimit ? LIMIT_CHOICES : raises ? DELEGATED_CHOICES : CHECKPOINT_CHOICES);
 }
 
 function questionCardLines(title: string, question: string, cols: number, approvalFirst: boolean, choices: ReadonlyArray<readonly [string, string]>): string[] {
@@ -611,6 +611,11 @@ const CHECKPOINT_CHOICES: ReadonlyArray<readonly [string, string]> = [
 ];
 /** A delegated task's Approve can carry a raise (ADR-0056 M5). */
 const DELEGATED_CHOICES: ReadonlyArray<readonly [string, string]> = CHECKPOINT_CHOICES.map(([key, text]) => (key === 'ctrl-y' ? [key, 'approve as is, or with a number typed here as a raise of its tokens'] : [key, text]));
+/** At the person's own token limit (ADR-0056 M5): the same two keys, and nothing typed goes with them. */
+const LIMIT_CHOICES: ReadonlyArray<readonly [string, string]> = [
+  ['ctrl-y', 'continue, with the same amount again'],
+  ['ctrl-g', 'stop here: it reports what is done'],
+];
 const CHOICE_KEY_WIDTH = 6;
 
 /** The key in the accent, then its meaning wrapped under itself, so a narrow pane never cuts either. */
