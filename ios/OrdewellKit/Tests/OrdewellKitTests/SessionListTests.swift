@@ -163,6 +163,29 @@ struct SessionListTests {
         #expect(list.problem == nil)
         watch.cancel()
     }
+
+    @Test func aFolderThatNeverAnswersIsGivenUpSoTheListDoesNotStayBehind() async throws {
+        let phone = try await PairedPhone()
+        let stuck = Flag()
+        phone.daemon.answers = { call in
+            switch call.path {
+            case "/api/workspaces": return (200, #"{"workspaces":["/a","/b"]}"#)
+            case "/api/sessions?workspace=%2Fa": return (200, #"[{"id":"s1","goal":"One","run":{"live":true}}]"#)
+            default: return stuck.isSet ? nil : (200, #"[{"id":"s2","goal":"Two","planner":{"live":true}}]"#)
+            }
+        }
+        let list = SessionList(channel: phone.channel, sleep: { try await Task.sleep(for: .seconds($0 == SessionList.answerSeconds ? 0.3 : 3600)) })
+        list.setShowing(true)
+        #expect(await waitUntil { !list.isCatchingUp })
+
+        stuck.isSet = true
+        phone.relay.setComputerOnline(false)
+        #expect(await waitUntil { list.isCatchingUp })
+        phone.relay.setComputerOnline(true)
+        #expect(await waitUntil { !list.isCatchingUp })
+        #expect(list.sessions.map(\.isCurrent) == [true, false])
+        #expect(list.problem != nil)
+    }
 }
 
 private final class Flag: @unchecked Sendable {

@@ -53,7 +53,7 @@ struct ConnectingTitle: View {
         VStack(spacing: 1) {
             Text(title).font(.headline).lineLimit(1)
             HStack(spacing: 4) {
-                ProgressView().controlSize(.mini)
+                ProgressView().controlSize(.mini).accessibilityHidden(true)
                 Text(text).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
             }
         }
