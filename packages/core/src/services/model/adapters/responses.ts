@@ -360,6 +360,9 @@ function modelUsage(u: OpenAI.Responses.ResponseUsage): ModelUsage | undefined {
   if (u.output_tokens !== undefined) usage.outputTokens = u.output_tokens;
   const cached = u.input_tokens_details?.cached_tokens;
   if (cached !== undefined) usage.cacheReadTokens = cached;
+  // Newer than the SDK's type: OpenAI's own name for what a call wrote to the cache, which GPT-5.6 and later charge more for.
+  const written = (u.input_tokens_details as { cache_write_tokens?: unknown } | undefined)?.cache_write_tokens;
+  if (typeof written === 'number') usage.cacheWriteTokens = written;
   const thought = u.output_tokens_details?.reasoning_tokens;
   if (thought !== undefined) usage.reasoningTokens = thought;
   return Object.keys(usage).length > 0 ? usage : undefined;

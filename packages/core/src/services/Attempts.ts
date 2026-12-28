@@ -9,7 +9,7 @@ import type { IRunner, IRunnerSession, QueuedTaskMessage, StructuredTurnEnd } fr
 import type { TaskShell, TaskShellSite } from '../interfaces/IFileSystem';
 import type { LiveTail, LiveTailOptions, TaskOutputSource } from '../interfaces/TaskOutputSource';
 import type { PreviousWork, TreeSnapshot } from '../interfaces/IWorktreeIsolation';
-import { countedSessionCost, resumedContext, resumedSessionWindow, type UsageRecord } from '../models/Usage';
+import { countedSessionCost, resumedContext, resumedSessionWindow, unsettledListCost, type UsageRecord } from '../models/Usage';
 import { reportsTokens } from './runnerCatalog';
 import { UsageEstimator } from './UsageEstimator';
 import { bindingOf, BRIEF_REF, composeBinding, composeCompactionReminder, type Denial, situationOf, withoutStanding, type AttemptBinding } from './compactionReminder';
@@ -1677,6 +1677,7 @@ export class Attempts implements AttemptReads {
       resumeSessionId: kind.kind === 'continuation' ? kind.resumeSessionId : undefined,
       resumeCost: kind.kind === 'continuation' ? countedSessionCost(task.attemptUsage, kind.resumeSessionId) : undefined,
       resumeWindow: kind.kind === 'continuation' ? resumedSessionWindow(task.attemptUsage, attempt.runner, attempt.attempt, kind.resumeSessionId) : undefined,
+      resumeListCost: kind.kind === 'continuation' ? unsettledListCost(task.attemptUsage, kind.resumeSessionId) : undefined,
       attempt: attempt.attempt,
       ...(attempt.skills.length > 0 ? { skills: attempt.skills } : {}),
       ...(parts ? { promptParts: parts } : {}),

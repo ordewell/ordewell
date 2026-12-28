@@ -2,6 +2,7 @@ import type { AgentEvent } from '../AgentAdapter';
 import type { EffortUse, UsageRecord } from '../../../models/Usage';
 import { DEFAULT_RETRY_POLICY, isModelError, retryDelay, type ModelError, type RetryPolicy } from '../../model';
 import type { EffortLevel, EffortSent, ModelClient, ModelMessage, ModelRequest, ModelToolCall, ModelUsage, SystemPart, ToolChoice, ToolDefinition, ToolResult as ModelToolResult } from '../../model';
+import { billableOf } from '../../modelPlannerChat';
 import { ordewellTools, runTool, type OrdewellTool, type ToolContext, type ToolGate } from './tools';
 import type { ModelInfo } from './models';
 import type { TaskTools } from './taskTools';
@@ -682,14 +683,16 @@ export class OrdewellLoop {
   private async recordUsage(step: number, usage: ModelUsage, covers: number, effort: EffortUse | undefined): Promise<void> {
     await this.record({ v: 1, kind: 'usage', at: now(), step, usage, covers });
     const { model } = this.options;
+    const billable = billableOf(usage);
     const record: UsageRecord = {
       source: 'ordewell',
       model: model.id,
       ...(usage.inputTokens !== undefined ? { inputTokens: usage.inputTokens } : {}),
       ...(usage.outputTokens !== undefined ? { outputTokens: usage.outputTokens } : {}),
       ...(usage.cacheReadTokens !== undefined ? { cachedInputTokens: usage.cacheReadTokens } : {}),
-      // Only the provider's own figure (ADR-0070): no price table makes one up.
+      // Only the provider's own figure (ADR-0070); a list price is told apart from it (`ListCosts`).
       ...(usage.cost ? { reportedCost: { amount: usage.cost.amount, currency: usage.cost.currency, kind: 'billed' as const } } : {}),
+      ...(billable ? { billable } : {}),
       ...(usage.provider ? { provider: usage.provider } : {}),
       ...(usage.generationId ? { generationId: usage.generationId } : {}),
       ...(effort ? { effort } : {}),

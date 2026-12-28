@@ -637,7 +637,7 @@ describe('a task log and its attempt ledger share one number', () => {
 
     expect(ledger(session).map((u) => u.attempt)).toEqual([1, 2, 3]);
     expect(session.taskLogAttempts('t1')).toEqual([2, 3]);
-    await vi.waitFor(() => expect(session.taskLog('t1', 2)).toContainEqual({ type: 'usage', record: { source: 'claude-code', inputTokens: 100 } }));
+    await vi.waitFor(() => expect(session.taskLog('t1', 2)).toContainEqual({ type: 'usage', record: { source: 'claude-code', inputTokens: 100, listCosts: [{ payer: 'list', unpricedTokens: 100 }] } }));
   });
 
   it('numbers a new attempt past the logs saved before its task kept ledgers', async () => {

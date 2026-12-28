@@ -300,6 +300,8 @@ export interface IRunner {
      * that wraps one reads it.
      */
     resumeWindow?: { source?: string; model?: string; contextWindow?: number };
+    /** What that session's calls were estimated at and it never stated the cost of (`ListCosts`). Runners ignore it, like `resumeWindow`. */
+    resumeListCost?: number;
     /**
      * Which run of the task this is, from 1. A structured runner binds the
      * attempt's MCP token to it (ADR-0022, A2).
