@@ -233,6 +233,8 @@ export type * from './daemonContract';
 export * from './telemetry/contract';
 export * from './telemetry/presets';
 export * as telemetry from './telemetry';
+export { TelemetryHost } from './telemetry/host';
+export { telemetryKeysFile } from './telemetry/keys';
 export { DaemonRefusal, refusalOf } from './utils/daemonRefusal';
 export { redactAgentText } from './utils/redactSecrets';
 export { textHead } from './utils/textCut';

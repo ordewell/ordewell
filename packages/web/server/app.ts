@@ -14,6 +14,7 @@ import { modelsRoute } from './routes/models';
 import { workspacesRoute } from './routes/workspaces';
 import { approvalsRoute } from './routes/approvals';
 import { settingsRoute } from './routes/settings';
+import { telemetryRoute } from './routes/telemetry';
 import { filesRoute, gitRoute, taskDiffRoute, childTaskDiffRoute } from './routes/workspaceRead';
 import { fileWriteRoute, gitWriteRoute, mergePreflightRoute } from './routes/workspaceWrite';
 import { WebConfig } from './adapters/WebConfig';
@@ -29,6 +30,8 @@ import { whoAsked } from './security/localCaller';
 import { OrchestratorPool, scanWorkspaces } from './pool/orchestratorPool';
 import {
   DAEMON_CONTRACT,
+  SettingsService,
+  TelemetryHost,
   createUserGit,
   createWorkspaceReader,
   landingRuns,
@@ -60,6 +63,7 @@ export function createApp(
   /** The daemon's own shutdown; absent, as in an app a test builds, nothing serves a stop. */
   stop?: () => void,
   phones: Phones = new Phones({ relay: undefined }),
+  telemetry: TelemetryHost = new TelemetryHost({ settings: new SettingsService() }),
 ) {
   const app = new Hono();
 
@@ -145,6 +149,7 @@ export function createApp(
   app.route('/api/phones', phonesRoute(phones, (request) => whoAsked(request, () => [...pool.workspacesHeld(), ...scanWorkspaces()])));
   app.route('/api/skills', skillsRoute());
   app.route('/api/models', modelsRoute(pool));
+  app.route('/api/settings/telemetry', telemetryRoute(telemetry));
   app.route('/api/settings', settingsRoute(pool));
   app.route('/api/workspaces', workspacesRoute(pool));
   app.route('/api/approvals', approvalsRoute(pool));

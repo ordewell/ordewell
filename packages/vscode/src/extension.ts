@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { spawn as nodeSpawn } from 'child_process';
 import * as os from 'os';
-import { ensureSealKey, createIsolationPreview, AccountLimitMonitor, runnerAccountLimitCollectors, createSession, CodexSandboxAvailability, RunnerRegistry, removedPluginNotice, ModelResolver, RunnerInstallation, SettingsService, PlannerModelMemory, StructuredRunner, runnerForProvider, processLeaseHost, workspaceEnvOf } from '@ordewell/core';
+import { ensureSealKey, createIsolationPreview, AccountLimitMonitor, runnerAccountLimitCollectors, createSession, CodexSandboxAvailability, RunnerRegistry, removedPluginNotice, ModelResolver, RunnerInstallation, SettingsService, TelemetryHost, PlannerModelMemory, StructuredRunner, runnerForProvider, processLeaseHost, workspaceEnvOf } from '@ordewell/core';
 import { ChatViewProvider } from './providers/ChatViewProvider';
 import { VsCodeConfig, lendHeldCredentials, moveAutonomyFromVsCodeSetting, moveEnabledRunnersFromVsCodeSetting } from './adapters/VsCodeConfig';
 import { VsCodeFileSystem } from './adapters/VsCodeFileSystem';
@@ -93,6 +93,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       // Tasks run on the structured transport (ADR-0018) as plain child processes.
       runner: new StructuredRunner(),
       settingsService,
+      telemetry: new TelemetryHost({ settings: settingsService }),
       plannerModelMemory: new PlannerModelMemory(settingsService),
       modelResolver,
       chatProvider: new ChatViewProvider(context.extensionUri),
@@ -130,10 +131,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   }
 }
 
-export function deactivate(): void {
+/** VS Code waits a few seconds for what this returns: the telemetry still to be sent. */
+export function deactivate(): Promise<void> | undefined {
   versionCheck?.dispose();
   versionCheck = undefined;
-  activeHost?.dispose();
+  const disposed = activeHost?.dispose();
   unlendCredentials?.();
   unlendCredentials = undefined;
+  return disposed;
 }

@@ -17,6 +17,7 @@ import { childEnv } from './harness/childEnv';
 import { resolveResearchShell, type ResearchShell } from './researchShell';
 import { findOnPath, interpreterMissing, interpreterOf, isShell, notAShell, shebangArgv, shebangOf, type Shebang } from './scriptShebang';
 import { textHead, textTail } from '../utils/textCut';
+import { savedTelemetryValues } from '../telemetry/keys';
 
 /**
  * What runs a script task's attempt, where a runner id would name a coding
@@ -208,6 +209,8 @@ export class ScriptSession extends AbstractRunnerSession {
   constructor(id: string, taskId: string, private readonly setup: ScriptSessionSetup) {
     super(id, taskId);
     this.secrets.holdEnv(setup.env);
+    // Never handed to it, but in a file a script of the same user can read.
+    this.secrets.hold(...savedTelemetryValues());
     const { body } = setup;
     this.steps = 'commands' in body ? body.commands.map((argv) => ({ argv })) : [{ script: body.script }];
   }

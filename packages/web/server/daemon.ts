@@ -6,7 +6,7 @@ import { startRelayLink } from './phone/start';
 import { createServer } from 'http';
 import { mkdirSync, unlinkSync, writeFileSync } from 'fs';
 import { dirname } from 'path';
-import { clearDaemonToken, daemonClaimedBy, ensureSealKey, globalEnvFile, mintDaemonToken, moveAutonomyToSettings, processAlive, processLeaseHost, releaseDaemonClaim, StructuredRunner, type LeaseHostKind } from '@ordewell/core';
+import { clearDaemonToken, daemonClaimedBy, ensureSealKey, globalEnvFile, mintDaemonToken, moveAutonomyToSettings, processAlive, processLeaseHost, releaseDaemonClaim, SettingsService, StructuredRunner, TelemetryHost, type LeaseHostKind } from '@ordewell/core';
 import { loadSavedCredentials, loadSavedPlannerChoice, loadSavedSettings } from './utils/savedCredentials';
 
 /**
@@ -91,6 +91,7 @@ export function runDaemon(args: string[]): void {
   // Before listening, so the first request already finds the probe in flight
   // and waits on it rather than reading the openrouter fallback (ADR-0009).
   void pool.detectInstalledPlanner();
+  const telemetry = new TelemetryHost({ settings: new SettingsService(), onChange: () => pool.telemetryChanged() });
   const server = createServer();
   let ownsToken = false;
   let relay: ReturnType<typeof startRelayLink> | undefined;
@@ -107,10 +108,12 @@ export function runDaemon(args: string[]): void {
       writeFileSync(pidFile, String(process.pid), { mode: 0o600 });
       ownsPidFile = true;
     }
+    // Only the daemon that has the port: one that lost it is about to end.
+    telemetry.start();
     const admission = { port, token, tokenFile };
     relay = startRelayLink(server, admission, (folder) => pool.isProject(folder));
     pool.followSessions(relay.notices);
-    const app = createApp(pool, admission, undefined, undefined, shutdown, relay.phones);
+    const app = createApp(pool, admission, undefined, undefined, shutdown, relay.phones, telemetry);
     app.get('/', (c) => c.json({ message: 'Ordewell API', docs: '/api/workspaces' }));
     server.on('request', createRequestListener(app, admission));
     const sockets = attachWsHandler(server, pool, admission);
@@ -151,7 +154,8 @@ export function runDaemon(args: string[]): void {
     server.close();
     // With a link, the phones are told and another daemon may take it.
     if (!relay) process.exit(0);
-    void relay.stop().finally(() => process.exit(0));
+    // After the sessions have ended, so what their end tells is sent too; bounded, whatever the receivers do.
+    void Promise.allSettled([relay.stop(), telemetry.shutdown()]).then(() => process.exit(0));
   }
 
   // A stray rejection in one session's background work must not take every

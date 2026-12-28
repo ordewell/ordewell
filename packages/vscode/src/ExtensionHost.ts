@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import {
   AccountLimitMonitor, SettingsService, delegationOffered, listRunnerAccounts, runnerAccountsFile, assignedRunnerOf, createSession, createSkillsService, detectInstalledPlanner, createEmptyPlan, flattenTasks, parseMaxParallel, sessionRuntimeSettings, sessionTrimmedAt, taskRefOf,
-  type IIsolationPreview, type PlannerBackendId, type GlobalRunSettings, type LegacyPlanState, type RunnerId, type Session, type SessionDeps,
+  type IIsolationPreview, type PlannerBackendId, type GlobalRunSettings, type LegacyPlanState, type RunnerId, type Session, type SessionDeps, type TelemetryHost,
 } from '@ordewell/core';
 import { registerCommands, type CommandDeps } from './commands/CommandRegistry';
 import { keepUnsavedDefault, seedSavedRunners, setRunnerEnabled, windowRunners } from './commands/enabledRunners';
@@ -74,6 +74,11 @@ export interface ExtensionServices {
    * The host starts, focuses and disposes it.
    */
   accountLimits?: AccountLimitMonitor;
+  /**
+   * Exports the sessions' telemetry as the user saved it for the machine; the
+   * host starts it and ends it. Absent, as in a test, nothing is exported.
+   */
+  telemetry?: TelemetryHost;
   /** Reads the workspace's repositories and branches for the startup view (ADR-0013); absent, the view shows none. */
   isolationPreview?: IIsolationPreview;
   /** The first-run feedback notice at a run's passed end (ADR-0075); absent, as in a test, it never shows. */
@@ -82,7 +87,8 @@ export interface ExtensionServices {
 
 export interface ExtensionHost {
   start(): Promise<void>;
-  dispose(): void;
+  /** Everything is stopped as it returns; what it returns is the telemetry on its way out, bounded. */
+  dispose(): Promise<void>;
 }
 
 /**
@@ -640,6 +646,7 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
   }
 
   async function start(): Promise<void> {
+    services.telemetry?.start();
     // Read before the planner's first call, whichever runner plans: every
     // installed account, enabled for tasks or not. Polling follows the
     // window's focus; a focused start reads at once through it.
@@ -758,7 +765,7 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     log('Ordewell extension activated successfully');
   }
 
-  function dispose(): void {
+  function dispose(): Promise<void> {
     log('Ordewell deactivating...');
     closing = true;
     services.modelResolver.dispose();
@@ -777,6 +784,8 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     // The session closes with the window, and with it its lease (ADR-0049).
     sessionCell.current?.destroy();
     log('Ordewell deactivated');
+    // Last: the session's own end is told too.
+    return services.telemetry?.shutdown() ?? Promise.resolve();
   }
 
   return { start, dispose };
