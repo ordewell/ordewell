@@ -13,11 +13,20 @@ export const ROWS = 50;
 /** One POSIX shell word. */
 export const shellQuote = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 
-/** The `script` invocation that runs `argv` on a fresh terminal of the given size. */
+/**
+ * macOS `script` stops at a stdin that is a socket ("tcgetattr/ioctl:
+ * Operation not supported on socket"), which is what Node gives a child, so
+ * `cat` hands it a pipe. When `script` ends, the rest of the process group is
+ * told to, since `cat` would wait for input for good; the exit code is
+ * `script`'s own.
+ */
+const PIPED_SCRIPT = 'trap : TERM; cat | { trap - TERM; script -q /dev/null sh -c "$1"; code=$?; trap : TERM; kill -TERM 0; exit $code; }';
+
+/** The `script` invocation that runs `argv` on a fresh terminal of the given size. It needs a process group of its own. */
 export function ptyCommand(argv, { platform = process.platform, cols = COLS, rows = ROWS } = {}) {
   const inner = `stty cols ${cols} rows ${rows} 2>/dev/null; exec ${argv.map(shellQuote).join(' ')}`;
   if (platform === 'linux') return { command: 'script', args: ['-qfec', inner, '/dev/null'] };
-  if (platform === 'darwin') return { command: 'script', args: ['-q', '/dev/null', 'sh', '-c', inner] };
+  if (platform === 'darwin') return { command: 'sh', args: ['-c', PIPED_SCRIPT, 'sh', inner] };
   throw new Error(`the TUI driver needs script(1), which ${platform} does not have; run the bench on Linux or macOS`);
 }
 
@@ -36,8 +45,20 @@ export const stripAnsi = (s) => s.replace(ANSI, '');
  * screen of a run can be read back afterwards and never holds a key.
  */
 export function startTui({ main, workspace, port, env, logFile, redact }) {
-  const { command, args } = ptyCommand([process.execPath, main, 'tui', '--workspace', workspace, '--port', String(port)]);
-  const child = spawn(command, args, { env, cwd: workspace, stdio: ['pipe', 'pipe', 'pipe'] });
+  return startInTerminal([process.execPath, main, 'tui', '--workspace', workspace, '--port', String(port)], { cwd: workspace, env, logFile, redact });
+}
+
+/** Any command on a terminal of its own, typed into and read as {@link startTui} does the TUI. */
+export function startInTerminal(argv, { cwd, env, logFile, redact }) {
+  const { command, args } = ptyCommand(argv);
+  const child = spawn(command, args, { env, cwd, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
+  const signal = (name) => {
+    try {
+      process.kill(-child.pid, name);
+    } catch (error) {
+      if (error.code !== 'ESRCH') throw error;
+    }
+  };
   // A TUI that has exited closes its input; `alive` is how the driver learns that, not a write's error.
   child.stdin.on('error', () => {});
   const log = fs.openSync(logFile, 'a');
@@ -49,9 +70,9 @@ export function startTui({ main, workspace, port, env, logFile, redact }) {
   };
   child.stdout.on('data', take);
   child.stderr.on('data', take);
-  const exited = new Promise((resolve) => child.on('close', (code, signal) => {
+  const exited = new Promise((resolve) => child.on('close', (code, endedBy) => {
     fs.closeSync(log);
-    resolve({ code, signal });
+    resolve({ code, signal: endedBy });
   }));
   let alive = true;
   exited.then(() => { alive = false; });
@@ -68,8 +89,8 @@ export function startTui({ main, workspace, port, env, logFile, redact }) {
     /** Quit as a terminal closing would: the TUI stops the daemon it started, then exits. */
     async stop(graceMs = 20_000) {
       if (!alive) return exited;
-      child.kill('SIGTERM');
-      const timer = setTimeout(() => { if (alive) child.kill('SIGKILL'); }, graceMs);
+      signal('SIGTERM');
+      const timer = setTimeout(() => { if (alive) signal('SIGKILL'); }, graceMs);
       const result = await exited;
       clearTimeout(timer);
       return result;

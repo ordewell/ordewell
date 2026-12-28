@@ -933,6 +933,8 @@ planning conversation. The user loads it with `/name`; the message text stays
 as typed and the planner is sent the body beside it. A model-invocable one can
 also be loaded by the planner through the `load_skill` MCP tool, which is
 tool-only: the catalog appears in the prompt only when tools are attached.
+The same tool answers `delegation-rules`, a part of the planner's own
+instructions, which is no skill: no folder holds it and no user edits it.
 *Avoid:* "mode", "persona".
 
 **Task skill** — a skill with `applies-to: task`: instructions for a runner

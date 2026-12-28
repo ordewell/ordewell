@@ -410,6 +410,8 @@ export interface PlannerConversationHost {
   delegationSetting?(): string;
   /** A change of it no longer waits: the context it had not reached is gone, and the next one opens on it. */
   delegationTold?(): void;
+  /** Ordewell's own rules this planner may load now, by name (ADR-0024). */
+  rules?(): readonly string[];
   /** The enabled runners and allowlist as of now; the planner is told in the turn after either changes. */
   assignmentScope(): AssignmentScope;
   tasks(): readonly Task[];
@@ -1079,11 +1081,22 @@ export class PlannerConversation {
     const turn = this.openTurn;
     const held = turn?.writes.entries.map(({ entry }) => entry) ?? [];
     return {
-      loaded: [...new Set([...skillsNamed([...this.transcript, ...held]), ...turn?.called ?? []])],
+      loaded: [...new Set([...skillsNamed([...this.transcript, ...held].filter((entry) => this.loadsAgain(entry))), ...turn?.called ?? []])],
       replayed: skillsNamed(modelContext(this.transcript)).filter((name) => !this.replayCut.has(name)),
       message: turn?.message.skills.flatMap(({ name, attaches }) => (attaches ? [] : [name])) ?? [],
       called: turn?.called ?? [],
     };
+  }
+
+  /**
+   * Whether a loaded text is worth naming once it is gone. Ordewell's own rules
+   * are not where load_skill would refuse them, since no user can send them: a
+   * planner without tools reads them in its instructions, and one that may no
+   * longer delegate needs none.
+   */
+  private loadsAgain({ skill }: ConversationMessage): boolean {
+    if (skill?.source !== 'ordewell') return true;
+    return (this.host.aiService().plannerToolsAttached?.() ?? false) && (this.host.rules?.() ?? []).includes(skill.name);
   }
 
   /** Every message of the user's, oldest first, those the open turn holds included. */

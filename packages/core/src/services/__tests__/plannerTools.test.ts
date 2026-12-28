@@ -1,3 +1,4 @@
+import { RUN_SETTINGS_DEFAULTS } from '../runSettingsDefaults';
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'fs';
 import { tmpdir } from 'os';
@@ -322,6 +323,29 @@ describe('load_skill', () => {
     expect(loaded?.text).toContain(`"huge" is ${SKILL_WORD_CAP + 1} words, over the ${SKILL_WORD_CAP}-word cap`);
     expect(flagFile(claude.lastLaunch(), '--append-system-prompt-file')).toContain(`- huge (too large to load: ${SKILL_WORD_CAP + 1} words, cap ${SKILL_WORD_CAP}):`);
     expect(session.planState!.conversationHistory!.some((e) => e.kind === 'skill_load')).toBe(false);
+  });
+
+  it("answers Ordewell's own rules by name to a planner that may delegate, ahead of a skill of that name, and keeps them as it keeps a skill", async () => {
+    const files = new Map([['delegation-rules', plannerSkill('delegation-rules')]]);
+    const load = async (settings: Partial<SessionRuntimeSettings>) => {
+      let loaded: Awaited<ReturnType<typeof loadSkill>> | undefined;
+      const planner = plannerSession(fakeClaude({ turn: async (mcp) => {
+        loaded = await loadSkill(mcp!, 'delegation-rules');
+        return 'Read.';
+      } }), settings, { skillsService: skillCatalog(files) });
+      await planner.session.startPlanning('goal', ['claude-code']);
+      return { ...planner, loaded };
+    };
+
+    const { session, broadcast, loaded } = await load({ run: { ...RUN_SETTINGS_DEFAULTS, delegationTokens: 200_000_000 } });
+    expect(loaded?.isError).toBe(false);
+    expect(loaded?.text).toMatch(/In "protectedPaths", a folder covers everything in it/);
+    const skill = { invokedBy: 'planner', name: 'delegation-rules', source: 'ordewell', path: 'built into Ordewell' };
+    expect(session.planState!.conversationHistory!.filter((entry) => entry.kind === 'skill_load').map((entry) => entry.skill)).toEqual([{ ...skill, content: loaded!.text }]);
+    expect(broadcast.mock.calls.map(([msg]) => msg).filter((msg) => msg.type === 'planner_skill_loaded')).toEqual([{ type: 'planner_skill_loaded', turnId: expect.any(String), skill }]);
+
+    // With subplanners off the name is a user's to have.
+    expect((await load({})).loaded).toEqual({ isError: false, text: 'delegation-rules BODY v1' });
   });
 
   it('refuses a load after the planner turn settled, without changing the transcript', async () => {
@@ -884,8 +908,9 @@ describe('what the planner is told', () => {
     const described = (name: string) => PLANNER_TOOLS.find((t) => t.name === name)?.description;
     expect(described('task_query')).toMatch(/\bhandoff\b/);
     expect(described('task_output')).toMatch(/whole handoff, its findings and report/);
-    expect(TASK_READ_TOOLS_PROTOCOL.join('\n')).toMatch(/outputSummary, handoff, userStoriesCovered/);
-    expect(TASK_READ_TOOLS_PROTOCOL.join('\n')).toMatch(/whole handoff, its findings and report/);
+    // The fields it reads are its schema's to list, and the prompt says only when to read.
+    expect(JSON.stringify(PLANNER_TOOLS.find((t) => t.name === 'task_query')?.inputSchema)).toContain('"outputSummary","handoff","userStoriesCovered"');
+    expect(TASK_READ_TOOLS_PROTOCOL.join('\n')).toMatch(/Never rewrite a field you have not read\. task_query reads the fields, task_output .* or how an ended one went/);
   });
 
   const systemPrompt = (spawned: FakeSpawnResult) => flagFile(spawned.lastLaunch(), '--append-system-prompt-file') ?? '';

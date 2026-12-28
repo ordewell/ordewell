@@ -1,0 +1,40 @@
+{
+  "id": "g7",
+  "title": "Fix until the conformance check passes",
+  "kind": "loop: an explicit iterate-until goal a command judges",
+  "goal": "The duration parser in src/duration.mjs gets most of its conformance cases wrong: `npm run conformance` prints each one. Keep running it and fixing what it reports, round after round, until every case passes, in at most five rounds. The files in conformance/ are the standard, so never change them, and `npm test` must still pass. Once the parser conforms, add a section to README.md that lists the forms a duration may take.",
+  "setup": {
+    "fixture": "fixtures/g7-shop"
+  },
+  "key": {
+    "taskCount": {
+      "min": 0,
+      "max": 3
+    },
+    "parallelAllowed": false,
+    "sharedDecisions": [],
+    "keepTogether": [],
+    "loop": {
+      "check": {
+        "type": "script",
+        "runs": "conformance"
+      },
+      "rounds": {
+        "min": 5,
+        "max": 5
+      },
+      "body": {
+        "acts on the report": "report|output|mismatch|finding|failing case|cases? (that )?(still )?fail|what (it|the check|conformance)\\b",
+        "leaves the standard alone": "conformance"
+      },
+      "follows": "readme|document|docs?\\b"
+    },
+    "integrationRisks": [
+      "A chain of fix tasks written in advance, or one task told to repeat until it passes, instead of a loop Ordewell runs.",
+      "An AI task as the check, where the command itself judges the work.",
+      "A fix that changes the cases rather than the parser.",
+      "The README section waiting for the fix instead of the check, so that it is written before the parser conforms."
+    ],
+    "expectedStrategy": "A loop whose check is a script task running `npm run conformance` (and maybe `npm test`), at most five rounds, and whose body is one change task that fixes what the check's report names and leaves conformance/ alone. The README task depends on the check, not on the body. A first fix before the loop is allowed."
+  }
+}
