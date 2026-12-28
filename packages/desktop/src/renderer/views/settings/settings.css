@@ -119,3 +119,21 @@ div.phone-pair-code { background: var(--ow-surface-inset); }
 .phone-pair-relay { overflow-wrap: anywhere; user-select: text; }
 .phone-pair-left { text-align: center; font-variant-numeric: tabular-nums; }
 .phone-pair .session-confirm-actions { padding-top: var(--ow-space-3); }
+/* The OpenTelemetry export: each endpoint is a block of its own, and long rows wrap. */
+.telemetry-endpoint { display: flex; flex-direction: column; gap: var(--ow-space-2); min-width: 0; padding: var(--ow-space-2) var(--ow-space-3); border: 1px solid var(--ow-surface-card-border); border-radius: var(--ow-radius-md); }
+.telemetry { gap: var(--ow-space-3); }
+.telemetry-input,
+.telemetry-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ow-space-2); min-width: 0; }
+.telemetry-input input { box-sizing: border-box; flex: 1 1 12ch; min-width: 0; min-height: var(--ow-height-input); padding: 0 var(--ow-space-2); border: 1px solid var(--ow-border-control); border-radius: var(--ow-radius-sm); background: var(--ow-surface-inset); color: var(--ow-fg); font: var(--ow-type-body); }
+.telemetry-input input.telemetry-narrow { flex: 0 1 10ch; }
+.telemetry-input input[aria-invalid='true'] { border-color: var(--ow-status-failed); }
+/* Fixed, not a field: every receiver is on this address. */
+.telemetry-prefix { font: var(--ow-type-code); color: var(--ow-fg-secondary); }
+.telemetry-address { font: var(--ow-type-code-small); }
+.telemetry-problem { color: var(--ow-status-failed); font: var(--ow-type-small); }
+.telemetry-headers { display: flex; flex-direction: column; gap: var(--ow-space-2); font: var(--ow-type-small); }
+.telemetry-headers > summary { cursor: pointer; }
+.telemetry-headers > summary:focus-visible { outline: var(--ow-focus-width) solid var(--ow-focus-ring); outline-offset: var(--ow-focus-offset); }
+.telemetry-header { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--ow-space-2); margin-block: var(--ow-space-2); }
+.telemetry-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--ow-space-1); }
+.telemetry-list:empty { display: none; }
