@@ -117,6 +117,16 @@ export function visibleQuestion(question: string): string {
 }
 
 /**
+ * What a tool request or a script would do, as every screen that asks for a
+ * yes to it shows it: the whole of it, as `visible` writes it. Only a tab and
+ * a Windows line ending are laid out; a lone carriage return ends no line of a
+ * command, so it is shown as its code.
+ */
+export function visibleRequest(request: string): string {
+  return visible(request.replace(/\r\n/g, '\n').replace(/\t/g, '    '));
+}
+
+/**
  * One painted row with everything but this package's own paint removed: the
  * colour it wrote, and the two escapes the pane split is anchored with.
  *

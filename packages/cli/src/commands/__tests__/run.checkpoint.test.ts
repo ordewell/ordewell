@@ -50,6 +50,14 @@ describe('ordewell run when a task asks a checkpoint', () => {
     expect(out).toContain('· 1/2:#3 Pick a table: Checkpoint: Old or new? Its subplanner has not answered it: `ordewell checkpoint 1/2:#3 approve|reject [reason]` answers it.\n');
   });
 
+  it('says the control characters of what a runner asks to do, or asks, too', async () => {
+    const wait = (kind: string, reason: string) => ({ id: `${kind}:t1:1`, kind, task: { id: 't1', ref: '#1', title: 'Build' }, reason, options: [] });
+    const out = await said({ type: 'status_update', tasks: [], escalations: [wait('approval', 'Its runner asks: Bash(a \x1b]0; b)'), wait('input', 'It asks: \u202ewhich?')] } as unknown as Event);
+
+    expect(out).toContain('· Waiting for approval: #1 Build: Its runner asks: Bash(a <U+001B>]0; b)');
+    expect(out).toContain('· Waiting for input: #1 Build: It asks: <U+202E>which?');
+  });
+
   it('says the control characters of a question too, in the root\'s plan and below it', async () => {
     const out = await said(
       { type: 'checkpoint', taskId: 't1', taskTitle: 'Migrate the schema', summary: 'open\tosc \x1b]0; tail' },

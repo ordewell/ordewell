@@ -39,6 +39,12 @@ describe('describeApproval', () => {
     expect(text).toContain('The planner wants to start work:\n    Run script task #2 "Push"\n      git push origin main\n\n      Time limit: 10 minutes.');
   });
 
+  it('prints every character of a request, one a terminal would act on as its code', () => {
+    const text = describeApproval({ ...SHELL_EVENT, subject: 'echo a \x1b]0; make b\x07', scope: 'echo \u202ea', detail: 'In \x1b[2Kc' });
+    expect(text).toBe('The planner wants to run a command:\n    echo a <U+001B>]0; make b<U+0007>\n  In <U+001B>[2Kc\n  Approving also allows: echo <U+202E>a');
+    expect(describeApproval({ ...SHELL_EVENT, kind: 'task_start', detail: undefined, body: 'one\x1b]0;\ntwo' })).toContain('\n      one<U+001B>]0;\n      two');
+  });
+
   it('leads with what will run, not with the internal scope', () => {
     const text = describeApproval(SHELL_EVENT);
     expect(text).toContain('npm test');

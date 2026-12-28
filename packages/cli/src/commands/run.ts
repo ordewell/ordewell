@@ -3,6 +3,7 @@ import { limitAnswers } from '../utils/limitAnswers';
 import { iconFor, screenRows, sessionGoalPreview } from '../utils/output';
 import type { ApiClient } from '../apiClient';
 import { visibleQuestion } from '../tui/ansi';
+import { askedText } from '../tui/askedText';
 import { CLOSING_TURN_BOUND_MS, WAKE_DEBOUNCE_MS, handoffBranchName, holdLabel, isRepoGroup, loopBodyLabel, loopBodyRound, loopCheckLabel, loopCheckState, repairWaitLabel, repoResultLines, skippedLabel, SUPERVISOR_LEVEL_LABEL, taskStartedNotice, truncateCheckpointSummary, WAITS_FOR_APPROVAL_LABEL, walkPlan, type Escalation, type EscalationKind, type ExecutionSummary, type SerializedTaskStatus, type SupervisorLevel, type Task } from '@ordewell/core';
 import { allTasksOf } from '../utils/tasks';
 import { connect, headlessSignedOut, refuseBareWord, scriptBodyLines } from './shared';
@@ -489,7 +490,7 @@ async function followRun(
         if (wait.kind !== 'input' && wait.kind !== 'approval') continue;
         waitsSaid.add(wait.id);
         const what = wait.kind === 'input' ? 'Waiting for input' : 'Waiting for approval';
-        note(`· ${what}: ${wait.task.ref} ${wait.task.title}: ${wait.reason.replace(/[.\s]+$/, '')}: \`ordewell tui\`, then \`/open ${bare(wait.task.ref)}\`, answers it.${whoAnswers(level)}\n`);
+        note(`· ${what}: ${wait.task.ref} ${wait.task.title}: ${askedText(wait, wait.reason).replace(/[.\s]+$/, '')}: \`ordewell tui\`, then \`/open ${bare(wait.task.ref)}\`, answers it.${whoAnswers(level)}\n`);
       }
       noteEscalations(event.escalations);
     }
@@ -558,7 +559,7 @@ async function followRun(
   clearTimeout(standsCheck);
   if (outcome === 'waits') {
     api.endExecutionStream(sessionId);
-    for (const wait of unanswered()) process.stderr.write(`· Waits on a person: ${wait.task?.ref ?? ''} ${wait.task?.title ?? ''}: ${(wait.kind === 'checkpoint' ? visibleQuestion(wait.reason) : wait.reason).replace(/[.\s]+$/, '')}.\n`);
+    for (const wait of unanswered()) process.stderr.write(`· Waits on a person: ${wait.task?.ref ?? ''} ${wait.task?.title ?? ''}: ${askedText(wait, wait.reason).replace(/[.\s]+$/, '')}.\n`);
     process.stderr.write('· The run waits on a person, and stays as it is in the daemon: nothing was answered, stopped or skipped. `ordewell status` shows where it stands.\n');
     return 'waits';
   }

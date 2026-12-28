@@ -1,6 +1,7 @@
 import { delegatedRowView, walkPlan, type ChildPlanView, type Escalation, type RunTask } from '@ordewell/core';
 import type { ApiClient } from '../apiClient';
 import { visibleQuestion } from '../tui/ansi';
+import { askedText } from '../tui/askedText';
 import { iconFor } from '../utils/output';
 import { planPath } from './belowRoot';
 
@@ -57,7 +58,7 @@ export function waitLines(task: RunTask | undefined, escalations: readonly Escal
   }
   for (const wait of escalations) {
     if (wait.task?.id !== task.id || (wait.kind !== 'input' && wait.kind !== 'approval')) continue;
-    lines.push(`Waiting for ${wait.kind}: ${wait.reason.replace(/[.\s]+$/, '')}.`, answer.other);
+    lines.push(`Waiting for ${wait.kind}: ${askedText(wait, wait.reason).replace(/[.\s]+$/, '')}.`, answer.other);
   }
   return lines;
 }

@@ -6,6 +6,8 @@
  * capabilities. `plan.ts` supplies the real reader, stderr, and API client.
  */
 
+import { visibleRequest } from './tui/ansi';
+
 export interface ApprovalDeps {
   respond: (sessionId: string, approvalId: string, granted: boolean) => Promise<unknown>;
   ask: (question: string) => Promise<string>;
@@ -29,10 +31,11 @@ export interface ApprovalEvent {
   [key: string]: unknown;
 }
 
+/** Every character of it is printed, one a terminal would act on as its code: the answer is about exactly this text. */
 export function describeApproval(event: ApprovalEvent): string {
-  const subject = String(event.subject ?? '');
-  const scope = String(event.scope ?? '');
-  const detail = event.detail ? String(event.detail) : '';
+  const subject = visibleRequest(String(event.subject ?? ''));
+  const scope = visibleRequest(String(event.scope ?? ''));
+  const detail = event.detail ? visibleRequest(String(event.detail)) : '';
 
   const headline = event.kind === 'shell_command'
     ? `The planner wants to run a command:\n    ${subject}`
@@ -56,7 +59,7 @@ export function describeApproval(event: ApprovalEvent): string {
   // A start is asked every time (ADR-0029), so its answer grants nothing more.
   // A script's body is printed whole: the consent is to what runs (ADR-0035).
   if (event.kind === 'task_start') {
-    const body = event.body ? `\n${String(event.body).split('\n').map((line) => (line ? `      ${line}` : '')).join('\n')}` : '';
+    const body = event.body ? `\n${visibleRequest(String(event.body)).split('\n').map((line) => (line ? `      ${line}` : '')).join('\n')}` : '';
     return `${headline}${detailLine}${body}`;
   }
   // The grant is deliberately wider than the request, so say so rather than
