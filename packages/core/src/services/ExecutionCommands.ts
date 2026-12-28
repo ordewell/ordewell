@@ -2525,7 +2525,7 @@ function landingWords(stop: LandingStop): string {
   switch (stop.cause) {
     case 'undeclared': return `passed, and waits to land its kept work: ${undeclaredWritesWords(stop.repos)}`;
     case 'lost-write': return `passed, and waits on a retry, none of its work landed: ${snapshotWrittenWords(stop.repos)}`;
-    case 'cut-short':
+    case 'cut-short': return 'passed, and waits to land its kept work: Ordewell stopped before its work landed';
     case 'git-refused': return 'passed, and waits to land the work git refused';
   }
 }

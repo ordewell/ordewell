@@ -101,7 +101,7 @@ const TABLE: [string, Marks, Awaited<ReturnType<typeof readersOf>>][] = [
     report: 'It passed, but Ordewell stopped before its work landed, which is kept: retry_task from "session" lands its kept work without redoing it.\nIt printed nothing.',
     delegated: 'It passed, but Ordewell stopped before its work landed, which is kept.\nIt printed nothing.',
     inbox: 'It passed, but Ordewell stopped before its work landed, and the work is kept. Land it now. [land, retry, skip, complete]',
-    refusal: 'Task #1 "Parser" passed, and waits to land the work git refused. Once git can commit, land its kept work with retry_task from "session"; it runs nothing again.',
+    refusal: 'Task #1 "Parser" passed, and waits to land its kept work: Ordewell stopped before its work landed. Once git can commit, land its kept work with retry_task from "session"; it runs nothing again.',
     landedAgain: 'Task #1 "Parser"\'s kept work still did not land: git refused it again. Once git can commit, land its work: it runs nothing again.',
     resumed: ['Its kept work still did not land: git refused it again. Open it to see why, then land it again or retry it.'],
   }],
