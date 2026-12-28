@@ -2,6 +2,50 @@
 
 ## [Unreleased]
 
+## [0.19.2] - 2026-12-28
+
+### Added
+
+- **Your last goal is there when you open Ordewell.** The empty screen names it
+  and says where it stands, such as "Running", "Not merged" or "Merged", and one
+  click takes you back to it (#880).
+- **Start a run from your last commit** when you have uncommitted edits: they
+  stay exactly as they are, and the agents do not see them (#886).
+- **After you merge a run, the message box offers the one thing it left open.**
+  One click puts it there for you to edit and send. Nothing starts by itself, and
+  when nothing is open nothing is offered (#881).
+- **An Antigravity CLI planner can use your own MCP servers**, under the same
+  approval rules as a Claude Code or Codex planner (#878; thanks @SUNsung).
+
+### Changed
+
+- **Ordewell's panel appears right away**, and your agents' models fill in as
+  they are found (#887).
+- **With git's `merge.autoStash` on, Merge all now stops on some edits it used to
+  carry over**, and names the files: an uncommitted edit to a file the run also
+  changed, and staged files when a merge commit is needed. Autostash can drop
+  the staged version of a file (#894).
+
+### Fixed
+
+- **Merge all no longer overwrites, deletes or brings back a file of yours** that
+  you deleted, that git ignores, or that you staged and edited again. It stops
+  and names the file, however the run was started (#894).
+- **When Merge all stops halfway, it says which repositories were already
+  merged** (#873; thanks @Etherandir).
+- **With OpenCode 2.4 or later, your own provider's models are no longer missing**
+  when Ordewell asks while OpenCode is still starting (#888).
+- **`find_symbol` finds C and C# functions** whose `{` is on the next line, and
+  methods whose parameters go over several lines (#884; thanks @FayazNoor).
+- **The built-in runner reads an empty file** without reporting an error (#885;
+  thanks @FayazNoor).
+
+### Security
+
+- **An approval for a planner's MCP tool covers only that server's tool**, and a
+  tool you exclude stays excluded when its whole server is allowed. A saved entry
+  whose name can be read in two ways may ask again (#891).
+
 ## [0.19.1] - 2026-12-27
 
 ### Added

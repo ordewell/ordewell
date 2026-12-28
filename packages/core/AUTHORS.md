@@ -199,6 +199,20 @@ record of who built what, rather than `git log`.
   settings file with a byte-order mark be read (#868).
 - **Ammar Jamil** ([@AmmarJamil23](https://github.com/AmmarJamil23)) — wrote the
   reader of sent files that opening a picture or PDF again is built on (#646).
+- **Nguyen Tuan Danh** ([@TuanDanhng](https://github.com/TuanDanhng)) — made
+  `ordewell run` and `ordewell stop` refuse a bare session id instead of acting
+  on the last session (#874).
+- **SunSung** ([@SUNsung](https://github.com/SUNsung)) — let an Antigravity CLI
+  planner use the user's own MCP servers (#878) and added the Russian, Ukrainian
+  and Polish READMEs (#877).
+- [@Etherandir](https://github.com/Etherandir) — made a Merge all that stops
+  halfway say which repositories were already merged (#873).
+- **Utkarsh Chaudhary** ([@utkarsh623](https://github.com/utkarsh623)) — made
+  `--raise` without a number refused (#875).
+- **Fayaz Noor** ([@FayazNoor](https://github.com/FayazNoor)) — made Unstage and
+  Discard act on both names of a renamed file (#883), made Stash work with a
+  staged deletion or rename (#882), made the planner's symbol lookup find more C
+  and C# functions (#884) and made an empty file read without an error (#885).
 
 Thank you. Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
