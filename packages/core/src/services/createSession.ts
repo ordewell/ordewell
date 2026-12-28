@@ -4022,8 +4022,7 @@ export class Session {
     // Left once, it is told of once more, and only then is it a person's.
     if (stands === 'left' && !gathered && !this.turns.remindsOf(taskId) && !this.supervision.reminderDue(taskId)) return false;
     if (stands === 'reading') return true;
-    // Behind a turn the user stopped, what waits opens none by itself.
-    if (this.turns.heldOnContext || (this.turns.parked && !gathered)) return false;
+    if (this.turns.heldOnContext) return false;
     const reset = this.plan?.plannerResend;
     const opensAt = reset ? (reset.at === undefined ? Infinity : Date.parse(reset.at)) : gathered ? this.supervisorAwayUntil : this.supervision.retryAt;
     if (opensAt !== undefined) return opensAt <= (pauseEnds ?? deadline?.since ?? Date.now()) + ACT_DECISION_MS;

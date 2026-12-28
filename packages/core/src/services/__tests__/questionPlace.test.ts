@@ -205,7 +205,7 @@ describe('where a question is as the wake-up guard pauses its planner', () => {
     expect(withPerson(env)).toBe(true);
   });
 
-  it('is the person\'s at once when they stop the planner\'s turn it waited behind, which no turn follows in the pause', async () => {
+  it('is the person\'s half-way through its time in the pause when they stopped the turn it waited behind, which no turn follows', async () => {
     const env = await withSubplanner({ second: true });
     await spin(env, WAKE_UP_RATE.max);
     await pauses(env);
@@ -219,6 +219,9 @@ describe('where a question is as the wake-up guard pauses its planner', () => {
     await settled();
     await settled();
 
+    await vi.advanceTimersByTimeAsync(PLANNER_DECISION_MS);
+
+    expect(pausedUntil(env)).toBeDefined();
     expect(env.planner.calls).toHaveLength(turn + 1);
     expect(withPerson(env, 'e')).toBe(true);
   });
