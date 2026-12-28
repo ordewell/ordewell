@@ -61,11 +61,21 @@ test('a finished task keeps its place, and at a calm moment cards and lines chan
   });
   await panel.getByRole('button', { name: 'Open the plan graph' }).click();
   const graph = editor.getByRole('grid', { name: 'Plan graph' });
+  await expect(graph.getByRole('button', { name: /^#1 / })).toBeVisible();
   const places = (): Promise<string[]> => graph.locator('.graph-card').evaluateAll((cards) => cards.map((card) => `${(card as HTMLElement).dataset.id} ${(card as HTMLElement).style.left} ${(card as HTMLElement).style.top}`));
 
-  // The first task ends by itself; the second asks first, and ends once it is approved.
+  // The first task ends once it is written to, the second once it is approved.
   const ends: readonly [string, 'no-preference' | 'reduce', () => Promise<void>][] = [
-    ['desktop-greeting', 'no-preference', () => win.locator('header.frame-title').getByRole('button', { name: 'Run', exact: true }).click()],
+    ['desktop-greeting', 'no-preference', async () => {
+      await win.locator('header.frame-title').getByRole('button', { name: 'Run', exact: true }).click();
+      const running = graph.getByRole('button', { name: /^#1 Add a greeting module, running/ });
+      await expect(running).toBeVisible({ timeout: 90_000 });
+      await running.click();
+      // The stand-in runner takes a message only once it holds its turn open for one.
+      await expect(panel).toContainText('sleep 600', { timeout: 60_000 });
+      await panel.getByPlaceholder(/^Message the task/).fill('Export it as a named constant, please.');
+      await panel.getByRole('button', { name: 'Send', exact: true }).click();
+    }],
     ['desktop-farewell', 'reduce', async () => (await sessionsSidebar(win)).getByRole('button', { name: 'Approve: #2 Add a farewell module' }).click({ timeout: 90_000 })],
   ];
   for (const [task, motion, end] of ends) {
