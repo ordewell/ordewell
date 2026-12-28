@@ -184,6 +184,31 @@ export function hitLimit(s: FakeRunnerSession): void {
 
 export type Env = Awaited<ReturnType<typeof supervised>>;
 
+/** A plan whose first task can fail over and over while its second keeps the run open. */
+export const spinnable = (): Task[] => [task('t1', 1), task('t2', 2), task('t3', 3, { dependencies: ['t1'] })];
+
+/** Its supervisor may start a failed task again as often as a spinning one would. */
+export const SPINS: Partial<GlobalRunSettings> = { supervisorLevel: 'act', supervisorRetryLimit: 50 };
+
+/** Task 1 fails, and the wake-up for it is due. */
+export async function breaks(env: Pick<Env, 'run'>, why: string): Promise<void> {
+  env.run.of('t1').reportComplete({ status: 'failed', summary: '', reason: why });
+  await settled();
+  await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
+}
+
+/** A supervisor turning in circles: woken `times` times for a failure of task 1, it starts it again each time, answers nobody, and nothing passes. */
+export async function spin(env: Env, times: number): Promise<void> {
+  for (let i = 0; i < times; i++) {
+    const [turns, spawns] = [env.planner.calls.length, env.run.spawnedIds().length];
+    await breaks(env, `it broke ${turns}`);
+    await until(() => env.planner.calls.length === turns + 1);
+    await env.planner.tools().retryTask!({ task: '1', from: 'fresh', message: `Try ${turns}.` }, ctx);
+    env.planner.calls[turns].finish(prose('Started task 1 again.'));
+    await until(() => env.run.spawnedIds().length === spawns + 1);
+  }
+}
+
 /** The user changes run settings in this session, as a surface does: saved, then applied to the session's run. */
 export function changeSettings(env: Pick<Env, 'session' | 'settings'>, changes: Partial<GlobalRunSettings>): void {
   Object.assign(env.settings, changes);

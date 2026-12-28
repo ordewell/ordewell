@@ -7,7 +7,7 @@ import { SURFACE_CONTROLS } from '../surfaceControls';
 import { COMMAND_GRANTS, FLOOR_GRANTS, GRANTS, type Grant, type Mandate, type NodeAuthority } from '../Mandate';
 import { RUN_SETTINGS_DEFAULTS } from '../SettingsService';
 import { makeSession, taskOf } from './sessionTestKit';
-import { ctx, heldPlanner, NOW, prose, recordingRunner, settled, supervised, task, until, waitForInput, type Options } from './supervisorTestKit';
+import { breaks, ctx, heldPlanner, NOW, prose, recordingRunner, settled, spin, spinnable, SPINS, supervised, task, until, waitForInput, type Options } from './supervisorTestKit';
 import { fakeFs, sealingFs } from './sessionTestKit';
 import { WAKE_DEBOUNCE_MS } from '../Supervisor';
 import { WAKE_UP_RATE } from '../LoopGuards';
@@ -342,19 +342,12 @@ describe('the root\'s mandate is read afresh, never saved (ADR-0056 M1)', () => 
 
   // The wake-up rate guard pauses an Act supervisor and lowers nothing, so the next check still reads the run's Act.
   it('reads Act at the next check while the wake-up rate guard pauses an Act run, since a pause lowers nothing', async () => {
-    const env = await supervised([task('t1', 1)], { settings: { supervisorLevel: 'act' } });
-    for (let i = 0; i < WAKE_UP_RATE.max + 1; i++) {
-      waitForInput(env.run.of('t1'));
-      await settled();
-      await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
-      if (i === WAKE_UP_RATE.max) break;
-      await until(() => env.planner.calls.length === i + 1);
-      env.planner.calls[i].finish(prose('Answered task 1.'));
-      await settled();
-      await env.session.execute({ command: 'message_task', task: 't1', text: 'carry on' }, { kind: 'user' });
-    }
+    const env = await supervised(spinnable(), { settings: SPINS });
+    await spin(env, WAKE_UP_RATE.max);
+    await breaks(env, 'it broke for good');
 
     expect(env.planner.calls).toHaveLength(WAKE_UP_RATE.max);
+    expect(env.session.planState!.runSettings!.pausedUntil).toBeDefined();
     expect(env.session.planState!.runSettings!.supervisorLevel).toBe('act');
     expect(env.session.mandate().grants.has('control')).toBe(true);
   });

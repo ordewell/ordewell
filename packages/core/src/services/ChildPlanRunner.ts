@@ -102,6 +102,8 @@ export interface SubplannerLink {
   alive(): void;
   /** A line for the plan above's next turn, which it does not open. */
   tell(line: string): void;
+  /** Its planner is paused by its wake-up guard: the plan above is told until when, and what waits (ADR-0029). */
+  paused(until: string, waits: string): void;
   /** When a person or the plan above last spoke to it, its start included: what a person stopped after that, it does not start on its own. */
   askedAt(): number;
   /** A turn a person's message opens: the attempt waits for it, and owes it nothing. */
@@ -130,6 +132,8 @@ export interface ChildHost {
   alive(): void;
   /** A child's line for this plan's next turn (ADR-0057 R4). */
   told(line: string): void;
+  /** A child's planner is paused: see {@link SubplannerLink.paused}. */
+  childPaused(taskId: string, until: string, waits: string): void;
   /** A child's tasks moved, so the row of its delegated task is stale (ADR-0055 D20). */
   moved(): void;
 }
@@ -266,6 +270,7 @@ export class ChildPlanSession extends AbstractRunnerSession {
         reported: () => this.accepted !== null,
         alive: () => this.showLife(),
         tell: (line) => { if (!this.ended) host.told(line); },
+        paused: (until, waits) => { if (!this.ended) host.childPaused(task.id, until, waits); },
         usage: (record) => {
           this.showLife();
           this.emitEvent({ type: 'usage', record: rolledUp(record) });

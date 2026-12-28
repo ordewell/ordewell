@@ -16,6 +16,8 @@ const SELF_RESOLVING: { readonly [K in RunEventKind]?: (event: Pick<RunEvent, 'k
   auto_merge_held: () => true,
   // A failed turn's task, tried again from its saved session on the retry delay at Act (TurnRetries).
   turn_retry: (event) => typeof event.resumeAt === 'string',
+  // A plan below whose planner its own wake-up guard paused, which goes on by itself; its ceiling on all turns counts it all the same (ADR-0029).
+  plan_paused: () => true,
 };
 
 /** Whether this event tells of a wait that ends by itself: see {@link SELF_RESOLVING}. */

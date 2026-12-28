@@ -157,7 +157,7 @@ is no sibling chat, lock tool, wait tool or broadcast.**
   | wakes at once | events |
   |---|---|
   | a child plan ended | a delegated task's verdict, or its Stop |
-  | a person is needed | `waiting_input`, `waiting_approval`, `landing_conflict` left waiting, `auto_merge_stopped`, `auto_merge_held`, `usage_limit`, `run_held`, `failure_standing` |
+  | a person is needed | `waiting_input`, `waiting_approval`, `landing_conflict` left waiting, `auto_merge_stopped`, `auto_merge_held`, `usage_limit`, `run_held`, `failure_standing`, `plan_paused` |
   | something is open | a question from a child, or a report with `open` |
   | a report arrived | `task_report` ([ADR-0037](0037-research-tasks-wake-the-planner.md)) |
   | the run ended | `run_finished`, with no merge window |
@@ -228,6 +228,17 @@ is no sibling chat, lock tool, wait tool or broadcast.**
   holds is `run_held`'s, which stays the backstop. An Act supervisor refused an identical retry
   had edited the prompt and ended its turn while another task ran: twelve tasks stayed held with
   no wake to come.
+
+  A question at a checkpoint is told of again once, whichever of the two would do it, and by
+  neither while the plan's own question waits above: it was taken there, or waits for what comes
+  back, and one still open once that was answered has its reminder then. A planner may leave a
+  question on purpose, to collect several into one, and nothing in code can tell that from one it
+  forgot; once is enough for both, since its ten minutes at Act end it.
+
+  `plan_paused` tells a plan that the planner of one below it is paused by its wake-up guard
+  (ADR-0029): until when, what waits for it, and that a message has it act sooner. It is raised as
+  the pause begins with something waiting, and for a question that then has to wait. The pause ends
+  by itself, so the rate guard never counts the wake as idle, only towards its ceiling.
 
   The closing turn, the one on `run_finished`, is held to the same rule, with no idle backstop
   behind it: once the run has ended nothing else wakes the supervisor. Its turn was on the whole
@@ -662,3 +673,4 @@ is no sibling chat, lock tool, wait tool or broadcast.**
 - 2026-12-25 — R12, from review: a constraint of the user's reached a plan below only as its parent paraphrased it, and a pin never reached a running planner though its new tasks held it. Both now reach every running and later planner once, with no wake. R10: a pin past the ceiling is refused where the newest was dropped, and a pin can replace another.
 - 2026-12-26 — R10, R12: a rule says whose it is wherever it is shown, a pin carries its `why`, and a `lift` ends one with no new pin: a planner's rule read like the user's, and was obeyed long after its reason was gone.
 - 2026-12-26: R4: a script outside the checkout raises no `task_idle`: such a watcher woke the supervisor for nothing, over and over, and its own time limit ends it. Every other script with a long limit keeps the two hours.
+- 2026-12-28: R4: a question a turn left open is told of again once, not again as the run goes idle, and not while the plan's own question waits above; and `plan_paused` tells the plan above that a planner below it is paused, until when, and what waits for it. Each of four questions left for one of its own had woken a subplanner again.

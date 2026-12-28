@@ -36,6 +36,7 @@ export type RunEventKind =
   | 'auto_merge_held'
   | 'start_refused'
   | 'budget_low'
+  | 'plan_paused'
   | 'run_finished'
   | 'run_held'
   | 'failure_standing'
@@ -384,6 +385,8 @@ export function createWakePolicy(options: WakePolicyOptions): WakePolicy {
           return;
         }
       }
+      // Until when a plan below is paused, and what waits there, is one fact as it stands now.
+      if (event.kind === 'plan_paused') attention = attention.filter((e) => e.kind !== 'plan_paused' || e.taskId !== event.taskId);
       // Reports of one landed task's work are one fact, the latest count saying the most; the first stamp holds, as a running-long flag's does.
       if (event.kind === 'landed_blocker' && event.landedBlocker) {
         const owner = event.landedBlocker.owner;
