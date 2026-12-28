@@ -88,6 +88,9 @@ public final class ComputerLinks: ObservableObject {
         return channel
     }
 
+    /// Whether a screen of the computer hears what happens there now.
+    public func isLive(room: String) -> Bool { channels[room]?.state == .open }
+
     /// Connects while the app is in front and unlocked, and holds neither a
     /// socket nor a key otherwise. `authentication` is the check that unlocked it.
     public func setActive(_ active: Bool, authentication: DeviceAuthentication? = nil) {

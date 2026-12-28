@@ -24,6 +24,7 @@ struct OrdewellApp: App {
             hides: { lock.isEnabled }
         )
         links.attach(push)
+        SystemPush.shared.isLive = { links.isLive(room: $0) }
         SystemPush.shared.tokenCame = { Task { await push.refresh() } }
         _computers = StateObject(wrappedValue: store)
         _links = StateObject(wrappedValue: links)

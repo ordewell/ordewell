@@ -85,8 +85,10 @@ struct ComputerChannelTests {
     @Test func aCallWhileTheComputerIsOfflineIsNotMadeThenOrLater() async throws {
         let phone = try await PairedPhone()
         #expect(await waitUntil { phone.channel.state == .open })
+        #expect(phone.links.isLive(room: phone.paired.room))
         phone.relay.setComputerOnline(false)
         #expect(await waitUntil { phone.channel.state == .closed })
+        #expect(!phone.links.isLive(room: phone.paired.room))
         guard case .notMade = await phone.channel.call(.post, "/api/plans/s1/execute") else { return #expect(Bool(false), "nothing was sent") }
         phone.relay.setComputerOnline(true)
         #expect(await waitUntil { phone.channel.state == .open })
