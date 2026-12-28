@@ -147,7 +147,9 @@ than cached or replayed.
   has lost it. With nothing changed it says so in one line. A
   finished task that only leaves the list to make room gets no line, since
   nothing about it changed; one that has just finished, or was just skipped, is
-  named once, listed or not. The fixed wording
+  named once, listed or not. A whole block that does not list every task names
+  above it each one it leaves out that differs from what the context may hold,
+  and each removed. The fixed wording
   of a change block, what a running plan allows, how to read a task not listed
   and that last line, goes whole to a context once and in a few words after,
   the count of tasks not listed among them; that execution runs and which

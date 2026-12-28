@@ -389,7 +389,8 @@ a line says how many are not listed, by status, names any failed or waiting
 among them, and once per context says that `task_query` reads any of them by
 reference. A task that leaves the list but stays in the plan is named in
 `<plan_changes>` by its status, never as removed, but a finished one that only
-made room is not named.
+made room is not named. A whole block of such a plan names the same way what changed
+outside its list since the context was last shown the plan.
 The live model context — a vendor service's message list, a harness planner's
 process and native session id — is disposable: dropping it makes the next turn
 replay from the transcript (it is dropped before every replay, so a harness

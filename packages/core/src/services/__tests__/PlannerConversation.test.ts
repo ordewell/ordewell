@@ -1852,6 +1852,52 @@ describe('the plan block: whole once per live context, then what changed', () =>
         expect(changes(sent[1])).toEqual(['no longer listed: #102 id=t102 "Task t102" [skipped]']);
       });
 
+      it.each([
+        ['a new task goes ahead of others', false],
+        ['the turn before was stopped', true],
+      ])('names what was skipped, renamed or removed beside a whole list that does not show it, when %s', async (_why, stopped) => {
+        const tasks = settled();
+        let stop = false;
+        const sent: string[] = [];
+        const { conversation, live } = planned(tasks, {
+          continueConversation: vi.fn(async (message: string): Promise<ConversationTurn> => {
+            sent.push(message);
+            return { kind: 'message', text: 'ok', researchLog: [], ...(stop ? { failed: true } : {}) } as ConversationTurn;
+          }),
+        });
+
+        await conversation.reply('one');
+        const changed = tasks.flatMap((t) => (t.id === 't60' ? [] : [t.id === 't102' ? { ...t, status: 'skipped' as const } : t.id === 't50' ? { ...t, title: 'Renamed' } : t]));
+        if (stopped) {
+          stop = true;
+          await conversation.reply('two');
+          stop = false;
+          live.tasks = changed;
+        } else live.tasks = [task('n', 103), ...changed];
+        await conversation.reply('three');
+
+        const last = sent.at(-1)!;
+        expect(last).toMatch(WHOLE);
+        expect(listed(last)).not.toContain('t102');
+        expect(changes(last)).toEqual([
+          expect.stringMatching(/^changed, not listed: #50 id=t50 "Renamed" \[completed\]/),
+          expect.stringMatching(/^changed, not listed: #102 id=t102 "Task t102" \[skipped\]/),
+          'removed: #60 id=t60 "Task t60"',
+        ]);
+      });
+
+      it('does not name each task it leaves out when the plan was renumbered', async () => {
+        const tasks = settled();
+        const { conversation, sent, live } = planned(tasks);
+
+        await conversation.reply('one');
+        live.tasks = [task('n', 1), ...tasks.map((t) => ({ ...t, order: t.order + 1 }))];
+        await conversation.reply('two');
+
+        expect(sent[1]).toMatch(WHOLE);
+        expect(changes(sent[1])).toEqual([]);
+      });
+
       it('says what the list leaves out whole once per context, then only how many', async () => {
         const { conversation, sent } = planned(settled());
 
