@@ -85,7 +85,7 @@ function startTask(task: RunTask): RunTask {
   return task.status === 'in_progress' ? task : running(task);
 }
 
-function running({ awaitingReason: _reason, resumeAt: _resumeAt, skipReason: _skipped, skipOrigin: _skippedBy, checkpoint: _checkpoint, ...task }: RunTask): RunTask {
+function running({ awaitingReason: _reason, resumeAt: _resumeAt, skipReason: _skipped, skipOrigin: _skippedBy, checkpoint: _checkpoint, atLimit: _atLimit, ...task }: RunTask): RunTask {
   return { ...task, status: 'in_progress' };
 }
 

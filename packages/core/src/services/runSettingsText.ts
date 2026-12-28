@@ -1,4 +1,5 @@
 import type { SupervisorLevel } from '../models/Execution';
+import type { TokenLimit } from '../models/TokenLimit';
 import type { GlobalRunSettings } from './SettingsService';
 import { MIN_DELEGATED_TOKENS } from './runSettingsDefaults';
 
@@ -35,15 +36,19 @@ const parallelCounts = (subplanners: boolean): string =>
 export const parallelScope = (subplanners: boolean): string => `${parallelCounts(subplanners)} Each run has its own limit.`;
 export const parallelHint = (limit: number, subplanners: boolean): string =>
   `Up to ${limit} task${limit === 1 ? '' : 's'} at once in each run. ${parallelCounts(subplanners)}`;
-export const delegationSummary = (run: GlobalRunSettings): string =>
-  `Delegation: ${run.delegationTokens > 0 ? `on, ${treeTokens(run.delegationTokens)} for a tree` : run.delegationBudget > 0 ? `off, ${treeTokens(run.delegationBudget)} kept for a tree` : 'off'}`;
+export const delegationSummary = (run: GlobalRunSettings): string => `Subplanners: ${onOff(run.delegationTokens > 0)}`;
 
-/** The tree's depth (ADR-0055 D19), which holds while delegation is on and is kept while it is off. */
-export const treeDepthSummary = (run: GlobalRunSettings): string =>
-  `Tree depth: up to ${plural(run.delegationDepth, 'level', 'levels')} below the root`;
+/** How far down subplanners may open their own (ADR-0055 D19), which holds while delegation is on and is kept while it is off. */
+export const delegationDepthSummary = (run: GlobalRunSettings): string =>
+  `Depth: up to ${plural(run.delegationDepth, 'level', 'levels')} below your plan`;
 
-/** The budget turning delegation on again takes, or null where the user has entered none and must. */
-export const keptDelegationBudget = (run: GlobalRunSettings): number | null => (run.delegationBudget > 0 ? run.delegationBudget : null);
+/**
+ * What turning Subplanners on writes: the limit the person chose last, no limit
+ * included, or the first time {@link SUGGESTED_LIMIT}, so nobody has to type a
+ * number. Every surface asks before it sends this (ADR-0056 M9).
+ */
+export const turnSubplannersOn = (run: Pick<GlobalRunSettings, 'delegationBudget' | 'delegationUnlimited'>): Partial<GlobalRunSettings> =>
+  run.delegationUnlimited ? { delegationUnlimited: true } : { delegationTokens: run.delegationBudget > 0 ? run.delegationBudget : SUGGESTED_LIMIT };
 
 /** Delegation's kill switch (ADR-0055 D21): `0` takes it out of a build, and the daemon tells its surfaces so. */
 export const DELEGATION_ENV = 'ORDEWELL_DELEGATION';
@@ -119,50 +124,76 @@ export const DELEGATION_NETWORK_RISK = 'A subplanner\'s change tasks keep their 
 export const DELEGATION_RISK = `${SUBPLANNER_CHILD} ${DELEGATION_NETWORK_RISK} Its tasks run in a container only with the containers setting, which is opt-in.`;
 
 /**
- * `changes` with the budget it turns delegation on at also kept as the user's
- * (see `GlobalRunSettings.delegationBudget`). Off keeps what was kept, and a
- * budget named in `changes` is never overridden. Every writer of a run
- * setting — the file, a session's copy — goes through this one rule.
+ * `changes` as the one rule of every writer of a run setting, the file and a
+ * session's copy, settles them against what is `held`. The limit that turns
+ * delegation on is kept as the user's (`GlobalRunSettings.delegationBudget`),
+ * off keeps what was kept, and a kept budget named in `changes` is never
+ * overridden. No limit is a choice of its own: chosen, it turns delegation on
+ * with a number beside it that only says so, for a client that knows no such
+ * choice, and a number chosen after it takes it back.
  */
-export function rememberDelegationBudget<T extends Partial<GlobalRunSettings>>(changes: T): T {
-  if (changes.delegationBudget !== undefined || !((changes.delegationTokens ?? 0) > 0)) return changes;
-  return { ...changes, delegationBudget: changes.delegationTokens };
+export function rememberDelegationBudget<T extends Partial<GlobalRunSettings>>(changes: T, held?: Pick<GlobalRunSettings, 'delegationTokens' | 'delegationBudget'>): T {
+  const settled = { ...changes };
+  if (settled.delegationUnlimited === true && settled.delegationTokens === undefined && !((held?.delegationTokens ?? 0) > 0)) {
+    settled.delegationTokens = held && held.delegationBudget > 0 ? held.delegationBudget : SUGGESTED_LIMIT;
+  }
+  const chosen = settled.delegationTokens ?? 0;
+  if (chosen <= 0) return settled;
+  settled.delegationUnlimited ??= false;
+  // The number beside no limit is nobody's choice, so it is not kept as one.
+  if (!settled.delegationUnlimited) settled.delegationBudget ??= chosen;
+  return settled;
 }
 
-/** What the Subplanners setting tells a user on every surface (ADR-0055, ADR-0056): where delegated work stops, how it is counted, and what runs unread. */
+/** What the Subplanners setting tells a user on every surface (ADR-0055, ADR-0056): where delegated work stops, and what runs unread. */
 export const SUBPLANNER_SCOPE = 'Lets a plan hand a separable part of its goal to a subplanner on its own branch, within a mandate it cannot widen.';
 /** When a change of the setting reaches a planner, and which one (ADR-0055 D21, ADR-0030). */
 export const SUBPLANNER_APPLIES = 'Changes to Subplanners reach this session with your next message, and new sessions; other open ones keep theirs.';
 /** What a surface says while a change of it waits for that message (`delegationPending`). */
 export const SUBPLANNER_PENDING = 'applies with your next message';
 export const SUBPLANNER_PENDING_HINT = `Your change ${SUBPLANNER_PENDING}.`;
-export const SUBPLANNER_ACCOUNTING = 'The whole tree shares one budget, counted approximately after each call, so it can overspend a little.';
 
 /**
- * The tree budget a surface offers the first time Subplanners is turned on
- * (ADR-0055 D19), in the box where it has one and as a hint where it has none.
- * Only offered: nothing is saved until the user confirms it, as before.
+ * The limit of the first subplanners a person turns on (ADR-0055 D19): shown in
+ * the question that turning on asks, and nothing is saved before its answer.
  */
-export const SUGGESTED_TREE_BUDGET = 200_000_000;
-/** Below this a tree may run out in its planning or its first few tasks, and a surface warns (ADR-0055 D19). */
-export const LOW_TREE_BUDGET = 30_000_000;
+export const SUGGESTED_LIMIT = 200_000_000;
+/** Below this a subplanner may meet its limit in its planning or its first few tasks, and a surface warns (ADR-0055 D19). */
+const LOW_LIMIT = 30_000_000;
 
 const MILLION = 1_000_000;
 /** From here a number typed as millions is a full count of tokens: as millions it would be a hundred billion of them. */
 const FULL_COUNT_FROM = 100_000;
 const inMillions = (tokens: number): string => (tokens / MILLION).toLocaleString('en-US', { maximumFractionDigits: 6 });
 
-/** A tree budget as every surface words it: in millions, or as a plain count where that would read as nothing. */
-export const treeTokens = (tokens: number): string =>
-  tokens < 10_000 ? plural(tokens, 'token', 'tokens').replace(/^\d+/, tokens.toLocaleString('en-US')) : `${inMillions(tokens)} million tokens`;
+/** A limit as every surface words it: in millions, or as a plain count where that would read as nothing. */
+export const limitTokens = (tokens: number): string =>
+  tokens < 10_000 ? plural(tokens, 'token', 'tokens').replace(/^\d+/, tokens.toLocaleString('en-US')) : `${inMillions(tokens)}M tokens`;
 
-/** Beside a field that takes a tree budget: what its number counts. */
-export const TREE_BUDGET_UNIT = 'million tokens';
-/** Under such a field, where its text is no budget. */
-export const NOT_A_TREE_BUDGET = 'A number of millions, such as 200 or 7.5.';
+/** The one row every surface shows while Subplanners is on: this name, the limit, then the two choices in this order. */
+export const LIMIT_LABEL = 'Limit for each subplanner';
+export const CHANGE_LIMIT = 'Change';
+export const NO_LIMIT = 'No limit';
+export const limitLine = (limit: TokenLimit): string => `${LIMIT_LABEL}: ${limit === null ? 'none' : limitTokens(limit)}`;
 
-/** A saved budget as such a field shows it: text {@link parseTreeBudget} reads back as that very budget. */
-export const treeBudgetField = (tokens: number): string =>
+/** What a surface says of a limit a subplanner may meet too soon; null for none, or one big enough. */
+export function limitWarning(limit: TokenLimit): string | null {
+  return limit !== null && limit < LOW_LIMIT ? `Under ${limitTokens(LOW_LIMIT)}, a subplanner may stop to ask you before it gets much done.` : null;
+}
+
+/** Under that row: what the limit does, or what having none can cost. */
+export function limitHint(limit: TokenLimit): string {
+  if (limit === null) return 'With a paid API key, this can get expensive.';
+  return ["Covers it and everything it starts. When it's reached, work pauses and Ordewell asks you.", limitWarning(limit)].filter(Boolean).join(' ');
+}
+
+/** Beside a field that takes a limit: what its number counts. */
+export const LIMIT_UNIT = 'million tokens';
+/** Under such a field, where its text is no number. */
+export const NOT_A_LIMIT = 'A number of millions, such as 200 or 7.5.';
+
+/** A saved limit as such a field shows it: text {@link parseLimit} reads back as that very limit. */
+export const limitField = (tokens: number): string =>
   tokens >= FULL_COUNT_FROM * MILLION ? String(tokens) : (tokens / MILLION).toFixed(6).replace(/\.?0+$/, '');
 
 /** `text`, a plain decimal number of millions, as tokens; null for anything else, a part of a token included. */
@@ -173,13 +204,13 @@ function millions(text: string): number | null {
 }
 
 /**
- * A tree budget typed in a field that reads "million tokens": `200` or `7.5`,
+ * A limit typed in a field that reads "million tokens": `200` or `7.5`,
  * an `M` after it or not. A number that could only be a full count is one, so
  * 200000000 is 200 million tokens and never 200 trillion. A comma groups a full
  * count or stands for the decimal point; where it could be either, as in
  * `1,500`, this answers null and the field asks again.
  */
-export function parseTreeBudget(typed: string): number | null {
+export function parseLimit(typed: string): number | null {
   const text = typed.trim().replace(/m$/i, '');
   const count = /^[1-9]\d{0,2}(,\d{3})+$/.test(text) ? text.replace(/,/g, '') : text;
   if (text === typed.trim() && /^\d+$/.test(count) && Number(count) >= FULL_COUNT_FROM) {
@@ -188,29 +219,17 @@ export function parseTreeBudget(typed: string): number | null {
   return count === text ? millions(/^\d+,\d+$/.test(text) ? text.replace(',', '.') : text) : null;
 }
 
-/** What a tree budget buys (ADR-0055 D19), measured on real runs, for wherever a surface has the user choose one. */
-export const TREE_BUDGET_BUYS = 'A median task attempt uses about 4 million tokens, a large one 10 to 30 million, plus planning. Most of it is cached context read again.';
-export const TREE_BUDGET_SUGGESTION = `${treeTokens(SUGGESTED_TREE_BUDGET)} is a reasonable first budget. ${TREE_BUDGET_BUYS}`;
-/** The button beside a budget warned of: the suggestion in one click, never taken by itself. */
-export const USE_SUGGESTED_BUDGET = `Use ${treeTokens(SUGGESTED_TREE_BUDGET)}`;
-
-/** What a surface says of a tree budget too small to get past planning; null for none, or one big enough. */
-export function treeBudgetWarning(budget: number): string | null {
-  return budget > 0 && budget < LOW_TREE_BUDGET
-    ? `Under ${treeTokens(LOW_TREE_BUDGET)} a tree may spend it all on planning and its first tasks and stop blocked: each delegated task needs at least ${inMillions(MIN_DELEGATED_TOKENS)} million.`
-    : null;
+/** Why a chosen limit is refused: one kept from before is only warned of (ADR-0055 D19). */
+export function limitRefusal(limit: number): string | null {
+  return limit < MIN_DELEGATED_TOKENS ? `At least ${limitTokens(MIN_DELEGATED_TOKENS)}: with less, a subplanner cannot plan.` : null;
 }
 
-/** Why a typed tree budget is refused: under what one delegated task asks at least (D19), none can be handed out. */
-export function treeBudgetRefusal(budget: number): string | null {
-  return budget < MIN_DELEGATED_TOKENS
-    ? `A tree budget is at least ${treeTokens(MIN_DELEGATED_TOKENS)}: a smaller one can pay for no subplanner.`
-    : null;
-}
-
-/** What a tree budget comes to, wherever a surface shows one: `note` is what that surface adds, and a budget too small to get past planning carries its warning last (ADR-0055 D19). */
-export function treeBudgetHint(budget: number, note?: string): string {
-  return [`A tree of plans may spend up to ${treeTokens(budget)}.`, note, treeBudgetWarning(budget)].filter(Boolean).join(' ');
+/** A typed limit: the tokens it is, or why it cannot be used. */
+export function readLimit(typed: string): { tokens: number; error: null } | { tokens: null; error: string } {
+  const tokens = parseLimit(typed);
+  if (tokens === null) return { tokens, error: NOT_A_LIMIT };
+  const error = limitRefusal(tokens);
+  return error === null ? { tokens, error } : { tokens: null, error };
 }
 
 /** `on`/`off` as a switch's value; null for anything else. */
@@ -218,14 +237,19 @@ export function parseSwitch(arg: string): boolean | null {
   return arg === 'on' ? true : arg === 'off' ? false : null;
 }
 
+/** The command line's word for no limit, in and out. */
+export const NO_LIMIT_WORD = 'no-limit';
+
 /**
- * A delegation setting as typed on the command line: `off`, which is 0, or the
- * tree's budget; null for anything else. A plain number stays a count of
+ * What a delegation setting typed on the command line writes: `off`, no limit,
+ * or a limit; null for anything else. A plain number stays a count of
  * tokens, since scripts pass one, and only an `M` makes it millions: `200M`.
  */
-export function parseDelegation(arg: string): number | null {
-  if (arg === 'off') return 0;
-  return /m$/i.test(arg) ? millions(arg.slice(0, -1)) : parseCount(arg, 1);
+export function parseDelegation(arg: string): Partial<GlobalRunSettings> | null {
+  if (arg === 'off') return { delegationTokens: 0 };
+  if (arg === NO_LIMIT_WORD) return { delegationUnlimited: true };
+  const delegationTokens = /m$/i.test(arg) ? millions(arg.slice(0, -1)) : parseCount(arg, 1);
+  return delegationTokens === null ? null : { delegationTokens };
 }
 
 /** A whole number at least `min`, as typed; null for anything else. */

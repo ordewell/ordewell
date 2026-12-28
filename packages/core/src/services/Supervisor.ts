@@ -1,6 +1,6 @@
 import type { SupervisorLevel } from '../models/Execution';
 import type { TurnAuthority } from '../models/Task';
-import { createWakePolicy, cut, isHeldEvent, LEFT_OUT_ROOM, REPORT_LEAD, RIDE_ALONG_CHARS, SINCE_LAST, WAKE_MAX_CHARS, type RunEvent, type RunEventKind, type WakeBatch, type WakeHostFacts, type WakePolicy, type WakePolicySnapshot } from './WakePolicy';
+import { createWakePolicy, cut, isCalmAlert, isHeldEvent, LEFT_OUT_ROOM, REPORT_LEAD, RIDE_ALONG_CHARS, SINCE_LAST, WAKE_MAX_CHARS, type RunEvent, type RunEventKind, type WakeBatch, type WakeHostFacts, type WakePolicy, type WakePolicySnapshot } from './WakePolicy';
 import { classifyRunnerStop, retryDelayMs } from './runnerExit';
 import { IDENTITY_FIX, lacksIdentity } from './gitIdentity';
 import { LAND_KEPT_HINT } from './taskReport';
@@ -341,9 +341,9 @@ export class Supervisor {
     return this.pause?.since;
   }
 
-  /** Something is gathered that a wake-up will deliver by itself, with a turn behind it. */
+  /** Something is gathered that a wake-up will deliver by itself, with a turn behind it: an alert that points to no trouble waits for another reason. */
   get wakeOwed(): boolean {
-    return this.watching && this.policy.snapshot().attention.length > 0;
+    return this.watching && this.policy.snapshot().attention.some((e) => !isCalmAlert(e));
   }
 
   /** The task's question is gathered and not yet delivered: a wake-up will carry it. */
@@ -351,9 +351,9 @@ export class Supervisor {
     return this.watching && this.policy.snapshot().attention.some((e) => e.kind === 'waiting_input' && e.taskId === taskId);
   }
 
-  /** Something that happened to the task is gathered and not yet delivered, so no turn under way was told of it. */
+  /** Something that happened to the task, more than word that it gets on, is gathered and not yet delivered, so no turn under way was told of it. */
   gathered(taskId: string): boolean {
-    return this.policy.snapshot().attention.some((e) => e.taskId === taskId || e.taskIds?.includes(taskId));
+    return this.policy.snapshot().attention.some((e) => !isCalmAlert(e) && (e.taskId === taskId || e.taskIds?.includes(taskId)));
   }
 
   /**
@@ -1099,9 +1099,8 @@ const OVERFLOW_WORDS: Record<RunEventKind, string> = {
   turn_retry: 'retrying a failed turn',
   auto_merge_stopped: 'with a merge stopped',
   auto_merge_held: 'with a merge waiting',
-  start_refused: 'refused a start',
-  budget_low: 'low on budget',
   plan_paused: 'with a paused planner',
+  spending_ahead: 'spending ahead of their work',
   run_finished: 'ended',
   run_held: 'holding the run',
   failure_standing: 'still holding work back',
@@ -1236,10 +1235,9 @@ function attentionLine(event: RunEvent, describe: (taskId: string) => string, bl
       const one = holders.length === 1;
       return `automatic Merge all at the merge gate of ${task} waits for ${andList(holders.map((id) => `task ${describe(id)}`))}, which ${one ? 'runs' : 'run'} in the user's checkout; it merges when ${one ? 'that ends' : 'those end'}, and until then only the user may Merge all`;
     }
-    case 'start_refused': return `work could not start${colon}. Ask the plan above for more with checkpoint, or end this with task_complete`;
-    case 'budget_low': return `your budget is low${colon}, beside what is kept for your report. What runs goes on. Choose now: skip or stop what matters least, or ask the plan above for more with checkpoint, saying how many tokens. Once those are spent your tasks are stopped, and you have one turn for the report`;
     // Whole: until when, and what waits, are what the plan above decides on.
     case 'plan_paused': return `${task}: its planner is paused by its wake-up guard until ${event.resumeAt ?? 'a later time'} and then goes on by itself. ${event.detail ?? ''} A message_task to it has it act sooner`;
+    case 'spending_ahead': return `${task} spends faster than its work gets done${colon}. See what it does with task_query; message_task it to narrow its work, or stop_task it, before it spends the rest`;
     case 'run_finished': return `the run finished${colon}`;
     // Each hold whole, with what it holds back and who put it there: what the supervisor decides on (ADR-0057 R4).
     case 'run_held': return event.detail ?? 'the run is idle: nothing is running and nothing can start';
@@ -1316,6 +1314,10 @@ function runningLongLine(task: string, facts: RunningLongEvent | undefined, desc
   const { openCall } = facts;
   if (facts.reason === 'open_call' && openCall) {
     return `${task} may be stuck in one tool call: ${openCall.name}${openCall.detail ? ` (${openCall.detail})` : ''} has been open for ${formatElapsed(openCall.openMs)} with no result, after ${formatElapsed(facts.elapsedMs)} running${context}${compacted}`;
+  }
+  if (facts.reason === 'repeated_failure' && facts.repeated) {
+    const { name, detail, times: failed } = facts.repeated;
+    return `${task} repeats a call that fails the same way: ${name}${detail ? ` (${detail})` : ''} failed ${failed} times, after ${formatElapsed(facts.elapsedMs)} running${context}${compacted}`;
   }
   // Before the figures, which a cut may take: a call that hangs is what to act on.
   const hung = hungCall(facts);

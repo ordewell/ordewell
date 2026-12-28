@@ -116,6 +116,32 @@ describe('a delegated task\'s card', () => {
   });
 });
 
+describe('the question at the person\'s token limit (ADR-0056 M5)', () => {
+  const atLimit = () => opened({ tasks: [task({ type: 'delegated', atLimit: true })] });
+
+  it('offers Continue and Stop here, and nothing to type', () => {
+    const body = bodyAt(atLimit(), 120).join('\n');
+    expect(body).toContain('Task 2 reached its token limit');
+    expect(body).toMatch(/ctrl-y\s+continue, with the same amount again/);
+    expect(body).toMatch(/ctrl-g\s+stop here: it reports what is done/);
+    expect(body).not.toMatch(/a raise of its tokens|what you typed/);
+    expect(chatLayout(atLimit(), 60, 200).header.map(strip)[1]).toContain('ctrl-y continue · ctrl-g stop here');
+  });
+
+  it('takes the two keys alone, leaving what is typed where it is', () => {
+    for (const [name, answer] of [['ctrl-y', 'approve'], ['ctrl-g', 'reject']] as const) {
+      const { state, effects } = reduce(withDraft(atLimit(), '800000'), key(name));
+      expect(effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', question: QUESTION, answer }]);
+      expect(state.editor.text).toBe('800000');
+    }
+  });
+
+  it('is not answered by words and enter: that one would spend', () => {
+    const { effects } = run('sounds good', atLimit());
+    expect(effects.filter(({ type }) => type === 'answerTaskCheckpoint')).toEqual([]);
+  });
+});
+
 describe('answering from the task view', () => {
   it('ctrl-y approves, carrying no note', () => {
     const { state, effects } = reduce(withDraft(opened(), 'half-typed message'), key('ctrl-y'));

@@ -54,6 +54,8 @@ export interface SessionSnapshotView {
    * closed before it; one the daemon refused is *drawn*, with its error.
    */
   conversation: 'loading' | 'drawn' | 'lost';
+  /** Set while what is shown is only as it was last known: its socket closed, or it was {@link DaemonSessionHost.recall}ed, and it is not read whole since. */
+  behind?: true;
   /** Set when the daemon refused the lease: another host holds the session (#16 draws the banner). */
   held: SessionHeld | null;
   /** A saved session adopted from disk whose run was not live when this daemon opened it (W17). */
@@ -1382,6 +1384,7 @@ export class DaemonSessionHost {
     this.dock = null;
     this.update({
       disconnected: null,
+      behind: undefined,
       planRead: undefined,
       progress: undefined,
       earlier: undefined,
@@ -2620,8 +2623,9 @@ export class DaemonSessionHost {
     this.leaveHeldRunners();
     this.dock = null;
     this.unreadCloses = 0;
+    this.redrawn = false;
     const same = sessionId === this.sessionId;
-    this.update({ sessionId, goal, opening: undefined, planRead: undefined, progress: undefined, earlier: undefined, conversation: fresh ? 'drawn' : 'loading', ...link, children: [], restored: false, readOnly: false, disconnected: null, state: reduceHost(this.snapshot.state, { type: 'restoreChat', now: Date.now() }) });
+    this.update({ sessionId, goal, opening: undefined, planRead: undefined, progress: undefined, earlier: undefined, conversation: fresh ? 'drawn' : 'loading', behind: start.draw && true, ...link, children: [], restored: false, readOnly: false, disconnected: null, state: reduceHost(this.snapshot.state, { type: 'restoreChat', now: Date.now() }) });
     this.emit({ type: 'restoreChat' });
     this.view.conversation.reset();
     this.view.run.reset();
@@ -2691,6 +2695,8 @@ export class DaemonSessionHost {
       void this.chat.shareHeld().catch((error: unknown) => this.showError(error));
     }, () => {
       if (sessionId !== this.sessionId) return;
+      this.redrawn = true;
+      this.catchUp();
       this.conversationRead('drawn');
       this.settleRedraws('drawn');
     }, (frame) => this.parts?.holds(frame) === true);
@@ -2702,6 +2708,8 @@ export class DaemonSessionHost {
       if (this.stream !== stream) return;
       if (!event) return;
       if (event.kind === 'closed') {
+        this.redrawn = false;
+        if (!this.fresh) this.update({ behind: true });
         // Disconnected from the machine doing the work: joining again on its own would undo that.
         if (event.code === DISCONNECTED_CLOSE_CODE) {
           this.cancelRejoin();
@@ -2772,6 +2780,14 @@ export class DaemonSessionHost {
     if (!this.parts) return;
     this.parts.settle();
     this.showPlanState();
+    this.catchUp();
+  }
+
+  /** Whether the chat was read since the session was {@link SessionSnapshotView.behind}. */
+  private redrawn = false;
+
+  private catchUp(): void {
+    if (this.snapshot.behind && this.redrawn && !this.parts?.owes) this.update({ behind: undefined });
   }
 
   private planState(): Pick<SessionSnapshotView, 'planRead' | 'progress'> {

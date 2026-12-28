@@ -606,6 +606,10 @@ Parallel tasks is how many tasks run at once in a run. Its subplanners'
 tasks count, their planning doesn't. Scripts that only wait outside the
 checkout don't count. Each open run has its own limit.
 
+**Subplanners**, under *Advanced*, is off until you turn it on. While it is on, one
+row says the limit for each subplanner, with **Change** and **No limit**
+([what it covers](../planners-and-runners.md)).
+
 The app starts dark. The Theme control sits under Appearance at the top of
 Settings (Dark, Light, System); System follows your computer's light or dark
 setting. The command palette has the same choice as `Theme: Dark`,

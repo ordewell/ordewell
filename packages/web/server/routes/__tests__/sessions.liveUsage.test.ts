@@ -80,7 +80,7 @@ describe('GET /api/sessions/:id while a failed task is retried', () => {
       expect(during[0].status).toBe('in_progress');
       expect(planUsage(during)).toMatchObject({ attempts: 2, totals: { inputTokens: 300, reportedCost: { USD: 3 } } });
       // The counts stay in the ledger the route serves; what is drawn of it is the cost.
-      expect(tasksTotalText(during)).toBe('Tasks total: $3.00');
+      expect(tasksTotalText(during)).toBe('Tasks total: $3.00 · without planner');
       // The task's meter is served live too, read on the latest attempt, and
       // the run snapshot a reconnecting client receives carries the same ledger.
       expect(taskUsageSummary(during[0]).contextFill).toEqual({ usedTokens: 200 });
@@ -91,7 +91,7 @@ describe('GET /api/sessions/:id while a failed task is retried', () => {
       const after = await served();
       expect(after[0].status).toBe('pending');
       expect(planUsage(after)).toMatchObject({ attempts: 2, totals: { inputTokens: 300, reportedCost: { USD: 3 } } });
-      expect(tasksTotalText(after)).toBe('Tasks total: $3.00');
+      expect(tasksTotalText(after)).toBe('Tasks total: $3.00 · without planner');
       expect(taskUsageSummary(after[0]).contextFill).toEqual({ usedTokens: 200 });
       expect(taskUsageSummary(pool.runSnapshot(meta.id)!.tasks[0]).contextFill).toEqual({ usedTokens: 200 });
     } finally {

@@ -113,6 +113,12 @@ export type AgentEvent =
    */
   | { type: 'background_agent'; id: string }
   /**
+   * The agent's model has stopped until a command it left in the background
+   * returns, with its turn still open; `false` once it goes on. Its silence
+   * meanwhile is a wait, not a stall (ADR-0057 R4).
+   */
+  | { type: 'background_wait'; waiting: boolean }
+  /**
    * The agent finished its turn and is waiting for the next user message.
    * `interrupted` marks a turn cut short by {@link TaskModeAgentAdapter.interrupt}
    * rather than one the agent chose to end.

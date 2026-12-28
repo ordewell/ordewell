@@ -4,6 +4,7 @@ import { flag, hasFlag, readLastSession, workspaceOf } from '../utils';
 import { iconFor, sessionGoalPreview, sessionStatusWord } from '../utils/output';
 import { blockedByLabel, handoffBaseLine, holdLabel, redoneByLabel, isolationViewOfPlan, loopRowParts, planBlocks, repairWaitLabel, scriptTaskText, skippedLabel, flattenTasks, taskRowView, tasksTotalText, usageText, waitsForApproval, walkPlan, type ApprovalRecord, type AssignmentScope, type BlockingSubject, type RunTask, type RunView, type Task } from '@ordewell/core';
 import { allTasksOf } from '../utils/tasks';
+import { limitAnswers } from '../utils/limitAnswers';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient, type SessionMeta } from '../apiClient';
 import { taskHandoffLines } from './taskHandoff';
@@ -174,7 +175,7 @@ function printOneSession(
     const liveTask = live.get(t.id);
     const delegated = row.kind === 'delegated';
     const answers = {
-      checkpoint: `\`ordewell checkpoint ${label} approve|reject [reason]${scope}\` answers it${delegated ? ' (approve takes --answer <words> and --raise <tokens>)' : ''}.`,
+      checkpoint: liveTask?.atLimit ? `The token limit you set: ${limitAnswers(label, scope)}` : `\`ordewell checkpoint ${label} approve|reject [reason]${scope}\` answers it${delegated ? ' (approve takes --answer <words> and --raise <tokens>)' : ''}.`,
       other: `\`ordewell tui\`, then \`/open ${label}\`, answers it.`,
     };
     for (const line of [

@@ -60,7 +60,7 @@ the child cannot reach follows it in the parent's plan.**
   |---|---|
   | `goal` | what the child plan must achieve, in place of `prompt` |
   | `assignedRunner`, `assignedModel` | the subplanner's, resolved as any task's are ([ADR-0003](../routing/0003-per-runner-model-allowlist.md), [ADR-0041](../routing/0041-a-tasks-model-follows-the-runners-own-switch.md)) |
-  | `budget` | required: tokens, and optionally wall-clock time (ADR-0056 M5) |
+  | `budget` | optional: a token cap below what it would share, wall-clock time (ADR-0056 M5) |
   | `protectedPaths` | required unless `readOnly`: paths the child may not change (D7) |
   | `grants`, `scope` | optional: the grants it asks for past the floor (ADR-0056 M2, M4), a declared scope, advisory and granting nothing (ADR-0057 R6) |
   | `readOnly` | optional: it answers a question and lands nothing ([ADR-0046](../planner-envelope/0046-a-read-only-task-reads-natively-runs-sealed-and-lands-nothing.md)), so D6 asks for no change, D7 for no paths and D8 for a read-only AI task as its check |
@@ -75,7 +75,7 @@ the child cannot reach follows it in the parent's plan.**
   ([ADR-0035](0035-effects-are-consented-and-recorded.md)). It is neither a loop's
   check nor its body: `loopErrors` refuses it as either, as it refuses a user task,
   since a round runs a task again whole, and here that is a new child each round on
-  what is left of the budget.
+  what is left of its limit.
   [ADR-0045](0045-a-check-repeats-with-its-fix-until-it-passes.md) leaves a
   delegated body out of scope.
 - **What a child plan may hold (D2).** Change tasks, read-only tasks, research tasks
@@ -528,35 +528,42 @@ the child cannot reach follows it in the parent's plan.**
   default and from 1 to a hard cap of 4: a value past the cap is refused when it is
   saved, and the root's mandate clamps what it reads to the same bounds. At least 1, so a
   tree turned on can always delegate a level. It holds while delegation is on and is kept
-  while it is off, as its budget is.
+  while it is off, as the token limit is.
 
   How many tasks a plan holds over its life has no limit, at any depth: only what runs at
   once does (D18). A count that kept finished tasks refused a long session its next
-  delegated task for good. What bounds a subplanner that keeps adding work is its budget,
-  charged for each of its turns and asked before each AI task and child starts (ADR-0056 M5),
+  delegated task for good. What bounds a subplanner that keeps adding work is the user's token
+  limit for it, or a budget below that, charged for each of its turns and asked before each AI
+  task and child starts (ADR-0056 M5),
   its time, and the tree's slots and turns. A runner that reports no tokens is charged an estimate (ADR-0056 M5), and a
   child plan also holds at most 500 tasks not finished yet: a bound on a runaway plan, not a
-  setting, which real work never meets. The root's own turns are charged nothing, so what
-  bounds its delegating is what its children spend. An older client may still send the two
+  setting, which real work never meets. The root's own turns are charged nothing. An older client may still send the two
   settings that held limits over a plan's life, and they are ignored.
 
-  A planner that may delegate is told its limits as it starts: what it has left to budget
-  and how many levels may still open below it. A node with
-  no depth left is neither offered delegation nor taught it, and a delegated task it
-  writes is refused by its depth (ADR-0056 M2). Nor is one whose conversation opens with
-  less left than a delegated task takes, unless its plan already holds one; a raise that
-  makes room is seen at its next opening, which only a change of the user's setting
-  brings forward (D21). A delegated task's budget is at least 3,000,000 tokens,
-  refused below that as it is written, and one an edit leaves as it stood is not that
-  edit's to answer for: every call is charged its whole context, so a
-  subplanner's planning alone takes much of that, and a smaller budget ended blocked
-  having run nothing. A surface first offers 200,000,000 for the tree, and warns below
+  A planner that may delegate is told as it starts how many levels may still open below it,
+  and no token count. A node with no depth left is neither offered delegation nor taught it,
+  and a delegated task it writes is refused by its depth (ADR-0056 M2).
+
+  **No subplanner is told a token number**, at any depth, in its prompt, its tools, a run update or
+  a refusal: not its budget, not what is left, not what work typically costs, nor to ask for
+  more before it runs out. A number makes a model cut good work short or fill the room it
+  has, and in the first real trial two of three children ran out although they knew theirs.
+  Its prompt has one standing rule in its place: start with what matters most, finish and
+  land work piece by piece so that a pause loses nothing, and do no work the goal does not
+  need. The main planner is not taught to size budgets either; one sentence says that a child
+  plan pays for its own planning, which is what it needs to judge when delegating is worth it. A
+  smaller budget the user asked for in words may stand in the goal as words.
+
+  A token budget a planner does write is at least 3,000,000, refused below that as it is
+  written, and one an edit leaves as it stood is not that edit's to answer for: every call is
+  charged its whole context, so a subplanner's planning alone takes much of that, and a
+  smaller one ended having run nothing. A surface
+  first offers 200,000,000 as the user's limit, and warns below
   30,000,000, since seven real tasks of one feature used 124 million tokens before any
-  planning, 10 to 33 million each, where a median task attempt uses about 4 million; it
-  says so where the budget is chosen, and that most of these are cached context read
-  again. A budget somebody saved is never raised for them: a low one is warned of, with
-  the suggestion one click or key away. Every surface takes and shows the tree's budget
-  in millions of tokens (`parseTreeBudget`, `treeTokens`), and settings, the API and
+  planning, 10 to 33 million each, where a median task attempt uses about 4 million. A
+  number somebody saved is never changed for them, and counts for each main subplanner
+  since 2026-12-28: a low one is only warned of. Every surface takes and shows the limit
+  in millions of tokens (`readLimit`, `limitTokens`), and settings, the API and
   `--json` keep plain counts. A field reads a number from 100,000 up as a full count, so
   200000000 is never 200 trillion; on the command line a plain number is always a count
   and an `M` makes it millions. A subplanner is told its own limits, runner and paths last, beside its
@@ -564,9 +571,10 @@ the child cannot reach follows it in the parent's plan.**
 - **Surfaces (D20).** The root shows a delegated task as one row, of `kind`
   `delegated`, in the group of the plan's list it belongs to (core's `planList`), and it
   unfolds to the plans below it. Its status carries a `delegation` row, derived each time one goes out and
-  kept nowhere: where its child's tasks stand now, what is left of what the tree granted
-  it, its budget and every raise, across every child the task has had (ADR-0056 M5, M10),
-  or nothing on that until the ledger is read for a task that ran, since a restart has
+  kept nowhere: where its child's tasks stand now, what it has used (`used`) across every
+  child the task has had (ADR-0056 M5, M10), and of how much where something limits it: the
+  lower of its budget with every raise and the user's limit with every Continue. It says
+  nothing on that until the ledger is read for a task that ran, since a restart has
   yet to read what it spent, and, while a Stop is still winding its
   subtree down, that it is stopping (D16), since by then the task already reads as not
   started. A surface draws these beside the goal, and a finished child's counts come
@@ -653,8 +661,8 @@ the child cannot reach follows it in the parent's plan.**
   and the row has no context meter: no one session's context is a subtree's. A child
   session is never offered: `listSessions` does not see it (D11).
 - **Off unless turned on (D21).** Delegation is a run setting, off by default
-  ([ADR-0030](0030-global-run-settings.md)), and turning it on sets the tree's token
-  budget (ADR-0056 M5): the user's budget is the switch, and a subplanner may
+  ([ADR-0030](0030-global-run-settings.md)), and turning it on sets the token limit of each
+  main subplanner, or that there is none (ADR-0056 M5): that choice is the switch, and a subplanner may
   delegate again within the tree's depth (D19). Every build offers it:
   `delegationOffered()` holds unless the kill switch `ORDEWELL_DELEGATION=0` is set,
   which takes it out of a build whatever a saved setting asks, and the daemon says
@@ -667,7 +675,7 @@ the child cannot reach follows it in the parent's plan.**
   planner delegation until the user turns it on again and confirms. Every surface
   shows the setting and a tree's views from its daemon's word, not from a constant of
   its own: the desktop shows **Subplanners** in Advanced's Experimental group, with
-  the tree budget and D19's limits beside it and the note of when a change
+  the limit for each subplanner and D19's limits beside it and the note of when a change
   applies; the TUI's `/settings` and
   `ordewell delegation` set the same fields; the chat's Run block in the desktop and
   in VS Code does too. A daemon that does not say reads as not offering it. Only
@@ -680,8 +688,9 @@ the child cannot reach follows it in the parent's plan.**
   A change of the setting reaches a planner that is already open with the user's next
   message in that session: its prompt and tools are fixed as its conversation opens,
   so that message opens it again from the transcript, as a change of the planner's
-  model does. The switch is what is compared, and while it is on the tree's budget and
-  shape too, since the prompt states them. A turn under way ends as it began, a wake-up
+  model does. The switch is what is compared, and while it is on the tree's
+  depth too, since the prompt states it. The limit is not: no prompt states it, so a change of
+  it holds at once, for a main subplanner at work too, and opens nothing again. A turn under way ends as it began, a wake-up
   goes on as the planner was told, and a change taken back before the message opens
   nothing. Until it has reached the planner the session says so (`delegationPending` in
   the daemon's settings), and every surface shows that it applies with the next
@@ -949,3 +958,4 @@ the child cannot reach follows it in the parent's plan.**
 - 2026-12-25 — D6: a delegated task may end `done` with its branch unchanged where its report says so on purpose and names the work. Refused, three subplanners whose work was in a pull request landed notes nobody needed.
 - 2026-12-25 — D18: planners' turns and a delegated task's opening take no slot and wait for none; the turns have a ceiling of 8 and their commands one of 4. A subplanner's answer could wait behind long tasks, and planners and tasks took places from each other.
 - 2026-12-26: D20: every surface shows a plan in the same four groups, a subplanner as a row that unfolds, where each had a list of plans and a ranking of its own.
+- 2026-12-28: D1, D19, D21: a delegated task's token budget is optional, the user's number is the limit of each main subplanner or none at all, and no subplanner is told a token number (ADR-0056 M5). Told their budgets, subplanners cut work short or filled the room, and two of three ran out all the same.

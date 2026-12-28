@@ -171,6 +171,26 @@ describe('CodexAdapter task start', () => {
     adapter.dispose();
   });
 
+  it('does not count again the last call Codex tells of as it resumes a thread', async () => {
+    const { spawned, processDeps } = deps(handshake());
+    const adapter = new CodexAdapter(processDeps);
+    await adapter.start(taskStart('agent', { model: 'gpt-5.5', resumeSessionId: 'thr-task-1' }));
+    const told = (inputTokens: number) => line({ method: 'thread/tokenUsage/updated', params: { threadId: 'thr-task-1', turnId: 'before', tokenUsage: { last: { inputTokens, outputTokens: 10, totalTokens: inputTokens + 10 }, total: { inputTokens, outputTokens: 10, totalTokens: inputTokens + 10 }, modelContextWindow: 258_400 } } });
+    // As codex-cli 0.172.0 does: the update follows the answer to thread/resume, before any turn.
+    spawned.processes[0].emitStdout(told(13_232));
+    const records: unknown[] = [];
+    const turn = adapter.send('go on', (e) => { if (e.type === 'usage') records.push(e.record); });
+    spawned.processes[0].emitStdout(turnStarted('t') + told(14_000) + turnCompleted('t'));
+    await turn;
+    expect(records).toEqual([
+      expect.not.objectContaining({ inputTokens: expect.anything() }),
+      expect.objectContaining({ inputTokens: 14_000, outputTokens: 10 }),
+    ]);
+    // How full the context is, it does say.
+    expect(records[0]).toMatchObject({ contextTokens: 13_242, contextWindow: 258_400 });
+    adapter.dispose();
+  });
+
   it('reports a refused resume in Codex\'s words rather than pretending with a fresh thread (K1)', async () => {
     const { spawned, processDeps } = deps([fixture('codex', 'handshake'), fixture('codex', 'resume-rejected')]);
     const adapter = new CodexAdapter(processDeps);

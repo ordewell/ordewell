@@ -1,6 +1,6 @@
 import type { GlobalRunSettings, OverrideDirection, RevertPreviewTask, Task } from '@ordewell/core';
 import {
-  ACT_RISK, AUTORUN_RISK, DELEGATION_RISK, SUBPLANNER_ACCOUNTING, treeBudgetHint,
+  ACT_RISK, AUTORUN_RISK, DELEGATION_RISK, limitHint, limitLine,
   dependentsNotice, dependentsOf, loopLeaveNotice, manualOverrideConfirmation, pastGateConfirmation,
   revertEffect, revertListLine, revertTaskRef,
 } from '@ordewell/core/plan-utils';
@@ -29,7 +29,7 @@ export interface ConfirmationRequest<C extends string = string> {
 export type ConfirmationKind =
   | 'remove_task' | 'skip_task' | 'start_past_gate' | 'manual_override' | 'revert_task'
   | 'isolation_blocked' | 'merge_all' | 'merge_past_checks' | 'merge_beside_ops' | 'discard_run'
-  | 'stop_plan' | 'run_setting_risk' | 'fork_stops_run' | 'discard_changes' | 'remove_attachments';
+  | 'stop_plan' | 'run_setting_risk' | 'fork_stops_run' | 'switch_stops_run' | 'switch_loses_answer' | 'discard_changes' | 'remove_attachments';
 
 function yes<C extends string>(kind: ConfirmationKind, message: string, id: C, label: string, detail?: string): ConfirmationRequest<C> {
   return { kind, message, ...(detail !== undefined ? { detail } : {}), choices: [{ id, label }] };
@@ -143,7 +143,7 @@ export function discardChangesConfirmation(files: readonly string[]): Confirmati
 /**
  * What turning Act, autorun or Subplanners on asks first (ADR-0030), in the
  * order asked: a no to any keeps the whole change. `delegationTokens` is the
- * budget now, so a change to one already on asks nothing new. Whether
+ * limit now, so a change to one already on asks nothing new. Whether
  * Subplanners are offered at all is the host's to read (ADR-0055 D21), not a
  * view's.
  */
@@ -159,8 +159,10 @@ export function runSettingRiskConfirmations(
   if (changes.autorun === true) {
     asked.push(yes('run_setting_risk', 'Start plans without review?', 'accept', 'Turn autorun on', `Each plan starts at once. ${AUTORUN_RISK}`));
   }
-  if (delegationOffered && delegationTokens === 0 && (changes.delegationTokens ?? 0) > 0) {
-    asked.push(yes('run_setting_risk', 'Turn Subplanners on?', 'accept', 'Turn Subplanners on', `${treeBudgetHint(changes.delegationTokens ?? 0)} ${SUBPLANNER_ACCOUNTING} ${DELEGATION_RISK}`));
+  const { delegationUnlimited: unlimited = false, delegationTokens: limit = 0 } = changes;
+  if (delegationOffered && delegationTokens === 0 && (unlimited || limit > 0)) {
+    const chosen = unlimited ? null : limit;
+    asked.push(yes('run_setting_risk', 'Turn Subplanners on?', 'accept', 'Turn Subplanners on', `${limitLine(chosen)}. ${limitHint(chosen)} ${DELEGATION_RISK}`));
   }
   return asked;
 }
@@ -182,6 +184,22 @@ export function lessAskingConfirmation(changes: { autonomous?: boolean; run?: Pa
 /** Loading a fork replaces the plan and stops the run, which the user would otherwise learn only after the fact. */
 export function forkStopsRunConfirmation(): ConfirmationRequest<'fork'> {
   return yes('fork_stops_run', 'A run is executing. Switching to the fork stops it; the original session is kept as it is.', 'fork', 'Fork and stop the run');
+}
+
+/** Opening another saved session stops the run of the one left. `answering`: its planner is at a reply too, which goes with it. */
+export function switchStopsRunConfirmation(answering = false): ConfirmationRequest<'switch'> {
+  return yes(
+    'switch_stops_run',
+    'A run is executing. Switching to another session stops it; this session is kept as it is.',
+    'switch',
+    'Switch and stop the run',
+    answering ? 'The planner is still answering, and that answer is lost.' : undefined,
+  );
+}
+
+/** The same with no run: the message the planner is answering stays in the session left, the reply does not. */
+export function switchLosesAnswerConfirmation(): ConfirmationRequest<'switch'> {
+  return yes('switch_loses_answer', 'The planner is still answering. Switching to another session loses that answer; this session is kept as it is.', 'switch', 'Switch and stop the planner');
 }
 
 /** Remove attachments deletes files nothing else keeps: the planner's own context may still hold what it read. */

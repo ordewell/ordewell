@@ -235,11 +235,12 @@ function moveOffLegacyBuiltinRunner(task: Task): void {
  * inbox lists it and what depends on it waits (ADR-0053). Its attempts and
  * logs are left as they are. A delegated task parked at its subplanner's
  * question is no failure: it says the question is lost, and its child waits
- * to be continued (ADR-0055 D17).
+ * to be continued (ADR-0055 D17). The question at the person's token limit is
+ * not lost: it is Ordewell's own, and waits as it did (ADR-0056 M5).
  */
 export function failInterruptedTasks(tasks: readonly Task[], now: string): void {
   for (const task of flattenTasks(tasks)) {
-    if (task.type === 'delegated' && task.awaitingReason === 'checkpoint') task.awaitingReason = 'question-lost';
+    if (task.type === 'delegated' && task.awaitingReason === 'checkpoint' && !task.atLimit) task.awaitingReason = 'question-lost';
     if (task.status !== 'in_progress') continue;
     task.status = 'failed';
     task.verdict = interruptedVerdict(now);
@@ -446,6 +447,19 @@ export interface Task {
    * restart can still say was lost (ADR-0055 D17). Goes with the wait.
    */
   parkedQuestion?: string;
+  /**
+   * Its wait is for the person at their token limit for one subplanner (ADR-0056
+   * M5), and `parkedQuestion` asks it. Nothing but their answer ends it, and a
+   * restart loses neither: the answer is a new start where no attempt is left to
+   * hear it. Goes with the wait.
+   */
+  atLimit?: true;
+  /**
+   * Its attempt was cut by a token limit with a session to go on in, and this is
+   * the brief that session was on: once there is room it goes on there, past a
+   * restart too, unless it was edited since (ADR-0056 M5). Goes as it starts.
+   */
+  cutAtLimit?: string;
   /**
    * How many waits have ended since its latest attempt started, or since the
    * task was written if none has: an attempt can wait many times, and this

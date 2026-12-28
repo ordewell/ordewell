@@ -172,7 +172,7 @@ function someRequest(r: Random, parent: Mandate): MandateRequest {
     grants: maybe(() => r.some<Grant>(GRANTS)),
     autonomy: maybe(() => (r.chance() ? 'full' as const : 'guarded' as const)),
     // Past the parent's as often as under it: a request is free to ask.
-    tokens: maybe(() => r.int(1, Math.max(1, parent.limits.tokens * 2))),
+    tokens: maybe(() => r.int(1, Math.max(1, (parent.limits.tokens ?? 1000) * 2))),
     wallClockMs: maybe(() => r.int(1, 2000)),
     depth: maybe(() => r.int(0, DEPTH_LIMIT.hard + 1)),
     // Mostly overlapping what the parent holds, since a set that keeps nothing is refused.
@@ -189,7 +189,7 @@ const within = <T>(child: Iterable<T>, parent: Iterable<T>) => {
 };
 
 const NOT_WIDER_LIMIT: { [K in keyof MandateLimits]: (child: MandateLimits, parent: MandateLimits) => boolean } = {
-  tokens: (c, p) => c.tokens <= p.tokens,
+  tokens: (c, p) => p.tokens === null || (c.tokens !== null && c.tokens <= p.tokens),
   wallClockMs: (c, p) => p.wallClockMs === null || (c.wallClockMs !== null && c.wallClockMs <= p.wallClockMs),
   depth: (c, p) => c.depth <= p.depth - 1,
   runners: (c, p) => within(c.runners, p.runners),
@@ -276,12 +276,15 @@ describe('a chain of children at depth 3 (ADR-0056 M2, M5, ADR-0055 D19)', () =>
     expect(narrow(three, { level: 3, tokens: 1 })).toEqual({ ok: false, refusal: { level: 3, field: 'limits.depth', asked: 'a child', there: 'no depth left' } });
   });
 
-  it('refuses a level a budget past what its parent has, at every level', () => {
+  it('caps a level at what its parent has, whatever budget is written for it, at every level', () => {
     const one = below(top, 0, 600_000);
     const two = below(one, 1, 300_000);
-    expect(narrow(top, { level: 0, tokens: 1_000_001 })).toMatchObject({ ok: false, refusal: { field: 'limits.tokens', there: '1000000' } });
-    expect(narrow(one, { level: 1, tokens: 600_001 })).toMatchObject({ ok: false, refusal: { field: 'limits.tokens', there: '600000' } });
-    expect(narrow(two, { level: 2, tokens: 300_001 })).toMatchObject({ ok: false, refusal: { field: 'limits.tokens', there: '300000' } });
+    const given = (parent: Mandate, level: number, tokens?: number) => {
+      const result = narrow(parent, { level, ...(tokens !== undefined ? { tokens } : {}) });
+      return result.ok && result.mandate.limits.tokens;
+    };
+    expect([given(top, 0, 1_000_001), given(one, 1, 600_001), given(two, 2, 300_001)]).toEqual([1_000_000, 600_000, 300_000]);
+    expect([given(top, 0), given(one, 1), given(two, 2)]).toEqual([1_000_000, 600_000, 300_000]);
   });
 });
 
@@ -360,11 +363,21 @@ describe('narrow, each rule on its own (ADR-0056 M4)', () => {
     expect(result.ok && result.mandate.autonomy).toBe('guarded');
   });
 
-  it('must carry a token budget, carved from what the parent has', () => {
-    expect(child({ tokens: 1000 }).limits.tokens).toBe(1000);
-    expect(refusal(delegating, { tokens: 1001 })).toEqual({ level: 1, field: 'limits.tokens', asked: '1001', there: '1000' });
-    expect(refusal(delegating, { tokens: undefined })).toEqual({ level: 1, field: 'limits.tokens', asked: 'none', there: '1000' });
-    expect(refusal(delegating, { tokens: 0 })).toEqual({ level: 1, field: 'limits.tokens', asked: '0', there: '1000' });
+  it('may carry a token budget, a cap no higher than the parent\'s, and shares the parent\'s without one', () => {
+    expect(child({ tokens: 400 }).limits.tokens).toBe(400);
+    expect(child({ tokens: 1001 }).limits.tokens).toBe(1000);
+    expect(child({ tokens: undefined }).limits.tokens).toBe(1000);
+    expect(refusal(delegating, { tokens: 0 })).toEqual({ level: 1, field: 'limits.tokens', asked: '0', there: 'a budget above 0, or none written' });
+  });
+
+  it('has no token limit where the user chose none, which is no number and not off', () => {
+    const open = root({ delegationTokens: 1000, delegationUnlimited: true });
+    expect(open.limits.tokens).toBeNull();
+    expect(open.grantable.has('delegate')).toBe(true);
+    const shared = narrow(open, { level: 0 });
+    const capped = narrow(open, { level: 0, tokens: 50 });
+    expect([shared.ok && shared.mandate.limits.tokens, capped.ok && capped.mandate.limits.tokens]).toEqual([null, 50]);
+    expect(root({ delegationTokens: 0 }).grantable.has('delegate')).toBe(false);
   });
 
   it('gives a day when the task states no time, and never more than the parent has', () => {

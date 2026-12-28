@@ -48,7 +48,7 @@ export function installBridge(handlers: Partial<Record<RouteId, Handler>>): Harn
           const call = { route, params, body };
           calls.push(call);
           const handler = handlers[route];
-          return handler ? toResult(handler(call)) : { ok: false, status: 404, error: `no stub for ${route}` };
+          return handler ? toResult(await handler(call)) : { ok: false, status: 404, error: `no stub for ${route}` };
         }),
       },
       shell,

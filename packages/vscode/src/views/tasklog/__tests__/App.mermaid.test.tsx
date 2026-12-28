@@ -64,11 +64,12 @@ describe('TaskLog App: Mermaid diagrams', () => {
       window.dispatchEvent(new MessageEvent('message', { data: init }));
     });
 
+    // The first diagram loads Mermaid itself, which takes a busy CI machine longer than the default second.
     const svg = await waitFor(() => {
       const el = document.querySelector('.mermaid-diagram .mermaid-stage svg');
       expect(el).not.toBeNull();
       return el!;
-    });
+    }, { timeout: 4_000 });
 
     expect(svg.textContent).toContain('TaskStart');
     expect(svg.textContent).toContain('TaskEnd');

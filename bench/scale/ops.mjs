@@ -215,7 +215,7 @@ async function tree(i, n) {
   const log = path.join(dir, 'tree-events.jsonl');
   const limit = 1e12;
   const mandate = core.rootMandate({ level: 'act', autorun: true, autonomous: true, delegationTokens: limit, runners: ['claude-code'], models: {} });
-  const ledger = await core.TreeLedger.open(core.jsonlEventStore(log), { sessionId: 'root', limit });
+  const ledger = await core.TreeLedger.open(core.jsonlEventStore(log), { sessionId: 'root', limit: () => limit });
   const carve = (at) => {
     const carved = ledger.carve(core.ROOT_NODE, mandate, { level: 0, tokens: 1e6 }, { sessionId: `child-${at}`, taskId: `task-${at}` });
     if (!carved.ok) throw new Error(JSON.stringify(carved.refusal));
@@ -241,10 +241,11 @@ async function tree(i, n) {
   await ledger.shutdown();
   put('tree log (bytes)', i, fs.statSync(log).size);
   const reopened = now();
-  const again = await core.TreeLedger.open(core.jsonlEventStore(log), { sessionId: 'root', limit });
+  const again = await core.TreeLedger.open(core.jsonlEventStore(log), { sessionId: 'root', limit: () => limit });
   put('replay the log on open (ms)', i, ms(reopened));
+  const left = again.nodeOf(`child-${n}`);
   const first = now();
-  again.setRootLimit(limit + 1);
+  left.spent({ source: 'claude-code', inputTokens: 1 }, { taskId: `task-${n}`, attempt: 1 });
   await again.shutdown();
   put('first append after open (ms)', i, ms(first));
   removeDir(dir);

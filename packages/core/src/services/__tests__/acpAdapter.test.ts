@@ -2020,7 +2020,9 @@ describe('AcpAdapter resume (K1)', () => {
     await adapter.start(taskStart('ask', { resumeSessionId: 'sess-1' }));
     adapter.onUsage((record) => between.push(record));
     const events = await turn(adapter, 'go on');
-    expect(events.flatMap((e) => (e.type === 'usage' ? [e.record.contextTokens] : []))).toEqual([1000]);
+    expect(events.flatMap((e) => (e.type === 'usage' && !e.record.reportedCost ? [e.record.contextTokens] : []))).toEqual([1000]);
+    // Its running total held turns counted before: only what it grew by is this turn's.
+    expect(events.flatMap((e) => (e.type === 'usage' && e.record.reportedCost ? [e.record.reportedCost.amount] : []))).toEqual([expect.closeTo(0.01, 9)]);
     expect(between).toEqual([]);
     expect(agent.unexpected).toEqual([]);
   });
