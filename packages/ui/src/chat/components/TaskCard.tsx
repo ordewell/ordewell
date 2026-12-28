@@ -409,7 +409,7 @@ const DEFAULT_MODES: RunnerMode[] = [
  * displaying some other runner and misreport what the task will be spawned on.
  */
 /** The first line with words on it: a prompt or summary often opens on a blank one. */
-export function firstLine(text: string): string {
+function firstLine(text: string): string {
   return text.split(/\r?\n/).map((line) => line.trim()).find((line) => line !== '') ?? '';
 }
 

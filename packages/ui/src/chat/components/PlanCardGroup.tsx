@@ -2,6 +2,7 @@ import React, { useCallback, useMemo, useRef, useState } from 'react';
 import TaskCard from './TaskCard';
 import PlanHeader from './PlanHeader';
 import { planLookOf, usePlanFilter } from '../planFilter';
+import { useTouch } from '../touch';
 import GroupedRows from './GroupedRows';
 import { BranchProvider } from './PlanBranch';
 import NewTaskCard from './NewTaskCard';
@@ -221,7 +222,8 @@ export default function PlanCardGroup({
   const [internalExpandedTaskId, setInternalExpandedTaskId] = useState<string | null>(null);
   const expandedTaskId = expandedTaskIdProp !== undefined ? expandedTaskIdProp : internalExpandedTaskId;
   const setExpandedTaskId = onExpandedTaskChange ?? setInternalExpandedTaskId;
-  const totalUsage = tasksTotalText(tasks);
+  // On a phone it is with the rest of the usage (UsageLine), and the plan keeps the room.
+  const totalUsage = useTouch() ? null : tasksTotalText(tasks);
   const stages = useMemo(() => (rows ? stagesOf(tasks) : null), [rows, tasks]);
   // Rows are grouped under one heading per stage: a task ordered after a later stage's still sits in its own.
   const sorted = stages ? [...tasks].sort((a, b) => stages.get(a.id)! - stages.get(b.id)!) : tasks;

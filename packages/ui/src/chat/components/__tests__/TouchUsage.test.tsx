@@ -41,6 +41,14 @@ describe('the usage line under a finger', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
+  it('says what the plan\'s tasks cost in all once it is open, also before the planner has said anything of its own', () => {
+    const tasks = [{ attemptUsage: [{ attempt: 1, runner: 'claude-code', startedAt: '', wallTimeMs: 1, totals: { reportedCost: { USD: 7.89 } }, byModel: [] }] }];
+    onPhone(<UsageLine limits={[]} tasks={tasks} />);
+    expect(screen.getByRole('button').textContent).toBe('Usage');
+    fireEvent.click(screen.getByRole('button'));
+    expect(screen.getByRole('region', { name: 'Usage' }).textContent).toBe('CostTasks total: $7.89 · without planner');
+  });
+
   it('stays the one line it was where there is a pointer', () => {
     render(<UsageLine block={block} limits={limits} />);
     expect(screen.queryByRole('button')).toBeNull();

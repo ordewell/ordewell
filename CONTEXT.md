@@ -2379,7 +2379,7 @@ and resets on a compaction or a cleared conversation (see *Context fill*). `plan
 including subtasks, separately from the planner's own ledger. Status updates
 carry both the task ledgers and the plan roll-up; surfaces draw the texts core words
 (`usageText`, `tasksTotalText`). Surfaces show the sum of a task's attempts (*Task usage*), not one ledger. The
-plan-level *Tasks total* stays at the top. Absent measures mean unknown, never zero.
+plan-level *Tasks total* stays at the top; on the phone it is with the chat's usage. Absent measures mean unknown, never zero.
 `sessionBilling` keeps the runner-reported subscription or API-key login and its
 plan when named, even when the runner reports no cost.
 An attempt that ends stops its runner, which winds its turn down (ADR-0018,

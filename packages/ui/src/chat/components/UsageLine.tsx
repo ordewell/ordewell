@@ -1,5 +1,5 @@
-import React, { type ReactNode } from 'react';
-import { contextMeterText, contextMeterTitle, hasAccountLimits, modelCostTitle, plannerCostText, subagentCostTitle } from '@ordewell/core/plan-utils';
+import React, { useMemo, type ReactNode } from 'react';
+import { contextMeterText, contextMeterTitle, hasAccountLimits, modelCostTitle, plannerCostText, subagentCostTitle, tasksTotalText } from '@ordewell/core/plan-utils';
 import type { AccountLimitSnapshot, UsageBlock } from '@ordewell/core';
 import { useTouch } from '../touch';
 import AccountLimitRows from './AccountLimitRows';
@@ -20,18 +20,26 @@ import TouchUsage from './TouchUsage';
  * the line is the control alone.
  */
 
-export default function UsageLine({ block, limits, inbox }: { block?: UsageBlock; limits: readonly AccountLimitSnapshot[]; inbox?: ReactNode }) {
+export default function UsageLine({ block, limits, tasks, inbox }: {
+  block?: UsageBlock;
+  limits: readonly AccountLimitSnapshot[];
+  /** The plan's, whose total cost is said here where the plan itself has no room for it. */
+  tasks?: Parameters<typeof tasksTotalText>[0];
+  inbox?: ReactNode;
+}) {
   const touch = useTouch();
+  const total = useMemo(() => (touch && tasks ? tasksTotalText(tasks) : null), [touch, tasks]);
   const meter = contextMeterText(block?.contextFill);
   const cost = block && plannerCostText(block.totals);
   const agents = Object.entries(block?.bySubagent ?? {});
   const shownLimits = limits.filter(hasAccountLimits);
-  if (!meter && !cost && agents.length === 0 && shownLimits.length === 0 && !inbox) return null;
+  if (!meter && !cost && agents.length === 0 && shownLimits.length === 0 && !total && !inbox) return null;
 
   if (touch) {
     return <TouchUsage context={block?.contextFill} limits={shownLimits} cost={cost} details={[
       { heading: 'Planner', text: meter, more: block?.contextFill && contextMeterTitle(block.contextFill) },
       { heading: 'Planner cost', text: cost, more: block?.byModel && modelCostTitle(block.byModel) },
+      { heading: 'Cost', text: total },
       { heading: 'Subagents', more: agents.length > 0 ? subagentCostTitle(block?.bySubagent ?? {}) : undefined },
     ]} />;
   }
