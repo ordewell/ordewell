@@ -4,7 +4,7 @@ import { ConversationBlocks } from '../chat/components/ChatMessage';
 import { OpenPatchContext } from '../chat/openPatch';
 import { MESSAGE_OR_COMMANDS, useFittingPlaceholder } from '../chat/fittingPlaceholder';
 import { fromKeyboard, plainArguments } from '../chat/slashSuggestions';
-import { useDraftText, useTouch } from '../chat/touch';
+import { useDraftText, useTouch, type KeptDraft } from '../chat/touch';
 import { AddFiles, DraftFiles, useFileDraft } from '../chat/components/FileDraftParts';
 import { withoutSent } from '../chat/fileDraft';
 import { useFollowOutput } from '../chat/followOutput';
@@ -71,20 +71,24 @@ const STATE_CLASS: Record<TaskLogHeaderView['state']['kind'], string> = {
  * box that also stops the turn, the pending messages, and an attempt switcher. The host
  * reduces the log and patches blocks in; nothing here knows the event format.
  */
-export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }: {
+export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn, draft }: {
   /** Who a message goes to, as a surface names it: the composer's accessible name. */
   composerLabel?: string;
   /** Shows the card a checkpoint is answered on, where the surface has one to show. */
   onShowCheckpoint?: () => void;
   /** Where the surface draws the log's header, when that is not above the log; null until that place is there. */
   headerIn?: HTMLElement | null;
+  /** Where the box's words outlive this view, on a surface that draws it only while it is looked at. */
+  draft?: KeptDraft;
 } = {}) {
   const bridge = useTaskLogBridge();
   const nameOf = useRunnerName();
   const touch = useTouch();
   const [view, setView] = useState<PatchedView>(EMPTY_PATCHED_VIEW);
   const [status, setStatus] = useState<TaskLogStatus | null>(null);
-  const [text, setText] = useDraftText();
+  const kept = draft ?? touch?.draft;
+  const [text, setText] = useDraftText(kept);
+  useEffect(() => { if (kept) bridge.keepIn?.(kept); }, [bridge, kept]);
   const { draft: files, view: fileView } = useFileDraft(touch?.files);
   // The person's own messages, counted: each is gone to.
   const [sent, setSent] = useState(0);

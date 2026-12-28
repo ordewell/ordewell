@@ -8,6 +8,8 @@ import { createContext, useContext, useEffect, useRef, useState, type Dispatch, 
 export interface KeptDraft {
   read: () => string;
   write: (text: string) => void;
+  /** Told when it changed, where words can come back to it while a composer drawn from it is up. */
+  subscribe?: (listener: () => void) => () => void;
 }
 
 /**
@@ -45,8 +47,9 @@ export function useTouch(): TouchSurface | null {
 }
 
 /** A composer's text: what the surface kept of it at first, and given back to it as it changes. */
-export function useDraftText(): [string, Dispatch<SetStateAction<string>>] {
-  const draft = useTouch()?.draft;
+export function useDraftText(own?: KeptDraft): [string, Dispatch<SetStateAction<string>>] {
+  const touched = useTouch()?.draft;
+  const draft = own ?? touched;
   const [text, setText] = useState(() => draft?.read() ?? '');
   // Only a change is written: a composer drawn before its session opens is empty, and would clear what is kept.
   const written = useRef(text);
@@ -55,5 +58,7 @@ export function useDraftText(): [string, Dispatch<SetStateAction<string>>] {
     written.current = text;
     draft?.write(text);
   }, [text, draft]);
+  // Words handed back to what is kept never go over newer ones in the box.
+  useEffect(() => draft?.subscribe?.(() => setText((now) => (now.trim() ? now : draft.read()))), [draft]);
   return [text, setText];
 }

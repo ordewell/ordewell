@@ -219,13 +219,27 @@ describe('TaskLogViewHost: the task log as either host draws it', () => {
       expect(f.port.execute).toHaveBeenCalledWith(command);
     });
 
-    it('hands a refused message back to the box', async () => {
+    it.each(['sendTaskMessage', 'sendTaskMessageNow', 'continueTask'] as const)('hands the words of a refused %s back to the box', async (type) => {
       const f = fake();
       f.port.execute.mockRejectedValueOnce(new Error('Task 2 is not running'));
 
-      f.host.post({ type: 'sendTaskMessage', text: 'use the lexer' });
+      f.host.post({ type, text: 'use the lexer' });
 
       await vi.waitFor(() => expect(last(f.seen, 'showError')).toEqual({ type: 'showError', error: 'Task 2 is not running', draft: 'use the lexer' }));
+    });
+
+    it.each([['', 'use the lexer'], ['typed since', 'typed since']])('keeps refused words for a box not drawn that holds "%s" as "%s"', async (held, after) => {
+      const f = fake();
+      const failed = vi.fn();
+      const host = new TaskLogViewHost('t1', { ...f.port, failed });
+      let text = held;
+      host.keepIn({ read: () => text, write: (next) => { text = next; } });
+      f.port.execute.mockRejectedValueOnce(new Error('Task 2 is not running'));
+
+      host.post({ type: 'continueTask', text: 'use the lexer' });
+
+      await vi.waitFor(() => expect(failed).toHaveBeenCalled());
+      expect(text).toBe(after);
     });
 
     it('names the queued message whose take-back the runner beat (ADR-0018 V1)', async () => {
