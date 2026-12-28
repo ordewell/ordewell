@@ -245,8 +245,8 @@ process.stdin.on('data', (chunk) => {
       expect(await asking(headless({ error: { code: -32603, message: 'Request models.list failed with message: Not authenticated.' } }))).toBeNull();
       // 1.0.129 with no network.
       expect(await asking(headless({ error: { code: -32603, message: 'Request models.list failed with message: GenericFailure, {"kind":"network","message":"Failed native model HTTP request"}' } }))).toBe('no-answer');
-      expect(await asking(headless({}, 'X-Other: 1\r\n\r\nContent-Length: 3\r\n\r\n{{{'), { timeout: 300 })).toBe('no-answer');
-      expect(await asking(headless({}, 'error: unknown option --headless\n'), { timeout: 300 })).toBe('no-answer');
+      expect(await asking(headless({}, 'X-Other: 1\r\n\r\nContent-Length: 3\r\n\r\n{{{'), { timeout: 300 })).toBe('silent');
+      expect(await asking(headless({}, 'error: unknown option --headless\n'), { timeout: 300 })).toBe('silent');
       const exits = join(dir, 'exits.cjs');
       writeFileSync(exits, 'process.exit(1)');
       expect(await asking(exits)).toBeNull();
@@ -258,10 +258,10 @@ process.stdin.on('data', (chunk) => {
       expect(await waiting).toBeNull();
     });
 
-    function asked(account: AccountClientImpl, env: NodeJS.ProcessEnv = {}) {
+    function asked(account: AccountClientImpl, env: NodeJS.ProcessEnv = {}, answer: Awaited<ReturnType<AcpClientImpl>> = []) {
       const starts: string[] = [];
       // As 1.0.115: a session opens on any model.
-      const client: AcpClientImpl = async (_command, args) => { starts.push(args[args.length - 1]); return []; };
+      const client: AcpClientImpl = async (_command, args) => { starts.push(args[args.length - 1]); return answer; };
       const registry = { getManifest: () => COPILOT_CLI_MANIFEST } as unknown as RunnerRegistry;
       const found = new ModelDiscovery(registry, async () => ({ stdout: HELP_CONFIG }), undefined, undefined, undefined, undefined, async () => env, client, undefined, undefined, account);
       return { found, starts };
@@ -289,7 +289,7 @@ process.stdin.on('data', (chunk) => {
       expect(starts).toEqual(['auto']);
     });
 
-    it('waits on no start where Copilot is silent or offline, and asks again next time', async () => {
+    it('waits on no start where Copilot is offline, and asks again next time', async () => {
       const { found, starts } = asked(async () => 'no-answer');
 
       expect(await found.discover('copilot-cli')).toEqual([]);
@@ -297,6 +297,22 @@ process.stdin.on('data', (chunk) => {
       expect(recordedRunnerAuth('copilot-cli')).toBeUndefined();
       expect(found.getCached('copilot-cli')).toBeUndefined();
       expect(starts).toEqual([]);
+    });
+
+    it('asks by starts where a later Copilot frames its answer another way, so its models are still listed', async () => {
+      const file = headless({}, '{"jsonrpc":"2.0","id":1,"result":{"models":[]}}\n');
+      const { found, starts } = asked(() => asking(file, { timeout: 300 }));
+
+      expect(await found.discover('copilot-cli')).toHaveLength(32);
+      expect(starts).toHaveLength(1);
+    });
+
+    it('gives up after one start where Copilot hangs altogether', async () => {
+      const { found, starts } = asked(async () => 'silent', {}, null);
+
+      expect(await found.discover('copilot-cli')).toEqual([]);
+      expect(found.whyUnlisted()['copilot-cli']).toBe('no-answer');
+      expect(starts).toHaveLength(1);
     });
 
     it('asks by starts where it has no list, or where Copilot runs on a provider of the user', async () => {

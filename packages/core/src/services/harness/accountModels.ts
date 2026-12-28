@@ -8,6 +8,8 @@ import { settleWithin } from './settleWithin';
 /** A start's own wait, which this takes the place of. */
 const DEFAULT_TIMEOUT_MS = 20_000;
 
+export type AccountModelsAnswer = DiscoveredModel[] | 'no-answer' | 'silent' | null;
+
 export interface AccountModelsOptions {
   timeout?: number;
   signal?: AbortSignal;
@@ -20,10 +22,11 @@ export interface AccountModelsOptions {
  * What an agent's own server says its account runs ({@link RunnerAccountModels}):
  * one process, one request, no session and no prompt. Null on any failure or
  * any answer it cannot read, signed out included, so the caller asks by
- * starts; `'no-answer'` when the agent says nothing or
- * could not reach its vendor, as its starts would only repeat.
+ * starts; `'no-answer'` when it could not reach its vendor, as its starts
+ * would only repeat; `'silent'` when nothing it could read came in time, which
+ * a hung agent and a server that changed its protocol look alike in.
  */
-export async function askAccountModels(command: string, ask: RunnerAccountModels, options: AccountModelsOptions = {}): Promise<DiscoveredModel[] | 'no-answer' | null> {
+export async function askAccountModels(command: string, ask: RunnerAccountModels, options: AccountModelsOptions = {}): Promise<AccountModelsAnswer> {
   if (options.signal?.aborted) return null;
   let scratch: string;
   try {
@@ -44,9 +47,9 @@ export async function askAccountModels(command: string, ask: RunnerAccountModels
   if (options.signal?.aborted) cancel();
   try {
     if (!server || options.signal?.aborted) return null;
-    return await settleWithin<DiscoveredModel[] | 'no-answer' | null>(server.rpc.call(ask.method, {}).then((answer) => (answer.ok ? ask.read(answer.result) : ask.unreached.test(answer.message ?? '') ? 'no-answer' : null)), {
+    return await settleWithin<AccountModelsAnswer>(server.rpc.call(ask.method, {}).then((answer) => (answer.ok ? ask.read(answer.result) : ask.unreached.test(answer.message ?? '') ? 'no-answer' : null)), {
       timeoutMs: options.timeout ?? DEFAULT_TIMEOUT_MS,
-      onTimeout: () => 'no-answer',
+      onTimeout: () => 'silent',
       ended: server.gone,
       onEnded: () => null,
     });

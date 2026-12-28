@@ -651,7 +651,8 @@ preferences, and none enabled does not say `auto` is refused. Starts
 cannot: up to 1.0.115 they open a session on any id, a made-up one too. Where
 the server gives no list, or `COPILOT_PROVIDER_BASE_URL` puts Copilot on the
 user's own provider, starts answer: the catalog is listed once one on its
-models opens a session. A plan with the automatic choice alone (Student, Free) has
+models opens a session. A server that stays silent (hung, or its protocol
+changed) is followed by starts too, ended by a first one as silent. A plan with the automatic choice alone (Student, Free) has
 every other model refused and `auto` opened, so `auto` is listed by itself and
 the account is signed in (#940): `Model "…" is not available` never says a
 sign-in is missing. Signed out, 1.0.115, 1.0.121 and 1.0.129 refuse every
