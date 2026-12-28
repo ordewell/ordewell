@@ -3,7 +3,7 @@ import { WAKE_UP_RATE } from '../LoopGuards';
 import { WAKE_DEBOUNCE_MS } from '../Supervisor';
 import { PLANNER_EXECUTION_TOOLS } from '../mcp/tools';
 import type { ExecutionActor } from '../../models/Execution';
-import { ctx, NOW, prose, settled, supervised, task, until, waitForInput, type Env, type Options } from './supervisorTestKit';
+import { ctx, NOW, prose, settled, spin, SPINS, supervised, task, until, waitForInput, type Env, type Options } from './supervisorTestKit';
 
 /**
  * A run idle behind a held task (ADR-0057 R4): nothing runs, nothing can
@@ -87,24 +87,19 @@ describe('a run left idle behind a task the supervisor stopped, at Act', () => {
   });
 
   it('counts the wake against the wake-up rate guard, as any other', async () => {
-    const env = await supervised([task('t1', 1), task('t2', 2, { dependencies: ['t1'] })], { settings: { supervisorLevel: 'act' } });
-    for (let i = 0; i < WAKE_UP_RATE.max; i++) {
-      waitForInput(env.run.of('t1'));
-      await settled();
-      await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
-      await until(() => env.planner.calls.length === i + 1);
-      if (i === WAKE_UP_RATE.max - 1) break;
-      env.planner.calls[i].finish(prose('Answered task 1.'));
-      await settled();
-      await env.session.execute({ command: 'message_task', task: 't1', text: 'carry on' }, { kind: 'user' });
-    }
-    expect(env.session.planState!.runSettings!.supervisorLevel).toBe('act');
+    const env = await supervised([task('t1', 1), task('t2', 2, { dependencies: ['t1'] })], { settings: SPINS });
+    await spin(env, WAKE_UP_RATE.max);
+    // Its question is new, so this turn is not one of them; the hold it leaves is told of in the next.
+    waitForInput(env.run.of('t1'));
+    await settled();
+    await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
+    await until(() => env.planner.calls.length === WAKE_UP_RATE.max + 1);
 
-    await stopsWithoutRetry(env, WAKE_UP_RATE.max - 1);
+    await stopsWithoutRetry(env, WAKE_UP_RATE.max);
     await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
     await until(() => env.notices.some((n) => /^Loop guard, wake-up rate: .*pausing for 30 minutes/.test(n.message)));
 
-    expect(env.planner.calls).toHaveLength(WAKE_UP_RATE.max);
+    expect(env.planner.calls).toHaveLength(WAKE_UP_RATE.max + 1);
     expect(env.session.planState!.runSettings!.supervisorLevel).toBe('act');
   });
 });

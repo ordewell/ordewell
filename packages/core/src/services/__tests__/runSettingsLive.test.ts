@@ -4,7 +4,7 @@ import { RUN_SETTINGS_DEFAULTS, type GlobalRunSettings } from '../SettingsServic
 import { makeSession, saves, testWorkspace } from './sessionTestKit';
 import { WAKE_DEBOUNCE_MS } from '../Supervisor';
 import { WAKE_UP_RATE } from '../LoopGuards';
-import { changeSettings, NOW, plan, prose, settled, supervised, task, until, waitForInput, wokenUp } from './supervisorTestKit';
+import { breaks, changeSettings, NOW, plan, prose, settled, spin, spinnable, SPINS, supervised, task, until, wokenUp } from './supervisorTestKit';
 
 /** Run settings are the user's, read from their settings and applied at once (ADR-0030). */
 
@@ -123,7 +123,7 @@ describe('the session\'s own run settings', () => {
     expect(session.runSettings()).toMatchObject({ supervisorLevel: 'off', mergeAtGatesAutomatically: true, supervisorRetryLimit: 2, wakeUpReadBudget: 8 });
   });
 
-  it('drops a pause a saved record kept: the pause was in memory, and a load ends it', () => {
+  it('drops a pause a saved record names and the save remembers nothing of, as an older one does', () => {
     const session = makeSession();
 
     session.loadPlan(plan([task('t1', 1)], { runSettings: { supervisorLevel: 'act', mergeAtGatesAutomatically: false, pausedUntil: Date.now() + 60_000 } }), 'build it', testWorkspace);
@@ -192,17 +192,9 @@ describe('the claude.ai connectors choice', () => {
 
 /** An Act supervisor woken past the wake-up rate with no task passing: the guard pauses it, the wake-up that tipped it held. */
 async function tripWakeUpRate(): Promise<Awaited<ReturnType<typeof supervised>>> {
-  const env = await supervised([task('t1', 1)], { settings: { supervisorLevel: 'act' } });
-  for (let i = 0; i <= WAKE_UP_RATE.max; i++) {
-    waitForInput(env.run.of('t1'));
-    await settled();
-    await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
-    if (i === WAKE_UP_RATE.max) break;
-    await until(() => env.planner.calls.length === i + 1);
-    env.planner.calls[i].finish(prose('Answered task 1.'));
-    await settled();
-    await env.session.execute({ command: 'message_task', task: 't1', text: 'carry on' }, { kind: 'user' });
-  }
+  const env = await supervised(spinnable(), { settings: SPINS });
+  await spin(env, WAKE_UP_RATE.max);
+  await breaks(env, 'it broke for good');
   return env;
 }
 
@@ -222,7 +214,7 @@ describe('the user\'s command after an automatic lowering', () => {
     await until(() => env.planner.calls.length === WAKE_UP_RATE.max + 1);
 
     // The wake-up the guard held, before the pause would have ended by itself, and at a level that may act.
-    expect(env.planner.calls.at(-1)!.message).toMatch(/task #1 "Task t1" is waiting for input/);
+    expect(env.planner.calls.at(-1)!.message).toMatch(/task #1 "Task t1" failed: .*it broke for good/);
     expect(env.planner.calls.at(-1)!.message).not.toMatch(/At Watch you only suggest/);
     expect(env.session.planState!.runSettings!.supervisorLevel).toBe('act');
     expect(env.session.mandate().grants.has('control')).toBe(true);
@@ -247,7 +239,7 @@ describe('the user\'s command after an automatic lowering', () => {
 
   it('ends a pause that outlived its run when the user sets Act, so Settings drops it and the held turn goes at once', async () => {
     const env = await tripWakeUpRate();
-    env.run.of('t1').reportComplete({ status: 'done', summary: 'ok' });
+    env.run.of('t2').reportComplete({ status: 'done', summary: 'ok' });
     await settled();
     await until(() => env.session.planState!.status !== 'running');
     expect(env.session.planState!.runSettings!.pausedUntil).toBeDefined();
@@ -272,6 +264,21 @@ describe('the user\'s command after an automatic lowering', () => {
     await settled();
 
     expect(env.session.planState!.runSettings).not.toHaveProperty('pausedUntil');
+  });
+
+  it('keeps the pause through a restart: the record of the plan as reopened still names its end', async () => {
+    const env = await tripWakeUpRate();
+    const saved = structuredClone(saves(env.session).mock.calls.at(-1)![0]);
+    const { pausedUntil } = saved.runSettings!;
+    expect(pausedUntil).toBeDefined();
+    const session = makeSession();
+
+    session.loadPlan(saved, 'build it', testWorkspace);
+
+    expect(session.planState!.runSettings!.pausedUntil).toBe(pausedUntil);
+    await vi.advanceTimersByTimeAsync(THIRTY_MINUTES);
+    await settled();
+    expect(session.planState!.runSettings).not.toHaveProperty('pausedUntil');
   });
 
   it('tells the planner the supervisor is paused, until when, and how the user resumes it', async () => {

@@ -30,6 +30,14 @@ describe('a row\'s mark and words agree with its group', () => {
     expect(read({ status: 'failed' }, {}, { ...over, state: 'working' })).toEqual(['failed', 'Failed, its planner is on it']);
   });
 
+  it('says of a question a planner has that its planner answers it, and until when that one is paused', () => {
+    const question = { type: 'delegated', status: 'awaiting_user', awaitingReason: 'checkpoint' };
+    const until = new Date();
+    until.setHours(23, 58, 0, 0);
+    expect(read(question, { escalations: [] })).toEqual(['running', 'Its planner answers']);
+    expect(read(question, { escalations: [], runSettings: { mergeAtGatesAutomatically: false, pausedUntil: until.getTime() } })).toEqual(['running', 'Its planner answers, paused until 11:58pm']);
+  });
+
   it('says who is on a conflict that asks nobody', () => {
     expect(read({ status: 'awaiting_user', awaitingReason: 'conflict', isolation: { state: 'conflict', branch: 'b', worktree: 'w', resolver: 'a' } }, { escalations: [] })).toEqual(['blocked', 'Merge conflict, #1 is on it']);
   });

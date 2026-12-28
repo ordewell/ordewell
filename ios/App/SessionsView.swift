@@ -32,7 +32,7 @@ struct SessionsView: View {
                 .onGround()
             }
         }
-        .barTitle(computer.name, on: computer)
+        .barTitle(computer.name, on: computer, connecting: isUpdating(connection) && !list.sessions.isEmpty ? connecting(seen: list.readAt) : nil)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 if computer.isDemo {
@@ -44,14 +44,21 @@ struct SessionsView: View {
         }
         .safeAreaInset(edge: .bottom) {
             // A session starts in a folder that has one already, so with none there is nothing to offer; nor without the connection.
-            if !list.sessions.isEmpty, connection.isOpen {
+            // While it is only on its way the button keeps its place.
+            if !list.sessions.isEmpty, connection.isOpen || connection == .connecting {
                 Button { path.append(.newSession(room: computer.room)) } label: { newLabel }
                     .mainAction()
+                    .disabled(!connection.isOpen)
                     .padding(.bottom, 8)
             }
         }
         .onAppear { list.setShowing(true) }
         .onDisappear { list.setShowing(false) }
+    }
+
+    /// The connection, or a folder's answer, is on its way.
+    private func isUpdating(_ connection: Connection) -> Bool {
+        connection == .connecting || (connection.isOpen && list.isCatchingUp)
     }
 
     /// At the largest text its words would cover the list; VoiceOver still says them.
@@ -65,7 +72,7 @@ struct SessionsView: View {
             Notice("No sessions to show", symbol: "exclamationmark.triangle", text: problem) {
                 Button("Try again") { Task { await list.refresh() } }.otherAction()
             }
-        } else if list.readAt == nil {
+        } else if list.readAt == nil || list.isCatchingUp {
             Waiting("Reading sessions")
         } else {
             Notice("No sessions yet", symbol: "text.bubble", text: "Start the first one in Ordewell on \(computer.name). After that, you can start more from here.")
@@ -73,13 +80,14 @@ struct SessionsView: View {
     }
 
     private func rows(_ connection: Connection) -> some View {
-        List {
+        let updating = isUpdating(connection)
+        return List {
             let waiting = list.sessions.filter(\.status.waitsOnYou)
             if !waiting.isEmpty {
-                Section("Needs you") { ForEach(waiting, content: row) }
+                Section("Needs you") { ForEach(waiting) { row($0, updating) } }
             }
             Section(waiting.isEmpty ? "Sessions" : "Other sessions") {
-                ForEach(list.sessions.filter { !$0.status.waitsOnYou }, content: row)
+                ForEach(list.sessions.filter { !$0.status.waitsOnYou }) { row($0, updating) }
             }
             if let problem = list.problem, connection.isOpen {
                 Section { Label(problem, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(.secondary) }
@@ -89,19 +97,19 @@ struct SessionsView: View {
         .refreshable { await list.refresh() }
     }
 
-    private func row(_ session: SessionSummary) -> some View {
+    private func row(_ session: SessionSummary, _ updating: Bool) -> some View {
         NavigationLink(value: Route.session(room: computer.room, session.ref, title: session.goal)) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(session.goal).lineLimit(textSize.isAccessibilitySize ? nil : 3)
                 // Side by side while it fits, one under the other at the largest text sizes.
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 6) {
-                        if session.status.says { StatusText(status: session.status) }
+                        if session.status.says { StatusText(session: session, updating: updating) }
                         Text(session.status.says ? "· \(about(session))" : about(session))
                     }
                     .lineLimit(1)
                     VStack(alignment: .leading, spacing: 2) {
-                        if session.status.says { StatusText(status: session.status) }
+                        if session.status.says { StatusText(session: session, updating: updating) }
                         Text(about(session))
                     }
                     .fixedSize(horizontal: false, vertical: true)
@@ -121,24 +129,29 @@ struct SessionsView: View {
 }
 
 /// A session's status as a shape and a word: colour is never the only sign of it.
+/// One only last known is an outline without colour, and says so in words unless the
+/// title already does: for the moment that takes, longer words would move the rows.
 private struct StatusText: View {
-    let status: SessionStatus
+    let session: SessionSummary
+    let updating: Bool
+    private var status: SessionStatus { session.status }
 
     var body: some View {
         HStack(spacing: 4) {
-            if let symbol { Image(systemName: symbol).imageScale(.small).accessibilityHidden(true) }
-            Text(status.text)
+            if let symbol { Image(systemName: symbol).symbolVariant(session.isCurrent ? .fill : .none).imageScale(.small).accessibilityHidden(true) }
+            Text(session.isCurrent || updating ? status.text : session.lastSeen)
+                .accessibilityLabel(session.isCurrent ? status.text : session.lastSeen)
         }
-        .foregroundStyle(color)
+        .foregroundStyle(session.isCurrent ? color : .secondary)
     }
 
     /// None at rest: only what is happening, or waits, draws the eye.
     private var symbol: String? {
         switch status {
-        case .failed: return "xmark.circle.fill"
-        case .needsYou: return "exclamationmark.circle.fill"
-        case .running: return "play.circle.fill"
-        case .planning: return "ellipsis.circle.fill"
+        case .failed: return "xmark.circle"
+        case .needsYou: return "exclamationmark.circle"
+        case .running: return "play.circle"
+        case .planning: return "ellipsis.circle"
         case .resting: return nil
         }
     }

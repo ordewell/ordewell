@@ -36,7 +36,33 @@ enum Connection: Equatable {
     var isFinal: Bool { self == .removed || self == .updateApp || self == .updateComputer }
 }
 
-/// The line over a screen that still shows what the computer last said.
+/// From when what is shown is, after a word on the connection. A day other than today is named: a time alone reads as today's.
+private func since(_ seen: Date?) -> String {
+    guard let seen else { return "" }
+    return " · Updated \(seen.formatted(date: Calendar.current.isDateInToday(seen) ? .omitted : .abbreviated, time: .shortened))"
+}
+
+/// The words for a screen that is being brought up to date. They stand in its bar, where they move nothing as they come and go.
+func connecting(seen: Date?) -> String { "Connecting\(since(seen))" }
+
+struct ConnectingTitle: View {
+    let title: String
+    let text: String
+
+    var body: some View {
+        VStack(spacing: 1) {
+            Text(title).font(.headline).lineLimit(1)
+            HStack(spacing: 4) {
+                ProgressView().controlSize(.mini).accessibilityHidden(true)
+                Text(text).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// The line over a screen that still shows what the computer last said, once it is not merely connecting.
 struct ConnectionBanner: View {
     let connection: Connection
     var seen: Date?
@@ -44,7 +70,7 @@ struct ConnectionBanner: View {
     var body: some View {
         if let text {
             HStack(spacing: 8) {
-                if connection == .connecting { ProgressView().controlSize(.small) } else { Image(systemName: "wifi.slash").accessibilityHidden(true) }
+                Image(systemName: "wifi.slash").accessibilityHidden(true)
                 Text(text).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
@@ -60,12 +86,10 @@ struct ConnectionBanner: View {
     }
 
     private var text: String? {
-        let last = seen.map { " · Updated \($0.formatted(date: .omitted, time: .shortened))" } ?? ""
         switch connection {
-        case .open, .removed, .updateApp, .updateComputer: return nil
-        case .connecting: return "Connecting"
-        case .offline: return "Computer offline\(last)"
-        case .unreachable: return "No connection\(last)"
+        case .open, .connecting, .removed, .updateApp, .updateComputer: return nil
+        case .offline: return "Computer offline\(since(seen))"
+        case .unreachable: return "No connection\(since(seen))"
         case .resting(let until): return "Relay resting. Tries again at \(until.formatted(date: .omitted, time: .shortened))"
         }
     }

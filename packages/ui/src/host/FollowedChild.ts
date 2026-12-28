@@ -17,6 +17,8 @@ export interface FollowedChildPorts extends Pick<DaemonChildPorts, 'call' | 'sub
 export interface FollowedChildState {
   view?: ChildPlanView;
   gone?: string;
+  /** Set while the view is only as it was last known: its socket closed, and it is not read since. */
+  behind?: true;
 }
 
 /** The planner's conversation of the child, apart from its view: it moves with each piece of a reply, and a task's tab draws none of it. */
@@ -68,7 +70,12 @@ export class FollowedChild {
   constructor(readonly childId: string, private readonly ports: FollowedChildPorts) {
     this.host = new DaemonChildHost({
       call: ports.call,
-      ...(ports.subscribeChild ? { subscribeChild: ports.subscribeChild } : {}),
+      ...(ports.subscribeChild ? {
+        subscribeChild: (rootId, id, listener) => ports.subscribeChild!(rootId, id, (event) => {
+          if (event.kind === 'closed') this.outdate();
+          listener(event);
+        }),
+      } : {}),
       rootId: ports.rootId,
       post: (message) => {
         if (message.type === 'childView') this.update({ view: message.view });
@@ -150,7 +157,14 @@ export class FollowedChild {
   }
 
   /** The session above lets go of its own socket, to join it again: this one goes too, until the tree is told, with what is on screen kept. */
-  pause(): void { this.host.close(); }
+  pause(): void {
+    this.host.close();
+    this.outdate();
+  }
+
+  private outdate(): void {
+    if (this.state.view && !this.state.behind) this.update({ ...this.state, behind: true });
+  }
 
   close(): void {
     clearTimeout(this.leaving);

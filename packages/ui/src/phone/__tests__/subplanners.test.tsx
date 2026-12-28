@@ -113,6 +113,18 @@ describe('subplanners on a phone', () => {
   beforeEach(() => { onHold = undefined; window.HTMLElement.prototype.scrollIntoView = vi.fn(); });
   afterEach(() => { cleanup(); open.host.release(); });
 
+  it('is only last known while its own socket is away, whatever the session above it has heard', async () => {
+    await show();
+    await tap(tab(/^Plan/));
+    await tap(row(/Rework the import/));
+    const behind = () => document.querySelector('.phone')!.hasAttribute('data-behind');
+    expect(behind()).toBe(false);
+    act(() => open.transport.events.closed(2, 1006, 'broke'));
+    expect(behind()).toBe(true);
+    // It is followed again by itself, and read.
+    await waitFor(() => expect(behind()).toBe(false), { timeout: 5_000 });
+  });
+
   it('opens a subplanner from its row, one inside it, and a task of that, and Back goes up one level each time', async () => {
     const phone = await show();
     await toSecond();

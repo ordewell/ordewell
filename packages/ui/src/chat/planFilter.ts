@@ -5,10 +5,10 @@ import { awaitingLabel, taskStatusLabel, waitsForLabel } from '@ordewell/core/pl
 import { STATUSES, statusLineOf, statusOf, type StatusLook } from '../design/status';
 
 /** How a row of the plan's list is marked: by why it stands where it does, so its shape never disagrees with the group over it. */
-export function planLookOf({ standing, row, unmerged }: Pick<PlanListRow<unknown>, 'standing' | 'row' | 'unmerged'>): StatusLook {
+export function planLookOf({ standing, row, unmerged, answeredBy }: Pick<PlanListRow<unknown>, 'standing' | 'row' | 'unmerged' | 'answeredBy'>): StatusLook {
   if (standing === 'asks' || (standing === 'stuck' && row.status !== 'failed')) return STATUSES['needs-you'];
   // Its planner is at work on it, and nothing is asked of the person; a failure stays one to look at.
-  if (standing === 'with-planner') return row.status === 'failed' ? { ...STATUSES.failed, label: 'Failed, its planner is on it' } : { ...STATUSES.running, label: 'With its planner' };
+  if (standing === 'with-planner') return row.status === 'failed' ? { ...STATUSES.failed, label: 'Failed, its planner is on it' } : { ...STATUSES.running, label: answeredBy ?? 'With its planner' };
   // Of a plan that is over: nothing starts it or answers it any more.
   if (standing === 'over' && row.status !== 'done' && row.status !== 'skipped' && row.status !== 'failed') return { ...STATUSES['not-started'], label: row.status === 'awaiting' ? 'Not finished' : 'Not run' };
   // What goes on by itself asks for nobody either.

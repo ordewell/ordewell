@@ -15,10 +15,14 @@ extension PairedComputer {
 }
 
 extension View {
-    /// The screen's title, and under it, in the demo, that this is the demo.
-    func barTitle(_ title: String, on computer: PairedComputer) -> some View {
+    /// The screen's title, and under it, in the demo, that this is the demo, or that what is shown is being brought up to date.
+    func barTitle(_ title: String, on computer: PairedComputer, connecting: String? = nil) -> some View {
         navigationTitle(title).navigationBarTitleDisplayMode(.inline).toolbar {
-            if computer.isDemo { ToolbarItem(placement: .principal) { DemoTitle(title: title) } }
+            if computer.isDemo {
+                ToolbarItem(placement: .principal) { DemoTitle(title: title) }
+            } else if let connecting {
+                ToolbarItem(placement: .principal) { ConnectingTitle(title: title, text: connecting) }
+            }
         }
     }
 }

@@ -107,6 +107,21 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 @keyframes phone-returns { from { transform: translateX(-30%); } }
 @media (prefers-reduced-motion: reduce) { .phone-enters, .phone-returns { animation: none; } }
 
+/* Only last known: what was at work keeps its shape and its place, and neither moves, counts nor is lit. */
+.phone[data-behind] { --ow-status-running: var(--ow-fg-secondary); }
+.phone[data-behind] .ow-status-turning > svg,
+.phone[data-behind] .ow-status-pulsing > svg,
+.phone[data-behind] .chat-msg-spinner,
+.phone[data-behind] .chat-msg-cursor,
+.phone[data-behind] .cmd-row[data-status='pending'] .cmd-row-icon,
+.phone[data-behind] .activity-group[data-state='running'] .activity-group-toggle > .disclosure-chevron,
+.phone[data-behind] .plan-dot.active,
+.phone[data-behind] .pgt-icon.streaming,
+.phone[data-behind] .queue-dot,
+.phone[data-behind] .task-check.running::before { animation: none; }
+.phone[data-behind] .chat-msg-spinner { border-top-color: currentColor; }
+.phone[data-behind] :is(.chat-msg-working-time, .task-log-activity-time) { visibility: hidden; }
+
 /* ui sizes a chat to its window; here it fills its view. */
 .phone .chat-container, .phone .task-log-container { flex: 1; height: 100%; min-height: 0; }
 
