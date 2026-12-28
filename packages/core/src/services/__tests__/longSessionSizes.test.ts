@@ -54,8 +54,8 @@ describe('what Ordewell adds to a planner\'s context over a long session', () =>
     const tasks = Array.from({ length: 12 }, (_, i) => createTask({ id: `t${i + 1}`, order: i + 1, title: titleOf(i + 1), prompt: 'x', assignedRunner: 'claude-code', taskMode: 'acceptEdits' }));
     session.loadPlan({ tasks, generatedAt: now, status: 'approved', runners: ['claude-code'], lastUpdated: now }, 'goal', testWorkspace, { persist: false });
 
-    within('run_plan: ten started', (await session.execute({ command: 'run_plan' }, { kind: 'planner-turn' })).message.length, 690);
-    within('run_plan: ten running', (await session.execute({ command: 'run_plan' }, { kind: 'planner-turn' })).message.length, 710);
+    within('run_plan: ten started', (await session.execute({ command: 'run_plan' }, { kind: 'planner-turn' })).message.length, 160);
+    within('run_plan: ten running', (await session.execute({ command: 'run_plan' }, { kind: 'planner-turn' })).message.length, 170);
   });
 
   it('keeps a handoff a planner reads within budget', async () => {

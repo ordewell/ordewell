@@ -261,7 +261,7 @@ describe('in Full with autorun on, the planner needs no approval for anything', 
 
     const joined = await env.planner.tools().runPlan!({}, ctx);
 
-    expect((JSON.parse(joined.text) as { result: string }).result).toBe('The plan is running: task #1 "Task a" is already running, and each task in the run starts as its dependencies finish.');
+    expect((JSON.parse(joined.text) as { result: string }).result).toBe('The plan is running: task #1 is already running, and each task in the run starts as its dependencies finish.');
     expect(env.session.waitsForApproval('b')).toBe(false);
     env.planner.calls[1].finish(prose('Running.'));
     await settled();
