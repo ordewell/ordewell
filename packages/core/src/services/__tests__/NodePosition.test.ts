@@ -98,6 +98,7 @@ function link(over: Partial<SubplannerLink> = {}) {
     listening: () => true,
     alive: vi.fn(),
     tell: vi.fn(),
+    paused: vi.fn(),
     askedAt: () => 0,
     spoken: vi.fn(),
     ...over,

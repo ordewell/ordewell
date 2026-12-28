@@ -6,7 +6,7 @@ import { CLOSING_TURN_BOUND_MS, WAKE_DEBOUNCE_MS } from '../Supervisor';
 import { PlannerContextExhaustedError } from '../plannerContextBudget';
 import { FakeWorktreeIsolation } from '../../testing';
 import { START_HOLD_TIMEOUT_MS } from '../PlanTurns';
-import { changeSettings, ctx, LIMIT, NOW, plan, prose, RESUME_AT, settled, supervised, task, until, waitForInput, type Env } from './supervisorTestKit';
+import { changeSettings, ctx, LIMIT, NOW, plan, prose, RESUME_AT, settled, spin, spinnable, SPINS, supervised, task, until, waitForInput, type Env } from './supervisorTestKit';
 
 /**
  * `run_concluded` (ADR-0029): the run's end as a follower that cannot answer
@@ -285,17 +285,10 @@ describe('the closing turn\'s wait at Act ends on every path', () => {
   });
 
   it('concludes, saying why, when the wake-up rate guard pauses the closing turn, which goes once the pause is over', async () => {
-    const env = await supervised([task('t1', 1)], { settings: { supervisorLevel: 'act' } });
-    for (let i = 0; i < WAKE_UP_RATE.max; i++) {
-      waitForInput(env.run.of('t1'));
-      await settled();
-      await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
-      await until(() => env.planner.calls.length === i + 1);
-      env.planner.calls[i].finish(prose('Answered task 1.'));
-      await settled();
-      await env.session.execute({ command: 'message_task', task: 't1', text: 'carry on' }, { kind: 'user' });
-    }
+    const env = await supervised(spinnable(), { settings: SPINS });
+    await spin(env, WAKE_UP_RATE.max);
 
+    env.run.of('t2').reportComplete({ status: 'failed', summary: '', reason: 'the import is wrong too' });
     env.run.of('t1').reportComplete({ status: 'failed', summary: '', reason: 'the import is wrong' });
     await until(() => concluded(env).length > 0);
 

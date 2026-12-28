@@ -1780,6 +1780,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
       <UsageLine
         block={usageBlock}
         limits={accountLimitsOf(accountLimits, planner.runner, modelConfig?.orchestrator)}
+        tasks={plan?.tasks}
         inbox={!touch && inboxView.enabled && ((run.escalations ?? []).length > 0 || escalationAnswers.refusals.length > 0)
           ? <EscalationInbox escalations={run.escalations ?? []} answers={escalationAnswers} open={inboxView.open} onToggle={handleToggleInbox} onOpenTask={handleOpenEscalatedTask} onOpenPlan={(childId, task) => openChild(childId, { task })} />
           : undefined}

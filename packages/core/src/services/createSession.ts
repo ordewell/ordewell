@@ -509,6 +509,7 @@ export function createSession(deps: SessionDeps): Session {
     moved: () => events.rowsMoved(session.planState),
     alive: () => position.alive(),
     told: (line) => session.toldFromBelow(line),
+    childPaused: (taskId, until, waits) => session.childPaused(taskId, until, waits),
   };
   const childPlans = new ChildPlanRunner(childHost);
   const taskLogs: TaskLogRecorder = new TaskLogRecorder({
@@ -1229,6 +1230,7 @@ export class Session {
         this.gate.settled();
         this.events.waitsMayHaveChanged(this.plan);
         this.supervision.settle();
+        this.supervision.turnEnded();
       },
       // A start queued behind its dependencies waited for the turn too, with or without a run.
       resumeStarts: async () => {
@@ -1292,7 +1294,11 @@ export class Session {
       checksOf: (task) => this.store.checksOf(task),
       systemNote: (text) => this.systemNote(text),
       supervisorNote: (text) => this.supervisorNote(text),
-      changed: () => this.mutatePlan(() => true),
+      changed: () => {
+        this.mutatePlan(() => true);
+        // A pause of the wake-up guard begins or ends with no task moving, and decides whose a question is.
+        this.events.waitsMayHaveChanged(this.plan);
+      },
       save: () => this.saves.after(),
       resendHandoff: () => {
         const handoff = this.owedHandoff();
@@ -1312,6 +1318,7 @@ export class Session {
       restartPlanner: () => this.backend.current().restart?.(),
       abandonTurn: () => this.conversation.abandonHungTurn(),
       notice: (level, message) => this.notice(level, message),
+      tellPaused: (until, waits) => this.position.tellPaused(until, waits),
       notify: (id, reason) => this.escalationNotifier.announce({ id, kind: 'supervisor-paused', reason }),
     });
     this.unlistenApprovals = this.approvals.listen(({ id, request }) => {
@@ -1600,8 +1607,8 @@ export class Session {
         const task = this.store.get(taskId);
         return task !== undefined && checksDelegatedTask(this.store.planTasks, task, { runnerModes: this.catalog.edit().runnerModes });
       },
-      raiseChild: (task, tokens, person) => this.funds.raise(task, tokens, person),
-      raiseEndedChild: (task, tokens, person) => this.funds.raiseEnded(task, tokens, person),
+      raiseChild: (task, tokens, person) => this.raising(this.funds.raise(task, tokens, person)),
+      raiseEndedChild: (task, tokens, person) => this.raising(this.funds.raiseEnded(task, tokens, person)),
       answerLimit: (taskId, answer) => this.funds.answerLimit(taskId, answer),
       mergeHold: () => this.mergeHold(),
       requestShape: (requestId) => this.runnerApprovals.shapeOf(requestId),
@@ -2279,7 +2286,10 @@ export class Session {
         awaitsCheckpoint: (taskId) => this.awaitsCheckpoint(taskId),
         checkpointQuestion: (taskId) => this.questionAsked(taskId),
         questionWithPlanner: (taskId) => this.questionWithPlanner(taskId),
-        holdQuestions: (held) => this.orchestrator.holdQuestions(held),
+        holdQuestions: (held) => {
+          this.orchestrator.holdQuestions(held);
+          this.supervision.questionsWaitAbove(held);
+        },
         owesChildren: (text) => this.orchestrator.owesChildren(text),
         atWork: () => this.orchestrator.hasLiveWork || this.orchestrator.isMerging,
         runIsLive: () => this.runIsLive,
@@ -2318,6 +2328,13 @@ export class Session {
   raiseChild(taskId: string, tokens: number): Promise<string | null> {
     const task = this.store.get(taskId);
     return task ? this.funds.raise(task, tokens) : Promise.resolve('That task has no child to raise.');
+  }
+
+  /** A raise asked for at the seam, which the wake-up rate guard hears of once it took. */
+  private async raising(raise: Promise<string | null>): Promise<string | null> {
+    const refused = await raise;
+    if (refused === null) this.supervision.raised();
+    return refused;
   }
 
   /** What a quiet child still has running, for the flag that says it is quiet: a long call below reads as silence here. */
@@ -2401,6 +2418,11 @@ export class Session {
   /** A line from the plan below, on this planner's next turn: it opens none (ADR-0057 R4). */
   toldFromBelow(line: string): void {
     void this.turns.enqueue({ source: 'supervisor', text: line, rides: true }).catch(() => undefined);
+  }
+
+  /** The planner of the plan below in `taskId` is paused by its wake-up guard: this one hears of it at once (ADR-0029). */
+  childPaused(taskId: string, until: string, waits: string): void {
+    this.supervision.observe({ kind: 'plan_paused', taskId, resumeAt: until, detail: waits });
   }
 
   /** {@link nodeRefusal}, and a report: a turn can still read a person's message, but no task may start from it. */
@@ -3967,8 +3989,15 @@ export class Session {
    */
   private questionWithPlanner(taskId: string): boolean {
     const stands = this.supervision.questionGathered(taskId) ? 'queued' : this.turns.questionStands(taskId);
+    const toldAgain = () => this.supervision.gathered(taskId) || this.turns.waitsFor(taskId) || this.supervision.reminderDue(taskId);
+    // Its deadline runs from the pause's end, and this planner goes on by itself then: nobody else is needed for it.
+    // One that was a person's before the pause stays theirs: nothing at its end tells the planner of it again.
+    const { pausedSince } = this.supervision;
+    if (pausedSince !== undefined && stands !== undefined && (stands !== 'left' || (this.turns.questionTakenAt(taskId) ?? 0) >= pausedSince || toldAgain())) return true;
     const deadline = this.orchestrator.attemptReads.checkpointDeadline(taskId);
-    if (stands === 'left' || deadline?.halfOver) return false;
+    if (deadline?.halfOver) return false;
+    // Left once, it is told of once more, and only then is it a person's.
+    if (stands === 'left') return toldAgain();
     if (stands === 'reading') return true;
     if (this.turns.heldOnContext) return false;
     const reset = this.plan?.plannerResend;

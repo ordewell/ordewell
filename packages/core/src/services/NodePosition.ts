@@ -313,6 +313,11 @@ export abstract class NodePosition {
     this.link?.alive();
   }
 
+  /** Its planner is paused by its wake-up guard, for the plan above to hear; nobody is above the root. */
+  tellPaused(until: string, waits: string): void {
+    this.link?.paused(until, waits);
+  }
+
   /** What a child below it spent, rolled up to its parent's attempt (ADR-0055 D20). */
   passUsageUp(record: UsageRecord): void {
     this.link?.usage(record);

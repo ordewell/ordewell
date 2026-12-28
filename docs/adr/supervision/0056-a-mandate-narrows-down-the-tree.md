@@ -416,7 +416,8 @@ Judgment stays the planner's.
     `failed`, its tasks stopped first, where the root at Act would keep trying; a child
     whose level is no longer Act ends `blocked`. A tripped wake-up rate pauses a child's
     supervisor as it does the root's, and the child waits the pause out within its
-    wall-clock time. A Continue picks a stopped child up, Act again.
+    wall-clock time; its parent is told at once until when and what waits, and a new
+    question from below still opens a turn in it (ADR-0029). A Continue picks a stopped child up, Act again.
 - **Outward effects (M9).** No ops task runs below the root (ADR-0055 D2). A child's
   script task runs by this rule whether its plan holds it or `run_script` added it.
   Without the `effect` grant it runs sealed, as a sealed check does (ADR-0055 D8):
@@ -682,3 +683,4 @@ Judgment stays the planner's.
 - 2026-12-26: M10: a subplanner's retries are held by the retry limit and the identical-retry guard. The guards checked the actor `supervisor` alone, so only a child's budget had bounded them.
 - 2026-12-26: M8: a surface counts under Needs you only what is left to the person.
 - 2026-12-28: M3, M5, M10: the user's number is the limit of each main subplanner, whole for each and with finished ones counting for nothing, where it was one budget for all a session ever started. At the limit the user is asked, Continue or Stop here, where the child ended `blocked`; nobody else can answer. A planner's budget is optional and a cap that holds nothing back, no limit is a choice of its own, and no subplanner is told a token number. A log from before is read as it stands: a child at work keeps its own budget as its cap.
+- 2026-12-28: M8: a child whose wake-up guard paused it tells its parent, and still reads a new question from below. Its parent had heard nothing for half an hour.

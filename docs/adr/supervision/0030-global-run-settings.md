@@ -372,8 +372,9 @@ at included:
   line, "Paused by its wake-up rate guard until" the end in the reader's clock,
   and one button, Resume now, which sets the level already chosen. The planner's
   SURFACE AND SETTINGS line says the supervisor is paused, until when, and that
-  the user resumes it from Settings. The pause itself stays in memory, so a load
-  drops `pausedUntil` with it.
+  the user resumes it from Settings. The pause is saved with what supervision
+  remembers and goes on after a load, so the record names it until its end
+  (ADR-0029).
 - **After a failure**, the change restarts supervision. Wake-ups not delivered,
   what happened while it was stopped included, go at once: the change opens a
   turn on them, as a user message would.
@@ -722,3 +723,4 @@ the daemon reads it from there at generation.
 - 2026-12-25 — `delegatedTasksPerPlan` and `tasksPerChildPlan` are removed (ADR-0055 D19): a saved one is dropped, one an older client sends is ignored, and their two `ordewell delegation` words say the limit is gone.
 - 2026-12-25 — Parallel counts working tasks alone: subplanners' turns no longer take a place (ADR-0055 D18).
 - 2026-12-28: `delegationTokens` is the limit of each main subplanner, where it was one budget for all of a session's, and `delegationUnlimited` says there is none (ADR-0056 M5). A saved number stays as it is. Its row says only the limit, Change and No limit, the same on every surface: turning on fills in 200,000,000 rather than ask for a number, the refusal under 3,000,000 holds everywhere and not on the phone alone, and the texts on what a budget buys, with the button that filled in the suggestion, are gone.
+- 2026-12-28: a pause of the wake-up rate guard outlasts a restart, and `pausedUntil` with it ([ADR-0029](0029-the-supervisor.md)).

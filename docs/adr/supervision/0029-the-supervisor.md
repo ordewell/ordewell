@@ -610,15 +610,34 @@ is below):
 - **No un-skipping**: a skipped task is never run again by the supervisor —
   not by `retry_task`, `run_task`, `run_plan` or an edit that re-arms it.
   Whether it runs again is the user's to decide.
-- **Wake-up rate**: more than six wake-ups within 30 minutes with no pass in
-  between pauses the supervisor, with a notice and a call of the notify
+- **Wake-up rate**: more than six idle wake-up turns within 30 minutes with no
+  pass in between pauses the supervisor, with a notice and a call of the notify
   command, and it comes back at Act by itself: after 30 minutes, then 1 hour,
   2 hours and at most 4 hours for each further trip with no pass between. The
-  run's level is unchanged, what happens in the pause waits for it, and the
-  user setting any level ends it. A wake-up only for waits that end by
-  themselves (a usage limit with a resume time, a request with its deadline, a
-  scheduled retry) is not counted. The pause is in memory. A supervisor that
-  keeps waking and nothing passes is spinning.
+  run's level is unchanged, and the user setting any level ends the pause.
+  - *What is idle.* A turn is not when a new question opened it, or when it
+    answered a checkpoint or a request, sent a task a message, raised a budget
+    or asked the plan above. A retry or an edit does not save it: failing,
+    starting again and failing is what spinning looks like. A turn a person or
+    the plan above opened is no wake-up, and one only for waits that end by
+    themselves (a usage limit with a resume time, a request with its deadline,
+    a scheduled retry) is not counted. One only for a plan below that is
+    paused is never idle, but the ceiling counts it.
+  - *A ceiling on all of them.* More than 40 wake-up turns of any kind within 4
+    hours with no pass (`TURN_RATE`) pauses it too, or an exchange of questions
+    that never ends would go on for ever.
+  - *A question gets through.* In a pause a new question opens one turn, once
+    for each question, and that turn takes along what waited. Past the ceiling
+    it is once for each task that asks, and no more in one pause than the
+    ceiling itself. Everything else waits for the end, and
+    a checkpoint's ten minutes run from there.
+  - *A pause outlasts a restart*, with its count of trips: starting Ordewell
+    again is no sign that a supervisor stopped spinning. The user's start of a
+    run ends it, and so does the plan above continuing a child.
+  - *Below the root* the plan above is told (`plan_paused`,
+    [ADR-0057](0057-information-moves-by-reference.md) R4), and the guard's
+    words name no setting, since nobody sets one there: a message is what has a
+    paused subplanner act sooner.
 - **A loop's rounds are no retries**: the loop runs its check again itself, so
   neither the retry limit nor the identical-retry guard counts a round. While
   something will run a check between rounds, a supervisor's start or skip of it
@@ -1106,3 +1125,4 @@ approval card.
 - 2026-12-25 — a planner's answer to a checkpoint, a request or a task waiting for input counts only for what it was shown whole, and a person's checkpoint answer only for the question they were shown. Seen: a person rejected a question, the runner asked "May I drop the users table?", and the approval meant for the first landed on it.
 - 2026-12-26: a supervisor's `run_plan` counts and checks only the retries it would really start, leaves the ones a guard refuses and starts the rest; a re-arming edit counts as the retry it is; a pass clears a task's retries, skips and reverted-edit memory, and what the user was told of them. Seen in a run days long: a watcher that had failed, was fixed and was running made each `run_plan` one more retry of it, until nothing else could start.
 - 2026-12-26: the retry limit and the identical-retry guard hold a subplanner too, as ADR-0056 M10 said and the code did not; a start by `run_task` or `run_plan` counts also where the last attempt never got the status failed (its spawn threw, or it was stopped with no result), which had let a planner start it without end; and resuming a task paused on a usage limit no longer counts, with two resumes in a row into a limit still in force pausing the next for half an hour.
+- 2026-12-28: the wake-up rate counts idle turns, with a far higher ceiling on all of them; a new question opens a turn in a pause; a pause outlasts a restart; and below the root the plan above hears of it. Seen: a subplanner whose four long subplanners each asked it something was woken 7 times in 11 minutes, answered two, raised two budgets, and was paused as the fourth question came, which lay for the whole half hour with nobody told.

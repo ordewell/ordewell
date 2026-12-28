@@ -69,7 +69,7 @@ export function listRowWords(entry: PlanListRow<TaskView>, row: TaskRowView, now
   if (asks && asks.plan.taskId !== task.id) return say('awaiting', [entry.waitsText, `in ${oneLine(asks.plan.title)}`].filter(Boolean).join(' '));
   if (standing === 'asks') return say('awaiting', entry.waitsText ?? (asks ? 'a question inside' : ownWords(row, task, entry.waitsFor, now) || 'waits for you'));
   if (standing === 'stuck') return say(row.status === 'failed' ? 'failed' : 'awaiting', entry.waitsText ?? (ownWords(row, task, entry.waitsFor, now) || 'waits for you'));
-  if (standing === 'with-planner') return say(row.status === 'failed' ? 'failed' : 'running', row.status === 'failed' ? 'failed, its planner is on it' : 'with its planner');
+  if (standing === 'with-planner') return say(row.status === 'failed' ? 'failed' : 'running', row.status === 'failed' ? 'failed, its planner is on it' : inRow(entry.answeredBy ?? 'With its planner'));
   if (standing === 'over') {
     if (entry.unmerged) return say('done', 'waits for merge');
     return row.status === 'done' || row.status === 'skipped' || row.status === 'failed' ? say(row.status, ownWords(row, task, [], now)) : say('todo', row.status === 'awaiting' ? 'not finished' : 'not run');

@@ -77,7 +77,7 @@ export { builtinPlannerBackends, withAccountPlanners, plannerKeyNeeded, HARNESS_
 // desktop renderer runs as the extension does: its account limits are that model's.
 export { lastServedModel } from './models/TaskLog';
 // A script task's body as its card and the approval card show it (ADR-0035).
-export { scriptTaskText } from './models/ScriptTask';
+export { scriptTaskLine, scriptTaskText } from './models/ScriptTask';
 // The VS Code webview words a signed-out agent from the verdict it is handed (ADR-0052).
 export { describeLoginStillBlocked, describeRunnerSignIn, describeSignIn, describeSignInLead, describeSignInWays, setsUpKey, signInAction, signInOfVerdict, TERMINAL_UI_SIGN_IN, type RunnerSignIn, type SignInSyntax } from './services/signInHint';
 // The one sign-in wait and its words, which the desktop renderer runs as the other hosts do (ADR-0052).

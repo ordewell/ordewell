@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import type { ChildPlanEntry, ChildPlanView, PlanList, PlanListRow, RunTask, Task } from '@ordewell/core';
-import { planList, plansUnder, scriptTaskText, walkPlan } from '@ordewell/core/plan-utils';
+import { planList, plansUnder, scriptTaskLine, scriptTaskText, walkPlan } from '@ordewell/core/plan-utils';
 import type { StatusLook } from '../../design/status';
 import type { WebviewToHost } from '../../shared/protocol';
 import type { ChildAnswers } from '../childDrafts';
@@ -10,7 +10,7 @@ import { planLookOf, planRowLine, planRowLook } from '../planFilter';
 import GroupedRows from './GroupedRows';
 import { BranchProvider, BranchToggle, PlanBranch } from './PlanBranch';
 import { rowKeys, stagesOf } from './PlanCardGroup';
-import { cardRowView, firstLine, TaskFold } from './TaskCard';
+import { cardRowView, TaskFold } from './TaskCard';
 import TaskSummary from './TaskSummary';
 import { childTaskStoppable, RESUMES_ITSELF } from '../../host/childTask';
 import { AnswerableQuestion } from './RowAnswer';
@@ -120,7 +120,7 @@ export default function ChildPlanTasks({ view, list, tree, answers, post, onOpen
         {row.failure && <p className="task-failure-peek">{row.failure}</p>}
         {task.type === 'delegated' && descendants.length === 0 && unstarted === task.id && <p className="child-task-note">No child plan has started.</p>}
         {/* Its subplanner's mandate approves it, not the user, so this is where the user can read it (ADR-0056 M9). */}
-        {task.type === 'script' && <TaskFold label="Script" className="task-fold-script" preview={firstLine(scriptTaskText(task))}><pre className="task-script-body" aria-label="Script body">{scriptTaskText(task)}</pre></TaskFold>}
+        {task.type === 'script' && <TaskFold label="Script" className="task-fold-script" preview={scriptTaskLine(task)}><pre className="task-script-body" aria-label="Script body">{scriptTaskText(task)}</pre></TaskFold>}
         {question && (answerable
           ? <AnswerableQuestion key={question} taskId={task.id} title={task.title} question={question} delegated={task.type === 'delegated'} raisable={false} answering={answers.out(task.id)} draft={answers.draft(task.id, question)} onDraft={(draft) => answers.edit(task.id, question, draft)} onAnswer={(answer, words) => { answers.give(task.id, { question, answer, words }); }} />
           : <p className="child-task-note">{question}</p>)}

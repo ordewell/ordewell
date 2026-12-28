@@ -8,7 +8,7 @@ import { snapshotWrittenWords, undeclaredWritesWords } from './plannerModes';
 import type { LandedBlockerFacts } from './LandedBlockers';
 import { CONTEXT_FLOOR_TOKENS, CONTEXT_SHARE, RUNNING_LONG_FACTOR, RUNNING_LONG_FLOOR_MS, RUNNING_LONG_MEDIAN_FACTOR, RUNNING_LONG_MEDIAN_FLOOR_MS, contextThresholdOf, type RunningLongEvent } from './RunningLong';
 import { formatElapsed } from '../conversation/elapsed';
-import { runawayPauseMs, WAKE_UP_RATE, wakeUpRateTripped, type WakeUpRate } from './LoopGuards';
+import { runawayPauseMs, TURN_RATE, WAKE_UP_RATE, wakeUpRateTripped, type WakeUpRate } from './LoopGuards';
 import { isSelfResolvingWait } from './selfResolvingWaits';
 import { andList } from './modeRefusal';
 import { PlannerContextPausedError, PlannerTurnDiscardedError, PlannerTurnFailedError, PlannerTurnStoppedError, PlannerUsageLimitError, type PlanChange, type WakeBrief, type WakeUpTurn } from './PlannerConversation';
@@ -76,10 +76,34 @@ export interface SupervisedRun {
 export interface SupervisorSnapshot {
   /** The events inside the debounce window and the passes since the last wake-up. */
   policy: WakePolicySnapshot;
-  /** When each wake-up since the last pass was delivered, for the wake-up rate guard. */
+  /** When each idle wake-up turn since the last pass began, for the wake-up rate guard. */
   wakeUps: number[];
+  /** When every wake-up turn since the last pass began, for its ceiling. Absent on saves before it. */
+  turns?: number[];
+  /** How often the guard tripped since the last pass. Absent when it did not, and on saves before it. */
+  trips?: number;
+  /** The guard's pause under way, which a restart does not end. */
+  pause?: GuardPause;
   /** The user's Stop stands: a reload is not them starting the run again (ADR-0029). */
   stopped?: true;
+}
+
+/** What a wake-up turn is opened by, for the guard: a new question, a paused plan below alone, which only its ceiling counts, or anything else. */
+type Brings = 'question' | 'wake' | 'paused-below';
+
+/** What a turn brings that takes both along: a question before all, and what only the ceiling counts last. */
+function bringsMost(one: Brings | null, other: Brings | null): Brings | null {
+  return (['question', 'wake', 'paused-below'] as const).find((brings) => one === brings || other === brings) ?? null;
+}
+
+/** A pause the wake-up rate guard began. */
+export interface GuardPause {
+  since: number;
+  until: number;
+  /** The ceiling on all turns began it, so one question of each task opens a turn in it, and not every question, and no more of them than the ceiling. */
+  ceiling?: true;
+  /** What opened a turn in it already: the questions, or past the ceiling the tasks that asked. */
+  opened: string[];
 }
 
 export interface SupervisorHost {
@@ -130,9 +154,12 @@ export interface SupervisorHost {
   /**
    * An Act supervisor tripped the wake-up rate: it is paused for `pauseMs`,
    * the run's level untouched, and acts again by itself once it is over.
-   * `reason` says what it did.
+   * `reason` says what it did, `waits` what waits for it meanwhile, and
+   * `ceiling` that it was the ceiling on all its turns.
    */
-  paused(reason: string, pauseMs: number): void;
+  paused(reason: string, pauseMs: number, waits: readonly RunEvent[], ceiling: boolean): void;
+  /** A question came that waits for the end of the pause under way. */
+  waitsInPause?(question: RunEvent): void;
   /** A pause the wake-up rate guard began is over by itself: what it held goes out. */
   resumed(): void;
   /** A failed wake-up turn's try at Act is due: what it was woken on may open a turn again. */
@@ -155,6 +182,7 @@ export interface DigestReader {
 export interface SupervisorOptions {
   debounceMs?: number;
   wakeUpRate?: WakeUpRate;
+  turnRate?: WakeUpRate;
   turnTimeoutMs?: number;
   hungGraceMs?: number;
   now?: () => number;
@@ -202,12 +230,20 @@ export class Supervisor {
   private endTold: string | undefined;
   /** Ends the wake-up turn in flight as discarded; null while none is. */
   private discardTurn: (() => void) | null = null;
-  /** When each wake-up since the last pass was delivered, for the wake-up rate guard. */
+  /** When each idle wake-up turn since the last pass began, for the wake-up rate guard. */
   private wakeUps: number[] = [];
+  /** When every wake-up turn since the last pass began, for the guard's ceiling. */
+  private turns: number[] = [];
+  /** What the wake-ups that wait for a turn bring it; null while none the guard counts waits. */
+  private brings: Brings | null = null;
+  /** The questions a wake-up carried already: told again, one is not new. */
+  private readonly asked = new Set<string>();
+  /** The wake-up turn under way answered something, or sent somebody a message. */
+  private acted = false;
   /** How often the wake-up rate guard tripped since the last pass: each pause is longer than the one before. */
   private trips = 0;
-  /** The pause the wake-up rate guard began, in memory only: a restart ends it. */
-  private pause: { until: number; timer: ReturnType<typeof setTimeout> } | null = null;
+  /** The pause the wake-up rate guard began. */
+  private pause: (GuardPause & { timer: ReturnType<typeof setTimeout> }) | null = null;
   /**
    * At Act, the next try of a wake-up turn that failed {@link WAKE_UP_ATTEMPTS}
    * times or more in a row, in memory only: until it is due no turn opens.
@@ -219,6 +255,7 @@ export class Supervisor {
   private stopped = false;
   private readonly debounceMs: number;
   private readonly wakeUpRate: WakeUpRate;
+  private readonly turnRate: WakeUpRate;
   private readonly turnTimeoutMs: number;
   private readonly hungGraceMs: number;
   private readonly now: () => number;
@@ -226,6 +263,7 @@ export class Supervisor {
   constructor(private readonly host: SupervisorHost, options: SupervisorOptions = {}) {
     this.debounceMs = options.debounceMs ?? WAKE_DEBOUNCE_MS;
     this.wakeUpRate = options.wakeUpRate ?? WAKE_UP_RATE;
+    this.turnRate = options.turnRate ?? TURN_RATE;
     this.turnTimeoutMs = options.turnTimeoutMs ?? WAKE_UP_TURN_TIMEOUT_MS;
     this.hungGraceMs = options.hungGraceMs ?? HUNG_TURN_GRACE_MS;
     this.now = options.now ?? Date.now;
@@ -296,6 +334,11 @@ export class Supervisor {
   /** When the pause the wake-up rate guard began ends; undefined while none is under way. */
   get pausedUntil(): number | undefined {
     return this.pause?.until;
+  }
+
+  /** When that pause began. */
+  get pausedSince(): number | undefined {
+    return this.pause?.since;
   }
 
   /** Something is gathered that a wake-up will deliver by itself, with a turn behind it. */
@@ -383,12 +426,11 @@ export class Supervisor {
     }
     // The closing turn's backstop holds the run's end as the closing turn did (ADR-0057 R4).
     if (event.closing) this.runEndPending = true;
-    if (event.kind === 'task_passed' || event.report?.passed) {
-      this.wakeUps = [];
-      this.trips = 0;
-    }
+    if (event.kind === 'task_passed' || event.report?.passed) this.forgetTurns();
     if (event.kind !== 'task_passed') this.loaded = false;
-    this.policy.push({ ...event, at: this.now() });
+    const stamped = { ...event, at: this.now() };
+    this.policy.push(stamped);
+    if (this.pause && this.isNew(stamped) && !this.opensInPause(stamped)) this.host.waitsInPause?.(stamped);
     if (this.stopped || failed) this.standDown();
     else this.arm();
     this.host.saveState();
@@ -403,7 +445,15 @@ export class Supervisor {
 
   /** What it gathered but has not delivered, for the plan (ADR-0029). */
   snapshot(): SupervisorSnapshot {
-    return { policy: this.policy.snapshot(), wakeUps: [...this.wakeUps], ...(this.stopped ? { stopped: true } : {}) };
+    const { pause } = this;
+    return {
+      policy: this.policy.snapshot(),
+      wakeUps: [...this.wakeUps],
+      turns: [...this.turns],
+      ...(this.trips > 0 ? { trips: this.trips } : {}),
+      ...(pause ? { pause: { since: pause.since, until: pause.until, ...(pause.ceiling ? { ceiling: true as const } : {}), opened: [...pause.opened] } } : {}),
+      ...(this.stopped ? { stopped: true } : {}),
+    };
   }
 
   /**
@@ -412,13 +462,19 @@ export class Supervisor {
    * opened wakes nobody (ADR-0029): the supervisor's own events join the saved
    * inputs for the next one, unless a run event has joined them by then. A
    * report the planner asked for is owed at every level, and opens its turn
-   * (ADR-0037, R2).
+   * (ADR-0037, R2). A pause the guard began goes on to its end: a restart is no
+   * sign that a supervisor stopped spinning.
    */
   restore(snapshot: SupervisorSnapshot | undefined): void {
     this.disarm();
     this.endPause();
     this.policy.restore(snapshot?.policy);
     this.wakeUps = [...(snapshot?.wakeUps ?? [])];
+    this.turns = [...(snapshot?.turns ?? [])];
+    this.trips = snapshot?.trips ?? 0;
+    this.brings = null;
+    this.asked.clear();
+    if (snapshot?.pause && snapshot.pause.until > this.now()) this.beginPause(snapshot.pause);
     this.stopped = snapshot?.stopped === true;
     this.loaded = (snapshot?.policy.attention.length ?? 0) > 0;
     if (!this.loaded) return;
@@ -441,8 +497,7 @@ export class Supervisor {
     this.endTold = undefined;
     this.failures = 0;
     this.endRetryWait();
-    this.wakeUps = [];
-    this.trips = 0;
+    this.forgetTurns();
     this.endPause();
     // A new run gathers its own events: what the previous one left undelivered
     // was already handed to the user's next turn, and must not wake this one.
@@ -463,8 +518,7 @@ export class Supervisor {
   setByUser(): void {
     this.failures = 0;
     this.endRetryWait();
-    this.wakeUps = [];
-    this.trips = 0;
+    this.forgetTurns();
     if (!this.pause) return;
     this.endPause();
     this.arm();
@@ -498,8 +552,9 @@ export class Supervisor {
     this.finished = false;
     this.endTold = undefined;
     this.runEndPending = false;
-    this.wakeUps = [];
-    this.trips = 0;
+    this.forgetTurns();
+    this.brings = null;
+    this.asked.clear();
     this.endPause();
     this.loaded = false;
     this.policy = this.newPolicy();
@@ -514,6 +569,11 @@ export class Supervisor {
    * {@link wakeUpTurn} reads it.
    */
   async turn<T>(run: (signal: AbortSignal, turn: WakeUpTurn) => Promise<T>, signal?: AbortSignal, authority: TurnAuthority = 'supervisor'): Promise<T> {
+    // One on a report owed to the user's turn is not the supervisor's own, and takes none of its inputs.
+    const brings = authority === 'supervisor' ? this.brings : null;
+    if (authority === 'supervisor') this.brings = null;
+    const began = this.now();
+    this.acted = false;
     const controller = new AbortController();
     const relay = () => controller.abort();
     if (signal?.aborted) controller.abort();
@@ -545,9 +605,12 @@ export class Supervisor {
     try {
       const landed = await Promise.race([answered, hung]);
       this.failures = 0;
+      this.countTurn(began, brings);
       return landed;
     } catch (err) {
       const failure = timedOut && !discarded ? new WakeUpTimeoutError(this.turnTimeoutMs) : err;
+      // Its inputs wait for the turn that is tried again, which is the one to count.
+      if (brings !== null && !(failure instanceof PlannerTurnStoppedError || failure instanceof PlannerTurnDiscardedError)) this.brings = bringsMost(brings, this.brings);
       this.failed(failure, authority);
       throw failure;
     } finally {
@@ -649,7 +712,29 @@ export class Supervisor {
    */
   carried(): void {
     this.failures = 0;
+    // A turn a message opened is none the guard counts.
+    this.brings = null;
     this.endRetryWait();
+  }
+
+  /** The planner answered something, or sent somebody a message: the wake-up turn that did is not idle. */
+  answered(): void {
+    this.acted = true;
+  }
+
+  /** A wake-up turn is over: what the guard counts of it. */
+  private countTurn(began: number, brings: Brings | null): void {
+    if (brings === null || this.level !== 'act') return;
+    this.turns.push(began);
+    if (brings === 'wake' && !this.acted) this.wakeUps.push(began);
+    this.host.saveState();
+  }
+
+  /** What the guard counted is over: a task passed, or the user started or set the run afresh. */
+  private forgetTurns(): void {
+    this.wakeUps = [];
+    this.turns = [];
+    this.trips = 0;
   }
 
   /**
@@ -683,9 +768,9 @@ export class Supervisor {
     if (held) this.deliver(held);
   }
 
-  /** Deliver what is gathered once due; in a pause, once it is over. */
+  /** Deliver what is gathered once due; in a pause, once it is over or a question may open a turn in it. What a load gave back opens none. */
   private arm(): void {
-    if (this.pause) return;
+    if (this.pause && !this.loaded && !this.policy.snapshot().attention.some((e) => this.opensInPause(e))) return;
     const due = this.policy.nextLookAt(this.now());
     if (due === null) return;
     this.disarm();
@@ -698,10 +783,11 @@ export class Supervisor {
       }
       // A report owed to the user's turn is not the supervisor waking itself, nor is an update that opens no turn, nor one on waits that end by themselves.
       const { own } = turnsOf(batch);
-      if (own.length > 0 && !this.idle(own) && !this.host.stoppedByUser(tasksOf(own)) && !own.every(isSelfResolvingWait) && this.tripped()) {
-        // What tipped it waits out the pause with what comes in it.
+      if (this.counts(own) && this.tripped(own)) {
+        // What tipped it waits out the pause with what comes in it, but for a question that may still open a turn.
         this.policy.restore(batch);
         this.host.saveState();
+        this.arm();
         return;
       }
       this.deliver(batch);
@@ -709,25 +795,69 @@ export class Supervisor {
   }
 
   /**
-   * The wake-up rate guard (ADR-0029): an Act supervisor woken more often than
-   * the rate allows, with no task passing in between, is spinning. It is
-   * paused before the wake-up that tipped it is delivered, its level kept,
-   * and acts again by itself once the pause is over: a run lowered for good
-   * would go unmanaged for hours. True when it tripped.
+   * Whether the guard counts the turn these open: a load's, one about tasks the
+   * user stopped and one on waits that end by themselves are no sign of
+   * spinning. A paused plan below is such a wait, yet its ceiling counts it: two
+   * planners would else have each other act for ever, one by its pauses and the
+   * other by its messages.
    */
-  private tripped(): boolean {
-    if (this.level !== 'act') return false;
+  private counts(own: readonly RunEvent[]): boolean {
+    return own.length > 0 && !this.idle(own) && !this.host.stoppedByUser(tasksOf(own)) && !own.every((e) => isSelfResolvingWait(e) && e.kind !== 'plan_paused');
+  }
+
+  private bringsOf(own: readonly RunEvent[]): Brings {
+    if (own.some((e) => this.isNew(e))) return 'question';
+    return own.every(isSelfResolvingWait) ? 'paused-below' : 'wake';
+  }
+
+  /** A question no wake-up has carried yet. */
+  private isNew(event: RunEvent): boolean {
+    return event.asked !== undefined && event.kind === 'waiting_input' && !this.asked.has(event.asked);
+  }
+
+  /**
+   * Whether this opens a turn in the pause under way: a new question does, or
+   * whoever asked would wait on a planner that has not read it. Past the
+   * ceiling it is the questions that never end, so each task has one, and all
+   * of them, added tasks included, no more than the ceiling.
+   */
+  private opensInPause(event: RunEvent): boolean {
+    const { pause } = this;
+    if (!pause || !this.isNew(event) || pause.opened.includes(openedBy(event, pause))) return false;
+    return !pause.ceiling || pause.opened.length < this.turnRate.max;
+  }
+
+  /**
+   * The wake-up rate guard (ADR-0029): an Act supervisor whose turns are idle
+   * more often than the rate allows, with no task passing in between, is
+   * spinning, and so is one past the ceiling on all its turns. It is paused
+   * before the wake-up that tipped it is delivered, its level kept, and acts
+   * again by itself once the pause is over: a run lowered for good would go
+   * unmanaged for hours. True when it tripped.
+   */
+  private tripped(own: readonly RunEvent[]): boolean {
+    if (this.level !== 'act' || this.pause?.ceiling) return false;
     const now = this.now();
-    this.wakeUps.push(now);
-    if (!wakeUpRateTripped(this.wakeUps, now, this.wakeUpRate)) return false;
-    const count = this.wakeUps.length;
-    const minutes = Math.max(1, Math.round((now - this.wakeUps[0]) / 60_000));
+    const idle = [...this.wakeUps, now];
+    const all = [...this.turns, now];
+    const ceiling = wakeUpRateTripped(all, now, this.turnRate);
+    if (!ceiling && (this.pause || this.bringsOf(own) !== 'wake' || !wakeUpRateTripped(idle, now, this.wakeUpRate))) return false;
+    const { windowMs } = ceiling ? this.turnRate : this.wakeUpRate;
+    const counted = (ceiling ? all : idle).filter((at) => now - at < windowMs);
+    const minutes = Math.max(1, Math.round((now - counted[0]) / 60_000));
     this.wakeUps = [];
+    this.turns = [];
     this.trips += 1;
     const pauseMs = runawayPauseMs(this.trips);
-    this.pause = { until: now + pauseMs, timer: setTimeout(() => this.resume(), pauseMs) };
-    this.host.paused(`woke ${count} times in ${minutes} minute${minutes === 1 ? '' : 's'} with no task passing in between`, pauseMs);
+    this.endPause();
+    this.beginPause({ since: now, until: now + pauseMs, ...(ceiling ? { ceiling } : {}), opened: [] });
+    const span = `${counted.length} times in ${minutes < 120 ? `${minutes} minute${minutes === 1 ? '' : 's'}` : `${Math.round(minutes / 60)} hours`}`;
+    this.host.paused(`woke ${span} with ${ceiling ? '' : 'nothing new to answer and '}no task passing in between`, pauseMs, own.filter((e) => !this.opensInPause(e)), ceiling);
     return true;
+  }
+
+  private beginPause(pause: GuardPause): void {
+    this.pause = { ...pause, opened: [...pause.opened], timer: setTimeout(() => this.resume(), pause.until - this.now()) };
   }
 
   /** The pause is over by itself: what it held goes out at the run's level. */
@@ -761,6 +891,12 @@ export class Supervisor {
    */
   private deliver(batch: WakeBatch): void {
     const { own, theirs } = turnsOf(batch);
+    const questions = own.filter((e) => this.isNew(e));
+    if (this.counts(own)) this.brings = bringsMost(this.bringsOf(own), this.brings);
+    for (const question of questions) {
+      this.asked.add(question.asked!);
+      this.pause?.opened.push(openedBy(question, this.pause));
+    }
     const { describe, blockedBy, role, spend } = this.host.digestReader();
     const shows: string[] = [];
     const digest = (part: WakeBatch) => wakeUpDigest(part, describe, blockedBy, role, (asked) => shows.push(asked), spend?.());
@@ -801,6 +937,11 @@ function turnsOf(batch: WakeBatch): { own: RunEvent[]; theirs: RunEvent[] } {
   const own = batch.attention.filter((e) => e.report?.authority !== 'user');
   if (theirs.length === 0 || !own.every((e) => e.kind === 'run_finished')) return { own, theirs };
   return { own: [], theirs: batch.attention };
+}
+
+/** What of a question a pause remembers as it opens a turn in it: see {@link GuardPause.opened}. */
+function openedBy({ asked = '', taskId = '' }: RunEvent, { ceiling }: GuardPause): string {
+  return ceiling ? taskId : asked;
 }
 
 /** The tasks these events are wholly about; undefined when any of them is about the run. */
@@ -958,6 +1099,7 @@ const OVERFLOW_WORDS: Record<RunEventKind, string> = {
   turn_retry: 'retrying a failed turn',
   auto_merge_stopped: 'with a merge stopped',
   auto_merge_held: 'with a merge waiting',
+  plan_paused: 'with a paused planner',
   run_finished: 'ended',
   run_held: 'holding the run',
   failure_standing: 'still holding work back',
@@ -1092,6 +1234,8 @@ function attentionLine(event: RunEvent, describe: (taskId: string) => string, bl
       const one = holders.length === 1;
       return `automatic Merge all at the merge gate of ${task} waits for ${andList(holders.map((id) => `task ${describe(id)}`))}, which ${one ? 'runs' : 'run'} in the user's checkout; it merges when ${one ? 'that ends' : 'those end'}, and until then only the user may Merge all`;
     }
+    // Whole: until when, and what waits, are what the plan above decides on.
+    case 'plan_paused': return `${task}: its planner is paused by its wake-up guard until ${event.resumeAt ?? 'a later time'} and then goes on by itself. ${event.detail ?? ''} A message_task to it has it act sooner`;
     case 'run_finished': return `the run finished${colon}`;
     // Each hold whole, with what it holds back and who put it there: what the supervisor decides on (ADR-0057 R4).
     case 'run_held': return event.detail ?? 'the run is idle: nothing is running and nothing can start';
@@ -1220,6 +1364,12 @@ function listed(items: readonly string[]): string {
 export function namedFirst(ids: readonly string[], describe: (taskId: string) => string): string {
   if (ids.length <= NAMED_TASKS) return listed(ids.map(describe));
   return `${ids.slice(0, NAMED_TASKS).map(describe).join(', ')} and ${ids.length - NAMED_TASKS} more`;
+}
+
+/** What waits for a paused planner, a few words each, as the plan above reads it. */
+export function waitingWords(events: readonly RunEvent[], describe: (taskId: string) => string): string {
+  const named = events.slice(0, NAMED_TASKS).map((event) => cut(attentionLine(event, describe, []), RIDE_ALONG_CHARS));
+  return `Waiting for it: ${named.join('; ')}${events.length > named.length ? `; and ${events.length - named.length} more` : ''}.`;
 }
 
 /** The most of a question a wake carries: a few pages, as a question cut short is answered wrong or not at all. */

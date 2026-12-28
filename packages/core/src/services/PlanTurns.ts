@@ -774,6 +774,11 @@ export class PlanTurns {
     return this.running?.startedAt === taken ? 'reading' : 'left';
   }
 
+  /** A run update about this task waits for a turn, or is in the one under way. */
+  waitsFor(taskId: string): boolean {
+    return this.host.plan()?.pendingTurns?.some((t) => t.source === 'supervisor' && !t.rides && t.tasks?.includes(taskId)) ?? false;
+  }
+
   /**
    * The wake-up turn under way was told of this task by name. False when it was
    * told of the run as well, since an input then names no task, for a user's

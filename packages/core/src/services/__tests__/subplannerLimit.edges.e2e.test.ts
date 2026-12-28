@@ -7,6 +7,7 @@
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { removeDir } from '../../testing';
+import { WAKE_DEBOUNCE_MS } from '../Supervisor';
 import type { Session } from '../createSession';
 import { closeSessions, type PlannerTurn as Turn } from './sessionTestKit';
 import { check, roots, SIGNAL, SUBMIT, statusOf, tree, wait } from './childRunLifecycleKit';
@@ -35,6 +36,21 @@ describe('the question at the limit', () => {
     const answers = await Promise.all([parent.answerEscalation(id, 'approve'), parent.answerEscalation(id, 'reject'), parent.answerEscalation(id, 'approve')]);
     expect(answers.map(({ ok }) => ok)).toEqual([true, false, false]);
     await vi.waitFor(() => expect(statusOf(parent, 'd')).toBe('completed'), soon);
+    parent.destroy();
+  });
+
+  it('wakes no planner at Act, though all that is left waits on it', async () => {
+    const heard: string[] = [];
+    const HEARS: Turn = async (_tools, text) => { heard.push(text); };
+    const fake = spendingRunner({ a: [spends(1_900_000)] });
+    const { parent } = tree([SUBMIT([reading('a', 1)])], { runner: fake.runner, tokens: () => LIMIT, tasks: TASKS(), rootTurns: times(HEARS, 8) });
+    await parent.continueConversation('Hello.');
+    parent.applyRunSettings({ supervisorLevel: 'act', autorun: true });
+    await parent.execute({ command: 'run_plan' }, USER);
+    await atLimit(parent);
+    // Long enough for what the supervisor gathered to be due.
+    await wait(WAKE_DEBOUNCE_MS + 1_000);
+    expect(heard).toHaveLength(1);
     parent.destroy();
   });
 
