@@ -156,8 +156,8 @@ function channel(
   candidates.push(below);
 
   const cost = (y: number): number => Math.abs(y - sy) + Math.abs(y - ty);
-  const ranked = candidates.filter(free).sort((a, b) => cost(a) - cost(b));
-  for (const y of ranked) {
+  // The nearest first, so in a plan of hundreds only a few are ever tried.
+  for (const y of candidates.sort((a, b) => cost(a) - cost(b))) {
     for (const nudge of [0, LANE_SEPARATION / 2, -LANE_SEPARATION / 2]) {
       if (free(y + nudge) && !clash(y + nudge)) return y + nudge;
     }

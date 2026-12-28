@@ -183,18 +183,16 @@ function lanesOf(ids: readonly string[], columnOf: ReadonlyMap<string, number>, 
   const starts = (way: readonly string[]): boolean => inside.get(way[0]!)!.length === 0;
   ways.sort((a, b) => Number(starts(b)) - Number(starts(a)) || (starts(a) ? rankOf(a[0]!) - rankOf(b[0]!) : column(a[0]!) - column(b[0]!)));
   const laneOf = new Map<string, number>();
-  const stretches: Stretch[] = [];
-  let lanes = 0;
+  const taken: Stretch[][] = [];
   for (const way of ways) {
     const [from, to] = [column(way[0]!), column(way.at(-1)!)];
-    let lane = starts(way) ? lanes : Math.min(...inside.get(way[0]!)!.map((dep) => laneOf.get(dep)!));
+    let lane = starts(way) ? taken.length : Math.min(...inside.get(way[0]!)!.map((dep) => laneOf.get(dep)!));
     // A free column on each side, so two ways in one lane never read as one.
-    while (stretches.some((other) => other.lane === lane && from <= other.to + 1 && other.from <= to + 1)) lane += 1;
-    lanes = Math.max(lanes, lane + 1);
-    stretches.push({ lane, from, to });
+    while (taken[lane]?.some((other) => from <= other.to + 1 && other.from <= to + 1)) lane += 1;
+    (taken[lane] ??= []).push({ lane, from, to });
     for (const id of way) laneOf.set(id, lane);
   }
-  return { laneOf, stretches };
+  return { laneOf, stretches: taken.flat() };
 }
 
 /**

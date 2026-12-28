@@ -1666,7 +1666,7 @@ The plan panel's row and the task tab's header are one component,
 graph's card is the desktop's `TaskCard`, which draws the same row view in a
 fixed height. The row view is decided once in core (`taskRowView`), and the
 words for a runner, a model and an effort come from the shared helpers in
-`@ordewell/ui/design` (`runnerName`, `modelLabel`, `modelShortLabel`,
+`@ordewell/ui/design` (`runnerName`, `modelLabel`,
 `effortLabel`), so the List, the graph and the tab can never disagree about a
 task. The desktop adds no rule of its own.
 
