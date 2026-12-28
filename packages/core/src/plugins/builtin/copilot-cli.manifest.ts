@@ -20,14 +20,16 @@ export const COPILOT_CLI_MANIFEST: RunnerManifest = {
     // and `help config` below answers; a build that lists models over ACP is
     // taken up without a change here (ADR-0040: discovery never gates a pick).
     method: 'acp',
-    // `help config` lists the build's whole catalog: signed out, Copilot
-    // 1.0.115 refused every model of it but `auto` at `session/new`. Its
-    // session offers no model even signed in, so one that opens says nothing
-    // of what the account runs until a start on one of its models opens too.
+    // `help config` lists the build's whole catalog, whatever the plan
+    // includes, and a session offers no model even signed in, so only a start
+    // says what the account runs. A plan with the automatic choice alone
+    // (Student, Free) has every listed model refused in `refused`'s words and
+    // `auto` opened; signed out, 1.0.115, 1.0.121 and 1.0.129 refuse any
+    // start, `auto` too, with ACP's auth-required error (#940).
     acp: {
       args: COPILOT_ACP_ARGS,
       fallbackNeedsSession: true,
-      modelStart: { args: copilotModelArgs, refused: /Model "[^"]*" is not available/ },
+      modelStart: { args: copilotModelArgs, refused: /Model "[^"]*" is not available/, automatic: 'auto' },
     },
     discoveryCommands: [{ command: 'copilot', args: ['help', 'config'], parser: parseCopilotModels }],
     // `auto` lets Copilot route the task itself; the help text names it only

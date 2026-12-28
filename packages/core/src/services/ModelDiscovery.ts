@@ -68,15 +68,16 @@ export const defaultAppServerClient: AppServerClientImpl = (command, args, optio
 
 /**
  * Injectable ACP client: start the agent, open a session and return what it
- * offers. `'signed-out'` when the agent would open none until signed in, null
- * on any other failure (spawn error, timeout, malformed answer); either way
+ * offers. `'signed-out'` when the agent would open none until signed in,
+ * `'model-refused'` when it refused the model it was started on, null on any
+ * other failure (spawn error, timeout, malformed answer); either way
  * discovery falls through to the manifest's other methods. An empty list means
  * the agent answered and offered no model choice.
  */
 export type AcpClientImpl = (
   command: string,
   args: string[],
-  options?: { timeout?: number; env?: RunnerEnv; workspace?: WorkspaceLayer; grant?: Readonly<Record<string, string>>; signal?: AbortSignal; signedOut?: RegExp; signInCheck?: AcpSignInCheck }
+  options?: { timeout?: number; env?: RunnerEnv; workspace?: WorkspaceLayer; grant?: Readonly<Record<string, string>>; signal?: AbortSignal; signedOut?: RegExp; modelRefused?: RegExp; signInCheck?: AcpSignInCheck }
 ) => Promise<AcpModelsAnswer>;
 
 export const defaultAcpClient: AcpClientImpl = (command, args, options) =>
@@ -85,6 +86,7 @@ export const defaultAcpClient: AcpClientImpl = (command, args, options) =>
     ...(options?.workspace ? { workspace: options.workspace } : {}),
     ...(options?.grant ? { grant: options.grant } : {}),
     ...(options?.signedOut ? { signedOut: options.signedOut } : {}),
+    ...(options?.modelRefused ? { modelRefused: options.modelRefused } : {}),
     ...(options?.signInCheck ? { signInCheck: options.signInCheck } : {}),
   });
 
@@ -773,12 +775,17 @@ export class ModelDiscovery {
     const ids = listed.models.map((model) => model.modelId).filter((id) => !aliases.has(id));
     if (ids.length === 0) return undefined;
     const opened = await this.startsAnyModel(manifest, acp, start, env, workspaceVars, ids);
-    if (opened === 'none') return { models: [], cacheable: false, acp: { kind: 'signed-out' } };
+    if (opened === 'signed-out') return { models: [], cacheable: false, acp: { kind: 'signed-out' } };
     if (opened === 'unknown') return { models: [], cacheable: false, acp: { kind: 'no-answer' } };
+    const complete = !listed.fromFallback && !listed.degraded;
+    if ('automatic' in opened) {
+      const automatic = listed.models.filter((model) => model.modelId === start.automatic);
+      return { models: automatic, cacheable: complete && opened.automatic === 'only', acp: { kind: 'signed-in' } };
+    }
     const placeholders = acp.placeholders ?? [];
     const offered = opened.filter((model) => !placeholders.includes(model.modelId));
     if (offered.length > 0) return { models: mergeCanonicalAliases(offered, manifest), cacheable: true, acp: { kind: 'signed-in' } };
-    return { models: listed.models, cacheable: !listed.fromFallback && !listed.degraded, acp: { kind: 'no-choice' } };
+    return { models: listed.models, cacheable: complete, acp: { kind: 'no-choice' } };
   }
 
   /**
@@ -786,29 +793,34 @@ export class ModelDiscovery {
    * one: the first asked alone, as an account that runs any usually runs it,
    * then four, then the rest a round at a time ({@link MODEL_START_ROUNDS}).
    * Each opened session is one the agent keeps in its home, so no more are
-   * opened than it takes to know; a refused start leaves none. `none` only where every start was
-   * refused, in the agent's own words for a model or as signed out.
+   * opened than it takes to know; a refused start leaves none. The automatic
+   * choice is asked beside the last round, so a plan that includes nothing
+   * else waits no longer for it: `only` where every model was refused,
+   * `unsure` where one gave no answer. A missing sign-in refuses every start
+   * alike, so the first that says so settles it.
    */
-  private async startsAnyModel(manifest: RunnerManifest, acp: AcpDiscovery, start: NonNullable<AcpDiscovery['modelStart']>, env: RunnerEnv, workspaceVars: WorkspaceLayer, ids: readonly string[]): Promise<DiscoveredModel[] | 'none' | 'unknown'> {
+  private async startsAnyModel(manifest: RunnerManifest, acp: AcpDiscovery, start: NonNullable<AcpDiscovery['modelStart']>, env: RunnerEnv, workspaceVars: WorkspaceLayer, ids: readonly string[]): Promise<DiscoveredModel[] | { automatic: 'only' | 'unsure' } | 'signed-out' | 'unknown'> {
     const command = runnerCommand(manifest);
     const started = await acpStartEnv(acp, env);
     if (!('env' in started)) return 'unknown';
     try {
       if (!command) return 'unknown';
-      const words = [start.refused, manifest.auth?.signedOut].filter((word): word is RegExp => word !== undefined);
-      const signedOut = new RegExp(words.map((word) => `(?:${word.source})`).join('|'), words.some((word) => word.flags.includes('i')) ? 'i' : '');
+      const ask = (id: string) =>
+        this.acpClient(command, [...acp.args, ...start.args(id)], { env: started.env, ...layer(workspaceVars, started.env), ...grantOf(started), signal: this.abort.signal, ...signedOutWords(manifest), modelRefused: start.refused });
       let unanswered = false;
       for (let at = 0, round = 0; at < ids.length; round += 1) {
         if (this.abort.signal.aborted) return 'unknown';
         const batch = ids.slice(at, at + MODEL_START_ROUNDS[Math.min(round, MODEL_START_ROUNDS.length - 1)]);
         at += batch.length;
-        const answers = await Promise.all(batch.map((id) =>
-          this.acpClient(command, [...acp.args, ...start.args(id)], { env: started.env, ...layer(workspaceVars, started.env), ...grantOf(started), signal: this.abort.signal, signedOut })));
+        const [automatic, ...answers] = await Promise.all([at < ids.length ? undefined : ask(start.automatic), ...batch.map(ask)]);
         const opened = answers.find((answer): answer is DiscoveredModel[] => Array.isArray(answer));
         if (opened) return opened;
-        if (answers.some((answer) => answer !== 'signed-out')) unanswered = true;
+        if (answers.includes('signed-out')) return 'signed-out';
+        if (answers.includes(null)) unanswered = true;
+        if (Array.isArray(automatic)) return { automatic: unanswered ? 'unsure' : 'only' };
+        if (automatic === 'signed-out') return 'signed-out';
       }
-      return unanswered ? 'unknown' : 'none';
+      return 'unknown';
     } finally {
       started.release();
     }

@@ -217,8 +217,8 @@ export interface RunnerFilesDir {
   subdir(name: string): string;
 }
 
-/** What an ACP agent answered when asked for its models: its list, `signed-out`, or null on any other failure. */
-export type RunnerAcpModelsAnswer = DiscoveredModel[] | 'signed-out' | null;
+/** What an ACP agent answered when asked for its models: its list, `signed-out`, `model-refused` for the one it was started on, or null on any other failure. */
+export type RunnerAcpModelsAnswer = DiscoveredModel[] | 'signed-out' | 'model-refused' | null;
 
 /** What a key route's listing may use: the runner's environment, discovery's fetch, and an ACP ask of the agent itself. */
 export interface RunnerKeyRouteContext {
@@ -363,11 +363,13 @@ export interface RunnerModelDiscovery {
      * whether or not its account runs any (Copilot): with
      * `fallbackNeedsSession`, the other methods' catalog is then listed only
      * once a start on one of its models opens a session, and those starts are
-     * its handshake: no session is opened with no model. Copilot 1.0.121 on a
-     * GitHub token with no Copilot access opened one on `auto` alone, refusing
-     * every model `help config` printed.
+     * its handshake: no session is opened with no model. `automatic` is the
+     * alias that lets the agent choose, which a plan may include alone
+     * (Copilot Student and Free refuse every model `help config` prints and
+     * open on `auto`, #940): where no other model opens it is listed by
+     * itself, and a refused model is never read as a missing sign-in.
      */
-    modelStart?: { args(model: string): string[]; refused: RegExp };
+    modelStart?: { args(model: string): string[]; refused: RegExp; automatic: string };
     /**
      * A request the agent answers before any session, whose answer says
      * whether it is signed in, for an agent whose `session/new` writes a
