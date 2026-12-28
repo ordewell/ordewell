@@ -523,8 +523,9 @@ leave open, it settles so:
   (ADR-0049 L3), whose command line names the group, and by `ORDEWELL_RUNNER` in the
   environment of the process or of one above it. The variable alone would miss a script task
   on macOS, which hides the environment of its own programs, the system's shell and `curl`
-  among them. A process it cannot find is refused as well, another user's included: one that hung up
-  before the lookup, or any while `lsof` or `ps` does not answer. So is one that ended, or
+  among them, so there the daemon looks for the watch again, once every process of the chain is
+  two seconds old, before it takes the request for a person's. A process it cannot find is
+  refused as well, another user's included: one that hung up before the lookup, or any while `lsof` or `ps` does not answer. So is one that ended, or
   lost a process above it, while it was looked up: a runner that ends takes its group, its
   watch and its marker with it. And so is one where neither it nor any process above it shows
   its environment, as the system's `curl` that an agent's shell left behind on macOS. A

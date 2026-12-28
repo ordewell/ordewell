@@ -29,7 +29,17 @@ const LEAVE = `
 /** Another host of this computer, in a process of its own: it runs one script task and says what the task's curl was answered. */
 const HOST = `
   const { readFileSync } = require('node:fs');
-  const [core, cwd, script, parent] = process.argv.slice(2);
+  const [core, cwd, script, busy, parent] = process.argv.slice(2);
+  if (Number(busy)) {
+    // On a busy computer the watch beside this host's task comes late.
+    const childProcess = require('node:child_process');
+    const { spawn } = childProcess;
+    let started = 0;
+    childProcess.spawn = (...args) => {
+      if (started++ === 1) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(busy));
+      return spawn(...args);
+    };
+  }
   const { ScriptRunner } = require(core);
   const run = () => new ScriptRunner().spawn({ taskId: 't1', title: 'task', cwd, script: JSON.parse(script) }).then((session) => session.onScriptExit(() => {
     const status = Number(readFileSync(cwd + '/headers', 'utf8').split(' ')[1]);
@@ -73,6 +83,12 @@ PATH="$REAL_PATH"
 lsof "$@"
 : > end
 while [ ! -e ended ] || ps -A -ww -o args= | grep -q "^/bin/sh -c read.*TERM -- -$(cat task) "; do sleep 0.02; done
+`;
+/** An `lsof` that takes longer than a new program is looked at twice for. */
+const SLOW_LSOF = `#!/bin/sh
+PATH="$REAL_PATH"
+lsof "$@"
+sleep 3
 `;
 
 describe('turning remote access on or off with the daemon token', () => {
@@ -145,18 +161,32 @@ describe('turning remote access on or off with the daemon token', () => {
     expect(isOn()).toBe(false);
   });
 
-  // macOS shows nobody the environment of its own programs, so nothing in this chain shows the marker: curl, the system's shell, the host.
-  it.skipIf(process.platform === 'win32').each([
-    ['a script', (curl: string[]) => ({ script: curl.map((word) => `'${word}'`).join(' ') })],
-    ['a command', (curl: string[]) => ({ commands: [curl] })],
-    ['a command in the system shell', (curl: string[]) => ({ commands: [['/bin/sh', '-c', '"$@"; exit $?', 'sh', ...curl]] })],
-  ])("refuses it to a script task of a host it knows nothing of, whose body is %s that runs the system's curl", async (_what, body) => {
+  /** What the system's curl is answered in a script task of another host, whose watch comes `busy` ms late. */
+  const byScriptTask = (busy: number, body: (curl: string[]) => object) => {
     const curl = ['/usr/bin/curl', '-s', '-X', 'PUT', '-H', `Authorization: Bearer ${daemon.token}`, '-H', 'Content-Type: application/json', '-d', '{"on":true}',
       '-D', join(dir, 'headers'), '-o', join(dir, 'answer'), `http://127.0.0.1:${daemon.port}/api/phones/remote`];
-    const host = spawn(process.execPath, [join(dir, 'leave.cjs'), join(dir, 'host.cjs'), createRequire(__filename).resolve('@ordewell/core'), dir, JSON.stringify({ ...body(curl), timeoutMs: 20_000 })], {
+    return answerOf(spawn(process.execPath, [join(dir, 'leave.cjs'), join(dir, 'host.cjs'), createRequire(__filename).resolve('@ordewell/core'), dir, JSON.stringify({ ...body(curl), timeoutMs: 20_000 }), String(busy)], {
       stdio: ['ignore', 'pipe', 'inherit'], env: childEnv('daemon', { host: process.env }),
-    });
-    expect(await answerOf(host)).toMatchObject({ status: 403, body: { code: 'refused' } });
+    }));
+  };
+
+  // macOS shows nobody the environment of its own programs, so nothing in this chain shows the marker: curl, the system's shell, the host.
+  it.skipIf(process.platform === 'win32').each([
+    ['a script', 0, (curl: string[]) => ({ script: curl.map((word) => `'${word}'`).join(' ') })],
+    ['a command', 0, (curl: string[]) => ({ commands: [curl] })],
+    ['a command in the system shell', 0, (curl: string[]) => ({ commands: [['/bin/sh', '-c', '"$@"; exit $?', 'sh', ...curl]] })],
+    ['a command, on a busy computer,', 700, (curl: string[]) => ({ commands: [curl] })],
+  ])("refuses it to a script task of a host it knows nothing of, whose body is %s that runs the system's curl", async (_what, busy, body) => {
+    expect(await byScriptTask(busy, body)).toMatchObject({ status: 403, body: { code: 'refused' } });
+    expect(isOn()).toBe(false);
+  });
+
+  // Only macOS asks lsof, and only there does the watch alone tell such a task.
+  it.runIf(process.platform === 'darwin')('refuses it to such a script task when the lookup itself is slow', async () => {
+    writeFileSync(join(dir, 'lsof'), SLOW_LSOF, { mode: 0o755 });
+    vi.stubEnv('REAL_PATH', process.env.PATH);
+    vi.stubEnv('PATH', `${dir}:${process.env.PATH}`);
+    expect(await byScriptTask(700, (curl) => ({ commands: [curl] }))).toMatchObject({ status: 403, body: { code: 'refused' } });
     expect(isOn()).toBe(false);
   });
 
