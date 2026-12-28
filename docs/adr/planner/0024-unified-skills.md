@@ -104,6 +104,23 @@ shadowed rather than dropped silently.
   tools are attached, and a planner without them gets no catalog and no
   fallback.
 
+**Rules a planner loads.** A long part of the planner's own instructions that
+few plans need can be loaded the same way instead of standing in every prompt.
+`load_skill` answers it by name (`plannerRules` in `PlanPrompts.ts`), ahead of
+a skill of that name, and keeps it as a skill-load entry whose source is
+`ordewell`. So it is replayed as it was read, and after a compaction the next
+turn names it as gone, like any skill.
+- It is not a file in `~/.ordewell/skills/`. It describes this build's tools,
+  and an edited copy there would be kept while the tools moved on.
+- The prompt keeps when to use the thing and when not, the fields without
+  which a plan is refused, one example, the call that loads the rest, and every
+  rule about safety and spend. A planner without tools, which can load nothing,
+  is told all of it.
+- Only a part that was measured moves: `bench/planner-eval` must show plans as
+  good, and the rules loaded in every run that needs them.
+- `delegation-rules` is the one there is, for a planner that may delegate. The
+  detail on loops was tried and stays in the prompt.
+
 **Task skills.**
 - A task skill reaches a runner **only by being attached to a task in the
   plan** (`skills` on the task or subtask). The planner is the only model that
@@ -216,6 +233,12 @@ server).
   the failure the planner's catalog exists to remove.
 - **A new frontmatter field for built-ins.** The invocation field already says
   it, and a user's opt-out needs no separate mechanism.
+- **The planner's rules as built-in skills.** They would be seeded into the
+  user's folder, listed among their skills and open to their edits, though they
+  describe tools that change with each build.
+- **The detail on loops loaded on demand.** Measured on Claude Code: a planner
+  that could write a loop from the fields left in the prompt sometimes did so
+  without loading the rest, and no plan was better for it.
 - **Always prefer the package version.** Simplest, but silently discards a
   user's deliberate edits to a skill they own.
 - **Never refresh; tell users to delete the copy.** The status quo; the bug
@@ -230,3 +253,4 @@ server).
 - 2026-11-10 — amended: skill bodies are capped at 2,000 words.
 - 2026-11-17 — amended: a missing skill name is refused at submit unless a task it depends on writes it (dropped with a warning from a one-shot API plan); the spawn failure says how to fix it.
 - 2026-11-24 — amended: the generated `.ordewell/.gitignore` no longer un-ignores itself, so a fresh project's `git status` lists nothing under `.ordewell/`; the previous text is upgraded in place unless git tracks it.
+- 2026-12-28 — amended: `load_skill` also answers rules of Ordewell's own, and the detail on delegated tasks is the first.

@@ -5,7 +5,7 @@ import type { PromptPartKind } from '../../models/PromptPart';
 import { composeAttemptPrompt } from '../attemptKind';
 import { heldOf } from '../decisionRecord';
 import { taskCompletionContract, plannerToolSet, taskToolSet, toolListing, PLANNER_TOOLS, READ_ONLY_TASK_TOOLS, TASK_TOOLS, TASK_COMPLETE_TOOL, type McpTool } from '../mcp/tools';
-import { buildConversationSystemPrompt, buildPlanWithResults, buildResearchToolsPrompt, CORE_PLANNER_PROMPT, type ConversationVariant } from '../PlanPrompts';
+import { buildConversationSystemPrompt, buildPlanWithResults, buildResearchToolsPrompt, CORE_PLANNER_PROMPT, plannerRules, type ConversationVariant } from '../PlanPrompts';
 import { DEFAULT_PLANNER_MODES, type IsolatedExecution } from '../plannerModes';
 import { PlannerConversation } from '../PlannerConversation';
 import { composeContinuationPrompt, composePromptParts, type ComposeOptions } from '../promptAugment';
@@ -40,6 +40,8 @@ const DELEGATION = { tokens: 1_000_000, depth: 2, grantable: [] };
 const SUBPLANNER = { protectedPaths: [], readOnly: false, runner: 'claude-code' as const, budgetTokens: 30_000_000, wallClockMs: 86_400_000 };
 
 const conversationPrompt = (variant: ConversationVariant): string => buildConversationSystemPrompt('A goal', '', MODELS, RUNNERS, undefined, variant);
+
+const rulesText = (below: boolean): string => plannerRules({ below, delegates: true }).map(({ content }) => content).join('');
 
 const listing = <H>(tools: readonly McpTool<H>[]): string => JSON.stringify(toolListing(tools));
 
@@ -94,9 +96,12 @@ const SIZES: [text: string, render: () => string, budget: number][] = [
   ['planner prompt: flat', () => conversationPrompt(HARNESS), 28_640],
   // What an attempt and a review typically spend, what six investigations need, and how a child that ran out goes on: children were given too little and ended with no report.
   // Beside it, what binds the plans below and how a pin reaches them (ADR-0057 R12); a subplanner's is measured with its budget line, as it is sent.
-  ['planner prompt: delegating', () => conversationPrompt({ ...HARNESS, delegation: DELEGATION }), 34_850],
+  ['planner prompt: delegating', () => conversationPrompt({ ...HARNESS, delegation: DELEGATION }), 31_860],
   ['planner prompt: subplanner', () => conversationPrompt({ ...HARNESS, subplanner: SUBPLANNER }), 29_050],
-  ['planner prompt: subplanner that may delegate', () => conversationPrompt({ ...HARNESS, subplanner: SUBPLANNER, delegation: DELEGATION }), 34_490],
+  ['planner prompt: subplanner that may delegate', () => conversationPrompt({ ...HARNESS, subplanner: SUBPLANNER, delegation: DELEGATION }), 32_260],
+  // Loaded only by a planner that writes a delegated task (ADR-0024).
+  ['planner rules: delegation, on demand', () => rulesText(false), 3_370],
+  ['planner rules: delegation, on demand, for a subplanner', () => rulesText(true), 2_610],
   ['planner prompt: API, with its research tools', () => `${conversationPrompt({ isolatedExecution: ISOLATED, execution: true, autorun: false })}\n\n${buildResearchToolsPrompt()}`, 29_020],
   ['planner prompt: one-shot core', () => CORE_PLANNER_PROMPT, 9_050],
   ['planner prompt: one-shot, submit_plan', () => buildPlanWithResults('A goal', '', '', MODELS, RUNNERS, undefined, { ...DEFAULT_PLANNER_MODES, isolatedExecution: ISOLATED }, true), 12_000],

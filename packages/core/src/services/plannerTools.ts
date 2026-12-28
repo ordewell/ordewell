@@ -9,6 +9,7 @@ import {
   type LiveOutputLookup, type TaskQuery, type TaskQueryCatalog, type TaskQueryField,
 } from './TaskQuery';
 import { checkpointCommand } from './checkpointAnswer';
+import type { PlannerRules } from './PlanPrompts';
 import type { TaskOp } from './TaskOps';
 import type { CheckedChange, PlanChangeError } from './PlanChangeCheck';
 import type { RecordAnswer, ToolRead } from './PlannerConversation';
@@ -29,6 +30,8 @@ import { goneTaskText, type TaskNumbers } from './TaskNumbers';
 import { resolveTaskRef, taskRefOf } from './TaskRefs';
 import { chainReviewNote, longestChain, TOOL_CHAIN_REVIEW_MIN } from './PlanChainReview';
 
+const NO_TURN_TO_LOAD = 'No planning turn is open to load a skill.';
+
 /**
  * The session side of the planner's catalog and submission tools (ADR-0022):
  * every answer is read from live state at the call, so what the planner plans
@@ -42,6 +45,8 @@ export interface PlannerToolsHost {
   /** These waits' questions were said whole in a tool's answer. */
   questionsSaid?(asked: readonly string[]): void;
   skills(): readonly SkillInfo[];
+  /** Ordewell's own rules this planner may load, by name, ahead of any skill of that name. */
+  rules?(): readonly PlannerRules[];
   /** The open planner turn's id: a call commits its plan or edit only in the turn it was made in. */
   turnId(): string | undefined;
   recordSkillLoad(skill: SkillLoad): boolean;
@@ -179,15 +184,22 @@ export function plannerToolHandler(host: PlannerToolsHost): PlannerToolHandler {
     }, signal),
 
     async loadSkill({ name }) {
+      const rules = host.rules?.() ?? [];
+      const own = rules.find((r) => r.name === name);
+      if (own) {
+        return host.recordSkillLoad({ invokedBy: 'planner', name, source: 'ordewell', path: 'built into Ordewell', content: own.content })
+          ? { text: own.content }
+          : { isError: true, text: NO_TURN_TO_LOAD };
+      }
       const skills = modelInvocablePlannerSkills(host.skills());
       const skill = skills.find((s) => s.name === name);
       if (!skill) {
-        return { isError: true, text: `Skill "${name}" cannot be loaded by the planner. Loadable skills: ${skills.map((s) => s.name).join(', ') || '(none)'}.` };
+        return { isError: true, text: `Skill "${name}" cannot be loaded by the planner. Loadable skills: ${[...new Set([...rules, ...skills].map((s) => s.name))].join(', ') || '(none)'}.` };
       }
       const oversize = skillTooLarge(skill);
       if (oversize) return { isError: true, text: `Skill ${oversize}.` };
       if (!host.recordSkillLoad(snapshotSkill(skill, 'planner'))) {
-        return { isError: true, text: 'No planning turn is open to load a skill.' };
+        return { isError: true, text: NO_TURN_TO_LOAD };
       }
       return { text: skill.content };
     },

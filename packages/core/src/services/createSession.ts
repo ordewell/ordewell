@@ -129,7 +129,7 @@ import type { IsolationRunController } from './IsolationRunController';
 import { PlanEditor, type PlanEditRevision, type TaskEditOptions } from './PlanEditor';
 import { cardEditPatch, type CardEdit } from './CardEdit';
 import { cardEditNeedsUnstarted, runHoldsEditors } from '../taskRow';
-import type { PlannerDelegation, SubplannerBrief } from './PlanPrompts';
+import { plannerRules, type PlannerDelegation, type SubplannerBrief } from './PlanPrompts';
 import { PlanEditError } from './PlanEditError';
 import type { RunnerRegistry } from '../plugins/RunnerRegistry';
 import { ExecutionCommands, mergeStopped, type CommandOutcome, type ExecutionCommand, type ExecutionHost } from './ExecutionCommands';
@@ -984,6 +984,7 @@ export class Session {
   private readonly planChanges = new PlanChangeCheck({ ...this.changeScope(() => this.guardedEditor()), child: () => this.position.heldAuthority() });
   private readonly plannerTools: PlannerToolHandler = plannerToolHandler({
     skills: () => this.workspaceSkills().listSkills(),
+    rules: () => plannerRules({ below: this.position.brief !== undefined, delegates: this.delegates || this.delegatesNoMore }),
     turnId: () => this.conversation.currentTurnId,
     recordSkillLoad: (skill) => this.conversation.recordPlannerSkill(skill),
     liveCatalog: (runners) => this.liveCatalog(runners),
