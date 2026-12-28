@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { replayTaskLog, type TaskLogEvent } from '@ordewell/core';
+import { EMPTY_RUN, replayTaskLog, type RunTask, type TaskLogEvent } from '@ordewell/core';
 import { initialState, reduce, type Action } from '../reducer';
 import { render } from '../render';
 import { chatLayout, footerHints, helpLayout } from '../layout';
@@ -325,6 +325,18 @@ describe('/checkpoint', () => {
       { type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', question: QUESTION, answer: 'reject', reason: 'Keep the Users table' },
     ]);
     expect(run('/checkpoint 2 reject', planned()).effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', question: QUESTION, answer: 'reject' }]);
+  });
+
+  it('sends the question exactly as it was asked, and draws it without its control characters', () => {
+    const exact = 'Deploy with this target?\r\n\tmake \x1b[31mdeploy';
+    const tasks = [{ ...task({ checkpoint: exact, order: 1 }), subtasks: [] }] as unknown as RunTask[];
+    const state = reduce(initialState({ sessionId: 's1', focus: 'chat', rows: 30, cols: 160 }), { type: 'runSnapshot', sessionId: 's1', view: { ...EMPTY_RUN, tasks } }).state;
+
+    expect(run('/checkpoint 1 approve', state).effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', question: exact, answer: 'approve' }]);
+
+    const card = chatLayout({ ...state, taskView: log() }, 60, 80).lines.join('\n');
+    expect(strip(card)).toContain('make deploy');
+    expect(strip(card)).not.toMatch(/[\t\r\x1b]/);
   });
 
   it('refuses an approval that carries a note, rather than dropping the note', () => {
