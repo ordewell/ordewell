@@ -30,8 +30,8 @@ describe('what Ordewell adds to a planner\'s context over a long session', () =>
   it('keeps the plan and its changes within budget over 109 turns of a plan with 760 tasks', () => {
     const texts = planTexts(longPlan());
 
-    within('plan: first block', texts[0].length, 14_000);
-    within('plan: 109 turns', texts.join('').length, 84_600);
+    within('plan: first block', texts[0].length, 12_000);
+    within('plan: 109 turns', texts.join('').length, 82_600);
   });
 
   it('keeps the answer to an edit that adds five tasks within budget', async () => {

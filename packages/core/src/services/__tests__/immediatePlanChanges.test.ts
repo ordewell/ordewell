@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionMessage } from '../SessionMessage';
-import { PLANNER_EXECUTION_TOOLS } from '../mcp/tools';
+import { PLANNER_TOOLS } from '../mcp/tools';
 import { plannerToolHandler, type PlannerToolsHost } from '../plannerTools';
 import { taskOpsProtocol } from '../TaskOps';
 import { fakeConfig, makeSession, saves, taskOf, type SessionOverrides } from './sessionTestKit';
@@ -195,13 +195,11 @@ describe('the answer to an edit_plan call', () => {
   });
 
   it('is promised to the planner as it is given: a reference, and no id', () => {
-    const promised = [taskOpsProtocol('', true).join('\n'), ...PLANNER_EXECUTION_TOOLS.map(({ description }) => description)].filter((text) => /edit_plan (?:checks|added)/.test(text));
+    const promised = PLANNER_TOOLS.filter(({ name, description }) => name === 'edit_plan' || description.includes("this reply's edit_plan added")).map(({ description }) => description);
 
     expect(promised).toHaveLength(3);
-    for (const text of promised) {
-      expect(text).toMatch(/the ref of each task it added|that call's ref or handle/);
-      expect(text).not.toMatch(/the id and ref|that call's id/);
-    }
+    for (const text of promised) expect(text).toMatch(/each added task's ref|that call's ref or handle/);
+    for (const text of [...promised, taskOpsProtocol('', true).join('\n')]) expect(text).not.toMatch(/the id and ref|that call's id/);
   });
 
   it('names the task a merge made beside what the merge did', async () => {
