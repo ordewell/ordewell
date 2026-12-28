@@ -108,7 +108,7 @@ curl -fsSL https://ordewell.ai/install.sh | sh
 # Homebrew
 brew install ordewell/tap/ordewell
 
-# npm: Windows, Alpine Linux, or if you prefer it (Node.js 20.3 or newer)
+# npm: Windows, Alpine Linux, or if you prefer it (Node.js 20.6 or newer)
 npm install -g ordewell
 ```
 
@@ -146,7 +146,7 @@ Cursor나 Zed 같은 MCP 클라이언트에서 쓰려면 [Ordewell over MCP](doc
 
 ## 문서
 
-[문서](https://ordewell.ai/docs)에서는 플래너 옵션, 스킬, 명령, 설정, 플랫폼 참고 사항을 다룹니다. [데스크톱 가이드](docs/desktop/README.md)에서는 앱 설치, 창, 설정을 다룹니다. 설계 결정은 기각된 대안까지 포함해 [아키텍처 결정 기록](docs/adr/)으로 남겨 두었고, [CONTEXT.md](CONTEXT.md)에서 프로젝트 용어를 정의합니다. 플래너와 러너가 각각 모델과 자격 증명을 어떻게 얻는지는 [플래너와 러너](docs/planners-and-runners.md)를 참고하세요. 플래너 스킬이나 작업 스킬을 직접 작성하려면 [스킬 가이드](docs/skills.md)를 참고하세요. Codex의 샌드박스가 사용하는 컴퓨터에서 시작되지 않으면 [문제 해결](docs/troubleshooting.md)을 참고하세요. 게시된 버전에서는 꺼져 있는 실험적 컨테이너 모드는 [컨테이너에서 작업 실행하기](docs/containers.md)를 참고하세요.
+[문서](https://ordewell.ai/docs)에서는 플래너 옵션, 스킬, 명령, 설정, 플랫폼 참고 사항을 다룹니다. [데스크톱 가이드](docs/desktop/README.md)에서는 앱 설치, 창, 설정을 다룹니다. 설계 결정은 기각된 대안까지 포함해 [아키텍처 결정 기록](docs/adr/)으로 남겨 두었고, [CONTEXT.md](CONTEXT.md)에서 프로젝트 용어를 정의합니다. 플래너와 러너가 각각 모델과 자격 증명을 어떻게 얻는지는 [플래너와 러너](docs/planners-and-runners.md)를 참고하세요. 플래너 스킬이나 작업 스킬을 직접 작성하려면 [스킬 가이드](docs/skills.md)를 참고하세요. Codex의 샌드박스가 사용하는 컴퓨터에서 시작되지 않으면 [문제 해결](docs/troubleshooting.md)을 참고하세요. 게시된 버전에서는 꺼져 있는 실험적 컨테이너 모드는 [컨테이너에서 작업 실행하기](docs/containers.md)를 참고하세요. Ordewell의 트레이스, 메트릭, 로그를 내 컴퓨터의 수신기로 보내려면 [OpenTelemetry 내보내기](docs/telemetry.md)를 참고하세요.
 
 ## 기여하기
 

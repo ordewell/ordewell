@@ -132,7 +132,7 @@ curl -fsSL https://ordewell.ai/install.sh | sh
 # Homebrew
 brew install ordewell/tap/ordewell
 
-# npm: Windows, Alpine Linux, অথবা আপনার পছন্দ হলে (Node.js 20.3 বা নতুন)
+# npm: Windows, Alpine Linux, অথবা আপনার পছন্দ হলে (Node.js 20.6 বা নতুন)
 npm install -g ordewell
 ```
 
@@ -206,6 +206,8 @@ git রিপোজিটরি না থাকলে বা আলাদা �
 লিখতে [স্কিল গাইড](docs/skills.md) দেখুন। আপনার মেশিনে Codex-এর sandbox চালু না হলে
 [সমস্যা সমাধান](docs/troubleshooting.md) দেখুন। পরীক্ষামূলক কন্টেইনার মোড প্রকাশিত সংস্করণে
 বন্ধ থাকে; এর জন্য [কন্টেইনারে টাস্ক চালানো](docs/containers.md) দেখুন।
+Ordewell-এর trace, metric ও log আপনার মেশিনের কোনো receiver-এ পাঠাতে
+[OpenTelemetry export](docs/telemetry.md) দেখুন।
 
 ## অবদান রাখুন
 

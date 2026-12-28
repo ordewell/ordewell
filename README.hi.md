@@ -145,7 +145,7 @@ curl -fsSL https://ordewell.ai/install.sh | sh
 # Homebrew
 brew install ordewell/tap/ordewell
 
-# Windows और Alpine Linux के लिए या अगर आप npm पसंद करते हैं। Node.js 20.3 या नया वर्शन चाहिए।
+# Windows और Alpine Linux के लिए या अगर आप npm पसंद करते हैं। Node.js 20.6 या नया वर्शन चाहिए।
 npm install -g ordewell
 ```
 
@@ -239,6 +239,8 @@ Git रिपॉज़िटरी न होने पर या आइसो�
 [समस्या सुलझाने की गाइड](docs/troubleshooting.md) देखें। कंटेनर मोड अभी
 प्रयोग के चरण में है और प्रकाशित वर्शन में बंद रहता है। इसके बारे में
 [कंटेनर में टास्क चलाने की गाइड](docs/containers.md) पढ़ें।
+Ordewell के trace, metric और log अपनी मशीन के किसी receiver को भेजने के लिए
+[OpenTelemetry export](docs/telemetry.md) देखें।
 
 ## योगदान कैसे दें
 

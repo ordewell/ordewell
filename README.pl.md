@@ -137,7 +137,7 @@ curl -fsSL https://ordewell.ai/install.sh | sh
 # Homebrew
 brew install ordewell/tap/ordewell
 
-# npm — Windows, Alpine Linux lub dowolny inny system z Node.js 20.3 lub nowszym
+# npm — Windows, Alpine Linux lub dowolny inny system z Node.js 20.6 lub nowszym
 npm install -g ordewell
 ```
 
@@ -219,6 +219,8 @@ dla modułu Planner lub zadań. Jeżeli Sandbox narzędzia Codex nie uruchamia s
 zobacz [rozwiązywanie problemów](docs/troubleshooting.md). Eksperymentalny tryb
 kontenerowy, wyłączony w opublikowanych wersjach, opisuje
 [uruchamianie zadań w kontenerach](docs/containers.md).
+Jak wysyłać ślady, metryki i logi Ordewell do odbiornika na Twoim komputerze,
+opisuje [eksport OpenTelemetry](docs/telemetry.md).
 
 ## Współpraca
 

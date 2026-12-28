@@ -22,5 +22,5 @@ This package is a thin alias. All of the code lives in
 depends on at an exact version. Install either one and you get the same
 `ordewell` command.
 
-Node.js ≥ 20.3. Full documentation is at
+Node.js ≥ 20.6. Full documentation is at
 **[github.com/ordewell/ordewell](https://github.com/ordewell/ordewell)**.

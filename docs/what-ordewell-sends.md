@@ -19,6 +19,16 @@ messages are. A phone with notifications on is sent its notices through it too, 
 in the same way, also when you run your own relay. To send nothing, leave it off. See
 [Phone control](phone.md).
 
+The **OpenTelemetry export** is off until you turn it on in the desktop app's
+Settings, and it sends only to `127.0.0.1`, the machine the session runs on. When
+on, it sends traces, metrics and logs of your sessions to the receivers you set
+there: names, session, run and task ids, times, outcomes, provider and model
+names, the runner account's id, token counts and reported cost. Prompts, replies,
+thinking, tool arguments, tool output and file paths are each left out unless you
+switch them on. What a receiver does with what it gets, forwarding it off your
+machine included, is up to that receiver. The version check's off switches, `DO_NOT_TRACK` and VS Code's telemetry setting
+do not govern it. See [OpenTelemetry export](telemetry.md).
+
 Only an installed copy sends that check. A copy run from a source checkout, the
 desktop app or the VS Code extension run for development, and any run with `CI`
 set (to anything but `0`, `false` or `no`) send nothing and show no notice.

@@ -130,7 +130,7 @@ curl -fsSL https://ordewell.ai/install.sh | sh
 # Homebrew
 brew install ordewell/tap/ordewell
 
-# npm для Windows, Alpine Linux або за бажанням (Node.js 20.3 чи новіша версія)
+# npm для Windows, Alpine Linux або за бажанням (Node.js 20.6 чи новіша версія)
 npm install -g ordewell
 ```
 
@@ -202,6 +202,8 @@ Planner має доступ лише для читання. Завдання в�
 Щоб створювати власні Skills для Planner або завдань, див. [посібник зі Skills](docs/skills.md).
 Якщо Sandbox Codex не запускається, див. [усунення несправностей](docs/troubleshooting.md).
 Про експериментальний режим, вимкнений в опублікованих версіях, див. [запуск завдань у контейнерах](docs/containers.md).
+Щоб надсилати траси, метрики й логи Ordewell отримувачу на вашому комп’ютері,
+див. [експорт OpenTelemetry](docs/telemetry.md).
 
 ## Як долучитися
 

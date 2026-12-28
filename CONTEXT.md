@@ -5239,3 +5239,26 @@ write, `%VAR%` expansion on the cmd.exe route and a `"` on the PowerShell one.
 Argument fidelity through an npm shim and on the PowerShell shim route was
 measured on a Windows host. On Windows the TUI's mouse and paste need Node
 22.17 or newer, and it says so on an older one. See ADR-0010.
+
+**Telemetry export** (`telemetry/`, ADR-0091; `docs/telemetry.md`) — Ordewell's
+own traces, metrics and logs, the three **signals**, sent over OTLP/HTTP to
+receivers on `127.0.0.1` of the machine the session runs on. Off until turned on,
+for this machine, in the desktop app's Settings. The daemon and the VS Code
+extension host each run it (`TelemetryHost`) from the same saved settings. A
+signal goes to the **shared endpoint** or to one of its own. A **content switch**
+is the consent to one kind of text (prompts, replies, thinking, tool arguments,
+tool output, file paths), off by default.
+*Avoid:* "analytics" (nothing reaches Ordewell's makers); using it for a coding
+agent's own telemetry, which this does not turn on; calling the *Version check*
+or a *Usage record* telemetry.
+
+**Telemetry preset** (`TELEMETRY_PRESETS`) — the catalog entry for one local
+receiver: its signals, ports, paths and the names of the credentials it needs,
+never their values. It fills in endpoints, and leaves the main switch and the
+content switches alone.
+*Avoid:* "provider" (that is a model provider), "integration".
+
+**Trace link** — a span's pointer to a span of another trace or branch, saying
+why in `ordewell.link`: `previous`, `cause`, `dependency`, `run` or
+`parent_plan`. A planner turn and a run are a trace each, so a session is followed
+by its links and its id, not by one trace.

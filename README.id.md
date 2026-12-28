@@ -141,7 +141,7 @@ curl -fsSL https://ordewell.ai/install.sh | sh
 # Homebrew
 brew install ordewell/tap/ordewell
 
-# npm: Windows, Alpine Linux, atau jika Anda lebih memilihnya (Node.js 20.3 atau lebih baru)
+# npm: Windows, Alpine Linux, atau jika Anda lebih memilihnya (Node.js 20.6 atau lebih baru)
 npm install -g ordewell
 ```
 
@@ -226,6 +226,8 @@ skill tugas sendiri, lihat [panduan skills](docs/skills.md). Jika sandbox Codex 
 dapat dijalankan di mesin Anda, lihat [pemecahan masalah](docs/troubleshooting.md).
 Untuk mode kontainer eksperimental yang nonaktif pada versi terbitan, lihat
 [menjalankan tugas di dalam kontainer](docs/containers.md).
+Untuk mengirim trace, metrik, dan log Ordewell ke receiver di mesin Anda, lihat
+[ekspor OpenTelemetry](docs/telemetry.md).
 
 ## Berkontribusi
 

@@ -43,6 +43,11 @@ as it is handed:
   placement's env;
 - the headers the process withholds.
 
+The saved keys of the telemetry export
+([ADR-0091](0091-ordewells-own-telemetry-is-exported-over-otlp-to-this-machine-only.md))
+are held too, by a runner session and a script task as each starts, though
+neither is handed them: they sit in a file the user's own processes can read.
+
 The session hides what it holds in everything the runner writes before any
 sink sees it: plain output, events, the completion report, and why a start
 failed. Every reader of the session's output, the output source among them,
@@ -200,3 +205,4 @@ once, as the checkpoint is committed, against every value the session holds
 - 2026-11-05 — parts are found inside escapes and through them, escapes are read to a bound, the text channel is one stream, sibling values are read past the gutter, and a read is trimmed after it is redacted.
 - 2026-11-10 — planner summaries are redacted at the checkpoint, a held value named by its variable, and both summary prompts keep a secret's rule, not its value (P1).
 - 2026-11-13 — a URL's userinfo password is read (N1), and the scans that rescanned a long run per name or per command are bounded, so a 64k line redacts in under a second.
+- 2026-12-28 — the telemetry export's keys are held by every runner session and script task (ADR-0091).

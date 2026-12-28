@@ -51,7 +51,7 @@ longer than a client waits for a server to start.
 # macOS and Linux
 curl -fsSL https://ordewell.ai/install.sh | sh
 
-# or with npm (Node.js 20.3 or newer; use this on Windows)
+# or with npm (Node.js 20.6 or newer; use this on Windows)
 npm install -g ordewell
 ```
 

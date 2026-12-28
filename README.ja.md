@@ -108,7 +108,7 @@ curl -fsSL https://ordewell.ai/install.sh | sh
 # Homebrew
 brew install ordewell/tap/ordewell
 
-# npm: Windows, Alpine Linux, or if you prefer it (Node.js 20.3 or newer)
+# npm: Windows, Alpine Linux, or if you prefer it (Node.js 20.6 or newer)
 npm install -g ordewell
 ```
 
@@ -146,7 +146,7 @@ Cursor や Zed などの MCP クライアントから使うには、[Ordewell ov
 
 ## ドキュメント
 
-[ドキュメント](https://ordewell.ai/docs)では、プランナーのオプション、スキル、コマンド、設定、プラットフォームに関する注意事項を扱っています。[デスクトップガイド](docs/desktop/README.md)では、アプリのインストール、ウィンドウ、設定について説明しています。設計上の決定は、却下された選択肢も含めて[アーキテクチャ決定記録](docs/adr/)に記録されており、[CONTEXT.md](CONTEXT.md) がプロジェクトの用語を定義しています。プランナーとランナーがそれぞれモデルと認証情報をどう取得するかは、[プランナーとランナー](docs/planners-and-runners.md)を参照してください。独自のプランナースキルやタスクスキルを書くには、[スキルガイド](docs/skills.md)を参照してください。Codex のサンドボックスがお使いのマシンで起動しない場合は、[トラブルシューティング](docs/troubleshooting.md)を参照してください。公開版ではオフになっている実験的なコンテナモードについては、[コンテナでのタスク実行](docs/containers.md)を参照してください。
+[ドキュメント](https://ordewell.ai/docs)では、プランナーのオプション、スキル、コマンド、設定、プラットフォームに関する注意事項を扱っています。[デスクトップガイド](docs/desktop/README.md)では、アプリのインストール、ウィンドウ、設定について説明しています。設計上の決定は、却下された選択肢も含めて[アーキテクチャ決定記録](docs/adr/)に記録されており、[CONTEXT.md](CONTEXT.md) がプロジェクトの用語を定義しています。プランナーとランナーがそれぞれモデルと認証情報をどう取得するかは、[プランナーとランナー](docs/planners-and-runners.md)を参照してください。独自のプランナースキルやタスクスキルを書くには、[スキルガイド](docs/skills.md)を参照してください。Codex のサンドボックスがお使いのマシンで起動しない場合は、[トラブルシューティング](docs/troubleshooting.md)を参照してください。公開版ではオフになっている実験的なコンテナモードについては、[コンテナでのタスク実行](docs/containers.md)を参照してください。Ordewell のトレース、メトリクス、ログをお使いのマシン上のレシーバーに送るには、[OpenTelemetry エクスポート](docs/telemetry.md)を参照してください。
 
 ## コントリビューション
 

@@ -602,6 +602,10 @@ tasks, merge at gates), and this app's own preferences — theme, the program fi
 open with, desktop notifications, and keeping the app in the tray. The run rules are the shared
 ones; the app's preferences stay on this machine.
 
+**OpenTelemetry export**, under **Advanced**, sends Ordewell's traces, metrics
+and logs to receivers on the machine the session runs on. It is off until you
+turn it on. See [OpenTelemetry export](../telemetry.md).
+
 Parallel tasks is how many tasks run at once in a run. Its subplanners'
 tasks count, their planning doesn't. Scripts that only wait outside the
 checkout don't count. Each open run has its own limit.
