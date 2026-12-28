@@ -7,7 +7,7 @@ import { endRunningCompactions, hear, say, sayPrompt, wiped } from './transcript
 import { announceMerge, askMergeHeld, blockedPicker, handoffArrived, showDiff } from './handoff';
 import { continuesTask, findTask, isTaskRunning, offeredGoal, planPaneOpen, plannerInFlight, rootFrame, scriptTaskView, viewOnly, waitingApproval, waitingCheckpoint, taskUnderWay, type RunStatus, type TaskView, type TuiState, draftStarted, startExamples } from './state';
 import type { Key } from './keys';
-import { handleOverlayKey } from './reducers/overlays';
+import { askDeleteSession, handleOverlayKey } from './reducers/overlays';
 import { syncApprovals } from './reducers/approvals';
 import { handlePlanKey } from './reducers/planPane';
 import { announceApprovals, announceCheckpoint, answerCheckpoint, continueTaskStep, handleTaskViewKey, openTaskView, takeBackNewest, taskMessageKept, taskLogAbandoned, taskLogArrived, taskLogLoaded } from './reducers/taskView';
@@ -209,6 +209,9 @@ function reduceAction(state: TuiState, action: Action): Step {
       if (action.sessionId !== (state.lastGoalHeld ?? state.lastGoal)?.sessionId) return step(state);
       // Under a draft the line stays until the new answer can take its place.
       return step(draftStarted(state) ? state : { ...state, lastGoal: undefined, lastGoalHeld: undefined }, [{ type: 'loadLastGoal' }]);
+
+    case 'deleteSessionResolved':
+      return askDeleteSession(state, action.id, state.sessions.find((s) => s.id === action.id)?.goal || action.id, action.discardUnmerged);
 
     case 'chatRestored':
       if (stale(state, action.sessionId)) return step(state);

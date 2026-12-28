@@ -204,6 +204,8 @@ export type Action =
    */
   | { type: 'sessionCleared'; sessionId?: string; unreached?: true }
   | { type: 'sessionDeleted'; sessionId: string }
+  /** A short id typed after /delete, resolved: asked about before anything goes. `id`, not `sessionId`: it is for the screen it was typed on. */
+  | { type: 'deleteSessionResolved'; id: string; discardUnmerged?: true }
   /** A saved session's records, which the conversation is rebuilt from as a reload would show it. */
   | ChatRestored
   /**
