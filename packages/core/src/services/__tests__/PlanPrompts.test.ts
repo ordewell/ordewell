@@ -1278,16 +1278,34 @@ describe('loops in the conversation prompt (ADR-0045)', () => {
 });
 
 describe('the edit protocol explains loop and research (ADR-0045, ADR-0037)', () => {
-  it.each([false, true])('explains the loop field and the order of the ops that add one (tools: %s)', (tools) => {
+  const instructions = (tools: boolean) => buildConversationSystemPrompt('goal', '', {}, ['claude-code'], undefined, { harness: tools });
+
+  it.each([false, true])('explains the loop field, and leaves the order of the ops that add one to LOOPS (tools: %s)', (tools) => {
     const protocol = taskOpsProtocol('', tools).join('\n');
-    expect(protocol).toMatch(/"loop" makes a task the check of a loop .*\{"body": \["<id, #order or handle>", \.\.\.\], "maxRounds"\?: 1 to 10\}; null drops the loop/);
-    expect(protocol).toMatch(/adding a loop takes three ops in this order: "add" the check without "loop", with a "handle"; "add" each body task, depending on the check's handle.*then "update" the check, by its handle, with "loop": \{"body": \[the body handles\]\}/);
+    expect(protocol).toMatch(/"loop" makes a task the check of a loop: \{"body": \["<id, #order or handle>", \.\.\.\], "maxRounds"\?: 1 to 10\}; null drops the loop\. Adding one takes three ops, in the order LOOPS gives/);
+    const steps = /takes three ops in this order.*add the check without "loop", with a "handle"; add each body task, depending on the check's handle.*then update the check, by its handle, with "loop": \{"body": \[the body handles\]/;
+    expect(instructions(tools)).toMatch(steps);
+    expect(protocol).not.toContain('with a handle of its own');
   });
 
-  it('lists research on an added task and explains it', () => {
+  // Worded as a limit alone ("only to the runners and models ..."), a planner added a task with no model.
+  it.each([false, true])('has a task an edit makes given its runner and model, not only a limit on which (tools: %s)', (tools) => {
+    expect(taskOpsProtocol('', tools).join('\n')).toMatch(/^When creating or changing tasks, set "assignedRunner" and "assignedModel" \(.*\) using only the runners and models/m);
+  });
+
+  // The block goes whole into each fresh context, beside the instructions: a section it names has to be in them.
+  it.each([false, true])('names only sections every planner\'s instructions have (tools: %s)', (tools) => {
+    const protocol = taskOpsProtocol('', tools).join('\n');
+    const named = ['LOOPS', 'TASK SKILLS'];
+    expect([...new Set(protocol.match(/\b[A-Z]{4,}(?: [A-Z]{4,})*\b/g))].filter((word) => !['ONLY', 'LATER', 'INDEPENDENT', 'SAME', 'REPLACES', 'HITL', 'JSON'].includes(word)).sort()).toEqual(named);
+    for (const section of named) expect(instructions(tools)).toContain(`\n${section}:\n`);
+  });
+
+  it('lists research on an added task, and says what ends it on an edit', () => {
     const protocol = taskOpsProtocol('', true).join('\n');
     expect(protocol).toContain('"readOnly"?,"research"?,"ops"?');
-    expect(protocol).toMatch(/"research": true on a read-only top-level AI task makes it a research task, whose task_complete report wakes you/);
+    expect(protocol).toContain('"research": false lifts a research task, and so does lifting "readOnly"');
+    expect(instructions(true)).toMatch(/Add "research": true to a read-only top-level AI task whose report should come back to you/);
   });
 });
 

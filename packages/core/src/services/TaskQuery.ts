@@ -270,7 +270,7 @@ export const TASK_QUERY_REMINDER =
 
 /** {@link TASK_QUERY_REMINDER} for a planner that has Ordewell's tools. */
 export const TASK_READ_TOOLS_REMINDER =
-  '- To READ a task in full (prompt, user steps, verdict, handoff, user stories), a running task\'s output, or the whole model/mode catalog before editing, call task_query, task_output or task_diff — they change nothing — and then call edit_plan with your ops.';
+  '- To READ a task before you edit it, call task_query, task_output or task_diff: they change nothing.';
 
 /**
  * Where an `output` read is answered from: the orchestrator's live capture of
