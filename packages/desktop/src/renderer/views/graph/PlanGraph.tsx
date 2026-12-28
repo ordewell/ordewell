@@ -347,7 +347,7 @@ export function PlanGraph({ host, api, onCannotDraw }: PlanGraphProps): JSX.Elem
       <div className="plan-graph-scroller" ref={scroller} role="grid" aria-label="Plan graph" onClick={onBackgroundClick} onScroll={(event) => { scrolled.current = event.currentTarget.scrollTop; }}>
         <div className="graph-canvas" data-turn={turn === 0 ? undefined : turn % 2 ? 'odd' : 'even'} role="presentation" style={{ width: layout.width, height: layout.height }}>
           {layout.stages.length > 0 && (
-            <div className="graph-stages" role="row">
+            <div className="graph-stages" role="row" aria-label="Stages">
               {layout.stages.map(({ stage, left, width, done: over }) => (
                 <div key={stage} role="columnheader" className="graph-stage" style={{ left, width }}>
                   <span>Stage {stage}</span>
@@ -367,8 +367,9 @@ export function PlanGraph({ host, api, onCannotDraw }: PlanGraphProps): JSX.Elem
             })}
           </svg>
           <CardActionsContext.Provider value={actions}>
-            {layout.rows.map((row) => (
-              <div key={row.key} role="row">
+            {layout.rows.map((row, i) => (
+              // Named, or a screen reader makes a name of every title in it.
+              <div key={row.key} role="row" aria-label={`Row ${i + 1} of ${layout.rows.length}`}>
                 {row.items.map((item) => {
                   const node = item.kind === 'card' ? nodes.get(item.id) : undefined;
                   if (!node) return item.kind === 'card' || item.ids.length === 0 ? null : piece(item);
