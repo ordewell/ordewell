@@ -20,7 +20,7 @@ const FILES_NAMED = 20;
 const inFiles = (files: readonly string[] | undefined): string => (files?.length ? ` in ${capConflictFiles([...files], FILES_NAMED)}` : '');
 
 /** One repo that kept "Merge all" from touching anything, as part of one line. */
-export function blockNotice({ repo, reason, files, expected, actual, rebasing, branch }: IsolationMergeBlock, inChildPlan = false): string {
+export function blockNotice({ repo, reason, files, expected, actual, rebasing, branch, commits }: IsolationMergeBlock, inChildPlan = false): string {
   const where = tree(repo, inChildPlan);
   switch (reason) {
     case 'merge-in-progress': return `${where} has a merge in progress`;
@@ -30,6 +30,7 @@ export function blockNotice({ repo, reason, files, expected, actual, rebasing, b
     case 'wrong-branch': return `${where} is ${actual ? `on ${actual}` : rebasing ? 'in the middle of a rebase' : 'on a detached HEAD'}; this run started on ${expected}`;
     case 'index-locked': return `another git process held ${where}'s index lock (.git/index.lock)`;
     case 'integration-gone': return integrationGoneNotice(repo, branch);
+    case 'dropped-commits': return droppedCommitsNotice(repo, branch, commits);
     case 'git-error': return `git could not check ${where}`;
   }
 }
@@ -37,6 +38,12 @@ export function blockNotice({ repo, reason, files, expected, actual, rebasing, b
 /** A repo whose integration branch is gone though the run landed work there, as a clause; Merge all and a task's start both say it. */
 export function integrationGoneNotice(repo: string, branch = 'its integration branch'): string {
   return `${branch} is gone from ${repo === SELF_REPO ? 'your repository' : repo}, and it held work this run landed there`;
+}
+
+/** A repo whose user took commits off their branch that the run had taken in, as a clause. */
+export function droppedCommitsNotice(repo: string, branch = 'your branch', commits: readonly string[] = []): string {
+  const named = commits.length > 0 ? ` (${commits.map((subject) => `"${subject}"`).join(', ')})` : '';
+  return `${branch}${repo === SELF_REPO ? '' : ` in ${repo}`} no longer has commits this run took in from it${named}, and merging would bring them back`;
 }
 
 /** Every repo's reason, in the order "Merge all" named them, so a surface can list them or join them. */
@@ -78,8 +85,9 @@ export function retriesWhen(stop: Exclude<IsolationMergeResult, { outcome: 'merg
     : `Ordewell tries again by itself once your checked-out branch moves${where}, or when you use Merge all`;
 }
 
-/** What to do about repos that are off their branch, when that is all that kept the merge back. */
-function branchFix(blocked: IsolationMergeBlock[]): string {
+/** What to do about repos that are off their branch, or whose branch dropped what the run took in, when that is all that kept the merge back. */
+function branchFix(blocked: IsolationMergeBlock[], integration: string): string {
+  if (blocked.length > 0 && blocked.every((b) => b.reason === 'dropped-commits')) return ` Commit again what you want to keep and press Merge all again, or merge ${integration} with git and leave out what you dropped.`;
   if (blocked.length === 0 || blocked.some((b) => b.reason !== 'wrong-branch')) return '';
   const rebasing = blocked.filter((b) => b.rebasing);
   if (rebasing.length > 0) {
@@ -157,7 +165,7 @@ function howItWent(result: IsolationMergeResult, branch: string, group: boolean,
         const stoppedAt = result.blocked.map((b) => b.repo).join(', ');
         return { level: 'warn', message: `Stopped before ${stoppedAt}, which is as it was: ${blockNotices(result.blocked, inChildPlan).join('; ')}. ${landedNotice(result.landed)}` };
       }
-      return { level: 'warn', message: `Merged nothing: ${blockNotices(result.blocked, inChildPlan).join('; ')}.${inChildPlan ? '' : branchFix(result.blocked)}` };
+      return { level: 'warn', message: `Merged nothing: ${blockNotices(result.blocked, inChildPlan).join('; ')}.${inChildPlan ? '' : branchFix(result.blocked, branch)}` };
     case 'conflict':
       return {
         level: 'warn',

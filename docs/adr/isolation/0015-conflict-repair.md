@@ -155,8 +155,10 @@ worktree, prompt, evidence, count, slot, approvals and cost as any other.
   commits (ADR-0028), a child plan's run, a git too old to try a merge, or
   `ORDEWELL_NO_TAKE_IN=1`, which stops this too.
 - **What it lands is a take-in, not the run's work.** Its merge is recorded in
-  `baseTakeIns`, so the run's diff leaves the user's commits out and keeps how the
-  conflict was settled. The task's own diff and its count are read against
+  `baseTakeIns` with the newest commit of the user's branch it holds, since an
+  agent may merge that branch itself. The run's diff is read against exactly that
+  commit, so it leaves the user's commits out and shows all the agent changed: how
+  the conflict was settled, and any file that never conflicted. The task's own diff and its count are read against
   what git makes of both sides by itself, conflicts marked, as
   `git show --remerge-diff` does. It cannot be reverted: that would take the
   user's own commits back out of their branch at the next Merge all.

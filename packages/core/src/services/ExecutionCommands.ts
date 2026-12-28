@@ -30,7 +30,7 @@ import { manualOverrideConfirmation, manualOverrideStopFirst, type OverrideDirec
 import { actionPhrase, type SurfaceControls, type UserAction } from './surfaceControls';
 import { actsForUser, asksToApprove, startsUnattended } from './autonomy';
 import { snapshotWrittenWords, undeclaredWritesWords } from './plannerModes';
-import { integrationGoneNotice, landedNotice } from './mergeResultNotice';
+import { droppedCommitsNotice, integrationGoneNotice, landedNotice } from './mergeResultNotice';
 import { checkpointNotWaiting } from './checkpointAnswer';
 import { runsSealed } from './PlanChangeCheck';
 import { parsePlanPath } from '../models/Handoff';
@@ -2704,6 +2704,7 @@ export function mergeStopped(result: IsolationMergeResult): string {
           case 'merge-in-progress': return `${where} has a merge in progress`;
           case 'partial-landing': return `${where} holds part of a task whose landing could not be rolled back`;
           case 'integration-gone': return integrationGoneNotice(b.repo, b.branch);
+          case 'dropped-commits': return droppedCommitsNotice(b.repo, b.branch, b.commits);
           case 'git-error': return `git could not check ${where}`;
           case 'conflict': return `it conflicts in ${where}${b.files.length > 0 ? `: ${b.files.slice(0, 5).join(', ')}` : ''}`;
           default: return overlap;

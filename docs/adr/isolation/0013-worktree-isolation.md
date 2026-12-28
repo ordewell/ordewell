@@ -278,6 +278,15 @@ everything below applies per repo of the group.
   - *The user's line stays theirs.* A run that took something in is merged with a
     merge commit, as a branch that had moved on always was; a fast-forward
     would take their own commits off the first-parent line of their branch.
+  - *What the user took back stays away.* A commit taken in can be reset, amended
+    or rebased away before Merge all, whose merge would then put it back with
+    nobody saying so, where before the run never had it. So Merge all compares
+    what git would merge with the run's own work alone on their branch
+    (`wouldBringBack`): the same, as after a rebase or a new message, and it
+    merges; anything more, and it is `blocked` with `dropped-commits`, naming them,
+    with nothing changed. Rejected: merging the run's own work alone, since the
+    dropped commits would still enter their history, a removed secret among them;
+    and rewriting the integration branch without them, under tasks that run on it.
   - *Quiet.* One line in the timeline, never a notification, and never in the
     transcript, which a replay sends to the planner whole. The planner's next
     turn has the same line, once, however often it happened; no turn opens for
@@ -902,6 +911,9 @@ literal git command lines or private fields.
   it; `carriedIn` records what it brought. A take-in that took the landing
   turn, a tool of Ordewell's rather than the runner's merge, would close it.
 
+- An amend of the very lines a run took in stops its Merge all, which merged before
+  take-ins: the user commits or merges with git. After any rewrite of what it took
+  in, the run takes in nothing more.
 - A run whose user changes runner configuration on their branch takes in nothing
   of that repo from then on, silently, until a new run starts.
 - A long-lived group whose user commits often takes a snapshot of a repo a task

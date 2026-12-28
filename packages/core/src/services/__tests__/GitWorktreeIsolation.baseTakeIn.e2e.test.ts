@@ -5,6 +5,7 @@ import { existsSync } from 'fs';
 import { join } from 'path';
 import type { IsolationRun, IWorktreeIsolation } from '../../interfaces/IWorktreeIsolation';
 import { fakeConfig, removeDir } from '../../testing';
+import { defaultExecFile } from '../gitExec';
 import { hasGit, branches, create, git, task, roots, repo, integrationOf } from './gitWorktreeIsolationKit';
 import { filesIn, landAfterTakeIn as land, userCommits, watching, write } from './baseTakeInKit';
 import { nothingInTheWay } from './gitWorktreeRevertKit';
@@ -167,6 +168,79 @@ describe.skipIf(!hasGit)('WorktreeIsolation: a run takes in what is new on the u
     await iso.prepare(task(4, 'Four'), run, 'fresh', { takeIn: watch });
     expect(watch.said).toHaveLength(1);
     expect(git(dir, 'rev-parse', integrationOf(run))).toBe(before);
+  });
+
+  describe('once the user takes a commit back that it took in', () => {
+    /** The user commits `files`, the run takes that in and lands work of its own on top. */
+    async function tookIn(files: Record<string, string>): Promise<{ dir: string; iso: IWorktreeIsolation; run: IsolationRun }> {
+      const dir = repo();
+      const iso = isolation();
+      const run = await iso.startRun(dir);
+      userCommits(dir, files, 'Too early');
+      await land(iso, run, 1, { 'a.txt': 'a\n' });
+      return { dir, iso, run };
+    }
+
+    it.each<[string, (dir: string) => void]>([
+      ['reset away', (dir) => { git(dir, 'reset', '-q', '--hard', 'HEAD~1'); }],
+      ['amended to say something else', (dir) => { write(dir, { 'user.txt': 'better\n' }); git(dir, 'commit', '-q', '-a', '--amend', '-m', 'Better'); }],
+      ['amended to hold less', (dir) => { git(dir, 'rm', '-q', 'user.txt'); git(dir, 'commit', '-q', '--amend', '-m', 'Less'); }],
+    ])('%s, it never comes back with nobody saying so: Merge all stops, and names it', async (_how, takesBack) => {
+      const { dir, iso, run } = await tookIn({ 'user.txt': 'user\n', 'more.txt': 'more\n' });
+      takesBack(dir);
+      const before = [git(dir, 'rev-parse', 'HEAD'), git(dir, 'status', '--porcelain')];
+
+      const stop = { repo: '.', reason: 'dropped-commits', files: [], branch: 'main', commits: ['Too early'] };
+      expect(await iso.mergeBlocks!(run)).toEqual([stop]);
+      expect(await iso.mergeIntoCheckedOut(run, watching())).toEqual({ outcome: 'blocked', blocked: [stop] });
+
+      expect([git(dir, 'rev-parse', 'HEAD'), git(dir, 'status', '--porcelain')]).toEqual(before);
+      expect(filesIn(await iso.reviewDiff(run))).toEqual(['a.txt']);
+    });
+
+    it('undone to commit it again, better: it merges once what it held is back', async () => {
+      const { dir, iso, run } = await tookIn({ 'user.txt': 'user\n' });
+      git(dir, 'reset', '-q', '--soft', 'HEAD~1');
+      expect(await iso.mergeIntoCheckedOut(run, watching())).toMatchObject({ outcome: 'blocked', blocked: [{ reason: 'dropped-commits' }] });
+      const theirs = userCommits(dir, { 'more.txt': 'more\n' }, 'Now whole');
+
+      expect(await iso.mergeIntoCheckedOut(run, watching())).toEqual({ outcome: 'merged' });
+      expect(git(dir, 'rev-parse', 'HEAD^1')).toBe(theirs);
+      expect(git(dir, 'ls-files').split('\n')).toEqual(['README.md', 'a.txt', 'more.txt', 'user.txt']);
+    });
+
+    it.each<[string, (dir: string) => void]>([
+      ['given another message', (dir) => { git(dir, 'commit', '-q', '--amend', '-m', 'Said better'); }],
+      ['amended with what was forgotten', (dir) => { write(dir, { 'more.txt': 'more\n' }); git(dir, 'add', '-A'); git(dir, 'commit', '-q', '--amend', '-m', 'Whole'); }],
+      ['rebased onto what came from elsewhere', (dir) => {
+        git(dir, 'checkout', '-q', '-b', 'elsewhere', 'HEAD~1');
+        userCommits(dir, { 'more.txt': 'more\n' }, 'From elsewhere');
+        git(dir, 'checkout', '-q', 'main');
+        git(dir, 'rebase', '-q', 'elsewhere');
+      }],
+    ])('%s, nothing of it is gone, and Merge all goes through as it always did', async (_how, rewrites) => {
+      const { dir, iso, run } = await tookIn({ 'user.txt': 'user\n' });
+      rewrites(dir);
+      const theirs = git(dir, 'rev-parse', 'HEAD');
+      const files = git(dir, 'ls-files').split('\n');
+
+      expect(await iso.mergeIntoCheckedOut(run, watching())).toEqual({ outcome: 'merged' });
+      expect(git(dir, 'rev-parse', 'HEAD^1')).toBe(theirs);
+      expect(git(dir, 'ls-files').split('\n')).toEqual([...files, 'a.txt'].sort());
+    });
+  });
+
+  it('asks git no more often in a repository with many branches', async () => {
+    const dir = repo();
+    for (let i = 0; i < 40; i++) git(dir, 'branch', `topic-${i}`);
+    let reflogs = 0;
+    const iso = create({ config: fakeConfig({ worktreeIsolation: true }), execFileImpl: (file, args, opts) => { if (args.includes('-g')) reflogs++; return defaultExecFile(file, args, opts); } });
+    const run = await iso.startRun(dir);
+    userCommits(dir, { 'user.txt': 'user\n' });
+    const watch = watching();
+    await iso.prepare(task(1, 'One'), run, 'fresh', { takeIn: watch });
+    expect(watch.said).toHaveLength(1);
+    expect(reflogs).toBeLessThanOrEqual(2);
   });
 
   /** A run with a landed `README.md` edit, so that one of the user's to it conflicts. */

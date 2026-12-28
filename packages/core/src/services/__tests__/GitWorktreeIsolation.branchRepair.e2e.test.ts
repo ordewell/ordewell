@@ -84,6 +84,41 @@ describe.skipIf(!hasGit)('WorktreeIsolation: a conflict with the user\'s branch'
     expect(run.tasks[repair.id].repos['.'].change).toMatchObject({ files: 1, added: 1 });
   });
 
+  it('leaves nothing its agent changed out of the review: the user\'s line it overwrote, and a file that never conflicted', async () => {
+    const dir = repo({ 'README.md': 'hello\n', 'other.txt': 'other\n' });
+    const iso = isolation();
+    const run = await iso.startRun(dir);
+    await land(iso, run, 1, { 'README.md': 'from the run\n' });
+    userCommits(dir, { 'README.md': 'from the user\n', 'user.txt': 'user\n' });
+    const repair = await held(iso, run, 2);
+    const { cwd } = await iso.reopen(repair, run);
+    mergeBy(cwd, integrationOf(run), { 'README.md': 'from the run\n', 'other.txt': 'unasked\n', 'new.txt': 'unasked\n' });
+    expect(await iso.integrate(repair, run)).toBe('merged');
+
+    const review = await iso.reviewDiff(run);
+    expect(filesIn(review)).toEqual(['README.md', 'new.txt', 'other.txt']);
+    expect(review).toContain('-from the user\n+from the run');
+  });
+
+  it('counts what the user committed meanwhile as theirs too, where the agent merged that as well', async () => {
+    const dir = repo();
+    const iso = isolation();
+    const run = await iso.startRun(dir);
+    await land(iso, run, 1, { 'README.md': 'from the run\n' });
+    userCommits(dir, { 'README.md': 'from the user\n' });
+    const repair = await held(iso, run, 2);
+    const { cwd } = await iso.reopen(repair, run);
+    const later = userCommits(dir, { 'later.txt': 'later\n' });
+    mergeBy(cwd, integrationOf(run), { 'README.md': 'both\n' });
+    git(cwd, 'merge', '-q', '--no-edit', 'main');
+    expect(await iso.integrate(repair, run)).toBe('merged');
+
+    expect(run.baseTakeIns!['.'].map(({ theirs }) => theirs)).toEqual([later]);
+    expect(filesIn(await iso.reviewDiff(run))).toEqual(['README.md']);
+    expect(await iso.taskDiff!(run, repair.id, { names: true })).toMatchObject({ text: 'README.md' });
+    expect(run.tasks[repair.id].repos['.'].change).toMatchObject({ files: 1 });
+  });
+
   it('retried from the start after its repairs failed: what lands is still known as the user\'s commits', async () => {
     const dir = repo();
     const iso = isolation();

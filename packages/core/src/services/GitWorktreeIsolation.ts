@@ -1236,8 +1236,9 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
    * of the two sides by itself, conflicts marked: how it settled them is all
    * that is left to see, and neither side's work is taken for the task's.
    */
-  private async readAgainstGitsMerge(run: IsolationRun, record: IsolationTaskRecord, tips: Readonly<Record<string, string>> = {}): Promise<void> {
-    for (const [repoPath, { theirs }] of Object.entries(branchRepairOf(run, record.taskId)?.sides ?? {})) {
+  private async readAgainstGitsMerge(run: IsolationRun, record: IsolationTaskRecord, tips: Readonly<Record<string, string>> = {}, brought: Readonly<Record<string, string>> = {}): Promise<void> {
+    for (const [repoPath, side] of Object.entries(branchRepairOf(run, record.taskId)?.sides ?? {})) {
+      const theirs = brought[repoPath] ?? side.theirs;
       const repo = run.repos.find((r) => r.path === repoPath);
       const entry = record.repos[repoPath];
       if (!repo || !entry) continue;
@@ -1964,10 +1965,14 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
    */
   private async userBranches(repo: IsolationRepo): Promise<string[] | null> {
     const named = `refs/heads/${repo.baseBranch}`;
+    // Asked of all at once first, since a repository can have hundreds and a task's start waits for this.
+    const any = await this.tryGit(repo.root, ['log', '-g', '--branches', '--format=%gD', '-F', `--grep-reflog=Branch: renamed ${named} to `]);
+    const told = any.ok ? new Set(any.stdout.split(/\r?\n/).filter(Boolean).map((entry) => entry.slice(0, entry.lastIndexOf('@{')))) : null;
+    if (told?.size === 0) return [named];
     const branches = await this.refsListed(repo, ['--format=%(refname)', 'refs/heads/']);
     if (!branches) return null;
     const renamed: string[] = [];
-    for (const ref of branches.filter((branch) => !isOwnBranch(branch))) {
+    for (const ref of branches.filter((branch) => !isOwnBranch(branch) && (!told || told.has(branch) || told.has(branch.slice('refs/heads/'.length))))) {
       // `git branch -m` takes the reflog along and writes the old name in it, whether or not a new branch has since taken that name.
       const log = await this.tryGit(repo.root, ['log', '-g', '-1', '--format=%H', '-F', `--grep-reflog=Branch: renamed ${named} to `, ref]);
       if (!log.ok) return null;
@@ -2402,6 +2407,8 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     if (await this.mergeInProgress(repo.root)) return block('merge-in-progress');
     // Merged by hand already: git has nothing to write, whatever is uncommitted.
     if ((await this.isAncestor(repo.root, repo.integrationBranch, 'HEAD')) === 'yes') return {};
+    const dropped = await this.wouldBringBack(run, repo);
+    if (dropped) return { block: { repo: repo.path, reason: 'dropped-commits', files: [], branch: repo.baseBranch, commits: dropped } };
 
     // What the merge would leave on disk, conflict markers included: one that conflicts writes too, and aborting it
     // deletes what it added and resets each file in conflict. A git that cannot try it says only what the run changed.
@@ -2427,6 +2434,27 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     } catch {
       return block('git-error');
     }
+  }
+
+  /**
+   * The subjects of the commits this run took in that the user has since taken
+   * off their branch, by a reset, an amend or a rebase, where a merge would put
+   * more back than the run's own work: what they removed must not return with
+   * nobody saying so. Null where all of it is still there, or what they put in
+   * its place holds it, as a rebase or a new message does: git then merges as
+   * it would have. A later take-in contains the earlier ones, so the last is asked.
+   */
+  private async wouldBringBack(run: IsolationRun, repo: IsolationRepo): Promise<string[] | null> {
+    let last: BaseTakeIn | undefined;
+    for (const each of baseTakeInsIn(run, repo.path)) if ((await this.isAncestor(repo.root, each.merge, repo.integrationBranch)) === 'yes') last = each;
+    if (!last || (await this.isAncestor(repo.root, last.theirs, 'HEAD')) === 'yes') return null;
+    const [plain, own] = await Promise.all([
+      this.tryGit(repo.root, ['merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', 'HEAD', repo.integrationBranch]),
+      this.mergeOver(repo, await ownWorkBase(this.gitInvoker, run, repo), 'HEAD', repo.integrationBranch),
+    ]);
+    if (plain.ok && own.ok && plain.stdout.split('\0')[0] === own.stdout.split('\0')[0]) return null;
+    const gone = await this.tryGit(repo.root, ['log', '--no-show-signature', '--no-merges', '--format=%s', '-n', String(COMMITS_NAMED), last.theirs, '--not', 'HEAD']);
+    return gone.stdout.split(/\r?\n/).filter(Boolean);
   }
 
   /**
@@ -2894,13 +2922,13 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     }
 
     // A repair of a conflict with the user's branch is a take-in of it, recorded as any is (ADR-0013), and counts as how it settled the conflict.
-    const tookBase = await this.takenInBy(run, record, landedTips, ontoTips).catch(() => null);
+    const tookBase = await this.takenInBy(run, record, landedTips).catch(() => null);
     if (!tookBase) {
       // Kept without the record, the user's commits would read as the run's own work from here on.
       await this.settleLanding(run);
       return this.stopLanding(record, 'failed', undefined, undefined, 'git could not say what its merge took in from your branch');
     }
-    if (tookBase.length > 0) await this.readAgainstGitsMerge(run, record, ontoTips).catch(() => undefined);
+    if (tookBase.length > 0) await this.readAgainstGitsMerge(run, record, ontoTips, Object.fromEntries(tookBase.map(({ repo, takeIn }) => [repo.path, takeIn.theirs]))).catch(() => undefined);
     // Counted as it lands, while git can still say what this landing brought; a count git cannot give is none, never a guess.
     const changes = new Map<string, HandoffChange>();
     // The configuration among it is read from the same count, for the landing to say (ADR-0028).
@@ -2944,18 +2972,25 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     return 'merged';
   }
 
-  /** The take-ins a repair of a conflict with the user's branch just landed: none where its merge does not bring the user's tip, whatever it says. */
-  private async takenInBy(run: IsolationRun, record: IsolationTaskRecord, landedTips: readonly [IsolationRepo, string][], ontoTips: Readonly<Record<string, string>>): Promise<{ repo: IsolationRepo; takeIn: BaseTakeIn }[]> {
+  /**
+   * The take-ins a repair of a conflict with the user's branch just landed:
+   * none where its merge does not bring the user's tip, whatever it says. An
+   * agent may have merged what the user committed since as well, so `theirs` is
+   * the newest of their branch the merge holds. The run is read against that
+   * alone: how the agent settled it, and all else it changed, is for the review.
+   */
+  private async takenInBy(run: IsolationRun, record: IsolationTaskRecord, landedTips: readonly [IsolationRepo, string][]): Promise<{ repo: IsolationRepo; takeIn: BaseTakeIn }[]> {
     const found: { repo: IsolationRepo; takeIn: BaseTakeIn }[] = [];
     const sides = branchRepairOf(run, record.taskId)?.sides ?? {};
     for (const [repo, merge] of landedTips) {
-      const theirs = sides[repo.path]?.theirs;
-      if (theirs === undefined) continue;
-      const brought = await this.broughtBy(repo, theirs, merge);
+      const held = sides[repo.path]?.theirs;
+      if (held === undefined) continue;
+      const brought = await this.broughtBy(repo, held, merge);
       if (brought === 'unknown') throw new Error('git could not say');
       if (brought === 'no') continue;
-      const before = baseTakeInsIn(run, repo.path).at(-1)?.base ?? repo.baseRef;
-      found.push({ repo, takeIn: { merge, theirs, base: await this.baseWith(repo, before, { onto: ontoTips[repo.path], merge, theirs }) } });
+      const newest = (await this.tryGit(repo.root, ['merge-base', merge, `refs/heads/${repo.baseBranch}`])).stdout.trim();
+      const theirs = newest && (await this.isAncestor(repo.root, held, newest)) === 'yes' ? newest : held;
+      found.push({ repo, takeIn: { merge, theirs, base: theirs } });
     }
     return found;
   }

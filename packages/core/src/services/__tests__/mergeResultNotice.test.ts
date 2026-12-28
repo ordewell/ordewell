@@ -60,6 +60,10 @@ describe('blockNotice — one repo, one line', () => {
 
   it('names the repo and the branch that is gone with work the run landed there', () => {
     const branch = 'ordewell/r1/integration';
+    const dropped = { repo: '.', reason: 'dropped-commits', files: [], branch: 'main', commits: ['Too early'] } as const;
+    expect(blockNotice({ ...dropped, files: [], commits: ['Too early'] })).toBe('main no longer has commits this run took in from it ("Too early"), and merging would bring them back');
+    expect(blockNotice({ repo: 'api', reason: 'dropped-commits', files: [], branch: 'main' })).toBe('main in api no longer has commits this run took in from it, and merging would bring them back');
+    expect(describeMergeResult({ outcome: 'blocked', blocked: [{ ...dropped, files: [], commits: ['Too early'] }] }, branch, false).message).toContain(`Commit again what you want to keep and press Merge all again, or merge ${branch} with git`);
     expect(blockNotice({ repo: 'api', reason: 'integration-gone', files: [], branch }))
       .toBe('ordewell/r1/integration is gone from api, and it held work this run landed there');
     expect(stoppedForYou({ outcome: 'blocked', blocked: [{ repo: '.', reason: 'integration-gone', files: [], branch }] }))

@@ -2895,7 +2895,8 @@ configuration (ADR-0028), and saved on the run before the branch moves. Where it
 does not merge cleanly the run goes on without it, and a Merge all that meets
 the conflict has it repaired (*branch repair*), whose landing counts as one. It is
 never the run's work: a session's diff, a task's, protected paths, a revert and
-"has work" all leave it out. A child plan's run makes none. People see one line,
+"has work" all leave it out. One the user took off their branch since stops
+Merge all where merging would bring it back (`dropped-commits`). A child plan's run makes none. People see one line,
 "Took in 3 new commits from main"; the planner is told as much with its next
 turn. `ORDEWELL_NO_TAKE_IN=1` stops it. *Avoid:* "sync", "rebase", "pull": it
 is a merge, and nothing is fetched; *Avoid:* a bare "take-in", which is a running

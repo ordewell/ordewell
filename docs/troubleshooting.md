@@ -309,7 +309,16 @@ You resolve the conflict yourself, with git, when the repair failed or the limit
 agent's configuration, or when repairs are off. A repair that failed is not tried
 again until your branch or the run has changed.
 
-To turn both off, set `ORDEWELL_NO_TAKE_IN=1` in the environment Ordewell starts
+### Merge all says it would bring commits back
+
+You took commits off your branch, by a reset or an amend, after the run had taken
+them in. Merging would put back what you removed, so nothing was merged. Commit
+again what you want to keep and press Merge all again, or merge the run's branch
+with git and leave out what you dropped. A rebase, or an amend that only adds or
+says it differently, is no reason to stop. The run's branch still has the old
+commits in its history, as any branch started from them would.
+
+To turn all of this off, set `ORDEWELL_NO_TAKE_IN=1` in the environment Ordewell starts
 in, or in `~/.ordewell/.env`, and restart it.
 
 ## A merge waits on your uncommitted changes
@@ -367,8 +376,11 @@ commits, stashes or discards your changes itself.
 
 Sessions in one folder share its checkout, and each one merges into the branch
 checked out there. Sessions that only read, plan or chat are fine side by side.
-Two that both change files get in each other's way: one's uncommitted edits or
-merged work can hold back the other's merge.
+Two that both change files work beside each other: what one merges, the other
+[takes in](#a-run-took-in-my-new-commits-or-did-not) before its next task. Where
+both changed the same lines, Merge all of the second has
+[an agent repair it](#merge-all-met-a-conflict-with-my-branch). Your own
+uncommitted edits to a file a merge changes still hold that merge back.
 
 For work that should land on its own, give it its own folder: a fresh clone, or
 `git worktree add ../<name> -b <branch>`. Do not copy the folder: a copy brings

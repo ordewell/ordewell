@@ -591,9 +591,11 @@ export interface IsolationView {
  * `index-locked`: git refused the merge because another git process held the
  * repo's index lock, before it touched anything. `integration-gone`: the
  * repo's integration branch is gone, and the run landed work there, which no
- * merge can bring in without it.
+ * merge can bring in without it. `dropped-commits`: the user took commits off
+ * their branch that the run had taken in from it, and the merge would bring
+ * them back.
  */
-export type IsolationMergeBlockReason = 'merge-in-progress' | 'conflict' | 'uncommitted-changes' | 'partial-landing' | 'wrong-branch' | 'index-locked' | 'integration-gone' | 'git-error';
+export type IsolationMergeBlockReason = 'merge-in-progress' | 'conflict' | 'uncommitted-changes' | 'partial-landing' | 'wrong-branch' | 'index-locked' | 'integration-gone' | 'dropped-commits' | 'git-error';
 
 export interface IsolationMergeBlock {
   repo: string;
@@ -606,8 +608,10 @@ export interface IsolationMergeBlock {
   actual?: string;
   /** `wrong-branch` only: the repo is in the middle of a rebase, which is what detached its HEAD. */
   rebasing?: true;
-  /** `integration-gone` only: the integration branch that is gone. */
+  /** `integration-gone`: the integration branch that is gone. `dropped-commits`: the user's branch. */
   branch?: string;
+  /** `dropped-commits` only: the subjects of the commits taken off it, newest first, a few at most. */
+  commits?: string[];
 }
 
 /**
