@@ -227,6 +227,10 @@ export class FrameStore {
           if (group.tabs.some((candidate) => candidate.key === key)) this.dispatch({ type: 'close', group: index, key });
         });
       },
+      inBothPanes: (tab) => {
+        const key = tabKey(tab);
+        return this.state.layout.groups.filter((group) => group.tabs.some((candidate) => candidate.key === key)).length > 1;
+      },
       showActivity: (activity: ActivityId) => {
         this.dispatch({ type: 'activity', activity });
       },

@@ -355,8 +355,14 @@ interface ChunkUsage {
   prompt_cache_hit_tokens?: number;
   /** Moonshot's, likewise. */
   cached_tokens?: number;
-  /** OpenRouter's, in USD credits. */
+  total_tokens?: number;
+  /** OpenRouter's, in USD credits: what it charged the account. */
   cost?: number;
+  /** The call ran on a key of the user's own at the upstream, which charges for it; `cost` is then OpenRouter's fee alone. */
+  is_byok?: boolean;
+  cost_details?: { upstream_inference_cost?: number | null } | null;
+  /** xAI's, in ten-billionths of a dollar. */
+  cost_in_usd_ticks?: number;
 }
 
 /**
@@ -529,6 +535,16 @@ function finish(reason: string, hasCalls: boolean): FinishReason {
   return hasCalls || reason === 'tool_calls' || reason === 'function_call' ? 'tool-calls' : 'stop';
 }
 
+const USD_TICKS = 10_000_000_000;
+
+/** What the provider says the call cost, in USD. */
+function statedCost(provider: AiProvider, u: ChunkUsage): number | undefined {
+  if (provider === 'xai') return typeof u.cost_in_usd_ticks === 'number' ? u.cost_in_usd_ticks / USD_TICKS : undefined;
+  if (provider !== 'openrouter' || typeof u.cost !== 'number') return undefined;
+  const upstream = u.is_byok === true ? u.cost_details?.upstream_inference_cost : undefined;
+  return u.cost + (typeof upstream === 'number' ? upstream : 0);
+}
+
 function modelUsage(provider: AiProvider, u: ChunkUsage): ModelUsage | undefined {
   const usage: ModelUsage = {};
   if (u.prompt_tokens !== undefined) usage.inputTokens = u.prompt_tokens;
@@ -539,7 +555,10 @@ function modelUsage(provider: AiProvider, u: ChunkUsage): ModelUsage | undefined
   if (cacheWrite !== undefined) usage.cacheWriteTokens = cacheWrite;
   const reasoning = u.completion_tokens_details?.reasoning_tokens;
   if (reasoning !== undefined) usage.reasoningTokens = reasoning;
-  if (provider === 'openrouter' && typeof u.cost === 'number') usage.cost = { amount: u.cost, currency: 'USD' };
+  // xAI counts its thoughts beside the reply, as only its total shows, and bills both as output.
+  if (reasoning && u.total_tokens === (u.prompt_tokens ?? 0) + (u.completion_tokens ?? 0) + reasoning) usage.outputTokens = (u.completion_tokens ?? 0) + reasoning;
+  const cost = statedCost(provider, u);
+  if (cost !== undefined) usage.cost = { amount: cost, currency: 'USD' };
   return Object.keys(usage).length > 0 ? usage : undefined;
 }
 

@@ -47,10 +47,10 @@ export function summarizeOutput(reviewReason: string | undefined, output: string
   };
 }
 
-/** `allTasks` is the plan tree, read in plan order, so a subtask is named by its dotted label. */
-export function collectDirectDependencyOutputs(task: Task, allTasks: readonly Task[]): PriorOutput[] {
+/** `allTasks` is the plan tree, read in plan order, so a subtask is named by its dotted label. `id` is the dependency's. */
+export function collectDirectDependencyOutputs(task: Task, allTasks: readonly Task[]): (PriorOutput & { id: string })[] {
   const deps = new Set(afterAllReader(allTasks)(task));
-  const out: PriorOutput[] = [];
+  const out: (PriorOutput & { id: string })[] = [];
   for (const { task: dep, label } of flattenTasksWithParents(allTasks)) {
     const skipped = dep.status === 'skipped' ? { ...(dep.skipReason ? { reason: dep.skipReason } : {}) } : undefined;
     // A skip is said even of a task that never ran: the dependent starts without it.
@@ -58,6 +58,7 @@ export function collectDirectDependencyOutputs(task: Task, allTasks: readonly Ta
     // A check's summary is its latest round's: the loop clears it as the check runs again.
     const round = dep.loop?.body.includes(task.id) && betweenRounds(dep) ? { round: loopRoundOf(dep), maxRounds: dep.loop.maxRounds } : undefined;
     out.push({
+      id: dep.id,
       label,
       title: dep.title,
       reviewReason: dep.outputSummary?.reviewReason ?? '',
@@ -85,6 +86,27 @@ function indent(text: string): string {
  */
 function handoffText(handoff: HandoffDigest, label: string): string {
   return boundedHandoffLines(handoff, (more) => `(+${more} more finding${more === 1 ? '' : 's'}; read task #${label})`).join('\n');
+}
+
+/** A handoff as a task's first message carried it: the attempt it is from, and the very text. */
+export interface CarriedHandoff {
+  attempt: number;
+  text: string;
+}
+
+/**
+ * The handoffs `prompt` carries, by task, so a `read` need not send them again
+ * (ADR-0047). Each is looked up in the prompt itself: a continue's or a
+ * subplanner's holds none, whatever its task depends on. One that does not say
+ * which attempt it is from is left out, since a read could not tell it from a
+ * later one.
+ */
+export function carriedHandoffs(task: Task, allTasks: readonly Task[], prompt: string): Map<string, CarriedHandoff> {
+  return new Map(collectDirectDependencyOutputs(task, allTasks).flatMap(({ id, label, handoff }) => {
+    if (handoff?.attempt === undefined) return [];
+    const text = handoffText(handoff, label);
+    return prompt.includes(indent(text)) ? [[id, { attempt: handoff.attempt, text }] as const] : [];
+  }));
 }
 
 /** A plan saved before handoffs has only the report, so its share is cut as it always was. */

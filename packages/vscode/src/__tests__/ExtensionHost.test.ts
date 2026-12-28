@@ -277,6 +277,7 @@ function fakeResolver(modelsByRunner: Partial<Record<string, DiscoveredModel[]>>
     cachedPlannerCatalog: vi.fn(() => []),
     contextWindowFor: vi.fn(() => undefined),
     maxOutputTokensFor: vi.fn(() => undefined),
+    listPriceOf: vi.fn(() => undefined),
     warmPickerOptions: vi.fn(),
     withRunnerEnv: vi.fn(),
     holdRunnerEnv: vi.fn(),

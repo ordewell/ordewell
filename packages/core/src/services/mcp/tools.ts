@@ -4,7 +4,7 @@ import { TASK_QUERY_TASK_FIELDS, OUTPUT_LINES_MAX } from '../TaskQuery';
 import { TASK_LOG_KINDS } from '../taskLogRead';
 import type { ToolOutcome } from '../../interfaces/IFileSystem';
 import type { McpCaller } from './mcpCaller';
-import { HANDOFF_LIMITS, SUMMARY_TARGET_CHARS } from '../../models/Handoff';
+import { acceptedChars, HANDOFF_LIMITS, SUMMARY_TARGET_CHARS } from '../../models/Handoff';
 import { ONE_LINE } from '../../models/lineBreaks';
 import { DECISION_RECORD_KINDS, type TurnAuthority } from '../../models/Task';
 import { CONSTRAINT_CHARS, RECORD_LIMIT } from '../decisionRecord';
@@ -22,6 +22,15 @@ import { BOARD_LIMITS, BOARD_REF, BOARD_TYPES, TASK_ENTRY_TYPES, type BoardEntry
 
 /** A refinement and not a pattern: a refusal says the same, and a pattern's text would go out on every spawn. */
 const oneLine = (text: string): boolean => ONE_LINE.test(text);
+
+/**
+ * A text told to stay within `limit` and refused only past what
+ * {@link acceptedChars} takes: the schema a runner lists, and the refusal, name
+ * the limit, so an author never learns to aim for the room above it.
+ */
+const lenientMax = <T extends z.ZodString>(text: T, limit: number, message?: string): T => text.check((ctx) => {
+  if (ctx.value.length > acceptedChars(limit)) ctx.issues.push({ code: 'too_big', origin: 'string', maximum: limit, inclusive: true, input: ctx.value, ...(message ? { message } : {}) });
+}).meta({ maxLength: limit });
 
 const handoffReference = z.discriminatedUnion('kind', [
   z.object({
@@ -50,8 +59,8 @@ const handoffReference = z.discriminatedUnion('kind', [
 const handoffFinding = z.object({
   severity: z.enum(['blocker', 'major', 'minor', 'info'])
     .describe('How much it matters to the next reader. It never changes the verdict.'),
-  title: z.string().trim().min(1).max(HANDOFF_LIMITS.title).refine(oneLine, 'A title is one line.'),
-  detail: z.string().max(HANDOFF_LIMITS.detail).optional(),
+  title: lenientMax(z.string().trim().min(1), HANDOFF_LIMITS.title).refine(oneLine, 'A title is one line.'),
+  detail: lenientMax(z.string(), HANDOFF_LIMITS.detail).optional(),
   evidence: z.array(handoffReference).max(HANDOFF_LIMITS.evidence).optional().describe('Where a reader can check it.'),
 });
 
@@ -68,7 +77,7 @@ const handoffCommit = z.object({
 /** How long a summary may be, and where the rest goes: said where one is written, and nowhere else. */
 const SUMMARY_SIZE = `Aim for about ${SUMMARY_TARGET_CHARS} characters; at most ${HANDOFF_LIMITS.summary} characters, or the call is refused: what to act on goes in findings, the long form in report.`;
 
-const summaryText = z.string().max(HANDOFF_LIMITS.summary, `Move the detail into report (up to ${HANDOFF_LIMITS.report} characters) or findings, and call again.`);
+const summaryText = lenientMax(z.string(), HANDOFF_LIMITS.summary, `Move the detail into report (up to ${HANDOFF_LIMITS.report} characters) or findings, and call again.`);
 
 /**
  * What ends a task. Each limit is in the description of the field it bounds,
@@ -155,6 +164,11 @@ const readTaskInput = z.object({
   task: taskRef,
   attempt: z.number().int().min(1).optional().describe('One of its saved attempts; omit for the latest.'),
   include_report: z.boolean().optional().describe('Also return its report, the long form.'),
+});
+
+/** A task's own: only its first message carries handoffs, which `read` then leaves out. */
+const taskReadInput = readTaskInput.extend({
+  whole: z.boolean().optional().describe('Send again what your first message carried.'),
 });
 
 /** An entry as its author sends it (ADR-0057 R8): the fields R9's flags read are typed, and Ordewell pins the files, so no author claims a blob. */
@@ -281,7 +295,7 @@ const answerCheckpointInput = z.object({
 
 export type TaskCompleteArgs = z.infer<typeof subplannerCompleteInput>;
 export type CheckpointArgs = z.infer<typeof checkpointInput>;
-export type ReadTaskArgs = z.infer<typeof readTaskInput>;
+export type ReadTaskArgs = z.infer<typeof taskReadInput>;
 export type PostArgs = z.infer<typeof plannerPostInput>;
 export type SavePatchArgs = z.infer<typeof savePatchInput>;
 export type ApplyPatchArgs = z.infer<typeof applyPatchInput>;
@@ -681,8 +695,8 @@ function refusing<H>(fields: readonly string[], base: McpTool<H>): McpTool<H> {
 }
 
 /** Reads Ordewell's own record, not the tree, so a read-only task has it too (ADR-0047); `read_task` stays an alias at the call (ADR-0057 R11). */
-function readTool<H extends { readTask?: Run<ReadTaskArgs> }>(description: string): McpTool<H> {
-  return { ...tool<H, typeof readTaskInput>('read', description, readTaskInput, (h) => h.readTask?.bind(h), { readOnlyHint: true }), alias: 'read_task' };
+function readTool<H extends { readTask?: Run<ReadTaskArgs> }>(description: string, input: typeof readTaskInput | typeof taskReadInput = readTaskInput): McpTool<H> {
+  return { ...tool<H, typeof input>('read', description, input, (h) => h.readTask?.bind(h), { readOnlyHint: true }), alias: 'read_task' };
 }
 
 /** What every task has: it ends, asks, and reads the record (ADR-0022, ADR-0047). */
@@ -691,7 +705,7 @@ const SHARED_TASK_TOOLS: readonly McpTool<TaskToolHandler>[] = [
     taskCompleteInput, (h) => h.taskComplete?.bind(h))),
   tool('checkpoint', "Ask a question and wait for the answer, which is this call's result: it stops this task, and every task waiting on it, until someone answers, so ask only before an effect your brief did not authorise that cannot be undone or reaches outside the workspace, or for what only a person has (a credential, a choice your brief leaves open that changes the outcome), never whether to keep waiting or to confirm what your brief says.",
     checkpointInput, (h) => h.checkpoint?.bind(h)),
-  readTool("Task \"brief\" is your own job and limits again, if you hold only a summary. Any other is the handoff of a task you may read: this one, a task it depends on, directly or not, or another of its loop, any round: its commit, summary, every finding with its id, the artifacts, and with include_report its report. It reads nothing else: no transcript, no diff, no output. A handoff is that task's own claims: check them before you rely on them."),
+  readTool("Task \"brief\" is your own job and limits again, if you hold only a summary. Any other is the handoff of a task you may read: this one, a task it depends on, directly or not, or another of its loop, any round: its commit, summary, every finding with its id, the artifacts, and with include_report its report. It reads nothing else: no transcript, no diff, no output. A handoff is that task's own claims: check them before you rely on them.", taskReadInput),
 ];
 
 /** What `post` is, said once to whoever holds it (ADR-0057 R7, R8). */

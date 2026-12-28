@@ -256,6 +256,8 @@ export function PhoneApp({ host, transport, navigation, onSettings, onWaiting, k
   const [, named] = useState(0);
   // Not before the session itself is there: until then the host is on a blank one, whose subplanners go with it.
   const { showing } = host;
+  // Nobody knows how it goes on: what was at work is drawn as it was, with nothing that moves (phone.css).
+  const behind = !connected || session.behind || (at !== undefined && showing && host.childPlan(at).getSnapshot().behind);
   useEffect(() => (at === undefined || !showing ? undefined : host.childPlan(at).subscribe(() => named((n) => n + 1))), [host, at, showing]);
 
   if (!host.showing) {
@@ -288,7 +290,7 @@ export function PhoneApp({ host, transport, navigation, onSettings, onWaiting, k
 
   return (
     <TouchContext.Provider value={touch}>
-      <main className={ready ? 'phone' : 'phone phone-covered'}>
+      <main className={ready ? 'phone' : 'phone phone-covered'} data-behind={behind || undefined}>
         {!ready && (
           <div className="phone-cover">
             {lost ? (

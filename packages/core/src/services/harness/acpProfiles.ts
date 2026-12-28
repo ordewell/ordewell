@@ -543,8 +543,11 @@ export interface AcpProfile {
    * of the turn, its context meter, is a `usage_update` sent just after the
    * answer (Kimi Code), so the turn's end waits a moment for it. The
    * answer's own `usage` comes first; absent, only that is read.
+   * `last-call`: that `usage` is of the turn's last model call alone (goose).
    */
-  usage?: { from: 'meta'; key: string } | { from: 'after-answer' };
+  usage?: { from: 'meta'; key: string } | { from: 'after-answer' } | { from: 'last-call' };
+  /** The agent leaves a turn's thoughts out of its `outputTokens`, though they are billed as output (Gemini CLI). */
+  thoughtsApart?: true;
   usageLimitReset?(tail: string, now: Date): Date | null;
   promptCacheTtlMs?: number;
   /** Absent: writable tasks only. */

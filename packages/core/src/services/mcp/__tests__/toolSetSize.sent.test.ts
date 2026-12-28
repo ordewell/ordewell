@@ -32,12 +32,13 @@ describe('the tool list a runner is actually sent', () => {
     // `checkpoint` says when to ask, since its description is all some runners read as they choose: a call stops the task and what waits on it.
     // `task_complete` says, where it is filled in, that `blocked` is an outside obstacle and not work left, and where a summary over its limit goes: runners stopped on a large brief, and overran the limit up to five times a run.
     // `wait_for` (ADR-0074), 1,042 bytes and the ceiling raised by exactly that: a task parks on a sibling's work instead of sleeping and polling inside its attempt, which held a slot for over an hour in a recorded run.
-    ['TASK_TOOLS', TASK_TOOLS, 8_190],
+    ['TASK_TOOLS', TASK_TOOLS, 8_276],
     // `task_complete` names a summary's target, about 1,100 characters, beside its limit: 48 bytes, and the read-only ceilings raised by exactly that (the others had room). About three in ten first calls were refused a little over the limit, each re-sending the runner's context.
-    ['READ_ONLY_TASK_TOOLS', READ_ONLY_TASK_TOOLS, 9_950],
+    // `read`'s `whole` (ADR-0047), 86 characters and each budget with `read` raised by exactly that: `read` leaves out what the first message carried, and a runner that no longer holds it needs a way to ask.
+    ['READ_ONLY_TASK_TOOLS', READ_ONLY_TASK_TOOLS, 10_036],
     // A board's cost to a runner in a subtree (ADR-0057 R8, R11): `post` and nothing else, `read` taking "board" as it stands.
-    ['a task on a board', taskToolSet({ board: true }), 9_080],
-    ['a read-only task on a board', taskToolSet({ readOnly: true, board: true }), 10_840],
+    ['a task on a board', taskToolSet({ board: true }), 9_166],
+    ['a read-only task on a board', taskToolSet({ readOnly: true, board: true }), 10_926],
     // Delegation's cost, past the flat list (ADR-0057 R11): what `submit_plan` adds to take a delegated task, `read`, `post`, and a raise on `answer_checkpoint` (ADR-0056 M5).
     // `retry_task`'s raise (ADR-0056 M5), 214 bytes and both delegating ceilings raised by exactly that: a child that ended for its budget could be given more only by starting over.
     // `post`'s `replaces` (ADR-0057 R12), 96 bytes, the ceiling of each planner with a board raised by exactly that: a correction could only be pinned beside the pin it corrected.
