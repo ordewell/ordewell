@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CONNECTORS } from '../harness/connectors';
+import { limitInReply } from '../harness/limitMessages';
 import { classifyRunnerStop, classifyTurnFailure, readUsageLimitReset, withDeclaredLimit } from '../runnerExit';
 
 const NOW = new Date('2026-12-28T12:00:00Z');
@@ -59,6 +60,19 @@ describe('when a declared limit ends', () => {
     expect(readUsageLimitReset(id, failed(id, message), NOW)?.toISOString()).toBe(ends);
   });
 
+  it('reads Claude Code\'s extra usage as the plan\'s limit where it names the reset, and as a balance where it does not', () => {
+    const failure = failed('claude-code', "You're out of extra usage · resets 6pm (America/Toronto)");
+    expect(classifyRunnerStop(failure)).toBe('usage-limit');
+    expect(readUsageLimitReset('claude-code', failure, NOW)?.toISOString()).toBe('2026-12-28T23:00:00.000Z');
+    expect(classifyTurnFailure(failed('claude-code', "You're out of extra usage"))).toBe('funds');
+  });
+
+  it('takes a date with no year as the nearest one, just before New Year too', () => {
+    const after = new Date('2027-01-01T00:00:05Z');
+    const failure = withDeclaredLimit('qwen-code', { message: 'Quota exhausted: x. The quota will reset at 12-31 23:59:50 UTC.' }, after);
+    expect(readUsageLimitReset('qwen-code', failure, after)?.toISOString()).toBe('2026-12-31T23:59:00.000Z');
+  });
+
   it.each([
     ['copilot-cli', "You've hit your rate limit. Please wait for your limit to reset on Smarch 2, 2027 at 2:15 PM."],
     ['qwen-code', 'Quota exhausted: hour allocated quota exceeded'],
@@ -75,11 +89,46 @@ describe('when a declared limit ends', () => {
 
   it('retries a limit that ends within moments instead of pausing on it', () => {
     expect(classifyRunnerStop(failed('gemini-cli', 'You have exhausted your capacity on this model. Your quota will reset after 5s.'))).toBe('transient');
+    expect(classifyRunnerStop(failed('gemini-cli', 'You have exhausted your capacity on this model. Your quota will reset after 500ms.'))).toBe('transient');
     expect(classifyRunnerStop(failed('copilot-cli', "You've hit your rate limit. Please wait for your limit to reset in under a minute."))).toBe('transient');
   });
 });
 
+describe('a limit notice as the last line of a reply', () => {
+  const read = (id: string, reply: string) => limitInReply(CONNECTORS[id].limits, reply);
+
+  it.each([
+    ['antigravity-cli', '⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h6m59s.'],
+    ['antigravity-cli', '⚠ You have exhausted your quota on this model.'],
+    ['cursor-agent', 'Upgrade your plan to continue'],
+    ['cursor-agent', 'Error: RetriableError: [resource_exhausted] Error'],
+    ['cursor-agent', 'Weekly usage limit reached. It resets in 3 days. Buy credits to keep going now.'],
+    ['cursor-agent', "You've hit your usage limit for Opus"],
+    ['cursor-agent', 'Your team has reached its usage limit Please reach out to an admin to enable on-demand usage, or return on 11/15/2026 when your limit resets.'],
+    ['copilot-cli', "✗ You've hit your rate limit. Please wait for your limit to reset in 3 hours 49 minutes or switch to auto model to continue. Learn More (https://docs.github.com/copilot/concepts/rate-limits)."],
+    ['copilot-cli', "You've run out of your included AI credits for the month. Manage budget: https://github.com/settings/copilot/features"],
+  ])('%s: is read from %j', (id, line) => {
+    expect(read(id, `Done so far.\n\n${line}\n`)).toBe(line.replace(/^(?:⚠|✗|Error:) /, ''));
+  });
+
+  it.each([
+    ['antigravity-cli', '⚠ Individual quota reached is the string I now translate.'],
+    ['cursor-agent', 'Weekly usage limit reached now shows a banner with a link.'],
+    ['cursor-agent', 'Weekly usage limit reached. The banner now says so.'],
+    ['cursor-agent', "You've hit your usage limit is the text the new dialog shows."],
+    ['copilot-cli', 'You have no quota rows left in the table, so the migration is complete.'],
+    ['copilot-cli', "You've hit your rate limit handler with 40 calls and it held."],
+  ])('%s: an answer that opens its last line with the words stays an answer: %j', (id, line) => {
+    expect(read(id, line)).toBeNull();
+  });
+});
+
 describe('what is no usage limit', () => {
+  it('finds Claude Code\'s limit after output that quotes its other messages', () => {
+    const tail = "README: \"You're out of usage credits. Run /usage-credits to keep using\"\nYou've hit your session limit · resets 11pm (Europe/Rome)";
+    expect(classifyRunnerStop(failed('claude-code', tail))).toBe('usage-limit');
+  });
+
   it.each([
     'I added a daily quota per user and a test for the usage page.',
     'The quota table is exhausted only when every row is used.',

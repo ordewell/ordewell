@@ -583,6 +583,25 @@ describe('a limit the task\'s own runner words its own way', () => {
     expect(task('t1').awaitingReason).toBe('input');
   });
 
+  // Nothing is left to try the turn again in, so a limit about to end pauses, as it always has.
+  it.each([
+    ['a limit about to end', 'claude-code', "You've hit your session limit · resets 7:01pm (Europe/Rome)"],
+    ['a throttle', 'copilot-cli', 'Copilot received too many requests from your account in a short time, across all of your sessions.'],
+  ])('pauses on %s when the runner is gone, by exit or by a refused start', async (_what, runner, words) => {
+    const exited = await start(runner);
+    exited.sessions[0].emitOutput(words);
+    exited.sessions[0].emitExit(1);
+    await until(() => exited.task('t1').status !== 'in_progress');
+    expect(exited.task('t1')).toMatchObject({ status: 'awaiting_user', awaitingReason: 'usage-limit' });
+
+    const refused = setup();
+    refused.orchestrator.loadPlan([createTask({ id: 't1', order: 1, title: 'Only', prompt: 'do it', assignedRunner: runner })], [runner]);
+    refused.spawn.mockRejectedValueOnce(new RunnerStartupExit(words));
+    await refused.orchestrator.forceStartTask('t1');
+    await until(() => refused.task('t1').status !== 'in_progress');
+    expect(refused.task('t1')).toMatchObject({ status: 'awaiting_user', awaitingReason: 'usage-limit' });
+  });
+
   it('tries a throttle again instead of pausing on it', async () => {
     const { sessions, task } = await start('copilot-cli');
     hitLimitInTurn(sessions[0], 'Copilot received too many requests from your account in a short time, across all of your sessions.');

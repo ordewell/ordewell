@@ -1372,7 +1372,7 @@ means: `usage-limit` pauses the task, `throttle` is retried, `funds` and
 `plan` are no wait's to fix. Every connector declares them or writes down why it
 has none, which a test holds. A runner that sends the message as the last line
 of a reply and ends the turn as completed (Antigravity CLI, Cursor) says so with
-`replyLead`, and that turn fails.
+`inReply`, and that turn fails.
 *Avoid:* "rate limit" for a *usage limit*: the first passes in seconds.
 
 **Usage-limit resume** (`readUsageLimitReset`, `LimitPauses`,

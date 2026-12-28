@@ -47,7 +47,6 @@ const QWEN_CODE_LIMITS: LimitMessages = {
   ],
 };
 
-const HALF_YEAR_MS = 183 * 24 * 60 * 60_000;
 const QWEN_RESET_RE = /\b[Rr]eset at (?:(\d{4})-)?(\d{2})-(\d{2}) (\d{2}):(\d{2})(?::\d{2})? UTC/g;
 
 /** "The quota will reset at 07-27 09:25:00 UTC": the year only when the provider names it. */
@@ -57,9 +56,9 @@ function qwenUsageLimitReset(text: string, now: Date): Date | null {
   const [, year, mon, day, hour, minute] = m;
   const at = (y: number) => new Date(Date.UTC(y, Number(mon) - 1, Number(day), Number(hour), Number(minute)));
   if (year) return at(Number(year));
-  const thisYear = at(now.getUTCFullYear());
-  // A date months behind, with no year, is the coming January's.
-  return now.getTime() - thisYear.getTime() > HALF_YEAR_MS ? at(now.getUTCFullYear() + 1) : thisYear;
+  // With no year it is the nearest such date, on either side of New Year.
+  const away = (d: Date) => Math.abs(d.getTime() - now.getTime());
+  return [-1, 0, 1].map((y) => at(now.getUTCFullYear() + y)).reduce((a, b) => (away(b) < away(a) ? b : a));
 }
 
 /**

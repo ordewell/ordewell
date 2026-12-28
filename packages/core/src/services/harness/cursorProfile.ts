@@ -89,7 +89,10 @@ const CURSOR_AGENT_LIMITS: LimitMessages = {
     },
   ],
   // cursor-agent ends a refused turn as completed, with the refusal as its last words.
-  replyLead: /^(?:Error: )?/,
+  inReply: {
+    before: /^(?:Error: )?/,
+    after: /^(?: Error)?(?: for [A-Z][\w.-]*(?: [\d.]+)?)?\.?(?: It resets in [^.]+\.)?(?: Buy credits to keep going now\.)?$|^\.? Please reach out to an admin [^\n]* when your limit resets\.$/,
+  },
 };
 
 const CURSOR_RETURN_RE = /\breturn on (\d{1,2})\/(\d{1,2})\/(\d{4}) when your limit resets/g;

@@ -25,7 +25,7 @@ import type { Landing, LandingOutcome } from './Landing';
 import { ACT_DECISION_MS, PLANNER_DECISION_MS } from './RunnerApprovals';
 import { acceptedConfigNotice, checkoutConfigNotice, configHoldReason, namedInBriefs, restoredConfigReason, TaskStartConfig, unheldConfigNotice, type StartConfigFound } from './taskStartConfig';
 import { taskRefOf } from './TaskRefs';
-import { classifyRunnerStop, classifyTurnFailure, PROVIDER_RETRY_DELAYS_MS, withDeclaredLimit, type TurnFailure, type TurnFailureKind } from './runnerExit';
+import { classifyRunnerStop, classifyTurnFailure, endedOnLimit, PROVIDER_RETRY_DELAYS_MS, withDeclaredLimit, type TurnFailure, type TurnFailureKind } from './runnerExit';
 import type { ResearchTasks } from './ResearchTasks';
 import { declaredWrites } from './plannerModes';
 import {
@@ -1489,7 +1489,7 @@ export class Attempts implements AttemptReads {
     const attachTimeout = err instanceof McpAttachTimeout;
     // A script has no runner whose account a limit could stop (ADR-0035).
     const refusal = withDeclaredLimit(attempt.runner, { message });
-    if (attempt.kind.kind !== 'repair' && !attempt.script && classifyRunnerStop(refusal) === 'usage-limit') {
+    if (attempt.kind.kind !== 'repair' && !attempt.script && endedOnLimit(attempt.runner, refusal)) {
       // The limit refused the turn Ordewell was starting: a pause, as one
       // mid-turn is, and the saved session stays for the resume to continue.
       return { kind: 'usage-limited', taskId: task.id, attempt, said: refusal, output: '' };
@@ -2281,7 +2281,7 @@ export class Attempts implements AttemptReads {
     const signedOut = landing ? null : this.signedOut(attempt, lastWords(attempt, verdict, summary));
     if (this.live.get(taskId) !== attempt) return;
     // A pause is no verdict, however the limit arrived (ADR-0018, U1).
-    const limited = !landing && stoppedMidTurn !== null && classifyRunnerStop(typeof stoppedMidTurn === 'string' ? withDeclaredLimit(attempt.runner, { message: stoppedMidTurn }) : stoppedMidTurn) === 'usage-limit' ? stoppedMidTurn : null;
+    const limited = !landing && stoppedMidTurn !== null && endedOnLimit(attempt.runner, stoppedMidTurn) ? stoppedMidTurn : null;
     this.end(taskId, landing ? 'passed' : limited !== null ? 'usage-limit' : 'failed');
     if (limited !== null) return this.host.settle({ kind: 'usage-limited', taskId, attempt, said: limited, output: summary });
     store.setTaskVerdict(taskId, verdict);

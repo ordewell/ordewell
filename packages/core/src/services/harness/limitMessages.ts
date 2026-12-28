@@ -31,10 +31,11 @@ export interface LimitMessages {
   none?: string;
   /**
    * For a runner that sends its limit as the last line of a reply and then
-   * ends the turn as completed: what precedes the message on that line. Such
-   * a line fails the turn; absent, a reply is never read.
+   * ends the turn as completed: what the runner puts around the message on
+   * that line. Such a line fails the turn; absent, a reply is never read.
+   * `after` ends in `$`: an answer can open its last line with the same words.
    */
-  replyLead?: RegExp;
+  inReply?: { before: RegExp; after: RegExp };
 }
 
 /** What a declaration needs of the profile or connector that carries it. */
@@ -77,27 +78,31 @@ function resetOf(runner: DeclaresLimits, words: string, now: Date): Date | null 
 
 /**
  * The limit message a reply ends with, or null. The whole last line must be
- * the message, after the runner's lead: an answer that quotes or explains a
+ * the message, with what the runner puts around it: an answer that quotes or explains a
  * limit is an answer.
  */
 export function limitInReply(limits: LimitMessages, reply: string): string | null {
-  if (!limits.replyLead) return null;
+  if (!limits.inReply) return null;
+  const { before, after } = limits.inReply;
   const line = reply.trimEnd().split('\n').at(-1)?.trim() ?? '';
-  const lead = limits.replyLead.exec(line);
+  const lead = before.exec(line);
   if (lead?.index !== 0) return null;
   const said = line.slice(lead[0].length);
-  return limits.messages.some((m) => m.says.exec(said)?.index === 0) ? said : null;
+  return limits.messages.some((m) => {
+    const words = m.says.exec(said);
+    return words?.index === 0 && after.test(said.slice(words[0].length));
+  }) ? said : null;
 }
 
-const UNIT_MS: Readonly<Record<string, number>> = { d: 24 * 60 * 60_000, h: 60 * 60_000, m: 60_000, s: 1000 };
-const DURATION_RE = /(\d+(?:\.\d+)?)\s*(d(?:ays?)?|h(?:ours?)?|m(?:in(?:ute)?s?)?|s(?:ec(?:ond)?s?)?)(?![a-z])/gi;
+const UNIT_MS: Readonly<Record<string, number>> = { d: 24 * 60 * 60_000, h: 60 * 60_000, m: 60_000, s: 1000, ms: 1 };
+const DURATION_RE = /(\d+(?:\.\d+)?)\s*(d(?:ays?)?|h(?:ours?)?|m(?:in(?:ute)?s?)?|s(?:ec(?:ond)?s?)?|ms)(?![a-z])/gi;
 
 /** "3 hours 49 minutes", "14h31m7s", "7d", "under a minute"; undefined where no length is named. */
 function durationMs(text: string): number | undefined {
   if (/\bunder a minute\b/i.test(text)) return UNIT_MS.m;
   const parts = [...text.matchAll(DURATION_RE)];
   if (parts.length === 0) return undefined;
-  return parts.reduce((sum, [, n, unit]) => sum + Number(n) * UNIT_MS[unit[0].toLowerCase()], 0);
+  return parts.reduce((sum, [, n, unit]) => sum + Number(n) * (UNIT_MS[unit.toLowerCase()] ?? UNIT_MS[unit[0].toLowerCase()]), 0);
 }
 
 /** A reset reader for a runner that says how long is left: `re` is global, its first group the length. */

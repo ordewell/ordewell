@@ -166,6 +166,16 @@ export function withDeclaredLimit<T extends TurnFailure>(runner: string, failure
   return usageLimit === undefined ? failure : { ...failure, usageLimit };
 }
 
+/**
+ * Whether a limit ended a runner that is gone: it exited mid-turn, or refused
+ * its start. No session is left to try the turn again in, so a throttle, or a
+ * limit about to end, pauses its task too, where it would otherwise fail it.
+ */
+export function endedOnLimit(runner: string, said: string | TurnFailure): boolean {
+  const failure = withDeclaredLimit(runner, typeof said === 'string' ? { message: said } : said);
+  return failure.usageLimit === 'throttle' || classifyRunnerStop(failure) === 'usage-limit';
+}
+
 function wordsOf(said: string | TurnFailure): string {
   return typeof said === 'string' ? said : said.message;
 }

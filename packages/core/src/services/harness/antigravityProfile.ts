@@ -190,7 +190,10 @@ const ANTIGRAVITY_CLI_LIMITS: LimitMessages = {
     },
   ],
   // agy answers a turn its quota refused with this line and `end_turn`, no error.
-  replyLead: /^⚠\uFE0F? /,
+  inReply: {
+    before: /^⚠\uFE0F? /,
+    after: /^\.?(?: Please upgrade your subscription to increase your limits\.)?(?: Contact your administrator to add funds\.)?(?: (?:Resets in|Your quota will reset after) [\ddhms]+\.?)?$/,
+  },
 };
 
 const antigravityUsageLimitReset = resetAfter(/\b(?:Resets in|reset after) ([\ddhms]+)/g);

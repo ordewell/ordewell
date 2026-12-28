@@ -72,7 +72,10 @@ const COPILOT_CLI_LIMITS: LimitMessages = {
     },
   ],
   // Whether Copilot answers a limited prompt with an error or ends the reply on it was never recorded, so both are read.
-  replyLead: /^(?:✗ |Error: )?/,
+  inReply: {
+    before: /^(?:✗ |Error: )?/,
+    after: /^(?:, across all of your sessions)?\.?(?: (?:Please wait for your limit to reset|Please switch models or wait for your limit to reset|Manage budget: https:|Go to https:)[^\n]*)?$/,
+  },
 };
 
 const COPILOT_RESET_AT_RE = /limit to reset on ([A-Z][a-z]+) (\d{1,2}), (\d{4}) at (\d{1,2}):(\d{2}) ([AP]M)/g;

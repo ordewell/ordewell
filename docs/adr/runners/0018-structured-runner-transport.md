@@ -521,7 +521,8 @@ and completion evidence.
   the messages the runner's connector or ACP profile declares decide
   (`limits`, `LimitMessages`), each with the source it was read in: only the
   account's quota pauses. A throttle that passes in seconds, one ending within
-  two minutes included, is retried as E1 has it, and a used-up balance or a
+  two minutes included, is retried as E1 has it while the runner is up, and
+  pauses where the runner exited on it or refused its start; and a used-up balance or a
   model outside the plan is a failed turn no wait fixes. Every connector
   declares its messages or writes down why it has none, and a test fails for one
   that does neither. Words nobody declared are read by the shared pattern, as
