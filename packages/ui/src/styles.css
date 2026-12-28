@@ -2443,6 +2443,47 @@ body.vscode-high-contrast-light .planner-pill-login::before {
   white-space: nowrap;
 }
 
+/* The last session: one line, whose goal gives way before its state does. It takes some of the screen's side padding, for a narrow panel's goal. */
+.empty-state-last {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: calc(100% + 36px);
+  max-width: var(--first-screen-column);
+  padding: 7px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.empty-state-last:hover,
+.empty-state-last:focus-visible {
+  background: var(--accent-subtle);
+  border-color: var(--accent);
+}
+
+.empty-state-last-lead {
+  color: var(--text-secondary);
+}
+
+.empty-state-last-goal {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.empty-state-last .ow-status {
+  flex: none;
+  font-size: 12px;
+}
+
 /* Goals to try: quiet lines on the column's edge, each a button. */
 .empty-state-examples {
   display: grid;

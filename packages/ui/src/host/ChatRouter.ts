@@ -23,6 +23,9 @@ export interface ChatHostPort extends WebviewHandlerPort {
   /** A built-in slash command (`isBuiltinSlashCommand`), trimmed. Its alias is the host's to resolve. */
   slashCommand(text: string): Promise<void>;
   newSession(): void | Promise<void>;
+  /** Answered with `lastGoal`, once it is read; the empty screen waits on nothing. */
+  readLastGoal(): void;
+  openSession(sessionId: string): Promise<void>;
   /** Sign a coding agent in with its own login; none named is the active planner. */
   loginPlanner(runner: string | undefined): Promise<void>;
   openTaskLog(taskId: string): void;
@@ -140,6 +143,12 @@ export class ChatRouter {
       case 'newSession':
         await port.newSession();
         await port.children?.refresh();
+        return;
+      case 'readLastGoal':
+        port.readLastGoal();
+        return;
+      case 'openSession':
+        await port.openSession(msg.sessionId);
         return;
       case 'loginPlanner':
         await port.loginPlanner(msg.runner);

@@ -1,10 +1,11 @@
 import * as vscode from 'vscode';
 import {
   AccountLimitMonitor, SettingsService, delegationOffered, listRunnerAccounts, runnerAccountsFile, assignedRunnerOf, createSession, createSkillsService, detectInstalledPlanner, installedPlannerAnswered, installedPlannerDetected, isPlannerBackend, createEmptyPlan, flattenTasks, parseMaxParallel, sessionRuntimeSettings, sessionTrimmedAt, taskRefOf,
-  type IIsolationPreview, type PlannerBackendId, type GlobalRunSettings, type LegacyPlanState, type RunnerId, type Session, type SessionDeps,
+  type IIsolationPreview, type PlannerBackendId, type GlobalRunSettings, type LastGoal, type LegacyPlanState, type RunnerId, type Session, type SessionDeps,
 } from '@ordewell/core';
 import { registerCommands, type CommandDeps } from './commands/CommandRegistry';
 import { followsUnsavedDefault, keepUnsavedDefault, seedSavedRunners, setRunnerEnabled, windowRunners } from './commands/enabledRunners';
+import { recordSessionOpen } from './commands/sessionPicker';
 import { handleSlashCommand, type SlashDeps } from './commands/SlashParser';
 import { handleNewSession, handleSessionMessage, handleStartPlanning, type PlanManagerDeps } from './plan/PlanManager';
 import { AttachedFiles, ATTACHMENT_SCHEME } from './providers/AttachedFiles';
@@ -76,6 +77,8 @@ export interface ExtensionServices {
   accountLimits?: AccountLimitMonitor;
   /** Reads the workspace's repositories and branches for the startup view (ADR-0013); absent, the view shows none. */
   isolationPreview?: IIsolationPreview;
+  /** Reads the folder's last session for the empty screen; absent, the screen shows none. */
+  lastGoal?: () => Promise<LastGoal | null>;
   /** The first-run feedback notice at a run's passed end (ADR-0075); absent, as in a test, it never shows. */
   firstRunFeedback?: () => void;
 }
@@ -443,6 +446,11 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
         else discovery.show().catch((err) => log(`Model discovery refresh failed: ${err instanceof Error ? err.message : String(err)}`));
       },
       lookForAgents,
+      readLastGoal,
+      openSession: async (sessionId) => {
+        if (await vscodeApi.commands.executeCommand<boolean>('ordewell.loadSessionById', sessionId) === true) recordSessionOpen(services.fsAdapter.getWorkspaceRoot(), sessionId, log);
+        else refreshLastGoal();
+      },
       slashCommand: (text) => handleSlashCommand(text, slashDeps()),
       setPlanner: (provider) => planner.apply(provider),
       setPlannerModel: ({ model, effort, provider }) => planner.setModel(model ?? '', effort, provider),
@@ -600,6 +608,20 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     );
   }
 
+  // Asked by the empty screen, so a start that restores a session reads none.
+  let lastGoalReads = 0;
+  function readLastGoal(): void {
+    const read = ++lastGoalReads;
+    const none = (err: unknown): null => { log(`Last session read failed: ${err instanceof Error ? err.message : String(err)}`); return null; };
+    void (services.lastGoal?.() ?? Promise.resolve(null)).catch(none).then((last) => {
+      if (read === lastGoalReads) services.chatProvider.postMessage({ type: 'lastGoal', last });
+    });
+  }
+  /** Read again where the empty screen may still show the answer: another folder's, or one git has since made old. */
+  function refreshLastGoal(): void {
+    if (lastGoalReads > 0 && state.goal === '' && state.plan.tasks.length === 0) readLastGoal();
+  }
+
   function onWebviewReady(): void {
     void childViews.refresh().catch((error: unknown) => log(`Could not read child plans: ${error}`));
     refreshIsolationPreview({ clear: true });
@@ -681,7 +703,7 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
       vscodeApi.window.onDidChangeWindowState((windowState) => {
         accountLimits.setForeground(windowState.focused);
         // A branch is switched outside the window as often as in it.
-        if (windowState.focused) refreshIsolationPreview();
+        if (windowState.focused) { refreshIsolationPreview(); refreshLastGoal(); }
       }),
     );
     if (vscodeApi.window.state.focused) accountLimits.setForeground(true);
@@ -776,6 +798,7 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     services.context.subscriptions.push(vscodeApi.workspace.onDidChangeWorkspaceFolders(() => {
       sendSkills();
       refreshIsolationPreview({ clear: true });
+      refreshLastGoal();
       // The new folder can select another account (ADR-0016): ask again and
       // redraw the flags rather than keep the previous folder's verdict.
       services.runnerInstallation.refresh();

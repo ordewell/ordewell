@@ -1,9 +1,9 @@
 import type { MouseEvent } from 'react';
 import { GitBranch, Monitor, TriangleAlert, X } from 'lucide-react';
 import { Badge, Button, Icon, IconButton, NeedsYouGlyph, StatusIndicator } from '@ordewell/ui/design';
-import { onMachine } from '@ordewell/core/plan-utils';
+import { NOT_MERGED, onMachine } from '@ordewell/core/plan-utils';
 import type { RecentWorkspace } from '../../shared/bridge';
-import { fullDate, gitLine, middleEllipsis, relativeTime, sessionLook } from './model';
+import { fullDate, gitLine, middleEllipsis, relativeTime, sessionLook, type SessionLook } from './model';
 import { Skeleton } from './parts';
 import type { Live } from './useLiveFacts';
 
@@ -22,6 +22,7 @@ export function RecentCard({ entry, live, now, onOpen, onForget }: {
   const facts = live.state === 'ready' ? live.facts : undefined;
   const git = facts?.git ?? entry.git;
   const session = facts && facts.session !== undefined ? facts.session : entry.lastSession;
+  const look: SessionLook | null = !session ? null : facts?.unmerged ? { status: 'waiting-for-merge', word: NOT_MERGED } : sessionLook(session.status);
   const needsYou = facts?.needsYou ?? 0;
   const when = relativeTime(entry.openedAt, now);
   const forget = (event: MouseEvent): void => {
@@ -80,13 +81,13 @@ export function RecentCard({ entry, live, now, onOpen, onForget }: {
         {git ? <span className="welcome-ellipsis" title={gitLine(git)}>{gitLine(git)}</span> : live.state === 'loading' ? <Skeleton width="short" /> : <span>Branch unknown</span>}
       </span>
       <span className="welcome-line">
-        {session ? (
+        {session && look ? (
           <>
             {live.state === 'loading'
               ? <Skeleton width="short" />
-              : <StatusIndicator status={sessionLook(session.status).status} size={14} label={sessionLook(session.status).word} />}
+              : <StatusIndicator status={look.status} size={14} label={look.word} />}
             <span className="welcome-ellipsis" title={session.goal}>{session.goal}</span>
-            {live.state !== 'loading' && <span className="welcome-muted welcome-nowrap">· {sessionLook(session.status).word}</span>}
+            {live.state !== 'loading' && <span className="welcome-muted welcome-nowrap">· {look.word}</span>}
           </>
         ) : live.state === 'loading' ? (
           <Skeleton width="long" />

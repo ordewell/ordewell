@@ -1,4 +1,4 @@
-import type { AccountLimitSnapshot, Attachment, GlobalRunSettings, IsolationPreview } from '@ordewell/core';
+import type { AccountLimitSnapshot, Attachment, GlobalRunSettings, IsolationPreview, LastGoal } from '@ordewell/core';
 import type { SurfacePlan, DiscoveredModel, RunnerId, RunnerSignIn, RunActivity, RunView, RunTask, AiProvider } from '@ordewell/core';
 import { DEFAULT_RUNNERS, EMPTY_HOLD, EMPTY_RUN, IDLE_ACTIVITY, type PromptHold } from '@ordewell/core/plan-utils';
 import type { HostToWebview, PlannerBackend, RunnerMeta, SharedPrompt } from '../shared/protocol';
@@ -176,6 +176,8 @@ export interface HostState {
    * Not part of a session: a new or restored one keeps it.
    */
   isolationPreview: IsolationPreview | null | undefined;
+  /** The folder's last session, read while the empty screen shows. */
+  lastGoal: LastGoal | null;
 }
 
 export const INITIAL_HOST_STATE: HostState = {
@@ -231,6 +233,7 @@ export const INITIAL_HOST_STATE: HostState = {
   sessionCleared: false,
   accountLimits: [],
   isolationPreview: undefined,
+  lastGoal: null,
 };
 
 export type SessionResetKind = 'empty' | 'restore' | 'new';
@@ -593,6 +596,9 @@ export function reduceHost(state: HostState, action: HostAction): HostState {
 
     case 'accountLimits':
       return { ...state, accountLimits: action.limits };
+
+    case 'lastGoal':
+      return { ...state, lastGoal: action.last };
 
     case 'isolationPreview':
       return { ...state, isolationPreview: action.preview };

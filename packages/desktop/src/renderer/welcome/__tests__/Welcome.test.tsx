@@ -273,6 +273,50 @@ describe('Welcome: recent projects', () => {
     expect(bridge.app.openWorkspace).toHaveBeenCalledWith('/Users/me/code/acme');
   });
 
+  it('says that the last session\'s work is not merged, once the daemon has asked git, and stores no word of it', async () => {
+    let answer: (result: DaemonCallResult) => void = () => undefined;
+    const bridge = installBridge({
+      recents: [recent()],
+      routes: {
+        'git.repos': () => ok({ repos: [{ repo: '.', branch: 'main' }] }),
+        'sessions.list': () => ok([{ id: 's1', goal: 'Split tax lines', status: 'completed', updatedAt: '2026-11-04T11:00:00Z', taskCount: 2 }]),
+        'plans.escalations': () => ok({ escalations: [] }),
+        'sessions.last': () => new Promise((resolve) => { answer = resolve; }),
+      },
+    });
+    render(<Welcome status={CONNECTED} />);
+    const card = (await screen.findByRole('button', { name: 'acme' })).closest('li')!;
+    // Git may take its time: the card says what it knows meanwhile.
+    expect(await within(card).findByText('· Settled')).toBeInTheDocument();
+
+    await act(async () => { answer(await ok({ last: { sessionId: 's1', goal: 'Split tax lines', done: 2, total: 2, passed: true, merge: 'unmerged' } })); });
+
+    expect(within(card).getByText('· Not merged')).toBeInTheDocument();
+    expect(within(card).queryByText('· Settled')).toBeNull();
+    expect(bridge.app.rememberRecent).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['merged work', { sessionId: 's1', merge: 'merged' }],
+    ['another session than the one it names', { sessionId: 's9', merge: 'unmerged' }],
+    ['the edits a failed task left, with nothing passed', { sessionId: 's1', merge: 'unmerged', done: 0, failed: 1 }],
+    ['no last session', null],
+  ])('keeps the session\'s own word for %s', async (_what, last) => {
+    installBridge({
+      recents: [recent()],
+      routes: {
+        'git.repos': () => ok({ repos: [{ repo: '.', branch: 'main' }] }),
+        'sessions.list': () => ok([{ id: 's1', goal: 'Split tax lines', status: 'completed', updatedAt: '2026-11-04T11:00:00Z', taskCount: 2 }]),
+        'plans.escalations': () => ok({ escalations: [] }),
+        'sessions.last': () => ok({ last }),
+      },
+    });
+    render(<Welcome status={CONNECTED} />);
+    expect(await screen.findByText('· Settled')).toBeInTheDocument();
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByText('· Not merged')).toBeNull();
+  });
+
   it("says Running for a session whose run is live, and stores only its saved status, which outlives the run", async () => {
     const bridge = installBridge({
       recents: [recent()],

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, readdirSync, realpathSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -27,6 +27,13 @@ const last = async (): Promise<{ status: number; body: LastGoalResponse }> => {
 describe('GET /api/sessions/last', () => {
   it('answers null in a workspace with no session, not a session called last that is missing', async () => {
     expect(await last()).toEqual({ status: 200, body: { last: null } });
+  });
+
+  it('says a live run waits on the user when the Sessions list does, though no task\'s status says so', async () => {
+    saveSession({ ...createEmptyPlan(), runners: ['claude-code'], generatedAt: '2026-01-01T00:00:00.000Z' }, 'At a merge gate', workspace, 'session-11111111');
+    vi.spyOn(pool, 'listedActivity').mockReturnValue({ run: { live: true, done: 1, total: 2 }, needsYou: { count: 1 } });
+
+    expect((await last()).body.last).toMatchObject({ run: 'running', waiting: 1 });
   });
 
   it('names the last session, past a damaged file it leaves in place', async () => {

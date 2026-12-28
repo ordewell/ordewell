@@ -112,6 +112,8 @@ export function useFollowOutput<T extends HTMLElement>(
 
   useLayoutEffect(() => { observeContentRef.current?.(); });
   useLayoutEffect(stick, [...content, sent]);
+  // The scroller outlives the log it held, and its place in that log is no place on a first screen.
+  useLayoutEffect(() => { if (!follow && elRef.current) elRef.current.scrollTop = 0; }, [follow]);
 
   return attach;
 }

@@ -319,6 +319,7 @@ function harness(overrides: {
   settingsService?: SettingsService;
   sessionFactory?: ExtensionServices['sessionFactory'];
   isolationPreview?: IIsolationPreview;
+  lastGoal?: ExtensionServices['lastGoal'];
   /** A folder another window had open, in place of a fresh one. */
   workspace?: string;
 } = {}) {
@@ -356,6 +357,7 @@ function harness(overrides: {
     chatProvider: overrides.chatProvider ?? chat.provider as unknown as ChatViewProvider,
     sessionFactory: (deps) => { sessionDeps.current = deps; return overrides.sessionFactory?.(deps) ?? session.session; },
     ...(overrides.accountLimits ? { accountLimits: overrides.accountLimits } : {}),
+    ...(overrides.lastGoal ? { lastGoal: overrides.lastGoal } : {}),
     ...(overrides.isolationPreview ? { isolationPreview: overrides.isolationPreview } : {}),
   };
 
@@ -1116,7 +1118,7 @@ describe('the first screen while the agents are still being asked', () => {
   });
 
   /** A window whose `hung` agents never answer anything; every other one of `installed` answers at once. */
-  function window_(options: { hung: string[]; installed?: string[]; saved?: string[]; planner?: AiProvider | RunnerId; workspace?: string; settingsPath?: string; sessionFactory?: ExtensionServices['sessionFactory'] }) {
+  function window_(options: { hung: string[]; installed?: string[]; saved?: string[]; planner?: AiProvider | RunnerId; workspace?: string; settingsPath?: string; sessionFactory?: ExtensionServices['sessionFactory']; lastGoal?: ExtensionServices['lastGoal'] }) {
     const { hung, installed = ['claude-code', 'codex'] } = options;
     const installation = fakeRunnerInstallation(installed);
     const judge = async (runner?: string): Promise<PlannerUsability> => (hung.includes(runner!) ? never : { usable: installed.includes(runner!) });
@@ -1136,7 +1138,7 @@ describe('the first screen while the agents are still being asked', () => {
     const file = new SettingsService(settingsPath);
     if (options.saved) file.setEnabledRunners(options.saved);
     const chat = liveChat();
-    const h = harness({ runnerInstallation: installation, modelResolver: resolver, settingsService: file, chatProvider: chat.provider, workspace: options.workspace, sessionFactory: options.sessionFactory });
+    const h = harness({ runnerInstallation: installation, modelResolver: resolver, settingsService: file, chatProvider: chat.provider, workspace: options.workspace, sessionFactory: options.sessionFactory, lastGoal: options.lastGoal });
     Object.defineProperty(h.config.config, 'enabledRunners', { get: () => file.getEnabledRunners() ?? defaultEnabledRunners() });
     Object.defineProperty(h.config.config, 'unsavedEnabledRunners', { get: () => defaultEnabledRunners() });
     if (options.planner) Object.assign(h.config.values, { rawAiProvider: options.planner, aiProvider: options.planner });
@@ -1153,6 +1155,18 @@ describe('the first screen while the agents are still being asked', () => {
 
     await vi.waitFor(() => expect(w.last('modelDiscovery')).toEqual({ type: 'modelDiscovery', state: 'loading' }));
     expect(w.last('setState')).toEqual({ type: 'setState', state: 'empty' });
+  });
+
+  it('says the last session while every agent is still being asked', async () => {
+    const last = { sessionId: 'session-old', goal: 'Add rate limiting', done: 1, total: 1, merge: 'unmerged' as const };
+    const w = window_({ hung: ['claude-code', 'codex'], saved: ['codex'], planner: 'codex', lastGoal: async () => last });
+
+    await w.h.host.start();
+    w.chat.reload();
+    w.chat.send({ type: 'readLastGoal' });
+
+    await vi.waitFor(() => expect(w.last('lastGoal')).toEqual({ type: 'lastGoal', last }));
+    expect(w.last('modelDiscovery')?.state).toBe('loading');
   });
 
   const pills = (w: ReturnType<typeof window_>) => w.last('setRunners')?.runners.map((r) => [r.id, r.enabled]);
@@ -2416,6 +2430,58 @@ describe('the repositories and branches the startup view shows', () => {
     expect(plain.chat.provider.setIsolationPreview).not.toHaveBeenCalled();
     plain.host.dispose();
     fs.rmSync(plain.workspace, { recursive: true, force: true });
+  });
+});
+
+describe('the last session on the empty screen', () => {
+  const last = { sessionId: 'session-old', goal: 'Add rate limiting', done: 1, total: 1, merge: 'unmerged' as const };
+
+  async function started(lastGoal: ExtensionServices['lastGoal']) {
+    const chat = liveChat();
+    const h = harness({ chatProvider: chat.provider, lastGoal });
+    await h.host.start();
+    const told = () => chat.posted.filter((m) => m.type === 'lastGoal');
+    return { h, chat, told, end: () => { h.host.dispose(); fs.rmSync(h.workspace, { recursive: true, force: true }); } };
+  }
+
+  it('is read only when the screen asks, never at start', async () => {
+    const lastGoal = vi.fn(async () => last);
+    const { chat, told, end } = await started(lastGoal);
+    try {
+      expect(lastGoal).not.toHaveBeenCalled();
+      chat.send({ type: 'readLastGoal' });
+      await vi.waitFor(() => expect(told()).toEqual([{ type: 'lastGoal', last }]));
+    } finally { end(); }
+  });
+
+  it('is none when it cannot be read', async () => {
+    const { chat, told, end } = await started(async () => { throw new Error('EACCES'); });
+    try {
+      chat.send({ type: 'readLastGoal' });
+      await vi.waitFor(() => expect(told()).toEqual([{ type: 'lastGoal', last: null }]));
+    } finally { end(); }
+  });
+
+  it('says the newest answer when an older read comes in late', async () => {
+    const answers: Array<(value: typeof last | null) => void> = [];
+    const { chat, told, end } = await started(() => new Promise((resolve) => { answers.push(resolve); }));
+    try {
+      chat.send({ type: 'readLastGoal' });
+      chat.send({ type: 'readLastGoal' });
+      await vi.waitFor(() => expect(answers).toHaveLength(2));
+      answers[1]!(last);
+      answers[0]!(null);
+      await vi.waitFor(() => expect(told()).toEqual([{ type: 'lastGoal', last }]));
+    } finally { end(); }
+  });
+
+  it('opens as a pick from the sessions list does', async () => {
+    const { h, chat, end } = await started(async () => last);
+    const run = h.vscodeApi.api.commands.executeCommand;
+    try {
+      chat.send({ type: 'openSession', sessionId: 'session-old' });
+      await vi.waitFor(() => expect(run).toHaveBeenCalledWith('ordewell.loadSessionById', 'session-old'));
+    } finally { end(); }
   });
 });
 

@@ -26,6 +26,7 @@ const RENDERER_ROUTES = [
   'workspaces.leftoverRemove',
 
   'sessions.list',
+  'sessions.last',
   'sessions.get',
   'sessions.load',
   'sessions.close',

@@ -1,9 +1,10 @@
 import React from 'react';
-import type { GlobalRunSettings } from '@ordewell/core';
+import type { GlobalRunSettings, LastGoal } from '@ordewell/core';
 import { SUPERVISOR_LEVEL_LABEL } from '@ordewell/core/plan-utils';
 import { useDelegationOffered } from '../delegationOffered';
 import type { IsolationPreview } from '@ordewell/core';
 import IsolationNotice from './IsolationNotice';
+import LastGoalRow from './LastGoalRow';
 import PlanApprovalNote, { type HostRunSettings } from './PlanApprovalNote';
 import PlannerLoginAction from './PlannerLogin';
 import { CopyCommandButton } from '../../design/agentReady';
@@ -24,6 +25,8 @@ export interface SignedOutPlannerRow {
 }
 
 interface EmptyStateProps {
+  /** The session of this folder changed last; `goal` is null while it is read and where there is none. */
+  last?: { goal: LastGoal | null; onOpen: (sessionId: string) => void };
   onLoadSession?: () => void;
   /** The user's autonomy level and run settings (ADR-0030); absent until the host sends them. */
   runSettings?: HostRunSettings | null;
@@ -76,7 +79,7 @@ function afterLabel(row: SignedOutPlannerRow): string {
   return said.startsWith(row.label) ? said.slice(row.label.length) : ` ${said}`;
 }
 
-export default function EmptyState({ onLoadSession, runSettings, signedOut, signInFirst, isolationPreview, plannerNote, examples }: EmptyStateProps) {
+export default function EmptyState({ last, onLoadSession, runSettings, signedOut, signInFirst, isolationPreview, plannerNote, examples }: EmptyStateProps) {
   const signIns = signedOut && signedOut.length > 0 && (
     <div className="planner-auth-rows" role="status" aria-live="polite">
       {signedOut.map((row) => (
@@ -161,6 +164,7 @@ export default function EmptyState({ onLoadSession, runSettings, signedOut, sign
           Ordewell researches your codebase and writes a plan.
         </p>
       </div>
+      {last?.goal && <LastGoalRow last={last.goal} onOpen={last.onOpen} />}
       {signInFirst && signIns}
       <PlanApprovalNote runSettings={runSettings} />
       {/* The approval note's margin-note look: it explains a working state, it warns of nothing. */}

@@ -6,7 +6,8 @@ import { createEmptyPlan, createTask, type LegacyPlanState, type Task } from '..
 import { FakeWorktreeIsolation, removeDir } from '../../testing';
 import { forgetSavedRun, saveSession } from '../../utils/sessionStore';
 import { findLastGoal, type LastGoalDeps } from '../lastGoal';
-import { lastGoalFacts } from '../lastGoalWords';
+import { lastGoalFacts, lastGoalState } from '../lastGoalWords';
+import type { LastGoal } from '../../daemonContract';
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -163,6 +164,23 @@ describe('findLastGoal', () => {
     expect(lastGoalFacts((await findLastGoal(dir, deps()))!)).toBe('2 of 2 done');
   });
 
+  it('does not call a run stopped before anything passed one that never ran', async () => {
+    const dir = workspace();
+    saved(dir, 'session-aaaaaaaa', 'Stopped', planOf([task(1, { attempted: true }), task(2)]));
+    const last = (await findLastGoal(dir, deps()))!;
+    expect(lastGoalFacts(last)).toBe('0 of 2 passed');
+    expect(lastGoalState(last).label).toBe('0 of 2 done');
+  });
+
+  it('counts what a live run waits on that no task\'s status says, as the Sessions list does', async () => {
+    const dir = workspace();
+    saved(dir, 'session-aaaaaaaa', 'At a merge gate', planOf([done(1), task(2)]));
+    const gated = deps({ running: () => true, needsYou: () => 1 });
+    expect(lastGoalFacts((await findLastGoal(dir, gated))!)).toBe('1 of 2 passed, 1 waiting for you, running');
+    // Its run over, only what its tasks say waits: the plan's own words stand.
+    expect(lastGoalFacts((await findLastGoal(dir, deps({ needsYou: () => 1 })))!)).toBe('1 of 2 passed');
+  });
+
   it('says a plan was never run, and a conversation has no plan yet', async () => {
     const dir = workspace();
     saved(dir, 'session-aaaaaaaa', 'Only planned', planOf([task(1), task(2)]));
@@ -237,5 +255,31 @@ describe('findLastGoal and the user\'s branch', () => {
     isolation.holdsUnmergedWork = async () => { asked += 1; return true; };
     expect(lastGoalFacts((await findLastGoal(other, deps({ isolation })))!)).toBe('1 of 1 passed');
     expect(asked).toBe(0);
+  });
+});
+
+describe('lastGoalState', () => {
+  const last = (over: Partial<LastGoal>): LastGoal => ({ sessionId: 'session-1', goal: 'g', done: 4, total: 4, passed: true, ...over });
+
+  it.each<[string, Partial<LastGoal>, string]>([
+    ['work the branch lacks', { merge: 'unmerged' }, 'Not merged'],
+    ['work the branch lacks, of a run cut off', { done: 2, run: 'interrupted', merge: 'unmerged' }, 'Not merged'],
+    ['a run at work', { done: 1, run: 'running' }, 'Running'],
+    ['a run at work with a task waiting on the user', { done: 1, run: 'running', waiting: 1 }, 'Needs you'],
+    ['a question left waiting, before the merge it holds up', { done: 1, waiting: 1, merge: 'unmerged' }, 'Needs you'],
+    ['a run cut off', { done: 2, run: 'interrupted' }, 'Interrupted'],
+    ['a failed task', { done: 3, failed: 1 }, 'Failed'],
+    ['all of it merged', { merge: 'merged' }, 'Merged'],
+    ['merged, with a task still to do', { done: 2, merge: 'merged' }, '2 of 4 done'],
+    ['a failure with nothing passed, whose worktree still holds edits', { done: 0, ran: true, failed: 1, merge: 'unmerged' }, 'Failed'],
+    ['a failure beside passed work not merged', { done: 3, failed: 1, merge: 'unmerged' }, 'Not merged'],
+    ['a run stopped before anything passed', { done: 0, ran: true }, '0 of 4 done'],
+    ['all of it done, with none to merge', {}, 'Done'],
+    ['the rest skipped', { done: 3, skipped: 1 }, 'Done'],
+    ['tasks still to do', { done: 2 }, '2 of 4 done'],
+    ['a plan never run', { done: 0 }, 'Not run'],
+    ['no plan', { done: 0, total: 0 }, 'No plan yet'],
+  ])('says one short thing of %s', (_what, over, words) => {
+    expect(lastGoalState(last(over)).label).toBe(words);
   });
 });

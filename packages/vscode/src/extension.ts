@@ -6,6 +6,7 @@ import { ChatViewProvider } from './providers/ChatViewProvider';
 import { VsCodeConfig, lendHeldCredentials, moveAutonomyFromVsCodeSetting, moveEnabledRunnersFromVsCodeSetting } from './adapters/VsCodeConfig';
 import { VsCodeFileSystem } from './adapters/VsCodeFileSystem';
 import { workspaceFolderRoot } from './adapters/workspaceFolder';
+import { lastGoalReader } from './commands/lastGoal';
 import { SecretStore } from './adapters/SecretStore';
 import { VsCodeNotification } from './adapters/VsCodeNotification';
 import { startExtensionVersionCheck } from './versionCheck';
@@ -97,6 +98,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       modelResolver,
       chatProvider: new ChatViewProvider(context.extensionUri),
       isolationPreview: createIsolationPreview({ config }),
+      lastGoal: lastGoalReader(config),
       sessionFactory: createSession,
       // An extension host under test has no one at it (ADR-0075).
       firstRunFeedback: () => { void showFirstRunFeedback(vscode, { interactive: context.extensionMode !== vscode.ExtensionMode.Test }); },

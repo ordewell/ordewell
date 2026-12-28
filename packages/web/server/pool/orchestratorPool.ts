@@ -667,6 +667,7 @@ export class OrchestratorPool {
     return findLastGoal(ws, {
       isolation: this.leftoverDeps.isolation ?? createWorktreeIsolation({ config: new WebConfig() }),
       running: (sessionId) => this.listedActivity(sessionId, ws).run !== undefined,
+      needsYou: (sessionId) => this.listedActivity(sessionId, ws).needsYou?.count ?? 0,
     });
   }
 

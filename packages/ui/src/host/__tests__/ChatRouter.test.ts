@@ -81,6 +81,8 @@ function harness(options: { children?: boolean; answer?: (text: string, turn: Ch
       if (state.slashFails) throw new Error(state.slashFails);
     },
     newSession: record('newSession'),
+    readLastGoal: record('readLastGoal'),
+    openSession: recordAsync('openSession'),
     setPlanner: recordAsync('setPlanner'),
     setPlannerModel: recordAsync('setPlannerModel'),
     setRunnerEnabled: async (runnerId, enabled) => { calls.push(['setRunnerEnabled', runnerId, enabled]); return enabled; },
