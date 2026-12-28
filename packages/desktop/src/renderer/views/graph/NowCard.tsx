@@ -1,7 +1,7 @@
 import { memo, useContext, type KeyboardEvent } from 'react';
 import { MessageSquare } from 'lucide-react';
 import { ElapsedTime } from '@ordewell/ui';
-import { ChildPlanGlyph, IconButton, StatusIndicator, runnerName } from '@ordewell/ui/design';
+import { ChildPlanGlyph, IconButton, StatusIndicator, useRunnerName } from '@ordewell/ui/design';
 import type { GraphNode, LaneView } from './graphModel';
 import { NAV_KEYS, type NavKey } from './graphNav';
 import type { LayoutItem } from './nowLayout';
@@ -23,9 +23,9 @@ export interface NowCardProps {
   subplanner?: boolean;
 }
 
-function who(lane: LaneView): string {
+function who(lane: LaneView, nameOf: (runner: string) => string): string {
   switch (lane.kind) {
-    case 'ai': return lane.runner ? runnerName(lane.runner) : lane.model;
+    case 'ai': return lane.runner ? nameOf(lane.runner) : lane.model;
     case 'script': return 'Script';
     case 'user': return 'You';
     case 'delegated': return 'Subplanner';
@@ -53,6 +53,7 @@ function noteOf(node: GraphNode): { text: string; tone?: 'attention' | 'failed';
 function NowCardView({ node, item, over, selected, aside, tabbable, peek, subplanner = false }: NowCardProps): JSX.Element {
   const actions = useContext(CardActionsContext)!;
   const tab = tabbable ? 0 : -1;
+  const nameOf = useRunnerName();
   const note = over ? null : noteOf(node);
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
@@ -101,7 +102,7 @@ function NowCardView({ node, item, over, selected, aside, tabbable, peek, subpla
         <StatusIndicator status={node.status.id} size={14} label={node.statusLine} className="now-card-shape" />
         <span className="now-card-title" title={node.title}><span className="now-card-order">#{node.orderLabel}</span> {node.title}</span>
         <span className="now-card-foot">
-          <span className="now-card-who" title={node.assignment ?? undefined}>{who(node.lane)}</span>
+          <span className="now-card-who" title={node.assignment ?? undefined}>{who(node.lane, nameOf)}</span>
           {note && <span className="now-card-note" data-tone={note.tone} title={note.title}>{note.text}</span>}
           {!note && !over && node.elapsed && 'since' in node.elapsed && <ElapsedTime since={node.elapsed.since} className="now-card-note" />}
         </span>

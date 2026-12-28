@@ -75,12 +75,12 @@ describe('an account\'s runner in the desktop window', () => {
     expect(await screen.findByRole('textbox', { name: 'Message #1 · Claude Code · Client A' })).toBeInTheDocument();
   });
 
-  it('is named so on its graph card, in the badge and in what a screen reader is told', async () => {
+  it('is named so on its graph card, to the eye and in what a screen reader is told', async () => {
     const host = await openedHost();
     render(<RunnerNames host={host}><PlanGraph host={host} api={{ openTab: vi.fn(), announce: vi.fn() } as unknown as FrameApi} onCannotDraw={vi.fn()} /></RunnerNames>);
 
     const card = await screen.findByRole('button', { name: /^#1 Parse the config, / });
     expect(card.getAttribute('aria-description')).toContain('Claude Code · Client A · ');
-    expect(screen.getByTitle('Claude Code · Client A')).toHaveClass('ow-runner-claude-code');
+    expect(card.querySelector('.now-card-who')).toHaveTextContent('Claude Code · Client A');
   });
 });
