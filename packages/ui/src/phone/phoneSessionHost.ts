@@ -1,4 +1,5 @@
-import type { Attachment } from '@ordewell/core';
+import type { AdoptSessionResponse, Attachment, SessionChatPart } from '@ordewell/core';
+import { glued } from '@ordewell/core/plan-utils';
 import { fromKeyboard } from '../chat/slashSuggestions';
 import { isBuiltinSlashCommand, slashHelp } from '../shared/slashCommands';
 import type { WebviewToHost } from '../shared/protocol';
@@ -9,6 +10,7 @@ import type { ChildPlanPort } from '../host/WebviewHandler';
 import type { PhoneBridge, PhoneSessionStart } from './bridge';
 import { isBareCommand, NOT_ON_PHONE, PHONE_COMMANDS, phoneCommand } from './commands';
 import type { PhoneTransport } from './phoneTransport';
+import { Sending, type KeptSends } from './sending';
 
 /** Commands that open a screen and read no words. */
 const SCREEN_ONLY: ReadonlySet<string> = new Set(['settings', 'inbox', 'sessions', 'new']);
@@ -101,7 +103,41 @@ export class PhoneSessionHost extends DaemonSessionHost {
     if ((msg.type === 'sendMessage' || msg.type === 'sendMessageNow' || msg.type === 'holdPrompt') && isBuiltinSlashCommand(msg.text)) {
       if (await this.answered(msg.text)) return;
     }
-    return super.handle(msg);
+    const done = this.sending?.start(msg, this.getSnapshot().state, () => this.getSnapshot().state);
+    await super.handle(msg);
+    // Let go meanwhile, the page gives nothing back: the next one does.
+    if (this.sending) done?.();
+  }
+
+  private sending: Sending | undefined;
+  private looking = false;
+
+  /** Where what is sent is kept until it is answered. */
+  keepSent(kept: KeptSends): () => void {
+    const sending = new Sending(kept);
+    this.sending = sending;
+    return this.subscribe(() => { if (this.sending === sending) sending.heard(this.getSnapshot().state); });
+  }
+
+  /**
+   * Puts back in the composer what a page before this one sent and the
+   * computer does not have. It is asked anew: what is on screen may be that
+   * page's memory, which shows the words as sent.
+   */
+  async giveBackSent(): Promise<void> {
+    const { sending } = this;
+    if (!sending?.asks || this.looking) return;
+    this.looking = true;
+    try {
+      const read = await this.call('sessions.load', { id: this.start.sessionId, workspace: this.workspace, part: 'chat' }) as AdoptSessionResponse | SessionChatPart;
+      if (this.sending !== sending) return;
+      const lost = sending.lacking(read);
+      if (lost.length > 0) this.askPlanner(glued(lost.map(({ text }) => text).filter(Boolean)), lost.flatMap(({ files }) => files ?? []));
+    } catch {
+      // Still kept: asked again with the next connection, or by the next page.
+    } finally {
+      this.looking = false;
+    }
   }
 
   /** Whether a command is answered here: with a screen of the phone's own, or the sentence for one it has not got. */
@@ -210,6 +246,7 @@ export class PhoneSessionHost extends DaemonSessionHost {
 
   override release(): void {
     this.offStatus();
+    this.sending = undefined;
     super.release();
   }
 

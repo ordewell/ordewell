@@ -250,6 +250,8 @@ export function PhoneApp({ host, transport, navigation, onSettings, onWaiting, k
   const drawn = host.showing && session.conversation === 'drawn';
   const [ready, setReady] = useState(drawn);
   useEffect(() => setReady(drawn), [drawn]);
+  useEffect(() => host.keepSent(drafts.sending(CHAT)), [host, drafts]);
+  useEffect(() => { if (drawn && connected) void host.giveBackSent(); }, [host, drawn, connected]);
   const lost = host.showing && session.conversation === 'lost';
   useScreen(navigation, ready || failed || lost, ready ? inner : undefined, leave, ready ? keptText({ place, looks }, known) : kept);
   // The name of what is on screen may come with its plan, a moment after it.
