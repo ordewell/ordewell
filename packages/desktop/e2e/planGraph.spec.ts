@@ -53,7 +53,7 @@ test('a finished task keeps its place, and at a calm moment cards and lines chan
   await composer.fill('Add greeting and farewell modules');
   await composer.press('Enter');
   const panel = win.getByRole('complementary', { name: 'Plan', exact: true });
-  await expect(panel.getByRole('button', { name: 'Open the plan graph' })).toBeVisible({ timeout: 90_000 });
+  await expect(editor.getByRole('tab', { name: 'Graph', exact: true })).toBeVisible({ timeout: 90_000 });
   // A test's window is never shown, and a hidden one is calm at once: this one is looked at.
   await win.evaluate(() => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
@@ -62,7 +62,7 @@ test('a finished task keeps its place, and at a calm moment cards and lines chan
     slot.later = 0;
     Date.now = () => now() + slot.later;
   });
-  await panel.getByRole('button', { name: 'Open the plan graph' }).click();
+  await editor.getByRole('tab', { name: 'Graph', exact: true }).click();
   const graph = editor.getByRole('grid', { name: 'Plan graph' });
   await expect(graph.getByRole('button', { name: /^#1 / })).toBeVisible();
   const places = (): Promise<string[]> => graph.locator('.graph-card').evaluateAll((cards) => cards.map((card) => `${(card as HTMLElement).dataset.id} ${(card as HTMLElement).style.left} ${(card as HTMLElement).style.top}`));

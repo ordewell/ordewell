@@ -403,13 +403,20 @@ export function navigate(layout: GraphLayout, from: string, key: NavKey): Move {
 /** How long nobody has touched the window before the graph puts itself in order. */
 export const CALM_MS = 60_000;
 
+/** How long a plan that never rests may hold it up from there. */
+export const MOST_WAIT_MS = 120_000;
+
 /**
  * Whether the graph may fold what is over and put its rows in order again.
  * At once when nobody can see it; otherwise only after a minute without a
  * move of the pointer, a key or a scroll anywhere in the window, and a minute
  * after the last task moved on. A hand on the mouse is the one sign there is
- * that somebody is about to click a card.
+ * that somebody is about to click a card. In a run where a task moves on every
+ * few seconds that second minute never comes, so what the graph is `behind`
+ * since waits no more than {@link MOST_WAIT_MS} once the window is left alone.
  */
-export function isCalm({ now, touched, changed, hidden }: { now: number; touched: number; changed: number; hidden: boolean }): boolean {
-  return hidden || (now - touched >= CALM_MS && now - changed >= CALM_MS);
+export function isCalm({ now, touched, changed, behind, hidden }: { now: number; touched: number; changed: number; behind: number; hidden: boolean }): boolean {
+  if (hidden) return true;
+  const alone = touched + CALM_MS;
+  return now >= alone && (now - changed >= CALM_MS || now - Math.max(alone, behind) >= MOST_WAIT_MS);
 }

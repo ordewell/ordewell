@@ -23,11 +23,16 @@ export function useArrangement(list: Pick<PlanList<{ id: string }>, 'groups'> | 
   latest.current = list;
   const touched = useRef(Date.now());
   const changed = useRef(Date.now());
+  /** The first change since the graph was last put in order; null while there is none. */
+  const behind = useRef<number | null>(null);
   const stood = useRef(EMPTY);
   // A run speaks every few seconds; only what moves a task between the List's groups is news here.
   useEffect(() => {
     const now = list ? arrange(list) : EMPTY;
-    if (!same(stood.current, now)) changed.current = Date.now();
+    if (!same(stood.current, now)) {
+      changed.current = Date.now();
+      behind.current ??= changed.current;
+    }
     stood.current = now;
   }, [list]);
 
@@ -43,7 +48,9 @@ export function useArrangement(list: Pick<PlanList<{ id: string }>, 'groups'> | 
     const touch = (): void => { touched.current = Date.now(); };
     const settle = (): void => {
       const now = latest.current;
-      if (!now || !isCalm({ now: Date.now(), touched: touched.current, changed: changed.current, hidden: document.visibilityState === 'hidden' })) return;
+      const moments = { touched: touched.current, changed: changed.current, behind: behind.current ?? changed.current };
+      if (!now || !isCalm({ now: Date.now(), ...moments, hidden: document.visibilityState === 'hidden' })) return;
+      behind.current = null;
       setHeld((was) => {
         const arrangement = arrange(now);
         return !was || same(was.arrangement, arrangement) ? was : { ...was, arrangement, turn: was.turn + 1 };

@@ -25,7 +25,7 @@ export function CommandPalette(): JSX.Element {
   const [chosen, setChosen] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   // Read once: the list is what could run when the palette opened.
-  const [all] = useState(() => store.enabledCommands().filter((command) => command.id !== 'palette.open'));
+  const [all] = useState(() => store.enabledCommands().filter((command) => command.id !== 'palette.open' && !command.unlisted));
   const shown = useMemo(() => filterCommands(all, query), [all, query]);
   const index = Math.min(chosen, Math.max(0, shown.length - 1));
 

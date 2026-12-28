@@ -156,10 +156,10 @@ describe('while somebody looks', () => {
   });
 
   it('is calm at once when hidden, else a minute after the last touch and the last change', () => {
-    const at = { now: 10 * CALM_MS, touched: 0, changed: 0, hidden: false };
+    const at = { now: 10 * CALM_MS, touched: 0, changed: 0, behind: 0, hidden: false };
     expect(isCalm(at)).toBe(true);
     expect(isCalm({ ...at, touched: at.now - CALM_MS + 1 })).toBe(false);
-    expect(isCalm({ ...at, changed: at.now - CALM_MS + 1 })).toBe(false);
+    expect(isCalm({ ...at, changed: at.now - CALM_MS + 1, behind: at.now - CALM_MS + 1 })).toBe(false);
     expect(isCalm({ ...at, touched: at.now, changed: at.now, hidden: true })).toBe(true);
   });
 });

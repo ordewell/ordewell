@@ -82,8 +82,8 @@ renderer's UI is `packages/ui`, which the VS Code webview also draws (H7).
 ┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
 │ ● ● ●  acme-app › web › main ▾   ◫ Your checkout ▾                 ◆ 2 Needs you   [■ Stop]  ⋯   │ title bar
 ├────┬──────────────────┬───────────────────────────────────────────────────┬────────────────────────┤
-│▌☰  │ ☰ SESSIONS     + │ ▔▔▔▔▔▔▔▔▔                                         │ PLAN  ◐ 2/4    ⑃Graph ⇥│
-│    │ NEEDS YOU (2)  ▾ │ Planner │ #3 Add login ✕ │ auth.ts ✕ │ ⑃ Graph ✕  │ ✓ #1 Read the auth mod…│
+│▌☰  │ ☰ SESSIONS     + │ ▔▔▔▔▔▔▔▔▔                                         │ PLAN  ◐ 2/4           ⇥│
+│    │ NEEDS YOU (2)  ▾ │ Planner │ ⑃ Graph │ #3 Add login ✕ │ auth.ts ✕    │ ✓ #1 Read the auth mod…│
 │ ⎘  │ ◆ #2 approval    │ ┌───────────────────────────────────────────────┐ │   Claude · sonnet · low│
 │    │ ◆ #4 checkpoint  │ │                                               │ │ ◆ #2 Add SAML callback…│
 │ ⑂  │ SESSIONS         │ │   CENTRE: tabs, split                         │ │   Codex · gpt-5 · med  │
@@ -128,13 +128,30 @@ left, where VS Code users look for it.
   - The **Planner** tab always comes first. It is pinned and has no close
     button. It holds the open session's planner conversation, with the session
     header at its top and the composer at its foot.
-  - **Task**, **file**, **diff**, **commit** and **plan graph** tabs open
-    beside it. A single click opens a preview tab, shown in italics, and the
+  - The **Graph** tab ([W5](#w5-the-plan-graph-tab)) stands directly beside it,
+    pinned in the same way. It comes with the session's first plan, behind
+    whatever is shown and without the keyboard, and stays for the session.
+    Before there is a plan it is not there, so a first start has one tab. It
+    carries no count and no mark: what needs the person is said where it always
+    is.
+  - Both stand before the part of the strip that scrolls, so many tabs or long
+    names never push them away. Where the two share half of a split with other
+    tabs and little room, they are their icons.
+  - **Task**, **file**, **diff** and **commit** tabs open
+    after them. A single click opens a preview tab, shown in italics, and the
     next preview replaces it. A double click, an edit, or a message typed in it
     keeps the tab.
   - Task, diff and graph tabs belong to the session that opened them. Switching
     session swaps them out and brings that session's own tabs back. File and
     commit tabs belong to the workspace and stay put.
+  - A session comes back on the one of Planner and Graph it was left on, in a
+    later window too.
+  - *The split* opens a file, task or diff a second time in the other pane.
+    Planner and Graph are there once. Split right on either puts the two side
+    by side, Planner on the left; in the right pane the same button reads *Move
+    Graph left* and takes the Graph back, and a pane left empty closes. Opened
+    from anywhere, each is shown where it stands. While there is nothing to put
+    beside the Planner the button is not drawn.
   - Each tab shows its icon in its area hue. The active tab has a 2 px marker
     along its top edge in the same hue: teal for the planner, task and plan
     graph tabs, indigo for files, mint for diffs (a commit's file too),
@@ -144,12 +161,11 @@ left, where VS Code users look for it.
     on each side. A chat, once it has a message, uses its tab's full width.
 - **Plan panel.** On the right. It shows the open session's plan as a List, in
   [`TaskSummary`](#task-row-card-and-header-contents) rows. Its header shows
-  *Plan*, the run's progress (status shape plus `done/total`), a **Graph**
-  button and a collapse button. Cmd/Ctrl+Alt+B toggles it. Collapsed, it is a
+  *Plan*, the run's progress (status shape plus `done/total`) and a collapse
+  button. Cmd/Ctrl+Alt+B toggles it. Collapsed, it is a
   44 px rail with status counts ([Sizing](#sizing-and-responsive-rules)).
-  - The panel only ever shows the List. *Graph* opens the plan graph as a
-    centre tab, because its rows read across, and they need the width only the
-    centre has. A graph squeezed into 360 px would show one card of each row,
+  - The panel only ever shows the List. The graph is a centre tab, because its
+    rows read across, and they need the width only the centre has. A graph squeezed into 360 px would show one card of each row,
     which is the List again with worse reading order.
   - Selection is shared between the List and the graph. Clicking a row opens
     the task tab as a preview; a double click keeps it.
@@ -328,6 +344,8 @@ The app keeps the layout in its own preferences (`prefs`), per workspace:
 
 For each session, the app keeps its kept tabs, their order, the split and the
 active tab. Restoring drops preview tabs, and tabs whose target is gone.
+Which sessions were left on their Graph is kept with the layout (the last 50);
+a layout from before that has none, and its sessions open on their Planner.
 
 *Reset layout*, in the command palette, the View menu and `⋯`, goes back to
 the defaults for the window's current band. It keeps the open tabs.
@@ -637,7 +655,7 @@ wireframes are drawn at about a 1512 px window. The sizes are the ones in
 ```
 ┌ ● ● ●  acme-app › web › main ▾   ◫ Your checkout ▾                ◆ 1 Needs you   [■ Stop]  ⋯ ┐
 ├────┬──────────────────┬────────────────────────────────────────────────────┬─────────────────────┤
-│▌☰  │ ☰ SESSIONS     + │ Planner │ #3 Add login button ✕ │                  │ PLAN  ◐ 1/4    ⑃ ⇥  │
+│▌☰  │ ☰ SESSIONS     + │ Planner │ ⑃ Graph │ #3 Add login button ✕ │        │ PLAN  ◐ 1/4      ⇥  │
 │ 1  │ NEEDS YOU (1)  ▾ │                                                    │ 2 running · 1 passed│
 │ ⎘  │ ◆ #2 Add SAML …  │   (the planner conversation, or the open           │ ✓ #1 Read the auth …│
 │    │   approval:      │    task tab: W6)                                   │   Claude · sonnet   │
@@ -704,7 +722,7 @@ wireframes are drawn at about a 1512 px window. The sizes are the ones in
     not all completed or been skipped (ADR-0029). When tasks still wait on the
     task, Skip asks once, naming them: they go ahead without it.
   - *Stop* in the title bar asks first, naming the running tasks.
-  - `G`, with the panel focused, opens the graph tab.
+  - `G`, with the panel focused, goes to the Graph tab.
 - **Loading.** On opening a session with a live run, the panel draws from
   `run_snapshot` at once. Nothing is shown as running until the snapshot says
   so.
@@ -715,7 +733,7 @@ wireframes are drawn at about a 1512 px window. The sizes are the ones in
 ### W5. The plan graph tab
 
 ```
-│ Planner │ ⑃ Plan graph ✕ │                                                                                 │
+│ Planner │ ⑃ Graph │                                                                                        │
 │ ┌──────────────────────────────────────────────────────────────────────────────────────────────────┐ │
 │ │ [Now│Whole plan]                                                                    ✓ 729 done   │ │
 │ ├──────────────────────────────────────────────────────────────────────────────────────────────────┤ │
@@ -780,7 +798,9 @@ so a plan of hundreds of tasks reads like one of twenty.
   - The graph puts itself in order at a calm moment: at once while the window
     is hidden and each time the tab opens, else once nobody has moved the
     pointer, scrolled or pressed a key anywhere in the window for a minute, and
-    no task has changed its group for as long.
+    no task has changed its group for as long. In a run where a task always
+    just has, it waits two more minutes at most: once the window is left alone,
+    the plan by itself does not hold it up.
   - Cards and lines never glide. The new picture comes in as a whole over
     `--ow-motion-base`, at once under reduced motion. What was at the top of
     the view stays there, and focus on a card that was folded goes to its count.
@@ -2402,7 +2422,7 @@ a status.
 | Explorer | `files` | Changes | `file-diff` |
 | Git | `git-branch` | Commit | `git-commit-horizontal` |
 | Settings | `settings` | Command palette | `command` |
-| Plan graph (button and tab) | `workflow` | New session | `plus` |
+| Graph tab | `workflow` | New session | `plus` |
 | Open folder | `folder-open` | Drop a folder | `folder-down` |
 | Forget | `x` | Docs | `external-link` |
 | Joined | `link-2` | Watch read-only | `eye` |
@@ -2458,24 +2478,28 @@ strokes converging on a teal dot. They are drawn on a 24 px grid, with a
 |---|---|
 | ⌘K / Ctrl+K | Command palette (tasks with `#`, files, branches, sessions, commands) |
 | ⌘P / Ctrl+P | Quick open a file in the current scope |
-| ⌘1–4 / Ctrl+1–4 | Sessions, Explorer, Changes, Git (again: hide the sidebar) |
+| ⌘1 / Ctrl+1 | The Planner tab |
+| ⌘2 / Ctrl+2 | The Graph tab; the second tab while there is no plan |
+| ⌘3–8 / Ctrl+3–8 | The other tabs, from left to right |
+| ⌘9 / Ctrl+9 | The last tab |
+| ⌥⌘1–4 / Alt+1–4 | Sessions, Explorer, Changes, Git (again: hide the sidebar) |
 | ⌘, / Ctrl+, | Settings |
 | ⌘B / Ctrl+B | Toggle the sidebar |
 | ⌘⌥B / Ctrl+Alt+B | Toggle the plan panel (rail when collapsed) |
 | ⌘L / Ctrl+L | Go to the planner tab and focus its composer |
-| ⌘⇧G / Ctrl+Shift+G | Open the plan graph tab |
+| ⌘⇧G / Ctrl+Shift+G | Go to the Graph tab |
 | Ctrl+\` | Toggle the terminal panel (also the activity bar's terminal button, View > Toggle Terminal, and the title bar's More actions) |
 | ⌘⇧A / Ctrl+Shift+A | Open Needs you |
 | ⌘⇧⏎ / Ctrl+Shift+Enter | The primary action, always through its confirm |
 | ⌘O / Ctrl+O | Open folder (Welcome, and the File menu) |
-| G (plan panel focused) | Open the plan graph tab |
+| G (plan panel focused) | Go to the Graph tab |
 | ↑ ↓ (plan panel) | Previous, next task, across the groups; → and ← unfold and fold what is inside one |
 | ← → (graph) | Along the lines, to what a task waits for and to what waits for it (a menu when there are several) |
 | ↑ ↓ (graph) | The nearest card or count over or under it |
 | Home / End (graph) | The two ends of the row |
 | ⏎ / Space (graph) | Show the task in the List / toggle its output peek |
 | ⏎ / Space (plan panel) | Open or close the selected card |
-| ⌘W / Ctrl+W, ⌃Tab / Ctrl+Tab | Close tab (never the planner tab), next tab |
+| ⌘W / Ctrl+W, ⌃Tab / Ctrl+Tab | Close tab (never Planner or Graph), next tab |
 | ⌘\\ / Ctrl+\\ | Split the editor |
 | ⌘S / Ctrl+S | Save (checkout only) |
 | ⌘⇧V / Ctrl+Shift+V | Toggle a Markdown, CSV or SVG file between its source and its preview, and move the keyboard with it; the terminal and text fields keep it as paste |
@@ -2486,6 +2510,30 @@ strokes converging on a teal dot. They are drawn on a 24 px grid, with a
 
 The first build's `V` (switch List and Graph) is gone: the List is always in
 the panel, and the graph is a tab.
+
+- **The number keys** go to the tabs, as in a browser.
+  - *In a split,* Planner and Graph are 1 and 2 in whichever pane they are. The
+    others are counted from 3 as they are seen, the left pane's from left to
+    right and then the right pane's, and 9 is the last of them. So a number
+    depends on what is open, never on which pane has the keyboard. A number
+    without a tab does nothing.
+  - *They work from everywhere:* the composer, an editor, the graph, the
+    terminal, whose shell gets none of them (Ctrl+3 to 8 are Escape, Delete and
+    the like there). Only the palette and a dialog keep them out. The keyboard
+    goes where one goes on working: the composer, the graph's card, a file's
+    text, a task's message box, else the tab itself. A draft stays as it was.
+  - *The digits are keys, not characters:* the top row counts by its place, so a
+    French keyboard needs no Shift (and may use it). The numeric keypad counts
+    too, with Num Lock on.
+  - *The sidebar's views* had ⌘1–4 and have ⌥⌘1–4 now. Windows and Linux have Alt
+    alone: Ctrl+Alt is AltGr on many keyboards and types a character with a
+    digit (~ and # on a French one). No menu here opens with Alt and a digit,
+    Firefox on Linux uses the same keys for its tabs, and GNOME and KDE take
+    the Super key. In a shell Alt+1 to 4 is a repeat count, which the terminal
+    gives up. The keypad is left out here, since Windows writes characters by
+    number with Alt and the keypad.
+  - The View menu names Planner and Graph with their keys. The sidebar's are in
+    its tooltips and the palette.
 
 - **Focus.** Every interactive element is reachable by Tab in visual order,
   with a visible `--ow-focus-ring`. Each region is a landmark (`banner`,
@@ -2503,7 +2551,7 @@ the panel, and the graph is a tab.
   hidden from the accessibility tree. The plan panel is the full equivalent.
 - **The activity bar** is a `tablist` with vertical orientation. Each item
   names its area and its count.
-- **The tab strip** is a `tablist`. The planner tab says "pinned".
+- **The tab strip** is a `tablist`. Planner and Graph say "pinned".
 - **The Explorer** is a `tree`. Changes lists are `listbox`es whose items name
   the file and its change.
 - **Announcements.** One polite live region announces a task's change of
@@ -2530,7 +2578,9 @@ are permanent, so findings can cite them.
 - **L3.** At 1100 px the sidebar is hidden and the activity bar shown. At
   900 px the plan panel is a 44 px rail with counts. Widening restores the
   user's sizes.
-- **L4.** The planner tab is first, has no close button, and survives ⌘W.
+- **L4.** The planner tab is first and the Graph tab, once there is a plan,
+  second; both are in view however many tabs are open, have no close button and
+  survive ⌘W.
 - **L5.** A preview tab is in italics, and a second single click replaces it.
 - **L6.** The tab strip, sidebar header and plan panel header share one 36 px
   band, with their bottom borders on one line.

@@ -174,8 +174,8 @@ export function register(api: FrameApi): Unregister {
   const follow = (): void => api.showSession(host.sessionId);
   follow();
   return all(
-    api.registerTabKind({ kind: 'task', icon: RunnerGlyph, render: (tab) => <TaskTab tab={tab} host={host} api={api} /> }),
-    api.registerTabKind({ kind: CHILD_TASK_KIND, icon: RunnerGlyph, render: (tab) => <ChildTaskTab tab={tab} host={host} api={api} /> }),
+    api.registerTabKind({ kind: 'task', icon: RunnerGlyph, entry: 'textarea.task-log-input', render: (tab) => <TaskTab tab={tab} host={host} api={api} /> }),
+    api.registerTabKind({ kind: CHILD_TASK_KIND, icon: RunnerGlyph, entry: 'textarea.task-log-input', render: (tab) => <ChildTaskTab tab={tab} host={host} api={api} /> }),
     () => host.setNavigator(null),
     // A task tab reads the open session's plan: another session's would show its task as missing.
     host.subscribe(follow),

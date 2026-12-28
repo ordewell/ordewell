@@ -1149,6 +1149,9 @@ test('the legs partition the combinations', () => {
   assertPartition(COMBINATIONS.length, LEG.count);
 });
 
+/** What the graph counts once the tour's run rests: #1 to #4, with #5 at its merge gate. */
+const DONE_IN_ALL = '4 done in all';
+
 test('the visual tour', async () => {
   const box = makeSandbox('ordewell-desktop-tour-');
   sandbox = box;
@@ -1199,9 +1202,7 @@ test('the visual tour', async () => {
   // The planner tab's draft card offers the same Run: the title bar's is the frame's one.
   const approve = win?.locator('header.frame-title').getByRole('button', { name: 'Run', exact: true });
   const graphTab = async (): Promise<Locator> => {
-    const tab = need(editor).getByRole('tab', { name: /Plan graph/ });
-    if (await tab.count() > 0) await tab.click();
-    else await need(planPanel).getByRole('button', { name: 'Open the plan graph' }).click();
+    await need(editor).getByRole('tab', { name: 'Graph', exact: true }).click();
     return need(editor).getByRole('grid', { name: 'Plan graph' });
   };
   const need = <T>(value: T | undefined): T => { if (value === undefined) throw new Error('the workspace window did not open'); return value; };
@@ -1365,18 +1366,18 @@ test('the visual tour', async () => {
     if (!await sessions.isVisible()) await need(views).getByRole('tab', { name: /^Sessions/ }).click();
     await sessions.getByRole('button', { name: 'Approve: #2 Add a farewell module' }).click();
     const graph = await graphTab();
-    // What is over is counted, and its card is gone.
-    await expect(need(editor).getByRole('button', { name: '2 done in all' })).toBeVisible({ timeout: 90_000 });
+    // The two that follow end by themselves, and the run rests at the merge gate: until then the count goes on.
+    await expect(need(editor).getByRole('button', { name: DONE_IN_ALL })).toBeVisible({ timeout: 90_000 });
     await expect(graph).toBeVisible();
     await expect(sessions.getByRole('button', { name: /Merge all: / })).toBeVisible({ timeout: 60_000 });
   })().catch((error: unknown) => { probes.runFinish = `the run did not finish: ${String(error)}`; });
 
-  // Every kind of card at once: what matters now, the whole plan, and what a count holds.
+  // What matters now, the whole plan, and what a count holds.
   const show = (name: 'Now' | 'Whole plan') => need(editor).getByRole('group', { name: 'Show' }).getByRole('button', { name });
-  await state(win, 'graph-cards', 'The plan graph with every kind of card, what matters now', async () => {
+  await state(win, 'graph-cards', 'The plan graph once most of it is over, what matters now', async () => {
     const page = need(win);
     const graph = await graphTab();
-    await expect(graph.getByRole('button', { name: /^#3 Port the tokenizer/ })).toBeVisible({ timeout: 30_000 });
+    await expect(graph.getByRole('button', { name: /^#5 Run the parser suite/ })).toBeVisible({ timeout: 30_000 });
     await pause(page, 600);
   });
 
@@ -1391,13 +1392,13 @@ test('the visual tour', async () => {
 
   await state(win, 'graph-done', 'What is over, opened from its count', async () => {
     const page = need(win);
-    await need(editor).getByRole('button', { name: '2 done in all' }).click();
-    await expect(need(editor).getByRole('dialog', { name: 'Done' }).getByRole('button')).toHaveCount(2);
+    await need(editor).getByRole('button', { name: DONE_IN_ALL }).click();
+    await expect(need(editor).getByRole('dialog', { name: 'Done' }).getByRole('button')).toHaveCount(4);
     await pause(page, 600);
   }, {
     ensure: async () => {
       const list = need(editor).getByRole('dialog', { name: 'Done' });
-      if (!await list.isVisible()) await need(editor).getByRole('button', { name: '2 done in all' }).click();
+      if (!await list.isVisible()) await need(editor).getByRole('button', { name: DONE_IN_ALL }).click();
     },
   });
   await win?.keyboard.press('Escape');
@@ -2189,7 +2190,7 @@ test('the visual tour', async () => {
     await message.press('Enter');
     const plan = page.getByRole('complementary', { name: 'Plan', exact: true });
     await expect(plan.locator('.ow-runner-cursor-agent').first()).toBeVisible({ timeout: 60_000 });
-    await plan.getByRole('button', { name: 'Open the plan graph' }).click({ timeout: 30_000 });
+    await page.getByRole('main', { name: 'Centre' }).getByRole('tab', { name: 'Graph', exact: true }).click({ timeout: 30_000 });
     const graph = page.getByRole('main', { name: 'Centre' }).getByRole('grid', { name: 'Plan graph' });
     await expect(graph.locator('.graph-card').first()).toBeVisible({ timeout: 30_000 });
     // One task has them all behind it, more than a row draws: the whole plan has each as a card.

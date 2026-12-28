@@ -10,8 +10,8 @@ import { PlanList } from './PlanList';
 import { currentPlanList } from './currentPlanList';
 
 /**
- * The plan graph, opened from the plan panel's header as a centre tab beside
- * the planner. Design slice 10 owns the graph itself.
+ * The Graph, the tab beside the Planner from the session's first plan on.
+ * Design slice 10 owns the graph itself.
  */
 export function PlanGraphTab({ host, api }: { host: DaemonHost; api: FrameApi }): JSX.Element {
   const banner = useRef<Unregister | null>(null);
@@ -43,12 +43,13 @@ export function planProgress(host: DaemonHost): PlanProgress | undefined {
   return done ? { ...done, counts: list.counts, started: list.started } : undefined;
 }
 
-/** Keeps the plan panel's header and rail, and the Sessions item's live dot, on the session. */
+/** Keeps the plan panel's header and rail, the Graph's tab and the Sessions item's live dot on the session. */
 function followProgress(api: FrameApi, host: DaemonHost): Unregister {
   let shown = '';
   let live = false;
   const sync = (): void => {
     const progress = planProgress(host);
+    if (progress) api.sessionHasPlan(host.sessionId);
     const key = JSON.stringify(progress ?? null);
     if (key !== shown) { shown = key; api.setPlanProgress(progress); }
     const executing = host.getSnapshot().state.isExecuting;
@@ -130,7 +131,7 @@ function followRunActions(api: FrameApi, host: DaemonHost): Unregister {
 export function register(api: FrameApi): Unregister {
   const host = daemonHost(api.workspace);
   return all(
-    api.registerTabKind({ kind: 'plan-graph', icon: Workflow, render: () => <PlanGraphTab host={host} api={api} /> }),
+    api.registerTabKind({ kind: 'plan-graph', icon: Workflow, entry: '[role="grid"] [tabindex="0"]', render: () => <PlanGraphTab host={host} api={api} /> }),
     api.registerPanel({ region: 'plan', id: 'plan', title: 'Plan', render: () => <PlanList host={host} /> }),
     followProgress(api, host),
     followRunActions(api, host),

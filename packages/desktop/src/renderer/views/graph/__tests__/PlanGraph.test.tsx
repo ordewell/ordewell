@@ -351,6 +351,8 @@ describe('PlanGraph', () => {
     ]);
     const said = (status: Record<string, string>) => runView(plan.tasks.map((t) => changesRunTask({ ...t, status: status[t.id] ?? t.status, attempted: t.attempted } as Parameters<typeof changesRunTask>[0])));
     let seq = 0;
+    // Faked before the graph is drawn, or its own timer is the real one; what the queries wait by stays real.
+    const CLOCK = { toFake: ['setInterval', 'clearInterval', 'Date'] } satisfies Parameters<typeof vi.useFakeTimers>[0];
     async function shown() {
       const { host, daemon, saved } = await openedHost(plan);
       const tell = (status: Record<string, string>) => act(async () => { daemon.push('s1', { type: 'run_snapshot', sessionId: 's1', view: said(status), stream: 'd1', seq: seq++ }); });
@@ -389,9 +391,9 @@ describe('PlanGraph', () => {
     });
 
     it('stays in its place until nobody has touched the window for a minute', async () => {
-      const { tell, places } = await shown();
-      vi.useFakeTimers();
+      vi.useFakeTimers(CLOCK);
       try {
+        const { tell, places } = await shown();
         fireEvent.pointerMove(window);
         const before = places();
         await tell({ b: 'completed', c: 'in_progress' });
@@ -402,6 +404,37 @@ describe('PlanGraph', () => {
         fireEvent.pointerMove(window);
         act(() => { vi.advanceTimersByTime(40_000); });
         expect(places()).toEqual(before);
+        act(() => { vi.advanceTimersByTime(20_000); });
+        expect(places().b).toBeUndefined();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('folds in a run that never rests: three minutes after the last touch, though a task changes every 20 seconds', async () => {
+      vi.useFakeTimers(CLOCK);
+      try {
+        const { tell, places } = await shown();
+        fireEvent.pointerMove(window);
+        const before = places();
+        const pass = async (seconds: number): Promise<void> => {
+          for (let gone = 0; gone < seconds; gone += 20) {
+            await tell({ b: 'completed', c: (gone / 20) % 2 ? 'pending' : 'in_progress' });
+            act(() => { vi.advanceTimersByTime(20_000); });
+          }
+        };
+        await pass(120);
+        // Somebody points at it: the minute, and the wait after it, start again.
+        fireEvent.pointerMove(window);
+        await pass(160);
+        expect(places()).toEqual(before);
+        await pass(20);
+        expect(places().b).toBeUndefined();
+        // What changes from here on has its own two minutes: a graph somebody only watches does not jump with each task.
+        const canvas = document.querySelector('.graph-canvas')!;
+        const turn = canvas.getAttribute('data-turn');
+        await pass(100);
+        expect(canvas.getAttribute('data-turn')).toBe(turn);
       } finally {
         vi.useRealTimers();
       }

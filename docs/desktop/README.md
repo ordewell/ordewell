@@ -439,10 +439,10 @@ the CLI can follow ([ADR-0063](../adr/surfaces/0063-the-desktop-app-is-an-electr
 ```
 ┌ title bar: project ▾ › repo › branch · scope · Needs you · primary action · ⋯ ┐
 ├────┬───────────┬──────────────────────────────────────────┬─────────────────┤
-│ ☰  │ sidebar   │ Planner │ #3 Add login │ auth.ts │ Graph  │ Plan            │
-│ ⎘  │ (Sessions,│                                          │ the task list,  │
-│ ⑂  │ Explorer, │ the centre: the planner conversation     │ with a Graph    │
-│ ⑃  │ Changes,  │ first, then tasks, files, diffs, graphs  │ button          │
+│ ☰  │ sidebar   │ Planner │ Graph │ #3 Add login │ auth.ts  │ Plan            │
+│ ⎘  │ (Sessions,│                                          │ the task list   │
+│ ⑂  │ Explorer, │ the centre: the planner conversation and │                 │
+│ ⑃  │ Changes,  │ the graph, then tasks, files, diffs      │                 │
 │    │ Git)      ├──────────────────────────────────────────┤                 │
 │ ⚙  │           │ terminal (Ctrl+`)                        │                 │
 ├────┴───────────┴──────────────────────────────────────────┴─────────────────┤
@@ -479,14 +479,17 @@ cursor in the composer.
 
 ### Tabs
 
-Tasks, files, diffs, commits and the plan graph open as tabs beside
-the planner. A single click opens a preview tab, in italics, which the next
+**Graph** stands beside the planner once the session has a plan, and like it
+cannot be closed. Tasks, files, diffs and commits open as tabs after the two. A single click opens a preview tab, in italics, which the next
 preview replaces; a double click, or editing in it, keeps it. A task's tab has
 **Details** (the verdict and its evidence, the prompt, assignment,
 dependencies, the handoff with its findings and artifacts, and the attempts)
 and **Chat** (its output, approvals, checkpoints and composer). Task, diff and
-graph tabs belong to their session and come back when you return to it.
-`⌘\`/`Ctrl+\` splits the area in two.
+graph tabs belong to their session and come back when you return to it, on the
+planner or the graph, whichever you left. `⌘1`/`Ctrl+1` goes to the planner,
+`⌘2`/`Ctrl+2` to the graph, 3 to 8 to the tabs after them and 9 to the last.
+`⌘\`/`Ctrl+\` splits the area in two: on the planner or the graph it puts the
+two side by side, and on the graph again it puts it back.
 
 ### Plan
 
@@ -497,14 +500,15 @@ starts, its tasks stand by stage. **Answer** and **Retry** are on the row
 itself. Clicking a row opens the task's card. `⌘⌥B`/`Ctrl+Alt+B` shows or hides
 the panel, and in a narrow window it folds to a rail of status counts.
 
-**Graph**, in the panel's header, opens the plan graph as a tab. Each row is one
+The **Graph** tab draws the same plan as rows. Each row is one
 line of work, read from left to right: what needs you is on top, then what
 runs, then what waits. Finished work is a number; click it to see the tasks.
 Click a card to show its task in the plan panel, and to light up what came
 before it and what comes after, by name too, under the graph. **Whole plan**
 shows every stage of the plan from its first. Nothing moves while you look: a
 task that finishes turns pale where it is, and joins the number once you leave
-the window or have not touched it for a minute. The button on a delegated task's card
+the window or have left it alone for a minute, or for up to three while tasks
+keep changing. The button on a delegated task's card
 opens its subplanner.
 
 **Open subplanner**, on a delegated task, opens that task's own plan in the
@@ -644,16 +648,20 @@ runner's limits.
 | `⌘P` / `Ctrl+P` | Quick open a file in the current scope |
 | `⌘O` / `Ctrl+O` | Open a folder |
 | `⌘⇧N` / `Ctrl+Shift+N` | New window, from the File menu: the welcome window |
-| `⌘1`–`⌘4` / `Ctrl+1`–`Ctrl+4` | Sessions, Explorer, Changes, Git |
+| `⌘1` / `Ctrl+1` | Planner |
+| `⌘2` / `Ctrl+2` | Graph (the second tab while there is no plan) |
+| `⌘3`–`⌘8` / `Ctrl+3`–`Ctrl+8` | The other tabs, from left to right; with the area split, the left half first |
+| `⌘9` / `Ctrl+9` | The last tab |
+| `⌥⌘1`–`⌥⌘4` / `Alt+1`–`Alt+4` | Sessions, Explorer, Changes, Git; again to hide the sidebar |
 | `⌘,` / `Ctrl+,` | Settings |
 | `⌘B` / `Ctrl+B` | Show or hide the sidebar |
 | `⌘⌥B` / `Ctrl+Alt+B` | Show or hide the Plan panel |
 | `⌘L` / `Ctrl+L` | Bring the planner tab forward and focus its composer |
-| `⌘⇧G` / `Ctrl+Shift+G` | Open the plan graph |
+| `⌘⇧G` / `Ctrl+Shift+G` | Go to the graph (`G` alone in the Plan panel) |
 | ``Ctrl+` `` | Show or hide the terminal panel |
 | `⌘⇧A` / `Ctrl+Shift+A` | Open Needs you |
 | `⌘⇧⏎` / `Ctrl+Shift+Enter` | The primary action, with its confirm |
-| `⌘W` / `Ctrl+W` | Close the tab (never the planner's) |
+| `⌘W` / `Ctrl+W` | Close the tab (never Planner or Graph) |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next or previous tab |
 | `⌘\` / `Ctrl+\` | Split the editor |
 | `⌘S` / `Ctrl+S` | Save, in your checkout |
