@@ -159,9 +159,10 @@ export function createEditor(monaco: MonacoApi, host: HTMLElement, options: Edit
   const { model } = file;
   const editor = monaco.editor.create(host, { ...BASE_OPTIONS, model, readOnly: options.readOnly, domReadOnly: options.readOnly });
   const subscription = model.onDidChangeContent(() => { if (!file.applying) options.onChange?.(model.getValue()); });
-  editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => { options.onSave?.(); });
+  // Actions, not `addCommand`: Monaco gives a command's keys to the editor made last, whichever is typed in, and keeps them after it closes.
   const { onTogglePreview } = options;
-  if (onTogglePreview) editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyV, () => { onTogglePreview(); });
+  const actions = [editor.addAction({ id: 'ordewell.save', label: 'Save', keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS], run: () => { options.onSave?.(); } })];
+  if (onTogglePreview) actions.push(editor.addAction({ id: 'ordewell.togglePreview', label: 'Toggle Preview', keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyV], run: () => { onTogglePreview(); } }));
   return {
     getText: () => model.getValue(),
     setText: (text) => { file.applying = true; try { model.setValue(text); } finally { file.applying = false; } },
@@ -169,7 +170,7 @@ export function createEditor(monaco: MonacoApi, host: HTMLElement, options: Edit
     revealLine: (line) => { editor.revealLineInCenter(line); editor.setPosition({ lineNumber: line, column: 1 }); },
     line: () => editor.getPosition()?.lineNumber ?? 1,
     focus: () => { editor.focus(); },
-    dispose: () => { subscription.dispose(); editor.dispose(); leaveModel(options.source, file); },
+    dispose: () => { subscription.dispose(); for (const action of actions) action.dispose(); editor.dispose(); leaveModel(options.source, file); },
   };
 }
 

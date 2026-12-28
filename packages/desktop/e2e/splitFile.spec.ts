@@ -50,6 +50,15 @@ test('a file open in both halves of the split is one file', async ({}, info) => 
     await expect(win.getByText('Unsaved changes')).toHaveCount(0);
     await expect(win.getByRole('button', { name: 'Overwrite the file' })).toHaveCount(0);
 
+    // The half opened last closes: Mod+S in the one left still saves.
+    await half(win, 1).getByRole('button', { name: `Close ${NAME}` }).click();
+    await expect(win.locator('.frame-group')).toHaveCount(1);
+    await typeAtEnd(win, 0, ' and');
+    await win.keyboard.press('ControlOrMeta+s');
+    await expect.poll(() => fs.readFileSync(file, 'utf8')).toBe('one two three and');
+    await half(win, 0).getByRole('button', { name: 'Split right' }).click();
+    await expect.poll(() => reads(win, 1)).toBe('one two three and');
+
     // Another program's change, then a deletion, with words typed: nothing typed goes, and it can be written again.
     await typeAtEnd(win, 1, ' four');
     fs.rmSync(file);
@@ -58,7 +67,7 @@ test('a file open in both halves of the split is one file', async ({}, info) => 
     await half(win, 0).getByRole('button', { name: `Close ● ${NAME}` }).click();
     await expect.poll(() => win.locator('.frame-group .monaco-editor .view-lines').count()).toBe(1);
     await win.getByRole('button', { name: 'Overwrite the file' }).click();
-    await expect.poll(() => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '')).toBe('one two three four');
+    await expect.poll(() => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '')).toBe('one two three and four');
     await win.screenshot({ path: info.outputPath('closed.png') });
   } finally {
     if (app) await closeApp(app);

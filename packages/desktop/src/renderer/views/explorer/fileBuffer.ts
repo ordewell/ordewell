@@ -174,8 +174,6 @@ export class FileBuffer {
       }
       if (content.kind !== 'text') { this.set({ load: { status: 'ready', content } }); return; }
       this.take(content);
-      this.markDirty(false);
-      this.set({ conflict: undefined });
     } catch (error) {
       if (turn !== this.turn) return;
       const gone = error instanceof FilesError && error.code === 'gone';
@@ -231,11 +229,17 @@ export class FileBuffer {
     } catch { /* a file that went away is reported when it is next saved */ }
   };
 
+  /** Shows what is on disk, with nothing unsaved over it. */
   private take(content: Extract<FileContent, { kind: 'text' }>): void {
+    // A read that began before this one has an older version of the file.
+    this.turn++;
     this.baseHash = content.hash;
     this.savedText = content.text;
     this.typed = undefined;
+    clearDraft(this.tab.key);
     this.reload(content, content.text);
+    this.markDirty(false);
+    this.set({ conflict: undefined });
   }
 
   private reload(content: FileContent, text: string): void {

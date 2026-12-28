@@ -25,7 +25,36 @@ beforeAll(async () => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(canvas as never);
   monaco = await import('monaco-editor');
 }, 60_000);
-afterEach(() => { for (const made of open.splice(0)) made.dispose(); });
+afterEach(() => { for (const made of open.splice(0)) made.dispose(); document.body.replaceChildren(); });
+
+/** Monaco under Node goes by the machine's own platform, not jsdom's. */
+const MOD = process.platform === 'darwin' ? { metaKey: true } : { ctrlKey: true };
+
+/** An editor in the page with a Save of its own, and Mod+S pressed in its text: Monaco finds the editor by where the key was. */
+const saving = (key: string): { made: EditorHandle; onSave: ReturnType<typeof vi.fn>; press(): void } => {
+  const host = document.body.appendChild(document.createElement('div'));
+  const onSave = vi.fn();
+  const made = createEditor(monaco, host, { source: { key, path: 'a.txt', text: 'one' }, readOnly: false, onSave });
+  open.push(made);
+  return { made, onSave, press: () => { host.querySelector('.monaco-editor')!.dispatchEvent(new KeyboardEvent('keydown', { key: 's', code: 'KeyS', keyCode: 83, ...MOD, bubbles: true, cancelable: true })); } };
+};
+
+describe('Mod+S with two editors open, with the real library', () => {
+  it('saves the file it is pressed in, not the one opened last', () => {
+    const [left, right] = [saving('file:checkout:a.txt'), saving('file:checkout:b.txt')];
+    left.press();
+    expect([left.onSave.mock.calls.length, right.onSave.mock.calls.length]).toEqual([1, 0]);
+    right.press();
+    expect([left.onSave.mock.calls.length, right.onSave.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  it('still saves once the editor opened after it has closed', () => {
+    const [left, right] = [saving('file:checkout:a.txt'), saving('file:checkout:a.txt')];
+    close(right.made);
+    left.press();
+    expect([left.onSave.mock.calls.length, right.onSave.mock.calls.length]).toEqual([1, 0]);
+  });
+});
 
 describe('one file in two editors, with the real library', () => {
   it('shows its text in both, and what is typed in one in the other', () => {

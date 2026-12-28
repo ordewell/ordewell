@@ -168,6 +168,41 @@ describe('a file open in both split panes', () => {
     expect([shown(0), shown(1)]).toEqual(['one two', 'one two']);
   });
 
+  it('is not taken back by a look at the disk that is answered after a later one', async () => {
+    const { disk } = await split();
+    const looks: Array<() => void> = [];
+    disk.hold = () => new Promise((resolve) => { looks.push(resolve); });
+    disk.write('older');
+    await focusWindow();
+    disk.write('newer');
+    await focusWindow();
+    await act(async () => { looks[1]!(); });
+    await act(async () => { looks[0]!(); });
+    expect([shown(0), shown(1)]).toEqual(['newer', 'newer']);
+  });
+
+  it('is clean, with no draft and no warning, once the disk has what was typed', async () => {
+    const { disk, left } = await split();
+    await type(left, 'one two');
+    disk.write('theirs');
+    await focusWindow();
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2));
+    await type(left, 'one');
+    await focusWindow();
+    await waitFor(() => expect([shown(0), shown(1)]).toEqual(['theirs', 'theirs']));
+    expect(screen.queryByRole('alert')).toBeNull();
+    await type(left, 'same');
+    disk.write('same');
+    await close(1);
+    await act(async () => { store.dispatch({ type: 'activate', group: 0, key: groups()[0]!.tabs[0]!.key }); });
+    await act(async () => { store.dispatch({ type: 'activate', group: 0, key: KEY }); });
+    await waitFor(() => expect(editors).toHaveLength(1));
+    await focusWindow();
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(getDraft(KEY)).toBeUndefined();
+  });
+
   it('keeps words typed in the pane that closes, also with a save out', async () => {
     const { disk, left } = await split();
     await type(left, 'one two');
