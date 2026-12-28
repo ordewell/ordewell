@@ -230,7 +230,7 @@ describe('cli.sh', { skip: process.platform === 'win32' ? 'a POSIX sh installer;
       assert.equal(stdout, '');
       assert.match(stderr, /glibc/);
       assert.match(stderr, /npm install -g ordewell/);
-      assert.match(stderr, /Node\.js 20\.3 or newer/);
+      assert.match(stderr, /Node\.js 20\.6 or newer/);
       assert.ok(!existsSync(target));
     });
 
