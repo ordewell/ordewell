@@ -131,8 +131,9 @@ if it names none, `test:changed` stays the inner loop. Either way:
   under `os.tmpdir()`; a home of its own is `setEnv(homeEnv(dir))`, since HOME alone
   moves none on Windows (these helpers are in `@ordewell/core/testing`). A fake CLI
   is a Node script with POSIX, `.cmd` and `.ps1` shims, on PATH with `pathWithFake`.
-  Skip on Windows, with the reason, only a test whose subject is POSIX-only. The
-  reasons, and writing a harness: [docs/writing-tests.md](docs/writing-tests.md).
+  Skip on Windows, with the reason, only a test whose subject is POSIX-only; the
+  suites run under Git Bash there, so a test may use its `sh`. The reasons, and
+  writing a harness: [docs/writing-tests.md](docs/writing-tests.md).
 - **Whoever adds text to a prompt takes out as much elsewhere.** That covers a
   planner's or a runner's instructions and every tool description and schema:
   each model pays for them with every request. Say a thing once, where it is acted
