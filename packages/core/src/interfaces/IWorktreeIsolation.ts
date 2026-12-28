@@ -292,13 +292,44 @@ export interface IsolationRepo {
    * the workspace root, which may be a subdirectory of the repository.
    */
   root: string;
-  /** The commit checked out at run start. Switching branches mid-run does not retarget it. */
+  /** The commit checked out at run start. It never moves: what a run takes in from the base branch later is `baseTakeIns`. */
   baseRef: string;
   /** Branch name checked out at run start; absent on a detached HEAD, and on a record saved before this was noted. */
   baseBranch?: string;
   /** Set when the run started on a detached HEAD, so that is told from a record that never noted its branch. */
   startedDetached?: true;
   integrationBranch: string;
+}
+
+/** One merge of the user's new commits into a repo's integration branch: Ordewell's own, and none of the run's work. */
+export interface BaseTakeIn {
+  /** The merge: the integration tip it was made on is its first parent. */
+  merge: string;
+  /** The tip of the user's branch it took in, its second parent. */
+  theirs: string;
+  /**
+   * What the run's own work is read against from here on: the run's start with
+   * all it took in and nothing it did. `theirs`, unless the user's branch held
+   * work of this run by then; nothing refers to that commit, so git may
+   * drop it in time, and `theirs` stands in.
+   */
+  base: string;
+}
+
+/** What one take-in brought from one repo's base branch, as a person is told it. */
+export interface TookIn {
+  repo: string;
+  branch: string;
+  /** The commits new to the run, merges not counted. */
+  commits: number;
+}
+
+/** Given to a call that may take in what is new on the user's branch; without one it takes in nothing. */
+export interface TakeInWatch {
+  /** Saves the run's record, before a branch moves. */
+  persist(): void;
+  /** Once per call at most, after every repo had its turn. */
+  took(took: readonly TookIn[]): void;
 }
 
 /**
@@ -400,6 +431,13 @@ export interface IsolationRun {
    * before they were kept, and on one that reverted nothing.
    */
   revertCommits?: Record<string, string[]>;
+  /**
+   * What the run took in from the user's branch while it ran, by repo, oldest
+   * first (ADR-0013). Each is saved before the branch moves onto its merge, so
+   * one a crash cut short names a merge the branch does not hold, and counts
+   * for nothing. Absent on a run that took in nothing.
+   */
+  baseTakeIns?: Record<string, BaseTakeIn[]>;
   /**
    * What the `.git` of each of the run's read-only snapshots held when the run
    * took it, as a digest, by repo path (ADR-0014). Kept here, where no task is
@@ -780,8 +818,11 @@ export interface IWorktreeIsolation {
    * `readOnly` marks the record as a read-only task's (ADR-0046). A failure
    * after the last attempt was replaced throws `PrepareFailedError`, naming
    * the work that was kept on branches as that attempt's record went.
+   * With `takeIn`, a fresh attempt's worktrees are cut after the run took in
+   * what is new on the user's branch (ADR-0013), wherever that merges cleanly;
+   * nothing of it ever fails the call.
    */
-  prepare(task: Task, run: IsolationRun, intent?: PrepareIntent, opts?: { readOnly?: boolean }): Promise<PreparedTask>;
+  prepare(task: Task, run: IsolationRun, intent?: PrepareIntent, opts?: { readOnly?: boolean; takeIn?: TakeInWatch }): Promise<PreparedTask>;
 
   /**
    * Hand a conflicted task's kept workspace to a conflict repair (ADR-0015)
@@ -1002,8 +1043,10 @@ export interface IWorktreeIsolation {
    * and never resets a user's branch.
    * Waits for a landing in flight and holds the next back, so a merge during
    * a run takes the integration branches between two landings, never part of one.
+   * With `takeIn`, each repo it would merge first takes in what is new on the
+   * user's branch, as `prepare` does.
    */
-  mergeIntoCheckedOut(run: IsolationRun): Promise<IsolationMergeResult>;
+  mergeIntoCheckedOut(run: IsolationRun, takeIn?: TakeInWatch): Promise<IsolationMergeResult>;
 
   /**
    * What would keep {@link mergeIntoCheckedOut} back now, found as it finds

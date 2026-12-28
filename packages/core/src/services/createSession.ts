@@ -2488,6 +2488,7 @@ export class Session {
         // One the user's checkout alone stopped is looked at again by itself: nothing for the supervisor to do.
         if (result.outcome !== 'merged' && !waitedOut) this.supervision.observe({ kind: 'auto_merge_stopped', ...(taskId === undefined ? {} : { taskId }), detail: mergeStopped(result) });
       },
+      onTookIn: (took) => this.conversation.tellTookIn(took),
       onAutoMergeHeld: ({ taskId, holders }) => {
         this.supervision.observe({ kind: 'auto_merge_held', taskId, taskIds: [...holders] });
       },

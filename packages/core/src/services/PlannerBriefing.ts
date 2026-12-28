@@ -1,6 +1,8 @@
 import { flattenTasksWithParents, type ConversationMessage, type Task } from '../models/Task';
+import type { TookIn } from '../interfaces/IWorktreeIsolation';
 import type { AssignmentScope } from './AssignmentScope';
 import type { AboveHeld, BoundFromAbove } from './BoundFromAbove';
+import { tookInLine } from './mergeWording';
 import { AUTORUN_OFF, AUTORUN_ON } from './PlanPrompts';
 import { flaggedTasks, runnersChangedBlock, scopeChange } from './RunnerChange';
 import type { WakeBrief } from './PlannerConversation';
@@ -65,7 +67,8 @@ interface HeldBriefs {
 /**
  * What the planner is told once rather than in every turn: that autorun was
  * switched (ADR-0030), that the user changed the runners or allowlist it may
- * assign, run updates no turn has carried yet (ADR-0029) — each in the next
+ * assign, run updates no turn has carried yet (ADR-0029), what the run took in
+ * from the user's branch (ADR-0013) — each in the next
  * turn, whoever opens it — and a wake-up's level brief: whole the first time a
  * context needs it, as ADR-0012 T10 sends the plan block, and after that a line
  * when it changes (ADR-0057 R5). A context gets the whole of a brief it never
@@ -100,6 +103,7 @@ export class PlannerBriefing {
   /** The newest turn: what makes it told, which a note said within it replaces, and whether it landed. */
   private open: OpenBriefing | null = null;
   private untold: string[] = [];
+  private untoldTookIn: readonly TookIn[] = [];
   private briefs: HeldBriefs | null = null;
   /** The facts block the live context holds, and the backend's count when it was told: a compaction since may have taken it out. */
   private toldFacts: { text: string; compactions: number } | null = null;
@@ -111,6 +115,11 @@ export class PlannerBriefing {
   /** Tell the planner's next turn, whoever opens it. */
   runUpdate(text: string): void {
     this.untold.push(text);
+  }
+
+  /** The run took in new commits of the user's: the next turn is told in one line, however often it did by then. */
+  tookIn(took: readonly TookIn[]): void {
+    this.untoldTookIn = [...this.untoldTookIn, ...took];
   }
 
   /** A conversation opened under a prompt stating autorun as given and the runners as they are now. */
@@ -156,6 +165,7 @@ export class PlannerBriefing {
     const autorun = this.source.autorun();
     const scope = this.source.scope();
     const updates = [...this.untold];
+    const tookIn = this.untoldTookIn;
     const compactions = this.source.compactions();
     const facts = this.source.surfaceFacts();
     const factsHeld = facts !== null && this.toldFacts?.text === facts && this.toldFacts.compactions === compactions;
@@ -170,6 +180,7 @@ export class PlannerBriefing {
       !autorunSaid ? null : autorun ? AUTORUN_ON : AUTORUN_OFF,
       runners,
       updates.length > 0 ? ['Run update:', ...updates.map((update) => `- ${update}`)].join('\n') : null,
+      tookIn.length > 0 ? `${tookInLine(tookIn)}.` : null,
     ];
     const said = (from: string | null) => [from, ...own].filter((block): block is string => block !== null);
     const blocks = said(above?.text ?? null);
@@ -198,6 +209,7 @@ export class PlannerBriefing {
         open.tell();
         // Updates only ever join at the end, and one turn lands at a time.
         this.untold = this.untold.slice(updates.length);
+        this.untoldTookIn = this.untoldTookIn.slice(tookIn.length);
         this.toldAdvice = { whole: advised.whole, compactions };
       },
     };
@@ -262,6 +274,7 @@ export class PlannerBriefing {
     this.open = null;
     this.inMessage = {};
     this.untold = [];
+    this.untoldTookIn = [];
     this.briefs = null;
     this.toldFacts = null;
     this.toldAdvice = null;

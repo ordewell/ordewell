@@ -25,6 +25,7 @@ import type {
   PreservedWork,
   RepairWait,
   TaskIsolation,
+  TookIn,
 } from '../interfaces/IWorktreeIsolation';
 import { createWorktreeIsolation } from './GitWorktreeIsolation';
 import { SELF_REPO } from './isolationRecord';
@@ -61,6 +62,7 @@ import { quotedList } from '../utils/quotedList';
 import { namedInBriefs } from './taskStartConfig';
 import { sessionDataDir } from '../utils/sessionStore';
 import { landedOnOf } from './LandingLedger';
+import { tookInLine } from './mergeWording';
 import { inBranchRefusal, type RevertScope, type TaskRevertPreview } from './taskRevert';
 import type { RunMergeView, RunActivity } from './SessionMessage';
 import { ScriptRunner } from './ScriptRunner';
@@ -230,6 +232,8 @@ export interface OrchestratorObserver {
    * daemon may leave unwired, so a surface without toasts can still show it.
    */
   onIsolationNotice?(data: { level: 'info' | 'warn' | 'error'; message: string }): void;
+  /** The run took in new commits of the user's (ADR-0013), said to people as a notice already: what the planner's next turn is told. */
+  onTookIn?(took: readonly TookIn[]): void;
 }
 
 /**
@@ -639,6 +643,10 @@ export class TaskOrchestrator {
         closed: () => orchestrator.emit('onRunClosed'),
         ended: () => orchestrator.endCarriedLoops(),
         notice: (level, message) => orchestrator.emit('onIsolationNotice', { level, message }),
+        tookIn: (took) => {
+          orchestrator.emit('onIsolationNotice', { level: 'info', message: tookInLine(took) });
+          orchestrator.emit('onTookIn', took);
+        },
         resolversEnded: (resolverIds) => { for (const id of resolverIds) orchestrator.retireResolver(id); },
       },
       liveTasks: (): ReadonlySet<string> => orchestrator.liveTaskIds(),

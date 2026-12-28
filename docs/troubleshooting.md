@@ -280,6 +280,24 @@ Finish it (`git rebase --continue`) or abort it (`git rebase --abort`) in the
 repository named, check out the base branch, and merge again. A run that
 started on a detached HEAD names no branch and is not checked.
 
+## A run took in my new commits, or did not
+
+While a run is going, Ordewell merges what you, or another session, commit to the
+branch the run started on into the run's own integration branch, so its next
+tasks build on it. You see one line, **Took in 3 new commits from main**. Your
+checkout and running tasks are not touched, and the run's diff still shows only
+its own work.
+
+It leaves your commits out, and goes on as it was, when:
+
+- they conflict with what the run did (Merge all then stops on the same conflict);
+- they change an agent's configuration, such as `.mcp.json` or
+  `.claude/settings.json`: start a new run to use it;
+- another branch is checked out, or the branch was renamed, reset or rebased.
+
+To turn this off, set `ORDEWELL_NO_TAKE_IN=1` in the environment Ordewell starts
+in, or in `~/.ordewell/.env`, and restart it.
+
 ## A merge waits on your uncommitted changes
 
 The desktop app shows **Waits for Merge all: … It is held back because

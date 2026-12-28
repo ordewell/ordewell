@@ -2865,9 +2865,23 @@ supervisor's `merge_all` both off, Ordewell never merges for the user
 not the user's; *Avoid:* "auto-resolve" — a conflict is never resolved by it.
 
 **Base ref** — the commit the user's checked-out branch pointed at when a run
-minted its record, resolved once at that moment. The integration branch forks from it and
-the review diff is taken against it, so switching or advancing the user's branch
-mid-run does not retarget the run.
+minted its record, resolved once at that moment. The integration branch forks from it, and
+it never moves. What the user commits to that branch later comes in by a *base
+take-in*, and the review diff is then taken against the base ref with all of
+that on it, so it shows the run's own work alone. Switching to another branch, or
+a rename, a reset or a rebase of this one, does not retarget the run.
+
+**Base take-in** (`IsolationRun.baseTakeIns`; ADR-0013) — Ordewell's merge of the
+new commits on the user's branch into a running run's integration branch, so its
+next tasks build on them. Made only before a fresh worktree is cut and before
+*Merge all*, only in a repo where it merges cleanly and brings no runner
+configuration (ADR-0028), and saved on the run before the branch moves. It is
+never the run's work: a session's diff, a task's, protected paths, a revert and
+"has work" all leave it out. A child plan's run makes none. People see one line,
+"Took in 3 new commits from main"; the planner is told as much with its next
+turn. `ORDEWELL_NO_TAKE_IN=1` stops it. *Avoid:* "sync", "rebase", "pull": it
+is a merge, and nothing is fetched; *Avoid:* a bare "take-in", which is a running
+task's own merge of the integration branch.
 
 **Base branch** (`IsolationRepo.baseBranch`, `startedDetached`; ADR-0042) — the
 branch a repo had checked out when the run minted its record, as opposed to the

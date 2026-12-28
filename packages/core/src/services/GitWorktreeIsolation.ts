@@ -5,6 +5,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { IConfig } from '../interfaces/IConfig';
 import type {
+  BaseTakeIn,
   DirtyGroup,
   IsolationAvailability,
   IIsolationPreview,
@@ -39,6 +40,8 @@ import type {
   RevertCommand,
   RevertWatch,
   SetupFailure,
+  TakeInWatch,
+  TookIn,
   TreeSnapshot,
   UncommittedOverlap,
 } from '../interfaces/IWorktreeIsolation';
@@ -58,9 +61,10 @@ import { IsolationLocks } from './isolationLocks';
 import { IDENTITY_FIX, identityRefusal, lacksIdentity } from './gitIdentity';
 import { bootstrap, installDirs, isDefaultLink, isEnvFile, lexists, LINKED_ARTIFACTS, listDir, SetupCommandError } from './worktreeBootstrap';
 import { linkPath, mirrorDir, unlinkLink } from './worktreeLink';
-import { alsoLandedBy, carriedTipsIn, forgetReverted, freshLedger, isCarried, keepLandedOn, landedIn, landedTaskOf, landedTitleOf, landingsIn, landingsOf, mayHoldWorkIn, mergedIn, recordCarried, recordedCommitsIn, recordLanding, startedOlder } from './LandingLedger';
+import { alsoLandedBy, baseTakeInsIn, carriedTipsIn, forgetReverted, freshLedger, isCarried, keepBaseTakeIns, keepLandedOn, landedIn, landedTaskOf, landedTitleOf, landingsIn, landingsOf, mayHoldWorkIn, mergedIn, recordCarried, recordedCommitsIn, recordLanding, startedOlder } from './LandingLedger';
 import { OLDER_RUN_REFUSAL } from './taskRevert';
-import { landingMessage, messageArgs, revertMessage, runMergeMessage, type LandingCommit, type LandingSubject } from './landingMessage';
+import { ownCommits, ownTip, ownWorkBase } from './ownWork';
+import { baseTakeInMessage, landingMessage, messageArgs, revertMessage, runMergeMessage, type LandingCommit, type LandingSubject } from './landingMessage';
 import { childDirs, groupPaths, hasGitEntry, workspaceRepoGroup } from './repoGroup';
 import { runnerConfigFromTop } from './repositoryRunnerConfig';
 import { declaredWrites, snapshotWritesError, undeclaredWritesError } from './plannerModes';
@@ -466,9 +470,12 @@ const isOwnBranch = (ref: string): boolean => OWN_BRANCHES.some((own) => ref.sta
 /**
  * A repo with no branch of its own to name takes Merge all as a merge commit:
  * with no base branch to read, that commit is the only thing that tells it from
- * a review checkout of the integration tip (ADR-0054).
+ * a review checkout of the integration tip (ADR-0054). So does one the run took
+ * new commits in from: a fast-forward would leave those off the first-parent
+ * line of the user's own branch, and without the take-in it could not have
+ * been one.
  */
-const landsAsMergeCommit = (repo: IsolationRepo): boolean => !repo.baseBranch;
+const landsAsMergeCommit = (run: IsolationRun, repo: IsolationRepo): boolean => !repo.baseBranch || baseTakeInsIn(run, repo.path).length > 0;
 
 const repoName = (repo: Pick<IsolationRepo, 'path'>): string => (repo.path === SELF_REPO ? 'the repository' : repo.path);
 
@@ -899,13 +906,29 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
    * The integration tip a task reads `repo` at when it does not declare it:
    * the branch's tip as it is cut, once a task it depends on, directly or
    * not, has landed there (D20), so it reads the work it was ordered after;
-   * else undefined, the run's start, which every other reading keeps.
+   * else what the run last took in from the user's branch (ADR-0013), which
+   * holds no sibling's work it was not ordered after; else undefined, the run's
+   * start.
    */
   private async readsAt(run: IsolationRun, task: Task, repo: IsolationRepo): Promise<string | undefined> {
     const dependencies = run.landedOn?.[task.id] ?? [];
-    if (!dependencies.some((id) => landedIn(run, id, repo.path))) return undefined;
+    if (!dependencies.some((id) => landedIn(run, id, repo.path))) {
+      const takenIn = baseTakeInsIn(run, repo.path).at(-1)?.theirs;
+      if (takenIn) this.dropPassedSnapshots(run, repo, takenIn);
+      return takenIn;
+    }
     const tip = (await this.git(repo.root, ['rev-parse', '--verify', `${repo.integrationBranch}^{commit}`])).trim();
     return tip === repo.baseRef ? undefined : tip;
+  }
+
+  /** A user who commits often would leave a whole checkout behind for each take-in: those before `current` go once no task has one linked. */
+  private dropPassedSnapshots(run: IsolationRun, repo: IsolationRepo, current: string): void {
+    for (const { theirs } of baseTakeInsIn(run, repo.path)) {
+      if (theirs === current || snapshotDigestOf(run, repo.path, theirs) === undefined) continue;
+      if (Object.values(run.tasks).some((record) => record.snapshotTips?.[repo.path] === theirs && isLink(path.join(record.workspace, repo.path)))) continue;
+      dropSnapshot(snapshotAtOf(this.runRoot(run), repo.path, theirs));
+      keepSnapshotDigest(run, repo.path, theirs, undefined);
+    }
   }
 
   /**
@@ -978,7 +1001,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     }
   }
 
-  prepare(task: Task, run: IsolationRun, intent: PrepareIntent = 'fresh', opts: { readOnly?: boolean } = {}): Promise<PreparedTask> {
+  prepare(task: Task, run: IsolationRun, intent: PrepareIntent = 'fresh', opts: { readOnly?: boolean; takeIn?: TakeInWatch } = {}): Promise<PreparedTask> {
     // The turn first, for any intent: a group's integration tips are only a consistent set between landings. A fresh task branched mid-landing
     // would hold a merge that is rolled back a moment later, and land it through its own.
     return this.inTurn(() => this.admin(stateRootOf(run), async () => {
@@ -1028,6 +1051,8 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
         const restored = new Set(intent === 'restore' ? preserved.map((kept) => kept.repo) : []);
         // Every repo before the first worktree, so one git cannot remake leaves none made; a snapshot's task lands there too.
         await this.remakeIntegrations(gone);
+        // Not under a restore: kept work goes back onto the tip it is likeliest to fit, and new commits below it could only make it conflict.
+        if (opts.takeIn && intent === 'fresh') await this.takeInBase(run, run.repos, opts.takeIn);
         for (const repo of run.repos) {
           const worktree = path.join(dir, repo.path);
           fs.mkdirSync(path.dirname(worktree), { recursive: true });
@@ -1123,6 +1148,138 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
         ...(restoration ? { restoration } : {}),
       };
     }));
+  }
+
+  /**
+   * Take what is new on the user's branch into the integration branches of
+   * `repos`, each on its own (ADR-0013): only where it merges cleanly, and
+   * where it does not, or anything is unsure, that repo stays as it is. The
+   * caller holds the turn, so no landing is under way, and no worktree of a
+   * task is touched. Never throws: a run without it is the run as it always was.
+   *
+   * The checkouts' turn is held for as long as the tips are read, so a group
+   * another session is merging is not read half merged; where that session has
+   * it, nobody waits, and the next call looks again.
+   */
+  private async takeInBase(run: IsolationRun, repos: readonly IsolationRepo[], watch: TakeInWatch): Promise<void> {
+    // A child plan's checkout is its delegated task's worktree, which nobody but its own Merge all commits to.
+    if (run.stateRoot !== undefined || run.landing) return;
+    const took: TookIn[] = [];
+    try {
+      for (const repo of repos) await this.dropUnmadeTakeIns(run, repo);
+      if ((await this.newBaseTips(run, repos)).length === 0 || !(await this.canPreflight())) return;
+      const turn = await takeCheckouts([...(await this.checkoutLocks(repos)).keys()], 0);
+      if ('busy' in turn) return;
+      const tips = await this.newBaseTips(run, repos).finally(() => turn.release());
+      for (const { repo, branch, theirs } of tips) {
+        const result = await this.takeInFrom(run, repo, branch, theirs, watch).catch(() => null);
+        if (!result) continue;
+        // The place for a repair: `result.conflict` names the files `theirs` and the integration tip both changed. Nothing was
+        // changed, and the run goes on without `theirs` until a later look finds it merges.
+        if ('conflict' in result) continue;
+        took.push({ repo: repo.path, branch, commits: result.commits });
+      }
+    } catch {
+      // Nothing half done is left: a branch moves last, in one step.
+    }
+    if (took.length > 0) watch.took(took);
+  }
+
+  /** Forget a take-in whose merge the integration branch does not hold: it was saved, and a crash came before the branch moved, or the branch was made again since. */
+  private async dropUnmadeTakeIns(run: IsolationRun, repo: IsolationRepo): Promise<void> {
+    const made: BaseTakeIn[] = [];
+    const saved = baseTakeInsIn(run, repo.path);
+    for (const each of saved) if ((await this.isAncestor(repo.root, each.merge, `refs/heads/${repo.integrationBranch}`)) !== 'no') made.push(each);
+    if (made.length < saved.length) keepBaseTakeIns(run, repo.path, made);
+  }
+
+  /**
+   * The repos whose base branch, checked out, holds commits the run does not,
+   * on top of what it last knew there. A branch renamed, deleted, reset or
+   * rebased, or another one checked out, is not one of them: whatever the user
+   * is doing there, the run goes on from what it has.
+   */
+  private async newBaseTips(run: IsolationRun, repos: readonly IsolationRepo[]): Promise<{ repo: IsolationRepo; branch: string; theirs: string }[]> {
+    const found: { repo: IsolationRepo; branch: string; theirs: string }[] = [];
+    for (const repo of repos) {
+      if (!repo.baseBranch) continue;
+      const ref = `refs/heads/${repo.baseBranch}`;
+      if ((await this.tryGit(repo.root, ['symbolic-ref', '-q', 'HEAD'])).stdout.trim() !== ref) continue;
+      const tip = await this.tryGit(repo.root, ['rev-parse', '--verify', '-q', `${ref}^{commit}`]);
+      if (!tip.ok) continue;
+      const theirs = tip.stdout.trim();
+      if ((await this.isAncestor(repo.root, theirs, `refs/heads/${repo.integrationBranch}`)) !== 'no') continue;
+      const known = baseTakeInsIn(run, repo.path).at(-1)?.theirs ?? repo.baseRef;
+      if ((await this.isAncestor(repo.root, known, theirs)) !== 'yes') continue;
+      // A new branch may have taken the name of the one the run started on.
+      if (!(await this.userBranches(repo))?.includes(ref)) continue;
+      found.push({ repo, branch: repo.baseBranch, theirs });
+    }
+    return found;
+  }
+
+  /**
+   * Merge `theirs` into one repo's integration branch: a tree first, then a
+   * commit off to the side, saved on the run before the branch moves onto it,
+   * as a revert's is ({@link revertLanding}). Null where there is nothing to
+   * take in, or it is not to be taken in now.
+   */
+  private async takeInFrom(run: IsolationRun, repo: IsolationRepo, branch: string, theirs: string, watch: TakeInWatch): Promise<{ commits: number } | { conflict: string[] } | null> {
+    const onto = (await this.git(repo.root, ['rev-parse', '--verify', `refs/heads/${repo.integrationBranch}^{commit}`])).trim();
+    // Nobody asked for this merge, so it runs no driver or filter the repository's own config names: a file one would merge reads as a conflict.
+    const off = (await Promise.all([mergeDriversOff(this.gitInvoker, repo.root), filtersOff(this.gitInvoker, repo.root, 'repository')])).flat();
+    const trial = await this.tryGit(repo.root, [...off, 'merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', onto, theirs]);
+    if (!trial.ok) {
+      const conflict = mergeTreeConflict(trial);
+      return conflict && { conflict };
+    }
+    const tree = trial.stdout.split('\0')[0].trim();
+    // The user merged what this run landed, and nothing else: there is nothing in it the run does not have.
+    if (tree === await this.treeOf(repo, onto)) return null;
+    const brought = await this.git(repo.root, ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--relative=', '--name-only', '-z', onto, tree]);
+    // Runner configuration is active in a run only by a person's own start from a branch that holds it (ADR-0028). Taken in, it
+    // would hold every later start of this run, so the run goes on without it instead.
+    if ((await this.configIn(repo, nulList([brought]))).length > 0) return null;
+
+    const made = await this.commitTree(repo, tree, [onto, theirs], baseTakeInMessage(branch, this.deps.plannedWith?.() ?? false));
+    if (!made.ok) return null;
+    const merge = made.stdout.trim();
+    const before = baseTakeInsIn(run, repo.path);
+    keepBaseTakeIns(run, repo.path, [...before, { merge, theirs, base: await this.baseWith(repo, before.at(-1)?.base ?? repo.baseRef, { onto, merge, theirs }, off) }]);
+    watch.persist();
+    if (!('onto' in await this.moveIntegration(run, repo, onto, merge))) {
+      keepBaseTakeIns(run, repo.path, before);
+      watch.persist();
+      return null;
+    }
+    const counted = await this.tryGit(repo.root, ['rev-list', '--count', '--no-merges', `${onto}..${theirs}`]);
+    return { commits: Math.max(1, Number(counted.stdout.trim()) || 0) };
+  }
+
+  /**
+   * What the run's own work is read against once `merge` took `theirs` in:
+   * `before`, what it was read against until then, with what the merge brought
+   * put on it. That is `theirs` itself, unless the user's branch holds work of
+   * this run, as after a Merge all part-way: read against `theirs`, that work
+   * would drop out of the run's diff. Where what came changes that very work,
+   * it is the user's branch's by now, and `theirs` is all there is to say.
+   */
+  private async baseWith(repo: IsolationRepo, before: string, { onto, merge, theirs }: { onto: string; merge: string; theirs: string }, options: readonly string[]): Promise<string> {
+    const trial = await this.mergeOver(repo, onto, before, merge, options);
+    const tree = trial.stdout.split('\0')[0].trim();
+    if (!trial.ok || tree === await this.treeOf(repo, theirs)) return theirs;
+    const made = await this.tryGit(repo.root, [...SIDE_COMMIT_IDENTITY, 'commit-tree', tree, '-p', theirs, '-m', 'What a run took in']);
+    return made.ok ? made.stdout.trim() : theirs;
+  }
+
+  private async treeOf(repo: IsolationRepo, commit: string): Promise<string> {
+    return (await this.git(repo.root, ['rev-parse', '--verify', `${commit}^{tree}`])).trim();
+  }
+
+  /** Commit a tree with no worktree. `commit-tree` reads no `commit.gpgsign`, and a repository that signs its commits signs this one. */
+  private async commitTree(repo: IsolationRepo, tree: string, parents: readonly string[], message: string): Promise<GitResult> {
+    const sign = (await this.tryGit(repo.root, ['config', '--type=bool', 'commit.gpgsign'])).stdout.trim() === 'true' ? ['-S'] : [];
+    return this.tryGit(repo.root, ['commit-tree', ...sign, tree, ...parents.flatMap((parent) => ['-p', parent]), ...messageArgs(message)]);
   }
 
   /**
@@ -1439,7 +1596,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     try {
       if (record) return await this.recordUnmerged(run, record);
       for (const repo of run.repos) {
-        const tip = await this.tryGit(repo.root, ['rev-parse', '--verify', '-q', `refs/heads/${repo.integrationBranch}^{commit}`]);
+        const tip = await ownTip(this.gitInvoker, run, repo);
         if (!tip.ok && tip.code === 1) continue;
         if (!tip.ok || !(await this.mergedIntoHead(repo, tip.stdout.trim()))) return true;
       }
@@ -1661,7 +1818,8 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     if (run.repos.length === 0) return false;
     for (const repo of run.repos) {
       if (!(await this.tryGit(repo.root, ['symbolic-ref', '-q', 'HEAD'])).ok) return false;
-      const tip = await this.tryGit(repo.root, ['rev-parse', '--verify', '-q', `refs/heads/${repo.integrationBranch}^{commit}`]);
+      // Less a take-in on top: the user's branch may not hold that merge, and it is none of the run's work.
+      const tip = await ownTip(this.gitInvoker, run, repo);
       if (!tip.ok) return false;
       const merge = tip.stdout.trim();
       if ((await this.isAncestor(repo.root, merge, 'HEAD')) !== 'yes') return false;
@@ -1979,19 +2137,20 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     await this.remakeIntegrations(await this.goneIntegrations(run));
     for (const repo of run.repos) {
       const prefixes = repo.path === SELF_REPO ? [] : [`--src-prefix=a/${repo.path}/`, `--dst-prefix=b/${repo.path}/`];
-      const section = await this.git(repo.root, plainDiff(...prefixes, repo.baseRef, repo.integrationBranch));
+      const base = await ownWorkBase(this.gitInvoker, run, repo);
+      const section = await this.git(repo.root, plainDiff(...prefixes, base, repo.integrationBranch));
       if (section === '') continue;
-      if (repo.path !== SELF_REPO) diff += `# ${repo.path}: ${repo.integrationBranch} against ${repo.baseRef.slice(0, 12)}\n`;
+      if (repo.path !== SELF_REPO) diff += `# ${repo.path}: ${repo.integrationBranch} against ${base.slice(0, 12)}\n`;
       diff += section;
     }
     return diff;
   }
 
-  mergeIntoCheckedOut(run: IsolationRun): Promise<IsolationMergeResult> {
-    return this.inTurn(() => this.mergeAll(run));
+  mergeIntoCheckedOut(run: IsolationRun, takeIn?: TakeInWatch): Promise<IsolationMergeResult> {
+    return this.inTurn(() => this.mergeAll(run, takeIn));
   }
 
-  private async mergeAll(run: IsolationRun): Promise<IsolationMergeResult> {
+  private async mergeAll(run: IsolationRun, takeIn?: TakeInWatch): Promise<IsolationMergeResult> {
     // Below every route to a merge, an automatic one included, and for the saved record a reopened child reads its checkout from (ADR-0055 D12).
     const { stateRoot } = run;
     const stray = stateRoot === undefined ? undefined : run.repos.find((repo) => !isTaskWorkspaceOf(stateRoot, repo.root));
@@ -1999,6 +2158,8 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     const partial = await this.settleLanding(run);
     if (partial.length > 0) return { outcome: 'blocked', blocked: partial.map((repo) => ({ repo, reason: 'partial-landing', files: [] })) };
     const { repos, gone } = await this.reposWithWork(run);
+    // Before the checkouts' turn, which waits for no lock of this session's: what lands there in between is merged over as ever.
+    if (takeIn) await this.admin(stateRootOf(run), () => this.takeInBase(run, repos, takeIn));
     // Preflight and merges are one turn: another session's merge between them would make the preflight's word stale.
     const locks = await this.checkoutLocks(repos);
     const turn = await takeCheckouts([...locks.keys()], this.deps.checkoutWaitMs);
@@ -2073,7 +2234,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     const conflicts = run.repos.length > 1 || opts.look === true;
     const blocks: IsolationMergeBlock[] = [];
     for (const repo of repos) {
-      const met = await this.obstaclesIn(repo, conflicts);
+      const met = await this.obstaclesIn(run, repo, conflicts);
       if (met.block) blocks.push(met.block);
       if (met.same) same.set(repo.path, met.same);
     }
@@ -2081,7 +2242,9 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
   }
 
   /**
-   * Repos whose integration branch holds commits their base does not; one git
+   * Repos whose integration branch holds commits their base does not. What the
+   * run took in from the user's branch is none, and where a take-in is on top
+   * of work HEAD holds whole there is nothing left to merge; one git
    * cannot tell about is kept, so its merge says what is wrong. A branch that
    * is gone holds no work where the run landed none or HEAD holds all it
    * landed, and is a refusal where it may not (`gone`): that work has no
@@ -2091,6 +2254,11 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     const repos: IsolationRepo[] = [];
     const gone: IsolationMergeBlock[] = [];
     for (const repo of run.repos) {
+      const own = await ownCommits(this.gitInvoker, run, repo);
+      if (own) {
+        if (own.length > 0 && (await this.isAncestor(repo.root, own[0], 'HEAD')) !== 'yes') repos.push(repo);
+        continue;
+      }
       const ahead = await this.tryGit(repo.root, ['rev-list', '--count', `${repo.baseRef}..${repo.integrationBranch}`]);
       if (ahead.ok) {
         if (Number(ahead.stdout.trim()) > 0) repos.push(repo);
@@ -2148,7 +2316,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
   }
 
   /** Why this repo should not take its merge right now, found without touching the user's tree. `conflicts`: a conflict counts too. */
-  private async obstaclesIn(repo: IsolationRepo, conflicts: boolean): Promise<MergeObstacles> {
+  private async obstaclesIn(run: IsolationRun, repo: IsolationRepo, conflicts: boolean): Promise<MergeObstacles> {
     const block = (reason: IsolationMergeBlockReason, files: string[] = []): MergeObstacles => ({ block: { repo: repo.path, reason, files } });
     if (await this.mergeInProgress(repo.root)) return block('merge-in-progress');
     // Merged by hand already: git has nothing to write, whatever is uncommitted.
@@ -2173,7 +2341,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
         if (!base.ok) return block('git-error');
         from = base.stdout.trim();
       }
-      const { inTheWay, same } = await this.editsInTheWay(repo, from, to, conflicted);
+      const { inTheWay, same } = await this.editsInTheWay(run, repo, from, to, conflicted);
       return inTheWay.length > 0 ? block('uncommitted-changes', inTheWay) : { same };
     } catch {
       return block('git-error');
@@ -2186,7 +2354,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
    * refuses over most of it. It brings back a file they deleted, though, and
    * writes over one they ignore, both without a word.
    */
-  private async editsInTheWay(repo: IsolationRepo, from: string, to: string, conflicted: readonly string[]): Promise<{ inTheWay: string[]; same: string[] }> {
+  private async editsInTheWay(run: IsolationRun, repo: IsolationRepo, from: string, to: string, conflicted: readonly string[]): Promise<{ inTheWay: string[]; same: string[] }> {
     // The workspace may sit below the repository's top, which is what a diff's paths are from.
     const top = (await this.git(repo.root, ['rev-parse', '--show-toplevel'])).trim();
     const states = async (...args: string[]) => rawDiffStates(await this.git(top, ['diff', '--raw', '--no-abbrev', '--no-renames', '-z', ...args]));
@@ -2220,7 +2388,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
         ...worked,
         ...await this.overlooked(top, new Set([...incoming.keys(), ...conflicted].filter((file) => !agreed.has(file)))),
         // A merge commit is refused over anything staged, overlapping or not; a fast-forward is not.
-        ...(staged.length > 0 && !(await this.fastForwards(repo)) ? stagedPaths : []),
+        ...(staged.length > 0 && !(await this.fastForwards(run, repo)) ? stagedPaths : []),
       ])],
       same: [...same, ...bothDeleted],
     };
@@ -2313,8 +2481,8 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
   }
 
   /** Whether merging the integration branch moves HEAD without a merge commit: the checked-out HEAD is its ancestor, and the merge is allowed to. */
-  private async fastForwards(repo: IsolationRepo): Promise<boolean> {
-    return !landsAsMergeCommit(repo) && (await this.isAncestor(repo.root, 'HEAD', repo.integrationBranch)) === 'yes';
+  private async fastForwards(run: IsolationRun, repo: IsolationRepo): Promise<boolean> {
+    return !landsAsMergeCommit(run, repo) && (await this.isAncestor(repo.root, 'HEAD', repo.integrationBranch)) === 'yes';
   }
 
   /** Merge each repo in turn, stopping at the first that does not take its merge. Only a merge started here is ever aborted. */
@@ -2344,7 +2512,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       const message = runMergeMessage(this.bringsToHead(run, repo), this.deps.plannedWith?.() ?? false);
       const putBack = await this.held(repo, same.get(repo.path) ?? []);
       const tip = await this.tryGit(repo.root, ['rev-parse', '-q', '--verify', `${repo.integrationBranch}^{commit}`]);
-      const merge = await this.tryGit(repo.root, [...VERBATIM, 'merge', '--no-edit', ...asTheyAre, ...(landsAsMergeCommit(repo) ? ['--no-ff'] : []), ...messageArgs(message), repo.integrationBranch]);
+      const merge = await this.tryGit(repo.root, [...VERBATIM, 'merge', '--no-edit', ...asTheyAre, ...(landsAsMergeCommit(run, repo) ? ['--no-ff'] : []), ...messageArgs(message), repo.integrationBranch]);
       if (merge.ok) {
         landed.push(repo.path);
         continue;
@@ -2425,7 +2593,10 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
         for (const repo of run.repos) {
           if (!this.ownsBranch(run, repo.integrationBranch)) continue;
           if (opts.integration === 'delete') await this.tryGit(repo.root, ['branch', '-D', repo.integrationBranch]);
-          else await this.deleteIfMerged(repo, repo.integrationBranch);
+          else {
+            const own = await ownTip(this.gitInvoker, run, repo);
+            await this.deleteIfMerged(repo, repo.integrationBranch, own.ok ? own.stdout.trim() : undefined);
+          }
         }
         // A refused worktree keeps its record: the one pointer left to what is still in it.
         const refused = new Set(removal.refused.flatMap((r) => (r.task ? [r.task.taskId] : [])));
@@ -2513,13 +2684,17 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
    * HEAD, not an upstream: what the user has checked out is what they merged
    * into — and that is a merge, not a review checkout standing on the branch.
    * `-d` rather than `-D`, so git also refuses a branch a worktree has checked
-   * out.
+   * out. `own` is the newest of its commits that is the run's work, where that
+   * is known: a take-in above it is in no user's branch, holds nothing but
+   * what came from there, and would have `-d` refuse; `-D` refuses a
+   * checked-out branch too.
    */
-  private async deleteIfMerged(repo: IsolationRepo, branch: string): Promise<'deleted' | 'kept' | 'failed'> {
-    const merged = await this.isAncestor(repo.root, branch, 'HEAD');
+  private async deleteIfMerged(repo: IsolationRepo, branch: string, own: string = branch): Promise<'deleted' | 'kept' | 'failed'> {
+    const merged = await this.isAncestor(repo.root, own, 'HEAD');
     if (merged !== 'yes') return merged === 'no' ? 'kept' : 'failed';
-    if (!(await this.inUserBranch(repo, branch))) return 'kept';
-    return (await this.tryGit(repo.root, ['branch', '-d', branch])).ok ? 'deleted' : 'failed';
+    if (!(await this.inUserBranch(repo, own))) return 'kept';
+    const whole = own === branch || (await this.isAncestor(repo.root, branch, 'HEAD')) === 'yes';
+    return (await this.tryGit(repo.root, ['branch', whole ? '-d' : '-D', branch])).ok ? 'deleted' : 'failed';
   }
 
   private async drain(): Promise<void> {
@@ -2907,13 +3082,21 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     const tree = trial.stdout.split('\0')[0].trim();
     // A later landing took all of it out already, so there is nothing to commit.
     if ((await this.tryGit(repo.root, ['rev-parse', `${onto}^{tree}`])).stdout.trim() === tree) return { onto };
-    // `commit-tree` reads no `commit.gpgsign`, and a repository that signs its commits signs this one.
-    const sign = (await this.tryGit(repo.root, ['config', '--type=bool', 'commit.gpgsign'])).stdout.trim() === 'true' ? ['-S'] : [];
-    const commit = await this.tryGit(repo.root, ['commit-tree', ...sign, tree, '-p', onto, ...messageArgs(revertMessage(record, merge, this.deps.plannedWith?.() ?? false))]);
+    const commit = await this.commitTree(repo, tree, [onto], revertMessage(record, merge, this.deps.plannedWith?.() ?? false));
     if (!commit.ok) return { error: `git could not commit its revert (${stoppedOn(commit)})` };
     const made = commit.stdout.trim();
     save(made);
+    return this.moveIntegration(run, repo, onto, made);
+  }
 
+  /**
+   * Move a repo's integration branch from `onto` to `made`, a commit on top of
+   * it, only while it is still there, and bring the run's integration worktree
+   * along where there is one. Says the tip that leaves, or what stopped it with
+   * the branch left at `onto`; `strayed` where the branch is not the run's alone
+   * to move just now.
+   */
+  private async moveIntegration(run: IsolationRun, repo: IsolationRepo, onto: string, made: string): Promise<{ error: string } | { strayed: true } | { onto: string }> {
     const held = await this.integrationHeldBy(run, repo);
     if (!held) return { error: 'git could not say where the integration branch is checked out' };
     if (held.worktree || (await this.integrationOffBranch(run, repo))) return { strayed: true };
@@ -2934,12 +3117,17 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
    * off to the side say it instead: holding those trees, with `merge` as the one
    * parent of each, they leave git no other base. Nothing refers to them after.
    */
-  private async mergeOverLanding(repo: IsolationRepo, merge: string, onto: string): Promise<GitResult> {
-    const side = (tree: string) => this.tryGit(repo.root, [...SIDE_COMMIT_IDENTITY, 'commit-tree', tree, '-p', merge, '-m', 'A side of a revert']);
-    const [ours, theirs] = await Promise.all([side(`${onto}^{tree}`), side(`${merge}^1^{tree}`)]);
+  private mergeOverLanding(repo: IsolationRepo, merge: string, onto: string): Promise<GitResult> {
+    return this.mergeOver(repo, merge, onto, `${merge}^1`);
+  }
+
+  /** Merge the trees of `one` and `other` with `base`'s as their base, whatever their history says. */
+  private async mergeOver(repo: IsolationRepo, base: string, one: string, other: string, options: readonly string[] = []): Promise<GitResult> {
+    const side = (commit: string) => this.tryGit(repo.root, [...SIDE_COMMIT_IDENTITY, 'commit-tree', `${commit}^{tree}`, '-p', base, '-m', 'A side of a merge']);
+    const [ours, theirs] = await Promise.all([side(one), side(other)]);
     if (!ours.ok) return ours;
     if (!theirs.ok) return theirs;
-    return this.tryGit(repo.root, ['merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', ours.stdout.trim(), theirs.stdout.trim()]);
+    return this.tryGit(repo.root, [...options, 'merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', ours.stdout.trim(), theirs.stdout.trim()]);
   }
 
   private stopLanding(record: IsolationTaskRecord, outcome: Exclude<IsolationOutcome, 'merged'>, repo?: IsolationRepo, files?: string[], error?: string): IsolationOutcome {

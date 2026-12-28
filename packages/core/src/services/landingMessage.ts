@@ -66,6 +66,11 @@ export function revertMessage(from: LandingSubject, merge: string, plannedWith =
   return finish(`Revert: ${subject}\n\n${body}`, body, plannedWith);
 }
 
+/** The message of the merge that takes the user's new commits on `branch` into a run's integration branch (ADR-0013). */
+export function baseTakeInMessage(branch: string, plannedWith = false): string {
+  return finish(`Merge: ${branch} (take in new commits)`, '', plannedWith);
+}
+
 /**
  * The message of Merge all's merge into the user's branch, from the tasks it
  * brings there in plan order: the one task's subject, or the first's with a

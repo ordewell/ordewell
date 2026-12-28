@@ -30,7 +30,9 @@ import type {
   RepoGroupLayout,
   RevertWatch,
   SetupFailure,
+  TakeInWatch,
   TaskIsolation,
+  TookIn,
   TreeSnapshot,
   UncommittedOverlap,
 } from '../interfaces/IWorktreeIsolation';
@@ -49,6 +51,7 @@ import { PlanEditError } from './PlanEditError';
 import { SessionHeldError } from './sessionLease';
 import { workspaceRepoGroup } from './repoGroup';
 import { InstallWatch } from './sharedInstall';
+import { truthy } from './FirstRunFeedback';
 import type { SkillLayout } from './taskSkills';
 
 export type IsolationNoticeLevel = 'info' | 'warn' | 'error';
@@ -168,6 +171,8 @@ export interface IsolationRunListener {
   ended(): void;
   /** Already said through the notifications; also for a surface that shows no toasts. */
   notice(level: IsolationNoticeLevel, message: string): void;
+  /** The run took in new commits of the user's: a quiet line, and no notification (ADR-0013). */
+  tookIn(took: readonly TookIn[]): void;
   /** A clean-up took the branches these resolver tasks would merge, and their links with them. */
   resolversEnded(resolverIds: readonly string[]): void;
 }
@@ -954,7 +959,7 @@ export class IsolationRunController {
     this.keepLandedOn(run, task.id);
     let result: PreparedTask;
     try {
-      result = await this.isolation.prepare(task, run, intent, readOnly ? { readOnly } : {});
+      result = await this.isolation.prepare(task, run, intent, { ...(readOnly ? { readOnly } : {}), ...this.takeIn(run) });
     } catch (err) {
       // The attempt this one replaced is gone, record and all: only this says where its work went.
       if (err instanceof PrepareFailedError) this.report({ preserved: err.preserved, refused: [] });
@@ -969,6 +974,22 @@ export class IsolationRunController {
     if (!restoration) return prepared;
     const previousWork: PreviousWork = restoration === 'fallback' ? { outcome: 'fallback', preserved: preserved ?? [] } : { outcome: 'restored' };
     return { ...prepared, previousWork };
+  }
+
+  /**
+   * What lets git take the user's new commits into `run` (ADR-0013), saved as
+   * a landing is. Nothing with `ORDEWELL_NO_TAKE_IN=1`, the emergency stop:
+   * the run then stays on what it has, and what it took in before stays told
+   * from its own work.
+   */
+  private takeIn(run: IsolationRun): { takeIn?: TakeInWatch } {
+    if (truthy(process.env.ORDEWELL_NO_TAKE_IN)) return {};
+    return {
+      takeIn: {
+        persist: () => this.listener.changed(run === this.run ? undefined : run),
+        took: (took) => { if (run === this.run) this.listener.tookIn(took); },
+      },
+    };
   }
 
   /**
@@ -1299,7 +1320,7 @@ export class IsolationRunController {
   async merge(says: (result: IsolationMergeResult) => boolean = () => true): Promise<IsolationMergeResult> {
     const run = this.requireRun();
     const repaired = repairedLanded(handoffOf(run));
-    const result = await this.isolation.mergeIntoCheckedOut(run);
+    const result = await this.isolation.mergeIntoCheckedOut(run, this.takeIn(run).takeIn);
     const branch = handoffBranchName(run);
     const group = run.repos.some((r) => r.path !== SELF_REPO);
     const { level, message } = describeMergeResult(result, branch, group, repaired, this.inChildPlan);

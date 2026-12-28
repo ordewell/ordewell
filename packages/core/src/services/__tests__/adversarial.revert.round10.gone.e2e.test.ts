@@ -86,7 +86,7 @@ describe('a git failure while asking whether the integration branch is gone', ()
       config: fakeConfig({ worktreeIsolation: true }),
       notifications,
       workspaceRoot: () => root,
-      listener: { changed: () => undefined, blocked: () => undefined, handoff: (h) => handoffs.push(h), closed: () => undefined, ended: () => undefined, notice: () => undefined, resolversEnded: () => undefined },
+      listener: { changed: () => undefined, blocked: () => undefined, handoff: (h) => handoffs.push(h), closed: () => undefined, ended: () => undefined, notice: () => undefined, resolversEnded: () => undefined, tookIn: () => undefined },
       liveTasks: () => new Set(),
       landedOn: () => [],
     });
