@@ -650,7 +650,7 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
       const where = scope.root !== null ? ['--untracked', '--exclude-standard'] : [];
       const object = scope.root !== null ? [] : [scope.at.commit ?? EMPTY_TREE];
       const grep = async (cap: string[]) => tryGit(invoker, scope.cwd, [
-        ...await readOnlyGitArgs(invoker, scope.cwd), 'grep', ...where, '-I', '-n', '-z', '-i', '-F', '--no-color', '--full-name',
+        ...await readOnlyGitArgs(invoker, scope.cwd), 'grep', ...where, '-I', '-n', '-z', '-i', '-F', '--no-color', '--no-column', '--full-name',
         ...cap, '-e', query, ...object, '--', '.',
       ]);
       const found = (answer: GitResult): boolean => answer.ok || answer.code === 1;

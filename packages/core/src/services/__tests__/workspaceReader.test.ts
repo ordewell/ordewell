@@ -229,6 +229,14 @@ describe.skipIf(!hasGit)('workspace reader on the checkout (ADR-0064 R5)', () =>
     expect((await reader.find({ workspace }, { query: 'export', text: true, limit: 1 })).truncated).toBe(true);
   });
 
+  // Bug: the column the setting adds was read as the start of the line.
+  it('finds the same text where the user has git grep name columns (grep.column)', async () => {
+    const found = await reader.find({ workspace }, { query: 'const b', text: true });
+    git(workspace, 'config', 'grep.column', 'true');
+    expect(await reader.find({ workspace }, { query: 'const b', text: true })).toEqual(found);
+    expect(found.matches).toEqual([{ path: 'src/b.ts', line: 1, preview: 'export const b = 20;' }]);
+  });
+
   it('finds the same text on a git that refuses `grep --max-count`, and still reports a grep that fails for another reason', async () => {
     write(workspace, { 'notes/todo.md': 'one\nexport const b is mentioned\n' });
     const capped = (args: string[]) => args.includes('grep') && args.some((arg) => arg.startsWith('--max-count='));
