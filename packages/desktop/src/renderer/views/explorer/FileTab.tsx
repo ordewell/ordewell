@@ -34,6 +34,11 @@ type Load =
 /** What the user is told when the file on disk is not the one the buffer was read from. */
 type Conflict = 'changed' | 'stale';
 
+/** Takes a save that has written `sent`, with the file's hash after it where that could be read. */
+type Landing = (sent: string, hash: string | undefined) => void;
+/** Each mounted source view's, by tab: a tab left and come back to while a save was out holds its text in a newer view. */
+const landings = new Map<string, Landing>();
+
 /** The header's line on a link, for a tab on the link or one a link opened; undefined for any other file. */
 function useLinkNote(api: FrameApi, tab: Tab, link: FileLink | undefined, edits: boolean): JSX.Element | undefined {
   const via = useSyncExternalStore(linkOfTab.subscribe, () => linkOfTab.get(tab.key));
@@ -191,6 +196,30 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
     else clearDraft(tab.key);
   };
 
+  const landed: Landing = (sent, hash) => {
+    if (hash !== undefined) baseHash.current = hash;
+    savedText.current = sent;
+    const latest = typed.current ?? getDraft(tab.key)?.text;
+    // Typed since the save was sent: still unsaved, and edited from what the save wrote.
+    if (latest !== undefined && latest !== sent) {
+      setDraft(tab.key, { text: latest, baseHash: baseHash.current });
+      markDirty(true);
+    } else {
+      typed.current = undefined;
+      clearDraft(tab.key);
+      markDirty(false);
+    }
+    setConflict(undefined);
+    setSaveError(undefined);
+  };
+  const landing = useRef(landed);
+  landing.current = landed;
+  useEffect(() => {
+    const mine: Landing = (sent, hash) => landing.current(sent, hash);
+    landings.set(tab.key, mine);
+    return () => { if (landings.get(tab.key) === mine) landings.delete(tab.key); };
+  }, [tab.key]);
+
   const save = async (overwrite = false): Promise<void> => {
     const current = editor.current;
     if (!editable || !current || saving) return;
@@ -206,13 +235,7 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
       await filesApi.save(api.workspace, repo, path, next, hash);
       // The save route answers no hash; read it back so the next save has its base.
       const content = await filesApi.content(targetRef.current, path);
-      if (content.kind === 'text') baseHash.current = content.hash;
-      savedText.current = next;
-      typed.current = undefined;
-      clearDraft(tab.key);
-      setConflict(undefined);
-      setSaveError(undefined);
-      markDirty(false);
+      (landings.get(tab.key) ?? landing.current)(next, content.kind === 'text' ? content.hash : undefined);
       api.announce(`Saved ${baseTitle}.`);
     } catch (error) {
       if (error instanceof FilesError && error.code === 'stale') setConflict('stale');
