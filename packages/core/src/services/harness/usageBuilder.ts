@@ -1,4 +1,4 @@
-import type { SessionBilling, UsageRecord } from '../../models/Usage';
+import type { BillableTokens, SessionBilling, UsageRecord } from '../../models/Usage';
 
 /**
  * What a runner's protocol said of one model call, already in a usage
@@ -15,6 +15,10 @@ export interface CallUsage {
   contextWindow?: number;
   /** The runner's own price for the call, in USD unless it names a currency. */
   cost?: { amount: number; currency?: string; kind?: 'estimate' | 'billed'; basis?: 'list' | 'managed' };
+  /** What the counts above do not say of what the call is charged for (`UsageRecord.billable`). */
+  billable?: UsageRecord['billable'];
+  /** The call counted against a plan (`UsageRecord.onPlan`). */
+  onPlan?: true;
   subagentId?: string;
   /** What a call outside the agent's own turns was for (OpenCode's `title`, `compaction`): it measures no context the agent works in. */
   purpose?: string;
@@ -45,6 +49,8 @@ export class UsageRecordBuilder {
   private readonly counted = new Set<string>();
   private streamed = { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 };
   private sessionBilling: SessionBilling | undefined;
+  /** While set, the runner will not state what the calls cost (`UsageRecord.neverStated`). */
+  costNeverStated = false;
 
   constructor(readonly source: string) {}
 
@@ -68,6 +74,9 @@ export class UsageRecordBuilder {
     if (call.outputTokens !== undefined) record.outputTokens = call.outputTokens;
     if (call.cachedInputTokens !== undefined) record.cachedInputTokens = call.cachedInputTokens;
     if (call.cost && call.cost.amount > 0) record.reportedCost = reportedCost(call.cost);
+    else if (call.billable) record.billable = call.billable;
+    if (call.onPlan) record.onPlan = true;
+    if (this.costNeverStated) record.neverStated = true;
     if (call.purpose) {
       record.aggregate = true;
       record.purpose = call.purpose;
@@ -104,15 +113,16 @@ export class UsageRecordBuilder {
       ...(inputTokens > 0 ? { inputTokens } : {}),
       ...(inputTokens > 0 && cachedInputTokens > 0 ? { cachedInputTokens } : {}),
       ...(outputTokens > 0 ? { outputTokens } : {}),
+      ...(this.costNeverStated ? { neverStated: true as const } : {}),
     };
   }
 
   /**
    * Spend the runner states for the session rather than for one call — a
    * running total's growth, a model's share of it — carrying the login it was
-   * spent on. Nothing when the amount is no spend.
+   * spent on and the models it leaves out. Nothing when the amount is no spend.
    */
-  cost(spend: NonNullable<CallUsage['cost']> & { model?: string }): UsageRecord | null {
+  cost(spend: NonNullable<CallUsage['cost']> & { model?: string; leavesOut?: readonly string[] }): UsageRecord | null {
     if (!(spend.amount > 0)) return null;
     return {
       source: this.source,
@@ -120,6 +130,7 @@ export class UsageRecordBuilder {
       aggregate: true,
       ...(this.sessionBilling ? { sessionBilling: this.sessionBilling } : {}),
       reportedCost: reportedCost(spend),
+      ...(spend.leavesOut?.length ? { costLeavesOut: spend.leavesOut } : {}),
     };
   }
 
@@ -167,4 +178,23 @@ export class UsageRecordBuilder {
 
 function reportedCost(cost: NonNullable<CallUsage['cost']>): NonNullable<UsageRecord['reportedCost']> {
   return { amount: cost.amount, currency: cost.currency ?? 'USD', ...(cost.kind ? { kind: cost.kind } : {}), ...(cost.basis ? { basis: cost.basis } : {}) };
+}
+
+/**
+ * What a call is charged for, where its prompt was also written to the cache:
+ * a write has a price of its own. Undefined where the counts of a record
+ * already say it all.
+ */
+export function withCacheWrites(call: { inputTokens?: number; cachedInputTokens?: number; outputTokens?: number }, cacheWrite: number | undefined, more: Pick<BillableTokens, 'cacheWriteHour' | 'fast'> = {}): BillableTokens | undefined {
+  if (!cacheWrite && !more.fast) return undefined;
+  const cacheRead = call.cachedInputTokens ?? 0;
+  const written = cacheWrite ?? 0;
+  return {
+    freshInput: Math.max(0, (call.inputTokens ?? 0) - cacheRead - written),
+    cacheRead,
+    ...(written > 0 ? { cacheWrite: written } : {}),
+    ...(more.cacheWriteHour ? { cacheWriteHour: more.cacheWriteHour } : {}),
+    output: call.outputTokens ?? 0,
+    ...(more.fast ? { fast: true as const } : {}),
+  };
 }

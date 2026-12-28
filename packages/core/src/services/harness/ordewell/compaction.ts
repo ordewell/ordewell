@@ -2,7 +2,7 @@ import type { AgentEvent } from '../AgentAdapter';
 import type { UsageRecord } from '../../../models/Usage';
 import { imageLine, isModelError } from '../../model';
 import type { ModelClient, ModelMessage, ModelRequest, ModelUsage, SystemPart, ToolDefinition } from '../../model';
-import { statedLimits } from '../../modelPlannerChat';
+import { billableOf, statedLimits } from '../../modelPlannerChat';
 import type { ModelInfo } from './models';
 import type { CompactionEntry, LoadedTranscript, TranscriptStore } from './transcript';
 import { CUT_MIN_TOKENS, PromptCutDetector } from '../../promptCut';
@@ -421,6 +421,7 @@ function addUsage(a: ModelUsage | undefined, b: ModelUsage | undefined): ModelUs
     const value = sum(a[key], b[key]);
     if (value !== undefined) out[key] = value;
   }
+  if (a.reasoningApart || b.reasoningApart) out.reasoningApart = true;
   if (a.cost && b.cost && a.cost.currency === b.cost.currency) out.cost = { amount: a.cost.amount + b.cost.amount, currency: a.cost.currency };
   else if (a.cost ?? b.cost) out.cost = (a.cost ?? b.cost) as NonNullable<ModelUsage['cost']>;
   return out;
@@ -850,6 +851,7 @@ function shownPart(message: ModelMessage): ModelMessage {
 
 /** The summary call's spend: billed, but an aggregate so it moves no context meter (`purpose`). */
 function compactionUsageRecord(model: ModelInfo, usage: ModelUsage): UsageRecord {
+  const billable = billableOf(usage);
   return {
     source: 'ordewell',
     model: model.id,
@@ -859,6 +861,7 @@ function compactionUsageRecord(model: ModelInfo, usage: ModelUsage): UsageRecord
     ...(usage.outputTokens !== undefined ? { outputTokens: usage.outputTokens } : {}),
     ...(usage.cacheReadTokens !== undefined ? { cachedInputTokens: usage.cacheReadTokens } : {}),
     ...(usage.cost ? { reportedCost: { amount: usage.cost.amount, currency: usage.cost.currency, kind: 'billed' as const } } : {}),
+    ...(billable ? { billable } : {}),
     ...(usage.provider ? { provider: usage.provider } : {}),
     ...(usage.generationId ? { generationId: usage.generationId } : {}),
   };

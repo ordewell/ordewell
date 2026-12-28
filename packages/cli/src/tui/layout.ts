@@ -1596,6 +1596,15 @@ function planBody(state: PlanInputs & Pick<TuiState, 'now'>, cols: number): Plan
   return body;
 }
 
+/** A line of parts joined by ` · `, broken between two where it is too long: a cost cut short could read as a bill. */
+function brokenAtDots(text: string, cols: number): string[] {
+  const [first, ...rest] = text.split(' · ');
+  return rest.reduce((lines, part) => {
+    const longer = `${lines.at(-1)} · ${part}`;
+    return width(longer) <= cols ? [...lines.slice(0, -1), longer] : [...lines, part];
+  }, [first]);
+}
+
 function layPlanBody(state: PlanInputs, cols: number, minute: number): PlanBody {
   const { done, total } = planProgressCount(state.tasks);
   const totalUsage = tasksTotalText(state.tasks);
@@ -1607,7 +1616,7 @@ function layPlanBody(state: PlanInputs, cols: number, minute: number): PlanBody 
   const hint = hints.find((h) => width(`Plan ${count} · ${h}`) <= cols) ?? hints.at(-1);
   const lines = [
     paneTitle(`${count}${hint ? ` · ${hint}` : ''}`, view.grouped ? PLAN_KEYS.filter.hint : '', cols),
-    totalUsage ? style.grey(truncate(totalUsage, cols)) : '',
+    ...(totalUsage ? brokenAtDots(totalUsage, cols).map((line) => style.grey(truncate(line, cols))) : ['']),
   ];
   if (unmerged > 0) {
     const landed = style.dim(truncate(`${unmerged} landed task${unmerged === 1 ? '' : 's'} not merged: /merge`, cols));

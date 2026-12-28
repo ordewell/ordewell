@@ -122,7 +122,7 @@ async function runTurn(words, signal) {
 }
 
 /**
- * A turn ends without its token usage: usage with no price would put "copilot-cli reports no cost" atop the Plan panel in
+ * A turn ends without its token usage: usage with no price would put "cost unknown" atop the Plan panel in
  * every shot, a true line but not one the product story needs. The context meter still moves with usage_update.
  */
 function finish(id, stopReason) {
