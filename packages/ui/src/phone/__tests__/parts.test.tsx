@@ -30,7 +30,7 @@ function computer(start: Partial<PhoneSessionStart> = {}, escalations: unknown[]
     call: vi.fn<PhoneBridge['call']>(async (route, params) => {
       asked.push({ route, params });
       if (route !== 'sessions.load') return ok({ ok: true });
-      if (params?.since === 'd1.0' && params.part === 'chat') return ok({ ok: true, part: 'chat', goal: 'Ship it', position, unchanged: true });
+      if (params?.since === `d1.${position.seq}` && params.part === 'chat') return ok({ ok: true, part: 'chat', goal: 'Ship it', position, unchanged: true });
       if (params?.before !== undefined) return new Promise((resolve) => { page = (answer) => resolve(answer ?? ok({ ok: true, part: 'chat', goal: 'Ship it', position, before: params.before, conversation: { conversationHistory: [{ role: 'user', content: 'The very first.', timestamp: '2026-01-01T00:00:00.000Z' }], researchLog: [] } })); });
       if (params?.part === 'task') return new Promise((resolve) => { task = (answer) => resolve(answer ?? ok({ ok: true, part: 'task', position, task: LONG[0], long: 'h1' })); });
       if (params?.part === 'chat') {
@@ -50,6 +50,8 @@ function computer(start: Partial<PhoneSessionStart> = {}, escalations: unknown[]
   const settle = () => act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
   return {
     asked, bridge, transport, host, settle,
+    /** The computer told something nobody heard. */
+    moveOn: () => { position.seq += 1; },
     plan: async (answer?: PhoneCallAnswer) => { plan(answer); await settle(); },
     page: async (answer?: PhoneCallAnswer) => { page(answer); await settle(); },
     task: async (answer?: PhoneCallAnswer) => { task(answer); await settle(); },
@@ -133,6 +135,45 @@ describe('a session that opens in parts', () => {
     await again.show();
     expect(screen.getByText('Here is the plan.')).toBeVisible();
     expect(again.asked.filter(({ route }) => route === 'sessions.load').map(({ params }) => params)).toEqual([expect.objectContaining(memory.ask)]);
+  });
+});
+
+describe('a session that is only as it was last known', () => {
+  const behind = () => document.querySelector('.phone')!.hasAttribute('data-behind');
+
+  it('says so from the moment the connection goes until all of it is read again', async () => {
+    const phone = computer();
+    await phone.show();
+    await phone.plan();
+    expect(behind()).toBe(false);
+
+    act(() => { phone.transport.events.closed(1, 1006, 'broke'); phone.transport.events.status(false); });
+    expect(behind()).toBe(true);
+    expect(screen.getByText('Here is the plan.')).toBeVisible();
+
+    // Something was told meanwhile, so the chat comes first and the plan, which says how its tasks stand, after it.
+    phone.moveOn();
+    act(() => phone.transport.events.status(true));
+    await phone.settle();
+    expect(behind()).toBe(true);
+    await phone.plan();
+    expect(behind()).toBe(false);
+  });
+
+  it('is so when it is drawn from what the app kept of it, until the computer says that it still stands', async () => {
+    const first = computer();
+    await first.show();
+    await first.plan();
+    const memory = first.host.remember()!;
+    cleanup();
+    first.host.release();
+
+    const phone = computer({ memory: memory.text, connected: false });
+    await phone.show();
+    expect(behind()).toBe(true);
+    act(() => phone.transport.events.status(true));
+    await phone.settle();
+    expect(behind()).toBe(false);
   });
 });
 
