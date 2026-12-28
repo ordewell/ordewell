@@ -144,6 +144,19 @@ describe('ordewell status on a delegated task', () => {
     ].join('\n'));
   });
 
+  it('shows the whole question of a checkpoint, control characters included', async () => {
+    const waits = at(1, 't-one', 'Rename the export', { status: 'awaiting_user', awaitingReason: 'checkpoint' });
+    const out = await status({
+      '/api/sessions/session-1': {
+        meta: META,
+        plan: { phase: 'executing', executionLog: [], pendingTasks: [waits] },
+        run: run([{ ...waits, checkpoint: 'Keep it?\r\n\topen \x1b]0; tail \u202eabc' }]),
+      },
+    });
+
+    expect(rowsOf(out)).toContain('      Checkpoint: Keep it?\n         open <U+001B>]0; tail <U+202E>abc\n');
+  });
+
   it('names the session in the command when it is not the last one used here', async () => {
     lastSession = { sessionId: 'session-9', goal: 'other' };
     const out = await status({ '/api/sessions/session-1': session({ delegation, checkpoint: 'May I?' }) });

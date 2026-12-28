@@ -6,7 +6,7 @@ import {
   type FindingSeverity, type HandoffBlock, type HandoffFinding, type SubtreeItemView, type SubtreeReport,
   type SkillLoadBlock, type SubagentBlock, type SubagentStatus, type ThinkingDisplayBlock, type ToolBlock,
 } from '@ordewell/core';
-import { graphemes, hyperlink, linkifyText, pad, sanitize, style, truncate, urlRanges, width, wrap, wrapLines } from './ansi';
+import { graphemes, hyperlink, linkifyText, pad, sanitize, style, truncate, urlRanges, visibleQuestion, width, wrap, wrapLines } from './ansi';
 import { renderMarkdown } from './markdown';
 
 /*
@@ -598,7 +598,7 @@ function questionCardLines(title: string, question: string, cols: number, approv
   const first = approvalFirst ? wrap('answer the tool request above first (ctrl-y / ctrl-g), then:', room) : [];
   return [
     truncate(`${style.accent('◆')} ${style.bold(title)}`, cols),
-    ...wrap(sanitize(question).trim(), room).map((line) => `  ${line}`),
+    ...wrap(visibleQuestion(question).trim(), room).map((line) => `  ${line}`),
     ...first.map((line) => style.grey(`  ${line}`)),
     ...choices.flatMap(([key, text]) => choiceLines(key, text, room)),
   ];

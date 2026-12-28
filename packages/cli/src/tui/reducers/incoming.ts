@@ -2,7 +2,7 @@ import {
   EMPTY_RUN, isAwaitingReason, isSupervisorLevel, reduceRun,
   type PlanSnapshot, type RunInput, type RunTask, type RunView, type SessionMessage, type SettingsResponse, type SurfacePlan, type SurfacePlanState,
 } from '@ordewell/core';
-import { sanitize } from '../ansi';
+import { sanitize, visibleQuestion } from '../ansi';
 import { keepCursor } from '../planView';
 import { SESSION_KEYS, initialState, type SessionKey, type TaskView, type TuiState } from '../state';
 import { hear } from '../transcript';
@@ -110,7 +110,7 @@ function runTaskToView(t: RunTask, subtasks: TaskView[] | undefined): TaskView {
     ...(t.status === 'skipped' && t.skipOrigin ? { skipOrigin: t.skipOrigin } : {}),
     ...(Array.isArray(t.replaces) && t.replaces.length > 0 ? { replaces: t.replaces.map((id) => planLabel(id)) } : {}),
     ...(t.reverted === true ? { reverted: true as const } : {}),
-    checkpoint: typeof t.checkpoint === 'string' ? sanitize(t.checkpoint) : undefined,
+    checkpoint: typeof t.checkpoint === 'string' ? visibleQuestion(t.checkpoint) : undefined,
     continuable: t.continuable === true,
     awaitingApproval: t.awaitingApproval,
     ...(t.waitsForApproval === true ? { waitsForApproval: true } : {}),
