@@ -9,6 +9,7 @@ import type { ChildPlanPort } from '../host/WebviewHandler';
 import type { PhoneBridge, PhoneSessionStart } from './bridge';
 import { isBareCommand, NOT_ON_PHONE, PHONE_COMMANDS, phoneCommand } from './commands';
 import type { PhoneTransport } from './phoneTransport';
+import { Sending, textOf, type ChatRead, type KeptSends } from './sending';
 
 /** Commands that open a screen and read no words. */
 const SCREEN_ONLY: ReadonlySet<string> = new Set(['settings', 'inbox', 'sessions', 'new']);
@@ -50,7 +51,7 @@ export class PhoneSessionHost extends DaemonSessionHost {
   constructor(private readonly start: PhoneSessionStart, private readonly phone: PhoneTransport, private readonly bridge: PhoneBridge, options: DaemonSessionHostOptions = {}) {
     super(start.workspace, phone, phoneEnv(bridge), { tellRestored: false, rereadOnRejoin: true, inParts: true, startOnce: true, ...(start.start ? { newSessionId: start.sessionId } : {}), ...options });
     this.memory = start.memory;
-    this.offStatus = phone.onStatus((status) => { if (status.state === 'connected') void this.show(); });
+    this.offStatus = phone.onStatus((status) => { if (status.state !== 'connected') return; this.sending?.connected(); void this.show(); });
   }
 
   /** Whether the session itself is on screen, and not the blank one every host starts with. */
@@ -101,7 +102,52 @@ export class PhoneSessionHost extends DaemonSessionHost {
     if ((msg.type === 'sendMessage' || msg.type === 'sendMessageNow' || msg.type === 'holdPrompt') && isBuiltinSlashCommand(msg.text)) {
       if (await this.answered(msg.text)) return;
     }
-    return super.handle(msg);
+    const { state } = this.getSnapshot();
+    // Taken back over a draft, the newest that waits is dropped, and no word says so.
+    const dropped = msg.type === 'unsendPrompt' && !msg.toComposer ? state.held.at(-1) : undefined;
+    if (dropped) this.sending?.letGo(dropped);
+    const done = this.sending?.start(msg, state, () => ({ memory: this.remember()?.text, connected: this.phone.connected }), () => this.getSnapshot().state);
+    await super.handle(msg);
+    // Let go meanwhile, the page gives nothing back: the next one does.
+    if (this.sending) done?.();
+  }
+
+  private sending: Sending | undefined;
+  private looking = false;
+
+  /** Where what is sent is kept until it is answered. */
+  keepSent(kept: KeptSends): () => void {
+    const sending = new Sending(kept);
+    this.sending = sending;
+    return this.subscribe(() => { if (this.sending === sending) sending.heard(this.getSnapshot().state); });
+  }
+
+  /**
+   * Puts back in the composer what a page before this one sent and the
+   * computer does not have. It is asked anew: what is on screen may be that
+   * page's memory, which shows the words as sent.
+   */
+  async giveBackSent(): Promise<void> {
+    const { sending } = this;
+    if (!sending?.asks || this.looking) return;
+    this.looking = true;
+    try {
+      const ask = async (older: { before?: string }) => await this.call('sessions.load', { id: this.start.sessionId, workspace: this.workspace, part: 'chat', ...older }) as ChatRead;
+      const reads = [await ask({})];
+      for (let before = sending.readsOn(reads); before !== undefined && this.sending === sending; before = sending.readsOn(reads)) {
+        const page = await ask({ before });
+        // A computer that has no pages answers its newest again, which says nothing of what is older: the words stay kept.
+        if (!('part' in page) || page.before !== before) return;
+        reads.push(page);
+      }
+      if (this.sending !== sending) return;
+      const lost = sending.lacking(reads);
+      if (lost.length > 0) this.askPlanner(textOf(lost), lost.flatMap(({ files }) => files ?? []));
+    } catch {
+      // Still kept: asked again with the next connection, or by the next page.
+    } finally {
+      this.looking = false;
+    }
   }
 
   /** Whether a command is answered here: with a screen of the phone's own, or the sentence for one it has not got. */
@@ -210,6 +256,7 @@ export class PhoneSessionHost extends DaemonSessionHost {
 
   override release(): void {
     this.offStatus();
+    this.sending = undefined;
     super.release();
   }
 

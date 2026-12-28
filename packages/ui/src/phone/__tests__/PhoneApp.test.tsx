@@ -294,6 +294,25 @@ describe('the session screen on a phone', () => {
     expect(keep.mock.lastCall).toEqual(['']);
   });
 
+  it('gives words back on the next page when the screen was left before their send failed', async () => {
+    let kept = '';
+    const phone = computer();
+    await show(phone, new PhoneDrafts((text) => { kept = text; }));
+    let fail = (_answer: PhoneCallAnswer): void => undefined;
+    const answer = phone.bridge.call.getMockImplementation()!;
+    phone.bridge.call.mockImplementation((route, params, body) => (route === 'plans.converseMessage' ? new Promise((resolve) => { fail = resolve; }) : answer(route, params, body)));
+    type('Do not touch the database');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /send/i })); });
+    phone.host.remember();
+    cleanup();
+    phone.host.release();
+    await act(async () => { fail({ lost: 'not-made', error: 'x' }); });
+
+    const next = await show(computer(), new PhoneDrafts(() => undefined, kept));
+    await waitFor(() => expect((screen.getByRole('textbox', { name: /message/i }) as HTMLTextAreaElement).value).toBe('Do not touch the database'));
+    expect(next.count('plans.converseMessage')).toBe(0);
+  });
+
   it('shows the person their own message when they send it from further up the chat', async () => {
     const phone = computer();
     phone.held.history = [{ role: 'assistant', content: 'Here is the plan.', timestamp: '2026-01-01T00:00:00.000Z' }];
