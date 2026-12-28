@@ -7,6 +7,7 @@ import {
   type TaskLogFollow,
 } from '@ordewell/core/plan-utils';
 import { diffConversation } from '../shared/conversationPatch';
+import type { KeptDraft } from '../chat/touch';
 import type { ReadingBack } from '../shared/readingBack';
 import type { HostToTaskLog, TaskLogRefund, TaskLogStatus, TaskLogToHost } from '../shared/taskLogProtocol';
 import { taskMessageCommand } from './taskMessages';
@@ -137,6 +138,7 @@ export class TaskLogViewHost {
   private served: { attempt: number; model?: string; assignment?: string } = { attempt: 0 };
   private readonly listeners = new Set<(message: HostToTaskLog) => void>();
   private saved: unknown;
+  private kept: KeptDraft | undefined;
   private paging: 'idle' | 'loading' | 'failed' = 'idle';
   /** The attempt older pages were read of. */
   private pagedBack: number | undefined;
@@ -156,6 +158,7 @@ export class TaskLogViewHost {
 
   getState(): unknown { return this.saved; }
   setState(state: unknown): void { this.saved = state; }
+  keepIn(draft: KeptDraft): void { this.kept = draft; }
 
   /**
    * A session event, with the stamp its frame carried. Only this task's log
@@ -234,7 +237,7 @@ export class TaskLogViewHost {
         if (this.follow.attempts.includes(msg.attempt)) this.load(msg.attempt);
         return;
       case 'invokeTaskCommand':
-        this.control(() => this.port.invokeTaskCommand(msg.name, msg.args));
+        this.control(() => this.port.invokeTaskCommand(msg.name, msg.args), { draft: `/${msg.name} ${msg.args}`.trim() });
         return;
       case 'sendTaskMessage':
         if (msg.attachments?.length) {
@@ -249,9 +252,11 @@ export class TaskLogViewHost {
         this.control(async () => { if (await this.port.removeAttachments?.()) this.emit({ type: 'attachmentsRemoved' }); });
         return;
       case 'removeQueuedTaskMessage':
-        this.control(() => this.port.execute(taskMessageCommand(this.taskId, msg)), { takeBack: msg.id });
+        this.control(() => this.port.execute(taskMessageCommand(this.taskId, msg)), { takeBack: msg.id, ...(msg.filled ? { filled: msg.filled } : {}) });
         return;
       case 'sendTaskMessageNow':
+        this.control(() => this.port.execute(taskMessageCommand(this.taskId, msg)), { draft: msg.text });
+        return;
       case 'sendQueuedTaskMessageNow':
       case 'interruptTask':
         this.control(() => this.port.execute(taskMessageCommand(this.taskId, msg)));
@@ -266,7 +271,7 @@ export class TaskLogViewHost {
       case 'continueTask':
         // The continue is a new attempt: show it, even from an earlier one.
         this.follow = { ...this.follow, followLatest: true };
-        this.control(() => this.port.execute({ command: 'retry_task', task: this.taskId, from: 'session', message: msg.text }));
+        this.control(() => this.port.execute({ command: 'retry_task', task: this.taskId, from: 'session', message: msg.text }), { draft: msg.text });
         return;
       // The card settles when the task log reports the answer.
       case 'answerApproval':
@@ -449,9 +454,12 @@ export class TaskLogViewHost {
     }
   }
 
-  private showError(err: unknown, { draft, attachments, takeBack }: TaskLogRefund = {}): void {
+  private showError(err: unknown, { draft, attachments, takeBack, filled }: TaskLogRefund = {}): void {
     const error = err instanceof Error ? err.message : String(err);
     this.port.failed?.(error);
-    this.emit({ type: 'showError', error, ...(draft ? { draft } : {}), ...(attachments ? { attachments } : {}), ...(takeBack ? { takeBack } : {}) });
+    // The view went while the words were out: they wait where its box is drawn from, unless newer ones do.
+    if (draft && this.listeners.size === 0 && !this.kept?.read().trim()) this.kept?.write(draft);
+    if (filled && this.listeners.size === 0 && this.kept?.read() === filled) this.kept.write('');
+    this.emit({ type: 'showError', error, ...(draft ? { draft } : {}), ...(attachments ? { attachments } : {}), ...(takeBack ? { takeBack } : {}), ...(filled ? { filled } : {}) });
   }
 }

@@ -279,7 +279,9 @@ public final class PushNotifications: ObservableObject {
     private func leaveKeys() {
         let before = try? store.keys()
         guard let relay = identity?.relayKey.publicKey ?? before?.relay else { return }
-        let keys = PushKeys(relay: relay, computers: paired.map { .init(room: $0.room, noise: $0.noise) }, hides: hides())
+        // A list that cannot be read yet names no computer, which is not to say that there is none.
+        let known = computers.isUnread ? before?.computers ?? [] : paired.map { .init(room: $0.room, noise: $0.noise) }
+        let keys = PushKeys(relay: relay, computers: known, hides: hides())
         if keys != before { try? store.write(keys) }
     }
 

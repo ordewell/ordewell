@@ -306,6 +306,22 @@ describe('the session lease (ADR-0049)', () => {
       expect(lost).not.toHaveBeenCalled();
     });
 
+    it('is left to its holder when the id is in another letter case', ({ skip }) => {
+      const holder = host({ id: 'host-a', pid: 37797 });
+      const lost = vi.fn();
+      holder.lease(lost).claim(SESSION, workspace);
+      const otherCase = SESSION.toUpperCase();
+      skip(!fs.existsSync(sessionStore.sessionDataDir(otherCase, workspace)), 'this disk tells letter case apart, so the other id names no lease');
+      const lease = () => fs.readFileSync(path.join(dataDir(), 'lease.json'), 'utf8');
+      const before = lease();
+
+      expect(host({ id: 'host-b', alive: () => true }).markDeleted(otherCase, workspace)).toBeNull();
+
+      expect(lease()).toBe(before);
+      holder.beat();
+      expect(lost).not.toHaveBeenCalled();
+    });
+
     it('leaves no word for a holder that is gone', () => {
       host({ id: 'host-a', pid: 37797 }).lease(() => undefined).claim(SESSION, workspace);
 

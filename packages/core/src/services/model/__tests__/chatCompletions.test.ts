@@ -148,10 +148,10 @@ describe('chat-completions adapter: streams', () => {
     expect(await usageOf('"is_byok":false,"cost_details":{"upstream_inference_cost":19}')).toEqual({ amount: 0.95, currency: 'USD' });
   });
 
-  it('reads xAI\'s own cost, in ten-billionths of a dollar, and that its thoughts are beside its reply', async () => {
+  it('reads xAI\'s own cost, in ten-billionths of a dollar, and counts the thoughts it states beside its reply', async () => {
     const events = await collect(clientFor('xai', replay(sse(
       `data: {"id":"g","choices":[{"index":0,"delta":{"content":"a"},"finish_reason":"stop"}]}\n\ndata: {"id":"g","choices":[],"usage":{"prompt_tokens":32,"completion_tokens":9,"total_tokens":151,"prompt_tokens_details":{"cached_tokens":8},"completion_tokens_details":{"reasoning_tokens":110},"cost_in_usd_ticks":7660000}}\n\ndata: [DONE]\n\n`))), BASE_REQUEST);
-    expect(ofType(events, 'usage')[0].usage).toEqual({ inputTokens: 32, outputTokens: 9, cacheReadTokens: 8, reasoningTokens: 110, reasoningApart: true, cost: { amount: 0.000766, currency: 'USD' } });
+    expect(ofType(events, 'usage')[0].usage).toEqual({ inputTokens: 32, outputTokens: 119, cacheReadTokens: 8, reasoningTokens: 110, cost: { amount: 0.000766, currency: 'USD' } });
   });
 
   it('takes no cost from a vendor that states none of its own', async () => {

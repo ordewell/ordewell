@@ -136,8 +136,6 @@ export interface ModelUsage {
   cacheReadTokens?: number;
   cacheWriteTokens?: number;
   reasoningTokens?: number;
-  /** The provider counts its thoughts beside `outputTokens`, not in it, and bills both as output (xAI). */
-  reasoningApart?: true;
   /** Only a provider's own figure (OpenRouter's, xAI's); never a price-table estimate. */
   cost?: { amount: number; currency: string };
   /** The upstream an aggregator (OpenRouter) routed the call to, by the name it reports. */

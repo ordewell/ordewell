@@ -196,26 +196,26 @@ export async function handleAttachFiles(files: readonly ComposerFile[], deps: Pl
  * A turn refused before it began, so nothing was sent: the chat gives the
  * message back to the composer, as it does for a planner that cannot plan.
  */
-const NO_FOLDER_TURN: TurnOutcome = { ok: false, code: 'planner_not_ready' };
+const REFUSED_TURN: TurnOutcome = { ok: false, code: 'planner_not_ready' };
 
 export async function handleStartPlanning(
   userDescription: string,
   deps: PlanManagerDeps,
   pendingRunners?: RunnerId[],
   attachments: readonly Attachment[] = [],
-): Promise<void> {
-  if (!admitWorkspaceFolder()) return;
+): Promise<TurnOutcome> {
+  if (!admitWorkspaceFolder()) return REFUSED_TURN;
   userSpokeHere(deps);
   const runners = resolveRunnerSet(deps, pendingRunners, deps.getCurrentPlan().runners);
   if (!runners) {
-    return;
+    return REFUSED_TURN;
   }
   // Until the installed agents are detected, the enabled default is a guess:
   // with no pick of the user's, the session reads the enabled runners itself
   // once its planner gate opens, rather than plan for an agent not installed.
   const requested = !pendingRunners?.length && !installedPlannerAnswered() ? undefined : runners;
   // A goal still waiting for the probe is replaced by this one in the session.
-  await inPlannerTurn(deps, async () => {
+  return inPlannerTurn(deps, async () => {
     const plan = await deps.session.startPlanning(userDescription, requested, sentWith(attachments));
     deps.setCurrentGoal(userDescription);
     deps.setCurrentPlan(plan);
@@ -229,10 +229,10 @@ export async function handleContinueConversation(
   text: string,
   deps: PlanManagerDeps,
   attachments: readonly Attachment[] = [],
-): Promise<void> {
-  if (!admitWorkspaceFolder()) return;
+): Promise<TurnOutcome> {
+  if (!admitWorkspaceFolder()) return REFUSED_TURN;
   userSpokeHere(deps);
-  await inPlannerTurn(deps, async () => {
+  return inPlannerTurn(deps, async () => {
     const prior = JSON.stringify(deps.getCurrentPlan().tasks);
     adoptTurnPlan(prior, await deps.session.continueConversation(text, sentWith(attachments)), deps);
   });
@@ -249,7 +249,7 @@ export async function handleSendMessageNow(
   deps: PlanManagerDeps,
   attachments: readonly Attachment[] = [],
 ): Promise<TurnOutcome> {
-  if (!admitWorkspaceFolder()) return NO_FOLDER_TURN;
+  if (!admitWorkspaceFolder()) return REFUSED_TURN;
   userSpokeHere(deps);
   return inPlannerTurn(deps, async () => {
     const prior = JSON.stringify(deps.getCurrentPlan().tasks);
@@ -345,7 +345,7 @@ export async function handleSendMessage(
 ): Promise<TurnOutcome> {
   // Checked before anything reads the plan: with no folder there is no
   // project to plan in, and the refused message goes back to the composer.
-  if (!admitWorkspaceFolder()) return NO_FOLDER_TURN;
+  if (!admitWorkspaceFolder()) return REFUSED_TURN;
   setPendingRunners(pendingRunners);
 
   const plan = deps.getCurrentPlan();
@@ -357,12 +357,9 @@ export async function handleSendMessage(
   // (ADR-0029). handleStartPlanning remains only for a truly fresh session.
   if (deps.session.isExecuting || plan.tasks.length > 0 || hasDialogue || deps.session.isConversationActive) {
     ensureSessionPlan(deps);
-    await handleContinueConversation(text, deps, attachments);
-  } else {
-    await handleStartPlanning(text, deps, pendingRunners, attachments);
+    return handleContinueConversation(text, deps, attachments);
   }
-  // A turn that started reported its own failure.
-  return { ok: true };
+  return handleStartPlanning(text, deps, pendingRunners, attachments);
 }
 
 /** The Session's plan becomes the host's, and the webview is shown it. */

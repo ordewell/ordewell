@@ -366,6 +366,21 @@ describe('/inbox: the plain-words guide', () => {
     expect(rowsOf(older)[0].detail).toBe('Waiting for your input.');
   });
 
+  it('shows the whole of a checkpoint\'s question, control characters included, in the list, over its answers, on ? and over a reason', () => {
+    const asks: Escalation = { ...guideOf(failed), id: 'checkpoint:task-a:1', kind: 'checkpoint', reason: 'Checkpoint: open\tosc\n\x1b]0; tail \u202eabc', options: [{ id: 'approve', label: 'Approve' }, { id: 'reject', label: 'Reject', note: 'optional' }] };
+    const drawn = 'Checkpoint: open osc <U+001B>]0; tail <U+202E>abc';
+    const listed = type(waiting([asks]), '/inbox').state;
+    expect(rowsOf(listed)[0].detail).toBe(drawn);
+    const opened = digit(listed, 1).state;
+    expect(hintOf(opened)).toBe(drawn);
+    const explained = question(opened).state.overlay;
+    expect(explained?.kind === 'picker' ? explained.picker.explain?.lines.slice(0, 2).map((l) => l.text) : []).toEqual(['Checkpoint: open osc', '<U+001B>]0; tail <U+202E>abc']);
+    const rejecting = digit(opened, 2).state.overlay;
+    expect(rejecting?.kind === 'prompt' ? rejecting.title : '').toBe(`Reject: ${drawn}`);
+    const older = digit(type(waiting([{ ...asks, guide: undefined }]), '/inbox').state, 1).state;
+    expect(hintOf(older)).toBe(drawn);
+  });
+
   it('draws nothing of a guide that an older daemon did not send', () => {
     const opened = digit(type(waiting([failed]), '/inbox').state, 1).state;
     expect(hintOf(opened)).toBe('The build failed.');

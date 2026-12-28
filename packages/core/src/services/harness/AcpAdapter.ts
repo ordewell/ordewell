@@ -804,7 +804,7 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
    */
   protected turnPayload(message: string, files?: readonly TurnFile[]): string {
     const started = this.requireStarted();
-    this.turn = newTurn({ source: this.agentId, ...(started.model ? { model: started.model } : {}), ...(this.profile.thoughtsApart ? { thoughtsApart: true } : {}) });
+    this.turn = newTurn({ source: this.agentId, ...(started.model ? { model: started.model } : {}), ...(this.profile.thoughtsApart ? { thoughtsApart: true } : {}), ...(this.profile.usage?.from === 'last-call' ? { lastCallOnly: true } : {}) });
     this.reports = new Map();
     this.callKinds = new Map();
     this.askedCalls = new Set();

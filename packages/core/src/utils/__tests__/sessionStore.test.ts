@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fsHelpers from '../fsHelpers';
-import { saveSession, listSessions, loadSession, loadSessionPlanState, getLatestSession, deleteSession, readSession } from '../sessionStore';
+import { saveSession, listSessions, loadSession, loadSessionPlanState, getLatestSession, deleteSession, readSession, sessionDataDir } from '../sessionStore';
 import { canContinue } from '../../services/continuation';
 import { sealJson } from '../sessionSeal';
 import { createEmptyPlan, createTask, type ResearchLogEntry, type Task } from '../../models/Task';
@@ -751,6 +751,31 @@ describe('sessionStore', () => {
 
     it('returns false for nonexistent session', () => {
       expect(deleteSession('no-such-id', tmpDir)).toBe(false);
+    });
+
+    it('removes nothing for an id in another letter case', ({ skip }) => {
+      const { id } = saveSession(createEmptyPlan(), 'keep me', tmpDir, 'session-0a1b2c');
+      const log = path.join(sessionDataDir(id, tmpDir), 'tasks', 't1', '1.jsonl');
+      fs.mkdirSync(path.dirname(log), { recursive: true });
+      fs.writeFileSync(log, 'what the task did\n');
+      const otherCase = id.toUpperCase();
+      skip(!fs.existsSync(sessionDataDir(otherCase, tmpDir)), 'this disk tells letter case apart, so the other id names no folder');
+
+      expect(deleteSession(otherCase, tmpDir)).toBe(false);
+
+      expect(fs.existsSync(log) && fs.readFileSync(log, 'utf-8')).toBe('what the task did\n');
+      expect(listSessions(tmpDir).map((s) => s.id)).toEqual([id]);
+      expect(deleteSession(id, tmpDir)).toBe(true);
+      expect(fs.existsSync(sessionDataDir(id, tmpDir))).toBe(false);
+    });
+
+    it('removes a data folder left with no session file when given its exact id', () => {
+      const dir = sessionDataDir('session-0a1b2c', tmpDir);
+      fs.mkdirSync(path.join(dir, 'tasks'), { recursive: true });
+
+      expect(deleteSession('session-0a1b2c', tmpDir)).toBe(false);
+
+      expect(fs.existsSync(dir)).toBe(false);
     });
   });
 

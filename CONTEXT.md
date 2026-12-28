@@ -1298,7 +1298,8 @@ script with a `timeoutMs` over ten minutes after two hours or half of that
 limit, whichever is longer, and one outside the
 checkout never, since it waits by design and its own limit ends it. Only an
 alert that points to trouble wakes the supervisor at once; a *calm alert* waits
-for another update, two hours at most (ADR-0057, R4).
+for another update, two hours at most. Silence with nothing at work is held for
+twenty minutes at most, and any silence is dropped once it is over (ADR-0057, R4).
 *Avoid:* "stuck", "slow", "timeout" (a script task's limit, which does end it).
 
 **Completion reminder** (ADR-0018, W1) — the one message Ordewell sends a
@@ -2638,7 +2639,9 @@ commit git cannot author for want of `user.name`/`user.email` is the common
 one, and an isolated run checks for it (`git var GIT_AUTHOR_IDENT`) before it
 claims its first task, refusing the start rather than inventing an identity.
 Once the cause is fixed, landing the kept work (`retry_task` from `session`)
-lands it without running the task again.
+lands it without running the task again. Git is one of four causes a landing
+waits for: `landingStop` (`models/LandingStop.ts`) alone reads which from the
+verdict, and each reader gives it its own words.
 The `Landing` module (`services/Landing.ts`) owns it, and conflict repair,
 between the scheduler and the *isolation run controller*: given a passed
 attempt it lands through the controller and answers `landed`,
@@ -4076,7 +4079,8 @@ never guessed and never zero, for a model or a kind of token models.dev has no
 price for, a price that depends on more than tokens, or an endpoint of the
 user's own (ADR-0017, U1).
 *Avoid:* a table of prices kept by hand; *Avoid:* pricing the tokens Ordewell
-estimates for an agent that reports none (`UsageRecord.estimate`).
+estimates for an agent that reports none (`UsageRecord.estimate`), whose cost is
+unknown unless the agent's own stated cost holds them (`costed`, goose).
 
 **Usage totals** (`UsageTotals`, `PlannerUsage`) — the running sum of usage
 records for the session. Token counts stay absent until some record reports
@@ -4549,7 +4553,9 @@ task failed, or went idle. It wakes nothing by itself, and goes with the next
 wake-up, or once the plan says it is time: nothing can start without a decision,
 its **Cohort** is done, a failure holds back work that would otherwise be ready,
 or it reaches its maximum age, 80% of the planner's prompt cache TTL (read as
-five minutes where the connector states none). A pass is not held: it starts no
+five minutes where the connector states none). A silence alone goes by the life
+the account was seen to get, twenty minutes at most, and is dropped once it is
+over. A pass is not held: it starts no
 clock, and rides along.
 *Avoid:* "debounced": that is the merge window, which only says what "at once" means.
 

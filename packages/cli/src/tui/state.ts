@@ -439,7 +439,7 @@ export type ConfirmAction =
   | { kind: 'stop-run'; rootId: string }
   /** Asked from there too: one task of a plan below the root, or that plan itself by the task it works for. */
   | ({ kind: 'stop-below' } & StopBelow)
-  | { kind: 'delete-session'; sessionId: string }
+  | { kind: 'delete-session'; sessionId: string; discardUnmerged?: true }
   /** Forgets a runner account; its folder is kept (ADR-0082). */
   | { kind: 'remove-account'; runnerId: string }
   | { kind: 'force-start-gated'; taskId: string }

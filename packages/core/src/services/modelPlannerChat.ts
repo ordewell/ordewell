@@ -206,16 +206,15 @@ export const promptAndAnswer: ContextTokens = (u) =>
 
 /**
  * What a call is charged for that its record's counts do not say, where the
- * provider states no cost: what it wrote to the cache, and thoughts it counts
- * beside the reply.
+ * provider states no cost: what it wrote to the cache.
  */
-export function billableOf({ inputTokens = 0, outputTokens = 0, cacheReadTokens = 0, cacheWriteTokens = 0, reasoningTokens = 0, reasoningApart, cost }: ModelUsage): BillableTokens | undefined {
-  if (cost || (cacheWriteTokens === 0 && !reasoningApart)) return undefined;
+export function billableOf({ inputTokens = 0, outputTokens = 0, cacheReadTokens = 0, cacheWriteTokens = 0, cost }: ModelUsage): BillableTokens | undefined {
+  if (cost || cacheWriteTokens === 0) return undefined;
   return {
     freshInput: Math.max(0, inputTokens - cacheReadTokens - cacheWriteTokens),
     cacheRead: cacheReadTokens,
-    ...(cacheWriteTokens > 0 ? { cacheWrite: cacheWriteTokens } : {}),
-    output: outputTokens + (reasoningApart ? reasoningTokens : 0),
+    cacheWrite: cacheWriteTokens,
+    output: outputTokens,
   };
 }
 

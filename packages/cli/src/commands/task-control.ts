@@ -3,6 +3,7 @@ import { askYesNo, fail } from './shared';
 import { andBelow, belowFailure, findBelow, oneLine, parseBelow, planNamed, plansUnder, questionOf, type BelowTask } from './belowRoot';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient, type PlanBody } from '../apiClient';
+import { visibleQuestion } from '../tui/ansi';
 import { parseCount, pastGateConfirmation, resolveUserTaskRef, taskActionCommand, titledTaskRef, type TaskAction } from '@ordewell/core';
 
 /** The options of every command that names a task. */
@@ -240,7 +241,7 @@ export async function handleCheckpoint(subArgs: string[], injectedApi?: ApiClien
     const question = answer === 'approve' && !hasFlag(optionArgs(subArgs), '--yes') && (process.stdin.isTTY || confirm !== askYesNo)
       ? await rootQuestion(api, sessionId, ref).catch((err: unknown) => fail(`Failed to approve checkpoint: ${(err as Error).message}`))
       : undefined;
-    if (question !== undefined && !(await confirm(`${ref} asks: ${oneLine(question, Infinity)}\nApprove it?`))) {
+    if (question !== undefined && !(await confirm(`${ref} asks: ${oneLine(visibleQuestion(question), Infinity)}\nApprove it?`))) {
       fail('Not answered: nothing was changed. Pass --yes to approve it without a prompt.');
     }
     try {
@@ -256,7 +257,7 @@ export async function handleCheckpoint(subArgs: string[], injectedApi?: ApiClien
     if (raiseTokens !== undefined) throw new Error('A raise is the plan above\'s to give: answer without it here.');
     const question = questionOf(task);
     if (question === undefined) throw new Error(`${ref} "${task.title}" is not waiting at a checkpoint.`);
-    const asked = oneLine(question, Infinity);
+    const asked = oneLine(visibleQuestion(question), Infinity);
     if (answer === 'approve' && !hasFlag(optionArgs(subArgs), '--yes') && !(await confirm(`${ref} "${oneLine(task.title)}" asks: ${asked}\nApprove it?`))) {
       fail(`Not answered: nothing was changed. ${ref} asks: ${asked}`, 'Pass --yes to approve it without a prompt.');
     }

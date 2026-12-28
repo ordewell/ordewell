@@ -23,6 +23,7 @@ function harness({ queue }: { queue?: SharedQueuePort } = {}) {
     return files.map((f) => kept(f.name));
   });
   const port = {
+    sessionId: () => 's1',
     generating: () => state.busy,
     answering: () => false,
     converse: async (text: string, turn: ChatTurn) => {

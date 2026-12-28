@@ -339,6 +339,19 @@ describe('handlePlan', () => {
     srv.close();
   });
 
+  it('prints the time limit of a delegated task that has no token budget, and promises no budget where none is shown (ADR-0056 M5)', async () => {
+    const plan = { tasks: [{ ...PLAN_TASKS[0], budget: { wallClockMs: 7_200_000 } }, PLAN_TASKS[1]], runners: ['claude-code'], conversationHistory: SUBMITTED };
+    const srv = await planServer({ '/converse/start': { plan } }, []);
+    const { handlePlan } = await import('../plan');
+    const { stdout } = await capture(() =>
+      handlePlan(['--goal', 'ship it', '--workspace', '/tmp'], { api: new ApiClient(srv.port) }),
+    );
+
+    expect(stdout).toContain('        Time limit: 2h 00m\n        Protected paths: tests/reports, package.json');
+    expect(stdout).not.toMatch(/budget/i);
+    srv.close();
+  });
+
   it('prints a script task as [SCR] with its commands under the title, and a legend line for it (ADR-0035)', async () => {
     const withScript = {
       tasks: [

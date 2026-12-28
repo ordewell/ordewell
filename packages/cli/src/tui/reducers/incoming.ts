@@ -2,9 +2,10 @@ import {
   EMPTY_RUN, isAwaitingReason, isSupervisorLevel, reduceRun,
   type PlanSnapshot, type RunInput, type RunTask, type RunView, type SessionMessage, type SettingsResponse, type SurfacePlan, type SurfacePlanState,
 } from '@ordewell/core';
-import { sanitize } from '../ansi';
+import { sanitize, visibleQuestion } from '../ansi';
 import { keepCursor } from '../planView';
 import { SESSION_KEYS, initialState, type SessionKey, type TaskView, type TuiState } from '../state';
+import { taskTypeOf } from '../taskAssignment';
 import { hear } from '../transcript';
 import { dropApproval, enqueueApproval } from './approvals';
 import { refillInbox } from './inbox';
@@ -82,7 +83,7 @@ function runTaskToView(t: RunTask, subtasks: TaskView[] | undefined): TaskView {
     title: planLabel(t.title, 'Untitled task'),
     description: planText(t.description ?? t.title),
     prompt: typeof t.prompt === 'string' ? sanitize(t.prompt) : undefined,
-    type: t.type === 'user' || t.type === 'script' || t.type === 'delegated' ? t.type : 'ai',
+    type: taskTypeOf(t.type),
     ...(t.type === 'delegated' && typeof t.goal === 'string' ? { goal: sanitize(t.goal) } : {}),
     ...(t.type === 'delegated' && t.delegation ? { delegation: t.delegation } : {}),
     ...(t.attempted === true ? { attempted: true } : {}),
@@ -110,7 +111,7 @@ function runTaskToView(t: RunTask, subtasks: TaskView[] | undefined): TaskView {
     ...(t.status === 'skipped' && t.skipOrigin ? { skipOrigin: t.skipOrigin } : {}),
     ...(Array.isArray(t.replaces) && t.replaces.length > 0 ? { replaces: t.replaces.map((id) => planLabel(id)) } : {}),
     ...(t.reverted === true ? { reverted: true as const } : {}),
-    checkpoint: typeof t.checkpoint === 'string' ? sanitize(t.checkpoint) : undefined,
+    checkpoint: typeof t.checkpoint === 'string' ? visibleQuestion(t.checkpoint) : undefined,
     atLimit: t.atLimit === true ? true : undefined,
     continuable: t.continuable === true,
     awaitingApproval: t.awaitingApproval,

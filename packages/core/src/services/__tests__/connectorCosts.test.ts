@@ -120,10 +120,8 @@ describe('OpenCode', () => {
 });
 
 describe('an API key', () => {
-  it('prices what a call wrote to the cache apart, and thoughts a provider counts beside its reply', () => {
+  it('prices what a call wrote to the cache apart', () => {
     expect(billableOf({ inputTokens: 1200, outputTokens: 50, cacheReadTokens: 800, cacheWriteTokens: 300 })).toEqual({ freshInput: 100, cacheRead: 800, cacheWrite: 300, output: 50 });
-    // xAI's documented example: 32 + 9 + 110 = 151.
-    expect(billableOf({ inputTokens: 32, outputTokens: 9, cacheReadTokens: 8, reasoningTokens: 110, reasoningApart: true })).toEqual({ freshInput: 24, cacheRead: 8, output: 119 });
     expect(billableOf({ inputTokens: 1200, outputTokens: 50 })).toBeUndefined();
   });
 
