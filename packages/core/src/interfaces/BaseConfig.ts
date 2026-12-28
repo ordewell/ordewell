@@ -1,3 +1,4 @@
+import { traceSettings, TRACE_DEFAULTS } from '../telemetry/otlp';
 import type { IConfig, AiProvider, PlannerBackendId } from './IConfig';
 import { parseApprovalModeSetting, type ApprovalModeSetting } from '../services/ApprovalPolicy';
 import { DEFAULT_WEB_READ_BUDGET } from '../services/webReadPolicy';
@@ -199,6 +200,15 @@ export abstract class BaseConfig implements IConfig {
     return vendorApiKeyIn(process.env, provider);
   }
 
+  private static warnedTraces = false;
+  get traces() {
+    const port = process.env.ORDEWELL_TRACES_PORT;
+    const result = traceSettings(isOn(process.env.ORDEWELL_TRACES), port ? Number(port) : undefined, process.env.ORDEWELL_TRACES_PATH);
+    if (typeof result !== 'string') return result;
+    if (!BaseConfig.warnedTraces) console.warn('Ignoring invalid trace settings. ' + result);
+    BaseConfig.warnedTraces = true;
+    return TRACE_DEFAULTS;
+  }
   get maxParallelSessions(): number { return parseMaxParallel(process.env.ORDEWELL_MAX_PARALLEL) ?? DEFAULT_MAX_PARALLEL; }
   get researchEnabled(): boolean { return process.env.ORDEWELL_RESEARCH_ENABLED !== 'false'; }
   get researchMaxSteps(): number { return parseInt(process.env.ORDEWELL_RESEARCH_MAX_STEPS || '48', 10); }

@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_MAX_PARALLEL, RUN_SETTINGS_DEFAULTS, type SettingsResponse } from '@ordewell/core';
-import { RUNNER_CATALOG } from '@ordewell/core/plan-utils';
+import { DEFAULT_AUTONOMOUS_MODE, RUNNER_CATALOG } from '@ordewell/core/plan-utils';
 import { registerFrameCommands } from '../../../frame/commands';
 import { Frame } from '../../../frame/Frame';
 import { FrameProvider, FrameStore } from '../../../frame/store';
@@ -142,6 +142,14 @@ function world(theme: 'system' | 'light' | 'dark' = 'dark', options: WorldOption
       if (change.plannerThinkingEffort !== undefined) settings = { ...settings, plannerThinkingEffort: change.plannerThinkingEffort };
       if (change.run) settings = { ...settings, run: { ...settings.run, ...change.run } as SettingsResponse['run'] };
       if (change.env?.ORDEWELL_MAX_PARALLEL) settings = { ...settings, maxParallel: Number(change.env.ORDEWELL_MAX_PARALLEL) };
+      if (settings.traces && change.env) {
+        const env = change.env;
+        settings = { ...settings, traces: {
+          enabled: env.ORDEWELL_TRACES === undefined ? settings.traces.enabled : env.ORDEWELL_TRACES === 'true',
+          port: Number(env.ORDEWELL_TRACES_PORT ?? settings.traces.port),
+          path: env.ORDEWELL_TRACES_PATH ?? settings.traces.path,
+        } };
+      }
       if (change.env?.AI_PROVIDER) settings = { ...settings, aiProvider: change.env.AI_PROVIDER as SettingsResponse['aiProvider'] };
       if (change.modelAllowlist) settings = { ...settings, modelAllowlist: { ...settings.modelAllowlist, ...change.modelAllowlist } as SettingsResponse['modelAllowlist'] };
       // A held session's planner write is that session's, and the default follows it.
@@ -209,6 +217,48 @@ async function mount(theme: 'system' | 'light' | 'dark' = 'dark', options: World
 }
 
 describe('the Settings view', () => {
+  it('hides trace export when an older daemon omits it', async () => {
+    await mount();
+    expect(await screen.findByRole('heading', { name: 'Run' })).toBeInTheDocument();
+    expect(screen.queryByText(/Send .*traces to/)).toBeNull();
+  });
+
+  it('keeps the port and path when switched off and validates edits', async () => {
+    const { w } = await mount('dark', { settings: {
+      autonomousMode: DEFAULT_AUTONOMOUS_MODE, maxParallel: DEFAULT_MAX_PARALLEL,
+      traces: { enabled: false, port: 14318, path: '/collector' },
+    } });
+    const toggle = await screen.findByRole('checkbox', { name: 'Send run traces to a local receiver' });
+    expect(screen.queryByLabelText('Path')).toBeNull();
+    fireEvent.click(toggle);
+    const port = await screen.findByRole('textbox', { name: /^Port/ });
+    expect(port).toHaveValue('14318');
+    fireEvent.change(port, { target: { value: '0' } });
+    fireEvent.blur(port);
+    expect(port).toHaveAttribute('aria-invalid', 'true');
+    expect(w.daemon.calls('settings.update')).toHaveLength(1);
+    fireEvent.change(port, { target: { value: '' } });
+    fireEvent.blur(port);
+    await waitFor(() => expect(port).toHaveValue('4318'));
+    const path = screen.getByLabelText('Path');
+    fireEvent.change(path, { target: { value: '//host' } });
+    fireEvent.blur(path);
+    expect(screen.getByRole('alert')).toHaveTextContent('single slash');
+    fireEvent.change(path, { target: { value: '/elsewhere' } });
+    fireEvent.blur(path);
+    await waitFor(() => expect(w.daemon.calls('settings.update').at(-1)?.[1]).toMatchObject({ env: { ORDEWELL_TRACES_PATH: '/elsewhere' } }));
+    fireEvent.click(toggle);
+    await waitFor(() => expect(screen.queryByLabelText('Path')).toBeNull());
+    fireEvent.click(toggle);
+    expect(await screen.findByLabelText('Path')).toHaveValue('/elsewhere');
+    fireEvent.click(screen.getByRole('button', { name: 'Restore defaults' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
+    await waitFor(() => expect(toggle).not.toBeChecked());
+    expect(w.daemon.calls('settings.update').at(-1)?.[1]).toMatchObject({
+      env: { ORDEWELL_TRACES: 'false', ORDEWELL_TRACES_PORT: '4318', ORDEWELL_TRACES_PATH: '/v1/traces' },
+    });
+  });
+
   it('shows settings while models are still loading and settles that region with Retry on failure', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await mount('dark', { hang: 'models' });

@@ -490,3 +490,4 @@ export { confinedRead } from './services/ResearchSubagents';
 export { loginResearchAgent, startResearchServe, lazyServe, openCodeResearchAgent, researchToolNames } from './services/harness/openCodeResearchAgent';
 export * from './remote';
 export { activityTeller } from './utils/activityTeller';
+export * from './telemetry/otlp';

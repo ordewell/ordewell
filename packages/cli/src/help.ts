@@ -1,6 +1,7 @@
 import { containersOffered } from '@ordewell/core';
 import { plannerIdList, runnerIdList } from './runnerNames';
 import { SCRIPTED } from './commands/demoView';
+import { tracesUsage } from './commands/traces';
 
 // The options most commands share, worded once for the global help and every page.
 const SESSION = '  --session-id <id>   Session to act on (default: last planned session)';
@@ -314,6 +315,15 @@ outside the checkout don't.
 Options:
 ${PORT}
 ${HELP}`,
+  traces: () => `${tracesUsage}
+
+Show or change the local trace export destination for new runs.
+Turning export off keeps the port and path.
+
+Options:
+  --port <port>    Receiver port on 127.0.0.1 (default 4318)
+  --path <path>    Receiver path (default /v1/traces)
+${HELP}`,
   // The `web_search:` provider names are search providers, named as an approval
   // names them, not runner ids.
   setup: () => `Usage: ordewell setup [--force] [--model <id>]
@@ -449,6 +459,7 @@ Run settings (also in /settings, in the TUI and VS Code):
   ordewell connectors [on|off]    Let Claude Code tasks use your claude.ai connectors (default: off)
   ordewell delegation [on|off|no-limit|<tokens>]  Subplanners, and the limit for each
   ordewell parallel [<n>]         How many tasks run at once
+  ordewell traces [on|off] [--port <port>] [--path <path>]  Show or change trace export
 
 Other:
 ${containersOffered() ? "  ordewell containers [status|check|on|off|image <name>|login ...]  (experimental) Run tasks in containers; on needs a local Docker\n" : ''}  ordewell pair [list|remove <phone>|on|off]  Pair an iPhone with this computer; on and off turn remote access on or off
@@ -484,5 +495,8 @@ Environment (\`ordewell setup --help\` has the details):
   ORDEWELL_DIRENV            false: agents skip the project's direnv .envrc
   ORDEWELL_RESEARCH_ENABLED  true (default) or false
   ORDEWELL_MAX_PARALLEL      Tasks at once (default: 5); set it with "ordewell parallel"
+  ORDEWELL_TRACES            Send run traces to a local receiver (true or false)
+  ORDEWELL_TRACES_PORT       Receiver port (default 4318)
+  ORDEWELL_TRACES_PATH       Receiver path (default /v1/traces)
 `);
 }

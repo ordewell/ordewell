@@ -5,6 +5,7 @@ import { resolve, sep } from 'path';
 import { WebSocket } from 'ws';
 import {
   AccountLimitMonitor,
+  traceSettings,
   accountEnv,
   accountSignIn,
   accountRunnerLabel,
@@ -1410,6 +1411,7 @@ export class OrchestratorPool {
       // is reported the way the next plan will read it (ADR-0001, ADR-0030).
       autonomousMode: this.settingsService.autonomousMode(),
       maxParallel: config.maxParallelSessions,
+      traces: config.traces,
       modelAllowlist: userSettings.modelAllowlist,
       // The model remembered per planner backend (this task), so a surface can
       // render what's remembered without a second round-trip.
@@ -1688,6 +1690,8 @@ export class OrchestratorPool {
         // Parallel tasks too (ADR-0030); the default planner choice is saved
         // where the default moves (`defaultStore`).
         if (envChanges.ORDEWELL_MAX_PARALLEL !== undefined) this.saveChoices({ ORDEWELL_MAX_PARALLEL: envChanges.ORDEWELL_MAX_PARALLEL });
+        const traces = Object.entries(envChanges).filter(([key]) => key.startsWith('ORDEWELL_TRACES'));
+        if (traces.length) this.saveChoices(Object.fromEntries(traces));
       }
       // The scheduler reads the limit on every tick, but a raised one would
       // only be seen at the next verdict; the runs waiting for a slot start now.
@@ -2767,7 +2771,13 @@ function ownRun(sessionId: string, workspace: string): { run: IsolationRun; plan
 /** A write's `env`, split into what may reach `process.env` and what may not. */
 function admittedEnv(changes: Record<string, unknown>): ReturnType<typeof admitSettingsEnv> | undefined {
   const raw = changes.env;
-  return raw && typeof raw === 'object' && !Array.isArray(raw) ? admitSettingsEnv(raw as Record<string, unknown>) : undefined;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
+  const admission = admitSettingsEnv(raw as Record<string, unknown>);
+  const { ORDEWELL_TRACES: enabled, ORDEWELL_TRACES_PORT: port, ORDEWELL_TRACES_PATH: path } = admission.accepted;
+  if (enabled !== undefined && enabled !== 'true' && enabled !== 'false') throw new Error('Use true or false for ORDEWELL_TRACES.');
+  const traces = traceSettings(enabled === 'true', port ? Number(port) : undefined, path);
+  if (typeof traces === 'string') throw new Error(traces);
+  return admission;
 }
 
 /**

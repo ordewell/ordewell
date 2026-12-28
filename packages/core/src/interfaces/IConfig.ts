@@ -23,6 +23,7 @@ export interface IConfig {
   planningModel: string;
   enabledRunners: string[];
   maxParallelSessions: number;
+  traces: import('../telemetry/otlp').TraceSettings;
   researchEnabled: boolean;
   researchMaxSteps: number;
   researchMaxFileSize: number;

@@ -1702,6 +1702,13 @@ describe('settings', () => {
     expect(h.api.updateSettings).not.toHaveBeenCalled();
     expect(h.actions).toContainEqual({ type: 'notice', message: expect.stringMatching(/^Settings: Autonomy Full: ORDEWELL_AUTONOMOUS_MODE in the environment decides/) });
   });
+
+  it('/settings persists a trace destination after the daemon accepts it', async () => {
+    const h = harness();
+    await runEffect({ type: 'saveSettings', run: {}, traces: { port: 14318 }, message: 'Settings: Traces' }, h.deps);
+    expect(h.api.updateSettings).toHaveBeenCalledWith({ env: { ORDEWELL_TRACES_PORT: '14318' } });
+    expect(h.env.ORDEWELL_TRACES_PORT).toBe('14318');
+  });
 });
 
 describe('catalogs and sessions', () => {
