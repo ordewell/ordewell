@@ -140,6 +140,7 @@ struct RootView: View {
     private func openTapped() {
         guard !lock.isLocked, let target = system.tapped else { return }
         system.tapped = nil
+        try? links.readComputers()
         guard paired(target.room) != nil else { return }
         guard let session = target.session else { return path = [.computer(room: target.room)] }
         // One already open stays as it is, with what was typed in it.
