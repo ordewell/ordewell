@@ -130,8 +130,8 @@ test('a card revealed from the plan graph ends in view, cut off at neither edge'
   await composer.fill('Add greeting and farewell modules');
   await composer.press('Enter');
   const panel = win.getByRole('complementary', { name: 'Plan', exact: true });
-  await expect(panel.getByRole('button', { name: 'Open the plan graph' })).toBeVisible({ timeout: 90_000 });
-  await panel.getByRole('button', { name: 'Open the plan graph' }).click();
+  await expect(editor.getByRole('tab', { name: 'Graph', exact: true })).toBeVisible({ timeout: 90_000 });
+  await editor.getByRole('tab', { name: 'Graph', exact: true }).click();
   const graph = editor.getByRole('grid', { name: 'Plan graph' });
 
   // The later tasks sit low in the list: their opened cards are the ones that could end below the fold.

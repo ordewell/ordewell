@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type WheelEvent } from 'react';
 import { Columns2, X } from 'lucide-react';
 import { Icon, IconButton } from '@ordewell/ui/design';
-import { isMac } from './keys';
-import { activeTab, type Tab, type TabGroup } from './layout';
+import { formatChord, isMac, parseChord, tabKeys } from './keys';
+import { activeTab, numberedTabs, PLANNER_TAB, splitTo, type Tab, type TabGroup } from './layout';
 import { useFrameState, useFrameStore } from './store';
 
 const DRAG_TYPE = 'application/x-ordewell-tab';
@@ -14,8 +14,9 @@ function domId(group: number, key: string, part: 'tab' | 'panel'): string {
 
 function TabStrip({ group, index }: { group: TabGroup; index: number }): JSX.Element {
   const store = useFrameStore();
-  const { tabKinds } = useFrameState();
+  const { tabKinds, layout } = useFrameState();
   const mac = isMac(store.platform);
+  const split = splitTo(layout, index);
 
   const focusTab = (key: string): void => {
     requestAnimationFrame(() => document.getElementById(domId(index, key, 'tab'))?.focus());
@@ -39,7 +40,9 @@ function TabStrip({ group, index }: { group: TabGroup; index: number }): JSX.Ele
   useEffect(() => {
     const reveal = (): void => {
       const element = strip.current;
-      const active = group.active ? document.getElementById(domId(index, group.active, 'tab')) : null;
+      const shown = group.active ? document.getElementById(domId(index, group.active, 'tab')) : null;
+      // Planner and Graph stand before what scrolls, and are always in view.
+      const active = element?.contains(shown) ? shown : null;
       // A strip too narrow to hold the active tab between two full fades (a
       // split group) gets fades as wide as the room either side of it, so the
       // tab revealed is never drawn under one.
@@ -104,57 +107,74 @@ function TabStrip({ group, index }: { group: TabGroup; index: number }): JSX.Ele
     if (from === index && typeof key === 'string') store.dispatch({ type: 'move', group: index, key, to: at });
   };
 
+  /** Planner and Graph say their number, which is theirs in either pane. */
+  const hintOf = (tab: Tab): string => {
+    const number = numberedTabs(layout).findIndex((numbered) => numbered.tab === tab) + 1;
+    return `${tab.title} (${formatChord(parseChord(tabKeys(number)), mac)})`;
+  };
+  const draw = (tab: Tab): JSX.Element => {
+    const at = group.tabs.indexOf(tab);
+    const selected = tab.key === group.active;
+    const Kind = tabKinds[tab.kind]?.icon;
+    return (
+      <div
+        key={tab.key}
+        id={domId(index, tab.key, 'tab')}
+        className={['frame-tab', selected ? 'frame-tab-active' : '', tab.preview ? 'frame-tab-preview' : '', tab.fixed ? 'frame-tab-fixed' : ''].filter(Boolean).join(' ')}
+        data-tab-kind={tab.kind}
+        role="tab"
+        aria-selected={selected}
+        aria-controls={domId(index, tab.key, 'panel')}
+        tabIndex={selected ? 0 : -1}
+        title={tab.preview ? `${tab.title} (preview: double-click to keep)` : tab.fixed ? hintOf(tab) : tab.title}
+        aria-description={tab.fixed ? 'pinned' : undefined}
+        draggable={!tab.fixed}
+        onClick={() => store.dispatch({ type: 'activate', group: index, key: tab.key })}
+        onDoubleClick={() => store.dispatch({ type: 'keep', group: index, key: tab.key })}
+        onAuxClick={(event) => { if (event.button === 1 && !tab.fixed) store.dispatch({ type: 'close', group: index, key: tab.key }); }}
+        onKeyDown={(event) => onKeyDown(event, tab, at)}
+        onDragStart={(event) => onDragStart(event, tab)}
+        onDragOver={(event) => { if (event.dataTransfer.types.includes(DRAG_TYPE)) event.preventDefault(); }}
+        onDrop={(event) => onDrop(event, at)}
+      >
+        {Kind && <Icon icon={Kind} size={16} />}
+        <span className="frame-tab-title">{tab.title}</span>
+        {!tab.fixed && (
+          <IconButton
+            icon={X}
+            size={14}
+            label={`Close ${tab.title}`}
+            className="frame-tab-close"
+            // Not a tab stop of its own: Delete closes the focused tab.
+            tabIndex={-1}
+            onClick={(event) => { event.stopPropagation(); store.dispatch({ type: 'close', group: index, key: tab.key }); }}
+          />
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="frame-tabs-head">
-      <div
-        className={['frame-tabs', past.start ? 'frame-tabs-past-start' : '', past.end ? 'frame-tabs-past-end' : ''].filter(Boolean).join(' ')}
-        ref={strip}
-        role="tablist"
-        aria-label={index === 0 ? 'Editor tabs' : 'Editor tabs, right group'}
-        onScroll={measure}
-        onWheel={onWheel}
-      >
-        {group.tabs.map((tab, at) => {
-          const selected = tab.key === group.active;
-          const Kind = tabKinds[tab.kind]?.icon;
-          return (
-            <div
-              key={tab.key}
-              id={domId(index, tab.key, 'tab')}
-              className={['frame-tab', selected ? 'frame-tab-active' : '', tab.preview ? 'frame-tab-preview' : '', tab.fixed ? 'frame-tab-fixed' : ''].filter(Boolean).join(' ')}
-              data-tab-kind={tab.kind}
-              role="tab"
-              aria-selected={selected}
-              aria-controls={domId(index, tab.key, 'panel')}
-              tabIndex={selected ? 0 : -1}
-              title={tab.preview ? `${tab.title} (preview: double-click to keep)` : tab.fixed ? `${tab.title} (pinned)` : tab.title}
-              draggable={!tab.fixed}
-              onClick={() => store.dispatch({ type: 'activate', group: index, key: tab.key })}
-              onDoubleClick={() => store.dispatch({ type: 'keep', group: index, key: tab.key })}
-              onAuxClick={(event) => { if (event.button === 1 && !tab.fixed) store.dispatch({ type: 'close', group: index, key: tab.key }); }}
-              onKeyDown={(event) => onKeyDown(event, tab, at)}
-              onDragStart={(event) => onDragStart(event, tab)}
-              onDragOver={(event) => { if (event.dataTransfer.types.includes(DRAG_TYPE)) event.preventDefault(); }}
-              onDrop={(event) => onDrop(event, at)}
-            >
-              {Kind && <Icon icon={Kind} size={16} />}
-              <span className="frame-tab-title">{tab.title}</span>
-              {!tab.fixed && (
-                <IconButton
-                  icon={X}
-                  size={14}
-                  label={`Close ${tab.title}`}
-                  className="frame-tab-close"
-                  // Not a tab stop of its own: Delete closes the focused tab.
-                  tabIndex={-1}
-                  onClick={(event) => { event.stopPropagation(); store.dispatch({ type: 'close', group: index, key: tab.key }); }}
-                />
-              )}
-            </div>
-          );
-        })}
+      <div className="frame-tablist" role="tablist" aria-label={index === 0 ? 'Editor tabs' : 'Editor tabs, right group'}>
+        {group.tabs.filter((tab) => tab.fixed).map(draw)}
+        <div
+          className={['frame-tabs', past.start ? 'frame-tabs-past-start' : '', past.end ? 'frame-tabs-past-end' : ''].filter(Boolean).join(' ')}
+          ref={strip}
+          role="presentation"
+          onScroll={measure}
+          onWheel={onWheel}
+        >
+          {group.tabs.filter((tab) => !tab.fixed).map(draw)}
+        </div>
       </div>
-      <IconButton icon={Columns2} label="Split right" onClick={() => { store.dispatch({ type: 'focusGroup', group: index }); store.dispatch({ type: 'split' }); }} />
+      {split && (
+        <IconButton
+          icon={Columns2}
+          label={split === 'left' ? 'Move Graph left' : 'Split right'}
+          onClick={() => { store.dispatch({ type: 'focusGroup', group: index }); store.dispatch({ type: 'split' }); }}
+        />
+      )}
     </div>
   );
 }
@@ -179,15 +199,16 @@ function TabPanel({ group, index, tab }: { group: TabGroup; index: number; tab: 
 }
 
 /**
- * The active tab's panel. A fixed tab's stays drawn while another is shown, so
- * the planner keeps its draft, its scroll and its live stream across a look at
- * a task.
+ * The active tab's panel. The planner's stays drawn while another is shown, so
+ * it keeps its draft, its scroll and its live stream across a look at a task.
+ * The Graph's does not: it would go on drawing every change of a run unseen,
+ * and it puts itself in order as it opens (design.md, W5).
  */
 function TabPanels({ group, index }: { group: TabGroup; index: number }): JSX.Element {
   const tab = activeTab(group);
-  // One keyed list in tab order: a fixed tab's panel drawn apart from the
+  // One keyed list in tab order: the planner's panel drawn apart from the
   // active one moved between React slots on every switch, and remounted.
-  const drawn = group.tabs.filter((candidate) => candidate.fixed || candidate.key === tab?.key);
+  const drawn = group.tabs.filter((candidate) => candidate.kind === PLANNER_TAB.kind || candidate.key === tab?.key);
   return (
     <>
       {drawn.map((shown) => <TabPanel key={shown.key} group={group} index={index} tab={shown} />)}

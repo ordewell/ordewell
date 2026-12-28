@@ -25,9 +25,7 @@ function useShortcuts(store: FrameStore): void {
   useEffect(() => {
     const mac = isMac(store.platform);
     const onKey = (event: KeyboardEvent): void => {
-      // The palette and the Connect dialog are modal: no command runs under them.
-      const overlay = store.getSnapshot().overlay;
-      if (event.defaultPrevented || event.isComposing || overlay === 'palette' || overlay === 'connect') return;
+      if (event.defaultPrevented || event.isComposing || store.modal) return;
       if (event.key === 'Escape' && !store.getSnapshot().overlay && store.getSnapshot().layout.drawer) {
         event.preventDefault();
         store.dispatch({ type: 'closeDrawer' });
