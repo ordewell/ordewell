@@ -183,7 +183,7 @@ const submitPlanInput = z.object({
 });
 
 const editPlanInput = z.object({
-  ops: z.array(taskOpSchema()).min(1).describe('Applied as one batch, whole or not at all; every ref resolves against the plan as it stands when the call is made, before any op runs.'),
+  ops: z.array(taskOpSchema()).min(1).describe('Applied as one batch, whole or not at all. Name a task by id, "#order" ("#2.1" for a subtask), bare order or title: every ref resolves against the plan as it stands when the call is made, before any op runs.'),
 });
 
 const taskQueryInput = z.object({
@@ -586,6 +586,30 @@ function invocationError(name: string, input: z.ZodObject, error: z.ZodError, ar
   ].join('\n');
 }
 
+const INTEGER_BOUNDS = ['minimum', 'maximum', 'exclusiveMinimum'];
+
+function withoutChecks(schema: Record<string, unknown>): Record<string, unknown> {
+  const inner = (value: unknown): unknown => Array.isArray(value) ? value.map(inner)
+    : typeof value === 'object' && value !== null ? withoutChecks(value as Record<string, unknown>) : value;
+  return Object.fromEntries(Object.entries(schema)
+    .filter(([key, value]) => key !== '$schema' && key !== 'propertyNames' && !(key === 'minLength' && value === 1) && !(schema.type === 'integer' && INTEGER_BOUNDS.includes(key)))
+    // The keys of `properties` are a tool's own names, not the schema's words.
+    .map(([key, value]) => [key, key === 'properties' ? Object.fromEntries(Object.entries(value as object).map(([name, one]) => [name, inner(one)])) : inner(value)]));
+}
+
+/**
+ * A tool's schema as a model is shown it. Every call is still checked by zod,
+ * whose refusal says what was wrong, so what only repeats that check is left
+ * out, since a runner is sent it with every request: an integer's bounds (zod
+ * writes the whole safe range on each), a text's "not empty", a record's keys
+ * being text, and `$schema`, whose draft is the one MCP assumes. Taken out
+ * once zod has written the schema, not in its `override`: a union with no
+ * bounds left it writes as a list of types, which not every provider takes.
+ */
+function listedSchema(input: z.ZodObject): McpTool<never>['inputSchema'] {
+  return { ...withoutChecks(z.toJSONSchema(input, { io: 'input' })), type: 'object' };
+}
+
 function tool<H, S extends z.ZodObject>(
   name: string,
   description: string,
@@ -596,7 +620,7 @@ function tool<H, S extends z.ZodObject>(
   return {
     name,
     description,
-    inputSchema: { ...z.toJSONSchema(input, { io: 'input' }), type: 'object' },
+    inputSchema: listedSchema(input),
     ...(annotations ? { annotations } : {}),
     async call(handler, args, context) {
       const run = pick(handler);

@@ -11,8 +11,11 @@ import { textHead } from '../utils/textCut';
  * stays with the rules that judge it: this table judges only the shape.
  */
 
-/** A task reference, as every tool and op takes one. */
-export const taskRef = z.union([z.string().min(1), z.number().int().min(0)]).describe('A task id, "#order" ("#2.1" for a subtask), a bare order, or a title.');
+/** A task reference as an op takes one: `edit_plan` says once, on its list of ops, what may name a task. */
+const opTaskRef = z.union([z.string().min(1), z.number().int().min(0)]);
+
+/** A task reference, as every tool takes one. */
+export const taskRef = opTaskRef.describe('Its id, "#order" ("#2.1" for a subtask), bare order or title.');
 
 interface TaskField {
   schema: z.ZodType;
@@ -165,13 +168,13 @@ export function taskOpSchema() {
   const made = judgedSpec('new');
   const handle = z.string().optional();
   return z.discriminatedUnion('op', [
-    z.object({ op: z.literal('update'), taskId: taskRef, changes: patch }),
+    z.object({ op: z.literal('update'), taskId: opTaskRef, changes: patch }),
     z.object({ op: z.literal('add'), task: made, handle }),
-    z.object({ op: z.literal('remove'), taskId: taskRef }),
-    z.object({ op: z.literal('reorder'), taskIds: z.array(taskRef) }),
-    z.object({ op: z.literal('merge'), taskIds: z.array(taskRef), merged: made, handle }),
-    z.object({ op: z.literal('split'), taskId: taskRef, parts: z.array(made), handle }),
-    z.object({ op: z.literal('rearm'), taskId: taskRef, changes: patch.optional() }),
+    z.object({ op: z.literal('remove'), taskId: opTaskRef }),
+    z.object({ op: z.literal('reorder'), taskIds: z.array(opTaskRef) }),
+    z.object({ op: z.literal('merge'), taskIds: z.array(opTaskRef), merged: made, handle }),
+    z.object({ op: z.literal('split'), taskId: opTaskRef, parts: z.array(made), handle }),
+    z.object({ op: z.literal('rearm'), taskId: opTaskRef, changes: patch.optional() }),
   ]);
 }
 

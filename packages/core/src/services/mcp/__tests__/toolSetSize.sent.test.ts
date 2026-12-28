@@ -47,4 +47,41 @@ describe('the tool list a runner is actually sent', () => {
   ])('keeps %s under its ceiling, counting annotations', (_name, tools, ceiling) => {
     expect(sentSize(tools)).toBeLessThanOrEqual(ceiling);
   });
+
+  const lists: [string, readonly McpTool<never>[]][] = [
+    ['a planner that has every tool', plannerToolSet({ delegates: true, subplanner: true, research: true })],
+    ['a change task', taskToolSet({ board: true })],
+    ['a read-only task', taskToolSet({ readOnly: true, board: true })],
+  ];
+
+  it.each(lists)('lists no bound to %s that only repeats what a call is checked for', (_name, tools) => {
+    const sent = JSON.stringify(toolListing(tools));
+    for (const noise of ['"$schema"', '"propertyNames"', '"minLength":1,', '"minLength":1}', '"exclusiveMinimum"', String(Number.MAX_SAFE_INTEGER)]) expect(sent).not.toContain(noise);
+    expect(sent).not.toMatch(/"type":"integer","minimum"/);
+  });
+
+  // A list of types is a shape not every provider takes, so a task's tools and an API planner's have never had one.
+  it('keeps a reference to a task a choice of two types, not a list of them', () => {
+    const task = (tools: readonly McpTool<never>[], name: string) => (toolListing(tools).find((t) => t.name === name)!.inputSchema.properties as Record<string, { anyOf?: unknown }>).task.anyOf;
+    for (const [tools, name] of [[TASK_TOOLS, 'read'], [READ_ONLY_TASK_TOOLS, 'read'], [PLANNER_TOOLS, 'task_output']] as const) expect(task(tools, name)).toEqual([{ type: 'string' }, { type: 'integer' }]);
+    for (const tools of [taskToolSet({ board: true }), taskToolSet({ readOnly: true, board: true })]) expect(JSON.stringify(toolListing(tools))).not.toContain('"type":[');
+  });
+
+  it('still refuses what a listed schema no longer rules out, before the tool runs', async () => {
+    const context = { signal: new AbortController().signal };
+    const refused = async (tools: readonly McpTool<never>[], name: string, args: unknown) => {
+      const reply = await tools.find((t) => t.name === name)!.call({ taskOutput: () => { throw new Error('ran'); }, readTask: () => { throw new Error('ran'); }, editPlan: () => { throw new Error('ran'); } } as never, args, context);
+      expect(reply.isError).toBe(true);
+      return reply.text;
+    };
+    expect(await refused(PLANNER_TOOLS, 'task_output', { task: '#1', attempt: 0 })).toContain("'attempt'");
+    expect(await refused(PLANNER_TOOLS, 'task_output', { task: '' })).toContain("'task'");
+    expect(await refused(PLANNER_TOOLS, 'edit_plan', { ops: [{ op: 'remove', taskId: 1.5 }] })).toContain("'ops[0].taskId'");
+    expect(await refused(TASK_TOOLS, 'read', { task: -1 })).toContain("'task'");
+  });
+
+  it('says once in edit_plan how an op names a task', () => {
+    const edit = JSON.stringify(toolListing(PLANNER_TOOLS.filter((t) => t.name === 'edit_plan')));
+    expect(edit.split('for a subtask')).toHaveLength(2);
+  });
 });
