@@ -560,12 +560,10 @@ the child cannot reach follows it in the parent's plan.**
   smaller one ended having run nothing. A surface
   first offers 200,000,000 as the user's limit, and warns below
   30,000,000, since seven real tasks of one feature used 124 million tokens before any
-  planning, 10 to 33 million each, where a median task attempt uses about 4 million; it
-  says so where the budget is chosen, and that most of these are cached context read
-  again. A number somebody saved is never changed for them, and counts for each main subplanner
-  since 2026-12-28: a low one is warned of, with
-  the suggestion one click or key away. Every surface takes and shows the tree's budget
-  in millions of tokens (`parseTreeBudget`, `treeTokens`), and settings, the API and
+  planning, 10 to 33 million each, where a median task attempt uses about 4 million. A
+  number somebody saved is never changed for them, and counts for each main subplanner
+  since 2026-12-28: a low one is only warned of. Every surface takes and shows the limit
+  in millions of tokens (`readLimit`, `limitTokens`), and settings, the API and
   `--json` keep plain counts. A field reads a number from 100,000 up as a full count, so
   200000000 is never 200 trillion; on the command line a plain number is always a count
   and an `M` makes it millions. A subplanner is told its own limits, runner and paths last, beside its
@@ -573,10 +571,10 @@ the child cannot reach follows it in the parent's plan.**
 - **Surfaces (D20).** The root shows a delegated task as one row, of `kind`
   `delegated`, in the group of the plan's list it belongs to (core's `planList`), and it
   unfolds to the plans below it. Its status carries a `delegation` row, derived each time one goes out and
-  kept nowhere: where its child's tasks stand now, what is left of what the tree granted
-  it, across every child the task has had (ADR-0056 M5, M10): the lower of its budget with every
-  raise and the user's limit with every Continue, and nothing where neither is set,
-  or nothing on that until the ledger is read for a task that ran, since a restart has
+  kept nowhere: where its child's tasks stand now, what it has used (`used`) across every
+  child the task has had (ADR-0056 M5, M10), and of how much where something limits it: the
+  lower of its budget with every raise and the user's limit with every Continue. It says
+  nothing on that until the ledger is read for a task that ran, since a restart has
   yet to read what it spent, and, while a Stop is still winding its
   subtree down, that it is stopping (D16), since by then the task already reads as not
   started. A surface draws these beside the goal, and a finished child's counts come
@@ -677,7 +675,7 @@ the child cannot reach follows it in the parent's plan.**
   planner delegation until the user turns it on again and confirms. Every surface
   shows the setting and a tree's views from its daemon's word, not from a constant of
   its own: the desktop shows **Subplanners** in Advanced's Experimental group, with
-  the tree budget and D19's limits beside it and the note of when a change
+  the limit for each subplanner and D19's limits beside it and the note of when a change
   applies; the TUI's `/settings` and
   `ordewell delegation` set the same fields; the chat's Run block in the desktop and
   in VS Code does too. A daemon that does not say reads as not offering it. Only

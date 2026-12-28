@@ -834,11 +834,21 @@ describe('a task row\'s usage', () => {
 describe('a delegated task\'s row (ADR-0055 D16, D20)', () => {
   const counts = { completed: 2, running: 1, waiting: 0, pending: 1, failed: 0, skipped: 0 };
 
-  it('says its goal, where its child stands and what is left of its budget', () => {
-    const row = taskRowView(subject({ type: 'delegated', goal: 'Write a and b', delegation: { tasks: counts, tokens: { budget: 2_000_000, left: 1_300_000 } } }));
-    expect(row.delegated).toEqual({ goal: 'Write a and b', counts: '2 of 4 done, 1 running', progress: '2 of 4', failed: 0, tokens: '1.3M of 2M tokens left', stopping: null });
-    const guessed = taskRowView(subject({ type: 'delegated', delegation: { tokens: { budget: 2_000_000, left: 1_300_000, estimated: true } } }));
-    expect(guessed.delegated?.tokens).toBe('≈1.3M of 2M tokens left');
+  it('says its goal, where its child stands and what it used of its limit', () => {
+    const row = taskRowView(subject({ type: 'delegated', goal: 'Write a and b', delegation: { tasks: counts, used: { tokens: 700_000, limit: 2_000_000 } } }));
+    expect(row.delegated).toEqual({ goal: 'Write a and b', counts: '2 of 4 done, 1 running', progress: '2 of 4', failed: 0, tokens: '700k of 2M tokens used', stopping: null });
+    const guessed = taskRowView(subject({ type: 'delegated', delegation: { used: { tokens: 700_000, limit: 2_000_000, estimated: true } } }));
+    expect(guessed.delegated?.tokens).toBe('≈700k of 2M tokens used');
+  });
+
+  it('says only what it used where nothing limits it', () => {
+    const row = taskRowView(subject({ type: 'delegated', delegation: { used: { tokens: 1_200_000 } } }));
+    expect(row.delegated?.tokens).toBe('1.2M tokens used');
+  });
+
+  it('reads a computer from before the amount used, which says what is left', () => {
+    const row = taskRowView(subject({ type: 'delegated', delegation: { tokens: { budget: 2_000_000, left: 1_300_000 } } }));
+    expect(row.delegated?.tokens).toBe('700k of 2M tokens used');
   });
 
   it('names what waits, failed and was skipped, and nothing that is none', () => {

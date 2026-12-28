@@ -1,6 +1,6 @@
 import type { GlobalRunSettings, OverrideDirection, RevertPreviewTask, Task } from '@ordewell/core';
 import {
-  ACT_RISK, AUTORUN_RISK, DELEGATION_RISK, SUBPLANNER_ACCOUNTING, treeBudgetHint,
+  ACT_RISK, AUTORUN_RISK, DELEGATION_RISK, limitHint, limitLine,
   dependentsNotice, dependentsOf, loopLeaveNotice, manualOverrideConfirmation, pastGateConfirmation,
   revertEffect, revertListLine, revertTaskRef,
 } from '@ordewell/core/plan-utils';
@@ -143,7 +143,7 @@ export function discardChangesConfirmation(files: readonly string[]): Confirmati
 /**
  * What turning Act, autorun or Subplanners on asks first (ADR-0030), in the
  * order asked: a no to any keeps the whole change. `delegationTokens` is the
- * budget now, so a change to one already on asks nothing new. Whether
+ * limit now, so a change to one already on asks nothing new. Whether
  * Subplanners are offered at all is the host's to read (ADR-0055 D21), not a
  * view's.
  */
@@ -161,8 +161,8 @@ export function runSettingRiskConfirmations(
   }
   const { delegationUnlimited: unlimited = false, delegationTokens: limit = 0 } = changes;
   if (delegationOffered && delegationTokens === 0 && (unlimited || limit > 0)) {
-    const spends = unlimited ? 'A subplanner has no token limit.' : `${treeBudgetHint(limit)} ${SUBPLANNER_ACCOUNTING}`;
-    asked.push(yes('run_setting_risk', 'Turn Subplanners on?', 'accept', 'Turn Subplanners on', `${spends} ${DELEGATION_RISK}`));
+    const chosen = unlimited ? null : limit;
+    asked.push(yes('run_setting_risk', 'Turn Subplanners on?', 'accept', 'Turn Subplanners on', `${limitLine(chosen)}. ${limitHint(chosen)} ${DELEGATION_RISK}`));
   }
   return asked;
 }

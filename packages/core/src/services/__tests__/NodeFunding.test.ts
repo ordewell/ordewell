@@ -116,14 +116,16 @@ describe('a root\'s funding (ADR-0056 M5)', () => {
   });
 
   it('reads the user\'s limit afresh, for one at work too', async () => {
-    const { funds, setLimit } = root(5 * R);
+    const { funds, run, setLimit } = root(5 * R);
     const task = delegated('a');
     await funds.carveFor(task);
-    expect(funds.rowTokens(task)).toEqual({ budget: 5 * R, left: 5 * R });
+    expect(funds.rowUsed(task)).toEqual({ tokens: 0, limit: 5 * R });
     setLimit(8 * R);
-    expect(funds.rowTokens(task)).toEqual({ budget: 8 * R, left: 8 * R });
+    expect(funds.rowUsed(task)).toEqual({ tokens: 0, limit: 8 * R });
     setLimit(null);
-    expect(funds.rowTokens(task)).toBeUndefined();
+    expect(funds.rowUsed(task)).toBeUndefined();
+    funds.tree!.nodeOf(run.held.get('a')!)!.spent(used(R), { taskId: 'a', attempt: 1 });
+    expect(funds.rowUsed(task)).toEqual({ tokens: R });
   });
 
   it('carves a delegated task what it has left of its budget and every raise, closing what it left open', async () => {
@@ -182,7 +184,7 @@ describe('a root\'s funding (ADR-0056 M5)', () => {
     expect(given.budget.paused()).toBe(true);
     expect(await funds.raise(task, R, true)).toBeNull();
     expect(given.budget.paused()).toBe(false);
-    expect(funds.rowTokens(task)).toEqual({ budget: 6 * R, left: R });
+    expect(funds.rowUsed(task)).toEqual({ tokens: 5 * R, limit: 6 * R });
   });
 
   it('opens a main subplanner with no budget under the person\'s limit alone', async () => {
@@ -222,22 +224,22 @@ describe('a root\'s funding (ADR-0056 M5)', () => {
 
   it('shows a delegated row\'s tokens: as stated before the log is read, then what the ledger says', async () => {
     const { funds, run } = root(10 * R);
-    expect(funds.rowTokens(delegated('a'))).toEqual({ budget: 10 * R, left: 10 * R });
+    expect(funds.rowUsed(delegated('a'))).toEqual({ tokens: 0, limit: 10 * R });
     const task = delegated('a', { budget: { tokens: 2 * R } });
-    expect(funds.rowTokens(task)).toEqual({ budget: 2 * R, left: 2 * R });
-    expect(funds.rowTokens({ ...task, attempted: true })).toBeUndefined();
+    expect(funds.rowUsed(task)).toEqual({ tokens: 0, limit: 2 * R });
+    expect(funds.rowUsed({ ...task, attempted: true })).toBeUndefined();
 
     const given = await funds.carveFor(task);
     if (!given.ok) throw new Error('refused');
     given.budget.spent(used(R), { taskId: 'a', attempt: 1 });
     await funds.raise(task, R);
-    expect(funds.rowTokens(task)).toEqual({ budget: 3 * R, left: 2 * R });
+    expect(funds.rowUsed(task)).toEqual({ tokens: R, limit: 3 * R });
 
     // Its child gone, what the task spent is read from every child it had.
     run.held.set('a', undefined);
-    expect(funds.rowTokens(task)).toEqual({ budget: 3 * R, left: 2 * R });
+    expect(funds.rowUsed(task)).toEqual({ tokens: R, limit: 3 * R });
     given.budget.spent(used(5 * R), { taskId: 'a', attempt: 1 });
-    expect(funds.rowTokens(task)).toEqual({ budget: 3 * R, left: 0 });
+    expect(funds.rowUsed(task)).toEqual({ tokens: 6 * R, limit: 3 * R });
   });
 
   it('lets its tree go with its session, writing what its children still spend first, and reopens it from the log', async () => {
@@ -396,6 +398,6 @@ describe('a child\'s funding (ADR-0056 M5)', () => {
     funds.outOfRoom();
     funds.closeOwn();
     expect([funds.turnRefusal(), funds.stoppedFor(), funds.workStopped(), funds.paused()]).toEqual([null, null, null, false]);
-    expect(funds.rowTokens(delegated('a1', { budget: { tokens: R } }))).toEqual({ budget: R, left: R });
+    expect(funds.rowUsed(delegated('a1', { budget: { tokens: R } }))).toEqual({ tokens: 0, limit: R });
   });
 });

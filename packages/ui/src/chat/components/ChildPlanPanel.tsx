@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChildPlanEntry, ChildPlanView, DisplayBlock, RunTask, SurfaceTask, Task, TreePlanRow } from '@ordewell/core';
-import { spendCount, planProgressCount } from '@ordewell/core/plan-utils';
+import { planProgressCount, tokensUsed, tokensUsedText } from '@ordewell/core/plan-utils';
 // By path, as the plan list draws it: chat stays free of Lucide.
 import { StatusIndicator } from '../../design/status';
 import { patchedBlocks, type PatchedView } from '../../shared/conversationPatch';
@@ -132,11 +132,12 @@ export function withGoal(blocks: DisplayBlock[], goal: string | undefined): Disp
   return [{ type: 'message', id: 'child-goal', role: 'user', text, streaming: false }, ...blocks];
 }
 
-/** What the plan spent and has left, and what it cannot go on without. The words after "Waits for" may be an author's, so they are text and nothing else. */
+/** What the plan used, of how much where it has a limit, and what it cannot go on without. The words after "Waits for" may be an author's, so they are text and nothing else. */
 export function PlanFacts({ row }: { row: TreePlanRow }) {
-  if (!row.tokens && !row.waitsFor) return null;
+  const used = tokensUsed(row);
+  if (!used && !row.waitsFor) return null;
   return <div className="child-plan-facts">
-    {row.tokens && <p>{spendCount(row.tokens.spent, row.tokens.estimated)} tokens spent, {spendCount(row.tokens.left, row.tokens.estimated)} left</p>}
+    {used && <p>{tokensUsedText(used)}</p>}
     {row.waitsFor && <p>Waits for {row.waitsFor}</p>}
   </div>;
 }

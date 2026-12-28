@@ -13,7 +13,7 @@ describe('confirmations as data', () => {
       'Let the supervisor act?', 'Start plans without review?', 'Turn Subplanners on?',
     ]);
     expect(runSettingRiskConfirmations(changes, 0, false).map((c) => c.message)).toEqual(['Let the supervisor act?', 'Start plans without review?']);
-    // A budget already on asks nothing new.
+    // A limit already on asks nothing new.
     expect(runSettingRiskConfirmations({ delegationTokens: 90_000 }, 50_000, true)).toEqual([]);
     expect(runSettingRiskConfirmations({ autorun: false }, 0, true)).toEqual([]);
   });
@@ -21,17 +21,17 @@ describe('confirmations as data', () => {
   it('asks before no limit turns Subplanners on too, and names no number for it', () => {
     const [asked, ...more] = runSettingRiskConfirmations({ delegationUnlimited: true }, 0, true);
     expect(asked.message).toBe('Turn Subplanners on?');
-    expect(asked.detail).toContain('no token limit');
+    expect(asked.detail).toContain('Limit for each subplanner: none. With a paid API key, this can get expensive.');
     expect(asked.detail).toContain(DELEGATION_RISK);
-    expect(asked.detail).not.toMatch(/\d+ (million|tokens)/);
+    expect(asked.detail).not.toMatch(/\dM? tokens/);
     expect(more).toEqual([]);
     expect(runSettingRiskConfirmations({ delegationUnlimited: true }, 50_000, true)).toEqual([]);
     expect(runSettingRiskConfirmations({ delegationUnlimited: true }, 0, false)).toEqual([]);
   });
 
-  it('says once that no person reads a subplanner\'s plan, beside the budget and the network risk', () => {
+  it('says once that no person reads a subplanner\'s plan, beside the limit and the network risk', () => {
     const [asked] = runSettingRiskConfirmations({ delegationTokens: 200_000_000 }, 0, true);
-    expect(asked.detail).toContain('up to 200 million tokens');
+    expect(asked.detail).toContain("Limit for each subplanner: 200M tokens. Covers it and everything it starts. When it's reached, work pauses and Ordewell asks you.");
     expect(asked.detail).toContain(DELEGATION_RISK);
     expect(asked.detail?.match(/approves and runs its own plan, and no person reads it/g)).toHaveLength(1);
   });

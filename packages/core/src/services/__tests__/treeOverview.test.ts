@@ -154,6 +154,7 @@ describe('the view of a tree', () => {
       node: 'root/1', task: '#1', taskId: 'd', goal: 'Reach d', state: 'parked', status: 'in_progress',
       tasks: { completed: 1, running: 1, waiting: 0, pending: 0, failed: 1, skipped: 0 },
       tokens: { spent: 300, budget: 1_000, left: 700 },
+      used: { tokens: 300, limit: 1_000 },
       waitsFor: 'the plan above to answer: "Which of the two APIs?"',
       news: { at: '2026-11-01T10:00:00.000Z', text: '#3 "C" failed: the build broke' },
       below: 0,

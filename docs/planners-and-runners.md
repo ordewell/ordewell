@@ -807,6 +807,12 @@ Its subplanners' tasks count, their planning doesn't. Scripts that only wait
 outside the checkout, such as one that watches CI, don't count. Each open run has its own
 limit, so two runs can have twice as many tasks going between them.
 
+With Subplanners on, each subplanner has a token limit, 200M unless you change it. It covers
+the subplanner and everything it starts. When it's reached, work pauses and Ordewell asks you:
+**Continue** gives it the same amount again, **Stop here** ends it with a report of what is done.
+You can also choose no limit. With a paid API key, this can get expensive. The time, depth
+and parallel limits still apply. A subplanner's row shows what it has used.
+
 Which runners are on belongs to the session too. Switching a runner on or off in a
 session changes what that session's planner may assign, and nothing in another session.
 A new session starts with the runners of the session you used last (the last one you

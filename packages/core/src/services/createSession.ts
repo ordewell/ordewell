@@ -2340,10 +2340,12 @@ export class Session {
     const task = this.store.get(taskId);
     if (task?.type !== 'delegated') return undefined;
     const tasks = this.childPlans.progressOf(taskId);
-    const tokens = this.funds.rowTokens(task);
+    const used = this.funds.rowUsed(task);
+    const { limit: budget, estimated } = used ?? {};
     const row: DelegatedRow = {
       ...(tasks ? { tasks } : {}),
-      ...(tokens ? { tokens } : {}),
+      ...(used ? { used } : {}),
+      ...(used && budget !== undefined ? { tokens: { budget, left: Math.max(0, budget - used.tokens), ...(estimated ? { estimated } : {}) } } : {}),
       ...(this.orchestrator.windingDown(taskId) ? { stopping: true as const } : {}),
     };
     return Object.keys(row).length > 0 ? row : undefined;

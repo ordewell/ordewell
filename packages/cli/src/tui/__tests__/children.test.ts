@@ -1201,23 +1201,23 @@ const parked = (over: Partial<TreePlanRow> = {}): TuiState => {
   return step(tree(inChild(), child), { type: 'childOpened', sessionId: 'c1', view: { ...view(child, { plan: plan({ id: 'r', title: 'Runner task', status: 'in_progress', attempted: true }) }), row: row(over) } });
 };
 
-describe('what a child plan has spent and waits for', () => {
+describe('what a child plan used and waits for', () => {
   it('stands under where it is, on one line', () => {
-    expect(chatLayout(parked(), 30, 100).header).toEqual(['↳ The goal › Delegated · parked', '1.2M tokens spent, 2.8M left · waits for #3 to end']);
+    expect(chatLayout(parked(), 30, 100).header).toEqual(['↳ The goal › Delegated · parked', '1.2M of 4M tokens used · waits for #3 to end']);
   });
 
-  it('gives way on a narrow terminal, what is spent first, and never wraps', () => {
-    expect(chatLayout(parked(), 30, 45).header[1]).toBe('2.8M tokens left · waits for #3 to end');
+  it('gives way on a narrow terminal, its limit first, and never wraps', () => {
+    expect(chatLayout(parked(), 30, 40).header[1]).toBe('1.2M tokens used · waits for #3 to end');
     expect((chatLayout(parked(), 30, 24).header[1] ?? '').length).toBeLessThanOrEqual(24);
     expect(chatLayout(parked(), 5, 100).header).toHaveLength(1);
   });
 
-  it('follows the budget as the plan above hears of it, and the plan as it is read again', () => {
+  it('follows what it used as the plan above hears of it, and the plan as it is read again', () => {
     const live = step(parked(), { type: 'runMessage', sessionId: 'root', message: { type: 'status_update', tasks: [{ id: 'd', status: 'in_progress', verdict: null, attempted: true, delegation: { tokens: { budget: 4_000_000, left: 1_000_000 } } }] } } as Action);
-    expect(chatLayout(live, 30, 100).header[1]).toBe('3M tokens spent, 1M left · waits for #3 to end');
+    expect(chatLayout(live, 30, 100).header[1]).toBe('3M of 4M tokens used · waits for #3 to end');
     const guessed = structuredClone(parked());
     guessed.child!.row!.tokens!.estimated = true;
-    expect(chatLayout(guessed, 30, 100).header[1]).toBe('≈1.2M tokens spent, ≈2.8M left · waits for #3 to end');
+    expect(chatLayout(guessed, 30, 100).header[1]).toBe('≈1.2M of 4M tokens used · waits for #3 to end');
 
     const child = entry({ sessionId: 'c1', state: 'parked' });
     const again = step(parked(), { type: 'childOpened', sessionId: 'c1', view: { ...view(child), row: row({ waitsFor: '#4 to end' }) } });
@@ -1232,7 +1232,7 @@ describe('what a child plan has spent and waits for', () => {
   });
 
   it('claims no wait once the plan is at work again', () => {
-    expect(chatLayout(tree(parked(), entry({ sessionId: 'c1' })), 30, 100).header[1]).toBe('1.2M tokens spent, 2.8M left');
+    expect(chatLayout(tree(parked(), entry({ sessionId: 'c1' })), 30, 100).header[1]).toBe('1.2M of 4M tokens used');
   });
 
   it('strips what an author quoted in it carries', () => {
@@ -1248,12 +1248,12 @@ describe('what a child plan has spent and waits for', () => {
     expect(chatLayout(inChild(), 30, 100).header).toHaveLength(1);
   });
 
-  it('says what an ended plan spent', () => {
+  it('says what an ended plan used', () => {
     const over = tree(parked({ state: 'ended', waitsFor: undefined }), entry({ sessionId: 'c1', state: 'ended' }));
-    expect(chatLayout(over, 30, 100).header[1]).toBe('Ended: read-only. 1.2M tokens spent.');
+    expect(chatLayout(over, 30, 100).header[1]).toBe('Ended: read-only. 1.2M of 4M tokens used.');
 
     const continuable = step(over, statuses('root', { id: 'd', status: 'pending', continuable: true }));
-    expect(chatLayout(continuable, 30, 100).header[1]).toBe('Ended: read-only. esc, then l continues it. 1.2M tokens spent.');
+    expect(chatLayout(continuable, 30, 100).header[1]).toBe('Ended: read-only. esc, then l continues it. 1.2M of 4M tokens used.');
     expect(chatLayout(continuable, 30, 50).header[1]).toBe('Ended: read-only. esc, then l continues it.');
   });
 });

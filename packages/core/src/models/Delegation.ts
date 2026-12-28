@@ -22,6 +22,25 @@ export interface ChildTaskCounts {
 }
 
 /**
+ * What a delegated task has used, every child it has had counted, and of how
+ * much where a limit holds it (ADR-0056 M5). For the person: a planner reads none of it.
+ */
+export interface TokensUsed {
+  tokens: number;
+  /** The least limit that holds the task; absent with none. */
+  limit?: number;
+  /** Part of it is Ordewell's estimate. */
+  estimated?: true;
+}
+
+/** What a row used, read from a daemon that says only what is left too. */
+export function tokensUsed(row: { used?: TokensUsed; tokens?: { budget: number; left: number; spent?: number; estimated?: true } } | undefined): TokensUsed | undefined {
+  if (row?.used || !row?.tokens) return row?.used;
+  const { budget, left, spent = budget - left, estimated } = row.tokens;
+  return { tokens: spent, limit: budget, ...(estimated ? { estimated } : {}) };
+}
+
+/**
  * What a delegated task's row says beyond any task's (ADR-0055 D16, D20): all of
  * it derived where it is read, from the child's plan, the tree's ledger and the
  * Stop, never kept. Every part is absent when there is nothing to say.
@@ -29,7 +48,9 @@ export interface ChildTaskCounts {
 export interface DelegatedRow {
   /** The child's tasks by where they stand; absent with no child session open. */
   tasks?: ChildTaskCounts;
-  /** The least token limit that holds this task, and what it has not yet spent of it, across every child it has had (ADR-0056 M5, M10); absent with none. */
+  /** What it used, absent before it has used any with no limit over it. */
+  used?: TokensUsed;
+  /** {@link used} as a client from before it reads it, which knows only a limit and what is left of one; absent with none. */
   tokens?: { budget: number; left: number; estimated?: true };
   /** A Stop is still winding the subtree down, though the task already reads as not started (D16). */
   stopping?: true;

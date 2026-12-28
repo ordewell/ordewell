@@ -1,4 +1,4 @@
-import type { DelegatedRow } from '../models/Delegation';
+import type { TokensUsed } from '../models/Delegation';
 import type { Task } from '../models/Task';
 import { ROOT_NODE, type NodePath } from '../models/TreeEvent';
 import type { EventStore } from './eventStore';
@@ -40,7 +40,7 @@ export interface NodeFunding {
   /** The child `sessionId` is gone. */
   closeChild(sessionId: string): Promise<void>;
   /** A delegated task's tokens as its row shows them, read afresh (ADR-0055 D20). */
-  rowTokens(task: Readonly<Task>): DelegatedRow['tokens'];
+  rowUsed(task: Readonly<Task>): TokensUsed | undefined;
   /** What a delegated task's children have spent of the budget its planner wrote, past it too; undefined with no tree or no such budget. */
   childSpend(task: Readonly<Task>): (BudgetReading & { estimated: boolean }) | undefined;
   /** Why this node's next planner turn may not start, or null. */
@@ -213,16 +213,17 @@ abstract class Funding implements NodeFunding {
   /** The least that caps this task alone, before the ledger is read. */
   protected abstract statedLimit(task: Readonly<Task>): number | undefined;
 
-  rowTokens(task: Readonly<Task>): DelegatedRow['tokens'] {
+  rowUsed(task: Readonly<Task>): TokensUsed | undefined {
     const { tree, path } = this;
     // Spending is the log's, read when something first asks: before that a task that ran would read as untouched.
     if (!tree) {
       const limit = this.statedLimit(task);
-      return limit === undefined || task.attempted ? undefined : { budget: limit, left: limit };
+      return limit === undefined || task.attempted ? undefined : { tokens: 0, limit };
     }
-    const read = tree.reading(path, task.id, task.budget?.tokens);
-    if (!read) return undefined;
-    return { budget: read.limit, left: Math.max(0, read.limit - read.spent), ...(tree.spentByTask(path, task.id, 'estimated') > 0 ? { estimated: true as const } : {}) };
+    const tokens = tree.spentByTask(path, task.id);
+    const limit = tree.reading(path, task.id, task.budget?.tokens)?.limit;
+    if (tokens === 0 && limit === undefined) return undefined;
+    return { tokens, ...(limit !== undefined ? { limit } : {}), ...(tree.spentByTask(path, task.id, 'estimated') > 0 ? { estimated: true as const } : {}) };
   }
 }
 

@@ -1,5 +1,5 @@
 import { spendCount } from './Usage';
-import { countChildTasks, type ChildTaskCounts } from './Delegation';
+import { countChildTasks, type ChildTaskCounts, type TokensUsed } from './Delegation';
 import { severityLabel, nodeText } from './Handoff';
 import { onOneLine } from './lineBreaks';
 import { flattenTasks, type Task } from './Task';
@@ -36,7 +36,9 @@ export interface TreePlanRow {
   status: Task['status'];
   /** Its own plan's tasks, not those further down; absent where its plan cannot be read. */
   tasks?: ChildTaskCounts;
-  /** Everything under it spent, and what is left of what its task was granted; `estimated` where part of that is Ordewell's estimate. */
+  /** What a surface shows the person of its spending, by their own limit too. */
+  used?: TokensUsed;
+  /** What it spent of a budget its planner wrote, which that planner may read; absent with none written. `estimated` where part of that is Ordewell's estimate. */
   tokens?: { spent: number; budget: number; left: number; estimated?: true };
   /** What it cannot go on without, in a few words; absent while it works or is over. */
   waitsFor?: string;

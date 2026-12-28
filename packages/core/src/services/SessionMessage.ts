@@ -109,7 +109,7 @@ export type SerializedTaskStatus = {
   loop?: TaskLoop;
   /** The round a loop's check is in, past its first (ADR-0045 L5); absent on round 1 and on any other task. */
   loopRound?: number;
-  /** A delegated task's row: its child's tasks, what is left of its budget, a Stop still winding down (ADR-0055 D20); absent on any other task and when it has nothing to say. */
+  /** A delegated task's row: its child's tasks, what it used, a Stop still winding down (ADR-0055 D20); absent on any other task and when it has nothing to say. */
   delegation?: DelegatedRow;
 };
 
@@ -631,7 +631,7 @@ export interface TaskStatusFacts extends LiveAttemptFacts {
   roomWait: RoomWait | null;
   /** A loop's check between rounds that nothing will run. */
   loopStranded: boolean;
-  /** A delegated task's row: its child's tasks, what is left of its budget, a Stop still winding down. */
+  /** A delegated task's row: its child's tasks, what it used, a Stop still winding down. */
   delegation: DelegatedRow | undefined;
 }
 

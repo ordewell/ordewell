@@ -30,14 +30,14 @@ describe('delegation, as the host tells the webview', () => {
     settings({}, true);
     fireEvent.click(screen.getByRole('button', { name: 'Run' }));
     expect(within(screen.getByRole('group', { name: 'Subplanners' })).getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.queryByRole('textbox', { name: 'Tree budget' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Limit for each subplanner' })).toBeNull();
   });
 
-  it('shows the Tree budget and the summary once the host says it is offered and a budget is set', () => {
+  it('shows the limit and the summary once the host says it is offered and Subplanners is on', () => {
     render(<App />);
     settings({ delegationTokens: 5_000_000 }, true);
     fireEvent.click(screen.getByRole('button', { name: 'Run' }));
-    expect(screen.getByRole('textbox', { name: 'Tree budget' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Limit for each subplanner' })).toBeInTheDocument();
   });
 
   it('takes the fact back when a later reading says the daemon no longer offers it', () => {

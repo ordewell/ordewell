@@ -62,7 +62,7 @@ describe('the question at the limit', () => {
 
     const [asked] = limitQuestions(parent);
     expect(asked.task?.id).toBe('d');
-    expect(asked.reason).toContain('2 million tokens');
+    expect(asked.reason).toContain('2M tokens');
     expect(asked.options).toEqual([{ id: 'approve', label: 'Continue' }, { id: 'reject', label: 'Stop here' }]);
     expect(stopped).toEqual(['a']);
     expect(spawned).toEqual(['a']);

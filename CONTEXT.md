@@ -4307,19 +4307,20 @@ plan rewrites no history.
 **Delegation** — the **Run setting** that lets a plan hand a separable part of
 its goal to a child plan (ADR-0055 D21): `delegationTokens`, the token limit of each **Main
 subplanner**, 0 being off. `delegationUnlimited` says there is no limit, with a number above
-0 left beside it that only says delegation is on; `subplannerLimit` reads the two. Off by default, and read from the session's copy at each check, so a
-run keeps no copy of it. Surfaces call the control **Subplanners**: an on/off
+0 left beside it that only says delegation is on; `subplannerLimit` reads the two. Off by
+default, and read from the session's copy at each check, so a run keeps no copy of it. Surfaces call the control **Subplanners**: an on/off
 switch with the limit as a row only while it is on. `delegationBudget` is the limit
 the user last entered, kept while off and across restarts; it turns nothing on, and
-the mandate reads `delegationTokens` only. The first time there is no kept budget, so
-turning on asks the user for one, offering 200 million tokens for them to keep or change; it
-is never saved until they confirm it, and cancelling saves nothing. A surface warns of
-a budget under 30,000,000, takes and shows it in millions of tokens, and a delegated task's own budget is at least 3,000,000. Turning on always asks for a confirmation that says a subplanner plans in Act
-with autorun and no person reads its plan, and that the budget is counted
-approximately. A tree's depth is one more run setting beside it (ADR-0055 D19):
+the mandate reads `delegationTokens` only. Turning on takes the user's last choice, no limit
+included, and the first time 200 million tokens (`turnSubplannersOn`), so nobody types a
+number for it. It always asks for a confirmation that names that limit and says a subplanner
+plans in Act with autorun and no person reads its plan; cancelling saves nothing. Every
+surface shows the limit as one row, "Limit for each subplanner", with Change and No limit
+and one line under it, in the words of `runSettingsText.ts`. It takes and shows millions of
+tokens, refuses a chosen limit under 3,000,000, and warns under 30,000,000. A tree's depth is one more run setting beside it (ADR-0055 D19):
 `delegationDepth`, the levels below the root, 1 to 4, and kept, like the
-budget, while delegation is off. Nothing limits how many tasks a plan holds over its life, only what runs at once. The desktop's Settings puts **Subplanners** in
-Advanced's Experimental group, with the budget and the depth beside it while it is
+limit, while delegation is off. Nothing limits how many tasks a plan holds over its life, only what runs at once. The desktop's Settings puts **Subplanners** in
+Advanced's Experimental group, with the limit and the depth beside it while it is
 on, and says that a change applies to that session with the user's next message, which opens
 its planner's conversation again (`Session.delegationPending` while it waits), and to no
 other open session. The
@@ -4327,12 +4328,11 @@ TUI's `/settings` and `ordewell delegation` (`depth`) set the
 same fields, the chat's Run block in the desktop and in VS Code too. Every build offers
 it (`delegationOffered`, which a daemon's settings carry for its clients, and which each
 surface reads instead of a constant of its own) unless the kill switch
-`ORDEWELL_DELEGATION=0` is set: the budget is the user's switch. A budget
+`ORDEWELL_DELEGATION=0` is set: the limit is the user's switch. A limit
 counts once confirmed: the write that turns delegation on records
-`delegationConfirmed` in the settings file, turning off removes it, and a budget
+`delegationConfirmed` in the settings file, turning off removes it, and a limit
 saved without it (the desktop's from before every build offered delegation, or one
-written in by hand) reads as off with that budget kept, so turning on asks again; the
-desktop says so beside the switch.
+written in by hand) reads as off with that limit kept, so turning on asks again.
 
 **Delegated task** (`type: 'delegated'`, `models/Delegation.ts`, ADR-0055) — a
 top-level task that holds a `goal`, not a prompt: its attempt is a **Child plan**. It

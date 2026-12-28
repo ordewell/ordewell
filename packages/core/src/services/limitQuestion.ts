@@ -1,6 +1,6 @@
 import type { TokenLimit } from '../models/TokenLimit';
 import type { EscalationOption } from './escalations';
-import { treeTokens } from './runSettingsText';
+import { limitTokens } from './runSettingsText';
 
 /**
  * The one question of a token limit the person set for a subplanner (ADR-0056
@@ -9,7 +9,7 @@ import { treeTokens } from './runSettingsText';
  * still says what it does.
  */
 export function limitQuestionText(title: string, limit: TokenLimit): string {
-  const reached = limit === null ? 'the token limit it had' : `your limit of ${treeTokens(limit)} for one subplanner`;
+  const reached = limit === null ? 'the token limit it had' : `your limit of ${limitTokens(limit)} for one subplanner`;
   return `"${title}" reached ${reached}. Its work is saved and waits for you. Let it go on with the same amount again? If not, it stops here and reports what is done.`;
 }
 

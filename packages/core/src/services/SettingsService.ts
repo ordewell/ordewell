@@ -64,7 +64,7 @@ const RUN_SETTING_CHECKS: { [K in keyof GlobalRunSettings]: { valid: (v: unknown
   },
   delegationTokens: {
     valid: (v): v is number => Number.isSafeInteger(v) && (v as number) >= 0,
-    refusal: 'The delegation budget must be a whole number of tokens; 0 turns delegation off.',
+    refusal: 'The limit for each subplanner must be a whole number of tokens; 0 turns Subplanners off.',
   },
   delegationUnlimited: {
     valid: (v): v is boolean => typeof v === 'boolean',
@@ -72,12 +72,12 @@ const RUN_SETTING_CHECKS: { [K in keyof GlobalRunSettings]: { valid: (v: unknown
   },
   delegationBudget: {
     valid: (v): v is number => Number.isSafeInteger(v) && (v as number) >= 0,
-    refusal: 'The kept delegation budget must be a whole number of tokens.',
+    refusal: 'The kept limit for each subplanner must be a whole number of tokens.',
   },
   // Never past the cap a node is refused at (ADR-0055 D19).
   delegationDepth: {
     valid: (v): v is number => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= DEPTH_LIMIT.hard,
-    refusal: `The tree's depth must be a whole number of levels, 1 to ${DEPTH_LIMIT.hard}.`,
+    refusal: `The subplanner depth must be a whole number of levels, 1 to ${DEPTH_LIMIT.hard}.`,
   },
 };
 

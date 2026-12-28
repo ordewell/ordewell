@@ -215,7 +215,7 @@ function KindBadges({ task, row, ai = true }: { task: Task; row: Pick<TaskRowVie
   );
 }
 
-/** How far a delegated task's child plan is and what its budget has left, and that a Stop is still winding it down. */
+/** How far a delegated task's child plan is and what it used, and that a Stop is still winding it down. */
 export function DelegatedMeta({ delegated }: { delegated: TaskRowView['delegated'] }) {
   if (!delegated || !(delegated.counts || delegated.tokens || delegated.stopping)) return null;
   return (
