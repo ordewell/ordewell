@@ -214,7 +214,8 @@ describe('a run that changes what another session changed', () => {
     save('other', 'Theirs', runOf('bbbb2222', [land('bbbb2222', ['a.ts'])]));
     let go = () => {};
     slow = new Promise((resolve) => { go = resolve; });
-    const from = overlap(20);
+    // Git is held, so any wait runs out; the looks after it read files, which take Windows more than a few milliseconds.
+    const from = overlap(2_000);
     expect(await turn(from, mine)).toBeUndefined();
     go();
     slow = undefined;
