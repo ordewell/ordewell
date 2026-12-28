@@ -56,6 +56,21 @@ describe('the question at the limit', () => {
 });
 
 describe('what the pause cut or held', () => {
+  it.each(['approve', 'reject'] as const)('has the words sent to it meanwhile read once, on %s', async (answer) => {
+    const fake = spendingRunner({ a: [spends(1_900_000), passes(1_000)] });
+    const { parent, planner } = tree([SUBMIT([reading('a', 1)]), ...times(answer === 'approve' ? DONE_WHEN_READY : REPORT, 6)], { runner: fake.runner, tokens: () => LIMIT, tasks: TASKS() });
+    await parent.execute({ command: 'run_plan' }, USER);
+    await atLimit(parent);
+    expect(await parent.execute({ command: 'message_task', task: 'd', text: 'Mind the zebra.' }, USER)).toMatchObject({ ok: true });
+    await wait(200);
+    expect(planner.asked).toHaveLength(1);
+    await parent.answerEscalation(limitQuestions(parent)[0].id, answer);
+    await vi.waitFor(() => expect(statusOf(parent, 'd')).toBe(answer === 'approve' ? 'completed' : 'failed'), soon);
+    expect(planner.asked.filter((text) => text.includes('Mind the zebra.'))).toHaveLength(1);
+    if (answer === 'reject') expect(planner.asked.slice(1)).toEqual([expect.stringContaining('last turn')]);
+    parent.destroy();
+  });
+
   it('has its closing turn again, where a smaller budget had left it only that one', async () => {
     let closing = (): void => undefined;
     const inClosingTurn = new Promise<void>((resolve) => { closing = resolve; });

@@ -151,7 +151,7 @@ const PAUSED_LOOK_MS = 1000;
 const NOTHING_MORE = 'Nobody can give this plan more now: the person this run is for stopped it at their limit. Report what is done with task_complete.';
 
 /** Once per stop of its tasks: what is kept for the report pays for this turn and not for another (ADR-0056 M5). */
-const lastTurnText = ({ why, person }: { why: string; person: boolean }) => `${why} Your tasks were stopped and nothing more starts. This is your last turn, for the report: keep it short. Read what finished with \`read\`, all in one step, and call \`task_complete\`: status \`done\` if your plan reached the goal, else \`blocked\`, with what was found in \`findings\` and \`promote\`, and in the reason what is left.${person ? '' : ' If more room would let you finish, you may ask for it with `checkpoint` instead.'} End this turn without ${person ? 'it' : 'either'}, and the plan above gets only a list of your tasks.`;
+const lastTurnText = ({ why, person }: { why: string; person: boolean }, unread: readonly string[]) => `${why} Your tasks were stopped and nothing more starts. This is your last turn, for the report: keep it short. Read what finished with \`read\`, all in one step, and call \`task_complete\`: status \`done\` if your plan reached the goal, else \`blocked\`, with what was found in \`findings\` and \`promote\`, and in the reason what is left.${person ? '' : ' If more room would let you finish, you may ask for it with `checkpoint` instead.'} End this turn without ${person ? 'it' : 'either'}, and the plan above gets only a list of your tasks.${unread.length > 0 ? `\n\nSent to you before that, and read by no turn: heed it in the report.\n\n${unread.join('\n\n')}` : ''}`;
 
 /** A subplanner parks on its question: a call that blocked would hold a process and a slot for as long as a person takes (ADR-0056 M8). */
 const QUESTION_ASKED = 'Asked. End your turn now: the answer opens your next turn. A question nobody answers may be closed unanswered, which opens it too, or end with your time limit.';
@@ -233,6 +233,8 @@ export class ChildPlanSession extends AbstractRunnerSession {
   private heeding: 'turn' | 'limit' | null = null;
   /** The question at the person's limit, while it waits: ended by their answer, or by a limit they moved out of its way. */
   private limitQuestion: AbortController | null = null;
+  /** What was sent to its subplanner and lost its turn as the tasks were stopped: the last turn is the only one left to read it. */
+  private readonly unread: string[] = [];
   /** What the node was last told: see {@link syncHold}. */
   private holding = false;
   /** The attempt has its end: nothing after it counts. */
@@ -419,7 +421,7 @@ export class ChildPlanSession extends AbstractRunnerSession {
       if (this.lastTurn) this.haltFor(state.workStopped.why);
       else {
         this.lastTurn = true;
-        const say = lastTurnText(state.workStopped);
+        const say = lastTurnText(state.workStopped, this.unread.splice(0));
         this.opened(state.turnCut ? node.resumeTurn(this.goalNow, say) : node.continueConversation(say));
       }
       return;
@@ -731,7 +733,10 @@ export class ChildPlanSession extends AbstractRunnerSession {
     else if (from === 'ordewell') this.node.hear(text);
     else {
       this.askedAt = Date.now();
-      this.opened(this.node.continueConversation(text));
+      const { node } = this;
+      const turn = node.continueConversation(text);
+      turn.catch(() => { if (node.state().workStopped) this.unread.push(text); });
+      this.opened(turn);
     }
     return `${this.id}-message`;
   }
