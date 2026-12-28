@@ -568,9 +568,8 @@ export const SUBPLANNER_WORDING: readonly (readonly [RegExp, string])[] = [
   [/an absolute path into the workspace reaches the user's own checkout instead, where the earlier tasks' work is not merged yet/, 'an absolute path into the workspace reaches the delegated task\'s own checkout instead, where the earlier tasks\' work is not merged yet'],
   [/ Each task runs in its runner's mode for the user's autonomy level \(Full or Guarded\)/, ' Each task runs in its runner\'s mode for this node\'s autonomy level (Full or Guarded)'],
   [/^Three reads per user message;/m, 'Three reads per turn;'],
-  // Fields a subplanner never writes: it reads a task's prompt and verdict, and no task below the root has user steps.
+  // No task below the root has user steps.
   [/ never a task's prompt, user steps or verdict\./, ' never a task\'s prompt or verdict.'],
-  [/ description, prompt, userSteps, verdict,/, ' description, prompt, verdict,'],
   [/^When the user asks you to start, stop or retry work, do it with these tools rather than asking them to\. Ordewell checks every call, may ask the user first, and a refusal says why and what would be accepted\. When you suggest something only the user does, name it by the control SURFACE AND SETTINGS lists for it\.$/m, 'You start, stop and retry the work yourself with these tools. Ordewell checks every call, and a refusal says why and what would be accepted.'],
   [/^With AUTORUN on and autonomy Full nobody is asked anything, in the user's turn or in a wake-up turn at Act:/m, 'Nobody is asked anything here:'],
   [/ Otherwise only tasks the user approved start, and a task you add in the user's turn waits for them\. A task the supervisor adds at Act is approved to run\./, ' What you write is approved as it lands.'],
@@ -967,7 +966,7 @@ function buildConversationBody(
     '',
     ...(tools ? TASK_READ_TOOLS_PROTOCOL : [
       ...TASK_QUERY_PROTOCOL,
-      'You may also call task_query, task_output and task_diff when offered. task_output accepts attempt and kinds to read a saved structured log (latest attempt by default); task_diff lists changed files by repo, or reads one patch with path and repo. Both page with since/nextOffset. These calls share the taskQuery read cap. Without attempt or kinds, task_output keeps the live tail/outcome behavior. A merged run\'s tasks keep their diff. One with none, as in a shared run, answers "available": false with its cause and reason: its state, not a failed read.',
+      'You may also call task_query, task_output and task_diff when offered: they share the taskQuery read cap.',
     ]),
     '',
     ...(variant.execution ? executionToolsSection(teach.below) : []),

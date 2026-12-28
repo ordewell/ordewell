@@ -884,8 +884,9 @@ describe('what the planner is told', () => {
     const described = (name: string) => PLANNER_TOOLS.find((t) => t.name === name)?.description;
     expect(described('task_query')).toMatch(/\bhandoff\b/);
     expect(described('task_output')).toMatch(/whole handoff, its findings and report/);
-    expect(TASK_READ_TOOLS_PROTOCOL.join('\n')).toMatch(/outputSummary, handoff, userStoriesCovered/);
-    expect(TASK_READ_TOOLS_PROTOCOL.join('\n')).toMatch(/whole handoff, its findings and report/);
+    // The fields it reads are its schema's to list, and the prompt says only when to read.
+    expect(JSON.stringify(PLANNER_TOOLS.find((t) => t.name === 'task_query')?.inputSchema)).toContain('"outputSummary","handoff","userStoriesCovered"');
+    expect(TASK_READ_TOOLS_PROTOCOL.join('\n')).toMatch(/Never rewrite a field you have not read\. task_query reads the fields, task_output .* or how an ended one went/);
   });
 
   const systemPrompt = (spawned: FakeSpawnResult) => flagFile(spawned.lastLaunch(), '--append-system-prompt-file') ?? '';

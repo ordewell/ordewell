@@ -253,14 +253,13 @@ export const TASK_QUERY_PROTOCOL: string[] = [
 
 /**
  * {@link TASK_QUERY_PROTOCOL} for a planner that has Ordewell's tools (ADR-0022):
- * the same reads, as calls, with the same budget.
+ * the same reads, as calls, with the same budget. What each call takes and
+ * answers with is in its own description and schema, so only the rules on
+ * reading are here.
  */
 export const TASK_READ_TOOLS_PROTOCOL: string[] = [
   'READING A TASK BEFORE YOU EDIT IT:',
-  'The plan block you are shown (whole once per live context, then what changed) carries only short fields, never a task\'s prompt, user steps or verdict. Never rewrite a field you have not read. Read with these tools; they change nothing:',
-  '- task_query: "tasks" are one or more task references ("<id or #order>"). Ask for everything you need in ONE call. "fields" is optional (omit it to get description, prompt, userSteps, verdict, outputSummary, handoff, userStoriesCovered and skills). A handoff is what a task told the tasks after it: a summary, findings F1, F2, … and artifacts. "catalog": true also returns every runner with its models, thinking-effort variants and modes.',
-  '- task_output: the recent output of a running task, to diagnose one that looks stuck. "lines" (default 80, at most 400) sets how many; pass an answer\'s "nextOffset" back as "since" to read only what follows. A task not running answers with its verdict, output summary, its whole handoff, its findings and report, and a digest of its last attempt. "attempt" (the latest by default) or "kinds" (TaskLogEvent types such as tool_call, tool_result, error) reads its structured log.',
-  '- task_diff: changes since a task started, with repo paths and file stats. Pass "path" for one file patch and "repo" to select a repository. Page with since/nextOffset.',
+  'The plan block you are shown (whole once per live context, then what changed) carries only short fields, never a task\'s prompt, user steps or verdict. Never rewrite a field you have not read. task_query reads the fields, task_output what a running task is doing or how an ended one went, and task_diff what a task changed; they change nothing. Ask for everything you need in ONE call.',
   'Three reads per user message; after that every answer tells you to land the turn, and after six they are refused. Do not ask the same question twice.',
   'Once a plan exists, change it with edit_plan — the last whole plan block shows you its operations; later turns only say what changed. Never reply with taskOps or taskQuery JSON.',
 ];

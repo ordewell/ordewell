@@ -8,7 +8,7 @@ import { createTask, type DiscoveredModel, type RunnerId } from '../../models/Ta
 import { DEFAULT_PLANNER_MODES, type PlannerModes } from '../plannerModes';
 import { validatePlanTasks } from '../PlanValidator';
 import { taskOpsProtocol } from '../TaskOps';
-import { PLANNER_EXECUTION_TOOLS } from '../mcp/tools';
+import { PLANNER_EXECUTION_TOOLS, PLANNER_TASK_READ_TOOLS, toolListing } from '../mcp/tools';
 import type { SkillInfo } from '../SkillsService';
 
 const modes = (over: Partial<PlannerModes> = {}): PlannerModes => ({ ...DEFAULT_PLANNER_MODES, ...over });
@@ -314,10 +314,10 @@ describe('buildConversationSystemPrompt harness variant (ADR-0009)', () => {
     for (const prompt of [api, harness]) {
       expect(prompt).toContain('task_output');
       expect(prompt).toContain('task_diff');
-      expect(prompt).toContain('attempt');
-      expect(prompt).toContain('kinds');
-      expect(prompt).toContain('nextOffset');
     }
+    // What a read takes is in its schema, which every planner that has it is sent.
+    const reads = JSON.stringify(toolListing(PLANNER_TASK_READ_TOOLS));
+    for (const taken of ['"attempt"', '"kinds"', 'nextOffset', '"catalog"', 'the default is 80', 'cut to 400']) expect(reads).toContain(taken);
     expect(harness).not.toContain('"taskQuery"');
   });
   it('submits through submit_plan where the API variant emits the JSON envelope', () => {
