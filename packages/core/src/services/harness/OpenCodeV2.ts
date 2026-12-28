@@ -100,12 +100,18 @@ interface V2Frame {
     /**
      * On a delegating call's progress, the child session it runs; on a file
      * edit's success, the diff of each file it changed; on a result too long
-     * for the context, the file the whole of it was saved to.
+     * for the context, the file the whole of it was saved to; on a command's,
+     * its exit code.
      */
-    metadata?: { sessionID?: string; status?: string; files?: unknown; truncated?: unknown; outputPath?: unknown };
+    metadata?: { exit?: unknown; sessionID?: string; status?: string; files?: unknown; truncated?: unknown; outputPath?: unknown };
     /** `shell.created`: the shell a command was started in (ADR-0036 N2). */
     info?: { id?: string; shell?: string; command?: string; metadata?: { sessionID?: string } };
   };
+}
+
+/** OpenCode completes the call of a command that failed, 1.x and 2.x alike, and says so only in its exit code. */
+export function commandFailed(metadata: { exit?: unknown } | undefined): boolean {
+  return typeof metadata?.exit === 'number' && metadata.exit !== 0;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -804,7 +810,7 @@ export class OpenCodeV2 {
         const success = frame.type === 'session.tool.success' && !wrongShell;
         if (success && this.role === 'planner') this.rememberSaved(data.metadata);
         const output = wrongShell ?? (success ? editDiff(data.metadata) || contentText(data.content) : data.error?.message || data.error?.type || '');
-        onEvent({ type: 'tool_result', id, name: state.toolNames.get(id) ?? 'tool', output, success, subagentId });
+        onEvent({ type: 'tool_result', id, name: state.toolNames.get(id) ?? 'tool', output, success: success && !commandFailed(data.metadata), subagentId });
         if (!subagentId) this.finishChild(id, success, output, onEvent);
         return;
       }

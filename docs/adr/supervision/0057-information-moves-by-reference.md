@@ -161,8 +161,9 @@ is no sibling chat, lock tool, wait tool or broadcast.**
   | something is open | a question from a child, or a report with `open` |
   | a report arrived | `task_report` ([ADR-0037](0037-research-tasks-wake-the-planner.md)) |
   | the run ended | `run_finished`, with no merge window |
+  | something points to trouble | the alerts named below, `spending_ahead` among them |
 
-  Any other event but a pass, `task_failed`, `task_idle`, `running_long` and `landed_blocker` among them, is held until the first
+  Any other event but a pass or an alert that points to no trouble, `task_failed` and `landed_blocker` among them, is held until the first
   of these, each of which is read from the plan:
   - **nothing can start** on this node without a decision;
   - **the cohort is done**: every task that became ready with this one has ended, read as every
@@ -171,18 +172,66 @@ is no sibling chat, lock tool, wait tool or broadcast.**
   - **a supervisor at Act can retry it**: at Act, a `task_failed` for a task any other task
     depends on, however far back and ready or not, is due at its own merge window, as an event
     that wakes at once is. A retry then runs beside the rest instead of after it. A failure
-    nothing depends on, `task_idle`, `running_long`, `landed_blocker`, and every event at Watch stay held, since a Watch
+    nothing depends on, `landed_blocker`, and every such event at Watch stay held, since a Watch
     supervisor cannot retry;
   - **a maximum age**: 80% of the planner's cache TTL once anything is held, so a wake finds its
     prefix warm. Each connector states its TTL, the shortest it may be since that is the one a wake
     can count on, an unknown one reads as five minutes, and time is counted as the provider counts
     it, from the start of the request: the turn's opening stands for that, which can only make a
-    wake early. A prefix already cold has nothing to save, so the age then runs from the event.
+    wake early. A prefix already cold has nothing to save, so the age then runs from the event. A
+    silence alone goes by the life its account was last seen to get (below).
+
+  **An alert wakes only where there is reason to look.** `task_idle` and `running_long` say how a
+  task is, and most say that it is getting on. Over two days of one real session at Act, 28 of 58 run
+  updates held nothing else, and 16 of those led to no action: each cost a turn and a message
+  that nothing was wrong. One that points to no trouble (`isCalmAlert`) opens no turn and brings none
+  forward, whatever the plan says of its task. It goes with the next update that comes for another
+  reason, or, two hours after the first of them (`CALM_ALERT_CEILING_MS`, a judgement), all that
+  gathered go in one turn. So such a wake is delayed up to a ceiling and never removed; a restart
+  keeps the time it began, and only the end of the attempt it advised on drops it, or of the silence. Nothing waits
+  for one either: a run idle behind its holds is told of beside it. What points to trouble wakes at
+  once, at Watch as at Act, silence apart, which is held a while, and takes the place of a calm alert about the same task. There are five, each read from what a runner or the
+  ledger reports, with no model and no reading of what a task says:
+  - **Silence with nothing at work**: ten minutes with no output and no call in flight, or a script's
+    longer silence below. Where what a task waits for is seen to run it is calm: a command
+    Claude Code's model left in the background and stopped for (`background_wait`), whose own time limit nobody states, or,
+    for a delegated task, anything at work in the plan below, whose own planner is told first. So the
+    same rule holds at every depth. One that hangs is heard of at the ceiling. Silence with nothing
+    at work is held first, since many end by themselves: for the maximum age above, and never for
+    more than twenty minutes (`QUIET_CEILING_MS`), whatever the cache. So a stuck task is heard of
+    within half an hour of its last word, the running time after which one is first said to run
+    long; a judgement, not a measurement. A script's longer silence is held for as long on top.
+    The age goes by what the account gets: Claude Code's usage records
+    count what a request wrote to the cache for an hour apart from what it wrote for five minutes, and
+    the main thread's last request that wrote any says which (`promptCacheSeenMs`), the shorter where
+    it wrote both. Until one has said, and with every other runner, the connector's shortest stands,
+    which is four minutes' wait. Nothing asks for a longer cache. A failure, a blocker and a retry are
+    held by the shortest still, so none is heard of later, and what goes at once takes the silence along.
+    A silence, calm or not, is dropped the moment it is over: the task speaks, opens a call, waits
+    on a person, or its attempt ends or starts anew. One that nobody was told of does not double
+    the silence the next one needs, as one that was told does ([ADR-0018](../runners/0018-structured-runner-transport.md) W1).
+    What is held counts from now where the clock was set back past its stamp, so it waits once more at most.
+  - **A compaction that is not routine** ([ADR-0018](../runners/0018-structured-runner-transport.md) C4): the first where
+    a large window filled, the third under a small one. Part of what the task knew is gone, and in
+    the session above a planner that said the brief's main points again helped a task that way.
+    A context past its share of the window is calm: a task that reads a lot of code is there in minutes.
+  - **A call past its limit**: an hour (`OPEN_CALL_CEILING_MS`), or the time limit the call itself
+    states in milliseconds where that is longer, since the runner ends it then. A long running time alone is calm.
+  - **The same failure again and again** (`RepeatedFailures`): one call, arguments and all, that failed five times with
+    the same result but for its numbers, then ten and twenty, whatever ran between. A pass or another
+    failure starts the count again, as test-first work does all the time. What the model says of a command in
+    words of its own, and the time it allows it, make no other call of it. A command that watches, or sleeps for half a minute or in a
+    loop, is a wait and clears every count, since a poll may say "not yet" by failing; a shorter sleep only lets something start. A call
+    that succeeds each time counts for nothing: looking twice is ordinary. A command fails by the status its runner
+    reports, for OpenCode its exit code; an ACP agent that reports a failed command as completed is not heard. It shows on no row.
+  - **Spending that has run away** (`spending_ahead`, `SpendWatch`): a delegated task that has spent
+    half of its limit or more with under half that part of its tasks finished, or four fifths with any
+    left. Each is told once for one limit. It reads the figures the tree keeps and changes none (ADR-0056 M5).
 
   When the two advisory events fire is set so that a task waiting by design is seldom news and a
   stuck one always is. A script has no tool call to say that it waits, so one whose `timeoutMs` is
   over the ten-minute quiet watch raises `task_idle` only once it has printed nothing for two hours
-  (`SCRIPT_SILENCE_MS`), and its line says how long; a shorter `timeoutMs` ends it first. One that
+  (`SCRIPT_SILENCE_MS`), or for half of a limit over four, and its line says how long; a shorter `timeoutMs` ends it first. One that
   works outside the checkout never raises it: it waits by design, for CI or a release, often for
   many hours, and woke the supervisor for nothing, over and over. It holds no slot, and its own time
   limit ends one that hangs, which is the price: a hung watcher is heard of only then. The end,
@@ -272,8 +321,8 @@ is no sibling chat, lock tool, wait tool or broadcast.**
   large context starts, is one rule for every harness
   ([ADR-0018](../runners/0018-structured-runner-transport.md) C4). A flagged context comes before
   a compaction, so the supervisor can have the runner commit and report, or split the task, while
-  its context is still sound. All three are held, batched and counted against the rate guard alike;
-  their line says which raised it. One still held when its task passes or fails is dropped from
+  its context is still sound. All three are batched and counted against the rate guard alike, and only the compaction wakes at once;
+  their line says which raised it. One still held when its task's attempt ends is dropped from
   the batch: it advised on an attempt that has ended, and three flags of a recorded run reached the
   supervisor after their task had passed.
 
@@ -674,3 +723,5 @@ is no sibling chat, lock tool, wait tool or broadcast.**
 - 2026-12-26 — R10, R12: a rule says whose it is wherever it is shown, a pin carries its `why`, and a `lift` ends one with no new pin: a planner's rule read like the user's, and was obeyed long after its reason was gone.
 - 2026-12-26: R4: a script outside the checkout raises no `task_idle`: such a watcher woke the supervisor for nothing, over and over, and its own time limit ends it. Every other script with a long limit keeps the two hours.
 - 2026-12-28: R4: a question a turn left open is told of again once, not again as the run goes idle, and not while the plan's own question waits above; and `plan_paused` tells the plan above that a planner below it is paused, until when, and what waits for it. Each of four questions left for one of its own had woken a subplanner again.
+- 2026-12-28: R4: an alert that points to no trouble opens no turn: it goes with the next update, or after two hours with all that gathered, and five signs of trouble wake at once, a silence that was a wait putting off no later one, a repeated failure and a plan below spending ahead of its work among them, both new. In a real session 28 of 58 run updates held only alerts, and 16 of those led to nothing.
+- 2026-12-28: R4: silence with nothing at work is held for the cache's age, twenty minutes at most, by the cache life Claude Code's usage shows the account gets, and any silence is dropped once it is over. In a real session ten notices of checks waiting for CI each opened a turn that did nothing.

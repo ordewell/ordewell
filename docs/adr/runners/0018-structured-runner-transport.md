@@ -91,10 +91,11 @@ and completion evidence.
   tool call is in flight, from its `tool_call` until its `tool_result` or its
   turn's end, so a runner waiting on a long command it started is not flagged
   quiet while one with no call in flight and no output still is. Each flag in
-  an attempt doubles the silence the next one needs, and a new attempt starts
+  an attempt doubles the silence the next one needs, but for one raised while
+  what the task waits for ran (ADR-0057 R4), and a new attempt starts
   over, so a long run that prints now and then does not wake its reader again
   after every line. A script with a time limit over ten minutes is quiet
-  only after two hours of silence, and one outside the checkout never
+  only after two hours of silence, or half of a longer limit, and one outside the checkout never
   (ADR-0057 R4). An AI task's attempt is also flagged
   **running long**, as advice and never a verdict: once its running time
   passes the larger of 30 minutes and three times the longest running time of
@@ -147,7 +148,8 @@ and completion evidence.
   a delegated task its `budget.wallClockMs`, so neither has this clock; a
   delegated task's children do. Nothing is re-flagged after a restart: a plan
   load ends every interrupted attempt, and the flag is the attempt's. The
-  supervisor reads it as it reads a quiet task's (ADR-0057 R4), and rows and
+  supervisor reads it as it reads a quiet task's, and ADR-0057 R4 says which of
+  these flags wake it at once and which wait for another reason; rows and
   cards say "Running long" while the task runs (`RunningLong.ts`,
   `VerdictEngine`). If a queued message is delivered as the
   turn ends, or the runner still owes one it was handed (M1), the task stays
@@ -631,7 +633,8 @@ and completion evidence.
     half an hour, with no last try (`TurnRetries`). This replaces the
     30/60/120-second tries for the task. The first of a run of failures is told
     to the user, the supervisor and the notify command; a turn that goes through
-    starts the delay over; the user may resume at once or cancel. A failure no
+    starts the delay over; the user may resume at once or cancel. A move to
+    another runner ends the wait as U1's does, and the task starts there. A failure no
     wait fixes, a repair's turn and a delegated task's wait as before. The tries
     are in memory, so a reload leaves the task for the user.
 - **Unserved control requests are answered.** Claude Code asks more over its
@@ -923,3 +926,4 @@ transport is retained for take-over.
 - 2026-12-23 — W1: from review: those pauses add up to an hour at most between two flags, over all calls.
 - 2026-12-25 — C2: an attempt's standing rules moved from its first message into its runner's instructions; an ACP agent told by prompt is told again after a compaction. C3: the reminder says everything that binds the attempt, names its job in hand and keeps a check's verdict rule, reaches Claude Code in the first request after a compaction, waits at most once and never after `task_complete`; `read` answers `brief`. C4: ACP's own compaction updates are read, and a fall of 35% infers one.
 - 2026-12-26: W1: a script outside the checkout is never flagged quiet (ADR-0057 R4).
+- 2026-12-28: W1: a script with a limit over four hours is quiet once half of it has passed in silence, a call that states a longer time limit than an hour is flagged only past it, Claude Code says when its model waits for background work (`background_wait`), and which flags wake the supervisor at once is ADR-0057 R4's.

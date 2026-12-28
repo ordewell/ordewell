@@ -904,6 +904,18 @@ struct PushNotificationsTests {
         #expect(store.computers == [paired])
     }
 
+    @Test func aListThatCannotBeReadYetTakesNoKeyFromTheExtension() async throws {
+        let (links, _, paired, _) = try await notified()
+        links.setActive(false)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: store.file.path)
+        let late = ComputerStore(file: store.file)
+        let push = PushNotifications(environment: .sandbox, system: system, store: pushStore, computers: late, defaults: defaults, hides: { true })
+        push.lockChanged()
+        #expect(try pushStore.keys()?.computers.map(\.room) == [paired.room])
+        #expect(try pushStore.keys()?.hides == true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: store.file.path)
+    }
+
     @Test func theLockAndWhatNoticesSayChangeTogether() async throws {
         let (_, push, _, _) = try await notified()
         try keys.setConnectionKeyGated(true, notices: pushStore)

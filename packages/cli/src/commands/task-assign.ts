@@ -1,6 +1,6 @@
 import { codexSandboxNotice, createSkillsService, EnvConfig } from '@ordewell/core';
-import { canSetDependencies, typedRunnerModelId, dependencyCandidates, noExecutorRefusal, resolveTaskRef, resolveUserTaskRef, taskRef, taskRefOf, titledTaskRef, titledTaskRefOf } from '@ordewell/core/plan-utils';
-import { assignedModelFor, effortsForTask, modelsForTask, modesForTask, runnerAccepts } from '../tui/taskAssignment';
+import { canSetDependencies, typedRunnerModelId, dependencyCandidates, resolveTaskRef, resolveUserTaskRef, taskRef, taskRefOf, titledTaskRef, titledTaskRefOf } from '@ordewell/core/plan-utils';
+import { effortEdit, effortsForTask, executorRefusal, modeEdit, modelEdit, modelsForTask, modesForTask, opsEdit, opsState, runnerAccepts, runnerEdit, SCRIPT_IS_OPS, skillsEdit } from '../tui/taskAssignment';
 import { findTask, type TaskView } from '../tui/state';
 import type { ApiClient } from '../apiClient';
 import { goneText, numbersOf, positionals, workspaceOf } from '../utils';
@@ -19,6 +19,12 @@ const refOf = (tasks: readonly TaskView[], task: TaskView): string => taskRefOf(
 
 /** The reference and title the plan renders for a task — dotted for a subtask. */
 const namedOf = (tasks: readonly TaskView[], task: TaskView): string => titledTaskRefOf(tasks, task.id) ?? titledTaskRef(task);
+
+/** A subplanner is let through: it has a runner, a model and an effort, and the daemon answers for the rest. */
+function refuseWithoutExecutor(task: TaskView, field: Parameters<typeof executorRefusal>[1]): void {
+  const refusal = task.type === 'delegated' ? null : executorRefusal(task, field);
+  if (refusal) fail(refusal);
+}
 
 /** Resolves the task, hands over its `TaskView` plus the value the user typed. */
 async function withTask(
@@ -43,7 +49,7 @@ const RUNNER_USAGE = 'Usage: ordewell task-runner <task-id-or-order> [<runner>] 
 
 export async function handleTaskRunner(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
   await withTask(subArgs, RUNNER_USAGE, injectedApi, async (api, sessionId, task, tasks, runner) => {
-    if (task.type !== 'ai') fail(noExecutorRefusal(task.type, 'they have no runner.', 'it has no runner.'));
+    refuseWithoutExecutor(task, 'runner');
 
     const state = await api.getRunners(undefined, { sessionId });
     if (!runner) {
@@ -61,11 +67,7 @@ export async function handleTaskRunner(subArgs: string[], injectedApi?: ApiClien
       fail(`Unknown runner: ${runner}`, `This daemon knows: ${state.runners.map((r) => r.id).join(', ')}`);
     }
 
-    // Only the runner goes on the wire. The daemon owns the retarget
-    // (`Session.setTaskRunner`): it re-derives model, effort and mode from the
-    // new runner's catalog. Naming a model here would race that derive and
-    // could persist one the runner cannot spawn.
-    await api.updateTask(sessionId, task.id, { assignedRunner: runner });
+    await api.updateTask(sessionId, task.id, runnerEdit(refOf(tasks, task), runner, runner).changes);
     console.log(`Task ${refOf(tasks, task)} runner set to ${runner}: its model, effort and mode were re-picked for it.`);
   });
 }
@@ -74,7 +76,7 @@ const MODEL_USAGE = 'Usage: ordewell task-model <task-id-or-order> [<model-id>] 
 
 export async function handleTaskModel(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
   await withTask(subArgs, MODEL_USAGE, injectedApi, async (api, sessionId, task, tasks, modelId) => {
-    if (task.type !== 'ai') fail(noExecutorRefusal(task.type, 'they have no executor model.', 'it has no model.'));
+    refuseWithoutExecutor(task, 'model');
     const catalog = await fetchCatalog(api);
     const options = modelsForTask(catalog.models, task);
 
@@ -104,12 +106,13 @@ export async function handleTaskModel(subArgs: string[], injectedApi?: ApiClient
       ? listed
       : { id, label: id, provider: '', variants: [] };
 
-    const assignedModel = assignedModelFor(model, task.assignedModel?.thinkingEffort);
-    await api.updateTask(sessionId, task.id, { assignedModel });
-    console.log(`Task ${refOf(tasks, task)} model set to ${model.label}.`);
+    const { changes, message } = modelEdit(refOf(tasks, task), task, model);
+    await api.updateTask(sessionId, task.id, changes);
+    console.log(message);
     const was = task.assignedModel?.thinkingEffort;
-    if (was && assignedModel.thinkingEffort !== was) {
-      console.log(`  ${model.label} does not expose "${was}", so the effort is now ${assignedModel.thinkingEffort ? `"${assignedModel.thinkingEffort}", its nearest level` : 'the runner default'}.`);
+    const now = changes.assignedModel?.thinkingEffort;
+    if (was && now !== was) {
+      console.log(`  ${model.label} does not expose "${was}", so the effort is now ${now ? `"${now}", its nearest level` : 'the runner default'}.`);
     }
   });
 }
@@ -118,7 +121,7 @@ const EFFORT_USAGE = 'Usage: ordewell task-effort <task-id-or-order> [<level>|de
 
 export async function handleTaskEffort(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
   await withTask(subArgs, EFFORT_USAGE, injectedApi, async (api, sessionId, task, tasks, level) => {
-    if (task.type !== 'ai') fail(noExecutorRefusal(task.type, 'they have no thinking effort.', 'it has no thinking effort.'));
+    refuseWithoutExecutor(task, 'effort');
     const catalog = await fetchCatalog(api);
     const variants = effortsForTask(catalog.models, task);
     const current = task.assignedModel?.thinkingEffort;
@@ -146,10 +149,9 @@ export async function handleTaskEffort(subArgs: string[], injectedApi?: ApiClien
       );
     }
 
-    await api.updateTask(sessionId, task.id, {
-      assignedModel: task.assignedModel ? { ...task.assignedModel, thinkingEffort } : undefined,
-    });
-    console.log(`Task ${refOf(tasks, task)} thinking effort set to ${thinkingEffort ?? 'runner default'}.`);
+    const { changes, message } = effortEdit(refOf(tasks, task), task, thinkingEffort);
+    await api.updateTask(sessionId, task.id, changes);
+    console.log(message);
   });
 }
 
@@ -157,7 +159,7 @@ const MODE_USAGE = 'Usage: ordewell task-mode <task-id-or-order> [<mode>] [--ses
 
 export async function handleTaskMode(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
   await withTask(subArgs, MODE_USAGE, injectedApi, async (api, sessionId, task, tasks, mode) => {
-    if (task.type !== 'ai') fail(noExecutorRefusal(task.type, 'they have no executor mode.', 'it has no mode.'));
+    refuseWithoutExecutor(task, 'mode');
     const catalog = await fetchCatalog(api);
     const modes = modesForTask(catalog.modesByRunner, task);
 
@@ -188,8 +190,9 @@ export async function handleTaskMode(subArgs: string[], injectedApi?: ApiClient)
 
     if (chosen.unavailable) fail(`Mode "${chosen.id}" of ${task.assignedRunner} is unavailable on this host: ${chosen.unavailable}`);
 
-    await api.updateTask(sessionId, task.id, { taskMode: chosen.id });
-    console.log(`Task ${refOf(tasks, task)} mode set to ${chosen.label}.`);
+    const { changes, message } = modeEdit(refOf(tasks, task), chosen.id, chosen.label);
+    await api.updateTask(sessionId, task.id, changes);
+    console.log(message);
   });
 }
 
@@ -246,7 +249,7 @@ const SKILLS_USAGE = 'Usage: ordewell task-skills <task-id-or-order> [<name> [<n
 
 export async function handleTaskSkills(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
   await withTask(subArgs, SKILLS_USAGE, injectedApi, async (api, sessionId, task, tasks, value) => {
-    if (task.type !== 'ai') fail('Manual tasks do not run an executor, so they take no skills.');
+    refuseWithoutExecutor(task, 'skills');
     // User-only skills are included: attaching by hand is a user invocation.
     const catalog = createSkillsService(workspaceOf(subArgs), new EnvConfig().workspaceRepos)
       .listSkills()
@@ -271,34 +274,27 @@ export async function handleTaskSkills(subArgs: string[], injectedApi?: ApiClien
       fail(`No task skill named ${unknown.map((n) => `"${n}"`).join(', ')}.`, `Task skills: ${catalog.map((s) => s.name).join(', ') || 'none'}`);
     }
 
-    await api.updateTask(sessionId, task.id, { skills });
-    console.log(skills.length > 0
-      ? `Task ${refOf(tasks, task)} skills set to ${skills.join(', ')}.`
-      : `Task ${refOf(tasks, task)} has no skills attached.`);
+    const { changes, message } = skillsEdit(refOf(tasks, task), skills);
+    await api.updateTask(sessionId, task.id, changes);
+    console.log(message);
   }, { joinValue: true });
 }
 
 const OPS_USAGE = 'Usage: ordewell task-ops <task-id-or-order> [on|off] [--session-id <id>]';
 
-/**
- * Change versus ops (ADR-0020). The daemon refuses a task that has started,
- * so only what is known here — a manual task, a subtask — is refused first.
- */
 export async function handleTaskOps(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
   await withTask(subArgs, OPS_USAGE, injectedApi, async (api, sessionId, task, tasks, value) => {
     if (!value) {
-      console.log(`\n${namedOf(tasks, task)} is ${task.ops ? 'an ops task: it runs in your checkout once the work it depends on is merged' : 'a change task: it runs in its own worktree'}.`);
+      console.log(`\n${task.type === 'script' ? SCRIPT_IS_OPS : `${namedOf(tasks, task)} ${opsState(task.ops)}`}`);
       console.log(`\n  ${OPS_USAGE}`);
       return;
     }
     const to = value.toLowerCase();
     if (to !== 'on' && to !== 'off') fail(OPS_USAGE);
-    if (task.type !== 'ai') fail('Only an AI task can be an ops task: a manual task already runs outside any worktree.');
-    if (!tasks.some((t) => t.id === task.id)) fail('A subtask runs with its parent; make the parent an ops task instead.');
+    const edit = opsEdit(refOf(tasks, task), task, !tasks.some((t) => t.id === task.id), to === 'on');
+    if ('refusal' in edit) fail(edit.refusal);
 
-    await api.updateTask(sessionId, task.id, { ops: to === 'on' });
-    console.log(to === 'on'
-      ? `Task ${refOf(tasks, task)} is an ops task: it runs in your checkout once the work it depends on is merged.`
-      : `Task ${refOf(tasks, task)} is a change task: it runs in its own worktree.`);
+    await api.updateTask(sessionId, task.id, edit.changes);
+    console.log(edit.message);
   });
 }

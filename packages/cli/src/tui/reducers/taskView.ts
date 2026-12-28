@@ -1,5 +1,6 @@
 import { observeTaskServedModel } from '../accountLimits';
-import { EMPTY_TASK_LOG_FOLLOW, followTaskLog, parseCount, resumeLabel, runnerToolSubject, taskRowView, truncateCheckpointSummary, type ApprovalDecision, type QueuedTaskMessage } from '@ordewell/core';
+import { EMPTY_TASK_LOG_FOLLOW, followTaskLog, parseCount, resumeLabel, runnerToolSubject, taskRowView, truncateCheckpointSummary, type ApprovalDecision, type QueuedTaskMessage, type RunTask } from '@ordewell/core';
+import { visibleQuestion } from '../ansi';
 import { commit } from '../editor';
 import type { Key } from '../keys';
 import { continuesTask, findTask, newestRemovable, refFor, queuedTarget, resumesTask, scriptTaskView, sendNowTarget, waitingApproval, waitingCheckpoint, type TaskLogState, type TuiState } from '../state';
@@ -133,7 +134,7 @@ export function announceCheckpoint(state: TuiState, action: Extract<Action, { ty
   const task = findTask(state.tasks, action.taskId) ?? state.tasks.find((t) => t.title === action.title);
   const label = task ? `Task ${refFor(state, task)}` : action.title;
   const where = task ? `tab to the plan, select task ${refFor(state, task)} and press enter (or /open ${refFor(state, task)}) to answer` : 'tab to the plan, select it and press enter to answer';
-  const spoken = say(state, 'system', `${label} asks: ${truncateCheckpointSummary(action.summary)}: ${where}`);
+  const spoken = say(state, 'system', `${label} asks: ${truncateCheckpointSummary(visibleQuestion(action.summary))}: ${where}`);
   return { ...spoken, scroll: state.scroll };
 }
 
@@ -161,6 +162,15 @@ function answerApproval(state: TuiState, tv: TaskLogState, sessionId: string, de
   return step(next, [{ type: 'answerTaskApproval', sessionId, approvalId: approval.approvalId, answer }]);
 }
 
+/** The run's own checkpoint text: a task view's is written for the screen. */
+export function rawQuestion(tasks: readonly RunTask[], taskId: string): string | undefined {
+  for (const task of tasks) {
+    const found = task.id === taskId ? task.checkpoint : rawQuestion(task.subtasks, taskId);
+    if (found) return found;
+  }
+  return undefined;
+}
+
 /**
  * Answer the checkpoint a task waits at. Only a rejection carries a reason, so
  * an approval has nowhere to put a note. The daemon says if the task is no
@@ -168,8 +178,10 @@ function answerApproval(state: TuiState, tv: TaskLogState, sessionId: string, de
  */
 export function answerCheckpoint(state: TuiState, sessionId: string, taskId: string, answer: 'approve' | 'reject', reason = '', raiseTokens?: number): Step {
   const task = findTask(state.tasks, taskId);
-  const question = waitingCheckpoint(task);
-  if (!question) return step(say(state, 'system', `Task ${task?.order ?? taskId} is not waiting at a checkpoint.`));
+  const shown = waitingCheckpoint(task);
+  if (!shown) return step(say(state, 'system', `Task ${task?.order ?? taskId} is not waiting at a checkpoint.`));
+  // The daemon compares it exactly, so it is the run's own word, not the row's drawn one.
+  const question = rawQuestion(state.run.tasks, taskId) ?? shown;
   // Two answers and nothing more: what is typed stays in the composer.
   if (task?.atLimit) return step(state, [{ type: 'answerTaskCheckpoint', sessionId, taskId, answer, question }]);
   // A delegated task's approval reaches its subplanner, and only there does one carry words (ADR-0056 M8).

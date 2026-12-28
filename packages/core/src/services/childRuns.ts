@@ -1,4 +1,5 @@
 import type { IsolationRemoval, IsolationRun, IWorktreeIsolation } from '../interfaces/IWorktreeIsolation';
+import { hasOwnDataDir } from '../utils/sessionDir';
 import { listChildSessions, loadChildSession, type ChildSessionPlace } from '../utils/sessionStore';
 import { absorbRemoval, noRemoval, repoRootOf } from './isolationRecord';
 import { refusedRunLine, savedRunFault } from './savedRunCheck';
@@ -54,6 +55,7 @@ export async function discardChildRun(place: ChildSessionPlace, isolation: Pick<
  */
 export async function discardChildRuns(rootSessionId: string, baseDir: string, isolation: Pick<IWorktreeIsolation, 'discard'>): Promise<IsolationRemoval> {
   const removal = noRemoval();
+  if (!hasOwnDataDir(rootSessionId, baseDir)) return removal;
   for (const sessionId of listChildSessions(rootSessionId, baseDir)) {
     const run = childRunOf({ baseDir, rootSessionId, sessionId });
     if (run) absorbRemoval(removal, await isolation.discard(fromCheckout(run), { integration: 'delete' }));

@@ -275,6 +275,8 @@ export interface IAiService {
   compactions?(): number;
   /** How long this planner's prompt cache lasts, as its connector states it; absent when it states none (ADR-0057 R4). */
   promptCacheTtlMs?(): number | undefined;
+  /** How long the provider said it keeps this conversation's prompt, by its last request's usage; absent while it has not said (ADR-0057 R4). */
+  promptCacheSeenMs?(): number | undefined;
 
   /**
    * Optional: what automatic compaction does for the planner's model now

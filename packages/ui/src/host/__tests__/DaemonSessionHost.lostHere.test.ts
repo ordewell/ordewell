@@ -167,6 +167,59 @@ describe('a first message whose answer was lost', () => {
   });
 });
 
+describe('what is typed while a lost message is looked for', () => {
+  /** The message is out and lost, and the look for it waits at its first read of the session. */
+  async function looking(text: string, first: boolean) {
+    const d = daemon();
+    const w = first ? hostOver(d) : await opened(d);
+    d.held.history = [user(text), planner('What next?')];
+    d.answers.set(first ? 'plans.converseStart' : 'plans.converseMessage', UNANSWERED);
+    const call = d.transport.call;
+    let read!: () => void;
+    const reached = new Promise<void>((resolve) => {
+      d.transport.call = async (route, params, body) => {
+        if (route === 'sessions.load') await new Promise<void>((go) => { read = go; resolve(); });
+        return call(route, params, body);
+      };
+    });
+    const sent = w.host.handle({ type: 'sendMessage', text, typed: true });
+    await reached;
+    d.transport.call = call;
+    return { ...w, d, sent, read };
+  }
+
+  it.each([['a first message', true], ['a later message', false]])('comes back once, and is not sent, with %s', async (_what, first) => {
+    const { host, returned, errors, d, sent, read } = await looking('Ship it', first);
+    await host.handle({ type: 'holdPrompt', text: 'Also add tests' });
+    read();
+    await sent;
+    expect(returned()).toEqual(['Also add tests']);
+    expect(errors()).toEqual([]);
+    expect(d.count('plans.converseStart') + d.count('plans.converseMessage')).toBe(1);
+    expect(d.count('plans.queueMessage')).toBe(0);
+  });
+});
+
+describe('an answer to a blocked run that was lost', () => {
+  it('is said once, as one that may have been taken', async () => {
+    const d = daemon();
+    d.answers.set('plans.isolationStash', UNANSWERED);
+    let blocked!: (event: StreamEvent) => void;
+    const subscribe = d.transport.subscribe;
+    d.transport.subscribe = (id, listener) => { if (id === 's1') blocked = listener; return subscribe(id, listener); };
+    let choose!: (choice: string) => void;
+    const { host, errors } = await opened(d, () => new Promise((resolve) => { choose = resolve; }));
+    blocked({ kind: 'frame', frame: { type: 'isolation_blocked', sessionId: 's1', reason: 'dirty', message: 'Uncommitted changes', stream: 'd1', seq: 1 } });
+    await vi.waitFor(() => expect(choose).toBeTypeOf('function'));
+    await host.open('s2');
+    choose('stash');
+    await vi.waitFor(() => expect(d.count('plans.isolationStash')).toBe(1));
+    expect(errors()).toEqual([]);
+    await host.open('s1');
+    await vi.waitFor(() => expect(errors()).toEqual([{ type: 'showError', code: 'connection_lost', mayBeDone: true, error: SENTENCE }]));
+  });
+});
+
 describe('a run whose start was not answered', () => {
   it('is left to run when the daemon says it goes', async () => {
     const d = daemon();

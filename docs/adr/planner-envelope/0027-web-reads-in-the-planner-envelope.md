@@ -562,3 +562,4 @@ filed as its own issue.
 - 2026-10-29 — a listing after a `cd` is granted under the whole line, and `git.exe` is read as git.
 - 2026-10-29 — a listing beside a wrapper, `chdir` or anything else that asks is granted under its line; one the shell rewrites is refused.
 - 2026-12-02 — Ordewell's `web_search` chooses its backend per search: DuckDuckGo by default, the API planner's provider-native search (OpenAI, OpenRouter, Gemini) or a keyed backend (Brave, SearXNG) when the user sets one; hits on excluded origins withheld; a failing backend refuses rather than falls back.
+- 2026-12-28 — JSON that `api.github.com` answers a `fetch` with loses its links to the API and to avatars before it is cut to size, and a line says so; `html_url`, downloads, outside addresses and nulls stay.

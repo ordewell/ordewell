@@ -96,6 +96,7 @@ describe('toTaskLogEvent', () => {
 
   it('leaves out background launches', () => {
     expect(toTaskLogEvent({ type: 'background_agent', id: 'a' })).toBeNull();
+    expect(toTaskLogEvent({ type: 'background_wait', waiting: true })).toBeNull();
   });
 });
 

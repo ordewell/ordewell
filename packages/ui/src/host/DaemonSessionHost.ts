@@ -7,7 +7,7 @@ import type {
 } from '@ordewell/core';
 import {
   DaemonRefusal, describeSignInOutcome, isProviderRunner, loginEndOf, providerRunnerLoginNote, providerRunnerNamed, ReconnectBackoff, rejoinPlanTree,
-  glued, runnerEntryReadiness, SHARE_HINT, signInAction, signInOfVerdict, VENDORS, waitForSignIn, walkPlan, withRunStatus,
+  glued, type HeldPrompt, runnerEntryReadiness, SHARE_HINT, signInAction, signInOfVerdict, VENDORS, waitForSignIn, walkPlan, withRunStatus,
 } from '@ordewell/core/plan-utils';
 import type { DaemonFrame } from '@ordewell/core/plan-utils';
 import type { ChatBridge } from '../bridge';
@@ -396,7 +396,7 @@ const MOST_UNREAD_CLOSES = 2;
  * the session is fresh only the run is taken from what was read.
  */
 class SessionStream extends DaemonSessionStream {
-  constructor(private readonly sessionView: SessionView, post: (msg: HostToWebview) => void, hooks: ConstructorParameters<typeof DaemonSessionStream>[2], private readonly fresh: () => boolean, private readonly turnSeen: (queued: boolean) => void, private readonly redrawn: () => void, private readonly waits: (frame: SessionFrame) => boolean) {
+  constructor(private readonly sessionView: SessionView, post: (msg: HostToWebview) => void, hooks: ConstructorParameters<typeof DaemonSessionStream>[2], private readonly fresh: () => boolean, private readonly turnSeen: (queued: boolean) => void, private readonly drawing: () => void, private readonly redrawn: () => void, private readonly waits: (frame: SessionFrame) => boolean) {
     super(sessionView, post, hooks);
   }
 
@@ -419,6 +419,7 @@ class SessionStream extends DaemonSessionStream {
 
   protected override loaded(state: DaemonSessionState): StreamStamp | undefined {
     if (!this.fresh()) {
+      this.drawing();
       const position = super.loaded(state);
       this.redrawn();
       return position;
@@ -487,6 +488,8 @@ export class DaemonSessionHost {
    * ({@link continueKept}).
    */
   private unconfirmed: string | null = null;
+  /** Set from following a kept session again until it is drawn: what is held by then goes back to the composer. */
+  private holdsForRedraw = false;
   /**
    * Planner turns in flight, by the session each was asked in: a switch does
    * not end the last session's turn, and its end must not count against the
@@ -521,6 +524,16 @@ export class DaemonSessionHost {
   /** Text, and files the session keeps, for the planner's composer that no planner chat was mounted to take yet. */
   private prefill: Extract<HostToWebview, { type: 'promptUnsent' }> | null = null;
   private plannerChats = 0;
+  /** Messages whose session was left while their files uploaded, by session: each goes back to the composer when its session is on screen again. */
+  private readonly keptUnsent = new Map<string, HeldPrompt[]>();
+  /** Sessions files were uploaded to before a first message started them: no list offers one, so the next new session is it. */
+  private readonly unstarted = new Set<string>();
+  /** Answers on their way to a run whose holder this window has left, by session: an open of it waits, since both use the one join. */
+  private readonly answering = new Map<string, Promise<void>>();
+  /** Why an answer did not reach its run, by session left since: said when that session is on screen again, not over another one. */
+  private readonly undelivered = new Map<string, Error>();
+  /** The open under way, for an answer to the session it opens. */
+  private openRead: Promise<void> = Promise.resolve();
   /** The last status a plan cue gave the dock, kept over re-reads until the next one: a stop is a draft at once. */
   private dock: 'draft' | null = null;
   /** The session the transport has joined a holder's daemon for on this window's behalf, until the window leaves it. */
@@ -616,6 +629,7 @@ export class DaemonSessionHost {
         return this.turn(text, turn);
       },
       attach: (files) => this.upload(files),
+      keepUnsent: (sessionId, message) => { this.keptUnsent.set(sessionId, [...(this.keptUnsent.get(sessionId) ?? []), message]); },
       queue: {
         // Until the daemon's turn is seen there is nothing to wait behind there, and the chat holds.
         ready: () => this.snapshot.state.isResearchActive && !this.fresh,
@@ -1100,7 +1114,9 @@ export class DaemonSessionHost {
     const request = ++this.shown;
     this.update({ opening: sessionId });
     try {
-      await this.openRequested(sessionId, request);
+      const read = this.openRequested(sessionId, request);
+      this.openRead = read;
+      await read;
     } finally {
       if (request === this.shown) this.update({ opening: undefined });
     }
@@ -1111,6 +1127,11 @@ export class DaemonSessionHost {
     // with the daemon, which keeps every session it has loaded live; it is
     // just never drawn here, nor its error shown over the newer session.
     const superseded = (): boolean => request !== this.shown;
+    const answer = this.answering.get(sessionId);
+    if (answer) {
+      await answer;
+      if (superseded()) return;
+    }
     // Read before the load: a session this daemon already holds is live, and a
     // load of a saved one always answers with a run. This is what tells a
     // restored session (W17) from one that was already at work.
@@ -1358,9 +1379,7 @@ export class DaemonSessionHost {
 
   /** A new session in this workspace, offered the held one's goal as its first message, unsent (W16). */
   startHere(): void {
-    const goal = this.snapshot.goal;
-    this.newSession();
-    if (goal) this.askPlanner(goal);
+    this.blank(this.snapshot.goal);
   }
 
   /**
@@ -1379,8 +1398,16 @@ export class DaemonSessionHost {
 
   /** A blank session: nothing is created on the daemon until the first message starts the planner. */
   newSession(): void {
+    this.blank();
+  }
+
+  /** `offer`: text for the composer, ahead of a kept message the session gives back: the composer takes one unsent prompt, so they go as one. */
+  private blank(offer?: string): void {
     this.shown++;
-    this.switchTo(mintSessionId(), true, '');
+    // The daemon keeps an unsent first message's files under the id they were uploaded to.
+    const sessionId = [...this.keptUnsent.keys()].find((id) => this.unstarted.has(id)) ?? mintSessionId();
+    if (offer) this.keptUnsent.set(sessionId, [{ text: offer }, ...(this.keptUnsent.get(sessionId) ?? [])]);
+    this.switchTo(sessionId, true, '');
     this.emit({ type: 'setState', state: 'empty' });
   }
 
@@ -1424,6 +1451,7 @@ export class DaemonSessionHost {
     if (saved.conversation) this.view.reload(saved.conversation);
     this.showPlan(planOfSaved(saved.plan));
     this.emit({ type: 'runView', view: saved.run ?? { ...EMPTY_RUN } });
+    this.sayUndelivered(sessionId);
     this.leaveHeldPlanner();
     this.leaveHeldRunners();
     if (this.catalogRead) void this.agents.sessionChanged();
@@ -1567,6 +1595,7 @@ export class DaemonSessionHost {
    */
   private async upload(files: readonly ComposerFile[]): Promise<Attachment[]> {
     const sessionId = this.sessionId;
+    if (this.fresh && this.firstMessage === null) this.unstarted.add(sessionId);
     const kept: Attachment[] = [];
     for (const file of files) kept.push(await this.call('sessions.uploadAttachment', { id: sessionId, workspace: this.workspace }, file));
     return kept;
@@ -1601,6 +1630,7 @@ export class DaemonSessionHost {
         this.sentPlanners.set(sessionId, heldPlanner);
         this.sentRunners.set(sessionId, heldRunners);
         this.firstMessage = text;
+        this.unstarted.delete(sessionId);
         try {
           response = await this.call('plans.converseStart', { sessionId, workspace: this.workspace }, {
             goal: text, surface: this.env.surface, ...(chosen.length ? { runners: [...chosen] } : {}), ...(planner ? { planner } : {}),
@@ -1819,10 +1849,20 @@ export class DaemonSessionHost {
     this.releaseHeldRunners(sessionId, this.heldRunners);
     this.update({ goal: adopted.goal, conversation: 'loading' });
     this.showLoaded(adopted);
+    // Left in the hold until then: more may be typed, and a refused send gives back what is held behind it.
+    this.holdsForRedraw = true;
     // The stream read nothing while the session was fresh: joined again, it reads the transcript the session kept.
     this.dispose();
     this.follow(sessionId);
     return false;
+  }
+
+  /** What is held as a kept session is drawn goes back to the composer, since the redraw drops it. */
+  private giveBackHeld(): void {
+    if (!this.holdsForRedraw) return;
+    this.holdsForRedraw = false;
+    const held = this.view.conversation.takeHeld();
+    this.view.conversation.giveBack(glued(held.map((p) => p.text)), held.flatMap((p) => p.attachments ?? []));
   }
 
   /**
@@ -2714,13 +2754,38 @@ export class DaemonSessionHost {
   }
 
   private async isolationBlocked(request: Extract<SessionCue, { type: 'confirm' }>['request']): Promise<void> {
+    // The blocked run waits for this answer and does not ask again: it gets it, on screen or not.
+    const { sessionId, joined } = this;
     const choice = await this.env.confirm(request);
+    if (choice === null) return;
+    while (this.snapshot.opening === sessionId) await this.openRead.catch(() => undefined);
+    if (!joined || sessionId === this.sessionId) { await this.answerBlocked(sessionId, choice); return; }
+    const sent = this.answerHolder(sessionId, choice);
+    this.answering.set(sessionId, sent);
+    await sent;
+    if (this.answering.get(sessionId) === sent) this.answering.delete(sessionId);
+  }
+
+  /**
+   * The window left the holder with the session, and only the holder runs what
+   * is blocked: it is joined again for this one call. A join refused leaves the
+   * call to the app's own daemon, which holds the session by then or says who does.
+   */
+  private async answerHolder(sessionId: string, choice: string): Promise<void> {
+    const rejoined = await this.transport.join(sessionId).then((result) => result.ok, () => false);
+    await this.answerBlocked(sessionId, choice);
+    if (rejoined) void this.transport.leave(sessionId);
+  }
+
+  private async answerBlocked(sessionId: string, choice: string): Promise<void> {
     try {
-      if (choice === 'stash') await this.call('plans.isolationStash', { sessionId: this.sessionId });
-      else if (choice === 'last_commit') await this.call('plans.isolationFromLastCommit', { sessionId: this.sessionId });
-      else if (choice === 'shared_root') await this.call('plans.isolationRunWithout', { sessionId: this.sessionId });
+      if (choice === 'stash') await this.call('plans.isolationStash', { sessionId });
+      else if (choice === 'last_commit') await this.call('plans.isolationFromLastCommit', { sessionId });
+      else if (choice === 'shared_root') await this.call('plans.isolationRunWithout', { sessionId });
     } catch (error) {
-      this.showError(error instanceof LostCall ? error : new Error(`Could not continue the run: ${messageOf(error)}`));
+      const said = error instanceof LostCall ? error : new Error(`Could not continue the run: ${messageOf(error)}`);
+      if (sessionId === this.sessionId) this.showError(said);
+      else this.undelivered.set(sessionId, said);
     }
   }
 
@@ -2731,6 +2796,7 @@ export class DaemonSessionHost {
     this.cancelHolderWatch();
     this.dispose();
     this.settleRedraws('left');
+    this.holdsForRedraw = false;
     for (const log of this.taskLogs.values()) log.setState(undefined);
     this.taskLogs.clear();
     this.fresh = fresh;
@@ -2763,6 +2829,16 @@ export class DaemonSessionHost {
     // as its holder answered: the Settings tab, which reads again only for
     // another session, is told.
     if (same) for (const listener of [...this.catalogListeners]) listener('settings');
+    const unsent = this.keptUnsent.get(sessionId);
+    this.keptUnsent.delete(sessionId);
+    if (unsent) this.askPlanner(glued(unsent.map((p) => p.text)), unsent.flatMap((p) => p.attachments ?? []));
+    this.sayUndelivered(sessionId);
+  }
+
+  private sayUndelivered(sessionId: string): void {
+    const error = this.undelivered.get(sessionId);
+    this.undelivered.delete(sessionId);
+    if (error) this.showError(error);
   }
 
   /**
@@ -2800,7 +2876,9 @@ export class DaemonSessionHost {
         const lost = error instanceof LostCall;
         this.conversationRead(lost ? 'lost' : 'drawn');
         // Refused, not lost: no later read will draw what waits for this one.
-        if (!lost) this.settleRedraws('unread');
+        if (lost) return;
+        this.giveBackHeld();
+        this.settleRedraws('unread');
       },
     }, () => this.fresh, (queued) => {
       // A queued message going ends what a failed turn offered (ADR-0017 Q2):
@@ -2811,6 +2889,8 @@ export class DaemonSessionHost {
       }
       // What was typed before the daemon's turn was seen joins its queue now.
       void this.chat.shareHeld().catch((error: unknown) => this.showError(error));
+    }, () => {
+      if (sessionId === this.sessionId) this.giveBackHeld();
     }, () => {
       if (sessionId !== this.sessionId) return;
       this.redrawn = true;
@@ -3085,13 +3165,13 @@ export class DaemonSessionHost {
    * Whether the session has `text`, a message that left and got no answer. Only
    * the computer knows: its socket is joined again, once there is a way to it,
    * and what the read that follows draws is the answer. `drawn`: the chat shows
-   * the message already, as a turn's is and a queued one is not. What was held
-   * here for that turn goes back to the composer, since the redraw drops it.
+   * the message already, as a turn's is and a queued one is not. What is held
+   * here by then, typed during the look too, goes back to the composer.
    */
   private async arrived(text: string, drawn: boolean): Promise<Arrival> {
     const { conversation } = this.view;
     const before = conversation.timesSaid(text) + (drawn ? 0 : 1);
-    const held = conversation.takeHeld();
+    this.holdsForRedraw = true;
     const redrawn = new Promise<Redrawn>((resolve) => { this.redraws.push(resolve); });
     this.dispose();
     this.follow(this.sessionId, true);
@@ -3099,7 +3179,8 @@ export class DaemonSessionHost {
     const { lostWaitMs } = this.options;
     const how = await (lostWaitMs === undefined ? redrawn : this.within(Date.now() + lostWaitMs, redrawn, 'unread'));
     if (how === 'left') return 'there';
-    if (held.length > 0) conversation.giveBack(glued(held.map((p) => p.text)), held.flatMap((p) => p.attachments ?? []));
+    // Not drawn in time: nothing gave it back yet.
+    this.giveBackHeld();
     if (how !== 'drawn') return 'unknown';
     return conversation.timesSaid(text) >= before || conversation.queues(text) ? 'there' : 'not-there';
   }

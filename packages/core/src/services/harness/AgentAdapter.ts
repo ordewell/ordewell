@@ -113,6 +113,12 @@ export type AgentEvent =
    */
   | { type: 'background_agent'; id: string }
   /**
+   * The agent's model has stopped until a command it left in the background
+   * returns, with its turn still open; `false` once it goes on. Its silence
+   * meanwhile is a wait, not a stall (ADR-0057 R4).
+   */
+  | { type: 'background_wait'; waiting: boolean }
+  /**
    * The agent finished its turn and is waiting for the next user message.
    * `interrupted` marks a turn cut short by {@link TaskModeAgentAdapter.interrupt}
    * rather than one the agent chose to end.
@@ -375,6 +381,9 @@ export interface AgentAdapter {
   /** The agent's native session id once it has announced one. Resumption hint only. */
   nativeSessionId(): string | null;
 
+  /** How long the provider keeps the main thread's prompt, by the usage of the last request that wrote any of it; undefined while none said (ADR-0057 R4). */
+  promptCacheSeenMs?(): number | undefined;
+
   /** The environment its process was spawned with, once it was: what its sign-in failure is judged under. */
   spawnedEnv?(): NodeJS.ProcessEnv | undefined;
 
@@ -462,6 +471,12 @@ export interface TaskModeAgentAdapter extends AgentAdapter {
    * C2). Without it the rules go in the first message.
    */
   readonly holdsRules?: true;
+  /**
+   * The runner's own word reaches `compaction` each time it compacts. Without
+   * it a compaction is at best guessed, so nothing it was told is counted on as
+   * still held (ADR-0047).
+   */
+  readonly tellsCompactions?: true;
   mcpAttached(sendFirstTurn?: () => Promise<unknown>): Promise<boolean | AttachState>;
   /**
    * Ask the running turn to stop, keeping the process and its session. Resolves

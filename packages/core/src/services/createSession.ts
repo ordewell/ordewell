@@ -147,6 +147,7 @@ import { actsForUser } from './autonomy';
 import { verifyRunnerSignIn, type RunnerSignInCheck } from './runnerReadiness';
 import type { RunnerInstallation } from './RunnerInstallation';
 import { silenceDetail } from './VerdictEngine';
+import { SpendWatch } from './SpendWatch';
 
 /**
  * Options for plan generation. Progress is not overridable: every planner
@@ -508,7 +509,10 @@ export function createSession(deps: SessionDeps): Session {
     handoffsFor: (taskId) => session.handoffsFor(taskId),
     readFor: (taskId, args) => session.readFor(taskId, args),
     stopped: () => session.underStop || session.reported,
-    passUp: (record) => position.passUsageUp(record),
+    passUp: (record) => {
+      position.passUsageUp(record);
+      session.spentBelow();
+    },
     moved: () => events.rowsMoved(session.planState),
     alive: () => position.alive(),
     told: (line) => session.toldFromBelow(line),
@@ -930,6 +934,8 @@ export class Session {
   private readonly save: SaveSession;
   /** One live host per session (ADR-0049): no save, and no run, without it. */
   private readonly lease: SessionLease;
+  /** What this planner was told of a plan below spending ahead of its work (ADR-0057 R4). */
+  private readonly spendWatch = new SpendWatch();
   /** Where the user who spoke last is, so the planner names the controls they have (ADR-0030). */
   private readonly userSurface = new UserSurface(() => this.lease.host?.());
   private readonly saves: SessionSaves;
@@ -1280,7 +1286,7 @@ export class Session {
       workStopped: () => this.funds.workStopped() !== null,
       paused: () => this.funds.paused(),
       spending: () => this.spending(),
-      plannerCache: () => ({ ttlMs: this.backend.current().promptCacheTtlMs?.(), requestAt: this.conversation.lastRequestAt }),
+      plannerCache: () => ({ ttlMs: this.backend.current().promptCacheTtlMs?.(), seenTtlMs: this.backend.current().promptCacheSeenMs?.(), requestAt: this.conversation.lastRequestAt }),
       checkpointQuestion: (taskId) => this.questionAsked(taskId),
       waitAsked: (taskId) => this.waitAsked(taskId)?.asked,
       latestAttempt: (task) => this.orchestrator.attemptReads.latestAttempt(task),
@@ -2418,6 +2424,16 @@ export class Session {
     return this.position.reported;
   }
 
+  /** A plan below was charged: one whose spending has run away from its work is news here, at every level of the tree (ADR-0057 R4). */
+  spentBelow(): void {
+    if (this.supervision.level === 'off') return;
+    for (const task of this.store.allTasks) {
+      if (task.type !== 'delegated' || task.status !== 'in_progress') continue;
+      const detail = this.spendWatch.trouble(task.id, this.funds.childSpend(task), this.childPlans.progressOf(task.id));
+      if (detail) this.supervision.observe({ kind: 'spending_ahead', taskId: task.id, detail });
+    }
+  }
+
   /** A line from the plan below, on this planner's next turn: it opens none (ADR-0057 R4). */
   toldFromBelow(line: string): void {
     void this.turns.enqueue({ source: 'supervisor', text: line, rides: true }).catch(() => undefined);
@@ -2541,8 +2557,11 @@ export class Session {
         if (kind !== 'usage-limit') this.supervision.observe({ kind: 'turn_retry', taskId, resumeAt, detail: why });
       },
       onModelSwitched: (switched) => { void this.followRunnerModel(switched); },
-      onTaskIdle: ({ taskId, idleSince, longSilenceMs }) => {
-        this.supervision.observe({ kind: 'task_idle', taskId, detail: `${silenceDetail(idleSince, longSilenceMs)}${this.liveBelow(taskId)}` });
+      onTaskIdle: ({ taskId, idleSince, longSilenceMs, waiting }) => {
+        this.supervision.observe({ kind: 'task_idle', taskId, detail: `${silenceDetail(idleSince, longSilenceMs)}${this.liveBelow(taskId)}`, ...(waiting ? { working: true as const } : {}) });
+      },
+      onTaskQuietOver: ({ taskId, untold }) => {
+        if (this.supervision.quietOver(taskId)) untold();
       },
       // Advisory, as a quiet task's flag is (ADR-0018 W1): the supervisor weighs it, nothing stops.
       onTaskRunningLong: ({ taskId, runningLong }) => {

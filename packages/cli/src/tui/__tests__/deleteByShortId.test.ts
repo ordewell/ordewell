@@ -18,19 +18,22 @@ function setup(rows: object[]) {
 }
 
 describe('/delete', () => {
-  it('deletes the session a short id names', async () => {
+  it('asks about the session a short id names, deleting nothing yet', async () => {
     const { api, actions, deps } = setup([row(FULL)]);
     await runEffect({ type: 'deleteSession', sessionId: '29727e05' }, deps);
-    expect(api.deleteSession).toHaveBeenCalledWith(FULL, '/ws', { discardUnmerged: false });
-    expect(actions).toContainEqual({ type: 'sessionDeleted', sessionId: FULL });
-    expect(actions).toContainEqual({ type: 'notice', message: `Deleted ${FULL}.` });
+    expect(api.deleteSession).not.toHaveBeenCalled();
+    expect(actions).toContainEqual({ type: 'deleteSessionResolved', id: FULL });
   });
 
-  it('forwards --discard-unmerged when deleting by short id or prefix after session-', async () => {
+  it('keeps --discard-unmerged through the question, for a prefix after session- too', async () => {
     const { api, actions, deps } = setup([row(FULL)]);
     await runEffect({ type: 'deleteSession', sessionId: '1111', discardUnmerged: true }, deps);
+    const asked = actions.reduce((s, a) => reduce(s, a).state, initialState());
+    const { effects } = reduce(asked, { type: 'key', key: { name: 'enter' } });
+    for (const effect of effects) await runEffect(effect, deps);
     expect(api.deleteSession).toHaveBeenCalledWith(FULL, '/ws', { discardUnmerged: true });
     expect(actions).toContainEqual({ type: 'sessionDeleted', sessionId: FULL });
+    expect(actions).toContainEqual({ type: 'notice', message: `Deleted ${FULL}.` });
   });
 
   it('deletes nothing when the short id names two sessions', async () => {

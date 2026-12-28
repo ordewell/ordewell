@@ -74,6 +74,7 @@ export const GOOSE_PROFILE: AcpProfile = {
   // Ordewell's OpenRouter key, only for a goose with no provider of its own (R9).
   keyRoute: GOOSE_KEY_ROUTE,
   signInRoute: { provider: 'openrouter' },
+  usage: { from: 'last-call' },
   // goose has no instruction file it can be pointed at outside the
   // directory it starts in, nor a `_meta` slot for one, so the contract
   // rides in the first prompt, as the task's own words.

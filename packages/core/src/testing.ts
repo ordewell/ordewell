@@ -191,6 +191,7 @@ export class FakeRunnerSession implements IRunnerSession {
   /** What the runner was reminded of after a compaction, and whether it was held for the next message (ADR-0018 C3). */
   reminders: { text: string; hold: boolean }[] = [];
   holdsRules?: boolean;
+  tellsCompactions?: boolean;
   remind(text: string, { hold = false }: { hold?: boolean } = {}): void {
     this.reminders.push({ text, hold });
     if (!hold) this.sendMessage(text, 'ordewell');

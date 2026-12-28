@@ -17,6 +17,7 @@ import { all } from '../Stub';
 import { TaskChanges } from '../changes/ChangesSidebar';
 import { NodeMenu, type MenuAnchor } from '../graph/NodeMenu';
 import { CHILD_TASK_KIND, ChildTaskTab, childTaskTab } from './ChildTaskTab';
+import { taskDraft } from './taskDrafts';
 import { taskTabActions, type TaskTabAction } from './taskActions';
 import { openAttachment } from '../attachment/AttachmentTab';
 import { assignmentOf, openFileTab, openTaskLogLink, TaskDetails, useAssignedRunnerName } from './taskParts';
@@ -135,7 +136,8 @@ export function TaskTab({ tab, host, api }: { tab: Tab; host: DaemonHost; api: F
             <TaskLogBridgeContext.Provider value={host.taskLog(tab.id)}>
               <OpenLinkContext.Provider value={openTaskLogLink}>
                 <MermaidContext.Provider value={renderMermaid}>
-                  <TaskLogApp composerLabel={`Message #${placed.label}${runner ? ` · ${runner}` : ''}`} onShowCheckpoint={() => host.revealTask(tab.id, { checkpoint: true })} />
+                  <TaskLogApp key={`${host.sessionId}/${tab.id}`} draft={taskDraft(host.sessionId, tab.id)}
+                    composerLabel={`Message #${placed.label}${runner ? ` · ${runner}` : ''}`} onShowCheckpoint={() => host.revealTask(tab.id, { checkpoint: true })} />
                 </MermaidContext.Provider>
               </OpenLinkContext.Provider>
             </TaskLogBridgeContext.Provider>

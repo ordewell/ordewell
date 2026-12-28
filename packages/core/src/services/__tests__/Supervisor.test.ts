@@ -2,7 +2,7 @@ import { describe, expect, it, vi, type Mock } from 'vitest';
 import { LANDED_BLOCKER_ADVICE, RETRY_ESCALATION, Supervisor, wakeUpDigest, type RunEventInput, type SupervisedRun, type SupervisorHost, type SupervisorOptions } from '../Supervisor';
 import { TURN_RATE, WAKE_UP_RATE } from '../LoopGuards';
 import { adviceOnce } from '../wakeAdvice';
-import { boundedWakeUps, WAKE_MAX_CHARS, type RunEvent } from '../WakePolicy';
+import { boundedWakeUps, CALM_ALERT_CEILING_MS, WAKE_MAX_CHARS, type RunEvent } from '../WakePolicy';
 import { isSelfResolvingWait } from '../selfResolvingWaits';
 
 const describeTask = (taskId: string) => `#${taskId.slice(1)} "Task ${taskId}"`;
@@ -316,7 +316,7 @@ describe('a wake\'s size (ADR-0057 R5)', () => {
   const lines = (digest: string) => digest.split('\n');
 
   it('takes each event that rode along in one line of at most 120', () => {
-    const digest = wakeUpDigest({ attention: [failed('t1', 'x'.repeat(500)), { kind: 'task_idle', taskId: 't2', at: 0, detail: 'y'.repeat(500) }], sinceLast: [pass('t3')] }, named);
+    const digest = wakeUpDigest({ attention: [failed('t1', 'x'.repeat(500)), { kind: 'task_idle', taskId: 't2', at: 0, detail: 'y'.repeat(500), working: true }], sinceLast: [pass('t3')] }, named);
 
     const body = lines(digest).filter((l) => l.startsWith('- '));
     expect(body).toHaveLength(3);
@@ -766,11 +766,20 @@ describe('Supervisor', () => {
       const supervisor = new Supervisor(h, { debounceMs: 10 });
       supervisor.restore(saved);
 
-      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      await vi.advanceTimersByTimeAsync(CALM_ALERT_CEILING_MS);
 
       expect(delivered(h)).toEqual([[expect.stringContaining('task #1 "Task t1" has run long'), undefined, true]]);
       expect(supervisor.snapshot().wakeUps).toEqual([]);
       vi.useRealTimers();
+    });
+
+    it('owes no turn for an alert that points to no trouble, so nothing else waits for it', () => {
+      const supervisor = new Supervisor(host({ level: 'act' }), { debounceMs: 10 });
+      supervisor.observe({ kind: 'task_idle', taskId: 't1', working: true });
+      expect([supervisor.wakeOwed, supervisor.gathered('t1')]).toEqual([false, false]);
+      supervisor.observe({ kind: 'task_idle', taskId: 't1' });
+      expect([supervisor.wakeOwed, supervisor.gathered('t1')]).toEqual([true, true]);
+      supervisor.reset();
     });
 
     it('does not count as a wake-up', async () => {

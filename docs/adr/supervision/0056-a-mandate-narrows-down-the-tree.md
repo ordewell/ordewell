@@ -237,8 +237,10 @@ Judgment stays the planner's.
     tasks do.
   - An agent that reports no tokens is charged an estimate, `UsageEstimator`'s: Cline and
     Cursor report none, and Qwen Code, DeepSeek Harness and Kimi Code only the size of
-    their context. Each model call it can be seen to make is charged the whole context it
-    reads, from the text in and out at three bytes a token over a start of 20,000, or from
+    their context. goose states the size of its context and the tokens of a turn's last
+    call alone, so that call is counted as stated and those before it are estimated.
+    Each model call it can be seen to make is charged the whole context it reads, from
+    the text in and out at three bytes a token over a start of 20,000, or from
     the size the agent states, and what it wrote. A known silent agent is charged as each
     call starts, since its turn can be the whole attempt; any other agent's turn is
     estimated once it ended, or was cut, with no input reported, but not a turn of words
@@ -684,3 +686,4 @@ Judgment stays the planner's.
 - 2026-12-26: M8: a surface counts under Needs you only what is left to the person.
 - 2026-12-28: M3, M5, M10: the user's number is the limit of each main subplanner, whole for each and with finished ones counting for nothing, where it was one budget for all a session ever started. At the limit the user is asked, Continue or Stop here, where the child ended `blocked`; nobody else can answer. A planner's budget is optional and a cap that holds nothing back, no limit is a choice of its own, and no subplanner is told a token number. A log from before is read as it stands: a child at work keeps its own budget as its cap.
 - 2026-12-28: M8: a child whose wake-up guard paused it tells its parent, and still reads a new question from below. Its parent had heard nothing for half an hour.
+- 2026-12-28: M5: the calls of a goose turn before its last are charged an estimate, where only the last had counted. What Antigravity read from its cache and what Gemini CLI and xAI thought count too: a record holds them, so the limit, the shown tokens and the cost read the same numbers.

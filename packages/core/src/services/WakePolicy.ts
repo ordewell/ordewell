@@ -1,7 +1,7 @@
 import { flattenTasks, resumesOnItsOwn, type Task, type TurnAuthority } from '../models/Task';
 import { repeatingChecks } from './blocking';
 import type { StartWait, StartWaitKind } from './readiness';
-import type { RunningLongEvent } from './RunningLong';
+import { flagsTrouble, type RunningLongEvent } from './RunningLong';
 import type { LandedBlockerFacts } from './LandedBlockers';
 import { textHead } from '../utils/textCut';
 
@@ -12,7 +12,10 @@ import { textHead } from '../utils/textCut';
  * on its own tick. A pass opens nothing and rides along as context. An event a
  * person or a planner is waiting on wakes at once, which is ADR-0029's merge
  * window. Anything else is held until the plan says it is time, or until the
- * planner's prompt cache would go cold.
+ * planner's prompt cache would go cold, but for an alert that points to no
+ * trouble ({@link isCalmAlert}), which waits for another reason to wake. A
+ * silence is held so too, for {@link QUIET_CEILING_MS} at most, and dropped
+ * once it is over.
  *
  * `task_report` is a task addressed to the planner ending: one whose result a
  * planner turn asked for and did not get before it answered (ADR-0037, R2).
@@ -35,6 +38,7 @@ export type RunEventKind =
   | 'auto_merge_stopped'
   | 'auto_merge_held'
   | 'plan_paused'
+  | 'spending_ahead'
   | 'run_finished'
   | 'run_held'
   | 'failure_standing'
@@ -59,6 +63,8 @@ export type RunEvent = {
   report?: TaskReportEvent;
   /** `running_long` only: how long the attempt has run against what, and its context (ADR-0018 W1). */
   runningLong?: RunningLongEvent;
+  /** `task_idle` only: something it waits for is seen to run, a command its runner left in the background or work in the plan below. */
+  working?: true;
   /** `landed_blocker` only: whose landed work tasks report a blocker in, how many, and the first few reports. */
   landedBlocker?: LandedBlockerFacts;
   /** `landing_failed` only: Ordewell stopped before the landing, and git refused nothing (ADR-0081). */
@@ -91,19 +97,45 @@ export interface WakeBatch {
 }
 
 /** The events no one is waiting on: held until the plan or the cache says it is time, or an Act supervisor can retry a failure (ADR-0057 R4). */
-const HELD_KINDS: ReadonlySet<RunEventKind> = new Set<RunEventKind>(['task_failed', 'task_idle', 'running_long', 'landed_blocker', 'turn_retry']);
+const HELD_KINDS: ReadonlySet<RunEventKind> = new Set<RunEventKind>(['task_failed', 'landed_blocker', 'turn_retry', 'task_idle']);
+
+/**
+ * How long an alert that points to no trouble may wait for an update that
+ * comes for another reason (ADR-0057 R4): then one turn is opened for all that
+ * gathered, so none is delayed without end. A judgement, not a measurement.
+ */
+export const CALM_ALERT_CEILING_MS = 2 * 60 * 60_000;
+
+/**
+ * How long a silence with nothing at work may be held, whatever the planner's
+ * cache (ADR-0057 R4). It is flagged after ten minutes, so a stuck task is
+ * heard of within half an hour of its last sign of life, the time after which
+ * one is first said to run long. A judgement, not a measurement.
+ */
+export const QUIET_CEILING_MS = 20 * 60_000;
+
+/**
+ * Whether an event is an alert about a task that is getting on: over a long
+ * real run such alerts opened near half of the turns, and most of those ended
+ * with nothing done. Silence is one only while what the task waits for is seen
+ * to run.
+ */
+export function isCalmAlert(event: RunEvent): boolean {
+  if (event.kind === 'task_idle') return event.working === true;
+  return event.kind === 'running_long' && !flagsTrouble(event.runningLong);
+}
 
 /**
  * What a task's end makes moot: a running-long flag is advice about an attempt
  * still at work (ADR-0018 W1), so one held past that attempt's end, as three of
- * a recorded run's were, advises nothing. A silence stays: it says how the
- * attempt went, and its pass does not undo that.
+ * a recorded run's were, advises nothing, and nor does word of its silence.
  */
-const MOOT_ONCE_ENDED: ReadonlySet<RunEventKind> = new Set<RunEventKind>(['running_long']);
+const ATTEMPT_ENDS: ReadonlySet<RunEventKind> = new Set<RunEventKind>(['task_passed', 'task_failed', 'task_report', 'landing_conflict', 'landing_failed']);
+const mootOnceEnded = (event: RunEvent): boolean => event.kind === 'running_long' || event.kind === 'task_idle';
 
 /** Whether an event is held rather than waking at once. */
-export function isHeldEvent(event: Pick<RunEvent, 'kind'>): boolean {
-  return HELD_KINDS.has(event.kind);
+export function isHeldEvent(event: RunEvent): boolean {
+  return HELD_KINDS.has(event.kind) || isCalmAlert(event);
 }
 
 /** The most a wake carries (ADR-0057 R5): overflow becomes counts and a pointer. A tuning value. */
@@ -181,6 +213,12 @@ export interface WakePlanFacts {
 export interface WakeCacheClock {
   /** How long the prefix lasts, as the connector states it; absent reads as {@link UNKNOWN_CACHE_TTL_MS}. */
   ttlMs?: number;
+  /**
+   * How long it was last seen to be kept, where the provider says so with a
+   * request's usage. Only a silence is held by it: a longer cache is no reason
+   * to hear of a failure later.
+   */
+  seenTtlMs?: number;
   /** When the planner's last request started, on the events' clock; null when no live context holds a prefix. */
   requestAt: number | null;
 }
@@ -193,7 +231,7 @@ export type WakeFacts = WakeHostFacts & {
   acting: boolean;
 };
 
-export type WakeReason = 'run_ended' | 'at_once' | 'nothing_can_start' | 'cohort_done' | 'failure_blocks_work' | 'failure_has_dependents' | 'max_age';
+export type WakeReason = 'calm_ceiling' | 'quiet_ceiling' | 'run_ended' | 'at_once' | 'nothing_can_start' | 'cohort_done' | 'failure_blocks_work' | 'failure_has_dependents' | 'max_age';
 
 export interface WakeDue {
   /** On the events' clock; a moment already past means now. */
@@ -204,27 +242,57 @@ export interface WakeDue {
 /**
  * When the held events are due, and why; null while nothing is held. A pass
  * is never held, so a plan that only passes opens no turn. `facts` is read
- * only for held events alone, since it walks the plan.
+ * only for held events alone, since it walks the plan. An alert that points to
+ * no trouble brings nothing forward, whatever the plan says of its task: it
+ * goes with what does, or at its own ceiling.
  */
 export function wakeDue(held: readonly RunEvent[], facts: () => WakeFacts, debounceMs: number): WakeDue | null {
+  const calm = held.find(isCalmAlert);
+  const due = dueWithout(held.filter((e) => !isCalmAlert(e)), facts, debounceMs);
+  const ceiling = calm && calm.at + CALM_ALERT_CEILING_MS;
+  return ceiling !== undefined && (due === null || ceiling < due.at) ? { at: ceiling, reason: 'calm_ceiling' } : due;
+}
+
+/** {@link wakeDue} of the events that wake by themselves. */
+function dueWithout(held: readonly RunEvent[], facts: () => WakeFacts, debounceMs: number): WakeDue | null {
+  const quiet = held.filter((e) => e.kind === 'task_idle');
+  const due = dueBesideQuiet(held.filter((e) => e.kind !== 'task_idle'), facts, debounceMs);
+  // What goes at once takes the silence along, and the plan need not be read.
+  if (quiet.length === 0 || due?.reason === 'at_once' || due?.reason === 'run_ended') return due;
+  const at = Math.min(...quiet.map((e) => e.at));
+  const { ttlMs, seenTtlMs = ttlMs, requestAt } = facts();
+  const aged = Math.max(at + debounceMs, agedAt(at, seenTtlMs, requestAt));
+  const ceiling = at + QUIET_CEILING_MS;
+  const told: WakeDue = aged < ceiling ? { at: aged, reason: 'max_age' } : { at: ceiling, reason: 'quiet_ceiling' };
+  return due && due.at <= told.at ? due : told;
+}
+
+/** When an event held since `at` reaches the age the planner's cache allows it. */
+function agedAt(at: number, ttlMs: number | undefined, requestAt: number | null): number {
+  const life = (ttlMs ?? UNKNOWN_CACHE_TTL_MS) * CACHE_TTL_SHARE;
+  const warmUntil = requestAt === null ? Number.NEGATIVE_INFINITY : requestAt + life;
+  // A prefix warm as the event came is what the wake must reach; one already cold has nothing to save, and the event its full age.
+  return warmUntil > at ? Math.min(warmUntil, at + life) : at + life;
+}
+
+/** {@link dueWithout} of all but silences. */
+function dueBesideQuiet(held: readonly RunEvent[], facts: () => WakeFacts, debounceMs: number): WakeDue | null {
   const first = held[0];
   if (!first) return null;
   // Nothing later in the run can join the batch.
   if (held.some((e) => e.kind === 'run_finished')) return { at: first.at, reason: 'run_ended' };
-  // A fixed window from the event: one that restarted on each event could be held off by tasks that keep settling.
-  const waited = held.find((e) => !isHeldEvent(e));
+  // A fixed window from the earliest: one that restarted on each event could be held off by tasks that keep settling.
+  // Not the first in line, whose place an alert that got worse keeps with a later stamp.
+  const waited = held.filter((e) => !isHeldEvent(e)).reduce<RunEvent | undefined>((earliest, e) => (earliest && earliest.at <= e.at ? earliest : e), undefined);
   // The turn that left a failure or hold standing is its context, so nothing is waited for to join it, and an unattended follower judges the wait soon after (ADR-0057 R4).
   const standing = held.find((e) => e.kind === 'failure_standing');
   if (waited) return { at: Math.min(waited.at + debounceMs, standing?.at ?? Number.POSITIVE_INFINITY), reason: 'at_once' };
-  const { nothingCanStart, cohortDone, blocksWork, blocksAny, acting, ttlMs = UNKNOWN_CACHE_TTL_MS, requestAt } = facts();
+  const { nothingCanStart, cohortDone, blocksWork, blocksAny, acting, ttlMs, requestAt } = facts();
   const merged = first.at + debounceMs;
   if (nothingCanStart) return { at: merged, reason: 'nothing_can_start' };
   if (held.some((e) => e.taskId !== undefined && cohortDone.has(e.taskId))) return { at: merged, reason: 'cohort_done' };
   if (held.some((e) => e.kind === 'task_failed' && e.taskId !== undefined && blocksWork.has(e.taskId))) return { at: merged, reason: 'failure_blocks_work' };
-  const life = ttlMs * CACHE_TTL_SHARE;
-  const warmUntil = requestAt === null ? Number.NEGATIVE_INFINITY : requestAt + life;
-  // A prefix warm as the event came is what the wake must reach; one already cold has nothing to save, and the event its full age.
-  const aged = warmUntil > first.at ? Math.min(warmUntil, first.at + life) : first.at + life;
+  const aged = agedAt(first.at, ttlMs, requestAt);
   // At Act a retry runs beside the rest: holding it until its dependents are ready would add it to the critical path.
   const retryable = acting ? held.find((e) => e.kind === 'task_failed' && e.taskId !== undefined && blocksAny.has(e.taskId)) : undefined;
   if (retryable && retryable.at + debounceMs < Math.max(merged, aged)) return { at: retryable.at + debounceMs, reason: 'failure_has_dependents' };
@@ -333,6 +401,8 @@ export interface WakePolicySnapshot {
 
 export interface WakePolicy {
   push(event: RunEvent): void;
+  /** The task spoke again, waits for something else or has ended: drop the silence held for it, and answer what was dropped. */
+  quietOver(taskId: string): RunEvent[];
   poll(now: number): WakeBatch | null;
   /** When `poll` next answers a batch, on the events' clock; null while nothing would wake the supervisor. */
   dueAt(): number | null;
@@ -359,11 +429,16 @@ export function createWakePolicy(options: WakePolicyOptions): WakePolicy {
 
   const dueAt = (): number | null => wakeDue(attention, facts, debounceMs)?.at ?? null;
 
+  /** The clock was set back past an event's stamp: it counts from now, or it would wait for as long as the clock went back. */
+  const heedClock = (now: number): void => {
+    if (attention.some((e) => e.at > now)) attention = attention.map((e) => (e.at > now ? { ...e, at: now } : e));
+  };
+
   return {
     push(event) {
       // A held flag can wait past the attempt it was about; its end supersedes it.
-      if ((event.kind === 'task_passed' || event.kind === 'task_failed') && event.taskId !== undefined) {
-        attention = attention.filter((e) => !(MOOT_ONCE_ENDED.has(e.kind) && e.taskId === event.taskId));
+      if (ATTEMPT_ENDS.has(event.kind) && event.taskId !== undefined) {
+        attention = attention.filter((e) => !(mootOnceEnded(e) && e.taskId === event.taskId));
       }
       // A denial below the root settled itself: nobody waits on it, so it rides along (ADR-0056 M8).
       if (event.kind === 'task_passed' || event.kind === 'approval_denied') {
@@ -373,18 +448,20 @@ export function createWakePolicy(options: WakePolicyOptions): WakePolicy {
       // Only silence and the run's end collapse: a task flickering between
       // silence and output is one fact, while two waiting_input events are two
       // questions.
-      if (event.kind === 'task_idle' && attention.some((e) => e.kind === 'task_idle' && e.taskId === event.taskId)) return;
       // A task still running long is one fact too, but its latest flag says the
       // most; it keeps the first one's stamp, so a later flag cannot hold the wake off.
-      if (event.kind === 'running_long') {
-        const at = attention.findIndex((e) => e.kind === 'running_long' && e.taskId === event.taskId);
+      // Of either kind, one that points to trouble outweighs one that does not.
+      if (event.kind === 'task_idle' || event.kind === 'running_long') {
+        const at = attention.findIndex((e) => e.kind === event.kind && e.taskId === event.taskId);
         if (at >= 0) {
-          attention = attention.map((e, i) => (i !== at ? e : { ...event, at: e.at }));
+          const worse = isCalmAlert(attention[at]) && !isCalmAlert(event);
+          const same = isCalmAlert(attention[at]) === isCalmAlert(event);
+          if (worse || (same && event.kind === 'running_long')) attention = attention.map((e, i) => (i !== at ? e : { ...event, at: worse ? event.at : e.at }));
           return;
         }
       }
-      // Until when a plan below is paused, and what waits there, is one fact as it stands now.
-      if (event.kind === 'plan_paused') attention = attention.filter((e) => e.kind !== 'plan_paused' || e.taskId !== event.taskId);
+      // Until when a plan below is paused, and what waits there, is one fact as it stands now, and so is what it has spent.
+      if (event.kind === 'plan_paused' || event.kind === 'spending_ahead') attention = attention.filter((e) => e.kind !== event.kind || e.taskId !== event.taskId);
       // Reports of one landed task's work are one fact, the latest count saying the most; the first stamp holds, as a running-long flag's does.
       if (event.kind === 'landed_blocker' && event.landedBlocker) {
         const owner = event.landedBlocker.owner;
@@ -417,7 +494,15 @@ export function createWakePolicy(options: WakePolicyOptions): WakePolicy {
       attention.push(event);
     },
 
+    quietOver(taskId) {
+      const over = (e: RunEvent) => e.kind === 'task_idle' && e.taskId === taskId;
+      const dropped = attention.filter(over);
+      attention = attention.filter((e) => !over(e));
+      return dropped;
+    },
+
     poll(now) {
+      heedClock(now);
       const due = dueAt();
       if (due === null || now < due) return null;
       const batch = { attention, sinceLast };
@@ -429,7 +514,8 @@ export function createWakePolicy(options: WakePolicyOptions): WakePolicy {
     dueAt,
 
     nextLookAt(now) {
-      const windowEnd = (attention[0]?.at ?? Number.NEGATIVE_INFINITY) + debounceMs;
+      heedClock(now);
+      const windowEnd = (attention.find((e) => !isCalmAlert(e))?.at ?? Number.NEGATIVE_INFINITY) + debounceMs;
       return now < windowEnd && attention.every(isHeldEvent) ? windowEnd : dueAt();
     },
 
