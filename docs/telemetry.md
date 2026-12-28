@@ -128,8 +128,17 @@ off by default:
 | **File paths** | Leaves paths and file names in the texts above. It sends nothing by itself. |
 
 With **File paths** off, what reads as a path or a file name is replaced by
-`[path]`. It errs towards hiding, so URLs go too. A path with spaces is hidden
-whole only inside quotes, and a file name with no extension looks like any word.
+`[path]`. It errs towards hiding: a URL goes too, and a quoted string with a `/` or
+`\` anywhere in it goes whole, even a command or a sentence. In a text that is JSON
+as a whole, such as most tool arguments, that holds for each of its strings and
+keys. In any other text a `\n` inside quotes counts as a path, and a quote ends at
+the end of its line.
+
+What it can miss: outside quotes, a path with spaces is hidden only word by word,
+so `Acme Corp/notes` leaves `Acme`. A name with no slash is hidden only from its
+extension's word (`Big Plan.docx` leaves `Big`), and not at all without an
+extension. And `["src\new"]`, a Windows path written into JSON without doubling
+the backslash, is valid JSON with a line break in it.
 
 Credentials Ordewell holds are masked in every text, and so is text that looks
 like a credential. Neither is a guarantee: a held value shorter than eight
@@ -143,7 +152,8 @@ still waiting to be sent.
 ## Keys
 
 Tokens, passwords and header values are write-only: the app shows **Saved**, and
-offers **Replace** and **Remove**. A saved value that no field uses any more
+offers **Replace** and **Remove**. Renaming or dropping a header removes its saved
+value in the same save. A token, user or password that no field uses any more
 stays, listed as *not in use*, until you remove it.
 
 They are kept in `~/.ordewell/telemetry-keys.json`, not in the settings file and

@@ -10,7 +10,7 @@ it('hides paths and file names, and leaves prose alone', () => {
     expect(hidePaths(`see ${path} now`), path).toMatch(/^see .*\[path\].* now$/);
     expect(hidePaths(`see ${path} now`)).not.toMatch(/home|app|Users|share|ssh|notes|env|main|Documents|Too/);
   }
-  expect(hidePaths('Fix 3.5 of 10, then stop. {"a":"one\\ntwo"}')).toBe('Fix 3.5 of 10, then stop. {"a":"one\\ntwo"}');
+  expect(hidePaths('Fix 3.5 of 10, then stop. {"a":"one"}')).toBe('Fix 3.5 of 10, then stop. {"a":"one"}');
 });
 
 it('masks a secret split between chunks, and one cut by the limit', () => {
