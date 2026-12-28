@@ -260,10 +260,10 @@ export class RunSupervision {
         const settings = this.settings();
         return settings ? { level: settings.supervisorLevel ?? 'off', ...(settings.unsupervised ? { unsupervised: settings.unsupervised } : {}) } : null;
       },
-      deliver: (digest, report, idle, tasks, asks, shows) => {
+      deliver: (digest, report, idle, tasks, asks, shows, reminds) => {
         // A turn on the run as it stands idle has seen its holds, whatever woke it.
         if (!idle) this.holdsSeen = this.idleHolds()?.key ?? this.holdsSeen;
-        return host.deliver(digest, report, idle, tasks, ...(shows ? [asks, shows] : asks ? [asks] : []));
+        return host.deliver(digest, report, idle, tasks, ...(reminds ? [asks, shows, reminds] : shows ? [asks, shows] : asks ? [asks] : []));
       },
       pump: () => host.pump(),
       saveState: () => host.save(),
@@ -311,11 +311,6 @@ export class RunSupervision {
   /** When the pause the wake-up rate guard began ends; undefined while none is under way. */
   get pausedUntil(): number | undefined {
     return this.supervisor.pausedUntil;
-  }
-
-  /** When that pause began. */
-  get pausedSince(): number | undefined {
-    return this.supervisor.pausedSince;
   }
 
   /** When a failed wake-up turn is next tried at Act; undefined while no try waits. */
@@ -829,6 +824,11 @@ export class RunSupervision {
   private remind(taskId: string): void {
     const asked = this.host.waitAsked?.(taskId);
     if (asked !== undefined) this.reminded.add(asked);
+  }
+
+  /** See {@link Supervisor.remindsOf}. */
+  remindsOf(taskId: string): boolean {
+    return this.supervisor.remindsOf(taskId);
   }
 
   /** A question its turn left open is about to be told of once more, so it is still the planner's and no person's yet. */
