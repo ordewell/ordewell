@@ -249,6 +249,20 @@ describe.skipIf(!hasGit)('workspace reader on the checkout (ADR-0064 R5)', () =>
     expect(status.conflicted).toEqual([]);
   });
 
+  // Bug: only a staged rename was read as two fields, so the old name of this one was cut into a file that does not exist.
+  it.each(['true', 'copies'])('answers a rename marked with `git add -N` as its deletion and its addition (status.renames %s)', async (renames) => {
+    git(workspace, 'config', 'status.renames', renames);
+    fs.renameSync(path.join(workspace, 'README.md'), path.join(workspace, 'READ.md'));
+    git(workspace, 'add', '-N', 'READ.md');
+    const status = await reader.status({ workspace });
+    expect(status.staged).toEqual([{ path: 'src/b.ts', status: 'M' }]);
+    expect(status.unstaged).toEqual([
+      { path: 'READ.md', status: 'A' }, { path: 'README.md', status: 'D' }, { path: 'src/a.ts', status: 'M' }, { path: 'src/gone.ts', status: 'D' },
+    ]);
+    const diff = await reader.diff({ workspace }, { kind: 'unstaged' });
+    expect(diff.files.map(({ path: file, status: letter }) => ({ path: file, status: letter }))).toEqual(status.unstaged);
+  });
+
   it('lists the files of a diff first, then one file\'s patch on request', async () => {
     const all = await reader.diff({ workspace }, {});
     expect(all.files).toEqual([
