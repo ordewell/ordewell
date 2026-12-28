@@ -1,6 +1,7 @@
 import { mergeBesideOpsConfirmation, mergePastChecksConfirmation } from './mergeWording';
 import { createHash } from 'crypto';
 import { isRunnerApproval } from '../interfaces/IApproval';
+import { landingStop, type LandingStop } from '../models/LandingStop';
 import { betweenRounds, loopRoundOf, outOfRounds } from '../models/Loop';
 import { flattenTasksWithParents, type Task, type TaskWithParent } from '../models/Task';
 import { taskRowActions } from '../taskRow/actions';
@@ -364,6 +365,25 @@ function conflictWithResolver(row: TaskWithParent, resolverId: string, input: Es
   };
 }
 
+/** A passed task whose landing waits. Its work is kept, and landing it starts nothing, so what holds a new start does not hold it. */
+function unlanded(row: TaskWithParent, stop: LandingStop, input: EscalationInput, rows: Rows): Wait {
+  const again = [...retry(row, input), SKIP, ...completeOption(row, input.run)];
+  const kept = (reason: string): Wait => ({ kind: 'landing-failed', reason: naming(row, reason, input, rows), options: [{ id: 'land', label: 'Land its work' }, ...again] });
+  switch (stop.cause) {
+    case 'cut-short':
+      // Landing again would bring back none of a write lost since.
+      if (stop.later?.cause === 'lost-write') return unlanded(row, stop.later, input, rows);
+      return kept('It passed, but Ordewell stopped before its work landed, and the work is kept. Land it now.');
+    case 'undeclared':
+      return kept(`It passed, but ${undeclaredWritesWords(stop.repos)}, so none of its work landed. The work is kept: add ${stop.repos.length === 1 ? 'it' : 'them'} to its repos, then land it.`);
+    // A written run snapshot holds no kept work, and the write may be another task's: only a retry goes on.
+    case 'lost-write':
+      return { kind: 'landing-failed', reason: naming(row, `It passed, but ${snapshotWrittenWords(stop.repos)}, so none of its work landed. That write is gone: retry it, and it reads the run's start there.`, input, rows), options: again };
+    case 'git-refused':
+      return kept('It passed, but git refused to land its work, which is kept. Fix what git said, then land it.');
+  }
+}
+
 /** An `awaiting_user` task, but for one that resumes by itself at its usage limit's reset or its failed turn's try. */
 function awaiting(row: TaskWithParent, input: EscalationInput, rows: Rows): Wait | null {
   const { task } = row;
@@ -405,25 +425,10 @@ function awaiting(row: TaskWithParent, input: EscalationInput, rows: Rows): Wait
         options: [...(input.resolvable(task.id) ? [{ id: 'resolve-conflict' as const, label: 'Add a resolver task' }] : []), ...retry(row, input), SKIP, ...completeOption(row, input.run)],
       };
     }
-    case 'landing-failed':
-      // A written run snapshot holds no kept work, and the write may be another task's: only a retry goes on.
-      if (task.verdict?.lostSnapshotWrites?.length) {
-        return {
-          kind: 'landing-failed',
-          reason: naming(row, `It passed, but ${snapshotWrittenWords(task.verdict.lostSnapshotWrites)}, so none of its work landed. That write is gone: retry it, and it reads the run's start there.`, input, rows),
-          options: [...retry(row, input), SKIP, ...completeOption(row, input.run)],
-        };
-      }
-      // It passed and its work is kept: landing it starts nothing, so what holds a new start does not hold it.
-      return {
-        kind: 'landing-failed',
-        reason: naming(row, task.verdict?.landingCutShort
-          ? 'It passed, but Ordewell stopped before its work landed, and the work is kept. Land it now.'
-          : task.verdict?.undeclaredWrites?.length
-            ? `It passed, but ${undeclaredWritesWords(task.verdict.undeclaredWrites)}, so none of its work landed. The work is kept: add ${task.verdict.undeclaredWrites.length === 1 ? 'it' : 'them'} to its repos, then land it.`
-            : 'It passed, but git refused to land its work, which is kept. Fix what git said, then land it.', input, rows),
-        options: [{ id: 'land', label: 'Land its work' }, ...retry(row, input), SKIP, ...completeOption(row, input.run)],
-      };
+    case 'landing-failed': {
+      const stop = landingStop(task);
+      return stop ? unlanded(row, stop, input, rows) : null;
+    }
     case 'files-changed':
       // At Act what its brief did not name was put back, and that change is work for a change task (ADR-0020).
       if (task.opsReverted) {
