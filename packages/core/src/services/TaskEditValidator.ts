@@ -151,7 +151,7 @@ function delegatedCheck(target: Task, changes: Partial<Task>): TaskEditCheck | n
   const live = target.status === 'in_progress' || waitsMidAttempt(target);
   const carved = live ? (['budget', 'grants', 'protectedPaths'] as const).filter((field) => field in changes && JSON.stringify(changes[field]) !== JSON.stringify(target[field])) : [];
   if (carved.length > 0) {
-    return { ok: false, error: `"${target.title}" has a child plan at work, which was given its ${carved.map((field) => `"${field}"`).join(' and ')} as it started: ${carved.includes('budget') ? 'raise its tokens with "raiseTokens" as you answer its question, or ' : ''}stop it, change this, and Continue it` };
+    return { ok: false, error: `"${target.title}" has a child plan at work, which was given its ${carved.map((field) => `"${field}"`).join(' and ')} as it started: ${carved.includes('budget') && target.budget?.tokens !== undefined ? 'raise its tokens with "raiseTokens" as you answer its question, or ' : ''}stop it, change this, and Continue it` };
   }
   if (!presentForbiddenFields('delegated', changes).includes('prompt')) return null;
   return { ok: false, error: `"${target.title}" ${notOnADelegatedMessage(['prompt'])}` };

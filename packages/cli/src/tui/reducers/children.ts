@@ -282,7 +282,9 @@ const emptied = (state: TuiState): TuiState => ({ ...state, editor: { ...state.e
 
 /** ctrl-y and ctrl-g on the question above, spoken for as a task view's are. */
 function answerKey(state: TuiState, key: Key): Step | null {
-  if (state.taskView || !questionAbove(state)) return null;
+  const asked = questionAbove(state);
+  if (state.taskView || !asked) return null;
+  if (asked.task.atLimit && (key.name === 'ctrl-y' || key.name === 'ctrl-g')) return answerAbove(state, key.name === 'ctrl-y' ? 'approve' : 'reject', '');
   const draft = state.editor.text.trim();
   if (key.name === 'ctrl-g') return answerAbove(draft ? emptied(state) : state, 'reject', draft);
   if (key.name !== 'ctrl-y') return null;
@@ -324,7 +326,9 @@ export function childKey(state: TuiState, key: Key): Step | null {
  * of the Esc that takes them back.
  */
 export function speakToChild(state: TuiState, cleared: TuiState, text: string): Step {
-  if (questionAbove(state)) return answerAbove(cleared, 'approve', text);
+  // Not at the person's token limit: words are none of its two answers, and this one would spend.
+  const asked = questionAbove(state);
+  if (asked && !asked.task.atLimit) return answerAbove(cleared, 'approve', text);
   if (plannerInFlight(state)) return step({ ...cleared, queuedPrompts: holdPrompt(state.queuedPrompts, text) });
   return sendToChild(cleared, text);
 }

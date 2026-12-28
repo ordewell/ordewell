@@ -527,7 +527,7 @@ describe('WebviewHandler: the Run block', () => {
 
   it.each([false, undefined])('drops a Subplanners budget where they are not offered (%s), and saves the rest', async (delegationOffered) => {
     const h = harness({ block: { delegationOffered } });
-    await change(h, { run: { delegationTokens: 5, supervisorLevel: 'off' } });
+    await change(h, { run: { delegationTokens: 5, delegationUnlimited: true, supervisorLevel: 'off' } });
     expect(h.asked).toEqual([]);
     expect(saves(h)).toEqual([{ run: { supervisorLevel: 'off' } }]);
   });

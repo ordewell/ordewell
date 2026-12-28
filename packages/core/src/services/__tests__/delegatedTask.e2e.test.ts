@@ -213,11 +213,11 @@ describe('the verdict (ADR-0055 D6)', () => {
     parent.destroy();
   });
 
-  it('ends blocked, naming the level, for a budget that cannot be carved', async () => {
-    const { parent } = tree([], { tasks: [delegated({ budget: { tokens: 9_000_000 } }), check()] });
+  it('ends blocked, saying why, for a child that cannot be opened', async () => {
+    const { parent } = tree([], { tasks: [delegated({ budget: { wallClockMs: 1_000 }, attemptUsage: [{ attempt: 1, runner: 'claude-code', startedAt: '2026-10-11T17:00:00Z', wallTimeMs: 1_000, totals: {} }] }), check()] });
     await parent.execute({ command: 'run_plan' }, { kind: 'user' });
     await vi.waitFor(() => expect(statusOf(parent, 'd')).toBe('failed'), { timeout: 20_000 });
-    expect(parent.planTasks.find((t) => t.id === 'd')?.verdict).toMatchObject({ reported: 'blocked', reason: expect.stringContaining('Level 0 refused limits.tokens') });
+    expect(parent.planTasks.find((t) => t.id === 'd')?.verdict).toMatchObject({ reported: 'blocked', reason: expect.stringContaining('has spent its time') });
     parent.destroy();
   });
 
@@ -296,7 +296,8 @@ describe('a question (ADR-0056 M8)', () => {
     expect(await parent.execute({ command: 'answer_checkpoint', task: 'd', answer: 'approve', reason: 'Round half away from zero.', raiseTokens: 100_000 }, { kind: 'user' })).toMatchObject({ ok: true });
     await vi.waitFor(() => expect(statusOf(parent, 'd')).toBe('completed'), { timeout: 20_000 });
     expect(heard[0]).toContain('Round half away from zero.');
-    expect(heard[0]).toContain('100000');
+    expect(heard[0]).toContain('given more room');
+    expect(heard[0]).not.toMatch(/100000|tokens/);
     expect(heard[0]).not.toContain('rejected');
     parent.destroy();
   });

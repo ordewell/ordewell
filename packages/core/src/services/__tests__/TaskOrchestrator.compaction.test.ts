@@ -152,7 +152,7 @@ describe('a runner that compacts its own context is told to finish its brief', (
   });
 
   it('says a later message, a denial\'s reason and where the words from above are read once each, in a child plan', async () => {
-    const ledger = await TreeLedger.open(new FakeEventStore(), { sessionId: 'root-session', limit: 1_000 }, { sessionReserve: 10 });
+    const ledger = await TreeLedger.open(new FakeEventStore(), { sessionId: 'root-session', limit: () => 1_000 }, { sessionReserve: 10 });
     const mandate = rootMandate({ level: 'act', autorun: true, autonomous: true, delegationTokens: 1_000, runners: ['claude-code'], models: {} });
     const carved = ledger.carve(ROOT_NODE, mandate, { level: 0, tokens: 300 }, { sessionId: 'child', taskId: 'd' });
     if (!carved.ok) throw new Error(JSON.stringify(carved.refusal));

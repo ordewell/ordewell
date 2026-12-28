@@ -2,6 +2,7 @@ import { isBoardRef } from '../models/Board';
 import { checkWords } from '../models/Delegation';
 import { parsePlanPath, type HandoffCheck } from '../models/Handoff';
 import { flattenTasks, type DecisionRecordEntry, type Task } from '../models/Task';
+import { ROOT_NODE } from '../models/TreeEvent';
 import { parseTreeRef, treeOverviewText } from '../models/TreeOverview';
 import type { ChildDirectory } from './ChildDirectory';
 import { loadChildSession } from '../utils/sessionStore';
@@ -196,7 +197,7 @@ abstract class Reading implements NodeReading {
     const tree = parseTreeRef(String(args.task));
     if (tree && !resolveTaskRef(this.host.tasks(), String(args.task))) {
       const view = await this.host.directory().overview({ here: this.host.funds.path, ...tree });
-      return 'refused' in view ? { text: view.refused, isError: true } : { text: treeOverviewText(view) };
+      return 'refused' in view ? { text: view.refused, isError: true } : { text: treeOverviewText(view, { spend: this.host.funds.path === ROOT_NODE }) };
     }
     return readTask(args, undefined, this.host.tasks(), this.host.logs, await this.subtree(), this.host.numbers?.());
   }

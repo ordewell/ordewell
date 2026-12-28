@@ -43,6 +43,9 @@ export const TASK_FIELDS = {
   runnerSessionOwner: 'execution',
   awaitingReason: 'attempt',
   parkedQuestion: 'attempt',
+  atLimit: 'attempt',
+  // Read as its next attempt starts, which then clears it.
+  cutAtLimit: 'execution',
   // Moved by status changes and cleared at an attempt's start (ADR-0053), so a fresh attempt asked for leaves it.
   waitsEnded: 'execution',
   resumeAt: 'attempt',

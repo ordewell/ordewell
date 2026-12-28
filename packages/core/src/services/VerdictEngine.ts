@@ -7,7 +7,7 @@ import { compactWindowInForce } from './compactionStart';
 import { formatElapsed } from '../conversation/elapsed';
 
 export type VerdictListener = (taskId: string, verdict: Verdict) => void;
-export type CheckpointListener = (taskId: string, summary: string) => void;
+export type CheckpointListener = (taskId: string, summary: string, atLimit: boolean) => void;
 /** A tool-raised checkpoint whose call went away while its attempt lives on, so nothing is left to answer it. */
 export type CheckpointWithdrawnListener = (taskId: string) => void;
 /**
@@ -350,7 +350,7 @@ export class VerdictEngine {
     });
     session.onTaskComplete((report, refuted) => this.signalComplete(task.id, gen, report, refuted));
     session.onScriptExit((exit) => this.signalScriptExit(task.id, gen, exit));
-    session.onToolCheckpoint((question, signal) => this.raiseCheckpoint(task.id, gen, question, signal));
+    session.onToolCheckpoint((question, signal, atLimit) => this.raiseCheckpoint(task.id, gen, question, signal, atLimit));
     session.onExit((exitCode: number) => {
       if (this.generations.get(task.id) !== gen) return;
       this.forget(task.id);
@@ -408,7 +408,7 @@ export class VerdictEngine {
    * user until it is settled by {@link approveCheckpoint} or {@link rejectCheckpoint}. It is
    * withdrawn, never left hanging, once the attempt is over or the call goes.
    */
-  raiseCheckpoint(taskId: string, generation: number, question: string, signal: AbortSignal): Promise<CheckpointAnswer> {
+  raiseCheckpoint(taskId: string, generation: number, question: string, signal: AbortSignal, atLimit = false): Promise<CheckpointAnswer> {
     if (this.generations.get(taskId) !== generation || signal.aborted) {
       return Promise.resolve({ kind: 'withdrawn', why: 'this attempt has ended.' });
     }
@@ -433,7 +433,7 @@ export class VerdictEngine {
       signal.addEventListener('abort', onAbort, { once: true });
       this.toolCheckpoints.set(taskId, settle);
       this.checkpointQuestions.set(taskId, question.trim());
-      for (const l of this.checkpointListeners) l(taskId, question.trim());
+      for (const l of this.checkpointListeners) l(taskId, question.trim(), atLimit);
     });
   }
 

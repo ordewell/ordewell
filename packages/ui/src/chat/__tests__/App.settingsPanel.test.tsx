@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { render, screen, within, fireEvent, cleanup } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { RUN_SETTINGS_DEFAULTS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, TASK_CONNECTORS_HINT, TREE_BUDGET_SUGGESTION, type GlobalRunSettings } from '@ordewell/core';
+import { RUN_SETTINGS_DEFAULTS, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, TASK_CONNECTORS_HINT, type GlobalRunSettings } from '@ordewell/core';
 
 import App from '../../test/ChatApp';
 import { api, post as send } from './webview';
@@ -128,104 +128,103 @@ describe('run settings in the Settings panel', () => {
   });
 
   describe('Subplanners', () => {
-    const budgetBox = () => screen.getByRole('textbox', { name: 'Tree budget' });
+    const limitBox = () => screen.getByRole('textbox', { name: 'Limit for each subplanner' });
+    const button = (name: string) => screen.getByRole('button', { name });
+    const run = () => screen.getByRole('region', { name: 'Run' });
+    const HINT = "Covers it and everything it starts. When it's reached, work pauses and Ordewell asks you.";
     const enable = () => fireEvent.click(row('Subplanners').getByRole('button', { name: 'On' }));
 
-    it('is a switch, Off by default, with no budget row and the scope and child stated', () => {
+    it('is a switch, Off by default, with no limit row and the scope and child stated', () => {
       expect(row('Subplanners').getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
-      expect(screen.queryByRole('textbox', { name: 'Tree budget' })).toBeNull();
+      expect(screen.queryByRole('group', { name: 'Limit for each subplanner' })).toBeNull();
       const block = screen.getByRole('region', { name: 'Run' });
       expect(block).toHaveTextContent(SUBPLANNER_SCOPE);
       expect(block).toHaveTextContent(`${SUBPLANNER_CHILD} Turning it on asks you to confirm.`);
-      expect(block).not.toHaveTextContent(SUBPLANNER_ACCOUNTING);
     });
 
-    // A budget sized from a guess spent itself planning (ADR-0055 D19): the box offers one, which the user confirms or changes.
-    it('offers a first budget, says why, and sends nothing until the user turns it on', () => {
+    it('turns on in one click at 200 million the first time, and leaves the question to the host', () => {
       enable();
-      expect(api.post).not.toHaveBeenCalled();
-      expect(budgetBox()).toHaveValue('200');
-      const block = screen.getByRole('region', { name: 'Run' });
-      expect(block).toHaveTextContent(SUBPLANNER_ACCOUNTING);
-      expect(block).toHaveTextContent(TREE_BUDGET_SUGGESTION);
-      expect(block).not.toHaveTextContent(/Under 30 million tokens/);
-
-      fireEvent.change(budgetBox(), { target: { value: '2' } });
-      expect(block).toHaveTextContent('Under 30 million tokens a tree may spend it all on planning and its first tasks and stop blocked: each delegated task needs at least 3 million.');
-      fireEvent.click(screen.getByRole('button', { name: 'Use 200 million tokens' }));
-      expect(budgetBox()).toHaveValue('200');
-      expect(screen.queryByRole('button', { name: 'Use 200 million tokens' })).toBeNull();
-      expect(block).toHaveTextContent('million tokens');
-      fireEvent.change(budgetBox(), { target: { value: '' } });
-
-      fireEvent.keyDown(budgetBox(), { key: 'Enter' });
-      fireEvent.click(screen.getByRole('button', { name: 'Turn on' }));
-      fireEvent.change(budgetBox(), { target: { value: '0' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Turn on' }));
-      fireEvent.blur(budgetBox());
-      expect(api.post).not.toHaveBeenCalled();
-      expect(budgetBox()).toHaveAttribute('aria-invalid', 'true');
-
-      fireEvent.change(budgetBox(), { target: { value: '7.5' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Turn on' }));
       expect(api.post).toHaveBeenCalledTimes(1);
-      expect(api.post).toHaveBeenCalledWith({ type: 'changeSettings', change: { run: { delegationTokens: 7_500_000 } } });
+      expect(api.post).toHaveBeenCalledWith({ type: 'changeSettings', change: { run: { delegationTokens: 200_000_000 } } });
+      expect(screen.queryByRole('textbox', { name: 'Limit for each subplanner' })).toBeNull();
     });
 
-    it('sends nothing and goes back to Off when the first enable is cancelled', () => {
-      enable();
-      fireEvent.change(budgetBox(), { target: { value: '5000000' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-      expect(api.post).not.toHaveBeenCalled();
-      expect(screen.queryByRole('textbox', { name: 'Tree budget' })).toBeNull();
-      expect(row('Subplanners').getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
-
-      enable();
-      expect(budgetBox()).toHaveValue('200');
-    });
-
-    it('turns back on at the kept budget without asking for one', () => {
+    it('turns back on at the number kept, or with no limit where that was chosen', () => {
       settings({ delegationTokens: 0, delegationBudget: 750000 });
-      expect(screen.getByRole('region', { name: 'Run' })).toHaveTextContent('Turning it on again uses the 0.75 million tokens you kept for a tree.');
       enable();
-      expect(api.post).toHaveBeenCalledWith({ type: 'changeSettings', change: { run: { delegationTokens: 750000 } } });
-      expect(screen.queryByRole('textbox', { name: 'Tree budget' })).toBeNull();
+      expect(api.post).toHaveBeenLastCalledWith({ type: 'changeSettings', change: { run: { delegationTokens: 750000 } } });
+      settings({ delegationTokens: 0, delegationBudget: 750000, delegationUnlimited: true });
+      enable();
+      expect(api.post).toHaveBeenLastCalledWith({ type: 'changeSettings', change: { run: { delegationUnlimited: true } } });
     });
 
-    it('shows the budget in millions while on, changes it, and turns off keeping it', () => {
+    it('says the limit, what it means, and offers Change and then No limit', () => {
+      settings({ delegationTokens: 200_000_000, delegationBudget: 200_000_000 });
+      const limit = screen.getByRole('group', { name: 'Limit for each subplanner' });
+      expect(limit).toHaveTextContent(`Limit for each subplanner: 200M tokensChangeNo limit${HINT}`);
+      expect(within(limit).getAllByRole('button').map((one) => one.textContent)).toEqual(['Change', 'No limit']);
+    });
+
+    it('changes it in millions, reading a full count as tokens, and sends it only on Save or Enter', () => {
       settings({ delegationTokens: 100_000_000, delegationBudget: 100_000_000 });
-      expect(budgetBox()).toHaveValue('100');
-      fireEvent.change(budgetBox(), { target: { value: '7.5' } });
-      fireEvent.keyDown(budgetBox(), { key: 'Enter' });
+      fireEvent.click(button('Change'));
+      expect(limitBox()).toHaveValue('100');
+      expect(limitBox()).toHaveFocus();
+      fireEvent.change(limitBox(), { target: { value: '7.5' } });
+      fireEvent.blur(limitBox());
+      expect(api.post).not.toHaveBeenCalled();
+      fireEvent.keyDown(limitBox(), { key: 'Enter' });
       expect(api.post).toHaveBeenLastCalledWith({ type: 'changeSettings', change: { run: { delegationTokens: 7_500_000 } } });
+      expect(button('Change')).toHaveFocus();
+
+      fireEvent.click(button('Change'));
+      fireEvent.change(limitBox(), { target: { value: '200000000' } });
+      fireEvent.click(button('Save'));
+      expect(api.post).toHaveBeenLastCalledWith({ type: 'changeSettings', change: { run: { delegationTokens: 200_000_000 } } });
 
       fireEvent.click(row('Subplanners').getByRole('button', { name: 'Off' }));
       expect(api.post).toHaveBeenLastCalledWith({ type: 'changeSettings', change: { run: { delegationTokens: 0 } } });
     });
 
-    it('reads a full count typed in it as tokens, and says so before it is sent', () => {
+    it('refuses one under 3 million, warns under 30, and sends nothing of a box that was cancelled or left as it was', () => {
       settings({ delegationTokens: 100_000_000, delegationBudget: 100_000_000 });
-      fireEvent.change(budgetBox(), { target: { value: '200000000' } });
-      expect(screen.getByRole('region', { name: 'Run' })).toHaveTextContent('A tree of plans may spend up to 200 million tokens.');
-      fireEvent.blur(budgetBox());
-      expect(api.post).toHaveBeenLastCalledWith({ type: 'changeSettings', change: { run: { delegationTokens: 200_000_000 } } });
-      expect(budgetBox()).toHaveValue('200');
-    });
-
-    it('only warns of a low budget somebody saved, with one click to the suggestion', () => {
-      settings({ delegationTokens: 10_000_000, delegationBudget: 10_000_000 });
-      expect(screen.getByRole('region', { name: 'Run' })).toHaveTextContent(/Under 30 million tokens a tree/);
-      fireEvent.blur(budgetBox());
+      fireEvent.click(button('Change'));
+      fireEvent.change(limitBox(), { target: { value: '2.9' } });
+      expect(run()).toHaveTextContent('At least 3M tokens: with less, a subplanner cannot plan.');
+      expect(limitBox()).toHaveAttribute('aria-invalid', 'true');
+      expect(button('Save')).toBeDisabled();
+      fireEvent.keyDown(limitBox(), { key: 'Enter' });
+      fireEvent.change(limitBox(), { target: { value: '5' } });
+      expect(run()).toHaveTextContent('Under 30M tokens, a subplanner may stop to ask you before it gets much done.');
+      expect(button('Save')).toBeEnabled();
+      fireEvent.change(limitBox(), { target: { value: '' } });
+      expect(limitBox()).toHaveAttribute('aria-invalid', 'false');
+      expect(button('Save')).toBeDisabled();
+      fireEvent.keyDown(limitBox(), { key: 'Escape' });
+      fireEvent.click(button('Change'));
+      expect(limitBox()).toHaveValue('100');
+      fireEvent.click(button('Save'));
       expect(api.post).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByRole('button', { name: 'Use 200 million tokens' }));
-      expect(api.post).toHaveBeenCalledTimes(1);
-      expect(api.post).toHaveBeenCalledWith({ type: 'changeSettings', change: { run: { delegationTokens: 200_000_000 } } });
     });
 
-    it('offers the suggestion beside a low budget kept while off', () => {
-      settings({ delegationTokens: 0, delegationBudget: 10_000_000 });
-      fireEvent.click(screen.getByRole('button', { name: 'Use 200 million tokens' }));
-      expect(api.post).toHaveBeenCalledWith({ type: 'changeSettings', change: { run: { delegationTokens: 200_000_000 } } });
+    it('takes No limit in one click, says what that can cost in one line, and Change brings a number back', () => {
+      settings({ delegationTokens: 40_000_000, delegationBudget: 40_000_000 });
+      fireEvent.click(button('No limit'));
+      expect(api.post).toHaveBeenLastCalledWith({ type: 'changeSettings', change: { run: { delegationUnlimited: true } } });
+      settings({ delegationTokens: 40_000_000, delegationBudget: 40_000_000, delegationUnlimited: true });
+      const limit = screen.getByRole('group', { name: 'Limit for each subplanner' });
+      expect(limit).toHaveTextContent('Limit for each subplanner: noneChangeWith a paid API key, this can get expensive.');
+      expect(within(limit).queryByRole('button', { name: 'No limit' })).toBeNull();
+      fireEvent.click(button('Change'));
+      expect(limitBox()).toHaveValue('40');
+      fireEvent.click(button('Save'));
+      expect(api.post).toHaveBeenLastCalledWith({ type: 'changeSettings', change: { run: { delegationTokens: 40_000_000 } } });
+    });
+
+    it('offers no No limit where the daemon is older than the choice', () => {
+      settings({ delegationTokens: 40_000_000, delegationUnlimited: undefined as unknown as boolean });
+      expect(button('Change')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'No limit' })).toBeNull();
     });
 
     it('says a change reaches this session with the next message, and no other open one', () => {
@@ -234,7 +233,7 @@ describe('run settings in the Settings panel', () => {
       expect(block).toHaveTextContent('Supervisor, automerge and autorun apply to this session');
     });
 
-    it('shows the tree\'s depth beside the budget while on, with its hard cap, and no limit on a plan\'s tasks', () => {
+    it('shows the depth beside the limit while on, with its hard cap, and no limit on a plan\'s tasks', () => {
       expect(screen.queryByRole('spinbutton', { name: 'Depth' })).toBeNull();
       settings({ delegationTokens: 100, delegationBudget: 100, delegationDepth: 2 });
       const block = screen.getByRole('region', { name: 'Run' });

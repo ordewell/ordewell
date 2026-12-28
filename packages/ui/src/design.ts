@@ -15,6 +15,7 @@ export {
   type StatusId, type StatusTone, type StatusLook, type StatusIndicatorProps,
 } from './design/status';
 export { Button, type ButtonProps, type ButtonVariant, type ButtonSize, type ButtonBusyMotion } from './design/Button';
+export { SubplannerLimit } from './design/SubplannerLimit';
 export { CopyCommandButton, InstallAgent, useLookForAgents } from './design/agentReady';
 export { Badge, type BadgeProps, type BadgeTone } from './design/Badge';
 export { runnerName, useRunnerName, RunnerNamesContext, RunnerBadge, type RunnerBadgeProps } from './design/runners';

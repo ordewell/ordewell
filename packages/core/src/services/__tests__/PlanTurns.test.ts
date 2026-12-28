@@ -660,6 +660,41 @@ describe('a line Ordewell owes (ADR-0057 R6)', () => {
     expect(turns.map((t) => t.prompt.wakeUps)).toEqual([['a line', 'a run update']]);
   });
 
+  it('is what a waiting run update becomes once its plan has one turn left, and a question stays one that opens a turn', async () => {
+    const { host, turns } = fakeHost();
+    const runner = new PlanTurns(host);
+    let full = true;
+    host.tryAdmit.mockImplementation(() => (full ? { kind: 'full', why: 'paused' } : { kind: 'admitted' }));
+    void runner.enqueue({ source: 'supervisor', text: 'a run update' }).catch(() => {});
+    runner.oneTurnLeft();
+    full = false;
+    runner.pump();
+    await flushMicrotasks();
+    expect(turns).toHaveLength(0);
+
+    void runner.enqueue({ source: 'supervisor', text: 'may I?', asks: ['t'] }).catch(() => {});
+    runner.oneTurnLeft();
+    runner.pump();
+    await flushMicrotasks();
+    expect(turns.map((t) => t.prompt.wakeUps)).toEqual([['a run update', 'may I?']]);
+  });
+
+  it('ends what the plan above sent, which would open one before the last, and keeps a person\'s words', async () => {
+    const { host, turns } = fakeHost();
+    const runner = new PlanTurns(host);
+    let full = true;
+    host.tryAdmit.mockImplementation(() => (full ? { kind: 'full', why: 'paused' } : { kind: 'admitted' }));
+    const fromAbove = runner.enqueue({ source: 'user', text: 'go on' });
+    void runner.enqueue({ source: 'user', text: 'what is left?', aside: 'A person asks:' }).catch(() => {});
+    runner.oneTurnLeft();
+    await expect(fromAbove).rejects.toBeInstanceOf(PlannerTurnStoppedError);
+    full = false;
+    runner.pump();
+    await flushMicrotasks();
+    expect(turns.map((t) => t.prompt.text)).toEqual([expect.stringContaining('what is left?')]);
+    expect(turns[0].prompt.text).not.toContain('go on');
+  });
+
   it('keeps a loaded session quiet, as it found it', async () => {
     const { host, turns, current } = fakeHost();
     const runner = new PlanTurns(host);

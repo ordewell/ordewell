@@ -26,6 +26,7 @@ import type { HeldByExclusion } from './effectAllowlist';
 import { scriptBodyOf, scriptLines } from '../models/ScriptTask';
 import { firstStepOf, type EscalationQuestion } from './escalationQuestion';
 import { textHead } from '../utils/textCut';
+import { LIMIT_OPTIONS } from './limitQuestion';
 
 /**
  * What an escalation waits on (ADR-0053). `approval`, `checkpoint`, `input`,
@@ -153,6 +154,12 @@ export interface Escalation {
    * as `question` is not. Absent from an older daemon.
    */
   script?: string;
+  /**
+   * A `checkpoint` of Ordewell's own, for the person whose token limit a
+   * subplanner reached (ADR-0056 M5): its two answers are all there is to give,
+   * with no words and no amount. A client from before it draws a checkpoint.
+   */
+  atLimit?: true;
   options: EscalationOption[];
   /**
    * The same wait in plain words for a first-time user (#505): why, what to
@@ -295,7 +302,7 @@ function completeOption(row: TaskWithParent, run: EscalationRun): EscalationOpti
 }
 
 /** A wait of the task, before the id and task every escalation carries; `on` is what its id adds to tell it from a later one. */
-type Wait = Pick<Escalation, 'kind' | 'reason' | 'options' | 'resolver' | 'heldBy' | 'question'> & { on?: string };
+type Wait = Pick<Escalation, 'kind' | 'reason' | 'options' | 'resolver' | 'heldBy' | 'question' | 'atLimit'> & { on?: string };
 
 function askedOf(row: TaskWithParent, pending: PendingApproval, attempt: number): Escalation {
   const { task, ref } = row;
@@ -384,6 +391,8 @@ function awaiting(row: TaskWithParent, input: EscalationInput, rows: Rows): Wait
       return { kind: 'input', reason: naming(row, reason, input, rows), options: [...retry(row, input), SKIP, ...completeOption(row, input.run)] };
     }
     case 'checkpoint': {
+      // Before anything of its attempt: a restart ends that and not this, and no planner answers it.
+      if (task.atLimit) return { kind: 'checkpoint', atLimit: true, reason: input.checkpoint(task.id) ?? 'It reached the token limit you set for one subplanner.', options: [...LIMIT_OPTIONS] };
       if (!live) return { kind: 'checkpoint', ...ended(row, 'It stopped at a checkpoint, and no runner is left to hear an answer.', input, rows) };
       if (task.type === 'delegated' && input.plannerAnswers?.(task.id)) return null;
       const question = input.checkpoint(task.id);
@@ -669,6 +678,7 @@ function ofTask(row: TaskWithParent, input: EscalationInput, rows: Rows, redone:
     ...(wait.heldBy ? { heldBy: wait.heldBy } : {}),
     ...((wait.kind === 'failed' || wait.kind === 'out-of-rounds') && input.withPlanner?.(task.id) ? { withPlanner: true as const } : {}),
     reason: wait.reason,
+    ...(wait.atLimit ? { atLimit: true as const } : {}),
     ...asking(wait.question),
     ...unapprovedScript(row, input),
     options: wait.options,

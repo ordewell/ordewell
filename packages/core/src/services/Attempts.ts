@@ -589,12 +589,13 @@ export class Attempts implements AttemptReads {
     // Only what configDiffers puts back reads the copy, so only such a run keeps it on disk.
     this.startConfig = new TaskStartConfig(deps.configBaselineFile, () => !deps.runs.inChildPlan && deps.actsForUser?.() === true);
     this.verifier.onVerdict((taskId, verdict) => { void this.deliver(taskId, verdict); });
-    this.verifier.onCheckpoint((taskId, summary) => {
+    this.verifier.onCheckpoint((taskId, summary, atLimit) => {
       const task = this.deps.store.get(taskId);
       if (!task) return;
       this.deps.store.markAwaitingUser(taskId, 'checkpoint');
       // A repair's too: a restart loses it the same way, and the child is what is left to Continue (ADR-0055 D17).
       if (task.type === 'delegated') this.deps.store.parkQuestion(taskId, summary);
+      if (atLimit) this.deps.store.waitAtLimit(taskId);
       this.verifier.pauseIdle(taskId);
       this.armCheckpointDeadline(taskId);
       this.host.emit('onTaskSettled', { taskId });
@@ -980,6 +981,8 @@ export class Attempts implements AttemptReads {
    */
   private armCheckpointDeadline(taskId: string): void {
     if (!this.deps.actsForUser?.() || this.questionsHeld || this.checkpointDeadlines.has(taskId)) return;
+    // The person's alone, so no silence of a planner's answers it (ADR-0056 M5).
+    if (this.deps.store.get(taskId)?.atLimit) return;
     // Nothing else moves as it becomes a person's too, and the list is told of what moves. The timer
     // decides: a clock set back meanwhile would have the one telling come too soon to say it.
     const half = setTimeout(() => {

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { validatePlanTasks } from '../PlanValidator';
 import { applyTaskOps, type TaskOp } from '../TaskOps';
 import { checkPlanInvariants } from '../PlannedTask';
-import { PlanChangeCheck, type NodeFunds, type PlanChangeScope } from '../PlanChangeCheck';
+import { PlanChangeCheck, type PlanChangeScope } from '../PlanChangeCheck';
 import { delegatedRequest, narrow, rootMandate, type Grant, type Mandate } from '../Mandate';
 import { createTask, keepExecutionState, type Task } from '../../models/Task';
 
@@ -48,10 +48,11 @@ describe('a delegated task on a submitted plan', () => {
     expect(result.tasks[0].taskMode).toBeUndefined();
   });
 
-  it('refuses one with no goal, or no budget of tokens', () => {
+  it('refuses one with no goal, and a budget that is none', () => {
     expect(refusals([delegated('d', { goal: '  ' }), readOnlyCheck('c', ['d'])])).toContain('Task "Task d" is a delegated task with no "goal": say what its child plan must achieve');
-    expect(refusals([delegated('d', { budget: undefined }), readOnlyCheck('c', ['d'])])).toContain('Task "Task d" is a delegated task with no "budget": give it {"tokens": <a whole number>}, and "wallClockMs" if it has a time limit');
-    expect(refusals([delegated('d', { budget: { tokens: 0 } }), readOnlyCheck('c', ['d'])])[0]).toMatch(/no "budget"/);
+    expect(checked([delegated('d', { budget: undefined }), readOnlyCheck('c', ['d'])]).ok).toBe(true);
+    expect(checked([delegated('d', { budget: { wallClockMs: 60_000 } }), readOnlyCheck('c', ['d'])]).ok).toBe(true);
+    expect(refusals([delegated('d', { budget: { tokens: 0 } }), readOnlyCheck('c', ['d'])])[0]).toMatch(/"budget"/);
     expect(refusals([delegated('d', { budget: { tokens: 10, wallClockMs: -1 } }), readOnlyCheck('c', ['d'])])[0]).toMatch(/"wallClockMs"/);
   });
 
@@ -171,11 +172,11 @@ describe('an edit', () => {
 describe('who may write one (ADR-0056 M2, M4, ADR-0055 D2, D19)', () => {
   const root = (over: Partial<Parameters<typeof rootMandate>[0]> = {}) => rootMandate({ level: 'watch', autorun: false, autonomous: true, delegationTokens: 10_000_000, runners, models: {}, ...over });
 
-  const scopeOf = (mandate: Mandate | undefined, level = 0, before: Task[] = [], asChild = false, budget?: NodeFunds): PlanChangeScope => ({
+  const scopeOf = (mandate: Mandate | undefined, level = 0, before: Task[] = [], asChild = false): PlanChangeScope => ({
     tasks: () => before,
     runners: () => runners,
     catalog: () => ({ modelsByRunner: {}, runnerModes: modes }),
-    ...(mandate ? { node: () => ({ mandate, level, offered: true, ...(budget ? { budget } : {}) }) } : {}),
+    ...(mandate ? { node: () => ({ mandate, level, offered: true }) } : {}),
     ...(asChild && mandate ? { child: () => ({ depth: level, mandate: () => mandate }) } : {}),
   });
 
@@ -193,27 +194,11 @@ describe('who may write one (ADR-0056 M2, M4, ADR-0055 D2, D19)', () => {
     expect(messages(submitted(scopeOf(undefined), pair))[0]).toMatch(/delegation is not available/);
   });
 
-  // On 2026-12-25 six investigations at about 8 million each were planned on 25 million: three ran, and nothing said so at the start.
-  it('says as a child submits its plan that its budget would not carry it, and refuses nothing', () => {
-    const child = narrow(root({ delegationTokens: 100_000_000 }), { level: 0, tokens: 25_000_000 });
-    if (!child.ok) throw new Error('no child');
-    const investigations = (n: number) => Array.from({ length: n }, (_, i) => spec(`i${i}`, { readOnly: true }));
-    const said = (tasks: Record<string, unknown>[], level = 1) => {
-      const outcome = submitted(scopeOf(child.mandate, level), tasks);
-      if (!outcome.ok) throw new Error(messages(outcome).join('; '));
-      return outcome.warnings.filter((w) => w.includes('may not fit its budget'));
-    };
-    expect(said(investigations(6))).toEqual([expect.stringMatching(/6 tasks still to run .* about 48 million tokens .* 25 million are left/)]);
-    expect(said(investigations(3))).toEqual([]);
-    // The root's own tasks are charged nothing.
-    expect(said(investigations(6), 0)).toEqual([]);
-  });
-
   // A subplanner's own planning is a few million tokens: a smaller budget is spent before its first task starts.
-  it('refuses a budget too small to plan with, naming the least it takes', () => {
+  it('refuses a budget too small to plan with, naming no number', () => {
     const rich = root({ delegationTokens: 100_000_000 });
     const small = [delegated('d', { budget: { tokens: 1_000_000 } }), readOnlyCheck('c', ['d'])];
-    expect(messages(submitted(scopeOf(rich), small))).toEqual(['Task "Task d" asks a budget of 1000000 tokens, and a delegated task needs at least 3000000: its subplanner spends much of that planning. Give it more, or keep the work in this plan.']);
+    expect(messages(submitted(scopeOf(rich), small))).toEqual(['Task "Task d" has a token budget too small for a subplanner to plan with. Leave "tokens" out, and it shares the limit that holds here, or keep the work in this plan.']);
     expect(submitted(scopeOf(rich), [delegated('d', { budget: { tokens: 20_000_000 } }), readOnlyCheck('c', ['d'])]).ok).toBe(true);
   });
 
@@ -226,83 +211,23 @@ describe('who may write one (ADR-0056 M2, M4, ADR-0055 D2, D19)', () => {
     };
     expect(edit({ title: 'Renamed' })).toEqual([]);
     expect(edit({ budget: { tokens: 2_000_000, wallClockMs: 60_000 } })).toEqual([]);
-    expect(edit({ budget: { tokens: 2_500_000 } })).toEqual([expect.stringContaining('a delegated task needs at least 3000000')]);
+    expect(edit({ budget: { tokens: 2_500_000 } })).toEqual([expect.stringContaining('too small for a subplanner to plan with')]);
   });
 
-  it('is narrowed as it is written: a budget past what is there is refused, naming the level', () => {
-    const big = [delegated('d', { budget: { tokens: 20_000_000 } }), readOnlyCheck('c', ['d'])];
-    expect(messages(submitted(scopeOf(root()), big))[0]).toBe('Level 0 refused limits.tokens: asked 20000000, and there is 10000000.');
+  it('takes any budgets, alone or together past the limit here: each is a cap, and the limit holds over it', () => {
+    const asking = (...tokens: (number | undefined)[]) => tokens.flatMap((each, i) => [delegated(`d${i}`, { budget: each === undefined ? undefined : { tokens: each } }), readOnlyCheck(`c${i}`, [`d${i}`])]);
+    for (const level of [0, 1]) expect(messages(submitted(scopeOf(root(), level), asking(20_000_000, 9_000_000, undefined)))).toEqual([]);
   });
 
-  describe('the budgets of a plan together (ADR-0056 M5)', () => {
-    const asking = (...tokens: number[]) => tokens.flatMap((each, i) => [delegated(`d${i}`, { budget: { tokens: each } }), readOnlyCheck(`c${i}`, [`d${i}`])]);
-    const standing = (...tokens: number[]) => {
-      const planned = checked(asking(...tokens));
-      if (!planned.ok) throw new Error('expected a plan');
-      return planned.tasks;
-    };
-
-    it('refuses budgets each of which passes alone and that together pass what is there, once', () => {
-      expect(messages(submitted(scopeOf(root()), asking(6_000_000, 6_000_000)))).toEqual(['Level 0 refused limits.tokens: asked 12000000, and there is 10000000.']);
-    });
-
-    it('takes budgets that come to exactly what is there', () => {
-      expect(submitted(scopeOf(root()), asking(6_000_000, 4_000_000)).ok).toBe(true);
-    });
-
-    const edited = (scope: PlanChangeScope, ...ops: unknown[]) => new PlanChangeCheck(scope).checkNow({ kind: 'ops', ops: ops as TaskOp[] }, 'land');
-    const added = (id: string, tokens: number) => [
-      { op: 'add', task: delegated(id, { order: undefined, budget: { tokens } }), handle: id },
-      { op: 'add', task: spec(`check-${id}`, { readOnly: true, order: undefined, dependencies: [id] }) },
-    ];
-
-    it('holds an edit to what the plan\'s other tasks still ask', () => {
-      const scope = scopeOf(root(), 0, standing(7_000_000));
-      expect(messages(edited(scope, ...added('more', 4_000_000)))).toEqual(['Level 0 refused limits.tokens: asked 11000000, and there is 10000000.']);
-      expect(edited(scope, ...added('more', 3_000_000)).ok).toBe(true);
-    });
-
-    it('leaves a plan already past what is there free to come down, and to change what asks no more', () => {
-      const scope = scopeOf(root(), 0, standing(6_000_000, 6_000_000));
-      expect(edited(scope, { op: 'update', taskId: 'd1', changes: { budget: { tokens: 5_000_000 } } }).ok).toBe(true);
-      expect(edited(scope, { op: 'update', taskId: 'd1', changes: { goal: 'another' } }).ok).toBe(true);
-      expect(messages(edited(scope, { op: 'update', taskId: 'd1', changes: { budget: { tokens: 7_000_000 } } }))).toEqual(['Level 0 refused limits.tokens: asked 13000000, and there is 10000000.']);
-    });
-
-    it('counts nothing for a task that has finished, whatever a whole plan\'s JSON says of it', () => {
-      const done = standing(6_000_000, 3_000_000).map((task) => (task.id === 'd0' ? { ...task, status: 'completed' as const } : task));
-      const scope = scopeOf(root(), 0, done);
-      expect(edited(scope, ...added('more', 6_000_000)).ok).toBe(true);
-      expect(submitted(scope, [...asking(6_000_000, 3_000_000), ...added('more', 6_000_000).map((op) => ({ ...op.task, order: 9 }))]).ok).toBe(true);
-    });
-
-    it('reads what a ledger says is left over the mandate\'s limit, and a task\'s own ask from it', () => {
-      const budget = { limit: 10_000_000, left: 5_000_000, stillAsks: (task: Pick<Task, 'id'>) => (task.id === 'd0' ? 1_000_000 : 4_000_000) };
-      const held = (tasks: Task[]) => scopeOf(root(), 0, tasks, false, budget);
-      expect(submitted(held([]), asking(9_000_000, 9_000_000)).ok).toBe(true);
-      const three = { ...budget, stillAsks: () => 3_000_000 };
-      expect(messages(submitted(scopeOf(root(), 0, [], false, three), asking(3_000_000, 3_000_000)))).toEqual(['Level 0 refused limits.tokens: asked 6000000, and there is 5000000.']);
-    });
-
-    it('holds one task to a raised limit, which its saved mandate does not know of, and to a lowered one', () => {
-      const raised = { limit: 15_000_000, left: 15_000_000, stillAsks: (task: Pick<Task, 'budget'>) => task.budget?.tokens ?? 0 };
-      const child = root({ level: 'act' });
-      expect(submitted(scopeOf(child, 1, [], true, raised), asking(12_000_000)).ok).toBe(true);
-      const lowered = { limit: 4_000_000, left: 9_000_000, stillAsks: () => 0 };
-      expect(messages(submitted(scopeOf(child, 1, [], true, lowered), asking(5_000_000)))).toEqual(['Level 1 refused limits.tokens: asked 5000000, and there is 4000000.']);
-    });
-  });
-
-  it('takes a ninth delegated task in a root plan with 8 finished ones, held only by the budget (D19)', () => {
+  it('takes a ninth delegated task in a root plan with 8 finished ones (D19)', () => {
     const planned = checked(Array.from({ length: 8 }, (_, i) => [delegated(`d${i}`), readOnlyCheck(`c${i}`, [`d${i}`])]).flat());
     if (!planned.ok) throw new Error('expected a plan');
     const done = planned.tasks.map((task) => ({ ...task, status: 'completed' as const }));
-    const ninth = (tokens: number) => new PlanChangeCheck(scopeOf(root(), 0, done)).checkNow({ kind: 'ops', ops: [
-      { op: 'add', task: delegated('d8', { order: undefined, budget: { tokens } }), handle: 'd8' },
+    const ninth = new PlanChangeCheck(scopeOf(root(), 0, done)).checkNow({ kind: 'ops', ops: [
+      { op: 'add', task: delegated('d8', { order: undefined, budget: undefined }), handle: 'd8' },
       { op: 'add', task: spec('c8', { readOnly: true, order: undefined, dependencies: ['d8'] }) },
     ] as TaskOp[] }, 'land');
-    expect(messages(ninth(5_000_000))).toEqual([]);
-    expect(messages(ninth(20_000_000))).toEqual(['Level 0 refused limits.tokens: asked 20000000, and there is 10000000.']);
+    expect(messages(ninth)).toEqual([]);
   });
 
   it('takes the 31st task of a child plan (D19)', () => {

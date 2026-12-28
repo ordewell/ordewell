@@ -56,37 +56,6 @@ export function StepField({ label, value, min, max = Infinity, disabled, hint, o
   );
 }
 
-/**
- * A number typed on the system's number keyboard. That has no Return, so the
- * number is done with when the box is left, by the keyboard's Done or a tap
- * elsewhere. What is wrong with it is said beside it.
- */
-export function NumberField({ label, unit, decimal, text, disabled, error, hint, onText, onDone }: {
-  label: string; unit?: string; decimal?: boolean; text: string; disabled?: boolean; error: string | null; hint?: string; onText: (text: string) => void; onDone?: () => void;
-}): JSX.Element {
-  const id = useId();
-  return (
-    <div className="phone-field">
-      <div className="phone-switch">
-        <label htmlFor={id}>{label}</label>
-        <span className="phone-number">
-          <input
-            id={id} type="text" inputMode={decimal ? 'decimal' : 'numeric'} autoComplete="off" spellCheck={false}
-            value={text} disabled={disabled} aria-invalid={error !== null} aria-describedby={`${id}-error ${id}-hint`}
-            onChange={(event) => onText(event.target.value)}
-            onBlur={onDone}
-            onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
-          />
-          {unit && <span aria-hidden="true">{unit}</span>}
-        </span>
-      </div>
-      {/* Read out when it can be: it changes with each key, and an alert would cut the typing off. */}
-      <p className="phone-number-error" id={`${id}-error`} aria-live="polite">{error}</p>
-      {hint && <p className="phone-hint" id={`${id}-hint`}>{hint}</p>}
-    </div>
-  );
-}
-
 /** Two or three choices side by side, the chosen one's hint under them. */
 export function ChoiceField<T extends string | boolean>({ label, options, value, disabled, onPick }: {
   label: string; options: ReadonlyArray<{ label: string; value: T; hint?: string }>; value: T; disabled?: boolean; onPick: (value: T) => void;

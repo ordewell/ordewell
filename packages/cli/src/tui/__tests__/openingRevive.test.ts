@@ -16,7 +16,7 @@ import { messagesOf } from './chat';
 
 const RUN_SETTINGS: GlobalRunSettings = {
   supervisorLevel: 'watch', mergeAtGatesAutomatically: false, plannedWithTrailer: true, tasksUseClaudeAiConnectors: false, logCleanupDays: 60, sessionDeletionDays: 0,
-  autorun: false, supervisorRetryLimit: 3, wakeUpReadBudget: 0, delegationTokens: 0, delegationBudget: 0,
+  autorun: false, supervisorRetryLimit: 3, wakeUpReadBudget: 0, delegationTokens: 0, delegationUnlimited: false, delegationBudget: 0,
   delegationDepth: 2,
 };
 

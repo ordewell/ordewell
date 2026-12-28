@@ -150,7 +150,7 @@ kept children; a restart does not.
 
 **Tree node** — the one kind of node a Session is at every depth. Its side of the
 budget ledger is `NodeFunding` (a root opens the tree's log and is charged
-nothing; a child holds what its parent carved), what it reads of its own plan,
+nothing; a child is held to every cap over it), what it reads of its own plan,
 the plans below it and its board is `NodeReading` (each read made afresh), and
 where it sits under its parent is `NodeSeat`. Each has a root and a child variant
 chosen at construction, so the Session never asks its depth. The choice is made
@@ -1652,7 +1652,8 @@ goes on: the `checkpoint` tool call. The task is `awaiting_user` with reason
 reason `question-lost`: nothing is left to hear an answer, its row and the inbox say so,
 and Continue picks up its **Child plan**.
 Answered with approve — which carries no note, but on a delegated task can carry the
-answer to its subplanner's question and a raise — or reject with a reason: the
+answer to its subplanner's question and a raise, and at the *token limit* is one of two
+bare answers, the user's alone, or reject with a reason: the
 TUI task view's *checkpoint card* (`enter` replies with the composer text as
 the reason and the task goes on in the same session following it; `ctrl-y`
 approves; `ctrl-g` rejects, with nothing typed a plain no), `/checkpoint <id> approve|reject [reason]`, `ordewell checkpoint`,
@@ -4285,24 +4286,25 @@ no capability, only authority.
 need one no grant gives. A subplanner, the actor a child plan's turns act as, has
 its grants alone at the **Command seam**: allow or refuse, never ask.
 
-**Budget ledger** (`services/TreeLedger.ts`, ADR-0056 M5) — a tree's token budgets,
-the root's and shared with every Session under it. Each node has a `limit`,
-`committed` (what its children hold), `spent` and `reserve`, in tokens, cache reads
-included: the input and output `UsageTotals` counts (`spentTokens`). A *carve* commits
-a child's limit from its parent's *room*, which is `limit` less the other three, and
-what `narrow` is handed as the parent's tokens; a *raise* does the same for an open
-child, from a parent's answer, and is a grant to its task, so a later child of that task
-is carved from the stated budget plus every raise, less what was spent; on close, what a child did not spend returns to
-its parent and no further, on every end but a crash, whose node closes at the next
-carve of its task. `reserve` is an allowance per live session and a
-subplanner's share for its next turn, which spends that first; a session's allowance is
-twice the largest call its node has seen, and a turn's twice the largest its subplanner
-has made, each within a floor of 200,000 and a cap of 1,000,000. A node's own spending
-past its room takes its children's. Only a child is charged: the root's tasks and
-planner are not, and a flat run has no ledger. Rebuilt from the **Event log** by the
-same fold that keeps it live, never from a save of its own.
-*Avoid:* "quota", "credits", "cost": it counts tokens, and no money; "budget" alone
-for `limit`, one of its four numbers.
+**Main subplanner**: the **Child plan** of a **Delegated task** in the session's own plan:
+depth 1. The user's *token limit* is each one's, for it and everything below it
+(ADR-0056 M5); a finished one counts for nothing.
+*Avoid:* "tree" for what the limit covers: a session has one tree and many of these.
+
+**Budget ledger** (`services/TreeLedger.ts`, ADR-0056 M5): what each node of a tree has
+spent, in tokens, cache reads included (`spentTokens`), and the *caps* over it: the user's
+limit on its main subplanner (`personLimit`, null for no limit) and a budget a planner
+wrote for it or for a node above it. A cap holds nothing back from the plans beside it. A
+*raise* lifts a planner's budget, is a grant to its task, and never lifts the user's limit.
+A live session holds an allowance under every cap over it, twice the largest call its node has
+seen and a turn's twice the largest its subplanner has made, each within a floor of
+200,000 and a cap of 1,000,000, and each cap keeps its subplanner a share for its
+report. A planner's budget reached ends in that report; the user's limit reached
+(`Task.atLimit`) saves the work and asks the user, Continue or Stop here. Only a child is
+charged: the root's tasks and planner are not, and a flat run has no ledger. Rebuilt from
+the **Event log** by the same fold that keeps it live, never from a save of its own.
+*Avoid:* "quota", "credits", "cost": it counts tokens, and no money; "budget" for the
+user's limit.
 
 **Event log** (`EventStore`, `utils/treeEventLog.ts`, ADR-0058 S3) — one append-only
 log per root, `tree-events.jsonl` in the root's session directory, behind a port. It
@@ -4318,20 +4320,22 @@ ids that are each a child's number under its parent and never change. So a move 
 plan rewrites no history.
 
 **Delegation** — the **Run setting** that lets a plan hand a separable part of
-its goal to a child plan (ADR-0055 D21): `delegationTokens`, a tree's token budget,
-0 being off. Off by default, and read from the session's copy at each check, so a
-run keeps no copy of it. Surfaces call the control **Subplanners**: an on/off
-switch with the budget as a row only while it is on. `delegationBudget` is the budget
+its goal to a child plan (ADR-0055 D21): `delegationTokens`, the token limit of each **Main
+subplanner**, 0 being off. `delegationUnlimited` says there is no limit, with a number above
+0 left beside it that only says delegation is on; `subplannerLimit` reads the two. Off by
+default, and read from the session's copy at each check, so a run keeps no copy of it. Surfaces call the control **Subplanners**: an on/off
+switch with the limit as a row only while it is on. `delegationBudget` is the limit
 the user last entered, kept while off and across restarts; it turns nothing on, and
-the mandate reads `delegationTokens` only. The first time there is no kept budget, so
-turning on asks the user for one, offering 200 million tokens for them to keep or change; it
-is never saved until they confirm it, and cancelling saves nothing. A surface warns of
-a budget under 30,000,000, takes and shows it in millions of tokens, and a delegated task's own budget is at least 3,000,000. Turning on always asks for a confirmation that says a subplanner plans in Act
-with autorun and no person reads its plan, and that the budget is counted
-approximately. A tree's depth is one more run setting beside it (ADR-0055 D19):
+the mandate reads `delegationTokens` only. Turning on takes the user's last choice, no limit
+included, and the first time 200 million tokens (`turnSubplannersOn`), so nobody types a
+number for it. It always asks for a confirmation that names that limit and says a subplanner
+plans in Act with autorun and no person reads its plan; cancelling saves nothing. Every
+surface shows the limit as one row, "Limit for each subplanner", with Change and No limit
+and one line under it, in the words of `runSettingsText.ts`. It takes and shows millions of
+tokens, refuses a chosen limit under 3,000,000, and warns under 30,000,000. A tree's depth is one more run setting beside it (ADR-0055 D19):
 `delegationDepth`, the levels below the root, 1 to 4, and kept, like the
-budget, while delegation is off. Nothing limits how many tasks a plan holds over its life, only what runs at once. The desktop's Settings puts **Subplanners** in
-Advanced's Experimental group, with the budget and the depth beside it while it is
+limit, while delegation is off. Nothing limits how many tasks a plan holds over its life, only what runs at once. The desktop's Settings puts **Subplanners** in
+Advanced's Experimental group, with the limit and the depth beside it while it is
 on, and says that a change applies to that session with the user's next message, which opens
 its planner's conversation again (`Session.delegationPending` while it waits), and to no
 other open session. The
@@ -4339,16 +4343,16 @@ TUI's `/settings` and `ordewell delegation` (`depth`) set the
 same fields, the chat's Run block in the desktop and in VS Code too. Every build offers
 it (`delegationOffered`, which a daemon's settings carry for its clients, and which each
 surface reads instead of a constant of its own) unless the kill switch
-`ORDEWELL_DELEGATION=0` is set: the budget is the user's switch. A budget
+`ORDEWELL_DELEGATION=0` is set: the limit is the user's switch. A limit
 counts once confirmed: the write that turns delegation on records
-`delegationConfirmed` in the settings file, turning off removes it, and a budget
+`delegationConfirmed` in the settings file, turning off removes it, and a limit
 saved without it (the desktop's from before every build offered delegation, or one
-written in by hand) reads as off with that budget kept, so turning on asks again; the
-desktop says so beside the switch.
+written in by hand) reads as off with that limit kept, so turning on asks again.
 
 **Delegated task** (`type: 'delegated'`, `models/Delegation.ts`, ADR-0055) — a
 top-level task that holds a `goal`, not a prompt: its attempt is a **Child plan**. It
-carries a required `budget` and, unless it is `readOnly`, `protectedPaths`, the paths
+may carry a `budget`, a token cap below what it would share or a time limit, and, unless it is
+`readOnly`, carries `protectedPaths`, the paths
 its child may not change, relative to the repository and in any case (D7), and it needs a check: a task that depends on it directly and
 is a read-only AI task or a read-only **Script task**, which a new attempt takes back
 and which starts by itself once the task passes and it is ready, with no scheduler too.
@@ -4359,7 +4363,7 @@ no protected path changed, and its subplanner called `task_complete` on the atte
 token (D6). Its conflict is repaired by a plain runner in the mode its node's autonomy
 gives, held to its protected paths (D14).
 Its row (`delegation`, a `DelegatedRow`) is derived when a status goes out and kept
-nowhere: where its child's tasks stand, what is left of its budget across every child it
+nowhere: where its child's tasks stand, what is left of the least that caps it across every child it
 has had, and *stopping* while a Stop still winds its subtree down, though the task
 already reads as not started (D16, D20).
 *Avoid:* "subtask" (`subtasks` share their parent's plan, planner and branch).

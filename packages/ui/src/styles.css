@@ -2325,6 +2325,11 @@ body.vscode-high-contrast-light .planner-pill-login::before {
   background: var(--red-subtle);
 }
 
+/* The limit of each subplanner is ui's own row, at this block's size. */
+.run-settings :is(.ow-limit, .ow-limit-hint, .ow-button) { font-size: 11px; }
+.run-settings .ow-limit-line { color: var(--text-secondary); }
+.run-settings .ow-limit-hint:not(.ow-limit-error) { color: var(--text-muted); }
+
 .run-setting:has([aria-invalid='true']) .run-setting-hint {
   color: var(--red);
 }

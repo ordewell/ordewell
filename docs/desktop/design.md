@@ -2278,26 +2278,24 @@ This app, then Advanced. Every field in a card takes the `inset` surface.
   where a person looks for it.
 - **Subplanners.** The Experimental group's one switch, its label followed by a
   neutral `Badge` reading "Experimental" (amber is Needs you's), and a one-line
-  hint. It is on while the tree budget is above 0. Turning it on asks inline, in a
-  bordered `inset` box under the label: "Turn Subplanners on?", what a
-  subplanner may do with no person reading its plan, and how the budget is
-  counted, then Turn on and Cancel. With no budget kept, the box holds a Tree
-  budget field filled with 200, `million tokens` beside it, under a line that says why that is a
-  reasonable first budget, and Turn on is disabled while it holds no number above
-  0; under the field, a budget below 30 million is warned of, with a button that
-  fills in the suggestion, there for a low kept budget too. Cancel saves
-  nothing. Turning off writes only the budget's 0, so the daemon
-  keeps the budget and the depth for next time. While it is on, two fields
-  sit indented under it, each with a hint that names its value: Tree budget
-  (millions of tokens, decimals taken, a full count read as tokens, text that is
-  none put back to the saved budget, with the same warning and button) and Maximum depth
-  (1 to 4, core's `DEPTH_LIMIT`).
+  hint. Turning it on asks inline, in a bordered `inset` box under the label:
+  "Turn Subplanners on?", what a subplanner may do with no person reading its plan, and
+  the limit it starts with, then Turn on and Cancel. That limit is the one chosen last,
+  200M tokens the first time, so nobody types a number to turn it on. Cancel saves
+  nothing. Turning off writes only the limit's 0, so the daemon keeps the limit and the
+  depth for next time. While it is on, two rows sit indented under it: the limit
+  (ui's `SubplannerLimit`, the same in the chat's Run block and on the phone) and Maximum
+  depth (1 to 4, core's `DEPTH_LIMIT`). The limit is one line, "Limit for each subplanner:
+  200M tokens", then Change and No limit, and one hint under it that says what it covers,
+  or with none what that can cost. Change puts a box in the line's place, in millions of
+  tokens (decimals taken, a full count read as tokens), with Save and Cancel; Enter saves,
+  Escape cancels, and leaving the box does neither. Under 3 million is refused under the
+  box, and under 30 million is warned of there and under the line.
   The whole group shows only where the daemon says it offers delegation
   (`delegationOffered`, every daemon but one under `ORDEWELL_DELEGATION=0`). Under
   the hint, a second line says a change applies to this session with the
   next message, is the default for new ones and reaches no other open session; until
-  that message, one more line says the change still waits for it; and, while it is off with a
-  budget kept, a third says the budget is kept and turning it on asks first.
+  that message, one more line says the change still waits for it.
 
 ### Radii, elevation and motion
 
