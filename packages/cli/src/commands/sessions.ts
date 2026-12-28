@@ -2,7 +2,7 @@ import { expandSessionId, hasFlag, positionals, saveLastSession, readLastSession
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient } from '../apiClient';
 import { sessionAgeWords, sessionGoalPreview, sessionStatusWord } from '../utils/output';
-import { deleteSessionQuestion, SESSION_PREFIX, sessionIdMatches } from '../utils/sessionDelete';
+import { deleteSessionQuestion, resolveDeleteId, SESSION_PREFIX } from '../utils/sessionDelete';
 import { handleSessionsRestore, RESTORE_USAGE } from './sessionRestore';
 import { askYesNo, fail, listedStatusWord } from './shared';
 
@@ -108,10 +108,9 @@ export async function handleSessions(subArgs: string[], injectedApi?: ApiClient,
 async function deleteTarget(api: ApiClient, typed: string, workspace: string, io: SessionsIo): Promise<string> {
   if (typed.startsWith(SESSION_PREFIX)) return typed;
   const sessions = await api.getSessions(workspace).catch((err: unknown) => fail(`Failed to delete session: ${(err as Error).message}`));
-  const matches = sessionIdMatches(typed, sessions.map((s) => s.id));
-  if (matches.length > 1) fail(`Could not delete ${typed}: "${typed}" matches more than one session (${matches.join(', ')}).`);
-  const [id] = matches;
-  const session = sessions.find((s) => s.id === id);
+  const resolved = resolveDeleteId(typed, sessions.map((s) => s.id));
+  if ('error' in resolved) fail(resolved.error);
+  const session = sessions.find((s) => s.id === resolved.sessionId);
   if (!session || session.id === typed) return typed;
 
   const question = deleteSessionQuestion(session.id, session);

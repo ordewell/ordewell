@@ -9,7 +9,7 @@ import { RequestTimeoutError, UnreadableResponseError, deliveryOf, type ApiClien
 import { beforeOpenTurn, followPendingModels, DaemonRefusal, describeSignInOutcome, planEditChain, runnerEntryReadiness, TRIMMED_LOGS_NOTE, waitForSignIn, type LoginEnd, type SignInVerdict } from '@ordewell/core';
 import { normalizeCatalog, type Catalog } from '../catalog';
 import { plannerSwitchRecall, uninstalledPlannerRefusal } from '../plannerModelSwitch';
-import { SESSION_PREFIX, sessionIdMatches } from '../utils/sessionDelete';
+import { resolveDeleteId, SESSION_PREFIX } from '../utils/sessionDelete';
 import type { Action, Effect } from './reducer';
 import { answerWords, type ChatRestored, type MergeYes } from './reducers/shared';
 import type { PickedPlanner, SessionView } from './state';
@@ -1716,11 +1716,7 @@ async function resolveDeleteSessionId(
 ): Promise<{ sessionId: string } | { error: string }> {
   if (!id || id.startsWith(SESSION_PREFIX)) return { sessionId: id };
   const sessions = await deps.api.getSessions(deps.workspace);
-  const matches = sessionIdMatches(id, sessions.map((s) => String(s.id)));
-  if (matches.length > 1) {
-    return { error: `Could not delete ${id}: "${id}" matches more than one session (${matches.join(', ')}).` };
-  }
-  return { sessionId: matches[0] ?? id };
+  return resolveDeleteId(id, sessions.map((s) => String(s.id)));
 }
 
 async function loadSessions(deps: EffectDeps): Promise<void> {

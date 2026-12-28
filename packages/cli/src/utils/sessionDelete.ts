@@ -12,6 +12,17 @@ export function sessionIdMatches(id: string, ids: Iterable<string>): string[] {
   return [...matches];
 }
 
+/**
+ * The session a typed id means for a delete. A full id, or one nothing matches,
+ * is returned as typed for the daemon to accept or refuse; any other
+ * `sessionId` than the one typed has to be asked about first.
+ */
+export function resolveDeleteId(typed: string, ids: Iterable<string>): { sessionId: string } | { error: string } {
+  const matches = sessionIdMatches(typed, ids);
+  if (matches.length > 1) return { error: `Could not delete ${typed}: "${typed}" matches more than one session (${matches.join(', ')}).` };
+  return { sessionId: matches[0] ?? typed };
+}
+
 /** What to ask before a session is deleted, or why there is nothing to ask. */
 export function deleteSessionQuestion(
   sessionId: string,
