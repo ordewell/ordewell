@@ -127,3 +127,27 @@ struct PushReceiverTests {
         #expect(own.accessGroup == nil && own.accessibility == .afterFirstUnlockThisDeviceOnly)
     }
 }
+
+@Suite("whether a notice only repeats what is on screen")
+struct SeenNoticeTests {
+    private let notice = PushTarget(room: "studio", session: SessionRef(id: "s1", workspace: "/work"), title: "Fix it", waits: true)
+    private let front = FrontSession(room: "studio", id: "s1", workspace: "/work")
+
+    @Test func aNoticeOfTheSessionInFrontIsShownWhileItsComputerIsNotConnected() {
+        #expect(notice.isSeen(on: front, live: true))
+        #expect(!notice.isSeen(on: front, live: false))
+    }
+
+    @Test func aNoticeOfAnythingElseIsShown() {
+        #expect(!notice.isSeen(on: nil, live: true))
+        #expect(!notice.isSeen(on: FrontSession(room: "laptop", id: "s1", workspace: "/work"), live: true))
+        #expect(!notice.isSeen(on: FrontSession(room: "studio", id: "s2", workspace: "/work"), live: true))
+        #expect(!notice.isSeen(on: FrontSession(room: "studio", id: "s1", workspace: "/other"), live: true))
+        #expect(!PushTarget(room: "studio", session: nil, title: "2 sessions", waits: true).isSeen(on: front, live: true))
+    }
+
+    @Test func aSessionBegunOnTheNewSessionScreenIsKnownByItsId() {
+        #expect(notice.isSeen(on: FrontSession(room: "studio", id: "s1", workspace: nil), live: true))
+        #expect(!notice.isSeen(on: FrontSession(room: "studio", id: "s2", workspace: nil), live: true))
+    }
+}
