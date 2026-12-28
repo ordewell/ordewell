@@ -381,6 +381,8 @@ export type Action =
   | { type: 'childFailed'; sessionId: string; message: string; code?: DaemonErrorCode; text?: string }
   /** The daemon no longer serves this child: the plans at and below it leave the screen. */
   | { type: 'childGone'; sessionId: string; message: string }
+  /** Typed words whose editor closed on send, and which the call did not land. */
+  | { type: 'wordsRefused'; sessionId: string; taskId?: string; text: string }
   | { type: 'spinnerTick' };
 
 export interface Step {

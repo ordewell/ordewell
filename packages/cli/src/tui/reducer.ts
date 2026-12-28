@@ -15,7 +15,7 @@ import { newSession, pickRewindTarget, runCommand, STILL_OPENING, updatePlanned 
 import { refillAccounts } from './reducers/accounts';
 import { revertPreviewed } from './reducers/revert';
 import { adoptCompaction, followCompaction } from './reducers/compaction';
-import { disarmStop, drainQueue, forceSendPlanner, giveBackToEditor, giveBackUnsent, plannerEscape, queueToEditor, restoreForced, shareHeld, takenBack, unqueueNewest } from './reducers/turnQueue';
+import { disarmStop, drainQueue, forceSendPlanner, giveBackRefused, giveBackToEditor, giveBackUnsent, plannerEscape, queueToEditor, restoreForced, shareHeld, takenBack, unqueueNewest } from './reducers/turnQueue';
 import { applySettings, foldRun, followSession, leaveSession, planSnapshot, withRun } from './reducers/incoming';
 import { pulseAfter } from './plannerPulse';
 import { foldSavedFailure, reportTurnFailure } from './reducers/turnFailure';
@@ -762,6 +762,10 @@ function reduceAction(state: TuiState, action: Action): Step {
     case 'childMessaged':
       if (stale(state, action.sessionId)) return step(state);
       return step(childMessaged(state, action.status));
+
+    // Another session's composer is no place for them.
+    case 'wordsRefused':
+      return step(stale(state, action.sessionId) ? state : giveBackRefused(state, action.text, action.taskId));
 
     case 'childFailed':
       return childFailed(state, action);

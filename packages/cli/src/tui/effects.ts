@@ -504,7 +504,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       // The daemon derives the list afresh and refuses a stale id in plain words, which `failedFrom` shows as they are.
       let said = '';
       const request = async (): Promise<void> => {
-        said = (await api.answerEscalation(sessionId, { id, option, ...(note ? { note } : {}), ...(confirmed ? { confirmed } : {}) })).message;
+        said = (await keepingWords(deps, sessionId, note, undefined, () => api.answerEscalation(sessionId, { id, option, ...(note ? { note } : {}), ...(confirmed ? { confirmed } : {}) }))).message;
       };
       await (effect.watch ? withRun(deps, sessionId, request) : request());
       await refreshPlan(deps, sessionId);
@@ -520,11 +520,14 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       return;
     }
 
-    case 'updateTask':
-      await editPlan(deps, effect.sessionId, effect.revision, (revision) => api.updateTask(effect.sessionId, effect.taskId, effect.changes, ...(revision === undefined ? [] : [revision] as const)));
+    case 'updateTask': {
+      const { prompt } = effect.changes;
+      await keepingWords(deps, effect.sessionId, typeof prompt === 'string' ? prompt : undefined, effect.taskId, () =>
+        editPlan(deps, effect.sessionId, effect.revision, (revision) => api.updateTask(effect.sessionId, effect.taskId, effect.changes, ...(revision === undefined ? [] : [revision] as const))));
       await refreshPlan(deps, effect.sessionId);
       dispatch({ type: 'notice', message: effect.message });
       return;
+    }
 
     case 'removeTask':
       await editPlan(deps, effect.sessionId, effect.revision, (revision) => api.removeTask(effect.sessionId, effect.taskId, ...(revision === undefined ? [] : [revision] as const)));
@@ -1592,6 +1595,19 @@ function turnReplies(plan: unknown): Array<Pick<SerializedConversationMessage, '
 
 /** One client's edits go in order, so a quick second one names the plan the first left (see `planEditChain`). */
 const editChains = new WeakMap<object, ReturnType<typeof planEditChain>>();
+
+/**
+ * A call that carries typed words nothing else on screen holds any more. A
+ * refused connection is left out: `runEffect` sends the same call again.
+ */
+async function keepingWords<T>(deps: EffectDeps, sessionId: string, text: string | undefined, taskId: string | undefined, send: () => Promise<T>): Promise<T> {
+  try {
+    return await send();
+  } catch (err) {
+    if (text && !isConnectionRefused(err)) deps.dispatch({ type: 'wordsRefused', sessionId, ...(taskId ? { taskId } : {}), text });
+    throw err;
+  }
+}
 
 /**
  * One plan edit. A refusal because the plan moved on (ADR-0084 M8) shows the
