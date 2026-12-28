@@ -12,6 +12,7 @@ import http from 'http';
 import { existsSync, readFileSync, unlinkSync } from 'fs';
 import { homedir } from 'os';
 import { join } from 'path';
+import { ownConnection } from './daemonCall';
 import { globalDataDir } from './globalDataDir';
 import { bearerHeaderValue, clearDaemonToken, readDaemonToken } from './daemonToken';
 import { ensurePrivateDir, writePrivateFile } from './privateFile';
@@ -213,7 +214,8 @@ function httpRequestWithToken(method: 'GET' | 'POST', port: number, path: string
   // that is the remote port, not the one connected to (ADR-0084 M3).
   if (hostPort !== undefined) headers.Host = `127.0.0.1:${hostPort}`;
   return new Promise((resolvePromise, reject) => {
-    const req = http.request({ method, host: '127.0.0.1', port, path, timeout: timeoutMs, headers }, (res) => {
+    // On a connection of its own: a reset of one left over from the last probe says nothing about the daemon.
+    const req = http.request({ method, host: '127.0.0.1', port, path, timeout: timeoutMs, headers, agent: ownConnection }, (res) => {
       // Decoded once the body is whole: a multi-byte character split across two
       // chunks would otherwise turn into U+FFFD at the seam.
       const chunks: Buffer[] = [];

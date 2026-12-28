@@ -404,6 +404,7 @@ export {
   daemonClaimedBy,
   releaseDaemonClaim,
 } from './utils/daemonProcess';
+export { describeLostCall, isDroppedConnection, lostKindOf, ownConnection, type LostKind } from './utils/daemonCall';
 export type { DaemonHttpResponse, DaemonIdentity, DaemonProbe, DaemonStopOutcome } from './utils/daemonProcess';
 export { killTree, processAlive, spawnInOwnGroup, watchedRunnerGroups } from './utils/processTree';
 export { scratchDir } from './utils/privateTempDir';

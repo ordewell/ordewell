@@ -121,6 +121,12 @@ export class ConversationViewHost {
     return newest?.type === 'message' ? newest.text : undefined;
   }
 
+  /** Whether the person had the last word: nothing the planner said is drawn after it. */
+  waitsForReply(): boolean {
+    const last = [...this.view.blocks].reverse().find((block) => block.type === 'message' && block.role !== 'system');
+    return last !== undefined && isUserMessage(last);
+  }
+
   /** Whether the queue every client shares holds `text`. */
   queues(text: string): boolean {
     return this.shared.some((prompt) => prompt.text.trim() === text.trim());

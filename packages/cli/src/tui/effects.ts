@@ -1475,8 +1475,8 @@ async function converse(deps: EffectDeps, sessionId: string, call: () => Promise
 
 /**
  * Why a request that went out got no answer, in a few words and without the
- * request: the error's name or code, how long it waited and, for a timeout, the
- * bound it hit — when the request had one. What the user needs to tell a
+ * request: a timeout or a broken connection, how long it waited and, for a
+ * timeout, the bound it hit — when the request had one. What the user needs to tell a
  * configured bound from a reset, and a turn's own end from either.
  */
 function describeLoss(err: unknown, elapsedMs: number): string {
@@ -1486,10 +1486,7 @@ function describeLoss(err: unknown, elapsedMs: number): string {
     const bound = `${formatElapsed(err.timeoutMs)}${err.viaEnv ? ' from ORDEWELL_HTTP_TIMEOUT_MS' : ''}`;
     return `timed out ${waited}, limit ${bound}`;
   }
-  const code = (err as { code?: unknown } | null)?.code;
-  const message = (err instanceof Error ? err.message : String(err)).replace(/\s+/g, ' ').slice(0, 80);
-  const named = typeof code === 'string' && !message.includes(code) ? `${code}: ${message}` : message;
-  return `${named} ${waited}`;
+  return `the connection broke ${waited}`;
 }
 
 function formatElapsed(ms: number): string {

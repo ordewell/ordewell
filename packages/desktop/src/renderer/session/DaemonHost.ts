@@ -10,6 +10,9 @@ export type { Confirm, HeldLink, Reviewer, SessionNavigator, SessionSnapshotView
 /** What a host may replace in a test, or let the window supply in the app. */
 export type DaemonHostOptions = DaemonSessionHostOptions & Pick<DesktopDialogs, 'askForKey' | 'openLogin'>;
 
+/** A daemon that stopped is started again within seconds; past this the words are better back with the person. */
+const LOST_WAIT_MS = 30_000;
+
 /**
  * One workspace's session in the desktop window: ui's {@link DaemonSessionHost}
  * over main's daemon bridge, asking in the window's own dialogs, with the
@@ -22,7 +25,7 @@ export class DaemonHost extends DaemonSessionHost {
       confirm: ask,
       ...(askForKey ? { askForKey } : {}),
       ...(openLogin ? { openLogin } : {}),
-    }), timings);
+    }), { lostWaitMs: LOST_WAIT_MS, ...timings });
   }
 
   // Declared again one prototype up from an instance: vitest's spy on a getter looks for it only there, and restores it wrongly otherwise.

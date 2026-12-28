@@ -30,7 +30,7 @@ import { RENDERER_TIMING_SOURCE, rendererDelay } from './rendererTiming';
 import { forkBundledDaemon, pidNamedIn } from './daemon/forkDaemon';
 import { findLiveRuns, type LiveRun } from './daemon/liveRuns';
 import { HolderConnections, type HolderSite } from './daemon/holders';
-import { DaemonProxy } from './daemon/proxy';
+import { DaemonProxy, type LostCallRecord } from './daemon/proxy';
 import { Presence } from './presence';
 import { registerIpc } from './ipc';
 import { TerminalChannel } from './terminal/TerminalChannel';
@@ -151,7 +151,9 @@ async function main(): Promise<void> {
   nativeTheme.themeSource = prefs.get().theme;
 
   const port = resolveDaemonPort();
+  const log = (lost: LostCallRecord): void => startupLog.record('daemon.lost', lost);
   const proxy = new DaemonProxy({
+    log,
     port: () => port,
     token: () => readDaemonToken(port),
     onUnreachable: () => late.daemon?.noteUnreachable(),
@@ -163,7 +165,7 @@ async function main(): Promise<void> {
     readHolder: (sessionId, workspace) => readLiveHolder(sessionId, workspace),
     readToken: (p) => readDaemonToken(p),
     probe: (p) => probeDaemon(p),
-    connect: (p, token) => new DaemonProxy({ port: () => p, token }),
+    connect: (p, token) => new DaemonProxy({ port: () => p, token, log }),
   });
   const get = async (routeId: RouteId, params?: RouteParams): Promise<{ ok: boolean; data?: unknown }> => {
     const built = buildRequest(routeId, params);
@@ -192,6 +194,7 @@ async function main(): Promise<void> {
     install: (target, offer, onOutput) => installRemote(target, offer, { ...remoteDeps, onOutput }),
     listFolder: (target, path, os) => listRemoteFolder(ssh, target, path, remoteShellFor(os)),
     proxyOf: (connection) => new DaemonProxy({
+      log,
       port: () => connection.localPort,
       hostPort: () => connection.remotePort,
       token: () => connection.token,
