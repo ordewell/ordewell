@@ -5,6 +5,7 @@ import {
 import { sanitize } from '../ansi';
 import { keepCursor } from '../planView';
 import { SESSION_KEYS, initialState, type SessionKey, type TaskView, type TuiState } from '../state';
+import { taskTypeOf } from '../taskAssignment';
 import { hear } from '../transcript';
 import { dropApproval, enqueueApproval } from './approvals';
 import { refillInbox } from './inbox';
@@ -82,7 +83,7 @@ function runTaskToView(t: RunTask, subtasks: TaskView[] | undefined): TaskView {
     title: planLabel(t.title, 'Untitled task'),
     description: planText(t.description ?? t.title),
     prompt: typeof t.prompt === 'string' ? sanitize(t.prompt) : undefined,
-    type: t.type === 'user' || t.type === 'script' || t.type === 'delegated' ? t.type : 'ai',
+    type: taskTypeOf(t.type),
     ...(t.type === 'delegated' && typeof t.goal === 'string' ? { goal: sanitize(t.goal) } : {}),
     ...(t.type === 'delegated' && t.delegation ? { delegation: t.delegation } : {}),
     ...(t.attempted === true ? { attempted: true } : {}),

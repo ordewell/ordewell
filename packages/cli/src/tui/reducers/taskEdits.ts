@@ -1,14 +1,16 @@
 import { codexSandboxNotice } from '@ordewell/core';
-import { goneTaskText, noExecutorRefusal, dependentsNotice, dependentsOf, loopLeaveNotice, loopRemovalRefusal, pastGateConfirmation, titledRefs, resolveUserTaskRef } from '@ordewell/core/plan-utils';
+import { goneTaskText, dependentsNotice, dependentsOf, loopLeaveNotice, loopRemovalRefusal, pastGateConfirmation, titledRefs, resolveUserTaskRef } from '@ordewell/core/plan-utils';
 import { refFor, titledRefFor, type ModelView, type TaskView, type TuiState } from '../state';
-import { assignedModelFor, modesForTask } from '../taskAssignment';
+import { effortEdit, executorRefusal, modeEdit, modelEdit, modesForTask, opsEdit, runnerEdit, skillsEdit, type TaskEdit } from '../taskAssignment';
 import { picker, pickerItemsFor } from './pickers';
 import { fail, step, withSession, type Step } from './shared';
 
-const noExecutor = (task: TaskView, manual: string, script: string): string => noExecutorRefusal(task.type, manual, script);
+const send = (state: TuiState, sessionId: string, task: TaskView, { changes, message }: TaskEdit): Step =>
+  step(state, [{ type: 'updateTask', sessionId, taskId: task.id, changes, message }]);
 
 export function openTaskRunnerPicker(state: TuiState, task: TaskView): Step {
-  if (task.type !== 'ai') return fail(state, noExecutor(task, 'they have no runner.', 'it has no runner.'));
+  const refusal = executorRefusal(task, 'runner');
+  if (refusal) return fail(state, refusal);
   const action = { kind: 'set-task-runner' as const, taskId: task.id };
   return step(
     {
@@ -38,25 +40,13 @@ export function confirmRemoveTask(state: TuiState, task: TaskView): Step {
   });
 }
 
-/**
- * Change versus ops (ADR-0020): `O` flips it, and the daemon refuses once the
- * task has started. Said up front where the answer is already known.
- */
+/** `O` flips a task between change and ops. */
 export function toggleTaskOps(state: TuiState, task: TaskView, subtask: boolean, to: boolean = !task.ops): Step {
   if (!state.sessionId) return fail(state, 'No active plan.');
-  if (task.type === 'script') return fail(state, 'A script task is an ops task already: it runs in your checkout.');
-  if (task.type !== 'ai') return fail(state, 'Only an AI task can be an ops task: a manual task already runs outside any worktree.');
-  if (subtask) return fail(state, 'A subtask runs with its parent; make the parent an ops task instead.');
+  const edit = opsEdit(refFor(state, task), task, subtask, to);
+  if ('refusal' in edit) return fail(state, edit.refusal);
   if (!!task.ops === to) return fail(state, `${refFor(state, task)} is already ${to ? 'an ops' : 'a change'} task.`);
-  return step(state, [{
-    type: 'updateTask',
-    sessionId: state.sessionId,
-    taskId: task.id,
-    changes: { ops: to },
-    message: to
-      ? `Task ${refFor(state, task)} is an ops task: it runs in your checkout once the work it depends on is merged.`
-      : `Task ${refFor(state, task)} is a change task: it runs in its own worktree.`,
-  }]);
+  return send(state, state.sessionId, task, edit);
 }
 
 /**
@@ -94,7 +84,8 @@ export function openTaskDepsPicker(state: TuiState, task: TaskView): Step {
 }
 
 export function openTaskSkillsPicker(state: TuiState, task: TaskView): Step {
-  if (task.type !== 'ai') return fail(state, noExecutor(task, 'they take no skills.', 'it takes no skills.'));
+  const refusal = executorRefusal(task, 'skills');
+  if (refusal) return fail(state, refusal);
   const action = { kind: 'set-task-skills' as const, taskId: task.id };
   const items = pickerItemsFor(state, action);
   if (items.length === 0) {
@@ -115,19 +106,12 @@ export function openTaskSkillsPicker(state: TuiState, task: TaskView): Step {
 }
 
 export function assignTaskSkills(state: TuiState, sessionId: string, task: TaskView, skills: string[]): Step {
-  return step(state, [{
-    type: 'updateTask',
-    sessionId,
-    taskId: task.id,
-    changes: { skills },
-    message: skills.length > 0
-      ? `Task ${refFor(state, task)} skills set to ${skills.join(', ')}.`
-      : `Task ${refFor(state, task)} has no skills attached.`,
-  }]);
+  return send(state, sessionId, task, skillsEdit(refFor(state, task), skills));
 }
 
 export function openTaskModePicker(state: TuiState, task: TaskView): Step {
-  if (task.type !== 'ai') return fail(state, noExecutor(task, 'they have no executor mode.', 'it has no mode.'));
+  const refusal = executorRefusal(task, 'mode');
+  if (refusal) return fail(state, refusal);
   const modes = modesForTask(state.modesByRunner, task);
   if (modes.length === 0) {
     return fail(state, `${task.assignedRunner ?? 'This runner'} declares no modes.`);
@@ -147,7 +131,8 @@ export function openTaskModePicker(state: TuiState, task: TaskView): Step {
 }
 
 export function openTaskModelPicker(state: TuiState, task: TaskView): Step {
-  if (task.type !== 'ai') return fail(state, noExecutor(task, 'they have no executor model.', 'it has no model.'));
+  const refusal = executorRefusal(task, 'model');
+  if (refusal) return fail(state, refusal);
   const action = { kind: 'set-task-model' as const, taskId: task.id };
   return step(
     {
@@ -169,7 +154,8 @@ export function openTaskModelPicker(state: TuiState, task: TaskView): Step {
 }
 
 export function openTaskEffortPicker(state: TuiState, task: TaskView): Step {
-  if (task.type !== 'ai') return fail(state, noExecutor(task, 'they have no thinking effort.', 'it has no thinking effort.'));
+  const refusal = executorRefusal(task, 'effort');
+  if (refusal) return fail(state, refusal);
   if (!task.assignedModel) return fail(state, 'Choose a model for this task before setting its thinking effort.');
   const action = { kind: 'set-task-effort' as const, taskId: task.id };
   return step(
@@ -192,22 +178,9 @@ export function assignTaskModel(
   task: TaskView,
   model: ModelView,
 ): Step {
-  const assignedModel = assignedModelFor(model, task.assignedModel?.thinkingEffort);
-  return step(state, [{
-    type: 'updateTask',
-    sessionId,
-    taskId: task.id,
-    changes: { assignedModel },
-    message: `Task ${refFor(state, task)} model set to ${model.label}.`,
-  }]);
+  return send(state, sessionId, task, modelEdit(refFor(state, task), task, model));
 }
 
-/**
- * Sends only the runner. The daemon owns the retarget (Session.setTaskRunner):
- * it re-derives model, effort and mode from the new runner's catalog, and the
- * refreshed plan comes back through the usual plan refresh. Picking a model
- * here would race that and could name one the runner cannot spawn.
- */
 export function assignTaskRunner(
   state: TuiState,
   sessionId: string,
@@ -215,13 +188,7 @@ export function assignTaskRunner(
   runner: string,
   runnerLabel: string,
 ): Step {
-  return step(state, [{
-    type: 'updateTask',
-    sessionId,
-    taskId: task.id,
-    changes: { assignedRunner: runner },
-    message: `Task ${refFor(state, task)} runner set to ${runnerLabel}.`,
-  }]);
+  return send(state, sessionId, task, runnerEdit(refFor(state, task), runner, runnerLabel));
 }
 
 export function assignTaskMode(
@@ -231,13 +198,7 @@ export function assignTaskMode(
   mode: string,
   modeLabel: string,
 ): Step {
-  return step(state, [{
-    type: 'updateTask',
-    sessionId,
-    taskId: task.id,
-    changes: { taskMode: mode },
-    message: `Task ${refFor(state, task)} mode set to ${modeLabel}.`,
-  }]);
+  return send(state, sessionId, task, modeEdit(refFor(state, task), mode, modeLabel));
 }
 
 export function assignTaskEffort(
@@ -246,16 +207,7 @@ export function assignTaskEffort(
   task: TaskView,
   thinkingEffort: string | undefined,
 ): Step {
-  const assignedModel = task.assignedModel
-    ? { ...task.assignedModel, thinkingEffort }
-    : undefined;
-  return step(state, [{
-    type: 'updateTask',
-    sessionId,
-    taskId: task.id,
-    changes: { assignedModel },
-    message: `Task ${refFor(state, task)} thinking effort set to ${thinkingEffort ?? 'runner default'}.`,
-  }]);
+  return send(state, sessionId, task, effortEdit(refFor(state, task), task, thinkingEffort));
 }
 
 export function addTask(state: TuiState, title: string): Step {
