@@ -284,6 +284,7 @@ export function toTaskLogEvent(event: StructuredEvent): TaskLogEvent | null {
     case 'model_switched':
     case 'model_drifted':
     case 'background_agent':
+    case 'background_wait':
       return null;
   }
 }

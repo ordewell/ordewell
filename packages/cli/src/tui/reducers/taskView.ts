@@ -170,6 +170,8 @@ export function answerCheckpoint(state: TuiState, sessionId: string, taskId: str
   const task = findTask(state.tasks, taskId);
   const question = waitingCheckpoint(task);
   if (!question) return step(say(state, 'system', `Task ${task?.order ?? taskId} is not waiting at a checkpoint.`));
+  // Two answers and nothing more: what is typed stays in the composer.
+  if (task?.atLimit) return step(state, [{ type: 'answerTaskCheckpoint', sessionId, taskId, answer, question }]);
   // A delegated task's approval reaches its subplanner, and only there does one carry words (ADR-0056 M8).
   const note = answer === 'reject' || task?.type === 'delegated' ? reason.trim() : '';
   return step(state, [{ type: 'answerTaskCheckpoint', sessionId, taskId, answer, question, ...(note ? { reason: note } : {}), ...(raiseTokens !== undefined ? { raiseTokens } : {}) }]);
@@ -181,7 +183,9 @@ export function answerCheckpoint(state: TuiState, sessionId: string, taskId: str
  * note, and empties the composer once sent.
  */
 function answerWaiting(state: TuiState, tv: TaskLogState, sessionId: string, decision: 'allow' | 'deny'): Step {
-  if (waitingApproval(tv) || !waitingCheckpoint(findTask(state.tasks, tv.taskId))) return answerApproval(state, tv, sessionId, decision);
+  const task = findTask(state.tasks, tv.taskId);
+  if (waitingApproval(tv) || !waitingCheckpoint(task)) return answerApproval(state, tv, sessionId, decision);
+  if (task?.atLimit) return answerCheckpoint(state, sessionId, tv.taskId, decision === 'allow' ? 'approve' : 'reject');
   if (decision === 'allow') {
     // A delegated task's Approve can carry a raise (ADR-0056 M5): only its budget is a number to type here.
     const raiseTokens = findTask(state.tasks, tv.taskId)?.type === 'delegated' ? parseCount(state.editor.text.trim(), 1) ?? undefined : undefined;

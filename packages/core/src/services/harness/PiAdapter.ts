@@ -13,7 +13,7 @@ import { PI_REPO_CONFIG } from './piRepoConfig';
 import { instructionsBlock } from './repoConfig';
 import { piExtensionSource, piReadAsk } from './piExtension';
 import { taskCompletionContract, type McpClientConfig } from '../mcp';
-import { UsageRecordBuilder } from './usageBuilder';
+import { UsageRecordBuilder, withCacheWrites } from './usageBuilder';
 import { settleWithin } from './settleWithin';
 import { TurnOutcome } from './turnOutcome';
 import { taskCompactAtOf } from '../taskCompactWindow';
@@ -114,6 +114,7 @@ type PiDialog = { id: string; kind: 'read' | 'confirm' };
  */
 export class PiAdapter extends StdioAgentAdapter implements TaskModeAgentAdapter {
   readonly holdsRules = true as const;
+  readonly tellsCompactions = true as const;
   readonly agentId = PI_MANIFEST.name;
   private started: AgentStartOptions & { mcp: McpClientConfig } | null = null;
   /** Whose token's tools the start is handed; decided once, so the tools a start offers and how far it is restricted cannot disagree. */
@@ -392,11 +393,12 @@ export class PiAdapter extends StdioAgentAdapter implements TaskModeAgentAdapter
     const usage = message.usage;
     if (!usage) return;
     const cached = usage.cacheRead ?? 0;
+    const counts = { inputTokens: (usage.input ?? 0) + cached + (usage.cacheWrite ?? 0), outputTokens: usage.output ?? 0, cachedInputTokens: cached };
+    const billable = withCacheWrites(counts, usage.cacheWrite);
     const record = this.usage.call({
       ...(message.provider && message.model ? { model: `${message.provider}/${message.model}` } : {}),
-      inputTokens: (usage.input ?? 0) + cached + (usage.cacheWrite ?? 0),
-      outputTokens: usage.output ?? 0,
-      cachedInputTokens: cached,
+      ...counts,
+      ...(billable ? { billable } : {}),
       ...(usage.totalTokens ? { contextTokens: usage.totalTokens } : {}),
       ...(usage.cost?.total ? { cost: { amount: usage.cost.total, ...(usage.cost.totalFromProvider ? { kind: 'billed' as const } : { kind: 'estimate' as const, basis: 'list' as const }) } } : {}),
     });

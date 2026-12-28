@@ -381,6 +381,7 @@ function Results({ api, target, query, mode, onError, onSay, keys }: ResultsProp
   const [truncated, setTruncated] = useState(false);
   const [failed, setFailed] = useState<string>();
   const [chosen, setChosen] = useState(0);
+  const list = useRef<HTMLUListElement>(null);
   const scopeId = JSON.stringify([target.repo, target.scope]);
   const returns = useDaemonReturns(failed !== undefined);
 
@@ -406,8 +407,12 @@ function Results({ api, target, query, mode, onError, onSay, keys }: ResultsProp
   keys.current = (event) => {
     const count = matches?.length ?? 0;
     if (!count) return;
-    if (event.key === 'ArrowDown') { event.preventDefault(); setChosen((n) => Math.min(count - 1, n + 1)); }
-    else if (event.key === 'ArrowUp') { event.preventDefault(); setChosen((n) => Math.max(0, n - 1)); }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const next = event.key === 'ArrowDown' ? Math.min(count - 1, chosen + 1) : Math.max(0, chosen - 1);
+      setChosen(next);
+      list.current?.children[next]?.scrollIntoView?.({ block: 'nearest' });
+    }
     else if (event.key === 'Enter' && matches?.[chosen]) { event.preventDefault(); open(matches[chosen] as FindMatch, true); }
   };
   useEffect(() => () => { keys.current = undefined; }, [keys]);
@@ -416,7 +421,7 @@ function Results({ api, target, query, mode, onError, onSay, keys }: ResultsProp
   if (!matches) return <Skeleton />;
   if (matches.length === 0) return <EmptyState className="ex-state" icon={FileSearch} title={mode === 'text' ? 'No line matches' : 'No file matches'} />;
   return (
-    <ul className="ex-results" aria-label="Search results">
+    <ul ref={list} className="ex-results" aria-label="Search results">
       {matches.map((match, index) => {
         const at = match.path.lastIndexOf('/');
         const base = match.path.slice(at + 1);

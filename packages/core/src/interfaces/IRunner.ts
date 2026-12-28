@@ -124,6 +124,9 @@ export interface QueuedTaskMessage {
   from?: TaskMessageFrom;
 }
 
+/** How an attempt raises a question. `atLimit`: it is Ordewell's own, for the person whose token limit a subplanner reached (ADR-0056 M5), and no planner's to answer. */
+export type AskCheckpoint = (question: string, signal: AbortSignal, atLimit?: boolean) => Promise<CheckpointAnswer>;
+
 export interface IRunnerSession {
   id: string;
   taskId: string;
@@ -163,6 +166,8 @@ export interface IRunnerSession {
   stop(): Promise<void>;
   /** Work went on that this session's own output does not show: a child plan's, further down. */
   onActivity?(listener: () => void): void;
+  /** Whether any of that work is under way now, so silence here is a wait (ADR-0057 R4). */
+  worksBelow?(): boolean;
   getOutput(): string;
   write(text: string): void;
   /** `working` while a turn runs; `idle` between turns, waiting for a message. */
@@ -187,6 +192,8 @@ export interface IRunnerSession {
   remind(text: string, opts?: { hold?: boolean }): void;
   /** The runner's instructions hold the attempt's standing rules through a compaction, so a reminder leaves them out (ADR-0018 C2). */
   readonly holdsRules?: boolean;
+  /** The runner says itself when it compacts, so until it does its first message is still in its context (ADR-0047). */
+  readonly tellsCompactions?: boolean;
   /**
    * Force send (ADR-0023, F1–F3): interrupt the running turn, as
    * {@link interrupt} does, and deliver this message as the turn that
@@ -249,7 +256,7 @@ export interface IRunnerSession {
    * open until the returned promise settles, and its result is the answer.
    * `signal` aborts when the caller goes away.
    */
-  onToolCheckpoint(handler: (question: string, signal: AbortSignal) => Promise<CheckpointAnswer>): void;
+  onToolCheckpoint(handler: AskCheckpoint): void;
   /**
    * A script task's end (ADR-0035): its exit status, the attempt's evidence in
    * place of a `task_complete` call, for `VerdictEngine` to weigh. Handed once,
@@ -300,6 +307,8 @@ export interface IRunner {
      * that wraps one reads it.
      */
     resumeWindow?: { source?: string; model?: string; contextWindow?: number };
+    /** What that session's calls were estimated at and it never stated the cost of (`ListCosts`). Runners ignore it, like `resumeWindow`. */
+    resumeListCost?: number;
     /**
      * Which run of the task this is, from 1. A structured runner binds the
      * attempt's MCP token to it (ADR-0022, A2).

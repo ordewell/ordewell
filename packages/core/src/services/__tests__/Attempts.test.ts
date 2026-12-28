@@ -771,6 +771,18 @@ describe('Attempts: what it says of a live attempt', () => {
     await env.start();
     expect(facts(env)).toEqual(QUIET);
   });
+
+  it('says nothing of a call that fails the same way again and again: the supervisor hears of it, and the task may not have run long (ADR-0057 R4)', async () => {
+    const env = setup();
+    await env.start();
+    for (let i = 1; i <= 5; i++) {
+      env.sessions[0].emitEvent({ type: 'tool_call', id: `c${i}`, name: 'Bash', args: { command: 'npm test' } });
+      env.sessions[0].emitEvent({ type: 'tool_result', id: `c${i}`, name: 'Bash', output: `1 failed in ${i}s`, success: false });
+    }
+
+    expect(facts(env)).toEqual(QUIET);
+    expect(env.events.filter((event) => event === 'onTaskRunningLong')).toHaveLength(1);
+  });
 });
 
 describe('Attempts: ending all of them', () => {

@@ -7,14 +7,15 @@ import { compactWindowInForce } from './compactionStart';
 import { formatElapsed } from '../conversation/elapsed';
 
 export type VerdictListener = (taskId: string, verdict: Verdict) => void;
-export type CheckpointListener = (taskId: string, summary: string) => void;
+export type CheckpointListener = (taskId: string, summary: string, atLimit: boolean) => void;
 /** A tool-raised checkpoint whose call went away while its attempt lives on, so nothing is left to answer it. */
 export type CheckpointWithdrawnListener = (taskId: string) => void;
 /**
  * Fires on every idleSince transition (null→timestamp on silence, timestamp→null on resume/teardown).
- * `longSilenceMs` is how long a script allowed a longer silence ({@link SCRIPT_SILENCE_MS}) has printed nothing.
+ * `longSilenceMs` is how long a script allowed a longer silence ({@link SCRIPT_SILENCE_MS}) has printed nothing;
+ * `waiting` says something it waits for is seen to run: a command its runner left in the background, or work in the plan below.
  */
-export type IdleListener = (taskId: string, idleSince: string | null, longSilenceMs?: number) => void;
+export type IdleListener = (taskId: string, idleSince: string | null, longSilenceMs?: number, waiting?: boolean) => void;
 /** A running AI attempt ran long or compacted on its own (ADR-0018 W1): advisory, it settles nothing. */
 export type RunningLongListener = (taskId: string, facts: RunningLongFacts) => void;
 
@@ -35,8 +36,9 @@ export const IDLE_TIMEOUT_MS = 10 * 60_000;
 /**
  * The silence that marks a script idle when its `timeoutMs` lets it outlast
  * the ordinary watch (ADR-0057 R4): it has no tool call to say that it waits.
- * A hung one still surfaces after two hours, a judgement of how long such a
- * script may say nothing; where its own limit is shorter, that ends it first.
+ * A hung one still surfaces after two hours, or once half of a longer limit
+ * has passed, a judgement of how long such a script may say nothing; where its
+ * own limit is shorter, that ends it first.
  */
 export const SCRIPT_SILENCE_MS = 2 * 60 * 60_000;
 
@@ -49,7 +51,8 @@ export const SCRIPT_SILENCE_MS = 2 * 60 * 60_000;
 function silenceAllowed(task: Task): number {
   if (task.type !== 'script') return IDLE_TIMEOUT_MS;
   if (task.outsideCheckout === true) return Infinity;
-  return (task.timeoutMs ?? DEFAULT_SCRIPT_TIMEOUT_MS) > IDLE_TIMEOUT_MS ? SCRIPT_SILENCE_MS : IDLE_TIMEOUT_MS;
+  const limit = task.timeoutMs ?? DEFAULT_SCRIPT_TIMEOUT_MS;
+  return limit > IDLE_TIMEOUT_MS ? Math.max(SCRIPT_SILENCE_MS, limit / 2) : IDLE_TIMEOUT_MS;
 }
 
 /** What a quiet task's notice says of its silence. */
@@ -103,10 +106,14 @@ export class VerdictEngine {
    * no call in flight and no output still is.
    */
   private openCalls = new Map<string, Set<string>>();
+  /** The running tasks whose runner has stopped talking until a command it left in the background returns. */
+  private backgroundWaits = new Set<string>();
   /**
    * How often the current attempt has been flagged idle. Each flag doubles the
    * silence the next one needs: a long review that prints a line now and then
-   * was flagged again after every line, and each flag woke the planner.
+   * was flagged again after every line, and each flag woke the planner. A
+   * silence that was a wait counts for nothing here: it wakes nobody by
+   * itself, and would put off word of a real one (ADR-0057 R4).
    */
   private idleFlags = new Map<string, number>();
   /** The running scripts that may print nothing for longer than {@link IDLE_TIMEOUT_MS}, and for how long. */
@@ -208,9 +215,10 @@ export class VerdictEngine {
     this.idleTimers.set(taskId, setTimeout(() => {
       if (this.generations.get(taskId) !== gen) return;
       const now = new Date().toISOString();
-      this.idleFlags.set(taskId, (this.idleFlags.get(taskId) ?? 0) + 1);
+      const waiting = this.backgroundWaits.has(taskId) || this.sessions.get(taskId)?.worksBelow?.() === true;
+      if (!waiting) this.idleFlags.set(taskId, (this.idleFlags.get(taskId) ?? 0) + 1);
       this.idleSince.set(taskId, now);
-      for (const l of this.idleListeners) l(taskId, now, allowed === undefined ? undefined : silenceMs);
+      for (const l of this.idleListeners) l(taskId, now, allowed === undefined ? undefined : silenceMs, waiting);
     }, silenceMs));
   }
 
@@ -264,6 +272,7 @@ export class VerdictEngine {
     this.openApprovals.delete(taskId);
     this.openCalls.delete(taskId);
     this.idleFlags.delete(taskId);
+    this.backgroundWaits.delete(taskId);
     // Until its script runs, even one that may be silent for long has nothing to wait for.
     this.longSilences.delete(taskId);
     this.touchIdle(taskId, gen);
@@ -290,6 +299,7 @@ export class VerdictEngine {
     this.openApprovals.delete(task.id);
     this.openCalls.delete(task.id);
     this.idleFlags.delete(task.id);
+    this.backgroundWaits.delete(task.id);
     const allowed = silenceAllowed(task);
     if (allowed !== IDLE_TIMEOUT_MS) this.longSilences.set(task.id, allowed);
     else this.longSilences.delete(task.id);
@@ -315,6 +325,7 @@ export class VerdictEngine {
     this.sessions.set(task.id, session);
     session.onTurnEnd(() => {
       if (this.generations.get(task.id) !== gen) return;
+      this.backgroundWaits.delete(task.id);
       // A call whose result never came is not in flight past its turn.
       if (this.openCalls.delete(task.id)) {
         clock?.callsEnded();
@@ -335,22 +346,30 @@ export class VerdictEngine {
         this.resumeIdle(task.id);
       }
       // Read mid-turn, a message voids what the runner reported before it just as a new turn does (ADR-0023).
-      else if (event.type === 'message_delivered') this.supersede(task.id);
+      else if (event.type === 'message_delivered') {
+        this.supersede(task.id);
+        // Its model has something to answer, so silence from here is no wait for the background.
+        this.backgroundWaits.delete(task.id);
+      }
       else if (event.type === 'permission_request' && !event.decided) this.waitOpened(this.openApprovals, task.id, event.id);
       else if (event.type === 'permission_decided' || event.type === 'permission_withdrawn') this.waitClosed(this.openApprovals, task.id, event.id, gen);
       else if (event.type === 'tool_call') {
         clock?.callOpened(event.id, event.name, event.args);
         this.waitOpened(this.openCalls, task.id, event.id);
       } else if (event.type === 'tool_result') {
-        clock?.callClosed(event.id);
+        clock?.callClosed(event.id, event.subagentId ? undefined : event);
         this.waitClosed(this.openCalls, task.id, event.id, gen);
+      }
+      else if (event.type === 'background_wait') {
+        if (event.waiting) this.backgroundWaits.add(task.id);
+        else this.backgroundWaits.delete(task.id);
       }
       else if (event.type === 'usage') clock?.usage(event.record);
       else if (event.type === 'compaction') clock?.compaction(event.trigger, event.postTokens);
     });
     session.onTaskComplete((report, refuted) => this.signalComplete(task.id, gen, report, refuted));
     session.onScriptExit((exit) => this.signalScriptExit(task.id, gen, exit));
-    session.onToolCheckpoint((question, signal) => this.raiseCheckpoint(task.id, gen, question, signal));
+    session.onToolCheckpoint((question, signal, atLimit) => this.raiseCheckpoint(task.id, gen, question, signal, atLimit));
     session.onExit((exitCode: number) => {
       if (this.generations.get(task.id) !== gen) return;
       this.forget(task.id);
@@ -408,7 +427,7 @@ export class VerdictEngine {
    * user until it is settled by {@link approveCheckpoint} or {@link rejectCheckpoint}. It is
    * withdrawn, never left hanging, once the attempt is over or the call goes.
    */
-  raiseCheckpoint(taskId: string, generation: number, question: string, signal: AbortSignal): Promise<CheckpointAnswer> {
+  raiseCheckpoint(taskId: string, generation: number, question: string, signal: AbortSignal, atLimit = false): Promise<CheckpointAnswer> {
     if (this.generations.get(taskId) !== generation || signal.aborted) {
       return Promise.resolve({ kind: 'withdrawn', why: 'this attempt has ended.' });
     }
@@ -433,7 +452,7 @@ export class VerdictEngine {
       signal.addEventListener('abort', onAbort, { once: true });
       this.toolCheckpoints.set(taskId, settle);
       this.checkpointQuestions.set(taskId, question.trim());
-      for (const l of this.checkpointListeners) l(taskId, question.trim());
+      for (const l of this.checkpointListeners) l(taskId, question.trim(), atLimit);
     });
   }
 
@@ -482,6 +501,7 @@ export class VerdictEngine {
     this.openApprovals.delete(taskId);
     this.openCalls.delete(taskId);
     this.idleFlags.delete(taskId);
+    this.backgroundWaits.delete(taskId);
     this.longSilences.delete(taskId);
     this.stopClock(taskId);
     this.clearIdle(taskId);
@@ -529,6 +549,7 @@ export class VerdictEngine {
     this.openApprovals.clear();
     this.openCalls.clear();
     this.idleFlags.clear();
+    this.backgroundWaits.clear();
     this.longSilences.clear();
     for (const clock of this.clocks.values()) clock.stop();
     this.clocks.clear();

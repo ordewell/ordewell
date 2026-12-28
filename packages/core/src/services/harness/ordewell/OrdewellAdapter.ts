@@ -77,6 +77,7 @@ interface RunningTurn {
  * its verdict still comes only from that token's `task_complete`.
  */
 export class OrdewellAdapter implements TaskModeAgentAdapter {
+  readonly tellsCompactions = true as const;
   /** The runner id, which is its provider's (ADR-0070). */
   readonly agentId: AiProvider;
   private loop: OrdewellLoop | null = null;

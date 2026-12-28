@@ -2027,6 +2027,13 @@ describe('CliAgentAiService — Codex', () => {
       .toEqual(['Checking how ', 'the planner is wired.']);
   });
 
+  it('is charged for what a Codex call wrote to the cache at the price of a write', async () => {
+    const { svc } = service('codex', [...codexHandshake(), fixture('codex', 'usage').replaceAll('"cacheWriteInputTokens":0', '"cacheWriteInputTokens":3000')]);
+    const { events, onProgress } = collector();
+    await svc.startConversation(request({ onProgress, runners: ['codex'] }));
+    expect(events.flatMap((e) => (e.type === 'usage' && e.record ? [e.record.billable] : []))[0]).toEqual({ freshInput: 13232 - 9984 - 3000, cacheRead: 9984, cacheWrite: 3000, output: 113 });
+  });
+
   it('reports one usage record per model call, never the cumulative thread total', async () => {
     const { svc } = service('codex', [...codexHandshake(), fixture('codex', 'usage')]);
     const { events, onProgress } = collector();
@@ -2807,7 +2814,13 @@ describe('CliAgentAiService — one-shot plan generation', () => {
  */
 describe('CliAgentAiService — Claude Code partial messages, usage and subagents', () => {
   const plannerTokens = (events: ResearchProgress[]) => events.filter((e) => e.type === 'text_delta').map((e) => e.text);
-  const usageRecords = (events: ResearchProgress[]) => events.flatMap((e) => (e.type === 'usage' && e.record ? [e.record] : []));
+  /** As they are counted: `billable` is for their price alone (connectorCosts.test.ts). */
+  const usageRecords = (events: ResearchProgress[]): UsageRecord[] => events.flatMap((e) => {
+    if (e.type !== 'usage' || !e.record) return [];
+    const counted = { ...e.record };
+    delete counted.billable;
+    return [counted];
+  });
 
   it('streams each run\'s deltas under its own segment, and joins the runs with a paragraph break', async () => {
     const { svc } = service('claude-code', [fixture('claude-code', 'stream-tool-rounds')]);
@@ -3106,7 +3119,7 @@ describe('CliAgentAiService — Claude Code partial messages, usage and subagent
       spawned.processes[0].emitStdout(fixture('claude-code', 'stream-async-agent-report'));
 
       await vi.waitFor(() => expect(ledger.filter((r) => r.subagentId)).toHaveLength(2));
-      expect(ledger.filter((r) => r.subagentId)).toEqual([
+      expect(ledger.filter((r) => r.subagentId).map(({ billable: _billable, ...counted }) => counted)).toEqual([
         { source: 'claude-code', model: 'claude-sonnet-5', inputTokens: 11163, cachedInputTokens: 4271, subagentId: AGENT },
         { source: 'claude-code', model: 'claude-sonnet-5', inputTokens: 12698, cachedInputTokens: 11161, subagentId: AGENT },
       ]);

@@ -703,6 +703,7 @@ describe('SettingsService', () => {
         wakeUpReadBudget: 12,
         delegationTokens: 0,
         delegationBudget: 0,
+        delegationUnlimited: false,
         delegationDepth: 2,
       });
     });
@@ -720,6 +721,7 @@ describe('SettingsService', () => {
         wakeUpReadBudget: 12,
         delegationTokens: 0,
         delegationBudget: 0,
+        delegationUnlimited: false,
         delegationDepth: 2,
       });
     });

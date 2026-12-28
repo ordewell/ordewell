@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { addRunnerAccount, renameRunnerAccount, runnerAccountsFile, openTaskLog, RUN_SETTINGS_DEFAULTS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD,
+import { addRunnerAccount, renameRunnerAccount, runnerAccountsFile, openTaskLog, RUN_SETTINGS_DEFAULTS, SUBPLANNER_CHILD,
   createTask, defaultEnabledRunners, flattenTasks, saveSession, saveState, loadState, RunnerRegistry, recordedInstalledPlanner, resetInstalledPlanner,
   RunnerInstallation as RealRunnerInstallation, recordRunnerAuth, recordedRunnerAuth, resetRunnerAuth, verifyRunnerSignIn,
   type AiProvider, type DiscoveredModel, type GlobalRunSettings, type IRunner, type LegacyPlanState, type PlannerUsability,
@@ -277,6 +277,7 @@ function fakeResolver(modelsByRunner: Partial<Record<string, DiscoveredModel[]>>
     cachedPlannerCatalog: vi.fn(() => []),
     contextWindowFor: vi.fn(() => undefined),
     maxOutputTokensFor: vi.fn(() => undefined),
+    listPriceOf: vi.fn(() => undefined),
     warmPickerOptions: vi.fn(),
     withRunnerEnv: vi.fn(),
     holdRunnerEnv: vi.fn(),
@@ -1424,7 +1425,7 @@ describe("the Settings panel's Run block", () => {
     await vi.waitFor(() => expect(h.settings.updateRunSettings).toHaveBeenCalledWith(run));
   });
 
-  it('words the confirmation as Subplanners: the budget, the approximate count, and what runs unread', async () => {
+  it('words the confirmation as Subplanners: the limit, and what runs unread', async () => {
     delegation.offered = true;
     warning.mockResolvedValue(undefined);
     h.chat.messages.fire({ type: 'changeSettings', change: { run: { delegationTokens: 5000000 } } });
@@ -1433,8 +1434,7 @@ describe("the Settings panel's Run block", () => {
     const [title, options, confirm] = warning.mock.calls[0] as [string, { detail: string }, string];
     expect(title).toBe('Turn Subplanners on?');
     expect(confirm).toBe('Turn Subplanners on');
-    expect(options.detail).toContain('5 million tokens');
-    expect(options.detail).toContain(SUBPLANNER_ACCOUNTING);
+    expect(options.detail).toContain('Limit for each subplanner: 5M tokens');
     expect(options.detail).toContain(SUBPLANNER_CHILD);
     expect(h.settings.updateRunSettings).not.toHaveBeenCalled();
   });
@@ -1447,7 +1447,7 @@ describe("the Settings panel's Run block", () => {
     await vi.waitFor(() => expect(h.settings.updateRunSettings).toHaveBeenCalledWith({ delegationTokens: 5000000, supervisorLevel: 'off' }));
   });
 
-  it('saves a change of the tree\'s depth as it is, with no question: only turning Subplanners on asks', async () => {
+  it('saves a change of the depth as it is, with no question: only turning Subplanners on asks', async () => {
     h.chat.messages.fire({ type: 'changeSettings', change: { run: { delegationDepth: 3, autorun: false } } });
 
     await vi.waitFor(() => expect(h.settings.updateRunSettings).toHaveBeenCalledWith({ delegationDepth: 3, autorun: false }));

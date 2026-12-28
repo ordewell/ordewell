@@ -9,12 +9,12 @@ import type { IRunner, IRunnerSession, QueuedTaskMessage, StructuredTurnEnd } fr
 import type { TaskShell, TaskShellSite } from '../interfaces/IFileSystem';
 import type { LiveTail, LiveTailOptions, TaskOutputSource } from '../interfaces/TaskOutputSource';
 import type { PreviousWork, TreeSnapshot } from '../interfaces/IWorktreeIsolation';
-import { countedSessionCost, resumedContext, resumedSessionWindow, type UsageRecord } from '../models/Usage';
+import { countedSessionCost, resumedContext, resumedSessionWindow, unsettledListCost, type UsageRecord } from '../models/Usage';
 import { reportsTokens } from './runnerCatalog';
 import { UsageEstimator } from './UsageEstimator';
 import { bindingOf, BRIEF_REF, composeBinding, composeCompactionReminder, type Denial, situationOf, withoutStanding, type AttemptBinding } from './compactionReminder';
 import { flattenTasksWithParents } from '../models/Task';
-import { collectDirectDependencyOutputs, delegatedWorkNote, withFiles, landsBeside, LOOP_VERDICT_REMINDER, summarizeOutput, withBoardPins, type LandingBeside } from './promptAugment';
+import { carriedHandoffs, collectDirectDependencyOutputs, delegatedWorkNote, withFiles, landsBeside, LOOP_VERDICT_REMINDER, summarizeOutput, withBoardPins, type CarriedHandoff, type LandingBeside } from './promptAugment';
 import { endedByExit, reportedVerdict, VerdictEngine } from './VerdictEngine';
 import type { ReachedVerdict, ReportedCompletion, VerdictOwes } from '../models/TaskLog';
 import { runningLongThreshold, type RunningLongEvent } from './RunningLong';
@@ -156,6 +156,8 @@ interface TaskAttempt extends EndedAttempt {
   binding: AttemptBinding | null;
   /** What a person or the planner sent it since, as its runner read it. */
   readonly told: string[];
+  /** The handoffs its first message carried, which `read` leaves out; none once its context was compacted or cleared (ADR-0047). */
+  carried: ReadonlyMap<string, CarriedHandoff>;
   /** The message it was spawned with, until its turn starts: its job, not something it was told since. */
   opening: string | null;
   /** Why the running turn failed, as the runner reported it, if it did. */
@@ -589,12 +591,13 @@ export class Attempts implements AttemptReads {
     // Only what configDiffers puts back reads the copy, so only such a run keeps it on disk.
     this.startConfig = new TaskStartConfig(deps.configBaselineFile, () => !deps.runs.inChildPlan && deps.actsForUser?.() === true);
     this.verifier.onVerdict((taskId, verdict) => { void this.deliver(taskId, verdict); });
-    this.verifier.onCheckpoint((taskId, summary) => {
+    this.verifier.onCheckpoint((taskId, summary, atLimit) => {
       const task = this.deps.store.get(taskId);
       if (!task) return;
       this.deps.store.markAwaitingUser(taskId, 'checkpoint');
       // A repair's too: a restart loses it the same way, and the child is what is left to Continue (ADR-0055 D17).
       if (task.type === 'delegated') this.deps.store.parkQuestion(taskId, summary);
+      if (atLimit) this.deps.store.waitAtLimit(taskId);
       this.verifier.pauseIdle(taskId);
       this.armCheckpointDeadline(taskId);
       this.host.emit('onTaskSettled', { taskId });
@@ -610,16 +613,19 @@ export class Attempts implements AttemptReads {
     // idleSince is advisory UI state, not a store mutation — broadcast it
     // through the same onTaskChanged seam without touching PlanStore. Only
     // going silent is news to a supervisor: null also comes on teardown.
-    this.verifier.onIdleChange((taskId, idleSince, longSilenceMs) => {
-      if (idleSince) this.host.emit('onTaskIdle', { taskId, idleSince, ...(longSilenceMs !== undefined ? { longSilenceMs } : {}) });
+    this.verifier.onIdleChange((taskId, idleSince, longSilenceMs, waiting) => {
+      if (idleSince) this.host.emit('onTaskIdle', { taskId, idleSince, ...(longSilenceMs !== undefined ? { longSilenceMs } : {}), ...(waiting ? { waiting } : {}) });
       this.host.emit('onTaskChanged');
     });
     // Advisory like going quiet: shown on the row, and the supervisor's to weigh (ADR-0018 W1, ADR-0057 R4).
     this.verifier.onRunningLong((taskId, facts) => {
       const attempt = this.live.get(taskId);
       if (!attempt) return;
-      attempt.runningLong = { ...facts, attempt: attempt.attempt };
-      this.host.emit('onTaskRunningLong', { taskId, runningLong: attempt.runningLong });
+      const runningLong = { ...facts, attempt: attempt.attempt };
+      this.host.emit('onTaskRunningLong', { taskId, runningLong });
+      // The supervisor's to weigh, and nothing its row says: a task that repeats itself may not have run long.
+      if (facts.reason === 'repeated_failure') return;
+      attempt.runningLong = runningLong;
       this.host.emit('onTaskChanged');
     });
   }
@@ -744,6 +750,7 @@ export class Attempts implements AttemptReads {
       autoResumed: claim.autoResumed === true,
       binding: null,
       told: [],
+      carried: new Map(),
       opening: null,
       turnError: null,
       env: {},
@@ -980,6 +987,8 @@ export class Attempts implements AttemptReads {
    */
   private armCheckpointDeadline(taskId: string): void {
     if (!this.deps.actsForUser?.() || this.questionsHeld || this.checkpointDeadlines.has(taskId)) return;
+    // The person's alone, so no silence of a planner's answers it (ADR-0056 M5).
+    if (this.deps.store.get(taskId)?.atLimit) return;
     // Nothing else moves as it becomes a person's too, and the list is told of what moves. The timer
     // decides: a clock set back meanwhile would have the one telling come too soon to say it.
     const half = setTimeout(() => {
@@ -1310,6 +1319,7 @@ export class Attempts implements AttemptReads {
     const estimator = task.type === 'ai' ? this.estimatorFor(task, attempt) : undefined;
     const estimated = (used: UsageRecord | null | undefined): void => { if (used && spends()) record(used); };
     session.onEvent((event) => {
+      if (event.type === 'compaction' || event.type === 'context_cleared') attempt.carried = new Map();
       if (event.type === 'compaction' && attempt.planScope === this.planScope) notePoint();
       // Ahead of what the runner says itself, which stands in the place of what was estimated for it.
       estimated(estimator?.observe(event));
@@ -1634,6 +1644,7 @@ export class Attempts implements AttemptReads {
     this.toldBefore.set(task.id, kind.kind === 'continuation' ? [...earlier, kind.message] : []);
     if (kind.kind !== 'continuation') this.denials.delete(task.id);
     attempt.opening = prompt;
+    attempt.carried = carriedHandoffs(task, store.planTasks, prompt);
     attempt.binding = kind.kind === 'delegated' ? null : bindingOf(task, {
       job: kind.kind === 'continuation' ? { kind: 'continued', message: composed.prompt, earlier }
         : kind.kind === 'repair' ? { kind: 'repair', prompt: parts?.find((part) => part.kind === 'brief')?.text ?? '' }
@@ -1677,6 +1688,7 @@ export class Attempts implements AttemptReads {
       resumeSessionId: kind.kind === 'continuation' ? kind.resumeSessionId : undefined,
       resumeCost: kind.kind === 'continuation' ? countedSessionCost(task.attemptUsage, kind.resumeSessionId) : undefined,
       resumeWindow: kind.kind === 'continuation' ? resumedSessionWindow(task.attemptUsage, attempt.runner, attempt.attempt, kind.resumeSessionId) : undefined,
+      resumeListCost: kind.kind === 'continuation' ? unsettledListCost(task.attemptUsage, kind.resumeSessionId) : undefined,
       attempt: attempt.attempt,
       ...(attempt.skills.length > 0 ? { skills: attempt.skills } : {}),
       ...(parts ? { promptParts: parts } : {}),
@@ -1686,7 +1698,10 @@ export class Attempts implements AttemptReads {
       ...(rules ? { standing: { rules, prompt: parts ? withoutStanding(parts) : prompt } } : {}),
       ...(attempt.binding?.check ? { check: true } : {}),
       // Only a runner that asks as it compacts is answered here, and its instructions hold the rules.
-      afterCompaction: () => this.afterCompaction(task.id, attempt, false),
+      afterCompaction: () => {
+        attempt.carried = new Map();
+        return this.afterCompaction(task.id, attempt, false);
+      },
       onCheckpointAnswer: (text) => this.noteTold(task.id, attempt, text),
       checkHandoff: async (completion) => {
         const below = await this.reachOf(task.id);
@@ -1694,7 +1709,7 @@ export class Attempts implements AttemptReads {
       },
       readTask: async (args) => String(args.task).trim().toLowerCase() === BRIEF_REF && attempt.binding && !flattenTasksWithParents(store.planTasks).some(({ task: t }) => t.title.trim().toLowerCase() === BRIEF_REF)
         ? { text: composeBinding(attempt.binding, attempt.told, { withRules: true, denied: this.denials.get(task.id) }) }
-        : (board && isBoardRef(String(args.task)) ? board.read(String(args.task)) : readTask(args, task.id, store.planTasks, this.deps.taskLog, await this.reachOf(task.id), store.numbers)),
+        : (board && isBoardRef(String(args.task)) ? board.read(String(args.task)) : readTask(args, task.id, store.planTasks, this.deps.taskLog, await this.reachOf(task.id), store.numbers, attempt.session?.tellsCompactions === true ? attempt.carried : undefined)),
       ...(board ? { post: (args: PostArgs) => board.post(args, { task: taskRefOf(store.planTasks, task.id) ?? task.id, attempt: attempt.attempt }, this.blobsOf(attempt, cwd)) } : {}),
       ...(shell ? { savePatch: (signal: AbortSignal) => this.savePatch(task, attempt, signal) } : {}),
       ...(web ? { webReads: web } : {}),

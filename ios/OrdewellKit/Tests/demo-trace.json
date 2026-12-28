@@ -19,7 +19,7 @@
   },
   {
    "call": "GET /api/settings?workspace=%2Fdemo%2Frecipe-box&sessionId=demo-recipes",
-   "answer": "200 4b0c21ca3ba86d2c"
+   "answer": "200 78e8b7e51b4a2c01"
   },
   {
    "call": "GET /api/runners?workspace=%2Fdemo%2Frecipe-box",
@@ -226,7 +226,7 @@
   {
    "call": "PATCH /api/settings",
    "body": "{\"run\":{\"autorun\":true},\"env\":{\"AI_PROVIDER\":\"codex\",\"ORDEWELL_MAX_PARALLEL\":\"5\"},\"autonomousMode\":true,\"sessionId\":\"demo-recipes\"}",
-   "answer": "200 94b127e5d78842b0"
+   "answer": "200 da9ed48c474a7cf2"
   },
   {
    "call": "PUT /api/runners/codex?workspace=%2Fdemo%2Frecipe-box",

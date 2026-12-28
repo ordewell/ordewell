@@ -278,7 +278,7 @@ describe('ClaudeCodeAdapter in task mode', () => {
     await adapter.send('go', (e) => events.push(e));
 
     const records = events.flatMap((event) => event.type === 'usage' ? [event.record] : []);
-    expect(records).toContainEqual({ source: 'claude-code', model: 'claude-sonnet-5[1m]', inputTokens: 502, cachedInputTokens: 400, outputTokens: 10, contextTokens: 512 });
+    expect(records).toContainEqual({ source: 'claude-code', model: 'claude-sonnet-5[1m]', inputTokens: 502, cachedInputTokens: 400, outputTokens: 10, contextTokens: 512, billable: { freshInput: 2, cacheRead: 400, cacheWrite: 100, output: 10 } });
     expect(records).toContainEqual({ source: 'claude-code', model: 'claude-sonnet-5[1m]', contextWindow: 1_000_000 });
     expect(events.filter((event) => event.type === 'model_drifted' || event.type === 'model_switched')).toEqual([]);
     const ledger = records.reduce((usage, record) => addAttemptUsage(usage, record, '2026-10-19T18:00:01Z'),
@@ -359,6 +359,19 @@ describe('ClaudeCodeAdapter in task mode', () => {
       const text = events.flatMap((e) => (e.type === 'assistant_text' ? [e.text] : [])).join('');
       expect(text).toContain('Waiting for the background command to complete');
       expect(text.trim().endsWith('FINISHED')).toBe(true);
+      adapter.dispose();
+    });
+
+    it('says that it waits for that work, from the result it is held at until the agent goes on', async () => {
+      const { processDeps } = deps([fixture('claude-code', 'task-background')]);
+      const adapter = new ClaudeCodeAdapter(processDeps);
+      await adapter.start(taskStart());
+      const events: AgentEvent[] = [];
+      await adapter.send('wait for it', (e) => events.push(e));
+
+      expect(events.filter((e) => e.type === 'background_wait')).toEqual([{ type: 'background_wait', waiting: true }, { type: 'background_wait', waiting: false }]);
+      const said = events.findIndex((e) => e.type === 'assistant_text' && e.text.includes('Waiting for the background command'));
+      expect(events.findIndex((e) => e.type === 'background_wait')).toBeGreaterThan(said);
       adapter.dispose();
     });
 
@@ -555,7 +568,7 @@ describe('ClaudeCodeAdapter in task mode', () => {
         startAttemptUsage(1, 'claude-code', '2026-10-19T18:00:00Z'));
       expect(ledger.sessionBilling).toEqual({ type: 'subscription', plan: 'max' });
       expect(ledger.totals.costProvenance).toEqual({ USD: { kind: 'estimate', basis: 'list', billing: 'subscription' } });
-      expect(usageText(ledger)).toBe('≈$1.50 API-equivalent');
+      expect(usageText(ledger)).toBe('≈$1.50 covered by subscription');
       adapter.dispose();
     });
 
@@ -681,7 +694,7 @@ describe('ClaudeCodeAdapter in task mode', () => {
       await adapter.send('do it', (e) => events.push(e));
 
       expect(calls(events)).toEqual([
-        { source: 'claude-code', model: 'claude-haiku-4-5-20251001', inputTokens: 21160, cachedInputTokens: 17371, outputTokens: 201, contextTokens: 21361 },
+        { source: 'claude-code', model: 'claude-haiku-4-5-20251001', inputTokens: 21160, cachedInputTokens: 17371, outputTokens: 201, contextTokens: 21361, billable: { freshInput: 10, cacheRead: 17371, cacheWrite: 3779, cacheWriteHour: 3779, output: 201 } },
       ]);
       adapter.dispose();
     });
@@ -1466,7 +1479,7 @@ describe('ClaudeCodeAdapter model switches', () => {
     });
     expect(ledger.sessionBilling).toEqual({ type: 'subscription' });
     expect(ledger.totals.costProvenance).toEqual({ USD: { kind: 'estimate', basis: 'list', billing: 'subscription' } });
-    expect(usageText(ledger)).toBe('≈$0.0019 API-equivalent');
+    expect(usageText(ledger)).toBe('≈$0.0019 covered by subscription');
     adapter.dispose();
   });
 

@@ -56,6 +56,7 @@ const PHONE_RUN_SETTINGS: Readonly<Record<keyof GlobalRunSettings, boolean>> = {
   // It deletes work for good, and a phone does not ask first as the desktop does.
   sessionDeletionDays: false,
   delegationTokens: true,
+  delegationUnlimited: true,
   delegationBudget: true,
   delegationDepth: true,
   tasksUseClaudeAiConnectors: false,

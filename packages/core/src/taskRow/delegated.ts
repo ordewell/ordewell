@@ -1,5 +1,5 @@
 import { formatTokenCount, spendCount } from '../models/Usage';
-import type { ChildTaskCounts, DelegatedRow } from '../models/Delegation';
+import { tokensUsed, type ChildTaskCounts, type DelegatedRow, type TokensUsed } from '../models/Delegation';
 import { onOneLine } from '../models/lineBreaks';
 import { handoffReferenceText, severityLabel, type FindingSeverity, type HandoffDigest, type ReportItem, type SubtreeReport } from '../models/Handoff';
 
@@ -10,7 +10,7 @@ import { handoffReferenceText, severityLabel, type FindingSeverity, type Handoff
  */
 export interface TaskRowDelegated {
   goal: string | null;
-  /** "1.3M of 2M tokens left". */
+  /** "700k of 2M tokens used", or "700k tokens used" with no limit. */
   tokens: string | null;
   /** "2 of 4 done, 1 running". */
   counts: string | null;
@@ -21,6 +21,10 @@ export interface TaskRowDelegated {
   /** That a Stop is still winding the subtree down. */
   stopping: string | null;
 }
+
+/** What a subplanner used, as every row and header of one says it. */
+export const tokensUsedText = ({ tokens, limit, estimated }: TokensUsed): string =>
+  `${spendCount(tokens, estimated)}${limit === undefined ? '' : ` of ${formatTokenCount(limit)}`} tokens used`;
 
 export const STOPPING_LABEL = 'Stopping: its child plan is still winding down.';
 
@@ -46,10 +50,11 @@ function reported(handoff: HandoffDigest | undefined): ChildTaskCounts | undefin
 export function delegatedRowView(task: { type: string; goal?: string; delegation?: DelegatedRow; handoff?: HandoffDigest }): TaskRowDelegated | null {
   if (task.type !== 'delegated') return null;
   const { delegation } = task;
+  const used = tokensUsed(delegation);
   const counts = delegation?.tasks ?? reported(task.handoff);
   return {
     goal: task.goal?.trim() || null,
-    tokens: delegation?.tokens ? `${spendCount(delegation.tokens.left, delegation.tokens.estimated)} of ${formatTokenCount(delegation.tokens.budget)} tokens left` : null,
+    tokens: used ? tokensUsedText(used) : null,
     counts: counts ? countsText(counts) : null,
     progress: progressText(counts),
     failed: counts?.failed ?? 0,

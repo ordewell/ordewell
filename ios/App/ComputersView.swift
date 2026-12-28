@@ -93,6 +93,7 @@ private struct WelcomeView: View {
 /// A link's state in a word or two, with a dot that is never the only sign of it.
 struct StateLabel: View {
     let state: ComputerLink.State
+    @EnvironmentObject private var links: ComputerLinks
     @ScaledMetric(relativeTo: .subheadline) private var dot = 8.0
 
     var body: some View {
@@ -104,7 +105,8 @@ struct StateLabel: View {
 
     private var text: String {
         switch state {
-        case .idle: return "Not connected"
+        // As the app opens a computer is idle until the keys are read. Without them it stays so.
+        case .idle: return links.keyProblem == nil ? "Connecting" : "Not connected"
         case .connecting: return "Connecting"
         case .connected: return "Connected"
         case .computerOffline: return "Offline"
