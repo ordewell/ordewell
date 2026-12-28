@@ -99,6 +99,7 @@ import { plannerContextFill } from '../models/Usage';
 import { TurnBudgets, contextLine, taskReadsLine, webReadsLine } from './PlannerBudgets';
 import { mintSessionId } from '../utils/sessionId';
 import { observe, type TelemetryEvent } from '../telemetry';
+import { savedTelemetryValues } from '../telemetry/keys';
 import { attachedFiles, copyAttachments, removeAttachments, storeAttachment, type AttachmentPlace, type AttachmentUpload } from '../utils/attachmentStore';
 import { hasSavedSession } from '../utils/sessionStore';
 import { attachmentsRemoved } from './conversationSummary';
@@ -800,12 +801,13 @@ function plannerAllowlistOf(config: IConfig): string[] {
   return [...(config.approvalDefaults ? DEFAULT_PLANNER_ALLOWLIST : []), ...config.approvalPreApproved];
 }
 
-/** Every credential the config holds, read afresh so a key set mid-session is covered. */
+/** Every credential the config or the telemetry export holds, read afresh so a key set mid-session is covered. */
 function configSecrets(config: IConfig): string[] {
   return [
     config.apiKey, config.openAiApiKey, config.openrouterKey, config.geminiKey, config.openaiCompatibleApiKey,
     ...PROVIDER_PRIORITY.map((provider) => config.getProviderApiKey(provider)),
     process.env[WEB_SEARCH_KEY_ENV] ?? '',
+    ...savedTelemetryValues(),
   ];
 }
 

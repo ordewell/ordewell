@@ -4,6 +4,7 @@ import {
   type TelemetryContent, type TelemetrySecrets, type TelemetrySettings, type TelemetrySignal, type TelemetryStatus, type TelemetryTestResults,
 } from './contract';
 import { Chain, type Policy, type TelemetryContext, type TelemetryEvent } from './chain';
+import { secretValues } from './keys';
 import { flushLinks } from './links';
 import { openChannel, SHUTDOWN_MS, type Channel } from './sender';
 import { TextPool } from './text';
@@ -78,8 +79,7 @@ export function configure(settings: TelemetrySettings, secrets: TelemetrySecrets
 
   const off = new Set<TelemetryContent>(TELEMETRY_CONTENT.filter(key => policy.content[key] && !config.content[key]));
   policy.content = config.content;
-  policy.secrets = Object.values(values).flatMap(({ token, user, password, headers }) =>
-    [token, password, user && password && Buffer.from(user + ':' + password).toString('base64'), ...Object.values(headers ?? {})].filter(v => !!v) as string[]);
+  policy.secrets = secretValues(values);
   if (off.size) {
     for (const chain of chains.values()) chain.revoke(off);
     for (const { channel } of channels.values()) channel.revoke(off);

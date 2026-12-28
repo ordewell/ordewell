@@ -59,10 +59,18 @@ export function defaultTelemetrySettings(): TelemetrySettings {
   };
 }
 
+/** What a client sent is wrong, as opposed to a fault in saving it. */
+export class TelemetryInputError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'TelemetryInputError';
+  }
+}
+
 /** Names the field at fault, never its value: a secret can be pasted into the wrong one. */
-function invalid(what: string, error: z.ZodError): Error {
+function invalid(what: string, error: z.ZodError): TelemetryInputError {
   const field = error.issues[0]?.path.slice(0, 2).join('.');
-  return new Error(`Invalid telemetry ${what}${field ? `: ${field}` : ''}`);
+  return new TelemetryInputError(`Invalid telemetry ${what}${field ? `: ${field}` : ''}`);
 }
 
 export function validateTelemetrySettings(input: unknown): TelemetrySettings {

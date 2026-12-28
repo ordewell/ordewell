@@ -12,6 +12,7 @@ import type { TaskRunnerConfig } from './harness/AgentAdapter';
 import { readLimitSetting } from './plannerReadLimit';
 import { configuredProviderRunners, moveOffLegacyBuiltinSettings } from './providerRunners';
 import { withHostCredentials } from './hostCredentials';
+import { defaultTelemetrySettings, validateTelemetrySettings, type TelemetrySettings } from '../telemetry/contract';
 
 export { getSettingsPath, RUN_SETTINGS_DEFAULTS, type GlobalRunSettings };
 
@@ -182,6 +183,12 @@ export interface UserSettings {
    * it, through `changeContainers`.
    */
   containers?: unknown;
+  /**
+   * The export of Ordewell's own traces, metrics and logs. Absent, or not one
+   * this build can use, means off. No key is in it: those have a file of their
+   * own (`telemetryKeysFile`).
+   */
+  telemetry?: TelemetrySettings;
 }
 
 /**
@@ -451,6 +458,18 @@ export class SettingsService {
     });
   }
 
+  getTelemetry(): TelemetrySettings {
+    return this.getAll().telemetry ?? defaultTelemetrySettings();
+  }
+
+  /** Throws a `TelemetryInputError`, saving nothing, for settings that are not valid. */
+  setTelemetry(settings: TelemetrySettings): void {
+    const next = validateTelemetrySettings(settings);
+    this.save(() => {
+      this.cache!.telemetry = next;
+    });
+  }
+
   setEnabledRunners(ids: string[]): void {
     this.save(() => {
       this.cache!.enabledRunners = [...ids];
@@ -636,6 +655,13 @@ export class SettingsService {
       // Ignored, not refused, in a published build (ADR-0059 L5): the user hears it once, so nobody thinks tasks are isolated when they run on the host.
       if (containersOffered()) settings.containers = raw.containers;
       else this.warnProblem('has a containers setting, and this build does not offer containers: tasks run in local worktrees on this machine, not in containers');
+    }
+    if (raw.telemetry !== undefined) {
+      try {
+        settings.telemetry = validateTelemetrySettings(raw.telemetry);
+      } catch {
+        // Left out whole, and so off: part of a destination or of the content switches could send what the user did not allow.
+      }
     }
     // A value it cannot use is left out, so its default stands.
     for (const key of RUN_SETTING_KEYS) {
