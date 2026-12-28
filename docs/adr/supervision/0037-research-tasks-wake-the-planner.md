@@ -118,7 +118,11 @@ before the turn ends.**
     judge it, the user should see it and be able to stop it, or a later task
     will act on its findings. In the last case the later task depends on it,
     so the findings reach it in its handoff (ADR-0047) instead of being
-    re-typed by the planner into the later task's brief. It is a research
+    re-typed by the planner into the later task's brief, which only names those
+    it acts on. A plan change answers with a notice where a change task follows
+    finished searches, depends on none, and no other change task does either: in
+    a plan that has changed code before, only where its brief names the search or
+    a file one of its findings cites. It is a research
     task only when the planner must decide something on its report; one whose
     report only later tasks read is a plain read-only task they depend on,
     since waking the planner for a report it will not act on spends its
@@ -228,3 +232,4 @@ before the turn ends.**
 - 2026-11-10 — the agent tier is decided per area before reading, not by a count of reads, and the prompt names each backend's route (Codex's `spawn_agent`) (R5).
 - 2026-11-14 — a research-only first plan leaves the rest to its report turns at every supervisor level, since they keep the authority of the user's turn that added the research; a same-day claim that below Act it must hold the work the research feeds is withdrawn (R5).
 - 2026-12-28: R4: a search has one narrow question and a point to stop, the next one starts only if the last gave something, a fix begins at the first confirmed finding, and a report maps the code it read.
+- 2026-12-28: R5: a brief names the findings it acts on and retells none, and a plan change says where a change task depends on no search it follows. In three of four areas of one tree nothing depended on the searches, so their findings were typed again and a third of what the builds read had been read before.

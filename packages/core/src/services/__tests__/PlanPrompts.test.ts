@@ -492,7 +492,7 @@ describe('who explores: three tiers, search (ADR-0037 R5)', () => {
     expect(rule).toMatch(/- Read it yourself: the project's own guides .*, a map of its directories, and targeted lookups .* whose detail decides your next step or question\. Stop when you can decide the next step/);
     expect(rule).toMatch(inTurn);
     expect(rule).toMatch(/- A task: when finding out needs a worktree \(reproduce, build, prototype\), another runner or model's judgement, or the user's sight and power to stop it, or when a later task will act on its findings\./);
-    expect(rule).toMatch(/That later task depends on it and gets the findings in its handoff: do not retell them in its brief/);
+    expect(rule).toMatch(/That later task depends on it and gets them in its handoff: its brief names those it acts on \(`#4\/F3`\) and retells none/);
     expect(rule).toMatch(/A loop's fix may depend on it only when the check does: make the check depend on it, and the fix reads the report with `read`\./);
     expect(rule).toMatch(/- Search: a problem that needs rounds of branching.* is the explore skill/);
     for (const text of ['WHO EXPLORES:', '- Read it yourself:', '- A task:', '- Search:', 'no pasted file bodies', 'The test:', 'A first plan may be research tasks alone', 'pull its full report with task_output', 'Keep the session fresh']) {
