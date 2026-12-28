@@ -8,6 +8,69 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.19.2] - 2026-12-28
+
+### Added
+
+- **Your last goal is there when you open Ordewell.** The empty screen in the
+  desktop app and in VS Code names it and says where it stands, such as
+  "Running", "Not merged" or "Merged", and one click takes you back to it (#880).
+- **Start a run from your last commit** when you have uncommitted edits: they
+  stay exactly as they are, and the agents do not see them. The choice is there
+  in the desktop app, VS Code, the terminal and on the iPhone, and
+  `ordewell run` takes `--from-last-commit` (#886).
+- **After you merge a run, the message box offers the one thing it left open.**
+  One click, or `→` in the terminal, puts it there for you to edit and send.
+  Nothing starts by itself, and when nothing is open nothing is offered (#881).
+- **An Antigravity CLI planner can use your own MCP servers**, under the same
+  approval rules as a Claude Code or Codex planner (#878; thanks @SUNsung).
+- **The README in Russian, Ukrainian and Polish** (#877; thanks @SUNsung).
+
+### Changed
+
+- **In VS Code, Ordewell's panel appears right away**, and your agents' models
+  fill in as they are found (#887).
+- **The next version of the iPhone app asks once whether to notify you** on every
+  iPhone with a computer connected that was never asked, not only when its first
+  computer is paired (#879).
+- **With git's `merge.autoStash` on, Merge all now stops on some edits it used to
+  carry over**, and names the files: an uncommitted edit to a file the run also
+  changed, and staged files when a merge commit is needed. Autostash can drop
+  the staged version of a file (#894).
+
+### Fixed
+
+- **Merge all no longer overwrites, deletes or brings back a file of yours** that
+  you deleted, that git ignores, or that you staged and edited again. It stops
+  and names the file, however the run was started (#894).
+- **Restore my changes and Pop bring staged changes back staged** in the desktop
+  app. Where that is not possible, the stash is kept and named (#894).
+- **When Merge all stops halfway, it says which repositories were already
+  merged** (#873; thanks @Etherandir).
+- **With OpenCode 2.4 or later, your own provider's models are no longer missing**
+  when Ordewell asks while OpenCode is still starting (#888).
+- **`ordewell run <id>` and `ordewell stop <id>` no longer act on another
+  session.** They do nothing and say how to name the one you want (#874, closes
+  #872; thanks @TuanDanhng).
+- **`--raise` without a number is refused** by `ordewell continue` and
+  `ordewell checkpoint`, instead of ignored (#875; thanks @utkarsh623).
+- **Unstage and Discard act on both names of a renamed file** in the desktop app,
+  so the file is no longer lost under both (#883; thanks @FayazNoor).
+- **Stash, and Stash and merge, work when a deletion or a rename is staged**
+  (#882; thanks @FayazNoor).
+- **`find_symbol` finds C and C# functions** whose `{` is on the next line, and
+  methods whose parameters go over several lines (#884; thanks @FayazNoor).
+- **The built-in runner reads an empty file** without reporting an error (#885;
+  thanks @FayazNoor).
+
+### Security
+
+- **An approval for a planner's MCP tool covers only that server's tool**, and a
+  tool you exclude stays excluded when its whole server is allowed. A saved entry
+  whose name can be read in two ways may ask again (#891).
+- **On a Mac, Ordewell checks more carefully that a person, not a task, is turning
+  Remote access on or off** (#893).
+
 ## [0.19.1] - 2026-12-27
 
 ### Changed
