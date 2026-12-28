@@ -45,7 +45,11 @@ const modelAssignment = z.looseObject({
   thinkingEffort: z.string().optional().describe("A variant id from that model's variants list."),
 });
 
-/** Every field, in the order `submit_plan` lists them. */
+/**
+ * Every field, in the order `submit_plan` lists them. A description says which
+ * task a field is for and what the value is; how to choose one, and what
+ * follows from it, is PLAN FORMAT's in the planner's instructions.
+ */
 const TASK_FIELDS: Record<string, TaskField> = {
   id: { schema: ref, newOnly: true, must: 'text or a number' },
   order: { schema: z.number(), newOnly: true, must: 'a number' },
@@ -69,28 +73,28 @@ const TASK_FIELDS: Record<string, TaskField> = {
     must: 'a list of repos, as ["<repo>"]',
   },
   userStoriesCovered: { schema: names, newOnly: true, must: 'a list of story names' },
-  skills: { schema: names.describe('Task skills (applies-to: task) by name; their bodies go in the runner\'s prompt. A subtask lists its own.') },
+  skills: { schema: names.describe('Task skills by name. A subtask lists its own.') },
   attachments: {
     schema: names.describe('Files the user sent, by the id their message lists them with: the AI task\'s runner is told where each is on disk, to read it there. Left out, a subtask takes its parent\'s; [] hands none.'),
     must: 'a list of file ids, as ["<id>"]',
   },
   subtasks: { schema: z.array(z.record(z.string(), z.unknown())), newOnly: true, must: 'a list of tasks' },
   // ADR-0035.
-  commands: { schema: z.array(z.array(z.string())).describe('A script task\'s argument vectors, run in order with no shell, stopping at the first that fails. Exactly one of commands or script.') },
-  script: { schema: z.string().describe('A script task\'s script, run by the research shell. Exactly one of commands or script.') },
-  timeoutMs: { schema: z.number().describe('A script task\'s time limit in milliseconds; ten minutes when left out.') },
+  commands: { schema: z.array(z.array(z.string())).describe('A script task\'s argument vectors. Exactly one of commands or script.') },
+  script: { schema: z.string().describe('A script task\'s script, for what needs a shell.') },
+  timeoutMs: { schema: z.number().describe('A script task\'s time limit in milliseconds.') },
   // ADR-0020.
   outsideCheckout: {
-    schema: z.boolean().describe('A script task that only waits or polls outside the repository: run in a scratch folder, it holds and waits for no merge.'),
+    schema: z.boolean().describe('Only for a script task that just waits or polls outside the repository.'),
     must: 'true or false',
   },
-  research: { schema: z.boolean().describe('A top-level read-only AI task whose report wakes the planner (ADR-0037 R1). Never in a loop body.'), must: 'true or false' },
+  research: { schema: z.boolean().describe('A top-level read-only AI task whose report wakes you. Never in a loop body.'), must: 'true or false' },
   // ADR-0045.
   loop: {
     schema: z.looseObject({
-      body: z.array(ref).describe('The ids of the top-level tasks that fix what this check finds; each depends on this task.'),
-      maxRounds: z.number().optional().describe('The most times this check runs, 1 to 10; 3 when left out.'),
-    }).describe('Makes this task a loop\'s check: while it fails with rounds left, Ordewell runs the body with its report, then runs it again.'),
+      body: z.array(ref).describe('The top-level tasks that fix what this check finds; each depends on it.'),
+      maxRounds: z.number().optional().describe('1 to 10; 3 when left out.'),
+    }).describe('Makes this task a loop\'s check.'),
   },
   // ADR-0053: which tasks may be named is `replacesRefusals`'s to judge, on the plan the change leaves.
   replaces: {
@@ -105,7 +109,7 @@ const TASK_FIELDS: Record<string, TaskField> = {
     delegatedOnly: true,
   },
   protectedPaths: {
-    schema: names.describe('The paths a delegated task\'s child may not change: what its check runs and the configuration that runs it. Relative to the repository; `*` is the one wildcard. Required unless it is readOnly.'),
+    schema: names.describe('The paths a delegated task\'s child may not change: what its check runs and the configuration that runs it. Required unless it is readOnly.'),
     delegatedOnly: true,
   },
   grants: { schema: names.describe('What a delegated task asks for past the floor, by name: research, delegate or effect.'), delegatedOnly: true },

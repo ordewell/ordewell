@@ -8,7 +8,7 @@ import { createTask, type DiscoveredModel, type RunnerId } from '../../models/Ta
 import { DEFAULT_PLANNER_MODES, type PlannerModes } from '../plannerModes';
 import { validatePlanTasks } from '../PlanValidator';
 import { taskOpsProtocol } from '../TaskOps';
-import { PLANNER_EXECUTION_TOOLS, PLANNER_TASK_READ_TOOLS, PLANNER_TOOLS, toolListing } from '../mcp/tools';
+import { PLANNER_EXECUTION_TOOLS, PLANNER_RECORD, PLANNER_TASK_READ_TOOLS, PLANNER_TOOLS, toolListing } from '../mcp/tools';
 import { plannerToolDefinitions } from '../researchTools';
 import type { SkillInfo } from '../SkillsService';
 
@@ -573,7 +573,10 @@ describe('who explores: three tiers, search (ADR-0037 R5)', () => {
     expect(rule).toMatch(/when you replan, say explicitly what the new plan replaces/);
     expect(rule).toMatch(/before a major decision, restate the current goal, the decisions agreed with the user and the plan/);
     expect(rule).toMatch(/CONTEXT AND BUDGETS shows how full your context is and what remains of your reads/);
-    expect(rule).toMatch(/Note with record, as each is made, every decision that constrains future choices and its why, constraint verbatim, rejected option and why, and open question; never status, statistics, release announcements or lists of task numbers\./);
+    expect(rule).toMatch(/Note with record, as each is made, every decision that constrains future choices, constraint, rejected option and open question\./);
+    // What each holds, and what a record never does, is said by the tool.
+    expect(PLANNER_RECORD.description).toMatch(/a decision with its why, a constraint quoted verbatim from the user, a rejected option with its why, an open question/);
+    expect(PLANNER_RECORD.description).toMatch(/never status, statistics, release announcements or lists of task numbers/);
     expect(rule).toMatch(/At a phase boundary, or once it shows your context past 40-50% of its window, suggest compacting with no task report pending, using the control your SURFACE AND SETTINGS facts list/);
     expect(rule).not.toMatch(/\/compact|\/clear/);
   });
@@ -1009,8 +1012,8 @@ describe('planner rules for change and ops tasks (ADR-0020)', () => {
   });
 
   it('tells only the conversation planner that a question is not a task', () => {
-    expect(conversation(LONE_REPO)).toContain('A question is not a task');
-    expect(oneShot(LONE_REPO)).not.toContain('A question is not a task');
+    expect(conversation(LONE_REPO)).toContain('- A question your research can answer: answer it here, in your reply. No plan.');
+    expect(oneShot(LONE_REPO)).not.toContain('A question your research can answer');
   });
 });
 
@@ -1168,9 +1171,10 @@ describe('script tasks in the conversation prompt (ADR-0035)', () => {
     expect(prompt(true)).toContain('add it to the plan instead: a script task when you can state the exact commands, an ops task when it needs judgment');
   });
 
-  it('gives the conversation planner the three shapes of a change to the world, and the one-shot planner none of it', () => {
+  it('gives the conversation planner the shapes of a change to the world once, in STRATEGY, and the one-shot planner none of it', () => {
     const p = conversation(LONE_REPO);
-    expect(p).toMatch(/A script task when you can state the exact commands.*An ops task when the work needs judgment.*A change task for files\./);
+    expect(p).toMatch(/- A small effect you can state as exact commands: one script task.*An effect that needs judgment is an ops task\./);
+    expect(p).not.toContain('one of three shapes');
     expect(p).toMatch(/A script task is an ops task in where and when it runs/);
     expect(oneShot(LONE_REPO)).not.toMatch(/script task/i);
   });

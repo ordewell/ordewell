@@ -891,7 +891,7 @@ export const PLANNER_POST = tool<PlannerToolHandler, typeof plannerPostInput>('p
 
 /** What a subplanner has beside a planner's tools. Named so a runner pre-allows them with the rest. */
 export const SUBPLANNER_TOOLS: readonly McpTool<PlannerToolHandler>[] = [
-  tool(TASK_COMPLETE_TOOL, `Report that the delegated task has ended, and how, with its handoff for the plan above. Status 'done' is refused until your child plan has settled, done work and merged it; 'blocked' and 'failed' are taken at any time. A call over a limit is refused whole. Call it once, as your last action.`,
+  tool(TASK_COMPLETE_TOOL, `Report that the delegated task has ended, and how, with its handoff for the plan above. Status 'done' is refused until your plan has settled. A call over a limit is refused whole. Call it once, as your last action.`,
     subplannerCompleteInput, (h) => h.taskComplete?.bind(h), PLANNER_READ_ONLY),
   tool('checkpoint', 'Ask the plan above a question, then end your turn: the call returns at once, and the answer opens your next turn. One at a time.',
     subplannerCheckpointInput, (h) => h.checkpoint?.bind(h), PLANNER_READ_ONLY),
