@@ -23,6 +23,7 @@ export interface IConfig {
   planningModel: string;
   enabledRunners: string[];
   maxParallelSessions: number;
+  otlp: string;
   researchEnabled: boolean;
   researchMaxSteps: number;
   researchMaxFileSize: number;

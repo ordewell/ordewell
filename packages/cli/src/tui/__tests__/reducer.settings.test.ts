@@ -49,6 +49,39 @@ const marked = (state: TuiState): string | undefined => stepper(state).items.fin
 const save = (run: object, message: string, extra: object = {}) =>
   ({ type: 'saveSettings', run, ...extra, message, sessionId: 's1' });
 
+describe('trace export in /settings', () => {
+  it('enables a named target beside Parallel', () => {
+    const target = walk(typed(base({ otlp: '' }), '/settings').state, ...Array<string>(6).fill('tab'));
+    expect(onScreen(target)).toEqual({ step: 'Send traces to', highlighted: 'Off' });
+    const enabled = press(walk(target, 'down'), 'enter');
+    expect(enabled.effects).toEqual([save({}, 'Settings: Traces http://127.0.0.1:4318/v1/traces', { otlp: 'otlp' })]);
+    expect(marked(enabled.state)).toBe('Standard OTLP/HTTP');
+  });
+
+  it('loads the daemon value and saves only valid edits, defaults and Off', () => {
+    const loaded = reduce(base(), {
+      type: 'settingsLoaded', sessionId: 's1', read: 1,
+      settings: { otlp: '{"traces":{"port":14318,"path":"/collector"}}' },
+    }).state;
+    const target = walk(typed(loaded, '/settings').state, ...Array<string>(6).fill('tab'));
+    expect(marked(target)).toBe('Custom');
+    const port = walk(target, 'tab');
+    expect(onScreen(port)).toEqual({ step: 'Port', highlighted: '14318' });
+    const invalid = walk(type(port, '0'), 'enter');
+    expect(stripAnsi(render(invalid).join('\n'))).toContain('Use a whole port number');
+    const reset = press(walk(invalid, 'ctrl-u'), 'enter');
+    expect(reset.effects[0]).toMatchObject({ otlp: '{"traces":{"port":4318,"path":"/collector"}}' });
+    const path = walk(reset.state, 'tab');
+    expect(onScreen(path)).toEqual({ step: 'Path', highlighted: '/collector' });
+    const edit = press(type(path, '/other'), 'enter');
+    expect(edit.effects[0]).toMatchObject({ otlp: '{"traces":{"port":4318,"path":"/other"}}' });
+    const off = press(walk(edit.state, 'shift-tab', 'shift-tab', 'up', 'up'), 'enter');
+    expect(off.effects[0]).toMatchObject({ otlp: '' });
+    expect(marked(off.state)).toBe('Off');
+    expect(onScreen(walk(off.state, 'tab')).step).toBe('Connectors');
+  });
+});
+
 describe('the session\'s own run settings', () => {
   it('drops an answer for a session the user has left, however new the read', () => {
     const onB = base({ sessionId: 'b', settingsRead: 2, runSettings: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'off' } });

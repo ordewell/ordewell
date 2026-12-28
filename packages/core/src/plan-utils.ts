@@ -127,3 +127,4 @@ export { qrCode } from './utils/qrCode';
 export { isWindowsPath, onMachine, remoteBasename, remoteJoin, remoteParent } from './remote/paths';
 // The attachment contract and its caps, so a renderer checks a file the way the daemon does before it sends it.
 export * from './models/Attachment';
+export * from './telemetry/otlp';

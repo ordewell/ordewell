@@ -1,5 +1,5 @@
 import type { GlobalRunSettings, SettingsResponse } from '@ordewell/core';
-import { DEFAULT_AUTONOMOUS_MODE, DEFAULT_MAX_PARALLEL, RUN_SETTINGS_DEFAULTS } from '@ordewell/core/plan-utils';
+import { DEFAULT_AUTONOMOUS_MODE, DEFAULT_MAX_PARALLEL, RUN_SETTINGS_DEFAULTS, serializeOtlp } from '@ordewell/core/plan-utils';
 
 /**
  * The run settings the Run section shows. "Planned-with line in commits",
@@ -10,15 +10,16 @@ import { DEFAULT_AUTONOMOUS_MODE, DEFAULT_MAX_PARALLEL, RUN_SETTINGS_DEFAULTS } 
 const SHOWN_IN_RUN = ['supervisorLevel', 'supervisorRetryLimit', 'mergeAtGatesAutomatically', 'autorun'] as const satisfies ReadonlyArray<keyof GlobalRunSettings>;
 
 /** The one write that puts every setting Run shows back to its default. */
-export function runDefaultsChange(): { autonomousMode: boolean; env: { ORDEWELL_MAX_PARALLEL: string }; run: Partial<GlobalRunSettings> } {
+export function runDefaultsChange(): { autonomousMode: boolean; env: { ORDEWELL_MAX_PARALLEL: string; ORDEWELL_OTLP: string }; run: Partial<GlobalRunSettings> } {
   const run: Partial<GlobalRunSettings> = {};
   for (const key of SHOWN_IN_RUN) Object.assign(run, { [key]: RUN_SETTINGS_DEFAULTS[key] });
-  return { autonomousMode: DEFAULT_AUTONOMOUS_MODE, env: { ORDEWELL_MAX_PARALLEL: String(DEFAULT_MAX_PARALLEL) }, run };
+  return { autonomousMode: DEFAULT_AUTONOMOUS_MODE, env: { ORDEWELL_MAX_PARALLEL: String(DEFAULT_MAX_PARALLEL), ORDEWELL_OTLP: serializeOtlp() }, run };
 }
 
 /** Whether every setting Run shows already equals its default, so there is nothing to restore. */
 export function atRunDefaults(settings: SettingsResponse): boolean {
   return settings.autonomousMode === DEFAULT_AUTONOMOUS_MODE
     && settings.maxParallel === DEFAULT_MAX_PARALLEL
+    && !settings.otlp
     && SHOWN_IN_RUN.every((key) => settings.run[key] === RUN_SETTINGS_DEFAULTS[key]);
 }

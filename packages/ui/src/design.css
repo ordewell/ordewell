@@ -320,3 +320,26 @@
 .ow-select.ow-select:hover:not(:disabled),
 .ow-select.ow-select:focus-visible { --select-chevron: var(--ow-fg); }
 .ow-select.ow-select:disabled { --select-chevron: var(--ow-fg-muted, var(--ow-fg-secondary)); opacity: 0.5; cursor: default; }
+
+.ow-trace-settings {
+  display: grid;
+  gap: var(--ow-space-2);
+  max-width: 560px;
+  font: var(--ow-type-body);
+}
+.ow-trace-settings label {
+  display: grid;
+  gap: var(--ow-space-1);
+}
+.ow-trace-settings :is(select, input) {
+  min-width: 0;
+  padding: var(--ow-space-1) var(--ow-space-2);
+  border: 1px solid var(--ow-border);
+  border-radius: var(--ow-radius-sm);
+  color: var(--ow-fg);
+  background-color: var(--ow-bg);
+  font: inherit;
+}
+.ow-trace-settings input[inputmode="numeric"] { width: 10ch; }
+.ow-trace-settings output { color: var(--ow-fg-secondary); overflow-wrap: anywhere; }
+.ow-trace-settings :is([role="alert"], [aria-invalid="true"]) { color: var(--ow-status-failed); }

@@ -1,3 +1,4 @@
+import { parseOtlp, serializeOtlp } from '../telemetry/otlp';
 import type { IConfig, AiProvider, PlannerBackendId } from './IConfig';
 import { parseApprovalModeSetting, type ApprovalModeSetting } from '../services/ApprovalPolicy';
 import { DEFAULT_WEB_READ_BUDGET } from '../services/webReadPolicy';
@@ -199,6 +200,14 @@ export abstract class BaseConfig implements IConfig {
     return vendorApiKeyIn(process.env, provider);
   }
 
+  private static warnedOtlp = false;
+  get otlp(): string {
+    const result = parseOtlp(process.env.ORDEWELL_OTLP ?? '');
+    if (typeof result !== 'string') return serializeOtlp(result);
+    if (!BaseConfig.warnedOtlp) console.warn('Ignoring ORDEWELL_OTLP. ' + result);
+    BaseConfig.warnedOtlp = true;
+    return '';
+  }
   get maxParallelSessions(): number { return parseMaxParallel(process.env.ORDEWELL_MAX_PARALLEL) ?? DEFAULT_MAX_PARALLEL; }
   get researchEnabled(): boolean { return process.env.ORDEWELL_RESEARCH_ENABLED !== 'false'; }
   get researchMaxSteps(): number { return parseInt(process.env.ORDEWELL_RESEARCH_MAX_STEPS || '48', 10); }

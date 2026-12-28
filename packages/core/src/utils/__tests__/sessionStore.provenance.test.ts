@@ -126,6 +126,7 @@ describe('a session file Ordewell did not write on this machine', () => {
   it('keeps only what describes the plan itself', () => {
     // Every field a session's plan can hold, each set, so a field added later is decided here.
     const everything: Required<LegacyPlanState> = {
+      trace: { session: SESSION_ID, run: '0'.repeat(32), tasks: {} },
       researchApprovals: ['task-setup'],
       runSettings: { supervisorLevel: 'act' } as LegacyPlanState['runSettings'] & object,
       planner: { provider: 'claude-code' } as LegacyPlanState['planner'] & object,

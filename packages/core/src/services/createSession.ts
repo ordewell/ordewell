@@ -2,6 +2,7 @@ import { createHash } from 'crypto';
 import * as path from 'path';
 import { resolveHandoffReferences } from './handoffReferences';
 import { readSavedPatch } from './taskDiffRead';
+import { traceRun } from '../telemetry/trace';
 import { afterAllReader } from './AfterAll';
 import { savedPatchOf } from '../models/Handoff';
 import { createAiService, type IAiService } from './AiService';
@@ -873,6 +874,8 @@ export class Session {
   private readonly config: IConfig;
   private readonly catalog: SessionCatalog;
   private plan: LegacyPlanState | null = null;
+  private trace: ReturnType<typeof traceRun>;
+  private parentTask?: import('../telemetry/protobuf').Ref;
   private goal = '';
   /** The code root: what its planner and runners read and git works in. See {@link stateRoot} for Ordewell's own files. */
   private workspace: string;
@@ -2243,6 +2246,7 @@ export class Session {
       },
       child: (spec) => {
         const child = this.childSession(spec);
+        child.parentTask = this.trace?.task(spec.task.id);
         return {
           load: (plan, goal) => child.loadPlan(plan, goal, spec.cwd, { sessionId: spec.placement.sessionId }),
           asNode: (task, mandate) => child.seat.asNode(task, mandate),
@@ -2488,6 +2492,12 @@ export class Session {
     const relay = this.events.observer(() => this.plan);
     return this.saves.observe({
       ...relay,
+      onAttemptStep: step => this.trace?.step(step),
+      onRunEnded: ({ stopped, woundDown }) => {
+        // Saved with the run's own last save, and again only if the receiver took nothing.
+        void this.trace?.end(stopped, woundDown).then(sent => { if (!sent) this.saves.owed('usage'); });
+        this.trace = undefined;
+      },
       onRunStarted: () => {
         if (this.plan) this.announcePlan();
       },
@@ -2552,6 +2562,7 @@ export class Session {
       },
     }, {
       onRunStarted: ({ origin }) => {
+        if (this.plan) this.trace = traceRun(this.config.otlp, this.sessionId, this.store, this.plan, this.parentTask);
         if (this.plan) this.supervision.runStarted(origin);
       },
       onTaskSettled: ({ taskId }) => {

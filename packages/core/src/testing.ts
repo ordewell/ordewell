@@ -83,6 +83,7 @@ export function fakeConfig(overrides: Partial<IConfig> = {}): IConfig {
     planningModel: 'test-model',
     enabledRunners: [...DEFAULT_RUNNERS],
     maxParallelSessions: 3,
+    otlp: '',
     researchEnabled: false,
     researchMaxSteps: 10,
     researchMaxFileSize: 100_000,

@@ -19,7 +19,7 @@ function inertResolver(): ModelResolver {
 }
 
 const turn: ConversationTurn = { kind: 'message', text: 'hi', researchLog: [] };
-const PLANNER_ENV = ['AI_PROVIDER', 'ORCHESTRATOR_MODEL', 'ORDEWELL_PLANNER_EFFORT', 'ORDEWELL_MAX_PARALLEL'] as const;
+const PLANNER_ENV = ['AI_PROVIDER', 'ORCHESTRATOR_MODEL', 'ORDEWELL_PLANNER_EFFORT', 'ORDEWELL_MAX_PARALLEL', 'ORDEWELL_OTLP'] as const;
 
 describe('the default planner choice saved by the daemon', () => {
   let dir: string;
@@ -35,6 +35,22 @@ describe('the default planner choice saved by the daemon', () => {
     loadSavedPlannerChoice();
     pool = new OrchestratorPool({ modelResolver: inertResolver() });
   }
+
+  it('saves a local trace endpoint, rejects a host and can turn it off', async () => {
+    const set = (ORDEWELL_OTLP: string) => pool.writeSettings({ env: { ORDEWELL_OTLP } });
+    await set('{"traces":{"port":4318}}');
+    restart();
+    expect(pool.getSettings().otlp).toBe('otlp');
+    await expect(set('{"traces":{"host":"remote"}}')).rejects.toThrow(/port and path/);
+    expect(pool.getSettings().otlp).toBe('otlp');
+    const custom = '{"traces":{"port":10428,"path":"/x"}}';
+    await set(custom);
+    restart();
+    expect(pool.getSettings().otlp).toBe(custom);
+    await set('');
+    restart();
+    expect(pool.getSettings().otlp).toBe('');
+  });
 
   beforeEach(() => {
     vi.spyOn(OpenAiService.prototype, 'startConversation').mockResolvedValue(turn);
@@ -52,7 +68,7 @@ describe('the default planner choice saved by the daemon', () => {
       AI_PROVIDER: 'openrouter',
       ORCHESTRATOR_MODEL: 'openrouter/auto',
       ORDEWELL_PLANNER_EFFORT: undefined,
-      ORDEWELL_MAX_PARALLEL: undefined,
+      ORDEWELL_MAX_PARALLEL: undefined, ORDEWELL_OTLP: undefined,
     });
     mkdirSync(dirname(globalEnvFile()), { recursive: true });
     pool = new OrchestratorPool({ modelResolver: inertResolver() });

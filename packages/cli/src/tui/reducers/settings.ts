@@ -1,15 +1,16 @@
 import type { GlobalRunSettings, SupervisorLevel } from '@ordewell/core';
+import { OTLP_TARGETS, parseOtlp, serializeOtlp, type OtlpEndpoint } from '@ordewell/core/plan-utils';
 import {
   ACT_RISK, AUTORUN_RISK, DELEGATION_RISK, NOT_A_TREE_BUDGET, DEPTH_LIMIT, SUBPLANNER_ACCOUNTING, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, SUPERVISOR_LEVEL_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, TREE_BUDGET_SUGGESTION, TREE_BUDGET_UNIT,
   autonomyLevelLabel, codexSandboxNotice, keptDelegationBudget, parallelScope, parseCount, parseTreeBudget, rememberDelegationBudget, treeBudgetField, treeBudgetWarning, treeTokens,
 } from '@ordewell/core';
 import type { ConfirmAction, PickerItem, TuiState } from '../state';
-import { countFor, openStepper, reopenStepper, type NumberFormat, type StepChoices, type StepperDefinition } from './stepper';
+import { countFor, openStepper, reopenStepper, type NumberFormat, type StepChoices, type StepDefinition, type StepperDefinition } from './stepper';
 import { step, type Effect, type Step } from './shared';
 
 /**
  * `/settings`: autonomy, supervisor, merging, autorun, parallel tasks, task
- * connectors and subplanners in one stepped panel. Each enter saves its step, and only if it changed, through the
+ * connectors, trace export and subplanners in one stepped panel. Each enter saves its step, and only if it changed, through the
  * same paths the headless commands save them.
  */
 
@@ -46,6 +47,41 @@ const IN_MILLIONS: NumberFormat = {
   takes: NOT_A_TREE_BUDGET,
   offer: { key: OFFER_KEY, number: SUGGESTED_TREE_BUDGET },
 };
+
+function traceEndpoint(state: TuiState): OtlpEndpoint | undefined {
+  const endpoint = parseOtlp(state.otlp ?? '');
+  return typeof endpoint === 'string' ? undefined : endpoint;
+}
+
+function traceAddress(endpoint: OtlpEndpoint): string {
+  return `http://127.0.0.1:${endpoint.port}${endpoint.path}`;
+}
+
+function traceEdit(state: TuiState, field: keyof OtlpEndpoint, value: string) {
+  const traces = { ...traceEndpoint(state) };
+  if (value === '') delete traces[field];
+  else if (field === 'port') traces.port = Number(value);
+  else traces.path = value;
+  return parseOtlp(JSON.stringify({ traces }));
+}
+
+function traceField(field: keyof OtlpEndpoint, label: string): StepDefinition {
+  return {
+    id: field, label,
+    skip: (state) => !traceEndpoint(state),
+    hintFor: (state) => {
+      const endpoint = traceEndpoint(state);
+      return endpoint ? `${label} for ${traceAddress(endpoint)} · Clear the field to use the default.` : '';
+    },
+    text: {
+      current: (state) => String(traceEndpoint(state)?.[field] ?? ''),
+      error: (state, value) => {
+        const result = traceEdit(state, field, value);
+        return typeof result === 'string' ? result : undefined;
+      },
+    },
+  };
+}
 
 export const SETTINGS: StepperDefinition = {
   title: 'Settings',
@@ -104,6 +140,26 @@ export const SETTINGS: StepperDefinition = {
       number: { min: 1, current: (state) => state.maxParallel },
     },
     {
+      id: 'traces',
+      label: 'Send traces to',
+      hint: 'Send traces from new runs to a local receiver.',
+      skip: (state) => state.otlp === undefined,
+      items: (state) => {
+        const current = traceEndpoint(state);
+        const targets = OTLP_TARGETS.map(({ id, name, traces }) => ({
+          id, label: name, detail: traceAddress(traces), selected: state.otlp === id,
+        }));
+        return [
+          { id: '', label: 'Off', selected: !current },
+          ...targets,
+          ...(current && !targets.some(({ selected }) => selected)
+            ? [{ id: 'custom', label: 'Custom', detail: traceAddress(current), selected: true }] : []),
+        ];
+      },
+    },
+    traceField('port', 'Port'),
+    traceField('path', 'Path'),
+    {
       id: 'connectors',
       label: 'Connectors',
       hint: `${TASK_CONNECTORS_LABEL}. ${TASK_CONNECTORS_HINT} It applies to every session, from the next task that starts.`,
@@ -161,6 +217,17 @@ function saveChoices(state: TuiState, choices: StepChoices): Step {
   const run: Partial<GlobalRunSettings> = {};
   const changed: string[] = [];
   const save: Omit<SaveSettingsEffect, 'message'> = { type: 'saveSettings', run, ...(state.sessionId ? { sessionId: state.sessionId } : {}) };
+  const menu = state.overlay?.kind === 'stepper' ? state.overlay.stepper : undefined;
+  const active = menu?.definition.steps[menu.current]?.id;
+  if (menu && (active === 'traces' || active === 'port' || active === 'path')) {
+    const endpoint = active !== 'traces' ? traceEdit(state, active, choices[active])
+      : choices.traces === 'custom' ? traceEndpoint(state) : parseOtlp(choices.traces);
+    if (typeof endpoint === 'string') return step(state);
+    const otlp = serializeOtlp(endpoint);
+    if (otlp === state.otlp) return step(state);
+    const result = saveSettings(state, { ...save, otlp, message: `Settings: Traces ${endpoint ? traceAddress(endpoint) : 'Off'}` });
+    return step(reopenStepper(result.state, menu), result.effects);
+  }
 
   const autonomous = choices.autonomy === 'full';
   if (autonomous !== state.autonomous) {
@@ -258,6 +325,7 @@ export function saveSettings(state: TuiState, effect: SaveSettingsEffect): Step 
     ...state,
     ...(effect.autonomous !== undefined ? { autonomous: effect.autonomous } : {}),
     ...(effect.maxParallel !== undefined ? { maxParallel: effect.maxParallel } : {}),
+    ...(effect.otlp !== undefined ? { otlp: effect.otlp } : {}),
     runSettings: { ...state.runSettings, ...rememberDelegationBudget(effect.run) },
   }, [effect]);
 }
