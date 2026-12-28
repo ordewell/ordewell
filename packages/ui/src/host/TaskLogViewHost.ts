@@ -237,7 +237,7 @@ export class TaskLogViewHost {
         if (this.follow.attempts.includes(msg.attempt)) this.load(msg.attempt);
         return;
       case 'invokeTaskCommand':
-        this.control(() => this.port.invokeTaskCommand(msg.name, msg.args));
+        this.control(() => this.port.invokeTaskCommand(msg.name, msg.args), { draft: `/${msg.name} ${msg.args}`.trim() });
         return;
       case 'sendTaskMessage':
         if (msg.attachments?.length) {
@@ -252,7 +252,7 @@ export class TaskLogViewHost {
         this.control(async () => { if (await this.port.removeAttachments?.()) this.emit({ type: 'attachmentsRemoved' }); });
         return;
       case 'removeQueuedTaskMessage':
-        this.control(() => this.port.execute(taskMessageCommand(this.taskId, msg)), { takeBack: msg.id });
+        this.control(() => this.port.execute(taskMessageCommand(this.taskId, msg)), { takeBack: msg.id, ...(msg.filled ? { filled: msg.filled } : {}) });
         return;
       case 'sendTaskMessageNow':
         this.control(() => this.port.execute(taskMessageCommand(this.taskId, msg)), { draft: msg.text });
@@ -454,11 +454,12 @@ export class TaskLogViewHost {
     }
   }
 
-  private showError(err: unknown, { draft, attachments, takeBack }: TaskLogRefund = {}): void {
+  private showError(err: unknown, { draft, attachments, takeBack, filled }: TaskLogRefund = {}): void {
     const error = err instanceof Error ? err.message : String(err);
     this.port.failed?.(error);
     // The view went while the words were out: they wait where its box is drawn from, unless newer ones do.
     if (draft && this.listeners.size === 0 && !this.kept?.read().trim()) this.kept?.write(draft);
-    this.emit({ type: 'showError', error, ...(draft ? { draft } : {}), ...(attachments ? { attachments } : {}), ...(takeBack ? { takeBack } : {}) });
+    if (filled && this.listeners.size === 0 && this.kept?.read() === filled) this.kept.write('');
+    this.emit({ type: 'showError', error, ...(draft ? { draft } : {}), ...(attachments ? { attachments } : {}), ...(takeBack ? { takeBack } : {}), ...(filled ? { filled } : {}) });
   }
 }

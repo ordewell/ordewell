@@ -58,7 +58,11 @@ export function useDraftText(own?: KeptDraft): [string, Dispatch<SetStateAction<
     written.current = text;
     draft?.write(text);
   }, [text, draft]);
-  // Words handed back to what is kept never go over newer ones in the box.
-  useEffect(() => draft?.subscribe?.(() => setText((now) => (now.trim() ? now : draft.read()))), [draft]);
+  // What is kept changed elsewhere: the box follows, but never over newer words in it. Its own writes are told here too.
+  useEffect(() => draft?.subscribe?.(() => {
+    const was = written.current;
+    const next = draft.read();
+    if (next !== was) setText((now) => (now.trim() && now !== was ? now : next));
+  }), [draft]);
   return [text, setText];
 }

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { EMPTY_RUN, type ChildPlanEntry } from '@ordewell/core';
+import { EMPTY_RUN, type ChildPlanEntry, type TaskLogEvent } from '@ordewell/core';
 import type { FrameApi } from '../../../frame/api';
 import type { Tab } from '../../../frame/layout';
 import type { DaemonCallResult } from '../../../../shared/bridge';
@@ -30,8 +30,10 @@ async function opened() {
   const refused = () => new Promise<DaemonCallResult>((resolve) => { refuse = () => resolve({ ok: false, status: 409, error: 'The task is not running.' }); });
   const daemon = fakeDaemon({
     'sessions.load': ok({ ok: true, plan: surfacePlan(TASKS, 'running'), goal: 'Ship' }),
-    'sessions.taskLog': ok({ attempts: [] }),
+    'sessions.taskLog': ok({ attempts: [1] }),
+    'sessions.taskLogAttempt': ok({ attempt: 1, events: [], stream: 'd1', seq: 0 }),
     'plans.executeCommand': refused,
+    'plans.taskCommands': refused,
     'children.list': ok({ children: [CHILD] }),
     'children.get': ok({ child: CHILD, plan: surfacePlan(TASKS), run: { ...EMPTY_RUN, tasks: TASKS }, position: { stream: 'c', seq: 1 } }),
     'children.taskLog': ok({ attempts: [] }),
@@ -43,7 +45,10 @@ async function opened() {
     await act(async () => { daemon.push(id, { type: 'connected', sessionId: id }); });
   };
   await open(a);
-  return { a, b, open, refuse: async () => { await waitFor(() => expect(refuse).toBeDefined()); await act(async () => { refuse!(); }); } };
+  const log = async (events: TaskLogEvent[]): Promise<void> => {
+    await act(async () => { daemon.push(a, { type: 'task_log', taskId: 't1', attempt: 1, events, sessionId: a, stream: 'd1', seq: 1 }); });
+  };
+  return { a, b, open, log, refuse: async () => { await waitFor(() => expect(refuse).toBeDefined()); await act(async () => { refuse!(); }); } };
 }
 
 function task(id: string): JSX.Element {
@@ -162,5 +167,38 @@ describe('words a task refused while its chat was not drawn', () => {
     await refuse();
     await open(a);
     expect(await box()).toHaveValue('Or the parser');
+  });
+});
+
+describe('a refused runner command', () => {
+  it('gives its words back', async () => {
+    const { log, refuse } = await opened();
+    render(task('t1'));
+    await box();
+    await log([{ type: 'runner_loaded', commands: [{ name: 'compact', description: 'Compact', kind: 'command' }], mcpServers: [] }]);
+    await type('/compact keep the parser decisions');
+    await send();
+    expect(await box()).toHaveValue('');
+    await refuse();
+    expect(await box()).toHaveValue('/compact keep the parser decisions');
+  });
+});
+
+describe('a message taken back that the runner had already', () => {
+  it.each<[string, (away: { open: (id: string) => Promise<void>; a: string; b: string; refuse: () => Promise<void> }) => Promise<void>]>([
+    ['while its chat stayed up', async ({ refuse }) => { await refuse(); }],
+    ['while its chat was not drawn', async ({ refuse }) => { look('Details'); await refuse(); look('Chat'); }],
+    ['after its chat was drawn again', async ({ refuse }) => { look('Details'); look('Chat'); await refuse(); }],
+    ['after another session was looked at', async ({ open, a, b, refuse }) => { await open(b); await open(a); await box(); await refuse(); }],
+  ])('leaves the box %s', async (_name, answered) => {
+    const h = await opened();
+    render(task('t1'));
+    await box();
+    await h.log([{ type: 'turn_start', message: 'go' }, { type: 'message_queued', messageId: 'm1', text: 'use Postgres' }]);
+    await screen.findByText('use Postgres');
+    fireEvent.keyDown(await box(), { key: 'Escape' });
+    expect(await box()).toHaveValue('use Postgres');
+    await answered(h);
+    expect(await box()).toHaveValue('');
   });
 });

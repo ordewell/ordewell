@@ -175,7 +175,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn, 
           if (msg.attachments) files?.give(msg.attachments);
           if (msg.draft) { const draft = msg.draft; setText((current) => current.trim() ? current : draft); }
           if (msg.takeBack) {
-            const filled = takingBack.current.get(msg.takeBack);
+            const filled = takingBack.current.get(msg.takeBack) ?? msg.filled;
             takingBack.current.delete(msg.takeBack);
             if (filled) setText((current) => current === filled ? '' : current);
           }
@@ -265,7 +265,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn, 
     takingBack.current.set(target.id, fills ? target.text : null);
     if (fills) { composer.current = target.text; setText(target.text); }
     redraw();
-    bridge.post({ type: 'removeQueuedTaskMessage', id: target.id });
+    bridge.post({ type: 'removeQueuedTaskMessage', id: target.id, ...(kept && fills ? { filled: target.text } : {}) });
   };
 
   // A message that was handed over before the removal landed stays queued, so

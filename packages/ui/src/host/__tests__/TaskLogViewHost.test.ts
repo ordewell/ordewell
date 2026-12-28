@@ -187,6 +187,15 @@ describe('TaskLogViewHost: the task log as either host draws it', () => {
       expect(f.port.invokeTaskCommand).toHaveBeenCalledWith('compact', 'retain tests');
     });
 
+    it.each([['keep the API', '/compact keep the API'], ['', '/compact']])('hands a refused command with the arguments "%s" back as "%s"', async (args, draft) => {
+      const f = fake();
+      f.port.invokeTaskCommand.mockRejectedValueOnce(new Error('not running'));
+
+      f.host.post({ type: 'invokeTaskCommand', name: 'compact', args });
+
+      await vi.waitFor(() => expect(last(f.seen, 'showError')).toEqual({ type: 'showError', error: 'not running', draft }));
+    });
+
     it('shows a refusal, whether the port throws it or rejects with it', async () => {
       const f = fake();
       f.port.invokeTaskCommand.mockImplementationOnce(() => { throw new Error('no runner session'); });
@@ -237,6 +246,20 @@ describe('TaskLogViewHost: the task log as either host draws it', () => {
       f.port.execute.mockRejectedValueOnce(new Error('Task 2 is not running'));
 
       host.post({ type: 'continueTask', text: 'use the lexer' });
+
+      await vi.waitFor(() => expect(failed).toHaveBeenCalled());
+      expect(text).toBe(after);
+    });
+
+    it.each([['second', ''], ['second, but better', 'second, but better']])('takes the fill of a refused take-back out of a box not drawn that holds "%s"', async (held, after) => {
+      const f = fake();
+      const failed = vi.fn();
+      const host = new TaskLogViewHost('t1', { ...f.port, failed });
+      let text = held;
+      host.keepIn({ read: () => text, write: (next) => { text = next; } });
+      f.port.execute.mockRejectedValueOnce(new Error('already handed over'));
+
+      host.post({ type: 'removeQueuedTaskMessage', id: 'q2', filled: 'second' });
 
       await vi.waitFor(() => expect(failed).toHaveBeenCalled());
       expect(text).toBe(after);
