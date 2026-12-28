@@ -92,8 +92,8 @@ function readOnlyGuide(runnerModes: Record<RunnerId, RunnerModeInfo[]> | undefin
 function researchTasksGuide(below: boolean): string[] {
   return [
     `Add "research": true to a read-only top-level AI task whose report should come back to you, as WHO EXPLORES says. Its report is its task_complete summary, which wakes you when the task ends (passes, fails or is blocked), at every supervisor level, while you keep talking with the user. Never on a subtask, ${below ? '' : 'an ops task '}or a loop's body.`,
-    'Give each research task one narrow question, where to look and when to stop. Ask for the evidence for and against with file:line references, what it ran and with what result, and a short map of the code it read (file, lines, what is there).',
-    'It starts at once without asking, added with the plan or later. Begin the first fix as soon as one finding is confirmed, and start another search only if the last one gave something.',
+    'Its prompt asks one narrow question and says where to start and when to stop (three confirmed bugs, say). Ask for the evidence for and against, and a short map of the code read (file, lines, what is there).',
+    'Added with the plan or later, it starts at once. Begin the first fix as soon as a finding is confirmed, and another search only if the last gave something.',
   ];
 }
 
@@ -706,7 +706,7 @@ function delegationSection(delegation: PlannerDelegation, below: boolean, tools:
   const forbidden = taughtForbiddenFields('delegated').filter((field) => !below || (field !== 'userSteps' && field !== 'ops'));
   return [
     'DELEGATED TASKS:',
-    'A delegated task hands one part of the goal to a child plan, with its own planner and worktree. A flat plan stays the default: delegate only a separable part with a clear boundary, such as a service or a package, in which at least 12 to 15 tasks will really run, since each pays for its own planning and check. One coherent feature, a change with cross-cutting invariants, a list of known fixes or one search stays flat. Work you must first find starts with searches in this plan. A flat plan already runs in parallel. Where every part of a delegated task would be delegated again, delegate those parts from here.',
+    'A delegated task hands one part of the goal to a child plan, with its own planner and worktree. A flat plan stays the default: delegate only a separable part with a clear boundary, such as a service or a package, in which at least 12 to 15 tasks will really run, since each pays for its own planning and check. One coherent feature, a change with cross-cutting invariants, a list of known fixes or one search stays flat. Work still to be found starts with searches here. A flat plan already runs in parallel. Where every part of a delegated task would be delegated again, delegate those parts from here.',
     ...(tools ? [LOAD_DELEGATION_RULES] : []),
     '{ "id": "api-1", "order": 3, "title": "Move the API to v2", "description": "The API serves v2", "type": "delegated", "goal": "What the child plan must achieve, standing alone: it sees nothing of this conversation", "protectedPaths": ["tests/", "package.json"], "dependencies": [], "sliceType": "AFK", "assignedRunner": "..." }',
     `- ${TASK_KINDS.delegated.topLevelOnly ? 'Only a top-level task can be one. ' : ''}It has "goal" in place of "prompt". Leave out ${forbidden.map((f) => `"${f}"`).join(', ')} and "subtasks". "assignedRunner" and "assignedModel" are its planner's, which runs on that runner. An edit adds one with its check in the same batch.`,
@@ -818,8 +818,8 @@ function strategySection(execution: boolean, { below, research, effect: granted 
     `- A failure to explain: reproduce it first, investigate competing hypotheses in parallel, then fix. A failing test or a command that fails is the reproduction, and what the fix is checked against. When one sealed command settles a hypothesis, test it yourself this turn. ${hypotheses} A simple fix reproduces and validates its regression within its own task. If you could not run the failing test yourself, the fix task runs it first and records the failure before changing code.`,
     '- A goal the user states as done only when something passes ("until the tests pass", "review and fix until there are no confirmed issues"): a loop, under LOOPS below. It sits at the end of a build or a fix.',
     research
-      ? '- An open problem with no known path, or work you must first find (bugs, what to improve): a search (WHO EXPLORES). Plan only its first round, one or a few research tasks. Their reports wake you: extend the plan with the fixes, the next round or the build they point to.'
-      : '- An open problem with no known path, or work you must first find (bugs, what to improve): plan only a first round, one or a few read-only tasks with one narrow question each. When the run ends, extend the plan with the fixes, the next round or the build their reports point to.',
+      ? '- An open problem with no known path, or work still to be found, such as bugs: a search by research tasks, never by your own agents (WHO EXPLORES). Plan only its first round now: one to three narrow ones. Their reports wake you: extend the plan with the fixes, the build or the next round.'
+      : '- An open problem with no known path, or work still to be found, such as bugs: plan only a first round: one to three read-only tasks with one narrow question each. When the run ends, extend the plan with the fixes, the next round or the build their reports point to.',
     'A goal can hold more than one kind: answer what your research answers, then plan the rest.',
     '',
   ];
@@ -850,7 +850,7 @@ function scriptTaskFormat({ below, research, effect }: Teaching): string[] {
     '',
     ...(research ? [
       'A research task is a read-only AI task with "research": true (see READ-ONLY TASKS below). Its prompt is a brief that stands alone:',
-      '{ "id": "scout-1", "order": 2, "title": "Why does the cache serve stale entries?", "description": "Reports the evidence for and against one hypothesis", "type": "ai", "dependencies": [], "prompt": "Hypothesis: entries are keyed by path, so a rename keeps the old entry. Start at src/cache/store.ts. Reproduce it with a test in your own worktree. Report: whether it holds, the evidence for and against it with file:line references, and the command you ran with its result.", "readOnly": true, "research": true, "autonomy": "AFK", "sliceType": "AFK" }',
+      '{ "id": "scout-1", "order": 2, "title": "Why does the cache serve stale entries?", "description": "Reports the evidence for and against one hypothesis", "type": "ai", "dependencies": [], "prompt": "Hypothesis: entries are keyed by path, so a rename keeps the old entry. Start at src/cache/store.ts. Reproduce it with a test in your own worktree, and stop once it is confirmed or ruled out. Report: the evidence for and against it with file:line references, the command you ran with its result, and a map of the code you read.", "readOnly": true, "research": true, "autonomy": "AFK", "sliceType": "AFK" }',
       '',
     ] : []),
   ];

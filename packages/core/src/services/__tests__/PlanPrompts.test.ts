@@ -413,16 +413,16 @@ describe('research tasks (ADR-0037)', () => {
     const guide = section(prompt(harness), 'READ-ONLY TASKS:');
     // A research task is a read-only task, so what the guide says of one (sealed runs, a throwaway worktree, nothing lands) is not restated.
     expect(guide).toMatch(/runs anything sealed.*throwaway worktree.*None of that lands/);
-    expect(guide).toMatch(/Give each research task one narrow question, where to look and when to stop\. Ask for the evidence for and against with file:line references, what it ran and with what result/);
+    expect(guide).toMatch(/Its prompt asks one narrow question and says where to start and when to stop \(three confirmed bugs, say\)\. Ask for the evidence for and against/);
     // What a later task would otherwise read again (#769/F3).
-    expect(guide).toMatch(/a short map of the code it read \(file, lines, what is there\)/);
+    expect(guide).toMatch(/a short map of the code read \(file, lines, what is there\)/);
     expect(section(prompt(harness), 'WHO EXPLORES:')).toMatch(/self-contained brief, since a task never sees this conversation: its goal, its inputs, what to report back, and how its result will be checked/);
   });
 
   // Broad searches over the same code were half of one tree's tokens (#769/F1).
   it.each([false, true])('starts the next search only on what the last one gave, and a fix at the first finding (harness: %s)', (harness) => {
     const p = prompt(harness);
-    expect(section(p, 'READ-ONLY TASKS:')).toMatch(/Begin the first fix as soon as one finding is confirmed, and start another search only if the last one gave something/);
+    expect(section(p, 'READ-ONLY TASKS:')).toMatch(/Begin the first fix as soon as a finding is confirmed, and another search only if the last gave something/);
     expect(section(p, 'DEFAULTS:')).not.toMatch(/Parallel limit/);
   });
 
@@ -432,14 +432,14 @@ describe('research tasks (ADR-0037)', () => {
     expect(format).toContain('"research": false,');
     const example = JSON.parse(p.split('\n').find((line) => line.startsWith('{ "id": "scout-1"'))!);
     expect(example).toMatchObject({ readOnly: true, research: true, type: 'ai' });
-    expect(example.prompt).toMatch(/Start at .*Report: .*the command you ran with its result/);
+    expect(example.prompt).toMatch(/Start at .*stop once it is confirmed or ruled out.*Report: .*the command you ran with its result, and a map of the code you read/);
   });
 
   it('sends the failure to explain and the open problem to research tasks', () => {
     const strategy = section(prompt(true), 'STRATEGY:');
     expect(strategy).toMatch(/reproduce it first, investigate competing hypotheses in parallel, then fix/);
     expect(strategy).toMatch(/When one sealed command settles a hypothesis, test it yourself this turn\. Give each other hypothesis a research task of its own that reports the evidence for and against it \(WHO EXPLORES\)/);
-    expect(strategy).toMatch(/An open problem with no known path, or work you must first find \(bugs, what to improve\): a search \(WHO EXPLORES\)\. Plan only its first round, one or a few research tasks\. Their reports wake you/);
+    expect(strategy).toMatch(/An open problem with no known path, or work still to be found, such as bugs: a search by research tasks, never by your own agents \(WHO EXPLORES\)\. Plan only its first round now: one to three narrow ones\. Their reports wake you/);
   });
 
   it('is in the conversation prompt only, not the one-shot planner\'s', () => {
@@ -590,7 +590,7 @@ describe('who explores: three tiers, search (ADR-0037 R5)', () => {
     const p = prompt(harness, runner);
     expect(section(p, 'WORKFLOW:')).toMatch(/Orient yourself as WHO EXPLORES says: read only what decides your next step or question, and delegate the rest/);
     expect(section(p, 'STRATEGY:')).toMatch(/research task of its own .*\(WHO EXPLORES\)/);
-    expect(section(p, 'STRATEGY:')).toMatch(/An open problem with no known path, or work you must first find .*: a search \(WHO EXPLORES\)/);
+    expect(section(p, 'STRATEGY:')).toMatch(/An open problem with no known path, or work still to be found, such as bugs: a search by research tasks/);
     expect(section(p, 'READ-ONLY TASKS:')).toMatch(/whose report should come back to you, as WHO EXPLORES says/);
     expect(section(p, 'RESEARCH PHASE:')).not.toMatch(/WHO EXPLORES|wait for/i);
   });
@@ -1083,8 +1083,8 @@ describe('the strategy step and the context rules (#108)', () => {
     expect(strategy).toMatch(/- A failure to explain: reproduce it first, investigate competing hypotheses in parallel, then fix\./);
     expect(strategy).toMatch(/failing test or a command that fails is the reproduction, and what the fix is checked against/);
     expect(strategy).toMatch(/Plan the fix once the reports name the cause/);
-    expect(strategy).toMatch(/- An open problem with no known path, or work you must first find .*: a search \(WHO EXPLORES\)\. Plan only its first round/);
-    expect(strategy).toMatch(/extend the plan with the fixes, the next round or the build they point to/);
+    expect(strategy).toMatch(/- An open problem with no known path, or work still to be found, such as bugs: a search by research tasks, .*Plan only its first round/);
+    expect(strategy).toMatch(/extend the plan with the fixes, the build or the next round/);
   });
 
   it('offers run_script for an exact effect only where the execution tools are', () => {
@@ -1384,7 +1384,7 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
   // A goal that fixed three searches an area cost more than the whole form did (#769/F1).
   it('leaves the number of searches to the child, and keeps work still to be found in this plan', () => {
     for (const below of [false, true]) expect(delegationRules(below)).toMatch(/A goal states the question or the result, never how many searches or rounds to run/);
-    for (const on of [prompt({ delegation }), prompt({ subplanner: brief, delegation })]) expect(on).toMatch(/Work you must first find starts with searches in this plan/);
+    for (const on of [prompt({ delegation }), prompt({ subplanner: brief, delegation })]) expect(on).toMatch(/Work still to be found starts with searches here/);
   });
 
   it('offers no rules on delegation to a planner that may not delegate', () => {
@@ -1599,7 +1599,7 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
     for (const name of ['DEFAULTS:', 'STRATEGY:', 'WHO EXPLORES:', 'PLAN FORMAT:', 'READ-ONLY TASKS:']) {
       expect(section(text, name).split('\n').filter((line) => /research task/i.test(line))).toEqual(name === 'WHO EXPLORES:' ? [expect.stringMatching(/no agents of your own here and no research tasks/)] : []);
     }
-    expect(section(text, 'STRATEGY:')).toMatch(/one or a few read-only tasks/);
+    expect(section(text, 'STRATEGY:')).toMatch(/one to three read-only tasks/);
     expect(child(true, true)).toContain('"research": true');
   });
 
