@@ -46,6 +46,7 @@ export type Asker = 'person' | 'runner' | 'unknown';
 export async function whoAsked(request: Request, workspaces: () => Iterable<string>): Promise<Asker> {
   if (process.platform === 'win32' || !callers.has(request)) return 'person';
   const caller = callers.get(request);
+  const asked = performance.now();
   // Read before the caller is looked for: all of its chain still running at the end was then there throughout, and so were the group, the watch and the marker of any runner in it.
   const [table, watched] = await Promise.all([ps('-A', '-o', 'pid=,ppid=,pgid='), watchedRunnerGroups()]);
   const pids = caller ? await (process.platform === 'linux' ? linuxHolders(caller) : lsofHolders(caller)) : [];
@@ -57,9 +58,10 @@ export async function whoAsked(request: Request, workspaces: () => Iterable<stri
   const marked = await anyMarked(pidsAbove);
   if (marked) return 'runner';
   if (marked === undefined) return 'unknown';
-  const wait = process.platform === 'darwin' ? WATCHED_BY_S - await youngest(pidsAbove) : 0;
-  if (wait > 0) {
-    await sleep(wait * 1000);
+  const age = process.platform === 'darwin' ? await youngest(pidsAbove) : Infinity;
+  // Its age as the watches were read, not now: the lookup in between may have been slow.
+  if (age - (performance.now() - asked) / 1000 < WATCHED_BY_S) {
+    await sleep(Math.max(0, WATCHED_BY_S - age) * 1000);
     const watchedSince = await watchedRunnerGroups();
     if (!watchedSince) return 'unknown';
     if (chains.some((chain) => callerInRunnerGroup(chain, watchedSince))) return 'runner';
