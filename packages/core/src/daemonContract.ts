@@ -15,6 +15,7 @@ import type { OrchestratorOption } from './services/ProviderRouting';
 import type { RunnerModeInfo } from './services/ModeResolver';
 import type { GlobalRunSettings, UserSettings } from './services/SettingsService';
 import type { TaskLogEvent } from './models/TaskLog';
+import type { TelemetrySettings, TelemetrySaved, TelemetrySecretPatch, TelemetryStatus, TelemetrySignal, TelemetryResult } from './telemetry/contract';
 import type { TaskLogPage, TaskLogTail } from './conversation/taskLogPages';
 import type { TreeOverview } from './models/TreeOverview';
 import type { CommandPayload } from './services/ExecutionCommands';
@@ -30,6 +31,11 @@ import type { ContainerProblem } from './services/container/containerPreflight';
 import type { TaskDiffResult } from './services/taskDiffRead';
 import type { UnmergedLeftover, UnreadableLeftover } from './services/leftoverSweep';
 export type { TaskDiffCause } from './services/taskDiffRead';
+
+export interface TelemetrySettingsRequest { settings: TelemetrySettings; secrets?: TelemetrySecretPatch }
+export interface TelemetrySettingsResponse { settings: TelemetrySettings; saved: TelemetrySaved; status: TelemetryStatus }
+export interface TelemetryTestRequest { signals?: TelemetrySignal[] }
+export interface TelemetryTestResponse { results: Partial<Record<TelemetrySignal, TelemetryResult>> }
 
 /**
  * The daemon contract: every HTTP body the local daemon sends, in one place.

@@ -4,7 +4,7 @@
 'use strict';
 
 var MIN_MAJOR = 20;
-var MIN_MINOR = 3;
+var MIN_MINOR = 6;
 
 function unsupportedNodeMessage(version, platform) {
   var parts = String(version).split('.');
@@ -14,12 +14,12 @@ function unsupportedNodeMessage(version, platform) {
   if (major > MIN_MAJOR || (major === MIN_MAJOR && minor >= MIN_MINOR)) return null;
   if ((platform || process.platform) === 'win32') {
     return (
-      'Ordewell needs Node 20.3 or newer; you have ' + version + '. ' +
+      'Ordewell needs Node 20.6 or newer; you have ' + version + '. ' +
       'Update Node (winget install OpenJS.NodeJS.LTS, or https://nodejs.org), or get the desktop app from https://ordewell.ai/download'
     );
   }
   return (
-    'Ordewell needs Node 20.3 or newer; you have ' + version + '. ' +
+    'Ordewell needs Node 20.6 or newer; you have ' + version + '. ' +
     'Update Node, or use the standalone installer: curl -fsSL https://ordewell.ai/install.sh | sh, ' +
     'or the desktop app from https://ordewell.ai/download'
   );

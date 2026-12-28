@@ -38,7 +38,7 @@ function loadSea(): SeaModule | null {
   try {
     // `getBuiltinModule` rather than `require`, which the ESM build lacks.
     // It and `node:sea` are both missing from older Nodes the npm package
-    // still runs on (>=20.3), and every binary embeds a Node that has both:
+    // still runs on (>=20.6), and every binary embeds a Node that has both:
     // a process lacking either is no binary.
     return (process.getBuiltinModule?.('node:sea') as SeaModule | undefined) ?? null;
   } catch {
