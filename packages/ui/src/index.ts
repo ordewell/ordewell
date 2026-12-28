@@ -3,6 +3,7 @@ export { INITIAL_HOST_STATE, reduceHost, runnersOn, type HostAction, type HostSt
 export { planSummaryLabel } from './chat/planDock';
 export { API_PROVIDER_LABELS } from './chat/components/ModelSelector';
 export { default as TaskLogApp } from './tasklog/TaskLogApp';
+export type { KeptDraft } from './chat/touch';
 // A task's handoff and its verdict's checks, in the words the chat's cards use, for a host's own task view.
 export { default as TaskHandoff } from './chat/components/TaskHandoff';
 // A task's summary line, the same in every list, for a host that draws tasks its own way (the desktop's plan graph).
