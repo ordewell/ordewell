@@ -11,7 +11,7 @@
  * are waiting, and a code asked for costs none.
  */
 import { DurableObject } from 'cloudflare:workers';
-import { bucket, take, wholeAt, type Bucket } from './allowance';
+import { bucket, has, take, wholeAt, type Bucket } from './allowance';
 import type { Refusal } from './counts';
 import { ADDRESS_CODES_LEFT, ADDRESS_CODES_TAKEN, CODES_LEFT, CODES_TAKEN, CODE_TTL_MS, SWEEP_CODES_EVERY_MS } from './limits';
 
@@ -42,9 +42,12 @@ export class CodeDesk extends DurableObject<Env> {
     this.kept = kept;
     const own = kept.by[from] ?? bucket(ADDRESS_CODES_LEFT.burst, now);
     if (!take(own, ADDRESS_CODES_LEFT, 1, now)) return 'address-limit';
-    if (!take(kept.all, CODES_LEFT, 1, now)) return 'code-limit';
+    // Before the look at the code, so that with nothing left every address gets the same answer.
+    if (!has(kept.all, CODES_LEFT, 1, now)) return 'code-limit';
     kept.by[from] = own;
+    // It stores nothing, so it is counted for the address that asks and not for everyone.
     if (kept.codes[address]) return 'code-taken';
+    take(kept.all, CODES_LEFT, 1, now);
     kept.codes[address] = { sealed, until: now + CODE_TTL_MS };
     this.ctx.storage.kv.put(KEPT, kept);
     if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(now + CODE_TTL_MS);

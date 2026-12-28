@@ -21,11 +21,16 @@ export const flowBuckets = (flow: Flow, now: number): FlowBuckets => ({
   frames: bucket(flow.frames.burst, now), bytes: bucket(flow.bytes.burst, now),
 });
 
-/** Takes `amount`, or nothing and says false when less than that is left. */
-export function take(from: Bucket, rate: Rate, amount: number, now: number): boolean {
+/** Whether `amount` could be taken now. Takes nothing. */
+export function has(from: Bucket, rate: Rate, amount: number, now: number): boolean {
   from.left = Math.min(rate.burst, from.left + (Math.max(0, now - from.at) / 1000) * rate.perSecond);
   from.at = now;
-  if (from.left < amount) return false;
+  return from.left >= amount;
+}
+
+/** Takes `amount`, or nothing and says false when less than that is left. */
+export function take(from: Bucket, rate: Rate, amount: number, now: number): boolean {
+  if (!has(from, rate, amount, now)) return false;
   from.left -= amount;
   return true;
 }
