@@ -208,6 +208,11 @@ export interface OrchestratorObserver {
    * `longSilenceMs` is how long a script that waits by design has printed nothing (ADR-0057 R4).
    */
   onTaskIdle?(data: { taskId: string; idleSince: string; longSilenceMs?: number; waiting?: boolean }): void;
+  /**
+   * A silence `onTaskIdle` may have told of is over: the task spoke, waits for something else, or its attempt ended or starts anew.
+   * `untold` says the planner never heard of it, so the next one is not put off for it (ADR-0057 R4).
+   */
+  onTaskQuietOver?(data: { taskId: string; untold(): void }): void;
   /** A live AI attempt ran long, or its runner's session compacted on its own (ADR-0018 W1): advisory, it settles nothing. */
   onTaskRunningLong?(data: { taskId: string; runningLong: RunningLongEvent }): void;
   onReviewNeeded?(data: { tasks: Task[]; planRunners: RunnerId[] }): void;

@@ -398,6 +398,7 @@ kbd.frame-menu-hint { font-family: inherit; }
  * strip with less room than that around its active tab (a split group) has
  * its fade narrowed by TabStrip to what room there is.
  */
+.frame-tablist { display: flex; align-self: stretch; flex: 1; min-width: 0; container: tablist / inline-size; }
 .frame-tabs { --frame-tabs-fade-max: var(--ow-space-12); --frame-tabs-fade: var(--frame-tabs-fade-max); display: flex; align-self: stretch; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; scroll-padding-inline: var(--frame-tabs-fade); }
 /* The cue that tabs lie past an edge, where the hidden scrollbar would have said so. */
 .frame-tabs-past-start { mask-image: linear-gradient(to right, transparent, #000 var(--frame-tabs-fade)); }
@@ -417,6 +418,8 @@ kbd.frame-menu-hint { font-family: inherit; }
   white-space: nowrap;
   cursor: pointer;
 }
+/* Never wider than what scrolls, or the one in front would be cut however far it scrolled. */
+.frame-tabs > .frame-tab { max-width: min(240px, 100%); }
 .frame-tab > .ow-icon { flex: none; }
 .frame-tab-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .frame-tab:hover { background: var(--ow-bg-hover); }
@@ -424,7 +427,11 @@ kbd.frame-menu-hint { font-family: inherit; }
 .frame-tab-active::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: var(--ow-accent); }
 .frame-group:not(.frame-group-focused) .frame-tab-active::before { background: var(--ow-border-contrast); }
 .frame-tab-fixed { padding-right: var(--ow-space-3); }
-.frame-tab[data-tab-kind='planner'] > .ow-icon { color: var(--ow-area-planner); }
+/* Planner and Graph never scroll away. Where the two would leave other tabs no room, in one half of a split in a small window, they are their icons, named to a screen reader and by the tooltip. */
+@container tablist (max-width: 360px) {
+  .frame-tablist:has(.frame-tab-fixed + .frame-tab-fixed):has(.frame-tabs > .frame-tab) .frame-tab-fixed .frame-tab-title { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+}
+.frame-tab[data-tab-kind='planner'] > .ow-icon, .frame-tab[data-tab-kind='plan-graph'] > .ow-icon { color: var(--ow-area-planner); }
 .frame-tab[data-tab-kind='file'] > .ow-icon { color: var(--ow-area-explorer); }
 .frame-tab[data-tab-kind='diff'] > .ow-icon, .frame-tab[data-tab-kind='commit-diff'] > .ow-icon { color: var(--ow-area-changes); }
 .frame-tab[data-tab-kind='commits'] > .ow-icon, .frame-tab[data-tab-kind='commit'] > .ow-icon { color: var(--ow-area-git); }

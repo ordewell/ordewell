@@ -207,7 +207,7 @@ const planCard = (page: Page, n: TaskNumber): Locator =>
   planPanel(page).locator('.task-card').filter({ has: page.getByRole('button', { name: new RegExp(`^#${n} ${TASKS[n]}, `) }) });
 const openChatButton = (page: Page, n: TaskNumber): Locator => planCard(page, n).getByRole('button', { name: 'Open chat' });
 const taskTab = (page: Page, n: TaskNumber): Locator => centre(page).getByRole('tab', { name: new RegExp(`^#${n} `) });
-const graphTab = (page: Page): Locator => centre(page).getByRole('tab', { name: /^Plan graph/ });
+const graphTab = (page: Page): Locator => centre(page).getByRole('tab', { name: 'Graph', exact: true });
 
 // Through the plan panel: the centre may be showing a task rather than the graph.
 async function openChat(page: Page, n: TaskNumber): Promise<void> {
@@ -339,7 +339,7 @@ test('stills: every view, at both sizes, in both themes', async () => {
     await shoot(s, page, 'plan', (size) => arrange(page, size, { sidebar: 'Sessions', plan: true }));
 
     await planOpen(page, true);
-    await planPanel(page).getByRole('button', { name: 'Open the plan graph' }).click();
+    await graphTab(page).click();
     await approveButton(page).click();
     for (const gate of ['limit', 'tests', 'docs']) await h.reached(gate);
     await showGraph(page);
@@ -606,7 +606,7 @@ for (const take of HERO_TAKES) {
         await settle(page);
         mark('planned');
         await rest(2500);
-        await hand.click(planPanel(page).getByRole('button', { name: 'Open the plan graph' }));
+        await hand.click(graphTab(page));
         await rest(1800);
         await hand.click(approveButton(page));
         await expect(centre(page).getByRole('button', { name: /^#1 Limit failed sign-in attempts, running/ })).toBeVisible({ timeout: 60_000 });

@@ -90,10 +90,22 @@ describe('routeEdges', () => {
   });
 });
 
-describe('portY', () => {
-  it('meets a card at its middle, but no lower than a collapsed card does', () => {
-    expect(portY({ x: 0, y: 10, width: 10, height: 60 })).toBe(40);
-    expect(portY({ x: 0, y: 10, width: 10, height: 400 })).toBe(58);
+describe('lines that go the same way side by side', () => {
+  const at = (column: number, y: number): Box => ({ x: column * 100, y, width: 60, height: 20 });
+  /** Whether one line's run down or up cuts through a level piece of the other. */
+  const cut = (one: string, other: string): boolean => {
+    const [p, q] = [points(one), points(other)];
+    return p.slice(1).some((b, i) => q.slice(1).some((d, j) => {
+      const [a, c] = [p[i]!, q[j]!];
+      return a[0] === b[0] && c[1] === d[1] && c[1] > Math.min(a[1], b[1]) && c[1] < Math.max(a[1], b[1]) && a[0] > Math.min(c[0], d[0]) && a[0] < Math.max(c[0], d[0]);
+    }));
+  };
+
+  it.each([['down', 0, 80], ['up', 80, 0]])('do not cross where both go %s', (_, from, to) => {
+    const cards = new Map([['a', at(0, from)], ['b', at(0, from + 40)], ['c', at(1, to)], ['d', at(1, to + 40)]]);
+    const columns = [{ left: 0, right: 60, ids: ['a', 'b'] }, { left: 100, right: 160, ids: ['c', 'd'] }];
+    const paths = routeEdges(cards, columns, [{ id: 'one', source: 'a', target: 'c' }, { id: 'two', source: 'b', target: 'd' }]);
+    expect(cut(paths.get('one')!, paths.get('two')!) || cut(paths.get('two')!, paths.get('one')!)).toBe(false);
   });
 });
 

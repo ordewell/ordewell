@@ -635,6 +635,8 @@ export function register(api: FrameApi): Unregister {
   return api.registerTabKind({
     kind: 'file',
     icon: FileText,
+    // The source's text, or in a preview the document.
+    entry: '.monaco-editor .inputarea, .monaco-editor .native-edit-context, .pv-host [tabindex="0"]',
     render: (tab) => <FileTab api={api} tab={tab} />,
     previewToggle: (tab) => (hasPreviewToggle(parseFileTabId(tab.id).path) ? () => requestPreviewToggle(tab.key) : undefined),
   });

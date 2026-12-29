@@ -97,9 +97,10 @@ test('a goal goes from the welcome window to a merge on the checkout\'s branch',
     await expect(planPanel.getByRole('button', { name: 'Add a farewell module' })).toBeVisible();
   });
 
-  await test.step('the plan graph opens as a tab beside the planner', async () => {
-    await planPanel.getByRole('button', { name: 'Open the plan graph' }).click();
-    await expect(editor.getByRole('tab', { name: /Plan graph/ })).toHaveAttribute('aria-selected', 'true');
+  await test.step('the Graph has come with the plan, as a tab beside the planner', async () => {
+    await expect(editor.getByRole('tab', { name: 'Planner' })).toHaveAttribute('aria-selected', 'true');
+    await editor.getByRole('tab', { name: 'Graph', exact: true }).click();
+    await expect(editor.getByRole('tab', { name: 'Graph', exact: true })).toHaveAttribute('aria-selected', 'true');
     await expect(graph.getByRole('button', { name: '#1 Add a greeting module, not started' })).toBeVisible();
     await expect(graph.getByRole('button', { name: '#2 Add a farewell module, not started' })).toBeVisible();
     await expect(planPanel.getByRole('button', { name: 'Add a greeting module' })).toBeVisible();
@@ -144,15 +145,18 @@ test('a goal goes from the welcome window to a merge on the checkout\'s branch',
   });
 
   await test.step('task #1 passes, with its evidence in the task tab', async () => {
-    await editor.getByRole('tab', { name: /Plan graph/ }).click();
-    // The run is isolated, so a verified task waits for the merge rather than reading as passed.
-    const passed = graph.getByRole('button', { name: /^#1 Add a greeting module, waiting for merge/ });
-    await expect(passed).toBeVisible({ timeout: 60_000 });
+    await editor.getByRole('tab', { name: 'Graph', exact: true }).click();
+    // What is over is a count in the graph, and its list names the task. The run is isolated, so it waits for the merge rather than reading as passed.
+    await editor.getByRole('button', { name: '1 done in all' }).click({ timeout: 60_000 });
+    const passed = editor.getByRole('dialog', { name: 'Done' }).getByRole('button', { name: 'Waiting for merge #1 Add a greeting module' });
+    await expect(passed).toBeVisible();
     const editorTabs = editor.getByRole('tablist', { name: 'Editor tabs' }).getByRole('tab');
     const opened = await editorTabs.count();
-    // A graph card reveals its task in the plan panel, opening it there even from the rail; only Open chat opens a tab.
+    // A pick in the graph reveals its task in the plan panel, opening it there even from the rail; only Open chat opens a tab.
+    await win.keyboard.press('Escape');
     await planPanel.getByRole('button', { name: 'Collapse the plan panel' }).click();
     await expect(planPanel).toBeHidden();
+    await editor.getByRole('button', { name: '1 done in all' }).click();
     await passed.click();
     const card = planPanel.locator('.task-card').filter({ has: win.getByRole('button', { name: /^#1 Add a greeting module, / }) });
     await expect(card.getByRole('button', { name: /^#1 Add a greeting module, / })).toHaveAttribute('aria-expanded', 'true');
@@ -177,8 +181,8 @@ test('a goal goes from the welcome window to a merge on the checkout\'s branch',
     await expect(needsYou).toBeVisible({ timeout: 60_000 });
     await needsYou.click();
     await win.getByRole('dialog', { name: 'Needs you' }).getByRole('button', { name: 'Approve: #2 Add a farewell module' }).click();
-    await editor.getByRole('tab', { name: /Plan graph/ }).click();
-    await expect(graph.getByRole('button', { name: /^#2 Add a farewell module, waiting for merge/ })).toBeVisible({ timeout: 60_000 });
+    await editor.getByRole('tab', { name: 'Graph', exact: true }).click();
+    await expect(editor.getByRole('button', { name: '2 done in all' })).toBeVisible({ timeout: 60_000 });
     // The landed run is the next thing that needs you: its Merge all row. Below Act the
     // planner's reply to the run's end waits on you too (ADR-0029), so the count is 1 or 2
     // depending on whether that reply has come yet.

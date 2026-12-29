@@ -1,4 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { mcpClientConfig, OrdewellMcpServer, type PlannerToolHandler } from '../mcp';
 import { RUN_SETTINGS_DEFAULTS } from '../SettingsService';
 import type { IAiService } from '../AiService';
 import { rootMandate, type Mandate, type NodeAuthority } from '../Mandate';
@@ -165,5 +168,89 @@ describe('submit_plan and edit_plan', () => {
     await session.startPlanning('A goal');
     expect(replies[0]).toMatchObject({ isError: true, text: expect.stringContaining('no sandbox to seal one in') });
     session.destroy();
+  });
+});
+
+/** Over the real server, as a planner's call arrives: its schema judges the call before any handler here sees it. */
+describe('a delegated budget as a planner sends it (ADR-0056 M5)', () => {
+  type Call = (name: 'submit_plan' | 'edit_plan', args: Record<string, unknown>) => Promise<{ isError: boolean; text: string }>;
+  const TIME_ONLY = { wallClockMs: 7_200_000 };
+  const AI = { ...CHECK, id: 'a', order: 1, title: 'Write it', readOnly: false, dependencies: [] };
+
+  async function planning(turn: (call: Call) => Promise<void>) {
+    const { session } = sessionWith([async (handler: PlannerToolHandler) => {
+      const server = new OrdewellMcpServer();
+      const client = new Client({ name: 'test', version: '0.0.0' });
+      try {
+        const { url, headers } = mcpClientConfig(await server.issuePlannerToken({ sessionId: 's', delegates: true }, handler));
+        await client.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers } }));
+        await turn(async (name, args) => {
+          const reply = await client.callTool({ name, arguments: args });
+          return { isError: reply.isError === true, text: JSON.stringify(reply.content) };
+        });
+      } finally {
+        await client.close();
+        await server.dispose();
+      }
+    }], { tokens: 50_000_000 });
+    await session.startPlanning('A goal');
+    const tasks = session.planTasks;
+    session.destroy();
+    return tasks;
+  }
+
+  const submitting = async (budget: Record<string, unknown> | undefined) => {
+    let reply = { isError: true, text: 'never called' };
+    const tasks = await planning(async (call) => { reply = await call('submit_plan', { tasks: [{ ...SPEC, budget }, CHECK] }); });
+    return { reply, budget: tasks.find((task) => task.type === 'delegated')?.budget, tasks };
+  };
+
+  it.each([
+    ['a time limit alone', TIME_ONLY],
+    ['tokens alone', { tokens: 3_000_000 }],
+    ['both', { tokens: 3_000_000, wallClockMs: 7_200_000 }],
+    ['neither, which holds it to nothing of its own', {}],
+    ['none', undefined],
+  ])('is taken by submit_plan with %s', async (_name, budget) => {
+    const sent = await submitting(budget);
+    expect(sent.reply).toMatchObject({ isError: false });
+    expect(sent.budget).toEqual(budget);
+  });
+
+  it.each([
+    ['tokens under the least', { tokens: 1_000_000, wallClockMs: 7_200_000 }, 'token budget too small for a subplanner to plan with'],
+    ['tokens that are no number', { tokens: 'many' }, "'tasks[0].budget.tokens' expected number"],
+    ['a time limit of nothing', { wallClockMs: 0 }, 'that is not a whole number of milliseconds above 0'],
+  ])('is refused by submit_plan with %s', async (_name, budget, why) => {
+    const sent = await submitting(budget);
+    expect(sent.reply).toMatchObject({ isError: true, text: expect.stringContaining(why) });
+    expect(sent.tasks).toEqual([]);
+  });
+
+  it.each(['add', 'update', 'rearm'] as const)('is taken with a time limit alone by an %s of edit_plan', async (op) => {
+    const replies: { isError: boolean; text: string }[] = [];
+    const tasks = await planning(async (call) => {
+      replies.push(await call('submit_plan', { tasks: op === 'add' ? [AI] : [SPEC, CHECK] }));
+      replies.push(await call('edit_plan', { ops: op === 'add'
+        ? [{ op, task: { ...SPEC, id: undefined, order: undefined, budget: TIME_ONLY }, handle: 'd' }, { op, task: { ...CHECK, id: undefined, order: undefined } }]
+        : [{ op, taskId: '#1', changes: { budget: TIME_ONLY } }] }));
+    });
+    expect(replies.map(({ isError, text }) => (isError ? text : 'taken'))).toEqual(['taken', 'taken']);
+    expect(tasks.find((task) => task.type === 'delegated')?.budget).toEqual(TIME_ONLY);
+  });
+
+  // Neither op makes a delegated task: the reply has to say that, not ask for tokens.
+  it.each([
+    ['merge', { op: 'merge', taskIds: ['#1', '#2'], merged: { ...SPEC, id: undefined, order: undefined, budget: TIME_ONLY } }],
+    ['split', { op: 'split', taskId: '#1', parts: [{ ...SPEC, id: undefined, order: undefined, budget: TIME_ONLY }, { title: 'Rest', prompt: 'the rest' }] }],
+  ])('is not what a %s of edit_plan is refused for', async (_name, op) => {
+    let reply = { isError: false, text: '' };
+    await planning(async (call) => {
+      await call('submit_plan', { tasks: [AI, { ...AI, id: 'b', order: 2, title: 'Write more' }] });
+      reply = await call('edit_plan', { ops: [op] });
+    });
+    expect(reply.isError).toBe(true);
+    expect(reply.text).toContain('delegated');
+    expect(reply.text).not.toMatch(/budget|tokens/);
   });
 });

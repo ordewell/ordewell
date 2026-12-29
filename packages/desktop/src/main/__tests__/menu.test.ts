@@ -5,7 +5,7 @@ import { menuTemplate, type MenuActions } from '../menu';
 
 /** The chords the workspace frame binds (renderer/frame/commands.ts, views), in Electron's spelling. */
 const FRAME_CHORDS = [
-  'CmdOrCtrl+K', 'CmdOrCtrl+1', 'CmdOrCtrl+2', 'CmdOrCtrl+3', 'CmdOrCtrl+4', 'CmdOrCtrl+,',
+  'CmdOrCtrl+K', 'CmdOrCtrl+3', 'CmdOrCtrl+4', 'CmdOrCtrl+9', 'Cmd+Alt+1', 'Alt+1', 'CmdOrCtrl+,',
   'CmdOrCtrl+B', 'CmdOrCtrl+L', 'Ctrl+`', 'CmdOrCtrl+Shift+A', 'CmdOrCtrl+Shift+Enter',
   'CmdOrCtrl+W', 'Ctrl+Tab', 'Ctrl+Shift+Tab', 'CmdOrCtrl+\\', 'CmdOrCtrl+P', 'CmdOrCtrl+Shift+V',
 ];
@@ -45,6 +45,17 @@ describe('menuTemplate', () => {
     expect(toggle?.accelerator).toBeUndefined();
     toggle?.click?.({} as never, undefined, {} as never);
     expect(command).toHaveBeenCalledWith('terminal.toggle');
+  });
+
+  it('names Planner and Graph with their numbers; the key goes to the second tab where there is no Graph, the item never does', () => {
+    const command = vi.fn();
+    const view = submenu(template('darwin', false, [], { command }).find((item) => item.label === 'View'));
+    const press = (label: string, triggeredByAccelerator: boolean): void => { view.find((item) => item.label === label)?.click?.({} as never, undefined, { triggeredByAccelerator } as never); };
+    expect(view.slice(0, 2).map(({ label, accelerator }) => [label, accelerator])).toEqual([['Planner', 'CmdOrCtrl+1'], ['Graph', 'CmdOrCtrl+2']]);
+    press('Planner', true);
+    press('Graph', true);
+    press('Graph', false);
+    expect(command.mock.calls.flat()).toEqual(['tab.1', 'tab.2', 'planGraph.open']);
   });
 
   it('offers Check for Updates… in the app menu on macOS and in Help elsewhere, run in the focused window', () => {

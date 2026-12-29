@@ -504,6 +504,11 @@ export class RunSupervision {
     this.gather(event);
   }
 
+  /** See {@link Supervisor.quietOver}. */
+  quietOver(taskId: string): boolean {
+    return this.supervisor.quietOver(taskId);
+  }
+
   /** Every event goes to the supervisor through here, so what it gathered is known to have been told (see {@link told}). */
   private gather(event: RunEventInput): void {
     if (TOLD_BY_LAST_TURN.has(event.kind) && this.host.workStopped?.()) return;

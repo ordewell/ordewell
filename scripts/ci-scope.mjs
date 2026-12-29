@@ -17,7 +17,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { blobProblems, CHECKS, coverageLegs, coverageMerges, coverageSummaries, electronCacheDir, gateFailures, listQueueRuns, missedSteps, parseScope, readWorkspaces, scopeForEvent, setupPlan, shasumsText, waitingForQueue, windowsRuns } from './change-scope.mjs';
-import { packFiles, parseShard, suiteFiles } from './windows-shards.mjs';
+import { packFiles, parseShard, slowShardWarning, suiteFiles } from './windows-shards.mjs';
 import { npm } from './npm.mjs';
 
 const {
@@ -138,6 +138,7 @@ const commands = {
     const assignment = join(scratch, 'files.json');
     const config = join(scratch, 'vitest.config.mjs');
     const failed = [];
+    const started = Date.now();
     try {
       // Every owed suite runs even after another fails, so a red run names them all.
       for (const { dir, script, files, config: originalConfig } of suites) {
@@ -161,6 +162,8 @@ const commands = {
     } finally {
       rmSync(scratch, { recursive: true, force: true });
     }
+    const slow = slowShardWarning(SHARD, Date.now() - started);
+    if (slow) console.log(`::warning::${slow}`);
     report(failed, `Every suite this change owed Windows passed on shard ${SHARD}.`);
   },
   'setup-plan'() {
