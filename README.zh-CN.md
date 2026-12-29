@@ -66,6 +66,7 @@
 ## 功能
 
 <table>
+  <tr><td><b>大目标</b></td><td>Planner 可以把目标中较大的一部分交给另一个 Planner，它有自己的计划，你可以随时打开。默认开启；每个这样的 Planner 达到自己的 token 上限时会停下来询问你。参见<a href="https://ordewell.ai/docs#nested-plans">嵌套计划</a>。</td></tr>
   <tr><td><b>不只是代码</b></td><td>除了代码任务，还可以在计划中安排只读调研、运维操作和经你同意的脚本。</td></tr>
   <tr><td><b>运行控制</b></td><td>实时查看任务，审阅它们的报告，并选择是否自动执行或自动合并。</td></tr>
   <tr><td><b>Worktree 隔离</b></td><td>在独立的 git worktree 中运行代码任务，然后审阅并合并它们的改动。worktree 隔离的是改动，而不是访问权限：参见<a href="SECURITY.md#what-a-tasks-agent-can-reach">任务的 Agent 能访问什么</a>和<a href="https://ordewell.ai/docs#isolation">隔离与交接</a>。</td></tr>

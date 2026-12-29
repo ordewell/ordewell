@@ -815,6 +815,12 @@ are on unless you turn them off, in Settings, in `/settings` or with `ordewell d
 The planner's outline says what they do. If an agent you turn on may be billed per token,
 Ordewell tells you once that they are on.
 
+They pay off for a part in an area of its own, such as a service or a package, with at least 12 to
+15 tasks to run. The planner is told to keep anything smaller in one plan, where tasks already run
+in parallel, since every subplanner spends tokens on planning and checking too. A subplanner
+approves and runs its own plan, so nobody reviews that plan before it starts; you can open it, write
+to its planner and answer its questions.
+
 Each subplanner has a token limit, 200M unless you change it. It covers
 the subplanner and everything it starts. When it's reached, work pauses and Ordewell asks you:
 **Continue** gives it the same amount again, **Stop here** ends it with a report of what is done.

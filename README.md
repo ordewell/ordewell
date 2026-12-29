@@ -87,6 +87,7 @@ versions you can install and their release notes.
 ## Features
 
 <table>
+  <tr><td><b>Big goals</b></td><td>Your planner can hand a large part of a goal to a planner of its own, with a plan you can open. On by default; at its token limit, each stops and asks you. See <a href="https://ordewell.ai/docs#nested-plans">nested plans</a>.</td></tr>
   <tr><td><b>More than code</b></td><td>Plan read-only research, operations and consented scripts alongside code tasks.</td></tr>
   <tr><td><b>Run controls</b></td><td>Watch tasks live, review their reports and choose whether to automate execution or merging.</td></tr>
   <tr><td><b>Worktree isolation</b></td><td>Run code tasks in separate git worktrees, then review and merge their changes. A worktree keeps changes apart, not access: see <a href="SECURITY.md#what-a-tasks-agent-can-reach">what a task's agent can reach</a> and <a href="https://ordewell.ai/docs#isolation">isolation and handoff</a>.</td></tr>

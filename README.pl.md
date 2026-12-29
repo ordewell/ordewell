@@ -94,6 +94,7 @@ znajdziesz dostępne wersje i opisy zmian.
 ## Funkcje
 
 <table>
+  <tr><td><b>Duże cele</b></td><td>Planner może przekazać dużą część celu osobnemu agentowi w roli Planner, z planem, który możesz otworzyć. Domyślnie włączone. Po osiągnięciu swojego limitu tokenów każdy taki agent zatrzymuje się i pyta Ciebie. Zobacz <a href="https://ordewell.ai/docs#nested-plans">plany zagnieżdżone</a>.</td></tr>
   <tr><td><b>Więcej niż kod</b></td><td>Oprócz programowania możesz zaplanować analizy w trybie tylko do odczytu, zadania operacyjne i skrypty uruchamiane za Twoją zgodą.</td></tr>
   <tr><td><b>Kontrola wykonania</b></td><td>Śledź zadania na żywo, przeglądaj raporty i decyduj, czy zautomatyzować wykonanie planu lub scalanie zmian.</td></tr>
   <tr><td><b>Izolacja przez Worktree</b></td><td>Uruchamiaj zadania programistyczne w osobnych drzewach roboczych git, a następnie przeglądaj i scalaj zmiany. Worktree oddziela zmiany, ale nie ogranicza dostępu. Zobacz, <a href="SECURITY.md#what-a-tasks-agent-can-reach">do czego ma dostęp agent</a> oraz <a href="https://ordewell.ai/docs#isolation">izolację i przekazanie wyników</a>.</td></tr>

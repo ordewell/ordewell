@@ -66,6 +66,7 @@
 ## 기능
 
 <table>
+  <tr><td><b>큰 목표</b></td><td>플래너는 목표의 큰 부분을 전용 플래너에게 맡길 수 있고, 그 계획도 열어 볼 수 있습니다. 기본으로 켜져 있으며, 각 플래너는 토큰 한도에 도달하면 멈추고 사용자에게 묻습니다. <a href="https://ordewell.ai/docs#nested-plans">중첩 계획</a>을 참고하세요.</td></tr>
   <tr><td><b>코드 그 이상</b></td><td>코드 작업과 함께 읽기 전용 조사, 운영 작업, 동의한 스크립트도 계획할 수 있습니다.</td></tr>
   <tr><td><b>실행 제어</b></td><td>작업을 실시간으로 지켜보고, 작업의 보고를 검토하고, 실행이나 병합을 자동화할지 정할 수 있습니다.</td></tr>
   <tr><td><b>Worktree 격리</b></td><td>코드 작업을 별도의 git worktree에서 실행한 다음, 변경 사항을 검토하고 병합합니다. worktree가 분리하는 것은 변경 사항이지 접근 권한이 아닙니다. <a href="SECURITY.md#what-a-tasks-agent-can-reach">작업의 에이전트가 접근할 수 있는 범위</a>와 <a href="https://ordewell.ai/docs#isolation">격리와 인계</a>를 참고하세요.</td></tr>
