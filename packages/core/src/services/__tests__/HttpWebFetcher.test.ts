@@ -127,7 +127,7 @@ describe('HttpWebFetcher.fetch', () => {
   // a closing one never follows must not rescan the rest of the page.
   it('stays linear on a page of tags that never close', async () => {
     const N = 256 * 1024;
-    for (const motif of ['<a ', '<script>', '<script ', '<style>', '<noscript>', '<pre>', '<pre ', '<pre></pre>', '<!--', '<!--->']) {
+    for (const motif of ['<a ', '<script>', '<script ', '<style>', '<noscript>', '<pre>', '<pre ', '<pre></pre>', '<!--', '<!--->', '<!-- --!>', '<a b="', '<a b="<!--']) {
       const html = motif.repeat(Math.ceil(N / motif.length));
       const fetcher = makeFetcher({ approval: allow, fetchImpl: async () => response(html) });
       const started = performance.now();
@@ -147,6 +147,20 @@ describe('HttpWebFetcher.fetch', () => {
     const result = await fetcher.fetch('https://docs.rs/tokio');
 
     expect(result.output).toBe('Zod v4.1\nInstall v4.\n\nnpm i zod\n\nEvery browser.\nShown.\na --> b\nEnd');
+  });
+
+  it.each([
+    ['a comment a browser closes at --!>', '<!-- <p>Old.</p> --!><p>Shown.</p><!-- x -->', 'Shown.'],
+    ['a <!-- in a quoted value', `<p title="<!--">Keep me</p><a data-x='<!--'>and me</a><p>x --> y</p>`, 'Keep me\nand me x --> y'],
+    ['a <!-- typed into a textarea', '<textarea><!--</textarea><p>A</p><!-- y -->', 'A'],
+    ['a commented-out <script>', '<!-- <script> --><p>A</p><script>x()</script><p>B</p><!-- y -->', 'A\nB'],
+    ['a commented-out <style> and <noscript>', '<!-- <style> <noscript> --><p>A</p><style>p{}</style><noscript>n</noscript><p>B</p><!-- y -->', 'A\nB'],
+  ])('keeps the shown text around %s', async (_, html, shown) => {
+    const fetcher = makeFetcher({ approval: allow, fetchImpl: async () => response(html) });
+
+    const result = await fetcher.fetch('https://docs.rs/tokio');
+
+    expect(result.output).toBe(shown);
   });
 
   it('reads each character reference once, by any name or number', async () => {
