@@ -4,7 +4,8 @@
  */
 
 import { connectorFor } from './harness/connectors';
-import type { ModeRefused, UsageLimitSignal } from './harness/AgentAdapter';
+import type { ModeRefused, UsageLimitField } from './harness/AgentAdapter';
+import { declaredLimit } from './harness/limitMessages';
 
 /**
  * Why a runner stopped, as far as the tail of its own output says. `usage-limit`
@@ -115,7 +116,7 @@ export function classifyTurnFailure(failure: TurnFailure, signedOut = false): Tu
   const stop = classifyRunnerStop(failure);
   if (stop === 'usage-limit') return 'usage-limit';
   const tail = failure.message.slice(-USAGE_LIMIT_TAIL);
-  if (FUNDS_RE.test(tail)) return 'funds';
+  if (failure.usageLimit === 'funds' || FUNDS_RE.test(tail)) return 'funds';
   if (signedOut || AUTH_RE.test(tail)) return 'auth';
   return stop === 'transient' ? 'transient' : 'other';
 }
@@ -126,11 +127,11 @@ const USAGE_LIMIT_TAIL = 4096;
 /**
  * A turn's failure as its runner reported it: its words, `usageLimit`
  * where its protocol also says in a field whether it was the limit (Codex's
- * `codexErrorInfo`), and `modeRefused` where it started in another mode.
+ * `codexErrorInfo`) or its profile declares the words ({@link withDeclaredLimit}), and `modeRefused` where it started in another mode.
  */
 export interface TurnFailure {
   message: string;
-  usageLimit?: UsageLimitSignal | false;
+  usageLimit?: UsageLimitField;
   /** The runner started in another mode than the one asked for (ADR-0018 B2). */
   modeRefused?: ModeRefused;
 }
@@ -145,11 +146,34 @@ export interface TurnFailure {
 export function classifyRunnerStop(said: string | TurnFailure): RunnerStop {
   const tail = wordsOf(said).slice(-USAGE_LIMIT_TAIL);
   const field = typeof said === 'string' ? undefined : said.usageLimit;
-  if (field !== undefined ? field : USAGE_LIMIT_RE.test(tail)) return 'usage-limit';
+  if (typeof field === 'object' || (field === undefined && USAGE_LIMIT_RE.test(tail))) return 'usage-limit';
+  if (field === 'throttle') return 'transient';
   if (TRANSIENT_RE.test(tail) || NETWORK_RE.test(tail) || (PROVIDER_ERROR_RE.test(tail) && !CLIENT_ERROR_RE.test(tail))) return 'transient';
   // A throttle the runner said was not its limit (Codex's `rateLimitExceeded`) is the provider's, and passes.
   if (field === false && THROTTLE_RE.test(tail)) return 'transient';
   return 'stopped';
+}
+
+/**
+ * The failure with what its runner's declared messages say of a limit, in the
+ * field a runner that has one fills itself; unchanged where it already has the
+ * field or says nothing declared, and the shared words then decide. Called as
+ * the failure is heard, since "resets in 3h" counts from then.
+ */
+export function withDeclaredLimit<T extends TurnFailure>(runner: string, failure: T, now: Date = new Date()): T {
+  const connector = failure.usageLimit === undefined ? connectorFor(runner) : undefined;
+  const usageLimit = connector && declaredLimit(connector, failure.message.slice(-USAGE_LIMIT_TAIL), now);
+  return usageLimit === undefined ? failure : { ...failure, usageLimit };
+}
+
+/**
+ * Whether a limit ended a runner that is gone: it exited mid-turn, or refused
+ * its start. No session is left to try the turn again in, so a throttle, or a
+ * limit about to end, pauses its task too, where it would otherwise fail it.
+ */
+export function endedOnLimit(runner: string, said: string | TurnFailure): boolean {
+  const failure = withDeclaredLimit(runner, typeof said === 'string' ? { message: said } : said);
+  return failure.usageLimit === 'throttle' || classifyRunnerStop(failure) === 'usage-limit';
 }
 
 function wordsOf(said: string | TurnFailure): string {
@@ -171,7 +195,7 @@ export function readUsageLimitReset(runner: string, said: string | TurnFailure, 
 }
 
 function reportedReset(failure: TurnFailure): Date | null {
-  const at = failure.usageLimit ? failure.usageLimit.resetsAt : undefined;
+  const at = typeof failure.usageLimit === 'object' ? failure.usageLimit.resetsAt : undefined;
   const reset = at === undefined ? null : new Date(at);
   return reset && !Number.isNaN(reset.getTime()) ? reset : null;
 }

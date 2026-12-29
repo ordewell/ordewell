@@ -14,8 +14,11 @@ import { CLAUDE_REPO_CONFIG } from './claudeRepoConfig';
 import { CODEX_REPO_CONFIG } from './codexRepoConfig';
 import { OPENCODE_REPO_CONFIG } from './openCodeRepoConfig';
 import { PI_REPO_CONFIG } from './piRepoConfig';
-import { claudeUsageLimitReset } from './claudeUsageLimit';
-import { codexUsageLimitReset } from './codexUsageLimit';
+import { CLAUDE_LIMITS, claudeUsageLimitReset } from './claudeUsageLimit';
+import { CODEX_LIMITS, codexUsageLimitReset } from './codexUsageLimit';
+import type { LimitMessages } from './limitMessages';
+import { OPENCODE_LIMITS, openCodeUsageLimitReset } from './openCodeLimitMessages';
+import { PI_LIMITS, piUsageLimitReset } from './piUsageLimit';
 import { acpConnector, type AcpKeyRoute } from './acpProfiles';
 import { COPILOT_CLI_PROFILE } from './copilotProfile';
 import { QWEN_CODE_PROFILE } from './qwenProfile';
@@ -110,6 +113,8 @@ export interface RunnerConnector {
    * before (ADR-0060, R5). Absent: it attaches as its session opens.
    */
   attachesOnFirstTurn?: boolean;
+  /** What the runner says when a limit stops it, and what each message means for its task. */
+  limits: LimitMessages;
   /**
    * When the runner's usage limit resets, read from the tail of what it
    * printed as it stopped; null when the wording names no time. Absent for a
@@ -178,6 +183,7 @@ function providerRunnerConnector(provider: AiProvider): RunnerConnector {
     repoConfig: ORDEWELL_REPO_CONFIG,
     accountLimits: null,
     container: null,
+    limits: { messages: [], none: 'Its limit is a field, not words: the model client classes the provider\'s status and code (ModelError), with the reset the provider gave.' },
   };
 }
 
@@ -212,6 +218,7 @@ export const CONNECTORS: Readonly<Record<string, RunnerConnector>> = {
     nativeShell: { kind: 'checked', since: '2.1.304', before: '2.2.0', platforms: ['darwin'] },
     ordewellTools: CLAUDE_ORDEWELL,
     repoConfig: CLAUDE_REPO_CONFIG,
+    limits: CLAUDE_LIMITS,
     usageLimitReset: claudeUsageLimitReset,
     promptCacheTtlMs: FIVE_MINUTES,
     accountLimits: claudeAccountLimitCollector,
@@ -231,6 +238,7 @@ export const CONNECTORS: Readonly<Record<string, RunnerConnector>> = {
     },
     ordewellTools: CODEX_ORDEWELL,
     repoConfig: CODEX_REPO_CONFIG,
+    limits: CODEX_LIMITS,
     usageLimitReset: codexUsageLimitReset,
     promptCacheTtlMs: FIVE_MINUTES,
     // Over the same app-server its model discovery uses (ADR-0004).
@@ -245,6 +253,8 @@ export const CONNECTORS: Readonly<Record<string, RunnerConnector>> = {
     nativeShell: { kind: 'checked', since: '2.0.32', before: '2.1.0', platforms: ['darwin'], unreported: 'OpenCode 1.x' },
     ordewellTools: OPENCODE_ORDEWELL,
     repoConfig: OPENCODE_REPO_CONFIG,
+    limits: OPENCODE_LIMITS,
+    usageLimitReset: openCodeUsageLimitReset,
     accountLimits: ({ account, ...source }) => (account ? null : openCodeGoAccountLimitCollector(source)),
     container: OPENCODE_CONTAINER,
   },
@@ -257,6 +267,8 @@ export const CONNECTORS: Readonly<Record<string, RunnerConnector>> = {
     nativeShell: { kind: 'unchecked' },
     ordewellTools: PI_ORDEWELL,
     repoConfig: PI_REPO_CONFIG,
+    limits: PI_LIMITS,
+    usageLimitReset: piUsageLimitReset,
     accountLimits: null,
     container: null,
     // The version its recordings were made with (#78).

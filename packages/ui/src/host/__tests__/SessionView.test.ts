@@ -112,6 +112,7 @@ describe('SessionView', () => {
       expect(session.receive({ type: 'run_concluded', summary: skipped, feedbackDue: true })).toEqual({ type: 'feedbackDue' });
       expect(session.receive({ type: 'run_concluded', summary: skipped, feedbackDue: false })).toBeNull();
       expect(session.receive({ type: 'isolation_merge', result: { outcome: 'merged' } })).toEqual({ type: 'merged' });
+      expect(session.receive({ type: 'isolation_merge', result: { outcome: 'merged', nothing: true } })).toBeNull();
       expect(session.receive({ type: 'isolation_merge', result: { outcome: 'merged' }, feedbackDue: true })).toEqual({ type: 'merged', feedbackDue: true });
     });
 

@@ -36,7 +36,7 @@ const MANIFEST: RunnerManifest = {
 
 /** A planner whose agent reaches the server as `session/new` opens, as Copilot's does. */
 const SESSION_NEW: AcpProfile = {
-  manifest: MANIFEST,
+  manifest: MANIFEST, limits: { messages: [], none: 'A fake agent has no limits.' },
   args: ['--acp'],
   ordewellTool: ({ request, report }) => {
     const title = (report ?? request).title;

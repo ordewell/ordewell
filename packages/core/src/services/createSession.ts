@@ -68,7 +68,7 @@ import { PlannerReadLimit, plannerReadLimitOf } from './plannerReadLimit';
 import { sharedWebResponseCache, type WebResponseCache } from './WebResponseCache';
 import { sharedSearchBackends } from './searchBackend';
 import { WEB_SEARCH_KEY_ENV } from './webSearchEnv';
-import { PROVIDER_PRIORITY, runnerForProvider } from './ProviderRegistry';
+import { PROVIDER_LABEL, PROVIDER_PRIORITY, runnerForProvider } from './ProviderRegistry';
 import { RUNNER_LABELS } from './runnerCatalog';
 import { VENDORS } from './apiProviders';
 import type { HeldValue } from '../utils/redactSecrets';
@@ -1286,6 +1286,7 @@ export class Session {
       notice: (message) => this.notice('error', message),
       wakeUpsRefused: (err) => this.supervision.wakeUpsRefused(err),
       plannerRunner: () => runnerForProvider(this.config.aiProvider),
+      plannerName: () => PROVIDER_LABEL[this.config.aiProvider] ?? 'Planner',
     });
 
     this.supervision = new RunSupervision({
@@ -1474,7 +1475,7 @@ export class Session {
   /** What a merge says of the first-run feedback notice: nothing while the run goes on, whose end says it (ADR-0075). */
   private mergeFeedback(result: IsolationMergeResult, endFollows = false): { feedbackDue?: true } {
     const over = !endFollows && !this.orchestrator.activity.advancesOnItsOwn && !this.supervision.endUnsettled;
-    return result.outcome === 'merged' && over && this.feedbackDue() ? { feedbackDue: true } : {};
+    return result.outcome === 'merged' && !result.nothing && over && this.feedbackDue() ? { feedbackDue: true } : {};
   }
 
   /** Whether the run as it stands, ended, is one to show the first-run feedback notice at (ADR-0075). */
@@ -2558,7 +2559,7 @@ export class Session {
         const taskId = trigger.kind === 'gate' ? trigger.taskId : undefined;
         // Saved either way: the run record changed with the merge.
         this.mutatePlan(() => {
-          if (result.outcome === 'merged') {
+          if (result.outcome === 'merged' && !result.nothing) {
             this.conversation.append('assistant', taskId === undefined
               ? 'Ordewell setting: auto-merged at the end of the run'
               : `Ordewell setting: auto-merged for task ${this.store.get(taskId)?.order ?? taskId}`, { kind: 'system', actor: 'Ordewell setting' });
@@ -2567,7 +2568,7 @@ export class Session {
         });
         this.broadcast({ type: 'isolation_merge', result, trigger, ...this.mergeFeedback(result, endFollows) });
         // No confirmation was asked of an automatic merge, so the trailer is disclosed beside it (ADR-0030).
-        if (result.outcome === 'merged' && claimTrailerDisclosure({ trailerOn: this.plannedWithTrailer() })) this.notice('info', TRAILER_DISCLOSURE);
+        if (result.outcome === 'merged' && !result.nothing && claimTrailerDisclosure({ trailerOn: this.plannedWithTrailer() })) this.notice('info', TRAILER_DISCLOSURE);
         this.announceClosed();
         // One the user's checkout alone stopped is looked at again by itself: nothing for the supervisor to do.
         if (result.outcome !== 'merged' && !waitedOut) this.supervision.observe({ kind: 'auto_merge_stopped', ...(taskId === undefined ? {} : { taskId }), detail: mergeStopped(result) });

@@ -558,7 +558,7 @@ describe('Attempts: a spawn that fails is one report', () => {
 
     await env.start();
 
-    expect(env.ended).toEqual([expect.objectContaining({ kind: 'usage-limited', said: { message: LIMIT }, output: '' })]);
+    expect(env.ended).toEqual([expect.objectContaining({ kind: 'usage-limited', said: expect.objectContaining({ message: LIMIT }), output: '' })]);
   });
 
   it('fails a continue whose runner refused its saved session, and forgets that session', async () => {

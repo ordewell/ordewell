@@ -9,6 +9,7 @@ import { checkKeyRoute, grantKey } from './acpKeyRoute';
 import { checkFileNames } from './acpPrivateDir';
 import { acpRoles } from './acpRoles';
 import type { KeyGrant, RunnerConnector } from './connectors';
+import type { LimitMessages } from './limitMessages';
 import type { ProviderApi } from './ordewellProvider';
 import { NO_SERVERS, type RepoConfigReader } from './repoConfig';
 
@@ -548,6 +549,8 @@ export interface AcpProfile {
   usage?: { from: 'meta'; key: string } | { from: 'after-answer' } | { from: 'last-call' };
   /** The agent leaves a turn's thoughts out of its `outputTokens`, though they are billed as output (Gemini CLI). */
   thoughtsApart?: true;
+  /** What the agent says when a limit stops it (`RunnerConnector.limits`); every profile declares it or writes down why not. */
+  limits: LimitMessages;
   usageLimitReset?(tail: string, now: Date): Date | null;
   promptCacheTtlMs?: number;
   /** Absent: writable tasks only. */
@@ -596,6 +599,7 @@ export function acpConnector(profile: AcpProfile): RunnerConnector {
     ordewellTools: acpOrdewellBinding(profile),
     repoConfig: profile.repoConfig ?? NO_REPO_CONFIG,
     ...(profile.attach === 'firstTurn' ? { attachesOnFirstTurn: true } : {}),
+    limits: profile.limits,
     ...(profile.usageLimitReset ? { usageLimitReset: profile.usageLimitReset } : {}),
     ...(profile.promptCacheTtlMs !== undefined ? { promptCacheTtlMs: profile.promptCacheTtlMs } : {}),
     ...(profile.signInRoute ? { signInRoute: profile.signInRoute } : {}),

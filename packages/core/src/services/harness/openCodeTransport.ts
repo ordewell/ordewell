@@ -127,8 +127,8 @@ export function delay(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-/** An OpenCode 2.x error frame's `error`: its status and type travel beside the words. */
-export interface V2Error { type?: string; message?: string; status?: unknown }
+/** An OpenCode 2.x error frame's `error`: its status, its type and how long to wait travel beside the words. */
+export interface V2Error { type?: string; message?: string; status?: unknown; retryAfterMs?: unknown }
 
 /**
  * A 2.x error's words with what says whose it is: the provider's HTTP status

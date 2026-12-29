@@ -1029,8 +1029,10 @@ user's own default model: the next process opened on it
 whichever model the last one set. The account with no paid plan was refused a
 turn on a model it may not use, and in `plan` mode, with the message "Upgrade
 your plan to continue" and the stop reason `end_turn` (`model.jsonl`,
-`plan.jsonl`). That reads as an ordinary turn that ended without
-`task_complete`, not as a usage limit, so the task is not paused for a reset.
+`plan.jsonl`). Cursor uses the same words for a used-up
+plan, so the turn fails with them and the task waits for the person, but is not
+paused for a reset (`limits`,
+[ADR-0018](0018-structured-runner-transport.md) U1).
 A signed-out
 `session/new` fails with `-32000` "Authentication required"
 (`signed-out.jsonl`), and the manifest signs in with `cursor-agent login`. Its
@@ -2217,4 +2219,5 @@ route's shape.
 - 2026-12-22 — a turn's tokens from its prompt answer are an aggregate: read as one call, a long turn filled the context meter and pinned a subplanner's reserve at its cap (ADR-0056 M5).
 - 2026-12-23 — R1: the per-runner tables outside `CONNECTORS` are gone: a planner's in-turn agents, the native-shell checks, the account-limit readers and the container runners are required connector fields, checked for every connector by `connectorAnswers.test.ts`; the catalog says only where a connector does not plan, holds the first-screen installers and short names, and decides which agents' badges have a colour, which five had been missing.
 - 2026-12-27 — R3: an Antigravity CLI planner's lazy `call_mcp_tool` to one of the user's own MCP servers is no longer refused as a command by its `execute` kind: the profile names its server and tool (`mcpTool`, request and report agreeing), and the call is held for the envelope as an MCP request scoped `mcp__<server>__<tool>`, decided by the planner's usual approval rules as Claude Code's and Codex's are. A call to `ordewell-plans` stays refused, since agy cannot disable that server at spawn (ADR-0083, S4 layer 3), and so does one whose arguments the approval cannot show (not an object in `rawInput`, or differing between the copies the request and report carry). Shown live on agy 1.6.4: refused before, asked and run once approved after, and not run when refused.
+- 2026-12-28 — a profile declares what its agent says at a limit (`limits`, ADR-0018 U1); a turn Cursor refuses with "Upgrade your plan to continue" fails with those words.
 - 2026-12-28 — Copilot: a refused model is no sign-out (#940): on a plan with the automatic choice alone `auto` is listed by itself (`modelStart.automatic`), and only `-32000` reads signed out. The account's own list is asked first (`accountModels`).

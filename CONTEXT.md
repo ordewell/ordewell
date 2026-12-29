@@ -1372,14 +1372,23 @@ more, so asking twice does nothing twice. The terminal's words for it are
 *Avoid:* "recover", "re-attach" (a runner dies with its host, ADR-0049 L3),
 "restart" for the act.
 
+**Limit messages** (`LimitMessages`, `withDeclaredLimit`; ADR-0018, U1) — what one
+runner is known to say when a limit stops it, each with its source and what it
+means: `usage-limit` pauses the task, `throttle` is retried, `funds` and
+`plan` are no wait's to fix. Every connector declares them or writes down why it
+has none, which a test holds. A runner that sends the message as the last line
+of a reply and ends the turn as completed (Antigravity CLI, Cursor) says so with
+`inReply`, and that turn fails.
+*Avoid:* "rate limit" for a *usage limit*: the first passes in seconds.
+
 **Usage-limit resume** (`readUsageLimitReset`, `LimitPauses`,
 `cancelScheduledResume`; ADR-0018, U1) — a task whose runner stopped on its
 account's usage limit is `awaiting_user` with reason `usage-limit`, however the
 limit arrived: its runner exited mid-turn on it, a turn failed with it, or it
 refused the start. That pause is no verdict and nothing of it is archived; a pause with
 a reset to wait for holds the run, and one without a time keeps only that
-runner's tasks from starting. The limit counts only under the *in-flight rule*. When the runner's message names the reset (Claude Code and Codex do,
-read by their connectors' `usageLimitReset`; OpenCode does not), the task carries a `resumeAt` saved with the plan, and at
+runner's tasks from starting. The limit counts only under the *in-flight rule*. What each runner says at a limit is declared by its connector or ACP profile (`limits`, *Limit messages*). When the runner's message names the reset
+(read by its connector's `usageLimitReset`), the task carries a `resumeAt` saved with the plan, and at
 that time it is retried as a *Continue* of its saved session. Tasks paused on
 one runner share one wait — the latest of their resets — and resume together;
 the hold on the run is released once nothing waits on a reset, whether or not
@@ -2724,6 +2733,8 @@ anything of the user's the merge would write over: edits, deletions, and
 untracked or ignored files at a path it adds. A multi-repo run on git 2.38
 or newer is checked for conflicts against HEAD too. If any repo fails,
 nothing merges.
+A merge that found nothing the branch lacked is `merged` with `nothing`, and is
+told as "Nothing was merged", never as a merge.
 Merge all proceeds one repo at a time and stops at the first refusal or
 failure. A merge that Ordewell started and that failed is aborted, and that
 repository is left as it was. Even a single repo can be `blocked` if git
