@@ -46,7 +46,7 @@ describe('the first screen when nothing can plan', () => {
     expect(within(card()).queryByRole('link')).toBeNull();
   });
 
-  it('gives the message box one plain word, not a tip that repeats the second button, until something can plan', () => {
+  it('gives the message box one plain word until something can plan', () => {
     const box = screen.getByRole('textbox', { name: 'Message the planner' }) as HTMLTextAreaElement;
     post({ type: 'setRunners', runners: [] });
     expect(box.placeholder).toBe('Message');
@@ -54,7 +54,7 @@ describe('the first screen when nothing can plan', () => {
     fireEvent.change(box, { target: { value: '' } });
     expect(box.placeholder).toBe('Message');
     post({ type: 'setPlannerBackends', backends: [{ ...CLAUDE, usable: true }, CODEX], provider: 'claude-code', runner: 'claude-code' });
-    expect(box.placeholder).toMatch(/^Tip: /);
+    expect(box.placeholder).toBe('Describe what you want to build, or type / for commands');
   });
 
   it('keeps the settings folded, which can start nothing yet, and opens them once something can plan', () => {

@@ -660,8 +660,8 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
    */
   async preview(workspaceRoot: string): Promise<IsolationPreview> {
     try {
-      const [group, empty] = await Promise.all([this.previewGroup(workspaceRoot), isEmptyFolder(workspaceRoot)]);
-      return empty ? { ...group, emptyFolder: true } : group;
+      const [group, empty, code] = await Promise.all([this.previewGroup(workspaceRoot), isEmptyFolder(workspaceRoot), holdsCode(workspaceRoot)]);
+      return { ...group, ...(empty ? { emptyFolder: true } : {}), ...(code ? { code: true } : {}) };
     } catch (err) {
       return { status: 'failed', repos: [], shared: [], error: err instanceof Error ? err.message : String(err) };
     }
@@ -4188,6 +4188,26 @@ async function isEmptyFolder(dir: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+const SOURCE_FILE = /\.(?:[cm]?[jt]sx?|vue|svelte|astro|html?|s?css|py|ipynb|rb|php|go|rs|java|kts?|scala|clj|swift|mm?|cc?|cpp|cxx|hh?|hpp|cs|fs|vb|dart|exs?|erl|hs|ml|lua|r|jl|pl|sh|bash|zsh|ps1|sql|tf|sol|zig|nim)$/i;
+const FETCHED = new Set(['node_modules', 'vendor', 'venv', 'target', 'dist', 'build', '__pycache__']);
+const CODE_LOOK_ENTRIES = 3000;
+
+/** Whether a source file lies in `root`: the top first, then folder by folder, up to a number of entries that keeps the first screen quick. */
+async function holdsCode(root: string): Promise<boolean> {
+  const folders = [root];
+  let left = CODE_LOOK_ENTRIES;
+  for (let dir = folders.shift(); dir !== undefined; dir = folders.shift()) {
+    try {
+      for await (const entry of await fs.promises.opendir(dir)) {
+        if (left-- <= 0) return false;
+        if (entry.isFile() && SOURCE_FILE.test(entry.name)) return true;
+        if (entry.isDirectory() && !entry.name.startsWith('.') && !FETCHED.has(entry.name)) folders.push(path.join(dir, entry.name));
+      }
+    } catch { /* A folder that cannot be read shows no code. */ }
+  }
+  return false;
 }
 
 /** The preview alone, for a surface that shows isolation without ever running it. */

@@ -602,7 +602,7 @@ describe('panels, banners and the title bar', () => {
     const sash = screen.getByRole('separator', { name: 'Resize sidebar' });
     fireEvent.keyDown(sash, { key: 'ArrowRight' });
     expect(sash).toHaveAttribute('aria-valuenow', '276');
-    expect(persist).toHaveBeenLastCalledWith(expect.objectContaining({ sidebar: 276, activity: 'sessions' }));
+    expect(persist).toHaveBeenLastCalledWith(expect.objectContaining({ sidebar: 276, sidebarOpen: true }));
     fireEvent.keyDown(sash, { key: 'Home' });
     expect(persist).toHaveBeenLastCalledWith(expect.objectContaining({ sidebar: 200 }));
   });

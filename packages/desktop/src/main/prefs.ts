@@ -68,7 +68,6 @@ function savedLayout(value: unknown): SavedLayout | undefined {
   const graphSessions = pinList(record.graphSessions);
   if (graphSessions && graphSessions.length > 0) layout.graphSessions = graphSessions.slice(-MAX_GRAPH_SESSIONS);
   // The renderer checks the name against the activities it knows; here only its shape.
-  if (typeof record.activity === 'string' && /^[a-z-]{1,32}$/.test(record.activity)) layout.activity = record.activity;
   return layout;
 }
 

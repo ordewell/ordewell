@@ -5,7 +5,7 @@ import { ApiClient } from '../apiClient';
 import { createApprovalHandler } from '../approvals';
 import { createStepLog, type LogLine } from './researchLog';
 import type { SerializedTask, DiscoveredModel, RunnersResponse, Task } from '@ordewell/core';
-import { AGENT_SIGN_IN_NOTE, agentInstallRoutes, isPlannerBackend } from '@ordewell/core';
+import { isPlannerBackend, NEEDS_AGENT_OR_KEY } from '@ordewell/core';
 import { AFTER_ALL, AFTER_ALL_TEXT, costText, delegatedRowView, formatElapsed, formatTokenCount, loopRowParts, mintSessionId, spendCount, taskOrderLabel, taskRowView, walkPlan } from '@ordewell/core';
 import type { PlanBody, StartingPlanner, WsEvent } from '../apiClient';
 import { sanitize } from '../tui/ansi';
@@ -284,14 +284,8 @@ export function chooseRunners(state: Pick<RunnersResponse, 'runners'>, picked: r
     // Nothing installed: say the way on, as the terminal UI's welcome does.
     return {
       refusal: [
-        'No runner is enabled.',
-        'No supported coding agent is installed or on PATH. Install one (no API key needed):',
-        ...agentInstallRoutes(process.platform === 'win32' ? 'windows' : 'posix').flatMap((route) => [
-          `  ${route.label}: ${route.command}`,
-          ...(route.docs ? [`    ${route.docs}`] : []),
-        ]),
-        AGENT_SIGN_IN_NOTE,
-        'Or use an API key instead: ordewell key set <provider>, then pick its planner model with ordewell planner.',
+        NEEDS_AGENT_OR_KEY,
+        'Run ordewell and type /planner to choose an agent, or add a key with ordewell key set <provider> and pick its planner model with ordewell planner.',
       ],
     };
   }

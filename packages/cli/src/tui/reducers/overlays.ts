@@ -6,7 +6,7 @@ import type { Key } from '../keys';
 import { handleApprovalKey, scrollApproval } from './approvals';
 import { endpointKeyPrompt, keyPrompt, newSession, pickRewindTarget, remoteGuide, saveCustom, updateRefusal, withIdlePlanner } from './commands';
 import { chooseBlocked, confirmedHandoff, handleHandoffKey, type BlockedChoice } from '../handoff';
-import { CONNECT_STEPS_ROW, DEFAULT_EFFORT, pickerItemsFor, SESSION_PICKERS } from './pickers';
+import { CONNECT_STEPS_ROW, DEFAULT_EFFORT, installSteps, pickerItemsFor, SESSION_PICKERS } from './pickers';
 import { WHEEL_NOTCH, isWheel, pageNotch, scrollPointed } from './pointer';
 import { taskActionEffect } from './planPane';
 import { assignTaskEffort, assignTaskSkills, assignTaskMode, assignTaskModel, assignTaskRunner } from './taskEdits';
@@ -309,6 +309,8 @@ function choose(state: TuiState, picker: PickerState, item: PickerItem | undefin
       return pickRewindTarget(state, Number(item.id));
     case 'delete-session':
       return askDeleteSession(state, item.id, item.label);
+    case 'install-agent':
+      return step(say(closed, 'system', installSteps(state, item.id)));
     case 'connected':
       if (item.id === CONNECT_STEPS_ROW) return remoteGuide(closed, undefined);
       if (!state.sessionId) return step(closed);

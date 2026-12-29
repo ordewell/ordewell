@@ -2560,7 +2560,9 @@ read-only, current look at a workspace's repo group for a surface that shows it
 before any run: each repo's path, branch (or detached short commit, or no
 commits yet) and whether its tracked files are dirty, with a status — `ready`,
 `dirty`, `disabled`, `git-missing`, `no-commits`, `no-repo` or `failed` — that
-agrees with `isActive` for the same workspace; `failed` means git could not be
+agrees with `isActive` for the same workspace, and whether the folder is empty or
+holds code, which picks the example goals. A first screen shows it only while it
+is `dirty`; a plan's own card shows it always; `failed` means git could not be
 read and says nothing about whether a repository exists. It uses the same
 discovery as `startRun`, starts no run and writes nothing; `describeIsolationPreview`
 holds the words every surface shares. Only `isActive` at run start is
@@ -2786,8 +2788,10 @@ nothing saved: it is there only while the run is over and merged, no task or
 planner turn is under way and nothing waits on the person, and it is gone for
 good once they send another message. A session opened after its merge was taken
 back out of the branch offers none.
+Beside it, and alone after a merge that left nothing open, `whatNext` says the
+merge is the last thing that happened: the empty composer then reads "What next?".
 *Avoid:* "suggestion", "recommendation" (nobody judged it), "tip" (#137, which
-names a command).
+names a command, and only after a run was merged in the folder).
 
 **Change task** — a task whose result is a change to repository files: it runs
 in a worktree and lands on the integration branch. Every AI task is one unless
@@ -4514,7 +4518,7 @@ copied onto sessions or runs.
 A run's own copy is `runSettings` on the plan, which only **Run supervision**
 writes; the plan stores no other copy.
 *Avoid:* "autonomy" or "autonomy settings" for them — *autonomy* is the
-Full/Guarded level only, shown on its own Setup row; *Avoid:* "plan settings"
+Full/Guarded level only; *Avoid:* "plan settings"
 (they stopped being per plan).
 
 **Run supervision** (`RunSupervision`, `services/RunSupervision.ts`) — the deep

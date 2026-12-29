@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fakeSea } from '@ordewell/core/testing';
-import { runUpdate, type SelfUpdateDeps } from '../selfUpdate';
+import { ownCommand, runUpdate, type SelfUpdateDeps } from '../selfUpdate';
 
 const INSTALLER = 'https://github.com/ordewell/ordewell/releases/latest/download/install.sh';
 
@@ -40,6 +40,31 @@ function machine(overrides: Partial<SelfUpdateDeps> & { status?: number; outputs
 }
 
 const binary = (execPath: string) => ({ sea: fakeSea('0.12.6'), execPath, realpath: (path: string) => path });
+
+describe('ownCommand: what runs this copy from another terminal', () => {
+  /** A machine where only `links` are files, each really at its target. */
+  const at = (execPath: string, PATH: string, links: Record<string, string>) => ownCommand({
+    env: { PATH },
+    sea: { sea: fakeSea('0.20.0'), execPath, realpath: (path) => { const real = links[path]; if (!real) throw new Error('ENOENT'); return real; } },
+  });
+  const own = '/home/me/.local/bin/ordewell';
+
+  it('is the bare name where the binary comes first on PATH, through a link too', () => {
+    expect(at(own, '/usr/bin:/home/me/.local/bin', { [own]: own })).toBe('ordewell');
+    expect(at(own, '/opt/bin', { [own]: own, '/opt/bin/ordewell': own })).toBe('ordewell');
+  });
+
+  it('is the whole path where its folder is not on PATH yet, or another copy comes first', () => {
+    expect(at(own, '/usr/bin', { [own]: own })).toBe(own);
+    expect(at(own, '/opt/bin:/home/me/.local/bin', { [own]: own, '/opt/bin/ordewell': '/opt/bin/ordewell' })).toBe(own);
+  });
+
+  it('goes through npx only for a copy npx fetched', () => {
+    const node = (entry: string) => ownCommand({ entry, sea: { sea: null, realpath: (path) => path } });
+    expect(node('/home/me/.npm/_npx/1a2b/node_modules/ordewell/dist/main.js')).toBe('npx ordewell');
+    expect(node('/usr/lib/node_modules/ordewell/dist/main.js')).toBe('ordewell');
+  });
+});
 
 /** What `ordewell update` ends on: the running copy is the old one until it is restarted. */
 const RESTART = 'Restart Ordewell (any that is running) to use the new version.';

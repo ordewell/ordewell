@@ -34,7 +34,6 @@ import { printCommandHelp } from '../help';
 import { argCompletions } from '../tui/slash';
 import { initialState } from '../tui/state';
 import { plannerItems, pickerItemsFor } from '../tui/reducers/pickers';
-import { render } from '../tui/render';
 import { handleRunners } from '../commands/runners';
 import { handlePlannerEffort } from '../commands/planner';
 
@@ -73,10 +72,7 @@ describe('a built-in runner declared by manifest and connector only, on the CLI'
     expect(planner).toMatchObject({ label: 'Acme Agent' });
   });
 
-  it('is named by the first-run notice and the planner switch hint', async () => {
-    const welcome = render(initialState({ rows: 40, cols: 240, plannerKnown: true, runnersKnown: true, providersKnown: true })).join('\n');
-    expect(welcome).toContain('Claude Code, Codex, OpenCode, Pi, GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose, Antigravity CLI, DeepSeek Harness, Grok Build, Kimi Code or Acme Agent');
-
+  it('is named by the planner switch hint', async () => {
     const api = {
       getSettings: async () => ({ aiProvider: 'openrouter', orchestratorModel: '', plannerThinkingEffort: '' }),
       getModels: async () => ({ models: [], runners: [] }),

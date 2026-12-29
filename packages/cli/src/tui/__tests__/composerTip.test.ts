@@ -4,16 +4,17 @@ import { stripAnsi, style, width } from '../ansi';
 import { reduce } from '../reducer';
 import { render, selectedText } from '../render';
 import { initialState, type TaskLogState, type TaskView, type TuiState } from '../state';
+import { chatOf } from './chat';
 
 const ALLOWLIST_TIP = 'Tip: Use /allowlist to limit which models the planner assigns per runner.';
 const RUNNERS_TIP = 'Tip: Use /runners to turn runners on or off.';
-const KEY_TIP = 'Tip: Add an API key with /key-set to run tasks on the built-in runner.';
+const INVITATION = 'Describe what you want to build, or type / for commands';
 
 let wasEnabled: boolean;
 beforeEach(() => { wasEnabled = style.enabled; style.enabled = true; });
 afterEach(() => { style.enabled = wasEnabled; });
 
-const at = (cols: number, over: Partial<TuiState> = {}): TuiState => initialState({ rows: 24, cols, ...over });
+const at = (cols: number, over: Partial<TuiState> = {}): TuiState => initialState({ rows: 24, cols, mergedBefore: true, ...over });
 const typed = (text: string, over: Partial<TuiState> = {}): TuiState => {
   const s = at(80, over);
   return { ...s, editor: { ...s.editor, text, cursor: text.length } };
@@ -94,30 +95,27 @@ describe('which tip shows (#137)', () => {
   });
 });
 
-describe('the key tip, while no provider is configured (ADR-0070)', () => {
-  const cycle = (over: Partial<TuiState>): string[] =>
-    Array.from({ length: 10 }, (_, seq) => composerText(at(80, { ...over, composerTipSeq: seq })));
-
-  const known: Partial<TuiState> = { providersKnown: true, runnersKnown: true };
-
-  it('is the first tip once the catalog and the runner list both say no provider runner is set up', () => {
-    expect(composerText(at(80, { ...known, composerTipSeq: 0 }))).toBe(`❯   ${KEY_TIP}`);
+describe('before a first run has been merged', () => {
+  it('invites a goal, however often the composer is emptied', () => {
+    for (let seq = 0; seq < 8; seq++) expect(composerText(at(80, { mergedBefore: false, composerTipSeq: seq }))).toBe(`❯   ${INVITATION}`);
   });
 
-  it('never shows once a provider is configured, nor before the catalog and the runner list have both said', () => {
-    const configured: Partial<TuiState> = { ...known, configuredProviders: ['openrouter'] };
-    for (const over of [configured, { providersKnown: false, runnersKnown: true }, { providersKnown: true, runnersKnown: false }]) {
-      expect(cycle(over).some((row) => row.includes('/key-set'))).toBe(false);
-    }
+  it('gives tips once the folder\'s last session shows a merged run, and keeps them in the next one', () => {
+    const last = { sessionId: 's0', goal: 'Add search', done: 1, total: 1, passed: true as const, merge: 'merged' as const };
+    const back = reduce(at(80, { mergedBefore: false }), { type: 'lastGoalLoaded', last }).state;
+    expect(composerText(back)).toContain(ALLOWLIST_TIP);
+    expect(composerText({ ...back, lastGoal: undefined, sessionId: 's1' })).toContain(ALLOWLIST_TIP);
+    expect(composerText(reduce(at(80, { mergedBefore: false }), { type: 'lastGoalLoaded', last: { ...last, merge: 'unmerged' } }).state)).toContain(INVITATION);
+  });
+});
+
+describe('when a tip is out of place', () => {
+  it('while the planner waits for an answer, the invitation stands there', () => {
+    expect(composerText(at(80, { conversation: chatOf(['planner', 'Which database?']) }))).toBe(`❯   ${INVITATION}`);
   });
 
-  // Bug: a key only the workspace env held listed the provider runner while the catalog named no provider, and the tip still said to add one.
-  it('never shows while the runner list holds a provider runner the catalog has not named', () => {
-    const runners: TuiState['runners'] = [{ id: 'openrouter', name: 'OpenRouter', enabled: true, auth: { state: 'signed-in' }, plans: false, provider: 'openrouter' }];
-    expect(cycle({ ...known, runners }).some((row) => row.includes('/key-set'))).toBe(false);
-  });
-
-  it('still shows when the only key serves the planner alone, since the tip is about the built-in runner', () => {
-    expect(composerText(at(80, { ...known, configuredProviders: ['perplexity'], composerTipSeq: 0 }))).toBe(`❯   ${KEY_TIP}`);
+  it('while work is under way, or nothing can plan yet, there is nothing', () => {
+    const known: Partial<TuiState> = { plannerKnown: true, runnersKnown: true, providersKnown: true };
+    for (const over of [{ status: 'executing' as const }, { planner: 'planning' as const }, known]) expect(composerText(at(80, over))).toBe('❯');
   });
 });

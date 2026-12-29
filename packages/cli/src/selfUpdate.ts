@@ -180,6 +180,25 @@ export function updateHint(command: string, deps: Pick<SelfUpdateDeps, 'sea' | '
 }
 
 /**
+ * What runs this copy from another terminal. A binary whose folder is not on
+ * PATH yet, as after a first install, is named by its whole path.
+ */
+export function ownCommand(deps: Pick<SelfUpdateDeps, 'sea' | 'entry' | 'env'> = {}): string {
+  const sea = deps.sea ?? {};
+  if (!isSea(sea)) return nodeCopy(deps, sea).kind === 'npx' ? 'npx ordewell' : 'ordewell';
+  const own = sea.execPath ?? process.execPath;
+  // The first one on PATH is what a shell runs, so another copy ahead of this one is not it.
+  const onPath = ((deps.env ?? process.env).PATH ?? '').split(':').filter(Boolean).flatMap((dir) => {
+    try {
+      return [(sea.realpath ?? realpathSync)(posix.join(dir, 'ordewell'))];
+    } catch {
+      return [];
+    }
+  });
+  return onPath[0] === realPath(own, sea) ? 'ordewell' : shellWord(own);
+}
+
+/**
  * Global npm puts the `ordewell` package, or `@ordewell/cli` installed on its
  * own, straight under `npm root -g`; anywhere else under node_modules is a
  * project's install, which a global one would not replace.

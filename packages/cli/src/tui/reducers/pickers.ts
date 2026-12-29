@@ -1,8 +1,7 @@
-import { bytesWord, controlledFrom, noModelListMessage, pinnedFirst, plannerModelName, unlistedPicks, vendorHasNoModelList } from '@ordewell/core';
+import { agentInstallChoices, bytesWord, controlledFrom, noModelListMessage, pinnedFirst, plannerModelName, unlistedPicks, vendorHasNoModelList } from '@ordewell/core';
 import { CLI_PROVIDERS, getProviderMeta, plannerBackendEntries, plannerKeyNeeded, runnerForProvider, type PlannerUsability } from '@ordewell/core';
 import { signInWord } from '../../accountWords';
 import { sessionStatusWord } from '../../utils/output';
-import { plannerNamesOr } from '../../runnerNames';
 import { dependencyCandidates } from '@ordewell/core/plan-utils';
 import { plannerModelsFor, plannerRefusalOf } from '../../plannerModelSwitch';
 import { findTask, runnerSignInLine, titledRefFor, visibleItems, type ModelView, type PickerItem, type PickerState, type TuiState } from '../state';
@@ -364,6 +363,28 @@ function accountItems(state: TuiState): PickerItem[] {
   ]);
 }
 
+const installChoices = (state: TuiState) => agentInstallChoices(state.reachedAs.platform === 'win32' ? 'windows' : 'posix');
+
+/** The agents to choose from while none can plan, each with the account it needs; one that is here and unusable says why instead. */
+export function installItems(state: TuiState): PickerItem[] {
+  return installChoices(state).map(({ runner, label, account }) => {
+    const here = state.runners.find((row) => row.id === runner);
+    return { id: runner, label, detail: here?.usable === false ? here.reason ?? 'not usable' : account };
+  });
+}
+
+/** How to get the agent chosen from {@link installItems}, as lines to copy from. */
+export function installSteps(state: TuiState, runner: string): string {
+  const agent = installChoices(state).find((choice) => choice.runner === runner);
+  if (!agent) return '';
+  return [
+    `${agent.label}: ${[agent.account + '.', agent.note, agent.needs].filter(Boolean).join(' ')}`,
+    ...(agent.command ? [`\n    ${agent.command}\n`] : []),
+    `${agent.command ? `${agent.next} Then /refresh here.` : 'Its guide says how to install it. Then /refresh here.'}`,
+    agent.docs,
+  ].join('\n');
+}
+
 /** A blocked row never carries the check mark, so the current pick is said in words. */
 const blockedDetail = (line: string, current: boolean): string => (current ? `(current) ${line}` : line);
 
@@ -419,7 +440,7 @@ export function plannerItems(state: TuiState): PickerItem[] {
   if (offered.length === 0) {
     return [
       ...unusable,
-      { id: '', label: 'No planner available', detail: `install a coding agent (${plannerNamesOr()}) or add a key with /key-set`, disabled: true },
+      { id: '', label: 'No planner available', detail: 'install a coding agent or add a key with /key-set', disabled: true },
     ];
   }
   // A blocked agent stays listed, below every choosable backend, with its

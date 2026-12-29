@@ -90,6 +90,8 @@ export interface IsolationPreview {
   error?: string;
   /** The folder holds nothing but names that start with a dot, so there is nothing yet to work on. */
   emptyFolder?: true;
+  /** A source file was found in it: absent where none was, or where the look gave up. */
+  code?: true;
 }
 
 /** The read-only look at a workspace's isolation: starts no run and changes nothing in any repository. */

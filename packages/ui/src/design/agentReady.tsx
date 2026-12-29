@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { agentInstallChoices, type AgentInstallChoice } from '@ordewell/core/plan-utils';
+import { agentInstallChoices, NEEDS_AGENT_OR_KEY, type AgentInstallChoice } from '@ordewell/core/plan-utils';
 import { copyText } from '../shared/copyText';
 
 /*
@@ -129,7 +129,7 @@ export function StartWays({ platform, disabled, onAddKey, onOpenLink }: {
   }
   return (
     <div className="start-ways">
-      <h2>Ordewell needs a coding agent or an API key to start.</h2>
+      <h2>{NEEDS_AGENT_OR_KEY}</h2>
       <div className="start-ways-actions">
         <button type="button" className="start-way" ref={landing} onClick={() => turn(true)}>Choose a coding agent</button>
         <button type="button" className="start-way" disabled={disabled} onClick={onAddKey}>Add an API key</button>

@@ -28,8 +28,11 @@ const planWithTask = {
 const placeholder = () => (document.querySelector('.chat-input-row textarea') as HTMLTextAreaElement).placeholder;
 const replyHint = () => document.querySelector('.chat-input-hint')?.textContent ?? null;
 
-// An idle planner chat shows a command tip where it used to show a generic
-// prompt (#137); a placeholder that says what is happening now stays.
+const INVITATION = 'Describe what you want to build, or type / for commands';
+const merged = () => send({ type: 'lastGoal', last: { sessionId: 's0', goal: 'Add search', done: 1, total: 1, passed: true, merge: 'merged' } });
+
+// An idle planner chat invites a goal, and shows a command tip (#137) once a run
+// has been merged here; a placeholder that says what is happening now stays.
 describe('the planner chat composer tip', () => {
   let host: ReturnType<typeof hostBridge>;
   beforeEach(() => {
@@ -37,21 +40,25 @@ describe('the planner chat composer tip', () => {
     host = hostBridge();
   });
 
-  it('shows a tip in a new, empty planner chat', () => {
+  it('invites a goal in a new, empty planner chat, and shows a tip once a run was merged', () => {
+    expect(placeholder()).toBe(INVITATION);
+    merged();
     expect(placeholder()).toBe('Tip: Use /allowlist to limit which models the planner assigns per runner.');
   });
 
   it('keeps the queue instruction while a planner turn runs, and shows a tip again once it ends', () => {
+    merged();
     host.session(turnStarted);
     expect(placeholder()).toBe('Queue a message for when the planner is done...');
     host.session(turnEnded);
     expect(placeholder()).toMatch(/^Tip: Use \//);
   });
 
-  it('keeps the reply cue when the planner has just spoken, without taking the tip away', () => {
+  it('keeps the reply cue when the planner has just spoken, with no tip while it waits for the answer', () => {
+    merged();
     expect(replyHint()).toBeNull();
     host.session(turnStarted, askedAQuestion, turnEnded);
-    expect(placeholder()).toMatch(/^Tip: Use \//);
+    expect(placeholder()).toBe(INVITATION);
     expect(replyHint()).toBe('Reply to the planner');
     // It is part of the accessible description as well as drawn (#137).
     expect(document.querySelector('.chat-input-row textarea')).toHaveAccessibleDescription(/Reply to the planner$/);
@@ -59,7 +66,7 @@ describe('the planner chat composer tip', () => {
 
   it('keeps the reply cue when the turn reports usage last, as a real turn does', () => {
     host.session(turnStarted, askedAQuestion, usage, turnEnded);
-    expect(placeholder()).toMatch(/^Tip: Use \//);
+    expect(placeholder()).toBe(INVITATION);
     expect(replyHint()).toBe('Reply to the planner');
     expect(document.querySelector('.chat-input-row textarea')).toHaveAccessibleDescription(/Reply to the planner$/);
   });
@@ -74,6 +81,7 @@ describe('the planner chat composer tip', () => {
   });
 
   it('shows no reply cue during the next turn or after the user has spoken again', () => {
+    merged();
     host.session(turnStarted, askedAQuestion, usage, turnEnded);
     expect(replyHint()).toBe('Reply to the planner');
     host.session({ type: 'planner_turn_started', turnId: 'turn-2', prompt: 'Postgres' });
@@ -85,6 +93,7 @@ describe('the planner chat composer tip', () => {
   });
 
   it('shows no reply cue once a plan exists', () => {
+    merged();
     host.session(turnStarted, askedAQuestion, usage, turnEnded);
     expect(replyHint()).toBe('Reply to the planner');
     send({ type: 'planUpdated', plan: planWithTask });

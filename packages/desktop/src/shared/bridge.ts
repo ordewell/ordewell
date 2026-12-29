@@ -169,7 +169,6 @@ export interface SavedLayout {
   sidebar?: number;
   plan?: number;
   terminal?: number;
-  activity?: string;
   sidebarOpen?: boolean;
   planOpen?: boolean;
   terminalOpen?: boolean;

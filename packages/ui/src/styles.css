@@ -2336,7 +2336,7 @@ body.vscode-high-contrast-light .planner-pill-login::before {
 
 /* ---- Empty State ---- */
 /* The first screen is one column: the hero, the autorun note, the repositories
-   card and the setup rows share one 380px edge, so it reads as a stack rather
+   card and the examples share one 380px edge, so it reads as a stack rather
    than as centred blocks of different widths. */
 .empty-state {
   --first-screen-column: 380px;
@@ -2388,25 +2388,11 @@ body.vscode-high-contrast-light .planner-pill-login::before {
   margin-bottom: 6px;
 }
 
-/* One description in two lines: the question the user answers, then what
-   Ordewell does with the answer. Balance keeps the second line from orphaning
-   its last word. Three sizes on the screen: the question, this copy, and the
-   card's captions. */
-.empty-state-lead {
+.empty-state-planner {
   font-size: 13px;
-  font-weight: 600;
   line-height: 1.5;
-  color: var(--text-primary);
-  max-width: var(--first-screen-column);
-  text-wrap: balance;
-}
-
-.empty-state-support {
-  font-size: 13px;
-  line-height: 1.6;
   color: var(--text-secondary);
-  max-width: var(--first-screen-column);
-  text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 
 /* What starting a plan costs, as one margin note: a rule in the gutter carries
@@ -2526,35 +2512,10 @@ body.vscode-high-contrast-light .planner-pill-login::before {
   background: var(--accent-subtle);
 }
 
-.empty-state-setup {
-  display: grid;
-  gap: 4px;
-  width: 100%;
-  max-width: var(--first-screen-column);
-  margin: 2px 0;
-  font-size: 12px;
-  text-align: left;
-}
-
-.empty-state-setup-row {
-  display: grid;
-  grid-template-columns: 72px 1fr auto;
-  gap: 8px;
-  align-items: baseline;
-}
-
-.empty-state-setup-label {
-  color: var(--ow-fg-secondary);
-}
-
-.empty-state-setup .warn {
-  color: var(--warning-text);
-}
-
 /* Not a banner: one status line per signed-out agent on the first screen, the
    dot carrying the colour and each sentence carrying its meaning. No tint or
-   box, so the rows sit with the setup rows instead of interrupting them. The
-   column is the setup column, so every row in the first screen shares an edge. */
+   box, so the rows sit with the rest instead of interrupting it, on the edge
+   every row of the first screen shares. */
 .planner-auth-rows {
   display: flex;
   flex-direction: column;

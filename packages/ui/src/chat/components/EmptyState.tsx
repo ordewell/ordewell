@@ -1,11 +1,8 @@
 import React from 'react';
-import type { GlobalRunSettings, LastGoal } from '@ordewell/core';
-import { SUPERVISOR_LEVEL_LABEL } from '@ordewell/core/plan-utils';
-import { useDelegationOffered } from '../delegationOffered';
-import type { IsolationPreview } from '@ordewell/core';
+import type { IsolationPreview, LastGoal } from '@ordewell/core';
 import IsolationNotice from './IsolationNotice';
 import LastGoalRow from './LastGoalRow';
-import PlanApprovalNote, { type HostRunSettings } from './PlanApprovalNote';
+import { AutorunWarning } from './PlanApprovalNote';
 import PlannerLoginAction from './PlannerLogin';
 import { CopyCommandButton } from '../../design/agentReady';
 
@@ -28,49 +25,22 @@ interface EmptyStateProps {
   /** The session of this folder changed last; `goal` is null while it is read and where there is none. */
   last?: { goal: LastGoal | null; onOpen: (sessionId: string) => void };
   onLoadSession?: () => void;
-  /** The user's autonomy level and run settings (ADR-0030); absent until the host sends them. */
-  runSettings?: HostRunSettings | null;
+  /** Who plans and with which model: "Claude Code · Opus 5". */
+  planner?: string;
+  /** A plan starts unasked, which is said before a goal is typed. */
+  autorun?: boolean;
   /**
-   * Every coding agent whose own status command says it is signed out, the
-   * active planner first. Each row's login runs that agent's own terminal
+   * The coding agents to sign in to: the planner in effect, or, while none is
+   * ready, every signed-out one. Each row's login runs that agent's own terminal
    * login; the other two are its progress and the reason it did not finish.
    */
   signedOut?: SignedOutPlannerRow[];
   /** No agent is ready, so signing in is the next step and leads the screen. */
   signInFirst?: boolean;
-  /** The repositories and branches the host found; see {@link IsolationNotice}. */
+  /** What the host found in the folder. Only uncommitted changes are said here; the plan's own card says the rest. */
   isolationPreview?: IsolationPreview | null;
-  /**
-   * Which planner is active and why, when a found key is not used for
-   * planning because the detected agent plans (ADR-0076), worded by core.
-   */
-  plannerNote?: string;
   /** Goals to try, each of which only fills the composer. `hidden` once the user writes a goal of their own. */
   examples?: { goals: readonly string[]; onChoose: (goal: string) => void; hidden: boolean };
-}
-
-/** One Setup row: what is set, and the command that changes it. */
-function SetupRow({ label, value, command, warn }: { label: string; value: React.ReactNode; command: string; warn?: boolean }) {
-  return (
-    <div className="empty-state-setup-row">
-      <span className="empty-state-setup-label">{label}</span>
-      <span className={`empty-state-setup-value${warn ? ' warn' : ''}`}>{value}</span>
-      <code className="empty-state-setup-command command-token">{command}</code>
-    </div>
-  );
-}
-
-function RunValue({ run }: { run: GlobalRunSettings }) {
-  const offered = useDelegationOffered();
-  const level = `supervisor ${SUPERVISOR_LEVEL_LABEL[run.supervisorLevel]}`;
-  return (
-    <>
-      {run.supervisorLevel === 'act' ? <span className="warn">{level}</span> : level}
-      {` · auto-merge ${run.mergeAtGatesAutomatically ? 'on' : 'off'} · `}
-      {run.autorun ? <span className="warn">autorun on</span> : 'autorun off'}
-      {offered && run.delegationTokens > 0 && ' · subplanners on'}
-    </>
-  );
 }
 
 /** The hint past the agent's name, which the row sets apart; the hint always opens with it. */
@@ -79,7 +49,7 @@ function afterLabel(row: SignedOutPlannerRow): string {
   return said.startsWith(row.label) ? said.slice(row.label.length) : ` ${said}`;
 }
 
-export default function EmptyState({ last, onLoadSession, runSettings, signedOut, signInFirst, isolationPreview, plannerNote, examples }: EmptyStateProps) {
+export default function EmptyState({ last, onLoadSession, planner, autorun, signedOut, signInFirst, isolationPreview, examples }: EmptyStateProps) {
   const signIns = signedOut && signedOut.length > 0 && (
     <div className="planner-auth-rows" role="status" aria-live="polite">
       {signedOut.map((row) => (
@@ -159,21 +129,12 @@ export default function EmptyState({ last, onLoadSession, runSettings, signedOut
       </div>
       <div className="empty-state-hero">
         <h2>What would you like to build?</h2>
-        <p className="empty-state-lead">Describe your goal.</p>
-        <p className="empty-state-support">
-          Ordewell researches your codebase and writes a plan.
-        </p>
+        {planner && <p className="empty-state-planner">Planner: {planner}</p>}
       </div>
       {last?.goal && <LastGoalRow last={last.goal} onOpen={last.onOpen} />}
       {signInFirst && signIns}
-      <PlanApprovalNote runSettings={runSettings} />
-      {/* The approval note's margin-note look: it explains a working state, it warns of nothing. */}
-      {plannerNote && (
-        <div className="plan-approval-note planner-key-note" role="note">
-          <p className="plan-approval-text">{plannerNote}</p>
-        </div>
-      )}
-      <IsolationNotice preview={isolationPreview} />
+      {autorun && <AutorunWarning />}
+      {isolationPreview?.status === 'dirty' && <IsolationNotice preview={isolationPreview} />}
       {/* Hidden, not removed: the screen is centred, so a list that went would move it under someone typing. */}
       {examples && examples.goals.length > 0 && (
         <div className={`empty-state-examples${examples.hidden ? ' hidden' : ''}`} role="group" aria-label="Example goals">
@@ -183,14 +144,8 @@ export default function EmptyState({ last, onLoadSession, runSettings, signedOut
           ))}
         </div>
       )}
-      {runSettings && (
-        <div className="empty-state-setup">
-          <SetupRow label="Autonomy" value={runSettings.autonomous ? 'Full' : 'Guarded'} warn={runSettings.autonomous} command="/settings" />
-          <SetupRow label="Run" value={<RunValue run={runSettings.run} />} command="/settings" />
-        </div>
-      )}
       {!signInFirst && signIns}
-      {onLoadSession && (
+      {onLoadSession && last?.goal && (
         <button className="load-session-btn" onClick={onLoadSession}>
           Load Previous Session
         </button>

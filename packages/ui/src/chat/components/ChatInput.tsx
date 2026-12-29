@@ -1,6 +1,6 @@
 import React, { useState, useRef, useContext, useEffect, useId, useMemo } from 'react';
 import type { Attachment } from '@ordewell/core';
-import { aheadOfDraft, composerTip, MAX_ATTACHMENTS_PER_MESSAGE, type ComposerTipContext } from '@ordewell/core/plan-utils';
+import { aheadOfDraft, composerPrompt, MAX_ATTACHMENTS_PER_MESSAGE, type ComposerMoment } from '@ordewell/core/plan-utils';
 import type { SentFile } from '../../shared/protocol';
 import { FileRefused, prepareFile, type ImageResize } from '../composerFiles';
 import { ALL_SLASH_COMMANDS, SLASH_COMMAND_NAMES, isBuiltinSlashCommand, resolveSlashAlias } from '../../shared/slashCommands';
@@ -56,8 +56,8 @@ interface ChatInputProps {
   hint?: string;
   /** What the merged run left open, as a message ready to edit: offered while the composer is empty, in the tip's stead. */
   nextGoal?: string;
-  /** What the host has said that decides whether a tip is news, such as whether any provider key is set. */
-  tipContext?: ComposerTipContext;
+  /** Where the person stands, which decides between an invitation and a tip. */
+  moment?: ComposerMoment;
   /** Queued text taken back from the host, with the files it was sent with; it lands above the current draft. */
   unsent?: { text: string; seq: number; attachments?: readonly Attachment[] } | null;
   /** Discovered skills (global ~/.ordewell/skills/ + workspace .ordewell/skills/) merged into the / suggestion dropdown. */
@@ -168,7 +168,7 @@ export default function ChatInput({
   skills = [],
   hint,
   nextGoal,
-  tipContext,
+  moment = {},
   readsImages,
   resizeImage,
 }: ChatInputProps) {
@@ -212,12 +212,12 @@ export default function ChatInput({
   const descriptionId = useId();
 
   // What the empty composer says: a live status or disabled reason when there
-  // is one, the command tip otherwise (#137). The placeholder draws it, and a
+  // is one, else an invitation or a command tip (#137). The placeholder draws it, and a
   // visually hidden description exposes the same words to assistive technology.
   const messageHere = useFittingPlaceholder(textareaRef, touch ? MESSAGE_OR_COMMANDS : undefined, 'Message');
   const placeholderText = disabled && disabledReason
     ? disabledReason
-    : placeholder || (touch ? messageHere : undefined) || (nextGoal === undefined && composerTip(tipSeq, SLASH_COMMAND_NAMES, tipContext)) || 'Type / for commands or describe what you want to build...';
+    : placeholder || (touch ? messageHere : undefined) || composerPrompt(tipSeq, SLASH_COMMAND_NAMES, moment);
   // A hint belongs where the tip does: an empty composer. Typing is its own
   // answer, and the cue would only compete with the draft.
   const shownHint = text === '' ? hint : undefined;

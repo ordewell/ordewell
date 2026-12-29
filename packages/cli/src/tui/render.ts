@@ -16,10 +16,10 @@ import {
 import { chatEditorRoomFor, chatPromptLabel } from './geometry';
 import { currentHandoff, diffRoom, handoffActions } from './handoff';
 import { capConflictFiles, changeText, elapsedSince, handoffBaseLine, handoffBranchName, isRepoGroup, repoResultLines, taskLogCommands, titledTaskRef, titledTaskRefOf, type RunnerCommand } from '@ordewell/core';
-import { matchingItems, offeredGoal, scriptTaskView, rootFrame, viewOnly, visibleItems, type Overlay, type PickerExplain, type PickerItem, type PickerState, type TuiState } from './state';
+import { matchingItems, nothingCanPlan, offeredGoal, plannerInFlight, scriptTaskView, rootFrame, viewOnly, visibleItems, type Overlay, type PickerExplain, type PickerItem, type PickerState, type TuiState } from './state';
 import type { StepperState } from './reducers/stepper';
 import { SUBPLANNER_PENDING, SUPERVISOR_LEVEL_LABEL } from '@ordewell/core';
-import { composerTip, keyTipContext } from '@ordewell/core/plan-utils';
+import { answersPlanner, composerPrompt } from '@ordewell/core/plan-utils';
 
 /**
  * The whole frame as `state.rows` lines, each at most `state.cols` columns
@@ -445,7 +445,7 @@ function composerLines(state: TuiState, view: ComposerView | null, tip: boolean)
 const PLANNER_COMMANDS: ReadonlySet<string> = new Set(SLASH_COMMANDS.map((command) => command.name));
 
 /**
- * The empty planner composer's tip (#137), right after the caret on the band,
+ * The empty planner composer's invitation or tip (#137), right after the caret on the band,
  * in the grey the slash hint uses. It is painted only while the editor is live
  * (a blurred composer and one under an overlay show none) and is never part of
  * the editor's text, so the caret and the slash hint are untouched.
@@ -460,13 +460,14 @@ function composerTipHint(state: TuiState, room: number): string {
   const goal = room < 12 ? undefined : offeredGoal(state);
   if (goal) return style.bandGrey(` ${truncate(`Next (press →): ${sanitize(goal)}`, room - 1)}`);
   if (state.taskView || !state.mouseCapture || state.editor.text !== '' || room < 12) return '';
-  // The webview's rule: until the catalog and the runner list have both answered, a key's absence is unknown, and the key tip waits.
-  const context = keyTipContext(
-    { ids: state.configuredProviders, known: state.providersKnown },
-    { ids: state.runners.map((r) => r.id), known: state.runnersKnown },
-  );
-  const text = composerTip(state.composerTipSeq, PLANNER_COMMANDS, context);
-  return text ? style.bandGrey(` ${truncate(text, room - 1)}`) : '';
+  // Work under way asks for no goal, and with nothing to plan one the screen above says what is first.
+  if (plannerInFlight(state) || state.status !== 'idle' || nothingCanPlan(state)) return '';
+  const text = composerPrompt(state.composerTipSeq, PLANNER_COMMANDS, {
+    merged: state.mergedBefore,
+    waiting: state.tasks.length === 0 && answersPlanner(state.conversation.blocks),
+    whatNext: state.run.whatNext === true,
+  });
+  return style.bandGrey(` ${truncate(text, room - 1)}`);
 }
 
 /** Inline hint of matching commands, or of the arguments of one, shown right after the word being actively typed. */

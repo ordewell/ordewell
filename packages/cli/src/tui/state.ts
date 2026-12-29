@@ -259,6 +259,8 @@ export type PickerAction =
   | { kind: 'rewind' }
   | { kind: 'isolation-blocked' }
   | { kind: 'set-runners' }
+  /** `/planner` while nothing can plan: choosing an agent says how to install it. */
+  | { kind: 'install-agent' }
   /** `/accounts`: choosing an account opens what can be done with it, or adds one for that agent (ADR-0082). */
   | { kind: 'accounts' }
   | { kind: 'account'; runnerId: string }
@@ -583,6 +585,10 @@ export interface TuiState {
   treeRows: Readonly<Record<string, TreePlanRow>>;
   /** How many times the editor has been emptied, which picks the empty planner composer's tip (#137). */
   composerTipSeq: number;
+  /** A run was merged in this folder, as its last session or the one on screen showed: tips wait for it. */
+  mergedBefore: boolean;
+  /** `ordewell demo`, as this copy is run from another terminal. */
+  demoCommand: string;
   /**
    * The chat pane's content: core's display blocks (#51), fed every planner
    * `SessionMessage` and every line the TUI adds itself as a `LocalEntry`.
@@ -1051,6 +1057,8 @@ export const STATE_SCOPE = {
   childTree: 'screen',
   treeRows: 'screen',
   composerTipSeq: 'screen',
+  mergedBefore: 'workspace',
+  demoCommand: 'screen',
   conversation: 'session',
   accountLimits: 'session',
   servedModels: 'session',
@@ -1197,6 +1205,8 @@ export function initialState(overrides: Partial<TuiState> = {}): TuiState {
     childTree: [],
     treeRows: {},
     composerTipSeq: 0,
+    mergedBefore: false,
+    demoCommand: 'ordewell demo',
     conversation: EMPTY_CONVERSATION,
     accountLimits: [],
     servedModels: {},
@@ -1311,6 +1321,10 @@ export function initialState(overrides: Partial<TuiState> = {}): TuiState {
 export function onStartScreen(state: TuiState): boolean {
   return state.sessionId === null && !state.child && !state.taskView && state.tasks.length === 0 && state.planner === 'idle';
 }
+
+/** Every way to plan is known, and there is none: the start screen is then about getting one. */
+export const nothingCanPlan = (state: TuiState): boolean =>
+  state.plannerKnown && state.runnersKnown && state.providersKnown && state.runners.length === 0 && state.configuredProviders.length === 0;
 
 /** The goals the start screen offers to try: none until something can plan them. */
 export function startExamples(state: TuiState): readonly string[] {

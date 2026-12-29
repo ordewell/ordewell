@@ -81,7 +81,7 @@ import { plannedSkillLookup, type SkillCatalogLookup } from './taskSkills';
 import { claimTrailerDisclosure, TRAILER_DISCLOSURE } from './TrailerDisclosure';
 import { executionSummary, surfacePlan, type QueuedPlannerMessage, type RunActivity, type RunMergeView, type RunView, type SessionBroadcaster, type PlannerTurnReplay, type SessionMessage, type SessionNotice } from './SessionMessage';
 import { feedbackDue } from './FirstRunFeedback';
-import { nextGoal } from './nextGoal';
+import { asksWhatNext, nextGoal } from './nextGoal';
 import { OpenTurnRecord } from './OpenTurnRecord';
 import { EMPTY_RUN, reduceRun } from './runView';
 import { SessionEventRelay } from './SessionEventRelay';
@@ -653,6 +653,7 @@ export function createSession(deps: SessionDeps): Session {
     escalations: (): Escalation[] => session.escalations(),
     escalationsSent: (list) => escalationNotifier.changed(list),
     nextGoal: () => session.nextGoal(),
+    whatNext: () => session.whatNext(),
   });
 
   const approvalPolicy = new ApprovalPolicy({
@@ -1331,8 +1332,8 @@ export class Session {
       // An end that stands only because the planner cannot go on is not the moment: it may be waiting for the person.
       runConcluded: (held) => {
         this.events.runConcluded(held === undefined && this.feedbackDue(), held);
-        // The end standing moves no task, and is what the next goal waited for.
-        if (this.nextGoal() !== undefined) this.events.waitsMayHaveChanged(this.plan);
+        // The end standing moves no task, and is what going on waited for.
+        if (this.whatNext()) this.events.waitsMayHaveChanged(this.plan);
       },
       landedPaths: (taskId) => this.runs.changedPaths(taskId),
       nodes: () => this.funds.tree?.openingsOf(this.funds.path) ?? [this.funds.path],
@@ -1500,12 +1501,25 @@ export class Session {
    * could still take it up. A child's plan answers its parent, not a person.
    */
   nextGoal(): string | undefined {
+    const plan = this.mergedAndQuiet();
+    if (!plan || this.runs.mergedRun === this.takenOutRun) return undefined;
+    return nextGoal(this.store.planTasks, plan.conversationHistory ?? []);
+  }
+
+  /** Whether the merge is the last thing that happened here, so the composer asks what is next; see {@link nextGoal} for when. */
+  whatNext(): boolean {
+    const plan = this.mergedAndQuiet();
+    return plan !== undefined && asksWhatNext(this.store.planTasks, plan.conversationHistory ?? []);
+  }
+
+  /** The plan, once its run is over and merged and nothing is under way or waiting. */
+  private mergedAndQuiet(): LegacyPlanState | undefined {
     const plan = this.plan;
-    if (!plan || this.position.answersToParent || !this.runs.mergedRun || this.runs.mergedRun === this.takenOutRun) return undefined;
+    if (!plan || this.position.answersToParent || !this.runs.mergedRun) return undefined;
     const { scheduled, resumable } = this.orchestrator.activity;
     if (scheduled || resumable || this.plannerAtWork || this.supervision.endUnsettled || this.supervision.standing().running) return undefined;
     if ((plan.pendingTurns?.length ?? 0) > 0 || plan.plannerResend || plan.plannerContextPause || this.approvals.outstanding().length > 0) return undefined;
-    return nextGoal(this.store.planTasks, plan.conversationHistory ?? []);
+    return plan;
   }
 
   /** What holds a merge nobody asked for here, as a list or a refusal names it (ADR-0055 D9). */
@@ -2083,8 +2097,8 @@ export class Session {
       this.conversation.recordExecution(record, text);
       return true;
     }, () => this.broadcast({ type: 'execution_action', record, text }), 'after');
-    // A merge's own status went out before this line of it was written, which the next goal is read from.
-    if (answers || (record.command === 'merge_all' && this.nextGoal() !== undefined)) this.events.waitsMayHaveChanged(this.plan);
+    // A merge's own status went out before this line of it was written, which going on is read from.
+    if (answers || (record.command === 'merge_all' && this.whatNext())) this.events.waitsMayHaveChanged(this.plan);
   }
 
   /** Whether the user approved this task to run; see {@link ApprovalRecord.isApproved}. */

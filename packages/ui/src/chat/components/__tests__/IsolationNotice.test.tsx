@@ -2,7 +2,7 @@ import React from 'react';
 import { describe, it, expect } from 'vitest';
 import { render } from '@testing-library/react';
 import type { IsolationPreview, PreviewRepo } from '@ordewell/core';
-import EmptyState from '../EmptyState';
+import IsolationNotice from '../IsolationNotice';
 
 const on = (path: string, branch: string, extra: Partial<PreviewRepo> = {}): PreviewRepo => ({ path, head: { kind: 'branch', branch, commit: 'a1b2c3d' }, dirty: false, ...extra });
 const preview = (status: IsolationPreview['status'], repos: PreviewRepo[] = [], extra: Partial<IsolationPreview> = {}): IsolationPreview => ({ status, repos, shared: [], ...extra });
@@ -15,8 +15,8 @@ const rows = (container: HTMLElement) => [...container.querySelectorAll('.isolat
     .filter(Boolean).join(' ');
 });
 
-describe('EmptyState — repositories and branches', () => {
-  const screen = (p: IsolationPreview | null | undefined) => <EmptyState isolationPreview={p} />;
+describe('IsolationNotice', () => {
+  const screen = (p: IsolationPreview | null | undefined) => <IsolationNotice preview={p} />;
 
   it('shows nothing before the host has said anything', () => {
     const { container } = render(screen(undefined));

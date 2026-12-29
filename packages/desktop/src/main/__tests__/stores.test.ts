@@ -249,13 +249,13 @@ describe('prefs', () => {
   });
 
   it('accepts a workspace layout only with sane sizes and booleans', () => {
-    expect(validPref('layouts', { '/repo': { sidebar: 300.4, plan: 320, terminalOpen: true, activity: 'git' } }))
-      .toEqual({ layouts: { '/repo': { sidebar: 300, plan: 320, terminalOpen: true, activity: 'git' } } });
+    expect(validPref('layouts', { '/repo': { sidebar: 300.4, plan: 320, terminalOpen: true } }))
+      .toEqual({ layouts: { '/repo': { sidebar: 300, plan: 320, terminalOpen: true } } });
     expect(validPref('layouts', { '/repo': { sidebar: -1 } })).toBeUndefined();
     expect(validPref('layouts', { '/repo': { plan: Infinity } })).toBeUndefined();
     expect(validPref('layouts', { '/repo': { terminal: 1e9 } })).toBeUndefined();
     expect(validPref('layouts', { '/repo': { planOpen: 'yes' } })).toBeUndefined();
-    expect(validPref('layouts', { '/repo': { activity: '../../etc' } })).toEqual({ layouts: { '/repo': {} } });
+    expect(validPref('layouts', { '/repo': { activity: 'git' } })).toEqual({ layouts: { '/repo': {} } });
     // A window kept by an older version, or a list that is none, keeps its sizes.
     expect(validPref('layouts', { '/repo': { plan: 320, graphSessions: ['s1', 's2'] } })).toEqual({ layouts: { '/repo': { plan: 320, graphSessions: ['s1', 's2'] } } });
     expect(validPref('layouts', { '/repo': { plan: 320, graphSessions: 's1', tabs: ['plan-graph'] } })).toEqual({ layouts: { '/repo': { plan: 320 } } });

@@ -98,15 +98,15 @@ export const FIRST_SCREEN = [
     post: {
       type: 'isolationPreview',
       preview: {
-        status: 'ready',
-        repos: [{ path: '.', head: { kind: 'branch', branch: 'feat/runners_login', commit: '3a775192' }, dirty: false }],
+        status: 'dirty',
+        repos: [{ path: '.', head: { kind: 'branch', branch: 'feat/runners_login', commit: '3a775192' }, dirty: true }],
         shared: ['vendor/wasm', 'bench/live/screenshots'],
       },
     },
   },
 ];
 
-/** The same screen with autorun off: the note's other state, which must read as one quiet row. */
+/** The same screen with autorun off, which has no note. */
 export const FIRST_SCREEN_AUTORUN_OFF = { post: { type: 'setRunSettings', ...FIRST_SCREEN_RUN, run: { ...FIRST_SCREEN_RUN.run, autorun: false } } };
 
 /** A group of repositories with long paths and a long branch, for the card's wrapping. */

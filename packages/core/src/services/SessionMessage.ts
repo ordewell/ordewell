@@ -378,9 +378,9 @@ export type SessionMessage =
    * it holds every task again, a settled one only for a minute after it last
    * moved. The run-wide fields are whole on every update.
    * `escalations`: what waits on a person now (ADR-0053); absent from an older daemon.
-   * `nextGoal`: see {@link RunView.nextGoal}; absent when there is none.
+   * `nextGoal`, `whatNext`: see {@link RunView}; absent when there is none.
    */
-  | { type: 'status_update'; tasks: SerializedTaskStatus[]; runMerge?: RunMergeView; usage?: PlanUsage; activity?: RunActivity; escalations?: Escalation[]; nextGoal?: string }
+  | { type: 'status_update'; tasks: SerializedTaskStatus[]; runMerge?: RunMergeView; usage?: PlanUsage; activity?: RunActivity; escalations?: Escalation[]; nextGoal?: string; whatNext?: true }
   | { type: 'review_needed'; tasks: SerializedTask[] }
   | { type: 'review_approved' }
   /** `atLimit`: see {@link SerializedTaskStatus.atLimit}. */
@@ -553,6 +553,8 @@ export interface RunView {
    * there when asked. Its words are a task's: drawn as text, sent by the person.
    */
   nextGoal?: string;
+  /** The merge is the last thing that happened, whether or not it left a next goal: the empty composer asks what is next. */
+  whatNext?: true;
   /** The plan these tasks are, as it named itself last: what an edit of them is made on. */
   revision?: string;
 }

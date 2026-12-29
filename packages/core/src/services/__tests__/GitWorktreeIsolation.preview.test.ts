@@ -176,6 +176,17 @@ describe('IsolationPreview — HEAD states', () => {
     writeFileSync(join(root, 'notes.txt'), 'something');
     expect(await preview(root)).not.toHaveProperty('emptyFolder');
   });
+
+  it('says there is code only where a source file is, not counting what tools fetched or hidden folders', async () => {
+    const root = initRepo(tempDir());
+    for (const dir of ['node_modules/lib', '.cache', 'docs']) mkdirSync(join(root, dir), { recursive: true });
+    for (const file of ['node_modules/lib/index.js', '.cache/a.py', 'docs/plan.md', 'menu.csv']) writeFileSync(join(root, file), 'x');
+    expect(await preview(root)).not.toHaveProperty('code');
+
+    mkdirSync(join(root, 'packages/api/src'), { recursive: true });
+    writeFileSync(join(root, 'packages/api/src/main.go'), 'package main');
+    expect(await preview(root)).toMatchObject({ code: true });
+  });
 });
 
 describe('IsolationPreview — when isolation is not available', () => {

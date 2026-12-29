@@ -111,7 +111,7 @@ left, where VS Code users look for it.
   tall marks the bar's left edge beside it. Inactive icons are
   `--ow-fg-secondary` and turn `--ow-fg` on hover. A count badge on Changes
   shows the checkout's changed files. Sessions shows the Needs you count while
-  anything waits, and a dot while a run is live. Clicking the active item hides
+  anything waits, and a dot while a run is live. A window opens on Sessions. Clicking the active item hides
   the sidebar, as in VS Code.
 - **Sidebar.** Its content follows the activity bar. Its header shows the
   activity's icon in the area hue and the name in `type.overline`.
@@ -590,8 +590,12 @@ wireframes are drawn at about a 1512 px window. The sizes are the ones in
 - **Loading.** A turn in flight shows the planner's live step ("reading
   src/auth …") and Stop planning. The draft fills in row by row.
 - **Empty.**
-  - *A new session:* the conversation area shows the planner picker and a
-    larger composer, centred vertically, with the `composerTips` line under it.
+  - *A new session:* the conversation area shows the question, one line naming
+    the planner and its model, and goals to try that fit the folder. The
+    composer invites a goal; a tip takes that place only once a run was merged
+    in the folder. The repositories show only while something is uncommitted,
+    a sign-in only for an agent the next goal needs, and settings stay in
+    Settings. After a clean merge the composer reads "What next?".
   - *The plan panel* reads "No plan yet. Describe a goal to the planner." with
     no action, since the composer is already focused; while the planner works
     on the first message it reads "The planner is drafting the plan.", and the

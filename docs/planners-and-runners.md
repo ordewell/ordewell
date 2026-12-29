@@ -78,8 +78,8 @@ Until you pick a planner, an installed coding agent that is signed in plans, ahe
 of any provider key Ordewell finds in your shell or saved in Ordewell: a key on its
 own never switches planning to its provider, or spends its credit. That provider
 plans when you pick it with `/planner` (or `ordewell planner <id>`), when you saved a
-planner model for it, or when no coding agent is installed. When a key is passed
-over, the first screen says so once
+planner model for it, or when no coding agent is installed. The first screen names
+who plans, and Settings (`/planner` in the terminal) shows a key that was passed over
 ([ADR-0076](adr/planner/0076-an-installed-coding-agent-outranks-a-found-api-key.md)).
 
 A provider key adds an API planner and also lets the built-in runner run tasks on

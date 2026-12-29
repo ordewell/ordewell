@@ -17,7 +17,7 @@ import { answerWords, reportError, stale, step, type Action, type Effect, type S
  * being viewed, so a new field is scoped to its plan until it is listed here.
  */
 const SHARED_FIELDS = [
-  'composerTipSeq', 'accountLimits', 'detailAll', 'runners', 'sessions', 'models', 'modesByRunner', 'taskSkills',
+  'composerTipSeq', 'mergedBefore', 'demoCommand', 'accountLimits', 'detailAll', 'runners', 'sessions', 'models', 'modesByRunner', 'taskSkills',
   'orchestratorModels', 'providerErrors', 'providerStale', 'runnerErrors', 'plannerErrors', 'orchestratorModel', 'plannerProvider', 'plannerEffort', 'plannerModels',
   'maxParallel', 'traces', 'configuredProviders', 'customEndpoint', 'allowlist', 'autonomous', 'runSettings', 'runSettingsKnown', 'settingsRead',
   'runSettingsRead', 'plannerKnown', 'runnersKnown', 'providersKnown', 'isolationPreview', 'isolationPreviewRead', 'lastGoal', 'lastGoalHeld',

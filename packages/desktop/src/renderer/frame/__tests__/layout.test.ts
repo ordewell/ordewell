@@ -194,13 +194,18 @@ describe('reduceLayout', () => {
   it('keeps the user\'s choices, not what the width did, and resets them', () => {
     const layout = run({ type: 'resize', pane: 'sidebar', size: 300 }, { type: 'toggleTerminal' }, { type: 'activity', activity: 'git' }, at(900));
     const saved = savedLayout(layout);
-    expect(saved).toEqual({ sidebar: 300, activity: 'git', sidebarOpen: true, planOpen: true, terminalOpen: true });
+    expect(saved).toEqual({ sidebar: 300, sidebarOpen: true, planOpen: true, terminalOpen: true });
     const again = initialLayout(WIDE, saved);
-    expect(again).toMatchObject({ activity: 'git', terminalOpen: true });
+    expect(again).toMatchObject({ terminalOpen: true });
     expect(paneSizes(again).sidebar).toBe(300);
     const reset = reduceLayout(again, { type: 'reset' });
     expect(reset).toMatchObject({ activity: 'sessions', sidebarOpen: true, planOpen: true, terminalOpen: false, userSizes: {} });
     expect(titles(reset)).toEqual(['Planner']);
+  });
+
+  it('opens on Sessions, whatever was shown last or an older version saved', () => {
+    expect(initialLayout(WIDE, savedLayout(run({ type: 'activity', activity: 'changes' }))).activity).toBe('sessions');
+    expect(initialLayout(WIDE, { activity: 'changes' } as Parameters<typeof initialLayout>[1]).activity).toBe('sessions');
   });
 
   describe('the Graph tab', () => {

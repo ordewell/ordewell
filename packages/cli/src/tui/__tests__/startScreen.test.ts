@@ -7,7 +7,7 @@ import type { TuiState } from '../state';
 
 beforeAll(() => { style.enabled = false; });
 
-const READY: IsolationPreview = { status: 'ready', repos: [{ path: '.', head: { kind: 'branch', branch: 'main', commit: 'a1b2c3d' }, dirty: false }], shared: [] };
+const READY: IsolationPreview = { status: 'ready', repos: [{ path: '.', head: { kind: 'branch', branch: 'main', commit: 'a1b2c3d' }, dirty: false }], shared: [], code: true };
 const DIRTY: IsolationPreview = { ...READY, status: 'dirty', repos: [{ ...READY.repos[0], dirty: true }] };
 const LAST: LastGoal = { sessionId: 'session-1', goal: 'Add rate limiting to the public API', done: 4, total: 4, passed: true, merge: 'unmerged' };
 
@@ -23,6 +23,23 @@ const typed = (state: TuiState, words: string): TuiState => [...words].reduce((n
 const loaded = (last: LastGoal | null): Action => ({ type: 'lastGoalLoaded', last });
 const TRY = 'Or try one: Tab fills it in.';
 const FIRST = 'Review this project and list the five riskiest places. Change no files.';
+
+describe('the start screen before any run', () => {
+  it('is the question, who plans, the folder and goals to try, over the invitation to describe one', () => {
+    const lines = frame(launched()).filter(Boolean);
+    expect(lines.slice(lines.indexOf('What would you like to build?'))).toEqual([
+      'What would you like to build?',
+      'Planner: Claude Code · agent default',
+      expect.stringMatching(/^\/work\/api · v/),
+      TRY,
+      `  ${FIRST}`,
+      '  Add tests for the part of this project that has the fewest',
+      '  Bring the README up to date with what the code does',
+      '❯   Describe what you want to build, or type / for commands',
+      '/help · tab example · ctrl-c quit',
+    ]);
+  });
+});
 
 describe('the start screen for someone who comes back', () => {
   it('names the last goal, how far it came and that it is not merged, and Enter opens it', () => {
@@ -80,7 +97,7 @@ describe('the start screen for someone who comes back', () => {
     const before = reduce(launched(), loaded(LAST)).state;
     const after = typed(before, 'fix');
     const at = (state: TuiState, words: string): number => frame(state).findIndex((line) => line.includes(words));
-    for (const words of ['Describe a goal', 'Last: Add rate', 'Setup', 'Repositories', '/help']) expect(at(after, words)).toBe(at(before, words));
+    for (const words of ['What would you like', 'Planner: Claude Code', 'Last: Add rate', '/work/api', '/help']) expect(at(after, words)).toBe(at(before, words));
     expect(text(after)).not.toContain('Enter to open');
     expect(text(after)).not.toContain(TRY);
     expect(reduce(after, key('enter')).effects).toEqual([{ type: 'startConversation', goal: 'fix' }]);
@@ -163,7 +180,8 @@ describe('the start screen\'s example goals', () => {
 
   it('offers an empty folder other goals, and none while the folder is unread or nothing can plan', () => {
     const empty = text(launched({ isolationPreview: { status: 'no-repo', repos: [], shared: [], emptyFolder: true } }));
-    expect(empty).toContain('Build a command-line to-do list, with tests');
+    expect(empty).toContain('Build a command-line to-do list');
+    expect(empty).not.toMatch(/\btests?\b/);
     expect(empty).not.toContain('Review this project');
     expect(text(launched({ isolationPreview: null }))).not.toContain(TRY);
     expect(text(launched({ runners: [] }))).not.toContain(TRY);
@@ -184,7 +202,7 @@ describe('the start screen\'s example goals', () => {
       expect(lines).toHaveLength(rows);
       const listed = lines.filter((line) => line.includes(FIRST) || line.includes(TRY) || line.includes('Tab fills in an example goal.'));
       // Listed at all, the whole welcome is on screen with it.
-      if (listed.length > 0) expect(lines.join('\n')).toContain('Describe a goal to start planning.');
+      if (listed.length > 0) expect(lines.join('\n')).toContain('What would you like to build?');
     }
   });
 });
