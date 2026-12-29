@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { agentInstallRoutes } from '@ordewell/core/plan-utils';
+import { agentInstallChoices, type AgentInstallChoice } from '@ordewell/core/plan-utils';
 import { copyText } from '../shared/copyText';
 
 /*
@@ -16,9 +16,6 @@ function installPlatform(host: string | undefined): 'windows' | 'posix' {
   if (host) return host === 'win32' ? 'windows' : 'posix';
   return typeof navigator !== 'undefined' && /Windows/.test(navigator.userAgent) ? 'windows' : 'posix';
 }
-
-/** The Desktop film on the site: what a run looks like, for someone with no agent, no Node and no terminal. */
-const FILM_URL = 'https://ordewell.ai/#run';
 
 /** How often a screen that waits for an agent asks again. */
 const LOOK_MS = 5_000;
@@ -55,33 +52,82 @@ export function CopyCommandButton({ command, what, label = 'Copy' }: { command: 
   );
 }
 
-function WebLink({ href, label, onOpenLink, children }: { href: string; label?: string; onOpenLink: (url: string) => void; children: string }): JSX.Element {
-  return <a href={href} aria-label={label} onClick={(event) => { event.preventDefault(); onOpenLink(href); }}>{children}</a>;
-}
-
-/** How to install an agent, and where to look first for someone who will not yet. */
-export function InstallAgent({ platform, onOpenLink }: {
-  /** The host's `process.platform`, when it said. */
-  platform?: string;
-  /** Opens a web page in the user's browser: a desktop window does not follow a link itself. */
+/** One agent of the list. Chosen, it shows how to install it: Ordewell runs no installer itself. */
+function AgentChoice({ agent, chosen, onChoose, onOpenLink }: {
+  agent: AgentInstallChoice;
+  chosen: boolean;
+  onChoose: () => void;
   onOpenLink: (url: string) => void;
 }): JSX.Element {
   return (
-    <div className="install-agent">
-      <ul className="get-started-installs">
-        {agentInstallRoutes(installPlatform(platform)).map((route) => (
-          <li key={route.runner} className="get-started-install">
-            <strong>{route.label}</strong>
-            <code className="get-started-command">{route.command}</code>
-            <CopyCommandButton command={route.command} what={`${route.label} install command`} />
-            <WebLink href={route.docs} label={`${route.label} install guide`} onOpenLink={onOpenLink}>Install guide</WebLink>
-          </li>
-        ))}
-      </ul>
-      <p className="get-started-signin">Paste one into a terminal. This screen then moves on by itself.</p>
-      <p className="get-started-signin">
-        Just looking? <WebLink href={FILM_URL} onOpenLink={onOpenLink}>Watch the film</WebLink>, or run <code>npx ordewell demo</code> (needs Node and git).
-      </p>
+    <li className="agent-choice">
+      <button type="button" className="agent-choice-button" aria-expanded={chosen} onClick={onChoose}>
+        <span className="agent-choice-name">{agent.label}</span>
+        <span className="agent-choice-account">{agent.account}</span>
+      </button>
+      {chosen && (
+        <div className="agent-choice-install">
+          {agent.note && <p>{agent.note}</p>}
+          {agent.command && <code>{agent.command}</code>}
+          <div className="agent-choice-actions">
+            {agent.command && <CopyCommandButton command={agent.command} what={`${agent.label} install command`} />}
+            <a href={agent.docs} aria-label={`${agent.label} install guide`} onClick={(event) => { event.preventDefault(); onOpenLink(agent.docs); }}>Install guide</a>
+            {agent.needs && <span>{agent.needs}</span>}
+          </div>
+          <p>{agent.next}</p>
+        </div>
+      )}
+    </li>
+  );
+}
+
+/**
+ * The start of someone with no coding agent and no API key: what is missing in
+ * one sentence, and two ways to get it, neither above the other (ADR-0009).
+ * The agents wait behind the first, so nobody reads a list they did not ask for.
+ */
+export function StartWays({ platform, disabled, onAddKey, onOpenLink }: {
+  /** The host's `process.platform`, when it said. */
+  platform?: string;
+  disabled?: boolean;
+  onAddKey: () => void;
+  /** Opens a web page in the user's browser: a desktop window does not follow a link itself. */
+  onOpenLink: (url: string) => void;
+}): JSX.Element {
+  const [choosing, setChoosing] = useState(false);
+  const [chosen, setChosen] = useState<string>();
+  // The button pressed is gone with its view, so the focus goes to the one that leads back.
+  const landing = useRef<HTMLButtonElement>(null);
+  const moved = useRef(false);
+  useEffect(() => { if (moved.current) landing.current?.focus(); }, [choosing]);
+  const turn = (to: boolean): void => { moved.current = true; setChoosing(to); };
+
+  if (choosing) {
+    return (
+      <div className="start-ways start-ways-agents">
+        <button type="button" className="start-back" ref={landing} onClick={() => turn(false)}>Back</button>
+        <h2>Choose a coding agent</h2>
+        <ul className="agent-choices">
+          {agentInstallChoices(installPlatform(platform)).map((agent) => (
+            <AgentChoice
+              key={agent.runner}
+              agent={agent}
+              chosen={chosen === agent.runner}
+              onChoose={() => setChosen((now) => (now === agent.runner ? undefined : agent.runner))}
+              onOpenLink={onOpenLink}
+            />
+          ))}
+        </ul>
+      </div>
+    );
+  }
+  return (
+    <div className="start-ways">
+      <h2>Ordewell needs a coding agent or an API key to start.</h2>
+      <div className="start-ways-actions">
+        <button type="button" className="start-way" ref={landing} onClick={() => turn(true)}>Choose a coding agent</button>
+        <button type="button" className="start-way" disabled={disabled} onClick={onAddKey}>Add an API key</button>
+      </div>
     </div>
   );
 }

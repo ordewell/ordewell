@@ -128,7 +128,7 @@ Every AI task runs on a runner. A coding-agent CLI is set up outside Ordewell, a
   `OpenCode · openrouter`.
 
 `/refresh` in VS Code, the terminal UI and the CLI, `ordewell refresh`, and the
-desktop app's Detect again and Settings Refresh run runner model discovery again
+desktop app's Settings Refresh run runner model discovery again
 in the daemon, so a runner signed in, given a key or installed since shows its
 models. Otherwise a list that loaded successfully stays until the daemon restarts
 or a provider key or base URL changes.

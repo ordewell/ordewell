@@ -1,10 +1,9 @@
 import React, { useState, useEffect, useCallback, useMemo, useReducer, useRef, useContext } from 'react';
 import EmptyState, { type SignedOutPlannerRow } from './components/EmptyState';
 import ErrorSignIn, { ErrorSignInContext, type ErrorSignInActions } from './components/ErrorSignIn';
-import GetStarted, { type RedetectState } from './components/GetStarted';
+import GetStarted from './components/GetStarted';
 import { useLookForAgents } from '../design/agentReady';
 import { PLANNER_HINT, RUNNERS_HINT } from '../design/runSettings';
-import { orNames } from './runnerNames';
 import ChatInput from './components/ChatInput';
 import ElapsedTime from './components/ElapsedTime';
 import PlannerResendBar from './components/PlannerResendBar';
@@ -393,12 +392,14 @@ export default function App({ layout = 'chat', selection, readBack }: {
   useEffect(() => {
     setupChosen.current = false;
   }, [epoch]);
-  // Until the person chooses, the setup opens only where the window has room for it and the empty conversation's heading.
+  // Until the person chooses, the setup opens only where the window has room for it and the empty conversation's heading,
+  // and once something can plan: before that it has nothing to set, and would push the two ways to start out of sight.
+  const nothingCanPlan = plannerKnown && !canPlan;
   useEffect(() => {
     if (setupChosen.current) return;
     setSetupInstant(true);
-    setSetupCollapsed(shortWindow);
-  }, [epoch, shortWindow]);
+    setSetupCollapsed(shortWindow || nothingCanPlan);
+  }, [epoch, shortWindow, nothingCanPlan]);
   useEffect(() => {
     if (layout !== 'conversation' || !conversing || setupChosen.current) return;
     setupChosen.current = true;
@@ -577,18 +578,6 @@ export default function App({ layout = 'chat', selection, readBack }: {
   const handleModelsRefresh = useCallback(() => {
     bridge.post({ type: 'refreshModels', rediscover: true });
   }, []);
-
-  // The host's refresh re-probes every agent and re-reads the login shell's
-  // PATH, so an agent installed while the window was open is found; the next
-  // planner list or failure is its answer.
-  const [redetect, setRedetect] = useState<RedetectState>('idle');
-  const handleDetectAgain = useCallback(() => {
-    setRedetect('running');
-    bridge.post({ type: 'refreshModels', rediscover: true });
-  }, []);
-  useEffect(() => {
-    setRedetect((current) => (current === 'running' ? 'none-found' : current));
-  }, [planner, detectionError]);
 
   // No planner was ready: its way out (an install, a sign-in) happens outside
   // the window, so trying again means looking again, not only closing the box.
@@ -1001,11 +990,8 @@ export default function App({ layout = 'chat', selection, readBack }: {
   );
 
   // The coding agents the host lists as planners are listed whether or not they
-  // are installed, which `runnerList` (installed runners only) cannot say. That
-  // full list is kept only to name what to install; the pills offer the usable
-  // subset alone, so an unavailable agent is left off rather than struck through
-  // (ADR-0009).
-  const agentNames = planner.backends.filter((b) => b.kind === 'harness').map((b) => b.label);
+  // are installed. The pills offer the usable subset alone, so an unavailable
+  // agent is left off rather than struck through (ADR-0009).
   const offeredBackends = planner.backends.filter((b) => b.usable);
 
   /** What each installed coding agent's own status probe said, keyed by runner id. */
@@ -1591,7 +1577,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
           ) : (
             <span className="setup-block-empty">
               {plannerKnown
-                ? <>No planner available — install {orNames(agentNames, 'a coding agent')}, or add a key with <code>/key-set</code>.</>
+                ? <>No planner available — install a coding agent, or add a key with <code>/key-set</code>.</>
                 : <Detecting error={detectionError} onRetry={handleModelsRefresh} />}
             </span>
           )}
@@ -1655,7 +1641,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
             )}
             {runnerList.length === 0 && runnersKnown && (
               <span className="setup-block-empty">
-                No coding agent detected: install {orNames(agentNames, 'a coding agent')}, then run <code>/refresh</code>.
+                No coding agent detected: install one, then run <code>/refresh</code>.
                 {' '}Or add an API key with <code>/key-set</code> to run tasks on the built-in runner.
               </span>
             )}
@@ -1714,14 +1700,9 @@ export default function App({ layout = 'chat', selection, readBack }: {
 
         {!touch && !hasContent && isReady && !canPlan && plannerKnown && (
           <GetStarted
-            runnerNames={agentNames}
             hostPlatform={hostPlatform}
             onConfigure={handleConfigureApiKey}
-            onDetectAgain={handleDetectAgain}
-            redetect={redetect}
             onOpenLink={handleOpenLink}
-            runSettings={host.runSettings}
-            isolationPreview={host.isolationPreview}
           />
         )}
 

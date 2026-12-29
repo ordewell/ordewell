@@ -238,11 +238,10 @@ export type WebviewToHost =
   | ({ type: 'answerEscalation' } & EscalationAnswer)
   /**
    * Detect coding agents and re-discover models: a per-task model dropdown
-   * opened, so a stale or degraded catalog self-heals, or the first screen's
-   * Detect again and a no-planner error's Try Again, for an agent installed
-   * since the last look.
+   * opened, so a stale or degraded catalog self-heals, or a
+   * no-planner error's Try Again, for an agent installed since the last look.
    */
-  /** `rediscover` is the user asking (Detect again, a Retry), not a picker opening: every runner is asked again. */
+  /** `rediscover` is the user asking (Try Again, a Retry), not a picker opening: every runner is asked again. */
   | { type: 'refreshModels'; rediscover?: boolean }
   /** The first screen waits for an agent installed or signed in outside the view: ask every agent quietly, and draw the planners only if one changed. */
   | { type: 'lookForAgents' }

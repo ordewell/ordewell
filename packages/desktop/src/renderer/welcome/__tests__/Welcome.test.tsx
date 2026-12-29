@@ -456,18 +456,6 @@ describe('Welcome: runners', () => {
     }
   });
 
-  it('says how to install an agent when there is none, and what to watch for someone just looking', async () => {
-    const bridge = installBridge({ routes: { 'runners.list': () => ok({ runners: [] }) } });
-    render(<Welcome status={CONNECTED} />);
-    const runners = section('Runners');
-    expect(await within(runners).findByText('curl -fsSL https://claude.ai/install.sh | bash')).toBeInTheDocument();
-    expect(within(runners).getByRole('button', { name: 'Copy the Claude Code install command' })).toBeInTheDocument();
-    expect((runners.querySelector('details.welcome-more') as HTMLDetailsElement).open).toBe(false);
-
-    fireEvent.click(within(runners).getByRole('link', { name: 'Watch the film' }));
-    expect(bridge.shell.openExternal).toHaveBeenCalledWith('https://ordewell.ai/#run');
-  });
-
   it('offers the sign-in command of a signed-out agent to copy', async () => {
     installBridge({ routes: { 'runners.list': () => ok(RUNNERS) } });
     render(<Welcome status={CONNECTED} />);
@@ -588,17 +576,28 @@ describe('Welcome: runners', () => {
     expect(await within(runners).findByRole('alert')).toHaveTextContent('The daemon refused the Custom endpoint.');
   });
 
-  it('lists every runner core ships when none is installed, each with its install page', async () => {
-    installBridge({ routes: { 'runners.list': () => ok({ runners: [] }) } });
+  it('offers two ways to start when nothing is installed, and every agent core ships behind the first', async () => {
+    const bridge = installBridge({ routes: { 'runners.list': () => ok({ runners: [] }) } });
     render(<Welcome status={CONNECTED} />);
     const runners = section('Runners');
-    await waitFor(() => expect(runners.querySelectorAll('[data-runner]')).toHaveLength(RUNNER_IDS.length));
-    fireEvent.click(within(runners).getByText(`More agents (${RUNNER_IDS.length})`));
-    // Antigravity CLI, DeepSeek Harness, Grok Build and Kimi Code have no colour of their own yet: each is named on the neutral badge.
+    await within(runners).findByRole('heading', { name: 'Ordewell needs a coding agent or an API key to start.' });
+    expect(within(runners).getAllByRole('button').map((button) => button.textContent)).toEqual(['Choose a coding agent', 'Add an API key']);
+    expect(runners).not.toHaveTextContent('Claude Code');
+
+    fireEvent.click(within(runners).getByRole('button', { name: 'Choose a coding agent' }));
     for (const name of ['Claude Code', 'Codex', 'OpenCode', 'Pi', 'GitHub Copilot CLI', 'Qwen Code', 'Cline', 'Gemini CLI', 'Cursor', 'goose', 'Antigravity CLI', 'DeepSeek Harness', 'Grok Build', 'Kimi Code']) {
-      expect(within(runners).getByTitle(name)).toBeInTheDocument();
+      expect(within(runners).getByText(name)).toBeInTheDocument();
     }
-    expect(within(runners).getAllByRole('button', { name: 'Docs' })).toHaveLength(RUNNER_IDS.length);
+    fireEvent.click(within(runners).getByRole('button', { name: /^Codex/ }));
+    fireEvent.click(within(runners).getByRole('link', { name: 'Codex install guide' }));
+    expect(bridge.shell.openExternal).toHaveBeenCalledWith('https://github.com/openai/codex');
+  });
+
+  it('opens the key entry on Add an API key', async () => {
+    installBridge({ routes: { 'runners.list': () => ok({ runners: [] }) } });
+    render(<Welcome status={CONNECTED} />);
+    fireEvent.click(await within(section('Runners')).findByRole('button', { name: 'Add an API key' }));
+    expect(within(await screen.findByRole('dialog')).getByRole('combobox', { name: 'Provider' })).toBeInTheDocument();
   });
 
   it('shows skeleton runners until the daemon connects', () => {

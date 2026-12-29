@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CircleCheck, CircleDashed, CircleHelp, CircleSlash, CircleX, ExternalLink, LogIn, KeyRound, RotateCw, TriangleAlert, type LucideIcon } from 'lucide-react';
-import { Button, CopyCommandButton, Icon, InstallAgent, RunnerBadge, RunnerNamesContext, runnerName, useLookForAgents } from '@ordewell/ui/design';
+import { Button, CopyCommandButton, Icon, RunnerBadge, RunnerNamesContext, runnerName, StartWays, useLookForAgents } from '@ordewell/ui/design';
 import type { AiProvider } from '@ordewell/core';
 import { daemonWaitLine, DETECTING_AGENTS_DETAIL } from '@ordewell/core/plan-utils';
 import type { DaemonStatus } from '../../shared/bridge';
@@ -90,12 +90,10 @@ function SkeletonRunner({ id }: { id: string }): JSX.Element {
 
 /**
  * The installed agents, the working ones first, and the rest folded under
- * *More agents*: a first look should land on what works (F9). With nothing
- * installed that is how to install one.
+ * *More agents*: a first look should land on what works (F9).
  */
-function ReadyRunners({ lines, daemonPlatform, busy, onRetry, onLogin, onKey }: {
+function ReadyRunners({ lines, busy, onRetry, onLogin, onKey }: {
   lines: RunnerLine[];
-  daemonPlatform?: string;
   busy: boolean;
   onRetry(): void;
   onLogin(line: RunnerLine, setsUp: boolean): void;
@@ -115,8 +113,7 @@ function ReadyRunners({ lines, daemonPlatform, busy, onRetry, onLogin, onKey }: 
   return (
     // The badges name an account's runner as its line does (ADR-0082).
     <RunnerNamesContext.Provider value={Object.fromEntries(lines.map((line) => [line.id, line.name ?? '']))}>
-      {shown.length === 0 && <InstallAgent platform={daemonPlatform} onOpenLink={(url) => { void window.ordewell.shell.openExternal(url); }} />}
-      {shown.length > 0 && <ul className="welcome-grid welcome-runners">{cards(shown)}</ul>}
+      <ul className="welcome-grid welcome-runners">{cards(shown)}</ul>
       {more.length > 0 && (
         <details className="welcome-more">
           <summary className="welcome-more-summary">More agents ({more.length})</summary>
@@ -204,6 +201,8 @@ export function RunnerRow({ status, platform }: { status: DaemonStatus | undefin
   }, [connected, load]);
 
   const pending = state.kind === 'loading';
+  // A provider with a key is a line of its own (ADR-0070), so no line shown means no agent and no key.
+  const nothingInstalled = state.kind === 'ready' && runnerGroups(state.lines).shown.length === 0;
   const card = status && status.state !== 'connecting' ? cardFor(status) : undefined;
   // Named from the first frame: a first probe on a cold machine is long, and
   // skeletons alone read as a window that is stuck.
@@ -231,10 +230,17 @@ export function RunnerRow({ status, platform }: { status: DaemonStatus | undefin
           {keyError && <p className="welcome-banner welcome-banner-error" role="alert">{keyError}</p>}
           {keyWarning && <p className="welcome-banner welcome-banner-warning" role="status">{keyWarning}</p>}
           {keyNext && <p className="welcome-banner welcome-banner-info" role="status">{keyNext}</p>}
-          {state.kind === 'ready' ? (
+          {state.kind === 'ready' && nothingInstalled ? (
+            // The chat's own start: the list of agents waits behind its first button, the key entry behind its second.
+            <StartWays
+              platform={state.daemonPlatform}
+              disabled={busy}
+              onAddKey={() => { void setKey({}); }}
+              onOpenLink={(url) => { void window.ordewell.shell.openExternal(url); }}
+            />
+          ) : state.kind === 'ready' ? (
             <ReadyRunners
               lines={state.lines}
-              daemonPlatform={state.daemonPlatform}
               busy={busy}
               onRetry={retry}
               onLogin={(line, setsUp) => setLogin({ runner: line.id, label: line.name || runnerName(line.id), setsUp })}
@@ -246,7 +252,7 @@ export function RunnerRow({ status, platform }: { status: DaemonStatus | undefin
             </ul>
           )}
           {/* A provider with no key has no card (ADR-0070), so its way in sits under them all, open to every provider. */}
-          {state.kind === 'ready' && (
+          {state.kind === 'ready' && !nothingInstalled && (
             <p className="welcome-key-line">
               <span>An API key adds a built-in runner on most providers.</span>
               <Button size="sm" icon={KeyRound} disabled={busy} onClick={() => { void setKey({}); }}>Set API key…</Button>
