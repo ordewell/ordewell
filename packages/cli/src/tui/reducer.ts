@@ -1172,11 +1172,12 @@ function builtInCommand(text: string): ParsedCommand | null {
   return command && known && known.source !== 'skill' ? command : null;
 }
 
-/** What to say when words follow a command whose usage takes none; null when it may run. `/quit` quits anyway, `/accounts` refuses with its own words. */
+/** What to say when words follow a command whose usage takes none; null when it may run. `/quit` quits anyway, `/accounts` refuses with its own words, and `/settings subplanners` is what the note on subplanners says to type. */
 function extraWordsRefusal({ name, args }: ParsedCommand): string | null {
   const command = canonicalCommandName(name);
   const usage = findCommand(command)?.usage;
   if (args.length === 0 || !usage || usage.includes(' ') || command === 'quit' || command === 'accounts') return null;
+  if (command === 'settings' && args.length === 1 && args[0] === 'subplanners') return null;
   if (command === 'stop') return 'Usage: /stop. To stop one task, use /cancel <id>.';
   if (command === 'new') return 'Usage: /new. Type your goal after it.';
   return `Usage: /${command}`;
