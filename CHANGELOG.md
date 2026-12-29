@@ -8,6 +8,114 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.19.3] - 2026-12-29
+
+### Added
+
+- **The plan graph has its own tab in the desktop app**, beside Planner. It shows
+  the work at hand as rows: what needs you, what runs, what comes next. Finished
+  work is a number you can open, and nothing moves while you look (#935).
+- **Cmd/Ctrl+1 to 9 go to the tabs in the desktop app**, as in a browser: 1 is
+  Planner, 2 is Graph. **Sessions, Explorer, Changes and Git moved** to
+  Cmd+Option+1 to 4 on a Mac and Alt+1 to 4 on Windows and Linux (#935).
+- **Send traces of your runs to an OpenTelemetry receiver on your own computer**
+  to see which tasks ran, on which agent and model, how long they took and how
+  many tokens they used. It is off until you turn it on, goes only to
+  `127.0.0.1`, and holds no titles, prompts or paths (#929; thanks @SUNsung).
+- **The desktop app and `ordewell pair` show where to get the iPhone app**, which
+  is now on the [App Store](https://apps.apple.com/app/id6852482132) (#889).
+
+### Changed
+
+- **The limit for subplanners is now one for each**, not one for all of them
+  together. When a subplanner reaches it, its work is saved and Ordewell asks
+  you: **Continue** gives it the same amount again, **Stop here** lets it report
+  what is done. You can also choose **No limit** (#916, #922, #932, #942).
+- **Costs are counted for every agent whose cost is stated or can be worked out
+  from list prices**, also for tasks that were stopped. What you are charged and
+  what your subscription covers are shown apart, and a cost nobody knows is
+  called unknown (#923).
+- **Your planner is woken, and writes to you, less often for nothing.** News that
+  a task is getting on well waits for the next update; signs of trouble do not
+  (#927, #939).
+- **Planners, subplanners and tasks get shorter instructions and updates**, which
+  leaves more room for the work. Planners also search more narrowly and hand
+  only large parts to a subplanner (#933, #934, #936, #948, #958).
+- **A planner hears when another session has changed the same files** (#931).
+- **VS Code asks before opening another session stops the run you are in**, or
+  loses the answer its planner is writing (#926).
+- **`ordewell sessions delete` and `/delete` ask first when you give only part of
+  a session's id.** In a script, `sessions delete` then needs the full id
+  (#898, #952).
+- **The next version of the iPhone app** keeps running sessions looking alive
+  while it reconnects, keeps its paired computers when it starts before the
+  first unlock, gives back a message that could not be sent and stays locked
+  more reliably (#908, #915, #917, #920, #921).
+
+### Fixed
+
+- **GitHub Copilot plans with only the automatic model choice**, such as Student
+  and Free, are no longer shown as signed out. For every plan, only the models
+  your account may use are offered (#943, #954, closes #940; thanks @darka06 for
+  the report).
+
+**What you type is kept, and goes where you meant it**
+
+- Words typed in the desktop app's editor while a file is saving are no longer
+  lost, and a file open in both halves of the split shows the same text in both
+  (#925, #950).
+- Switching sessions no longer sends your answer, Merge all or message to the
+  wrong session (#900).
+- A message, task edit, answer or note that is refused comes back to you, in the
+  desktop app, VS Code and the terminal, and half-written ones are kept (#899,
+  #903, #906, #907, #913).
+- A dropped connection to Ordewell's own service no longer shows
+  `read ECONNRESET`. Ordewell looks up whether a message, a start or a merge
+  arrived, and never sends it twice (#941).
+
+**Merging and git**
+
+- Two sessions that merge into one repository at once no longer undo each other's
+  merge, or one you began yourself (#930).
+- Your planner is told the real reason when Merge all would conflict, or when
+  Ordewell stopped before it could land a task's work (#910, #912).
+- Discard refuses, and says why, when it would remove a file it did not name
+  (#905).
+- A stopped task continues from its kept work when your git is set to
+  `merge.ff=only` (#953; thanks @FayazNoor).
+- A rename marked with `git add -N` is shown and staged correctly in the desktop
+  app (#959; thanks @FayazNoor).
+- Your own ripgrep and `git grep` settings no longer change what searches find
+  (#961; thanks @FayazNoor).
+
+**Sessions, tasks and questions**
+
+- A question to a planner is no longer left lying while the planner is paused: it
+  is answered, or shown to you (#918, #957).
+- A task waiting to retry after a failed turn can move to another runner and
+  starts at once, and work it depends on cannot be reverted (#902).
+- Deleting a session by an id in the wrong letter case leaves the other session
+  alone (#919).
+- The "Run resumed" notice no longer follows you into another session (#896;
+  thanks @shi1720).
+- The arrow keys keep the choice in view in the desktop app's command menu and
+  file search (#928; thanks @aaas72).
+- In the terminal, a command that takes no argument, such as `/stop`, no longer
+  acts when words follow it (#946; thanks @mintstorms80).
+- `ordewell task-ops` and `task-skills` answer correctly for script and
+  subplanner tasks (#911).
+- With several Ordewells on one computer, phone notices no longer get mixed up,
+  and a broken connection to the relay comes back sooner (#909).
+
+### Security
+
+- **A task you approved asks again when a later edit would let it do more** than
+  what you approved (#944).
+- **The terminal shows the whole of everything it asks you about**, control
+  characters included (#897, #944).
+- **A typed pairing code that is already in use counts only for the address that
+  sent it**, no longer toward the limit everyone shares (#945).
+
 ## [0.19.2] - 2026-12-28
 
 ### Added

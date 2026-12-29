@@ -213,6 +213,18 @@ record of who built what, rather than `git log`.
   Discard act on both names of a renamed file (#883), made Stash work with a
   staged deletion or rename (#882), made the planner's symbol lookup find more C
   and C# functions (#884) and made an empty file read without an error (#885).
+- **Shivam Gupta** ([@shi1720](https://github.com/shi1720)): made the "Run
+  resumed" notice stay with its own session (#896).
+- **Abdellah Sheikh** ([@aaas72](https://github.com/aaas72)): kept the chosen
+  row in view in the desktop command menu and file search (#928).
+- **Ivaylo** ([@mintstorms80](https://github.com/mintstorms80)): made a terminal
+  command that takes no argument refuse the words after it (#946).
+- **SunSung** ([@SUNsung](https://github.com/SUNsung)): added traces of runs for
+  an OpenTelemetry receiver on the user's own computer (#929).
+- **Fayaz Noor** ([@FayazNoor](https://github.com/FayazNoor)): made kept work
+  come back under `merge.ff=only` (#953), showed a rename marked with
+  `git add -N` as its two files (#959) and kept the user's own search settings
+  out of searches (#961).
 
 Thank you. Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 

@@ -2,6 +2,59 @@
 
 ## [Unreleased]
 
+## [0.19.3] - 2026-12-29
+
+### Added
+
+- **Send traces of your runs to an OpenTelemetry receiver on your own computer**
+  to see which tasks ran, on which agent and model, how long they took and how
+  many tokens they used. It is off until you turn it on, goes only to
+  `127.0.0.1`, and holds no titles, prompts or paths (#929; thanks @SUNsung).
+
+### Changed
+
+- **Ordewell asks before opening another session stops the run you are in**, or
+  loses the answer its planner is writing (#926).
+- **The limit for subplanners is now one for each**, not one for all of them
+  together. When a subplanner reaches it, its work is saved and Ordewell asks
+  you: **Continue** gives it the same amount again, **Stop here** lets it report
+  what is done. You can also choose **No limit** (#916, #922, #932, #942).
+- **Costs are counted for every agent whose cost is stated or can be worked out
+  from list prices**, also for tasks that were stopped. What you are charged and
+  what your subscription covers are shown apart, and a cost nobody knows is
+  called unknown (#923).
+- **Your planner is woken, and writes to you, less often for nothing.** News that
+  a task is getting on well waits for the next update; signs of trouble do not
+  (#927, #939).
+- **Planners, subplanners and tasks get shorter instructions and updates**, which
+  leaves more room for the work. Planners also search more narrowly and hand
+  only large parts to a subplanner (#933, #934, #936, #948, #958).
+- **A planner hears when another session has changed the same files** (#931).
+
+### Fixed
+
+- **GitHub Copilot plans with only the automatic model choice**, such as Student
+  and Free, are no longer shown as signed out. For every plan, only the models
+  your account may use are offered (#943, #954, closes #940; thanks @darka06 for
+  the report).
+- **A message the planner refused comes back to the message box**, with its files
+  (#899).
+- **Two sessions that merge into one repository at once no longer undo each
+  other's merge**, or one you began yourself (#930).
+- **A stopped task continues from its kept work** when your git is set to
+  `merge.ff=only` (#953; thanks @FayazNoor).
+- **Your own ripgrep settings no longer change** what a planner's searches find
+  (#961; thanks @FayazNoor).
+- **A question to a planner is no longer left lying** while the planner is
+  paused: it is answered, or shown to you (#918, #957).
+- **A task waiting to retry after a failed turn** can move to another runner and
+  starts at once, and work it depends on cannot be reverted (#902).
+
+### Security
+
+- **A task you approved asks again when a later edit would let it do more** than
+  what you approved (#944).
+
 ## [0.19.2] - 2026-12-28
 
 ### Added
