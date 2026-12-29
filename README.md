@@ -42,7 +42,7 @@
 | Desktop app | [Download for macOS, Windows or Linux](https://ordewell.ai/download) |
 | Terminal | `curl -fsSL https://ordewell.ai/install.sh \| sh` (macOS and Linux; on Windows, [use npm](#install-the-terminal-app)) |
 | VS Code | `code --install-extension ordewell.ordewell` |
-| Nix / NixOS | `nix profile install github:ordewell/ordewell` — [details](#nix-and-nixos) |
+| Nix / NixOS | `nix profile install github:ordewell/ordewell` — [desktop app and CLI](#nix-and-nixos) |
 | iPhone | [App Store](https://apps.apple.com/app/id6852482132): follow and steer the agents on your own computer |
 
 **You need** a coding agent you already use, such as Claude Code or Codex,
@@ -147,17 +147,22 @@ is required. The terminal UI runs natively; its mouse and paste need Node.js
 
 ### Nix and NixOS
 
-This repository includes a `flake.nix` that builds and installs the terminal app
-(CLI and TUI) from source for NixOS and other systems with Nix flakes enabled.
+This repository includes a `flake.nix` that builds the desktop app (Electron)
+and the terminal app (CLI and TUI) from source for `x86_64-linux` and
+`aarch64-linux`.
 
 ```bash
-# Install the CLI/TUI with Nix flake
+# Install the desktop app (the default package)
 nix profile install github:ordewell/ordewell
 # or from a local checkout:
-nix profile install .#ordewell
+nix profile install .#ordewell-desktop
 
-# Try the demo without installing
-nix run github:ordewell/ordewell -- demo
+# Install the CLI/TUI instead:
+nix profile install github:ordewell/ordewell#ordewell
+
+# Launch the desktop app or run the CLI without installing:
+nix run github:ordewell/ordewell
+nix run github:ordewell/ordewell#ordewell -- demo
 ```
 
 To add Ordewell to a NixOS configuration, add this repository as a flake input
@@ -168,13 +173,16 @@ and put the package in `environment.systemPackages`:
   inputs.ordewell.url = "github:ordewell/ordewell";
 
   outputs = { self, nixpkgs, ordewell, ... }:
-    let system = "x86_64-linux"; # or your system
+    let system = "x86_64-linux"; # or aarch64-linux
     in {
       nixosConfigurations.your-host = nixpkgs.lib.nixosSystem {
         inherit system;
         modules = [
           ({ pkgs, ... }: {
-            environment.systemPackages = [ ordewell.packages.${system}.default ];
+            environment.systemPackages = [
+              ordewell.packages.${system}.default # desktop app
+              # or ordewell.packages.${system}.ordewell for the CLI/TUI
+            ];
           })
         ];
       };
@@ -182,10 +190,12 @@ and put the package in `environment.systemPackages`:
 }
 ```
 
-The package bundles Node.js 22 and puts `bubblewrap` (`bwrap`) on the CLI's
-`PATH` for read-only task sandboxes. `ordewell update` cannot replace a
-Nix-managed copy in the read-only store: update with `nix profile upgrade` or by
-updating the flake input and rebuilding.
+The desktop package uses Electron from nixpkgs and includes the local daemon;
+the CLI package bundles Node.js 22. Both put `bubblewrap` (`bwrap`) on `PATH`
+for read-only task sandboxes. `ordewell update` cannot replace a Nix-managed
+copy in the read-only store: update with `nix profile upgrade` or by updating
+the flake input and rebuilding. On Wayland, launching the desktop app with
+`NIXOS_OZONE_WL=1` enables the native Wayland backend.
 
 ### VS Code
 
