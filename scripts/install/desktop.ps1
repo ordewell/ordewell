@@ -107,13 +107,15 @@ function Invoke-OrdewellDesktop {
         $root = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
         if (-not (Test-Path -LiteralPath $root)) { return $null }
         foreach ($key in Get-ChildItem -LiteralPath $root) {
-            $item = Get-ItemProperty -LiteralPath $key.PSPath
-            $props = $item.PSObject.Properties.Name
+            # Another program's entry may hold a value PowerShell cannot read, or none at all.
+            try { $item = Get-ItemProperty -LiteralPath $key.PSPath } catch { continue }
+            if ($null -eq $item) { continue }
+            $props = @($item.PSObject.Properties | ForEach-Object { $_.Name })
             if ($props -notcontains 'DisplayName' -or $props -notcontains 'UninstallString') { continue }
             # electron-builder names the entry "<product> <version>"; the
             # uninstaller's file name makes sure it is this app's.
             if ($item.DisplayName -notmatch '^Ordewell( [0-9].*)?$') { continue }
-            if ($item.UninstallString -notmatch '^"(.+)\\Uninstall Ordewell\.exe"') { continue }
+            if ($item.UninstallString -notmatch '^"([^"]+)\\Uninstall Ordewell\.exe"') { continue }
             $folder = $Matches[1]
             if (-not (Test-Path -LiteralPath "$folder\Uninstall Ordewell.exe")) { continue }
             return $folder

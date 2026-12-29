@@ -102,7 +102,7 @@ function isTrackedByGit(file: string): boolean {
   for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_PREFIX']) delete env[key];
   try {
     execFileSync('git', [...NO_HOOKS, ...NO_REPO_COMMANDS, 'ls-files', '--error-unmatch', '--', path.basename(file)], {
-      cwd: path.dirname(file), env, stdio: 'ignore',
+      cwd: path.dirname(file), env, stdio: 'ignore', windowsHide: true,
     });
     return true;
   } catch {

@@ -116,7 +116,7 @@ npm install -g ordewell
 
 `ordewell update` は、どの方法でインストールした場合でも Ordewell をアップグレードします。別のフォルダへのインストールやアンインストールなど、インストーラーのオプションを確認するには、`curl -fsSL https://ordewell.ai/install.sh | sh -s -- --help` を実行してください。
 
-**Windows では**、npm でインストールしてください。[Git for Windows](https://gitforwindows.org/) が必要です。ターミナル UI はネイティブに動作します。マウス操作と貼り付けには Node.js 22.17 以上が必要です。[プラットフォームに関する注意事項](https://ordewell.ai/docs#platforms)を参照してください。
+**Windows では**、npm でインストールしてください。PowerShell でスクリプトの実行が無効と表示される場合は、`npm.cmd` と `ordewell.cmd` と入力するか、コマンド プロンプトを使ってください。[Git for Windows](https://gitforwindows.org/) が必要です。ターミナル UI はネイティブに動作します。マウス操作と貼り付けには Node.js 22.17 以上が必要です。[プラットフォームに関する注意事項](https://ordewell.ai/docs#platforms)を参照してください。
 
 ### VS Code
 

@@ -116,7 +116,7 @@ npm install -g ordewell
 
 无论你用哪种方式安装，`ordewell update` 都能升级 Ordewell。要查看安装脚本的选项（例如安装到其他文件夹或卸载），请运行 `curl -fsSL https://ordewell.ai/install.sh | sh -s -- --help`。
 
-**在 Windows 上**，请用 npm 安装。需要 [Git for Windows](https://gitforwindows.org/)。终端 UI 原生运行；其鼠标和粘贴功能需要 Node.js 22.17 或更高版本。参见[平台说明](https://ordewell.ai/docs#platforms)。
+**在 Windows 上**，请用 npm 安装。如果 PowerShell 提示禁止运行脚本，请输入 `npm.cmd` 和 `ordewell.cmd`，或使用命令提示符。需要 [Git for Windows](https://gitforwindows.org/)。终端 UI 原生运行；其鼠标和粘贴功能需要 Node.js 22.17 或更高版本。参见[平台说明](https://ordewell.ai/docs#platforms)。
 
 ### VS Code
 

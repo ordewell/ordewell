@@ -1,4 +1,4 @@
-import { ChildProcess, execFile, spawn as spawnProcess } from 'child_process';
+import { ChildProcess, execFile, spawn as spawnProcess, spawnSync } from 'child_process';
 import type { Socket } from 'net';
 
 /**
@@ -61,6 +61,9 @@ const stopping = new WeakSet<ChildProcess>();
  */
 const ownGroups = new Map<number, ChildProcess>();
 let hostTeardownHooked = false;
+/** Runners still running on Windows, which has no groups: see {@link endTreesOnExit}. */
+const windowsTrees = new Set<ChildProcess>();
+let windowsExitHooked = false;
 /** What stops each runner group if the host dies without running any of its code; see {@link watchForHostDeath}. */
 const hostWatches = new Map<number, ChildProcess>();
 /** Told of each runner group as it starts, so a session lease records it at once (ADR-0049). */
@@ -79,7 +82,11 @@ const teardownListeners = new Set<() => void>();
  * `taskkill /T` already walks the tree.
  */
 export function spawnInOwnGroup(spawn: (detached: boolean) => ChildProcess, platform: NodeJS.Platform = process.platform): ChildProcess {
-  if (platform === 'win32') return spawn(false);
+  if (platform === 'win32') {
+    const child = spawn(false);
+    if (child instanceof ChildProcess && child.pid !== undefined) endTreesOnExit(child);
+    return child;
+  }
   const proc = spawn(true);
   const pgid = proc.pid;
   // No pid: the spawn failed, and its 'error' event reports that.
@@ -97,6 +104,26 @@ export function spawnInOwnGroup(spawn: (detached: boolean) => ChildProcess, plat
   hookHostTeardown();
   for (const listener of groupStartListeners) listener();
   return proc;
+}
+
+/**
+ * End `proc`'s whole tree when this host exits on Windows. Its console is
+ * hidden and its own, so closing the terminal no longer ends what it started,
+ * and Windows ends only the direct child with its parent. A {@link killTree} on
+ * the way out cannot do it either: its forced pass waits for an answer that
+ * comes after the exit. On the exit alone, not on a signal: a daemon there
+ * shares the terminal's Ctrl-C, and ignores one meant for a login.
+ */
+function endTreesOnExit(proc: ChildProcess): void {
+  windowsTrees.add(proc);
+  proc.once('exit', () => { windowsTrees.delete(proc); });
+  if (windowsExitHooked) return;
+  windowsExitHooked = true;
+  process.on('exit', () => {
+    const pids = [...windowsTrees].filter((tree) => !hasExited(tree)).flatMap((tree) => ['/pid', String(tree.pid)]);
+    // Windows gives a host whose terminal closed five seconds in all.
+    if (pids.length > 0) spawnSync('taskkill', [...pids, '/T', '/F'], { stdio: 'ignore', windowsHide: true, timeout: 4_000 });
+  });
 }
 
 /** How a watch's script opens, up to the group it watches: {@link watchedRunnerGroups} knows it by these words, so a host of another version does too. */

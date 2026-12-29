@@ -81,8 +81,8 @@ export interface StartOptions {
 
 /**
  * Whether a TUI's daemon keeps its run going without the TUI (ADR-0084 M7).
- * Not on Windows: detached there it has no console, and every runner it starts
- * would open a console window of its own.
+ * Not on Windows: a daemon with no console opened a window for every runner it
+ * started. They are hidden now, but a run without its TUI is untried there.
  */
 export function tuiDaemonOutlives(platform: NodeJS.Platform = process.platform): boolean {
   return platform !== 'win32';
