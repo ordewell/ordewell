@@ -255,13 +255,13 @@ describe('the daemon refuses a new pick of a runner that cannot run (ADR-0052)',
     expect(asked).not.toContain('copilot-cli');
   });
 
-  // #13 F1: Copilot 1.0.121 on a GitHub token with no Copilot access refused every model it lists, and a
-  // switch to it ran its discovery for the catalog, then again for the sign-in check: 39-41 s, past the
+  // #940: a plan with the automatic choice alone (Copilot Student, Free) has every listed model refused and
+  // `auto` opened. #13 F1: a switch to it ran its discovery for the catalog, then again for the sign-in check: 39-41 s, past the
   // desktop's 30 s. One discovery says both, and none opens a session Copilot keeps for nothing.
-  describe('a switch to Copilot where its account runs none of its models', () => {
+  describe('a switch to Copilot where its account runs none of its listed models', () => {
     const MODELS = ['claude-sonnet-5.5', 'gpt-6.2-sol', 'gpt-5.3-codex', 'mai-code-2', 'gemini-4-neon', 'grok-4.7'];
     const HELP_CONFIG = `  \`model\`: AI model to use for Copilot CLI.\n${MODELS.map((m) => `    - "${m}"`).join('\n')}\n\n`;
-    function copilotRefusingAll() {
+    function copilotAnswering(answer: (model: string | undefined) => [] | 'signed-out' | 'model-refused') {
       process.env.AI_PROVIDER = 'cursor-agent';
       const registry = new RunnerRegistry();
       vi.spyOn(RunnerInstallation.prototype, 'isInstalled').mockImplementation(async (runner: string) => runner === 'cursor-agent' || runner === 'copilot-cli');
@@ -269,9 +269,9 @@ describe('the daemon refuses a new pick of a runner that cannot run (ADR-0052)',
       const asked: Array<string | undefined> = [];
       const acpClient = vi.fn(async (_command: string, args: string[]) => {
         const at = args.indexOf('--model');
-        asked.push(at < 0 ? undefined : args[at + 1]);
-        // As probed: a session opens on `auto`, and a start on any listed model is refused.
-        return at < 0 ? [] : 'signed-out' as const;
+        const model = at < 0 ? undefined : args[at + 1];
+        asked.push(model);
+        return answer(model);
       });
       const execImpl = async (command: string) => ({ stdout: command.startsWith('copilot') ? HELP_CONFIG : '' });
       const modelResolver = new ModelResolver(registry, new WebConfig(), { env: async () => ({}), acpClient, workspace: () => ws, execImpl });
@@ -282,24 +282,28 @@ describe('the daemon refuses a new pick of a runner that cannot run (ADR-0052)',
       return { pick, asked };
     }
 
-    it('refuses with the sign-in reason, having asked each listed model once and opened no session on none', async () => {
-      const { pick, asked } = copilotRefusingAll();
+    it('makes Copilot the planner on the automatic choice, having asked each model once', async () => {
+      const { pick, asked } = copilotAnswering((model) => (model === 'auto' ? [] : 'model-refused'));
+
+      expect((await pick()).status).toBe(200);
+      expect(process.env.AI_PROVIDER).toBe('copilot-cli');
+      expect([...asked].sort()).toEqual([...MODELS, 'auto'].sort());
+    });
+
+    it('refuses with the sign-in reason where Copilot is signed out, and lets a pick through once it is signed in', async () => {
+      let signedIn = false;
+      const { pick, asked } = copilotAnswering(() => (signedIn ? [] : 'signed-out'));
 
       const res = await pick();
 
       expect(res.status).toBe(409);
       expect(((await res.json()) as ErrorBody).error).toBe('GitHub Copilot CLI is not signed in. Sign in with /login copilot-cli, or run copilot login. Then pick it again.');
       expect(process.env.AI_PROVIDER).toBe('cursor-agent');
-      expect([...asked].sort()).toEqual([...MODELS].sort());
-    });
+      expect(asked).toHaveLength(1);
 
-    it('asks again, once, at a later pick, so a sign-in done since lets it through', async () => {
-      const { pick, asked } = copilotRefusingAll();
-      await pick();
-      asked.length = 0;
-
-      expect((await pick()).status).toBe(409);
-      expect([...asked].sort()).toEqual([...MODELS].sort());
+      signedIn = true;
+      expect((await pick()).status).toBe(200);
+      expect(process.env.AI_PROVIDER).toBe('copilot-cli');
     });
   });
 

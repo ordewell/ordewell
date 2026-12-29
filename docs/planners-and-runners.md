@@ -391,18 +391,21 @@ one account's entitlements across people, may suspend your Antigravity access.
 (`copilot`) runs tasks over its own ACP server (`copilot --acp --stdio`), and
 plans. Sign in with `copilot login`. Copilot has no status command, so Ordewell
 learns of a signed-out account when a session is refused with an authentication
-error, or when every listed model is refused at start.
+error. A refused model is not one: it only says your plan does not include it.
 
 A task in `Ask before actions`, the default under Guarded autonomy, waits for
 your approval before edits and commands; one in `Read-only` runs native reads
 and Ordewell commands and lands nothing; one in `Allow all` runs edits and
 commands without asking (it passes `--allow-all`).
 
-Models come from `copilot help config`, the catalog that command prints, plus an
-`Auto` entry that lets Copilot route the task itself. Ordewell lists them only
-once a session starts on one of the catalog's models. The catalog is Copilot's
-whole list, not what your account may use, so a listed model can still be
-refused when a task runs.
+Models are the ones Copilot says your account may use, plus an `Auto` entry that
+lets Copilot route the task itself. On a plan that includes only the automatic
+choice, such as Copilot Student or Copilot Free, that is `Auto` alone, which
+plans and runs tasks as any model does. After your plan changes, refresh the
+models to list what it includes now. Where Copilot gives no such list, or runs
+on a provider of your own, Ordewell lists the catalog `copilot help config`
+prints once a session starts on one of its models; a model listed that way can
+still be refused when a task runs.
 
 A Copilot planner, and a read-only Copilot task, start outside the repository,
 so Ordewell hands them its instruction files as text:

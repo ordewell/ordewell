@@ -86,6 +86,8 @@ export interface AcpModelsOptions {
    * `auth.signedOut`: goose with no provider configured).
    */
   signedOut?: RegExp;
+  /** What the agent says, refusing `session/new`, when its account does not run the model it was started on: never a missing sign-in (#940). */
+  modelRefused?: RegExp;
   /** Asked after `initialize`: where it says signed out, the answer is `'signed-out'` and no session is opened. */
   signInCheck?: AcpSignInCheck;
 }
@@ -93,9 +95,10 @@ export interface AcpModelsOptions {
 /**
  * An ACP agent's answer when asked for its models: what its session offers;
  * `'signed-out'` when it refused to open one until signed in, which is the
- * reason a surface gives for an empty list; null on any other failure.
+ * reason a surface gives for an empty list; `'model-refused'` when it refused
+ * the model it was started on (`modelRefused`); null on any other failure.
  */
-export type AcpModelsAnswer = DiscoveredModel[] | 'signed-out' | null;
+export type AcpModelsAnswer = DiscoveredModel[] | 'signed-out' | 'model-refused' | null;
 
 /**
  * What an ACP agent offers for a model: spawn it, `initialize`, then
@@ -139,7 +142,8 @@ export async function discoverAcpModels(command: string, args: string[], options
       const session = await agent.rpc.call('session/new', { cwd: scratch, mcpServers: [] });
       if (!session.ok) {
         const said = [session.message, session.details].filter(Boolean).join('\n');
-        return isAuthRequired(session) || (options.signedOut?.test(said) ?? false) ? 'signed-out' : null;
+        if (isAuthRequired(session) || options.signedOut?.test(said)) return 'signed-out';
+        return options.modelRefused?.test(said) ? 'model-refused' : null;
       }
       const parsed = parseAcp(newSessionResponseSchema, session.result);
       if (!parsed.ok) return null;

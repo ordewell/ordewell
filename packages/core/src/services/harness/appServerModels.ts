@@ -41,6 +41,23 @@ function parseRpcLine(line: string): RpcMessage | null {
   }
 }
 
+/** Messages framed as LSP frames them: a `Content-Length` header counting bytes, a blank line, then the message. */
+export class HeaderBuffer {
+  private buffer = Buffer.alloc(0);
+
+  push(text: string, onMessage: (message: string) => void): void {
+    this.buffer = Buffer.concat([this.buffer, Buffer.from(text, 'utf8')]);
+    for (let end = this.buffer.indexOf('\r\n\r\n'); end >= 0; end = this.buffer.indexOf('\r\n\r\n')) {
+      const start = end + 4;
+      const length = /Content-Length: *(\d+)/i.exec(this.buffer.toString('utf8', 0, end))?.[1];
+      const next = start + Number(length ?? 0);
+      if (this.buffer.length < next) return;
+      if (length !== undefined) onMessage(this.buffer.toString('utf8', start, next));
+      this.buffer = this.buffer.subarray(next);
+    }
+  }
+}
+
 /** A running `app-server`: its RPC client, a way to notify it, and the moment it can answer nothing more. */
 export interface AppServerConnection {
   rpc: CodexRpc;
@@ -53,6 +70,8 @@ export interface AppServerConnection {
 }
 
 export interface AppServerLaunch {
+  /** How each message is framed: a line of its own, or behind LSP's `Content-Length` header (Copilot's headless server). */
+  framing?: 'lines' | 'headers';
   /** Where it runs. Neither caller has a workspace of its own, so neither pays a direnv round trip. */
   cwd: string;
   /** What the server sends that is not an answer: its notifications and its own requests. */
@@ -91,13 +110,15 @@ export async function openAppServer(command: string, args: string[], launch: App
   let child: ChildProcess | null = null;
   const write = (payload: unknown) => {
     try {
-      child?.stdin?.write(`${JSON.stringify(payload)}\n`);
+      const text = JSON.stringify(payload);
+      child?.stdin?.write(launch.framing === 'headers' ? `Content-Length: ${Buffer.byteLength(text)}\r\n\r\n${text}` : `${text}\n`);
     } catch {
       // The process is gone; `gone` is what answers the caller.
     }
   };
   const rpc = new CodexRpc(write);
   const lines = new LineBuffer();
+  const frames = new HeaderBuffer();
   const deliver = (line: string) => {
     const message = parseRpcLine(line);
     if (message && !rpc.dispatch(message, () => {})) launch.onMessage?.(message);
@@ -120,7 +141,7 @@ export async function openAppServer(command: string, args: string[], launch: App
       child = started;
       started.stdin?.on('error', () => inputBroken());
       runner.readStdout(
-        (text) => lines.push(text, deliver),
+        (text) => (launch.framing === 'headers' ? frames : lines).push(text, deliver),
         () => {
           const rest = lines.flush();
           if (rest) deliver(rest);
