@@ -95,6 +95,18 @@ describe('activitySummary', () => {
     expect(activitySummary([thinking({ streaming: true })]).running).toBe(true);
   });
 
+  it('titles a group that opens with thinking by its first sentence, plain and cut short', () => {
+    expect(activitySummary([tool('bash')]).title).toBeUndefined();
+    expect(activitySummary([tool('bash'), thinking()]).title).toBeUndefined();
+    expect(activitySummary([thinking({ text: '' }), tool('bash')]).title).toBeUndefined();
+    expect(activitySummary([thinking({ text: 'Should ls roles. Then read the .private-free files.' }), tool('bash')]).title).toBe('Should ls roles.');
+    expect(activitySummary([thinking({ text: 'Skip .private dirs and read config' })]).title).toBe('Skip .private dirs and read config');
+    expect(activitySummary([thinking({ text: '**Inspecting the config**\n\nI will read it.' })]).title).toBe('Inspecting the config');
+    const title = activitySummary([thinking({ text: 'x'.repeat(300) })]).title!;
+    expect(title).toHaveLength(120);
+    expect(title.endsWith('…')).toBe(true);
+  });
+
   it('names setup notices for what they are', () => {
     expect(text([skill('tdd'), skill('docs')])).toBe('Loaded 2 skills');
     expect(text([{ type: 'runner_loaded', id: id(), commands: [], mcpServers: [] }])).toBe("Loaded the runner's setup");
@@ -166,6 +178,12 @@ describe('conversationItems', () => {
     const blocks = [message('user'), thinking(), tool('bash'), message('planner'), tool('bash'), subagent(), message('agent'), message('supervisor')];
     const ids = blocks.map((b) => b.id);
     expect(shape(blocks)).toEqual([ids[0], [ids[1], ids[2]], ids[3], [ids[4], ids[5]], ids[6], ids[7]]);
+  });
+
+  it('opens the next group at thinking that follows a call, and keeps thinking that follows thinking', () => {
+    const blocks = [thinking(), thinking(), tool('bash'), approval('granted'), thinking(), tool('bash'), tool('bash'), message('agent')];
+    const ids = blocks.map((b) => b.id);
+    expect(shape(blocks)).toEqual([[ids[0], ids[1], ids[2], ids[3]], [ids[4], ids[5], ids[6]], ids[7]]);
   });
 
   it('keys a group by its first block', () => {

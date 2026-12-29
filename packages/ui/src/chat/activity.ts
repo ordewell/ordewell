@@ -38,7 +38,9 @@ function isActivity(block: DisplayBlock): boolean {
 
 /**
  * The blocks in order, each run of activity as one group keyed by its first
- * block, whose id is stable for as long as the block exists.
+ * block, whose id is stable for as long as the block exists. Thinking that
+ * follows a call opens the next group: a model that tells its steps only in
+ * its thinking, writing no text between calls, still reads as steps.
  */
 export function conversationItems(blocks: readonly DisplayBlock[]): ConversationItem[] {
   const items: ConversationItem[] = [];
@@ -51,6 +53,7 @@ export function conversationItems(blocks: readonly DisplayBlock[]): Conversation
     // The usage line is pinned below the conversation, so it splits nothing.
     if (block.type === 'usage') continue;
     if (isActivity(block)) {
+      if (block.type === 'thinking' && run.some((b) => b.type !== 'thinking')) close();
       run.push(block);
     } else {
       close();
@@ -278,7 +281,20 @@ function phrase({ kind: name, endings }: Tally): string {
   return `${kind.done}${counted(kind, ran)}${noted([...notes, ...more])}`;
 }
 
+const TITLE_MAX = 120;
+
+/** The first sentence of the thinking a group opens with: what the step set out to do, in the model's own words. */
+function stepTitle(block: DisplayBlock | undefined): string | undefined {
+  if (block?.type !== 'thinking') return undefined;
+  const line = block.text.split('\n').map((l) => l.replace(/[*_`]{2,}|^#+\s*/g, '').trim()).find(Boolean);
+  if (!line) return undefined;
+  const sentence = /^.+?[.!?…](?=\s|$)/.exec(line)?.[0] ?? line;
+  return sentence.length > TITLE_MAX ? `${sentence.slice(0, TITLE_MAX - 1).trimEnd()}…` : sentence;
+}
+
 export interface ActivitySummary {
+  /** The first sentence of the thinking the group opens with, if it opens with any. */
+  title?: string;
   /** One sentence: what the group did, in the order each kind first ran. */
   text: string;
   /** Something in it has not finished. */
@@ -318,7 +334,9 @@ export function activitySummary(blocks: readonly DisplayBlock[]): ActivitySummar
   else if (phrases.length === 0 && thinking.length > 0) phrases.push('thought');
   const sentence = phrases.join(', ');
   const endings = [...tallies.values()].flatMap((t) => Object.keys(t.endings) as Ending[]);
+  const title = stepTitle(blocks[0]);
   return {
+    ...(title ? { title } : {}),
     text: sentence.charAt(0).toUpperCase() + sentence.slice(1),
     running: thinkingLive || endings.includes('running'),
     failed: endings.some((ending) => TROUBLE.includes(ending)),

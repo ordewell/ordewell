@@ -1176,7 +1176,7 @@ describe('the runner\'s activity, folded (ADR-0017, X1)', () => {
   it('says what each run did between the agent\'s messages, the waiting request outside where it is answered', () => {
     render(<TaskLogApp />);
     init({ working: true }, [...turn.blocks]);
-    expect(top()).toEqual(['chat-msg', 'Ran a command, fetched a page (1 failed)', 'chat-msg', 'Making an edit', 'approval-card']);
+    expect(top()).toEqual(['chat-msg', 'Look first. · Ran a command, fetched a page (1 failed)', 'chat-msg', 'Making an edit', 'approval-card']);
     expect(screen.getByRole('button', { name: 'Allow' })).toBeTruthy();
   });
 

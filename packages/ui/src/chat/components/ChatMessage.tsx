@@ -605,7 +605,7 @@ function ActivityGroup({ blocks, open, onToggleGroup, onToggleRow, handlers }: {
       <button type="button" className="activity-group-toggle disclosure" aria-expanded={expanded} aria-controls={id}
         onClick={() => onToggleGroup(blocks.map(groupKey))}>
         <Chevron />
-        <span className="activity-group-summary">{summary.text}</span>
+        <span className="activity-group-summary">{summary.title ? `${summary.title} · ${summary.text}` : summary.text}</span>
       </button>
       <div id={id} className="activity-group-body" hidden={!expanded}>
         {expanded && blocks.map((block) => (

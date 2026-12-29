@@ -402,7 +402,7 @@ describe('ConversationBlocks', () => {
     const { container } = draw();
     const kinds = Array.from(container.querySelector('.conversation')!.children).map((el) => el.className.split(' ')[0]);
     expect(kinds).toEqual(['chat-msg', 'activity-group', 'chat-msg']);
-    expect(group(container).textContent).toBe('Ran a command, delegated to an agent');
+    expect(group(container).textContent).toBe('First I read the config. · Ran a command, delegated to an agent');
   });
 
   it('starts every group collapsed, drawing none of what it holds', () => {
@@ -465,12 +465,15 @@ describe('ConversationBlocks', () => {
 
     const settled: DisplayBlock[] = [...live.slice(0, 2), tool({ id: 'b', output: 'done', outputLineCount: 1 }), thinking({ id: 'th', streaming: true }), tool({ id: 'c', tool: 'fetch', status: 'error', outcome: 'failure' })];
     rerender(<ConversationBlocks blocks={settled} onShowPlan={() => {}} />);
-    expect(group(container).textContent).toBe('Ran 2 commands, fetched a page (1 failed), thinking…');
+    expect(group(container).textContent).toBe('Ran 2 commands');
     expect(group(container).getAttribute('aria-expanded')).toBe('true');
     expect(rowToggle(container, '.cmd-row', 0).getAttribute('aria-expanded')).toBe('true');
     expect(rowToggle(container, '.cmd-row', 1).getAttribute('aria-expanded')).toBe('false');
     expect(container.querySelectorAll('.cmd-row-output')).toHaveLength(1);
-    expect(container.querySelectorAll('.cmd-row')).toHaveLength(3);
+    expect(container.querySelectorAll('.cmd-row')).toHaveLength(2);
+    // The thinking after the calls opens the next step, folded until it is opened.
+    expect(group(container, 1).textContent).toBe('First I read the config. · Fetched a page (1 failed), thinking…');
+    expect(group(container, 1).getAttribute('aria-expanded')).toBe('false');
   });
 
   it('keeps a row\'s own choice when its call becomes the subagent it started', () => {
