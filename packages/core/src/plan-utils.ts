@@ -5,6 +5,8 @@
  * Gemini/OpenAI services and their `fs`/`child_process` imports.
  */
 export { canSetDependencies, dependencyCandidates, dependentsOf } from './services/PlanTree';
+// Whether a stopped run left Resume run anything (ADR-0081), by the rule every surface offers it by.
+export { resumeOwed } from './services/resumeRun';
 export { summarizeToolCall } from './services/researchStepSummary';
 // Who is connected, and the machine an action came from (ADR-0084 M9), worded alike on every surface.
 export { controlledFrom, DISCONNECT_NOTE, DISCONNECTED_CLOSE_CODE, shownMachine, type ConnectedMachine, type MachineIdentity, type MachineLabel } from './models/Machine';

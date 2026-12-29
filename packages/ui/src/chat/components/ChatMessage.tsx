@@ -10,6 +10,7 @@ import type {
   ThinkingDisplayBlock, ToolBlock, ToolStatus, DiffRow, DiffStat,
 } from '@ordewell/core';
 import { activitySummary, conversationItems } from '../activity';
+import { OvertakenContext } from '../overtaken';
 import { SpeakerLabelsContext } from '../speakerLabels';
 import { useTouch } from '../touch';
 import { withoutPlanJson } from '../planJson';
@@ -60,6 +61,7 @@ function RunUpdate({ text }: { text: string }) {
 
 export default function ChatMessage({ block }: { block: MessageBlock }) {
   const labelled = useContext(SpeakerLabelsContext);
+  const overtaken = useContext(OvertakenContext) === block.id;
   const touch = useTouch();
   if (block.role === 'system' || block.role === 'error') {
     return (
@@ -102,7 +104,7 @@ export default function ChatMessage({ block }: { block: MessageBlock }) {
   return (
     <div className={`chat-msg chat-msg-planner${block.role === 'supervisor' ? ' chat-msg-supervisor' : ''}${block.streaming ? ' streaming' : ''}`}>
       <div className="chat-msg-bubble">
-        {block.role === 'supervisor' ? <span className="chat-msg-label">Supervisor</span>
+        {block.role === 'supervisor' ? <span className="chat-msg-label">{overtaken ? 'Supervisor · before the merge' : 'Supervisor'}</span>
           : labelled && <span className="chat-msg-speaker">Planner</span>}
         <MarkdownContent
           className="chat-msg-content"

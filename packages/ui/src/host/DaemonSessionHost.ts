@@ -6,7 +6,7 @@ import type {
   SurfacePlanState, Task, RunnerSignIn, PlannerQueueFrame, SettingsChangedFrame, SessionsChangedFrame, LeftoversSweptFrame, Attachment,
 } from '@ordewell/core';
 import {
-  DaemonRefusal, describeSignInOutcome, isProviderRunner, loginEndOf, providerRunnerLoginNote, providerRunnerNamed, ReconnectBackoff, rejoinPlanTree,
+  DaemonRefusal, describeSignInOutcome, isProviderRunner, loginEndOf, providerRunnerLoginNote, providerRunnerNamed, ReconnectBackoff, rejoinPlanTree, resumeOwed,
   glued, type HeldPrompt, runnerEntryReadiness, SHARE_HINT, signInAction, signInOfVerdict, VENDORS, waitForSignIn, walkPlan, withRunStatus,
 } from '@ordewell/core/plan-utils';
 import type { DaemonFrame } from '@ordewell/core/plan-utils';
@@ -58,7 +58,7 @@ export interface SessionSnapshotView {
   behind?: true;
   /** Set when the daemon refused the lease: another host holds the session (#16 draws the banner). */
   held: SessionHeld | null;
-  /** A saved session adopted from disk whose run was not live when this daemon opened it (W17). */
+  /** A saved session adopted from disk whose run stopped unfinished, with nothing at work on it when this daemon opened it (W17). */
   restored: boolean;
   /** The saved state of a session another host holds: drawn, and nothing writes (W16). */
   readOnly: boolean;
@@ -280,6 +280,16 @@ function heldOf(error: unknown): SessionHeld | null {
 /** The daemon's word that it holds no such session, as against no word from it at all. */
 function isNotFound(error: unknown): boolean {
   return error instanceof DaemonRefusal && error.code === 'session_not_found';
+}
+
+/** Nothing starts a task that ended this way unless the person asks. */
+const OVER: ReadonlySet<string> = new Set(['completed', 'skipped', 'failed']);
+
+/** Whether a run of this plan stopped with something cut off or still to do: a run that came to its end has nothing to resume. */
+function leftUnfinished(plan: SurfacePlan): boolean {
+  if (!hasRunHistory(plan)) return false;
+  // A surface plan's tasks are the plan's tasks as sent: the cast names them so.
+  return resumeOwed(plan.tasks as Task[]) || [...walkPlan(plan.tasks)].some(({ task }) => !OVER.has(task.status));
 }
 
 /** Whether anything has happened in this plan: a run, or a task that left `pending`. */
@@ -1163,7 +1173,7 @@ export class DaemonSessionHost {
   private adopt(sessionId: string, adopted: AdoptSessionResponse, wasLive: boolean): void {
     this.switchTo(sessionId, false, adopted.goal);
     this.showLoaded(adopted);
-    this.update({ restored: !wasLive && hasRunHistory(adopted.plan) });
+    this.update({ restored: !wasLive && leftUnfinished(adopted.plan) });
   }
 
   /**

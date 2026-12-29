@@ -1,4 +1,5 @@
 import type { Task, TurnAuthority, Verdict, VerificationCheck } from '../models/Task';
+import { INTERRUPTED_REASON } from '../models/cutReasons';
 import { DEFAULT_SCRIPT_TIMEOUT_MS } from '../models/ScriptTask';
 import type { IRunnerSession, ScriptExit, ScriptFullOutput, ScriptStatus } from '../interfaces/IRunner';
 import type { CheckpointAnswer, TaskCompleteArgs } from './mcp/tools';
@@ -594,9 +595,6 @@ function exitVerdict(exitCode: number): Verdict {
 export function interruptedVerdict(decidedAt: string): Verdict {
   return { outcome: 'fail', reason: INTERRUPTED_REASON, checks: [], decidedAt };
 }
-
-/** The reason of {@link interruptedVerdict}, by which Resume run tells a task the restart cut from one that failed (ADR-0081). */
-export const INTERRUPTED_REASON = 'It was interrupted when Ordewell stopped, and nothing is running it now.';
 
 /** How a status reads in a reason: its exit code, the signal that ended it, or why it never started. */
 function statusText(status: ScriptStatus): string {

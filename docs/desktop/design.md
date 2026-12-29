@@ -1608,8 +1608,8 @@ A VS Code holder
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────────┐
-│ ⟲ Restored from disk — the run was not running when this daemon opened it.          │
-│ #3 was running when it stopped; it has not been verified.      [Resume run] [Dismiss]│
+│ This run is not finished                                                             │
+│ Resume run goes on with what was cut off and has not started.  [Resume run] [Dismiss]│
 ├──────────────────────────────────────────────────────────────────────────────────────┤
 │ Planner │                                            │ PLAN                           │
 │                                                      │ ✓ #1 Read the auth module      │
@@ -1627,7 +1627,8 @@ A VS Code holder
   - *A task that was running* says it was interrupted and is not verified. It
     is never drawn as passed.
 
-  The banner sits at the top of the planner tab.
+  The banner sits at the top of the planner tab, and only over a run that has
+  something cut off or still to do: a finished one, merged or not, has none.
 - **Actions.** Resume the run (`POST execute`). Retry a task. Dismiss the
   banner.
 - **Loading.** "Opening session …" until the adoption answers.
