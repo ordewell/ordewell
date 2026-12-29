@@ -1,9 +1,8 @@
 import React from 'react';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { render } from '@testing-library/react';
 import type { IsolationPreview, PreviewRepo } from '@ordewell/core';
 import EmptyState from '../EmptyState';
-import GetStarted from '../GetStarted';
 
 const on = (path: string, branch: string, extra: Partial<PreviewRepo> = {}): PreviewRepo => ({ path, head: { kind: 'branch', branch, commit: 'a1b2c3d' }, dirty: false, ...extra });
 const preview = (status: IsolationPreview['status'], repos: PreviewRepo[] = [], extra: Partial<IsolationPreview> = {}): IsolationPreview => ({ status, repos, shared: [], ...extra });
@@ -16,11 +15,9 @@ const rows = (container: HTMLElement) => [...container.querySelectorAll('.isolat
     .filter(Boolean).join(' ');
 });
 
-/** Both first screens draw the one notice, so the user reads the same words whichever they land on. */
-describe.each([
-  ['EmptyState', (p: IsolationPreview | null | undefined) => <EmptyState isolationPreview={p} />],
-  ['GetStarted', (p: IsolationPreview | null | undefined) => <GetStarted runnerNames={[]} onConfigure={vi.fn()} isolationPreview={p} />],
-])('%s — repositories and branches', (_name, screen) => {
+describe('EmptyState — repositories and branches', () => {
+  const screen = (p: IsolationPreview | null | undefined) => <EmptyState isolationPreview={p} />;
+
   it('shows nothing before the host has said anything', () => {
     const { container } = render(screen(undefined));
 

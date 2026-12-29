@@ -64,7 +64,7 @@ describe('the startup view\'s repositories and branches', () => {
 });
 
 describe('the first screen when nothing can plan', () => {
-  it('shows the same repositories, since a window with no agent yet still has a workspace', () => {
+  it('leaves the repositories to the screen after it, since nothing can run from here', () => {
     render(<App />);
     hostBridge();
     post({ type: 'setConfiguredProviders', providers: [] });
@@ -73,6 +73,9 @@ describe('the first screen when nothing can plan', () => {
     post({ type: 'isolationPreview', preview: preview('main') });
 
     expect(document.querySelector('.get-started')).not.toBeNull();
+    expect(notice()).toBeNull();
+
+    post({ type: 'setConfiguredProviders', providers: ['openrouter'] });
     expect(rows()).toEqual(['This workspace on main a1b2c3d']);
   });
 });

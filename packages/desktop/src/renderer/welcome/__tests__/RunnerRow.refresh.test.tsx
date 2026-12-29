@@ -28,7 +28,9 @@ describe('the welcome runner row', () => {
     });
 
     render(<RunnerRow status={CONNECTED} />);
-    expect(await screen.findByText('curl -fsSL https://claude.ai/install.sh | bash')).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose a coding agent' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Claude Code/ }));
+    expect(screen.getByText('curl -fsSL https://claude.ai/install.sh | bash')).toBeInTheDocument();
   });
 
   it('re-reads the agents when a login says it finished, and draws the new verdict', async () => {
@@ -108,12 +110,12 @@ describe('the welcome row while no agent is ready', () => {
     });
     const claude = (state: string) => [{ id: 'claude-code', enabled: true, auth: { state, signIn: { runner: 'claude-code', label: 'Claude Code', login: ['claude', 'auth', 'login'] } } }];
     render(<RunnerRow status={CONNECTED} />);
-    expect(await screen.findByRole('link', { name: 'Watch the film' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Choose a coding agent' })).toBeInTheDocument();
 
     runners = claude('signed-out');
     act(() => { vi.advanceTimersByTime(5_000); });
     expect(await screen.findByText('Signed out')).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Watch the film' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Choose a coding agent' })).toBeNull();
 
     runners = claude('signed-in');
     act(() => { vi.advanceTimersByTime(5_000); });
@@ -127,16 +129,17 @@ describe('the welcome row while no agent is ready', () => {
 
   it('keeps what it shows when a look fails', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    const call = vi.fn(async () => (call.mock.calls.length > 1 ? { ok: false, error: 'away' } : { ok: true, status: 200, data: { runners: [] } }));
+    const lists = () => call.mock.calls.filter(([route]) => route === 'runners.list').length;
+    const call = vi.fn(async (_route: string) => (lists() > 1 ? { ok: false, error: 'away' } : { ok: true, status: 200, data: { runners: [] } }));
     Object.defineProperty(window, 'ordewell', {
       configurable: true,
       value: { daemon: { call }, shell: { openExternal: vi.fn() } } as unknown as OrdewellBridge,
     });
     render(<RunnerRow status={CONNECTED} />);
-    await screen.findByRole('link', { name: 'Watch the film' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose a coding agent' }));
     act(() => { vi.advanceTimersByTime(5_000); });
-    await waitFor(() => expect(call).toHaveBeenCalledTimes(2));
-    expect(screen.getByRole('link', { name: 'Watch the film' })).toBeInTheDocument();
+    await waitFor(() => expect(lists()).toBe(2));
+    expect(screen.getByRole('heading', { name: 'Choose a coding agent' })).toBeInTheDocument();
   });
 });
 
