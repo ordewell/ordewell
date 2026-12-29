@@ -72,11 +72,11 @@ function blocks(tokens: readonly MarkdownToken[], ctx: Context): string[] {
 function block(token: MarkdownToken, children: readonly MarkdownToken[], ctx: Context): string[] | null {
   switch (token.type) {
     case 'paragraph_open':
-      return wrap(inline(children[0]?.children ?? [], ctx.base, '\n'), ctx.room);
+      return wrap(inline(children[0]?.children ?? [], ctx.base), ctx.room);
     case 'heading_open': {
       const level = Number(token.tag.slice(1));
       const base = level <= 2 ? [style.bold, style.brand] : [style.bold];
-      return wrap(inline(children[0]?.children ?? [], [...ctx.base, ...base], '\n'), ctx.room);
+      return wrap(inline(children[0]?.children ?? [], [...ctx.base, ...base]), ctx.room);
     }
     case 'fence':
     case 'code_block':
@@ -162,7 +162,7 @@ function looksLikeDifferentUrl(label: string, href: string): boolean {
  * wrapper breaks rows at spaces, and a style opened before a break would not
  * be open on the row after it.
  */
-function inline(tokens: readonly MarkdownToken[], base: readonly Paint[], lineBreak: '\n' | ' '): string {
+function inline(tokens: readonly MarkdownToken[], base: readonly Paint[]): string {
   const active: Paint[] = [...base];
   const paint = (text: string): string =>
     text.split(' ').map((word) => (word ? active.reduce((acc, apply) => apply(acc), word) : word)).join(' ');
@@ -190,7 +190,7 @@ function inline(tokens: readonly MarkdownToken[], base: readonly Paint[], lineBr
         break;
       case 'softbreak':
       case 'hardbreak':
-        out += lineBreak;
+        out += '\n';
         break;
       case 'strong_open':
         active.push(style.bold);
@@ -255,7 +255,7 @@ function table(tokens: readonly MarkdownToken[], ctx: Context): string[] {
       else rows.push(row);
       row = null;
     } else if (token.type === 'inline' && row) {
-      row.push(inline(token.children ?? [], inHead ? [style.bold] : [], ' '));
+      row.push(inline(token.children ?? [], inHead ? [style.bold] : []));
     }
   }
   return renderTable(headers, rows, ctx.room);
@@ -265,8 +265,9 @@ function renderTable(headers: string[], rows: string[][], cols: number): string[
   const separator = ' │ ';
   const separatorWidth = width(separator);
   const available = Math.max(headers.length, cols - separatorWidth * (headers.length - 1));
+  // A `<br>` puts several lines in a cell.
   const natural = headers.map((header, column) =>
-    Math.max(width(header), ...rows.map((row) => width(row[column] ?? ''))),
+    Math.max(...[header, ...rows.map((row) => row[column] ?? '')].flatMap((cell) => cell.split('\n')).map(width)),
   );
   const columnWidths = fitTableColumns(natural, available);
 

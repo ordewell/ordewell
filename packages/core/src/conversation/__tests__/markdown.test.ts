@@ -116,4 +116,25 @@ describe('line breaks', () => {
   it('keeps a single newline as a break, as the model saw it when writing', () => {
     expect(markdownHtml('first line\nsecond line')).toBe('<p>first line<br>\nsecond line</p>\n');
   });
+
+  it.each(['<br>', '<br/>', '<br />', '<BR>', '<br>\n', '<br> \n'])('reads %j as one break', (br) => {
+    expect(markdownHtml(`first line${br}second line`)).toBe('<p>first line<br>\nsecond line</p>\n');
+  });
+
+  it('reads a <br> in a table cell, the only way to give it two lines', () => {
+    expect(markdownHtml('| a |\n| --- |\n| 1<br>**2** |')).toContain('<td>1<br>\n<strong>2</strong></td>');
+  });
+
+  it('draws nothing for a <br> at the end of its block', () => {
+    expect(markdownHtml('first line<br>\n\nsecond line<br>')).toBe('<p>first line</p>\n<p>second line</p>\n');
+  });
+
+  it.each(['<br onclick="x()">', '<br', '</br>', '<brand>', '\\<br>'])('leaves %s as text', (text) => {
+    expect(markdownTokens(`a ${text} b`)[1].children?.map((t) => t.type)).toEqual(['text']);
+  });
+
+  it('leaves a <br> in code as it is', () => {
+    expect(markdownHtml('`a<br>b`')).toBe('<p><code>a&lt;br&gt;b</code></p>\n');
+    expect(markdownHtml('```\na<br>b\n```')).toBe('<pre><code>a&lt;br&gt;b\n</code></pre>\n');
+  });
 });
