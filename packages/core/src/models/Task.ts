@@ -1162,6 +1162,8 @@ export interface PendingPlanTurn {
   asks?: string[];
   /** The waits whose question or request its text says whole: a turn that takes it may answer those and no later one (ADR-0029). */
   shows?: string[];
+  /** The tasks a supervisor input tells of again, as ones a turn left waiting or failed: what else it says of a task is no reminder of its question (ADR-0053). */
+  reminds?: string[];
   /** What waited for an answer as the user sent this message, which its words may be about (ADR-0029). */
   stood?: string[];
   /** It goes with the next turn and opens none (ADR-0057 R6). */

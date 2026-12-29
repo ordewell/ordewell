@@ -982,6 +982,17 @@ export class Attempts implements AttemptReads {
   }
 
   /**
+   * The wake-up guard's pause is over: a question it held back from the planner
+   * has its whole time from now, its half for the planner alone included.
+   */
+  restartQuestionTime(held: (taskId: string) => boolean): void {
+    for (const taskId of [...this.checkpointDeadlines.keys()].filter(held)) {
+      this.endCheckpointDeadline(taskId);
+      this.armCheckpointDeadline(taskId);
+    }
+  }
+
+  /**
    * At Act nobody may come to answer a checkpoint: one the supervisor left
    * is rejected after {@link ACT_DECISION_MS}, as a runner's request is
    * denied, so the runner goes on without that step or ends the task blocked.
