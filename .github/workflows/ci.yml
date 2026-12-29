@@ -974,7 +974,8 @@ jobs:
     needs: scope
     if: ${{ !cancelled() && needs.scope.outputs.windows != 'false' }}
     runs-on: windows-2025-vs2026
-    timeout-minutes: 15
+    # A balanced shard takes some 10 minutes, and on the slowest runners seen 13.
+    timeout-minutes: 17
     strategy:
       fail-fast: false
       matrix:
@@ -988,7 +989,12 @@ jobs:
         shell: bash
 
     steps:
+      # A fetch here at times goes silent for ten minutes. Git now gives one up
+      # after a minute under 1 kB/s, and the action tries it again.
       - uses: actions/checkout@v7
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+          GIT_HTTP_LOW_SPEED_TIME: '60'
 
       # The cli, web and vscode suites read core through its dist/, and some
       # start the built daemon. UI supplies the extension suite's host modules;

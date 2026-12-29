@@ -395,8 +395,8 @@ is no sibling chat, lock tool, wait tool or broadcast.**
   the plan block; ADR-0029's "each turn" goes. Each level has its brief, and a context that never
   held the one a change reaches gets it whole: a line cannot carry a level's rules, the escalation
   rule among them, to a model that was never told them. The plan
-  block is bounded too: past its cap it shows live and waiting tasks, a count of the rest and a
-  `task_query` pointer. The 24,000 is a tuning value.
+  block is bounded too: past its cap it shows the unfinished tasks and the 12 that ended last, a count
+  of the rest and, once per context, a `task_query` pointer. The 24,000 is a tuning value.
 
   A subplanner is told less again. Its prompt names its own runner and that runner's models, so a
   plan takes no call to read them and no wake reminds it to ([ADR-0022](../runners/0022-ordewell-mcp-server.md)
@@ -772,5 +772,6 @@ is no sibling chat, lock tool, wait tool or broadcast.**
 - 2026-12-28: R2: a report and a read of it show the blockers and majors still open below and count the rest, each still read by its reference; a blocker nobody passed up wakes the planner at once. A read listed every finding of the subtree, most of them information.
 - 2026-12-28: R7: a root planner is told in one line, on its next turn, that another session's run landed changes to files its own run changed. Two sessions in one repository learned of each other only at a merge conflict. Still no messages, locks or waits.
 - 2026-12-28: R4: a question a turn left open is told of again once, not again as the run goes idle, and not while the plan's own question waits above; and `plan_paused` tells the plan above that a planner below it is paused, until when, and what waits for it. Each of four questions left for one of its own had woken a subplanner again.
+- 2026-12-28: R5: past its cap the plan block shows the unfinished tasks and the 12 that ended last, and its pointer goes once per context (ADR-0012 T10).
 - 2026-12-28: R4: an alert that points to no trouble opens no turn: it goes with the next update, or after two hours with all that gathered, and five signs of trouble wake at once, a silence that was a wait putting off no later one, a repeated failure and a plan below spending ahead of its work among them, both new. In a real session 28 of 58 run updates held only alerts, and 16 of those led to nothing.
 - 2026-12-28: R4: silence with nothing at work is held for the cache's age, twenty minutes at most, by the cache life Claude Code's usage shows the account gets, and any silence is dropped once it is over. In a real session ten notices of checks waiting for CI each opened a turn that did nothing.

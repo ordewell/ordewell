@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { TASK_TOOLS, toolListing, type TaskCompleteArgs } from '../tools';
+import { TASK_TOOLS, plannerToolSet, toolListing, type TaskCompleteArgs } from '../tools';
 
 /**
  * What a runner reads when `task_complete` refuses its arguments (ADR-0047).
@@ -120,6 +120,15 @@ describe('task_complete takes a text slightly over its limit', () => {
     expect(isError).toBeFalsy();
     expect(handler.taskComplete.mock.calls[0][0]).toMatchObject(args(text));
     expect((await call({ status: 'done', ...args(`${text}.`) })).isError).toBe(true);
+  });
+
+  it("takes a subplanner's summary the same way, and tells it the same limit", async () => {
+    const report = plannerToolSet({ subplanner: true }).find((t) => t.name === 'task_complete')!;
+    const send = (length: number) => report.call({ taskComplete: async () => ({ text: 'recorded' }) } as never, { status: 'done', summary: 's'.repeat(length) }, context);
+
+    expect((await send(1650)).isError).toBeFalsy();
+    expect((await send(1651)).text).toContain('summary is 1651 characters; the limit is 1500, 151 over');
+    expect((report.inputSchema as unknown as { properties: { summary: { maxLength: number } } }).properties.summary.maxLength).toBe(1500);
   });
 
   it('leaves the limits no text was refused for as they were', async () => {

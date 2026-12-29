@@ -356,7 +356,9 @@ Rerun the failed job once before you dig. These fail on load, not on a change:
   timeout.
 - `heldConfigStart.rules.e2e`, F1(a).
 - The desktop build's daemon smoke, on an `EBUSY` `rmdir`.
-- A job cancelled at the 12-minute limit.
+- A job cancelled at its time limit (`timeout-minutes` in `ci.yml`; 17 minutes
+  for a Windows shard) with its tests passing. If one Windows shard keeps doing
+  it, [refresh the shard durations](#refreshing-the-windows-shard-durations).
 - `desktop-tour` with its first task stuck.
 - The VS Code integration test `interactiveLoginKeepsItsTty`.
 - Windows `codexAccountLimits.test.ts`, where `afterEach`'s `rmSync` fails with
@@ -386,9 +388,10 @@ checks only report. On a headless Linux machine, wrap the command in
 
 The twelve Windows shards are packed by each test file's measured duration,
 recorded in `scripts/windows-durations.json`. After a Windows suite has grown,
-refresh it from one or more completed CI runs whose Windows matrix passed (the
-`gh` CLI does the reading), as a pull request of its own: a refresh moves files
-between shards.
+or when a `windows` job warns that its tests ran over eleven minutes, refresh it
+from one or more completed CI runs whose Windows matrix passed (the `gh` CLI
+does the reading), as a pull request of its own: a refresh moves files between
+shards.
 
 ```bash
 node scripts/refresh-windows-durations.mjs <run-id> [<run-id> ...]

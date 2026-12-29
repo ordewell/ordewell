@@ -552,7 +552,7 @@ describe('read over HTTP: a task pulls a handoff it may read (ADR-0047)', () => 
       'Findings:',
       ...Array.from({ length: 30 }, (_, i) => `- F${i + 1} [minor] Finding ${i + 1}`),
       '',
-      'It also wrote a report of 14 characters, left out here: call read again with include_report: true to read it.',
+      'Its report of 14 characters is left out: include_report: true reads it.',
     ].join('\n'));
 
     const whole = await read({ task: '#1', include_report: true });

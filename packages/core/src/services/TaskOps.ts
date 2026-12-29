@@ -219,13 +219,18 @@ export function opRefusalText({ op, message }: OpRefusal): string {
   return op ? `${opLabel(op)}: ${message}` : message;
 }
 
+/** An added task's line in the summary of an edit. */
+export function addedLine(title: string): string {
+  return `Added "${title}"`;
+}
+
 export interface ApplyTaskOpsResult {
   ok: boolean;
   tasks: readonly Task[];
   /** {@link refusals} as the planner reads them. */
   errors: string[];
   refusals: OpRefusal[];
-  /** Human-readable summary of what changed, for the chat transcript. */
+  /** Human-readable summary of what changed, for the chat transcript; an added task's line is {@link addedLine}. */
   summary: string[];
   /** On ok, what the batch's tasks were adjusted to beyond what the planner wrote, as they stand at its end. */
   adjustments?: AssignmentAdjustment[];
@@ -474,7 +479,7 @@ export function applyTaskOps(
         tasks = addTaskToPlan(tasks, resolved.task);
         linksWritten(resolved.task, label);
         if (op.handle) handleId.set(op.handle, resolved.task.id);
-        summary.push(`Added "${spec.title}"`);
+        summary.push(addedLine(spec.title));
         break;
       }
       case 'remove': {
