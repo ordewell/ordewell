@@ -2,7 +2,7 @@ import { assignmentFlagText } from '../tui/blocks';
 import { writeFileSync } from 'fs';
 import { flag, hasFlag, readLastSession, workspaceOf } from '../utils';
 import { iconFor, sessionGoalPreview, sessionStatusWord } from '../utils/output';
-import { blockedByLabel, handoffBaseLine, holdLabel, redoneByLabel, isolationViewOfPlan, loopRowParts, planBlocks, repairWaitLabel, scriptTaskText, skippedLabel, flattenTasks, taskRowView, tasksTotalText, usageText, waitsForApproval, walkPlan, type ApprovalRecord, type AssignmentScope, type BlockingSubject, type RunTask, type RunView, type Task } from '@ordewell/core';
+import { blockedByLabel, canContinue, handoffBaseLine, holdLabel, redoneByLabel, isolationViewOfPlan, loopRowParts, planBlocks, repairWaitLabel, scriptTaskText, skippedLabel, flattenTasks, taskRowView, tasksTotalText, usageText, waitsForApproval, walkPlan, type ApprovalRecord, type AssignmentScope, type BlockingSubject, type RunTask, type RunView, type Task } from '@ordewell/core';
 import { allTasksOf } from '../utils/tasks';
 import { limitAnswers } from '../utils/limitAnswers';
 import { ensureDaemon, resolvePort } from '../daemon';
@@ -177,10 +177,11 @@ function printOneSession(
     const answers = {
       checkpoint: liveTask?.atLimit ? `The token limit you set: ${limitAnswers(label, scope)}` : `\`ordewell checkpoint ${label} approve|reject [reason]${scope}\` answers it${delegated ? ' (approve takes --answer <words> and --raise <tokens>)' : ''}.`,
       other: `\`ordewell tui\`, then \`/open ${label}\`, answers it.`,
+      paused: `It does not resume by itself: ${canContinue(t) ? `\`ordewell continue ${label} "<message>"${scope}\` resumes it` : `\`ordewell retry ${label}${scope}\` starts it again`} once the limit has reset.`,
     };
     for (const line of [
       ...summaryLines({ type: t.type ?? 'ai', goal: t.goal, handoff: t.handoff, delegation: liveTask?.delegation }),
-      ...waitLines(liveTask, run?.escalations ?? [], answers),
+      ...waitLines(liveTask ?? t, run?.escalations ?? [], answers),
       ...(delegated && childPlans ? childLines(childPlans, sessionId, t, [label], scope) : []),
     ]) console.log(`${detailIndent}${line}`);
     if (t.handoff && (t.status === 'completed' || t.status === 'failed')) {

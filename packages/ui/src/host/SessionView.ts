@@ -113,7 +113,7 @@ export class SessionView {
       // all. Named so a new variant fails to compile until someone decides
       // what it means here.
       case 'isolation_merge':
-        return msg.result.outcome === 'merged' ? { type: 'merged', ...(msg.feedbackDue ? { feedbackDue: true as const } : {}) } : null;
+        return msg.result.outcome === 'merged' && !msg.result.nothing ? { type: 'merged', ...(msg.feedbackDue ? { feedbackDue: true as const } : {}) } : null;
       case 'checkpoint':
       case 'isolation_handoff':
       case 'run_closed':

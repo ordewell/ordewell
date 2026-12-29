@@ -1,4 +1,6 @@
-import { resetAfter, type LimitMessages } from './limitMessages';
+import type { UsageLimitField } from './AgentAdapter';
+import { limitUntil, resetAfter, type LimitMessages } from './limitMessages';
+import type { V2Error } from './openCodeTransport';
 
 /**
  * OpenCode's own limits: its free models, its Go plan and a ChatGPT login.
@@ -34,3 +36,19 @@ export const OPENCODE_LIMITS: LimitMessages = {
 };
 
 export const openCodeUsageLimitReset = resetAfter(/usage limit reached \([^)\n]*\bresets in ([^)\n]+)\)/g);
+
+/**
+ * The error types OpenCode 2.x gives a used-up allowance that comes back (read
+ * in the 2.6.7 binary). `provider.rate-limit` is a throttle, and
+ * `provider.quota` can be an empty balance, so their words decide.
+ */
+const LIMIT_TYPES: ReadonlySet<string> = new Set([
+  'provider.free-limit', 'provider.go-limit', 'provider.budget-limit', 'provider.model-budget-limit', 'provider.chatgpt-limit', 'provider.chatgpt-workspace-limit',
+]);
+
+/** What a 2.x error's own fields say of a limit, and when it ends; undefined where its type names none. */
+export function openCodeLimitField(error: V2Error | undefined, now: Date = new Date()): UsageLimitField | undefined {
+  if (!error?.type || !LIMIT_TYPES.has(error.type)) return undefined;
+  const reset = typeof error.retryAfterMs === 'number' && error.retryAfterMs > 0 ? new Date(now.getTime() + error.retryAfterMs) : undefined;
+  return reset && !Number.isNaN(reset.getTime()) ? limitUntil(reset, now) : {};
+}

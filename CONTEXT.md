@@ -2715,6 +2715,8 @@ anything of the user's the merge would write over: edits, deletions, and
 untracked or ignored files at a path it adds. A multi-repo run on git 2.38
 or newer is checked for conflicts against HEAD too. If any repo fails,
 nothing merges.
+A merge that found nothing the branch lacked is `merged` with `nothing`, and is
+told as "Nothing was merged", never as a merge.
 Merge all proceeds one repo at a time and stops at the first refusal or
 failure. A merge that Ordewell started and that failed is aborted, and that
 repository is left as it was. Even a single repo can be `blocked` if git

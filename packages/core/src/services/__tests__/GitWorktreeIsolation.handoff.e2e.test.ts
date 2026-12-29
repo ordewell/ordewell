@@ -144,6 +144,20 @@ describe.skipIf(!hasGit)('WorktreeIsolation end-of-run handoff', () => {
     expect(git(root, 'branch', '--show-current')).toBe('main');
   });
 
+  it('says that Merge all had nothing to merge: before anything landed, and once the branch holds it all', async () => {
+    const { root, iso, run } = await finishedRun();
+    const fresh = await iso.startRun(root);
+    const before = git(root, 'rev-parse', 'HEAD');
+    expect(await iso.mergeIntoCheckedOut(fresh)).toEqual({ outcome: 'merged', nothing: true });
+    expect(git(root, 'rev-parse', 'HEAD')).toBe(before);
+
+    await iso.handoff(run);
+    git(root, 'merge', '-q', '--no-edit', run.repos[0].integrationBranch);
+    const byHand = git(root, 'rev-parse', 'HEAD');
+    expect(await iso.mergeIntoCheckedOut(run)).toEqual({ outcome: 'merged', nothing: true });
+    expect(git(root, 'rev-parse', 'HEAD')).toBe(byHand);
+  });
+
   it('refuses Merge all when another branch is checked out than the run started on, landing nothing', async () => {
     const { root, iso, run } = await finishedRun();
     await iso.handoff(run);

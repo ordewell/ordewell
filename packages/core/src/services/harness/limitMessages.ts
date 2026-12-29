@@ -60,11 +60,15 @@ export function declaredLimit(runner: DeclaresLimits, words: string, now: Date):
     case 'plan': return false;
     case 'usage-limit': {
       const reset = resetOf(runner, words, now);
-      if (!reset) return {};
-      const wait = reset.getTime() - now.getTime();
-      return wait >= 0 && wait <= PASSES_WITHIN_MS ? 'throttle' : { resetsAt: reset.toISOString() };
+      return reset ? limitUntil(reset, now) : {};
     }
   }
+}
+
+/** A usage limit that ends at `reset`: a throttle where that is about to happen. */
+export function limitUntil(reset: Date, now: Date): UsageLimitField {
+  const wait = reset.getTime() - now.getTime();
+  return wait >= 0 && wait <= PASSES_WITHIN_MS ? 'throttle' : { resetsAt: reset.toISOString() };
 }
 
 function resetOf(runner: DeclaresLimits, words: string, now: Date): Date | null {

@@ -539,7 +539,7 @@ async function followRun(
       if (event.deferredTo === 'supervisor') say('  The supervisor may merge it.');
       say('  `ordewell merge [review|discard|cleanup]` to land it.');
     }
-    if (event.type === 'isolation_merge' && event.trigger?.kind === 'run_end' && event.result.outcome === 'merged') {
+    if (event.type === 'isolation_merge' && event.trigger?.kind === 'run_end' && event.result.outcome === 'merged' && !event.result.nothing) {
       say('\nRun finished, and merged into your branch automatically.');
     }
   }, settleReady);

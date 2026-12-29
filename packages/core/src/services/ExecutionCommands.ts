@@ -2091,6 +2091,9 @@ export class ExecutionCommands {
           const after = voice.afterMergeStop(result.landed ?? [], changes);
           throw new Stopped(`Merge all stopped: ${mergeStopped(result)}. ${after}`, payload);
         }
+        if (result.nothing) {
+          return { message: `Nothing was merged: no landed work is waiting for ${users ? 'your' : 'the user\'s'} branch.`, startedNothing: true, ...(payload ? { payload } : {}) };
+        }
         return {
           message: `Merged the run's landed work into ${users ? 'your' : 'the user\'s'} branch. Tasks waiting at a merge gate for it can start.`,
           ...(payload ? { payload } : {}),

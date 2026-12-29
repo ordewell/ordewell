@@ -517,7 +517,9 @@ and completion evidence.
   ended did not stop the runner. Where the runner's protocol names the cause in
   a field, the field decides over the words (Codex's `codexErrorInfo`:
   `usageLimitExceeded` is the limit, with its reset from `account/rateLimits`;
-  any other named cause is not, though its words read like one). Without a field,
+  any other named cause is not, though its words read like one; OpenCode 2.x's
+  error `type`, such as `provider.free-limit`, is the limit, with its reset from
+  `retryAfterMs`). Without a field,
   the messages the runner's connector or ACP profile declares decide
   (`limits`, `LimitMessages`), each with the source it was read in: only the
   account's quota pauses. A throttle that passes in seconds, one ending within
@@ -941,3 +943,4 @@ transport is retained for take-over.
 - 2026-12-26: W1: a script outside the checkout is never flagged quiet (ADR-0057 R4).
 - 2026-12-28: W1: a script with a limit over four hours is quiet once half of it has passed in silence, a call that states a longer time limit than an hour is flagged only past it, Claude Code says when its model waits for background work (`background_wait`), and which flags wake the supervisor at once is ADR-0057 R4's.
 - 2026-12-28: U1: each runner declares the messages it stops with at a limit, what each means and where it was read; a reply that ends with the runner's own limit notice fails its turn.
+- 2026-12-29: U1: OpenCode 2.x's own limit error types are read, with the wait it sends, so a used-up free allowance resumes by itself.

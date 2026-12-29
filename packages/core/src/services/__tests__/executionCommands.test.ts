@@ -1055,6 +1055,16 @@ describe('the command seam: merge_all', () => {
     expect(env.session.mergeGate('o2')).toEqual(['t1']);
   });
 
+  it.each<[ExecutionActor, string]>([
+    [{ kind: 'supervisor', level: 'act' }, 'the user\'s'],
+    [{ kind: 'user' }, 'your'],
+  ])('says so when there was nothing to merge, and the timeline claims no merge (%o)', async (actor, whose) => {
+    const env = await landed({ outcome: 'merged', nothing: true });
+
+    expect(await env.run({ command: 'merge_all' }, actor)).toMatchObject({ ok: true, message: `Nothing was merged: no landed work is waiting for ${whose} branch.` });
+    expect(env.timeline().map((entry) => entry.text)).not.toContainEqual(expect.stringMatching(/^Merged/));
+  });
+
   it('merges for a supervisor at Act, without asking, and the timeline says so', async () => {
     const env = await landed();
 

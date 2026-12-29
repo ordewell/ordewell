@@ -2323,6 +2323,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     // The option, since a branch's own `mergeOptions` wins over a setting; a git without it stashes nothing.
     const asTheyAre = (await this.gitAtLeast(2, 27)) ? ['--no-autostash'] : [];
     const landed: string[] = [];
+    let nothing = true;
     const stopped = (outcome: 'conflict' | 'failed', repo: IsolationRepo, extra: { files?: string[]; error?: string } = {}): IsolationMergeResult => ({
       outcome,
       repo: repo.path,
@@ -2344,8 +2345,11 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       const message = runMergeMessage(this.bringsToHead(run, repo), this.deps.plannedWith?.() ?? false);
       const putBack = await this.held(repo, same.get(repo.path) ?? []);
       const tip = await this.tryGit(repo.root, ['rev-parse', '-q', '--verify', `${repo.integrationBranch}^{commit}`]);
+      // Read before the merge, which git calls a success either way.
+      const had = await this.isAncestor(repo.root, repo.integrationBranch, 'HEAD');
       const merge = await this.tryGit(repo.root, [...VERBATIM, 'merge', '--no-edit', ...asTheyAre, ...(landsAsMergeCommit(repo) ? ['--no-ff'] : []), ...messageArgs(message), repo.integrationBranch]);
       if (merge.ok) {
+        if (had !== 'yes') nothing = false;
         landed.push(repo.path);
         continue;
       }
@@ -2371,7 +2375,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       if (lock === 'held' || (lock === 'unwritable' && await this.indexLocked(repo.root))) return kept(repo, 'index-locked');
       return stopped('failed', repo, { error: stoppedOn(merge) });
     }
-    return { outcome: 'merged' };
+    return { outcome: 'merged', ...(nothing ? { nothing } : {}) };
   }
 
   /** Holds the user's `files`, from the repository's top, as they are now; the answer makes each so again where aborting a merge deleted or restored it. */

@@ -50,6 +50,17 @@ describe('Left over', () => {
     expect(screen.queryByRole('button', { name: 'Merge Ship the parser' })).not.toBeInTheDocument();
   });
 
+  it('never says "Merged" when the branch had it all already', async () => {
+    await open({
+      'workspaces.leftovers': () => ok(LEFT),
+      'workspaces.leftoverMerge': () => ok({ result: { outcome: 'merged', nothing: true }, freed: false }),
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Merge Ship the parser' }));
+
+    expect(await screen.findByText('Nothing was merged: no landed work is waiting for your branch.')).toBeInTheDocument();
+  });
+
   it.each([
     ['.', 'Not merged: git stopped with a conflict in your checkout. Nothing of yours was changed.'],
     ['api', 'Not merged: git stopped with a conflict in api. Nothing of yours was changed.'],
