@@ -45,6 +45,7 @@
 | Настольное приложение | [Скачать для macOS, Windows или Linux](https://ordewell.ai/download) |
 | Терминал | `curl -fsSL https://ordewell.ai/install.sh \| sh` (macOS и Linux, для Windows [используйте npm](#установка-в-терминале)) |
 | VS Code | `code --install-extension ordewell.ordewell` |
+| Nix / NixOS | `nix profile install github:ordewell/ordewell` — [подробнее](#nix-и-nixos) |
 | iPhone | [App Store](https://apps.apple.com/app/id6852482132): следите за агентами на своём компьютере и управляйте ими |
 
 **Для работы нужен** установленный агент, например Claude Code или Codex, с активным
@@ -145,6 +146,49 @@ npm install -g ordewell
 **В Windows** установите приложение через npm. Понадобится [Git для Windows](https://gitforwindows.org/).
 Терминальный интерфейс работает в самой Windows. Для поддержки мыши и вставки нужен
 Node.js 22.17 или новее. См. [особенности платформ](https://ordewell.ai/docs#platforms).
+
+### Nix и NixOS
+
+В репозитории есть `flake.nix`, который собирает и устанавливает терминальное
+приложение (CLI и TUI) из исходников для NixOS и других систем с включёнными
+flakes.
+
+```bash
+# Установить CLI/TUI через Nix flake
+nix profile install github:ordewell/ordewell
+# или из локальной копии репозитория:
+nix profile install .#ordewell
+
+# Запустить демо без установки
+nix run github:ordewell/ordewell -- demo
+```
+
+Чтобы добавить Ordewell в конфигурацию NixOS, подключите этот репозиторий как
+flake-вход и добавьте пакет в `environment.systemPackages`:
+
+```nix
+{
+  inputs.ordewell.url = "github:ordewell/ordewell";
+
+  outputs = { self, nixpkgs, ordewell, ... }:
+    let system = "x86_64-linux"; # или ваша система
+    in {
+      nixosConfigurations.your-host = nixpkgs.lib.nixosSystem {
+        inherit system;
+        modules = [
+          ({ pkgs, ... }: {
+            environment.systemPackages = [ ordewell.packages.${system}.default ];
+          })
+        ];
+      };
+    };
+}
+```
+
+Пакет включает Node.js 22 и добавляет `bubblewrap` (`bwrap`) в `PATH` CLI
+для песочницы read-only задач. `ordewell update` не может заменить копию,
+управляемую Nix, в store только для чтения: обновляйте через `nix profile upgrade`
+или обновляя flake-вход и пересобирая конфигурацию.
 
 ### VS Code
 
