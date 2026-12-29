@@ -1,8 +1,8 @@
 /**
  * The first run of someone with no coding agent, as they live it: the app says
- * how to install one and shows a film to someone just looking, and once the
- * agent is installed, then signed in, in a terminal beside it, the open window
- * moves on by itself. Nothing here clicks Detect again or Retry.
+ * what is missing and offers two ways to get it, and once the agent chosen is
+ * installed, then signed in, in a terminal beside it, the open window moves on
+ * by itself. Nothing here clicks Retry.
  */
 import { expect, test, type ElectronApplication } from '@playwright/test';
 import path from 'node:path';
@@ -29,14 +29,16 @@ test('a window open since before the agent was installed notices the install and
   app = await launchApp(sandbox, { ...env, PATH: [claude.bin, ...rest].join(path.delimiter) });
 
   const welcome = await app.firstWindow();
-  const copy = welcome.getByRole('button', { name: 'Copy the Claude Code install command' });
-  await expect(copy).toBeVisible({ timeout: 60_000 });
-  await expect(welcome.getByRole('link', { name: 'Watch the film' })).toBeVisible();
+  const needs = { name: 'Ordewell needs a coding agent or an API key to start.' };
+  await expect(welcome.getByRole('heading', needs)).toBeVisible({ timeout: 60_000 });
+  await expect(welcome.getByRole('button', { name: 'Add an API key' })).toBeVisible();
 
   const win = await openFolder(app, welcome, sandbox.repo);
-  const start = win.getByRole('heading', { name: 'Install a coding agent to start' });
+  const start = win.getByRole('heading', needs);
   if (!await start.isVisible()) await win.getByRole('button', { name: 'New session' }).first().click();
   await expect(start).toBeVisible({ timeout: 60_000 });
+  await win.getByRole('button', { name: 'Choose a coding agent' }).click();
+  await win.getByRole('button', { name: /^Codex/ }).click();
   // The page is refused every web permission, so the copy is the one thing here only the real window can prove.
   // What a copy put on the clipboard is the page's own word: the developer's clipboard is theirs to keep.
   await win.evaluate(() => {
@@ -52,7 +54,7 @@ test('a window open since before the agent was installed notices the install and
   claude.become('signed-out');
   const logIn = win.getByRole('button', { name: 'Log in to Claude Code' }).last();
   await expect(logIn).toBeInViewport();
-  await expect(start).toBeHidden();
+  await expect(win.getByRole('heading', { name: 'Choose a coding agent' })).toBeHidden();
 
   claude.become('ready');
   await expect(win.getByRole('button', { name: 'Log in to Claude Code' })).toHaveCount(0);
