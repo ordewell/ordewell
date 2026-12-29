@@ -201,7 +201,9 @@ refused as an unknown command, and a skill name there points to the `K` key in t
 When the planner has tools attached, it is also told which model-invocable
 planner skills exist (name and description) and can load one itself with the
 `load_skill` tool. A skill marked `disable-model-invocation: true` is never
-offered to it.
+offered to it. With subplanners on, the same tool gives it `delegation-rules`,
+Ordewell's own text on handing work to one. It is part of Ordewell rather than
+a skill in a folder, so `ordewell skills` does not list it.
 
 ## Attaching task skills
 

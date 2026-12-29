@@ -184,7 +184,7 @@ async function planOnce({ spec, cell, build, template, modulesFrom, opts, dir, w
   const tokenExisted = fs.existsSync(tokenFile);
   const settingsPath = path.join(dir, `${spec.id}.settings.json`);
   const enabledRunners = opts.runners ?? [plannerRunner(cell)];
-  writeJson(settingsPath, runSettings({ cell, enabledRunners }));
+  writeJson(settingsPath, runSettings({ cell, enabledRunners, goal: spec.goal }));
   const env = runEnv(process.env, { cell, variant: spec.variant, settingsPath, maxParallel: opts.maxParallel, enabledRunners });
   const tui = startTui({ main: build.main, workspace, port, env, logFile: path.join(dir, `${spec.id}.screen.log`), redact });
   let token = null;

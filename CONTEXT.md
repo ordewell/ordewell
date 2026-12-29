@@ -383,11 +383,14 @@ goes whole again when the list's order changed (a reorder, or a task put between
 others) or a task's reference did, and after anything that drops the live context or
 leaves the last whole block uncertain: a reset, a compaction, a turn that
 failed, was stopped or was abandoned (ADR-0012 T10). The catalog block follows
-the same rule. A plan past 60 tasks lists only the ones a planner acts on, the
-failed and waiting first, then the running (`planWindow`); a line says how many
-are not listed, by status, names any failed or waiting among them, and says that
-`task_query` reads any of them by reference. A task that leaves the list but stays in the plan is named in `<plan_changes>` by its
-status, never as removed.
+the same rule. A plan past 60 tasks lists the unfinished ones, the failed and waiting first
+where not all fit, then the running, and the 12 that ended last (`planWindow`);
+a line says how many are not listed, by status, names any failed or waiting
+among them, and once per context says that `task_query` reads any of them by
+reference. A task that leaves the list but stays in the plan is named in
+`<plan_changes>` by its status, never as removed, but a finished one that only
+made room is not named. A whole block of such a plan names the same way what changed
+outside its list since the context was last shown the plan.
 The live model context — a vendor service's message list, a harness planner's
 process and native session id — is disposable: dropping it makes the next turn
 replay from the transcript (it is dropped before every replay, so a harness
@@ -463,8 +466,8 @@ plan change lands (ADR-0022, P2): a successful `submit_plan` or `edit_plan` is
 held to the *Plan change check* and adopted, saved and broadcast in one step,
 before the call answers and while the turn is still open, so `task_query`, the
 next call, every surface and the saved session read the changed plan. Its
-answer names the tasks it produced by id and reference, and the task each
-handle names. Each `edit_plan` call is a batch of its own, whole or not at
+answer names a plan's tasks by id and reference, and each task an edit added
+once, by its reference and its handle, or its title without one. Each `edit_plan` call is a batch of its own, whole or not at
 all, against the plan as it stands; a later call, `run_task` or `retry_task`
 of the same turn names a task an earlier call added by its handle
 (`PlannerConversation.turnHandle`). The first commit lands the turn's inputs
@@ -930,6 +933,8 @@ planning conversation. The user loads it with `/name`; the message text stays
 as typed and the planner is sent the body beside it. A model-invocable one can
 also be loaded by the planner through the `load_skill` MCP tool, which is
 tool-only: the catalog appears in the prompt only when tools are attached.
+The same tool answers `delegation-rules`, a part of the planner's own
+instructions, which is no skill: no folder holds it and no user edits it.
 *Avoid:* "mode", "persona".
 
 **Task skill** — a skill with `applies-to: task`: instructions for a runner

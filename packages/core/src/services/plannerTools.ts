@@ -4,12 +4,13 @@ import { modelInvocablePlannerSkills, snapshotSkill } from './skillInvocation';
 import { autonomyLevelLabel, readOnlyMode } from './ModeResolver';
 import type { AssignmentAdjustment } from './TaskAssignment';
 import {
-  fitTail, readsInCap, readTask, taskReadDetail, verdictRead, outputSummaryRead, taskQuerySignature,
+  fitTail, handoffDetail, readsInCap, readTask, taskReadDetail, verdictRead, outputSummaryRead, taskQuerySignature,
   OUTPUT_LINES_DEFAULT, OUTPUT_LINES_MAX, OUTPUT_TAIL_MAX_CHARS, TASK_QUERY_TASK_FIELDS, TASK_READ_ANSWER_OR_EDIT,
   type LiveOutputLookup, type TaskQuery, type TaskQueryCatalog, type TaskQueryField,
 } from './TaskQuery';
 import { checkpointCommand } from './checkpointAnswer';
-import type { TaskOp } from './TaskOps';
+import { addedLine, type TaskOp } from './TaskOps';
+import type { PlannerRules } from './PlanPrompts';
 import type { CheckedChange, PlanChangeError } from './PlanChangeCheck';
 import type { RecordAnswer, ToolRead } from './PlannerConversation';
 import { closedEntries, RECORD_BUDGET_TOKENS, type RecordChange } from './decisionRecord';
@@ -29,6 +30,8 @@ import { goneTaskText, type TaskNumbers } from './TaskNumbers';
 import { resolveTaskRef, taskRefOf } from './TaskRefs';
 import { chainReviewNote, longestChain, TOOL_CHAIN_REVIEW_MIN } from './PlanChainReview';
 
+const NO_TURN_TO_LOAD = 'No planning turn is open to load a skill.';
+
 /**
  * The session side of the planner's catalog and submission tools (ADR-0022):
  * every answer is read from live state at the call, so what the planner plans
@@ -42,6 +45,8 @@ export interface PlannerToolsHost {
   /** These waits' questions were said whole in a tool's answer. */
   questionsSaid?(asked: readonly string[]): void;
   skills(): readonly SkillInfo[];
+  /** Ordewell's own rules this planner may load, by name, ahead of any skill of that name. */
+  rules?(): readonly PlannerRules[];
   /** The open planner turn's id: a call commits its plan or edit only in the turn it was made in. */
   turnId(): string | undefined;
   recordSkillLoad(skill: SkillLoad): boolean;
@@ -62,6 +67,8 @@ export interface PlannerToolsHost {
   submitPlan(tasks: Task[], turn: string): Promise<PlanEditOutcome>;
   /** No person reads this planner's replies, so an answer asks for one line (ADR-0057 R5). */
   unread?(): boolean;
+  /** Whether the planner's live context does not hold this fixed wording yet, which this answer then says; absent, it is always said. */
+  firstInAnswer?(text: string): boolean;
   /** Check a batch against the live catalog and commit it now, whole or not at all, in the planner turn `turn` the call was made in. */
   editPlan(ops: TaskOp[], turn: string): Promise<PlanEditOutcome>;
   /** Change the decision record in the planner turn `turn` the call was made in, or in the cleanup a checkpoint opens with (ADR-0067). */
@@ -179,15 +186,22 @@ export function plannerToolHandler(host: PlannerToolsHost): PlannerToolHandler {
     }, signal),
 
     async loadSkill({ name }) {
+      const rules = host.rules?.() ?? [];
+      const own = rules.find((r) => r.name === name);
+      if (own) {
+        return host.recordSkillLoad({ invokedBy: 'planner', name, source: 'ordewell', path: 'built into Ordewell', content: own.content })
+          ? { text: own.content }
+          : { isError: true, text: NO_TURN_TO_LOAD };
+      }
       const skills = modelInvocablePlannerSkills(host.skills());
       const skill = skills.find((s) => s.name === name);
       if (!skill) {
-        return { isError: true, text: `Skill "${name}" cannot be loaded by the planner. Loadable skills: ${skills.map((s) => s.name).join(', ') || '(none)'}.` };
+        return { isError: true, text: `Skill "${name}" cannot be loaded by the planner. Loadable skills: ${[...new Set([...rules, ...skills].map((s) => s.name))].join(', ') || '(none)'}.` };
       }
       const oversize = skillTooLarge(skill);
       if (oversize) return { isError: true, text: `Skill ${oversize}.` };
       if (!host.recordSkillLoad(snapshotSkill(skill, 'planner'))) {
-        return { isError: true, text: 'No planning turn is open to load a skill.' };
+        return { isError: true, text: NO_TURN_TO_LOAD };
       }
       return { text: skill.content };
     },
@@ -350,7 +364,7 @@ export function plannerToolHandler(host: PlannerToolsHost): PlannerToolHandler {
           if (selected === undefined || !attempts.includes(selected)) {
             // A forked session has the plan's digests and none of the logs behind them (ADR-0057 R1).
             if (selected !== undefined && task.handoff?.attempt === selected) {
-              return { ...head, attempt: selected, attempts, reason: 'No saved log holds this attempt: this is what the plan keeps of it.', handoff: namedHandoff(host.tasks(), task.handoff) };
+              return { ...head, attempt: selected, attempts, reason: 'No saved log holds this attempt: this is what the plan keeps of it.', handoff: handoffDetail(namedHandoff(host.tasks(), task.handoff)) };
             }
             return { ok: false, error: selected === undefined ? 'No saved task log is available for this task.' : `No saved log for attempt ${selected}.`, attempts };
           }
@@ -387,21 +401,27 @@ export function plannerToolHandler(host: PlannerToolsHost): PlannerToolHandler {
       });
     },
 
-    async editPlan({ ops }) {
+    async editPlan({ ops }, context) {
       // The applier checks each op's fields one by one, so a loose shape is its to refuse.
       const taskOps = ops as unknown as TaskOp[];
       const turn = host.turnId();
       if (turn === undefined) return { isError: true, text: JSON.stringify({ ok: false, errors: [{ message: 'No planning turn is open to take the edit.' }] }) };
       const outcome = await host.editPlan(taskOps, turn);
       if (!outcome.ok) return { isError: true, text: JSON.stringify({ ok: false, errors: outcome.errors.map(opErrorReply) }) };
+      const added = addedTasks(outcome);
+      // An added task is named below, so its line here would name it twice.
+      const lines = new Set(outcome.tasks.map(({ title }) => addedLine(title)));
+      const summary = outcome.summary.filter((line) => !lines.has(line));
+      const next = host.unread?.() ? `The edit is applied: the plan holds it now.${added.length > 0 ? ' What it added starts as your turn ends, if your budget still pays for tasks.' : ''} A further edit_plan call is a batch of its own.` : 'The edit is applied: the plan holds it now, and the user is shown what changed. A further edit_plan call is a batch of its own, against the plan as it is now. Tell the user briefly; do not repeat it as JSON.';
+      // What a subagent is told, the planner's own context does not hold.
+      const say = context?.caller?.subagent || (host.firstInAnswer?.(next) ?? true);
       return answer({
         ok: true,
-        summary: outcome.summary,
-        ...(outcome.tasks.length > 0 ? { added: outcome.tasks } : {}),
-        ...(outcome.handles ? { handles: outcome.handles } : {}),
+        ...(summary.length > 0 ? { summary } : {}),
+        ...(added.length > 0 ? { added } : {}),
         ...(outcome.coerced?.length ? { coerced: outcome.coerced } : {}),
         ...(outcome.warnings?.length ? { warnings: outcome.warnings } : {}),
-        next: host.unread?.() ? `The edit is applied: the plan holds it now.${outcome.tasks.length > 0 ? ' What it added starts as your turn ends, if your budget still pays for tasks.' : ''} A further edit_plan call is a batch of its own.` : 'The edit is applied: the plan holds it now, and the user is shown what changed. A further edit_plan call is a batch of its own, against the plan as it is now. Tell the user briefly; do not repeat it as JSON.',
+        ...(say ? { next } : {}),
       });
     },
 
@@ -409,6 +429,15 @@ export function plannerToolHandler(host: PlannerToolsHost): PlannerToolHandler {
       return Promise.resolve(recordReply(host.record?.(change, host.turnId()) ?? { ok: false, errors: ['No planning turn is open to take the entries.'] }));
     },
   };
+}
+
+/** Each task an edit added, once: by its reference, with the handle the planner knows it by, or its title where it gave none. */
+function addedTasks({ tasks, handles }: Extract<PlanEditOutcome, { ok: true }>): ({ ref: string } & ({ handle: string } | { title: string }))[] {
+  const handleOf = new Map(Object.entries(handles ?? {}).map(([handle, { id }]) => [id, handle]));
+  return tasks.map(({ id, ref, title }) => {
+    const handle = handleOf.get(id);
+    return handle === undefined ? { ref, title } : { ref, handle };
+  });
 }
 
 /** What a `record` call is answered with: the ids it gave, those it retired, and once, that the record has outgrown its budget. */
@@ -466,7 +495,7 @@ function endedHandoffDetail(host: PlannerToolsHost, task: Task) {
   const attempt = host.taskLogAttempts(task.id).at(-1);
   const events = attempt === undefined ? [] : host.taskLog(task.id, attempt);
   const logged = events.filter((e): e is Extract<TaskLogEvent, { type: 'handoff' }> => e.type === 'handoff').at(-1);
-  const handoff = namedHandoff(plan, logged?.handoff ?? task.handoff);
+  const handoff = handoffDetail(namedHandoff(plan, logged?.handoff ?? task.handoff));
   return logged?.handoff.subtree ? { ...handoff, rest: `Read what its report left out of its subtree with task_output: ${JSON.stringify(`${refOf(plan, task)}@${attempt}/from:1`)}.` } : handoff;
 }
 

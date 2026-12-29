@@ -32,8 +32,9 @@ function movesTheChange(script: RunnerScript, change: RunnerScript[string], hear
       { op: 'add', handle: 'change', task: { title: 'Bump the version', prompt: `Make the change in src/version.ts that ${patch} holds.`, sliceType: 'AFK' } },
       { op: 'rearm', taskId: 't1', changes: { dependencies: ['change'] } },
     ] }, ctx);
-    const id = /"id":"([^"]+)"/.exec(edit.text)?.[1] ?? /\b(t-[\w-]+|[0-9a-f-]{36})\b/.exec(edit.text)?.[1];
-    if (id) script[id] = change;
+    const [{ ref }] = (JSON.parse(edit.text) as { added: { ref: string }[] }).added;
+    const read = await tools.taskQuery!({ tasks: [ref], fields: ['description'] }, ctx);
+    script[(JSON.parse(read.text) as { tasks: { id: string }[] }).tasks[0].id] = change;
     return `Moved the change into its own task. ${edit.text}`;
   };
 }

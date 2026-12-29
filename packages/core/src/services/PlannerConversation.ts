@@ -411,6 +411,8 @@ export interface PlannerConversationHost {
   delegationSetting?(): string;
   /** A change of it no longer waits: the context it had not reached is gone, and the next one opens on it. */
   delegationTold?(): void;
+  /** Ordewell's own rules this planner may load now, by name (ADR-0024). */
+  rules?(): readonly string[];
   /** The enabled runners and allowlist as of now; the planner is told in the turn after either changes. */
   assignmentScope(): AssignmentScope;
   tasks(): readonly Task[];
@@ -1080,11 +1082,22 @@ export class PlannerConversation {
     const turn = this.openTurn;
     const held = turn?.writes.entries.map(({ entry }) => entry) ?? [];
     return {
-      loaded: [...new Set([...skillsNamed([...this.transcript, ...held]), ...turn?.called ?? []])],
+      loaded: [...new Set([...skillsNamed([...this.transcript, ...held].filter((entry) => this.loadsAgain(entry))), ...turn?.called ?? []])],
       replayed: skillsNamed(modelContext(this.transcript)).filter((name) => !this.replayCut.has(name)),
       message: turn?.message.skills.flatMap(({ name, attaches }) => (attaches ? [] : [name])) ?? [],
       called: turn?.called ?? [],
     };
+  }
+
+  /**
+   * Whether a loaded text is worth naming once it is gone. Ordewell's own rules
+   * are not where load_skill would refuse them, since no user can send them: a
+   * planner without tools reads them in its instructions, and one that may no
+   * longer delegate needs none.
+   */
+  private loadsAgain({ skill }: ConversationMessage): boolean {
+    if (skill?.source !== 'ordewell') return true;
+    return (this.host.aiService().plannerToolsAttached?.() ?? false) && (this.host.rules?.() ?? []).includes(skill.name);
   }
 
   /** Every message of the user's, oldest first, those the open turn holds included. */
@@ -1198,6 +1211,11 @@ export class PlannerConversation {
   /** The task an edit committed in the open turn named by this handle; undefined when none did. */
   turnHandle(name: string): string | undefined {
     return this.openTurn?.handles.get(name);
+  }
+
+  /** Whether a tool's answer has this fixed wording to say: the live context does not hold it yet (ADR-0012 T10). */
+  firstInAnswer(text: string): boolean {
+    return this.blocks.firstInAnswer(text);
   }
 
   /** The handles the open turn's committed edits gave, for its next edit to name their tasks by. */
@@ -2028,6 +2046,7 @@ export class PlannerConversation {
       userTurn.overlap?.told();
       if (!userTurn.repaired) userTurn.blocks?.heard();
     }
+    if (settles && !unheard) this.blocks.answersHeard();
     this.warnSkills(skillWarnings);
     return plan!;
   }
@@ -2451,7 +2470,7 @@ export class PlannerConversation {
       '<current_plan>',
       ...rows.map(({ line }) => line),
       '</current_plan>',
-      overflow,
+      overflow && `${overflow.counts} ${overflow.note}`,
       ...(settled ? [] : [
         'The block above is the CURRENT task plan — short fields only. Choose how to respond:',
         '- To answer a question or discuss, reply in plain prose (no JSON).',

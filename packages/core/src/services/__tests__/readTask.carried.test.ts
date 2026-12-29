@@ -73,7 +73,7 @@ describe('a read of a handoff the first message carried (ADR-0047)', () => {
     ]);
     expect(text).toContain('b'.repeat(1_900));
     expect(text).not.toMatch(/The parser drops|F1 |F2 |docs\/review\.md/);
-    expect(text).toContain('a report of 29 characters, left out here: call read again with include_report: true');
+    expect(text).toContain('Its report of 29 characters is left out: include_report: true reads it.');
   });
 
   it('gives the report when asked, and with nothing else left out only that', async () => {
@@ -85,7 +85,7 @@ describe('a read of a handoff the first message carried (ADR-0047)', () => {
     expect(text).toContain('(What is not below is in your first message');
     expect(text).toContain('Report:\nThe long story of the review.');
     expect(text).not.toMatch(/The parser drops|Findings:/);
-    expect(await read({ task: '#1' })).toMatch(/\(All but its report is in your first message[^]*It also wrote a report of 29 characters/);
+    expect(await read({ task: '#1' })).toMatch(/\(All but its report is in your first message[^]*Its report of 29 characters is left out/);
   });
 
   it('sends it all to a reader that asks for the whole', async () => {
