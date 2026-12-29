@@ -91,10 +91,20 @@ function fullTask(task: Task, numbers: Numbers): FullTask {
   };
 }
 
-/** Everything but a line break that a terminal acts on or a reader cannot see. */
-const UNSEEN = /(?!\n)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu;
+/**
+ * The bracket of a CI log's command: GitHub Actions and Azure Pipelines act on
+ * `##[…]` and `##vso[…]` anywhere in a line, and one can mask a word of a
+ * script in the log or drop the rest of its line.
+ */
+const LOG_COMMAND = /(?<=##\w*)\[/g;
 
-/** `value` as JSON that is safe to print too: what a terminal would act on is escaped, so it parses back to the same text. */
+/** Everything but a line break that a terminal or a CI log acts on or a reader cannot see. */
+const UNSEEN = new RegExp(`(?!\\n)[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}]|${LOG_COMMAND.source}`, 'gu');
+
+/** A model's text as the plan shows it: what a reader could not see, or a log would act on, as its code point. */
+const shown = (text: string): string => visibleRequest(text).replace(LOG_COMMAND, '<U+005B>');
+
+/** `value` as JSON that is safe to print too: what a terminal or a CI log would act on is escaped, so it parses back to the same text. */
 export function safeJson(value: unknown): string {
   return JSON.stringify(value, null, 2).replace(UNSEEN, (char) => char.split('').map((unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, '0')}`).join(''));
 }
@@ -102,7 +112,7 @@ export function safeJson(value: unknown): string {
 /** One line of a task: a label with its value, or a label with a text of many lines under it. */
 type Detail = [label: string, value: string] | [label: string, text: string, block: true];
 
-const oneLine = (text: string): string => visibleRequest(text.replace(/\s+/g, ' ').trim());
+const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 const listed = (items: readonly string[] | undefined): string => (items ?? []).join(', ');
 const when = (yes: unknown, detail: Detail): Detail[] => (yes ? [detail] : []);
 const numbered = (ids: readonly string[], numbers: Numbers): string => ids.map((id) => numbers.get(id) ?? id).join(', ');
@@ -200,6 +210,13 @@ const KINDS: Record<Task['type'], string> = { ai: 'agent task', user: 'manual ta
 const INDENT = '    ';
 const BAR = `${INDENT}  | `;
 
+/** `text` behind the bar, for words of a model printed beside a plan: no line of it reads as one of Ordewell's. */
+export function barred(text: string, columns?: number): string {
+  return textLines(text, BAR, BAR, columns).join('\n');
+}
+
+const textLines = (text: string, first: string, rest: string, columns?: number): string[] => shown(text).split('\n').flatMap((line, i) => broken(line, i === 0 ? first : rest, rest, columns));
+
 /**
  * The plan as text. `columns` is the terminal's width, when one shows it: a line
  * longer than that is broken here and goes on behind the same bar, since where
@@ -209,7 +226,7 @@ const BAR = `${INDENT}  | `;
 export function fullPlanText(plan: FullPlan, columns?: number): string {
   const every: FullTask[] = plan.tasks.flatMap(function below(task: FullTask): FullTask[] { return [task, ...task.subtasks.flatMap(below)]; });
   const numbers: Numbers = new Map(every.map((task) => [task.id ?? '', task.number]));
-  const lines = (text: string, first: string, rest: string): string[] => visibleRequest(text).split('\n').flatMap((line, i) => broken(line, i === 0 ? first : rest, rest, columns));
+  const lines = (text: string, first: string, rest: string): string[] => textLines(text, first, rest, columns);
   const block = (details: Detail[]): string[] => {
     const pad = Math.max(...details.filter(([, , text]) => !text).map(([label]) => label.length)) + 2;
     return details.flatMap(([label, value, text]) => (text
@@ -224,7 +241,7 @@ export function fullPlanText(plan: FullPlan, columns?: number): string {
     '',
     `${INDENT}Goal:`,
     ...lines(plan.goal, BAR, BAR),
-    ...(plan.awaitsAnswer ? ['', '## The planner waits for an answer', '', ...lines(plan.message, BAR, BAR)] : []),
+    ...(plan.message || plan.awaitsAnswer ? ['', plan.awaitsAnswer ? '## The planner waits for an answer' : '## What the planner said last', '', ...lines(plan.message, BAR, BAR)] : []),
     '',
     '## What the session carries',
     '',

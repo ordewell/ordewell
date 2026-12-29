@@ -137,7 +137,8 @@ ${HELP}
 
 Exit status:
   0  there is a plan
-  1  the command itself failed, or planning did
+  1  the command itself failed, or planning did, or the planner cannot answer a --reply
+     yet: it is saved and goes with the planner's next turn
   3  the planner replied with no plan, usually a question, and no input is left to
      answer it: the session is saved, and --reply answers it`,
   run: () => `Usage: ordewell run [options]

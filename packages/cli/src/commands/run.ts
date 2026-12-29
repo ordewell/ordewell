@@ -468,14 +468,20 @@ async function followRun(
     // Each update carries it whole, so an unchanged one leaves the clock running.
     if (!now || !limited) {
       clearTimeout(limitCheck);
-      if (now) limitCheck = setTimeout(noteLimit, LIMIT_STANDS_MS);
+      if (now) limitCheck = setTimeout(() => void confirmLimit(), LIMIT_STANDS_MS);
     }
     limited = now;
   };
+  const askLimit = (): Promise<RunLimit | undefined> => api.getSession(sessionId).then(({ run }) => run?.limited, () => undefined);
+  // An answer may come behind an update that is newer, and a Stop cuts work: so the daemon has the last word.
+  const confirmLimit = async (): Promise<void> => {
+    const now = await askLimit();
+    if (!limited) return;
+    limited = now;
+    if (now) noteLimit();
+  };
 
-  const limitAsked = stopOnLimit ? setInterval(() => {
-    api.getSession(sessionId).then(({ run }) => judgeLimit(run?.limited), () => undefined);
-  }, LIMIT_ASKED_EVERY_MS) : undefined;
+  const limitAsked = stopOnLimit ? setInterval(() => void askLimit().then(judgeLimit), LIMIT_ASKED_EVERY_MS) : undefined;
 
   let pausedAtGate = false;
   let noteBlocked: () => void = () => {};
@@ -641,6 +647,11 @@ async function followRun(
   clearTimeout(standsCheck);
   clearInterval(limitAsked);
   clearTimeout(limitCheck);
+  if (outcome === 'limit' && awaitingClose && ended) {
+    api.endExecutionStream(sessionId);
+    process.stderr.write('· The supervisor\'s closing turn waits for a usage limit: the run is no longer followed, and its tasks\' outcomes stand as they ended.\n');
+    return { outcome: 'ended', summary: ended };
+  }
   if (outcome === 'limit' && limited) {
     const limit = limited;
     // A subplanner cut by a Stop stays stopped (ADR-0081), so Resume run leaves it: it is continued by its number.

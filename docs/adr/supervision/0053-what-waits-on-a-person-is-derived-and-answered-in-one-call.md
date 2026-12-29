@@ -423,7 +423,10 @@ left to answer from, it prints the question, keeps the session and returns the
 status a run that waits on a person has, since a failure's would have a script
 throw the plan away. `ordewell plan --reply` sends the answer to the saved
 session's planner and ends the same three ways: a plan, another question, a
-failure. A turn that a usage limit ended asked nothing and stays a failure.
+failure. A turn that a usage limit ended asked nothing and stays a failure, and so
+does a reply the planner's limit or its context pause holds back, which is saved and
+said to be. A session answered later may have other turns, and other people at it:
+the command answers the approvals its own turn asks for and no others.
 
 ## Telling a person
 

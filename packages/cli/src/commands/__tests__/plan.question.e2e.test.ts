@@ -17,7 +17,7 @@ describe('a planner that asks, with no terminal', () => {
     const asked = await ordewell.run(cwd, ['plan', '--goal', goal]);
     expect(asked, asked.stderr).toMatchObject({ code: 3 });
     expect(asked.stdout).toContain(asks.text);
-    expect(asked.stderr).toContain('ordewell plan --reply "<answer>"');
+    expect(asked.stderr).toMatch(/ordewell plan --reply "<answer>" --session-id \S+`/);
 
     await ordewell.restart();
     // A planner started again reads the goal again, where the stand-in finds its turns.

@@ -74,10 +74,16 @@ function emitJson(payload: unknown, outputPath?: string): void {
 }
 
 /** What a command printed here needs to reach this session: `ordewell checkpoint` acts on the last one unless told. */
-export function commandScope(subArgs: string[], sessionId: string, workspace: string): string {
-  const last = readLastSession(workspace)?.sessionId === sessionId;
+function commandScope(subArgs: string[], sessionId: string, workspace: string): string {
+  return readLastSession(workspace)?.sessionId === sessionId ? workspaceScope(subArgs) : namedScope(subArgs, sessionId);
+}
+
+/** The same for a command that may be run after another plan was made here: it always names the session. */
+export const namedScope = (subArgs: string[], sessionId: string): string => ` --session-id ${sessionId}${workspaceScope(subArgs)}`;
+
+function workspaceScope(subArgs: string[]): string {
   const named = flag(subArgs, '--workspace');
-  return `${last ? '' : ` --session-id ${sessionId}`}${named ? ` --workspace ${/\s/.test(named) ? JSON.stringify(named) : named}` : ''}`;
+  return `${named ? ` --workspace ${/\s/.test(named) ? JSON.stringify(named) : named}` : ''}`;
 }
 
 /**

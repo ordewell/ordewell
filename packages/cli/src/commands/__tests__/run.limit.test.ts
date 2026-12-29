@@ -14,8 +14,9 @@ function daemon() {
   let onEvent: (e: Event) => void = () => {};
   let close: () => void = () => {};
   const calls: string[] = [];
+  let limited: RunLimit | undefined;
   const api = {
-    getSession: vi.fn().mockResolvedValue({ meta: {}, plan: { pendingTasks: [{ id: 's1', order: 1, title: 'Push', type: 'script', status: 'pending', script: 'git push', dependencies: [] }] } }),
+    getSession: vi.fn(async () => ({ meta: {}, run: { limited } as { limited?: RunLimit }, plan: { pendingTasks: [{ id: 's1', order: 1, title: 'Push', type: 'script', status: 'pending', script: 'git push', dependencies: [] }] } })),
     getSettings: vi.fn().mockResolvedValue({ run: { supervisorLevel: 'watch' } }),
     streamExecution: vi.fn((_id: string, listener: (e: Event) => void, onReady?: (error?: Error) => void) => new Promise<void>((resolve) => {
       onEvent = listener;
@@ -27,7 +28,7 @@ function daemon() {
     cancelPlannerResend: vi.fn(async () => { calls.push('cancel resend'); throw new Error('nothing waits'); }),
     stopExecution: vi.fn(async () => { calls.push('stop'); return { ok: true }; }),
   };
-  return { api: api as unknown as ApiClient & typeof api, calls, send: (...events: Event[]) => events.forEach((e) => onEvent(e)), close: () => close() };
+  return { api: api as unknown as ApiClient & typeof api, calls, send: (...events: Event[]) => events.forEach((e) => { if (e.type === 'status_update') limited = e.limited; onEvent(e); }), close: () => close() };
 }
 
 let stdout: string[];
@@ -98,13 +99,41 @@ describe('ordewell run on a run that stands still on a usage limit', () => {
   it('asks a run that has fallen quiet how it stands, since no update may say so', async () => {
     const { api } = daemon();
     const follower = await run(api, '--stop-on-limit');
-    api.getSession.mockResolvedValue({ meta: {}, plan: { pendingTasks: [] }, run: { limited: LIMITED } });
+    api.getSession.mockResolvedValue({ meta: {}, plan: { pendingTasks: [] }, run: { limited: LIMITED } } as never);
     await vi.advanceTimersByTimeAsync(15_000);
     await follower.done;
     expect(process.exitCode).toBe(4);
     const asked = api.getSession.mock.calls.length;
     await vi.advanceTimersByTimeAsync(60_000);
     expect(api.getSession).toHaveBeenCalledTimes(asked);
+  });
+
+  it('does not stop work that began again behind an answer that came late', async () => {
+    const { api, send, close, calls } = daemon();
+    const follower = await run(api, '--stop-on-limit');
+    api.getSession.mockResolvedValueOnce({ meta: {}, plan: { pendingTasks: [] }, run: { limited: LIMITED } } as never);
+    send(status());
+    // The one stale answer; from then on the daemon says that the run goes on, and no update follows.
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls).not.toContain('stop');
+    expect(follower.returned()).toBe(false);
+    close();
+    await follower.done;
+  });
+
+  it('ends a run whose tasks all ended by how they ended, when only the supervisor\'s closing turn waits for the limit', async () => {
+    const { api, send, calls } = daemon();
+    api.getSettings.mockResolvedValue({ run: { supervisorLevel: 'act' } });
+    const follower = await run(api, '--stop-on-limit', '--json');
+    const done: ExecutionSummary = { total: 1, completed: 1, failed: 0, blocked: 0, skipped: 0 };
+    send({ type: 'execution_complete', summary: done }, status(LIMITED));
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(follower.returned()).toBe(true);
+    await follower.done;
+    expect(JSON.parse(stdout[0])).toEqual({ sessionId: 's1', outcome: 'done', summary: done });
+    expect(process.exitCode).toBeUndefined();
+    expect(calls).not.toContain('stop');
+    expect(stderr.join('')).toContain('closing turn waits');
   });
 
   it('is not kept waiting by updates that say the same limit again', async () => {

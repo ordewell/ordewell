@@ -595,7 +595,9 @@ and completion evidence.
   latest reset, or none where one of them stated none. The delay at Act is no
   reset, so it is not said as one. `ordewell run --stop-on-limit` acts on it: it
   cancels the planner's resend and stops the run as the user's own Stop does, so
-  a paused task keeps its worktree and its session for *Resume run*. Only the
+  a paused task keeps its worktree and its session for *Resume run*. It asks the
+  daemon once more before that Stop, and stops nothing where every task has ended and
+  only the closing turn waits. Only the
   user's flag stops a run for a limit; nothing else does. Loading a saved session clears its scheduled
   resume times, whether still ahead or already passed, and leaves the tasks paused for the user to resume
   explicitly. The hold lives with the run, not the plan: opening an old session

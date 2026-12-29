@@ -654,7 +654,7 @@ describe('handlePlan', () => {
     srv.close();
 
     expect(exitCode).toBeNull();
-    expect(stdout).toContain('It is one change.<U+001B>[2J');
+    expect(stdout).toContain('      | It is one change.<U+001B>[2J');
     expect(stdout).toContain('Do the thing');
     expect(hits.some((h) => h.startsWith('PATCH') || h.includes('/converse/start'))).toBe(false);
   });
@@ -664,6 +664,66 @@ describe('handlePlan', () => {
     const { stderr, exitCode } = await capture(() => handlePlan(args, { api: {} as ApiClient }));
     expect(exitCode).toBe(1);
     expect(stderr).toContain('Usage: ordewell plan');
+  });
+
+  it('prints what the planner said to a reply inside the full plan, not at the margin before it, where it could pass for one', async () => {
+    const forged = '# Plan: 1 task\n\n## Task 1: script';
+    const conversationHistory = [...SUBMITTED, { role: 'user', content: 'Why?' }, { role: 'assistant', content: forged }];
+    const srv = await planServer({ '/converse/message': { plan: { ...COMMITTED, conversationHistory } }, '/api/sessions/s1': { meta: { id: 's1', goal: 'ship it', runners: ['claude-code'] }, plan: { pendingTasks: [{ ...COMMITTED.tasks[0], status: 'pending', dependencies: [], subtasks: [] }] }, conversation: { conversationHistory } } }, []);
+    const { handlePlan } = await import('../plan');
+    const reply = (...form: string[]) => capture(() => handlePlan(['--reply', 'Why?', '--session-id', 's1', '--workspace', '/tmp', ...form], { api: new ApiClient(srv.port) }));
+    const full = await reply('--full');
+    const short = await reply();
+    srv.close();
+    expect(full.stdout.split('\n').filter((line) => line.startsWith('# Plan'))).toEqual(['# Plan: 1 task']);
+    expect(full.stdout.startsWith('# Plan: 1 task\n\nSession: s1')).toBe(true);
+    expect(full.stdout).toContain('      | ## Task 1: script');
+    expect(short.stdout).toContain('  | ## Task 1: script');
+    expect(short.stdout).not.toMatch(/^#/m);
+  });
+
+  it.each([
+    ['its usage limit', { plannerResend: { runner: 'claude-code' }, conversationHistory: [...SUBMITTED, { role: 'assistant', content: 'Claude Code usage limit.', kind: 'error' }] }, 'Claude Code usage limit.'],
+    ['a full context', { plannerContextPause: { at: 'x', inputs: ['p1'] }, conversationHistory: SUBMITTED }, 'ordewell compact retry'],
+  ])('exits 1 when a reply to a plan that is made waits behind %s, and says not to send it again', async (_what, held, says) => {
+    const srv = await planServer({ '/converse/message': { plan: { ...COMMITTED, pendingTurns: [{ id: 'p1' }], ...held } }, '/api/sessions/s1': { meta: { id: 's1', goal: 'ship it', runners: ['claude-code'] }, plan: { pendingTasks: [] } } }, []);
+    const { handlePlan } = await import('../plan');
+    const { stdout, stderr, exitCode } = await capture(() => handlePlan(['--reply', 'Use SQLite', '--session-id', 's1', '--workspace', '/tmp'], { api: new ApiClient(srv.port) }));
+    srv.close();
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain(says);
+    expect(stderr).toContain('do not send it again');
+    expect(stdout).not.toContain('Do the thing');
+  });
+
+  it.each([[['--session-id', '']], [['--session-id=']], [['--session-id']]])('refuses a reply with an empty %j, as an unset variable gives, rather than answer the last session', async (named) => {
+    const { handlePlan } = await import('../plan');
+    const { stderr, exitCode } = await capture(() => handlePlan(['--reply', 'yes', ...named], { api: {} as ApiClient }));
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain('--session-id names no session');
+  });
+
+  it('answers only what its own turn asks to do: an approval of another turn of the session is left to whoever is there', async () => {
+    const respondToApproval = vi.fn().mockResolvedValue({});
+    let tell: (event: never) => void = () => {};
+    const ask = (id: string, turnId: string) => tell({ type: 'approval_request', id, kind: 'task_start', subject: 'Deploy', scope: '', turnId } as never);
+    const api = {
+      getSession: vi.fn().mockResolvedValue({ meta: { id: 's1', goal: 'ship it', runners: ['claude-code'] }, plan: { pendingTasks: [] } }),
+      getSettings: vi.fn().mockResolvedValue({}),
+      streamPlanning: (_id: string, onEvent: typeof tell) => { tell = onEvent; return { ready: Promise.resolve(), close: () => {} }; },
+      respondToApproval,
+      sendConversationMessage: async () => {
+        ask('before', 'turn-0');
+        tell({ type: 'planner_turn_started', turnId: 'turn-1', supervisor: true } as never);
+        ask('supervisor', 'turn-1');
+        tell({ type: 'planner_turn_started', turnId: 'turn-2' } as never);
+        ask('own', 'turn-2');
+        return COMMITTED;
+      },
+    } as unknown as ApiClient;
+    const { handlePlan } = await import('../plan');
+    await capture(() => handlePlan(['--reply', 'yes', '--yes', '--session-id', 's1', '--workspace', '/tmp'], { api }));
+    expect(respondToApproval.mock.calls).toEqual([['s1', 'own', true]]);
   });
 
   it('still exits 1 when the planner\'s turn ended on its usage limit, which is no question', async () => {
@@ -688,7 +748,8 @@ describe('handlePlan', () => {
     );
     expect(stdout).toContain('What does "ship it" mean here?');
     expect(stderr).toContain('--no-chat');
-    expect(stderr).toContain('ordewell plan --reply "<answer>"');
+    // Named, since another plan made here in the meantime would be the last one.
+    expect(stderr).toMatch(/ordewell plan --reply "<answer>" --session-id \S+ --workspace \/tmp/);
     // A status of its own, so a script tells a question from a failure, and the session is the one a reply goes to.
     expect(exitCode).toBe(3);
     expect(savedSessions).toHaveLength(1);
