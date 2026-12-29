@@ -48,8 +48,6 @@ make_agent() {
   sudo useradd --no-create-home --shell /bin/bash agent
   sudo install -d -m 0750 -o agent -g agent /home/agent
   chmod o-rwx "$HOME"
-  # GitHub's image leaves these open to every account, and the machine's own programs read from them.
-  sudo chmod -R o-w /opt /usr/share
   sudo install -d -m 0755 /opt/run-on-github
   sudo cp -R "$here/." /opt/run-on-github/
   sudo cp -R "$repository" /home/agent/work
@@ -57,6 +55,12 @@ make_agent() {
   sudo mkdir -p /home/agent/in /home/agent/out
   if [ -f "$RUNNER_TEMP/session/session.json" ]; then sudo cp "$RUNNER_TEMP/session/session.json" /home/agent/in/; fi
   sudo chown -R agent:agent /home/agent
+  # GitHub's image leaves these open to every account, and the machine's own programs
+  # read from them. Read-only from here on: closing each file in them takes half a minute.
+  for folder in /opt /usr/share; do
+    sudo mount --bind "$folder" "$folder"
+    sudo mount -o remount,bind,ro "$folder"
+  done
   # A clean environment: the machine's own names the runner's home for settings.
   (cd / && sudo --user=agent env -i HOME=/home/agent PATH="$PATH" npm ci --prefix /home/agent/opencode --no-audit --no-fund --no-update-notifier --loglevel=error)
 }

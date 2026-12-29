@@ -49,8 +49,9 @@ write a new one.
 - Ordewell keeps one comment for each plan and turns it from *Making a plan* into
   the plan, the state of the run and its result. It names you when it is your
   turn, which is when GitHub notifies you.
-- A goal in a comment brings the issue's own text along if you wrote the issue.
-  Nobody else's words are given to the agents, and quoted lines are left out.
+- A goal in a comment brings the issue's own text along if you wrote the issue and
+  nobody else changed it. A comment that is no order is not given to the agents, and
+  quoted lines are left out.
 - After a run that failed, was stopped or met a limit, `run` starts the same plan
   from the beginning. After one that is done, `Ordewell:` starts a new goal, from the
   default branch as it is then.

@@ -94,8 +94,8 @@ describe('run-on-github.yml', () => {
 
   it('closes the machine to the agents\' account before it is made, and their output to GitHub\'s log commands', () => {
     const machine = readFileSync('scripts/run-on-github/machine.sh', 'utf8');
-    for (const [first, then] of [['chmod o-rwx "$HOME"', 'chown -R agent'], ['chmod -R o-w /opt /usr/share', 'mkdir -p /home/agent/in']]) {
-      assert.ok(machine.indexOf(first) > 0 && machine.indexOf(first) < machine.indexOf(then), first);
+    for (const first of ['chmod o-rwx "$HOME"', 'for folder in /opt /usr/share; do', 'mount -o remount,bind,ro "$folder"']) {
+      assert.ok(machine.indexOf(first) > 0 && machine.indexOf(first) < machine.indexOf('sudo --user=agent'), first);
     }
     const script = readFileSync('scripts/run-on-github/as-agent.sh', 'utf8');
     const [stop, agent, go] = ['echo "::stop-commands::$quiet"', 'agent.sh "$work"', 'echo "::$quiet::"'].map((part) => script.indexOf(part));

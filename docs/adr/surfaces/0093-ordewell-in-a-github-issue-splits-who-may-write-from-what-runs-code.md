@@ -59,8 +59,9 @@ The scripts are in `scripts/run-on-github/`, fetched at the workflow's own commi
   there and formats nothing. Hidden characters are written out.
 - **An agent's account holds no token.** The job's runner process has one that can
   write artifacts, and its user may become root. Agents work under another account,
-  which may not, with an environment built from a short list. Its home and the folders
-  GitHub's image leaves open to every account are closed first. Were that account to
+  which may not, with an environment built from a short list. The runner's home is
+  closed to it first, and the folders GitHub's image leaves open to every account are
+  made read-only. Were that account to
   break out all the same, the job's token could still only read.
 - **A key stays out of what is handed on.** Those files are public in a public
   repository, and GitHub masks a secret only in logs. An agent that lists its environment
