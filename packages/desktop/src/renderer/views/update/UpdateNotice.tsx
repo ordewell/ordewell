@@ -49,7 +49,7 @@ function indicatorText(state: UpdateState, latest: string): string {
  * version, so neither a dismissal here nor another surface's once-a-day line
  * ever hides that one is out.
  */
-export function register(api: FrameApi): Unregister {
+export function register(api: Pick<FrameApi, 'announce' | 'registerCommand' | 'registerSlot' | 'showBanner'>): Unregister {
   // A test's bridge, or an older preload, may have no update channel at all.
   const bridge = (): Window['ordewell']['update'] | undefined => window.ordewell.update;
   let state: UpdateState | undefined;

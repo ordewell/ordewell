@@ -12,6 +12,24 @@ export interface MenuActions {
   newWindow(): void;
 }
 
+/** The windows a menu's command can reach. */
+export interface MenuWindows<W> {
+  focused: W | undefined;
+  send(window: W, command: MenuCommand): void;
+  /** Show a window that answers "Check for Updates…". */
+  openForUpdates(): void;
+}
+
+/**
+ * A frame command goes to the focused window. "Check for Updates…" is about the
+ * app, not a window, so where none has the focus (macOS with every window
+ * closed or minimised) one is shown to answer it.
+ */
+export function runMenuCommand<W>(command: MenuCommand, windows: MenuWindows<W>): void {
+  if (windows.focused !== undefined) windows.send(windows.focused, command);
+  else if (command === 'update.check') windows.openForUpdates();
+}
+
 export interface MenuOptions {
   platform: NodeJS.Platform;
   dev: boolean;

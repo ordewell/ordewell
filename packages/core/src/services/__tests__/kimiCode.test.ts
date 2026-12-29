@@ -401,7 +401,10 @@ describe('Kimi Code, replayed from Kimi Code 2.8.1', () => {
     const [resumed] = recordedOut('resume', 'session/resume') as Array<{ sessionId: string }>;
     const opened = recordedAnswer('resume-first', 'session/new')?.result as { sessionId: string };
     expect(resumed.sessionId).toBe(opened.sessionId);
-    const { agent, adapter } = kimi(replay('resume', completing('resume')));
+    // The recordings predate the list Ordewell asks for first: the session's folder is this one.
+    const { agent, adapter } = kimi(replay('resume', completing('resume')).flatMap((step): FakeAcpStep[] => ('expect' in step && step.expect === 'session/resume'
+      ? [{ expect: 'session/list', reply: { sessions: [{ sessionId: resumed.sessionId, cwd: CWD }] } }, step]
+      : [step])));
     await adapter.start(taskStart(mcp, 'default', { resumeSessionId: resumed.sessionId }));
     await turn(adapter);
 

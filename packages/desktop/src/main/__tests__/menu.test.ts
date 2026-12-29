@@ -1,7 +1,7 @@
 import type { MenuItemConstructorOptions } from 'electron';
 import { describe, expect, it, vi } from 'vitest';
 import type { RecentWorkspace } from '../../shared/bridge';
-import { menuTemplate, type MenuActions } from '../menu';
+import { menuTemplate, runMenuCommand, type MenuActions } from '../menu';
 
 /** The chords the workspace frame binds (renderer/frame/commands.ts, views), in Electron's spelling. */
 const FRAME_CHORDS = [
@@ -69,6 +69,18 @@ describe('menuTemplate', () => {
     const appMenu = submenu(template('darwin').find((item) => item.label === 'Ordewell'));
     expect(appMenu.findIndex((item) => item.label === 'Check for Updates…')).toBe(1);
     expect(template('darwin').some((item) => item.label === 'Help')).toBe(false);
+  });
+
+  it('sends a command to the focused window, and opens one to answer Check for Updates… where none has the focus', () => {
+    const sent: unknown[] = [];
+    const windows = { focused: 'project' as string | undefined, send: (win: string, command: string) => { sent.push([win, command]); }, openForUpdates: () => { sent.push('opened'); } };
+    runMenuCommand('update.check', windows);
+    runMenuCommand('layout.reset', windows);
+    expect(sent.splice(0)).toEqual([['project', 'update.check'], ['project', 'layout.reset']]);
+    // As on macOS once the last window has closed.
+    runMenuCommand('update.check', { ...windows, focused: undefined });
+    runMenuCommand('layout.reset', { ...windows, focused: undefined });
+    expect(sent).toEqual(['opened']);
   });
 
   for (const platform of ['darwin', 'win32', 'linux'] as const) {

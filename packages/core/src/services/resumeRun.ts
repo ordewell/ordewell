@@ -27,7 +27,8 @@ export interface LeftTask extends ResumedTask {
 /**
  * What one Resume run did (ADR-0081): the owed landings it landed, the tasks
  * it continued in their saved sessions, the tasks the run it began takes up,
- * each starting as its dependencies finish, and what it left for the user.
+ * each starting as its dependencies finish, with those whose saved session
+ * could not be taken up and so started afresh, and what it left for the user.
  * `blocked` says why the run it began started nothing: a dirty checkout holds
  * it until the user says how it starts, or git cannot commit here, so
  * `started` and `continued` are empty then.

@@ -675,6 +675,10 @@ export class TaskOrchestrator {
         branchRepairEnded: (taskId) => orchestrator.unawaited(orchestrator.retireBranchRepair(taskId, RESOLVER_NOT_NEEDED), 'Could not let go of a repair that is no longer needed'),
       },
       liveTasks: (): ReadonlySet<string> => orchestrator.liveTaskIds(),
+      continuable: (taskId) => {
+        const task = store.get(taskId);
+        return !!task && continuability(task).ok;
+      },
       landedOn: (taskId) => landedOnOf(taskId, store.allTasks),
       ...(options.sessionId ? { sessionId: options.sessionId } : {}),
       ...(options.actsForUser ? { actsForUser: options.actsForUser } : {}),

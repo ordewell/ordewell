@@ -9,6 +9,7 @@ import {
   ACP_PROTOCOL_VERSION,
   initializeResponseSchema,
   isAuthRequired,
+  listSessionsResponseSchema,
   newSessionResponseSchema,
   parseAcp,
   parseSessionUpdate,
@@ -25,6 +26,7 @@ import {
   type AcpToolCall,
 } from './acpSchema';
 import { compactionBetween, endTurn, newTurn, outlivesItsCall, parentCall, reduceUpdate, subagentStillWorking, type AcpContextReading, type AcpTurn } from './acpEvents';
+import { samePlace } from '../stateRoot';
 import { taskCompactAtOf } from '../taskCompactWindow';
 import { commandLineValue } from '../runnerArgValue';
 import { acpOrdewellBinding } from './acpOrdewell';
@@ -634,10 +636,9 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
   }
 
   /**
-   * Put the agent back in front of the session that did the work. A task's
-   * failed resume is an error, never a fresh session in its place: Continue
-   * (K1) offers the session that did the work, and a new one would pretend
-   * it was resumed.
+   * Put the agent back in front of the session that did the work. A refused
+   * resume is an error, never a fresh session in its place, which needs the
+   * task's own prompt: its caller starts it with that (K1).
    */
   private async resumeSession(started: Started, id: string): Promise<void> {
     const { sessionCapabilities, loadSession } = this.capabilities;
@@ -646,6 +647,7 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     if (this.sessionsElsewhere) {
       throw new SessionNotResumable(`${this.name} could not resume session ${id}: on the key Ordewell hands it, it keeps its sessions in a home of each process's own, gone with the process that made it.`);
     }
+    if (this.profile.sessionKeepsFolder && sessionCapabilities?.list) await this.holdFolder(id, this.sessionCwd(started));
     this.sessionId = id;
     // With no count kept, the session's first figure only sets the baseline: it holds turns counted before.
     this.countedUsd = started.resumeCost?.sessionId === id ? started.resumeCost.usd : undefined;
@@ -660,8 +662,17 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     });
     if (!resumed.ok) {
       this.sessionRefused = true;
-      throw isAuthRequired(resumed) ? this.signedOutError() : new Error(`${this.name} could not resume session ${id}: ${this.reason(resumed)}`);
+      throw isAuthRequired(resumed) ? this.signedOutError() : new SessionNotResumable(`${this.name} could not resume session ${id}: ${this.reason(resumed)}`);
     }
+  }
+
+  /** Refuse a session its agent says is another folder's; one it does not list, or gives no folder, is not doubted. */
+  private async holdFolder(id: string, cwd: string): Promise<void> {
+    await this.setupCall('session/list', {}, (result) => {
+      const listed = parseAcp(listSessionsResponseSchema, result);
+      const madeIn = listed.ok ? listed.value.sessions.find((s) => s.sessionId === id)?.cwd : undefined;
+      if (madeIn && !samePlace(madeIn, cwd)) throw new SessionNotResumable(`${this.name} could not resume session ${id}: it belongs to another folder.`);
+    });
   }
 
   /**

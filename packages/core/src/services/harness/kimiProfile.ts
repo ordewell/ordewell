@@ -100,6 +100,8 @@ export const KIMI_CODE_PROFILE: AcpProfile = {
   // it starts in, nor a `_meta` slot for one, so the contract rides in the
   // first prompt, as the task's own words.
   instructions: { kind: 'prompt' },
+  // Kimi Code 2.8.1 never reads the `cwd` of a resume (its ACP server's `resumeSession`).
+  sessionKeepsFolder: true,
   // Kimi offers its mode as a config option, which the adapter sets by that
   // id and checks the answer of; the plan's mode is Kimi's own mode id.
   mode: { kind: 'session-mode' },

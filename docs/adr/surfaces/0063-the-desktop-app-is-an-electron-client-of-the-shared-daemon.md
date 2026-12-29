@@ -371,8 +371,9 @@ banner and a status bar item (docs/desktop/design.md, *A newer version*):
 
 - **A signed build** never checks at launch. Update checks the feed and
   downloads, with its progress in the banner and the status bar; once the
-  download is complete, Restart to update quits, installs it silently and
-  starts the new version, and quitting any other way installs it too
+  download is complete, Restart to update quits, installs it and
+  starts the new version, asking nothing (on Windows the installer shows its
+  progress and skips its pages, `build/installer.nsh`), and quitting any other way installs it too
   (`autoInstallOnAppQuit` is on from the start of the download the person
   asked for: on macOS that is what has Squirrel.Mac stage the update as it
   downloads, and on Windows what adds the install on quit). Restarting stops
@@ -702,3 +703,4 @@ allows script only from the app's own bundle, with no inline script.
 - 2026-12-23 — H7: every webview message that acts on the session goes through `WebviewHandler`: approvals, task messages and edits, the run's isolated work, attachments, Stop, the pickers, the Run block and the child plans. The daemon's behaviour stands where the two had drifted, so in VS Code a declined risk keeps the whole Run block change. VS Code still does not check the plan revision an edit names: no other client edits its session.
 - 2026-12-23: H5: quitting sends its runs no Stop; the owned daemon's shutdown saves them as they stand, so Resume run goes on with them (ADR-0081).
 - 2026-12-28: H4: a call that changes something has a connection of its own, a read is asked once more after a reset, and a person reads a sentence, not the system's error.
+- 2026-12-30: H9: on Windows, Restart to update shows the installer's progress window, where it ran silently: with nothing on screen for over a minute it looked like a crash. "Check for Updates…" is answered by the welcome window too, and with no window open one is opened for it.

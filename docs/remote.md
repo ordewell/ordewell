@@ -208,7 +208,8 @@ On macOS and Linux, a run in `ordewell tui` does not need the terminal.
 With no work running, quitting stops that server as before. This includes a run
 that only waits for your answer.
 
-On Windows, closing the terminal UI stops the run. On a Linux system that kills
+On Windows, closing the terminal UI stops the run: quitting asks first. Open
+the plan again and `/resume-run` finishes it. On a Linux system that kills
 your processes at logout (`KillUserProcesses=yes`), logging out ends it too.
 
 ## Windows machines (preview)

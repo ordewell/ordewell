@@ -302,7 +302,9 @@ Slice 10 rewrites the item on the local API server for 0.16.0. Its substance:
   both machines, the TUI there runs on the shared daemon (`ordewell web
   --daemon`, then `ordewell tui --port 3742`).
 - **Keeping a run on Windows (M7).** There the TUI's daemon stays in the TUI's
-  console and stops with the TUI, with no question and no rejoin.
+  console and stops with the TUI, with no rejoin. Quitting during a run asks
+  whether to stop it, with staying as the default, and says `/resume-run`
+  finishes it once the plan is open again.
 - **Env-held settings across daemons** (question 19 below).
 
 ## The questions the code answered

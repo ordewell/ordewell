@@ -999,6 +999,18 @@ function quitChecked(state: TuiState, live: boolean): Step {
   if (!live) return exit({ ...state, keepRunOnExit: false });
   // A request that arrived while the daemon was asked waits on an answer: its card stays.
   if (state.overlay?.kind === 'approval') return step(state);
+  if (state.quitAsks === 'stop') {
+    return step({
+      ...state,
+      overlay: {
+        kind: 'confirm',
+        title: 'Quit during a run',
+        message: 'Quitting stops the run. Open this plan again and /resume-run finishes it.',
+        action: { kind: 'quit', keepRun: false },
+        choice: { index: 0, options: [{ label: 'Stay', confirms: false }, { label: 'Stop the run', confirms: true }] },
+      },
+    });
+  }
   return step({
     ...state,
     overlay: {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { COMPOSER_TIPS, composerPrompt, composerTip, tipCycle, type ComposerTip } from '../composerTips';
+import { COMPOSER_TIPS, composerPrompt, composerTip, planDrafted, tipCycle, type ComposerTip } from '../composerTips';
 
 const ALWAYS = COMPOSER_TIPS;
 
@@ -115,6 +115,21 @@ describe('what the empty composer says', () => {
 
   it('asks what is next right after a merge, instead of a tip', () => {
     expect(composerPrompt(0, TUI, { merged: true, whatNext: true })).toBe('What next?');
+  });
+
+  it('invites a change to a plan drafted and not yet run, instead of another goal or a tip', () => {
+    expect(composerPrompt(0, TUI, { planned: true })).toBe('Change the plan?');
+    expect(composerPrompt(0, TUI, { planned: true, merged: true })).toBe('Change the plan?');
+    expect(composerPrompt(0, TUI, { planned: true, waiting: true })).toBe('Reply to the planner');
+  });
+
+  it('takes a plan for drafted until anything of it has run', () => {
+    expect(planDrafted([])).toBe(false);
+    expect(planDrafted([{ status: 'pending' }, { status: 'approved', subtasks: [{ status: 'pending' }] }])).toBe(true);
+    for (const ran of [{ status: 'in_progress' }, { status: 'completed' }, { status: 'pending', attempted: true }]) {
+      expect(planDrafted([{ status: 'pending' }, ran])).toBe(false);
+      expect(planDrafted([{ status: 'pending', subtasks: [ran] }])).toBe(false);
+    }
   });
 
   it('never tells anyone to add an API key', () => {

@@ -6,6 +6,7 @@ import { FakeRunnerSession, makeSession, taskOf } from './sessionTestKit';
 import { fakeConfig, FakeWorktreeIsolation } from '../../testing';
 import { createTask, flattenTasks, type LegacyPlanState, type Task } from '../../models/Task';
 import { resumeOwed, resumePlan } from '../resumeRun';
+import { SessionNotResumable } from '../harness/ordewellBinding';
 import { INTERRUPTED_REASON, UNCHECKED_REASON } from '../../models/cutReasons';
 import { loadSession, saveSession } from '../../utils/sessionStore';
 import { openTaskLog, type TaskLogFile } from '../../utils/taskLogStore';
@@ -46,8 +47,9 @@ function plan(tasks: Task[]): LegacyPlanState {
 }
 
 /** A host whose saves and task logs reach the real disk until it {@link crash}es. */
-function host(isolation: FakeWorktreeIsolation, sessionId?: string, opts: { failVerdictAppend?: true } = {}) {
+function host(isolation: FakeWorktreeIsolation, sessionId?: string, opts: { failVerdictAppend?: true; losesSessions?: true } = {}) {
   let dead = false;
+  const { losesSessions } = opts;
   const sessions: FakeRunnerSession[] = [];
   /** What each spawn was asked, in order. */
   const spawns: Parameters<IRunner['spawn']>[0][] = [];
@@ -56,6 +58,7 @@ function host(isolation: FakeWorktreeIsolation, sessionId?: string, opts: { fail
   const runner = (prefix: string): IRunner => ({
     spawn: vi.fn(async (opts: Parameters<IRunner['spawn']>[0]) => {
       spawns.push(opts);
+      if (losesSessions && opts.resumeSessionId) throw new SessionNotResumable('It belongs to another folder.');
       // As a real runner does: its session id comes with its first event, after the spawn.
       const session = new FakeRunnerSession(`${prefix}${sessions.length + 1}`, opts.taskId, null);
       sessions.push(session);
@@ -103,10 +106,10 @@ function host(isolation: FakeWorktreeIsolation, sessionId?: string, opts: { fail
 }
 
 /** A new host, reading the session back from the disk the dead one left. */
-function restarted(before: ReturnType<typeof host>, isolation: FakeWorktreeIsolation) {
+function restarted(before: ReturnType<typeof host>, isolation: FakeWorktreeIsolation, opts: { losesSessions?: true } = {}) {
   const id = before.session.sessionId;
   before.session.destroy();
-  const env = host(isolation, id);
+  const env = host(isolation, id, opts);
   const loaded = loadSession(id, workspace);
   expect(loaded).not.toBeNull();
   env.session.loadPlan(loaded!.plan, 'goal', workspace, { persist: false, sessionId: id });
@@ -647,6 +650,23 @@ describe('Resume run after a crash', () => {
     expect(await resume(after)).toMatchObject({ ok: true, payload: { result: { landed: [], continued: [], started: [] } } });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(after.spawned()).toEqual(['t1', 't2']);
+    after.session.destroy();
+  });
+
+  it('says a task started, not continued, where its runner could not take the saved session up', async () => {
+    const isolation = new FakeWorktreeIsolation();
+    const before = await running([task('t1', 1)], isolation);
+    before.latest('t1').sessionId = 'native-t1';
+    before.latest('t1').emitEvent({ type: 'assistant_text_delta', runId: 'r1', text: 'Reading the code' });
+    await vi.waitFor(() => expect(savedSessionId(before, 't1')).toBe('native-t1'), { timeout: 1500 });
+    before.crash();
+    const after = restarted(before, isolation, { losesSessions: true });
+
+    expect(await resume(after)).toMatchObject({ ok: true, payload: { result: { continued: [], started: [{ id: 't1' }], left: [] } } });
+
+    expect(after.spawns.map((s) => s.resumeSessionId)).toEqual(['native-t1', undefined]);
+    after.latest('t1').reportComplete(DONE);
+    await vi.waitFor(() => expect(taskOf(after.session, 't1')).toMatchObject({ status: 'completed' }));
     after.session.destroy();
   });
 

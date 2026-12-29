@@ -1565,7 +1565,7 @@ export class ExecutionCommands {
       try {
         const cut = this.located(task.id)?.task;
         await this.controls.continueTask(task.id, cut ? reopenMessage(cut, RESUME_MESSAGE) : RESUME_MESSAGE, runOrigin(actor));
-        result.continued.push(task);
+        (this.attempts.liveAttempt(task.id)?.startedAfresh ? result.started : result.continued).push(task);
       } catch (err) {
         result.left.push({ ...task, kind: 'continue', reason: err instanceof Error ? err.message : String(err) });
       }

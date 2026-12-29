@@ -255,7 +255,7 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
       taskSkills,
       versionCheckNotice,
       knownUpdate,
-      quitAsks: outlives,
+      quitAsks: link ? false : outlives ? 'keep' : 'stop',
     },
     draw: (frame) => terminal?.draw(frame),
     perform: (effect) =>

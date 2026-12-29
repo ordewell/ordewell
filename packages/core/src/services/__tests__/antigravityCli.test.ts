@@ -426,7 +426,10 @@ describe('Antigravity CLI, replayed from agy 1.5.22', () => {
     const [resumed] = recordedOut('resume', 'session/resume') as Array<{ sessionId: string }>;
     const opened = recordedAnswer('resume-first', 'session/new')?.result as { sessionId: string };
     expect(resumed.sessionId).toBe(opened.sessionId);
-    const { agent, adapter } = agy(replay('resume', completing('resume')));
+    // The recordings predate the list Ordewell asks for first: the session's folder is this one.
+    const { agent, adapter } = agy(replay('resume', completing('resume')).flatMap((step): FakeAcpStep[] => ('expect' in step && step.expect === 'session/resume'
+      ? [{ expect: 'session/list', reply: { sessions: [{ sessionId: resumed.sessionId, cwd: CWD }] } }, step]
+      : [step])));
     await adapter.start(taskStart(mcp, 'default', { resumeSessionId: resumed.sessionId }));
     await turn(adapter);
 
@@ -442,17 +445,17 @@ describe('Antigravity CLI, replayed from agy 1.5.22', () => {
 
   it('hands agy eager MCP loading on session/load when only load is advertised', async () => {
     const { mcp } = await taskToken();
-    const steps: FakeAcpStep[] = replay(runOf('eager-mcp', 1)).map((step) => {
-      if ('expect' in step && step.expect === 'session/resume') return { ...step, expect: 'session/load' };
-      if ('answer' in step && step.to === 'session/resume') return { ...step, to: 'session/load' };
+    const steps: FakeAcpStep[] = replay(runOf('eager-mcp', 1)).flatMap((step): FakeAcpStep[] => {
+      if ('expect' in step && step.expect === 'session/resume') return [{ expect: 'session/list', reply: { sessions: [] } }, { ...step, expect: 'session/load' }];
+      if ('answer' in step && step.to === 'session/resume') return [{ ...step, to: 'session/load' }];
       if ('answer' in step && step.to === 'initialize') {
         const reply = step.answer as { agentCapabilities: { sessionCapabilities: Record<string, unknown> } };
         const sessionCapabilities = Object.fromEntries(
           Object.entries(reply.agentCapabilities.sessionCapabilities).filter(([key]) => key !== 'resume'),
         );
-        return { ...step, answer: { ...reply, agentCapabilities: { ...reply.agentCapabilities, sessionCapabilities } } };
+        return [{ ...step, answer: { ...reply, agentCapabilities: { ...reply.agentCapabilities, sessionCapabilities } } }];
       }
-      return step;
+      return [step];
     });
     const [recorded] = recordedOut('eager-mcp', 'session/resume') as Array<{ sessionId: string }>;
     const { agent, adapter } = agy(steps);

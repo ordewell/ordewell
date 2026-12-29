@@ -42,7 +42,7 @@ import { openWordLink } from './terminal/wordLink';
 import { closePrompt, onLastWindowClosed, quitPrompt, restartIntoUpdate, restartPrompt, type QuitPrompt } from './lifecycle';
 import { droppedFolder } from './droppedFolder';
 import { launchAction, launchDataOf, OpenProjectsMemory, parseLaunchArgs, type LaunchData } from './launch';
-import { menuTemplate } from './menu';
+import { menuTemplate, runMenuCommand } from './menu';
 import { registerNewWindowEntries } from './osEntries';
 import { ProjectOpener } from './projectOpener';
 import { AttentionNotifier } from './notifications';
@@ -57,7 +57,7 @@ import { feedbackNoticeEnv } from './firstRunFeedback';
 import { UpdateService, versionCheckEnv } from './updates';
 import { lockSession, lockWebContents, registerAppScheme, serveRenderer } from './security';
 import { isRemoteKey, WindowManager } from './windows';
-import { osSurfacesAllowed, quietTestApp, suppressOsSurfaces } from './testWindows';
+import { bringForward, osSurfacesAllowed, quietTestApp, suppressOsSurfaces } from './testWindows';
 import { APP_ORIGIN } from '../shared/csp';
 
 // A dev URL is honoured only from a source checkout: a packaged app that read
@@ -332,7 +332,22 @@ async function main(): Promise<void> {
       // Reopening a remote folder connects first, which the welcome window's picker does.
       recents: list.filter((entry) => entry.host === undefined),
       actions: {
-        command: (command) => { focused()?.webContents.send(EVENTS.menuCommand, command); },
+        command: (command) => {
+          const send = (win: BrowserWindow): void => { win.webContents.send(EVENTS.menuCommand, command); };
+          runMenuCommand(command, {
+            focused: focused(),
+            send,
+            openForUpdates: () => {
+              const open = wm.all()[0];
+              if (!open) {
+                wm.openWelcome({ checkUpdates: true });
+                return;
+              }
+              bringForward(open);
+              send(open);
+            },
+          });
+        },
         openFolder: () => { void projects.pick(focused()); },
         openRecent: (path) => { void projects.open(focused(), path); },
         clearRecents: () => {

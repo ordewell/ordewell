@@ -1342,7 +1342,10 @@ where not (ADR-0055 D17).
 It is verified and landed like any attempt, is not offered on conflicts, and
 leaves dependents alone, as retry does. It starts once the runner of the
 attempt it continues has wound down (ADR-0018, L1), so a session never runs in
-two processes and its count starts from what that runner last reported. It never crosses runners: a saved
+two processes and its count starts from what that runner last reported. A runner
+that cannot take the session up (it no longer has it, or ties it to another
+folder) has the task started afresh in the same attempt, on the files it had
+written, with what the continue asked, and the user is told in one line. It never crosses runners: a saved
 session records the runner that owns it (`Task.runnerSessionOwner`, else the
 runner of the last attempt, via `sessionOwner`; a session saved with neither is
 given the task's runner as the plan loads, before a move can lose it), and

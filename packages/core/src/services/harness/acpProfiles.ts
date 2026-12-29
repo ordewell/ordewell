@@ -539,6 +539,13 @@ export interface AcpProfile {
    * {@link instructions} is `meta`, stays the adapter's.
    */
   sessionMeta?(mcp: { name: string }): Record<string, unknown>;
+  /**
+   * The agent answers a resume from any folder and goes on in the one the
+   * session was made in, whatever `cwd` it is given: its `session/list` is
+   * asked first, and a session of another folder is not taken up. An agent
+   * that refuses such a resume, or moves the session, needs none of it.
+   */
+  sessionKeepsFolder?: true;
   instructions: AcpInstructionsRoute;
   /**
    * Absent: the agent takes Ordewell's server in `session/new` and must

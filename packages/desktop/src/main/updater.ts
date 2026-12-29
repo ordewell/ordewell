@@ -141,8 +141,9 @@ export class UpdateController {
         resolve(reason);
       };
       try {
-        // Silent, and started again after: the person asked to restart, not to walk through an installer.
-        updater.quitAndInstall(true, true);
+        // Started again after, and asking nothing: the person asked to restart, not to walk through an installer.
+        // Windows shows its progress (build/installer.nsh): it takes a minute or two there, and with nothing on screen it looks like a crash.
+        updater.quitAndInstall((this.deps.platform ?? process.platform) !== 'win32', true);
       } catch (error) {
         this.abandonHandOver(messageOf(error));
       }

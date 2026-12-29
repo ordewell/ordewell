@@ -361,7 +361,7 @@ describe('a continue whose session cannot be resumed', () => {
 
   // What `claude --resume` does with a session it cannot find: says so on
   // stderr and exits before Ordewell's tools are even checked.
-  it('fails in the runner\'s own words when it exits while starting on the saved session', async () => {
+  it('starts afresh when it exits while starting on the saved session, and fails in the runner\'s own words when that exits too', async () => {
     const exiting = {
       spawn: vi.fn(async () => { throw new RunnerStartupExit('The claude-code task runner exited with code 1.\n\nNo conversation found with session ID: sess-1'); }),
       stop: vi.fn(),
@@ -374,9 +374,8 @@ describe('a continue whose session cannot be resumed', () => {
     await h.orchestrator.continueTask('t1', 'go on');
 
     expect(h.task('t1').status).toBe('failed');
-    expect(h.task('t1').outputSummary?.reviewReason).toBe('Could not continue task "Parse JSON": Claude Code could not find its saved session. Retry starts it afresh.');
     expect(h.task('t1').outputSummary?.logTail).toContain('No conversation found with session ID: sess-1');
-    expect(exiting.spawn).toHaveBeenCalledTimes(1);
+    expect(exiting.spawn).toHaveBeenCalledTimes(2);
     // The runner refused the session, so it is no longer offered to continue.
     expect(continuability(h.task('t1')).ok).toBe(false);
   });

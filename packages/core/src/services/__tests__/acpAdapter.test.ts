@@ -22,7 +22,7 @@ import type { UsageRecord } from '../../models/Usage';
 import { StructuredRunner } from '../StructuredRunner';
 import { OrdewellMcpServer, mcpClientConfig, type McpClientConfig } from '../mcp';
 import type { TaskCompleteArgs } from '../mcp';
-import { AgentRefusedStart, McpAttachTimeout, RunnerStartupExit, spawnAttached } from '../harness/ordewellBinding';
+import { AgentRefusedStart, McpAttachTimeout, RunnerStartupExit, SessionNotResumable, spawnAttached } from '../harness/ordewellBinding';
 import { fakeAcpSpawn, type FakeAcpAgentOptions, type FakeAcpStep } from './fakeAcpAgent';
 import { handingRoute, NO_KEY_ROUTE } from './keyRouteTestKit';
 import { planJson, type FakeSpawnOptions } from './harnessTestKit';
@@ -2137,6 +2137,29 @@ describe('AcpAdapter resume (K1)', () => {
     );
     expect(agent.requests('session/new')).toEqual([]);
     expect(await adapter.mcpAttached()).toBe('failed');
+  });
+
+  // Kimi Code 2.8.1 and Antigravity 1.5.22 answer such a resume, and go on in the folder the session was made in.
+  it('takes up no session an agent that keeps it in its first folder made in another one', async () => {
+    const keeps: AcpProfile = { ...PROFILE, sessionKeepsFolder: true };
+    const listing = (sessions: unknown): FakeAcpStep[] => [
+      { expect: 'initialize', reply: initializedWith({ sessionCapabilities: { resume: {}, list: {} } }) },
+      { expect: 'session/list', reply: { sessions } },
+      { expect: 'session/resume', reply: {} },
+    ];
+    const other = { sessionId: 'sess-other', cwd: '/elsewhere' };
+
+    const gone = setup(listing([other, { sessionId: 'sess-old', cwd: '/repo/.ordewell/worktrees/run1/1-task' }]), keeps);
+    await expect(gone.adapter.start(taskStart('ask', { resumeSessionId: 'sess-old' }))).rejects.toThrow(SessionNotResumable);
+    expect(gone.agent.requests('session/resume')).toEqual([]);
+
+    // Its own folder, or one the agent does not name: nothing says the resume is wrong.
+    for (const sessions of [[other, { sessionId: 'sess-old', cwd: '/repo' }], [{ sessionId: 'sess-old', cwd: '' }], [other]]) {
+      const here = setup(listing(sessions), keeps);
+      await here.adapter.start(taskStart('ask', { resumeSessionId: 'sess-old' }));
+      expect(here.adapter.nativeSessionId()).toBe('sess-old');
+      expect(here.agent.unexpected).toEqual([]);
+    }
   });
 
   it('names the login command when the agent wants a sign-in to resume', async () => {

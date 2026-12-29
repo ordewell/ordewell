@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
-  attemptPrompt, attemptWorkspace, checksTree, classifyAttempt, decidesIsolation, landsNothing, mergeExcludes, takesSkills, writesCommit,
+  attemptPrompt, attemptWorkspace, checksTree, classifyAttempt, decidesIsolation, landsNothing, mergeExcludes, startedAfresh, takesSkills, writesCommit,
   type AttemptKind, type AttemptPromptSources, type TaskWork,
 } from '../attemptKind';
 import { createTask, opsFlag, inheritedOps, type Task } from '../../models/Task';
@@ -231,6 +231,20 @@ describe('attemptPrompt', () => {
     expect(prompt).toContain(`git log ${branch}`);
     expect(prompt).toContain(`git diff HEAD...${branch}`);
     expect(prompt).not.toContain('The files in your working tree come from');
+  });
+
+  // ADR-0018 K1: a session its runner cannot take up.
+  it('gives a continue that starts afresh the task\'s prompt and what it was asked, and speaks of files only where a change left some', () => {
+    const files = 'The files in your working tree come from a previous attempt on codex';
+    for (const [name, left] of [['continued change', true], ['continued read-only', false], ['continued ops', false]] as const) {
+      const kind = startedAfresh(KINDS[name], 'codex');
+      const prompt = attemptPrompt(kind!, { ...sources(), previousWork: { outcome: 'restored' } });
+      expect(prompt, name).toContain('ORIGINAL BODY');
+      expect(prompt, name).toContain(`that session cannot be continued, so this is a fresh one. It was asked to go on with this:\n\n${resume.message}`);
+      expect(prompt.includes(files), name).toBe(left);
+    }
+    expect(startedAfresh(KINDS.change, 'codex')).toBeNull();
+    expect(startedAfresh(classifyAttempt('delegated', { continuation: resume }), 'codex')).toBeNull();
   });
 });
 

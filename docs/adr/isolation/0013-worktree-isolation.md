@@ -674,7 +674,9 @@ everything below applies per repo of the group.
   repo: it drops worktrees of tasks that were `active` when the process died,
   directories and branches under the run that no record owns, and stale
   registrations. Kept, failed and conflicted worktrees are what the user may
-  want, so they stay. `release(..., { keep: true })` exists so a task whose
+  want, so they stay, and so does an empty one whose task has a saved session
+  to continue: the folder is named after the run, and a runner may tie the
+  session to it ([ADR-0018](../runners/0018-structured-runner-transport.md) K1). `release(..., { keep: true })` exists so a task whose
   verification failed is moved off `active` and survives that sweep. Only the
   host holding the session's lease adopts it, continues its run or changes it
   in any way ([ADR-0049](0049-a-session-has-one-live-host.md)): a second host
@@ -1034,3 +1036,4 @@ literal git command lines or private fields.
 - 2026-12-28 — a run takes in what is new on the user's branch before a fresh worktree is cut and before Merge all, where it merges cleanly and brings no runner configuration. This reverses the rule that a branch that moved on does not retarget the run: with several sessions in one repository, runs built on stale code and met at Merge all. The base ref still never moves; what came in is recorded beside it and is never the run's work.
 - 2026-12-28 — a person's git settings no longer reach the merges between Ordewell's own branches, and one that stands against Merge all is named. Seen on real git: `merge.verifySignatures` kept every task from landing, `merge.log` wrote internal branch names into history, `diff.ignoreSubmodules=all` dropped a task's moved submodule from its landing, `merge.ff=only` merged half a group, and a branch's `--squash` left a merge uncommitted that was reported as done.
 - 2026-12-29 — a start no longer offers to stash: the edits left the folder and nothing brought them back or reminded the user, while a start from the last commit isolates from the same commit and leaves them. The check for a git identity reaches a Session's run, which its lease wrapper had kept it from since it was made, so no released build refused; and an identity an agent writes to the shared git config is put back, by its own calls as the evidence, while the user's own change stays. Seen in 0.20.0 on Linux: an agent's made-up name and address stayed in the user's repository.
+- 2026-12-29 — a reopened run keeps the worktree of a task it can continue even with nothing written in it, as a Stop does. Seen live: it was dropped, and with it the run, so the task was continued in a new folder its runner's session did not belong to.

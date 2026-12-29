@@ -19,7 +19,7 @@ import { capConflictFiles, changeText, elapsedSince, handoffBaseLine, handoffBra
 import { matchingItems, nothingCanPlan, offeredGoal, plannerInFlight, scriptTaskView, rootFrame, viewOnly, visibleItems, type Overlay, type PickerExplain, type PickerItem, type PickerState, type TuiState } from './state';
 import type { StepperState } from './reducers/stepper';
 import { SUBPLANNER_PENDING, SUPERVISOR_LEVEL_LABEL } from '@ordewell/core';
-import { answersPlanner, composerPrompt } from '@ordewell/core/plan-utils';
+import { answersPlanner, composerPrompt, planDrafted } from '@ordewell/core/plan-utils';
 
 /**
  * The whole frame as `state.rows` lines, each at most `state.cols` columns
@@ -465,6 +465,7 @@ function composerTipHint(state: TuiState, room: number): string {
   const text = composerPrompt(state.composerTipSeq, PLANNER_COMMANDS, {
     merged: state.mergedBefore,
     waiting: state.tasks.length === 0 && answersPlanner(state.conversation.blocks),
+    planned: planDrafted(state.tasks),
     whatNext: state.run.whatNext === true,
   });
   return style.bandGrey(` ${truncate(text, room - 1)}`);
