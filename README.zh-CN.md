@@ -62,11 +62,12 @@
 2. **每个任务自选 Agent**。Claude Code、Codex、OpenCode 以及另外 11 个 Agent 可以在同一个计划中自由混用，已登录的 Agent 不需要额外的 API Key。参见[支持的 Agent](docs/planners-and-runners.md#supported-agents)。
 3. **并行，但不会乱成一团**。依赖其他任务的任务会等待它所需的工作完成；出现合并冲突时，会先尝试修复，再来询问你。没有 git 仓库时，任务共用你的文件夹。
 4. **完成要有证据**。正常退出但没有报告算作失败，也不会由第二个模型来裁定。检查与修复循环会反复执行检查和对应的修复，直到通过或达到轮数上限。
-5. **自主程度由你决定**。默认情况下，由你运行计划、回答 checkpoint 并合并。打开自动运行、自动合并和 Act supervisor 后，它会自行运行和合并；遇到合并冲突时，它不会动你的工作树，而是等你处理。
+5. **自主程度由你决定**。默认情况下，由你运行计划、回答 checkpoint 并合并。打开自动运行、自动合并和 Act supervisor 后，它会自行运行和合并；遇到它无法修复的合并冲突时，它不会动你的工作树，而是等你处理。
 
 ## 功能
 
 <table>
+  <tr><td><b>大目标</b></td><td>Planner 可以把目标中较大的一部分交给另一个 Planner，它有自己的计划，你可以随时打开。默认开启；每个这样的 Planner 达到自己的 token 上限时会停下来询问你。参见<a href="https://ordewell.ai/docs#nested-plans">嵌套计划</a>。</td></tr>
   <tr><td><b>不只是代码</b></td><td>除了代码任务，还可以在计划中安排只读调研、运维操作和经你同意的脚本。</td></tr>
   <tr><td><b>运行控制</b></td><td>实时查看任务，审阅它们的报告，并选择是否自动执行或自动合并。</td></tr>
   <tr><td><b>Worktree 隔离</b></td><td>在独立的 git worktree 中运行代码任务，然后审阅并合并它们的改动。worktree 隔离的是改动，而不是访问权限：参见<a href="SECURITY.md#what-a-tasks-agent-can-reach">任务的 Agent 能访问什么</a>和<a href="https://ordewell.ai/docs#isolation">隔离与交接</a>。</td></tr>

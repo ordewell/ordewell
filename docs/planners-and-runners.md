@@ -424,6 +424,16 @@ so Ordewell hands them its instruction files as text:
 `.claude/CLAUDE.md`, `GEMINI.md` and the `*.instructions.md` files under
 `.github/instructions/`.
 
+## Cline
+
+[Cline CLI](https://docs.cline.bot/getting-started/installing-cline) 3.0.74 or later (`cline`)
+runs tasks over its own ACP server (`cline --acp`), and plans. It needs a provider's API key, not
+a Cline account: run `cline auth`, choose a provider such as OpenRouter and enter its key, or save
+that provider's key with `/key-set`. A key in Cline for the provider it used last wins.
+[Cline credits, ClinePass and Cline sign-in end on January 15, 2027](https://docs.cline.bot/joining-replit).
+If Cline last used its Cline or ClinePass provider, run `cline auth` and pick another before then.
+Cline also asks you to update: older versions fail on ended credits without saying why.
+
 ## Cursor
 
 Ordewell's Cursor runner drives the earlier Cursor CLI (`cursor-agent`), which
@@ -825,6 +835,12 @@ For a large job the planner can hand a part to a subplanner, which plans and run
 are on unless you turn them off, in Settings, in `/settings` or with `ordewell delegation off`.
 The planner's outline says what they do. If an agent you turn on may be billed per token,
 Ordewell tells you once that they are on.
+
+They pay off for a part in an area of its own, such as a service or a package, with at least 12 to
+15 tasks to run. The planner is told to keep anything smaller in one plan, where tasks already run
+in parallel, since every subplanner spends tokens on planning and checking too. A subplanner
+approves and runs its own plan, so nobody reviews that plan before it starts; you can open it, write
+to its planner and answer its questions.
 
 Each subplanner has a token limit, 200M unless you change it. It covers
 the subplanner and everything it starts. When it's reached, work pauses and Ordewell asks you:

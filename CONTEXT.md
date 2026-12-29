@@ -220,6 +220,18 @@ can run in one checkout at once, which is why a session has a **session lease**.
 A surface is not a host: the TUI and the CLI drive a daemon, which is.
 *Avoid:* "client" for the host (the TUI is the daemon's client), "instance".
 
+**Session fingerprint** (`utils/sessionFingerprint.ts`, ADR-0092) — one line
+that stands for everything a saved session would run, made the same way on any
+machine: its tasks, settings, planner and conversation, not the times it was
+saved or what planning cost. A person approves it where they read the plan.
+_Avoid_: seal (that is this machine's own mark on its files), checksum.
+
+**Take-over of a session** (`utils/sessionTakeOver.ts`, ADR-0092) — opening a
+session file from another machine as this one's own, conversation and all,
+because its fingerprint is the approved one. _Avoid_: import; restore (that puts
+back this machine's own copy); a lease's takeover, which moves a session between
+two hosts of one machine (ADR-0049).
+
 **Session lease** (`services/sessionLease.ts`, ADR-0049) — the claim a host
 holds on a session while it has it open, in `lease.json` in the session's
 directory: the holder's pid, a host id minted per process, what kind of host it
@@ -1406,7 +1418,9 @@ a message sent to it (after the reset notice), or `retry_task` from `session` �
 with every task waiting on that runner's reset. One the asked task cannot take
 (no free slot, no approval) is refused before anything changes, and a task it
 sweeps along that cannot start keeps waiting for its reset. Surfaces show "Resumes at
-8:10pm" with *Resume now* and *Don't resume*.
+8:10pm" with *Resume now* and *Don't resume*. A run in which nothing can go on before
+such a reset says so (`RunView.limited`, `RunLimit`), which `ordewell run
+--stop-on-limit` stops it on.
 A runner change, whether a direct edit or a planner edit, cancels that task's
 resume and makes it ready for the next scheduler slot on its new runner, as a
 *Carry-over*, and a run the pause held goes on.

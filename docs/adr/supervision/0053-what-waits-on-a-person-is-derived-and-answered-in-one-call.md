@@ -413,7 +413,20 @@ owes. A wait has to stand for two seconds first, since the update that drops an
 answered one may trail the answer. It is the follower that stops, not the wait:
 nothing is answered, stopped or skipped, the run stays in the daemon as it was,
 and a person answers it there as before. So it is neither a deadline nor a
-default answer.
+default answer. A usage limit that resets by itself is no such wait; a script
+that would rather stop than wait it out says so with `--stop-on-limit`
+([ADR-0018](../runners/0018-structured-runner-transport.md) U1), whose status, 4,
+is its own.
+
+**`ordewell plan` ends on a planner's question with status 3 too.** With no input
+left to answer from, it prints the question, keeps the session and returns the
+status a run that waits on a person has, since a failure's would have a script
+throw the plan away. `ordewell plan --reply` sends the answer to the saved
+session's planner and ends the same three ways: a plan, another question, a
+failure. A turn that a usage limit ended asked nothing and stays a failure, and so
+does a reply the planner's limit or its context pause holds back, which is saved and
+said to be. A session answered later may have other turns, and other people at it:
+the command answers the approvals its own turn asks for and no others.
 
 ## Telling a person
 
@@ -672,3 +685,4 @@ reader takes it (`workspaceEnv.test.ts`, `VsCodeConfig.test.ts`).
 - 2026-12-27: a run a dirty checkout turned away may also be started from the last commit, where ADR-0013 offers it.
 - 2026-12-28: a question a planner has says that its planner answers it, and while the wake-up guard has that one paused, until when, instead of being listed as the person's; one it left stays with it through its one reminder. Seen: a question to a paused subplanner stood in the app as the person's, who took the main planner to have stopped.
 - 2026-12-28: a question read and left in its planner's pause is the person's at once, as outside one, and only a reminder still to come keeps it the planner's. Found while looking into a test that failed on slow machines: one first read in the pause, or with other news of its task waiting, stood as the planner's until the pause ended, up to four hours, though nothing would tell the planner of it again. So did one whose reminder was skipped for another question's turn, one in a turn that went on, and one behind a turn the user stopped: a reminder counts only while one is really to come, and half-way holds in a pause.
+- 2026-12-29: `ordewell plan` exits 3, not 1, on a planner's question nobody is there to answer, and `--reply` answers it from a script; `run --stop-on-limit` has a status of its own (ADR-0018 U1). Seen in a trial on a build server: a question could not be told from a failure.

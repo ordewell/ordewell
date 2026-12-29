@@ -1,16 +1,19 @@
 import { createInterface } from 'readline';
-import { allTasksOf, flag, flags, hasFlag, saveLastSession, workspaceOf } from '../utils';
+import { allTasksOf, flag, flagGiven, flags, hasFlag, saveLastSession, workspaceOf } from '../utils';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient } from '../apiClient';
 import { createApprovalHandler } from '../approvals';
 import { createStepLog, type LogLine } from './researchLog';
-import type { SerializedTask, DiscoveredModel, RunnersResponse, Task } from '@ordewell/core';
-import { isPlannerBackend, NEEDS_AGENT_OR_KEY } from '@ordewell/core';
+import type { SerializedTask, DiscoveredModel, LegacyPlanState, RunnersResponse, Task } from '@ordewell/core';
+import { isPlannerBackend, NEEDS_AGENT_OR_KEY, readSession } from '@ordewell/core';
 import { AFTER_ALL, AFTER_ALL_TEXT, costText, delegatedRowView, formatElapsed, formatTokenCount, loopRowParts, mintSessionId, spendCount, taskOrderLabel, taskRowView, walkPlan } from '@ordewell/core';
 import type { PlanBody, StartingPlanner, WsEvent } from '../apiClient';
-import { sanitize } from '../tui/ansi';
+import { sanitize, visibleQuestion } from '../tui/ansi';
 import { wholeTitle } from './belowRoot';
-import { fail, headlessPlannerRefusal, headlessSignedOut, lostReplyHint, scriptBodyLines } from './shared';
+import { barred, fullPlan, fullPlanText, plannerWords, safeJson } from './fullPlan';
+import { namedScope } from './status';
+import { resolveSessionId } from './run';
+import { connect, fail, headlessPlannerRefusal, headlessSignedOut, lostReplyHint, scriptBodyLines } from './shared';
 import { printSubplannerNote } from '../subplannerNote';
 import { shellEnvValue } from '../utils/env';
 
@@ -43,6 +46,25 @@ function lastPlannerMessage(plan: PlanBody): string {
     if (history[i].role === 'assistant' && history[i].kind !== 'skill_load') return history[i].content;
   }
   return '(the planner returned no plan and no message)';
+}
+
+/** What kind of entry the planner's last words are: 'error' for a turn that ended on its usage limit. */
+function lastPlannerKind(plan: PlanBody): string | undefined {
+  const history = ('conversationHistory' in plan && plan.conversationHistory) || [];
+  return history.filter((entry) => entry.role === 'assistant' && entry.kind !== 'skill_load').at(-1)?.kind;
+}
+
+/**
+ * Why what was sent has no answer yet, though the daemon took it: the planner
+ * is at its usage limit or paused on a full context, and the message is kept
+ * for its next turn. Undefined when the planner answered.
+ */
+function heldBack(plan: PlanBody): string | undefined {
+  const { pendingTurns, plannerResend, plannerContextPause } = plan as Partial<Pick<LegacyPlanState, 'pendingTurns' | 'plannerResend' | 'plannerContextPause'>>;
+  if (!pendingTurns?.length || !(plannerResend || plannerContextPause)) return undefined;
+  const why = plannerContextPause ? 'The planner is paused on its context: `ordewell compact retry` carries it on.'
+    : lastPlannerKind(plan) === 'error' ? visibleQuestion(lastPlannerMessage(plan)) : 'The planner is at its usage limit.';
+  return `${why}\nYour message is saved in the session and goes with the planner's next turn: do not send it again.`;
 }
 
 /** The host's notes on the plan the conversation committed last, a skill check's warnings among them. */
@@ -297,38 +319,81 @@ export function chooseRunners(state: Pick<RunnersResponse, 'runners'>, picked: r
   return { runners: [...picked] };
 }
 
+/** How a plan is printed: a line for each task, or all a person approves of it, as text or as the one JSON document on stdout. */
+type PlanForm = 'short' | 'full' | 'json';
+
+const formOf = (subArgs: string[]): PlanForm => (hasFlag(subArgs, '--json') ? 'json' : hasFlag(subArgs, '--full') ? 'full' : 'short');
+
+/** The plan as the session holds it, whole: what is printed is what a run would start. */
+async function printFullPlan(api: ApiClient, sessionId: string, workspace: string, form: 'full' | 'json', notes: string[] = []): Promise<void> {
+  const plan = fullPlan(await api.getSession(sessionId, workspace), readSession(sessionId, workspace)?.plan, notes);
+  if (form === 'json') console.log(safeJson(plan));
+  else console.log(fullPlanText(plan, process.stdout.isTTY ? process.stdout.columns : undefined));
+}
+
+const USAGE = `Usage: ordewell plan --goal "Your task description" [--runner <id> ...] [--full | --json] [--no-chat] [--verbose] [--workspace /path] [--port N]
+       ordewell plan --reply "Your answer" [--session-id <id>] [--full | --json]
+       ordewell plan --full | --json [--session-id <id>]`;
+
+/**
+ * The exit status of `ordewell plan` when the planner replied with no plan,
+ * which is a question as a rule, and no input is left to answer it with. 1 stays
+ * the command's own failure, and 3 is what `ordewell run --unattended` ends
+ * with on a person's wait: a script reads one number for "someone has to answer".
+ */
+export const PLAN_ASKS_EXIT = 3;
+
+/** The session `--reply` answers, with its goal and runners as it saved them; refuses one the daemon cannot find. */
+async function repliedSession(api: ApiClient, sessionId: string, workspace: string): Promise<{ goal: string; runners: string[] }> {
+  try {
+    const { meta } = await api.getSession(sessionId, workspace);
+    return { goal: meta.goal, runners: meta.runners ?? [] };
+  } catch (err) {
+    return fail(`Failed to read session ${sessionId}: ${(err as Error).message}`);
+  }
+}
+
 export async function handlePlan(
   subArgs: string[],
   deps: { api?: ApiClient; reader?: Reader } = {},
 ): Promise<void> {
   const injectedApi = deps.api;
-  const goal = flag(subArgs, '--goal');
-  if (!goal) {
-    console.error('Usage: ordewell plan --goal "Your task description" [--runner <id> ...] [--workspace /path] [--port N] [--no-chat] [--verbose]');
-    process.exit(1);
+  const newGoal = flag(subArgs, '--goal');
+  const answer = flag(subArgs, '--reply');
+  const form = formOf(subArgs);
+  const replying = flagGiven(subArgs, '--reply');
+  if (replying && (!answer?.trim() || flagGiven(subArgs, '--goal'))) fail(USAGE);
+  // An unset variable would send the answer to another session, the last one planned.
+  if (replying && flagGiven(subArgs, '--session-id') && !flag(subArgs, '--session-id')?.trim()) fail('--session-id names no session.', USAGE);
+  if (!newGoal && !replying) {
+    if (form === 'short' || flagGiven(subArgs, '--goal')) fail(USAGE);
+    const sessionId = resolveSessionId(subArgs);
+    return printFullPlan(await connect(subArgs, injectedApi), sessionId, workspaceOf(subArgs), form);
   }
 
   const runnerFlags = flags(subArgs, '--runner').filter(Boolean) as string[];
   const workspace = workspaceOf(subArgs);
-  const oneShot = hasFlag(subArgs, '--no-chat');
+  const oneShot = !replying && hasFlag(subArgs, '--no-chat');
   const autoApprove = hasFlag(subArgs, '--yes');
   const verbose = hasFlag(subArgs, '--verbose');
 
   const port = injectedApi ? resolvePort(subArgs) : await ensureDaemon(resolvePort(subArgs));
   const api = injectedApi || new ApiClient(port, workspace);
-  const planner = inheritedPlanner();
-  await forwardPlannerEnv(api, planner);
+  const sessionId = replying ? resolveSessionId(subArgs) : mintSessionId();
+  // A session that is answered keeps the planner and the runners it has.
+  const planner = replying ? undefined : inheritedPlanner();
+  const { goal, runners } = replying ? await repliedSession(api, sessionId, workspace) : { goal: newGoal ?? '', runners: await startingRunners(api, planner) };
 
-  const state = await api.getRunners(workspace);
+  async function startingRunners(api: ApiClient, planner: StartingPlanner | undefined): Promise<string[]> {
+    await forwardPlannerEnv(api, planner);
+    const state = await api.getRunners(workspace);
+    const choice = chooseRunners(state, runnerFlags);
+    if ('refusal' in choice) fail(...choice.refusal);
+    await printSubplannerNote(api, state.runners.map((r) => ({ ...r, enabled: choice.runners.includes(r.id) })));
+    console.error(`Generating plan for: "${newGoal}"...`);
+    return choice.runners;
+  }
 
-  const choice = chooseRunners(state, runnerFlags);
-  if ('refusal' in choice) fail(...choice.refusal);
-  const { runners } = choice;
-
-  await printSubplannerNote(api, state.runners.map((r) => ({ ...r, enabled: runners.includes(r.id) })));
-  console.error(`Generating plan for: "${goal}"...`);
-
-  const sessionId = mintSessionId();
   const isTty = !!process.stderr.isTTY;
   let lastLineLength = 0;
 
@@ -376,8 +441,13 @@ export async function handlePlan(
   });
 
   let spent: PlannerUsageEvent | undefined;
+  // A saved session may have other turns, and other people at it: what those turns ask is not this command's to grant or deny.
+  const ownTurns = new Set<string>();
+  const asksOther = (event: WsEvent): boolean => replying && event.type === 'approval_request' && !ownTurns.has(event.turnId ?? '');
   const stream = api.streamPlanning(sessionId, (event) => {
     if (event.type === 'planner_usage') spent = event;
+    if (event.type === 'planner_turn_started' && !event.supervisor) ownTurns.add(event.turnId);
+    if (asksOther(event)) return;
     renderStep(event);
     // A run snapshot, a child list or an account change is not a planner message; this stream ignores them.
     if (event.type !== 'run_snapshot' && event.type !== 'account_limits' && event.type !== 'child_tree' && event.type !== 'accounts_changed' && event.type !== 'planner_queue' && event.type !== 'settings_changed' && event.type !== 'sessions_changed' && event.type !== 'leftovers_swept' && event.type !== 'presence') void handleApproval(event);
@@ -397,15 +467,22 @@ export async function handlePlan(
       models = result.models ?? [];
       notes = result.notes ?? [];
     } else {
-      plan = await withSpinner('Researching codebase and building task plan', () =>
-        api.startConversation(sessionId, goal, runners, workspace, undefined, planner),
-      );
+      plan = await (replying
+        ? withSpinner('Thinking', () => api.sendConversationMessage(sessionId, answer ?? ''))
+        : withSpinner('Researching codebase and building task plan', () => api.startConversation(sessionId, goal, runners, workspace, undefined, planner)));
+
+      const held = replying ? heldBack(plan) : undefined;
+      if (held) {
+        closeStream();
+        fail(held);
+      }
 
       // A clarifying turn lands here: the planner asked something
       // instead of committing, so answer it and hand the reply back.
       while (!hasCommittedPlan(plan)) {
         stepLog.flush().forEach(renderLine);
-        console.log(`\n${lastPlannerMessage(plan)}\n`);
+        // Whole or in JSON, stdout is the one document, which has the question too, so the dialogue goes beside it.
+        (form === 'short' ? console.log : console.error)(`\n${visibleQuestion(lastPlannerMessage(plan))}\n`);
 
         reader = reader || stdinReader();
         let reply = '';
@@ -413,11 +490,19 @@ export async function handlePlan(
           const answer = await reader.ask('> ');
           if (answer === null) {
             reader.close();
+            closeStream();
+            // A turn that failed on the planner's side is no question.
+            const unanswered = heldBack(plan);
+            if (unanswered && lastPlannerKind(plan) !== 'error') console.error(unanswered);
+            if (unanswered || lastPlannerKind(plan) === 'error') process.exit(1);
+            saveLastSession(sessionId, goal, runnersOf(plan, runners), workspace);
             console.error(
-              'The planner asked a question but stdin has no more input. ' +
-              'Answer interactively, pipe answers on stdin, or use `--no-chat` for a one-shot plan.',
+              `The planner waits for your answer, and stdin has no more input. The session is saved: \`ordewell plan --reply "<answer>"${namedScope(subArgs, sessionId)}\` answers it. ` +
+              'You can also answer interactively, pipe answers on stdin, or use `--no-chat` for a one-shot plan.',
             );
-            process.exit(1);
+            if (form !== 'short') await printFullPlan(api, sessionId, workspace, form);
+            process.exitCode = PLAN_ASKS_EXIT;
+            return;
           }
           reply = answer!;
           if (reply.trim() === '/quit') {
@@ -437,10 +522,15 @@ export async function handlePlan(
     if (isTty && lastLineLength > 0) process.stderr.write('\r\x1b[2K');
     process.stderr.write('\n');
 
-    printPlan(plan, sessionId, runners, models);
-    for (const note of notes) console.log(`\n${note}`);
     saveLastSession(sessionId, goal, runnersOf(plan, runners), workspace);
-    console.log(`\n  ${await nextStep(api, plan, sessionId)}`);
+    // What it said beside the plan, which may be all it did; the whole plan has it.
+    const said = replying && form === 'short' ? plannerWords(('conversationHistory' in plan && plan.conversationHistory) || []) : '';
+    if (said) console.log(`The planner said:\n${barred(said, process.stdout.isTTY ? process.stdout.columns : undefined)}`);
+    if (form === 'short') {
+      printPlan(plan, sessionId, runners, models);
+      for (const note of notes) console.log(`\n${note}`);
+    } else await printFullPlan(api, sessionId, workspace, form, notes);
+    if (form !== 'json') console.log(`\n  ${await nextStep(api, plan, sessionId)}`);
   } catch (err) {
     reader?.close();
     closeStream();
@@ -450,7 +540,7 @@ export async function handlePlan(
     if (refusal) {
       console.error(refusal);
     } else {
-      console.error(`Plan generation failed: ${err instanceof Error ? headlessSignedOut((err as Error).message) : String(err)}`);
+      console.error(`${replying ? 'The planner could not answer' : 'Plan generation failed'}: ${err instanceof Error ? headlessSignedOut((err as Error).message) : String(err)}`);
       const hint = lostReplyHint(err, sessionId);
       if (hint) console.error(hint);
     }

@@ -79,7 +79,7 @@ import { SkillsService } from './SkillsService';
 import { resolveSkillInvocation, type SkillInvocation } from './skillInvocation';
 import { plannedSkillLookup, type SkillCatalogLookup } from './taskSkills';
 import { claimTrailerDisclosure, TRAILER_DISCLOSURE } from './TrailerDisclosure';
-import { executionSummary, surfacePlan, type QueuedPlannerMessage, type RunActivity, type RunMergeView, type RunView, type SessionBroadcaster, type PlannerTurnReplay, type SessionMessage, type SessionNotice } from './SessionMessage';
+import { executionSummary, runLimitOf, surfacePlan, type LimitReset, type QueuedPlannerMessage, type RunActivity, type RunLimit, type RunMergeView, type RunView, type SessionBroadcaster, type PlannerTurnReplay, type SessionMessage, type SessionNotice } from './SessionMessage';
 import { feedbackDue } from './FirstRunFeedback';
 import { asksWhatNext, nextGoal } from './nextGoal';
 import { OpenTurnRecord } from './OpenTurnRecord';
@@ -654,6 +654,7 @@ export function createSession(deps: SessionDeps): Session {
     escalationsSent: (list) => escalationNotifier.changed(list),
     nextGoal: () => session.nextGoal(),
     whatNext: () => session.whatNext(),
+    limited: () => session.limited,
   });
 
   const approvalPolicy = new ApprovalPolicy({
@@ -2319,6 +2320,7 @@ export class Session {
         working: () => this.isPlannerBusy || this.turns.turnRunning,
         turnUnderWay: () => this.conversation.isTurnInFlight || this.turns.turnRunning,
         limitWaits: () => this.plan?.plannerResend?.at !== undefined,
+        limitsStoodOn: () => this.limitsStoodOn(),
         opened: () => this.plan !== null || this.opening !== null,
         stopperAbove: (taskId) => this.supervision.stopperAbove(taskId),
         continuedFromAbove: () => this.supervision.continuedFromAbove(),
@@ -2891,6 +2893,26 @@ export class Session {
     if (this.plannerGoesOn || this.runOpening !== null || this.orchestrator.startsAdmitted || this.orchestrator.isMerging) return false;
     const asking = this.escalations().flatMap(({ task, plan }) => (task && !plan ? [task.id] : []));
     return this.orchestrator.standsBut(new Set(asking));
+  }
+
+  /** The usage limits this run stands still on, those of the plans below it too; see {@link RunLimit}. */
+  get limited(): RunLimit | undefined { return this.plan ? runLimitOf(this.limitsStoodOn() ?? []) : undefined; }
+
+  /**
+   * As {@link limited}, one by one, and null while something is at work here or
+   * below. The planner's own limit counts where the run is its to carry: at the
+   * root's Act and in a child plan. Below Act nothing waits on what it answers.
+   */
+  private limitsStoodOn(): readonly LimitReset[] | null {
+    if (this.isPlannerBusy || this.turns.turnRunning || this.runOpening !== null) return null;
+    const planner = this.supervisorActs || this.position.answersToParent ? this.turns.limitWait() : undefined;
+    // A wake about to open a turn may change what runs; one held by the guard, a retry or a context pause is no work.
+    if (!planner && this.supervision.wakeOwed && this.supervisorAwayUntil === undefined && !this.plan?.plannerContextPause) return null;
+    const tasks = this.orchestrator.limitsStoodOn((taskId) => {
+      const child = this.store.get(taskId)?.runnerSessionId;
+      return child === undefined ? null : this.children.limitsOf(child);
+    });
+    return tasks && planner ? [...tasks, planner] : tasks;
   }
 
   /** Unlike {@link plannerAtWork}, a wake no turn will carry before a person acts is none, and a turn that a reset or a retry brings back is one. */

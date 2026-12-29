@@ -1,9 +1,11 @@
 name: iOS TestFlight
 
 # Builds the iOS app from main, signs it in Apple's cloud and uploads it to
-# TestFlight. Only by hand, from the Actions tab or with:
+# TestFlight. By hand, from the Actions tab or with:
 #
 #   gh workflow run ios-testflight.yml --ref main
+#
+# and called by app-store-update.yml, for the commit of a release.
 #
 # The App Store Connect key is a secret of the environment `testflight`, which
 # must allow the branch main and nothing else (ios/README.md). That setting is
@@ -16,6 +18,26 @@ name: iOS TestFlight
 # Not part of CI: nothing waits on it. scripts/ios-testflight.sh does the work.
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      commit:
+        description: The commit of main to build
+        required: true
+        type: string
+    # The environment's, which GitHub leaves empty when the caller does not name them.
+    secrets:
+      IOS_APP_STORE_KEY:
+        required: true
+      IOS_APP_STORE_KEY_ID:
+        required: true
+      IOS_APP_STORE_ISSUER_ID:
+        required: true
+      IOS_TEAM_ID:
+        required: true
+    outputs:
+      build:
+        description: The number of the build that was uploaded
+        value: ${{ jobs.testflight.outputs.build }}
 
 permissions: {}
 
@@ -57,6 +79,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ inputs.commit || github.sha }}
           persist-credentials: false
 
       - name: Use Node.js 22.x
@@ -88,6 +111,8 @@ jobs:
     environment: testflight
     permissions:
       contents: read
+    outputs:
+      build: ${{ steps.build.outputs.build }}
     env:
       # The SDK the app ships with: pinned, so a new runner image cannot change it unseen.
       # Apple takes uploads from Xcode 26 or later. Move it by hand (ios/README.md).
@@ -98,6 +123,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ inputs.commit || github.sha }}
           persist-credentials: false
 
       - name: Check the App Store Connect key
@@ -128,6 +154,10 @@ jobs:
         env:
           IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
         run: XCODEGEN="$RUNNER_TEMP/xcodegen/xcodegen/bin/xcodegen" scripts/ios-testflight.sh archive "$RUNNER_TEMP/testflight"
+
+      - name: Read the build's number
+        id: build
+        run: echo "build=$(plutil -extract CFBundleVersion raw -o - "$RUNNER_TEMP/testflight/Ordewell.xcarchive/Products/Applications/Ordewell.app/Info.plist")" >> "$GITHUB_OUTPUT"
 
       - name: Sign the app and upload it to TestFlight
         env:
