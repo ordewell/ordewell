@@ -56,6 +56,7 @@ export * from './models/AccountLimits';
 export * from './models/TaskLog';
 export * from './models/PromptPart';
 export * from './models/Handoff';
+export { PLAN_FIELDS, type PlanField } from './models/TaskExecution';
 export { commandLine, scriptBodyOf, scriptBodyText, scriptTaskText, timeLimitText, DEFAULT_SCRIPT_TIMEOUT_MS, type ScriptBody } from './models/ScriptTask';
 export type { SkipOrigin } from './models/SkipOrigin';
 export { betweenRounds, outOfRounds, loopRoundOf, checkOf, inLoop, loopRemovalRefusal, DEFAULT_LOOP_ROUNDS, MAX_LOOP_ROUNDS, type TaskLoop, type LoopSubject } from './models/Loop';
@@ -248,7 +249,7 @@ export { describeLoginStillBlocked, describeRunnerSignIn, describeSignIn, descri
 // The one sign-in wait every host runs, and its words (ADR-0052).
 export { describeSignInOutcome, loginEndOf, SIGN_IN_POLL_MS, SIGN_IN_TIMEOUT_MS, waitForSignIn, type LoginEnd, type SignInOutcome, type SignInVerdict, type SignInWaitPort, type SignInWords } from './services/signInWait';
 export { daemonWaitLine, daemonStillWaitingLine, DAEMON_STILL_WAITING_MS, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL } from './services/startupWait';
-export { AGENT_DEFAULT_MODEL, AGENT_SIGN_IN_NOTE, agentInstallRoutes, describeUnusedPlanningKey, type AgentInstallRoute } from './services/plannerNotices';
+export { AGENT_DEFAULT_MODEL, AGENT_SIGN_IN_NOTE, agentInstallChoices, agentInstallRoutes, describeUnusedPlanningKey, type AgentInstallChoice, type AgentInstallRoute } from './services/plannerNotices';
 export { plannerNotReady, plannerNotReadyFor, describePlannerNotReady, PlannerNotReadyError, TERMINAL_UI_COMMANDS, CHAT_COMMANDS, HEADLESS_CLI_COMMANDS, type PlannerNotReady, type PlannerCommandSyntax, type PlannerReadinessConfig } from './services/plannerReadiness';
 export type { ChildPlacement, SessionDeps, SessionRuntimeSettings, SessionPlanner, SessionSignIn, SaveSession, ConversationFork, ConversationRewind, GeneratePlanOptions } from './services/createSession';
 export type { TaskEditOptions } from './services/PlanEditor';
@@ -313,6 +314,8 @@ export type {
   RunTaskStatus,
   RunView,
   RunActivity,
+  RunLimit,
+  LimitReset,
   ChildPlanEntry,
   ChildPlanView,
   PlannerTurnFrame,
@@ -435,7 +438,7 @@ export { removedPluginNotice } from './plugins/removedPluginNotice';
 export { resolveTaskRunnerFlags } from './plugins/resolveArgs';
 export { RUNNER_CATALOG, RUNNER_IDS, RUNNER_LABELS, RUNNER_INSTALL_DOCS, type RunnerCatalogEntry } from './services/runnerCatalog';
 export { ACCOUNT_ID, accountIdFor, accountRunnerId, accountRunnerLabel, baseRunnerOf, isAccountRunnerId, splitRunnerId, type RunnerAccountRef } from './services/runnerAccountIds';
-export { accountEnv, accountManifest, accountSignIn, type AccountSignIn, accountRunners, addRunnerAccount, builtinManifestOf, defaultAccountHome, findRunnerAccount, listRunnerAccounts, removeRunnerAccount, renameRunnerAccount, RunnerAccountError, runnerAccountsFile, runnerAccountSupport, withAccountEnv, type AddRunnerAccount, type RunnerAccount } from './services/RunnerAccounts';
+export { runnerLabel, accountEnv, accountManifest, accountSignIn, type AccountSignIn, accountRunners, addRunnerAccount, builtinManifestOf, defaultAccountHome, findRunnerAccount, listRunnerAccounts, removeRunnerAccount, renameRunnerAccount, RunnerAccountError, runnerAccountsFile, runnerAccountSupport, withAccountEnv, type AddRunnerAccount, type RunnerAccount } from './services/RunnerAccounts';
 export { withAccountPlanners } from './services/plannerBackends';
 export { builtinPlannerBackends } from './services/plannerBackends';
 export { CLAUDE_CODE_MANIFEST } from './plugins/builtin/claude-code.manifest';

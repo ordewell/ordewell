@@ -113,19 +113,34 @@ Keys in a task's view (enter on a task; /help lists them all):
   ctrl-n / ctrl-p     Pick a pending message; ctrl-r removes it
   ctrl-x              Interrupt the running turn`,
   plan: () => `Usage: ordewell plan --goal "text" [options]
+       ordewell plan --reply "text" [--session-id <id>] [options]
+       ordewell plan --full | --json [--session-id <id>]
 
-Plan a goal in a conversation. \`ordewell run\` then starts the plan.
+Plan a goal in a conversation. \`ordewell run\` then starts the plan. With --full
+or --json and no goal, print the last plan and change nothing.
 
 Options:
-  --goal "text"       What to plan (required)
+  --goal "text"       What to plan
+  --reply "text"      Answer the planner of a saved session, and print its reply and the plan
+  --full              Print all you approve of each task: its brief, agent, model, mode,
+                      what it waits for, and a script whole
+  --json              The same as JSON, alone on stdout
   --runner <id>       Runner to use (repeatable; default: all enabled runners)
   --no-chat           Plan in one shot, with no dialogue
   --yes               Grant the planner's own approval prompts without asking: a command,
                       fetch, search or MCP tool, or a task start. It does not start the plan
   --verbose           Show each planning step as it happens
+  --session-id <id>   With no goal: the session to act on (default: the last planned)
 ${WORKSPACE}
 ${PORT}
-${HELP}`,
+${HELP}
+
+Exit status:
+  0  there is a plan
+  1  the command itself failed, or planning did, or the planner cannot answer a --reply
+     yet: it is saved and goes with the planner's next turn
+  3  the planner replied with no plan, usually a question, and no input is left to
+     answer it: the session is saved, and --reply answers it`,
   run: () => `Usage: ordewell run [options]
 
 Run the last generated plan and stream its status until the run ends. With the
@@ -145,6 +160,11 @@ Options:
                       A manual task, a merge gate, a task waiting to be started or one with
                       nothing to run counts once nothing else can run. The run stays in the
                       daemon: nothing is answered, stopped or skipped
+  --stop-on-limit     Exit 4 when nothing in the run can go on before a usage limit resets:
+                      stop the run, keep what its tasks did, and print when the limit
+                      resets, if the agent said. \`ordewell resume-run\` goes on from there.
+                      Without it, the run waits for the reset
+  --json              Print how the run ended as JSON, alone on stdout; the rest goes to stderr
 ${SESSION}
 ${WORKSPACE}
 ${PORT}
@@ -154,7 +174,8 @@ Exit status:
   0  every task completed or was skipped, or the run was stopped
   1  the command itself failed (no daemon, a lost connection, a refused start)
   2  a task failed or is blocked
-  3  with --unattended: the run waits on a person`,
+  3  with --unattended: the run waits on a person
+  4  with --stop-on-limit: the run stood still on a usage limit and was stopped`,
   status: () => `Usage: ordewell status [options]
 
 List recent sessions, or show one in full.
@@ -399,6 +420,8 @@ Quick start:
 Planning:
   ordewell tui                    The TUI, for scripts and aliases
   ordewell tui --ssh <host> [path]  The TUI on a folder of another machine
+  ordewell plan --full            Print the last plan whole: every brief and script (--json: as JSON)
+  ordewell plan --reply "text"    Answer the last session's planner, from a script or a later job
   ordewell run                    Run the last plan and stream its status
   ordewell stop                   Stop the last session's execution (--server: the server)
   ordewell resume-run [session]   After a restart: land owed work, continue cut-off tasks, start the rest, list what is left for you

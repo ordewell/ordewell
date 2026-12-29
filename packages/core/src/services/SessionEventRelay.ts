@@ -13,6 +13,7 @@ import {
   type SessionNotice,
   type SerializedTaskStatus,
   type TaskStatusFacts,
+type RunLimit,
 } from './SessionMessage';
 import { surfaceStep } from '../conversation/records';
 import { planUsage, type UsageRecord } from '../models/Usage';
@@ -100,6 +101,8 @@ export interface SessionEventRelayDeps {
   escalations?: () => Escalation[];
   /** What the merged run left open, for the person to go on with. */
   nextGoal?: () => string | undefined;
+  /** The usage limits the run stands still on. */
+  limited?: () => RunLimit | undefined;
   /** The list as a status update carried it, for what must see each one with no surface attached. */
   escalationsSent?: (list: readonly Escalation[]) => void;
 }
@@ -152,6 +155,7 @@ export class SessionEventRelay implements StatusGate {
   private readonly delegation: (taskId: string) => DelegatedRow | undefined;
   private readonly escalations: () => Escalation[];
   private readonly nextGoal: () => string | undefined;
+  private readonly limited: () => RunLimit | undefined;
   private readonly escalationsSent: (list: readonly Escalation[]) => void;
   private statusHeld = false;
   private statusOwed = false;
@@ -196,6 +200,7 @@ export class SessionEventRelay implements StatusGate {
     this.delegation = deps.delegation ?? (() => undefined);
     this.escalations = deps.escalations ?? (() => []);
     this.nextGoal = deps.nextGoal ?? (() => undefined);
+    this.limited = deps.limited ?? (() => undefined);
     this.escalationsSent = deps.escalationsSent ?? (() => {});
   }
 
@@ -402,6 +407,7 @@ export class SessionEventRelay implements StatusGate {
     const escalations = this.escalations();
     // What waits on the person comes before anything new.
     const nextGoal = escalations.length === 0 ? this.nextGoal() : undefined;
+    const limited = this.limited();
     return {
       type: 'status_update',
       usage: planUsage(this.store.planTasks),
@@ -410,6 +416,7 @@ export class SessionEventRelay implements StatusGate {
       activity: this.orchestrator.activity,
       escalations,
       ...(nextGoal === undefined ? {} : { nextGoal }),
+      ...(limited ? { limited } : {}),
     };
   }
 

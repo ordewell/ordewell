@@ -19,6 +19,8 @@
  *   summary     the summary handed to task_complete
  *   noComplete  end the turn without calling task_complete (reads as "waiting for input")
  *   crash       exit non-zero before completing
+ *   limit       after the file writes, end the turn on the usage limit in these words, as the real CLI does
+ *   limitUntil  a file whose being there means that limit has reset
  *   untilFile   a file to wait for before the work, for a task that must still run when something else ends
  *   calls       tool calls made on the Ordewell server before the file writes, each `[tool, arguments]`
  *   awaitMessage  after the file writes, wait for a message handed into the turn (a steer) before completing,
@@ -27,7 +29,8 @@
  * A planner's first message may carry `turnsFrom` instead: a file holding one
  * entry per turn, made in order. An entry is a list of tool calls, each
  * `[tool, arguments]`, made on the Ordewell server, or `{ calls, text }` to end
- * the turn saying `text` too (a summary, say). A call whose tool is one of
+ * the turn saying `text` too (a summary, say), or `{ calls, limit }` to end it
+ * on the usage limit. A call whose tool is one of
  * Claude Code's own reads (`Read`, `Grep`, `Glob`, `LSP`) runs natively
  * instead, as the real CLI runs it: it raises `can_use_tool` first when the
  * `--settings` ask rules name the tool, and waits for the answer, and runs
@@ -246,7 +249,7 @@ function plannerTurn(cue) {
   if (!left) return null;
   const [turn = [], ...rest] = left;
   fs.writeFileSync(stateFile(), JSON.stringify(rest));
-  return Array.isArray(turn) ? { calls: turn } : { calls: turn.calls ?? [], text: turn.text };
+  return Array.isArray(turn) ? { calls: turn } : { calls: turn.calls ?? [], text: turn.text, limit: turn.limit };
 }
 
 function logged(entry) {
@@ -369,8 +372,12 @@ async function makeCalls(calls) {
   }
 }
 
-async function runPlannerTurn({ calls, text }) {
+/** The account's usage limit, which ends the turn as a result that is an error yet no failed subtype. */
+class UsageLimit extends Error {}
+
+async function runPlannerTurn({ calls, text, limit }) {
   await makeCalls(calls);
+  if (limit) throw new UsageLimit(limit);
   assistant([{ type: 'text', text: text ?? 'This turn is done.' }]);
 }
 
@@ -398,6 +405,8 @@ async function runTurn(text, signal) {
     writeFile(name, contents);
     toolResult(id, `File created successfully at: ${name}`, false, { type: 'create', content: contents });
   }
+
+  if (cue.limit && !(cue.limitUntil && fs.existsSync(cue.limitUntil))) throw new UsageLimit(cue.limit);
 
   if (cue.awaitMessage) {
     // Ordewell holds a message for Claude Code until a main-thread tool call starts (ADR-0023, D2).
@@ -431,16 +440,18 @@ async function handleUser(msg) {
   turnAbort = new AbortController();
   const { signal } = turnAbort;
   let failure = null;
+  let limited = false;
   try {
     await runTurn(promptText(msg.message), signal);
   } catch (err) {
+    limited = err instanceof UsageLimit;
     failure = err instanceof Error ? err.message : String(err);
   }
   const interrupted = signal.aborted;
   turnAbort = null;
   emit({
     type: 'result',
-    subtype: failure ? 'error_during_execution' : interrupted ? 'error_during_execution' : 'success',
+    subtype: failure && !limited ? 'error_during_execution' : interrupted ? 'error_during_execution' : 'success',
     is_error: Boolean(failure) || interrupted,
     result: failure ?? '',
     total_cost_usd: 0,

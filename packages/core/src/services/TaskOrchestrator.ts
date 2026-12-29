@@ -66,7 +66,7 @@ import { sessionDataDir } from '../utils/sessionStore';
 import { landedOnOf } from './LandingLedger';
 import { tookInLine } from './mergeWording';
 import { inBranchRefusal, type RevertScope, type TaskRevertPreview } from './taskRevert';
-import type { RunMergeView, RunActivity } from './SessionMessage';
+import type { LimitReset, RunMergeView, RunActivity } from './SessionMessage';
 import { ScriptRunner } from './ScriptRunner';
 import { withChange, type StoredHandoff } from '../models/Handoff';
 import { userTaskHandoff } from '../models/DerivedHandoff';
@@ -623,6 +623,7 @@ export class TaskOrchestrator {
       settled: (taskId) => this.afterVerdict(taskId),
       resume: (taskId, now) => this.resumeTask(taskId, now),
       limitFound: (runner, at) => deps.limitFound(runner, at),
+      announced: (runner, reset) => this.pool.limitAnnounced(runner, reset),
       retryAt: (taskId, why) => (this.retriesFailedTurns() ? this.turnRetries.nextTry(taskId, 'usage-limit', why) : null),
     });
 
@@ -3618,6 +3619,33 @@ export class TaskOrchestrator {
   standsBut(asking: ReadonlySet<string>): boolean {
     if (this.runs.blocked) return this.decisions === 0 && this.attempts.taskIds().every((id) => asking.has(id));
     return !this.movesBeside(asking);
+  }
+
+  /**
+   * The usage limits this plan's tasks wait on, paused on one or kept by it
+   * from starting, once nothing else of it is at work or can start; null while
+   * something is. `below` answers for a task whose work is a plan of its own:
+   * the limits that plan stands still on, or null. A resume or a retry set for
+   * later is no work, however sure: what waits for one is what stands still.
+   */
+  limitsStoodOn(below: (taskId: string) => readonly LimitReset[] | null): LimitReset[] | null {
+    if (this.admissions > 0 || this.startHolds > 0 || this.merging || this.decisions > 0) return null;
+    const children: LimitReset[] = [];
+    for (const id of this.attempts.taskIds()) {
+      const under = below(id);
+      if (!under || under.length === 0) return null;
+      children.push(...under);
+    }
+    if (this.store.allTasks.some((task) => this.repairWait(task.id) === 'slot')) return null;
+    if (this.isScheduling && this.refusedStart === null && !this.deps.nodeRefusal?.() && this.readyNow().length > 0) return null;
+    const held = this.store.allTasks.flatMap((task) => {
+      if (pausedOnLimit(task)) return [this.store.resolveTaskRunner(task)];
+      // Another plan of the tree found the limit: this task never ran into it, and only it keeps the task from starting.
+      if (task.status !== 'pending' && task.status !== 'approved') return [];
+      const waits = this.startWaits(task);
+      return this.scheduledRun && waits.every(({ kind }) => kind === 'usage-limit') ? waits.flatMap((wait) => (wait.kind === 'usage-limit' ? [wait.runner] : [])) : [];
+    });
+    return [...held.map((runner) => ({ runner, resetsAt: this.pool.announcedReset(runner)?.toISOString() ?? null })), ...children];
   }
 
   private movesBeside(waiting: ReadonlySet<string>): boolean {

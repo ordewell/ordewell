@@ -2098,15 +2098,15 @@ test('the visual tour', async () => {
   };
 
   await answerRunnersWith(NONE_INSTALLED);
-  // Folded under how to install one; opened here so the install cards are measured too.
-  await welcome3.getByText(/^More agents/).click({ timeout: 60_000 }).catch(() => undefined);
-  await state(welcome3, 'welcome-none-installed', 'Welcome with no agent installed: how to install one, and every install card with More agents open', async () => {
-    await expect(welcome3.getByRole('button', { name: 'Copy the Claude Code install command' })).toBeVisible();
-    await expect(welcome3.locator('.welcome-runner[data-state="missing"]')).toHaveCount(RUNNER_IDS.length, { timeout: 60_000 });
-    await expect(welcome3.getByRole('button', { name: 'Docs' })).toHaveCount(RUNNER_IDS.length);
+  // Behind the first of the two ways to start; opened here so the longest state is measured.
+  await welcome3.getByRole('button', { name: 'Choose a coding agent' }).click({ timeout: 60_000 }).catch(() => undefined);
+  await welcome3.getByRole('button', { name: /^Kimi Code/ }).click().catch(() => undefined);
+  await state(welcome3, 'welcome-none-installed', 'Welcome with no agent installed: every agent to choose from, the last one chosen', async () => {
+    await expect(welcome3.locator('.agent-choice')).toHaveCount(RUNNER_IDS.length, { timeout: 60_000 });
+    await expect(welcome3.getByRole('button', { name: 'Copy the Kimi Code install command' })).toBeVisible();
     await expect(welcome3.locator('.welcome-recent[data-state="loading"]')).toHaveCount(0, { timeout: 30_000 });
   }, {
-    ensure: async () => { await welcome3.locator(`.welcome-runner[data-runner="${RUNNER_IDS[RUNNER_IDS.length - 1]}"]`).evaluate((el) => el.scrollIntoView({ block: 'end' })); },
+    ensure: async () => { await welcome3.locator('.agent-choice').last().evaluate((el) => el.scrollIntoView({ block: 'end' })); },
   });
 
   await answerRunnersWith(DETECTION_FAILED);
