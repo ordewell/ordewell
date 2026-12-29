@@ -179,7 +179,7 @@ for scripting.
 From an MCP client such as Cursor or Zed, see [Ordewell over MCP](docs/mcp.md).
 To start or follow runs on another machine over SSH, see [remote control](docs/remote.md).
 
-Tried it? [Tell us how your first run went](https://github.com/ordewell/ordewell/discussions/115).
+Using Ordewell? [Tell us what you run with it](https://github.com/ordewell/ordewell/discussions/987).
 
 ## How it works
 
@@ -211,6 +211,7 @@ If Codex's sandbox cannot start on your machine, see
 [troubleshooting](docs/troubleshooting.md). For the experimental container mode,
 off in published versions, see [running tasks in containers](docs/containers.md).
 Use `ordewell traces on` to send run traces to a local receiver. See [local trace export](docs/telemetry.md).
+To keep agents working on a server that stays on, see [run Ordewell on a small server](docs/server.md).
 
 ## Contributing
 

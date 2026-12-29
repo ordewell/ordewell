@@ -138,7 +138,7 @@ Ordewell は、スクリプトから使うための[コマンドラインのワ�
 
 Cursor や Zed などの MCP クライアントから使うには、[Ordewell over MCP](docs/mcp.md) を参照してください。
 
-試してみましたか？[初回実行がどうだったか教えてください](https://github.com/ordewell/ordewell/discussions/115)。
+Ordewell を使っていますか？[何に使っているか教えてください](https://github.com/ordewell/ordewell/discussions/987)。
 
 ## 仕組み
 
@@ -149,6 +149,7 @@ Cursor や Zed などの MCP クライアントから使うには、[Ordewell ov
 ## ドキュメント
 
 [ドキュメント](https://ordewell.ai/docs)では、プランナーのオプション、スキル、コマンド、設定、プラットフォームに関する注意事項を扱っています。[デスクトップガイド](docs/desktop/README.md)では、アプリのインストール、ウィンドウ、設定について説明しています。設計上の決定は、却下された選択肢も含めて[アーキテクチャ決定記録](docs/adr/)に記録されており、[CONTEXT.md](CONTEXT.md) がプロジェクトの用語を定義しています。プランナーとランナーがそれぞれモデルと認証情報をどう取得するかは、[プランナーとランナー](docs/planners-and-runners.md)を参照してください。独自のプランナースキルやタスクスキルを書くには、[スキルガイド](docs/skills.md)を参照してください。Codex のサンドボックスがお使いのマシンで起動しない場合は、[トラブルシューティング](docs/troubleshooting.md)を参照してください。公開版ではオフになっている実験的なコンテナモードについては、[コンテナでのタスク実行](docs/containers.md)を参照してください。
+常時稼働のサーバーでエージェントを動かし続けるには、[小さなサーバーで Ordewell を実行する](docs/server.md)を参照してください。
 
 ## コントリビューション
 

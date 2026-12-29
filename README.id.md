@@ -195,7 +195,7 @@ Dari klien MCP seperti Cursor atau Zed, lihat [Ordewell melalui MCP](docs/mcp.md
 Untuk memulai atau memantau eksekusi di mesin lain melalui SSH, lihat
 [kontrol jarak jauh](docs/remote.md).
 
-Sudah mencobanya? [Ceritakan pengalaman eksekusi pertama Anda](https://github.com/ordewell/ordewell/discussions/115).
+Menggunakan Ordewell? [Ceritakan apa yang Anda jalankan dengannya](https://github.com/ordewell/ordewell/discussions/987).
 
 ## Cara kerja
 
@@ -229,6 +229,7 @@ skill tugas sendiri, lihat [panduan skills](docs/skills.md). Jika sandbox Codex 
 dapat dijalankan di mesin Anda, lihat [pemecahan masalah](docs/troubleshooting.md).
 Untuk mode kontainer eksperimental yang nonaktif pada versi terbitan, lihat
 [menjalankan tugas di dalam kontainer](docs/containers.md).
+Agar agen tetap bekerja di server yang selalu menyala, lihat [menjalankan Ordewell di server kecil](docs/server.md).
 
 ## Berkontribusi
 

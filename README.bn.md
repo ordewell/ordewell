@@ -180,7 +180,7 @@ Cursor, Windsurf বা VSCodium হলে [Open VSX](https://open-vsx.org/exten
 Cursor বা Zed-এর মতো MCP ক্লায়েন্ট থেকে ব্যবহার করতে [MCP দিয়ে Ordewell](docs/mcp.md) দেখুন।
 SSH দিয়ে অন্য মেশিনে রান শুরু বা অনুসরণ করতে [রিমোট কন্ট্রোল](docs/remote.md) দেখুন।
 
-ব্যবহার করে দেখেছেন? [আপনার প্রথম রান কেমন হলো, আমাদের জানান](https://github.com/ordewell/ordewell/discussions/115)।
+Ordewell ব্যবহার করছেন? [আপনি এটি দিয়ে কী চালান, আমাদের জানান](https://github.com/ordewell/ordewell/discussions/987)।
 
 ## যেভাবে কাজ করে
 
@@ -209,6 +209,7 @@ git রিপোজিটরি না থাকলে বা আলাদা �
 লিখতে [স্কিল গাইড](docs/skills.md) দেখুন। আপনার মেশিনে Codex-এর sandbox চালু না হলে
 [সমস্যা সমাধান](docs/troubleshooting.md) দেখুন। পরীক্ষামূলক কন্টেইনার মোড প্রকাশিত সংস্করণে
 বন্ধ থাকে; এর জন্য [কন্টেইনারে টাস্ক চালানো](docs/containers.md) দেখুন।
+সবসময় চালু থাকা সার্ভারে এজেন্টদের কাজ চালিয়ে যেতে [ছোট সার্ভারে Ordewell চালানো](docs/server.md) দেখুন।
 
 ## অবদান রাখুন
 

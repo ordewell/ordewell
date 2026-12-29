@@ -138,7 +138,7 @@ Ordewell 还支持用于编写脚本的[命令行工作流](https://ordewell.ai/
 
 在 Cursor、Zed 等 MCP 客户端中使用，参见 [Ordewell over MCP](docs/mcp.md)。
 
-试过了吗？[告诉我们你的首次运行情况](https://github.com/ordewell/ordewell/discussions/115)。
+在用 Ordewell 吗？[告诉我们你用它运行什么](https://github.com/ordewell/ordewell/discussions/987)。
 
 ## 工作原理
 
@@ -149,6 +149,7 @@ Planner 只读；任务以你的身份、按计划分配的模式运行。在 Fu
 ## 文档
 
 [文档](https://ordewell.ai/docs)涵盖 Planner 选项、skill、命令、配置和平台说明。[桌面指南](docs/desktop/README.md)介绍应用的安装、窗口和设置。设计决策（包括被否决的方案）记录在[架构决策记录](docs/adr/)中，[CONTEXT.md](CONTEXT.md) 定义了项目的术语。关于 Planner 和各个 Runner 如何获取模型和凭据，参见 [Planner 和 Runner](docs/planners-and-runners.md)。要编写你自己的 Planner skill 或任务 skill，参见 [skill 指南](docs/skills.md)。如果 Codex 的沙箱无法在你的机器上启动，参见[故障排除](docs/troubleshooting.md)。关于实验性的容器模式（在已发布的版本中处于关闭状态），参见[在容器中运行任务](docs/containers.md)。
+要让代理在常开的服务器上持续工作，参见[在小型服务器上运行 Ordewell](docs/server.md)。
 
 ## 参与贡献
 
