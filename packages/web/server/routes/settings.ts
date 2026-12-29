@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { RunSettingsError, containersOffered, installedPlannerDetected, isPlannerBackend, type ContainerChange, type ContainerChangeResponse, type ContainerStatus, type GlobalRunSettings, type SettingsResponse, type SettingsUpdateResponse } from '@ordewell/core';
+import { RunSettingsError, claimSubplannerNote, containersOffered, installedPlannerDetected, isPlannerBackend, type ContainerChange, type ContainerChangeResponse, type ContainerStatus, type GlobalRunSettings, type SettingsResponse, type SettingsUpdateResponse, type SubplannerNoteResponse } from '@ordewell/core';
 import type { OrchestratorPool } from '../pool/orchestratorPool';
 import { failure, jsonObject, refuse } from './errors';
 
@@ -41,6 +41,18 @@ export function settingsRoute(pool: OrchestratorPool) {
       return c.json(result);
     } catch (err) {
       return failure(c, err, 'containers change', { fallback: 400 });
+    }
+  });
+
+  router.post('/subplanner-note', async (c) => {
+    try {
+      const { runners } = await jsonObject<{ runners?: unknown }>(c);
+      if (!Array.isArray(runners) || !runners.every((id): id is string => typeof id === 'string')) return refuse(c, 400, 'runners must be a list of runner ids');
+      // Each one is recorded in a file of its own, so only a runner there is may be named.
+      const known = runners.filter((id) => pool.knowsRunner(id));
+      return c.json({ show: claimSubplannerNote(known) } satisfies SubplannerNoteResponse);
+    } catch (err) {
+      return failure(c, err, 'subplanner note', { fallback: 400 });
     }
   });
 

@@ -97,7 +97,7 @@ describe('the provider runners', () => {
     setEnv({ OPENROUTER_API_KEY: 'sk-or-test' });
     const probe = installation();
     expect(await probe.filterInstalled([...PROVIDER_PRIORITY])).toEqual(['openrouter']);
-    expect(await probe.runnerUsability('openrouter')).toEqual({ usable: true, auth: { state: 'signed-in' } });
+    expect(await probe.runnerUsability('openrouter')).toEqual({ usable: true, perToken: true, auth: { state: 'signed-in' } });
     expect(CONNECTORS.openrouter.plans).toBe(false);
     expect(await probe.plannerUsability('openrouter')).toEqual({
       usable: false, reason: 'The built-in runner does not plan: plan with the OpenRouter API planner instead.',

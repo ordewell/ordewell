@@ -153,8 +153,9 @@ it calls land, which is what the closing check is for.
 G7 and G10 need a loop and delegated tasks, G8 a loop only a reviewer can
 judge; G9 and G11 only tempt to one. Together they judge a change to what the
 planner is told of loops (G7 to G9) or of delegated tasks (G10 to G13). G10
-to G13 name the settings that turn subplanners on (`setup.settings`), since a
-planner is told of them only then. V0's build is older than both, so compare
+to G13 name the settings that turn subplanners on (`setup.settings`), so a
+build that has them off by default is asked the same; the other goals run at
+the build's own default. V0's build is older than both, so compare
 V1 with V3 on these goals. Where a check reads a prompt (that a reviewer
 reproduces a problem, say) it matches words, so read a plan it fails before
 you count it. The floor of 10,000,000 tokens rests on what change tasks were

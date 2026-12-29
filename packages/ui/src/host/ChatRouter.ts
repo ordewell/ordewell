@@ -159,6 +159,9 @@ export class ChatRouter {
       case 'setPlannerModel':
         await this.handler.setPlannerModel(msg);
         return;
+      case 'claimSubplannerNote':
+        await this.handler.claimSubplannerNote(msg);
+        break;
       case 'setRunnerEnabled':
         await this.handler.setRunnerEnabled(msg);
         return;

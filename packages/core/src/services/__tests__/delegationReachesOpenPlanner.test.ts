@@ -21,7 +21,7 @@ afterEach(() => { vi.useRealTimers(); });
 
 /** An open planner conversation, one answered message in, with nothing running. */
 async function open(options: Options = {}, tasks = [task('t1', 1)]): Promise<Env> {
-  const env = await supervised(tasks, { execute: false, ...options, settings: { supervisorLevel: 'off', ...options.settings } });
+  const env = await supervised(tasks, { execute: false, ...options, settings: { supervisorLevel: 'off', delegationTokens: 0, ...options.settings } });
   await say(env, 'Hello');
   return env;
 }
@@ -113,7 +113,7 @@ describe('a change of the Subplanners setting in an open session', () => {
   });
 
   it('is left to the user\'s next message by a wake-up turn', async () => {
-    const env = await wokenUp({ settings: { supervisorLevel: 'watch' } });
+    const env = await wokenUp({ settings: { supervisorLevel: 'watch', delegationTokens: 0 } });
     env.planner.calls[0].finish(prose('Looks fine.'));
     await settled();
     expect(openings(env)).toHaveLength(1);

@@ -1411,6 +1411,8 @@ describe("the Settings panel's Run block", () => {
   });
 
   it('asks before turning delegation on, once it is offered', async () => {
+    h.settings.updateRunSettings({ delegationTokens: 0 });
+    h.settings.updateRunSettings.mockClear();
     delegation.offered = true;
     const run = { delegationTokens: 5000000 };
     warning.mockResolvedValue(undefined);
@@ -1426,6 +1428,8 @@ describe("the Settings panel's Run block", () => {
   });
 
   it('words the confirmation as Subplanners: the limit, and what runs unread', async () => {
+    h.settings.updateRunSettings({ delegationTokens: 0 });
+    h.settings.updateRunSettings.mockClear();
     delegation.offered = true;
     warning.mockResolvedValue(undefined);
     h.chat.messages.fire({ type: 'changeSettings', change: { run: { delegationTokens: 5000000 } } });
@@ -1460,7 +1464,7 @@ describe("the Settings panel's Run block", () => {
 
     await vi.waitFor(() => expect(h.settings.updateRunSettings).toHaveBeenCalledWith({ supervisorLevel: 'off' }));
     expect(warning).not.toHaveBeenCalled();
-    expect(h.settings.getRunSettings().delegationTokens).toBe(0);
+    expect(h.settings.getRunSettings().delegationTokens).toBe(200_000_000);
   });
 
   it('saves the parallel limit, and refuses one below 1', async () => {

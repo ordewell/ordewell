@@ -1,6 +1,6 @@
 import React, { forwardRef, useEffect, useId, useState } from 'react';
 import type { GlobalRunSettings, SupervisorLevel } from '@ordewell/core';
-import { DEPTH_LIMIT, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUPERVISOR_LEVEL_LABEL, TASK_CONNECTORS_HINT, parallelHint, supervisorPausedLine, parseCount, turnSubplannersOn } from '@ordewell/core/plan-utils';
+import { DEPTH_LIMIT, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUPERVISOR_LEVEL_LABEL, TASK_CONNECTORS_HINT, parallelHint, perTokenLine, supervisorPausedLine, parseCount, turnSubplannersOn } from '@ordewell/core/plan-utils';
 import { AUTONOMY, AUTORUN_HINT, MERGE_AT_GATES_HINT, retriesHint, SUPERVISOR_HINT, SUPERVISOR_LEVELS } from '../../design/runSettings';
 import { SubplannerLimit } from '../../design/SubplannerLimit';
 import { useDelegationOffered } from '../delegationOffered';
@@ -113,6 +113,8 @@ const AUTORUN: PillOption<boolean>[] = [
 /** The Settings panel's Run block (ADR-0030): every run setting one click away, each saved by the host as it changes. */
 interface RunSettingsRowsProps {
   value: RunSettingsValue;
+  /** The names of the runners switched on that may be billed per token (ADR-0055 D22). */
+  perToken?: readonly string[];
   /** Why the open run's supervisor stopped, if it did. */
   supervisorStopped?: string;
   /** When the pause the wake-up rate guard began ends, if one is under way. */
@@ -120,7 +122,7 @@ interface RunSettingsRowsProps {
   onChange(change: SettingsChange): void;
 }
 
-const RunSettingsBlock = forwardRef<HTMLElement, RunSettingsRowsProps & { expanded: boolean; onToggle(): void }>(function RunSettingsBlock({ value, supervisorStopped, supervisorPausedUntil, expanded, onToggle, onChange }, ref) {
+const RunSettingsBlock = forwardRef<HTMLElement, RunSettingsRowsProps & { expanded: boolean; onToggle(): void }>(function RunSettingsBlock({ value, perToken, supervisorStopped, supervisorPausedUntil, expanded, onToggle, onChange }, ref) {
   const { run } = value;
   const offered = useDelegationOffered();
   const summary = [
@@ -145,12 +147,12 @@ const RunSettingsBlock = forwardRef<HTMLElement, RunSettingsRowsProps & { expand
         {/* Beside the toggle, not inside it, so the button is still named just "Run". */}
         {!expanded && <div className="setup-panel-summary run-settings-summary">{summary}</div>}
       </div>
-      {expanded && <RunSettingsRows value={value} supervisorStopped={supervisorStopped} supervisorPausedUntil={supervisorPausedUntil} onChange={onChange} />}
+      {expanded && <RunSettingsRows value={value} perToken={perToken} supervisorStopped={supervisorStopped} supervisorPausedUntil={supervisorPausedUntil} onChange={onChange} />}
     </section>
   );
 });
 
-function RunSettingsRows({ value, supervisorStopped, supervisorPausedUntil, onChange }: RunSettingsRowsProps) {
+function RunSettingsRows({ value, perToken = [], supervisorStopped, supervisorPausedUntil, onChange }: RunSettingsRowsProps) {
   const offered = useDelegationOffered();
   const { run } = value;
   const on = run.delegationTokens > 0;
@@ -205,6 +207,7 @@ function RunSettingsRows({ value, supervisorStopped, supervisorPausedUntil, onCh
             label="Subplanners" options={SUBPLANNERS} current={on}
             onPick={(turnOn) => onChange({ run: turnOn ? turnSubplannersOn(run) : { delegationTokens: 0 } })}
           />
+          {perToken.length > 0 && <div className="setup-block-hint">{perTokenLine(perToken)}</div>}
           {on && <SubplannerLimit run={run} onChange={(change) => onChange({ run: change })} />}
           {on && (
             <NumberRow

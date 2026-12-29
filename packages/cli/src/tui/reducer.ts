@@ -28,6 +28,7 @@ import {
   handleMouseSelect, isMouseSelect, isScrollKey, isWheel, scrollChat, scrollDelta, scrollPointed, settlePanes, settlePlan, cursorOn, toggleDetail,
 } from './reducers/pointer';
 import { clamp, clampSelection, clearNotice, exit, reportError, requestQuit, stale, staleFailure, step, type Action, type Effect, type RunMessage, type Step } from './reducers/shared';
+import { oweSubplannerNote } from './reducers/subplannerNote';
 import { belongsAbove, childFailed, childGone, childKey, childLost, childMessaged, treeMoved, aimed, childrenListed, commandInChild, confirmMoved, holdStopQuestion, leaveChild, onParent, readLanded, routeChild, sendAllToChild, speakToChild, takeBackHeld } from './reducers/children';
 import { treeRead } from './reducers/planList';
 import { rootId } from './reducers/children';
@@ -103,7 +104,7 @@ function holdPlanInView(after: TuiState): TuiState {
 export function reduce(state: TuiState, action: Action): Step {
   if (belongsAbove(state, action)) return onParent(state, (parent) => reduce(parent, action), action.type === 'key');
   const routed = routeChild(state, action, heldInPlace(state, action, showHeldGoal(nextTip(state, namePlanEdited(state, reduceAction(state, action))))));
-  return forgetTree(state, nameRunnerSession(namePlannerSession(holdStopQuestion(state, routed))));
+  return oweSubplannerNote(state, forgetTree(state, nameRunnerSession(namePlannerSession(holdStopQuestion(state, routed)))));
 }
 
 /**

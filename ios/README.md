@@ -211,8 +211,8 @@ before that route refuses: the page then says to update Ordewell there.
 
 The sliders button in a session opens its settings, in the words of Desktop's
 Settings: Planner, Runners, Run and, where the computer offers them,
-Subplanners, marked Experimental. Full autonomy, a supervisor that acts,
-Autorun, merging at gates and turning Subplanners on are confirmed first. A tree
+Subplanners. Full autonomy, a supervisor that acts,
+Autorun, merging at gates and turning Subplanners back on are confirmed first. A tree
 budget under the 3 million tokens a delegated task needs is refused. A task's runner and model are
 under *Details* on the task, for as long as Desktop's card lets them change. All
 names, their order and what is chosen come from the computer.

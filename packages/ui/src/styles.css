@@ -6340,6 +6340,10 @@ body.vscode-high-contrast-light .task-card.expanded {
 }
 
 /* ---- Slash Command Output ---- */
+.subplanner-note-strip {
+  margin: 12px 14px;
+}
+
 .slash-output {
   margin: 8px 14px;
   padding: 10px 14px;

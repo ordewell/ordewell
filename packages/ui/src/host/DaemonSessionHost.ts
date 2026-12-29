@@ -1530,6 +1530,7 @@ export class DaemonSessionHost {
       setPlanner: (provider) => this.setPlanner(provider),
       setPlannerModel: (change) => this.setPlannerModel(change),
       setRunnerEnabled: (runnerId, enabled) => this.setRunnerEnabled(runnerId, enabled),
+      claimSubplannerNote: (runners) => this.claimSubplannerNote(runners),
       runnerOn: (runnerId) => this.snapshot.state.enabledRunnerIds.includes(runnerId),
       runnersSettled: () => this.rereadCatalog(),
       runBlock: async (sessionId) => runBlockOf(await this.call('settings.get', { workspace: this.workspace, sessionId })),
@@ -2239,6 +2240,11 @@ export class DaemonSessionHost {
   }
 
   /** A Runners pill: the open session's own list (ADR-0086), answered with what the daemon holds of it now. */
+  /** Whether to show the note on subplanners for `runners` now (ADR-0055 D22); a daemon older than it never says so. */
+  async claimSubplannerNote(runners: string[]): Promise<boolean> {
+    return this.call('settings.subplannerNote', undefined, { runners }).then(({ show }) => show, () => false);
+  }
+
   private async setRunnerEnabled(runnerId: string, enabled: boolean): Promise<boolean> {
     const sessionId = this.sessionId;
     const held = this.fresh;

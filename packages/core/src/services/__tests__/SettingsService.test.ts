@@ -692,7 +692,7 @@ describe('SettingsService', () => {
   });
 
   describe('run settings (ADR-0030)', () => {
-    it('defaults to a watching supervisor, no automatic merge, no autorun, 2 retries and 12 reads', () => {
+    it('defaults to a watching supervisor, no automatic merge, no autorun, 2 retries, 12 reads and subplanners on', () => {
       expect(service.getRunSettings()).toEqual({
         supervisorLevel: 'watch',
         mergeAtGatesAutomatically: false,
@@ -701,8 +701,8 @@ describe('SettingsService', () => {
         autorun: false,
         supervisorRetryLimit: 2,
         wakeUpReadBudget: 12,
-        delegationTokens: 0,
-        delegationBudget: 0,
+        delegationTokens: 200_000_000,
+        delegationBudget: 200_000_000,
         delegationUnlimited: false,
         delegationDepth: 2,
       });
@@ -719,8 +719,8 @@ describe('SettingsService', () => {
         autorun: false,
         supervisorRetryLimit: 2,
         wakeUpReadBudget: 12,
-        delegationTokens: 0,
-        delegationBudget: 0,
+        delegationTokens: 200_000_000,
+        delegationBudget: 200_000_000,
         delegationUnlimited: false,
         delegationDepth: 2,
       });

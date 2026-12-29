@@ -120,7 +120,8 @@ function stripBrackets(host: string): string {
   return host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host;
 }
 
-function vetHostUnresolved(host: string): EgressCheck | undefined {
+/** What a host settles without a lookup, on any port; undefined where only its address can tell. */
+export function vetHostUnresolved(host: string): EgressCheck | undefined {
   const bare = stripBrackets(host);
   if (isIP(bare)) {
     const reason = blockedAddressReason(bare);

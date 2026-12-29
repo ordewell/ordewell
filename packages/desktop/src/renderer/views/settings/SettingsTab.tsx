@@ -1,12 +1,12 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { ChevronDown, ChevronRight, CircleAlert, KeyRound, LogIn, RotateCw } from 'lucide-react';
 import {
-  AUTONOMY, AUTORUN_HINT, Button, EmptyState, Icon, LoadingState, MERGE_AT_GATES_LABEL, PLANNER_HINT, retriesHint, RUNNERS_HINT, SUPERVISOR_LEVELS,
+  AUTONOMY, AUTORUN_HINT, Button, EmptyState, Icon, LoadingState, MERGE_AT_GATES_LABEL, PLANNER_HINT, retriesHint, RUNNERS_HINT, SubplannerNote, SUPERVISOR_LEVELS, useSubplannerNote,
 } from '@ordewell/ui/design';
 import type { DiscoveredModel, SettingsResponse, SupervisorLevel } from '@ordewell/core';
 import type { PlannerBackend } from '@ordewell/ui/protocol';
 import {
-  AGENT_DEFAULT_MODEL, describeSignInWays, isProviderRunner, runnerEntryReadiness, setsUpKey, signInAction, signInOfVerdict,
+  AGENT_DEFAULT_MODEL, baseRunnerOf, describeSignInWays, perTokenRunners, subplannerNoteAbout, isProviderRunner, runnerEntryReadiness, setsUpKey, signInAction, signInOfVerdict,
   MAX_LOG_CLEANUP_DAYS, MIN_LOG_CLEANUP_DAYS, parallelHint, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, TRIM_AFTER_DAYS,
   SUPERVISOR_LEVEL_LABEL, supervisorPausedLine, TERMINAL_UI_SIGN_IN, type RunnerSignIn,
   describeRefusedPlannerModel, NO_PLANNER_MODEL, plannerCandidates, plannerModelRefusal, plannerModels, typedPlannerModelId,
@@ -227,6 +227,14 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
     settings, runners, runnersLoading, runnersError, savingRunners, models, modelsLoading, modelsError, prefs, busy, loading, error, backends, accounts, accountsError, accountsBusy,
   } = view;
   // Held here as well as in the prefs so the disclosure answers the click at once, not after the write.
+  const note = useSubplannerNote({
+    about: settings && !runnersLoading ? subplannerNoteAbout(settings.run, settings.delegationOffered === true, runners) : null,
+    claim: (ids) => host.claimSubplannerNote(ids),
+  });
+  const switchRunner = (id: string, enabled: boolean): void => {
+    void setRunner(id, enabled);
+    if (enabled) note.picked(id);
+  };
   const [advancedChoice, setAdvancedChoice] = useState<boolean | undefined>(undefined);
   const advancedOpen = advancedChoice ?? prefs?.settingsAdvancedOpen ?? false;
   if (loading && !settings) return <LoadingState label="Loading settings…" />;
@@ -364,8 +372,11 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
                   checked={row.enabled}
                   disabled={!row.installed || savingRunners.includes(row.id)}
                   hint={runnerHint(row) || undefined}
-                  onChange={(enabled) => { void setRunner(row.id, enabled); }}
+                  onChange={(enabled) => switchRunner(row.id, enabled)}
                 />
+                {note.shown.length > 0 && note.beside !== undefined && baseRunnerOf(note.beside) === row.id && (
+                  <SubplannerNote runners={note.shown} run={settings.run} disabled={busy} onChange={(change) => { void updateRun(change); }} onClose={note.close} />
+                )}
                 {row.installed && ((!models && modelsLoading) || (modelsLoading && models?.pendingRunners?.includes(row.id))) ? <LoadingState inline label={`Loading ${row.name} models…`} /> : row.installed && !models && modelsError ? null : row.installed ? (
                   <ModelAllowlist
                     runnerId={row.id}
@@ -403,7 +414,7 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
                     onAdd={(label, home) => addAccount(row.id, label, home)}
                     onRename={renameAccount}
                     onRemove={removeAccount}
-                    onEnable={(id, enabled) => { void setRunner(id, enabled); }}
+                    onEnable={switchRunner}
                     onSignedIn={() => host.accountsChanged()}
                   />
                 )}
@@ -556,11 +567,10 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
               onCommit={(wakeUpReadBudget) => { void updateRun({ wakeUpReadBudget }); }}
             />
           )}
-          {/* Settings that are not ready for everyone; the daemon says whether it offers subplanners at all. */}
+          {/* The daemon says whether it offers subplanners at all. */}
           {settings.delegationOffered === true && (
             <div className="settings-group">
-              <h4>Experimental</h4>
-              <Subplanners run={settings.run} pending={settings.delegationPending === true} busy={busy} onChange={updateRun} />
+              <Subplanners run={settings.run} perToken={perTokenRunners(runners).map((r) => r.name)} pending={settings.delegationPending === true} busy={busy} onChange={updateRun} />
             </div>
           )}
         </div>

@@ -34,6 +34,8 @@ export interface RunnerMeta {
   enabled: boolean;
   /** The runner's readiness as its host judges it (ADR-0052); absent from a host that predates it. */
   readiness?: RunnerReadiness;
+  /** What it uses may be billed per token, as far as the host knows (ADR-0055 D22). */
+  perToken?: boolean;
 }
 
 export interface RunnerModeMeta {
@@ -268,6 +270,8 @@ export type WebviewToHost =
    * wanted, so a repeated or stale click can never flip a newer choice back;
    * `requestId` is what the host's `runnerChoiceSaved` answers.
    */
+  /** The note on subplanners is about to be seen (ADR-0055 D22): answered by `subplannerNoteClaimed`, whether to show it. */
+  | { type: 'claimSubplannerNote'; runners: RunnerId[]; requestId: string }
   | { type: 'setRunnerEnabled'; runnerId: RunnerId; enabled: boolean; requestId: string }
   /**
    * Who plans (ADR-0009) — a vendor provider id or one of the harness planners.
@@ -417,6 +421,7 @@ export type HostToWebview =
    * `delegationOffered`: whether this build offers delegation, which only the host can read (ADR-0055 D21).
    * `delegationPending`: a change of it waits for the user's next message to reach the planner.
    */
+  | { type: 'subplannerNoteClaimed'; requestId: string; show: boolean }
   | { type: 'setRunSettings'; autonomous: boolean; run: GlobalRunSettings; maxParallel: number; delegationOffered?: boolean; delegationPending?: boolean }
   /** `/settings`: open the Settings panel at its Run block. */
   | { type: 'openSettings' }

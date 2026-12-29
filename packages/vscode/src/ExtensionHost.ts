@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import {
-  AccountLimitMonitor, SettingsService, delegationOffered, listRunnerAccounts, runnerAccountsFile, assignedRunnerOf, createSession, createSkillsService, detectInstalledPlanner, installedPlannerAnswered, installedPlannerDetected, isPlannerBackend, createEmptyPlan, flattenTasks, parseMaxParallel, sessionRuntimeSettings, sessionTrimmedAt, taskRefOf,
+  AccountLimitMonitor, SettingsService, claimSubplannerNote, delegationOffered, listRunnerAccounts, runnerAccountsFile, assignedRunnerOf, createSession, createSkillsService, detectInstalledPlanner, installedPlannerAnswered, installedPlannerDetected, isPlannerBackend, createEmptyPlan, flattenTasks, parseMaxParallel, sessionRuntimeSettings, sessionTrimmedAt, taskRefOf,
   type IIsolationPreview, type PlannerBackendId, type GlobalRunSettings, type LastGoal, type LegacyPlanState, type RunnerId, type Session, type SessionDeps,
 } from '@ordewell/core';
 import { registerCommands, type CommandDeps } from './commands/CommandRegistry';
@@ -503,6 +503,7 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
         if (!saved) log(`Ignored a request to switch the unknown runner "${runnerId}" ${enabled ? 'on' : 'off'}.`);
         return enabledHere().includes(runnerId);
       },
+      claimSubplannerNote: async (runners) => claimSubplannerNote(runners),
       runnerOn: (runnerId) => enabledHere().includes(runnerId),
       runnersSettled: () => services.chatProvider.setEnabledRunnerIds(enabledHere()),
     },

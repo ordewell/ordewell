@@ -601,7 +601,7 @@ export function acpConnector(profile: AcpProfile): RunnerConnector {
     ...(profile.signInRoute ? { signInRoute: profile.signInRoute } : {}),
     ...(profile.minVersion ? { minVersion: profile.minVersion } : {}),
     keyGrant: acpKeyGrant(profile),
-    ...(profile.keyRoute ? { handsKey: (env, model) => handsKey(profile.keyRoute!, env, model) } : {}),
+    ...(profile.keyRoute ? { handsKey: (env, model) => handedKey(profile.keyRoute!, env, model) !== null, keyEndpoint: (env) => handedKey(profile.keyRoute!, env)?.endpoint.baseUrl } : {}),
   };
 }
 
@@ -610,11 +610,11 @@ function acpKeyGrant(profile: AcpProfile): KeyGrant {
   return profile.keyRoute ? { kind: 'route', route: profile.keyRoute } : { kind: 'never', why: 'The agent signs in on its own; it has no key route.' };
 }
 
-/** Whether the route hands a task started under `env` on `model` a key; a start it would refuse hands none. */
-function handsKey(route: AcpKeyRoute, env: Readonly<Record<string, string | undefined>>, model?: string): boolean {
+/** The key the route hands a task started under `env` on `model`; a start it would refuse is handed none. */
+function handedKey(route: AcpKeyRoute, env: Readonly<Record<string, string | undefined>>, model?: string): ReturnType<typeof grantKey> {
   try {
-    return grantKey(route, { env, kind: 'task', ...(model ? { model } : {}) }) !== null;
+    return grantKey(route, { env, kind: 'task', ...(model ? { model } : {}) });
   } catch {
-    return false;
+    return null;
   }
 }

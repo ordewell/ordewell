@@ -87,6 +87,7 @@ import type {
   ResumeRunResponse,
   RewindTargetsResponse,
   RunnersResponse,
+  SubplannerNoteResponse,
   SkillsResponse,
   ServerInfoResponse,
   SessionListResponse,
@@ -422,6 +423,8 @@ export const DAEMON_ROUTES = {
   'settings.get': row<SettingsResponse>()({ method: 'GET', path: '/api/settings', query: ['workspace', 'sessionId'], sessionIn: 'query', phone: 'in-project' }),
   // Run settings and credentials ride one body: a phone's update is judged by its keys (`phoneSettingsRefusal`).
   'settings.update': row<SettingsUpdateResponse, SettingsUpdateRequest>()({ method: 'PATCH', path: '/api/settings', sessionIn: 'body', phone: 'by-key' }),
+  // The surface that is about to show it claims it, for the runners it names; a phone's showing counts as any other's.
+  'settings.subplannerNote': row<SubplannerNoteResponse, { runners: string[] }>()({ method: 'POST', path: '/api/settings/subplanner-note', phone: 'no-folder' }),
   'settings.containers': row<ContainerStatus>()({ method: 'GET', path: '/api/settings/containers', query: ['workspace', 'prove'], phone: 'computer-only' }),
   // Its workspace rides in the body beside the one change, as `settings.update`'s does. The image is what the computer pulls and runs, and a login is a credential.
   'settings.updateContainers': row<ContainerChangeResponse, ContainerChange & { workspace?: string }>()({ method: 'PATCH', path: '/api/settings/containers', phone: 'computer-only' }),

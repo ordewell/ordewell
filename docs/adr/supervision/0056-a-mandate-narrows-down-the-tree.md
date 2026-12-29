@@ -476,7 +476,7 @@ Judgment stays the planner's.
   Deep autonomy adds no capability today. It does remove a person from plan approval, so
   an instruction injected into something a subplanner read can become a plan nobody read
   and run with that network. ADR-0029 and ADR-0030 accept that risk at the root under
-  Act and autorun; turning delegation on accepts it below, and its confirmation says so, and that delegation starts no container of its own: containers are opt-in.
+  Act and autorun; delegation, on by default (ADR-0055 D21), carries it below, and turning it back on asks and says so, and that delegation starts no container of its own: containers are opt-in.
 - **What differs between a child and its parent (M11).** A child works under its parent's
   approval settings, and each difference that is left answers a danger, or is dropped. A
   planner that may delegate is told them as it writes a goal, and a subplanner as it starts.
@@ -687,3 +687,4 @@ Judgment stays the planner's.
 - 2026-12-28: M3, M5, M10: the user's number is the limit of each main subplanner, whole for each and with finished ones counting for nothing, where it was one budget for all a session ever started. At the limit the user is asked, Continue or Stop here, where the child ended `blocked`; nobody else can answer. A planner's budget is optional and a cap that holds nothing back, no limit is a choice of its own, and no subplanner is told a token number. A log from before is read as it stands: a child at work keeps its own budget as its cap.
 - 2026-12-28: M8: a child whose wake-up guard paused it tells its parent, and still reads a new question from below. Its parent had heard nothing for half an hour.
 - 2026-12-28: M5: the calls of a goose turn before its last are charged an estimate, where only the last had counted. What Antigravity read from its cache and what Gemini CLI and xAI thought count too: a record holds them, so the limit, the shown tokens and the cost read the same numbers.
+- 2026-12-29: M9: delegation is on by default (ADR-0055 D21), so its confirmation is asked only of who turns it back on.

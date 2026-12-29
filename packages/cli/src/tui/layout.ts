@@ -1054,7 +1054,7 @@ function runSettingsValue(state: TuiState): string {
     supervisorLevel === 'act' ? style.yellow(level) : level,
     `auto-merge ${mergeAtGatesAutomatically ? 'on' : 'off'}`,
     autorun ? style.yellow('autorun on') : 'autorun off',
-    ...(state.delegationOffered && delegationTokens > 0 ? [style.yellow('delegation on')] : []),
+    ...(state.delegationOffered && delegationTokens > 0 ? ['subplanners on'] : []),
   ].join(' · ');
 }
 

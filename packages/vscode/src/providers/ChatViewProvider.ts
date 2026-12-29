@@ -291,6 +291,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       displayName: r.displayName,
       enabled: enabledSet.has(r.id),
       ...(r.readiness ? { readiness: r.readiness } : {}),
+      ...(r.perToken ? { perToken: true } : {}),
     }));
     this.setRunners(runners);
   }

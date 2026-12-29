@@ -1,6 +1,7 @@
 import { HEADLESS_CLI_SIGN_IN, SettingsService, autonomyLevelLabel, codexSandboxNotice, describeRunnerSignIn, parseAutonomyLevel } from '@ordewell/core';
 import type { ApiClient } from '../apiClient';
 import { expandSessionId, flag, flagGiven, positionals, workspaceOf } from '../utils';
+import { printSubplannerNote } from '../subplannerNote';
 import { connect, fail, fetchCatalog, headlessSignedOut } from './shared';
 import { providerListingLine, RERUN_TO_RETRY } from '../vendorListing';
 
@@ -57,6 +58,7 @@ export async function handleRunners(subArgs: string[], injectedApi?: ApiClient):
   console.log(sessionId
     ? `${done} in ${sessionId}, and for new sessions.`
     : `${done} for new sessions. An open session keeps its own list: add --session-id <id> to change one.`);
+  if (enabled) await printSubplannerNote(api, [{ ...known, enabled }]);
 }
 
 const AUTO_USAGE = 'Usage: ordewell auto [full|guarded]';

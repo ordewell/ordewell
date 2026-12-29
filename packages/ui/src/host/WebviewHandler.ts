@@ -131,6 +131,8 @@ export interface WebviewHandlerPort {
   setPlannerModel(change: PlannerChange): Promise<void>;
   /** Switches a runner in the open session (ADR-0086), and answers whether it is on now. A refusal is thrown. */
   setRunnerEnabled(runnerId: RunnerId, enabled: boolean): Promise<boolean>;
+  /** Whether this computer still owes the note on subplanners for these runners, recording that it is shown if so (ADR-0055 D22). */
+  claimSubplannerNote(runners: RunnerId[]): Promise<boolean>;
   /** Whether the session on screen has the runner on, as this host holds it. */
   runnerOn(runnerId: RunnerId): boolean;
   /** A switch was answered: the lists are drawn again from what is held. */
@@ -346,6 +348,11 @@ export class WebviewHandler {
     const shown = this.shown(session);
     port.post({ type: 'runnerChoiceSaved', requestId, runnerId, enabled: shown && on !== undefined ? on : port.runnerOn(runnerId) });
     if (shown) await port.runnersSettled();
+  }
+
+  async claimSubplannerNote({ runners, requestId }: Message<'claimSubplannerNote'>): Promise<void> {
+    const show = await this.port.claimSubplannerNote(runners).catch(() => false);
+    this.port.post({ type: 'subplannerNoteClaimed', requestId, show });
   }
 
   /**

@@ -1340,6 +1340,14 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
     expect(on.replace(section, '')).toBe(off);
   });
 
+  it('has the outline say when it uses subplanners and for what, and asks a subplanner, whose reply nobody reads, for no such line', () => {
+    const line = 'The outline says in one sentence what subplanners do.';
+    expect(prompt({ delegation })).toContain(line);
+    expect(prompt({ delegation, autorun: false })).toContain(line);
+    expect(prompt()).not.toContain('subplanners do');
+    expect(prompt({ delegation, subplanner: brief })).not.toContain(line);
+  });
+
   it('teaches a flat plan as the default, a separable subdomain, the paths and a check', () => {
     const on = prompt({ delegation });
     expect(on).toMatch(/flat plan stays the default: delegate only a separable part with a clear boundary/);

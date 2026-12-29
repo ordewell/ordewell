@@ -86,6 +86,8 @@ export type { HttpWebFetcherOptions, WebResponse, WebTransport } from './service
 export { startVersionCheck, VERSION_CHECK_URL, VERSION_CHECK_NOTICE } from './services/VersionCheck';
 export type { PingFetch, VersionCheck, VersionCheckOptions } from './services/VersionCheck';
 export { claimFirstRunFeedback, inCi, type FirstRunFeedbackOptions } from './services/FirstRunFeedback';
+export { claimSubplannerNote } from './services/claimSubplannerNote';
+export { perTokenLine, perTokenRunners, SUBPLANNER_NOTE_KEEP, SUBPLANNER_NOTE_OFF, SUBPLANNER_NOTE_TITLE, subplannerNoteAbout, subplannerNoteText, type BilledRunner } from './services/subplannerNote';
 export { claimTrailerDisclosure, TRAILER_DISCLOSURE, type TrailerDisclosureOptions } from './services/TrailerDisclosure';
 export { claimShareHint, type ShareHintOptions } from './services/ShareHint';
 export { FIRST_RUN_FEEDBACK, SHARE_HINT, FEEDBACK_DISCUSSION_URL, REPOSITORY_URL, type FeedbackAction } from './services/feedbackNotice';

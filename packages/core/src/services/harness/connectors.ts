@@ -146,6 +146,8 @@ export interface RunnerConnector {
    * route, ADR-0060 R9). Absent: it never runs on one.
    */
   handsKey?(env: Readonly<Record<string, string | undefined>>, model?: string): boolean;
+  /** Where such a task's key goes: the endpoint it is pinned to; undefined where it is handed none. */
+  keyEndpoint?(env: Readonly<Record<string, string | undefined>>): string | undefined;
 }
 
 /** Claude's default, and what an API login gets; a subscription's runs recorded here write the hour-long kind. OpenAI's, which Codex uses, is 5 to 10 minutes idle. */

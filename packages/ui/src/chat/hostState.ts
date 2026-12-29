@@ -12,6 +12,7 @@ export interface RunnerInfo {
   displayName: string;
   /** The host's readiness for it (ADR-0052), which its pill words. */
   readiness?: RunnerMeta['readiness'];
+  perToken?: boolean;
 }
 
 export interface ModelOption {
@@ -561,7 +562,7 @@ export function reduceHost(state: HostState, action: HostAction): HostState {
       const list = action.runners ?? [];
       return {
         ...state,
-        runnerList: list.map((r: RunnerMeta) => ({ id: r.id, displayName: r.displayName, ...(r.readiness ? { readiness: r.readiness } : {}) })),
+        runnerList: list.map((r: RunnerMeta) => ({ id: r.id, displayName: r.displayName, ...(r.readiness ? { readiness: r.readiness } : {}), ...(r.perToken ? { perToken: true } : {}) })),
         enabledRunnerIds: list.filter((r: RunnerMeta) => r.enabled).map((r: RunnerMeta) => r.id),
         hostPlatform: action.platform,
         runnersKnown: true,

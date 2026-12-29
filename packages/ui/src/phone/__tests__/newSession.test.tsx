@@ -26,6 +26,8 @@ function computer(start: PhoneSessionStart['start'] | null = { projects: ['/p/si
     planner: { aiProvider: 'claude-code', orchestratorModel: 'opus', plannerThinkingEffort: 'high' },
     on: ['claude-code'] as string[], autonomousMode: false, maxParallel: 3, run: { ...RUN_SETTINGS_DEFAULTS },
     // Absent, as from a computer whose Ordewell is older than the field.
+    /** The note on subplanners this computer still owes, and the runners it is about (ADR-0055 D22). */
+    perToken: [] as string[], owesNote: true,
     delegationOffered: undefined as boolean | undefined, delegationPending: undefined as boolean | undefined,
     task: { ...createTask({ id: 't1', order: 1, title: 'Parse the config', assignedRunner: 'claude-code' }), assignedModel: { modelId: 'opus', modelLabel: 'Opus' } as { modelId: string; modelLabel: string } | undefined, status: 'pending' as string, subtasks: [] },
   };
@@ -33,7 +35,7 @@ function computer(start: PhoneSessionStart['start'] | null = { projects: ['/p/si
   const sessions = new Map<string, string>();
   if (!start) sessions.set('s1', 'Ship it');
   const settings = () => ({ ...held.planner, autonomousMode: held.autonomousMode, maxParallel: held.maxParallel, run: held.run, delegationOffered: held.delegationOffered, delegationPending: held.delegationPending });
-  const runner = (id: string, name: string) => ({ id, name, enabled: held.on.includes(id), auth: { state: 'signed-in' }, readiness: { kind: 'ready' } });
+  const runner = (id: string, name: string) => ({ id, name, enabled: held.on.includes(id), auth: { state: 'signed-in' }, readiness: { kind: 'ready' }, ...(held.perToken.includes(id) ? { perToken: true } : {}) });
   const plan = () => ({ tasks: start ? [] : [held.task], generatedAt: '', lastUpdated: '', status: 'approved', runners: ['claude-code'], conversationHistory: [] });
   const loaded = (id: string) => ok({ ok: true, goal: sessions.get(id), plan: plan(), run: { tasks: start ? [] : [held.task], runMerge: null, handoff: null, mergeResult: null, escalations: [] } });
   /** Answers the test puts in place of the computer's own, one each. */
@@ -57,6 +59,7 @@ function computer(start: PhoneSessionStart['start'] | null = { projects: ['/p/si
         return ok(settings());
       }
       case 'runners.list': return ok({ runners: [runner('claude-code', 'Claude Code'), runner('codex', 'Codex')] });
+      case 'settings.subplannerNote': { const show = held.owesNote; held.owesNote = false; return ok({ show }); }
       case 'runners.judgePick': return ok({ ok: true });
       case 'runners.setEnabled': {
         const { id = '' } = params ?? {};
@@ -456,16 +459,34 @@ describe('the subplanners of a session', () => {
   it.each(['unknown', 'refused'] as const)('are not shown for a computer whose offer is %s', async (offered) => {
     await settings({}, offered);
     expect(screen.queryByRole('switch', { name: /Subplanners/ })).toBeNull();
-    expect(screen.queryByText('Experimental')).toBeNull();
   });
 
-  it('are off by default, marked Experimental, and say what they do', async () => {
+  it('are on by default with their limit, and say what they do', async () => {
     await settings();
-    expect(toggle().checked).toBe(false);
+    expect(toggle().checked).toBe(true);
+    expect(screen.getByRole('group', { name: 'Limit for each subplanner' }).textContent).toContain('200M tokens');
     const section = screen.getByRole('region', { name: 'Subplanners' });
-    expect(section.textContent).toContain('Experimental');
     expect(section.textContent).toContain('A plan\'s task may be handed to a subplanner, which plans and runs a child plan of its own.');
-    expect(screen.queryByRole('group', { name: 'Limit for each subplanner' })).toBeNull();
+    expect(section.textContent).not.toContain('Experimental');
+    expect(section.textContent).not.toContain('billed per token');
+  });
+
+  it('say once, beside the switch a person turns on, that an agent may be billed per token, and keep one sentence of it', async () => {
+    const pc = computer(null);
+    Object.assign(pc.held, { delegationOffered: true, perToken: ['codex'] });
+    await show(pc);
+    await chat();
+    act(() => pc.openSettings());
+    await act(async () => { fireEvent.click(await screen.findByRole('switch', { name: /^Codex/ })); });
+    const note = await screen.findByRole('status', { name: 'Subplanners are on' });
+    expect(note.closest('section[aria-label="Runners"]')).not.toBeNull();
+    expect(note.textContent).toContain('Codex may be billed per token. Each one stops and asks you at 200M tokens.');
+    // The chat behind this screen asks too, and is told it has been shown.
+    expect(pc.of('settings.subplannerNote')[0]?.body).toEqual({ runners: ['codex'] });
+    expect(screen.getAllByRole('status', { name: 'Subplanners are on' })).toHaveLength(1);
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Subplanners' }).textContent).toContain('Codex may be billed per token.'));
+    await act(async () => { fireEvent.click(within(note).getByRole('button', { name: 'OK' })); });
+    expect(screen.queryByRole('status', { name: 'Subplanners are on' })).toBeNull();
   });
 
   const limit = () => screen.getByRole('group', { name: 'Limit for each subplanner' });
@@ -477,7 +498,7 @@ describe('the subplanners of a session', () => {
   const ON = { delegationTokens: 40_000_000, delegationBudget: 40_000_000 };
 
   it('turn on with one tap and the shared question, at 200 million, and stay off on a no', async () => {
-    const pc = await settings();
+    const pc = await settings({ delegationTokens: 0 });
     await act(async () => { fireEvent.click(toggle()); });
     await idle();
     expect(pc.bridge.ask.mock.calls[0]?.[0]).toBe('Turn Subplanners on?');
@@ -493,7 +514,7 @@ describe('the subplanners of a session', () => {
   });
 
   it('turn back on with the number a person kept, never a higher one', async () => {
-    const pc = await settings({ delegationBudget: 10_000_000 });
+    const pc = await settings({ delegationTokens: 0, delegationBudget: 10_000_000 });
     pc.bridge.ask.mockResolvedValueOnce('accept');
     await act(async () => { fireEvent.click(toggle()); });
     await waitFor(() => expect(sent(pc)).toEqual([{ delegationTokens: 10_000_000 }]));

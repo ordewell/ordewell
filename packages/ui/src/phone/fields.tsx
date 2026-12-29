@@ -26,12 +26,12 @@ export function SelectField({ label, value, disabled, hint, onPick, children }: 
 /** Safari draws a checkbox with it as the system's switch; anywhere else it stays a checkbox. */
 const AS_SWITCH = { switch: '' };
 
-export function SwitchField({ label, mark, checked, disabled, hint, onChange }: { label: string; mark?: React.ReactNode; checked: boolean; disabled?: boolean; hint?: string; onChange: (checked: boolean) => void }): JSX.Element {
+export function SwitchField({ label, checked, disabled, hint, onChange }: { label: string; checked: boolean; disabled?: boolean; hint?: string; onChange: (checked: boolean) => void }): JSX.Element {
   const hintId = useId();
   return (
     <div className="phone-field">
       <label className="phone-switch">
-        <span>{label}{mark && <> {mark}</>}</span>
+        <span>{label}</span>
         <input type="checkbox" role="switch" checked={checked} disabled={disabled} aria-describedby={hint ? hintId : undefined} onChange={(event) => onChange(event.target.checked)} {...AS_SWITCH} />
       </label>
       {hint && <p className="phone-hint" id={hintId}>{hint}</p>}

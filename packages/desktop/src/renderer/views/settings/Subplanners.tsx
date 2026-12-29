@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Badge, Button, depthHint, SubplannerLimit, SUBPLANNERS_HINT } from '@ordewell/ui/design';
+import { Button, depthHint, SubplannerLimit, SUBPLANNERS_HINT } from '@ordewell/ui/design';
 import type { GlobalRunSettings } from '@ordewell/core';
-import { DELEGATION_NETWORK_RISK, DEPTH_LIMIT, limitHint, limitLine, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, subplannerLimit, turnSubplannersOn } from '@ordewell/core/plan-utils';
+import { DELEGATION_NETWORK_RISK, DEPTH_LIMIT, limitHint, limitLine, perTokenLine, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, subplannerLimit, turnSubplannersOn } from '@ordewell/core/plan-utils';
 import NumberField from './NumberField';
 
 /**
@@ -10,8 +10,10 @@ import NumberField from './NumberField';
  * next time. Turning on asks first, at the limit it names, and nothing is saved
  * until Turn on.
  */
-export function Subplanners({ run, pending, busy, onChange }: {
+export function Subplanners({ run, perToken, pending, busy, onChange }: {
   run: GlobalRunSettings;
+  /** The names of the runners switched on that may be billed per token (ADR-0055 D22). */
+  perToken: readonly string[];
   /** Whether a change still waits for the user's next message to reach the open session's planner. */
   pending: boolean;
   busy: boolean;
@@ -32,9 +34,10 @@ export function Subplanners({ run, pending, busy, onChange }: {
             else void onChange({ delegationTokens: 0 });
           }}
         />
-        <span className="settings-toggle-label">Subplanners <Badge tone="neutral">Experimental</Badge></span>
+        <span className="settings-toggle-label">Subplanners</span>
         <span className="settings-hint">{SUBPLANNERS_HINT}</span>
         <span className="settings-hint">{SUBPLANNER_APPLIES}</span>
+        {perToken.length > 0 && <span className="settings-hint">{perTokenLine(perToken)}</span>}
         {pending && <span className="settings-hint" role="status">{SUBPLANNER_PENDING_HINT}</span>}
       </label>
       {asking && !on && (

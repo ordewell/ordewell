@@ -96,6 +96,9 @@ export function spawnedCommand(manifest: Pick<RunnerManifest, 'runner' | 'name'>
   return command;
 }
 
+/** How a sign-in pays: per token (an API key, a cloud account) or by a plan. */
+export type RunnerBilling = 'per-token' | 'subscription';
+
 /** What a runner's status command answered, with both streams kept apart. */
 export interface RunnerAuthStatus {
   /** The exit status; never negative, since a timeout or a failed spawn is not an answer. */
@@ -153,6 +156,11 @@ export interface RunnerAuthSpec {
    * judge of either.
    */
   read?: (answer: RunnerAuthStatus) => 'signed-in' | 'signed-out' | null;
+  /**
+   * How a status command that says signed in says its use is paid for;
+   * undefined where the answer does not tell.
+   */
+  billing?: (answer: RunnerAuthStatus) => RunnerBilling | undefined;
   /**
    * What the login sets up where it is no sign-in, as a noun ("provider"
    * for goose's `goose configure`): a hint then says that is missing, not

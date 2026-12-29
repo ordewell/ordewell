@@ -664,21 +664,22 @@ the child cannot reach follows it in the parent's plan.**
   where it was spent (ADR-0056 M5), so an attempt of a delegated task charges nothing,
   and the row has no context meter: no one session's context is a subtree's. A child
   session is never offered: `listSessions` does not see it (D11).
-- **Off unless turned on (D21).** Delegation is a run setting, off by default
-  ([ADR-0030](0030-global-run-settings.md)), and turning it on sets the token limit of each
-  main subplanner, or that there is none (ADR-0056 M5): that choice is the switch, and a subplanner may
-  delegate again within the tree's depth (D19). Every build offers it:
+- **On unless turned off (D21).** Delegation is a run setting, on by default at 200 million
+  tokens for each main subplanner ([ADR-0030](0030-global-run-settings.md)). The user changes that
+  limit, takes it away (ADR-0056 M5) or turns delegation off, and a subplanner may
+  delegate again within the tree's depth (D19). Ordewell never turns it off itself. Every build offers it:
   `delegationOffered()` holds unless the kill switch `ORDEWELL_DELEGATION=0` is set,
   which takes it out of a build whatever a saved setting asks, and the daemon says
   which in its settings' `delegationOffered`, since a renderer or a webview cannot
-  read the daemon's environment. A budget is confirmed once, as turning on asks
-  (ADR-0056 M9): the write that turns delegation on records `delegationConfirmed`
-  in the settings file, the one that turns it off removes it, and a saved budget
-  without it reads as delegation off with that budget kept. So a budget saved while
-  delegation was inert, as the desktop's was, or written in by hand, gives no
-  planner delegation until the user turns it on again and confirms. Every surface
+  read the daemon's environment. Only a saved `delegationTokens` of 0 is off, and only a person's choice of off writes
+  it: a file that never held the field, whatever else was saved in it, reads as on. A saved
+  value that is no count reads as off, since it may have been an off. A number saved with no
+  `delegationConfirmed` beside it, as the desktop's was while delegation was inert, is on at
+  that number, or at the default where it is under the 3 million a delegated task needs:
+  nobody chose off, and nobody was refused at that number. The marker is still written, for an
+  older Ordewell that reads the same file. Turning it on again by hand asks as before (ADR-0056 M9). Every surface
   shows the setting and a tree's views from its daemon's word, not from a constant of
-  its own: the desktop shows **Subplanners** in Advanced's Experimental group, with
+  its own: the desktop shows **Subplanners** in Advanced, with
   the limit for each subplanner and D19's limits beside it and the note of when a change
   applies; the TUI's `/settings` and
   `ordewell delegation` set the same fields; the chat's Run block in the desktop and
@@ -721,7 +722,30 @@ the child cannot reach follows it in the parent's plan.**
   separate: a child plan may be serial. Work that must first be found starts with
   searches in the planner's own plan, and a goal states the question or the result,
   never how many searches or rounds to run: a recipe in the goal binds a child that
-  sees more than its author did (ADR-0037 R4).
+  sees more than its author did (ADR-0037 R4). The outline says in one sentence what
+  subplanners do, so a person who reads it knows before the run.
+- **Who may pay per token is told once (D22).** On by default, a subplanner can spend what
+  nobody was asked about, so one note says that subplanners are on, that they can use many
+  tokens, which agents may be billed per token, and where each stops and asks. Its choices are
+  OK, Turn subplanners off and Change limit. Nothing waits for it: no task, turn or subplanner, it is not
+  under Needs you and it notifies nobody. The limit (ADR-0056 M5) is the brake, not the note.
+
+  It comes where a person is: beside the switch as they turn such an agent on, or in the
+  planner chat as they open a session with one on, and never in a session whose run is
+  under way, which the person may have left. A window nobody can see shows none. The surface about to show it
+  claims it for the agents it names (`claimSubplannerNote`): one file for each in
+  `~/.ordewell/subplanner-notes/`, made exclusively, as the first-run feedback's is
+  ([ADR-0075](../platform/0075-the-first-run-that-passes-asks-for-feedback-once-per-machine.md)). It shows where one is
+  new, so once on each computer, answered or not, and again only for a further agent.
+  The Subplanners row keeps one sentence while such an agent is on.
+
+  Who may be billed per token is what Ordewell can read (`mayBillPerToken`): a provider
+  runner with a key at a paid endpoint, an ACP agent Ordewell hands a key, and Claude Code or
+  Codex whose own status command names a key. A local or private endpoint, one with no key and
+  a vendor's coding plan are not. Where it cannot tell, as for OpenCode, Pi, Cursor and
+  Copilot, whose own sign-in may be either, it says nothing: a note to everyone who pays a
+  subscription would be wrong for most of them, and the limit asks all the same. It says "may
+  be", since a key can also be a free one.
 
 ## Testing decisions
 
@@ -884,10 +908,14 @@ the child cannot reach follows it in the parent's plan.**
   old child's worktrees and branches with no record naming them.
 - **Discarding a child in `PlanStore`.** Rejected: it applies plan changes and has no
   run or isolation to discard.
+- **Asking before the first subplanner, or a question in every session.** Rejected: the
+  planner delegates when the person may be away, and a question each time is noise.
 - **A delegated task that holds a slot, or a Parallel limit carved per subtree.**
   Rejected: the first deadlocks a parent at its limit, the second leaves slots idle
   in a quiet subtree while another waits.
-- **Delegation on by default.** Rejected. A vendor that gained from sub-agents on
+- **Delegation on by default.** Rejected at first, and decided on 2026-12-29 by the owner:
+  today's work needs it, and the limit asks before a subplanner runs away. The reasons
+  against it are why a flat plan stays the default inside it. A vendor that gained from sub-agents on
   research says "most coding tasks involve fewer truly parallelizable tasks than
   research", at about fifteen times the tokens of chat
   ([Anthropic, vendor](https://www.anthropic.com/engineering/multi-agent-research-system)).
@@ -975,3 +1003,4 @@ the child cannot reach follows it in the parent's plan.**
 - 2026-12-28: D1, D19, D21: a delegated task's token budget is optional, the user's number is the limit of each main subplanner or none at all, and no subplanner is told a token number (ADR-0056 M5). Told their budgets, subplanners cut work short or filled the room, and two of three ran out all the same.
 - 2026-12-28: D21: work still to be found starts in the planner's own plan, and a goal never says how many searches to run.
 - 2026-12-28: D8, D21: one check may judge several delegated tasks, which the rules already allowed; the prompt says from what size a part is worth a plan of its own, as a count of tasks, and puts no plan between that only hands on.
+- 2026-12-29: D21, D22: delegation is on by default and no longer marked experimental, and who may pay per token is told once. Only a saved 0 is off; an unconfirmed number, which read as off, is on. The planner's outline says what subplanners do.

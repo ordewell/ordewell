@@ -1871,6 +1871,10 @@ export class OrchestratorPool {
     };
   }
 
+  knowsRunner(id: string): boolean {
+    return this.registry.getManifest(id) !== undefined;
+  }
+
   getRunnerState(workspace?: string): { enabledRunners: RunnerId[]; orchestratorModel: string } {
     const config = this.plannerConfig(undefined, workspace);
     return { enabledRunners: config.enabledRunners, orchestratorModel: config.orchestratorModel };
@@ -2023,7 +2027,7 @@ export class OrchestratorPool {
     const listed = runners.flatMap((p): RunnersResponse['runners'] => {
       const usability = judged.get(p.manifest.name);
       if (!usability) return [];
-      const { usable, reason, auth, version } = usability;
+      const { usable, reason, auth, version, perToken } = usability;
       const provider = inProcessProvider(p.manifest);
       return [{
         id: p.manifest.name,
@@ -2038,6 +2042,7 @@ export class OrchestratorPool {
         plans: runnerPlans(p.manifest.name),
         ...(p.manifest.account ? { account: { runner: p.manifest.account.runner, id: p.manifest.account.id, runnerId: p.manifest.name, label: p.manifest.account.label } } : {}),
         ...(provider ? { provider } : {}),
+        ...(perToken ? { perToken } : {}),
       }];
     });
     return { runners: listed, pending: runners.map((p) => p.manifest.name).filter((id) => !judged.has(id)) };

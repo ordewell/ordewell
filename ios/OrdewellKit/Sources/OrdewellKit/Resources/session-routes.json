@@ -483,6 +483,11 @@
       "sessionInBody": true,
       "screen": "session"
     },
+    "settings.subplannerNote": {
+      "method": "POST",
+      "path": "/api/settings/subplanner-note",
+      "screen": "session"
+    },
     "models.list": {
       "method": "GET",
       "path": "/api/models",

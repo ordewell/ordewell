@@ -148,6 +148,15 @@ describe('RunnerInstallation.runnerUsability', () => {
     expect((await inst.runnerUsability('copilot-cli')).usable).toBe(true);
   });
 
+  it('says an agent signed in with a key may be billed per token, and one on a plan says nothing of it', async () => {
+    const usability = async (stdout: string) => new RunnerInstallation(registryWith(CODEX_MANIFEST), vi.fn(async () => ({ stdout: '0.172.0' })), Date.now, {
+      authExec: vi.fn(async () => ({ code: 0, stdout, stderr: '' })), launch: POSIX,
+    }).runnerUsability('codex');
+    expect((await usability('Logged in using an API key - sk-***\n')).perToken).toBe(true);
+    resetRunnerAuth();
+    expect(await usability('Logged in using ChatGPT\n')).not.toHaveProperty('perToken');
+  });
+
   it('names the missing binary like the planner check does', async () => {
     const exec: ExecImpl = vi.fn(async () => { throw new Error('command not found'); });
     const inst = new RunnerInstallation(registryWith(COPILOT_CLI_MANIFEST), exec);
