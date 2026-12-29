@@ -94,11 +94,12 @@ untuk versi yang dapat diinstal beserta catatan rilisnya.
 5. **Tingkat otonomi di tangan Anda.** Secara default Anda menjalankan rencana,
    menjawab checkpoint, dan melakukan merge sendiri. Aktifkan autorun, merge otomatis,
    dan Act supervisor agar semuanya berjalan dan di-merge secara otomatis; jika
-   terjadi konflik merge, working tree Anda dibiarkan utuh dan menunggu Anda.
+   ada konflik merge yang tidak bisa diperbaikinya, working tree Anda dibiarkan utuh dan menunggu Anda.
 
 ## Fitur
 
 <table>
+  <tr><td><b>Tujuan besar</b></td><td>Planner Anda dapat menyerahkan bagian besar dari sebuah tujuan kepada planner tersendiri, dengan rencana yang bisa Anda buka. Aktif secara default; saat mencapai batas tokennya, masing-masing berhenti dan bertanya kepada Anda. Lihat <a href="https://ordewell.ai/docs#nested-plans">rencana bertingkat</a>.</td></tr>
   <tr><td><b>Lebih dari sekadar kode</b></td><td>Rencanakan riset read-only, tugas operasional, dan skrip yang telah disetujui berdampingan dengan tugas kode.</td></tr>
   <tr><td><b>Kontrol eksekusi</b></td><td>Pantau tugas secara langsung, tinjau laporannya, dan pilih apakah eksekusi atau merge ingin diotomatiskan.</td></tr>
   <tr><td><b>Isolasi worktree</b></td><td>Jalankan tugas kode di git worktree terpisah, lalu tinjau dan merge perubahannya. Worktree memisahkan perubahan, bukan akses: lihat <a href="SECURITY.md#what-a-tasks-agent-can-reach">apa yang dapat dijangkau agen tugas</a> dan <a href="https://ordewell.ai/docs#isolation">isolasi dan serah terima</a>.</td></tr>
