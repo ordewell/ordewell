@@ -37,17 +37,19 @@ export async function failedRestrictionCheck(deps: AgentProcessDeps, run: Restri
 
 /**
  * Whether the command a restricted start would run is `build`: by the name of
- * the file it leads to, then, where the build names itself, by its
- * `--version`. A file not found and a command that does not answer are not it.
+ * the file it leads to, then by its `--version`. `tested` only where it names
+ * itself as the recorded build; a command that fails, hangs or says anything
+ * else is `unclear`, which refuses the start too.
  */
-export async function isUntestedBuild(deps: AgentProcessDeps, build: AcpUntestedBuild, run: Omit<RestrictionCheckRun, 'args'>): Promise<boolean> {
+export async function identifyBuild(deps: AgentProcessDeps, build: AcpUntestedBuild, run: Omit<RestrictionCheckRun, 'args'>): Promise<'tested' | 'untested' | 'unclear'> {
   if ((deps.platform ?? process.platform) !== 'win32') {
     const file = fileRun(run.command, await (deps.resolvePath ?? augmentedPath)(), run.startIn);
-    if (file !== null && build.file(posix.basename(file))) return true;
+    if (file !== null && build.file(posix.basename(file))) return 'untested';
   }
-  if (!build.versionLine) return false;
   const { failed, stdout } = await runWithoutKeys(deps, { ...run, args: ['--version'] });
-  return failed === null && build.versionLine(stdout.split('\n')[0].trim());
+  const lines = stdout.split('\n').map((line) => line.trim());
+  if (lines.some((line) => build.versionLine(line))) return 'untested';
+  return failed === null && lines.some((line) => build.testedLine(line)) ? 'tested' : 'unclear';
 }
 
 /** The file a POSIX spawn of `command` runs, links followed: the first executable of that name on `PATH`. */

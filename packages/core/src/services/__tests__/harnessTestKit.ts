@@ -257,9 +257,12 @@ function makeProcess(): FakeAgentProcess {
  * The fake process boundary both spawns below are built on: every write to a
  * process's stdin is handed to `onWrite` with the argv it was spawned under.
  */
-/** A short-lived check run before a runner starts, not its transport: Codex's sandbox probe, Kimi's doctor, Grok's version. */
+/** A short-lived check run before a runner starts, not its transport: Codex's sandbox probe, Kimi's doctor, Grok's and Cursor's version. */
 export const isProbe = (argv: readonly string[], command = ''): boolean =>
-  argv[0] === 'sandbox' || argv[0] === 'doctor' || (argv.length === 1 && argv[0] === '--version' && /(^|[\\/])grok(\.exe)?$/.test(command));
+  argv[0] === 'sandbox' || argv[0] === 'doctor' || (argv.length === 1 && argv[0] === '--version' && /(^|[\\/])(grok|cursor-agent)(\.exe)?$/.test(command));
+
+/** What the vendor's CLIs before the unified one print for `--version`, as run on 2026-12-29. */
+const EARLIER_VERSION = { grok: 'grok 1.0.121 (29e2cd0dffd3)\n', 'cursor-agent': '2026.12.23-045d656\n' };
 
 function spawner(onWrite: (written: string, proc: FakeAgentProcess, args: string[]) => void, options: FakeSpawnOptions): FakeSpawnResult {
   const processes: FakeAgentProcess[] = [];
@@ -277,7 +280,7 @@ function spawner(onWrite: (written: string, proc: FakeAgentProcess, args: string
     if (isProbe(argv, cmd)) {
       const proc = makeProcess();
       probes.push(argv);
-      const { code, output, stdout } = options.probe?.(argv, { env: spawnOptions?.env ?? {}, cwd: spawnOptions?.cwd?.toString() }) ?? { code: 0 };
+      const { code, output, stdout } = options.probe?.(argv, { env: spawnOptions?.env ?? {}, cwd: spawnOptions?.cwd?.toString() }) ?? { code: 0, ...(argv[0] === '--version' ? { stdout: EARLIER_VERSION[/grok/.test(cmd) ? 'grok' : 'cursor-agent'] } : {}) };
       queueMicrotask(() => {
         if (stdout) proc.emitStdout(stdout);
         if (output) proc.emitStderr(output);

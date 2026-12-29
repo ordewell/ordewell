@@ -103,20 +103,42 @@ built-in runner, which needs no coding agent installed
 Gemini CLI needs a paid Gemini API key, Vertex AI or a Gemini Code Assist Standard or Enterprise licence; Google stopped serving free, AI Pro and AI Ultra accounts on 2026-06-18.
 DeepSeek Harness runs on a DeepSeek or OpenRouter API key saved in Ordewell (`/key-set`).
 
-The vendor of Cursor and Grok Build now ships one new unified CLI under both names, which is not tested
-with Ordewell yet. Here, Cursor means the Cursor CLI (`cursor-agent`) and [Grok Build](#grok-build) the
-Grok CLI that came before it. Install the Cursor CLI with its own installer, then sign in with
-`cursor-agent login`:
+The vendor of Cursor and Grok Build now ships one [unified CLI](#the-unified-grok-cli) under both names.
+Ordewell runs tasks that may write on it, but plans and runs read-only tasks only on the two CLIs that came
+before it: the Cursor CLI (`cursor-agent`) and the Grok CLI ([Grok Build](#grok-build)). Install the Cursor
+CLI with its own installer, then sign in with `cursor-agent login`:
 
 ```bash
 curl https://cursor.com/install -fsS | bash
 ```
 
-On Windows, in PowerShell: `irm 'https://cursor.com/install?win32=true' | iex`. The vendor's current pages
-give the unified CLI's installer (`https://x.ai/cli/unified/install.sh`) instead. On macOS and Linux,
-where that one finds no `cursor-agent`, it takes the name. While `cursor-agent` leads to that build,
-Ordewell starts no Cursor planner and no read-only Cursor task, and says so; writable tasks are not
-checked. Running the installer above points `cursor-agent` back at the Cursor CLI.
+On Windows, in PowerShell: `irm 'https://cursor.com/install?win32=true' | iex`.
+
+### The unified Grok CLI
+
+The vendor's current pages install this one (`https://x.ai/cli/unified/install.sh`). It takes over `grok`,
+and `cursor-agent` too where nothing has that name, so Ordewell's Cursor and Grok Build runners may both
+start it. `cursor-agent --version` or `grok --version` then says `grok 2.` and ends in `[unified]`.
+
+| On the unified CLI | Cursor runner | Grok Build runner |
+|---|---|---|
+| Task that may write | runs | runs |
+| Read-only task | refused | has no read-only mode |
+| Planner | refused | refused |
+
+Ordewell refuses those starts, and says so, because version 2.0.31 does not keep the limits they need: it
+ran a command and read files with nobody asked in Cursor's read-only start, and ignored the four-tool limit
+of the Grok Build planner. A command whose `--version` names neither earlier CLI is refused the same way.
+This was checked on macOS with a scripted model and no account. A task on a signed-in account has not been
+checked; its sign-in is `grok login`. The first time a task starts there on that sign-in, from either
+runner, Ordewell says once [what xAI's terms say](#grok-build) about such use.
+
+A Cursor task in `Ask before commands` asks more here than on the Cursor CLI, and less: file edits wait for
+your approval too, but commands the CLI judges safe, `touch` among them, run without asking.
+
+To plan with Cursor or give it read-only tasks, run the Cursor installer above. It points `cursor-agent`
+back at the Cursor CLI and leaves `grok` on the unified one. If you switched with
+`cursor-agent update --channel grok`, the vendor's way back is `cursor-agent update --channel cursor`.
 
 ## Who runs tasks
 
@@ -438,7 +460,8 @@ Cline also asks you to update: older versions fail on ended credits without sayi
 
 Ordewell's Cursor runner drives the earlier Cursor CLI (`cursor-agent`), which
 `curl https://cursor.com/install -fsS | bash` installs on macOS and Linux.
-Cursor is now Grok Build, and its new unified CLI is not tested with Ordewell.
+Cursor is now Grok Build; on its new [unified CLI](#the-unified-grok-cli) this
+runner runs only tasks that may write.
 The runner runs tasks over the earlier CLI's own ACP server (`cursor-agent acp`),
 and plans. The runner id is `cursor-agent`, not `cursor`. The installer also
 links the same binary as `agent`, a name too generic to start, so Ordewell
@@ -504,7 +527,7 @@ transcript.
 ## Grok Build
 
 Grok Build here is the Grok CLI (`grok`) that came before the vendor's new
-unified CLI, which is not tested with Ordewell yet. Version 1.0.98 or later of
+[unified CLI](#the-unified-grok-cli). Version 1.0.98 or later of
 it runs tasks over its own ACP server (`grok agent --no-leader stdio`), and
 plans on an OpenRouter key saved in Ordewell. It has no read-only mode, so a
 plan never gives it a read-only task
@@ -521,8 +544,8 @@ On Windows, in PowerShell: `irm https://x.ai/cli/install.ps1 | iex`.
 The vendor's current pages give the unified CLI's installer
 (`https://x.ai/cli/unified/install.sh`) instead, which takes over the `grok`
 command. If `grok --version` shows a version starting with `2.`, you have that
-build, and Ordewell starts no Grok Build planner on it, and says so. Writable
-tasks are not checked. To go back on macOS or Linux, the vendor gives
+build: Ordewell runs tasks that may write on it, but starts no Grok Build
+planner on it, and says so. To go back on macOS or Linux, the vendor gives
 `curl -fsSL https://x.ai/cli/install.sh | bash && grok update --legacy-stable`
 ([what's new](https://docs.grok.com/build/whats-new)). Teams managed by an
 organization ask their admin instead.
