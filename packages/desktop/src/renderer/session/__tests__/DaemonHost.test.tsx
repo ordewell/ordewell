@@ -2043,8 +2043,8 @@ describe('DaemonHost answering a blocked run of a joined session it has left', (
         return HELD;
       },
       'sessions.get': ok({ meta: { id: 's1', goal: 'First' }, plan: { status: 'approved', phase: 'planning', pendingTasks: PLAN.tasks } }),
-      'plans.isolationStash': () => {
-        order.push(`stash s1 ${joined ? 'at the holder' : 'here'}`);
+      'plans.isolationFromLastCommit': () => {
+        order.push(`start s1 ${joined ? 'at the holder' : 'here'}`);
         return joined ? ok({ ok: true }) : HELD;
       },
     });
@@ -2067,17 +2067,17 @@ describe('DaemonHost answering a blocked run of a joined session it has left', (
       joined: () => joined,
       loseHolder: () => { holderAway = true; },
       findHolder: () => { holderAway = false; },
-      stash: () => act(async () => { choose('stash'); await new Promise((resolve) => setTimeout(resolve, 50)); }),
-      choose: () => choose('stash'),
+      start: () => act(async () => { choose('last_commit'); await new Promise((resolve) => setTimeout(resolve, 50)); }),
+      choose: () => choose('last_commit'),
     };
   }
 
   it('sends the choice to the holder, and lets it go again', async () => {
     const w = await leftBlocked();
 
-    await w.stash();
+    await w.start();
 
-    expect(w.order).toEqual(['stash s1 at the holder']);
+    expect(w.order).toEqual(['start s1 at the holder']);
     expect(w.joined()).toBe(false);
     expect(w.host.sessionId).toBe('s2');
   });
@@ -2088,7 +2088,7 @@ describe('DaemonHost answering a blocked run of a joined session it has left', (
     await act(async () => { w.choose(); await Promise.resolve(); await w.host.open('s1'); });
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 
-    expect(w.order).toContain('stash s1 at the holder');
+    expect(w.order).toContain('start s1 at the holder');
     expect(w.order).toContain('load s1 here');
     expect(w.joined()).toBe(true);
     expect(w.host.getSnapshot()).toMatchObject({ sessionId: 's1', link: { kind: 'joined' } });
@@ -2098,7 +2098,7 @@ describe('DaemonHost answering a blocked run of a joined session it has left', (
     const w = await leftBlocked();
     w.loseHolder();
 
-    await w.stash();
+    await w.start();
     expect(w.container.textContent).not.toContain('Could not continue the run');
 
     if (back) w.findHolder();

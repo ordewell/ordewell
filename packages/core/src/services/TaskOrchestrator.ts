@@ -35,7 +35,7 @@ import { taskPlacement } from './PlanTree';
 import { replacedReason } from './Replaces';
 import { andList, refusedAlike, refusedAlikeHold, refusedAlikeNotice, type ModeRefusal } from './modeRefusal';
 import { lostWaits, owedPark, parkPastUnrun, waitsOnTask } from './Parking';
-import { IsolationRunController, isRefused, type BlockedRunAnswer, type IsolationDecision, type IsolationStart } from './IsolationRunController';
+import { IsolationRunController, isRefused, type BlockedRunAnswer, type IsolationDecision, type IsolationRefused, type IsolationStart } from './IsolationRunController';
 import { completesTask, Landing, type LandingMessage, type LandingOutcome, type UnlandedOutcome } from './Landing';
 import { LimitPauses, type LimitWait, type ResumeNow } from './LimitPauses';
 import { TurnRetries, type RetryWait } from './TurnRetries';
@@ -955,7 +955,7 @@ export class TaskOrchestrator {
    * admitted and not yet claimed, a force start queued behind its
    * dependencies, a conflict repair owed a slot or the end of a start hold,
    * a task that resumes on its own at its usage limit's reset, a start a
-   * dirty checkout parked for Stash and continue to replay, or a loop or a
+   * dirty checkout parked for the user's choice to replay, or a loop or a
    * delegated task's check carried on with no scheduler. A Stop is owed to it,
    * whether or not anything runs.
    * A carried loop a body task stopped starts nothing, so it is not here: see
@@ -1004,9 +1004,11 @@ export class TaskOrchestrator {
    * the scheduler drives, or a carried loop, with nothing at work or admitted,
    * no planner turn holding starts and no Merge all under way, and nothing that
    * moves unasked. Each is cheap until nothing is at work, so the readiness
-   * {@link movesUnasked} reads last is judged only then.
+   * {@link movesUnasked} reads last is judged only then. A start a dirty
+   * checkout turned away waits on them however it was asked for.
    */
   private get waitsOnUser(): boolean {
+    if (this.runs.blocked) return this.standsBut(new Set());
     return this.startsOnTick && this.admissions === 0 && this.startHolds === 0 && !this.merging && !this.movesUnasked;
   }
 
@@ -3652,7 +3654,7 @@ export class TaskOrchestrator {
       // The run a stopped loop settled is gone by the time a retry resumes it.
       if (!this.isScheduling) this.openRun('loop');
       const decision = decidesIsolation(this.attempts.nextKind(id)) ? await this.runs.decide(() => this.tick(person), consent(id)) : 'checkout';
-      if (isRefused(decision)) return this.refuseScheduledRun(decision.refused);
+      if (isRefused(decision)) return this.refuseScheduledRun(decision);
       if (decision === 'blocked' || decision === 'interrupted' || decision === 'closed') continue;
       if (!this.startsOnTick) return;
       if (!this.stillReady(id)) continue;
@@ -3665,14 +3667,24 @@ export class TaskOrchestrator {
     }
   }
 
+  private runRefusal: IsolationRefused | null = null;
+
+  /** Why the run was refused as it decided, once: who asked for it takes this before and after, so no older refusal is read as theirs. */
+  takeRunRefusal(): IsolationRefused | null {
+    const refusal = this.runRefusal;
+    this.runRefusal = null;
+    return refusal;
+  }
+
   /**
    * A run git could not commit in ends before it claims anything, rather than
    * waiting armed on the user: Start would find it still scheduling and do
    * nothing, where ended it asks git again. What already runs (an ops task,
    * which needs no worktree) goes on; only the scheduler stops.
    */
-  private refuseScheduledRun(refusal: string): void {
-    this.notifications.error(refusal);
+  private refuseScheduledRun(refusal: IsolationRefused): void {
+    this.runRefusal = refusal;
+    this.notifications.error(refusal.refused);
     if (this.isScheduling) this.transition({ type: 'stop' });
     this.emit('onTaskChanged');
   }
@@ -4001,9 +4013,8 @@ export class TaskOrchestrator {
   }
 
   /**
-   * Replay the start a dirty tree turned away. `stash` puts the user's tracked
-   * changes on the git stash first, so the run isolates; `last-commit` isolates
-   * it from committed HEAD and leaves those changes alone; `shared` runs this one
+   * Replay the start a dirty tree turned away. `last-commit` isolates
+   * it from committed HEAD and leaves the user's changes alone; `shared` runs this one
    * run in the workspace root, knowingly; `reread` reads the tree again, which
    * may turn the start away again.
    */

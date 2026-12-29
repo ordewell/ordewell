@@ -143,18 +143,18 @@ describe('Execute on a scheduled run a dirty checkout parked', () => {
     session.destroy();
   });
 
-  it('turns it away again while the tree is dirty, says so, and Stash and continue still replays it', async () => {
+  it('turns it away again while the tree is dirty, says so, and Run without isolation still replays it', async () => {
     const { runner, messages, notices, session } = await parked();
 
     const again = await session.execute({ command: 'run_plan' }, USER);
     await settled();
 
-    expect(again).toMatchObject({ ok: true, message: 'Nothing started: your checkout has uncommitted changes. Stash them, or run without isolation.' });
+    expect(again).toMatchObject({ ok: true, message: 'Nothing started: your checkout has uncommitted changes. Commit or stash them and run again, or run without isolation.' });
     expect(messages.filter((m) => m.type === 'isolation_blocked')).toHaveLength(2);
     expect(notices.filter((n) => n.includes('already running'))).toEqual([]);
     expect(runner.spawnedIds()).toEqual(['o1']);
 
-    await session.continueWithStash();
+    await session.continueWithoutIsolation();
     await until(() => runner.spawnedIds().includes('t2'));
     expect(taskOf(session, 'o1')).toMatchObject({ status: 'failed' });
     expect(runner.spawnedIds()).toEqual(['o1', 't2']);
@@ -168,7 +168,7 @@ describe('Execute on a scheduled run a dirty checkout parked', () => {
     await settled();
 
     expect(joined.ok).toBe(true);
-    expect(joined.message).toContain('the run waits for them to stash them or run without isolation');
+    expect(joined.message).toContain('the run waits for them to commit or stash them and run again, or run without isolation');
     expect(taskOf(session, 'o1')).toMatchObject({ status: 'failed' });
     expect(runner.spawnedIds()).toEqual(['o1']);
     session.destroy();

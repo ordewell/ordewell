@@ -675,7 +675,7 @@ export const TASK_COMPLETION_CONTRACT = [
   `The \`report\` is read only on demand, so a number you measured that a later task may need (a timing, a count, a size) goes in the summary or a finding, not only in the report. A review or other read-only task especially: its findings are its result, so state each one, and do not write the report to a file.`,
 ].join('\n\n');
 
-const COMMIT_CONTRACT = `This task's work lands as a commit, so with status \`done\` also give \`commit\`. The commit tells a human reviewer what changed and why, so the summary no longer repeats that: it holds the exact specifics the next agent needs (paths, symbols, decisions, interfaces, assumptions) alongside \`artifacts\`, plus what is left or open, and the summary may be empty when there is nothing to add.`;
+const COMMIT_CONTRACT = `This task's work lands as a commit, so with status \`done\` also give \`commit\`. Never set a git identity: leave what git refuses to commit, Ordewell commits it. The commit tells a human reviewer what changed and why, so the summary no longer repeats that: it holds what the next agent needs (paths, symbols, decisions, interfaces, assumptions) beside \`artifacts\`, and what is left or open. The summary may be empty.`;
 
 /** The completion contract for one attempt: only one whose work lands as a commit is asked for its message (ADR-0047). `rules` are the attempt's standing ones, which bind it as long (ADR-0018 C2). */
 export function taskCompletionContract(opts: { commits?: true; rules?: string }): string {

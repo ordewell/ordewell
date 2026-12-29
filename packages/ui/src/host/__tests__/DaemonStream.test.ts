@@ -124,7 +124,9 @@ describe('DaemonSessionStream', () => {
         request: {
           kind: 'isolation_blocked',
           message: 'The tree has uncommitted changes.',
-          choices: [{ id: 'stash', label: 'Stash and continue' }, { id: 'shared_root', label: 'Run without isolation' }, { id: 'cancel', label: 'Cancel' }],
+          // Nothing here is safe to press but Cancel, so it comes first.
+          detail: 'Cancel: nothing starts, and your edits stay as they are.\nRun without isolation: the agents work in your checkout, on top of your edits.',
+          choices: [{ id: 'cancel', label: 'Cancel' }, { id: 'shared_root', label: 'Run without isolation' }],
         },
       },
       { type: 'settled', dock: 'draft' },
@@ -135,16 +137,15 @@ describe('DaemonSessionStream', () => {
     expect(screen.posts).toContainEqual({ type: 'taskCommands', taskId: 't1', commands: [] });
   });
 
-  it('offers the last commit beside the other two only where the daemon says the run can start from it', () => {
+  it('offers the last commit first, and only where the daemon says the run can start from it', () => {
     const { cues } = inProcess([{ type: 'isolation_blocked', reason: 'dirty', fromLastCommit: true, message: 'You have uncommitted changes. How should this run start?' }]);
     expect(cues).toEqual([{
       type: 'confirm',
       request: {
         kind: 'isolation_blocked',
         message: 'You have uncommitted changes. How should this run start?',
-        detail: 'Start from my last commit: your edits stay as they are, and the agents do not see them.',
+        detail: 'Start from my last commit: your edits stay as they are, and the agents do not see them.\nRun without isolation: the agents work in your checkout, on top of your edits.\nCancel: nothing starts, and your edits stay as they are.',
         choices: [
-          { id: 'stash', label: 'Stash and continue' },
           { id: 'last_commit', label: 'Start from my last commit' },
           { id: 'shared_root', label: 'Run without isolation' },
           { id: 'cancel', label: 'Cancel' },

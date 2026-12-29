@@ -59,6 +59,7 @@ import { CHECKOUT_LOCK, takeCheckouts } from './checkoutTurn';
 import { integrationGoneNotice } from './mergeResultNotice';
 import { asPlumbing, cleanEnv, CONFLICTS_STAY, defaultExecFile, filtersOff, git, inEnglish, isAncestor, mergeDriversOff, OWN_MERGE, plainDiff, tryGit, withoutHooks, type Ancestry, type GitExecFn, type GitInvoker, type GitResult } from './gitExec';
 import { IsolationLocks } from './isolationLocks';
+import { GitConfigWatch } from './gitConfigWatch';
 import { IDENTITY_FIX, identityRefusal, lacksIdentity } from './gitIdentity';
 import { bootstrap, installDirs, isDefaultLink, isEnvFile, lexists, LINKED_ARTIFACTS, listDir, SetupCommandError } from './worktreeBootstrap';
 import { linkPath, mirrorDir, unlinkLink } from './worktreeLink';
@@ -577,6 +578,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
   private readonly warn: (message: string) => void;
 
   private readonly gitInvoker: GitInvoker;
+  readonly configWatch: GitConfigWatch;
   private readonly locks = new IsolationLocks();
   private waiting: QueuedMerge[] = [];
   private draining = false;
@@ -586,6 +588,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     // A folder may come with its own `.git`, whose config names commands: none of them runs for Ordewell's bookkeeping.
     const exec = asPlumbing(inEnglish(deps.execFileImpl ?? defaultExecFile));
     this.gitInvoker = { exec: deps.noHooks ? withoutHooks(exec) : exec, resolvePath: this.resolvePath };
+    this.configWatch = new GitConfigWatch(this.gitInvoker);
     this.platform = deps.platform ?? process.platform;
     this.unlink = deps.unlink ?? unlinkLink;
     this.mintRunId = deps.mintRunId ?? (() => randomBytes(4).toString('hex'));
@@ -821,14 +824,6 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       if (value) paths.add(value.replace(/\/+$/, ''));
     }
     return paths;
-  }
-
-  async stash(workspaceRoot: string): Promise<void> {
-    const scan = await this.scanGroup(workspaceRoot);
-    for (const repoPath of await this.committedRepos(workspaceRoot, 'paths' in scan ? scan.paths : [SELF_REPO])) {
-      const root = repoRootOf(workspaceRoot, repoPath);
-      if (await this.trackedChanges(root)) await this.git(root, ['stash', 'push', '-m', 'ordewell: stashed before an isolated run']);
-    }
   }
 
   startRun(workspaceRoot: string, stateRoot?: string): Promise<IsolationRun> {

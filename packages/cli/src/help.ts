@@ -134,7 +134,6 @@ is followed on. Without --unattended, a wait on a person is waited out, however
 long.
 
 Options:
-  --stash             Stash a dirty tree and continue in the task's worktree
   --from-last-commit  Start from your last commit: your uncommitted edits stay as they
                       are, and the agents do not see them
   --without-isolation Run the plan in your checkout; tasks share it

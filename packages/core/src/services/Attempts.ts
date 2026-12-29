@@ -437,7 +437,7 @@ export interface AttemptsDeps {
   store: PlanStore;
   output: TaskOutputSource;
   /** The run an attempt works in. */
-  runs: Pick<IsolationRunController, 'snapshotWorkspace' | 'filesChangedSince' | 'revertSince' | 'openWorktreesOf' | 'declaredWorktreesOf' | 'undeclaredWritesOf' | 'repoRoots' | 'skillLayout' | 'inRepoGroup' | 'taskRepos' | 'snapshotsOf' | 'workspaceOf' | 'epoch' | 'stillToLetGo' | 'inChildPlan' | 'userCheckout' | 'landedConfigOf'>;
+  runs: Pick<IsolationRunController, 'snapshotWorkspace' | 'filesChangedSince' | 'revertSince' | 'openWorktreesOf' | 'declaredWorktreesOf' | 'undeclaredWritesOf' | 'repoRoots' | 'skillLayout' | 'inRepoGroup' | 'taskRepos' | 'snapshotsOf' | 'workspaceOf' | 'epoch' | 'stillToLetGo' | 'inChildPlan' | 'userCheckout' | 'landedConfigOf' | 'watchGitConfig' | 'settleGitConfig'>;
   /** What becomes of a workspace an attempt ended while opening, and how work kept elsewhere comes back to one. */
   leases: Pick<ExecutionBackend, 'letGo' | 'collect'>;
   /** This node's side of the tree's ledger; absent at the root, and on a flat run, which has none (ADR-0056 M5). */
@@ -857,6 +857,7 @@ export class Attempts implements AttemptReads {
       if (task) this.verifier.clear(task);
       if (attempt) this.stopRunner(attempt);
     }
+    if (attempt) this.letGoOfGitConfig(attempt);
     attempt?.lease.release(ending);
     attempt?.hold?.release();
     if (attempt) this.host.emit('onAttemptStep', { taskId, attempt: attempt.attempt, ending });
@@ -1197,6 +1198,8 @@ export class Attempts implements AttemptReads {
         if (paths.length) await this.configDiffers(task, attempt, paths);
       }
       if (checksTree(kind)) attempt.snapshot = await runs.snapshotWorkspace();
+      // An ops or script task's effects on the checkout are what it was asked for, a child's tasks are watched themselves, and a container holds a copy.
+      if (intent.kind === 'worktree' && !attempt.script && !attempt.delegated && !attempt.opened.placement) runs.watchGitConfig(attempt, task.title);
       if (this.live.get(task.id) !== attempt) return await this.leaveEnded(task, attempt);
       this.verifier.starting(task.id);
       // A silence saved before a restart was the attempt's before this one, and no output of it will end it.
@@ -2019,6 +2022,7 @@ export class Attempts implements AttemptReads {
    */
   private async leaveEnded(task: Task, attempt: TaskAttempt, session?: IRunnerSession): Promise<false> {
     session?.kill();
+    this.letGoOfGitConfig(attempt);
     const keep = () => keptLate(attempt.kind, attempt.endKeeps);
     const made = (await this.deps.runs.stillToLetGo(task.id, attempt.isolationDecision, keep)) ?? attempt.worktree;
     if (made && !this.live.has(task.id) && !this.host.completing(task.id)) {
@@ -2283,11 +2287,15 @@ export class Attempts implements AttemptReads {
     // such an attempt ended and leaves the task as that left it.
     await Promise.resolve();
     if (this.live.get(taskId) !== attempt) return;
+    // Ahead of the landing, whose commits would carry an identity the agent made up.
+    const settling = runs.settleGitConfig(attempt);
+    const gitConfig = settling ? await settling : null;
+    if (this.live.get(taskId) !== attempt) return;
     const summary = output.finalText(taskId);
     const authored = output.handoff(taskId);
     // Whatever the verdict: a prototype is worth reading even from a task that failed (ADR-0050).
     const handoff = attempt.patch ? withPatch(authored, attempt.patch) : authored;
-    const recorded = this.recordReached(task, attempt, verdict, handoff, summarizeOutput(verdict.reason, authored ? '' : summary));
+    const recorded = this.recordReached(task, attempt, verdict, handoff, summarizeOutput(withNote(verdict.reason, gitConfig), authored ? '' : summary));
     const landing = verdict.outcome !== 'pass' ? null
       : recorded || owedAfter(attempt) !== 'landing' ? await this.land(attempt, () => this.deps.landing.landPassed(task, attempt, handoff?.commit))
         : unrecordedLanding();
@@ -2303,7 +2311,7 @@ export class Attempts implements AttemptReads {
     store.setTaskVerdict(taskId, verdict);
     const reason = unresumed ?? (signedOut ? `${signedOut}\n\n${verdict.reason}` : verdict.reason);
     // What landed is counted by Ordewell from git, beside the runner's own words of it.
-    this.handOver(taskId, summarizeOutput(reason, authored ? '' : summary), withChange(handoff, landing?.kind === 'landed' ? landing.change : undefined), attempt);
+    this.handOver(taskId, summarizeOutput(withNote(reason, gitConfig), authored ? '' : summary), withChange(handoff, landing?.kind === 'landed' ? landing.change : undefined), attempt);
     console.error(`[Attempts] Output summary:\n${summary || '(empty: no output captured)'}`);
     // The evidence the ops rule rests on: a runner cannot be kept from
     // writing, only caught.
@@ -2381,13 +2389,21 @@ export class Attempts implements AttemptReads {
    * earned, so none is recorded here.
    */
   private async decideRepair(task: Task, attempt: TaskAttempt, verdict: Verdict): Promise<void> {
+    const settling = this.deps.runs.settleGitConfig(attempt);
+    const gitConfig = settling ? await settling : null;
     const summary = this.deps.output.finalText(task.id);
     const handoff = this.deps.output.handoff(task.id);
     const landing = await this.land(attempt, () => this.deps.landing.settleRepair(task, verdict, () => this.live.get(task.id) === attempt));
     if (this.live.get(task.id) !== attempt) return;
     this.end(task.id, verdict.outcome === 'pass' ? 'passed' : 'failed');
-    this.handOver(task.id, summarizeOutput(verdict.reason, handoff ? '' : summary), handoff, attempt);
+    this.handOver(task.id, summarizeOutput(withNote(verdict.reason, gitConfig), handoff ? '' : summary), handoff, attempt);
     return this.host.settle({ kind: 'repaired', task, attempt, verdict, landing });
+  }
+
+  /** What a verdict settles before its landing, for an attempt none ended: a stop, a cancel, a limit, a start given up. */
+  private letGoOfGitConfig(attempt: TaskAttempt): void {
+    const settling = this.deps.runs.settleGitConfig(attempt);
+    if (settling) this.host.unawaited(settling, 'Could not check the git config a task shares with your checkout');
   }
 
   /**
@@ -2494,6 +2510,9 @@ export class Attempts implements AttemptReads {
     return ended;
   }
 }
+
+/** A verdict's reason, with what Ordewell found beside it. */
+const withNote = (reason: string, note: string | null): string => (note ? `${reason}\n\n${note}` : reason);
 
 /** How a refused {@link TaskControlError} names what was asked: "no turn to …". */
 const CONTROL_WORDS = {

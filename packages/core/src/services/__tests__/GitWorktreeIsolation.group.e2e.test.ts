@@ -102,21 +102,6 @@ describe.skipIf(!hasGit)('WorktreeIsolation over a repo group', () => {
         fromHead: { layout: { repos: ['api', 'infra', 'web'], shared: expect.any(Array) }, dirtyFiles: { api: 1, web: 1 }, live: ['scratch'] },
       });
     });
-
-    it('stash cleans every dirty repository, and the group isolates', async () => {
-      const dir = group();
-      writeFileSync(join(dir, 'web', 'index.html'), '<p>edited</p>\n');
-      writeFileSync(join(dir, 'infra', 'main.tf'), '# edited\n');
-      const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
-
-      await iso.stash(dir);
-
-      expect(await iso.isActive(dir)).toEqual({ active: true, repos: GROUP, shared: ['NOTES.md', 'design', 'scratch'] });
-      expect(readFileSync(join(dir, 'web', 'index.html'), 'utf8')).toBe('<p>web</p>\n');
-      expect(git(join(dir, 'web'), 'stash', 'list')).toContain('ordewell');
-      expect(git(join(dir, 'infra'), 'stash', 'list')).toContain('ordewell');
-      expect(git(join(dir, 'api'), 'stash', 'list')).toBe('');
-    });
   });
 
   describe('task workspace', () => {

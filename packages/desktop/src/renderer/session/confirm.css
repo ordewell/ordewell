@@ -8,7 +8,7 @@
 .session-confirm { display: flex; flex-direction: column; max-height: calc(100vh - var(--ow-space-8)); overflow: auto; }
 .session-confirm .session-confirm-actions { position: sticky; bottom: calc(var(--ow-space-3) * -1); margin-bottom: calc(var(--ow-space-3) * -1); padding-block: var(--ow-space-3); background: var(--ow-surface-overlay); }
 .session-confirm .session-confirm-message { font: var(--ow-type-heading); margin: 0 0 var(--ow-space-2); overflow-wrap: anywhere; }
-.session-confirm .session-confirm-detail { font: var(--ow-type-body); overflow-wrap: anywhere; }
+.session-confirm .session-confirm-detail { font: var(--ow-type-body); overflow-wrap: anywhere; white-space: pre-line; }
 .session-confirm .session-confirm-actions { flex-wrap: wrap; margin-top: 0; }
 /* What a destructive yes will do is the point of the question: it reads at the primary colour, not as help text. */
 .session-confirm[data-destructive='true'] .session-confirm-detail { color: var(--ow-fg); }

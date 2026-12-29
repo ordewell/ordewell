@@ -110,6 +110,7 @@ export * from './interfaces/IRunner';
 export * from './interfaces/IWorktreeIsolation';
 export { describeMergeResult, mergeOutcome, blockNotice, blockNotices, repairedLanded, repairedNotice } from './services/mergeResultNotice';
 export { createIsolationPreview, createWorktreeIsolation } from './services/GitWorktreeIsolation';
+export { gitConfigsSettled } from './services/gitConfigWatch';
 export { discardChildRuns, unmergedChildPlans, type UnmergedChildPlan } from './services/childRuns';
 export { refusedRunLine, savedRunFault } from './services/savedRunCheck';
 export { LeftoverMergeHold, LeftoverRefusal, LeftoverSweep } from './services/leftoverSweep';

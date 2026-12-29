@@ -205,7 +205,7 @@ describe('Session with worktree isolation', () => {
         type: 'isolation_blocked',
         reason: 'dirty',
         repos: ['api', 'web'],
-        message: 'Tracked files have uncommitted changes in api, web, so tasks cannot run in isolated worktrees. Stash them, or run this plan without isolation.',
+        message: 'Tracked files have uncommitted changes in api, web, so tasks cannot run in isolated worktrees. Commit or stash them and run again, or run this plan without isolation.',
       });
     });
 
@@ -217,16 +217,6 @@ describe('Session with worktree isolation', () => {
       await session.execute({ command: 'run_plan' }, { kind: 'user' });
 
       await vi.waitFor(() => expect(spawn).toHaveBeenCalledTimes(1));
-    });
-
-    it('continues isolated after stashing', async () => {
-      const { session, spawn, isolation } = dirty();
-      await session.execute({ command: 'run_plan' }, { kind: 'user' });
-
-      await session.continueWithStash();
-
-      expect(isolation.calls.map((c) => c.op)).toContain('stash');
-      expect(spawn.mock.calls[0][0].cwd).toBe('/fake-worktrees/run1/1-t1');
     });
 
     it('continues in the workspace root when the user opts out for this run', async () => {

@@ -414,12 +414,11 @@ export type SessionMessage =
    */
   | { type: 'task_log'; taskId: string; attempt: number; events: TaskLogEvent[] }
   // A run did not start because tracked files are modified. It waits for the
-  // user to stash (`continueWithStash`), to start it from their last commit
-  // (`continueFromLastCommit`) or to run without isolation this once
+  // user to start it from their last commit (`continueFromLastCommit`) or to run without isolation this once
   // (`continueWithoutIsolation`); nothing is spawned until then. `repos` names
   // the dirty repos of a group; a group of one names none. `fromLastCommit` is
   // absent where a repo shared live has work in no commit, and from an older
-  // daemon: a surface then offers the other two.
+  // daemon: a surface then offers only the other.
   | { type: 'isolation_blocked'; reason: 'dirty'; repos?: string[]; fromLastCommit?: true; message: string }
   // An isolated run settled: for each repo, the branch its work landed on and
   // the commit that branch forked from; and what landed, in plan order. Sent

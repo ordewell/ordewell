@@ -204,6 +204,25 @@ const everyKind = (): Task[] => [
 
 const statuses = (tasks: readonly Task[]) => Object.fromEntries(tasks.map((t) => [t.id, t.awaitingReason ? `${t.status}/${t.awaitingReason}` : t.status]));
 
+describe('a git identity a task\'s agent wrote, when the daemon is stopped under it', () => {
+  it('is put back before the daemon is gone', { timeout: patient(60_000) }, async ({ expect, onTestFinished }) => {
+    const { workspace, started, daemon } = machine(onTestFinished);
+    const now = new Date().toISOString();
+    saveSession({ tasks: [task('ai', 1)], generatedAt: now, lastUpdated: now, status: 'approved', runners: ['claude-code'] } as LegacyPlanState, 'the goal', workspace, SESSION);
+    const first = await daemon();
+    await first.load();
+    await first.call('POST', `plans/${SESSION}/execute`);
+    await vi.waitFor(() => expect(started().map((s) => s.task)).toEqual(['ai']), WAIT);
+    git(workspace, 'config', 'user.name', 'Ordewell Agent');
+    git(workspace, 'config', 'user.email', 'agent@example.com');
+
+    await first.shutDown();
+
+    expect(git(workspace, 'config', '--local', 'user.name').toString().trim()).toBe('T');
+    expect(git(workspace, 'config', '--local', 'user.email').toString().trim()).toBe('t@example.com');
+  });
+});
+
 describe.concurrent('a run at work when its daemon goes', () => {
   // However it goes, the next daemon finds the same run: a quit is no better known than a crash, and no worse.
   it.for(['shutDown', 'kill', 'shutDownCutShort'] as const)('%s: reads as cut, and Resume run goes on with it, running no script and no ops task again', { timeout: patient(90_000) }, async (end, { expect, onTestFinished }) => {

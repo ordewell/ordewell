@@ -75,7 +75,7 @@ function fakeDaemon() {
 type FakeDaemon = ReturnType<typeof fakeDaemon>;
 
 /** Requests that always start a run the TUI waits on. */
-const RUN_REQUESTS = ['executePlan', 'continueWithStash', 'continueFromLastCommit', 'continueWithoutIsolation'] as const;
+const RUN_REQUESTS = ['executePlan', 'continueFromLastCommit', 'continueWithoutIsolation'] as const;
 
 function harness(api: Partial<OrdewellApi> | ((daemon: FakeDaemon) => Partial<OrdewellApi>) = {}, over: Partial<EffectDeps> = {}) {
   const actions: Action[] = [];
@@ -2714,7 +2714,7 @@ describe('worktree isolation', () => {
     ]);
   });
 
-  it('turns isolation_blocked into the stash / run-without / cancel question', async () => {
+  it('turns isolation_blocked into the question of how to start', async () => {
     const h = running([{ type: 'isolation_blocked', reason: 'dirty', message: 'Tracked files have uncommitted changes' }]);
 
     await runEffect({ type: 'execute', sessionId: 's1' }, h.deps);
@@ -2730,7 +2730,7 @@ describe('worktree isolation', () => {
     expect(h.actions).toContainEqual({ type: 'isolationBlocked', message: 'You have uncommitted changes.', fromLastCommit: true, sessionId: 's1' });
   });
 
-  it('keeps showing what still runs while the stash question is open', async () => {
+  it('keeps showing what still runs while the question is open', async () => {
     const h = harness();
     h.daemon.settles = false;
 
@@ -2769,7 +2769,7 @@ describe('worktree isolation', () => {
     expect(h.actions).toContainEqual({ type: 'runMessage', message: { type: 'isolation_handoff', repos, landed, deferredTo: 'supervisor' }, sessionId: 's1' });
   });
 
-  it('hands the dirty repos of a group to the stash question', async () => {
+  it('hands the dirty repos of a group to the question', async () => {
     const h = running([{ type: 'isolation_blocked', reason: 'dirty', repos: ['api', 'web'], message: 'Tracked files have uncommitted changes in api, web' }]);
 
     await runEffect({ type: 'execute', sessionId: 's1' }, h.deps);
@@ -2997,7 +2997,6 @@ describe('worktree isolation', () => {
   });
 
   it.each([
-    ['stash', 'continueWithStash'],
     ['last-commit', 'continueFromLastCommit'],
     ['shared', 'continueWithoutIsolation'],
   ] as const)('%s: opens a stream of its own, then continues, then follows the run', async (mode, method) => {

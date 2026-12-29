@@ -86,25 +86,30 @@ export function revertConfirmation(preview: { tasks: readonly RevertPreviewTask[
   );
 }
 
-export type IsolationBlockedChoice = 'stash' | 'last_commit' | 'shared_root' | 'cancel';
+export type IsolationBlockedChoice = 'last_commit' | 'shared_root' | 'cancel';
+
+/** Each way on, with what it does to the user's edits. */
+const BLOCKED_CHOICES: { [C in IsolationBlockedChoice]: ConfirmationChoice<C> & { does: string } } = {
+  last_commit: { id: 'last_commit', label: 'Start from my last commit', does: 'your edits stay as they are, and the agents do not see them.' },
+  shared_root: { id: 'shared_root', label: 'Run without isolation', does: 'the agents work in your checkout, on top of your edits.' },
+  cancel: { id: 'cancel', label: 'Cancel', does: 'nothing starts, and your edits stay as they are.' },
+};
 
 /**
- * A dirty tree parked an isolated run. Stashing changes the user's real tree,
- * so the question names the alternatives rather than offering only a yes.
- * `fromLastCommit` is the daemon's word that the run can start there: an older
- * one, and a repository whose edits tasks would share live, leave the other two.
+ * A dirty tree parked an isolated run. The first choice is the one a host
+ * highlights, so it is one that cannot touch the user's edits: their last
+ * commit, or, where the run cannot start there, starting nothing.
+ * `fromLastCommit` is the daemon's word that it can: an older one, and a
+ * repository whose edits tasks would share live, leave the other two.
  */
 export function isolationBlockedConfirmation(message: string, fromLastCommit = false): ConfirmationRequest<IsolationBlockedChoice> {
+  const { last_commit, shared_root, cancel } = BLOCKED_CHOICES;
+  const offered = fromLastCommit ? [last_commit, shared_root, cancel] : [cancel, shared_root];
   return {
     kind: 'isolation_blocked',
     message,
-    ...(fromLastCommit ? { detail: 'Start from my last commit: your edits stay as they are, and the agents do not see them.' } : {}),
-    choices: [
-      { id: 'stash', label: 'Stash and continue' },
-      ...(fromLastCommit ? [{ id: 'last_commit' as const, label: 'Start from my last commit' }] : []),
-      { id: 'shared_root', label: 'Run without isolation' },
-      { id: 'cancel', label: 'Cancel' },
-    ],
+    detail: offered.map(({ label, does }) => `${label}: ${does}`).join('\n'),
+    choices: offered.map(({ id, label }) => ({ id, label })),
   };
 }
 

@@ -62,7 +62,7 @@ describe('resumeRunLines', () => {
   });
 
   it('says nothing started when a dirty checkout held the run, after what it landed and before what it left', () => {
-    const blocked = 'Nothing started: your checkout has uncommitted changes. Stash them, or run without isolation.';
+    const blocked = 'Nothing started: your checkout has uncommitted changes. Commit or stash them and run again, or run without isolation.';
     const lines = resumeRunLines({ ...none, landed: [task('#1', 'A')], blocked, left: [{ ...task('#2', 'B'), kind: 'ops', reason: 'Cut.' }] }, commands);
     expect(lines.slice(0, 3)).toEqual(['Landed the kept work of 1 task, without running it again:', '  #1 "A"', blocked]);
     expect(lines.join('\n')).not.toMatch(/Started the run|Nothing was left/);

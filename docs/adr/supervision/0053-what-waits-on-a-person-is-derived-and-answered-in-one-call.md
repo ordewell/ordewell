@@ -91,7 +91,7 @@ the task ([ADR-0029](0029-the-supervisor.md)).
 | `no-prompt` | Not started, nothing to run | Skip | `skip_task` |
 | `by-hand` | A user task nothing else holds | Mark complete | `mark_complete` |
 | `merge-all` | Landed work, nothing moving and no gate listed | Merge all | `merge_all` |
-| `blocked-run` | A run a dirty checkout turned away, below Act (ADR-0013) | Stash and continue, Start from my last commit (where ADR-0013 offers it), Run without isolation | `Session.continueWithStash`, `continueFromLastCommit`, `continueWithoutIsolation` |
+| `blocked-run` | A run a dirty checkout turned away, below Act (ADR-0013) | Start from my last commit (where ADR-0013 offers it), Run without isolation | `Session.continueFromLastCommit`, `continueWithoutIsolation` |
 | `planner` | Below Act, the planner's latest reply answers wake-ups alone ([ADR-0029](0029-the-supervisor.md)), none of them the end-of-run wake-up alone (its reply is the wrap-up and asks nothing), the run did not end with everything passed and nothing left to decide (below), and nothing is left to follow it: no run advancing, no planner turn, queued input, owed wake-up or resend, and no act of the user's on the run since (an `execution` entry of theirs: merge, run, retry, skip); a run left open by a failure still lists it, beside the failed task; never a subplanner's | None: the user answers by writing to the planner or by acting on the run, which ends it | the conversation |
 
 A task whose attempt ended, listed as `failed`, `out-of-rounds`, `conflict`,

@@ -175,9 +175,9 @@ describe('DaemonSessionHost', () => {
   });
 
   it.each([
-    [true, ['stash', 'last_commit', 'shared_root', 'cancel'], 'last_commit', 'plans.isolationFromLastCommit'],
+    [true, ['last_commit', 'shared_root', 'cancel'], 'last_commit', 'plans.isolationFromLastCommit'],
     // An older daemon says nothing of the last commit, and has no route for it.
-    [undefined, ['stash', 'shared_root', 'cancel'], 'stash', 'plans.isolationStash'],
+    [undefined, ['cancel', 'shared_root'], 'shared_root', 'plans.isolationRunWithout'],
   ] as const)('answers a start a dirty checkout turned away, last commit offered: %s', async (fromLastCommit, offered, choice, route) => {
     const daemon = fakeTransport({ 'sessions.load': ok({ ok: true, plan: PLAN, goal: 'Ship the parser' }), [route]: ok({ ok: true }) });
     const { env, asked } = fakeEnv(() => choice);

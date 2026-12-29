@@ -141,21 +141,6 @@ describe('WorktreeIsolation.isActive', () => {
       const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
       expect(await iso.isActive(root)).toEqual({ active: false, reason: 'dirty', fromHead: { layout: { repos: ['.'], shared: [] }, dirtyFiles: { '.': 1 } } });
     });
-
-    it('stashes tracked changes so the tree isolates, leaving untracked files where they are', async () => {
-      const root = repo();
-      writeFileSync(join(root, 'README.md'), 'work in progress\n');
-      writeFileSync(join(root, 'notes.txt'), 'untracked\n');
-      const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
-
-      await iso.stash(root);
-
-      expect(await iso.isActive(root)).toEqual({ active: true });
-      expect(readFileSync(join(root, 'README.md'), 'utf8')).toBe('hello\n');
-      expect(readFileSync(join(root, 'notes.txt'), 'utf8')).toBe('untracked\n');
-      git(root, 'stash', 'pop');
-      expect(readFileSync(join(root, 'README.md'), 'utf8')).toBe('work in progress\n');
-    });
   });
 });
 describe.skipIf(!hasGit)('WorktreeIsolation run lifecycle', () => {

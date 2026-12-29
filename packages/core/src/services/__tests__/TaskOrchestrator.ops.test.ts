@@ -6,7 +6,7 @@ import { TaskOrchestrator, TaskControlError } from '../TaskOrchestrator';
 import { createTask, type Task } from '../../models/Task';
 import type { IRunner } from '../../interfaces/IRunner';
 import type { IsolationHandoff } from '../../interfaces/IWorktreeIsolation';
-import { fakeConfig, FakeRunnerSession, FakeWorktreeIsolation, flushMicrotasks, removeDir } from '../../testing';
+import { DIRTY_CHECKOUT, fakeConfig, FakeRunnerSession, FakeWorktreeIsolation, flushMicrotasks, removeDir } from '../../testing';
 import { fakeNotification } from './sessionTestKit';
 import { BufferedTaskOutputSource } from '../BufferedTaskOutputSource';
 
@@ -58,7 +58,7 @@ describe('TaskOrchestrator: ops tasks and merge gates (ADR-0020)', () => {
 
   it('is not parked by a dirty tree until its first change task', async () => {
     const isolation = new FakeWorktreeIsolation();
-    isolation.availability = { active: false, reason: 'dirty' };
+    isolation.availability = DIRTY_CHECKOUT;
     const env = setup(isolation);
     const blocked: string[] = [];
     env.orchestrator.subscribe({ onIsolationBlocked: ({ reason }) => blocked.push(reason) });
@@ -73,7 +73,7 @@ describe('TaskOrchestrator: ops tasks and merge gates (ADR-0020)', () => {
     await vi.waitFor(() => expect(blocked).toEqual(['dirty']));
     expect(env.spawned('t2')).toHaveLength(0);
 
-    await env.orchestrator.continueBlockedRun('stash');
+    await env.orchestrator.continueBlockedRun('last-commit');
     await vi.waitFor(() => expect(env.spawned('t2')[0]?.cwd).toBe('/fake-worktrees/run1/2-t2'));
   });
 
