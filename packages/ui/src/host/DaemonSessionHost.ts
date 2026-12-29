@@ -204,6 +204,12 @@ export interface DaemonSessionHostOptions {
    * once the computer is there, and followed when it is.
    */
   startOnce?: boolean;
+  /**
+   * For a daemon on this computer: how long a message whose answer was lost is
+   * looked for before its words go back to the composer unsettled. Absent (the
+   * phone), it is looked for until there is a way to the computer.
+   */
+  lostWaitMs?: number;
   detectionTimeoutMs?: number;
   watchMs?: number;
   pollMs?: number;
@@ -218,7 +224,19 @@ const START_LOOK_MS = 1000;
 
 /** A first message the computer may have: its answer never came, or the answer is that the session is there. */
 function mayHaveStarted(error: unknown): boolean {
-  return (error instanceof LostCall && error.lost === 'unanswered') || (error instanceof DaemonRefusal && error.code === 'session_exists');
+  return isUnanswered(error) || (error instanceof DaemonRefusal && error.code === 'session_exists');
+}
+
+/** What the session says of a message whose answer was lost. */
+type Arrival = 'there' | 'not-there' | 'unknown';
+
+const NOT_ARRIVED = 'The connection to Ordewell broke before your message arrived, so it was not sent. It is back in the message box: send it again.';
+const NOT_ANSWERED = 'Ordewell\'s background service stopped while the planner was answering. Your message is kept: send "go on" to have it answered.';
+const NOT_STARTED = 'The connection to Ordewell broke while the run was starting, and the run is not going now. Start it again.';
+
+/** A call that left and got no answer: the daemon may have carried it out. */
+function isUnanswered(error: unknown): error is LostCall {
+  return error instanceof LostCall && error.lost === 'unanswered';
 }
 
 /** What a read-only view may still ask: local navigation, the catalog, and leaving for a new session. */
@@ -513,7 +531,7 @@ export class DaemonSessionHost {
   /** Answers on their way to a run whose holder this window has left, by session: an open of it waits, since both use the one join. */
   private readonly answering = new Map<string, Promise<void>>();
   /** Why an answer did not reach its run, by session left since: said when that session is on screen again, not over another one. */
-  private readonly undelivered = new Map<string, string>();
+  private readonly undelivered = new Map<string, Error>();
   /** The open under way, for an answer to the session it opens. */
   private openRead: Promise<void> = Promise.resolve();
   /** The last status a plan cue gave the dock, kept over re-reads until the next one: a stop is a draft at once. */
@@ -621,7 +639,9 @@ export class DaemonSessionHost {
               message: text, surface: this.env.surface, client: this.clientId, ...(attachments?.length ? { attachments: [...attachments] } : {}),
             });
           } catch (error) {
-            if (!(error instanceof LostCall) || error.lost !== 'unanswered' || !await this.arrived(text, false)) throw error;
+            if (!isUnanswered(error)) throw error;
+            const how = await this.arrived(text, false);
+            if (how !== 'there') throw this.lostMessage(how, error);
           }
         },
         remove: async (id) => {
@@ -1623,6 +1643,13 @@ export class DaemonSessionHost {
             if (await this.startStands(sessionId, planner)) return;
             heldRunners.unsend();
             unknown = new LostCall(messageOf(error), 'unanswered');
+          } else if (this.options.lostWaitMs !== undefined && isUnanswered(error)) {
+            const how = await this.startArrived(sessionId, planner);
+            if (how === 'there') return;
+            heldRunners.unsend();
+            // The next send asks for the session first, so it can never plan anew over one that is there after all.
+            if (sessionId === this.sessionId) this.unconfirmed = sessionId;
+            unknown = this.lostMessage(how, error);
           } else if (sessionId === this.sessionId) await this.firstTurnFailed(sessionId, text, error, heldPlanner, planner, heldRunners);
           // Left meanwhile, a session the daemon may not hold cannot be written to.
           else heldRunners.drop();
@@ -1645,8 +1672,11 @@ export class DaemonSessionHost {
             : await this.call('plans.converseMessage', { sessionId }, message);
         } catch (error) {
           // A turn lasts longer than a phone's connection: one that goes on is followed again, not failed.
-          const said = error instanceof LostCall && error.lost === 'unanswered' ? this.view.conversation.lastSaid() : undefined;
-          if (said === undefined || !said.endsWith(text) || !await this.arrived(said, true)) throw error;
+          const said = isUnanswered(error) ? this.view.conversation.lastSaid() : undefined;
+          if (!isUnanswered(error) || said === undefined || !said.endsWith(text)) throw error;
+          const how = await this.arrived(said, true);
+          if (how !== 'there') throw this.lostMessage(how, error);
+          this.sayUnanswered(sessionId);
           return;
         }
         if (sessionId !== this.sessionId) return;
@@ -1727,6 +1757,65 @@ export class DaemonSessionHost {
     return false;
   }
 
+  /**
+   * {@link startStands} for a daemon on this computer, which comes back soon
+   * or not at all: once it answers, a session it does not hold never started.
+   * One it is yet to open is waited for as long as it says so.
+   */
+  private async startArrived(sessionId: string, sent: SessionPlannerChoice | null): Promise<Arrival> {
+    let until = Date.now() + (this.options.lostWaitMs ?? 0);
+    const sleep = this.options.sleep ?? ((ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); }));
+    for (;;) {
+      if (!await this.within(until, this.reachable(), false)) return this.gone(sessionId) ? 'there' : 'unknown';
+      try {
+        const opening = await this.continueKept(sessionId, sent);
+        if (this.gone(sessionId)) return 'there';
+        if (opening) {
+          await sleep(START_LOOK_MS);
+          until = Date.now() + (this.options.lostWaitMs ?? 0);
+          continue;
+        }
+        if (this.fresh) return 'not-there';
+        await this.within(until, new Promise<Redrawn>((resolve) => { this.redraws.push(resolve); }), 'unread');
+        this.sayUnanswered(sessionId);
+        return 'there';
+      } catch (error) {
+        // An answer, whatever it says, is about the session; no answer says nothing of it.
+        if (error instanceof DaemonRefusal && error.status !== undefined) return 'unknown';
+        if (Date.now() >= until) return 'unknown';
+        await sleep(START_LOOK_MS);
+      }
+    }
+  }
+
+  /** The window left the session meanwhile: another one's composer is no place for its words. */
+  private gone(sessionId: string): boolean {
+    return sessionId !== this.sessionId;
+  }
+
+  /** `settled`, or `late` once the clock reaches `until`. */
+  private within<T>(until: number, settled: Promise<T>, late: T): Promise<T> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(late), Math.max(0, until - Date.now()));
+      void settled.then((value) => { clearTimeout(timer); resolve(value); });
+    });
+  }
+
+  /** The lost message as it is said now that the session was asked. The phone's own screens word it for themselves. */
+  private lostMessage(how: Arrival, error: LostCall): LostCall {
+    return how === 'not-there' && this.options.lostWaitMs !== undefined ? new LostCall(NOT_ARRIVED, 'not-made') : error;
+  }
+
+  /**
+   * A message that arrived, but whose turn went with a daemon that stopped:
+   * the session waits for a word, and nothing else on screen would say so.
+   */
+  private sayUnanswered(sessionId: string): void {
+    if (this.options.lostWaitMs === undefined || this.gone(sessionId)) return;
+    if (this.snapshot.state.isResearchActive || !this.view.conversation.waitsForReply()) return;
+    this.showError(new LostCall(NOT_ANSWERED, 'not-made'));
+  }
+
   /** Settles once the daemon is there: false when the host was let go first. */
   private reachable(): Promise<boolean> {
     return new Promise((resolve) => {
@@ -1742,18 +1831,19 @@ export class DaemonSessionHost {
    * about: a session it kept is loaded and continued, its goal still waiting
    * in it for the planner, so a start can never plan anew over it. None kept
    * leaves the session fresh, for the send to start; a daemon still away
-   * fails the send, and the one after asks again.
+   * fails the send, and the one after asks again. Answers whether the daemon
+   * has the first message and is yet to open its session.
    */
-  private async continueKept(sessionId: string, sent: SessionPlannerChoice | null = null): Promise<void> {
+  private async continueKept(sessionId: string, sent: SessionPlannerChoice | null = null): Promise<boolean> {
     let adopted: AdoptSessionResponse;
     try {
       adopted = await this.call('sessions.load', { id: sessionId, workspace: this.workspace });
     } catch (error) {
       if (!isNotFound(error)) throw error;
       if (sessionId === this.sessionId) this.unconfirmed = null;
-      return;
+      return error instanceof DaemonRefusal && error.opening;
     }
-    if (sessionId !== this.sessionId) return;
+    if (sessionId !== this.sessionId) return false;
     this.unconfirmed = null;
     this.fresh = false;
     this.releaseHeldPlanner(sessionId, this.heldPlanner, sent);
@@ -1765,6 +1855,7 @@ export class DaemonSessionHost {
     // The stream read nothing while the session was fresh: joined again, it reads the transcript the session kept.
     this.dispose();
     this.follow(sessionId);
+    return false;
   }
 
   /** What is held as a kept session is drawn goes back to the composer, since the redraw drops it. */
@@ -1920,7 +2011,7 @@ export class DaemonSessionHost {
     try {
       fork = await this.call('plans.fork', { sessionId: original });
     } catch (error) {
-      this.showError(new Error(`Could not fork the conversation: ${messageOf(error)}`));
+      this.showError(error instanceof LostCall ? error : new Error(`Could not fork the conversation: ${messageOf(error)}`));
       return;
     }
     await this.open(fork.sessionId);
@@ -1943,7 +2034,7 @@ export class DaemonSessionHost {
           ? 'Nothing to rewind to yet: the only message so far is the goal.'
           : ['Send /rewind <message> to fork from just before one of these; the original is kept.', ...[...targets].reverse().map((t) => `/rewind ${t.index}  ${t.preview}`)].join('\n'));
       } catch (error) {
-        this.showError(new Error(`Could not rewind the conversation: ${messageOf(error)}`));
+        this.showError(error instanceof LostCall ? error : new Error(`Could not rewind the conversation: ${messageOf(error)}`));
       }
       return;
     }
@@ -1955,7 +2046,7 @@ export class DaemonSessionHost {
     try {
       fork = await this.call('plans.rewind', { sessionId: original }, { index: Number(arg) });
     } catch (error) {
-      this.showError(new Error(`Could not rewind the conversation: ${messageOf(error)}`));
+      this.showError(error instanceof LostCall ? error : new Error(`Could not rewind the conversation: ${messageOf(error)}`));
       return;
     }
     await this.open(fork.sessionId);
@@ -2461,7 +2552,8 @@ export class DaemonSessionHost {
       if (this.snapshot.state.isExecuting) {
         await this.execute({ command: 'run_plan' });
       } else {
-        await this.startingRun(() => this.call('plans.execute', { sessionId: this.sessionId }));
+        const { sessionId } = this;
+        await this.startingRun(() => this.call('plans.execute', { sessionId }).catch((error: unknown) => this.startedAnyway(sessionId, error)));
         this.emit({ type: 'setState', state: 'approved' });
       }
     } finally {
@@ -2469,6 +2561,24 @@ export class DaemonSessionHost {
       const activity = this.view.run.current.activity;
       if (activity) this.emit({ type: 'runActivity', activity, ...(requestId !== undefined ? { requestId } : {}) });
     }
+  }
+
+  /** A start whose answer was lost: only the daemon knows whether the run goes, and it is never started a second time to find out. */
+  private async startedAnyway(sessionId: string, error: unknown): Promise<void> {
+    if (this.options.lostWaitMs === undefined || !isUnanswered(error)) throw error;
+    const now = await this.askAfter(sessionId);
+    if (!now) throw error;
+    // The plan reads approved for as long as its run lasts, so the run says whether it goes; a daemon that restarted holds none.
+    const activity = now.run?.activity;
+    const goes = activity !== undefined && (activity.starting || activity.running || activity.scheduled || activity.resumable || activity.advancesOnItsOwn);
+    if (!goes && planOfSaved(now.plan).status !== 'completed') throw new LostCall(NOT_STARTED, 'not-made');
+  }
+
+  /** The session as the daemon has it after a call to it was lost; undefined when it cannot say. */
+  private async askAfter(sessionId: string): Promise<SessionResponse | undefined> {
+    const until = Date.now() + (this.options.lostWaitMs ?? 0);
+    if (!await this.within(until, this.reachable(), false)) return undefined;
+    return this.call('sessions.get', { id: sessionId, workspace: this.workspace }).catch(() => undefined);
   }
 
   /**
@@ -2511,7 +2621,7 @@ export class DaemonSessionHost {
     try {
       return await this.chat.mergeConfirmed();
     } catch (error) {
-      this.showError(new Error(isolationFailed(error)));
+      this.showError(error instanceof LostCall ? error : new Error(isolationFailed(error)));
       return false;
     } finally {
       this.refreshPlan();
@@ -2525,6 +2635,7 @@ export class DaemonSessionHost {
    */
   private mergeCall(sessionId: string): MergeCall {
     return async (yes) => {
+      const waited = (this.view.run.current.handoff ?? this.view.run.current.runMerge) !== null;
       try {
         const merged = await this.call('plans.isolationMerge', { sessionId }, yes);
         // Nothing left to land (the run is merged and closed): the daemon's words, as the other surfaces say them.
@@ -2533,6 +2644,11 @@ export class DaemonSessionHost {
       } catch (error) {
         if (error instanceof DaemonRefusal && error.code === 'merge_past_check') return { kind: 'held', hold: 'pastChecks', message: error.message };
         if (error instanceof DaemonRefusal && error.code === 'merge_beside_ops') return { kind: 'held', hold: 'besideOps', message: error.message };
+        // Its answer was lost: a run with nothing left to hand over is the merge done.
+        if (this.options.lostWaitMs !== undefined && waited && isUnanswered(error)) {
+          const run = (await this.askAfter(sessionId))?.run;
+          if (run && !run.handoff && !run.runMerge) return { kind: 'done' };
+        }
         throw error;
       }
     };
@@ -2575,6 +2691,8 @@ export class DaemonSessionHost {
     const noPlanner = error instanceof DaemonRefusal && error.code === 'planner_not_ready';
     // The agent the refusal names as signed out, whatever planner is picked since (ADR-0052).
     const signIn = error instanceof DaemonRefusal ? error.signIn : undefined;
+    // The person is told to look before doing it again: what they look at is read anew.
+    if (this.options.lostWaitMs !== undefined && isUnanswered(error)) this.refreshPlan();
     this.emit({
       type: 'showError', error: messageOf(error),
       ...(noPlanner ? { code: 'planner_not_ready' as const }
@@ -2671,8 +2789,8 @@ export class DaemonSessionHost {
       else if (choice === 'last_commit') await this.call('plans.isolationFromLastCommit', { sessionId });
       else if (choice === 'shared_root') await this.call('plans.isolationRunWithout', { sessionId });
     } catch (error) {
-      const said = `Could not continue the run: ${messageOf(error)}`;
-      if (sessionId === this.sessionId) this.emit({ type: 'showError', error: said });
+      const said = error instanceof LostCall ? error : new Error(`Could not continue the run: ${messageOf(error)}`);
+      if (sessionId === this.sessionId) this.showError(said);
       else this.undelivered.set(sessionId, said);
     }
   }
@@ -2726,7 +2844,7 @@ export class DaemonSessionHost {
   private sayUndelivered(sessionId: string): void {
     const error = this.undelivered.get(sessionId);
     this.undelivered.delete(sessionId);
-    if (error !== undefined) this.emit({ type: 'showError', error });
+    if (error) this.showError(error);
   }
 
   /**
@@ -3053,21 +3171,24 @@ export class DaemonSessionHost {
    * Whether the session has `text`, a message that left and got no answer. Only
    * the computer knows: its socket is joined again, once there is a way to it,
    * and what the read that follows draws is the answer. `drawn`: the chat shows
-   * the message already, as a turn's is and a queued one is not. What was held
-   * here for that turn goes back to the composer, since the redraw drops it.
+   * the message already, as a turn's is and a queued one is not. What is held
+   * here by then, typed during the look too, goes back to the composer.
    */
-  private async arrived(text: string, drawn: boolean): Promise<boolean> {
+  private async arrived(text: string, drawn: boolean): Promise<Arrival> {
     const { conversation } = this.view;
     const before = conversation.timesSaid(text) + (drawn ? 0 : 1);
-    const held = conversation.takeHeld();
+    this.holdsForRedraw = true;
     const redrawn = new Promise<Redrawn>((resolve) => { this.redraws.push(resolve); });
     this.dispose();
     this.follow(this.sessionId, true);
     // Left meanwhile: another session's composer is no place for it.
-    const how = await redrawn;
-    if (how === 'left') return true;
-    if (held.length > 0) conversation.giveBack(glued(held.map((p) => p.text)), held.flatMap((p) => p.attachments ?? []));
-    return how === 'drawn' && (conversation.timesSaid(text) >= before || conversation.queues(text));
+    const { lostWaitMs } = this.options;
+    const how = await (lostWaitMs === undefined ? redrawn : this.within(Date.now() + lostWaitMs, redrawn, 'unread'));
+    if (how === 'left') return 'there';
+    // Not drawn in time: nothing gave it back yet.
+    this.giveBackHeld();
+    if (how !== 'drawn') return 'unknown';
+    return conversation.timesSaid(text) >= before || conversation.queues(text) ? 'there' : 'not-there';
   }
 
   private settleRedraws(redrawn: Redrawn): void {

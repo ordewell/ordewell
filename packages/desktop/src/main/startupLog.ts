@@ -10,7 +10,7 @@ const STARTUP_READS: ReadonlySet<RouteId> = new Set([
   'git.repos', 'git.status', 'files.tree', 'workspaces.isolationPreview',
 ]);
 
-/** Timings only: route ids and lifecycle stages, never query strings, bodies or project paths. */
+/** Timings, and calls the daemon never answered: route ids, paths and lifecycle stages, never query strings, bodies or project paths. */
 export class StartupLog {
   private pending: Promise<void>;
   private count = 0;

@@ -356,7 +356,8 @@ describe('the lost-reply warning says why the request failed', () => {
 
     const line = diagnostics(t);
     expect(line).toMatch(/lost on the way/i);
-    expect(line).toMatch(/ECONNRESET|reset/i);
+    expect(line).toMatch(/the connection broke/);
+    expect(line).not.toMatch(/ECONN|EPIPE/);
     expect(line).not.toMatch(/tim(?:ed out|eout)/i);
     expect(line).toMatch(ELAPSED);
     expect(line).not.toContain(prompt);

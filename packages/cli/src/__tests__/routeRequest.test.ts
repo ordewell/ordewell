@@ -9,8 +9,9 @@ describe('routeRequest', () => {
       path: '/api/plans/s1/converse/message',
       body: { message: 'hi' },
       turn: true,
+      repeatable: false,
     });
-    expect(routeRequest('sessions.list', {})).toEqual({ method: 'GET', path: '/api/sessions', turn: false });
+    expect(routeRequest('sessions.list', {})).toEqual({ method: 'GET', path: '/api/sessions', turn: false, repeatable: true });
   });
 
   it('writes each parameter as one segment, however much it holds', () => {

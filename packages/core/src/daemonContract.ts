@@ -147,6 +147,8 @@ export interface ErrorBody {
   confirmStale?: ConfirmDifference;
   /** Set where the refused path is a link: where it leads, `error` being the sentence that says so. */
   link?: FileLink;
+  /** Set with `session_not_found` on a load: its first message is here and waits for the planner to be found, so there is nothing to show of it yet. */
+  opening?: true;
 }
 
 /**

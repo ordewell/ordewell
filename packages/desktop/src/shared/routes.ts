@@ -180,6 +180,8 @@ export interface DaemonRequest {
   body?: string;
   /** A planner turn, which main waits on with no idle bound. */
   turn?: true;
+  /** May be made again after a lost connection, though it is no `GET`. */
+  repeatable?: true;
 }
 
 export type BuildResult = { ok: true; request: DaemonRequest } | { ok: false; error: string };
@@ -251,6 +253,7 @@ export function buildRequest(routeId: unknown, params: unknown, body?: unknown):
       path: search ? `${path}?${search}` : path,
       ...(text !== undefined ? { body: text } : {}),
       ...(spec.turn ? { turn: true } : {}),
+      ...(spec.repeatable ? { repeatable: true } : {}),
     },
   };
 }

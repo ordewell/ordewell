@@ -157,6 +157,46 @@ describe("the desk's limits", () => {
     expect(await tally(2, () => leave(fresh()))).toEqual({ 204: 1, '429 code-limit': 1 });
   });
 
+  it('takes nothing from everyone for a code that already waits', async () => {
+    clock();
+    await leave(ADDRESS);
+    expect(await tally(120, () => leave(ADDRESS))).toEqual({ '409 code-taken': 120 });
+    expect(await tally(100, () => leave(fresh()))).toEqual({ 204: 99, '429 code-limit': 1 });
+  });
+
+  it('still counts it for the address that asks: 10, then 2 a minute', async () => {
+    const pass = clock();
+    const from = freshAddress();
+    await leave(ADDRESS);
+    expect(await tally(12, () => leave(ADDRESS, from))).toEqual({ '409 code-taken': 10, '429 address-limit': 2 });
+    expect(reason(await leave(fresh(), from))).toBe('429 address-limit');
+    pass(31);
+    expect(await tally(2, () => leave(ADDRESS, from))).toEqual({ '409 code-taken': 1, '429 address-limit': 1 });
+  });
+
+  it('stores no address for it, so the record stays as small as the limit on everyone keeps it', async () => {
+    clock();
+    const from = freshAddress();
+    await leave(ADDRESS);
+    expect(await tally(20, () => leave(ADDRESS))).toEqual({ '409 code-taken': 20 });
+    expect((await leave(ADDRESS, from)).status).toBe(409);
+    expect((await leave(fresh(), from)).status).toBe(204);
+    await runInDurableObject(deskOf(env), async (_desk: CodeDesk, state) => {
+      const { by } = state.storage.kv.get<{ by: Record<string, { left: number }> }>('kept')!;
+      expect(Object.keys(by)).toHaveLength(2);
+      // The one refused before it left a code has both counted.
+      expect(by[from].left).toBe(8);
+    });
+  });
+
+  it('does not tell a code that waits from one that does not while everyone has nothing left', async () => {
+    clock();
+    await leave(ADDRESS);
+    await tally(99, () => leave(fresh()));
+    expect(reason(await leave(fresh()))).toBe('429 code-limit');
+    expect(reason(await leave(ADDRESS))).toBe('429 code-limit');
+  });
+
   it('counts a right code as it does a wrong one: 10 for an address, then one a second', async () => {
     const pass = clock();
     const from = freshAddress();

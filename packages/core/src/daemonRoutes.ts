@@ -161,6 +161,11 @@ export interface RouteSpec {
    */
   turn?: true;
   /**
+   * Asked twice, it leaves what asking once does, so a client may repeat it
+   * after a lost connection. Every `GET` is; any other row says so here.
+   */
+  repeatable?: true;
+  /**
    * The path param naming a session whose live host answers this route. For
    * a session a window joined, the desktop sends it to the holder's daemon
    * (ADR-0063 H8); anything else, and every route without it, stays on the
@@ -267,7 +272,7 @@ export const DAEMON_ROUTES = {
   'sessions.open': row<SessionOpenedResponse>()({ method: 'POST', path: '/api/sessions/:id/open', query: WS, phone: 'in-project' }),
   'sessions.get': row<SessionResponse>()({ method: 'GET', path: '/api/sessions/:id', query: WS, live: 'id', phone: 'in-project' }),
   // The rest of the query asks for the session in parts (ADR-0090): `SessionChatPart`, `SessionPlanPart` or `SessionTaskPart` is the answer then, from a daemon that knows them.
-  'sessions.load': row<AdoptSessionResponse>()({ method: 'POST', path: '/api/sessions/:id/load', query: [...WS, 'part', 'since', 'after', 'before', 'light', 'task'], phone: 'in-project' }),
+  'sessions.load': row<AdoptSessionResponse>()({ method: 'POST', path: '/api/sessions/:id/load', query: [...WS, 'part', 'since', 'after', 'before', 'light', 'task'], repeatable: true, phone: 'in-project' }),
   'sessions.close': row<OkResponse>()({ method: 'POST', path: '/api/sessions/:id/close', query: WS, phone: 'in-project' }),
   'sessions.delete': row<OkResponse>()({ method: 'DELETE', path: '/api/sessions/:id', query: [...WS, 'discardUnmerged'], phone: 'in-project' }),
   'sessions.taskLog': row<TaskLogAttemptsResponse>()({ method: 'GET', path: '/api/sessions/:id/tasks/:taskId/log', query: WS, live: 'id', phone: 'in-project' }),

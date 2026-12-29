@@ -69,7 +69,7 @@ test('an Explorer restored before the daemon is up fills in by itself, and again
     await page.getByRole('button', { name: 'Refresh the tree' }).dispatchEvent('click');
     await page.getByRole('treeitem', { name: 'src' }).dispatchEvent('click');
     await expect(page.getByRole('treeitem', { name: 'a.ts' })).toBeVisible();
-    await expect(page.getByText('The daemon is not running.')).toHaveCount(0);
+    await expect(page.getByText('background service is not running')).toHaveCount(0);
   } finally {
     writeFileSync(release, 'ready');
     await closeApp(app);

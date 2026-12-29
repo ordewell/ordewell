@@ -65,6 +65,22 @@ describe('a script task at any depth, before the user approves it (ADR-0035)', (
     ]);
   });
 
+  it('ordewell run names each by its title as text, whatever the title holds', async () => {
+    const lines = captured();
+    const api = {
+      getSession: vi.fn().mockResolvedValue({ meta: {}, plan: { pendingTasks: [{ ...TASKS[0], title: 'Tag\x1b[8m\nit' }] } }),
+      streamExecution: vi.fn((_id: string, onEvent: (e: unknown) => void, onReady?: () => void) => new Promise<void>((resolve) => {
+        setTimeout(() => onReady?.(), 0);
+        setTimeout(() => { onEvent({ type: 'execution_complete', summary: { total: 1, completed: 1, failed: 0, blocked: 0, skipped: 0 } }); resolve(); }, 5);
+      })),
+      executePlan: vi.fn().mockResolvedValue({ status: 'running' }),
+    } as unknown as ApiClient;
+
+    await handleRun(['--session-id', 's1'], api);
+
+    expect(lines).toContain('  Script #1 "Tag it":');
+  });
+
   it('ordewell plan labels each one [SCR] with its number, its commands under it', async () => {
     const lines = captured();
     // Only a nested script, so the legend cannot come from a top-level one.

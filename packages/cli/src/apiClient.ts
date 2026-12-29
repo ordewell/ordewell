@@ -2,7 +2,7 @@ import http from 'http';
 import { randomUUID } from 'crypto';
 import WebSocket from 'ws';
 import { DEFAULT_PORT, isConnectionRefused } from './daemon';
-import { type ClientSurface, DAEMON_CALL_TIMEOUT_MS, bearerHeaderValue, readDaemonToken, tokenSubprotocols, mintSessionId, DAEMON_ROUTES, DaemonRefusal, refusalOf, machineHeaders, thisMachine } from '@ordewell/core';
+import { type ClientSurface, DAEMON_CALL_TIMEOUT_MS, bearerHeaderValue, readDaemonToken, tokenSubprotocols, mintSessionId, DAEMON_ROUTES, DaemonRefusal, refusalOf, machineHeaders, thisMachine, describeLostCall, isDroppedConnection, ownConnection } from '@ordewell/core';
 import { routeRequest, sessionOf, socketPath, type CallParts, type QueryKeys, type RouteRequest } from './routeRequest';
 import type {
   Attachment,
@@ -113,7 +113,9 @@ import type {
 } from '@ordewell/core';
 
 /**
- * The one agent every daemon call uses. `http.globalAgent` carries a 5000 ms
+ * The agent of every daemon call that may be made twice; any other goes on
+ * `ownConnection`, since a shared one that ran out idle resets the call sent
+ * on it and nothing says whether the daemon read it. `http.globalAgent` carries a 5000 ms
  * socket timer of its own, which a request that asked for no bound inherits and
  * times out under; `timeout: 0` keeps no timer here, so only a request's own
  * `timeout` bounds its socket idleness.
@@ -187,9 +189,22 @@ export class UnreadableResponseError extends Error {
  */
 export class RequestTimeoutError extends Error {
   readonly code = 'ETIMEDOUT';
-  constructor(readonly timeoutMs: number | undefined, readonly viaEnv: boolean) {
-    super('Request timed out');
+  constructor(readonly timeoutMs: number | undefined, readonly viaEnv: boolean, read = false) {
+    super(describeLostCall({ kind: 'unanswered', timedOut: true, read }));
     this.name = 'RequestTimeoutError';
+  }
+}
+
+/**
+ * A request whose connection broke before the answer. The message is what a
+ * person reads; `code` and `cause` keep the system's own error for a log.
+ */
+export class LostConnectionError extends Error {
+  readonly code: string | undefined;
+  constructor(cause: Error, read: boolean) {
+    super(describeLostCall({ kind: 'unanswered', read }), { cause });
+    this.name = 'LostConnectionError';
+    this.code = (cause as NodeJS.ErrnoException).code;
   }
 }
 
@@ -370,8 +385,22 @@ export class ApiClient {
     return planOf<PlanResponse>(await this.call(id, fallback, parts), DAEMON_ROUTES[id].path).plan;
   }
 
-  private rawRequest<T = unknown>(
-    { method, path: urlPath, body, turn }: RouteRequest,
+  /** One request, made once more when it may be and its shared connection broke. */
+  private async rawRequest<T = unknown>(request: RouteRequest): Promise<{ status: number; data: T }> {
+    const { repeatable } = request;
+    try {
+      return await this.attempt<T>(request, repeatable ? daemonAgent : ownConnection).catch((err: unknown) => {
+        if (!repeatable || !isDroppedConnection(err)) throw err;
+        return this.attempt<T>(request, ownConnection);
+      });
+    } catch (err) {
+      throw isDroppedConnection(err) ? new LostConnectionError(err as Error, repeatable) : err;
+    }
+  }
+
+  private attempt<T>(
+    { method, path: urlPath, body, turn, repeatable }: RouteRequest,
+    agent: http.Agent,
   ): Promise<{ status: number; data: T }> {
     return new Promise((resolve, reject) => {
       const url = new URL(urlPath, `http://127.0.0.1:${this.port}`);
@@ -386,7 +415,7 @@ export class ApiClient {
         port: url.port,
         path: url.pathname + url.search,
         method,
-        agent: daemonAgent,
+        agent,
         headers: {
           ...this.hostHeader(),
           ...this.machine(),
@@ -406,7 +435,7 @@ export class ApiClient {
         // one-shot command exits 0 with no output.
         res.on('error', reject);
         res.on('close', () => {
-          if (!res.complete) reject(new Error('The daemon closed the connection before it finished its reply.'));
+          if (!res.complete) reject(Object.assign(new Error('The daemon closed the connection before it finished its reply.'), { code: 'ECONNRESET' }));
         });
         res.on('end', () => {
           const data = Buffer.concat(chunks).toString('utf8');
@@ -421,7 +450,7 @@ export class ApiClient {
       req.on('error', reject);
       req.on('timeout', () => {
         req.destroy();
-        reject(new RequestTimeoutError(idleBoundMs, hasConfiguredTimeout));
+        reject(new RequestTimeoutError(idleBoundMs, hasConfiguredTimeout, repeatable));
       });
       if (body) req.write(JSON.stringify(body));
       req.end();
