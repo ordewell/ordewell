@@ -164,7 +164,7 @@ describe('chat plan flow', () => {
   it('keeps reasoning and commands interleaved in arrival order', () => {
     host.session(turnStarted(), thought('Scanning the repo…'), call('list_dir', { path: '.' }), { type: 'planner_thinking_delta', turnId: TURN, segmentId: 'k2', text: 'Checking entry points…' });
 
-    expect(rowKinds()).toEqual(['activity-group', 'activity-group']);
+    expect(rowKinds()).toEqual(['activity-group']);
     openActivity();
     expect(activityRows()).toEqual(['activity-think', 'cmd-row', 'activity-think']);
   });

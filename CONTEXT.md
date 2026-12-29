@@ -4091,7 +4091,9 @@ instead (**Activity group**).
 **Activity group** — VS Code's fold of one run of activity between two
 messages (thinking, calls, subagents, setup and compaction notices, answered
 approvals): one line that says what the run did, counted from the blocks' own
-facts (`Ran 4 commands, fetched 2 pages (2 failed)`), collapsed by default. A
+facts (`Ran 4 commands, fetched 2 pages (2 failed)`), collapsed by default.
+While the run works, the line leads with the first sentence of its newest
+thought (`One test still fails. · Ran 11 commands (1 more running)`). A
 call that was refused, denied or not executed is never counted as run
 (`1 command denied`), and a denial beside the call it stopped is told once,
 on the call. Opened, it draws its rows as their collapsed previews,

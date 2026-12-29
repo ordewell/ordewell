@@ -38,9 +38,7 @@ function isActivity(block: DisplayBlock): boolean {
 
 /**
  * The blocks in order, each run of activity as one group keyed by its first
- * block, whose id is stable for as long as the block exists. Thinking that
- * follows a call opens the next group: a model that tells its steps only in
- * its thinking, writing no text between calls, still reads as steps.
+ * block, whose id is stable for as long as the block exists.
  */
 export function conversationItems(blocks: readonly DisplayBlock[]): ConversationItem[] {
   const items: ConversationItem[] = [];
@@ -53,7 +51,6 @@ export function conversationItems(blocks: readonly DisplayBlock[]): Conversation
     // The usage line is pinned below the conversation, so it splits nothing.
     if (block.type === 'usage') continue;
     if (isActivity(block)) {
-      if (block.type === 'thinking' && run.some((b) => b.type !== 'thinking')) close();
       run.push(block);
     } else {
       close();
@@ -282,18 +279,58 @@ function phrase({ kind: name, endings }: Tally): string {
 }
 
 const TITLE_MAX = 120;
+const FENCE = /^(?:`{3,}|~{3,})/;
+const RULE = /^([-*_=])(?:\s*\1){2,}$/;
+// A heading, a quote or a list item's marker, so `1. Read the config` is not cut at `1.`.
+const LINE_MARKER = /^(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)+/;
+// CJK full stops end a sentence with no space after them.
+const SENTENCE = /^.+?(?:[.!?…](?=\s|$)|[。！？])/u;
 
-/** The first sentence of the thinking a group opens with: what the step set out to do, in the model's own words. */
-function stepTitle(block: DisplayBlock | undefined): string | undefined {
-  if (block?.type !== 'thinking') return undefined;
-  const line = block.text.split('\n').map((l) => l.replace(/[*_`]{2,}|^#+\s*/g, '').trim()).find(Boolean);
-  if (!line) return undefined;
-  const sentence = /^.+?[.!?…](?=\s|$)/.exec(line)?.[0] ?? line;
-  return sentence.length > TITLE_MAX ? `${sentence.slice(0, TITLE_MAX - 1).trimEnd()}…` : sentence;
+/**
+ * The first sentence of a thought as plain text, skipping code and rules, and
+ * whether the model has finished it: a stop, or a line break after it.
+ */
+function firstSentence(text: string): { sentence: string; complete: boolean } | undefined {
+  const lines = text.split('\n');
+  let fenced = false;
+  for (const [i, raw] of lines.entries()) {
+    const line = raw.trim();
+    if (FENCE.test(line)) {
+      fenced = !fenced;
+      continue;
+    }
+    if (fenced || RULE.test(line)) continue;
+    const plain = line.replace(LINE_MARKER, '').replaceAll('**', '').trim();
+    if (!plain) continue;
+    const stop = SENTENCE.exec(plain);
+    return { sentence: stop?.[0] ?? plain, complete: stop !== null || i < lines.length - 1 };
+  }
+  return undefined;
+}
+
+// Cut by what a reader sees as one character, so an emoji is never split.
+function clip(sentence: string): string {
+  const chars = [...new Intl.Segmenter().segment(sentence)].map((s) => s.segment);
+  return chars.length > TITLE_MAX ? `${chars.slice(0, TITLE_MAX - 1).join('').trimEnd()}…` : sentence;
+}
+
+/**
+ * What the group is doing now, in the model's own words: the first sentence of
+ * its newest thought, kept on the one before while that sentence is still
+ * streaming, so the line does not grow word by word.
+ */
+function latestThought(blocks: readonly DisplayBlock[]): string | undefined {
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const block = blocks[i];
+    if (block.type !== 'thinking') continue;
+    const first = firstSentence(block.text);
+    if (first && (first.complete || !block.streaming)) return clip(first.sentence);
+  }
+  return undefined;
 }
 
 export interface ActivitySummary {
-  /** The first sentence of the thinking the group opens with, if it opens with any. */
+  /** While the group works, the first sentence of its newest thought. */
   title?: string;
   /** One sentence: what the group did, in the order each kind first ran. */
   text: string;
@@ -334,11 +371,12 @@ export function activitySummary(blocks: readonly DisplayBlock[]): ActivitySummar
   else if (phrases.length === 0 && thinking.length > 0) phrases.push('thought');
   const sentence = phrases.join(', ');
   const endings = [...tallies.values()].flatMap((t) => Object.keys(t.endings) as Ending[]);
-  const title = stepTitle(blocks[0]);
+  const running = thinkingLive || endings.includes('running');
+  const title = running ? latestThought(blocks) : undefined;
   return {
     ...(title ? { title } : {}),
     text: sentence.charAt(0).toUpperCase() + sentence.slice(1),
-    running: thinkingLive || endings.includes('running'),
+    running,
     failed: endings.some((ending) => TROUBLE.includes(ending)),
   };
 }

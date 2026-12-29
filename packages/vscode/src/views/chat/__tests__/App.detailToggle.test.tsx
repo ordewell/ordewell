@@ -35,7 +35,7 @@ describe('activity disclosures in the planner chat (ADR-0017, X1)', () => {
     host.session(turnStarted('look around'), thought('Scanning…'), call);
     expect(group().textContent).toBe('Scanning… · Reading a file');
     host.session(done);
-    expect(group().textContent).toBe('Scanning… · Read a file');
+    expect(group().textContent).toBe('Read a file');
     expect(document.querySelector('.cmd-row')).toBeNull();
 
     fireEvent.click(group());
