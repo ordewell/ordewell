@@ -190,6 +190,7 @@ export class RunnerProcess {
       stdio: ['pipe', 'pipe', 'pipe'],
       cwd: asked.cwd ?? cwd,
       windowsVerbatimArguments: launch.verbatim,
+      windowsHide: true,
       detached,
     }), this.deps.platform);
     this.child = child;

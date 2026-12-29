@@ -42,6 +42,22 @@ describe('CodexSandboxAvailability', () => {
     expect(unavailableIds(registry)).toEqual([]);
   });
 
+  it('asks Codex with no console window on Windows', async () => {
+    const spawned = fakeSpawn([], { probe: () => ({ code: 0 }) });
+    const hidden: unknown[] = [];
+    const deps: AgentProcessDeps = {
+      spawn: (command, args, options) => { hidden.push(options.windowsHide); return spawned.spawn(command, args, options); },
+      fetch: (async () => { throw new Error('no HTTP in this test'); }) as unknown as typeof fetch,
+      platform: 'linux',
+      resolvePath: async () => '/usr/bin',
+    };
+
+    await new CodexSandboxAvailability(new RunnerRegistry(), deps, { cwd: '/repo', env: {} }).refresh();
+
+    expect(hidden.length).toBeGreaterThan(0);
+    expect(hidden.every((value) => value === true)).toBe(true);
+  });
+
   it('probes once per daemon, and again only when asked', async () => {
     let broken = true;
     const { registry, availability, probes } = host(() => (broken ? { code: 1, output: BWRAP_FAILURE } : { code: 0 }));

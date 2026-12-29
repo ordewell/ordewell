@@ -148,7 +148,8 @@ npm install -g ordewell
 Aby zobaczyć opcje instalatora, w tym wybór folderu i odinstalowanie, uruchom
 `curl -fsSL https://ordewell.ai/install.sh | sh -s -- --help`.
 
-**W systemie Windows** użyj npm. Wymagany jest [Git for Windows](https://gitforwindows.org/).
+**W systemie Windows** użyj npm. Jeśli PowerShell zgłasza, że uruchamianie skryptów jest
+wyłączone, wpisuj `npm.cmd` i `ordewell.cmd` albo użyj wiersza polecenia. Wymagany jest [Git for Windows](https://gitforwindows.org/).
 Interfejs terminalowy działa natywnie. Obsługa myszy i wklejanie wymagają
 Node.js 22.17 lub nowszego. Zobacz [uwagi o platformach](https://ordewell.ai/docs#platforms).
 

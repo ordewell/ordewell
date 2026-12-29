@@ -7,7 +7,7 @@ import { fakeAcpSpawn, type FakeAcpStep } from './fakeAcpAgent';
 /** A client, as far as these tests need one: lines out, lines in. */
 function launch(steps: FakeAcpStep[]) {
   const kit = fakeAcpSpawn(steps);
-  const proc = kit.spawn('fake-acp', [], { env: {}, stdio: ['pipe', 'pipe', 'pipe'], cwd: '/work' }) as unknown as FakeAgentProcess;
+  const proc = kit.spawn('fake-acp', [], { env: {}, stdio: ['pipe', 'pipe', 'pipe'], cwd: '/work', windowsHide: true }) as unknown as FakeAgentProcess;
   const inbound: Array<Record<string, unknown>> = [];
   let pending = '';
   proc.stdout!.on('data', (chunk: Buffer) => {

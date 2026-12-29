@@ -573,6 +573,8 @@ export type SpawnFn = (
     windowsVerbatimArguments?: boolean;
     /** Set on POSIX so the runner leads its own process group (see `spawnInOwnGroup`). */
     detached?: boolean;
+    /** A daemon with no console of its own would have Windows open a window for each agent, on screen as long as it runs. */
+    windowsHide: true;
   },
 ) => ChildProcess;
 

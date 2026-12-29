@@ -152,7 +152,8 @@ npm install -g ordewell
 Untuk melihat opsi installer, seperti folder lain atau penghapusan instalasi, jalankan
 `curl -fsSL https://ordewell.ai/install.sh | sh -s -- --help`.
 
-**Di Windows**, instal menggunakan npm. [Git for Windows](https://gitforwindows.org/)
+**Di Windows**, instal menggunakan npm. Jika PowerShell menyatakan bahwa
+menjalankan skrip dinonaktifkan, ketik `npm.cmd` dan `ordewell.cmd`, atau gunakan Command Prompt. [Git for Windows](https://gitforwindows.org/)
 diperlukan. Terminal UI berjalan secara native; dukungan mouse dan tempel (paste)
 memerlukan Node.js 22.17 atau lebih baru. Lihat
 [catatan platform](https://ordewell.ai/docs#platforms).

@@ -157,7 +157,8 @@ npm install -g ordewell
 जैसे विकल्प देखने के लिए
 `curl -fsSL https://ordewell.ai/install.sh | sh -s -- --help` चलाएँ।
 
-**Windows पर** npm से इंस्टॉल करें। [Git for Windows](https://gitforwindows.org/)
+**Windows पर** npm से इंस्टॉल करें। अगर PowerShell कहे कि स्क्रिप्ट चलाना
+बंद है, तो `npm.cmd` और `ordewell.cmd` टाइप करें, या Command Prompt का इस्तेमाल करें। [Git for Windows](https://gitforwindows.org/)
 ज़रूरी है। टर्मिनल UI सीधे Windows पर चलता है। इसमें माउस और पेस्ट का
 इस्तेमाल करने के लिए Node.js 22.17 या उससे नया वर्शन चाहिए।
 [प्लैटफ़ॉर्म से जुड़ी जानकारी देखें](https://ordewell.ai/docs#platforms)।

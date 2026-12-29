@@ -143,7 +143,8 @@ npm install -g ordewell
 আনইনস্টলের মতো অপশন দেখতে চালান
 `curl -fsSL https://ordewell.ai/install.sh | sh -s -- --help`।
 
-**Windows-এ** npm দিয়ে ইনস্টল করুন। [Git for Windows](https://gitforwindows.org/) লাগবে।
+**Windows-এ** npm দিয়ে ইনস্টল করুন। PowerShell যদি জানায় যে স্ক্রিপ্ট চালানো
+নিষ্ক্রিয় আছে, তাহলে `npm.cmd` ও `ordewell.cmd` লিখুন, অথবা Command Prompt ব্যবহার করুন। [Git for Windows](https://gitforwindows.org/) লাগবে।
 টার্মিনাল UI সরাসরি Windows-এ চলে; এতে মাউস ও পেস্ট ব্যবহারের জন্য Node.js 22.17 বা নতুন
 সংস্করণ দরকার। [প্ল্যাটফর্ম নোট](https://ordewell.ai/docs#platforms) দেখুন।
 

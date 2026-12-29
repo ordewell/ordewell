@@ -668,6 +668,54 @@ describe('desktop.ps1', () => {
     assert.match(run.stderr + run.stdout, /no checksum for Ordewell-win-x64\.exe/);
   });
 
+  // The registry is stood in for, so the test reads and removes no real install. Each entry is the
+  // PowerShell that answers for its key; `listed` is one electron-builder wrote: it holds no InstallLocation.
+  const listed = (uninstaller, name = 'Ordewell 1.2.3') => `[pscustomobject]@{ DisplayName = '${name}'; UninstallString = '${uninstaller}' }`;
+  const onWindowsWith = (entries, args) => {
+    const script = join(scratch('ps1'), 'run.ps1');
+    writeFileSync(script, `\uFEFF
+$env:OS = 'Windows_NT'; $env:PROCESSOR_ARCHITECTURE = 'AMD64'
+function Test-Path { $true }
+function Get-ChildItem { param($LiteralPath) if ($LiteralPath -like 'HKCU:*') { ${entries.map((_, i) => `[pscustomobject]@{ PSPath = '${i}' }`).join('; ')} } }
+function Get-ItemProperty { param($LiteralPath) switch ($LiteralPath) { ${entries.map((entry, i) => `'${i}' { ${entry} }`).join(' ')} } }
+function Get-Process { }
+function Remove-Item { }
+function Start-Process { param($FilePath, $ArgumentList, [switch]$Wait, [switch]$PassThru) Write-Host "started: $FilePath $ArgumentList"; [pscustomobject]@{ ExitCode = 0 } }
+& ([scriptblock]::Create([IO.File]::ReadAllText('${PS1}'))) @args
+`);
+    return spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-File', script, ...args], { env: { ...process.env, ORDEWELL_VERSION: '' }, encoding: 'utf8' });
+  };
+
+  it('-Uninstall finds the per-user install by the uninstaller Windows lists, in a folder with a space', { skip }, () => {
+    const folder = 'C:\\Users\\Ana Maria\\AppData\\Local\\Programs\\Ordewell';
+    const run = onWindowsWith([listed(`"${folder}\\Uninstall Ordewell.exe" /currentuser`)], ['-Uninstall']);
+    assert.equal(run.status, 0, run.stderr);
+    assert.ok(run.stdout.includes(`started: ${folder}\\Uninstall Ordewell.exe /S /currentuser _?=${folder}`), run.stdout);
+    assert.ok(run.stdout.includes(`Removed Ordewell from ${folder}`), run.stdout);
+  });
+
+  it('-Uninstall gets past another program\'s entry with no value, or one PowerShell cannot read', { skip }, () => {
+    const folder = 'C:\\Users\\Ana\\AppData\\Local\\Programs\\Ordewell';
+    const run = onWindowsWith(['', '[pscustomobject]@{}', `throw 'Specified cast is not valid.'`, listed(`"${folder}\\Uninstall Ordewell.exe" /currentuser`)], ['-Uninstall']);
+    assert.equal(run.status, 0, run.stderr);
+    assert.ok(run.stdout.includes(`Removed Ordewell from ${folder}`), run.stdout);
+  });
+
+  it('-Uninstall runs no other program\'s uninstaller, whatever its name or arguments', { skip }, () => {
+    const ours = 'C:\\Ordewell\\Uninstall Ordewell.exe';
+    const run = onWindowsWith([
+      listed(`"${ours}"`, 'Ordewell Tools 1.0'),
+      listed(`"${ours}"`, 'My Ordewell'),
+      listed('"C:\\Other\\Uninstall Ordewell Tools.exe" /currentuser'),
+      listed('"C:\\Other\\uninstall.exe" /currentuser'),
+      listed(`"C:\\Other\\remove.exe" --log "${ours}"`),
+      listed(`C:\\Other\\remove.exe "${ours}"`),
+    ], ['-Uninstall']);
+    assert.equal(run.status, 0, run.stderr);
+    assert.doesNotMatch(run.stdout, /started:/);
+    assert.match(run.stdout, /No per-user Ordewell install found/);
+  });
+
   it('works under `| iex`: no param block, no exit', () => {
     const text = readFileSync(PS1, 'utf8');
     const code = text
