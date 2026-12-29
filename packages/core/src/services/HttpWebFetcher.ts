@@ -108,6 +108,17 @@ function withoutElements(html: string, name: string): string {
   return aroundElements(html, name).filter((_, i) => i % 2 === 0).join(' ');
 }
 
+/**
+ * A comment is not on the page, whatever markup it holds, and stands for no
+ * space: a page React rendered writes `v<!-- -->1.2`. One that never closes is
+ * left, since a browser would hide the rest of the page with it.
+ */
+function withoutComments(html: string): string {
+  // As in replaceTags: after the last `-->` no comment closes, and each `<!--` would scan the rest of the page.
+  const lastEnd = html.lastIndexOf('-->') + 3;
+  return lastEnd < 3 ? html : html.slice(0, lastEnd).replace(/<!--(?:-?>|[\s\S]*?-->)/g, '') + html.slice(lastEnd);
+}
+
 function replaceTags(html: string, by: '' | ' '): string {
   // A `<` after the last `>` opens no tag, and the tag regex would scan the rest of the page from each one.
   const lastTag = html.lastIndexOf('>') + 1;
@@ -142,7 +153,8 @@ function preText(html: string): string {
 }
 
 function htmlToText(html: string): string {
-  const shown = ['script', 'style', 'noscript'].reduce(withoutElements, html);
+  // Comments go last: a script may hold a `<!--` that opens none.
+  const shown = withoutComments(['script', 'style', 'noscript'].reduce(withoutElements, html));
   return aroundElements(shown, 'pre')
     .map((part, i) => (i % 2 === 0 ? proseText(part) : preText(part)))
     .filter(Boolean)

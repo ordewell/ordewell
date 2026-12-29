@@ -127,13 +127,26 @@ describe('HttpWebFetcher.fetch', () => {
   // a closing one never follows must not rescan the rest of the page.
   it('stays linear on a page of tags that never close', async () => {
     const N = 256 * 1024;
-    for (const motif of ['<a ', '<script>', '<script ', '<style>', '<noscript>', '<pre>', '<pre ', '<pre></pre>']) {
+    for (const motif of ['<a ', '<script>', '<script ', '<style>', '<noscript>', '<pre>', '<pre ', '<pre></pre>', '<!--', '<!--->']) {
       const html = motif.repeat(Math.ceil(N / motif.length));
       const fetcher = makeFetcher({ approval: allow, fetchImpl: async () => response(html) });
       const started = performance.now();
       await fetcher.fetch('https://docs.rs/tokio');
       expect(performance.now() - started, motif).toBeLessThan(1000);
     }
+  });
+
+  it('leaves out comments, with the markup in them, and adds no space for one', async () => {
+    const html = [
+      '<script>if (a) document.write("<!--")</script><h1>Zod<!-- --> v<!-- -->4<!---->.1</h1>',
+      '<!-- <p>Install v3.</p>\n<pre>npm i zod@3</pre> --><p>Install v4.</p><pre>npm i <!-- <b>old</b> -->zod</pre>',
+      '<!--[if !IE]><!--><p>Every browser.</p><!--<![endif]--><!--><p>Shown.</p><p>a --> b</p><!-- never closed <p>End</p>',
+    ].join('');
+    const fetcher = makeFetcher({ approval: allow, fetchImpl: async () => response(html) });
+
+    const result = await fetcher.fetch('https://docs.rs/tokio');
+
+    expect(result.output).toBe('Zod v4.1\nInstall v4.\n\nnpm i zod\n\nEvery browser.\nShown.\na --> b\nEnd');
   });
 
   it('reads each character reference once, by any name or number', async () => {
