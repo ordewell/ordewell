@@ -334,6 +334,7 @@ jobs:
           gh release upload "$TAG" "${desktop[@]}" \
             ordewell-darwin-arm64.tar.gz ordewell-darwin-x64.tar.gz \
             ordewell-linux-arm64.tar.gz ordewell-linux-x64.tar.gz \
+            run-on-github-plan.tar.gz run-on-github-run.tar.gz \
             install.sh \
             --clobber --repo "$REPO"
 

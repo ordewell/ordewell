@@ -404,6 +404,9 @@ const ROOT_OWNERS = [
   [/^scripts\/ios-testflight\.(sh|test\.mjs)$/, owes('bench')],
   [/^scripts\/app-store(-screenshots|-preview|\.test)?\.mjs$/, owes('bench')],
   [/^scripts\/(desktop-release-assets\.mjs|release-latest(\.test)?\.mjs|winget-submit(\.test)?\.mjs|(cli|desktop)-release\.test\.mjs|verify-release-tag\.test\.mjs)$/, owes('bench')],
+  // What run-on-github.yml runs in other people's repositories: its own tests
+  // are all that runs it here. The workflow itself, like every other, means the full run.
+  [/^scripts\/run-on-github\//, owes('bench')],
   // The standalone binary's build (ADR-0065): build-and-test builds and drives
   // it, and its tests read it. Only a macOS signature reads the entitlements,
   // which cli-build.yml makes; it builds every target on its own for a pull

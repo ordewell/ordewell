@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { RELEASE_SECRETS, RELEASE_VARIABLES } from '../packages/desktop/scripts/package.mjs';
-import { FIXED_ASSETS } from './desktop-release-assets.mjs';
+import { FIXED_ASSETS, RUN_ON_GITHUB_ASSETS } from './desktop-release-assets.mjs';
 import { STEPS_BY_CHECK, missedSteps, readWorkspaces, selectScope } from './change-scope.mjs';
 
 const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
@@ -643,7 +643,7 @@ describe('the ORDEWELL_RELEASE_DESKTOP switch in release.yml (ADR-0065 C10)', ()
   };
 
   const notices = (printed) => printed.flatMap(({ stdout }) => stdout.split('\n').filter((line) => line.startsWith('::notice::')));
-  const FIXED_CLI = ['ordewell-darwin-arm64.tar.gz', 'ordewell-darwin-x64.tar.gz', 'ordewell-linux-arm64.tar.gz', 'ordewell-linux-x64.tar.gz'];
+  const FIXED_CLI = ['ordewell-darwin-arm64.tar.gz', 'ordewell-darwin-x64.tar.gz', 'ordewell-linux-arm64.tar.gz', 'ordewell-linux-x64.tar.gz', ...RUN_ON_GITHUB_ASSETS];
   const LATEST = `::notice::v${VERSION} is complete and the highest release, so it is now latest: releases/latest/download/ and ordewell.ai/install.sh serve it (ADR-0065 C11).`;
 
   it('releases the CLI alone with the switch off: its archives, their fixed copies, install.sh and a SHA256SUMS of just those', { skip: posixOnly }, () => {

@@ -765,6 +765,21 @@ published — set it before tagging. `prepublishOnly` rebuilds each npm package
 first, so `dist/` can never be stale. Versions on npm are immutable — bump
 carefully, and keep all versions in lockstep.
 
+### Run on GitHub
+
+`.github/workflows/run-on-github.yml` runs in other people's repositories, at the
+commit they pinned, and installs the one release `scripts/run-on-github/release.json`
+names, by its SHA-256. A release cannot name itself, so after one that it should use:
+
+1. Put the version there with the hash of `run-on-github-run.tar.gz` from the
+   release's `SHA256SUMS`.
+2. Run a goal through it in a repository of your own.
+3. Once that is on `main`, put its commit in the caller file wherever that is
+   published. Repositories that use it move only when they change the commit.
+
+`scripts/run-on-github/opencode/` holds the OpenCode it installs, by its lockfile
+(`npm install --package-lock-only` there).
+
 ## House style
 
 - **No `any`.** The codebase went through a deliberate sweep to remove it; please

@@ -1,0 +1,247 @@
+name: Run on GitHub
+
+# Ordewell as a conversation in an issue of somebody else's repository: a goal,
+# its plan, `run`, a pull request (docs/run-on-github.md). Other repositories
+# call it, pinned to a commit; nothing here starts it in this one.
+#
+#   Ordewell: <goal>, or an answer, or what to change   a plan
+#   run                                                 runs the plan shown last
+#   stop                                                ends what is running
+#
+# Two kinds of jobs, and none is both:
+#   start, show, finish  may write, and run nothing of the repository or of an agent
+#   plan, work           run agents and the repository's code, and may only read;
+#                        the agents' own account holds no token at all
+# What passes from the second kind to the first is a stranger's. A plan runs only
+# by the fingerprint that `show` made of what it showed, on the commit it was made
+# for (ADR-0093). The caller's event is read by the scripts, never put into a
+# command. Every action is pinned to a commit.
+on:
+  workflow_call:
+    inputs:
+      model:
+        description: "provider/model on a key of your own; the free model when empty"
+        type: string
+        default: ''
+    secrets:
+      key:
+        description: That provider's API key
+        required: false
+
+permissions: {}
+
+jobs:
+  start:
+    # The first look costs nothing: any other comment starts no machine. It
+    # decides nothing else; start.mjs asks GitHub who wrote it and reads it again.
+    if: >-
+      !github.event.issue.pull_request && github.event.sender.type == 'User' && (
+        (github.event_name == 'issues' && github.event.action == 'opened' && (
+          startsWith(github.event.issue.title, 'ordewell:') || startsWith(github.event.issue.title, 'ordewell：') ||
+          startsWith(github.event.issue.body, 'ordewell:') || startsWith(github.event.issue.body, 'ordewell：'))) ||
+        (github.event_name == 'issue_comment' && github.event.action == 'created' && (
+          startsWith(github.event.comment.body, 'ordewell:') || startsWith(github.event.comment.body, 'ordewell：') ||
+          contains(fromJSON('["run", "run ", "run.", "run!", "run\n", "run\r\n", "stop", "stop ", "stop.", "stop!", "stop\n", "stop\r\n"]'), github.event.comment.body))))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    # One order of an issue at a time, in the order they came: the comment the
+    # first one leaves is what tells the second that something is running.
+    concurrency:
+      group: ordewell-order-${{ github.event.issue.number }}
+      queue: max
+    outputs:
+      go: ${{ steps.start.outputs.go }}
+      comment: ${{ steps.start.outputs.comment }}
+      login: ${{ steps.start.outputs.login }}
+      model: ${{ steps.start.outputs.model }}
+      branch: ${{ steps.start.outputs.branch }}
+      base: ${{ steps.start.outputs.base }}
+      text: ${{ steps.start.outputs.text }}
+      fingerprint: ${{ steps.start.outputs.fingerprint }}
+    steps:
+      - &scripts
+        name: Fetch this workflow's scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: ordewell
+          sparse-checkout: scripts/run-on-github
+          persist-credentials: false
+      - name: Check who asks, and for what
+        id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODEL: ${{ inputs.model }}
+          HAS_KEY: ${{ secrets.key != '' }}
+        run: node ordewell/scripts/run-on-github/start.mjs
+      # The session of an earlier job, so that the agents' job needs no
+      # permission to fetch it. Ordewell checks its fingerprint there.
+      - name: Fetch the conversation so far
+        if: steps.start.outputs.session-run != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ordewell-session
+          path: ${{ runner.temp }}/session
+          run-id: ${{ steps.start.outputs.session-run }}
+          github-token: ${{ github.token }}
+      - name: Hand it on
+        if: steps.start.outputs.session-run != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: conversation
+          path: ${{ runner.temp }}/session/session.json
+          if-no-files-found: error
+          retention-days: 1
+
+  # Ends the job of this issue that is in the same group.
+  stop:
+    needs: start
+    if: needs.start.outputs.go == 'stop'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    concurrency:
+      group: ordewell-work-${{ github.event.issue.number }}
+      cancel-in-progress: true
+    steps:
+      - run: echo 'Stopped.'
+
+  plan:
+    needs: start
+    if: needs.start.outputs.go == 'plan'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    concurrency:
+      group: ordewell-work-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    steps:
+      - *scripts
+      - &repository
+        name: Fetch the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.start.outputs.base }}
+          path: repository
+          fetch-depth: 50
+          persist-credentials: false
+      - &conversation
+        name: Fetch the conversation so far
+        if: needs.start.outputs.fingerprint != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: conversation
+          path: ${{ runner.temp }}/session
+      - name: Install Ordewell and OpenCode
+        run: |
+          bash ordewell/scripts/run-on-github/machine.sh ordewell tool
+          bash ordewell/scripts/run-on-github/machine.sh agent repository
+      - name: Plan
+        env: &agent
+          TEXT: ${{ needs.start.outputs.text }}
+          MODEL: ${{ needs.start.outputs.model }}
+          MODEL_KEY: ${{ secrets.key }}
+          FINGERPRINT: ${{ needs.start.outputs.fingerprint }}
+          BASE: ${{ needs.start.outputs.base }}
+          BRANCH: ${{ needs.start.outputs.branch }}
+        run: bash ordewell/scripts/run-on-github/as-agent.sh plan "$RUNNER_TEMP/back"
+      - name: Hand over what came of it
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ordewell-session
+          path: ${{ runner.temp }}/back
+          retention-days: 30
+
+  show:
+    needs: [start, plan]
+    if: always() && needs.start.outputs.go == 'plan'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - *scripts
+      - name: Take what came of it
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ordewell-session
+          path: ${{ runner.temp }}/back
+      - name: Install Ordewell
+        run: |
+          if [ ! -f "$RUNNER_TEMP/back/session.json" ]; then exit 0; fi
+          if [ "$(cat "$RUNNER_TEMP/back/code")" = 0 ]; then as=plan; else as=tool; fi
+          bash ordewell/scripts/run-on-github/machine.sh ordewell "$as"
+      - name: Show the plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BACK: ${{ runner.temp }}/back
+          ISSUE: ${{ github.event.issue.number }}
+          COMMENT: ${{ needs.start.outputs.comment }}
+          LOGIN: ${{ needs.start.outputs.login }}
+          TEXT: ${{ needs.start.outputs.text }}
+          FINGERPRINT: ${{ needs.start.outputs.fingerprint }}
+          RESULT: ${{ needs.plan.result }}
+        run: node ordewell/scripts/run-on-github/show.mjs
+
+  work:
+    needs: start
+    if: needs.start.outputs.go == 'run'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    concurrency:
+      group: ordewell-work-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    steps:
+      - *scripts
+      - *repository
+      - *conversation
+      - name: Install Ordewell and OpenCode
+        run: |
+          bash ordewell/scripts/run-on-github/machine.sh ordewell run
+          bash ordewell/scripts/run-on-github/machine.sh agent repository
+      - name: Run the plan
+        env: *agent
+        run: bash ordewell/scripts/run-on-github/as-agent.sh run "$RUNNER_TEMP/back"
+      - name: Hand over the result
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ordewell-result
+          path: ${{ runner.temp }}/back
+          retention-days: 7
+
+  finish:
+    needs: [start, work]
+    if: always() && needs.start.outputs.go == 'run'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - *scripts
+      - name: Take the result
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ordewell-result
+          path: ${{ runner.temp }}/back
+      - name: Publish the branch and say how it ended
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BACK: ${{ runner.temp }}/back
+          COMMENT: ${{ needs.start.outputs.comment }}
+          LOGIN: ${{ needs.start.outputs.login }}
+          BASE: ${{ needs.start.outputs.base }}
+          RESULT: ${{ needs.work.result }}
+        run: node ordewell/scripts/run-on-github/finish.mjs

@@ -1,0 +1,8 @@
+{
+  "name": "ordewell-run-on-github-opencode",
+  "description": "The OpenCode that run-on-github.yml installs, held by its lockfile.",
+  "private": true,
+  "dependencies": {
+    "@opencode/cli": "2.6.7"
+  }
+}

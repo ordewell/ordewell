@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { CLI_FIXED_ASSETS, FIXED_ASSETS, INSTALL_SCRIPT } from './desktop-release-assets.mjs';
+import { CLI_FIXED_ASSETS, FIXED_ASSETS, INSTALL_SCRIPT, RUN_ON_GITHUB_ASSETS } from './desktop-release-assets.mjs';
 import { STEPS_BY_CHECK } from './change-scope.mjs';
 
 const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
@@ -444,7 +444,7 @@ describe('the cli and release-assets jobs in release.yml', () => {
     assert.ok(at.every((i) => i >= 0), 'download, install.sh, the script, the fixed names, SHA256SUMS, the latest mark');
     assert.deepEqual([...at].sort((a, b) => a - b), at);
     const fixed = step(assets, 'Attach the fixed-name copies and install.sh');
-    for (const name of [...FIXED_ASSETS, ...CLI_FIXED_ASSETS, INSTALL_SCRIPT]) assert.ok(fixed.includes(name), `${name} is not uploaded`);
+    for (const name of [...FIXED_ASSETS, ...CLI_FIXED_ASSETS, ...RUN_ON_GITHUB_ASSETS, INSTALL_SCRIPT]) assert.ok(fixed.includes(name), `${name} is not uploaded`);
     assert.doesNotMatch(fixed, /SHA256SUMS/);
   });
 

@@ -45,6 +45,15 @@ export const CLI_FIXED_ASSETS = [
   'ordewell-linux-x64.tar.gz',
 ];
 
+/**
+ * Copies of the linux-x64 archive under names that only run-on-github.yml
+ * fetches: `plan` once for each plan it shows, `run` once for each that is
+ * approved. GitHub's download counts of the two are then all the project knows
+ * of how it is used (docs/what-ordewell-sends.md).
+ */
+export const RUN_ON_GITHUB_ASSETS = ['run-on-github-plan.tar.gz', 'run-on-github-run.tar.gz'];
+const RUN_ON_GITHUB_SOURCE = 'ordewell-linux-x64.tar.gz';
+
 /** The CLI installer, attached under this name and listed in SHA256SUMS. */
 export const INSTALL_SCRIPT = 'install.sh';
 
@@ -110,12 +119,14 @@ export async function writeReleaseAssets(dir, { partial = false, withoutDesktop 
   if (!partial && versions.size > 1) throw new Error(`the installers and archives disagree on the version: ${[...versions].join(', ')}`);
 
   for (const [fixed, installer] of claimed) copyFileSync(join(dir, installer.name), join(dir, fixed));
+  const runOnGitHub = claimed.has(RUN_ON_GITHUB_SOURCE) ? RUN_ON_GITHUB_ASSETS : [];
+  for (const name of runOnGitHub) copyFileSync(join(dir, RUN_ON_GITHUB_SOURCE), join(dir, name));
 
-  const names = [...installers.map((installer) => installer.name), ...claimed.keys(), ...(hasScript ? [INSTALL_SCRIPT] : [])].sort();
+  const names = [...installers.map((installer) => installer.name), ...claimed.keys(), ...runOnGitHub, ...(hasScript ? [INSTALL_SCRIPT] : [])].sort();
   const lines = [];
   for (const name of names) lines.push(`${await sha256(join(dir, name))}  ${name}`);
   writeFileSync(join(dir, SUMS_FILE), `${lines.join('\n')}\n`);
-  return { fixed: [...claimed.keys()].sort(), sums: names, missing };
+  return { fixed: [...claimed.keys(), ...runOnGitHub].sort(), sums: names, missing };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

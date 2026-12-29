@@ -40,6 +40,16 @@ recorded in `~/.ordewell/first-run-feedback.json`, so it never appears again on
 that machine, and never in CI or a headless command. Set
 `ORDEWELL_NO_FEEDBACK_NOTICE=1` to turn it off.
 
+[Ordewell in a GitHub issue](run-on-github.md) runs on GitHub's machines, in your
+own repository, and sends nothing to ordewell.ai: the version check is off there.
+It downloads Ordewell from this project's GitHub Releases, once under the name
+`run-on-github-plan.tar.gz` for each plan it shows and once as
+`run-on-github-run.tar.gz` for each plan you approve. Nothing else fetches those
+two names, so GitHub's public download counts tell the project how many plans
+were made and how many approved, in all. They say nothing of who, where or what. The
+goal and the code its agents read go to OpenCode and the provider of the model, or to
+the provider whose key you gave.
+
 A signed desktop build downloads its own updates from GitHub Releases, and
 contacts GitHub only when you ask: when you press **Update** or choose **Check
 for updates…**. See the
