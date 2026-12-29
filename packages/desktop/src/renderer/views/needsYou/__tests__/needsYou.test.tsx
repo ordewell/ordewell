@@ -597,7 +597,7 @@ describe('Stash and merge in Needs you', () => {
   it.each([['the run is over', { ...gate(), id: 'merge-all:r1:abc', kind: 'merge-all', task: undefined }], ['a task waits for it', gate()]] as const)('asks before it merges, as every Merge all does, where %s', async (_when, wait) => {
     const { daemon } = await mount(daemonFor(CLEAR), viewWith(wait as Escalation));
     const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
-    await act(async () => { fireEvent.click(within(itemOf(sidebar)).getByRole('button', { name: /^Merge all: / })); });
+    await act(async () => { fireEvent.click(within(sidebar).getByRole('button', { name: /^Merge all: / })); });
     const dialog = await screen.findByRole('dialog', { name: /^Merge / });
     expect(daemon.calls('plans.answerEscalation')).toEqual([]);
     expect(daemon.calls('plans.isolationMerge')).toEqual([]);
