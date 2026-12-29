@@ -203,9 +203,13 @@ ${HELP}`,
        ordewell sessions delete <id> [--discard-unmerged]
        ordewell sessions restore [--list]
        ordewell sessions restore <file|id> [--from <copy>] [--dry-run] [--yes]
+       ordewell sessions fingerprint <file|id> [--json]
+       ordewell sessions take-over <file> --approved <fingerprint> [--parts <file>]
 
 delete takes a full id at once; part of one is asked about first, and refused with no terminal.
 restore puts back a stripped session's conversation from its copy.
+take-over opens a session file from another machine, conversation and all, only if its
+fingerprint is the one you approved; then \`ordewell run\` starts it.
 
 Options:
   --json              Output the list as JSON
@@ -216,6 +220,8 @@ Options:
   --from <copy>       restore: the .unsealed-* copy beside the file to use (default: the newest)
   --dry-run           restore: print what it would do, and change nothing
   --yes               restore: skip the prompt (needed with no terminal)
+  --approved <fp>     take-over: the approved plan's fingerprint, from somewhere you trust
+  --parts <file>      take-over: that plan's \`fingerprint --json\` output, to name what differs
 ${WORKSPACE}
 ${PORT}
 ${HELP}`,
@@ -424,6 +430,8 @@ Planning:
   ordewell status                 List recent sessions
   ordewell report                 Print a Markdown summary of a finished run to share; nothing is sent
   ordewell sessions list|load|delete            Manage sessions
+  ordewell sessions take-over <file> --approved <fingerprint>
+                                 Open a session from another machine if it is the approved plan
   ordewell sessions restore <file|id>           Put back a stripped session's conversation from its copy (no file: list how each will open)
   ordewell fork                   Continue in a copy of the conversation and its tasks
   ordewell compact                Summarize what the planner is sent (history and tasks are kept)

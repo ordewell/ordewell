@@ -132,7 +132,8 @@ archive() {
 
   echo "Archived Ordewell $version ($build)"
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-    echo "Ordewell $version, build $build, from ${GITHUB_SHA:-an unknown commit}" >> "$GITHUB_STEP_SUMMARY"
+    # What is checked out, which GITHUB_SHA is not when a release is built.
+    echo "Ordewell $version, build $build, from $(git -C "$root" rev-parse HEAD 2>/dev/null || echo 'an unknown commit')" >> "$GITHUB_STEP_SUMMARY"
   fi
 }
 
