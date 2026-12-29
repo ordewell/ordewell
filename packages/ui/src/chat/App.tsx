@@ -20,6 +20,7 @@ import { OpenNeedsYouContext } from './planFilter';
 import PlanCardGroup from './components/PlanCardGroup';
 import DecisionRecordPanel from './components/DecisionRecordPanel';
 import PlanApprovalCard from './components/PlanApprovalCard';
+import { OvertakenContext, overtakenByMerge } from './overtaken';
 import { SpeakerLabelsContext } from './speakerLabels';
 import { RemoveAttachmentsContext } from './removeAttachments';
 import { SentFilesContext, useHostFiles } from './sentFiles';
@@ -1195,6 +1196,8 @@ export default function App({ layout = 'chat', selection, readBack }: {
 
   const counts = useMemo(() => ({ ...planProgressCount(liveTasks), running: listed?.running ?? 0 }), [liveTasks, listed]);
 
+  const overtaken = useMemo(() => overtakenByMerge(blocks, plan?.mergedRun), [blocks, plan?.mergedRun]);
+
   /** The one usage block, drawn pinned below the conversation rather than scrolling in it. */
   const usageBlock = useMemo(() => blocks.find((b) => b.type === 'usage'), [blocks]);
 
@@ -1738,12 +1741,14 @@ export default function App({ layout = 'chat', selection, readBack }: {
         )}
 
         <ReadBackSign back={readBackSign} of="messages" />
-        <ConversationBlocks
-          key={host.conversationEpoch}
-          blocks={drawnBlocks}
-          onShowPlan={handleShowPlan}
-          onResolveApproval={handleResolveApproval}
-        />
+        <OvertakenContext.Provider value={overtaken}>
+          <ConversationBlocks
+            key={host.conversationEpoch}
+            blocks={drawnBlocks}
+            onShowPlan={handleShowPlan}
+            onResolveApproval={handleResolveApproval}
+          />
+        </OvertakenContext.Provider>
 
         {/* After the message it belongs to, which is what the user reads first. */}
         {error && (

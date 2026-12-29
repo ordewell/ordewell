@@ -1095,11 +1095,13 @@ export class OrchestratorPool {
    * row reads the same open or not; for one another host holds, that host's
    * lease's `runLive`. `planner`: for one held here, that its planner has a turn
    * or a compaction in flight. `needsYou`: for one held here, what waits on the
-   * user in it, as its escalations say. `heldBy`: that other host. Its lease is read without
+   * user in it, as its escalations say; for one no host holds, its run's work
+   * where `saved` says that is unmerged, which is all that outlasts its host.
+   * `heldBy`: that other host. Its lease is read without
    * taking it and only counted while the holder lives (ADR-0049). An id held
    * here for another workspace says nothing of this one's.
    */
-  listedActivity(sessionId: string, workspace: string): Pick<SessionListEntry, 'run' | 'planner' | 'needsYou' | 'heldBy'> {
+  listedActivity(sessionId: string, workspace: string, saved?: Pick<SessionListEntry, 'unmerged'>): Pick<SessionListEntry, 'run' | 'planner' | 'needsYou' | 'heldBy'> {
     const session = this.heldHere(sessionId, workspace);
     if (session) {
       const planner = session.plannerTurnId !== undefined || session.plannerCompaction() !== undefined ? { planner: { live: true as const } } : {};
@@ -1117,7 +1119,8 @@ export class OrchestratorPool {
       return {};
     }
     // A holder that died with runners still going is no run and holds nothing: nothing drives it on.
-    if (!held || held.orphanedRunners) return {};
+    if (!held) return saved?.unmerged ? { needsYou: { count: 1 } } : {};
+    if (held.orphanedRunners) return {};
     const { pid, host, runLive } = held.holder;
     return { ...(runLive === true ? { run: { live: true } } : {}), heldBy: { pid, ...(host ? { host } : {}) } };
   }

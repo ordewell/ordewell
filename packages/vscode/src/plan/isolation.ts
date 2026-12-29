@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { claimTrailerDisclosure, TRAILER_DISCLOSURE } from '@ordewell/core';
 import type { ConfirmationRequest, IsolationBlockedChoice, MergePort } from '@ordewell/ui/host';
 import { confirm } from './confirm';
 import type { PlanManagerDeps } from './PlanManager';
@@ -47,6 +48,7 @@ export function mergePort(deps: Pick<PlanManagerDeps, 'session'>): MergePort {
       void vscode.window.showInformationMessage(merged.message);
       return { kind: 'done' };
     },
+    trailerDisclosure: () => (claimTrailerDisclosure({ trailerOn: deps.session.runSettings().plannedWithTrailer }) ? TRAILER_DISCLOSURE : undefined),
     ask: confirm,
   };
 }

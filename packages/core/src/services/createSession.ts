@@ -2584,8 +2584,7 @@ export class Session {
           return true;
         });
         this.broadcast({ type: 'isolation_merge', result, trigger, ...this.mergeFeedback(result, endFollows) });
-        // No confirmation was asked of an automatic merge, so the trailer is disclosed beside it (ADR-0030).
-        if (result.outcome === 'merged' && !result.nothing && claimTrailerDisclosure({ trailerOn: this.plannedWithTrailer() })) this.notice('info', TRAILER_DISCLOSURE);
+        this.discloseTrailer(result);
         this.announceClosed();
         // One the user's checkout alone stopped is looked at again by itself: nothing for the supervisor to do.
         if (result.outcome !== 'merged' && !waitedOut) this.supervision.observe({ kind: 'auto_merge_stopped', ...(taskId === undefined ? {} : { taskId }), detail: mergeStopped(result) });
@@ -3975,8 +3974,14 @@ export class Session {
     this.runs.requireRun();
     const result = await this.saves.control(() => this.orchestrator.mergeRun({ besideOps }));
     this.broadcast({ type: 'isolation_merge', result, ...this.mergeFeedback(result) });
+    this.discloseTrailer(result);
     this.announceClosed();
     return result;
+  }
+
+  /** The trailer named beside a merge no confirmation named it for: an automatic one, or one the user asked for where nothing more is asked (ADR-0030). */
+  private discloseTrailer(result: IsolationMergeResult): void {
+    if (result.outcome === 'merged' && !result.nothing && claimTrailerDisclosure({ trailerOn: this.plannedWithTrailer() })) this.notice('info', TRAILER_DISCLOSURE);
   }
 
   /**

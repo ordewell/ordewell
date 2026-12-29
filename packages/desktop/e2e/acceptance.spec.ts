@@ -207,28 +207,34 @@ test('a goal goes from the welcome window to a merge on the checkout\'s branch',
     expect(git('rev-parse', '--abbrev-ref', 'HEAD').trim()).toBe('main');
   });
 
-  await test.step('Needs you: a Merge all your uncommitted file stops names it and offers Stash and merge', async () => {
-    // Yours, untracked, where the run writes: git refuses the merge, and nothing of yours moves.
+  await test.step('Needs you: Merge all asks first, names your uncommitted file in the way and offers Stash and merge', async () => {
+    // Yours, untracked, where the run writes: no plain merge is offered, and nothing of yours moves.
     const mine = path.join(sandbox?.repo ?? '', 'src', 'farewell.ts');
     fs.mkdirSync(path.dirname(mine), { recursive: true });
     fs.writeFileSync(mine, 'export const mine = 1;\n');
     await win.locator('header.frame-title').getByRole('button', { name: /^Needs you, [12]$/ }).click();
     const popover = win.getByRole('dialog', { name: 'Needs you' });
     await popover.getByRole('button', { name: /^Merge all: / }).click();
-    const notice = popover.getByRole('alert');
-    await expect(notice).toContainText('Merge all stopped', { timeout: 60_000 });
-    await expect(notice.getByRole('list', { name: 'Your uncommitted files the merge also changes' })).toContainText('src/farewell.ts');
-    await expect(notice.getByRole('button', { name: 'Stash and merge' })).toBeEnabled();
+    const question = win.getByRole('dialog', { name: /Merge the isolated run into main/ });
+    await expect(question.getByRole('list', { name: 'Your uncommitted files in the workspace the run also changed' })).toContainText('src/farewell.ts');
+    await expect(question.getByRole('button', { name: 'Stash and merge' })).toBeEnabled();
+    await expect(question.getByRole('button', { name: 'Merge', exact: true })).toHaveCount(0);
+    await question.getByRole('button', { name: 'Cancel' }).click();
+    await expect(question).toBeHidden();
     expect(fs.readFileSync(mine, 'utf8')).toBe('export const mine = 1;\n');
-    await notice.getByRole('button', { name: 'Dismiss' }).click();
     await win.keyboard.press('Escape');
     fs.rmSync(mine);
   });
 
-  await test.step('Review & Merge all, through the preflight', async () => {
-    await win.getByRole('button', { name: 'Review & Merge all' }).click();
-    await changes.getByRole('button', { name: 'Merge all…' }).click();
+  await test.step('Merge all, from the title bar: the preflight, and the changes it links to', async () => {
+    const mergeAll = win.locator('header.frame-title').getByRole('button', { name: 'Merge all' });
     const preflight = win.getByRole('dialog', { name: /Merge the isolated run into main/ });
+    await mergeAll.click();
+    await preflight.getByRole('button', { name: 'See the changes' }).click();
+    await expect(preflight).toBeHidden();
+    // Under every list of the sidebar, and in view all the same.
+    await expect(changes.getByRole('button', { name: 'Merge all' })).toBeInViewport({ ratio: 1 });
+    await mergeAll.click();
     await expect(preflight.getByRole('list', { name: 'Where it lands' })).toBeVisible();
     await preflight.getByRole('button', { name: 'Merge', exact: true }).click();
     await expect(preflight).toBeHidden({ timeout: 60_000 });

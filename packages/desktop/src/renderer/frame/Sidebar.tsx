@@ -90,8 +90,9 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }): JSX.Element {
       <SectionHeader className="frame-pane-head" icon={ACTIVITY_ICONS[layout.activity]} title={title} level={2} />
       <div className="frame-sidebar-body">
         {sections.length === 0 && <p className="frame-empty">Nothing here yet.</p>}
-        {sections.map((section) => <Section key={section.id} section={section} />)}
+        {sections.filter((section) => !section.foot).map((section) => <Section key={section.id} section={section} />)}
       </div>
+      {sections.filter((section) => section.foot).map((section) => <Section key={section.id} section={section} />)}
     </nav>
   );
 }

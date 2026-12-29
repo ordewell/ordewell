@@ -1226,6 +1226,29 @@ describe('DaemonHost sign-in, keys and planner controls', () => {
     const last = { sessionId: 'session-old', goal: 'Add rate limiting', done: 1, total: 1, passed: true as const, merge: 'unmerged' as const };
     const told = (seen: HostToWebview[]) => seen.filter((m) => m.type === 'lastGoal');
 
+    it('is read again, with the branch the next run starts from, once an earlier run was merged or cleared up from anywhere', async () => {
+      let merge: 'unmerged' | 'merged' = 'unmerged';
+      const daemon = fakeDaemon({ 'sessions.last': () => ok({ last: { ...last, merge } }), 'workspaces.isolationPreview': ok({ preview: { status: 'ready', repos: [], shared: [] } }) });
+      const host = hostWithOptions({});
+      const seen = watch(host);
+      await act(async () => { host.newSession(); await host.handle({ type: 'readLastGoal' }); });
+      await waitFor(() => expect(told(seen)).toHaveLength(1));
+      const previews = daemon.calls('workspaces.isolationPreview').length;
+
+      merge = 'merged';
+      await act(async () => { daemon.push(host.sessionId, { type: 'connected', sessionId: host.sessionId }, { type: 'leftovers_swept', workspace: WORKSPACE, freed: { bytes: 0, runs: 0 }, trimmed: { bytes: 0, sessions: 0 }, unmerged: 0, unreadable: 0 }); });
+
+      await waitFor(() => expect(told(seen).at(-1)).toEqual({ type: 'lastGoal', last: { ...last, merge: 'merged' } }));
+      expect(daemon.calls('workspaces.isolationPreview')).toHaveLength(previews + 1);
+    });
+
+    it('comes with the branch as it is now: a merge made in the session before it moved that', async () => {
+      const daemon = fakeDaemon({ 'workspaces.isolationPreview': ok({ preview: { status: 'ready', repos: [], shared: [] } }) });
+      const host = hostWithOptions({});
+      await act(async () => { host.newSession(); });
+      expect(daemon.calls('workspaces.isolationPreview')).toHaveLength(1);
+    });
+
     it('is read when the empty screen asks, and opened as a row of the Sessions list is', async () => {
       const daemon = fakeDaemon({ 'sessions.last': ok({ last }), 'sessions.load': ok({ ok: true, plan: PLAN, goal: last.goal }) });
       const host = hostWithOptions({});

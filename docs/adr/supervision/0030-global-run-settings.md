@@ -251,8 +251,9 @@ The line is disclosed once per machine, at the moment it matters: the first
 merge that would write it adds one sentence to its confirmation (the terminal
 UI's, and `mergeAllConfirmation` on the hosts that share it) saying the commit
 will end with `Planned-with: Ordewell` and that `ordewell trailer off` removes
-it. With automatic merging there is no confirmation, so the sentence is posted
-once as a notice beside the merge. With the setting off nothing is said. Core's
+it. A merge no confirmation named it for, an automatic one or one asked
+for outside those hosts, posts the sentence once as a notice beside it. A host with no
+file access asks its daemon to claim it (`settings.trailerNote`). With the setting off nothing is said. Core's
 `claimTrailerDisclosure` is the record, an exclusively created file in the
 global data directory shared by every surface, claimed only where the line is
 shown, as the first-run feedback notice is (ADR-0075).
@@ -722,3 +723,4 @@ the daemon reads it from there at generation.
 - 2026-12-28: a pause of the wake-up rate guard outlasts a restart, and `pausedUntil` with it ([ADR-0029](0029-the-supervisor.md)).
 - 2026-12-29: delegation is on by default at 200 million tokens for each main subplanner; a saved 0 stays off, and its row no longer warns (ADR-0055 D21, D22).
 - 2026-12-29: the first screen no longer lists the run settings; it warns while autorun or Full is on.
+- 2026-12-29: Desktop, VS Code and the phone page name the Planned-with line in the first merge's confirmation too; the shared hook was there and no host filled it. A merge asked for with no confirmation names it beside the merge.

@@ -73,13 +73,10 @@ export function formatLeftovers(raw: unknown): string {
     sections.push(lines.join('\n'));
   }
 
-  const desktopActions = unmerged.length > 0 && unreadable.length > 0
-    ? 'Merge, Discard or Remove'
-    : unmerged.length > 0
-      ? 'Merge or Discard'
-      : 'Remove';
-  const guidance = [`In the Desktop app, use Left over to ${desktopActions}.`];
+  const guidance: string[] = [];
+  if (unreadable.length > 0) guidance.push('In the Desktop app, use Left over to Remove a folder.');
   if (unmerged.length > 0) {
+    guidance.push('In the Desktop app, a run is under Needs you, or under Left over if none of its work landed.');
     guidance.push('From a shell, open a session with `ordewell sessions load <id>` and run `ordewell merge`.');
   }
   sections.push(guidance.join('\n'));

@@ -6,10 +6,9 @@ import { FakeRunnerSession, makeSession, taskOf } from './sessionTestKit';
 import { fakeConfig, FakeWorktreeIsolation } from '../../testing';
 import { createTask, flattenTasks, type LegacyPlanState, type Task } from '../../models/Task';
 import { resumeOwed, resumePlan } from '../resumeRun';
-import { INTERRUPTED_REASON } from '../VerdictEngine';
+import { INTERRUPTED_REASON, UNCHECKED_REASON } from '../../models/cutReasons';
 import { loadSession, saveSession } from '../../utils/sessionStore';
 import { openTaskLog, type TaskLogFile } from '../../utils/taskLogStore';
-import { UNCHECKED_REASON } from '../../models/settleFromLog';
 import type { IRunner } from '../../interfaces/IRunner';
 
 /** Git as a test drives it, with a hook at the moment a landing starts. */

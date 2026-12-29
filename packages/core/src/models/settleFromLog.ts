@@ -2,6 +2,7 @@ import type { ScriptExit } from '../interfaces/IRunner';
 import type { IsolationTaskRecord } from '../interfaces/IWorktreeIsolation';
 import { isOrdewellReportCall } from '../services/harness/ordewellReportCall';
 import { scriptVerdict } from '../services/VerdictEngine';
+import { UNCHECKED_REASON } from './cutReasons';
 import { handoffDigest, type StoredHandoff } from './Handoff';
 import { commandLine, DEFAULT_SCRIPT_TIMEOUT_MS } from './ScriptTask';
 import { flattenTasks, type LegacyPlanState, type Task, type Verdict } from './Task';
@@ -19,9 +20,6 @@ export interface AttemptLog {
   attempt: number;
   events: readonly TaskLogEvent[];
 }
-
-/** Why a passed ops attempt goes to its user: the check that it changed nothing tracked never ran. */
-export const UNCHECKED_REASON = 'It passed, but Ordewell stopped before it checked what it changed in your checkout: look at the checkout, then mark it complete or retry it.';
 
 /**
  * Settle, in place, each task saved in progress whose latest attempt's log

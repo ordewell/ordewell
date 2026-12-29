@@ -5,6 +5,8 @@
  * Gemini/OpenAI services and their `fs`/`child_process` imports.
  */
 export { canSetDependencies, dependencyCandidates, dependentsOf } from './services/PlanTree';
+// Whether a stopped run left Resume run anything (ADR-0081), by the rule every surface offers it by.
+export { resumeOwed } from './services/resumeRun';
 export { summarizeToolCall } from './services/researchStepSummary';
 // Who is connected, and the machine an action came from (ADR-0084 M9), worded alike on every surface.
 export { controlledFrom, DISCONNECT_NOTE, DISCONNECTED_CLOSE_CODE, shownMachine, type ConnectedMachine, type MachineIdentity, type MachineLabel } from './models/Machine';
@@ -27,7 +29,7 @@ export { awaitsMerge, lastGoalFacts, lastGoalState, NOT_MERGED, type LastGoalSta
 export { describeIsolationPreview } from './services/isolationPreviewText';
 export { bytesWord, deletedWords, freedWords, leftoversNotice, TRIM_AFTER_DAYS, TRIMMED_LOGS_NOTE, trimmedWords } from './services/leftoverWords';
 export type { IsolationPreviewNotice } from './services/isolationPreviewText';
-export { checkoutRule, handoffBaseLine, handoffBranchName, isRepoGroup, mergeBesideOpsConfirmation, mergePastChecksConfirmation, mergeTarget, repoBaseLine, repoResultLines } from './services/mergeWording';
+export { checkoutRule, handoffBaseLine, handoffBranchName, isRepoGroup, mergeBesideOpsConfirmation, mergePastChecksConfirmation, mergeTarget, repoBaseLine, repoResultLines, reposWithWork } from './services/mergeWording';
 export type { HandoffForkRepo } from './services/mergeWording';
 export { blockingFailures, repeatingChecks, planBlocks, type BlockingSubject, type PlanBlocks } from './services/blocking';
 // "*" in a dependency list (ADR-0077), read and named the way core reads it.

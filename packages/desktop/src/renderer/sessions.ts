@@ -13,6 +13,8 @@ export interface SessionRow {
   planner?: SessionPlannerActivity;
   /** The daemon's word that something in the session waits on the user; absent when nothing does, or the daemon predates saying so. */
   needsYou?: SessionNeedsYou;
+  /** Its run landed work that is not in the user's branch, by its saved record; absent from a daemon that predates saying so. */
+  unmerged?: true;
   /** The other machines on it, as the daemon tells the machine doing the work (ADR-0084 M9). */
   connected?: ConnectedMachine[];
   /** The live host that has it open, when that is not the daemon listing it. */
@@ -53,6 +55,11 @@ function parseHolder(value: unknown): SessionHolder | undefined {
 // A row's machines read as a `presence` frame's do: the session host reads those.
 export { parseMachines };
 
+/** Sessions other than the open one whose finished run waits to be merged: Needs you lists them, since their own list is not drawn. */
+export function waitingToMerge(rows: readonly SessionRow[], openId: string | undefined): SessionRow[] {
+  return rows.filter((row) => row.id !== openId && row.unmerged && row.needsYou && !row.run);
+}
+
 /** GET /api/sessions's `SessionListEntry[]`, newest first and one per id; undefined when the answer is not that list. */
 export function parseSessions(data: unknown): SessionRow[] | undefined {
   if (!Array.isArray(data)) return undefined;
@@ -73,6 +80,7 @@ export function parseSessions(data: unknown): SessionRow[] | undefined {
       ...(run ? { run } : {}),
       ...(planner ? { planner } : {}),
       ...(needsYou ? { needsYou } : {}),
+      ...(meta.unmerged === true ? { unmerged: true as const } : {}),
       ...(connected.length > 0 ? { connected } : {}),
       ...(heldBy ? { heldBy } : {}),
       ...(isCount(meta.dataBytes) ? { dataBytes: meta.dataBytes } : {}),

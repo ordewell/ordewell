@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { RunSettingsError, claimSubplannerNote, containersOffered, installedPlannerDetected, isPlannerBackend, type ContainerChange, type ContainerChangeResponse, type ContainerStatus, type GlobalRunSettings, type SettingsResponse, type SettingsUpdateResponse, type SubplannerNoteResponse } from '@ordewell/core';
+import { RunSettingsError, claimSubplannerNote, claimTrailerDisclosure, TRAILER_DISCLOSURE, containersOffered, installedPlannerDetected, isPlannerBackend, type ContainerChange, type ContainerChangeResponse, type ContainerStatus, type GlobalRunSettings, type SettingsResponse, type SettingsUpdateResponse, type SubplannerNoteResponse, type TrailerNoteResponse } from '@ordewell/core';
 import type { OrchestratorPool } from '../pool/orchestratorPool';
 import { failure, jsonObject, refuse } from './errors';
 
@@ -53,6 +53,15 @@ export function settingsRoute(pool: OrchestratorPool) {
       return c.json({ show: claimSubplannerNote(known) } satisfies SubplannerNoteResponse);
     } catch (err) {
       return failure(c, err, 'subplanner note', { fallback: 400 });
+    }
+  });
+
+  router.post('/trailer-note', (c) => {
+    try {
+      const claimed = claimTrailerDisclosure({ trailerOn: pool.getSettings().run.plannedWithTrailer });
+      return c.json({ ...(claimed ? { line: TRAILER_DISCLOSURE } : {}) } satisfies TrailerNoteResponse);
+    } catch (err) {
+      return failure(c, err, 'trailer note');
     }
   });
 

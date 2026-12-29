@@ -49,6 +49,32 @@ describe('sessionStore', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
+  describe('work a listed session\'s run landed that no branch of the user\'s has', () => {
+    const id = 'session-5555555555555555';
+    const saved = (record: Record<string, unknown>, run: Record<string, unknown> = {}) => saveSession({
+      ...createEmptyPlan(), runners: ['claude-code'], tasks: [],
+      isolation: { resolvers: {}, run: { id: 'r1', session: id, repos: [], tasks: { t1: { taskId: 't1', order: 1, title: 'One', branch: 'b', workspace: '/w', status: 'merged', repos: { '.': { linked: [], changed: true } }, ...record } }, ...run } },
+    } as unknown as Parameters<typeof saveSession>[0], 'Goal', tmpDir, id);
+    const listed = () => listSessions(tmpDir).find((s) => s.id === id)?.unmerged;
+
+    it('is said by the list, and never saved with it', () => {
+      expect(saved({}).unmerged).toBeUndefined();
+      expect(listed()).toBe(true);
+      expect(loadSession(id, tmpDir)!.meta.unmerged).toBeUndefined();
+    });
+
+    it.each<[string, Record<string, unknown>, Record<string, unknown>?]>([
+      ['is in the user\'s branch', { inHead: true }],
+      ['changed nothing', { repos: { '.': { linked: [], changed: false } } }],
+      ['never landed', { status: 'failed' }],
+      ['is another session\'s', {}, { session: 'session-6666666666666666' }],
+      ['is a child plan\'s, its root\'s to settle', {}, { stateRoot: '/elsewhere' }],
+    ])('is none where the work %s', (_what, record, run) => {
+      saved(record, run);
+      expect(listed()).toBeUndefined();
+    });
+  });
+
   // First-run review round 2, F5: a plan keeps 'approved' after its run, so the list cannot tell a finished one by it.
   describe('the status a session is listed with', () => {
     const run = (statuses: Task['status'][]) => ({

@@ -129,8 +129,7 @@ const SHARED_CARDS = {
 
 const VSCODE: SurfaceControls = {
   ...SHARED_CARDS,
-  // The handoff card's button reads Merge for one repository (packages/ui HandoffCard).
-  merge: 'the Merge button on the run\'s handoff card (Merge all when the run spans several repositories)',
+  merge: 'the Merge all button on the run\'s handoff card',
   runPlan: 'the Execute Plan button',
   skipTask: 'the task card\'s Skip button',
   forceStart: 'the task card\'s Start button, or its Approve button when it waits for approval',
@@ -144,7 +143,7 @@ const VSCODE: SurfaceControls = {
 
 const DESKTOP: SurfaceControls = {
   ...SHARED_CARDS,
-  merge: 'Review & Merge all in the title bar, or Merge all… in the Changes sidebar',
+  merge: 'Merge all in the title bar or the Changes sidebar',
   runPlan: 'the Run button in the title bar',
   skipTask: 'the task tab\'s Skip button',
   forceStart: 'the task tab\'s Start now button',
@@ -154,7 +153,7 @@ const DESKTOP: SurfaceControls = {
   interrupt: 'the Interrupt button in the task tab, or Esc twice',
   cancelResume: 'the task tab\'s Don\'t resume button',
   // One click sets aside only the files in the way, merges, then offers Restore my changes (ADR-0062 G8).
-  clearMergeBlock: 'the Stash and merge button on the merge gate in Needs you, or in Merge all… in the Changes sidebar',
+  clearMergeBlock: 'the Stash and merge button on the merge gate in Needs you, or in Merge all',
 };
 
 // The phone draws the shared cards with buttons of its own around them
@@ -162,7 +161,7 @@ const DESKTOP: SurfaceControls = {
 const PHONE: SurfaceControls = {
   ...SHARED_CARDS,
   answerCheckpoint: 'the Approve or Reject button under Needs you',
-  merge: 'the Merge button on the run\'s handoff card under Plan (Merge all when the run spans several repositories)',
+  merge: 'the Merge all button on the run\'s handoff card under Plan',
   runPlan: 'the Run button under Plan',
   skipTask: 'the task\'s Skip button',
   forceStart: 'the task\'s Start now button',

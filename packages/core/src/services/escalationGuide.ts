@@ -1,6 +1,7 @@
 import type { Escalation, EscalationOption, EscalationOptionId, EscalationRun } from './escalations';
 import { integrationBranchFor } from './isolationRecord';
 import { branchWords } from './mergeResultNotice';
+import { reposWithWork } from './mergeWording';
 import { andList } from './modeRefusal';
 import { excludesWords, type HeldByExclusion } from './effectAllowlist';
 import { textHead } from '../utils/textCut';
@@ -80,7 +81,8 @@ function finished(refs: readonly string[]): string {
 /** The branch Merge all lands on: yours, by name where the run noted it, or for a child plan its delegated task's. */
 function mergeTarget(run: EscalationRun): string {
   if (run.inChildPlan) return branchWords(true);
-  const repos = (run.merge?.repos ?? []).filter((r) => r.baseBranch);
+  const withWork = run.merge ? reposWithWork(run.merge) : [];
+  const repos = (run.merge?.repos ?? []).filter((r) => r.baseBranch && withWork.includes(r.path));
   const names = [...new Set(repos.map((r) => r.baseBranch))];
   if (names.length === 0) return 'the branch you have checked out';
   if (repos.length === 1 || names.length === 1) return `your branch ${names[0]}`;

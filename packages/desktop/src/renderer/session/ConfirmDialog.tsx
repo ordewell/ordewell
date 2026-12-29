@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Button } from '@ordewell/ui/design';
-import type { ConfirmationRequest } from '@ordewell/ui/host';
+import type { ConfirmationChoice, ConfirmationRequest } from '@ordewell/ui/host';
 import './confirm.css';
 
 /**
@@ -15,6 +15,8 @@ export type WindowConfirmation<C extends string> = Omit<ConfirmationRequest<C>, 
   destructive?: boolean;
   /** What the dismissing button says when "Cancel" would mislead: a refusal is closed, not cancelled. */
   cancelLabel?: string;
+  /** What to look at before answering, as a link above the buttons: following it closes the question unanswered. */
+  link?: ConfirmationChoice<C>;
 };
 
 /** ui's own confirmations whose yes cannot be undone from the window. */
@@ -30,11 +32,12 @@ function ConfirmDialog<C extends string>({ request, body, answer }: DialogProps<
   const destructive = request.destructive ?? DESTRUCTIVE_KINDS.has(request.kind);
   const panel = useRef<HTMLDivElement>(null);
   // A question that brings its own Cancel is not given a second one.
+  const { link } = request;
   const own = request.choices.find((choice) => choice.id === 'cancel');
   const choices = request.choices.filter((choice) => choice !== own);
   useEffect(() => {
     const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    panel.current?.querySelector<HTMLElement>('button')?.focus();
+    panel.current?.querySelector<HTMLElement>('.session-confirm-cancel')?.focus();
     return () => before?.focus();
   }, []);
   return (
@@ -60,6 +63,7 @@ function ConfirmDialog<C extends string>({ request, body, answer }: DialogProps<
         <p id="session-confirm-message" className="session-confirm-message">{request.message}</p>
         {body}
         {request.detail && <p className="session-confirm-detail">{request.detail}</p>}
+        {link && <button type="button" className="session-confirm-link" onClick={() => answer(link.id)}>{link.label}</button>}
         <div className="session-confirm-actions">
           <Button className="session-confirm-cancel" onClick={() => answer(own?.id ?? null)}>{own?.label ?? request.cancelLabel ?? 'Cancel'}</Button>
           {choices.map((choice, i) => (

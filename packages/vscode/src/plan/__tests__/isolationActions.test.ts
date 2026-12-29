@@ -13,6 +13,7 @@ function deps() {
     continueFromLastCommit: vi.fn().mockResolvedValue(undefined),
     execute: vi.fn().mockResolvedValue({ ok: true, message: 'Merged the run\'s landed work into your branch. Tasks waiting at a merge gate for it can start.', payload: { kind: 'merge', result: { outcome: 'merged' } } }),
     planState: null,
+    runSettings: vi.fn().mockReturnValue({ plannedWithTrailer: false }),
     isExecuting: false,
     isolationView: vi.fn().mockReturnValue(null),
   };
@@ -24,6 +25,20 @@ function deps() {
 function mergeAll(d: PlanManagerDeps): Promise<boolean> {
   return new MergeAll(mergePort(d)).run();
 }
+
+it('asks for a Merge all once, however often it is pressed before it is answered', async () => {
+  showWarningMessage.mockReset();
+  let answer: (choice: string) => void = () => undefined;
+  showWarningMessage.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  const { d, session } = deps();
+  const merging = new MergeAll(mergePort(d));
+  const both = Promise.all([merging.run(), merging.run()]);
+  await vi.waitFor(() => expect(showWarningMessage).toHaveBeenCalled());
+  answer('Merge');
+  expect(await both).toEqual([true, false]);
+  expect(showWarningMessage).toHaveBeenCalledTimes(1);
+  expect(session.execute).toHaveBeenCalledTimes(1);
+});
 
 describe('isolation_blocked host modal (ADR-0013)', () => {
   beforeEach(() => showWarningMessage.mockReset());
@@ -102,6 +117,14 @@ describe('Merge all over this window\'s Session (ADR-0013)', () => {
 
     expect(showWarningMessage).toHaveBeenCalledTimes(1);
     expect(session.execute).not.toHaveBeenCalled();
+  });
+
+  it('names the line it writes into the commit in the first confirmation on this machine, and not again (ADR-0030)', async () => {
+    const { d, session } = deps();
+    session.runSettings.mockReturnValue({ plannedWithTrailer: true });
+    const asked = async (): Promise<string> => { await mergeAll(d); return String(showWarningMessage.mock.calls.at(-1)?.[0]); };
+    expect(await asked()).toContain('This commit will end with Planned-with: Ordewell. `ordewell trailer off` removes it.');
+    expect(await asked()).not.toContain('Planned-with');
   });
 
   it('merges only after the host confirms', async () => {

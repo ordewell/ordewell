@@ -242,10 +242,15 @@ describe('what a row and its group say', () => {
   it('has a line for what waits and is no task\'s, whose Answer opens the list of what needs the person', () => {
     const onNeedsYou = vi.fn();
     const waits = [wait('', 'merge-all', { task: undefined }), wait('', 'planner', { task: undefined })];
-    const { rerender } = render(<Plan tasks={[task('a', 1, { status: 'completed' })]} waits={waits} onNeedsYou={onNeedsYou} />);
+    const post = vi.fn();
+    const { rerender } = render(<Plan tasks={[task('a', 1, { status: 'completed' })]} waits={waits} onNeedsYou={onNeedsYou} post={post} />);
     expect(heads()).toEqual(['Needs you 2', 'Done 1']);
     expect(screen.getByText('The run is waiting to be merged')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Answer: The planner is waiting on you' }));
+    expect(onNeedsYou).toHaveBeenCalledOnce();
+    // The merge is asked for by its own name, and by the same question as anywhere.
+    fireEvent.click(screen.getByRole('button', { name: 'Merge all: The run is waiting to be merged' }));
+    expect(post).toHaveBeenLastCalledWith({ type: 'isolationAction', action: 'merge' });
     expect(onNeedsYou).toHaveBeenCalledOnce();
     rerender(<Plan filter="needs-you" tasks={[task('a', 1, { status: 'completed' })]} waits={waits} />);
     expect(screen.getByText('The run is waiting to be merged')).toBeTruthy();

@@ -157,8 +157,8 @@ describe('the demo the app ships', () => {
     await tap(tab(/^Plan/));
     expect(screen.queryByText('Merged into your branch.')).toBeNull();
 
-    await tap(within(plan()).getByRole('button', { name: 'Merge' }));
-    expect(within(plan()).queryByRole('button', { name: 'Merge' })).toBeNull();
+    await tap(within(plan()).getByRole('button', { name: 'Merge all' }));
+    expect(within(plan()).queryByRole('button', { name: 'Merge all' })).toBeNull();
     expect(screen.getByText('Merged into your branch.')).toBeTruthy();
     await tap(screen.getByRole('button', { name: 'OK' }));
     expect(screen.queryByText('Merged into your branch.')).toBeNull();
