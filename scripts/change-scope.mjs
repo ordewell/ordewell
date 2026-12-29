@@ -77,7 +77,8 @@ export const ALWAYS_STEPS = STEPS_BY_JOB['build-and-test'].always;
  * starting, which threw the entry out of the queue. Nothing goes unproven for
  * long: a pull request the change can break it by ran it before it was queued
  * (`Required checks`), the nightly run covers what only a combination of merged
- * pull requests breaks, and no release ships the iOS app.
+ * pull requests breaks, and app-store-update.yml, which sends a release's iOS
+ * app to Apple, builds it first.
  */
 export const QUEUE_MAY_SKIP = ['ios'];
 
@@ -400,9 +401,9 @@ const ROOT_OWNERS = [
   // read by its tests and by no workspace, job step or build.
   [/^packaging\/homebrew\/[^/]+\.rb\.tmpl$|^packaging\/winget\/[^/]+\.yaml\.tmpl$/, owes('bench')],
   [/^scripts\/(render-package-manifests(\.test)?\.mjs|publish-tap\.(sh|test\.mjs)|homebrew-publish\.test\.mjs|verify-brew-install\.sh)$/, owes('bench')],
-  // The signed iOS build, which ios-testflight.yml runs by hand: the ios job runs neither.
+  // The signed iOS build and its way to the App Store, which ios-testflight.yml and app-store-update.yml run: the ios job runs neither.
   [/^scripts\/ios-testflight\.(sh|test\.mjs)$/, owes('bench')],
-  [/^scripts\/app-store(-screenshots|-preview|\.test)?\.mjs$/, owes('bench')],
+  [/^scripts\/app-store(-screenshots|-preview|-fake|(-release|-changes)?(\.test)?)\.mjs$/, owes('bench')],
   [/^scripts\/(desktop-release-assets\.mjs|release-latest(\.test)?\.mjs|winget-submit(\.test)?\.mjs|(cli|desktop)-release\.test\.mjs|verify-release-tag\.test\.mjs)$/, owes('bench')],
   // The standalone binary's build (ADR-0065): build-and-test builds and drives
   // it, and its tests read it. Only a macOS signature reads the entitlements,

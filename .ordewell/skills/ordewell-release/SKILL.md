@@ -43,9 +43,10 @@ says what each publish job does. Do only the stages your brief asks for.
    contributor by handle. Put them, with any entry already under `[Unreleased]`,
    under the new version and its date in `CHANGELOG.md` and, for what a VS Code
    user sees, in `packages/vscode/CHANGELOG.md`. Report the PRs you left out.
-5. Run `node .github/workflows/verify-release-tag.mjs vX.Y.Z` and the checks in
+5. If the iPhone app changed since the version in the App Store, write what is new in it, for people, in `ios/store/whats-new.txt`, and run `node scripts/app-store.mjs --check`.
+6. Run `node .github/workflows/verify-release-tag.mjs vX.Y.Z` and the checks in
    AGENTS.md, then commit as `release: X.Y.Z`.
-6. If this release signs the macOS CLI binaries, rehearse the signing as
+7. If this release signs the macOS CLI binaries, rehearse the signing as
    CONTRIBUTING.md describes.
 
 ## Merge and tag
@@ -92,6 +93,9 @@ says what each publish job does. Do only the stages your brief asks for.
   While upstream has no Ordewell package yet, the job skips if the token
   account's open `New package` pull request is still there: report that and do
   not retry.
+- **App Store**: the `App Store update` run that starts as the release run ends.
+  Report its notice: sent to App Review, nothing changed, one is with Apple
+  already, or What's New was not written. Its failure is not the release's.
 
 Report every channel as verified, pending, skipped (with the job's reason) or
 failed. Never report one as published from a green job alone.

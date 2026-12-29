@@ -20,7 +20,7 @@ name: Rerun unstarted jobs
 # GitHub's API.
 on:
   workflow_run:
-    workflows: [CI, CLI build, Desktop build, Release]
+    workflows: [CI, CLI build, Desktop build, Release, App Store update]
     types: [completed]
 
 permissions: {}

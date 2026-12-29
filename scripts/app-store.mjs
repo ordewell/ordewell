@@ -27,6 +27,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const API = 'https://api.appstoreconnect.apple.com';
 const BUNDLE = 'ai.ordewell.app';
 const LOCALE = 'en-US';
+/** What review-notes.txt calls the attached video. */
+const VIDEO = 'review-video.mp4';
 
 /** Every text of the page: its file in ios/store, Apple's limit, and what it is in the API. */
 const TEXTS = [
@@ -90,7 +92,11 @@ export function readPage(root) {
     });
     return { ...set, pictures };
   });
-  return { texts, ageRating, sets, problems };
+  const bytes = existsSync(join(store, VIDEO)) ? readFileSync(join(store, VIDEO)) : Buffer.alloc(0);
+  if (bytes.length === 0) problems.push(`${VIDEO} is empty or missing`);
+  // MD5 is what Apple keeps of an attachment.
+  const video = { bytes, fileName: VIDEO, fileSize: bytes.length, checksum: createHash('md5').update(bytes).digest('hex') };
+  return { texts, ageRating, sets, video, problems };
 }
 
 function pictureProblem(bytes, { width, height }) {
@@ -110,7 +116,7 @@ export function storeToken({ key, keyId, issuer }, now = Date.now()) {
 }
 
 /** The key's three parts from the environment. No message holds any of the file. */
-function readKey(env, root) {
+export function readKey(env, root) {
   const [file, keyId, issuer] = ['KEY_FILE', 'KEY_ID', 'ISSUER_ID'].map((name) => env[`ORDEWELL_APP_STORE_${name}`]?.trim());
   if (!file || !keyId || !issuer) throw new Stop('Set ORDEWELL_APP_STORE_KEY_FILE to the path of the App Manager key (.p8), and ORDEWELL_APP_STORE_KEY_ID and ORDEWELL_APP_STORE_ISSUER_ID to its two ids. To look at ios/store alone, use --check.');
   let key;
@@ -127,9 +133,9 @@ function readKey(env, root) {
 }
 
 /** An end with one sentence for the person, and no stack. */
-class Stop extends Error {}
+export class Stop extends Error {}
 
-function client(key, fetch) {
+export function client(key, fetch) {
   let token;
   let until = 0;
   async function ask(method, path, body) {
@@ -180,12 +186,12 @@ function related(relationships) {
 }
 
 // READY_FOR_REVIEW is in a submission that was begun and not sent.
-const EDITABLE = ['PREPARE_FOR_SUBMISSION', 'READY_FOR_REVIEW', 'DEVELOPER_REJECTED', 'REJECTED', 'METADATA_REJECTED', 'INVALID_BINARY'];
-const UNDER_REVIEW = ['WAITING_FOR_REVIEW', 'IN_REVIEW'];
+export const EDITABLE = ['PREPARE_FOR_SUBMISSION', 'READY_FOR_REVIEW', 'DEVELOPER_REJECTED', 'REJECTED', 'METADATA_REJECTED', 'INVALID_BINARY'];
+export const UNDER_REVIEW = ['WAITING_FOR_REVIEW', 'IN_REVIEW'];
 const RELEASED = ['READY_FOR_DISTRIBUTION', 'REPLACED_WITH_NEW_VERSION'];
 
-/** The app's versions: the one that can be edited, if any, and those people have had. */
-async function readVersions(api) {
+/** The app's versions: the one that can be edited, those people have had, and one that is on its way from the first to the second. */
+export async function lookAtVersions(api) {
   // The filter also finds ids that only begin so.
   const app = (await api.all(`/v1/apps?filter[bundleId]=${BUNDLE}`)).data.find(({ attributes }) => attributes.bundleId === BUNDLE);
   if (!app) throw new Stop(`App Store Connect has no app ${BUNDLE} that this key may see. The owner makes the app record on the website first.`);
@@ -193,6 +199,12 @@ async function readVersions(api) {
   const version = versions.find(({ attributes }) => EDITABLE.includes(attributes.appVersionState));
   const released = versions.filter(({ attributes }) => RELEASED.includes(attributes.appVersionState));
   const waits = versions.find((one) => !released.includes(one) && one !== version);
+  return { app, version, released, waits };
+}
+
+/** The same, for a change: it stops while there is a version on its way. */
+async function readVersions(api) {
+  const { app, version, released, waits } = await lookAtVersions(api);
   if (!version && waits) {
     const { versionString, appVersionState } = waits.attributes;
     throw new Stop(UNDER_REVIEW.includes(appVersionState)
@@ -203,20 +215,22 @@ async function readVersions(api) {
 }
 
 /** Below zero when `one` is the lower version. By number: 0.9.0 is before 0.10.0, and 1.0 is 1.0.0. */
-function compareVersions(one, other) {
+export function compareVersions(one, other) {
   const [a, b] = [one, other].map((version) => version.split('.').map(Number));
   for (let at = 0; at < Math.max(a.length, b.length); at++) if ((a[at] ?? 0) !== (b[at] ?? 0)) return (a[at] ?? 0) - (b[at] ?? 0);
   return 0;
 }
 
+/** The highest number people have had, if any. */
+export const lastReleased = (released) => released.map(({ attributes }) => attributes.versionString).sort(compareVersions).at(-1);
+
 function refuseUnlessHigher(versionString, released) {
-  const last = released.map(({ attributes }) => attributes.versionString).sort(compareVersions).at(-1);
+  const last = lastReleased(released);
   if (last !== undefined && compareVersions(versionString, last) <= 0) throw new Stop(`Version ${versionString} is not higher than ${last}, which is in the App Store.`);
 }
 
 /** Opens the next version. Apple fills it with the last one's page. */
-async function openVersion(api, root, releaseType, say) {
-  const { version: versionString } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+async function openVersion(api, versionString, releaseType, say) {
   if (!/^\d+\.\d+\.\d+$/.test(versionString)) throw new Stop(`package.json's version, ${versionString}, is not one Apple takes: X.Y.Z.`);
   const { app, version, released } = await readVersions(api);
   refuseUnlessHigher(versionString, released);
@@ -245,13 +259,16 @@ async function readStore(api) {
   const versionLocalization = await local(`/v1/appStoreVersions/${version.id}/appStoreVersionLocalizations`, 'version');
   let review;
   try { review = (await api.get(`/v1/appStoreVersions/${version.id}/appStoreReviewDetail`)).data; } catch (error) { if (error.status !== 404) throw error; }
+  const attachments = review ? await attachmentsOf(api, review) : [];
   const ageRating = infos.included.find(({ type, id }) => type === 'ageRatingDeclarations' && id === info.relationships.ageRatingDeclaration?.data?.id);
   if (!ageRating) throw new Stop('App Store Connect gave no age rating to fill in.');
   const placements = await api.all(`/v1/appStoreVersionLocalizations/${versionLocalization.id}/placements?filter[placementType]=APP_SCREENSHOT&sort=placementGroupPosition&include=image&limit=200`);
   const images = new Map(placements.included.map(({ id, attributes }) => [id, attributes]));
   const pictures = placements.data.map(({ id, attributes, relationships }) => ({ id, group: attributes.placementGroup, fileName: images.get(relationships?.image?.data?.id)?.fileName }));
-  return { app, version, released, info, appInfoLocalization, versionLocalization, review, ageRating, pictures };
+  return { app, version, released, info, appInfoLocalization, versionLocalization, review, attachments, ageRating, pictures };
 }
+
+const attachmentsOf = async (api, review) => (await api.all(`/v1/appStoreReviewDetails/${review.id}/appStoreReviewAttachments`)).data;
 
 /** The places on the page that take a picture of each set's size, from Apple's own catalogue. */
 async function placesFor(api, sets) {
@@ -311,7 +328,48 @@ async function differences(api, page, store, releaseType) {
       found.push({ lines: [`screenshots/${set.folder}, for ${group}`, ...changed(held.map(({ fileName }) => fileName ?? 'a picture without a name').join('\n'), names.join('\n'))], make: (tools) => putPictures(api, store, group, held, set.pictures, tools) });
     }
   }
+
+  // Last: it hangs on the review information, which an earlier change may have to make. Apple gives a new version none.
+  const { video } = page;
+  if (!store.attachments.some(({ attributes }) => holds(attributes, video))) {
+    const held = store.attachments.filter(({ attributes }) => attributes.fileName === video.fileName);
+    const words = ({ fileSize, sourceFileChecksum, assetDeliveryState }) => `${fileSize} bytes, ${sourceFileChecksum ?? 'no checksum'}, ${assetDeliveryState?.state}`;
+    found.push({
+      lines: [`${video.fileName}, for App Review`, ...changed(held.map(({ attributes }) => words(attributes)).join('\n'), `${video.fileSize} bytes, ${video.checksum}, COMPLETE`)],
+      make: (tools) => putVideo(api, store, held, video, tools),
+    });
+  }
   return found;
+}
+
+/** Whether an attachment is this very video, and Apple is done with it. */
+const holds = ({ fileName, fileSize, sourceFileChecksum, assetDeliveryState }, video) =>
+  fileName === video.fileName && fileSize === video.fileSize && sourceFileChecksum?.toLowerCase() === video.checksum && assetDeliveryState?.state === 'COMPLETE';
+
+/** Attaches the video to the version's review information, in place of `held`. */
+async function putVideo(api, store, held, video, { fetch, wait }) {
+  const { data: review } = await api.get(`/v1/appStoreVersions/${store.version.id}/appStoreReviewDetail`);
+  for (const { id } of held) await api.remove('appStoreReviewAttachments', id);
+  const { data: { id, attributes } } = await api.post('appStoreReviewAttachments', { fileName: video.fileName, fileSize: video.fileSize }, { appStoreReviewDetail: ['appStoreReviewDetails', review.id] });
+  await sendBytes(attributes.uploadOperations, video, fetch);
+  await api.patch('appStoreReviewAttachments', id, { sourceFileChecksum: video.checksum, uploaded: true });
+  for (let tries = 0; tries < 60; tries++) {
+    const { data: { attributes: { assetDeliveryState } } } = await api.get(`/v1/appStoreReviewAttachments/${id}`);
+    if (assetDeliveryState?.state === 'FAILED') throw new Stop(`App Store Connect refused ${video.fileName}: ${JSON.stringify(assetDeliveryState.errors ?? 'no reason given')}`);
+    if (assetDeliveryState?.state === 'COMPLETE') return;
+    await wait(5_000);
+  }
+  throw new Stop(`App Store Connect has had ${video.fileName} for five minutes and is not done with it. Run this again later.`);
+}
+
+/** Sends a file in the parts Apple asked for. */
+async function sendBytes(operations, { fileName, bytes }, fetch) {
+  for (const { method, url, offset, length, requestHeaders } of operations) {
+    if (!url.startsWith('https://')) throw new Stop('App Store Connect named an upload address that is not https.');
+    // This address is open to whoever has it, so it gets the file and no token.
+    const answer = await fetch(url, { method, redirect: 'error', signal: AbortSignal.timeout(120_000), headers: Object.fromEntries(requestHeaders.map(({ name, value }) => [name, value])), body: bytes.subarray(offset, offset + length) });
+    if (!answer.ok) throw new Stop(`The upload of ${fileName} was answered with ${answer.status}. Run this again.`);
+  }
 }
 
 /** The lines that go and the lines that come. */
@@ -349,12 +407,7 @@ async function library(api, app) {
   return async ({ fileName, bytes }, { fetch, wait }) => {
     if (usable.has(fileName)) return usable.get(fileName);
     const { data: image } = await api.post('appAssetLibraryImages', { fileName, fileSize: bytes.length, category: 'APP_SCREENSHOTS_AND_PREVIEWS' }, { assetLibrary: ['appAssetLibraries', id] });
-    for (const { method, url, offset, length, requestHeaders } of image.attributes.uploadOperations) {
-      if (!url.startsWith('https://')) throw new Stop('App Store Connect named an upload address that is not https.');
-      // This address is open to whoever has it, so it gets the picture and no token.
-      const answer = await fetch(url, { method, redirect: 'error', signal: AbortSignal.timeout(120_000), headers: Object.fromEntries(requestHeaders.map(({ name, value }) => [name, value])), body: bytes.subarray(offset, offset + length) });
-      if (!answer.ok) throw new Stop(`The upload of ${fileName} was answered with ${answer.status}. Run this again.`);
-    }
+    await sendBytes(image.attributes.uploadOperations, { fileName, bytes }, fetch);
     await api.patch('appAssetLibraryImages', image.id, { uploaded: true });
     for (let tries = 0; tries < 60; tries++) {
       const { data: { attributes: { state, stateDetails } } } = await api.get(`/v1/appAssetLibraryImages/${image.id}`);
@@ -369,24 +422,41 @@ async function library(api, app) {
   };
 }
 
+/** The version people get now. */
+export const liveOf = (released) => released.find(({ attributes }) => attributes.appVersionState === 'READY_FOR_DISTRIBUTION');
+
+/** Whether whats-new.txt is still what `live` said. */
+export async function saysTheSame(api, page, live) {
+  const told = (await api.all(`/v1/appStoreVersions/${live.id}/appStoreVersionLocalizations`)).data.find(({ attributes }) => attributes.locale === LOCALE)?.attributes.whatsNew;
+  return Boolean(told) && told.trimEnd() === page.texts.find(({ field }) => field === 'whatsNew').value;
+}
+
+/** The submissions that are not over: all of them, and the one App Review has, if any. */
+export async function lookAtSubmissions(api, app) {
+  const open = (await api.all(`/v1/reviewSubmissions?filter[app]=${app.id}&filter[platform]=IOS`)).data.filter(({ attributes }) => !['COMPLETE', 'CANCELING', 'COMPLETING'].includes(attributes.state));
+  return { open, sent: open.find(({ attributes }) => attributes.state !== 'READY_FOR_REVIEW') };
+}
+
+/** The builds with this number, which is one or none, each beside the version it is of. */
+export const findBuilds = (api, app, number) =>
+  api.all(`/v1/builds?filter[app]=${app.id}&filter[version]=${encodeURIComponent(number)}&filter[preReleaseVersion.platform]=IOS&include=preReleaseVersion`);
+
 /** Sends the version to App Review with `number`'s build. Everything that can refuse does so before the first change. */
 async function submit(api, page, store, number, say) {
   const missing = ['contactFirstName', 'contactLastName', 'contactPhone', 'contactEmail'].filter((field) => !store.review?.attributes[field]);
   if (missing.length > 0) throw new Stop(`App Review has no one to ask: fill in ${missing.join(', ')} under App Review Information on the website.`);
-  const open = (await api.all(`/v1/reviewSubmissions?filter[app]=${store.app.id}&filter[platform]=IOS`)).data.filter(({ attributes }) => !['COMPLETE', 'CANCELING', 'COMPLETING'].includes(attributes.state));
-  const sent = open.find(({ attributes }) => attributes.state !== 'READY_FOR_REVIEW');
+  const { open, sent } = await lookAtSubmissions(api, store.app);
   if (sent) throw new Stop(`A submission is with App Review already (${sent.attributes.state}).`);
-  const builds = await api.all(`/v1/builds?filter[app]=${store.app.id}&filter[version]=${encodeURIComponent(number)}&filter[preReleaseVersion.platform]=IOS&include=preReleaseVersion`);
+  const builds = await findBuilds(api, store.app, number);
   const [build] = builds.data;
   if (!build || builds.data.length > 1) throw new Stop(`App Store Connect has ${builds.data.length} iOS builds numbered ${number}, not one.`);
   if (build.attributes.processingState !== 'VALID' || build.attributes.expired) throw new Stop(`Build ${number} cannot be submitted: it is ${build.attributes.expired ? 'expired' : build.attributes.processingState}.`);
   const versionString = builds.included.find(({ type, id }) => type === 'preReleaseVersions' && id === build.relationships.preReleaseVersion?.data?.id)?.attributes.version;
   if (!versionString) throw new Stop(`App Store Connect does not say which version build ${number} is of.`);
   refuseUnlessHigher(versionString, store.released);
-  const live = store.released.find(({ attributes }) => attributes.appVersionState === 'READY_FOR_DISTRIBUTION');
-  const told = live && (await api.all(`/v1/appStoreVersions/${live.id}/appStoreVersionLocalizations`)).data.find(({ attributes }) => attributes.locale === LOCALE)?.attributes.whatsNew;
+  const live = liveOf(store.released);
   // Easily forgotten, and Apple would take it.
-  if (told && told.trimEnd() === page.texts.find(({ field }) => field === 'whatsNew').value) throw new Stop(`whats-new.txt still says what version ${live.attributes.versionString} said. Write what is new since then, and --upload it.`);
+  if (live && await saysTheSame(api, page, live)) throw new Stop(`whats-new.txt still says what version ${live.attributes.versionString} said. Write what is new since then, and --upload it.`);
 
   if (store.version.attributes.versionString !== versionString) await api.patch('appStoreVersions', store.version.id, { versionString });
   await api.link(`/v1/appStoreVersions/${store.version.id}/relationships/build`, 'builds', build.id);
@@ -412,19 +482,19 @@ function readArguments(args) {
   return { does: does[0], build, releaseType: itself ? 'AFTER_APPROVAL' : 'MANUAL' };
 }
 
-/** Answers the exit code: 0, or 1 when it stopped or, with no flag, when the two differ. */
-export async function main({ args, env, root, fetch = globalThis.fetch, say = console.log, wait = (ms) => new Promise((done) => { setTimeout(done, ms); }) }) {
+/** Answers the exit code: 0, or 1 when it stopped or, with no flag, when the two differ. `version` is what --new-version opens, package.json's unless given. */
+export async function main({ args, env, root, version, fetch = globalThis.fetch, say = console.log, wait = (ms) => new Promise((done) => { setTimeout(done, ms); }) }) {
   try {
     const { does, build, releaseType } = readArguments(args);
     const page = readPage(root);
     if (page.problems.length > 0) throw new Stop(`ios/store is not ready:\n${page.problems.map((problem) => `  ${problem}`).join('\n')}`);
     if (does === '--check') {
-      say(`ios/store is within Apple's limits: ${page.texts.length} texts and ${page.sets.reduce((sum, { pictures }) => sum + pictures.length, 0)} pictures.`);
+      say(`ios/store is within Apple's limits: ${page.texts.length} texts and ${page.sets.reduce((sum, { pictures }) => sum + pictures.length, 0)} pictures, and the video for App Review is there.`);
       return 0;
     }
     const api = client(readKey(env, root), fetch);
     if (does === '--new-version') {
-      await openVersion(api, root, releaseType, say);
+      await openVersion(api, version ?? JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version, releaseType, say);
       return 0;
     }
     const store = await readStore(api);

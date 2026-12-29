@@ -48,9 +48,14 @@ const KEYS = {
 describe('ios-testflight.yml', () => {
   const { guard, page, testflight } = workflow.jobs;
 
-  it('starts only by hand, with no input to splice into a script', () => {
+  it('starts by hand or for a release alone, with no input to splice into a script', () => {
     // js-yaml reads a bare `on` as the key `true`, as YAML 1.1 does; GitHub as `on`.
-    assert.deepEqual(workflow.on ?? workflow.true, { workflow_dispatch: null });
+    const { workflow_dispatch: byHand, workflow_call: called, ...others } = workflow.on ?? workflow.true;
+    assert.equal(byHand, null);
+    assert.deepEqual(others, {});
+    assert.deepEqual(Object.keys(called.inputs), ['commit']);
+    // GitHub gives an environment's secret to a called workflow only when its caller names it.
+    assert.deepEqual(called.secrets, Object.fromEntries(['IOS_APP_STORE_KEY', 'IOS_APP_STORE_KEY_ID', 'IOS_APP_STORE_ISSUER_ID', 'IOS_TEAM_ID'].map((name) => [name, { required: true }])));
     for (const job of Object.values(workflow.jobs)) {
       for (const { run: script = '' } of job.steps) assert.doesNotMatch(script, /\$\{\{/);
     }
@@ -94,6 +99,17 @@ describe('ios-testflight.yml', () => {
     assert.equal(last.if, 'always()');
     assert.equal(last.run, 'rm -rf "$RUNNER_TEMP/testflight/app-store-key"');
     assert.doesNotMatch(JSON.stringify(testflight.steps), /upload-artifact/);
+  });
+
+  it('builds the page and the app from the commit it was called for, or from main', () => {
+    const ref = '${{ inputs.commit || github.sha }}';
+    assert.deepEqual([guard, page, testflight].map(({ steps }) => steps[0].with.ref), [undefined, ref, ref]);
+  });
+
+  it('answers with the number of the build it uploaded', () => {
+    assert.equal((workflow.on ?? workflow.true).workflow_call.outputs.build.value, '${{ jobs.testflight.outputs.build }}');
+    assert.deepEqual(testflight.outputs, { build: '${{ steps.build.outputs.build }}' });
+    assert.match(testflight.steps.find(({ id }) => id === 'build').run, /^echo "build=\$\(plutil -extract CFBundleVersion raw .*Ordewell\.app\/Info\.plist"\)" >> "\$GITHUB_OUTPUT"$/);
   });
 
   it('pins every action to a commit, and leaves no token in a checkout', () => {

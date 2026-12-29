@@ -1,0 +1,206 @@
+name: App Store update
+
+# Sends the iPhone app to Apple after a release that changed it: builds the
+# released commit, waits until Apple has processed the build, fills in the
+# version's page and submits it to App Review, to be released once approved
+# (ios/README.md, "Update the app"). It ends green, and says so, when nothing in
+# the app changed, when a version is with Apple already, and when
+# ios/store/whats-new.txt was not written.
+#
+# release.yml creates its GitHub Release with GITHUB_TOKEN, and GitHub starts no
+# workflow from an event that token made, so this starts as the Release run
+# ends, as mcp-registry-publish.yml does, and takes whichever release is then
+# the latest. It is a run of its own: nothing waits on it, and the release is
+# over before it begins. By hand, for the latest release too:
+#
+#   gh workflow run app-store-update.yml --ref main
+#
+# By hand the page is main's and not the release's, so a What's New that was
+# forgotten can be written after the release.
+#
+# The store key is in the environment `app-store`, the key that signs builds in
+# `testflight`, each open to main. That setting is the lock: a branch can edit
+# this file, but not what the environment lets in. Every start is from main,
+# with main's own files. The jobs with the store key install nothing and only
+# read the released commit; its code runs in the TestFlight build alone.
+#
+# scripts/app-store-release.mjs does the work.
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+
+permissions: {}
+
+# One at a time: a second one finds what the first one did.
+concurrency:
+  group: app-store-update
+  cancel-in-progress: false
+
+jobs:
+  # Outside the environment on purpose: naming one that does not exist creates it, open to every branch.
+  guard:
+    # A pull request can hold a workflow called Release, and a fork a copy of this one.
+    if: >-
+      github.repository == 'ordewell/ordewell' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.head_repository.full_name == github.repository &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # Reads the environment's branch rule.
+      actions: read
+    outputs:
+      tag: ${{ steps.guard.outputs.tag }}
+      commit: ${{ steps.guard.outputs.commit }}
+    steps:
+      # With its history and tags: the release has to be a commit of main.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Use Node.js 22.x
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.x
+          package-manager-cache: false
+
+      # Learns only whether a secret can be seen from outside the environment, never its value.
+      - name: Check the environment and find the release
+        id: guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_MANAGER_KEY_IN_REPOSITORY: ${{ secrets.APP_MANAGER_KEY != '' }}
+          APP_MANAGER_KEY_ID_IN_REPOSITORY: ${{ secrets.APP_MANAGER_KEY_ID != '' }}
+          APP_MANAGER_ISSUER_ID_IN_REPOSITORY: ${{ secrets.APP_MANAGER_ISSUER_ID != '' }}
+        run: node scripts/app-store-release.mjs guard
+
+  decide:
+    needs: guard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: app-store
+    permissions:
+      contents: read
+      # Reads which commit a TestFlight run built.
+      actions: read
+    outputs:
+      send: ${{ steps.decide.outputs.send }}
+    steps:
+      # With its history and tags: the release is compared with the commit of the version Apple has.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Only read, never run.
+      - name: Check out the release
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.guard.outputs.commit }}
+          path: release
+          persist-credentials: false
+
+      - name: Use Node.js 22.x
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.x
+          package-manager-cache: false
+
+      - name: Check the store key and write it for this job alone
+        env:
+          APP_MANAGER_KEY: ${{ secrets.APP_MANAGER_KEY }}
+          APP_MANAGER_KEY_ID: ${{ secrets.APP_MANAGER_KEY_ID }}
+          APP_MANAGER_ISSUER_ID: ${{ secrets.APP_MANAGER_ISSUER_ID }}
+          ORDEWELL_APP_STORE_KEY_FILE: ${{ runner.temp }}/app-store/AuthKey.p8
+        run: node scripts/app-store-release.mjs key
+
+      - name: Decide whether this release goes to Apple
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ORDEWELL_APP_STORE_KEY_FILE: ${{ runner.temp }}/app-store/AuthKey.p8
+          ORDEWELL_APP_STORE_KEY_ID: ${{ secrets.APP_MANAGER_KEY_ID }}
+          ORDEWELL_APP_STORE_ISSUER_ID: ${{ secrets.APP_MANAGER_ISSUER_ID }}
+          RELEASE_TAG: ${{ needs.guard.outputs.tag }}
+          RELEASE_COMMIT: ${{ needs.guard.outputs.commit }}
+          RELEASE_DIR: release
+          PAGE_DIR: ${{ github.event_name == 'workflow_dispatch' && '.' || 'release' }}
+          BY_HAND: ${{ github.event_name == 'workflow_dispatch' }}
+        run: node scripts/app-store-release.mjs decide
+
+      - name: Remove the key from the runner
+        if: always()
+        run: rm -f "$RUNNER_TEMP/app-store/AuthKey.p8"
+
+  # The build a person starts by hand too, of the released commit.
+  build:
+    needs: [guard, decide]
+    if: needs.decide.outputs.send == 'true'
+    uses: ./.github/workflows/ios-testflight.yml
+    # A called workflow's token cannot exceed the caller's grant.
+    permissions:
+      contents: read
+      actions: read
+    with:
+      commit: ${{ needs.guard.outputs.commit }}
+    # By name. They are the environment `testflight`'s, which only its own job sees: here they are empty.
+    secrets:
+      IOS_APP_STORE_KEY: ${{ secrets.IOS_APP_STORE_KEY }}
+      IOS_APP_STORE_KEY_ID: ${{ secrets.IOS_APP_STORE_KEY_ID }}
+      IOS_APP_STORE_ISSUER_ID: ${{ secrets.IOS_APP_STORE_ISSUER_ID }}
+      IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+
+  send:
+    needs: [guard, decide, build]
+    runs-on: ubuntu-24.04
+    # An hour and a half of it for Apple to process the build.
+    timeout-minutes: 130
+    environment: app-store
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # Only read, never run.
+      - name: Check out the release
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.guard.outputs.commit }}
+          path: release
+          persist-credentials: false
+
+      - name: Use Node.js 22.x
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.x
+          package-manager-cache: false
+
+      - name: Check the store key and write it for this job alone
+        env:
+          APP_MANAGER_KEY: ${{ secrets.APP_MANAGER_KEY }}
+          APP_MANAGER_KEY_ID: ${{ secrets.APP_MANAGER_KEY_ID }}
+          APP_MANAGER_ISSUER_ID: ${{ secrets.APP_MANAGER_ISSUER_ID }}
+          ORDEWELL_APP_STORE_KEY_FILE: ${{ runner.temp }}/app-store/AuthKey.p8
+        run: node scripts/app-store-release.mjs key
+
+      - name: Wait for the build, submit it and read it back
+        env:
+          ORDEWELL_APP_STORE_KEY_FILE: ${{ runner.temp }}/app-store/AuthKey.p8
+          ORDEWELL_APP_STORE_KEY_ID: ${{ secrets.APP_MANAGER_KEY_ID }}
+          ORDEWELL_APP_STORE_ISSUER_ID: ${{ secrets.APP_MANAGER_ISSUER_ID }}
+          RELEASE_TAG: ${{ needs.guard.outputs.tag }}
+          RELEASE_DIR: release
+          PAGE_DIR: ${{ github.event_name == 'workflow_dispatch' && '.' || 'release' }}
+          BUILD: ${{ needs.build.outputs.build }}
+        run: node scripts/app-store-release.mjs send --build "$BUILD"
+
+      - name: Remove the key from the runner
+        if: always()
+        run: rm -f "$RUNNER_TEMP/app-store/AuthKey.p8"

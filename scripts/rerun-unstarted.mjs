@@ -21,7 +21,7 @@ export const NO_RUNNER = 'The job was not acquired by Runner of type hosted even
 export const WAITS = [5, 10, 20, 40, 60];
 
 /** The workflows this may rerun, by file: a run's display name is whatever its commit says. */
-export const WORKFLOWS = ['ci.yml', 'cli-build.yml', 'desktop-build.yml', 'release.yml'].map((file) => `.github/workflows/${file}`);
+export const WORKFLOWS = ['ci.yml', 'cli-build.yml', 'desktop-build.yml', 'release.yml', 'app-store-update.yml'].map((file) => `.github/workflows/${file}`);
 
 /** ci.yml's gate, which fails because another job did. */
 const GATE = 'Required checks';
