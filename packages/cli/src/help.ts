@@ -113,6 +113,7 @@ Keys in a task's view (enter on a task; /help lists them all):
   ctrl-n / ctrl-p     Pick a pending message; ctrl-r removes it
   ctrl-x              Interrupt the running turn`,
   plan: () => `Usage: ordewell plan --goal "text" [options]
+       ordewell plan --reply "text" [--session-id <id>] [options]
        ordewell plan --full | --json [--session-id <id>]
 
 Plan a goal in a conversation. \`ordewell run\` then starts the plan. With --full
@@ -120,6 +121,7 @@ or --json and no goal, print the last plan and change nothing.
 
 Options:
   --goal "text"       What to plan
+  --reply "text"      Answer the planner of a saved session, and print its reply and the plan
   --full              Print all you approve of each task: its brief, agent, model, mode,
                       what it waits for, and a script whole
   --json              The same as JSON, alone on stdout
@@ -128,10 +130,16 @@ Options:
   --yes               Grant the planner's own approval prompts without asking: a command,
                       fetch, search or MCP tool, or a task start. It does not start the plan
   --verbose           Show each planning step as it happens
-  --session-id <id>   With no goal: the session to print (default: the last planned)
+  --session-id <id>   With no goal: the session to act on (default: the last planned)
 ${WORKSPACE}
 ${PORT}
-${HELP}`,
+${HELP}
+
+Exit status:
+  0  there is a plan
+  1  the command itself failed, or planning did
+  3  the planner replied with no plan, usually a question, and no input is left to
+     answer it: the session is saved, and --reply answers it`,
   run: () => `Usage: ordewell run [options]
 
 Run the last generated plan and stream its status until the run ends. With the
@@ -401,6 +409,7 @@ Planning:
   ordewell tui                    The TUI, for scripts and aliases
   ordewell tui --ssh <host> [path]  The TUI on a folder of another machine
   ordewell plan --full            Print the last plan whole: every brief and script (--json: as JSON)
+  ordewell plan --reply "text"    Answer the last session's planner, from a script or a later job
   ordewell run                    Run the last plan and stream its status
   ordewell stop                   Stop the last session's execution (--server: the server)
   ordewell resume-run [session]   After a restart: land owed work, continue cut-off tasks, start the rest, list what is left for you

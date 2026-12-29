@@ -137,6 +137,14 @@ bar, so nothing a model wrote is formatted, and a character you could not see is
 written as its code point. `--json` prints the same as one JSON document on stdout,
 with the field names `ordewell status --json` uses.
 
+When the planner asks a question it is read from the terminal, or from piped lines
+(`printf 'SQLite\n5432\n' | ordewell plan --goal "..."`). With no input left,
+`ordewell plan` prints the question, keeps the session and exits 3, not 1 as for a
+failure. `ordewell plan --reply "SQLite"` answers it later, from another shell or
+another job on the same files, and prints what the planner said and the plan, or its next
+question. It reaches the last session, or the one `--session-id` names, and also takes
+a change to a plan that is already made.
+
 `ordewell run` follows the run until its end stands: with the supervisor at
 Act, that is after the closing turn the supervisor is woken to, and it keeps
 following if that turn continues the run. It prints the run's supervisor level,

@@ -46,6 +46,8 @@ async function capture(fn: () => Promise<void>): Promise<{ stdout: string; stder
   errSpy.mockRestore();
   writeSpy.mockRestore();
   exitSpy.mockRestore();
+  if (process.exitCode !== undefined) exitCode = Number(process.exitCode);
+  process.exitCode = undefined;
   return { stdout: logs.join('\n'), stderr: errs.join('\n'), exitCode };
 }
 
@@ -642,6 +644,37 @@ describe('handlePlan', () => {
     srv.close();
   });
 
+  it('sends --reply to the saved session, with its planner and runners left as they are, and prints what the planner said', async () => {
+    const hits: string[] = [];
+    process.env.AI_PROVIDER = 'codex';
+    const answered = { ...COMMITTED, conversationHistory: [...SUBMITTED, { role: 'user', content: 'Why one task?' }, { role: 'assistant', content: 'It is one change.\x1b[2J' }] };
+    const srv = await planServer({ '/converse/message': { plan: answered }, '/api/sessions/s1': { meta: { id: 's1', goal: 'ship it', runners: ['claude-code'] }, plan: { pendingTasks: [] } } }, hits);
+    const { handlePlan } = await import('../plan');
+    const { stdout, exitCode } = await capture(() => handlePlan(['--reply', 'Why one task?', '--session-id', 's1', '--workspace', '/tmp'], { api: new ApiClient(srv.port) }));
+    srv.close();
+
+    expect(exitCode).toBeNull();
+    expect(stdout).toContain('It is one change.<U+001B>[2J');
+    expect(stdout).toContain('Do the thing');
+    expect(hits.some((h) => h.startsWith('PATCH') || h.includes('/converse/start'))).toBe(false);
+  });
+
+  it.each([[['--reply']], [['--reply', ' ']], [['--reply', 'yes', '--goal', 'ship it']]])('refuses %j, which says no answer or two things at once', async (args) => {
+    const { handlePlan } = await import('../plan');
+    const { stderr, exitCode } = await capture(() => handlePlan(args, { api: {} as ApiClient }));
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain('Usage: ordewell plan');
+  });
+
+  it('still exits 1 when the planner\'s turn ended on its usage limit, which is no question', async () => {
+    const limited = { tasks: [], conversationHistory: [{ role: 'user', content: 'ship it' }, { role: 'assistant', content: 'Claude Code usage limit; it did not say when it resets.', kind: 'error' }] };
+    const srv = await planServer({ '/converse/start': { plan: limited } }, []);
+    const { handlePlan } = await import('../plan');
+    const { exitCode } = await capture(() => handlePlan(['--goal', 'ship it', '--workspace', '/tmp'], { api: new ApiClient(srv.port), reader: { ask: async () => null, close: () => {} } }));
+    srv.close();
+    expect(exitCode).toBe(1);
+  });
+
   it('bails with guidance when stdin runs out of answers', async () => {
     const question = {
       tasks: [],
@@ -655,8 +688,10 @@ describe('handlePlan', () => {
     );
     expect(stdout).toContain('What does "ship it" mean here?');
     expect(stderr).toContain('--no-chat');
-    expect(exitCode).toBe(1);
-    expect(savedSessions).toHaveLength(0);
+    expect(stderr).toContain('ordewell plan --reply "<answer>"');
+    // A status of its own, so a script tells a question from a failure, and the session is the one a reply goes to.
+    expect(exitCode).toBe(3);
+    expect(savedSessions).toHaveLength(1);
     srv.close();
   });
 

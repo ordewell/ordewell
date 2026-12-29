@@ -22,6 +22,7 @@ describe('ordewell --help', () => {
     expect(help('plan')).toContain('--verbose');
     expect(help('plan')).toContain('--full');
     expect(help('plan')).toContain('--json');
+    expect(help('plan')).toContain('--reply');
   });
 
   it('lists ordewell report and its flags', () => {

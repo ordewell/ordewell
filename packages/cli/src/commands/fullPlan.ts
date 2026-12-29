@@ -1,4 +1,4 @@
-import { AFTER_ALL, AFTER_ALL_TEXT, formatElapsed, formatTokenCount, PLAN_FIELDS, runnerLabel, scriptTaskText, walkPlan, type PlanField, type SessionResponse, type Task } from '@ordewell/core';
+import { AFTER_ALL, AFTER_ALL_TEXT, formatElapsed, formatTokenCount, PLAN_FIELDS, runnerLabel, scriptTaskText, walkPlan, type PlanField, type SerializedConversationMessage, type SessionResponse, type Task } from '@ordewell/core';
 import { graphemes, visibleRequest, width } from '../tui/ansi';
 import { allTasksOf } from '../utils/tasks';
 
@@ -17,6 +17,10 @@ export interface FullPlan {
   goal: string;
   /** Whether a run has approved it already. */
   approved: boolean;
+  /** The planner has replied with no plan yet: it waits for an answer, `ordewell plan --reply`. */
+  awaitsAnswer: boolean;
+  /** What the planner said last, to the user's last message. */
+  message: string;
   tasks: FullTask[];
   /** What Ordewell says of the plan just made, such as a skill it did not find. */
   notes: string[];
@@ -28,11 +32,21 @@ export type FullTask = { number: string; waitsFor: string[]; subtasks: FullTask[
 /** Tasks by id, as this plan numbers them. */
 type Numbers = ReadonlyMap<string, string>;
 
-export function fullPlan({ meta, plan }: Pick<SessionResponse, 'meta' | 'plan'>, notes: string[] = []): FullPlan {
+type Dialogue = readonly Pick<SerializedConversationMessage, 'role' | 'content' | 'kind'>[];
+
+/** What the planner said to the user's last message, less the lines Ordewell writes among it; empty when it only acted. */
+export function plannerWords(history: Dialogue): string {
+  const asked = history.map((entry) => entry.role === 'user' && !entry.kind).lastIndexOf(true);
+  return history.slice(asked + 1).filter((entry) => entry.role === 'assistant' && !entry.kind).map((entry) => entry.content).join('\n\n');
+}
+
+export function fullPlan({ meta, plan, conversation }: Pick<SessionResponse, 'meta' | 'plan' | 'conversation'>, notes: string[] = []): FullPlan {
   const stored = plan as unknown as Record<string, unknown>;
   const tasks = allTasksOf(stored);
   const numbers: Numbers = new Map([...walkPlan(tasks)].map(({ task, label }) => [task.id, label]));
-  return { sessionId: meta.id, goal: meta.goal, approved: stored.approved === true, tasks: tasks.map((task) => fullTask(task, numbers)), notes };
+  const history = conversation?.conversationHistory ?? [];
+  const awaitsAnswer = history.length > 0 && !history.some((entry) => entry.kind === 'plan_generated');
+  return { sessionId: meta.id, goal: meta.goal, approved: stored.approved === true, awaitsAnswer, message: plannerWords(history), tasks: tasks.map((task) => fullTask(task, numbers)), notes };
 }
 
 function fullTask(task: Task, numbers: Numbers): FullTask {
@@ -149,6 +163,7 @@ export function fullPlanText(plan: FullPlan, columns?: number): string {
     '',
     `${INDENT}Goal:`,
     ...lines(plan.goal, BAR, BAR),
+    ...(plan.awaitsAnswer ? ['', '## The planner waits for an answer', '', ...lines(plan.message, BAR, BAR)] : []),
     ...every.flatMap((task) => {
       const details = (Object.keys(DETAILS) as PlanField[]).flatMap((field) => DETAILS[field]?.(task, numbers) ?? []);
       const pad = Math.max(...details.filter(([, , block]) => !block).map(([label]) => label.length)) + 2;
