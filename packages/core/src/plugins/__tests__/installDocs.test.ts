@@ -25,7 +25,7 @@ describe('the built-in runner catalog', () => {
     }
   });
 
-  // The vendor's own pages now install a unified CLI Ordewell has not been tested with, and its legacy
+  // The vendor's own pages now install a unified CLI on which Ordewell plans with neither, and its legacy
   // installers are raw shell scripts, so these two link the Ordewell section that gives the command.
   // DeepSeek Harness's own page only starts its web page, and never puts `dsh` on PATH.
   it('links Cursor, Grok Build and DeepSeek Harness to the sections that give the tested installers', () => {

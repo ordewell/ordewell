@@ -3,7 +3,9 @@ import { ORDEWELL_MCP_SERVER_NAME } from '../mcp/clientConfig';
 import { MCP_REFUSED } from './acpMcpCall';
 import type { AcpProfile } from './acpProfiles';
 import { CURSOR_EXTENSION_REQUESTS } from './cursorRequests';
-import { isUnifiedGrokFile, unifiedGrokRefusal } from './unifiedGrokBuild';
+import { grokOrdewellTool, grokRefusalMeta } from './grokProfile';
+import { GROK_FIRST_USE_ID, UNIFIED_CURSOR_NOTICE } from '../../plugins/builtin/grok-build.manifest';
+import { grokAgentVersion, isCursorCliVersion, isUnifiedGrokFile, isUnifiedGrokVersion, unifiedGrokRefusal } from './unifiedGrokBuild';
 import { lastMatch } from '../../utils/wallTime';
 import { resetAfter, type LimitMessages } from './limitMessages';
 
@@ -131,8 +133,12 @@ export const CURSOR_AGENT_PROFILE: AcpProfile = {
   // the command in backticks or Cursor's own words. The turn's first report of
   // an MCP call is always titled "MCP: tool", and a native call's never is,
   // so the pair is required. The kind is not read: Cursor reports every MCP
-  // call as `other`, whatever it does.
+  // call as `other`, whatever it does. The vendor's unified CLI, which answers
+  // to `cursor-agent` too, names the call as Grok does, in fields no Cursor
+  // request has (ADR-0060, The unified Grok CLI).
   ordewellTool: ({ request, report }) => {
+    const unified = grokOrdewellTool({ request, report });
+    if (unified) return unified;
     const { title } = request;
     if (report?.title !== MCP_REPORT_TITLE || !title) return null;
     const at = title.indexOf(': ');
@@ -145,6 +151,16 @@ export const CURSOR_AGENT_PROFILE: AcpProfile = {
   // a planner has them. Its request puts the call's arguments in its text alone,
   // where the approval card cannot show them, so the person is not asked.
   mcpTool: ({ report }) => (report?.title === MCP_REPORT_TITLE ? { refused: MCP_REFUSED.unshown } : null),
+  // The unified CLI ends its whole turn on a bare refusal, as Grok does. The
+  // Cursor CLI is recorded going on after one, and ACP keeps `_meta` for what
+  // the other side may not know.
+  refusalMeta: grokRefusalMeta,
+  // The unified CLI signs in at grok.com under this name too, so xAI's terms
+  // are said here as on Grok Build, once between the two. `xai.api_key` is
+  // what it says on a key or a model of the user's own, which is no such sign-in.
+  firstUse: (meta) => (grokAgentVersion(meta) !== undefined && meta?.defaultAuthMethodId !== 'xai.api_key' ? { id: GROK_FIRST_USE_ID, notice: UNIFIED_CURSOR_NOTICE } : null),
+  // Where the unified CLI puts a turn's tokens. The Cursor CLI states none.
+  usage: { from: 'meta', key: 'usage' },
   // No `toolName`: Cursor shows the model a tool by the server's own name,
   // as its report of the call carries it (`toolName: "task_complete"`).
   // No `modelArgs`: `acp --model <id>` was recorded opening on the default
@@ -181,11 +197,20 @@ export const CURSOR_AGENT_PROFILE: AcpProfile = {
   restricted: {
     args: ['--sandbox', 'disabled'],
     // The unified build takes the name `cursor-agent` where nothing has it.
-    // Told by its file alone: the vendor says nothing of what it prints under
-    // that name, and its installer makes no `cursor-agent` on Windows.
+    // It reads none of the settings below: its own reads, and commands it
+    // judges safe, `touch` among them, ran with nobody asked.
     untestedBuild: {
       file: isUnifiedGrokFile,
-      refusal: () => unifiedGrokRefusal('cursor-agent', 'cursor-agent', 'the Cursor CLI (2026.10.22)', '`curl https://cursor.com/install -fsS | bash`'),
+      versionLine: isUnifiedGrokVersion,
+      testedLine: isCursorCliVersion,
+      testedAnswer: (meta) => grokAgentVersion(meta) === undefined,
+      refusal: (platform, found) => unifiedGrokRefusal(
+        'cursor-agent',
+        'cursor-agent',
+        'the Cursor CLI (2026.10.22)',
+        platform === 'win32' ? "`irm 'https://cursor.com/install?win32=true' | iex`" : '`curl https://cursor.com/install -fsS | bash`',
+        found,
+      ),
     },
     privateCwd: true,
     configDirs: [CURSOR_CONFIG_HOME],
