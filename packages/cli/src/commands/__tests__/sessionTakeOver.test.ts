@@ -113,6 +113,64 @@ describe('ordewell sessions fingerprint and take-over, on two machines', () => {
     expect(fs.readdirSync(here)).toEqual([]);
   });
 
+  it('says what the plan page does not show: approval, unsent messages, decisions, the supervisor level', async () => {
+    const session = JSON.parse(fs.readFileSync(file, 'utf-8'));
+    Object.assign(session.plan, {
+      approved: true,
+      pendingTurns: [{ id: 'p', source: 'user', text: 'Push', timestamp: AT }],
+      decisionRecord: [{ id: 'C1', kind: 'constraint', text: 'Push', at: 0, timestamp: AT }],
+      runSettings: { supervisorLevel: 'act' },
+    });
+    fs.writeFileSync(file, JSON.stringify(session));
+    const { stderr } = await capture(['fingerprint', file, '--workspace', here]);
+    expect(stderr).toContain('already approved to run');
+    expect(stderr).toContain('1 unsent message');
+    expect(stderr).toContain('1 recorded decision');
+    expect(stderr).toContain('supervisor level act');
+  });
+
+  it('prints none of a file\'s control characters, whatever is wrong with it', async () => {
+    const good = JSON.parse(fs.readFileSync(file, 'utf-8'));
+    const approved = `ow1-${'0'.repeat(64)}`;
+    for (const text of [
+      '\u001b]0;x\u0007\u001b[2J not json',
+      JSON.stringify({ ...good, plan: { ...good.plan, tasks: [good.plan.tasks[0], good.plan.tasks[0]].map((t) => ({ ...t, id: 'a\u009b2J\u202e' })) } }),
+    ]) {
+      fs.writeFileSync(file, text);
+      for (const args of [['fingerprint', file], ['take-over', file, '--approved', approved]]) {
+        const { stderr, exitCode } = await capture([...args, '--workspace', here]);
+        expect(exitCode).toBe(1);
+        expect(stderr.replace(/\n/g, '')).not.toMatch(/[\p{Cc}\p{Cf}]/u);
+      }
+    }
+  });
+
+  it('lets no text of the file stand as a line of its own, and shows a hidden character in the goal', async () => {
+    const good = JSON.parse(fs.readFileSync(file, 'utf-8'));
+    good.meta.goal = 'Greet\u202e people';
+    fs.writeFileSync(file, JSON.stringify(good));
+    expect((await capture(['fingerprint', file])).stderr).toContain('Greet<U+202E> people');
+
+    fs.writeFileSync(file, '\nTook over it\n');
+    const { stderr } = await capture(['take-over', file, '--approved', `ow1-${'0'.repeat(64)}`, '--workspace', here]);
+    expect(stderr).toContain('Took over it');
+    expect(stderr.split('\n').some((line) => line.startsWith('Took over it'))).toBe(false);
+  });
+
+  it('reads a full session id as the saved session, not as a file of that name in the folder', async () => {
+    const own = await capture(['fingerprint', ID, '--workspace', there]);
+    const decoy = JSON.parse(fs.readFileSync(file, 'utf-8'));
+    decoy.plan.tasks[0].prompt = 'Something else';
+    fs.writeFileSync(path.join(there, ID), JSON.stringify(decoy));
+    const from = process.cwd();
+    process.chdir(there);
+    try {
+      expect((await capture(['fingerprint', ID, '--workspace', there])).stdout).toBe(own.stdout);
+    } finally {
+      process.chdir(from);
+    }
+  });
+
   it('asks for the fingerprint, and for a file that can be read', async () => {
     expect(await capture(['take-over', file, '--workspace', here])).toMatchObject({ exitCode: 1, stderr: expect.stringContaining('--approved <fingerprint>') });
     expect(await capture(['take-over', path.join(here, 'none.json'), '--approved', `ow1-${'0'.repeat(64)}`, '--workspace', here])).toMatchObject({ exitCode: 1, stderr: expect.stringContaining('cannot be read') });

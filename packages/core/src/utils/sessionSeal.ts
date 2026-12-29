@@ -169,6 +169,11 @@ export function sealJson(json: string): string {
   return `${body.slice(0, -1)},"seal":"${mac(key, body)}"}`;
 }
 
+/** Whether what is saved now reads back as the user's own: false where the key can be neither read nor made. */
+export function canSeal(): boolean {
+  return sealKey() !== null;
+}
+
 /** Whether `text`, as read from disk, ends in a seal this user's key made over everything before it. */
 export function isSealed(text: string): boolean {
   const tail = SEAL_TAIL.exec(text);

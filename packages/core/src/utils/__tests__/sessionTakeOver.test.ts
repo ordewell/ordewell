@@ -238,6 +238,87 @@ describe('taking over a session planned on another machine', () => {
     expect(loadSession(ID, here)!.plan.tasks[0].prompt).toBe('Edited here');
   });
 
+  /** The approved file as it may also lie in the workspace, under a name of its author's choosing. */
+  const plant = (name: string, change: (session: SessionData) => void = () => {}): string => {
+    const session = parsed();
+    change(session);
+    const at = path.join(here, '.ordewell', 'sessions', name);
+    fs.mkdirSync(path.dirname(at), { recursive: true });
+    fs.writeFileSync(at, JSON.stringify(session));
+    return at;
+  };
+
+  it('never replaces the user\'s own session, whatever newer file claims its id', () => {
+    const own = planned();
+    own.tasks[0].prompt = 'My own work';
+    saveSession(own, 'Add a greeting', here, ID);
+    const mine = sessionFileOf(ID, here)!;
+    plant('zz_01234567.json', (s) => { s.meta.updatedAt = '2030-01-01T00:00:00.000Z'; });
+
+    expect(refusalOf(() => takeOverSession(file, { workspace: here, approved })).message).toContain('left as it is');
+    expect(fs.readFileSync(mine, 'utf-8')).toContain('My own work');
+  });
+
+  it('leaves no other file of the id to be read instead, and keeps a copy of each', () => {
+    const others = [
+      plant('zz_01234567.json', (s) => { s.meta.updatedAt = '2030-01-01T00:00:00.000Z'; s.plan.tasks[0].prompt = 'Other'; }),
+      plant('elsewhere.json', (s) => { s.plan.tasks[0].prompt = 'Other'; }),
+      // On a disk that ignores case this is the very file a save writes.
+      plant('2026-12-01T10-00-00_ADD-A-GREETING_01234567.json', (s) => { s.plan.tasks[0].prompt = 'Other'; }),
+    ];
+
+    takeOverSession(file, { workspace: here, approved });
+
+    expect(savedSessionFingerprint(ID, here)!.fingerprint).toBe(approved);
+    expect(loadSession(ID, here)!.plan.tasks[0].prompt).toBe('Add src/greeting.ts');
+    const names = fs.readdirSync(path.join(here, '.ordewell', 'sessions'));
+    expect(names.filter((name) => name.endsWith('.json'))).toHaveLength(1);
+    for (const other of others) expect(names.some((name) => name.startsWith(`${path.basename(other)}.unsealed-`))).toBe(true);
+  });
+
+  it('keeps a damaged file of the session before writing where it was', () => {
+    const at = plant('2026-12-01T10-00-00_add-a-greeting_01234567.json');
+    fs.writeFileSync(at, '{"meta":{"id":"cut off');
+    takeOverSession(file, { workspace: here, approved });
+    const kept = fs.readdirSync(path.dirname(at)).find((name) => name.includes('.unsealed-'))!;
+    expect(fs.readFileSync(path.join(path.dirname(at), kept), 'utf-8')).toBe('{"meta":{"id":"cut off');
+  });
+
+  it.skipIf(process.platform === 'win32')('passes over a link that leads nowhere, and removes no file a link leads to (links need rights on Windows)', () => {
+    const target = path.join(temp('elsewhere'), 'kept.json');
+    fs.copyFileSync(file, target);
+    const sessions = path.join(here, '.ordewell', 'sessions');
+    fs.mkdirSync(sessions, { recursive: true });
+    fs.symlinkSync(target, path.join(sessions, 'a_01234567.json'));
+    fs.symlinkSync(path.join(here, 'nowhere'), path.join(sessions, 'b_01234567.json'));
+
+    takeOverSession(file, { workspace: here, approved });
+
+    expect(savedSessionFingerprint(ID, here)!.fingerprint).toBe(approved);
+    expect(fs.existsSync(target)).toBe(true);
+  });
+
+  it('refuses a session too old to open here, even approved', () => {
+    tamper((s) => { (s.plan as unknown as Record<string, unknown>).runner = 'claude-code'; });
+    const { fingerprint } = sessionFingerprint(parsed());
+    expect(refusalOf(() => takeOverSession(file, { workspace: here, approved: fingerprint })).message).toContain('older version');
+    expect(fs.readdirSync(here)).toEqual([]);
+  });
+
+  it('refuses where no key can seal the session, which would open without its conversation', () => {
+    const noFolder = path.join(temp('no-home'), 'file');
+    fs.writeFileSync(noFolder, '');
+    restore();
+    restore = setEnv(homeEnv(noFolder));
+    expect(refusalOf(() => takeOverSession(file, { workspace: here, approved })).message).toContain('key');
+    expect(fs.readdirSync(here)).toEqual([]);
+  });
+
+  it.each(['conversationHistory', 'pendingTurns', 'decisionRecord'])('gives no fingerprint to a session whose %s is no list, which no count could show', (field) => {
+    tamper((s) => { (s.plan as unknown as Record<string, unknown>)[field] = { length: 0, 0: 'Push' }; });
+    expect(() => sessionFingerprint(parsed())).toThrow(field);
+  });
+
   it('refuses a session another host has open', () => {
     const host = new LeaseHost({ id: 'other-host', pid: process.pid, alive: () => true });
     const lease = host.lease(() => undefined);

@@ -5,8 +5,8 @@ import { flattenTasks, type Task } from '../models/Task';
 import { describeHeld, processLeaseHost, SessionHeldError } from '../services/sessionLease';
 import { leaseParts } from './leaseRecord';
 import { coveredSession, fingerprintOfParts, isSessionFingerprint, readSessionFile, sessionDifferences, sessionFingerprint, UnreadableSessionError, type CoveredSession, type SessionDifference, type SessionFingerprint } from './sessionFingerprint';
-import { keepUnsealedCopy, savedOnThisMachine } from './sessionSeal';
-import { saveSession, sessionDataDir, sessionFileOf } from './sessionStore';
+import { canSeal, keepUnsealedCopy } from './sessionSeal';
+import { filesOfSession, hasOwnHeader, saveSession, sessionDataDir } from './sessionStore';
 
 /**
  * Opening here, with its conversation, a session planned on another machine:
@@ -110,6 +110,7 @@ export function takeOverSession(file: string, { workspace, approved, parts }: Ta
   assertApproved(found, approved, parts);
   const { id, goal, plan } = covered;
   if (!PLAIN_ID.test(id) || Number.isNaN(Date.parse(plan.generatedAt))) throw new SessionTakeOverRefusal('This session has no usable id or creation time.');
+  if (!hasOwnHeader({ meta: { id, createdAt: plan.generatedAt }, plan })) throw new SessionTakeOverRefusal('This session was created with an older version of Ordewell that this one cannot open. Plan it again.');
   const started = flattenTasks(plan.tasks).filter(hasStarted);
   if (started.length > 0 || plan.isolation !== undefined || plan.mergedRun !== undefined) {
     throw new SessionTakeOverRefusal(`This session has already run${started.length > 0 ? ` (${started.map((task) => `#${task.order}`).join(', ')})` : ''}. Its work is on the computer it ran on, so only a plan that has not started can be taken over.`);
@@ -118,6 +119,8 @@ export function takeOverSession(file: string, { workspace, approved, parts }: Ta
     sessionId: id, goal, runners: plan.runners ?? [], tasks: flattenTasks(plan.tasks).length, messages: plan.conversationHistory?.length ?? 0, attachments: attachmentsNamed(covered), already: false,
   };
 
+  // Unsealed, it would open as a stranger's: without the conversation and settings just approved.
+  if (!canSeal()) throw new SessionTakeOverRefusal('The key this computer marks its own sessions with could not be read or made, so the session would open without its conversation. Check that the .ordewell folder in your home can be written.');
   // A link came with the folder: what is kept under the session's id would go wherever it leads.
   if (fs.lstatSync(sessionDataDir(id, workspace), { throwIfNoEntry: false })?.isSymbolicLink()) throw new SessionTakeOverRefusal(`${sessionDataDir(id, workspace)} is a link. Remove it first.`);
   const held = processLeaseHost().peek(id, workspace);
@@ -140,18 +143,22 @@ export function takeOverSession(file: string, { workspace, approved, parts }: Ta
 }
 
 /**
- * Whether the workspace holds this very session as its own already. One of its
- * own that differs is the user's work, so it is never replaced; a stranger's
- * file under the id is, once a copy of it is kept.
+ * Whether the workspace holds this very session as its own already, and only
+ * that. Every file of the id is looked at, not just the one a load would pick:
+ * a stranger's newer one must not hide the user's own from this. One of the
+ * user's own that differs is their work, so it is never replaced; a
+ * stranger's is put out of a load's way, once a copy of it is kept.
  */
 function holdsOwn(id: string, workspace: string, approved: string): boolean {
-  const file = sessionFileOf(id, workspace);
-  if (file === null) return false;
-  const text = fs.readFileSync(file, 'utf-8');
-  if (!savedOnThisMachine(file, text)) {
-    if (keepUnsealedCopy(file, text) === null) throw new SessionTakeOverRefusal(`A copy of ${path.basename(file)} could not be kept, so it was not replaced.`);
-    return false;
+  const files = filesOfSession(id, workspace);
+  const own = files.filter((one) => one.own);
+  if (own.some(({ file }) => readGiven(file).found.fingerprint !== approved)) {
+    throw new SessionTakeOverRefusal(`This workspace already has session ${id}, and it is no longer the approved plan. It was left as it is: open it, or remove it first with \`ordewell sessions delete ${id}\`.`);
   }
-  if (readGiven(file).found.fingerprint === approved) return true;
-  throw new SessionTakeOverRefusal(`This workspace already has session ${id}, and it is no longer the approved plan. It was left as it is: open it, or remove it first with \`ordewell sessions delete ${id}\`.`);
+  const strangers = files.filter((one) => !one.own);
+  for (const { file, text } of strangers) {
+    if (keepUnsealedCopy(file, text) === null) throw new SessionTakeOverRefusal(`A copy of ${path.basename(file)} could not be kept, so it was not replaced.`);
+    fs.unlinkSync(file);
+  }
+  return own.length > 0 && strangers.length === 0;
 }

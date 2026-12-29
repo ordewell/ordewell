@@ -1,17 +1,23 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { flattenTasks, readSessionFile, sessionFileOf, sessionFingerprint, SessionTakeOverRefusal, takeOverSession, UnreadableSessionError, type SessionData, type SessionDifference } from '@ordewell/core';
+import { coveredSession, flattenTasks, readSessionFile, sessionFileOf, sessionFingerprint, SessionTakeOverRefusal, takeOverSession, UnreadableSessionError, type SessionData, type SessionDifference } from '@ordewell/core';
 import { expandSessionId, flag, flagGiven, hasFlag, positionals, saveLastSession, workspaceOf } from '../utils';
 import { sessionGoalPreview } from '../utils/output';
-import { sanitize } from '../tui/ansi';
+import { SESSION_PREFIX } from '../utils/sessionDelete';
+import { sanitize, visible } from '../tui/ansi';
 import { fail } from './shared';
 
 export const TAKE_OVER_USAGE = 'ordewell sessions fingerprint <session file or id> [--json] | ordewell sessions take-over <session file> --approved <fingerprint> [--parts <file>] [--workspace /path]';
 
 const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
 
-/** A session file by its path, else a saved session by its id. */
+/** A refusal quotes the file, or a lease beside it, and both are a stranger's text: no control or hidden character of theirs is printed as it is. */
+const refuse = (...lines: string[]): never => fail(...lines.map((line) => visible(line).replace(/\n/g, ' ')));
+
+/** A session file by its path, else a saved session by its id. A full id is never a path: a folder can come with a file of that name. */
 function fileOf(target: string, workspace: string): string {
+  const saved = target.startsWith(SESSION_PREFIX) ? sessionFileOf(target, workspace) : null;
+  if (saved !== null) return saved;
   if (fs.existsSync(target) && fs.statSync(target).isFile()) return path.resolve(target);
   return sessionFileOf(expandSessionId(target, workspace), workspace) ?? fail(`No session file or saved session "${target}" was found in ${workspace}.`);
 }
@@ -29,19 +35,24 @@ export function handleSessionsFingerprint(subArgs: string[]): void {
     }
     console.log(made.fingerprint);
     // What a plan's page does not show counts too, so it is said here.
-    console.error(`It covers "${sanitize(sessionGoalPreview(session.meta.goal, 80))}": ${contentsOf(session)}.`);
+    console.error(visible(`It covers "${sessionGoalPreview(session.meta.goal, 80)}": ${contentsOf(session)}.`).replace(/\n/g, ' '));
   } catch (err) {
-    if (err instanceof UnreadableSessionError) fail(err.message);
+    if (err instanceof UnreadableSessionError) refuse(err.message);
     throw err;
   }
 }
 
-function contentsOf({ plan }: SessionData): string {
+function contentsOf(session: SessionData): string {
+  const { plan } = coveredSession(session);
+  const unsent = (plan.pendingTurns?.length ?? 0) + (plan.queuedMessages?.length ?? 0);
   return [
     count(flattenTasks(plan.tasks).length, 'task'),
     count(plan.conversationHistory?.length ?? 0, 'message'),
-    plan.planner ? `planner ${sanitize(String(plan.planner.provider))}` : 'no planner choice',
-    plan.runSettings ? 'its own run settings' : 'no run settings of its own',
+    ...(unsent > 0 ? [count(unsent, 'unsent message')] : []),
+    ...(plan.decisionRecord?.length ? [count(plan.decisionRecord.length, 'recorded decision')] : []),
+    plan.planner ? `planner ${String(plan.planner.provider)}` : 'no planner choice',
+    plan.runSettings ? `its own run settings${plan.runSettings.supervisorLevel ? ` (supervisor level ${String(plan.runSettings.supervisorLevel)})` : ''}` : 'no run settings of its own',
+    ...(plan.approved ? ['already approved to run'] : []),
   ].join(', ');
 }
 
@@ -87,6 +98,6 @@ export function handleSessionsTakeOver(subArgs: string[]): void {
   } catch (err) {
     if (!(err instanceof SessionTakeOverRefusal)) throw err;
     const what = err.differences.length > 0 ? ['What differs from the approved plan:', ...differenceLines(err.differences, file)] : [];
-    fail(...err.message.split('\n'), ...what);
+    refuse(...err.message.split('\n'), ...what);
   }
 }

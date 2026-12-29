@@ -56,7 +56,12 @@ with no matching fingerprint opens as it always did.
   stay on the machine that ran them, so a session with an attempt or an
   isolation run is refused.
 - **The user's own session is never replaced.** One already here and sealed is
-  left as it is, whether it is the approved plan or has moved on since.
+  left as it is, whether it is the approved plan or has moved on since. Every
+  file of the id is looked at, since a newer one that came with the folder
+  would otherwise hide it. Such files are moved out of a load's way, each kept
+  as a copy.
+- **No seal, no take-over.** Where this machine's key can be neither read nor
+  made, the session would open as a stranger's, so it is refused.
 
 ## Out of scope
 

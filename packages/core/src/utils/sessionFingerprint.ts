@@ -78,6 +78,10 @@ export function coveredSession(session: SessionData): CoveredSession {
     throw new UnreadableSessionError('This is not a session: it has no id, goal and plan.');
   }
   assertDistinctTasks(plan.tasks);
+  // What a person is told of these is how many there are, and only a list says that truly.
+  for (const list of ['conversationHistory', 'pendingTurns', 'queuedMessages', 'decisionRecord'] as const) {
+    if (plan[list] !== undefined && !Array.isArray(plan[list])) throw new UnreadableSessionError(`The session's ${list} is not a list.`);
+  }
   const kept = Object.fromEntries(Object.entries(plan).filter(([field]) => !LEFT_OUT.has(field))) as unknown as LegacyPlanState;
   kept.approved ??= kept.status !== 'draft' && kept.status !== 'rejected';
   kept.approvedTasks ??= kept.approved ? flattenTasks(kept.tasks).map((task) => task.id) : [];
@@ -138,7 +142,7 @@ export function readSessionFile(file: string): SessionData {
   try {
     parsed = JSON.parse(fs.readFileSync(file, 'utf-8'));
   } catch (err: unknown) {
-    throw new UnreadableSessionError(`${file} cannot be read as a session: ${err instanceof Error ? err.message : String(err)}`);
+    throw new UnreadableSessionError(`${file} cannot be read as a session: ${(err instanceof Error ? err.message : String(err)).replace(/\s+/g, ' ')}`);
   }
   if (!isRecord(parsed)) throw new UnreadableSessionError(`${file} is not a session file.`);
   return withoutSeal(parsed) as unknown as SessionData;
