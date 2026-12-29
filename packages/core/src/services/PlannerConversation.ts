@@ -32,6 +32,7 @@ import { boundedReplay } from './boundedReplay';
 import { PlannerBriefing, type TurnBriefing } from './PlannerBriefing';
 import { PromptBlocks, type LoadedSkills, type LostContext, type PlanRow, type PlanView, type TurnBlocks, type UnlistedRow } from './PromptBlocks';
 import { listedIds, namedRefs, unlistedSummary } from './planWindow';
+import type { TookIn } from '../interfaces/IWorktreeIsolation';
 import { joinRuns, noteRun, writtenOver as writtenOverRuns } from './settleReply';
 import type { StartWait, StartWaitKind } from './readiness';
 import { SubagentRuns } from './SubagentRuns';
@@ -1272,6 +1273,11 @@ export class PlannerConversation {
   /** A run update for the planner's next turn, whoever opens it (ADR-0029). */
   tellRunUpdate(text: string): void {
     this.briefing.runUpdate(text);
+  }
+
+  /** What a run took in from the user's branch, for the planner's next turn, whoever opens it: one line however often it did (ADR-0013). */
+  tellTookIn(took: readonly TookIn[]): void {
+    this.briefing.tookIn(took);
   }
 
   /** What a replay sends of `history`: a harness planner takes it in one message, which must be one its agent can read; an API planner's chat budgets its own. */

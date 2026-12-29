@@ -157,6 +157,7 @@ export class Landing {
     const landing = await this.runs.integrate(task);
     if (landing !== 'merged') return this.unmerged(task, landing);
     const files = this.runs.repairedFilesOf(task.id);
+    if (this.runs.branchRepair(task.id)) return this.landed(task, [{ level: 'info', text: `Task "${task.title}" landed${files.length > 0 ? `, repaired in ${capConflictFiles(files)}` : ''}: Merge all no longer meets that conflict. Nothing in your branch has changed.`, repairLog: true }]);
     return this.landed(task, [{ level: 'info', text: `Task "${task.title}" landed after repairing a conflict${files.length > 0 ? ` in ${capConflictFiles(files)}` : ''}.`, repairLog: true }]);
   }
 
@@ -184,9 +185,19 @@ export class Landing {
     return task.type === 'delegated' ? [...task.protectedPaths ?? [], ...this.inheritedProtectedPaths()] : [];
   }
 
+  /** What is left once no agent repairs a conflict with the user's branch: what a Merge all that conflicts has always asked, with the files. */
+  private mergeByHand(task: Readonly<Task>): string {
+    const files = this.runs.repairedFilesOf(task.id);
+    return `Merge ${this.runs.handoffBranch ?? 'the integration branch'} with git and resolve the conflict${files.length > 0 ? ` in ${capConflictFiles(files)}` : ''}, or change your branch so it no longer conflicts.`;
+  }
+
   /** A repair that ended without landing leaves the task as its conflict did: waiting on the user, worktree and refs kept. */
   async unrepaired(task: Task, why: string): Promise<Extract<LandingOutcome, { kind: 'awaiting_user' }>> {
     await this.runs.release(task.id, { keep: true });
+    if (this.runs.branchRepair(task.id)) {
+      this.runs.branchRepairFailed(task.id);
+      return { kind: 'awaiting_user', reason: 'repair-failed', messages: [{ level: 'warn', text: `The repair of task "${task.title}" ${why}, so it did not land. ${this.mergeByHand(task)}`, repairLog: true }] };
+    }
     return {
       kind: 'awaiting_user',
       reason: 'repair-failed',
@@ -231,6 +242,8 @@ export class Landing {
   nextRepair(taskId: string): RepairAttempt | null {
     const limit = this.config.conflictRepairAttempts;
     const spent = this.runs.repairsOf(taskId);
+    // One with the user's branch that failed waits for a side to change, and the next Merge all is what finds that.
+    if (this.runs.branchRepair(taskId)?.failed) return null;
     return this.runs.openTaskState(taskId) === 'conflict' && spent < limit && this.liveResolvers(taskId).length === 0 ? { n: spent + 1, limit } : null;
   }
 
@@ -294,6 +307,10 @@ export class Landing {
       const repair = this.nextRepair(task.id);
       if (repair) return { kind: 'repair-needed', repair, messages: [{ level: 'warn', text: conflicted }] };
       const whyNot = this.noRepairReason(task);
+      if (this.runs.branchRepair(task.id)) {
+        this.runs.branchRepairFailed(task.id);
+        return { kind: 'awaiting_user', reason: 'conflict', messages: [{ level: 'warn', text: `Task "${task.title}" conflicted again${files} with what landed since${whyNot ? ', and has no repair left' : ''}. ${this.mergeByHand(task)}`, repairLog: true }] };
+      }
       return {
         kind: 'awaiting_user',
         reason: 'conflict',

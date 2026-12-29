@@ -26,6 +26,7 @@ import type {
   PreservedWork,
   RepairWait,
   TaskIsolation,
+  TookIn,
 } from '../interfaces/IWorktreeIsolation';
 import { createWorktreeIsolation } from './GitWorktreeIsolation';
 import { SELF_REPO } from './isolationRecord';
@@ -39,6 +40,7 @@ import { completesTask, Landing, type LandingMessage, type LandingOutcome, type 
 import { LimitPauses, type LimitWait, type ResumeNow } from './LimitPauses';
 import { TurnRetries, type RetryWait } from './TurnRetries';
 import { MergeBlockWait, blocksThatClear, stopKey, type MergeWaiting } from './MergeBlockWait';
+import { BranchRepairs } from './BranchRepairs';
 import { blockNotices, branchWords, checkoutWords, retriesWhen, stoppedForYou } from './mergeResultNotice';
 import { IDLE_RUN, heldFrom, nextRunState, type RunEvent, type RunState } from './runState';
 import { Attempts, type Admitted, type AttemptReads, type AttemptEnvironment, type AttemptEnded, type EndedAttempt } from './Attempts';
@@ -62,6 +64,7 @@ import { quotedList } from '../utils/quotedList';
 import { namedInBriefs } from './taskStartConfig';
 import { sessionDataDir } from '../utils/sessionStore';
 import { landedOnOf } from './LandingLedger';
+import { tookInLine } from './mergeWording';
 import { inBranchRefusal, type RevertScope, type TaskRevertPreview } from './taskRevert';
 import type { RunMergeView, RunActivity } from './SessionMessage';
 import { ScriptRunner } from './ScriptRunner';
@@ -239,6 +242,8 @@ export interface OrchestratorObserver {
    * daemon may leave unwired, so a surface without toasts can still show it.
    */
   onIsolationNotice?(data: { level: 'info' | 'warn' | 'error'; message: string }): void;
+  /** The run took in new commits of the user's (ADR-0013), said to people as a notice already: what the planner's next turn is told. */
+  onTookIn?(took: readonly TookIn[]): void;
 }
 
 /**
@@ -312,6 +317,8 @@ export interface TaskOrchestratorDeps {
   leaveTree: () => void;
   /** What is ready cannot start, and nothing live will free room for it, so nothing ticks this again. */
   startRefused: (why: string) => void;
+  /** Puts a repair of a conflict with the user's branch into the plan (ADR-0015); absent, such a conflict is the user's. */
+  addBranchRepair?: (draft: Partial<Task>) => Readonly<Task> | null;
   /** Nothing is deciding where the run goes any more; see {@link TaskOrchestrator.movesUnasked}. */
   decided?: () => void;
   /** Why nothing may start at this node (ADR-0055 D16, ADR-0056 M10); absent at the root, whose own Stop is its generation. */
@@ -401,6 +408,8 @@ export interface TaskOrchestratorOptions {
   decided?: () => void;
   /** What this node's ancestors protect (ADR-0056 M4). */
   inheritedProtectedPaths?: () => readonly string[];
+  /** See {@link TaskOrchestratorDeps.addBranchRepair}. */
+  addBranchRepair?: (draft: Partial<Task>) => Readonly<Task> | null;
   /** See {@link TaskOrchestratorDeps.nodeRefusal}. */
   nodeRefusal?: () => string | null;
   /** See {@link TaskOrchestratorDeps.discardChild}. */
@@ -521,6 +530,8 @@ export class TaskOrchestrator {
   /** The tree's slots and usage limits (ADR-0055 D18); a flat run's own. */
   private readonly pool: SlotPool;
   private readonly sessionId: () => string;
+  /** What repairs a conflict between the run and the user's branch (ADR-0015). */
+  private readonly branchRepairs: BranchRepairs;
   /** A passed attempt's work onto the integration branch, and the conflict repair a landing may need. */
   private landing: Landing;
 
@@ -543,6 +554,13 @@ export class TaskOrchestrator {
     this.isApproved = deps.isApproved;
     this.mayMergeUnasked = deps.mayMergeUnasked;
     this.store.checksOf = (task) => checksOf(this.store.allTasks, task, this.checkRules);
+    this.branchRepairs = new BranchRepairs({
+      runs: this.runs,
+      config: this.config,
+      store: this.store,
+      underWay: (taskId) => this.repairsBranch(taskId),
+      ...(deps.addBranchRepair ? { add: deps.addBranchRepair } : {}),
+    });
     this.loops = new LoopRounds({
       store: this.store,
       atWork: (taskId) => this.attempts.has(taskId),
@@ -648,7 +666,12 @@ export class TaskOrchestrator {
         closed: () => orchestrator.emit('onRunClosed'),
         ended: () => orchestrator.endCarriedLoops(),
         notice: (level, message) => orchestrator.emit('onIsolationNotice', { level, message }),
+        tookIn: (took) => {
+          orchestrator.emit('onIsolationNotice', { level: 'info', message: tookInLine(took) });
+          orchestrator.emit('onTookIn', took);
+        },
         resolversEnded: (resolverIds) => { for (const id of resolverIds) orchestrator.retireResolver(id); },
+        branchRepairEnded: (taskId) => orchestrator.unawaited(orchestrator.retireBranchRepair(taskId, RESOLVER_NOT_NEEDED), 'Could not let go of a repair that is no longer needed'),
       },
       liveTasks: (): ReadonlySet<string> => orchestrator.liveTaskIds(),
       landedOn: (taskId) => landedOnOf(taskId, store.allTasks),
@@ -739,6 +762,7 @@ export class TaskOrchestrator {
       limitFound: (runner, at) => pool.limitFound(node, runner, at),
       leaveTree: pool.join(node),
       startRefused: options.startRefused ?? ((why) => options.budget?.stop(why)),
+      ...(options.addBranchRepair ? { addBranchRepair: options.addBranchRepair } : {}),
       ...(options.decided ? { decided: options.decided } : {}),
       ...(options.nodeRefusal ? { nodeRefusal: options.nodeRefusal } : {}),
       ...(leased ? { runChanges: leased } : {}),
@@ -1058,7 +1082,7 @@ export class TaskOrchestrator {
       // What the user acts on to free a merge that stops is measured from here: a move while it runs counts.
       if (trigger) headsBefore = await this.runs.checkedOutHeads().catch((): null => null);
       // An automatic merge that stops as it last stopped is no news, in the run's words or the merge's.
-      result = await this.runs.merge((r) => !trigger || r.outcome === 'merged' || stopKey(r) !== this.mergeStopSaid);
+      result = await this.runs.merge((r) => !trigger || r.outcome === 'merged' || stopKey(r) !== this.mergeStopSaid, (r) => this.followMerge(r));
     } catch (err) {
       if (!trigger) refused = { error: err };
       else threw = err;
@@ -1077,6 +1101,52 @@ export class TaskOrchestrator {
     // The run's end closes the run itself, straight after.
     if (trigger?.kind !== 'run_end') await this.tick();
     return result;
+  }
+
+  /**
+   * What follows a merge as git left it: one that conflicts with the user's
+   * branch is repaired on the run's side where it can be, started once the
+   * merge is over (ADR-0015); one that went through leaves no such repair
+   * anything to do. A repair that cannot begin never fails the merge.
+   */
+  private async followMerge(result: IsolationMergeResult): Promise<IsolationMergeResult> {
+    try {
+      if (result.outcome === 'merged') {
+        const last = this.runs.lastBranchRepair();
+        this.runs.branchRepairsOver();
+        if (last) await this.retireBranchRepair(last.taskId, RESOLVER_NOT_NEEDED);
+        return result;
+      }
+      const answer = await this.branchRepairs.answer(result);
+      if (!answer) return result;
+      const { task } = answer;
+      if (answer.replaces) await this.retireBranchRepair(answer.replaces, REPAIR_REPLACED);
+      if (answer.starts) {
+        this.store.markPending(task.id);
+        this.startWhenAllowed(task.id);
+      }
+      return { ...result, repairedBy: { taskId: task.id, title: task.title } };
+    } catch (err) {
+      const last = this.runs.lastBranchRepair();
+      if (last?.failed && !this.runs.taskState(last.taskId)) await this.retireBranchRepair(last.taskId, REPAIR_NOT_BEGUN).catch(() => undefined);
+      this.tell('warn', `The conflict with your branch is not repaired: ${err instanceof Error ? err.message : String(err)}`);
+      return result;
+    }
+  }
+
+  /** A repair of a conflict with the user's branch, at work or about to be: this one, or the last of the run. */
+  private repairsBranch(taskId = this.runs.lastBranchRepair()?.taskId): boolean {
+    return taskId !== undefined && (this.attempts.has(taskId) || this.completing.has(taskId) || this.starts.queued.has(taskId) || this.repairWait(taskId) !== null);
+  }
+
+  /** One such repair has nothing left to do: stopped if it is at work, its worktree let go, and skipped with why, as a resolver left behind is. */
+  private async retireBranchRepair(taskId: string, why: string): Promise<void> {
+    const task = this.store.get(taskId);
+    if (!task || task.status === 'completed' || task.status === 'skipped') return;
+    const { released } = this.ender.end(taskId, 'released');
+    this.store.markSkipped(taskId, 'resolver', why);
+    this.starts.skipped(taskId);
+    await released;
   }
 
   /**
@@ -1103,12 +1173,14 @@ export class TaskOrchestrator {
     else this.mergeBlockWait.end();
     if (!news) return;
     const byItself = waits ? blocksThatClear(result) : null;
-    this.emit('onAutoMerge', { trigger, result, ...(byItself ? { waitedOut: true as const } : {}) });
+    this.emit('onAutoMerge', { trigger, result, ...(byItself || result.repairedBy ? { waitedOut: true as const } : {}) });
     if (threw !== undefined) this.tell('error', `Automatic Merge all could not finish: ${threw instanceof Error ? threw.message : String(threw)}`);
     const what = trigger.kind === 'gate' ? `Automatic Merge all for task ${this.store.get(trigger.taskId)?.order ?? trigger.taskId}` : 'Automatic Merge all at the end of the run';
     const { inChildPlan } = this.runs;
     const yours = trigger.kind === 'gate' ? 'The merge gate is waiting for you' : 'The run is handed over to you to merge';
     const after = inChildPlan ? 'What landed stays on the run\'s integration branch' : yours;
+    // How it went is said already, with what repairs it; its landing merges again, or says what is left to the user.
+    if (result.repairedBy) return;
     if (byItself) this.tell('warn', `${what} is held back: ${blockNotices(byItself, inChildPlan).join('; ')}. Ordewell looks again by itself, changing nothing in ${inChildPlan ? 'that worktree' : 'your checkout'}, and merges once that clears.`);
     else if (waits) this.tell('warn', `${what} stopped: ${stoppedForYou(result, inChildPlan)}. ${after}; ${retriesWhen(result, inChildPlan)}.`);
     else this.tell('warn', `${what} stopped. ${after}.`);
@@ -1136,6 +1208,7 @@ export class TaskOrchestrator {
     this.mergeOwedAtClose = false;
     if (this.mergesAtClose) {
       await this.mergeLanded({ kind: 'run_end' });
+      if (this.repairsBranch()) return this.tick();
       // Work that landed while it merged left a task at its gate: the tick merges there, and closes the run itself.
       if (this.mergesAtGates && this.gatedInPlan().length > 0) return this.tick();
     } else this.mergeOwedAtClose = this.mergesAutomatically() && !this.autoMergeBlocked && this.mergeHold.length > 0;
@@ -1294,6 +1367,8 @@ export class TaskOrchestrator {
     const task = this.store.get(taskId);
     if (!task) return null;
     const record = this.runs.taskState(taskId);
+    // A resolver would land the user's commits as its own work, which nothing could then tell from the run's.
+    if (this.runs.branchRepair(taskId)) return `Task "${task.title}" is itself what resolves a conflict: retry it, or merge the run's branch with git.`;
     // Claimed, an attempt already has the conflict: the record reads `conflict` until its prepare reopens it.
     if (record === 'repairing' || (record === 'conflict' && this.attempts.has(taskId))) return `Task "${task.title}" is repairing its conflict: stop it, then add a resolver if its conflict still waits.`;
     if (this.owesRepair(task)) return `Task "${task.title}" waits to repair its conflict. Stop it to withdraw the repair, then add a resolver.`;
@@ -2006,6 +2081,8 @@ export class TaskOrchestrator {
     if (!completesTask(outcome)) return this.settleUnlanded(task, outcome, admission);
     this.keepChange(task.id, outcome);
     this.store.markCompleted(task.id);
+    // What an automatic merge stopped on is gone, so the run's own go on.
+    if (this.runs.branchRepair(task.id)) this.forgetMergeStop();
     this.retireResolvers(task.id);
     this.loops.close(task, LOOP_PASSED);
     this.carryChecks(task, admission);
@@ -2253,7 +2330,12 @@ export class TaskOrchestrator {
 
   /** What a stopped automatic merge waits on, and when it is next looked at; null when nothing is waited out. */
   get autoMergeWait(): MergeWaiting | null {
-    return this.autoMergeBlocked ? this.mergeBlockWait.waiting : null;
+    const wait = this.autoMergeBlocked ? this.mergeBlockWait.waiting : null;
+    if (!wait?.stop.repairedBy || this.repairsBranch(wait.stop.repairedBy.taskId)) return wait;
+    // It ended without landing, so the conflict is the user's now.
+    const stop = { ...wait.stop };
+    delete stop.repairedBy;
+    return { ...wait, stop };
   }
 
   /**
@@ -3667,6 +3749,8 @@ export class TaskOrchestrator {
     } finally {
       this.endFollows = false;
     }
+    // A repair the run's own merge asked for: the run goes on for it, and ends as it settles.
+    if (this.repairsBranch()) return;
     this.emit('onExecutionComplete');
   }
 
@@ -3953,6 +4037,11 @@ const REVERTED_HOLD = 'reverted; retry or force start to run it again';
 
 /** Why a resolver ends skipped once its conflict has ended some other way (ADR-0015). */
 const RESOLVER_NOT_NEEDED = 'not needed: the conflict it was added for is gone';
+
+/** Why an earlier repair of a conflict with the user's branch ends as the next one starts. */
+const REPAIR_REPLACED = 'replaced: the two sides have changed since, and a new repair starts from what they are now';
+
+const REPAIR_NOT_BEGUN = 'not begun: its worktree could not be made';
 
 /** A failure's notice, then the way back into the agent where it stopped on its login. */
 function withSignInHint(hint: string | null, text: string): string {

@@ -34,9 +34,11 @@ export function stoppedIn(stop: StoppedMerge): string[] {
  * thing is not news: the same repos, reasons, files and branches.
  */
 export function stopKey(stop: StoppedMerge): string {
+  // While a task repairs it, it is not yet the user's: the same stop with none is news.
+  if (stop.repairedBy) return JSON.stringify(['repaired', stop.repairedBy.taskId]);
   const sorted = (files: readonly string[] | undefined) => [...(files ?? [])].sort();
   if (stop.outcome !== 'blocked') return JSON.stringify([stop.outcome, stop.repo, sorted(stop.files), stop.error ?? '']);
-  const blocks = stop.blocked.map((b) => JSON.stringify([b.repo, b.reason, sorted(b.files), b.expected ?? '', b.actual ?? '', b.rebasing ?? false])).sort();
+  const blocks = stop.blocked.map((b) => JSON.stringify([b.repo, b.reason, sorted(b.files), b.expected ?? '', b.actual ?? '', b.rebasing ?? false, b.setting ?? ''])).sort();
   return JSON.stringify(['blocked', blocks]);
 }
 

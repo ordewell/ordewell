@@ -136,7 +136,8 @@ const SIZES: [text: string, render: () => string, budget: number][] = [
   ['task message: installs, worktree', () => composedPart('installs', { installs: { in: 'worktree', checkouts: ['/repo'], links: ['node_modules'] } }), 1_090],
   ['task message: installs, checkout', () => composedPart('installs', { installs: { in: 'checkout', installs: ['node_modules'] } }), 660],
   ['task message: repositories only read', () => composedPart('snapshots', { snapshots: ['web'] }), 110],
-  ['task message: work landing beside', () => part('change, beside and retried', 'landingBeside'), 1_630],
+  // Its merge command names four options, so that it works whatever the user's git settings say of their own branch (ADR-0013).
+  ['task message: work landing beside', () => part('change, beside and retried', 'landingBeside'), 1_690],
   ['task message: retry note', () => part('change, beside and retried', 'retryNote'), 300],
   ['task message: checkpoints', () => part('attended change', 'checkpoint'), 700],
   ['task message: loop check', () => part('loop check, next round', 'loopCheck'), 810],

@@ -7,6 +7,7 @@ import { renderInstallGuard, type InstallGuard } from './sharedInstall';
 import { filesNote, removedFilesNote, type TurnFile } from './harness/turnFiles';
 import { joinPromptParts, type PromptPart } from '../models/PromptPart';
 import { betweenRounds, loopRoundOf, type TaskLoop } from '../models/Loop';
+import { OWN_MERGE } from './gitExec';
 import { quotedMessageArgs } from './landingMessage';
 import { afterAllReader } from './AfterAll';
 import { REPORT_MAX_CHARS, artifactLines, boundedHandoffLines, findingLines, handoffFrom, namedHandoff, openingLines, wordsFrom, type HandoffDigest, type StoredHandoff } from '../models/Handoff';
@@ -283,7 +284,7 @@ export function landsBeside(task: Task, plan: readonly Task[], landsWork: (sibli
  */
 export function renderLandingBeside(beside: LandingBeside): string {
   const branch = `\`${beside.integrationBranch}\``;
-  const merge = `git merge --no-edit ${quotedMessageArgs(beside.message)} ${beside.integrationBranch}`;
+  const merge = `git merge ${OWN_MERGE.join(' ')} --no-edit ${quotedMessageArgs(beside.message)} ${beside.integrationBranch}`;
   const repos = beside.repos.filter((repo) => repo !== SELF_REPO);
   const takeIn = repos.length === 0
     ? `commit your work and take it in with \`${merge}\``

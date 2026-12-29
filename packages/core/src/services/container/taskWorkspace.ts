@@ -66,13 +66,14 @@ export const pinRefs = (pin: string, head: string, integration: string): string[
  * Push refs into a repo's mirror, as git negotiates it, so only what the mirror
  * lacks crosses. `helper` is the `docker run` of a throwaway container
  * with the mirror writable. A concurrent first push can lose the race on the
- * mirror's config, so it is tried once more.
+ * mirror's config, so it is tried once more. The mirror is Ordewell's own, so
+ * a user's `push.gpgSign`, which it cannot answer, and `push.followTags` stay out.
  */
 export async function pushToMirror(invoker: GitInvoker, repo: LeaseRepo, helper: DockerCommand, refspecs: readonly string[]): Promise<void> {
   // Git starts this CLI in git's own environment, where no value of a helper's can be put, and its command line is `ps`'s (ADR-0022 A5).
   if (Object.keys(helper.env).length > 0) throw new Error(`A mirror's helper takes no variable but HOME: ${Object.keys(helper.env).join(', ')}.`);
   const remote = `ext::${['docker', ...helper.args, 'sh', '-c', receiveScript(mirrorDir(repo))].map(extArgument).join(' ')}`;
-  const push = () => tryGit(invoker, repo.root, ['-c', 'protocol.ext.allow=always', '-c', 'core.hooksPath=/dev/null', 'push', '-q', '--no-verify', remote, ...refspecs]);
+  const push = () => tryGit(invoker, repo.root, ['-c', 'protocol.ext.allow=always', '-c', 'core.hooksPath=/dev/null', 'push', '-q', '--no-verify', '--no-signed', '--no-follow-tags', remote, ...refspecs]);
   const pushed = await push();
   if (pushed.ok) return;
   const again = await push();

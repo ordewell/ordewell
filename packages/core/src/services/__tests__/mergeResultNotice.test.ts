@@ -60,10 +60,21 @@ describe('blockNotice — one repo, one line', () => {
 
   it('names the repo and the branch that is gone with work the run landed there', () => {
     const branch = 'ordewell/r1/integration';
+    const dropped = { repo: '.', reason: 'dropped-commits', files: [], branch: 'main', commits: ['Too early'] } as const;
+    expect(blockNotice({ ...dropped, files: [], commits: ['Too early'] })).toBe('main no longer has commits this run took in from it ("Too early"), and merging would bring them back');
+    expect(blockNotice({ repo: 'api', reason: 'dropped-commits', files: [], branch: 'main' })).toBe('main in api no longer has commits this run took in from it, and merging would bring them back');
+    expect(describeMergeResult({ outcome: 'blocked', blocked: [{ ...dropped, files: [], commits: ['Too early'] }] }, branch, false).message).toContain(`Commit again what you want to keep and press Merge all again, or merge ${branch} with git`);
     expect(blockNotice({ repo: 'api', reason: 'integration-gone', files: [], branch }))
       .toBe('ordewell/r1/integration is gone from api, and it held work this run landed there');
     expect(stoppedForYou({ outcome: 'blocked', blocked: [{ repo: '.', reason: 'integration-gone', files: [], branch }] }))
       .toBe('ordewell/r1/integration is gone from your repository, and it held work this run landed there: put that right with git');
+  });
+
+  it('names the user\'s git setting a merge would meet, and leaves the choice to them', () => {
+    const block = { reason: 'git-setting' as const, files: [], setting: 'merge.ff=only', effect: 'refuse it, as the branch has commits this run does not' };
+    expect(blockNotice({ repo: 'api', ...block })).toBe('the git setting merge.ff=only, in api, has git refuse it, as the branch has commits this run does not');
+    expect(describeMergeResult({ outcome: 'blocked', blocked: [{ repo: '.', ...block }] }, 'ordewell/r1/integration', false).message)
+      .toBe('Merged nothing: the git setting merge.ff=only has git refuse it, as the branch has commits this run does not. Merge ordewell/r1/integration with git the way you want it, or change the setting and press Merge all again.');
   });
 
   it('keeps every blocked repo in the order Merge all named them', () => {
@@ -205,8 +216,18 @@ describe('mergeOutcome — the next step every surface gives', () => {
   it('tells a lone repo with a conflict to merge it with git', () => {
     expect(mergeOutcome({ outcome: 'conflict', repo: '.', files: ['a.txt'] }, branch, false)).toEqual({
       ok: false,
-      message: `Merging ${branch} conflicted, so nothing changed. Merge it with git and resolve the conflict.`,
+      message: `Merging ${branch} conflicted in a.txt, so nothing changed. Merge it with git and resolve the conflict.`,
     });
+  });
+
+  it('names what repairs a conflict instead of asking for it to be resolved by hand', () => {
+    const repairedBy = { taskId: 't9', title: 'Resolve conflicts with main' };
+    expect(mergeOutcome({ outcome: 'conflict', repo: '.', files: ['a.txt'], repairedBy }, branch, false)).toEqual({
+      ok: false,
+      message: `Merging ${branch} conflicted in a.txt, so nothing changed. "Resolve conflicts with main" repairs it in the run: merge again once it has landed.`,
+    });
+    expect(mergeOutcome({ outcome: 'blocked', blocked: [{ repo: 'api', reason: 'conflict', files: ['src/a.ts'] }], repairedBy }, branch, true).message)
+      .toBe('Merged nothing: api would conflict in src/a.ts. "Resolve conflicts with main" repairs it in the run: merge again once it has landed.');
   });
 
   it('tells a group that did not merge that each branch can be merged by hand', () => {

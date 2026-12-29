@@ -230,6 +230,19 @@ describe.skipIf(!hasGit)('user git actions (ADR-0062)', () => {
       expect(fs.readFileSync(path.join(workspace, 'a.txt'), 'utf8')).toBe(before);
     });
 
+    it.each(['fix', 'error'])('stages and discards trailing blanks as shown with apply.whitespace=%s', async (policy) => {
+      git(workspace, 'config', 'core.autocrlf', 'false');
+      git(workspace, 'config', 'apply.whitespace', policy);
+      write(workspace, { 'a.txt': 'a  \n' });
+      await userGit().stage(at(), { hunks: (await reader.diff(at(), { kind: 'unstaged', path: 'a.txt' })).patch });
+      expect(git(workspace, 'show', ':a.txt')).toBe('a  \n');
+
+      git(workspace, 'commit', '-q', '-m', 'blanks');
+      write(workspace, { 'a.txt': 'a\n' });
+      await userGit().discard(at(), { hunks: (await reader.diff(at(), { kind: 'unstaged', path: 'a.txt' })).patch, confirm: { files: ['a.txt'] } });
+      expect(fs.readFileSync(path.join(workspace, 'a.txt'), 'utf8')).toBe('a  \n');
+    });
+
     it('refuses a hunk naming a path a person may not touch', async () => {
       const patch = 'diff --git a/.git/config b/.git/config\n--- a/.git/config\n+++ b/.git/config\n@@ -1 +1 @@\n-x\n+y\n';
       await expect(userGit().stage(at(), { hunks: patch })).rejects.toMatchObject({ code: 'path_refused' });

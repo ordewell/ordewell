@@ -30,7 +30,7 @@ export function leasedIsolation(isolation: IWorktreeIsolation, held: () => Sessi
     underWay.add(ended);
     return changed;
   };
-  const { taskDiff, landedDiff, takenOut, blobOn, mergeBlocks, checkedOutHeads, uncommittedOverlap } = isolation;
+  const { taskDiff, landedDiff, takenOut, blobOn, branchConflicts, mergeBlocks, checkedOutHeads, uncommittedOverlap } = isolation;
   return {
     isActive: (root) => isolation.isActive(root),
     gitShortfall: () => isolation.gitShortfall(),
@@ -61,7 +61,8 @@ export function leasedIsolation(isolation: IWorktreeIsolation, held: () => Sessi
     changedSince: (root, snapshot) => isolation.changedSince(root, snapshot),
     diffSince: (root, snapshot, paths) => isolation.diffSince(root, snapshot, paths),
     restoreSince: guarded((root, snapshot, paths) => isolation.restoreSince(root, snapshot, paths)),
-    mergeIntoCheckedOut: guarded((run) => isolation.mergeIntoCheckedOut(run)),
+    mergeIntoCheckedOut: guarded((run, takeIn) => isolation.mergeIntoCheckedOut(run, takeIn)),
+    ...(branchConflicts ? { branchConflicts: (run, repos) => branchConflicts.call(isolation, run, repos) } : {}),
     ...(mergeBlocks ? { mergeBlocks: (run) => mergeBlocks.call(isolation, run) } : {}),
     ...(checkedOutHeads ? { checkedOutHeads: (run) => checkedOutHeads.call(isolation, run) } : {}),
     ...(uncommittedOverlap ? { uncommittedOverlap: (run, taskId) => uncommittedOverlap.call(isolation, run, taskId) } : {}),

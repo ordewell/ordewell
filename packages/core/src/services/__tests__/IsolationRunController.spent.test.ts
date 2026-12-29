@@ -44,7 +44,7 @@ interface Case { t1: State; t2: State; git: boolean; flag: Flag; live: Live; con
 
 function setup() {
   const isolation = new FakeWorktreeIsolation();
-  const listener: IsolationRunListener = { changed: vi.fn(), blocked: vi.fn(), handoff: vi.fn(), closed: vi.fn(), ended: vi.fn(), notice: vi.fn(), resolversEnded: vi.fn() };
+  const listener: IsolationRunListener = { changed: vi.fn(), blocked: vi.fn(), handoff: vi.fn(), closed: vi.fn(), ended: vi.fn(), notice: vi.fn(), resolversEnded: vi.fn(), branchRepairEnded: vi.fn(), tookIn: vi.fn() };
   const live = new Set<string>();
   const runs = new IsolationRunController({ isolation, config: fakeConfig(), notifications: fakeNotification(), workspaceRoot: () => '/repo', listener, liveTasks: () => live, landedOn: () => [] });
   return { runs, isolation, live };

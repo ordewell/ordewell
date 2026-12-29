@@ -593,6 +593,7 @@ export function createSession(deps: SessionDeps): Session {
     ...position.run(),
     ...(execution ? { execution } : {}),
     startRefused: (why) => session.startRefused(why),
+    addBranchRepair: (draft) => session.addBranchRepair(draft),
     autonomous: () => position.autonomous(deps.config.autonomousMode),
     inheritedProtectedPaths: () => position.inheritedProtectedPaths(),
     startUnsealed: (task) => position.startUnsealed(task),
@@ -2573,6 +2574,7 @@ export class Session {
         // One the user's checkout alone stopped is looked at again by itself: nothing for the supervisor to do.
         if (result.outcome !== 'merged' && !waitedOut) this.supervision.observe({ kind: 'auto_merge_stopped', ...(taskId === undefined ? {} : { taskId }), detail: mergeStopped(result) });
       },
+      onTookIn: (took) => this.conversation.tellTookIn(took),
       onAutoMergeHeld: ({ taskId, holders }) => {
         this.supervision.observe({ kind: 'auto_merge_held', taskId, taskIds: [...holders] });
       },
@@ -3990,6 +3992,11 @@ export class Session {
   private requireSettledRun(): void {
     this.runs.requireRun();
     if (this.orchestrator.isRunning) throw new PlanEditError('The run is still running: stop it first');
+  }
+
+  /** See {@link PlanEditor.addBranchRepair}. */
+  addBranchRepair(draft: Partial<Task>): Readonly<Task> | null {
+    return this.editor.addBranchRepair(draft);
   }
 
   /** Add the task that merges a conflicted task's branch by hand; see {@link PlanEditor.addConflictResolver}. */

@@ -17,7 +17,7 @@ function setup(isolation = new FakeWorktreeIsolation(), sessionId?: string, acts
     handoff: vi.fn(),
     closed: vi.fn(),
     ended: vi.fn(),
-    notice: vi.fn(), resolversEnded: vi.fn(),
+    notice: vi.fn(), resolversEnded: vi.fn(), branchRepairEnded: vi.fn(), tookIn: vi.fn(),
   };
   const notifications = fakeNotification();
   /** Tasks the plan has live: an attempt running, or in progress or waiting on the user. */
@@ -1045,7 +1045,7 @@ describe('IsolationRunController: the shared install, checked and never repaired
     return root;
   }
   function controller(root: string, isolation = new FakeWorktreeIsolation()) {
-    const listener: IsolationRunListener = { changed: vi.fn(), blocked: vi.fn(), handoff: vi.fn(), closed: vi.fn(), ended: vi.fn(), notice: vi.fn(), resolversEnded: vi.fn() };
+    const listener: IsolationRunListener = { changed: vi.fn(), blocked: vi.fn(), handoff: vi.fn(), closed: vi.fn(), ended: vi.fn(), notice: vi.fn(), resolversEnded: vi.fn(), branchRepairEnded: vi.fn(), tookIn: vi.fn() };
     const notifications = fakeNotification();
     const live = new Set<string>();
     const plan = { reads: 0 };
@@ -1098,7 +1098,7 @@ describe('IsolationRunController: the shared install, checked and never repaired
     isolation.availability = { active: false, reason: 'disabled' };
     const partial: Partial<ReturnType<typeof fakeConfig>> = fakeConfig();
     delete partial.workspaceRepos;
-    const listener: IsolationRunListener = { changed: vi.fn(), blocked: vi.fn(), handoff: vi.fn(), closed: vi.fn(), ended: vi.fn(), notice: vi.fn(), resolversEnded: vi.fn() };
+    const listener: IsolationRunListener = { changed: vi.fn(), blocked: vi.fn(), handoff: vi.fn(), closed: vi.fn(), ended: vi.fn(), notice: vi.fn(), resolversEnded: vi.fn(), branchRepairEnded: vi.fn(), tookIn: vi.fn() };
     const runs = new IsolationRunController({
       isolation, config: partial as ReturnType<typeof fakeConfig>, notifications: fakeNotification(), workspaceRoot: () => installedCheckout(), listener, liveTasks: () => new Set(), landedOn: () => [],
     });

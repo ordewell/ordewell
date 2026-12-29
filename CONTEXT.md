@@ -2719,9 +2719,25 @@ it is not a conflict to act on, and the *Escalation* list leaves it out. A Stop
 or a load withdraws it, and its conflict waits on the user, with no repair spent.
 A conflict has one worker: a repair or a resolver, never both and never two
 resolvers (`Landing.liveResolvers`; see *Isolation handoff*).
+A conflict between the run and the user's branch has a repair of its own kind of
+task: see *Branch repair*.
 *Avoid:* "auto-merge" (there is still a real merge conflict to resolve, not a
 fast-forward); "resolver" (that names `resolveConflictAsTask`, the explicit
 `x` action a person asks for — a repair runs before anyone is asked); "auto-resolve" (implies the model's word stands in for the Verdict, which it never does).
+
+**Branch repair** (`BranchRepairs`, `IsolationRun.branchRepairs`; ADR-0015) — the
+*conflict repair* of a conflict *Merge all* met between the run and what is new on the
+user's branch. The user's tip is held as the branch of a task added to the plan,
+"Resolve conflicts with main", whose landing conflicted, so everything above
+applies to it. It runs on the run's side, never in the user's checkout or on
+their branch, with the runner, model and mode of the task that last landed a
+change to the files in conflict. Its landing is a *base take-in*: the
+integration branch then contains the user's branch, Merge all is clean, and the
+user makes it. One at a time in a run; one that failed is not repeated until
+one of the two sides has moved; `conflictRepairAttempts` counts them until a Merge
+all goes through, and after that the user resolves it with git. It cannot be
+reverted. `ORDEWELL_NO_TAKE_IN=1` stops it. *Avoid:* "resolver", which a person
+asks for; "auto-merge": nothing reaches the user's branch by it.
 
 **Merge all** — the handoff's one merge, `merge_all` at the command seam
 (`TaskOrchestrator.mergeRun`). It merges each repo's integration branch
@@ -2901,9 +2917,26 @@ supervisor's `merge_all` both off, Ordewell never merges for the user
 not the user's; *Avoid:* "auto-resolve" — a conflict is never resolved by it.
 
 **Base ref** — the commit the user's checked-out branch pointed at when a run
-minted its record, resolved once at that moment. The integration branch forks from it and
-the review diff is taken against it, so switching or advancing the user's branch
-mid-run does not retarget the run.
+minted its record, resolved once at that moment. The integration branch forks from it, and
+it never moves. What the user commits to that branch later comes in by a *base
+take-in*, and the review diff is then taken against the base ref with all of
+that on it, so it shows the run's own work alone. Switching to another branch, or
+a rename, a reset or a rebase of this one, does not retarget the run.
+
+**Base take-in** (`IsolationRun.baseTakeIns`; ADR-0013) — Ordewell's merge of the
+new commits on the user's branch into a running run's integration branch, so its
+next tasks build on them. Made only before a fresh worktree is cut and before
+*Merge all*, only in a repo where it merges cleanly and brings no runner
+configuration (ADR-0028), and saved on the run before the branch moves. Where it
+does not merge cleanly the run goes on without it, and a Merge all that meets
+the conflict has it repaired (*branch repair*), whose landing counts as one. It is
+never the run's work: a session's diff, a task's, protected paths, a revert and
+"has work" all leave it out. One the user took off their branch since stops
+Merge all where merging would bring it back (`dropped-commits`). A child plan's run makes none. People see one line,
+"Took in 3 new commits from main"; the planner is told as much with its next
+turn. `ORDEWELL_NO_TAKE_IN=1` stops it. *Avoid:* "sync", "rebase", "pull": it
+is a merge, and nothing is fetched; *Avoid:* a bare "take-in", which is a running
+task's own merge of the integration branch.
 
 **Base branch** (`IsolationRepo.baseBranch`, `startedDetached`; ADR-0042) — the
 branch a repo had checked out when the run minted its record, as opposed to the

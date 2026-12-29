@@ -540,7 +540,7 @@ describe.skipIf(!hasGit)('isolated execution against a real repository', () => {
       config,
       notifications: fakeNotification(),
       workspaceRoot: () => root,
-      listener: { changed: () => undefined, blocked: () => undefined, handoff: () => undefined, closed: () => undefined, ended: () => undefined, notice: () => undefined, resolversEnded: () => undefined },
+      listener: { changed: () => undefined, blocked: () => undefined, handoff: () => undefined, closed: () => undefined, ended: () => undefined, notice: () => undefined, resolversEnded: () => undefined, branchRepairEnded: () => undefined, tookIn: () => undefined },
       liveTasks: () => new Set(),
       landedOn: () => [],
     });
@@ -753,7 +753,7 @@ describe.skipIf(!hasGit)('isolated execution against a real repository', () => {
           if (hold(opts.taskId, n)) return;
           const job = jobFor(opts.taskId, n);
           if (job?.merge) {
-            const integration = spawns.map((s) => s.prompt.match(/git merge --no-edit [^`\n]*?(\S+)`/)?.[1]).find(Boolean)!;
+            const integration = spawns.map((s) => s.prompt.match(/git merge --ff --no-log --no-verify-signatures --no-rerere-autoupdate --no-edit [^`\n]*?(\S+)`/)?.[1]).find(Boolean)!;
             let conflicted = false;
             try { git(opts.cwd, 'merge', '--no-edit', integration); } catch { conflicted = true; }
             // A conflicted merge resolves itself the way the repair is told to: keep both sides' work, commit.

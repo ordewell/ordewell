@@ -20,7 +20,8 @@ import { readTaskPatch } from '../utils/taskLogStore';
 import { augmentedPath, withPath } from '../utils/shellPath';
 import { cleanEnv, defaultExecFile, MAX_BUFFER, NO_HOOKS, plainDiff, submodulesUnread, tryGit, type GitExecFn, type GitInvoker, type GitResult } from './gitExec';
 import { repoRootOf, SELF_REPO } from './isolationRecord';
-import { integratedIn, landingsIn } from './LandingLedger';
+import { branchRepairOf, integratedIn, landingsIn } from './LandingLedger';
+import { ownWorkBase } from './ownWork';
 import { hasGitEntry, workspaceRepoGroup } from './repoGroup';
 import { NEVER_SCANNED } from './worktreeBootstrap';
 import { savedRunFault } from './savedRunCheck';
@@ -357,9 +358,11 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
     const commit = await branchTip(entry.root, entry.integrationBranch);
     if (commit === null) gone(`The integration branch ${entry.integrationBranch} is gone: the run was merged or discarded.`);
     const landings = landingsIn(run, repo).filter(({ merge }) => SHA.test(merge));
+    // What the run took in from the user's branch is no change of its own (ADR-0013).
+    const base = await ownWorkBase(invoker, run, entry);
     return {
       at: { repo, scope: 'integration', source: 'commit', commit, branch: entry.integrationBranch },
-      root: null, cwd: entry.root, prefix: await prefixOf(entry.root, repo), base: SHA.test(entry.baseRef) ? entry.baseRef : null,
+      root: null, cwd: entry.root, prefix: await prefixOf(entry.root, repo), base: SHA.test(base) ? base : null,
       changedBy: { landings }, linked: [],
     };
   }
@@ -377,7 +380,7 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
     const prefix = await prefixOf(runRepo.root, repo);
     const start = entry.baseRef && SHA.test(entry.baseRef) ? entry.baseRef : null;
     // What the task took in from its siblings is theirs: its changes start at its fork point, as its diff's do (ADR-0013).
-    const forkOf = async (cwd: string, head: string): Promise<string | null> => start === null ? null
+    const forkOf = async (cwd: string, head: string): Promise<string | null> => start === null || branchRepairOf(run, record.taskId) ? start
       : taskForkPoint(invoker, cwd, await readOnlyGitArgs(invoker, cwd), { start, head, landedTip: entry.landedTip, ...(record.status === 'merged' ? {} : { integrated: integratedIn(run, repo) }) });
     const changedBy = { task: record.taskId };
     if (record.status !== 'merged' && fs.existsSync(entry.worktree)) {
