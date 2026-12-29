@@ -103,8 +103,8 @@ describe.each(READMES)('%s', (path) => {
     theme(false);
     await preview(path);
     const features = [...doc().querySelectorAll('table')].find((table) => table.querySelector('td b'));
-    expect(features?.querySelectorAll('tr')).toHaveLength(7);
-    expect(features?.querySelectorAll('td')).toHaveLength(14);
+    expect(features?.querySelectorAll('tr')).toHaveLength(8);
+    expect(features?.querySelectorAll('td')).toHaveLength(16);
   });
 
   it('has a heading for every anchor its links name, here and in the Markdown files they open', async () => {

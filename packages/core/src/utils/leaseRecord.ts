@@ -71,11 +71,14 @@ export function leaseFile(sessionId: string, workspace?: string): string {
   return path.join(getSessionsDir(workspace), idSegment(sessionId), LEASE_FILE);
 }
 
+/** A refusal offers `kill -- -<group>` for these, and a file can come with a folder: 0, 1 or less there means far more than one group. */
+const isRunnerGroup = (value: unknown): value is number => Number.isInteger(value) && (value as number) > 1;
+
 function isRecord(value: unknown): value is SessionLeaseRecord {
   if (typeof value !== 'object' || value === null) return false;
   const r = value as Record<string, unknown>;
   return typeof r.hostId === 'string' && typeof r.pid === 'number' && typeof r.since === 'string'
-    && typeof r.heartbeatAt === 'string' && Array.isArray(r.runnerGroups) && r.runnerGroups.every((g) => typeof g === 'number');
+    && typeof r.heartbeatAt === 'string' && Array.isArray(r.runnerGroups) && r.runnerGroups.every(isRunnerGroup);
 }
 
 /** The record a lease file's text holds; null for text no host could have written. */

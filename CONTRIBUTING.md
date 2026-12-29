@@ -281,9 +281,9 @@ short of finding the run each reuses, a failed lookup included, runs everything:
   or else that the merge queue's run of `ci.yml` passed: `release.yml` passes
   `reuse-main-proof`, and the scope job finds that run, selects nothing and
   names it in its summary. Either is the proof of that exact commit; a run of
-  any other SHA proves nothing. A queue run counts though it skipped `ios`: no
-  release ships the iOS app. An app update is sent by hand, with the steps in
-  [ios/README.md](ios/README.md#update-the-app). The queue's run lets a tag cut right
+  any other SHA proves nothing. A queue run counts though it skipped `ios`: the
+  release itself ships no iOS app, and the app update after it builds the app
+  first and stops if it does not build. The queue's run lets a tag cut right
   after a merge skip the full run while `main`'s push run is still queued.
 - A push to `main` of the commit the merge queue's run of `ci.yml` passed. The
   queue moves `main` to the very commit it tested, so the scope job names that
@@ -315,8 +315,8 @@ Open the failed job first: what it says decides what to do.
 - **"The job was not acquired by Runner of type hosted"**: GitHub had no runner,
   and nothing was tested. Do nothing. `rerun-unstarted.yml` reruns the failed
   jobs of such a run, up to five times, 5 to 60 minutes apart, when nothing else
-  in it failed. It covers pull requests, `main`, the nightly runs and releases,
-  and its own run's summary says what it did. It leaves the merge queue's runs
+  in it failed. It covers pull requests, `main`, the nightly runs, releases and
+  the app update after one, and its own run's summary says what it did. It leaves the merge queue's runs
   alone, a closed or updated pull request's, and a run with any failure of its
   own. Rerunning the failed jobs by hand sooner is safe, a release's included:
   the jobs that published are not run again, and Homebrew is never taken back to
@@ -725,6 +725,10 @@ unless a contributor from outside sent it: that gets a line under
 **Contributors**. Then copy what a VS Code user sees to
 `packages/vscode/CHANGELOG.md`, which ships in the extension and keeps only that.
 
+If the iPhone app changed, write what is new in it in `ios/store/whats-new.txt`, for
+people and since the version in the App Store: without that the app update is not sent
+([ios/README.md](ios/README.md#update-the-app)).
+
 ### Before and after the tag
 
 Wait for `CLI build` and `Desktop build` on the push that landed the release on
@@ -757,6 +761,10 @@ if it is the highest version. From those files it publishes to
 `ordewell/homebrew-tap` when `HOMEBREW_TAP_TOKEN` or
 `HOMEBREW_TAP_DEPLOY_KEY` is set, and, for a release with the desktop app and
 `WINGET_TOKEN`, opens a pull request on `microsoft/winget-pkgs`.
+
+When that run has ended, `app-store-update.yml` sends the iPhone app to Apple if it
+changed. It is a run of its own, so its failure is never the release's. What it
+did is in its summary.
 
 Secrets required: `NPM_TOKEN` (npm publish access), `VSCE_PAT` (Marketplace
 scope) and `OVSX_PAT` (an Open VSX access token). The Open VSX step fails the

@@ -261,7 +261,7 @@ test('the repository\'s README draws as GitHub draws it, in both themes, and CHA
     const logo = doc.locator('.md-image:has(img[alt="Ordewell"])');
     await expect(logo).toHaveAttribute('data-md-chosen', `assets/readme/logo-${theme}.png`);
     expect(await visibleText(doc)).not.toMatch(/<(p|img|picture|table|source|sub|br)\b|<a /);
-    await expect(doc.locator('table').filter({ hasText: 'More than code' }).getByRole('row')).toHaveCount(7);
+    await expect(doc.locator('table').filter({ hasText: 'More than code' }).getByRole('row')).toHaveCount(8);
     await documentShot(win, doc, `readme-${theme}.png`);
     // Closed, so the next theme opens it anew and the screenshot's boxes are the app's own again.
     await win.keyboard.press('ControlOrMeta+W');
