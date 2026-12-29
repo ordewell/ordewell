@@ -1,9 +1,8 @@
-// scripts/app-store.mjs against App Store Connect's answers, recorded from the
-// examples in Apple's documentation and kept by a stand-in that changes as the
-// script writes to it. No test reaches Apple: the script's only way out is the
+// scripts/app-store.mjs against the stand-in for App Store Connect of
+// app-store-fake.mjs. No test reaches Apple: the script's only way out is the
 // `fetch` given to it here.
 import assert from 'node:assert/strict';
-import { createPublicKey, generateKeyPairSync, verify } from 'node:crypto';
+import { createHash, createPublicKey, generateKeyPairSync, verify } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,6 +10,7 @@ import { dirname, join, resolve } from 'node:path';
 import { after, beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { writePreview } from './app-store-preview.mjs';
+import { VIDEO, appStoreConnect } from './app-store-fake.mjs';
 import { SETS, main, readPage, storeToken } from './app-store.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -29,120 +29,6 @@ function copyOfPage() {
   mkdirSync(join(root, 'ios'));
   cpSync(join(ROOT, 'ios/store'), join(root, 'ios/store'), { recursive: true });
   return root;
-}
-
-const SPECS = [
-  { specId: 'medium', w: 1206, h: 2622, group: 'IPHONE_DYNAMIC_ISLAND_MEDIUM_PROFILE' },
-  { specId: 'large', w: 1320, h: 2868, group: 'IPHONE_DYNAMIC_ISLAND_LARGE_PROFILE' },
-  { specId: 'large-old', w: 1290, h: 2796, group: 'IPHONE_DYNAMIC_ISLAND_LARGE_PROFILE' },
-  { specId: 'pad', w: 2064, h: 2752, group: 'IPAD_LARGE_PROFILE' },
-];
-
-/** App Store Connect with one version in the store and the next one open, its page not filled in yet. */
-function appStoreConnect() {
-  const state = {
-    app: { type: 'apps', id: 'app-1', attributes: { bundleId: 'ai.ordewell.app', contentRightsDeclaration: null } },
-    live: { type: 'appStoreVersions', id: 'version-0', attributes: { versionString: '0.18.0', appVersionState: 'READY_FOR_DISTRIBUTION' } },
-    liveText: { type: 'appStoreVersionLocalizations', id: 'version-text-0', attributes: { locale: 'en-US', whatsNew: 'What was new before.' } },
-    version: { type: 'appStoreVersions', id: 'version-1', attributes: { versionString: '1.0', appVersionState: 'PREPARE_FOR_SUBMISSION', releaseType: 'AFTER_APPROVAL', copyright: null } },
-    info: { type: 'appInfos', id: 'info-1', attributes: { state: 'PREPARE_FOR_SUBMISSION' }, relationships: { primaryCategory: { data: null }, secondaryCategory: { data: null }, ageRatingDeclaration: { data: { type: 'ageRatingDeclarations', id: 'age-1' } } } },
-    age: { type: 'ageRatingDeclarations', id: 'age-1', attributes: {} },
-    infoText: { type: 'appInfoLocalizations', id: 'info-text-1', attributes: { locale: 'en-US', name: 'Ordewell' } },
-    versionText: { type: 'appStoreVersionLocalizations', id: 'version-text-1', attributes: { locale: 'en-US' } },
-    review: { type: 'appStoreReviewDetails', id: 'review-1', attributes: { contactFirstName: 'Ada', contactLastName: 'Example', contactPhone: '+15550100', contactEmail: 'ada@example.com', demoAccountRequired: true } },
-    images: [], placements: [], submissions: [], items: [], builds: [],
-    calls: [], uploads: [], refuse: undefined,
-  };
-  const editable = () => [state.app, state.version, state.info, state.age, state.infoText, state.versionText, state.review, ...state.images, ...state.submissions].filter(Boolean);
-  let ids = 0;
-  const added = (list, prefix, { type, attributes, relationships }, more = {}) => {
-    const one = { type, id: `${prefix}-${++ids}`, attributes: { ...attributes, ...more }, relationships };
-    list.push(one);
-    return one;
-  };
-  function answer(method, url, body) {
-    const path = url.pathname;
-    if (method === 'GET') {
-      if (path === '/v1/apps') return { data: [{ type: 'apps', id: 'app-0', attributes: { bundleId: 'ai.ordewell.app.other' } }, ...(state.app ? [state.app] : [])] };
-      if (path === '/v1/apps/app-1/appStoreVersions') return { data: [state.live, state.version].filter(Boolean) };
-      if (path === '/v1/appStoreVersions/version-0/appStoreVersionLocalizations') return { data: [state.liveText] };
-      if (path === '/v1/apps/app-1/appInfos') return { data: [state.info], included: [state.age] };
-      if (path === '/v1/appInfos/info-1/appInfoLocalizations') return { data: [state.infoText] };
-      // Two pages, so the second is asked for too.
-      if (path === '/v1/appStoreVersions/version-1/appStoreVersionLocalizations') return url.searchParams.has('cursor') ? { data: [state.versionText] } : { data: [{ type: 'appStoreVersionLocalizations', id: 'it', attributes: { locale: 'it' } }], links: { next: `${url.href}?cursor=2` } };
-      if (path === '/v1/appStoreVersions/version-1/appStoreReviewDetail') return state.review ? { data: state.review } : undefined;
-      if (path === '/v1/appStoreVersionLocalizations/version-text-1/placements') return { data: state.placements, included: state.images };
-      if (path === '/v1/appAssetLibraryRefData') return { data: [{ attributes: {
-        imageSpecs: SPECS.map(({ specId, w, h }) => ({ specId, dimensions: { minWidth: w, maxWidth: w, minHeight: h, maxHeight: h }, compatiblePlacementTypes: ['APP_SCREENSHOT', 'IMESSAGE_APP_SCREENSHOT'] })),
-        placementTypes: [{ placementTypeId: 'APP_SCREENSHOT', specMappings: [...new Set(SPECS.map(({ group }) => group))].map((group) => ({ placementGroupId: group, specs: SPECS.filter((spec) => spec.group === group).map(({ specId }) => specId) })) }],
-      } }] };
-      if (path === '/v1/apps/app-1/assetLibrary') return { data: { type: 'appAssetLibraries', id: 'library-1' } };
-      if (path === '/v1/appAssetLibraries/library-1/images') return { data: state.images };
-      if (path.startsWith('/v1/appAssetLibraryImages/')) return { data: state.images.find(({ id }) => path.endsWith(`/${id}`)) };
-      if (path === '/v1/builds') return { data: state.builds.filter(({ attributes }) => attributes.version === url.searchParams.get('filter[version]')), included: [{ type: 'preReleaseVersions', id: 'pre-1', attributes: { version: '0.19.0' } }] };
-      if (path === '/v1/reviewSubmissions') return { data: state.submissions };
-      if (/^\/v1\/reviewSubmissions\/[^/]+\/items$/.test(path)) return { data: state.items };
-      return undefined;
-    }
-    const { data } = body ?? {};
-    if (method === 'POST') {
-      if (path === '/v1/appAssetLibraryImages') return { data: added(state.images, 'image', data, { state: 'AWAITING_UPLOAD', uploadOperations: [
-        { method: 'PUT', url: 'https://store.example/part-1', offset: 0, length: 1000, requestHeaders: [{ name: 'Content-Type', value: 'image/png' }] },
-        { method: 'PUT', url: 'https://store.example/part-2', offset: 1000, length: data.attributes.fileSize - 1000, requestHeaders: [{ name: 'Content-Type', value: 'image/png' }] },
-      ] }) };
-      if (path === '/v1/appAssetLibraryPlacements') {
-        assert.equal(state.images.find(({ id }) => id === data.relationships.image.data.id).attributes.state, 'PREPARE_FOR_SUBMISSION', 'a picture is placed once Apple is done with it');
-        return { data: added(state.placements, 'placement', data) };
-      }
-      if (path === '/v1/appAssetLibraryPlacementOrderingRequests') {
-        const order = data.relationships.orderedPlacements.data.map(({ id }) => id);
-        const mine = ({ attributes }) => attributes.placementGroup === data.attributes.placementGroup;
-        assert.deepEqual([...order].sort(), state.placements.filter(mine).map(({ id }) => id).sort(), 'an order names every picture of its place');
-        state.placements = [...state.placements.filter((one) => !mine(one)), ...order.map((id) => state.placements.find((one) => one.id === id))];
-        return { data };
-      }
-      if (path === '/v1/appStoreVersions') {
-        assert.equal(state.version, undefined, 'Apple takes one open version at a time');
-        assert.deepEqual(data.relationships, { app: { data: { type: 'apps', id: 'app-1' } } });
-        return { data: state.version = { type: data.type, id: 'version-1', attributes: { ...data.attributes, appVersionState: 'PREPARE_FOR_SUBMISSION' } } };
-      }
-      if (path === '/v1/appStoreReviewDetails') return { data: state.review = { type: data.type, id: 'review-1', attributes: { ...data.attributes } } };
-      if (path === '/v1/reviewSubmissions') return { data: added(state.submissions, 'submission', data, { state: 'READY_FOR_REVIEW' }) };
-      if (path === '/v1/reviewSubmissionItems') return { data: added(state.items, 'item', data) };
-      return undefined;
-    }
-    if (method === 'DELETE') {
-      state.placements = state.placements.filter(({ id }) => !path.endsWith(`/${id}`));
-      return {};
-    }
-    if (path === '/v1/appStoreVersions/version-1/relationships/build') {
-      state.version.build = data.id;
-      return {};
-    }
-    const one = editable().find(({ type, id }) => path === `/v1/${type}/${id}` && data.type === type && data.id === id);
-    if (!one) return undefined;
-    if (data.attributes?.uploaded) one.attributes.state = 'UPLOAD_COMPLETE';
-    else if (data.attributes?.submitted) one.attributes.state = 'WAITING_FOR_REVIEW';
-    else Object.assign(one.attributes, data.attributes);
-    Object.assign(one.relationships ??= {}, data.relationships);
-    return { data: one };
-  }
-  state.fetch = async (href, options) => {
-    const url = new URL(href);
-    if (url.host === 'store.example') {
-      state.uploads.push({ url: href, headers: options.headers, bytes: Buffer.from(options.body) });
-      return new Response('');
-    }
-    assert.equal(url.origin, 'https://api.appstoreconnect.apple.com');
-    state.calls.push({ method: options.method, path: url.pathname, authorization: options.headers.authorization, body: options.body && JSON.parse(options.body) });
-    const refused = state.refuse?.(options.method, url);
-    if (refused) return refused;
-    const said = answer(options.method, url, options.body && JSON.parse(options.body));
-    return said ? new Response(JSON.stringify(said)) : new Response(JSON.stringify({ errors: [{ title: 'Not found', detail: `There is no ${url.pathname}` }] }), { status: 404 });
-  };
-  /** Apple takes a moment with a picture: it is done once the script has waited. */
-  state.wait = async () => { for (const { attributes } of state.images) if (attributes.state === 'UPLOAD_COMPLETE') attributes.state = 'PREPARE_FOR_SUBMISSION'; };
-  return state;
 }
 
 const keyFile = join(folder(), 'AuthKey_TEST.p8');
@@ -368,6 +254,12 @@ describe('--upload', () => {
     const sent = Buffer.concat(apple.uploads.slice(0, 2).map(({ bytes }) => bytes));
     assert.ok(sent.equals(page.sets[0].pictures[0].bytes));
     assert.ok(apple.uploads.every(({ headers }) => Object.keys(headers).join() === 'Content-Type'));
+    // The video of the review notes too, which a new version does not take over.
+    assert.equal(apple.attachments.length, 1);
+    const { fileName, fileSize, sourceFileChecksum, assetDeliveryState } = apple.attachments[0].attributes;
+    assert.deepEqual({ fileName, fileSize, sourceFileChecksum, assetDeliveryState }, { ...VIDEO, assetDeliveryState: { state: 'COMPLETE' } });
+    const video = Buffer.concat(apple.uploads.filter(({ url }) => url.includes('/video-')).map(({ bytes }) => bytes));
+    assert.equal(createHash('md5').update(video).digest('hex'), VIDEO.sourceFileChecksum);
 
     apple.calls.length = 0;
     const again = await run(['--upload']);
@@ -398,6 +290,35 @@ describe('--upload', () => {
     assert.equal((await run(['--upload'])).code, 0);
     assert.equal(apple.images.length, 15);
     assert.equal(apple.placements.length, 15);
+  });
+
+  const attached = (attributes) => ({ type: 'appStoreReviewAttachments', id: 'before', attributes: { ...VIDEO, assetDeliveryState: { state: 'COMPLETE' }, ...attributes } });
+  for (const [what, attributes] of [['another checksum', { sourceFileChecksum: 'f'.repeat(32) }], ['another size', { fileSize: 7 }], ['a broken upload', { sourceFileChecksum: null, assetDeliveryState: { state: 'AWAITING_UPLOAD' } }]]) {
+    it(`puts the review video in place of one with ${what}, and leaves what else a person attached`, async () => {
+      const other = { ...attached({ fileName: 'letter.pdf' }), id: 'letter' };
+      apple.attachments = [attached(attributes), other];
+      const { code, text } = await run(['--upload']);
+      assert.equal(code, 0, text);
+      assert.deepEqual(apple.attachments.map(({ attributes: a }) => [a.fileName, a.sourceFileChecksum]), [['letter.pdf', VIDEO.sourceFileChecksum], ['review-video.mp4', VIDEO.sourceFileChecksum]]);
+    });
+  }
+
+  it('attaches the video to review information it had to make first', async () => {
+    apple.review = undefined;
+    const { code, text } = await run(['--upload']);
+    assert.equal(code, 0, text);
+    assert.equal(apple.attachments[0].attributes.assetDeliveryState.state, 'COMPLETE');
+  });
+
+  it('says why Apple refused the video', async () => {
+    const done = apple.wait;
+    apple.wait = async () => {
+      await done();
+      for (const { attributes } of apple.attachments) attributes.assetDeliveryState = { state: 'FAILED', errors: [{ code: 'BAD_VIDEO' }] };
+    };
+    const { code, text } = await run(['--upload']);
+    assert.equal(code, 1);
+    assert.match(text, /refused review-video\.mp4.*BAD_VIDEO/);
   });
 
   it('says why Apple refused a picture', async () => {
@@ -445,6 +366,16 @@ describe('--submit-for-review', () => {
     assert.equal(apple.version.attributes.releaseType, 'AFTER_APPROVAL');
   });
 
+  it('asks Apple nothing without the video in ios/store', async () => {
+    await uploaded();
+    const root = copyOfPage();
+    rmSync(join(root, 'ios/store/review-video.mp4'));
+    const { code, text } = await run(SUBMIT, { root });
+    assert.equal(code, 1);
+    assert.match(text, /review-video\.mp4 is empty or missing/);
+    assert.deepEqual(apple.calls, []);
+  });
+
   it("asks Apple nothing without What's New", async () => {
     await uploaded();
     const root = copyOfPage();
@@ -475,6 +406,8 @@ describe('--submit-for-review', () => {
     assert.deepEqual(writes(), []);
   });
   refuses('while the page differs', () => { apple.versionText.attributes.description = 'Old words'; }, /Nothing was submitted.*Run --upload first/);
+  refuses('without the review video', () => { apple.attachments = []; }, /review-video\.mp4[^]*Nothing was submitted.*Run --upload first/);
+  refuses('while Apple is not done with the review video', () => { apple.attachments[0].attributes.assetDeliveryState = { state: 'UPLOAD_COMPLETE' }; }, /review-video\.mp4[^]*Nothing was submitted/);
   refuses("while Apple lacks What's New", () => { delete apple.versionText.attributes.whatsNew; }, /Nothing was submitted.*Run --upload first/);
   refuses("with the What's New of the version in the store", () => { apple.liveText.attributes.whatsNew = apple.versionText.attributes.whatsNew; }, /still says what version 0\.18\.0 said/);
   refuses('with a build of the version in the store', () => { apple.live.attributes.versionString = '0.19.0'; }, /0\.19\.0 is not higher than 0\.19\.0/);

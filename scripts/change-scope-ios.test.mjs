@@ -54,7 +54,8 @@ describe('ios/', () => {
     });
   }
 
-  for (const path of ['ios/store/description.txt', 'ios/store/screenshots/ipad-13/1-plan.png', 'ios/screenshots/Shots.swift', 'scripts/app-store.mjs', 'scripts/app-store.test.mjs', 'scripts/app-store-screenshots.mjs', 'scripts/app-store-preview.mjs']) {
+  for (const path of ['ios/store/description.txt', 'ios/store/screenshots/ipad-13/1-plan.png', 'ios/screenshots/Shots.swift', 'scripts/app-store.mjs', 'scripts/app-store.test.mjs', 'scripts/app-store-screenshots.mjs', 'scripts/app-store-preview.mjs', 'ios/store/review-video.mp4',
+    'scripts/app-store-fake.mjs', 'scripts/app-store-release.mjs', 'scripts/app-store-release.test.mjs', 'scripts/app-store-changes.mjs', 'scripts/app-store-changes.test.mjs']) {
     it(`owes bench alone for ${path}, which no build of the app has`, () => {
       const scope = selectScope([path], workspaces);
       assert.deepEqual(scope.suites, {});
