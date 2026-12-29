@@ -41,9 +41,14 @@ export function leasedIsolation(isolation: IWorktreeIsolation, held: () => Sessi
     // Never refused: it puts back what a task of this host did to the user's own config, whoever holds the session by then.
     configWatch: configWatch && {
       begin: (roots, holder) => configWatch.begin(roots, holder),
+      noteCall: (holder, args) => configWatch.noteCall(holder, args),
       end: (roots, holder) => {
         const ended = configWatch.end(roots, holder);
         return ended && waitedOut(ended);
+      },
+      recover: (roots) => {
+        const recovered = configWatch.recover(roots);
+        return recovered && waitedOut(recovered);
       },
     },
     startRun: guarded((root, stateRoot) => isolation.startRun(root, stateRoot)),

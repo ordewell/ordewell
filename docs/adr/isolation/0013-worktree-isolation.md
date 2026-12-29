@@ -365,13 +365,16 @@ everything below applies per repo of the group.
   refuse for want of an identity starts nothing, and task instructions say
   never to set one. As an attempt's agent is done, before its work lands,
   `GitConfigWatch` compares the file with what it held before the first of the
-  tasks then running in the process: `user.*`, `author.*`, `committer.*`,
-  `gpg.*` and the signing switches are put back, any other key but `branch.*` is
-  named and left, and both are told in the task's result and as a notice. The
-  file does not say who wrote it, so an identity the user sets meanwhile is put
-  back too, and the notice says to set it again. Commits the agent made are
-  never rewritten. Ops, script and container tasks are not watched, nor is a
-  process that dies before the task ends. The user's global config is never
+  tasks then running. The file does not say who wrote it, so the agents' own
+  calls do: `user.*`, `author.*`, `committer.*`, `gpg.*` and the signing switches
+  are put back where a call names the key and the value it was left with. An
+  identity no call shows, such as one the user set meanwhile, stays, and so does
+  any other key but `branch.*`; each is told in the task's result and as a
+  notice. The texts and those calls are kept beside the config
+  (`.git/ordewell-config-<pid>.json`, readable by the user alone) until the last
+  of the tasks ends, so where a process dies first, the next session opened there
+  puts the identity back. Commits the agent made are never rewritten. Ops, script
+  and container tasks are not watched. The user's global config is never
   written.
 - **Bootstrap makes a worktree runnable.** Ignored artifacts — `node_modules`,
   `vendor`, `.venv`, `.env*`, `.envrc`, `.claude`, `.opencode`, `.codegraph` —
@@ -1030,4 +1033,4 @@ literal git command lines or private fields.
 - 2026-12-28 — sessions take turns to merge into one checkout, across processes, and Merge all aborts only a merge it began. Seen on real git: a session whose merge was refused over another's aborted that one, so neither landed or each reported the other's conflict, and a merge the user had just begun by hand lost its half-made resolution.
 - 2026-12-28 — a run takes in what is new on the user's branch before a fresh worktree is cut and before Merge all, where it merges cleanly and brings no runner configuration. This reverses the rule that a branch that moved on does not retarget the run: with several sessions in one repository, runs built on stale code and met at Merge all. The base ref still never moves; what came in is recorded beside it and is never the run's work.
 - 2026-12-28 — a person's git settings no longer reach the merges between Ordewell's own branches, and one that stands against Merge all is named. Seen on real git: `merge.verifySignatures` kept every task from landing, `merge.log` wrote internal branch names into history, `diff.ignoreSubmodules=all` dropped a task's moved submodule from its landing, `merge.ff=only` merged half a group, and a branch's `--squash` left a merge uncommitted that was reported as done.
-- 2026-12-29 — a start no longer offers to stash: the edits left the folder and nothing brought them back or reminded the user, while a start from the last commit isolates from the same commit and leaves them. The check for a git identity reaches a Session's run, which its lease wrapper had kept it from since it was made, so no released build refused; and what an agent writes to the shared git config is put back or told. Seen in 0.20.0 on Linux: an agent's made-up name and address stayed in the user's repository.
+- 2026-12-29 — a start no longer offers to stash: the edits left the folder and nothing brought them back or reminded the user, while a start from the last commit isolates from the same commit and leaves them. The check for a git identity reaches a Session's run, which its lease wrapper had kept it from since it was made, so no released build refused; and an identity an agent writes to the shared git config is put back, by its own calls as the evidence, while the user's own change stays. Seen in 0.20.0 on Linux: an agent's made-up name and address stayed in the user's repository.

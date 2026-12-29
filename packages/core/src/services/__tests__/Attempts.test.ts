@@ -89,7 +89,7 @@ function setup(opts: { tasks?: Task[]; runners?: string[]; spawn?: Spawn; repair
     userCheckout: undefined,
     epoch: 1,
     stillToLetGo: async () => undefined,
-    watchGitConfig: () => undefined, settleGitConfig: () => null, landedConfigOf: () => [],
+    watchGitConfig: () => undefined, noteConfigCall: () => undefined, settleGitConfig: () => null, landedConfigOf: () => [],
   };
   const landing: AttemptsDeps['landing'] = {
     nextRepair: (taskId) => (repairs.has(taskId) ? { n: 1, limit: 2 } : null),

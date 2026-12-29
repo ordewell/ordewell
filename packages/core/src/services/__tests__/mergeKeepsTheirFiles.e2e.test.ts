@@ -4,7 +4,7 @@ import { join } from 'path';
 import { fakeConfig, patient, removeDir } from '../../testing';
 import type { IsolationRun } from '../../interfaces/IWorktreeIsolation';
 import type { GitExecFn } from '../GitWorktreeIsolation';
-import { change, filesOf, harness, mergeAll, merges, roots, settledRun, tempDir, theirs, USER, write, type Work } from './checkoutMergeKit';
+import { change, filesOf, harness, mergeAll, merges, roots, settledRun, tempDir, theirs, USER, write } from './checkoutMergeKit';
 import { create, execFileAsync, git, hasGit, initRepo, task } from './gitWorktreeIsolationKit';
 
 /**
@@ -13,6 +13,8 @@ import { create, execFileAsync, git, hasGit, initRepo, task } from './gitWorktre
  * autostash drops) stops the merge and is named, and what holds nothing of
  * theirs does not (ADR-0014).
  */
+
+type Work = (cwd: string) => void;
 
 afterEach(async () => { while (roots.length) await removeDir(roots.pop()!); });
 
@@ -29,7 +31,7 @@ function leaveBoth(root: string): void {
   ignore(root, 'local.env');
   write(root, { 'local.env': 'MINE=1\n' });
 }
-const takesBoth: Work = (cwd) => { write(cwd, { 'gone.txt': 'by the run\n', 'local.env': 'RUN=1\n' }); git(cwd, 'add', '-A', '-f', 'gone.txt', 'local.env'); };
+const takesBoth: (cwd: string) => void = (cwd) => { write(cwd, { 'gone.txt': 'by the run\n', 'local.env': 'RUN=1\n' }); git(cwd, 'add', '-A', '-f', 'gone.txt', 'local.env'); };
 
 describe.skipIf(!hasGit)('Merge all keeps a file of the person\'s, however the run started', () => {
   it('stops after a clean start on a file deleted since and on an ignored one, names both, and merges once they are out of the way', async () => {

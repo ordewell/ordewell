@@ -43,7 +43,7 @@ import { refusedRunLine, savedRunFault } from './savedRunCheck';
 import { describeMergeResult, repairedLanded } from './mergeResultNotice';
 import type { ChildSessionPlace } from '../utils/sessionStore';
 import { quotedList } from '../utils/quotedList';
-import { gitConfigNotice } from './gitConfigWatch';
+import { gitConfigNotice, type GitConfigChange } from './gitConfigWatch';
 import { changedReposOf, handoffOf, layoutOf, PrepareFailedError, SELF_REPO, taskIsolationsOf } from './isolationRecord';
 import { branchRepairOf, hasLedgeredLanding, hasReverted, keepLandedOn, landedTaskOf, landedWork, landingsOf, revertReach } from './LandingLedger';
 import type { LandingSubject } from './landingMessage';
@@ -717,7 +717,11 @@ export class IsolationRunController {
     this.merged = this.run ? null : mergedRun ?? null;
     this.sawLandedMerge = false;
     const run = this.run;
+    const recovering = this.recoverGitConfig();
     if (!run) return foreign ? 'changed' : 'unchanged';
+    // Ahead of the prune, which commits what a worktree holds.
+    if (recovering) await recovering;
+    if (this.run !== run) return 'unchanged';
     try {
       const pruned = await this.isolation.pruneOrphans(run);
       // Never silently: work kept back from the sweep has to be named, or the
@@ -1884,11 +1888,14 @@ export class IsolationRunController {
     const watch = this.isolation.configWatch;
     if (!watch) return;
     const run = this.isolating ? this.run : null;
-    const root = run?.workspaceRoot ?? this.workspaceRoot();
-    const at = (paths: readonly string[]) => paths.map((repo) => ({ path: repo, root: path.join(root, repo) }));
-    const repos = run ? [...this.repoRoots, ...at(run.shared).filter((shared) => hasGitEntry(shared.root))] : at(workspaceRepoGroup(root, this.listedRepos()));
+    const repos = run ? [...this.repoRoots, ...run.shared.map((repo) => ({ path: repo, root: path.join(run.workspaceRoot, repo) })).filter((shared) => hasGitEntry(shared.root))] : this.reposByFiles();
     watch.begin(repos.map((repo) => repo.root), attempt);
     this.configWatched.set(attempt, { title, repos });
+  }
+
+  /** A call of the attempt's agent, whose arguments show what it set there itself. */
+  noteConfigCall(attempt: object, args: unknown): void {
+    if (this.configWatched.has(attempt)) this.isolation.configWatch?.noteCall(attempt, args);
   }
 
   /**
@@ -1903,14 +1910,28 @@ export class IsolationRunController {
     if (!watching || !watch) return null;
     this.configWatched.delete(attempt);
     const ended = watch.end(watching.repos.map((repo) => repo.root), attempt);
-    return ended && ended.then((changes) => {
-      const notices = changes.map((change) => {
-        const repo = watching.repos.find(({ root }) => root === change.root)?.path ?? SELF_REPO;
-        return gitConfigNotice(watching.title, change, repo === SELF_REPO ? "your repository's git config" : `the git config of \`${repo}\``);
-      });
-      for (const notice of notices) this.tell('warn', notice);
-      return notices.length > 0 ? notices.join('\n') : null;
+    return ended && ended.then((changes) => this.tellGitConfig(`While task "${watching.title}" ran`, watching.repos, changes));
+  }
+
+  /** The same for the tasks of a process that died before they ended, as the next one opens a session here. */
+  private recoverGitConfig(): Promise<unknown> | null {
+    const repos = this.reposByFiles();
+    const recovered = this.isolation.configWatch?.recover(repos.map((repo) => repo.root));
+    return recovered ? recovered.then((changes) => this.tellGitConfig('Before Ordewell last stopped without ending its tasks', repos, changes)).catch(() => undefined) : null;
+  }
+
+  private tellGitConfig(when: string, repos: readonly { path: string; root: string }[], changes: readonly GitConfigChange[]): string | null {
+    const notices = changes.map((change) => {
+      const repo = repos.find(({ root }) => root === change.root)?.path ?? SELF_REPO;
+      return gitConfigNotice(when, change, repo === SELF_REPO ? "your repository's git config" : `the git config of \`${repo}\``);
     });
+    for (const notice of notices) this.tell('warn', notice);
+    return notices.length > 0 ? notices.join('\n') : null;
+  }
+
+  private reposByFiles(): { path: string; root: string }[] {
+    const root = this.workspaceRoot();
+    return workspaceRepoGroup(root, this.listedRepos()).map((repo) => ({ path: repo, root: path.join(root, repo) }));
   }
 
   /** `workspaceRepos`; a host's hand-made config may leave it out, which names none, as when it is empty. */

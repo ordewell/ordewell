@@ -842,7 +842,7 @@ export interface IWorktreeIsolation {
   commitRefusal?(workspaceRoot: string, repos: readonly string[]): Promise<string | null>;
 
   /** The config each repository's worktrees share with the user's checkout, over the time tasks run there. Optional: a fake has no git config. */
-  readonly configWatch?: Pick<GitConfigWatch, 'begin' | 'end'>;
+  readonly configWatch?: Pick<GitConfigWatch, 'begin' | 'noteCall' | 'end' | 'recover'>;
 
   /**
    * Mint a run: resolve each repo's base ref to a commit now, and share the

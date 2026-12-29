@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readFileSync, writeFileSync } from 'fs';
+import { spawnSync } from 'child_process';
+import { existsSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'fs';
 import { join } from 'path';
-import { homeEnv, removeDir, setEnv } from '../../testing';
-import { change, harness, roots, settledRun, tempDir, USER, write } from './checkoutMergeKit';
+import { buildSync } from 'esbuild';
+import { homeEnv, removeDir, setEnv, type FakeRunnerSession } from '../../testing';
+import { agentGit, change, harness, roots, settledRun, tempDir, USER, write } from './checkoutMergeKit';
 import { git, hasGit } from './gitWorktreeIsolationKit';
 import { taskOf } from './sessionTestKit';
 import { gitConfigNotice, GitConfigWatch } from '../gitConfigWatch';
@@ -68,9 +70,9 @@ describe.skipIf(!hasGit)('a session in a repository git knows no identity for', 
 });
 
 /** As a real agent does when git refuses its commit: an identity of its own making, then the commit. */
-function agentCommits(cwd: string, file: string): void {
-  git(cwd, 'config', 'user.email', 'agent@example.com');
-  git(cwd, 'config', 'user.name', 'Ordewell Agent');
+function agentCommits(agent: FakeRunnerSession, cwd: string, file: string): void {
+  agentGit(agent, cwd, 'config', 'user.email', 'agent@example.com');
+  agentGit(agent, cwd, 'config', 'user.name', 'Ordewell Agent');
   write(cwd, { [file]: `${file}\n` });
   git(cwd, 'add', '-A');
   git(cwd, 'commit', '-q', '-m', `Add ${file}`);
@@ -88,7 +90,7 @@ describe.skipIf(!hasGit)('a task whose agent writes the git config every worktre
   it('has the identity put back before its work lands, and says so in its result and to the user', async () => {
     const root = kims();
     const before = configOf(root);
-    const { session, notices } = harness(root, [change('t1', 1)], { t1: (cwd) => { agentCommits(cwd, 'a.txt'); write(cwd, { 'left.txt': 'uncommitted\n' }); } });
+    const { session, notices } = harness(root, [change('t1', 1)], { t1: (cwd, agent) => { agentCommits(agent, cwd, 'a.txt'); write(cwd, { 'left.txt': 'uncommitted\n' }); } });
     await session.execute({ command: 'run_plan' }, USER);
     await settledRun(session, 't1');
 
@@ -106,7 +108,7 @@ describe.skipIf(!hasGit)('a task whose agent writes the git config every worktre
     git(root, 'config', 'user.name', 'Kim at work');
     git(root, 'config', 'user.email', 'kim@work.example');
     const before = configOf(root);
-    const { session } = harness(root, [change('t1', 1)], { t1: (cwd) => agentCommits(cwd, 'a.txt') });
+    const { session } = harness(root, [change('t1', 1)], { t1: (cwd, agent) => agentCommits(agent, cwd, 'a.txt') });
     await session.execute({ command: 'run_plan' }, USER);
     await settledRun(session, 't1');
     expect(configOf(root)).toEqual(before);
@@ -134,7 +136,7 @@ describe.skipIf(!hasGit)('a task whose agent writes the git config every worktre
     const root = kims();
     write(root, { 'README.md': 'edited\n' });
     const before = configOf(root);
-    const { session, spawned } = harness(root, [change('t1', 1)], { t1: (cwd) => agentCommits(cwd, 'a.txt') });
+    const { session, spawned } = harness(root, [change('t1', 1)], { t1: (cwd, agent) => agentCommits(agent, cwd, 'a.txt') });
     await session.execute({ command: 'run_plan' }, USER);
     await session.continueWithoutIsolation();
     await settledRun(session, 't1');
@@ -145,19 +147,59 @@ describe.skipIf(!hasGit)('a task whose agent writes the git config every worktre
   it('has it put back when the run is stopped instead', async () => {
     const root = kims();
     const before = configOf(root);
-    const { session, notices } = harness(root, [change('t1', 1)], { t1: (cwd) => { agentCommits(cwd, 'a.txt'); void session.execute({ command: 'stop_run' }, USER); } });
+    const { session, notices } = harness(root, [change('t1', 1)], { t1: (cwd, agent) => { agentCommits(agent, cwd, 'a.txt'); void session.execute({ command: 'stop_run' }, USER); } });
     await session.execute({ command: 'run_plan' }, USER);
     await vi.waitFor(() => expect(configOf(root)).toEqual(before));
     await vi.waitFor(() => expect(notices.some((n) => n.message.includes('user.email was set to "agent@example.com"'))).toBe(true));
   });
 });
 
-describe.skipIf(!hasGit)('several tasks at once in one repository', () => {
-  const watch = () => new GitConfigWatch({ exec: defaultExecFile, resolvePath: async () => process.env.PATH ?? '' });
-
-  it('are held to what was there before the first, whichever ends last and whichever session runs it', async () => {
+describe.skipIf(!hasGit)('an identity the person sets while a task runs', () => {
+  it('stays, lands with the work, and is told without being called the agent\'s', async () => {
     const root = repo();
-    git(root, 'config', '--add', 'user.name', 'Kim');
+    git(root, 'config', 'user.name', 'Kim');
+    git(root, 'config', 'user.email', 'kim@home.example');
+    const { session, notices } = harness(root, [change('t1', 1)], {
+      t1: (cwd, agent) => {
+        // A read shows nothing of who writes.
+        agentGit(agent, cwd, 'config', 'user.email');
+        git(root, 'config', 'user.email', 'kim@work.example');
+        write(cwd, { 'a.txt': 'a\n' });
+      },
+    });
+    await session.execute({ command: 'run_plan' }, USER);
+    await settledRun(session, 't1');
+
+    expect(git(root, 'config', '--local', 'user.email')).toBe('kim@work.example');
+    const integration = git(root, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/ordewell/*/integration');
+    expect(git(root, 'log', '-1', '--format=%an <%ae>', integration)).toBe('Kim <kim@work.example>');
+    const told = notices.filter((n) => n.message.includes('kim@work.example')).map((n) => n.message);
+    expect(told).toEqual([expect.stringContaining('user.email was set to "kim@work.example" (it was "kim@home.example"). Ordewell left it')]);
+  });
+});
+
+describe.skipIf(!hasGit)('the config watch', () => {
+  const watch = () => new GitConfigWatch({ exec: defaultExecFile, resolvePath: async () => process.env.PATH ?? '' });
+  /** A command of an agent's, as its runner tells of it, run. */
+  const runs = (one: GitConfigWatch, holder: object, cwd: string, ...args: string[]) => {
+    one.noteCall(holder, { command: ['git', ...args] });
+    git(cwd, ...args);
+  };
+  const kims = (): string => {
+    const root = repo();
+    git(root, 'config', 'user.name', 'Kim');
+    return root;
+  };
+  /** What a process that died leaves: its record, under the number of a process that is no more. */
+  const recordOf = (root: string) => readdirSync(join(root, '.git')).filter((name) => name.startsWith('ordewell-config-'));
+  const crash = (root: string) => {
+    const [record] = recordOf(root);
+    const gone = spawnSync(process.execPath, ['--version']).pid;
+    renameSync(join(root, '.git', record!), join(root, '.git', `ordewell-config-${gone}.json`));
+  };
+
+  it('holds several tasks to what was there before the first, whichever ends last and whichever session runs it', async () => {
+    const root = kims();
     git(root, 'worktree', 'add', '-q', join(root, '.ordewell', 'w'), '-b', 'w');
     const before = configOf(root);
     const [first, second] = [{}, {}];
@@ -165,16 +207,40 @@ describe.skipIf(!hasGit)('several tasks at once in one repository', () => {
     const other = watch();
 
     one.begin([root], first);
-    git(root, 'config', 'user.name', 'Agent');
+    runs(one, first, root, 'config', 'user.name', 'Agent');
     // A second session's task starts on what the first one's agent wrote, in a worktree of the same repository.
     other.begin([join(root, '.ordewell', 'w')], second);
-    expect(await one.end([root], first)).toEqual([{ root, identity: [{ key: 'user.name', value: 'Agent' }], others: [] }]);
+    expect(await one.end([root], first)).toEqual([{ root, identity: [{ key: 'user.name', value: 'Agent', was: 'Kim' }], left: [], others: [] }]);
     expect(configOf(root)).toEqual(before);
     expect(other.end([join(root, '.ordewell', 'w')], second)).toBeNull();
     expect(configOf(root)).toEqual(before);
+    expect(recordOf(root)).toEqual([]);
   });
 
-  it('leave a change made between two runs alone', async () => {
+  it('puts back what a second agent sets just as the first one\'s is put back', async () => {
+    const root = kims();
+    const before = configOf(root);
+    const [first, second] = [{}, {}];
+    let meanwhile: (() => void) | null = null;
+    const one: GitConfigWatch = new GitConfigWatch({
+      resolvePath: async () => process.env.PATH ?? '',
+      exec: async (file, args, opts) => {
+        const done = await defaultExecFile(file, args, opts);
+        if (args.includes('--replace-all')) { meanwhile?.(); meanwhile = null; }
+        return done;
+      },
+    });
+    one.begin([root], first);
+    one.begin([root], second);
+    runs(one, first, root, 'config', 'user.name', 'Agent');
+    meanwhile = () => runs(one, second, root, 'config', 'user.name', 'Other agent');
+    await one.end([root], first);
+    expect(git(root, 'config', 'user.name')).toBe('Other agent');
+    await one.end([root], second);
+    expect(configOf(root)).toEqual(before);
+  });
+
+  it('leaves a change made between two runs alone', async () => {
     const root = repo();
     const one = watch();
     const first = {};
@@ -187,16 +253,59 @@ describe.skipIf(!hasGit)('several tasks at once in one repository', () => {
     expect(git(root, 'config', '--local', 'user.name')).toBe('Kim');
   });
 
+  it('gives back what the person set during the run, where an agent wrote over it', async () => {
+    const root = kims();
+    const one = watch();
+    const first = {};
+    one.begin([root], first);
+    git(root, 'config', 'user.name', 'Kim at work');
+    runs(one, first, root, 'config', 'user.name', 'Agent');
+    // Told of late, once its command had run already.
+    git(root, 'config', 'user.email', 'agent@example.com');
+    one.noteCall(first, { command: 'git config user.email agent@example.com' });
+    expect(await one.end([root], first)).toEqual([{ root, left: [], others: [], identity: [{ key: 'user.email', value: 'agent@example.com', was: null }, { key: 'user.name', value: 'Agent', was: 'Kim at work' }] }]);
+    expect(git(root, 'config', 'user.name')).toBe('Kim at work');
+    expect(configOf(root).filter((line) => line.startsWith('user.email'))).toEqual([]);
+  });
+
+  it('keeps every key in its place, so an include below it still wins', async () => {
+    const root = kims();
+    const include = join(tempDir(), 'work');
+    git(root, 'config', '--file', include, 'user.name', 'Kim at work');
+    git(root, 'config', 'include.path', include);
+    const before = readFileSync(join(root, '.git', 'config'), 'utf8');
+    const one = watch();
+    const first = {};
+    one.begin([root], first);
+    runs(one, first, root, 'config', 'user.name', 'Agent');
+    await one.end([root], first);
+    expect(readFileSync(join(root, '.git', 'config'), 'utf8')).toBe(before);
+    expect(git(root, 'config', 'user.name')).toBe('Kim at work');
+  });
+
+  it('finds an identity written into the file by hand', async () => {
+    const root = kims();
+    const file = join(root, '.git', 'config');
+    const one = watch();
+    const first = {};
+    one.begin([root], first);
+    const content = `${readFileSync(file, 'utf8')}[user]\n\temail = agent@example.com\n`;
+    one.noteCall(first, { file_path: file, content });
+    writeFileSync(file, content);
+    expect((await one.end([root], first))?.[0]?.identity).toEqual([{ key: 'user.email', value: 'agent@example.com', was: null }]);
+    expect(git(root, 'config', '--local', '--list')).not.toContain('user.email');
+  });
+
   it('says when git would not put it back, with git\'s own words', async () => {
     const root = repo();
     const one = watch();
     const first = {};
     one.begin([root], first);
-    git(root, 'config', 'user.name', 'Agent');
+    runs(one, first, root, 'config', 'user.name', 'Agent');
     writeFileSync(join(root, '.git', 'config.lock'), '');
     const [change] = (await one.end([root], first)) ?? [];
     expect(change?.refused).toMatch(/lock/);
-    expect(gitConfigNotice('Fix it', change!, 'your repository\'s git config')).toMatch(/could not put it back \(git said: .*lock/);
+    expect(gitConfigNotice('While task "Fix it" ran', change!, 'your repository\'s git config')).toMatch(/could not put it back \(git said: .*lock/);
   });
 
   it('puts back every value of a key, one with no value and one that was removed', async () => {
@@ -206,16 +315,63 @@ describe.skipIf(!hasGit)('several tasks at once in one repository', () => {
     const first = {};
     const before = git(root, 'config', '--local', '--get-all', 'user.name');
     one.begin([root], first);
-    git(root, 'config', '--local', '--unset-all', 'user.name');
-    git(root, 'config', '--local', 'user.useConfigOnly', 'false');
-    git(root, 'config', '--local', 'user.signingkey', 'other');
+    runs(one, first, root, 'config', '--local', '--unset-all', 'user.name');
+    runs(one, first, root, 'config', '--local', 'user.useConfigOnly', 'false');
+    runs(one, first, root, 'config', '--local', 'user.signingkey', 'other');
     const [change] = (await one.end([root], first)) ?? [];
     expect(git(root, 'config', '--local', '--get-all', 'user.name')).toBe(before);
     expect(git(root, 'config', '--local', '--type=bool', 'user.useConfigOnly')).toBe('true');
     expect(git(root, 'config', '--local', 'user.signingkey')).toBe('k;1');
-    const notice = gitConfigNotice('Fix it', change!, 'your repository\'s git config');
+    const notice = gitConfigNotice('While task "Fix it" ran', change!, 'your repository\'s git config');
     expect(notice).toContain('user.name was removed, user.signingkey was changed, user.useconfigonly was changed');
     expect(notice).not.toContain('other');
+  });
+
+  it('puts back what the agent of a process that died had set, once, and leaves no record', async () => {
+    const root = kims();
+    const before = configOf(root);
+    const dead = watch();
+    const lost = {};
+    dead.begin([root], lost);
+    runs(dead, lost, root, 'config', 'user.name', 'Agent');
+    // This process forgets it, as the next one never knew it; what is on disk is as the crash left it.
+    const kept = readFileSync(join(root, '.git', recordOf(root)[0]!), 'utf8');
+    if (process.platform !== 'win32') expect(statSync(join(root, '.git', recordOf(root)[0]!)).mode & 0o077).toBe(0);
+    await dead.end([root], lost);
+    write(root, { [`.git/ordewell-config-${process.pid}.json`]: kept });
+    crash(root);
+    git(root, 'config', 'user.name', 'Agent');
+
+    const next = watch();
+    expect(await next.recover([root])).toEqual([{ root, identity: [{ key: 'user.name', value: 'Agent', was: 'Kim' }], left: [], others: [] }]);
+    expect(configOf(root)).toEqual(before);
+    expect(recordOf(root)).toEqual([]);
+    expect(next.recover([root])).toBeNull();
+  });
+
+  it('leaves what another process that still runs holds, and never puts its agent\'s name back', async () => {
+    const root = kims();
+    // Written by a process that is alive: the one that started this test's.
+    write(root, { [`.git/ordewell-config-${process.ppid}.json`]: JSON.stringify({ seen: [readFileSync(join(root, '.git', 'config'), 'utf8')], calls: ['git config user.name Agent'] }) });
+    git(root, 'config', 'user.name', 'Agent');
+    const one = watch();
+    expect(one.recover([root])).toBeNull();
+    expect(git(root, 'config', 'user.name')).toBe('Agent');
+    const first = {};
+    one.begin([root], first);
+    // That process ends its task first.
+    git(root, 'config', 'user.name', 'Kim');
+    expect(one.end([root], first)).toBeNull();
+    expect(git(root, 'config', 'user.name')).toBe('Kim');
+    expect(recordOf(root)).toEqual([`ordewell-config-${process.ppid}.json`]);
+  });
+
+  it('reads past a record that is no record', async () => {
+    const root = kims();
+    write(root, { '.git/ordewell-config-999999999.json': '{"seen":1' });
+    const one = watch();
+    expect(one.recover([root])).toBeNull();
+    expect(existsSync(join(root, '.git', 'config'))).toBe(true);
   });
 
   it('watches nothing in a folder git does not know', async () => {
@@ -224,5 +380,40 @@ describe.skipIf(!hasGit)('several tasks at once in one repository', () => {
     const dir = tempDir();
     one.begin([dir], first);
     expect(one.end([dir], first)).toBeNull();
+  });
+});
+
+describe.skipIf(!hasGit)('a session opened after the one before it died in the middle of a task', () => {
+  it('puts the person\'s identity back as it opens, and says so', async () => {
+    const root = repo();
+    git(root, 'config', 'user.name', 'Kim');
+    git(root, 'config', 'user.email', 'kim@example.com');
+    const before = configOf(root);
+    // A process of its own, killed outright once its agent has set the identity.
+    const bundle = join(tempDir(), 'crash.cjs');
+    buildSync({
+      stdin: {
+        resolveDir: __dirname, loader: 'ts', contents: `
+          import { execFileSync } from 'child_process';
+          import { GitConfigWatch } from '../gitConfigWatch';
+          import { defaultExecFile } from '../gitExec';
+          const root = process.argv[2];
+          const watch = new GitConfigWatch({ exec: defaultExecFile, resolvePath: async () => process.env.PATH ?? '' });
+          const task = {};
+          watch.begin([root], task);
+          watch.noteCall(task, { command: 'git config user.name Agent' });
+          execFileSync('git', ['config', 'user.name', 'Agent'], { cwd: root });
+          process.kill(process.pid, 'SIGKILL');
+        `,
+      },
+      outfile: bundle, bundle: true, platform: 'node', format: 'cjs', logLevel: 'silent',
+    });
+    const died = spawnSync(process.execPath, [bundle, root], { encoding: 'utf8' });
+    expect(died.status, died.stderr).not.toBe(0);
+    expect(git(root, 'config', 'user.name')).toBe('Agent');
+
+    const { notices } = harness(root, [change('t1', 1)], {});
+    await vi.waitFor(() => expect(notices.filter((n) => n.level === 'warn').map((n) => n.message)).toEqual([expect.stringMatching(/^Before Ordewell last stopped[\s\S]*user\.name was set to "Agent"\. Ordewell put it back as it was\./)]));
+    expect(configOf(root)).toEqual(before);
   });
 });

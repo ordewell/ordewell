@@ -437,7 +437,7 @@ export interface AttemptsDeps {
   store: PlanStore;
   output: TaskOutputSource;
   /** The run an attempt works in. */
-  runs: Pick<IsolationRunController, 'snapshotWorkspace' | 'filesChangedSince' | 'revertSince' | 'openWorktreesOf' | 'declaredWorktreesOf' | 'undeclaredWritesOf' | 'repoRoots' | 'skillLayout' | 'inRepoGroup' | 'taskRepos' | 'snapshotsOf' | 'workspaceOf' | 'epoch' | 'stillToLetGo' | 'inChildPlan' | 'userCheckout' | 'landedConfigOf' | 'watchGitConfig' | 'settleGitConfig'>;
+  runs: Pick<IsolationRunController, 'snapshotWorkspace' | 'filesChangedSince' | 'revertSince' | 'openWorktreesOf' | 'declaredWorktreesOf' | 'undeclaredWritesOf' | 'repoRoots' | 'skillLayout' | 'inRepoGroup' | 'taskRepos' | 'snapshotsOf' | 'workspaceOf' | 'epoch' | 'stillToLetGo' | 'inChildPlan' | 'userCheckout' | 'landedConfigOf' | 'watchGitConfig' | 'noteConfigCall' | 'settleGitConfig'>;
   /** What becomes of a workspace an attempt ended while opening, and how work kept elsewhere comes back to one. */
   leases: Pick<ExecutionBackend, 'letGo' | 'collect'>;
   /** This node's side of the tree's ledger; absent at the root, and on a flat run, which has none (ADR-0056 M5). */
@@ -1389,11 +1389,12 @@ export class Attempts implements AttemptReads {
   /**
    * What a call of the attempt reaches and writes: the run's configuration
    * check puts back what a task wrote in the user's folder or checkout
-   * (ADR-0028), and an attempt whose tree is checked keeps each call for the
-   * ops rule (ADR-0020).
+   * (ADR-0028), an attempt whose tree is checked keeps each call for the
+   * ops rule (ADR-0020), and one that sets a git identity is what puts it back.
    */
   private noteCall(attempt: TaskAttempt, event: CallEvent): void {
     const tree = checksTree(attempt.kind);
+    if (event.type === 'tool_call') this.deps.runs.noteConfigCall(attempt, event.args);
     if (tree && event.type === 'tool_call') attempt.calls.push(JSON.stringify(event.args));
     else if (tree && event.type === 'permission_request') attempt.calls.push(event.detail);
     const writes = attempt.ledger.note(event, attempt.cwd);

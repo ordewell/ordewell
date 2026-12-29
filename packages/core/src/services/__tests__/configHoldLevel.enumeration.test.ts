@@ -215,7 +215,7 @@ async function decideIn(c: Case, unread: Unread, where: ReturnType<typeof places
     userCheckout: undefined,
     epoch: 1,
     stillToLetGo: async () => undefined,
-    watchGitConfig: () => undefined, settleGitConfig: () => null, landedConfigOf: () => [],
+    watchGitConfig: () => undefined, noteConfigCall: () => undefined, settleGitConfig: () => null, landedConfigOf: () => [],
   };
   const repairs = c.kind === 'repair' || c.kind === 'delegatedRepair';
   const landing: AttemptsDeps['landing'] = {
