@@ -445,7 +445,7 @@ export function ChangesList({ api, host }: { api: FrameApi; host: DaemonHost }):
   );
 }
 
-/** Apart from the lists above it, so the sidebar can keep it in view under them (changes.css). */
+/** Apart from the lists above it: the sidebar's foot, in view however long they are. */
 function MergeRun({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.Element | null {
   const { state } = useSession(host);
   if (!hasLanded(state.run)) return null;
@@ -462,7 +462,7 @@ export function register(api: FrameApi): Unregister {
   host.setReviewer({ open: () => api.showActivity('changes'), mergeAll: () => mergeAll(api, host) });
   return all(
     api.registerSidebar({ activity: 'changes', id: 'review', title: 'Review', order: 10, ownsHeading: true, render: () => <ChangesList api={api} host={host} /> }),
-    api.registerSidebar({ activity: 'changes', id: 'merge', title: 'Merge all', order: 100, ownsHeading: true, render: () => <MergeRun api={api} host={host} /> }),
+    api.registerSidebar({ activity: 'changes', id: 'merge', title: 'Merge all', order: 100, ownsHeading: true, foot: true, render: () => <MergeRun api={api} host={host} /> }),
     // For the palette while Merge all is the title bar's button, which the plan's own command leaves out.
     api.registerCommand({
       id: 'changes.mergeAll',

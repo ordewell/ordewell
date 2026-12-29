@@ -10,10 +10,3 @@ describe("a review group's row", () => {
     expect(css).toMatch(/\.changes-group-head \.task-row-status \{[^}]*flex-wrap: wrap/);
   });
 });
-
-/** The sidebar scrolls whole, so a row at its end was below the window's edge with one task of five files. */
-describe('Merge all in the sidebar', () => {
-  it('stays at the foot of what is in view, however long the lists above it', () => {
-    expect(css).toMatch(/\.frame-sidebar-section:has\(> \.changes-merge\) \{[^}]*position: sticky;[^}]*bottom: 0/);
-  });
-});

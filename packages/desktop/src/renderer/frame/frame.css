@@ -301,6 +301,7 @@ kbd.frame-menu-hint { font-family: inherit; }
 .frame-section-toggle:hover { background: var(--ow-bg-hover); color: var(--ow-fg); }
 .frame-section-actions { flex: none; display: flex; align-items: center; gap: var(--ow-space-half); }
 .frame-sidebar-section + .frame-sidebar-section { border-top: 1px solid var(--ow-border); }
+.frame-sidebar > .frame-sidebar-section { flex: none; border-top: 1px solid var(--ow-border); }
 /* A section with nothing to draw now leaves no line of its own. */
 .frame-sidebar-section:empty { display: none; }
 

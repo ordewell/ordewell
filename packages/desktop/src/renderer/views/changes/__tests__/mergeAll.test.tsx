@@ -2,7 +2,8 @@ import { act, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MergePreflightResponse } from '@ordewell/core';
 import type { WindowConfirmation } from '../../../session/ConfirmDialog';
-import { FrameStore } from '../../../frame/store';
+import { Sidebar } from '../../../frame/Sidebar';
+import { FrameProvider, FrameStore } from '../../../frame/store';
 import { DaemonHost, daemonHost, resetDaemonHosts } from '../../../session/DaemonHost';
 import { fakeDaemon, ok, surfacePlan } from '../../../session/__tests__/fakeDaemon';
 import { register } from '../ChangesSidebar';
@@ -61,6 +62,19 @@ describe('Merge all', () => {
     render(asked[0]!.body);
     expect(screen.getByRole('list', { name: 'Where it lands' })).toHaveTextContent('Lands on main in the workspace');
     expect(daemon.calls('plans.isolationMerge')).toEqual([[{ sessionId: 's1' }, {}]]);
+  });
+
+  it('is at the foot of the sidebar, where no row of the lists can be under it', async () => {
+    const { daemon, store } = await setup(CLEAN, null);
+    register(store.api);
+    await act(() => daemonHost(WORKSPACE).open('s1'));
+    await act(async () => { daemon.push('s1', { type: 'connected', sessionId: 's1' }, { type: 'run_snapshot', sessionId: 's1', view: runView([], HANDOFF), stream: 'd1', seq: 0 }); });
+    act(() => store.api.showActivity('changes'));
+    render(<FrameProvider value={store}><Sidebar /></FrameProvider>);
+    const button = screen.getByRole('button', { name: 'Merge all' });
+    expect(button.closest('.frame-sidebar')).not.toBeNull();
+    expect(button.closest('.frame-sidebar-body')).toBeNull();
+    expect(screen.getByRole('searchbox', { name: 'Filter changed files' }).closest('.frame-sidebar-body')).not.toBeNull();
   });
 
   it('asks once for a double click, and merges once', async () => {

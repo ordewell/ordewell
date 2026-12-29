@@ -48,8 +48,6 @@
 .changes-counts { flex: none; margin-left: auto; font: var(--ow-type-code-small); font-variant-numeric: tabular-nums; }
 .changes-added { color: var(--ow-status-passed); }
 .changes-removed { color: var(--ow-status-failed); }
-/* The sidebar scrolls whole: Merge all stays at the foot of what is in view, however long the lists above it. */
-.frame-sidebar-section:has(> .changes-merge) { position: sticky; bottom: 0; z-index: 1; background: var(--ow-bg-sidebar); }
 .changes-merge { display: flex; padding: var(--ow-space-2) var(--ow-space-3); }
 .changes-merge .ow-button { min-width: 0; }
 
