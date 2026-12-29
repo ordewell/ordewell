@@ -74,7 +74,7 @@ describe('the first screen while the coding agents are detected', () => {
     post({ type: 'setPlannerBackends', backends: backends([]), provider: 'openrouter' });
     api.postMessage.mockClear();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Add API key' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add an API key' }));
 
     expect(api.postMessage).toHaveBeenCalledTimes(1);
     expect(api.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'sendMessage', text: '/key-set' }));

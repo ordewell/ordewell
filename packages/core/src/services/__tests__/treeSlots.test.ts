@@ -402,6 +402,24 @@ describe('a usage limit found by one node (ADR-0055 D18)', () => {
     await until(() => taskOf(b.session, 'b1')!.resumeAt === laterResume);
     await until(() => taskOf(a.session, 'a1')!.resumeAt === laterResume);
   });
+
+  it('is what a plan stands still on whose next task only waits to start on it, with the reset its sibling was told', async () => {
+    const { child } = await tree(3);
+    const a = child('a', [task('a1', 1)]);
+    const b = child('b', [task('b1', 1), task('b2', 2, { dependencies: ['b1'] })]);
+    await run(a);
+    await run(b);
+    await until(() => started(a).includes('a1') && started(b).includes('b1'));
+    hitLimit(a.run.of('a1'));
+    await until(() => taskOf(a.session, 'a1')!.resumeAt === RESUME_AT);
+    expect(b.session.limited).toBeUndefined();
+
+    b.run.of('b1').reportComplete({ status: 'done', summary: 'done' });
+    await until(() => taskOf(b.session, 'b1')!.status === 'completed');
+    await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
+    expect(taskOf(b.session, 'b2')!.status).toBe('approved');
+    expect(b.session.limited).toEqual({ resetsAt: '2026-10-11T20:10:00.000Z', runners: [{ runner: 'claude-code', resetsAt: '2026-10-11T20:10:00.000Z' }] });
+  });
 });
 
 describe('what waits for a slot another Session holds is a wait, not a failure (ADR-0055 D18)', () => {

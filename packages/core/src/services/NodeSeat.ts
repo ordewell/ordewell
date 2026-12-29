@@ -11,7 +11,7 @@ import type { Mandate } from './Mandate';
 import type { NodeFunding } from './NodeFunding';
 import { PlannerTurnDiscardedError, PlannerTurnStoppedError } from './PlannerConversation';
 import { PERSON_SPOKE, type PlanTurnInput } from './PlanTurns';
-import { surfacePlan, type ChildControlOutcome, type ChildMessageOutcome, type ChildPlanView, type ChildTaskControl, type PlannerTurnReplay, type RunView, type SessionMessage, type SessionNotice } from './SessionMessage';
+import { surfacePlan, type ChildControlOutcome, type ChildMessageOutcome, type ChildPlanView, type ChildTaskControl, type LimitReset, type PlannerTurnReplay, type RunView, type SessionMessage, type SessionNotice } from './SessionMessage';
 import { STOPPED_ABOVE } from './runHolds';
 import type { SlotPool } from './SlotPool';
 import type { TaskNumbers } from './TaskNumbers';
@@ -70,6 +70,8 @@ export interface ChildSeatHost {
   turnUnderWay(): boolean;
   /** A usage limit cut its planner's turn, which goes again by itself at the reset. */
   limitWaits(): boolean;
+  /** See {@link SeatedChild.limits}. */
+  limitsStoodOn(): readonly LimitReset[] | null;
   /** Who stopped this task of its plan from above it, while it has not been started again. */
   stopperAbove(taskId: string): string | undefined;
   /** The plan above continues this one: its loop guards begin afresh (ADR-0029). */
@@ -175,6 +177,7 @@ export class ChildSeat implements NodeSeat {
       tasks: () => host.tasks(),
       ...(host.numbers ? { numbers: () => host.numbers!() } : {}),
       waitsFor: () => this.waitsFor(),
+      limits: () => host.limitsStoodOn(),
       question: (taskId) => (host.awaitsCheckpoint(taskId) ? host.checkpointQuestion(taskId) : undefined),
       checkpoints: () => asking(),
       leftToPerson: () => asking().filter((taskId) => !host.questionWithPlanner(taskId)),

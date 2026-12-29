@@ -503,10 +503,8 @@ describe('planner bar', () => {
     send({ type: 'setConfiguredProviders', providers: [] });
     send({ type: 'setPlannerBackends', backends: backends.map((b) => ({ ...b, usable: false })), provider: '' });
     const started = document.querySelector('.get-started');
-    // How to install each, and the key route second (first-run audit F2).
-    expect(started?.textContent).toContain('curl -fsSL https://claude.ai/install.sh | bash');
-    expect(started?.textContent).toContain('curl -fsSL https://chatgpt.com/codex/install.sh | sh');
-    expect([...started!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Copy', 'Copy', 'Detect again', 'Add API key']);
+    expect(started?.textContent).toContain('Ordewell needs a coding agent or an API key to start.');
+    expect([...started!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Choose a coding agent', 'Add an API key']);
   });
 
   it('labels the two setup blocks, planner first', () => {
@@ -518,7 +516,7 @@ describe('planner bar', () => {
   it('tells the user what to install when no runner is detected', () => {
     sendHarnessPlanner();
     send({ type: 'setRunners', runners: [] });
-    expect(document.querySelector('.setup-block-empty')?.textContent).toContain('install Claude Code or Codex');
+    expect(document.querySelector('.setup-block-empty')?.textContent).toContain('No coding agent detected: install one, then run /refresh.');
   });
 
   it('shows only the available agent in the planner picker with no API key configured', () => {
