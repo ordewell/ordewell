@@ -82,6 +82,31 @@ describe('run-on-github.yml', () => {
     }
   });
 
+  it('gives the last jobs the state and the approved plan from the first one, never from a comment', () => {
+    for (const name of ['show', 'finish']) {
+      assert.equal(jobs[name].steps.at(-1).env.STATE, '${{ needs.start.outputs.state }}');
+      assert.match(readFileSync(`scripts/run-on-github/${name}.mjs`, 'utf8'), /JSON\.parse\(env\.STATE\)/);
+    }
+    const plan = uses('actions/download-artifact').find((step) => step.job === 'finish' && step.with.name === 'conversation');
+    assert.equal(jobs.finish.steps.at(-1).env.APPROVED, plan.with.path);
+    assert.deepEqual(uses('actions/upload-artifact').filter((step) => step.with.name === 'conversation').map(({ job }) => job), ['start']);
+  });
+
+  it('closes the machine to the agents\' account before it is made, and their output to GitHub\'s log commands', () => {
+    const machine = readFileSync('scripts/run-on-github/machine.sh', 'utf8');
+    for (const [first, then] of [['chmod o-rwx "$HOME"', 'chown -R agent'], ['chmod -R o-w /opt /usr/share', 'mkdir -p /home/agent/in']]) {
+      assert.ok(machine.indexOf(first) > 0 && machine.indexOf(first) < machine.indexOf(then), first);
+    }
+    const script = readFileSync('scripts/run-on-github/as-agent.sh', 'utf8');
+    const [stop, agent, go] = ['echo "::stop-commands::$quiet"', 'agent.sh "$work"', 'echo "::$quiet::"'].map((part) => script.indexOf(part));
+    assert.ok(stop > 0 && stop < agent && agent < go);
+  });
+
+  it('takes the key out of what an agents\' job hands on', () => {
+    const script = readFileSync('scripts/run-on-github/as-agent.sh', 'utf8');
+    assert.match(script.slice(script.indexOf('done')), /redact\.mjs" "\$out"/);
+  });
+
   it('fetches the release files that are made for it', () => {
     const machine = readFileSync('scripts/run-on-github/machine.sh', 'utf8');
     assert.match(machine, /plan \| run\) file=run-on-github-\$1\.tar\.gz/);

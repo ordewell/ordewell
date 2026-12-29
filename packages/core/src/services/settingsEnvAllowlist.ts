@@ -72,6 +72,8 @@ export const SETTINGS_ENV_REFUSED: readonly string[] = [
   'ORDEWELL_NOTIFY_COMMAND',
   // The native-shell opt-in (ADR-0036 N1): the user's alone, never a workspace's or a daemon update's.
   'ORDEWELL_PLANNER_NATIVE_SHELL',
+  // Holds a run to the plan that was approved (ADR-0093): the launching environment's alone, so that no workspace lifts it.
+  'ORDEWELL_APPROVED_PLAN_ONLY',
   // Where settings are persisted.
   'ORDEWELL_SETTINGS_PATH',
   // Runtime options and dynamic loaders.

@@ -116,7 +116,7 @@ describe('the result', () => {
   it('names each task with one line, and what was decided', () => {
     const page = resultPage({ login: 'mona', headline: '**Done.**', tasks, decided: ['Kept @octocat'], next: 'next' });
     assert.match(page, /- Done: 1\. `One @octocat`\n {2}`ok #1`/);
-    assert.match(page, /- Failed: 2\. `Two` \(added by the planner\)/);
+    assert.match(page, /- Failed: 2\. `Two` \(not in the plan you approved\)/);
     assert.match(page, /\*\*Decided without you\*\*\n- `Kept @octocat`/);
     assert.equal(outsideCode(page).match(/@\w+/g).join(), '@mona');
   });

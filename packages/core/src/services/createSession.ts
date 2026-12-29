@@ -80,7 +80,7 @@ import { resolveSkillInvocation, type SkillInvocation } from './skillInvocation'
 import { plannedSkillLookup, type SkillCatalogLookup } from './taskSkills';
 import { claimTrailerDisclosure, TRAILER_DISCLOSURE } from './TrailerDisclosure';
 import { executionSummary, runLimitOf, surfacePlan, type LimitReset, type QueuedPlannerMessage, type RunActivity, type RunLimit, type RunMergeView, type RunView, type SessionBroadcaster, type PlannerTurnReplay, type SessionMessage, type SessionNotice } from './SessionMessage';
-import { feedbackDue } from './FirstRunFeedback';
+import { feedbackDue, truthy } from './FirstRunFeedback';
 import { nextGoal } from './nextGoal';
 import { OpenTurnRecord } from './OpenTurnRecord';
 import { EMPTY_RUN, reduceRun } from './runView';
@@ -421,6 +421,7 @@ export interface SessionDeps {
 }
 
 /** What the supervisor reads on a refusal its own wake-up turn at Act asked for. */
+const APPROVED_PLAN_ONLY = 'Nothing was changed: here only the plan that was approved may run, so no task can be added, changed or taken out, and no script of yours can run. You may answer, stop, retry with a note and skip its tasks. Say in your reply what is missing, for the user to ask for in their next plan.';
 const NOTHING_RUNS_UNATTENDED = 'Nothing runs in this turn: it was started from an MCP client, and a plan runs only when the person runs it from an Ordewell surface. Finish the plan and say it is ready.';
 const NOBODY_AT_A_SURFACE = 'Nobody is asked in this turn: it was started from an MCP client with nobody at an Ordewell surface to answer, so this was denied at once and no card was raised. Continue without it, or say in your reply what it needs and why, for the user to allow later.';
 const NOBODY_IN_A_WAKE_UP = 'Nobody is asked during a wake-up turn at Act: nobody is at the keyboard, so this was denied at once and no card was raised. Continue without it, or say in your reply what it needs and why, for the user to allow later.';
@@ -1871,6 +1872,8 @@ export class Session {
       catalog: (runners) => this.catalog.edit([...new Set([...(this.plan?.runners ?? []), ...runners])]),
       skills: () => this.workspaceSkills(),
       handles: () => this.conversation.turnHandles(),
+      // Set where a person approved exactly this plan and nobody can be asked about more (ADR-0093): what runs is what they read.
+      settled: () => (truthy(process.env.ORDEWELL_APPROVED_PLAN_ONLY) ? APPROVED_PLAN_ONLY : undefined),
       guard: (before, after) => {
         // Taken out, its work would go on under another id with the person's question gone (ADR-0056 M5).
         const kept = new Set(flattenTasks([...after]).filter(({ type }) => type === 'delegated').map(({ id }) => id));

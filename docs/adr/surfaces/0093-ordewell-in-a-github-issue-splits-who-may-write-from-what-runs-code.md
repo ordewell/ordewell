@@ -40,16 +40,31 @@ The scripts are in `scripts/run-on-github/`, fetched at the workflow's own commi
   ([ADR-0092](../supervision/0092-a-session-from-another-machine-opens-in-full-only-by-its-approved-fingerprint.md)),
   its commit and its run. `run` is refused when that comment was edited after it or by
   anyone else, when the branch moved, or when the plan came from another workflow. Only
-  this repository's own workflows can write as `github-actions`.
-- **What is approved is all shown.** `show` opens the session with an Ordewell of its own
-  and prints every task whole. It refuses what it does not show: settings, approvals,
-  another planner or model, a message nobody sent. A plan too long for one comment is
-  refused, never cut.
+  this repository's own workflows can write as `github-actions`: one that repeats a
+  stranger's text as the start of a comment of its own could forge a plan's.
+- **Every task approved is shown.** `show` opens the session with an Ordewell of its own
+  and prints each one whole. It refuses settings, approvals, another planner or model and
+  a message nobody sent. A plan too long for one comment is refused, never cut. What the
+  planner wrote to itself before, its earlier replies and decisions, goes along unshown.
+- **Only the approved plan runs.** Nobody can be asked about more, so `work` starts
+  Ordewell with `ORDEWELL_APPROVED_PLAN_ONLY=1`: a planner's change to the plan is refused
+  where every one is checked, a script of its own too. It still answers, retries with a
+  note and skips. `finish` compares the tasks that ran with the approved ones, which come
+  from `start`, and publishes nothing when one was added, changed or taken out. An agent
+  that broke into Ordewell on its own machine could still lie about what it did there: a
+  person reads the change before it is merged.
+- **What a job knows, it has from `start`.** People can edit a comment while a job works, so
+  `show` and `finish` take its state from `start`'s outputs, and an edited one loses its plan.
 - **An agent's words are only ever code.** GitHub links no name, issue or address
   there and formats nothing. Hidden characters are written out.
 - **An agent's account holds no token.** The job's runner process has one that can
   write artifacts, and its user may become root. Agents work under another account,
-  which cannot, with an environment built from a short list.
+  which may not, with an environment built from a short list. Its home and the folders
+  GitHub's image leaves open to every account are closed first. Were that account to
+  break out all the same, the job's token could still only read.
+- **A key stays out of what is handed on.** Those files are public in a public
+  repository, and GitHub masks a secret only in logs. An agent that lists its environment
+  would publish it, so it is replaced in them, and a change that holds it is not published.
 - **The result is made anew.** `finish` compares trees and commits the result's as one
   commit on the approved one, to a branch that must not exist. It checks out nothing.
   A change under `.github`, a link or a submodule is refused.
@@ -67,11 +82,13 @@ The scripts are in `scripts/run-on-github/`, fetched at the workflow's own commi
   the repository, not whether they may write now.
 - **Take any comment by the person as a change to the plan.** Rejected: a reply to a
   colleague would start a machine.
-- **Update the comment as each task ends.** Rejected: the agents' job may not write, so a
+- **Update the comment as each task ends.** Rejected for the first version: the agents' job may not write, so a
   second machine would have to watch it for as long as it runs. The comment links to
   the live log.
 - **Let the workflow open the pull request.** Rejected: it needs a repository setting that
   is off by default. The person opens it from a link.
+- **Let the planner add tasks and name them in the result.** Rejected: a person would have
+  approved less than what ran.
 - **Push the agents' own commits.** Rejected: history can hold a file its last commit
   no longer shows, and any author's name.
 

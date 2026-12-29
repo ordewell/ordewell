@@ -107,6 +107,8 @@ export interface PlanChangeScope {
   skills?(): SkillLookup;
   /** The handles the open turn's committed edits gave, each with its task's id, for a later batch to name them by (ADR-0022 P2). */
   handles?(): ReadonlyMap<string, string>;
+  /** Why the plan takes no change at all as it stands, if it takes none. */
+  settled?(): string | undefined;
   /** A further refusal of what the change leaves: the supervisor's oscillation guard (ADR-0029). */
   guard?(before: readonly Task[], after: readonly Task[]): string | undefined;
   /** The node, below the root: a child's change is held to its mandate, where a commit would otherwise approve with no command (ADR-0056 M6). Absent, or undefined, at the root. */
@@ -267,6 +269,8 @@ export class PlanChangeCheck {
 
   private rules<P extends CheckPhase>(change: PlannerChange<P>, phase: P, skills: SkillCheck, read: PlanTasksResult | undefined, normal: Normalized, canSeal?: boolean, lookup?: SkillLookup): CheckedChange {
     const { before, runners, catalog } = normal;
+    const settled = before.length > 0 ? this.scope.settled?.() : undefined;
+    if (settled) return this.refused(change, [{ field: 'tasks', message: settled }]);
     const skillErrors: PlanChangeError[] = skills.errors.map((e) => ({ ...e, field: 'skills' }));
     // A skill nothing installed or upstream provides would fail its task at start, its dependents with it (ADR-0024).
     const unprovided = (after: readonly Task[], builtFrom?: ReadonlyMap<string, readonly string[]>): PlanChangeError[] => (lookup ? unprovidedSkills(before, after, lookup, builtFrom).map((e) => ({ ...e, field: 'skills' })) : []);

@@ -68,7 +68,7 @@ describe('a goal', () => {
   it('brings the issue along when the same person wrote it, and never another\'s', async () => {
     assert.match((await order([said(5, 'Ordewell: fix this')])).text, /fix this\n\nThe issue this was written in, by the same person:\n\nA bug\n\nIt breaks\./);
     assert.equal((await order([said(5, 'Ordewell: fix this')], {}, { author: OTHER })).text, 'fix this');
-    assert.equal((await order([said(5, 'Ordewell: fix this')], {}, { lastEditedAt: later(), editor: OTHER })).text, 'fix this');
+    assert.equal((await order([said(5, 'Ordewell: fix this')], {}, { othersEdited: true })).text, 'fix this');
     assert.doesNotMatch((await order([said(3, 'and delete the tests', OTHER), said(5, 'Ordewell: fix this')])).text, /delete/);
   });
 
@@ -118,8 +118,15 @@ describe('a goal', () => {
     }
   });
 
-  it('is refused in words when it is too long', async () => {
+  it('is not asked for again from an issue somebody else changed, its title included', async () => {
+    const again = said(6, 'Ordewell: try again');
+    const issue = issueWith([shownPlan(4, { state: 'noplan', session: null, asked: 0 }), again], { title: 'Ordewell: add a flag', othersEdited: true });
+    assert.equal((await ask(commented(again), issue)).text, 'try again');
+  });
+
+  it('is refused in words when it is too long, with the issue it stands in too', async () => {
     assert.match((await order([said(5, `Ordewell: ${'x'.repeat(20_001)}`)])).say, /too long/);
+    assert.match((await order([said(5, 'Ordewell: fix this')], {}, { body: '字'.repeat(60_000) })).say, /too long together with the issue/);
   });
 });
 
@@ -148,6 +155,24 @@ describe('run', () => {
     assert.match((await ask(commented(order1), issueWith([shownPlan(4), order1]))).say, /changed as you answered/);
     const at = later();
     assert.match((await ask(commented(order1), issueWith([shownPlan(4, {}, { lastEditedAt: at }), { ...order1, createdAt: at }]))).say, /changed as you answered/);
+  });
+
+  it('is refused right after the plan another person asked for, and taken once there was time to read it', async () => {
+    const plan = shownPlan(4, { by: 3 });
+    const answered = (after, author = ME) => ({ ...said(6, 'run', author), createdAt: new Date(Date.parse(plan.lastEditedAt) + after).toISOString() });
+    const may = { permission: { mona: 'write', eve: 'write' } };
+    const asks = (who) => said(3, 'Ordewell: change it', who);
+    assert.match((await order([asks(OTHER), plan, answered(20_000)], may)).say, /Somebody else had this plan made/);
+    assert.equal((await order([asks(OTHER), plan, answered(61_000)], may)).go, 'run');
+    assert.equal((await order([asks(ME), plan, answered(20_000)], may)).go, 'run');
+    assert.equal((await order([shownPlan(4, { by: 0 }), said(6, 'run')])).go, 'run');
+  });
+
+  it('hands the jobs after it what they need to know, so that none reads it from a comment again', async () => {
+    const what = await go();
+    assert.deepEqual(what.state, stateIn(what.edit.body));
+    const plan = await order([said(5, 'Ordewell: add a flag')]);
+    assert.deepEqual(plan.state, stateIn(plan.post));
   });
 
   it('is refused when somebody edited the plan\'s comment', async () => {
@@ -206,6 +231,20 @@ describe('while something runs', () => {
       assert.equal((await order([shownPlan(4, { state }), said(6, 'stop', OTHER)], busy)).go, '');
     });
   }
+
+  it('does not hold up an issue whose run is gone, or was moved here from another repository', async () => {
+    const gone = { api: { ...api(), run: async (id) => (id === 100 ? null : { status: 'in_progress', workflow_id: 1, event: 'issue_comment' }) } };
+    assert.equal((await order([shownPlan(4, { state: 'planning' }), said(6, 'Ordewell: more')], gone)).go, 'plan');
+    assert.match((await order([shownPlan(4, { state: 'running' }), said(6, 'run')], gone)).say, /no longer kept/);
+  });
+
+  it('an old order that somebody runs again on GitHub starts nothing', async () => {
+    const old = said(3, 'Ordewell: add a flag');
+    const issue = issueWith([old, shownPlan(6, { by: 5 })]);
+    const again = (attempt) => decide({ event: commented(old), issue, api: api(), run: { ...run, attempt }, model: MODEL, key: false });
+    assert.equal((await again(2)).why, 'a later order was taken since');
+    assert.equal((await again(1)).go, 'plan');
+  });
 
   it('stop is an ordinary word when nothing runs', async () => {
     assert.equal((await order([shownPlan(4), said(6, 'stop')])).why, 'nothing is running');

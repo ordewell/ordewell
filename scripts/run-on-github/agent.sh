@@ -6,7 +6,8 @@
 #   agent.sh plan|run    with TEXT, MODEL, MODEL_KEY, FINGERPRINT, BASE, BRANCH
 #
 # ~/out/code is plan's or run's own exit status, or `changed` where the session
-# is not the one the person was shown, or `time` where the run was ended.
+# is not the one the person was shown, `time` where the run was ended, or `key`
+# where the result holds the person's key.
 set -uo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
@@ -25,7 +26,12 @@ cd ~/work || exit 1
 export AI_PROVIDER=opencode ORCHESTRATOR_MODEL=$MODEL ORDEWELL_NO_VERSION_CHECK=1 DO_NOT_TRACK=1
 variable=$(node "$here/model.mjs" "$MODEL")
 if [ -n "${MODEL_KEY:-}" ] && [ -n "$variable" ]; then export "$variable=$MODEL_KEY"; fi
+key=${MODEL_KEY:-}
 unset MODEL_KEY
+# It would put a newer version in place of the one the lockfile holds.
+export OPENCODE_DISABLE_AUTOUPDATE=1
+# The planner answers, retries and skips; what runs is the plan that was approved.
+if [ "$1" = run ]; then export ORDEWELL_APPROVED_PLAN_ONLY=1; fi
 
 # Commits are made in worktrees and squashed by the job that publishes them.
 git config --global user.name Ordewell
@@ -99,6 +105,10 @@ run() {
     git branch --force ordewell-result HEAD
     # Empty when nothing was changed: no bundle then.
     git bundle create "$out/result.bundle" "$BASE..ordewell-result" || rm -f "$out/result.bundle"
+    if [ ${#key} -ge 8 ] && grep -qF -f <(printf '%s' "$key") < <(git diff --text --no-ext-diff --no-textconv "$BASE" ordewell-result); then
+      rm -f "$out/result.bundle"
+      echo key > "$out/code"
+    fi
   fi
   keep_session after.json
 }

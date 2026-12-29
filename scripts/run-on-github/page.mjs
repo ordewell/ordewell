@@ -45,8 +45,8 @@ export const codeTag = (text, most = 200) => `<code>${short(seen(text).replace(/
 export const fold = (summary, inside) => `<details><summary>${summary}</summary>\n\n${inside}\n\n</details>`;
 
 // What the next job and the next answer have to know stands in the comment's
-// first line, unseen: only this workflow's clean jobs can write a comment of
-// github-actions, and an agent's words never start one.
+// first line, unseen: only this repository's own workflows can write a comment of
+// github-actions, and an agent's words never start one of Ordewell's.
 const STATE = /^<!-- ordewell (\{.*\}) -->$/;
 
 export function withState(state, page) {
@@ -149,9 +149,15 @@ export function planBelow(body) {
   return from < 0 || to < from ? '' : `${PLAN_STARTS}\n${fold('The plan that was approved', lines.slice(from, to + 1).join('\n'))}`;
 }
 
+/** A question too long for a comment is cut, and says so. */
+function asked(message) {
+  const whole = quoted(message);
+  return whole.length < LONGEST_COMMENT / 2 ? whole : `${quoted(short(message, 3_000))}\n\nIt went on; this is its start.`;
+}
+
 export const questionPage = ({ login, message }) => [
   `@${login} **Ordewell asks:**`,
-  quoted(message) || 'The planner gave no plan and said nothing.',
+  asked(message) || 'The planner gave no plan and said nothing.',
   'Answer `Ordewell: your answer`. No machine runs until then.',
 ].join('\n\n');
 
@@ -168,7 +174,7 @@ const MOST_LINES = 40;
 
 /** How a run ended. Task lines and decisions are an agent's words. */
 export function resultPage({ login, headline, tasks, decided, next, log = '' }) {
-  const lines = tasks.slice(0, MOST_LINES).map(({ number, title, status, line, added }) => `- ${STATUS[status] ?? 'Not finished'}: ${number}. ${quotedLine(title)}${added ? ' (added by the planner)' : ''}${line ? `\n  ${quotedLine(line)}` : ''}`);
+  const lines = tasks.slice(0, MOST_LINES).map(({ number, title, status, line, added }) => `- ${STATUS[status] ?? 'Not finished'}: ${number}. ${quotedLine(title)}${added ? ' (not in the plan you approved)' : ''}${line ? `\n  ${quotedLine(line)}` : ''}`);
   if (tasks.length > MOST_LINES) lines.push(`- and ${tasks.length - MOST_LINES} more`);
   return [
     `@${login} ${headline}`,

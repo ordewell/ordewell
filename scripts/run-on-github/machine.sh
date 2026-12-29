@@ -48,6 +48,8 @@ make_agent() {
   sudo useradd --no-create-home --shell /bin/bash agent
   sudo install -d -m 0750 -o agent -g agent /home/agent
   chmod o-rwx "$HOME"
+  # GitHub's image leaves these open to every account, and the machine's own programs read from them.
+  sudo chmod -R o-w /opt /usr/share
   sudo install -d -m 0755 /opt/run-on-github
   sudo cp -R "$here/." /opt/run-on-github/
   sudo cp -R "$repository" /home/agent/work

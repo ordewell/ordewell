@@ -65,6 +65,61 @@ describe('a wake-up turn at Act', () => {
   });
 });
 
+describe('a run held to its approved plan (ORDEWELL_APPROVED_PLAN_ONLY)', () => {
+  const PLAN = [task('t1', 1), task('t2', 2, { dependencies: ['t1'] })];
+  const held = () => {
+    vi.stubEnv('ORDEWELL_APPROVED_PLAN_ONLY', '1');
+    return wokenUp(ACT, PLAN);
+  };
+  const asPlanned = (env: Env) => env.session.planTasks.map(({ id, prompt }) => [id, prompt]);
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('takes no task the supervisor adds, by an edit or as a script, and starts none', async () => {
+    const env = await held();
+    const before = asPlanned(env);
+    const tools = env.planner.tools();
+
+    const added = await tools.editPlan!({ ops: [{ op: 'add', task: { title: 'Add a cache', prompt: 'add a cache' } }] }, ctx);
+    const script = await tools.runScript!({ title: 'Push', commands: [['git', 'push']] }, ctx);
+    env.planner.calls[0].finish(prose('I could add nothing.'));
+    await settled();
+
+    expect(added.isError).toBe(true);
+    expect(added.text).toMatch(/only the plan that was approved/);
+    expect(script.isError).toBe(true);
+    expect(script.text).toMatch(/only the plan that was approved/);
+    expect(asPlanned(env)).toEqual(before);
+    expect(env.scripts.spawnedIds()).toEqual([]);
+    expect(env.run.spawnedIds()).toEqual(['t1']);
+  });
+
+  it('takes no change of an approved task either', async () => {
+    const env = await held();
+    const before = asPlanned(env);
+
+    for (const op of [{ op: 'update' as const, taskId: '#2', changes: { prompt: 'something else' } }, { op: 'remove' as const, taskId: '#2' }]) {
+      expect((await env.planner.tools().editPlan!({ ops: [op] }, ctx)).isError).toBe(true);
+    }
+
+    expect(asPlanned(env)).toEqual(before);
+  });
+
+  it('still lets the supervisor answer, stop, retry and skip', async () => {
+    const env = await held();
+    const tools = env.planner.tools();
+
+    const said = [
+      await tools.messageTask!({ task: '1', text: 'use Postgres' }, ctx),
+      await tools.stopTask!({ task: '1' }, ctx),
+      await tools.retryTask!({ task: '1', from: 'fresh', message: 'keep the old name' }, ctx),
+      await (await held()).planner.tools().skipTask!({ task: '1', reason: 'not needed' }, ctx),
+    ];
+
+    expect(said.filter(({ isError }) => isError).map(({ text }) => text)).toEqual([]);
+  });
+});
+
 const SUPERVISOR = { kind: 'supervisor', level: 'act' } as const;
 
 const byTitle = (env: Env, title: string) => env.session.planTasks.find((t) => t.title === title)!;

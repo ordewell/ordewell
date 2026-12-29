@@ -39,7 +39,7 @@ Ordewell away, delete the file.
 | --- | --- |
 | `Ordewell: add a dark mode` as an issue's title, at the start of its text, or as a comment | A plan, or a question |
 | `Ordewell: by letters, not words` | Answers the question, or changes the plan |
-| `run` | Runs the plan shown last |
+| `run` | Runs the plan shown last, whoever asked for it |
 | `stop` | Ends what is running |
 
 `Ordewell:` with its colon has to come first, and `run` or `stop` has to be the whole
@@ -54,18 +54,24 @@ write a new one.
 - After a run that failed, was stopped or met a limit, `run` starts the same plan
   from the beginning. After one that is done, `Ordewell:` starts a new goal, from the
   default branch as it is then.
-- Nobody can answer while a run works. The planner decides what comes up, and the
-  result lists it under *Decided without you*.
+- Nobody can answer while a run works. The planner answers its agents' questions, tries
+  a failed task again or skips one, and the result lists that under *Decided without
+  you*. It cannot add a task or change one: only the plan you approved runs. The
+  comment links to the live log meanwhile.
 
 ## Who can use it
 
 Only a person who may write to the repository at that moment, which is asked of
-GitHub for every order. Comments of anyone else, of bots and on pull requests
-start nothing.
+GitHub for every order. Anyone else's order reaches no agent and gets no answer, but
+looking up who wrote it takes a machine about ten seconds. Comments of bots and on pull
+requests do not even start that. If strangers flood an issue with orders, yours waits
+behind them: lock the issue.
 
 `run` starts exactly the plan that was shown. It is refused when that plan or its
-comment changed, or when the default branch moved on: ask for the plan again. The
-result is not published when you edit or delete your `run` while it works.
+comment changed, when the default branch moved on, or when somebody else had the plan
+changed less than a minute before. The result is not published when you edit or delete
+your `run` while it works, or when it holds work of a task that is not in the plan
+you approved.
 
 ## What it costs, and where your code goes
 
@@ -73,18 +79,22 @@ result is not published when you edit or delete your `run` while it works.
   that OpenCode offers for a limited time. The goal and the code the agents read go to
   OpenCode and to the model's provider. By OpenCode's documentation the provider keeps
   nothing and trains on nothing. By OpenCode's terms, OpenCode itself may use what
-  an unpaid account sends to improve its services. The free model has a limit that
-  OpenCode does not publish; when it is used up, the comment says so, and until when if
-  that is known.
+  an unpaid account sends, and what comes back, to develop and improve its services. The
+  free model has a limit that OpenCode does not publish; when it is used up, the comment
+  says so, and until when if that is known.
 - **Your own key.** Under *Settings > Secrets and variables > Actions*, add a secret
   `ORDEWELL_KEY` and a variable `ORDEWELL_MODEL`, such as
   `openrouter/deepseek/deepseek-v4.1`. The part before the first `/` is the key's provider:
   anthropic, deepseek, google, groq, mistral, openai, opencode, openrouter or xai. The
-  agents can read this key, so give it a spending limit.
+  agents can read this key, so give it a spending limit. It is taken out of what is
+  shown and handed on, but an agent set on giving it away could.
 - **GitHub's machines.** Free in a public repository. In a private one they count
-  against your account's minutes. A plan ends after 20 minutes at most, a run after 50.
+  against your account's minutes, each job rounded up to a whole one, so there an order
+  by somebody who may only read costs you one too. With no minutes left GitHub starts
+  nothing, and nobody answers. A plan ends after 20 minutes at most, a run after 50.
 - **A public repository is public.** Anyone can read the goal, the plan, the logs and
-  the files a run hands on.
+  the files a run hands on, which hold what the agents read and wrote. GitHub keeps
+  those files for up to 30 days.
 
 The project itself learns only how many plans were made and approved in all:
 [what Ordewell sends](what-ordewell-sends.md).

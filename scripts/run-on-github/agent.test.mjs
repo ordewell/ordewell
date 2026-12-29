@@ -129,10 +129,42 @@ describe('the agents\' part', { skip: noTimeout, concurrency: 4 }, () => {
     assert.equal(idle.read('out/result.bundle'), null);
   });
 
+  it('holds a run to the approved plan, and keeps the OpenCode the lockfile names', async () => {
+    const { run, read } = home('[ "$1" = run ] && save ran');
+    await run('run', { FINGERPRINT: 'ow1-x' });
+    assert.match(read('env.txt'), /^ORDEWELL_APPROVED_PLAN_ONLY=1$/m);
+    assert.match(read('env.txt'), /^OPENCODE_DISABLE_AUTOUPDATE=1$/m);
+    const planned = home('[ "$1" = plan ] && save new');
+    await planned.run('plan');
+    assert.doesNotMatch(planned.read('env.txt'), /APPROVED_PLAN_ONLY/);
+  });
+
+  it('hands on no result that holds the person\'s key', async () => {
+    const { run, read } = home('[ "$1" = run ] && { save ran; git config user.name x; { echo "key: $OPENROUTER_API_KEY"; seq 1 200000; } > .env.test; git add -A; git commit -q -m work; }');
+    await run('run', { FINGERPRINT: 'ow1-x', MODEL: 'openrouter/x/y', MODEL_KEY: 'sk-or-the-key' });
+    assert.equal(read('out/code'), 'key\n');
+    assert.equal(read('out/result.bundle'), null);
+  });
+
   it('ends a run that takes too long, and says so', async () => {
     const { run, read } = home('[ "$1" = run ] && exec sleep 60');
     await run('run', { FINGERPRINT: 'ow1-x', RUN_LIMIT: '1s' });
     assert.equal(read('out/code'), 'time\n');
+  });
+});
+
+describe('what is handed on', () => {
+  it('holds the person\'s key nowhere, and is otherwise the same to the byte', () => {
+    const folder = mkdtempSync(join(root, 'back-'));
+    const text = Buffer.concat([Buffer.from('{"output":"OPENAI_API_KEY=sk-secret-1"} é '), Buffer.from([0xff, 0x00])]);
+    writeFileSync(join(folder, 'session.json'), text);
+    writeFileSync(join(folder, 'log.txt'), 'nothing here');
+    const redact = (key) => execFileSync(process.execPath, [join(here, 'redact.mjs'), folder], { env: { ...process.env, MODEL_KEY: key } });
+    for (const none of ['', 'é', 'log']) redact(none);
+    assert.deepEqual(readFileSync(join(folder, 'session.json')), text);
+    redact('sk-secret-1\n');
+    assert.equal(readFileSync(join(folder, 'session.json'), 'latin1'), text.toString('latin1').replace('sk-secret-1', '<your key>'));
+    assert.equal(readFileSync(join(folder, 'log.txt'), 'utf8'), 'nothing here');
   });
 });
 

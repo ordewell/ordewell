@@ -99,10 +99,20 @@ async function main(env) {
   const api = github({ token: env.GH_TOKEN, repository: env.GITHUB_REPOSITORY, api: env.GITHUB_API_URL });
   const last = newest((await api.issue(Number(env.ISSUE))).comments);
   if (last?.id !== Number(env.COMMENT) || last.job !== Number(env.GITHUB_RUN_ID)) throw new Error('The comment is no longer this run\'s.');
-  const { id, body, shownAt, tampered, ...state } = last;
+  if (!['planning', 'noplan'].includes(last.state)) throw new Error('What this run made was shown already.');
+  const { id } = last;
+  const state = JSON.parse(env.STATE);
   const sent = env.FINGERPRINT ? env.TEXT : `${env.TEXT}\n\n${own('notes.txt')}`;
   const said = [...(state.session?.said ?? []), digest(sent)];
-  await api.edit(id, shown({ result: env.RESULT, back: returned(env.BACK), state, said, login: env.LOGIN, read: readWith(env) }));
+  let page;
+  try {
+    page = shown({ result: env.RESULT, back: returned(env.BACK), state, said, login: env.LOGIN, read: readWith(env) });
+  } catch (error) {
+    // A session made to break this job must not leave the comment at *Making a plan*.
+    console.error(JSON.stringify(`${error.stack}`));
+    page = comment({ ...state, state: 'noplan' }, `@${env.LOGIN} **The plan could not be read.** Answer \`Ordewell: try again\`, or say it differently.`);
+  }
+  await api.edit(id, page);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) await main(process.env);

@@ -25,12 +25,28 @@ export function github({ token, repository, api = 'https://api.github.com' }) {
   }
   const repo = `/repos/${owner}/${name}`;
   return {
-    /** The issue as it stands now, with its newest hundred comments, oldest first. */
-    async issue(number) {
-      const answer = await call('POST', '/graphql', { query: ISSUE, variables: { owner, name, number } });
-      if (answer?.errors?.length) throw new Error(`GitHub could not read issue ${number}: ${answer.errors[0].type ?? 'an error'}`);
-      const { issue, defaultBranchRef } = answer.data.repository;
-      return issue && { ...issue, comments: issue.comments.nodes, head: { branch: defaultBranchRef.name, sha: defaultBranchRef.target.oid } };
+    /**
+     * The issue as it stands now, with its comments, oldest first: from the
+     * newest back to Ordewell's last one, the order it was for and the comment
+     * `order`, however much others wrote in between.
+     */
+    async issue(number, order) {
+      let comments = [];
+      for (let page = 1, before = null; ; page += 1) {
+        const answer = await call('POST', '/graphql', { query: ISSUE, variables: { owner, name, number, before } });
+        if (answer?.errors?.length) throw new Error(`GitHub could not read issue ${number}: ${answer.errors[0].type ?? 'an error'}`);
+        const { issue, defaultBranchRef } = answer.data.repository;
+        if (!issue) return null;
+        comments = [...issue.comments.nodes, ...comments];
+        const last = newest(comments);
+        const there = (id) => !id || comments.some((one) => one.databaseId === id);
+        if (page < MOST_PAGES && issue.comments.pageInfo.hasPreviousPage && !(last && there(last.asked) && there(order))) {
+          before = issue.comments.pageInfo.startCursor;
+          continue;
+        }
+        const { userContentEdits: edits, timelineItems: renames, ...rest } = issue;
+        return { ...rest, comments, othersEdited: byOthers(issue.author, edits, renames), head: { branch: defaultBranchRef.name, sha: defaultBranchRef.target.oid } };
+      }
     },
     permission: (login) => call('GET', `${repo}/collaborators/${encodeURIComponent(login)}/permission`),
     run: (id) => call('GET', `${repo}/actions/runs/${Number(id)}`),
@@ -44,15 +60,23 @@ export function github({ token, repository, api = 'https://api.github.com' }) {
 }
 
 const WHO = '__typename login ... on User { databaseId } ... on Bot { databaseId }';
-const ISSUE = `query($owner: String!, $name: String!, $number: Int!) {
+/** Each of a hundred comments. */
+const MOST_PAGES = 20;
+const ISSUE = `query($owner: String!, $name: String!, $number: Int!, $before: String) {
   repository(owner: $owner, name: $name) {
     defaultBranchRef { name target { oid } }
     issue(number: $number) {
       title body lastEditedAt author { ${WHO} } editor { ${WHO} }
-      comments(last: 100) { nodes { databaseId body createdAt lastEditedAt author { ${WHO} } editor { ${WHO} } } }
+      userContentEdits(last: 100) { totalCount nodes { editor { ${WHO} } } }
+      timelineItems(last: 100, itemTypes: [RENAMED_TITLE_EVENT]) { totalCount nodes { ... on RenamedTitleEvent { actor { ${WHO} } } } }
+      comments(last: 100, before: $before) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { ${WHO} } editor { ${WHO} } } }
     }
   }
 }`;
+
+/** Whether anyone but its author ever changed the text or the title. GitHub's `editor` names only the last one, and says nothing of the title. */
+const byOthers = (author, edits, renames) => [...edits.nodes.map(({ editor }) => editor), ...renames.nodes.map(({ actor }) => actor)].some((who) => !who || who.databaseId !== author?.databaseId)
+  || edits.totalCount > edits.nodes.length || renames.totalCount > renames.nodes.length;
 
 const isBot = (who) => who?.__typename === 'Bot' && who.databaseId === BOT;
 
@@ -88,5 +112,5 @@ export async function standing(event, issue, api) {
   if (written.lastEditedAt || !asSent) return { no: 'it was edited' };
   const held = await api.permission(author.login);
   if (held?.user?.id !== author.databaseId || !['admin', 'write'].includes(held.permission)) return { no: 'its author may not write to this repository' };
-  return { login: author.login, comment };
+  return { login: author.login, author: author.databaseId, comment };
 }

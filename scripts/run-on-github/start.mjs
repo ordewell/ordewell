@@ -13,12 +13,19 @@ const BUSY = ['planning', 'running'];
 /** States whose plan was shown whole and did not end in a pull request, so that `run` can still mean it; `running` is one whose machine was lost. */
 const RUNNABLE = ['plan', 'running', 'failed', 'stopped', 'limit'];
 export const SESSION = 'ordewell-session';
+/** Two people who answer at once: the plan one of them just had changed is not the one the other read. */
+const TIME_TO_READ = 60_000;
+/** All a planner is told, an issue's own text included: an environment variable holds 128 KiB, and a character may take three bytes. */
+const LONGEST_TEXT = 40_000;
 
 const silent = (why) => ({ go: '', why });
 const answer = (say) => ({ go: '', say });
 
 /** Whether every word of the issue is this person's: anyone else's stays out, since the agent would read it as an order. */
-const isOwn = (issue, login) => issue.author?.login === login && (!issue.lastEditedAt || issue.editor?.login === login);
+const isOwn = (issue, login) => issue.author?.login === login && !issue.othersEdited;
+
+/** Who gave an order, by its comment or with 0 the issue: an id, and nothing for one that is gone. */
+const askedBy = (id, issue) => (id === 0 ? issue : issue.comments.find((one) => one.databaseId === id))?.author?.databaseId;
 
 /** An issue its own author names Ordewell in says what it is about. */
 function goalWith(text, issue, login) {
@@ -30,7 +37,7 @@ function goalWith(text, issue, login) {
 /** The goal a comment, or with 0 the issue, asked for: only while it stands as it was, and is this person's own. */
 function asked(id, issue, login) {
   const written = id === 0 ? issue : issue.comments.find((one) => one.databaseId === id);
-  if (written?.author?.login !== login || written.lastEditedAt) return null;
+  if (written?.author?.login !== login || written.lastEditedAt || written.othersEdited) return null;
   return (id === 0 ? orderInIssue(issue) : orderInComment(written.body))?.text ?? null;
 }
 
@@ -44,9 +51,13 @@ export async function decide({ event, issue, api, run, model, key }) {
   const last = newest(issue.comments);
   const by = event.comment?.id ?? 0;
   if (last?.by === by) return silent('it was answered already');
+  // Somebody pressed GitHub's *Re-run* on an old order: it was for what stood here then.
+  if (run.attempt > 1 && last?.by > by) return silent('a later order was taken since');
 
   // A machine that was lost leaves its comment saying it still works.
-  const busy = last && BUSY.includes(last.state) && last.job !== run.id && (await api.run(last.job))?.status !== 'completed';
+  // So does one whose run is gone: deleted, or left behind when the issue moved here.
+  const works = last && BUSY.includes(last.state) && last.job !== run.id ? await api.run(last.job) : null;
+  const busy = !!works && works.status !== 'completed';
   if (said.order === 'stop') return busy ? { go: 'stop' } : silent('nothing is running');
   if (busy) return answer(`This is still ${last.state === 'planning' ? 'making the plan' : 'running'}. Wait for it to end, or answer \`stop\`.`);
 
@@ -65,13 +76,14 @@ export async function decide({ event, issue, api, run, model, key }) {
     const again = `Answer \`Ordewell: plan again\` for a new plan.`;
     if (last.tampered) return answer(`The plan's comment was edited by somebody, so it was not started. ${again}`);
     if (!(Date.parse(last.shownAt) < Date.parse(who.comment.createdAt))) return answer('The plan changed as you answered, so it was not started. Read it, then answer `run`.');
+    if (last.state === 'plan' && !(askedBy(last.by, issue) === who.author) && Date.parse(who.comment.createdAt) - Date.parse(last.shownAt) < TIME_TO_READ) return answer('Somebody else had this plan made, moments before your answer. Read it, then answer `run`.');
     if (last.branch !== issue.head.branch || last.base !== issue.head.sha) return answer(`\`${issue.head.branch}\` has changed since this plan was made, so it was not started. ${again}`);
     if (last.model !== model) return answer(`The model was changed since this plan was made, so it was not started. ${again}`);
     if (problem) return answer(problem);
     if (!await own(last.session)) return answer(`The plan is no longer kept, so it was not started. ${again}`);
     const plan = planBelow(last.body);
     const state = { v: 1, state: 'running', by, job: run.id, session: last.session, asked: last.asked, base: last.base, branch: last.branch, model, goal: last.goal, tasks: last.tasks };
-    return { go: 'run', login, session: last.session, base: last.base, goal: last.goal, edit: { id: last.id, body: comment(state, running({ log: run.log, tasks: last.tasks, now: Date.now() }), plan) } };
+    return { go: 'run', login, session: last.session, base: last.base, goal: last.goal, state, edit: { id: last.id, body: comment(state, running({ log: run.log, tasks: last.tasks, now: Date.now() }), plan) } };
   }
 
   if (problem) return answer(problem);
@@ -87,7 +99,8 @@ export async function decide({ event, issue, api, run, model, key }) {
   const goal = session ? last.goal : short((titled && ownWords(issue.title)) || whole.split('\n').find((line) => line.trim()) || '', 100);
   const state = { v: 1, state: 'planning', by, job: run.id, session, asked: session || first ? last.asked : by, base: issue.head.sha, branch: issue.head.branch, model, goal };
   const text = session || !event.comment || (first && last.asked === 0) ? whole : goalWith(whole, issue, login);
-  return { go: 'plan', login, session, base: state.base, goal, text, post: comment(state, planning({ log: run.log })) };
+  if (text.length > LONGEST_TEXT) return answer('That is too long together with the issue it stands in. Write it in a new issue.');
+  return { go: 'plan', login, session, base: state.base, goal, text, state, post: comment(state, planning({ log: run.log })) };
 }
 
 /** A value for GITHUB_OUTPUT, whose end no text can name. */
@@ -100,8 +113,8 @@ async function main(env) {
   const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
   const { number } = event.issue;
   const api = github({ token: env.GH_TOKEN, repository: env.GITHUB_REPOSITORY, api: env.GITHUB_API_URL });
-  const run = { id: Number(env.GITHUB_RUN_ID), log: `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}` };
-  const issue = await api.issue(number);
+  const run = { id: Number(env.GITHUB_RUN_ID), attempt: Number(env.GITHUB_RUN_ATTEMPT), log: `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}` };
+  const issue = await api.issue(number, event.comment?.id);
   if (!issue) return;
   const model = env.MODEL || FREE_MODEL;
   const what = await decide({ event, issue, api, run, model, key: env.HAS_KEY === 'true' });
@@ -112,6 +125,8 @@ async function main(env) {
   appendFileSync(env.GITHUB_OUTPUT, [
     output('go', what.go),
     output('comment', shown?.id ?? ''),
+    // The jobs after this one take it from here, not from the comment, which people may edit meanwhile.
+    output('state', what.state ? JSON.stringify(what.state) : ''),
     output('login', what.login ?? ''),
     output('model', model),
     output('branch', issue.head.branch),

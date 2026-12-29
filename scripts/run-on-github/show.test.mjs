@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { stateIn } from './page.mjs';
+import { LONGEST_COMMENT, stateIn } from './page.mjs';
 import { digest, returned } from './returned.mjs';
 import { shown } from './show.mjs';
 import { MODEL, planState } from './conversation.fixture.mjs';
@@ -39,6 +39,14 @@ describe('what the planning job left', () => {
     assert.equal(state.state, 'asks');
     assert.equal(state.session.fingerprint, 'ow1-new');
     assert.match(page, /\*\*Ordewell asks:\*\*\n\n`Which one, @octocat\?`\n\nAnswer `Ordewell: your answer`/);
+  });
+
+  it('cuts a question no comment could hold, and says so', () => {
+    for (const message of ['Which? '.repeat(20_000), '`\n'.repeat(30_000), '\u200b'.repeat(30_000)]) {
+      const { page } = show({ code: '3', plan: planOf({ tasks: [], awaitsAnswer: true, message }) });
+      assert.ok(page.length < LONGEST_COMMENT, `${page.length}`);
+      assert.match(page, /It went on; this is its start\./);
+    }
   });
 
   it('counts what this workflow itself told the planner as nobody\'s planted message', () => {

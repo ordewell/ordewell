@@ -17,7 +17,7 @@ export const planState = (more = {}) => ({ v: 1, state: 'plan', by: 1, job: 100,
 
 export const shownPlan = (id, more = {}, comment = {}) => said(id, withState(planState(more), '@mona **The plan is ready.**\n\n<details><summary>1. <code>One</code></summary>\n\n`do it`\n\n</details>\n\nbelow'), BOT, { lastEditedAt: later(), editor: BOT, ...comment });
 
-export const issueWith = (comments, more = {}) => ({ title: 'A bug', body: 'It breaks.', lastEditedAt: null, author: ME, editor: null, head: { branch: 'main', sha: BASE }, comments, ...more });
+export const issueWith = (comments, more = {}) => ({ title: 'A bug', body: 'It breaks.', lastEditedAt: null, author: ME, othersEdited: false, head: { branch: 'main', sha: BASE }, comments, ...more });
 
 export const commented = (comment, sender = comment.author) => ({ action: 'created', comment: { id: comment.databaseId, body: comment.body }, issue: { number: 12 }, sender: { id: sender.databaseId } });
 export const opened = (issue) => ({ action: 'opened', issue: { number: 12, title: issue.title, body: issue.body }, sender: { id: issue.author.databaseId } });

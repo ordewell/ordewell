@@ -4339,7 +4339,8 @@ approving an irreversible or outward effect), edit the plan task by task (a whol
 (`merge_all`), without asking, inside the **Loop
 guards**; a task it adds is approved to run, ops tasks included
 (`addedBy: 'supervisor'`, with its origin recorded in the planner
-conversation). A run holds its own copy,
+conversation). Where `ORDEWELL_APPROVED_PLAN_ONLY=1` is set (ADR-0093) no planner
+changes a plan that stands, at any level: what was approved is what runs. A run holds its own copy,
 `runSettings.supervisorLevel`, which the Command seam reads at each call. A
 Act is the one setting that delegates (`actsForUser`, ADR-0078): autonomy picks
 runner modes and **Autorun** whether a plan starts unreviewed. At Act no wait
