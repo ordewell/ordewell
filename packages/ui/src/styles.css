@@ -2850,17 +2850,27 @@ section.isolation-notice {
   cursor: default;
 }
 
+.start-film {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  margin-top: 12px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
 .start-ways-agents {
   text-align: left;
 }
 
+/* Text in the theme's link colour: a host's accent may be its button fill, too dark to read on its background. */
 .start-back {
   min-height: 24px;
   margin-bottom: 6px;
   padding: 0;
   border: none;
   background: transparent;
-  color: var(--accent);
+  color: var(--ow-fg-link, var(--accent));
   font: inherit;
   font-size: 12px;
   cursor: pointer;
@@ -2938,7 +2948,7 @@ section.isolation-notice {
   display: inline-flex;
   align-items: center;
   min-height: 24px;
-  color: var(--accent);
+  color: var(--ow-fg-link, var(--accent));
 }
 
 .copy-command {

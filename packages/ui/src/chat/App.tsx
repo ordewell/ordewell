@@ -1832,7 +1832,8 @@ export default function App({ layout = 'chat', selection, readBack }: {
         onStop={stopTurn}
         onEscape={handleEscape}
         disabled={false}
-        placeholder={getPlaceholder()}
+        // Until something can plan, the tips name commands that lead nowhere yet, or repeat the first screen's second button.
+        placeholder={getPlaceholder() ?? (nothingCanPlan && !touch ? 'Message' : undefined)}
         hint={replyCue()}
         nextGoal={plannerBusy || isExecuting || isStarting || held.length + queue.length > 0 ? undefined : run.nextGoal}
         tipContext={tipContext}

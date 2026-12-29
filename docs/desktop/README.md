@@ -367,7 +367,7 @@ If one is signed out, press its **Log in** (or **Set API key…** for an agent
 that takes a key), or sign in from its own CLI. With no agent installed and
 no API key, the window offers two ways to start: **Choose a coding agent** lists
 every supported one with how to install it, and **Add an API key** opens the key
-entry. Until one agent is ready it looks again every few
+entry. A link under them opens the film. Until one agent is ready it looks again every few
 seconds, so an install or a sign-in finished in a terminal shows by itself.
 
 With a workspace open:

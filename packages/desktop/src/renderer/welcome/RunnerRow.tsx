@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { CircleCheck, CircleDashed, CircleHelp, CircleSlash, CircleX, ExternalLink, LogIn, KeyRound, RotateCw, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { Button, CopyCommandButton, Icon, RunnerBadge, RunnerNamesContext, runnerName, StartWays, useLookForAgents } from '@ordewell/ui/design';
 import type { AiProvider } from '@ordewell/core';
-import { daemonWaitLine, DETECTING_AGENTS_DETAIL } from '@ordewell/core/plan-utils';
+import { daemonWaitLine, DETECTING_AGENTS_DETAIL, isProviderRunner } from '@ordewell/core/plan-utils';
 import type { DaemonStatus } from '../../shared/bridge';
 import { cardFor } from '../DaemonBar';
 import { KNOWN_RUNNERS, parseRunners, parseRunnersPlatform, type RunnerLine } from '../runners';
@@ -13,7 +13,7 @@ import { RUNNERS_TIMEOUT_MS, agentReady, failureMessage, noRunnerOn, runnerCard,
 
 type RunnersState =
   | { kind: 'loading' }
-  | { kind: 'ready'; lines: RunnerLine[]; daemonPlatform?: string }
+  | { kind: 'ready'; lines: RunnerLine[]; keyPlans: boolean; daemonPlatform?: string }
   | { kind: 'error'; message: string; status?: number };
 
 const TONE_ICON: Record<RunnerTone, LucideIcon> = {
@@ -113,7 +113,7 @@ function ReadyRunners({ lines, busy, onRetry, onLogin, onKey }: {
   return (
     // The badges name an account's runner as its line does (ADR-0082).
     <RunnerNamesContext.Provider value={Object.fromEntries(lines.map((line) => [line.id, line.name ?? '']))}>
-      <ul className="welcome-grid welcome-runners">{cards(shown)}</ul>
+      {shown.length > 0 && <ul className="welcome-grid welcome-runners">{cards(shown)}</ul>}
       {more.length > 0 && (
         <details className="welcome-more">
           <summary className="welcome-more-summary">More agents ({more.length})</summary>
@@ -122,6 +122,18 @@ function ReadyRunners({ lines, busy, onRetry, onLogin, onKey }: {
       )}
     </RunnerNamesContext.Provider>
   );
+}
+
+/**
+ * Whether a key is set that the runner list cannot show: one that plans and
+ * adds no runner, such as Perplexity's (ADR-0070). Asked only when the list is
+ * empty, of what the daemon holds, so it starts no discovery.
+ */
+async function planningKeySet(lines: RunnerLine[]): Promise<boolean> {
+  if (runnerGroups(lines).shown.length > 0) return false;
+  const held = await withTimeout(window.ordewell.daemon.call('models.list', { cached: '1' }), RUNNERS_TIMEOUT_MS, 'The daemon');
+  const providers = held.ok ? (held.data as { providers?: unknown } | null | undefined)?.providers : undefined;
+  return Array.isArray(providers) && providers.some((provider) => typeof provider === 'string' && !isProviderRunner(provider));
 }
 
 /**
@@ -143,14 +155,15 @@ export function RunnerRow({ status, platform }: { status: DaemonStatus | undefin
     const mine = ++generation.current;
     setBusy(true);
     const result = await withTimeout(window.ordewell.daemon.call('runners.list'), RUNNERS_TIMEOUT_MS, 'The daemon');
+    const lines = result.ok ? parseRunners(result.data) : undefined;
+    const keyPlans = lines ? await planningKeySet(lines) : false;
     if (mine !== generation.current) return;
     setBusy(false);
     if (!result.ok) {
       setState({ kind: 'error', message: failureMessage(result), ...(result.status !== undefined ? { status: result.status } : {}) });
       return;
     }
-    const lines = parseRunners(result.data);
-    setState(lines ? { kind: 'ready', lines, daemonPlatform: parseRunnersPlatform(result.data) } : { kind: 'error', message: 'The daemon answered with something that is not a runner list.', status: result.status });
+    setState(lines ? { kind: 'ready', lines, keyPlans, daemonPlatform: parseRunnersPlatform(result.data) } : { kind: 'error', message: 'The daemon answered with something that is not a runner list.', status: result.status });
   }, []);
 
   const looking = useRef(false);
@@ -160,9 +173,10 @@ export function RunnerRow({ status, platform }: { status: DaemonStatus | undefin
     looking.current = true;
     const mine = generation.current;
     const result = await withTimeout(window.ordewell.daemon.call('runners.list'), RUNNERS_TIMEOUT_MS, 'The daemon');
-    looking.current = false;
     const lines = result.ok ? parseRunners(result.data) : undefined;
-    if (lines && mine === generation.current) setState({ kind: 'ready', lines, daemonPlatform: parseRunnersPlatform(result.data) });
+    const keyPlans = lines ? await planningKeySet(lines) : false;
+    looking.current = false;
+    if (lines && mine === generation.current) setState({ kind: 'ready', lines, keyPlans, daemonPlatform: parseRunnersPlatform(result.data) });
   }, []);
   // A login dialog asks about its own agent while it is open.
   useLookForAgents(connected && state.kind === 'ready' && !agentReady(state.lines) && login === null, () => { void look(); });
@@ -201,8 +215,8 @@ export function RunnerRow({ status, platform }: { status: DaemonStatus | undefin
   }, [connected, load]);
 
   const pending = state.kind === 'loading';
-  // A provider with a key is a line of its own (ADR-0070), so no line shown means no agent and no key.
-  const nothingInstalled = state.kind === 'ready' && runnerGroups(state.lines).shown.length === 0;
+  // A provider with a runner is a line of its own while its key is set (ADR-0070).
+  const nothingCanPlan = state.kind === 'ready' && !state.keyPlans && runnerGroups(state.lines).shown.length === 0;
   const card = status && status.state !== 'connecting' ? cardFor(status) : undefined;
   // Named from the first frame: a first probe on a cold machine is long, and
   // skeletons alone read as a window that is stuck.
@@ -230,7 +244,7 @@ export function RunnerRow({ status, platform }: { status: DaemonStatus | undefin
           {keyError && <p className="welcome-banner welcome-banner-error" role="alert">{keyError}</p>}
           {keyWarning && <p className="welcome-banner welcome-banner-warning" role="status">{keyWarning}</p>}
           {keyNext && <p className="welcome-banner welcome-banner-info" role="status">{keyNext}</p>}
-          {state.kind === 'ready' && nothingInstalled ? (
+          {state.kind === 'ready' && nothingCanPlan ? (
             // The chat's own start: the list of agents waits behind its first button, the key entry behind its second.
             <StartWays
               platform={state.daemonPlatform}
@@ -252,7 +266,7 @@ export function RunnerRow({ status, platform }: { status: DaemonStatus | undefin
             </ul>
           )}
           {/* A provider with no key has no card (ADR-0070), so its way in sits under them all, open to every provider. */}
-          {state.kind === 'ready' && !nothingInstalled && (
+          {state.kind === 'ready' && !nothingCanPlan && (
             <p className="welcome-key-line">
               <span>An API key adds a built-in runner on most providers.</span>
               <Button size="sm" icon={KeyRound} disabled={busy} onClick={() => { void setKey({}); }}>Set API key…</Button>

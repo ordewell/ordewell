@@ -17,6 +17,9 @@ function installPlatform(host: string | undefined): 'windows' | 'posix' {
   return typeof navigator !== 'undefined' && /Windows/.test(navigator.userAgent) ? 'windows' : 'posix';
 }
 
+/** The Desktop film on the site: what a run looks like, for someone with no agent to try it with. */
+const FILM_URL = 'https://ordewell.ai/#run';
+
 /** How often a screen that waits for an agent asks again. */
 const LOOK_MS = 5_000;
 
@@ -59,8 +62,11 @@ function AgentChoice({ agent, chosen, onChoose, onOpenLink }: {
   onChoose: () => void;
   onOpenLink: (url: string) => void;
 }): JSX.Element {
+  const item = useRef<HTMLLIElement>(null);
+  // The last ones open below the edge of the list, where nothing would seem to have happened.
+  useEffect(() => { if (chosen) item.current?.scrollIntoView({ block: 'nearest' }); }, [chosen]);
   return (
-    <li className="agent-choice">
+    <li className="agent-choice" ref={item}>
       <button type="button" className="agent-choice-button" aria-expanded={chosen} onClick={onChoose}>
         <span className="agent-choice-name">{agent.label}</span>
         <span className="agent-choice-account">{agent.account}</span>
@@ -128,6 +134,7 @@ export function StartWays({ platform, disabled, onAddKey, onOpenLink }: {
         <button type="button" className="start-way" ref={landing} onClick={() => turn(true)}>Choose a coding agent</button>
         <button type="button" className="start-way" disabled={disabled} onClick={onAddKey}>Add an API key</button>
       </div>
+      <a className="start-film" href={FILM_URL} onClick={(event) => { event.preventDefault(); onOpenLink(FILM_URL); }}>Watch the film</a>
     </div>
   );
 }

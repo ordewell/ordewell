@@ -582,6 +582,8 @@ describe('Welcome: runners', () => {
     const runners = section('Runners');
     await within(runners).findByRole('heading', { name: 'Ordewell needs a coding agent or an API key to start.' });
     expect(within(runners).getAllByRole('button').map((button) => button.textContent)).toEqual(['Choose a coding agent', 'Add an API key']);
+    fireEvent.click(within(runners).getByRole('link', { name: 'Watch the film' }));
+    expect(bridge.shell.openExternal).toHaveBeenCalledWith('https://ordewell.ai/#run');
     expect(runners).not.toHaveTextContent('Claude Code');
 
     fireEvent.click(within(runners).getByRole('button', { name: 'Choose a coding agent' }));
@@ -591,6 +593,22 @@ describe('Welcome: runners', () => {
     fireEvent.click(within(runners).getByRole('button', { name: /^Codex/ }));
     fireEvent.click(within(runners).getByRole('link', { name: 'Codex install guide' }));
     expect(bridge.shell.openExternal).toHaveBeenCalledWith('https://github.com/openai/codex');
+  });
+
+  // Perplexity's key plans and adds no runner, so the runner list alone looks like no key at all.
+  it('does not ask for a key when the one set only plans, and still offers the agents', async () => {
+    installBridge({ routes: { 'runners.list': () => ok({ runners: [] }), 'models.list': () => ok({ providers: ['perplexity'] }) } });
+    render(<Welcome status={CONNECTED} />);
+    const runners = section('Runners');
+    expect(await within(runners).findByText(`More agents (${RUNNER_IDS.length})`)).toBeInTheDocument();
+    expect(within(runners).queryByRole('heading', { name: /^Ordewell needs/ })).toBeNull();
+    expect(within(runners).getByRole('button', { name: 'Set API key…' })).toBeInTheDocument();
+  });
+
+  it('still offers the two ways when the catalog names a provider whose runner the list does not have', async () => {
+    installBridge({ routes: { 'runners.list': () => ok({ runners: [] }), 'models.list': () => ok({ providers: ['openrouter'] }) } });
+    render(<Welcome status={CONNECTED} />);
+    expect(await within(section('Runners')).findByRole('button', { name: 'Choose a coding agent' })).toBeInTheDocument();
   });
 
   it('opens the key entry on Add an API key', async () => {

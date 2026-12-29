@@ -32,11 +32,29 @@ describe('the first screen when nothing can plan', () => {
     nothingCanPlan();
   });
 
-  it('is one sentence and two buttons of the same look, and nothing else', () => {
+  it('is one sentence, two buttons of the same look and a quiet link to the film, and nothing else', () => {
     const buttons = within(card()).getAllByRole('button');
     expect(buttons.map((b) => b.textContent)).toEqual(['Choose a coding agent', 'Add an API key']);
     expect(new Set(buttons.map((b) => b.className)).size).toBe(1);
-    expect(card().textContent).toBe('Ordewell needs a coding agent or an API key to start.Choose a coding agentAdd an API key');
+    expect(card().textContent).toBe('Ordewell needs a coding agent or an API key to start.Choose a coding agentAdd an API keyWatch the film');
+  });
+
+  it('opens the film in the browser, and leaves it out of the list of agents', () => {
+    fireEvent.click(within(card()).getByRole('link', { name: 'Watch the film' }));
+    expect(sent()).toContainEqual({ type: 'openLink', url: 'https://ordewell.ai/#run' });
+    chooseAgent();
+    expect(within(card()).queryByRole('link')).toBeNull();
+  });
+
+  it('gives the message box one plain word, not a tip that repeats the second button, until something can plan', () => {
+    const box = screen.getByRole('textbox', { name: 'Message the planner' }) as HTMLTextAreaElement;
+    post({ type: 'setRunners', runners: [] });
+    expect(box.placeholder).toBe('Message');
+    fireEvent.change(box, { target: { value: 'x' } });
+    fireEvent.change(box, { target: { value: '' } });
+    expect(box.placeholder).toBe('Message');
+    post({ type: 'setPlannerBackends', backends: [{ ...CLAUDE, usable: true }, CODEX], provider: 'claude-code', runner: 'claude-code' });
+    expect(box.placeholder).toMatch(/^Tip: /);
   });
 
   it('keeps the settings folded, which can start nothing yet, and opens them once something can plan', () => {
@@ -66,6 +84,15 @@ describe('the first screen when nothing can plan', () => {
     expect(within(card()).getByRole('link', { name: 'OpenCode install guide' })).toHaveAttribute('href', 'https://opencode.ai/docs');
     fireEvent.click(agentButton('OpenCode'));
     expect(card().querySelector('code')).toBeNull();
+  });
+
+  it('brings what a chosen agent opened into view, which for the last ones is below the edge of the list', () => {
+    const scrolled: Element[] = [];
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) { scrolled.push(this); });
+    chooseAgent();
+    fireEvent.click(agentButton('Kimi Code'));
+    scroll.mockRestore();
+    expect(scrolled).toEqual([agentButton('Kimi Code').closest('li')]);
   });
 
   it('gives only the guide where the vendor gives no single command', () => {

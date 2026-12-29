@@ -129,7 +129,8 @@ describe('the welcome row while no agent is ready', () => {
 
   it('keeps what it shows when a look fails', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    const call = vi.fn(async () => (call.mock.calls.length > 1 ? { ok: false, error: 'away' } : { ok: true, status: 200, data: { runners: [] } }));
+    const lists = () => call.mock.calls.filter(([route]) => route === 'runners.list').length;
+    const call = vi.fn(async (_route: string) => (lists() > 1 ? { ok: false, error: 'away' } : { ok: true, status: 200, data: { runners: [] } }));
     Object.defineProperty(window, 'ordewell', {
       configurable: true,
       value: { daemon: { call }, shell: { openExternal: vi.fn() } } as unknown as OrdewellBridge,
@@ -137,7 +138,7 @@ describe('the welcome row while no agent is ready', () => {
     render(<RunnerRow status={CONNECTED} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Choose a coding agent' }));
     act(() => { vi.advanceTimersByTime(5_000); });
-    await waitFor(() => expect(call).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(lists()).toBe(2));
     expect(screen.getByRole('heading', { name: 'Choose a coding agent' })).toBeInTheDocument();
   });
 });
