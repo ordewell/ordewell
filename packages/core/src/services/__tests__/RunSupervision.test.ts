@@ -156,6 +156,7 @@ describe('a child plan ending (ADR-0057 R4)', () => {
       ['ended blocked or failed', { status: 'failed' as const }],
       ['reports a blocker of its own', { handoff: { ...report, findings: [{ id: 'F1', severity: 'blocker' as const, title: 'It does not start' }] } }],
       ['gave a task up', { handoff: { ...report, subtree: { ...report.subtree, dropped: [{ ref: '1:#2', title: 'Load test', status: 'skipped' as const, failed: true }] } } }],
+      ['left a blocker below that it did not pass up', { handoff: { ...report, subtree: { ...report.subtree, stillOpen: [{ finding: { id: 'F1', severity: 'blocker' as const, title: 'It loses a write' } }] } } }],
       ['left something open', { handoff: { ...report, subtree: { ...report.subtree, open: [{ finding: { id: 'F1', severity: 'major' as const, title: 'The v1 routes still answer' } }] } } }],
     ])('wakes at once for a child that %s', async (_why, over) => {
       vi.useFakeTimers();

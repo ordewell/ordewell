@@ -6340,6 +6340,11 @@ body.vscode-high-contrast-light .task-card.expanded {
 }
 
 /* ---- Slash Command Output ---- */
+/* Always there, so the note is claimed only once this place is on screen. */
+.subplanner-note-strip:not(:empty) {
+  margin: 12px 14px;
+}
+
 .slash-output {
   margin: 8px 14px;
   padding: 10px 14px;

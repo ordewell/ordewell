@@ -58,7 +58,7 @@ describe('the daemon route table', () => {
   // A phone works in the computer's projects alone (ADR-0088): a row that says it has no folder is held to none.
   it('keeps these rows, and only these, free of any folder', () => {
     expect(rows.filter(([, spec]) => spec.phone === 'no-folder').map(([id]) => id)).toEqual([
-      'server.info', 'workspaces.list', 'workspaces.projects', 'phones.push', 'phones.setPush', 'phones.dropPush',
+      'server.info', 'workspaces.list', 'workspaces.projects', 'phones.push', 'phones.setPush', 'phones.dropPush', 'settings.subplannerNote',
     ]);
     expect(rows.filter(([, spec]) => spec.phone === 'no-folder' && spec.query !== undefined)).toEqual([]);
   });

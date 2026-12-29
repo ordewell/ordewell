@@ -114,7 +114,7 @@ function outlined({ prompt: _prompt, attemptSkills: _skills, outputSummary: _out
 }
 
 function outlinedHandoff({ commit: _commit, artifacts: _artifacts, subtree, ...handoff }: HandoffDigest): HandoffDigest {
-  return { ...handoff, summary: '', findings: [], ...(subtree ? { subtree: { ...subtree, open: [], promoted: [] } } : {}) };
+  return { ...handoff, summary: '', findings: [], ...(subtree ? { subtree: { ...subtree, open: [], promoted: [], stillOpen: undefined } } : {}) };
 }
 
 function line(text: string): string {

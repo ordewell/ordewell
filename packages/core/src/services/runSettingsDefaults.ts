@@ -50,6 +50,12 @@ export const RETIRED_RUN_SETTINGS: readonly string[] = ['delegatedTasksPerPlan',
  */
 export const MIN_DELEGATED_TOKENS = 3_000_000;
 
+/**
+ * The limit of each subplanner until the person sets another (ADR-0055 D19):
+ * the default's, and what turning Subplanners on again offers where none was kept.
+ */
+export const SUGGESTED_LIMIT = 200_000_000;
+
 /** The shortest log cleanup interval: a week. */
 export const MIN_LOG_CLEANUP_DAYS = 7;
 
@@ -97,9 +103,9 @@ export interface GlobalRunSettings {
    */
   delegationUnlimited: boolean;
   /**
-   * The last budget the user entered, kept while delegation is off so turning
-   * it on again asks for nothing. 0 is none yet: the first enable takes a
-   * number from the user, never a default. It never turns delegation on.
+   * The last budget the user entered, or the default until they enter one,
+   * kept while delegation is off so turning it on again asks for no number.
+   * It never turns delegation on.
    */
   delegationBudget: number;
   /** How many levels a tree may open below the root plan (ADR-0055 D19). Kept, like the budget, while delegation is off. */
@@ -116,9 +122,9 @@ export const RUN_SETTINGS_DEFAULTS: Readonly<GlobalRunSettings> = {
   autorun: false,
   supervisorRetryLimit: DEFAULT_SUPERVISOR_RETRY_LIMIT,
   wakeUpReadBudget: DEFAULT_WAKE_UP_READ_BUDGET,
-  delegationTokens: 0,
+  delegationTokens: SUGGESTED_LIMIT,
   delegationUnlimited: false,
-  delegationBudget: 0,
+  delegationBudget: SUGGESTED_LIMIT,
   delegationDepth: DEPTH_LIMIT.default,
 };
 

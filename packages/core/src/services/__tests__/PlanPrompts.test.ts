@@ -352,7 +352,7 @@ const CONVERSATION_RULES_AS_TODAY = [
   '- Slices are parallel when none decides something another relies on (an interface, a schema, a name, a behaviour): make that shared decision a small leading task that fixes it, not the first layer of a chain. A breaking change to a name, schema or interface travels with its consumers and its migration, in one task or an expand-contract chain: disjoint files do not make them parallel.',
   '- Each brief states its boundary: what is out of scope, and which tasks running in parallel own the neighbouring files or areas, named by what they own. A decision several tasks share (an interface, a name, a limit such as a size ceiling a test pins) is named in each brief that touches it, with the task that owns it.',
   '- A task depends on another only to consume what it creates (an interface, a schema, a registry, a file layout, a fixture), named in its brief, or where another rule orders them. Once a leading task fixes a contract the rest only add to (a registry or layout where each addition is a new file), each depends on it alone, never on its siblings.',
-  '- Keep one line of reasoning, or a small job, in one task: split, each part guesses at the others, and atomising only adds handoffs. This never justifies chaining layers a contract task can decouple.',
+  '- Keep one line of reasoning, a small job or the small fixes of one review in one task: split, each part guesses at the others. This never justifies chaining layers a contract task can decouple.',
   '- Build shared verification once: where several tasks need the same kind of check (a test harness, fixtures, golden files), one early task builds it and each runs it on its own slice. Each such brief asks for the tests that prove its slice, not a suite of its own.',
   '- Each task verifies its own slice when it runs, so its check never needs what a later or parallel task writes: work it cannot check passes unproven. If the project does not build, import or collect its tests as it stands, a leading task restores that and the rest depend on it.',
 ];
@@ -413,14 +413,16 @@ describe('research tasks (ADR-0037)', () => {
     const guide = section(prompt(harness), 'READ-ONLY TASKS:');
     // A research task is a read-only task, so what the guide says of one (sealed runs, a throwaway worktree, nothing lands) is not restated.
     expect(guide).toMatch(/runs anything sealed.*throwaway worktree.*None of that lands/);
-    expect(guide).toMatch(/Brief a research task as WHO EXPLORES says, asking a report of the evidence for and against, with file:line references and what it ran and what happened/);
+    expect(guide).toMatch(/Its prompt asks one narrow question and says where to start and when to stop \(three confirmed bugs, say\)\. Ask for the evidence for and against/);
+    // What a later task would otherwise read again (#769/F3).
+    expect(guide).toMatch(/a short map of the code read \(file, lines, what is there\)/);
     expect(section(prompt(harness), 'WHO EXPLORES:')).toMatch(/self-contained brief, since a task never sees this conversation: its goal, its inputs, what to report back, and how its result will be checked/);
   });
 
-  it.each([false, true])('says the planner decides how many, bounded by Parallel (harness: %s)', (harness) => {
+  // Broad searches over the same code were half of one tree's tokens (#769/F1).
+  it.each([false, true])('starts the next search only on what the last one gave, and a fix at the first finding (harness: %s)', (harness) => {
     const p = prompt(harness);
-    expect(section(p, 'READ-ONLY TASKS:')).toMatch(/Start one research task for each independent question; the Parallel limit caps how many run/);
-    expect(section(p, 'READ-ONLY TASKS:')).toMatch(/In a report turn, start another only when the report opens a genuinely new question/);
+    expect(section(p, 'READ-ONLY TASKS:')).toMatch(/Begin the first fix as soon as a finding is confirmed, and another search only if the last gave something/);
     expect(section(p, 'DEFAULTS:')).not.toMatch(/Parallel limit/);
   });
 
@@ -430,14 +432,14 @@ describe('research tasks (ADR-0037)', () => {
     expect(format).toContain('"research": false,');
     const example = JSON.parse(p.split('\n').find((line) => line.startsWith('{ "id": "scout-1"'))!);
     expect(example).toMatchObject({ readOnly: true, research: true, type: 'ai' });
-    expect(example.prompt).toMatch(/Start at .*Report: .*the command you ran with its result/);
+    expect(example.prompt).toMatch(/Start at .*stop once it is confirmed or ruled out.*Report: .*the command you ran with its result, and a map of the code you read/);
   });
 
   it('sends the failure to explain and the open problem to research tasks', () => {
     const strategy = section(prompt(true), 'STRATEGY:');
     expect(strategy).toMatch(/reproduce it first, investigate competing hypotheses in parallel, then fix/);
     expect(strategy).toMatch(/When one sealed command settles a hypothesis, test it yourself this turn\. Give each other hypothesis a research task of its own that reports the evidence for and against it \(WHO EXPLORES\)/);
-    expect(strategy).toMatch(/An open problem with no known path: a search \(WHO EXPLORES\)\. Plan only the first round of exploration, as research tasks that each report on one question\. Their reports wake you/);
+    expect(strategy).toMatch(/An open problem with no known path, or work still to be found, such as bugs: a search by research tasks, never by your own agents \(WHO EXPLORES\)\. Plan only its first round now: one to three narrow ones\. Their reports wake you/);
   });
 
   it('is in the conversation prompt only, not the one-shot planner\'s', () => {
@@ -490,7 +492,7 @@ describe('who explores: three tiers, search (ADR-0037 R5)', () => {
     expect(rule).toMatch(/- Read it yourself: the project's own guides .*, a map of its directories, and targeted lookups .* whose detail decides your next step or question\. Stop when you can decide the next step/);
     expect(rule).toMatch(inTurn);
     expect(rule).toMatch(/- A task: when finding out needs a worktree \(reproduce, build, prototype\), another runner or model's judgement, or the user's sight and power to stop it, or when a later task will act on its findings\./);
-    expect(rule).toMatch(/That later task depends on it and gets the findings in its handoff: do not retell them in its brief/);
+    expect(rule).toMatch(/That later task depends on it and gets them in its handoff: its brief names those it acts on \(`#4\/F3`\) and retells none/);
     expect(rule).toMatch(/A loop's fix may depend on it only when the check does: make the check depend on it, and the fix reads the report with `read`\./);
     expect(rule).toMatch(/- Search: a problem that needs rounds of branching.* is the explore skill/);
     for (const text of ['WHO EXPLORES:', '- Read it yourself:', '- A task:', '- Search:', 'no pasted file bodies', 'The test:', 'A first plan may be research tasks alone', 'pull its full report with task_output', 'Keep the session fresh']) {
@@ -588,7 +590,7 @@ describe('who explores: three tiers, search (ADR-0037 R5)', () => {
     const p = prompt(harness, runner);
     expect(section(p, 'WORKFLOW:')).toMatch(/Orient yourself as WHO EXPLORES says: read only what decides your next step or question, and delegate the rest/);
     expect(section(p, 'STRATEGY:')).toMatch(/research task of its own .*\(WHO EXPLORES\)/);
-    expect(section(p, 'STRATEGY:')).toMatch(/An open problem with no known path: a search \(WHO EXPLORES\)/);
+    expect(section(p, 'STRATEGY:')).toMatch(/An open problem with no known path, or work still to be found, such as bugs: a search by research tasks/);
     expect(section(p, 'READ-ONLY TASKS:')).toMatch(/whose report should come back to you, as WHO EXPLORES says/);
     expect(section(p, 'RESEARCH PHASE:')).not.toMatch(/WHO EXPLORES|wait for/i);
   });
@@ -817,7 +819,7 @@ describe('planner parallelism rules under worktree isolation (ADR-0013)', () => 
     for (const p of [conversation(LONE_REPO), oneShot(LONE_REPO)]) {
       expect(p).toMatch(/Once a leading task fixes a contract the rest only add to \(a registry or layout where each addition is a new file\), each depends on it alone, never on its siblings\./);
       expect(p).toMatch(/make that shared decision a small leading task that fixes it, not the first layer of a chain\./);
-      expect(p).toMatch(/- Keep one line of reasoning, or a small job, in one task: .* This never justifies chaining layers a contract task can decouple\./);
+      expect(p).toMatch(/- Keep one line of reasoning, a small job or the small fixes of one review in one task: .* This never justifies chaining layers a contract task can decouple\./);
     }
   });
 
@@ -1081,8 +1083,8 @@ describe('the strategy step and the context rules (#108)', () => {
     expect(strategy).toMatch(/- A failure to explain: reproduce it first, investigate competing hypotheses in parallel, then fix\./);
     expect(strategy).toMatch(/failing test or a command that fails is the reproduction, and what the fix is checked against/);
     expect(strategy).toMatch(/Plan the fix once the reports name the cause/);
-    expect(strategy).toMatch(/- An open problem with no known path: a search \(WHO EXPLORES\)\. Plan only the first round of exploration, as research tasks/);
-    expect(strategy).toMatch(/extend the plan with the next round/);
+    expect(strategy).toMatch(/- An open problem with no known path, or work still to be found, such as bugs: a search by research tasks, .*Plan only its first round/);
+    expect(strategy).toMatch(/extend the plan with the fixes, the build or the next round/);
   });
 
   it('offers run_script for an exact effect only where the execution tools are', () => {
@@ -1338,10 +1340,18 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
     expect(on.replace(section, '')).toBe(off);
   });
 
+  it('has the outline say when it uses subplanners and for what, and asks a subplanner, whose reply nobody reads, for no such line', () => {
+    const line = 'The outline says in one sentence what subplanners do.';
+    expect(prompt({ delegation })).toContain(line);
+    expect(prompt({ delegation, autorun: false })).toContain(line);
+    expect(prompt()).not.toContain('subplanners do');
+    expect(prompt({ delegation, subplanner: brief })).not.toContain(line);
+  });
+
   it('teaches a flat plan as the default, a separable subdomain, the paths and a check', () => {
     const on = prompt({ delegation });
-    expect(on).toMatch(/flat plan stays the default: delegate only a separable subdomain/);
-    expect(on).toMatch(/One coherent feature, or a change with cross-cutting invariants, stays flat/);
+    expect(on).toMatch(/flat plan stays the default: delegate only a separable part with a clear boundary/);
+    expect(on).toMatch(/One coherent feature, a change with cross-cutting invariants, a list of known fixes or one search stays flat/);
     expect(on).toMatch(/"protectedPaths" is required unless "readOnly"/);
     expect(on).toMatch(/from the repository's root, whatever their case/);
     expect(on).toMatch(/Every delegated task needs a check/);
@@ -1355,7 +1365,7 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
       // Safety is never something to load first (ADR-0024).
       expect(on).toMatch(/so it can push and open a pull request itself, before its check has read the work/);
       expect(on).toMatch(/a child that rewrites the check turns it green without the work/);
-      expect(on).toMatch(/Keep a check out of its child's reach: a goal never names it/);
+      expect(on).toMatch(/Keep it out of the child's reach: a goal never names it/);
       expect(on).toMatch(/never paraphrase it in a goal/);
       expect(on).toMatch(/"budget" is optional: .*"tokens", a cap below what the task would share: write one only where the person asked for a smaller one/);
       expect(rules).toMatch(/In "protectedPaths", a folder covers everything in it/);
@@ -1368,6 +1378,21 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
     const on = prompt({ harness: false, delegation });
     for (const line of delegationRules().split('\n')) expect(on).toContain(line);
     expect(on).not.toContain('delegation-rules');
+  });
+
+  // The fixed part of a subplanner is worth about ten percent of fifteen tasks and twenty of eight, and a level that only forwarded was the largest cost of the form (#769/F2, F6).
+  it('says from what size a part is worth a plan of its own, puts no level between that only hands on, and lets one check judge several', () => {
+    for (const on of [prompt({ delegation }), prompt({ subplanner: brief, delegation }), prompt({ harness: false, delegation })]) {
+      expect(on).toMatch(/in which at least 12 to 15 tasks will really run/);
+      expect(on).toMatch(/Where every part of a delegated task would be delegated again, delegate those parts from here/);
+      expect(on).toMatch(/One check may judge several/);
+    }
+  });
+
+  // A goal that fixed three searches an area cost more than the whole form did (#769/F1).
+  it('leaves the number of searches to the child, and keeps work still to be found in this plan', () => {
+    for (const below of [false, true]) expect(delegationRules(below)).toMatch(/A goal states the question or the result, never how many searches or rounds to run/);
+    for (const on of [prompt({ delegation }), prompt({ subplanner: brief, delegation })]) expect(on).toMatch(/Work still to be found starts with searches here/);
   });
 
   it('offers no rules on delegation to a planner that may not delegate', () => {
@@ -1476,7 +1501,7 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
       expect(JSON.stringify(text.split('\n').filter((line) => line.includes('"type": "delegated"')))).not.toContain('tokens');
     }
     expect(prompt({ subplanner: brief }).match(/- Start with what matters most, finish and land work piece by piece so that a pause loses nothing, and do no work the goal does not need\./g)).toHaveLength(1);
-    expect(prompt({ delegation })).toContain('Each child plan also pays for its own planning');
+    expect(prompt({ delegation })).toContain('each pays for its own planning and check');
   });
 
   it('teaches a subplanner that holds `delegate` too', () => {
@@ -1559,7 +1584,7 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
 
   it('says when a child\'s report comes', () => {
     const text = delegationRules();
-    expect(text).toContain('- When its child plan ends its report wakes you: a done one\'s with its check\'s verdict, or once no verdict can come by itself, and any other at once. It is one size');
+    expect(text).toContain('- When its child plan ends its report wakes you: a done one\'s with its check\'s verdict, or once no verdict can come by itself, and any other at once. It shows what its planner left open and promoted and the blockers and majors below still open');
   });
 
   it.each(shapes)('teaches a child no task it cannot write, nor an outline or a push (delegates: %s, researches: %s)', (delegates, researches) => {
@@ -1582,7 +1607,7 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
     for (const name of ['DEFAULTS:', 'STRATEGY:', 'WHO EXPLORES:', 'PLAN FORMAT:', 'READ-ONLY TASKS:']) {
       expect(section(text, name).split('\n').filter((line) => /research task/i.test(line))).toEqual(name === 'WHO EXPLORES:' ? [expect.stringMatching(/no agents of your own here and no research tasks/)] : []);
     }
-    expect(section(text, 'STRATEGY:')).toMatch(/read-only tasks that each report on one question/);
+    expect(section(text, 'STRATEGY:')).toMatch(/one to three read-only tasks/);
     expect(child(true, true)).toContain('"research": true');
   });
 

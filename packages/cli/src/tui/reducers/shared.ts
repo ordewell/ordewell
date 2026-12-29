@@ -178,6 +178,7 @@ export type Effect =
   | { type: 'firstRunFeedback' }
   /** A run's work was merged: say the hint to `ordewell report` if this workspace has not heard it. */
   | { type: 'shareHint' }
+  | { type: 'subplannerNote'; runners: string[]; message: string }
   /** Opens a page in the browser: only ever because the person typed the command that names it. */
   | { type: 'openLink'; url: string }
   /** Asks the daemon whether a run is live before the TUI quits. */

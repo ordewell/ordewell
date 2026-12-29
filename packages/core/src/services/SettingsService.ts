@@ -3,7 +3,7 @@ import * as path from 'path';
 import { getSettingsPath, migrateOldConfigDir } from '../utils/globalDataDir';
 import { withFileLock } from '../utils/fileLock';
 import type { SupervisorLevel } from '../models/Execution';
-import { DEFAULT_AUTONOMOUS_MODE, MAX_LOG_CLEANUP_DAYS, MAX_SESSION_DELETION_DAYS, MIN_LOG_CLEANUP_DAYS, MIN_SESSION_DELETION_DAYS, RETIRED_RUN_SETTINGS, RUN_SETTINGS_DEFAULTS, DEPTH_LIMIT, type GlobalRunSettings } from './runSettingsDefaults';
+import { DEFAULT_AUTONOMOUS_MODE, MAX_LOG_CLEANUP_DAYS, MAX_SESSION_DELETION_DAYS, MIN_LOG_CLEANUP_DAYS, MIN_SESSION_DELETION_DAYS, RETIRED_RUN_SETTINGS, RUN_SETTINGS_DEFAULTS, DEPTH_LIMIT, MIN_DELEGATED_TOKENS, SUGGESTED_LIMIT, type GlobalRunSettings } from './runSettingsDefaults';
 import { parseAutonomyFlag } from './ModeResolver';
 import { containersOffered, rememberDelegationBudget } from './runSettingsText';
 import type { SessionDeletion } from './sessionDeletion';
@@ -114,12 +114,12 @@ export interface UserSettings {
   wakeUpReadBudget?: number;
   delegationTokens?: number;
   /**
-   * That the user confirmed the budget `delegationTokens` holds, as turning
-   * delegation on asks (ADR-0056 M9). Without it a saved budget reads as
-   * delegation off with that budget kept: one saved where delegation was
-   * inert, or written in by hand, was never confirmed (ADR-0055 D21).
-   * Written by the write that turns delegation on, removed by the one that
-   * turns it off; no run setting, so a session never reads it.
+   * That the budget `delegationTokens` holds was in force: written by the
+   * write that turns delegation on, removed by the one that turns it off. An
+   * Ordewell from before delegation was on by default reads a budget without
+   * it as off, so it is still written; here it only tells a budget too small
+   * to plan with that the user ran on from one saved while delegation was
+   * inert (ADR-0055 D21). No run setting, so a session never reads it.
    */
   delegationConfirmed?: boolean;
   delegationUnlimited?: boolean;
@@ -235,10 +235,10 @@ export function runSettingsOf(settings: UserSettings): GlobalRunSettings {
   for (const key of RUN_SETTING_KEYS) {
     if (settings[key] !== undefined) (out as Record<keyof GlobalRunSettings, unknown>)[key] = settings[key];
   }
+  // Only a saved 0 is the user's off. A budget never confirmed was saved while delegation was inert, so it was never too small for anything they saw.
+  if (settings.delegationConfirmed !== true && out.delegationTokens > 0 && out.delegationTokens < MIN_DELEGATED_TOKENS) out.delegationTokens = SUGGESTED_LIMIT;
   // A file from before the budget was kept holds the one in force.
-  if (out.delegationBudget === 0 && !out.delegationUnlimited) out.delegationBudget = out.delegationTokens;
-  // Off until confirmed, its budget kept, so turning on asks as it always does.
-  if (settings.delegationConfirmed !== true) out.delegationTokens = 0;
+  if (!settings.delegationBudget && !out.delegationUnlimited) out.delegationBudget = out.delegationTokens || SUGGESTED_LIMIT;
   if (settings.sessionDeletionSince === undefined) out.sessionDeletionDays = 0;
   return out;
 }
@@ -545,11 +545,12 @@ export class SettingsService {
       }
     }
     this.save(() => {
-      const deletionDays = runSettingsOf(this.cache!).sessionDeletionDays;
+      const { sessionDeletionDays: deletionDays, delegationBudget } = runSettingsOf(this.cache!);
+      // Off keeps the limit it was on at, one an older file holds under no other name included.
+      if (changes.delegationTokens === 0 && this.cache!.delegationTokens) this.cache!.delegationBudget ??= delegationBudget;
       for (const key of RUN_SETTING_KEYS) {
         if (changes[key] !== undefined) (this.cache as Record<keyof GlobalRunSettings, unknown>)[key] = changes[key];
       }
-      // Every surface confirms before it sends a budget that turns delegation on (ADR-0056 M9), and an unconfirmed one reads as off, so this write is that confirmation.
       if (changes.delegationTokens !== undefined) {
         if (changes.delegationTokens > 0) this.cache!.delegationConfirmed = true;
         else delete this.cache!.delegationConfirmed;
@@ -646,6 +647,8 @@ export class SettingsService {
     for (const key of RUN_SETTING_KEYS) {
       if (RUN_SETTING_CHECKS[key].valid(raw[key])) (settings as Record<keyof GlobalRunSettings, unknown>)[key] = raw[key];
     }
+    // One nobody can read was still somebody's choice, and may have been off.
+    if (raw.delegationTokens !== undefined && settings.delegationTokens === undefined) settings.delegationTokens = 0;
     // Whatever was not lifted is kept for the next write, except the settings
     // this project retired: the `tdd` (now a task skill) and `verification`
     // toggles and the `runnerTransport` setting of older files. A known

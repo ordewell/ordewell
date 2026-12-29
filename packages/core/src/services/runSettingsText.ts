@@ -1,7 +1,9 @@
 import type { SupervisorLevel } from '../models/Execution';
 import type { TokenLimit } from '../models/TokenLimit';
 import type { GlobalRunSettings } from './SettingsService';
-import { MIN_DELEGATED_TOKENS } from './runSettingsDefaults';
+import { MIN_DELEGATED_TOKENS, SUGGESTED_LIMIT } from './runSettingsDefaults';
+
+export { SUGGESTED_LIMIT };
 
 /** How every surface words the run settings (ADR-0030), so they all say the same thing. */
 
@@ -44,7 +46,7 @@ export const delegationDepthSummary = (run: GlobalRunSettings): string =>
 
 /**
  * What turning Subplanners on writes: the limit the person chose last, no limit
- * included, or the first time {@link SUGGESTED_LIMIT}, so nobody has to type a
+ * included, or {@link SUGGESTED_LIMIT} where they chose none, so nobody has to type a
  * number. Every surface asks before it sends this (ADR-0056 M9).
  */
 export const turnSubplannersOn = (run: Pick<GlobalRunSettings, 'delegationBudget' | 'delegationUnlimited'>): Partial<GlobalRunSettings> =>
@@ -64,10 +66,9 @@ export interface DelegationPlace {
 
 /**
  * Whether delegation is offered here: in every build, unless the kill switch
- * `ORDEWELL_DELEGATION=0` is set (ADR-0055 D21). Offered turns nothing on:
- * the user's delegation budget does, 0 by default, so a session stays flat
- * until they set one and confirm it. Where it runs no longer counts. Read at
- * each call, so a test can set the variable.
+ * `ORDEWELL_DELEGATION=0` is set (ADR-0055 D21). Offered is not on: the
+ * user's setting says that, on by default, and 0 for who switched it off.
+ * Where it runs no longer counts. Read at each call, so a test can set the variable.
  */
 export function delegationOffered(place: DelegationPlace = placeHere(DELEGATION_ENV)): boolean {
   return place.env !== '0';
@@ -147,17 +148,14 @@ export function rememberDelegationBudget<T extends Partial<GlobalRunSettings>>(c
 
 /** What the Subplanners setting tells a user on every surface (ADR-0055, ADR-0056): where delegated work stops, and what runs unread. */
 export const SUBPLANNER_SCOPE = 'Lets a plan hand a separable part of its goal to a subplanner on its own branch, within a mandate it cannot widen.';
-/** When a change of the setting reaches a planner, and which one (ADR-0055 D21, ADR-0030). */
-export const SUBPLANNER_APPLIES = 'Changes to Subplanners reach this session with your next message, and new sessions; other open ones keep theirs.';
+/** What turning it off does to a subplanner that already works (ADR-0056 M10). */
+export const SUBPLANNER_AT_WORK = 'A subplanner already at work finishes what it is running, then ends.';
+/** When a change of the setting reaches a planner, and which one (ADR-0055 D21, ADR-0030), and what off does to work under way. */
+export const SUBPLANNER_APPLIES = `Changes to Subplanners reach this session with your next message, and new sessions; other open ones keep theirs. Turned off: ${SUBPLANNER_AT_WORK[0].toLowerCase()}${SUBPLANNER_AT_WORK.slice(1)}`;
 /** What a surface says while a change of it waits for that message (`delegationPending`). */
 export const SUBPLANNER_PENDING = 'applies with your next message';
 export const SUBPLANNER_PENDING_HINT = `Your change ${SUBPLANNER_PENDING}.`;
 
-/**
- * The limit of the first subplanners a person turns on (ADR-0055 D19): shown in
- * the question that turning on asks, and nothing is saved before its answer.
- */
-export const SUGGESTED_LIMIT = 200_000_000;
 /** Below this a subplanner may meet its limit in its planning or its first few tasks, and a surface warns (ADR-0055 D19). */
 const LOW_LIMIT = 30_000_000;
 

@@ -91,10 +91,12 @@ describe('a report (R2)', () => {
     const lines = wake(digest(report({
       open: [item('root/1', '#2', 1, finding('F1', 'major', 'Which schema?'))],
       promoted: [item('root/1/1', '#4', 2, finding('F3', 'blocker', 'A race', 'It loses a write.'))],
-    }), [finding('F1', 'info', 'My own note')]));
+      stillOpen: [item('root/1', '#3', 1, finding('F2', 'major', 'No retry'))],
+      takenUp: 1,
+    }), [finding('F1', 'major', 'My own finding'), finding('F2', 'info', 'My own note')]));
     expect(lines).toEqual([
       'Subtree: 3 done, 1 failed, 0 blocked, 1 skipped; 2 commits.',
-      'Findings below: 1 blocker (1 shown), 2 major (1 shown).',
+      'Findings below: 1 blocker (1 shown), 2 major (2 shown). The briefs of passed tasks name 1 of the blockers and majors, not shown: read this task to see which.',
       '  Commit: Do it',
       '',
       '  It is done.',
@@ -106,8 +108,12 @@ describe('a report (R2)', () => {
       '- 1/1:#4@2/F3 [blocker] A race',
       '  It loses a write.',
       '',
+      'Blockers and majors still open below, by title (each in its author\'s words):',
+      '- 1:#3@1/F2 [major] No retry',
+      '',
       'Findings:',
-      '- F1 [info] My own note',
+      '- F1 [major] My own finding',
+      '+1 more finding; read with task_output.',
       '',
       'The report, if the task wrote one, is in the attempt\'s log: read it with task_output.',
     ]);
@@ -139,10 +145,10 @@ describe('a report (R2)', () => {
   });
 
   it('moves a subplanner\'s own finding it left open out of its findings, and counts it once', () => {
-    const own = [finding('F1', 'major', 'Decide this'), finding('F2', 'info', 'A note')];
+    const own = [finding('F1', 'major', 'Decide this'), finding('F2', 'major', 'A note')];
     const lines = wake(digest(report({ open: [{ finding: own[0] }] }), own));
     expect(lines.filter((line) => line.includes('Decide this'))).toEqual(['- F1 [major] Decide this']);
-    expect(lines.indexOf('- F1 [major] Decide this')).toBeLessThan(lines.indexOf('- F2 [info] A note'));
+    expect(lines.indexOf('- F1 [major] Decide this')).toBeLessThan(lines.indexOf('- F2 [major] A note'));
     expect(lines.join('\n')).not.toContain('more');
   });
 
@@ -158,6 +164,12 @@ describe('a report (R2)', () => {
     const flat = storedHandoff({ status: 'done', summary: 's' })!;
     expect(flat).not.toHaveProperty('subtree');
     expect(handoffDigest(flat)).not.toHaveProperty('subtree');
+  });
+
+  it('keeps every finding of its own whole where nobody can ask for one by reference, as in an attempt\'s log', () => {
+    const own = [finding('F1', 'info', 'A note', 'Its detail.')];
+    expect(handoffLines(digest(report(), own))).toEqual(expect.arrayContaining(['Findings:', '- F1 [info] A note', '  Its detail.']));
+    expect(handoffLines(digest(report(), own), undefined, { at: '#1@1' })).not.toContain('  Its detail.');
   });
 
   it('reads whole in the long form and leads a compact surface with its counts', () => {

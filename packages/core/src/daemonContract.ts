@@ -436,6 +436,13 @@ export interface RunnerEntry {
    * its provider is configured, and always signed in: it has no Log in.
    */
   provider?: AiProvider;
+  /** What it uses may be billed per token, as far as the daemon knows (`mayBillPerToken`, ADR-0055 D22); absent otherwise. */
+  perToken?: true;
+}
+
+/** Whether the surface that asked shows the note on subplanners now: no other on this computer does after it (ADR-0055 D22). */
+export interface SubplannerNoteResponse {
+  show: boolean;
 }
 
 /**
@@ -1151,7 +1158,7 @@ export interface SettingsResponse {
    * Whether this daemon offers delegation (ADR-0055 D21): true unless it runs
    * under the kill switch `ORDEWELL_DELEGATION=0`, so a surface that cannot
    * read the daemon's environment, a webview or the desktop's renderer, asks
-   * here. Offered turns nothing on: `run.delegationTokens` does. Absent from a
+   * here. Offered is not on: `run.delegationTokens` says that. Absent from a
    * daemon older than the field, which offered delegation only in a checkout.
    */
   delegationOffered?: boolean;

@@ -2,10 +2,10 @@ import type { GlobalRunSettings, SupervisorLevel } from '@ordewell/core';
 import { TRACE_DEFAULTS, TRACE_LABEL, traceSettings } from '@ordewell/core/plan-utils';
 import {
   ACT_RISK, AUTORUN_RISK, DELEGATION_RISK, DEPTH_LIMIT, LIMIT_UNIT, NO_LIMIT, NOT_A_LIMIT, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUPERVISOR_LEVEL_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL,
-  autonomyLevelLabel, codexSandboxNotice, limitField, limitHint, limitLine, limitWarning, parallelScope, parseCount, readLimit, rememberDelegationBudget, subplannerLimit, turnSubplannersOn,
+  autonomyLevelLabel, codexSandboxNotice, limitField, limitHint, limitLine, limitWarning, parallelScope, parseCount, perTokenLine, perTokenRunners, readLimit, rememberDelegationBudget, subplannerLimit, turnSubplannersOn,
 } from '@ordewell/core';
 import type { ConfirmAction, PickerItem, TuiState } from '../state';
-import { countFor, NO_NUMBER, openStepper, reopenStepper, type NumberFormat, type StepChoices, type StepperDefinition } from './stepper';
+import { countFor, NO_NUMBER, openStepper, openStepperAt, reopenStepper, type NumberFormat, type StepChoices, type StepperDefinition } from './stepper';
 import { step, type Effect, type Step } from './shared';
 
 /**
@@ -35,6 +35,11 @@ const supervisorOff = (_state: TuiState, choices: StepChoices): boolean => choic
 // The counts are typed rather than picked: core takes any whole number from
 // their minimum up, with no ceiling (parseCount, parseMaxParallel).
 const subplannersOff = (_state: TuiState, choices: StepChoices): boolean => choices.subplanners !== 'on';
+
+const perToken = (state: TuiState): string[] => {
+  const billed = perTokenRunners(state.runners);
+  return billed.length > 0 ? [perTokenLine(billed.map((r) => r.name))] : [];
+};
 
 const IN_MILLIONS: NumberFormat = {
   read: (text) => readLimit(text).tokens,
@@ -149,7 +154,7 @@ export const SETTINGS: StepperDefinition = {
     {
       id: 'subplanners',
       label: 'Subplanners',
-      hintFor: (state) => [...(state.delegationPending ? [SUBPLANNER_PENDING_HINT] : []), SUBPLANNER_SCOPE, SUBPLANNER_CHILD, 'Turning it on asks you to confirm.', SUBPLANNER_APPLIES].join(' '),
+      hintFor: (state) => [...(state.delegationPending ? [SUBPLANNER_PENDING_HINT] : []), SUBPLANNER_SCOPE, SUBPLANNER_CHILD, ...perToken(state), 'Turning it on asks you to confirm.', SUBPLANNER_APPLIES].join(' '),
       skip: (state) => !state.delegationOffered,
       items: (state) => switchItems(
         state.runSettings.delegationTokens > 0,
@@ -179,7 +184,9 @@ export const SETTINGS: StepperDefinition = {
 /** The settings as they are while Subplanners is on, and as turning it on would have them while it is off. */
 const turnedOn = (run: GlobalRunSettings): GlobalRunSettings => (run.delegationTokens > 0 ? run : { ...run, ...rememberDelegationBudget(turnSubplannersOn(run), run) });
 
-export const openSettings = (state: TuiState): Step => openStepper(state, SETTINGS);
+/** On the step named, where it is offered, as the note on subplanners asks for its own. */
+export const openSettings = (state: TuiState, stepId?: string): Step =>
+  (stepId ? openStepperAt(state, SETTINGS, {}, stepId) : null) ?? openStepper(state, SETTINGS);
 
 function saveChoices(state: TuiState, choices: StepChoices): Step {
   const run: Partial<GlobalRunSettings> = {};

@@ -93,16 +93,16 @@ function composedPart(kind: PromptPartKind, opts: ComposeOptions): string {
 const sealedTask = (worktree: boolean) => sealedRunHeader('asked', { worktree });
 
 const SIZES: [text: string, render: () => string, budget: number][] = [
-  ['planner prompt: flat', () => conversationPrompt(HARNESS), 28_640],
+  ['planner prompt: flat', () => conversationPrompt(HARNESS), 28_620],
   // What an attempt and a review typically spend, what six investigations need, and how a child that ran out goes on: children were given too little and ended with no report.
   // Beside it, what binds the plans below and how a pin reaches them (ADR-0057 R12); a subplanner's is measured with its budget line, as it is sent.
-  ['planner prompt: delegating', () => conversationPrompt({ ...HARNESS, delegation: DELEGATION }), 31_860],
-  ['planner prompt: subplanner', () => conversationPrompt({ ...HARNESS, subplanner: SUBPLANNER }), 29_050],
-  ['planner prompt: subplanner that may delegate', () => conversationPrompt({ ...HARNESS, subplanner: SUBPLANNER, delegation: DELEGATION }), 32_260],
+  ['planner prompt: delegating', () => conversationPrompt({ ...HARNESS, delegation: DELEGATION }), 31_830],
+  ['planner prompt: subplanner', () => conversationPrompt({ ...HARNESS, subplanner: SUBPLANNER }), 29_015],
+  ['planner prompt: subplanner that may delegate', () => conversationPrompt({ ...HARNESS, subplanner: SUBPLANNER, delegation: DELEGATION }), 32_215],
   // Loaded only by a planner that writes a delegated task (ADR-0024).
-  ['planner rules: delegation, on demand', () => rulesText(false), 3_310],
-  ['planner rules: delegation, on demand, for a subplanner', () => rulesText(true), 2_550],
-  ['planner prompt: API, with its research tools', () => `${conversationPrompt({ isolatedExecution: ISOLATED, execution: true, autorun: false })}\n\n${buildResearchToolsPrompt()}`, 29_020],
+  ['planner rules: delegation, on demand', () => rulesText(false), 3_280],
+  ['planner rules: delegation, on demand, for a subplanner', () => rulesText(true), 2_520],
+  ['planner prompt: API, with its research tools', () => `${conversationPrompt({ isolatedExecution: ISOLATED, execution: true, autorun: false })}\n\n${buildResearchToolsPrompt()}`, 29_000],
   ['planner prompt: one-shot core', () => CORE_PLANNER_PROMPT, 9_050],
   ['planner prompt: one-shot, submit_plan', () => buildPlanWithResults('A goal', '', '', MODELS, RUNNERS, undefined, { ...DEFAULT_PLANNER_MODES, isolatedExecution: ISOLATED }, true), 12_000],
 

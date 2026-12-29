@@ -1959,7 +1959,9 @@ latest.
 *Handoff* carries past any task's, all from Ordewell: counts of its subtree, its
 findings by severity, what is `open` for the parent to decide and what its
 subplanner `promote`d, each by its *Pinned reference* and in its author's words,
-and the paths its branch changed outside its scope. It is pushed within the same
+the blockers and majors below that are `stillOpen`, by title, and the paths its
+branch changed outside its scope. Every other finding is counted and read by its
+reference. It is pushed within the same
 ceiling at every level, so a parent's context depends on its fan-out and not on
 its subtree. *Avoid:* "summary of the subtree": no model writes it.
 
@@ -4348,20 +4350,20 @@ plan rewrites no history.
 **Delegation** — the **Run setting** that lets a plan hand a separable part of
 its goal to a child plan (ADR-0055 D21): `delegationTokens`, the token limit of each **Main
 subplanner**, 0 being off. `delegationUnlimited` says there is no limit, with a number above
-0 left beside it that only says delegation is on; `subplannerLimit` reads the two. Off by
-default, and read from the session's copy at each check, so a run keeps no copy of it. Surfaces call the control **Subplanners**: an on/off
+0 left beside it that only says delegation is on; `subplannerLimit` reads the two. On by
+default at 200 million, and read from the session's copy at each check, so a run keeps no copy of it. Surfaces call the control **Subplanners**: an on/off
 switch with the limit as a row only while it is on. `delegationBudget` is the limit
 the user last entered, kept while off and across restarts; it turns nothing on, and
 the mandate reads `delegationTokens` only. Turning on takes the user's last choice, no limit
-included, and the first time 200 million tokens (`turnSubplannersOn`), so nobody types a
-number for it. It always asks for a confirmation that names that limit and says a subplanner
+included, or else 200 million tokens (`turnSubplannersOn`), so nobody types a
+number for it. Turning it on again asks for a confirmation that names that limit and says a subplanner
 plans in Act with autorun and no person reads its plan; cancelling saves nothing. Every
 surface shows the limit as one row, "Limit for each subplanner", with Change and No limit
 and one line under it, in the words of `runSettingsText.ts`. It takes and shows millions of
 tokens, refuses a chosen limit under 3,000,000, and warns under 30,000,000. A tree's depth is one more run setting beside it (ADR-0055 D19):
 `delegationDepth`, the levels below the root, 1 to 4, and kept, like the
 limit, while delegation is off. Nothing limits how many tasks a plan holds over its life, only what runs at once. The desktop's Settings puts **Subplanners** in
-Advanced's Experimental group, with the limit and the depth beside it while it is
+Advanced, with the limit and the depth beside it while it is
 on, and says that a change applies to that session with the user's next message, which opens
 its planner's conversation again (`Session.delegationPending` while it waits), and to no
 other open session. The
@@ -4369,11 +4371,16 @@ TUI's `/settings` and `ordewell delegation` (`depth`) set the
 same fields, the chat's Run block in the desktop and in VS Code too. Every build offers
 it (`delegationOffered`, which a daemon's settings carry for its clients, and which each
 surface reads instead of a constant of its own) unless the kill switch
-`ORDEWELL_DELEGATION=0` is set: the limit is the user's switch. A limit
-counts once confirmed: the write that turns delegation on records
-`delegationConfirmed` in the settings file, turning off removes it, and a limit
-saved without it (the desktop's from before every build offered delegation, or one
-written in by hand) reads as off with that limit kept, so turning on asks again.
+`ORDEWELL_DELEGATION=0` is set: the limit is the user's switch. Only a
+saved 0 is off, and only the user's own off writes it; a file without the field is on.
+`delegationConfirmed` is still written beside a number for older builds, and nothing here
+reads a number without it as off.
+
+**Subplanner note** (`subplannerNoteAbout`, `claimSubplannerNote`, ADR-0055 D22) — the one
+note that subplanners are on, to who may be billed per token (`mayBillPerToken`). It
+shows beside the switch that turns such an agent on, or in the planner chat as a session
+opens, once on each computer for each agent, and nothing waits for it.
+*Avoid:* "warning", "confirmation" (it asks nothing).
 
 **Delegated task** (`type: 'delegated'`, `models/Delegation.ts`, ADR-0055) — a
 top-level task that holds a `goal`, not a prompt: its attempt is a **Child plan**. It

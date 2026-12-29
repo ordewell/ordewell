@@ -233,7 +233,7 @@ function runSettingsBadge(state: TuiState): string {
     ...(mergeAtGatesAutomatically ? [style.grey('auto-merge')] : []),
     ...(autorun ? [style.yellow('autorun')] : []),
     ...(state.delegationOffered && (delegationTokens > 0 || state.delegationPending)
-      ? [paint(`${delegationTokens > 0 ? 'delegation' : 'delegation off'}${state.delegationPending ? ` ${SUBPLANNER_PENDING}` : ''}`, delegationTokens > 0)]
+      ? [style.grey(`${delegationTokens > 0 ? 'subplanners' : 'subplanners off'}${state.delegationPending ? `: ${SUBPLANNER_PENDING}` : ''}`)]
       : []),
   ].join(style.grey(' · '));
 }

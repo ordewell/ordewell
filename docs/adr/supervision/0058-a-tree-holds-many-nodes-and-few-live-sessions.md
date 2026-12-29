@@ -47,7 +47,7 @@ This is a design target and no promise to a user, and nothing here is a performa
   subplanners' turns, beside the root's own. Anthropic's page says its Pro,
   Max and Ultra limits "assume ordinary, individual usage"
   ([legal and compliance](https://code.claude.com/docs/en/legal-and-compliance), read 2026-10-31), so a large
-  tree belongs on an API key or a cloud provider, and Ordewell says so where delegation is turned on.
+  tree belongs on an API key or a cloud provider, and Ordewell says so where delegation is turned back on.
 - **Small plans are the shards (S2).** The *n*² costs belong to one plan, so bounded fan-out and a cap on a
   child plan's tasks (ADR-0055 D19) keep each plan where those costs do not matter. A tree needs no sharded
   store for that. The fixes the daemon measurement found stay worth making for a large flat plan, and are ordinary

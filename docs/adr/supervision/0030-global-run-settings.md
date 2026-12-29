@@ -122,9 +122,9 @@ There is no per-plan value and no per-workspace override.
 | unused-session deletion (`sessionDeletionDays`, desktop Settings Advanced only) | whole number of days, 30 to 3650; 0 is off | **0** |
 | supervisor retry limit | whole number ≥ 0 | 2 |
 | wake-up read budget (not in the panels) | whole number ≥ 1 | 12 |
-| delegation (`delegationTokens`, ADR-0055 D21), shown as Subplanners | off, or the token limit of each main subplanner | **off** |
+| delegation (`delegationTokens`, ADR-0055 D21), shown as Subplanners | off, or the token limit of each main subplanner | **200,000,000** |
 | no limit for a subplanner (`delegationUnlimited`, ADR-0056 M5) | on, off | off |
-| kept limit (`delegationBudget`, not in the panels) | whole number ≥ 0; 0 is none entered | 0 |
+| kept limit (`delegationBudget`, not in the panels) | whole number ≥ 0; 0 is none entered | 200,000,000 |
 | a tree's depth (`delegationDepth`, ADR-0055 D19) | whole number, 1 to 4 | 2 |
 
 Watch becomes the default because it only reads and writes notes to the user:
@@ -199,7 +199,7 @@ Every surface says so in the same words (`parallelScope`), and that each open ru
 has its own limit.
 
 Choosing Act or turning autorun on asks to confirm and says what it allows,
-ops tasks on real systems included. Turning delegation on asks too, and says
+ops tasks on real systems included. Turning delegation back on asks too, and says
 what it accepts below the root
 ([ADR-0056](0056-a-mandate-narrows-down-the-tree.md) M9); a change to the limit
 of a tree already on accepts nothing new, so it does not. One value holds both, the
@@ -262,8 +262,8 @@ shown, as the first-run feedback notice is (ADR-0075).
 The welcome screen's Setup block, in the TUI and in VS Code's empty chat, gains
 two rows: **Autonomy** (Full/Guarded) and **Run** (supervisor level, auto-merge,
 autorun), both pointing at `/settings`. Act and autorun on are drawn as a
-warning, as the autonomous mode's `⚡` is, and so is delegation, which the rows
-name only while it is on. A status badge shows the same values
+warning, as the autonomous mode's `⚡` is. Delegation, on by default, is named
+plainly, and only while it is on. A status badge shows the same values
 at all times, not only during a run, and during a run shows the run's level
 where it differs from the session's one: `Act → Watch` once the wake-up-rate
 guard has lowered it, with the reason in the supervisor's note. In the TUI the
@@ -724,3 +724,4 @@ the daemon reads it from there at generation.
 - 2026-12-25 — Parallel counts working tasks alone: subplanners' turns no longer take a place (ADR-0055 D18).
 - 2026-12-28: `delegationTokens` is the limit of each main subplanner, where it was one budget for all of a session's, and `delegationUnlimited` says there is none (ADR-0056 M5). A saved number stays as it is. Its row says only the limit, Change and No limit, the same on every surface: turning on fills in 200,000,000 rather than ask for a number, the refusal under 3,000,000 holds everywhere and not on the phone alone, and the texts on what a budget buys, with the button that filled in the suggestion, are gone.
 - 2026-12-28: a pause of the wake-up rate guard outlasts a restart, and `pausedUntil` with it ([ADR-0029](0029-the-supervisor.md)).
+- 2026-12-29: delegation is on by default at 200 million tokens for each main subplanner; a saved 0 stays off, and its row no longer warns (ADR-0055 D21, D22).

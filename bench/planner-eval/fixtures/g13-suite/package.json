@@ -1,0 +1,15 @@
+{
+  "name": "office-suite",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Three separate packages for a small office: a ledger, a calendar and a spreadsheet engine.",
+  "scripts": {
+    "contract:ledger": "node contract/ledger.mjs",
+    "contract:calendar": "node contract/calendar.mjs",
+    "contract:sheets": "node contract/sheets.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

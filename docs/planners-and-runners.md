@@ -810,7 +810,12 @@ Its subplanners' tasks count, their planning doesn't. Scripts that only wait
 outside the checkout, such as one that watches CI, don't count. Each open run has its own
 limit, so two runs can have twice as many tasks going between them.
 
-With Subplanners on, each subplanner has a token limit, 200M unless you change it. It covers
+For a large job the planner can hand a part to a subplanner, which plans and runs it. Subplanners
+are on unless you turn them off, in Settings, in `/settings` or with `ordewell delegation off`.
+The planner's outline says what they do. If an agent you turn on may be billed per token,
+Ordewell tells you once that they are on.
+
+Each subplanner has a token limit, 200M unless you change it. It covers
 the subplanner and everything it starts. When it's reached, work pauses and Ordewell asks you:
 **Continue** gives it the same amount again, **Stop here** ends it with a report of what is done.
 You can also choose no limit. With a paid API key, this can get expensive. The time, depth

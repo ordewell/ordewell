@@ -60,6 +60,7 @@ describe('readRunnerAuth', () => {
 
     expect(await readRunnerAuth(CLAUDE_CODE_MANIFEST, { exec, launch: POSIX })).toEqual({
       state: 'signed-in',
+      billing: 'subscription',
       loginCommand: ['claude', 'auth', 'login'],
       signIn: CLAUDE_SIGN_IN,
     });
@@ -126,9 +127,22 @@ describe('readRunnerAuth', () => {
 
     expect(await readRunnerAuth(CODEX_MANIFEST, { exec })).toEqual({
       state: 'signed-in',
+      billing: 'subscription',
       loginCommand: ['codex', 'login'],
       signIn: CODEX_SIGN_IN,
     });
+  });
+
+  // Each as the CLI printed it on a host signed in that way.
+  it.each([
+    ['Claude Code on a key', CLAUDE_CODE_MANIFEST, '{"loggedIn":true,"authMethod":"api_key","apiProvider":"firstParty","apiKeySource":"ANTHROPIC_API_KEY"}', 'per-token'],
+    ['Claude Code on Bedrock', CLAUDE_CODE_MANIFEST, '{"loggedIn":true,"authMethod":"third_party","apiProvider":"bedrock"}', 'per-token'],
+    ['Codex on a key', CODEX_MANIFEST, 'Logged in using an API key - sk-proj-***ab12\n', 'per-token'],
+    ['a sign-in no word is known for', CLAUDE_CODE_MANIFEST, '{"loggedIn":true,"authMethod":"something_new"}', undefined],
+    ['an older CLI that prints prose', CLAUDE_CODE_MANIFEST, 'Logged in\n', undefined],
+  ])('reads how %s pays', async (_name, manifest, stdout, billing) => {
+    const auth = await readRunnerAuth(manifest, { exec: execAnswering({ code: 0, stdout }), launch: POSIX });
+    expect([auth.state, auth.billing]).toEqual(['signed-in', billing]);
   });
 
   it('reports unknown when the binary is missing or the status command times out', async () => {

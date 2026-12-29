@@ -19,7 +19,10 @@ final class FakeDaemon: @unchecked Sendable {
     private var closed: [UInt32] = []
     private var isDeaf = false
     private var started = 0
+    private var held: [Data] = []
     var answers: (Call) -> (status: Int, body: String)? = { _ in (200, "{}") }
+    /// The calls whose answer goes out one message at a time, as the test takes them with `nextPiece`.
+    var holds: (Call) -> Bool = { _ in false }
 
     init(contract: Int = SessionRoutes.bundled.contract, since: Int = SessionRoutes.bundled.since) {
         self.contract = contract
@@ -51,20 +54,28 @@ final class FakeDaemon: @unchecked Sendable {
     func receive(_ message: Data) -> [Data] {
         lock.withLock {
             guard !isDeaf else { return [] }
+            var holding = false
             for event in channel.receive(message) {
                 switch event {
                 case .call(let id, let method, let path, let body):
                     let call = Call(method: method, path: path, body: String(decoding: body, as: UTF8.self))
                     made.append(call)
+                    holding = holds(call)
                     if let (status, answer) = answers(call) { channel.answer(id, status: status, body: Data(answer.utf8)) }
                 case .stream(let id, let path): opened.append((id, path))
                 case .close(let id, _): closed.append(id)
                 default: break
                 }
             }
-            return drain()
+            guard holding else { return drain() }
+            held += drain()
+            return []
         }
     }
+
+    /// How much of a held answer is still to go.
+    var piecesHeld: Int { lock.withLock { held.count } }
+    func nextPiece() -> [Data] { lock.withLock { held.isEmpty ? [] : [held.removeFirst()] } }
 
     /// A frame on the newest stream, as the messages to send for it.
     func frame(_ text: String) -> [Data] {

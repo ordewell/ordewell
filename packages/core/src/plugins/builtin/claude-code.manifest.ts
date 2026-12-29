@@ -106,6 +106,18 @@ export const CLAUDE_CODE_MANIFEST: RunnerManifest = {
       if (kind === 'turn' && TURN_NOT_LOGGED_IN.test(output)) return 'signed-out';
       return null;
     },
+    // `authMethod` as Claude Code 2.1.335 prints it: `claude.ai` for a plan,
+    // `api_key` for a key wherever it comes from, `third_party` for Bedrock and
+    // its like. Any other word is not guessed at.
+    billing: ({ stdout }) => {
+      try {
+        const { authMethod } = JSON.parse(stdout) as { authMethod?: unknown };
+        if (authMethod === 'claude.ai') return 'subscription';
+        return authMethod === 'api_key' || authMethod === 'third_party' ? 'per-token' : undefined;
+      } catch {
+        return undefined;
+      }
+    },
   },
 
   // Proven on Claude Code 2.1.335 (ADR-0082): a fresh folder reads as signed

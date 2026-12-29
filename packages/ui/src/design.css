@@ -341,3 +341,9 @@
 .ow-limit-hint { flex: 1 0 100%; margin: 0; color: var(--ow-fg-secondary); font: var(--ow-type-small); overflow-wrap: anywhere; }
 .ow-limit-hint:empty { display: none; }
 .ow-limit-error { color: var(--ow-status-failed); }
+/* A margin note, as the first screen's own notes are drawn: it explains a working state and stops nothing. */
+.ow-subplanner-note { display: flex; flex-direction: column; gap: var(--ow-space-2); box-sizing: border-box; max-width: 620px; min-width: 0; padding-inline-start: var(--ow-space-3); border-inline-start: 2px solid var(--ow-accent); text-align: start; color: var(--ow-fg); font: var(--ow-type-body); }
+.ow-subplanner-note p { margin: 0; overflow-wrap: anywhere; }
+.ow-subplanner-note-title { font: var(--ow-type-body-strong); }
+.ow-subplanner-note-text { color: var(--ow-fg-secondary); }
+.ow-subplanner-note-actions { display: flex; flex-wrap: wrap; gap: var(--ow-space-2); }

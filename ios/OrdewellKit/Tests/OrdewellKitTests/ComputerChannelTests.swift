@@ -14,6 +14,21 @@ struct ComputerChannelTests {
         #expect(phone.daemon.calls == [.init(method: .post, path: "/api/plans/s1/converse", body: #"{"message":"hi"}"#)])
     }
 
+    /// The answer can be read before the send that carried the last of the body has returned.
+    @Test func anAnswerReadBeforeTheLastSendReturnsStillTellsThatAllOfItHasGone() async throws {
+        let phone = try await PairedPhone()
+        #expect(await waitUntil { phone.channel.state == .open })
+        let socket = try #require(phone.relay.sockets.last), deliver = socket.onSend
+        socket.onSend = { frame in
+            deliver?(frame)
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        var told: [Double] = []
+        let outcome = await phone.channel.call(.post, "/api/sessions/s1/attachments", body: Data(repeating: 0x20, count: 1000)) { told.append($0) }
+        #expect(outcome == .answer(status: 200, body: Data("{}".utf8)))
+        #expect(told.last == 1)
+    }
+
     @Test func aCallTheNetworkCutOffIsUnansweredAndNeverSentAgain() async throws {
         let phone = try await PairedPhone()
         phone.daemon.answers = { _ in nil }

@@ -1252,6 +1252,15 @@ export class ApiClient {
     return this.call('settings.update', 'Change run settings failed', { body: { run: changes, ...(sessionId ? { sessionId } : {}), workspace: this.workspace } });
   }
 
+  /** Whether to show the note on subplanners for `runners` now: true once on a computer for each (ADR-0055 D22). A daemon older than it never says so. */
+  async claimSubplannerNote(runners: string[]): Promise<boolean> {
+    try {
+      return (await this.call('settings.subplannerNote', 'Failed to read the subplanner note', { body: { runners } })).show;
+    } catch {
+      return false;
+    }
+  }
+
   /** Where the `containers` setting stands; `prove` has the daemon start a throwaway container to measure. */
   getContainers(prove = false): Promise<ContainerStatus> {
     return this.call('settings.containers', 'Failed to read containers', { query: { prove: prove ? '1' : undefined, workspace: this.workspace } });

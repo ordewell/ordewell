@@ -11,6 +11,7 @@ import type { PlanBody, StartingPlanner, WsEvent } from '../apiClient';
 import { sanitize } from '../tui/ansi';
 import { wholeTitle } from './belowRoot';
 import { fail, headlessPlannerRefusal, headlessSignedOut, lostReplyHint, scriptBodyLines } from './shared';
+import { printSubplannerNote } from '../subplannerNote';
 import { shellEnvValue } from '../utils/env';
 
 // The one-shot endpoint answers with the stored plan state (`pendingTasks`),
@@ -330,6 +331,7 @@ export async function handlePlan(
   if ('refusal' in choice) fail(...choice.refusal);
   const { runners } = choice;
 
+  await printSubplannerNote(api, state.runners.map((r) => ({ ...r, enabled: runners.includes(r.id) })));
   console.error(`Generating plan for: "${goal}"...`);
 
   const sessionId = mintSessionId();

@@ -345,7 +345,7 @@ describe('load_skill', () => {
     expect(broadcast.mock.calls.map(([msg]) => msg).filter((msg) => msg.type === 'planner_skill_loaded')).toEqual([{ type: 'planner_skill_loaded', turnId: expect.any(String), skill }]);
 
     // With subplanners off the name is a user's to have.
-    expect((await load({})).loaded).toEqual({ isError: false, text: 'delegation-rules BODY v1' });
+    expect((await load({ run: { ...RUN_SETTINGS_DEFAULTS, delegationTokens: 0 } })).loaded).toEqual({ isError: false, text: 'delegation-rules BODY v1' });
   });
 
   it('refuses a load after the planner turn settled, without changing the transcript', async () => {
@@ -428,7 +428,7 @@ describe('load_skill', () => {
       files.set('new-skill', plannerSkill('new-skill'));
       loaded = await loadSkill(mcp!, name);
       return 'Could not load it.';
-    } }), {}, { skillsService: skillCatalog(files) });
+    } }), { run: { ...RUN_SETTINGS_DEFAULTS, delegationTokens: 0 } }, { skillsService: skillCatalog(files) });
 
     await session.startPlanning('goal', ['claude-code']);
 
@@ -448,7 +448,7 @@ describe('load_skill', () => {
       files.delete('new-skill');
       answers.push(await loadSkill(mcp!, 'new-skill'));
       return 'Loaded it twice.';
-    } }), {}, { skillsService: skillCatalog(files) });
+    } }), { run: { ...RUN_SETTINGS_DEFAULTS, delegationTokens: 0 } }, { skillsService: skillCatalog(files) });
 
     await session.startPlanning('goal', ['claude-code']);
 

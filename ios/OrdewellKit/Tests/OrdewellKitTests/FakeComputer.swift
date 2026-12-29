@@ -19,6 +19,7 @@ final class FakeComputer: @unchecked Sendable {
     private var phones: [String: (name: String, noise: Data)] = [:]
     private var inbox: [Data] = []
     private var isSilent = false
+    private var unread = 0
     /// Speaks the channel on each session, when a test sets it.
     var daemon: FakeDaemon?
 
@@ -42,6 +43,9 @@ final class FakeComputer: @unchecked Sendable {
         get { lock.withLock { isSilent } }
         set { lock.withLock { isSilent = newValue } }
     }
+
+    /// Messages it read and said nothing to.
+    var unanswered: Int { lock.withLock { unread } }
 
     /// Shows a pairing code, which replaces the last.
     func showCode(relay: String = PairingInvite.officialRelay, name: String? = "Alex’s Mac Studio") -> PairingInvite {
@@ -78,8 +82,9 @@ final class FakeComputer: @unchecked Sendable {
 
     func receive(_ payload: Data, from phone: String) -> [RelayFrame] {
         lock.withLock {
-            if isSilent { return [] }
-            return (try? answer(payload, from: phone)) ?? []
+            let reply = isSilent ? [] : (try? answer(payload, from: phone)) ?? []
+            if reply.isEmpty { unread += 1 }
+            return reply
         }
     }
 
@@ -388,6 +393,9 @@ actor Sleeps {
     private(set) var reconnectDelays: [Double] = []
     private var pingRounds: Int
     private var deadlines: Int
+    /// What passes a deadline while it is set, and how much of it has.
+    private var unanswered: (@Sendable () -> Int)?
+    private var passed = 0
 
     /// A wait the relay asked for goes on for good, where a usual one passes at once.
     private let holdsRests: Bool
@@ -398,8 +406,14 @@ actor Sleeps {
         self.deadlines = deadlines
     }
 
-    /// The next `count` deadlines pass at once.
-    func passDeadlines(_ count: Int) { deadlines = count }
+    /// From now on one deadline passes for each message the computer leaves unanswered, by `unanswered`'s
+    /// count, and none before: a relay slow to answer is never what a deadline ends here.
+    func passDeadlines(for unanswered: @escaping @Sendable () -> Int) {
+        self.unanswered = unanswered
+        passed = unanswered()
+    }
+
+    func holdDeadlines() { unanswered = nil }
 
     func sleep(_ seconds: Double, _ reason: RelayConnection.SleepReason) async throws {
         switch reason {
@@ -416,7 +430,15 @@ actor Sleeps {
             deadlines -= 1
             try await Task.sleep(for: .milliseconds(20))
             return
-        case .ping, .deadline:
+        case .deadline:
+            while let unanswered {
+                if unanswered() > passed {
+                    passed += 1
+                    return
+                }
+                try await Task.sleep(for: .milliseconds(2))
+            }
+        case .ping:
             break
         }
         try await Task.sleep(for: .seconds(3600))

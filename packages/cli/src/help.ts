@@ -299,7 +299,7 @@ ${PORT}
 ${HELP}`,
   delegation: () => `Usage: ordewell delegation [on|off|no-limit|<tokens>] [--json]
 
-Turn Subplanners on or off, or set the limit for each subplanner: a count of
+Subplanners are on unless you turn them off. Set the limit for each: a count of
 tokens, or millions with an M (200M, 7.5M). no-limit takes it away.
 
 Options:

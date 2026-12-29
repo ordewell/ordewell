@@ -514,7 +514,7 @@ describe('WebviewHandler: the Run block', () => {
   });
 
   it('asks about Subplanners only as their budget turns them on, and never saves the kept one', async () => {
-    const h = harness();
+    const h = harness({ block: { run: { ...RUN_SETTINGS_DEFAULTS, delegationTokens: 0 } } });
     h.window.says = 'accept';
     await change(h, { run: { delegationTokens: 5, delegationBudget: 1 } });
     expect(h.asked).toEqual(['Turn Subplanners on?']);

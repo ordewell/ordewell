@@ -4,6 +4,7 @@ import ErrorSignIn, { ErrorSignInContext, type ErrorSignInActions } from './comp
 import GetStarted, { type RedetectState } from './components/GetStarted';
 import { useLookForAgents } from '../design/agentReady';
 import { PLANNER_HINT, RUNNERS_HINT } from '../design/runSettings';
+import { SubplannerNote, useSubplannerNote } from '../design/SubplannerNote';
 import { orNames } from './runnerNames';
 import ChatInput from './components/ChatInput';
 import ElapsedTime from './components/ElapsedTime';
@@ -32,7 +33,7 @@ import RunSettingsBlock from './components/RunSettingsBlock';
 import type { RunnerSignInView } from './components/TaskCard';
 import type { TaskDraft } from './components/NewTaskCard';
 import type { ChildPlanEntry, ChildPlanView, CompactionBlock, DisplayBlock, GlobalRunSettings, MessageBlock, RunSettings, Task, TaskModelAssignment, RunnerId, RunnerAuth, SurfaceTask } from '@ordewell/core';
-import { accountLimitsOf, AGENT_DEFAULT_MODEL, attachedNames, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRunnerSignIn, describeUnusedPlanningKey, exampleGoalsFor, isAccountRunnerId, needsYou, noModelListMessage, NO_PLANNER_MODEL, keyTipContext, orderByChoice, planList, planProgressCount, typedPlannerModelId, runnerHasNoModelList, setsUpKey, signInAction, vendorHasNoModelList, withRunStatus, signInOfVerdict, SUBPLANNER_PENDING, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
+import { accountLimitsOf, AGENT_DEFAULT_MODEL, attachedNames, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRunnerSignIn, describeUnusedPlanningKey, exampleGoalsFor, isAccountRunnerId, needsYou, noModelListMessage, NO_PLANNER_MODEL, keyTipContext, orderByChoice, planList, planProgressCount, typedPlannerModelId, runnerHasNoModelList, setsUpKey, signInAction, vendorHasNoModelList, withRunStatus, signInOfVerdict, SUBPLANNER_PENDING, perTokenRunners, subplannerNoteAbout, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
 import { plannerModelsOf, READY_CHOICE, runnerChoicesOf, taskRunnerOptionsOf } from './plannerView';
 import RunnerChoiceNote, { type RunnerRecoveryView } from './components/RunnerChoiceNote';
 import { DelegationOfferedContext, useDelegationOffered } from './delegationOffered';
@@ -73,7 +74,7 @@ function withoutRepeatOf(blocks: DisplayBlock[], error: string): DisplayBlock[] 
 function runSettingsSummary(shown: { run: GlobalRunSettings; delegationPending?: boolean } | null, runSettings: RunSettings | undefined, isExecuting: boolean, delegationOffered: boolean): React.ReactNode {
   if (!shown) return null;
   const { run, delegationPending } = shown;
-  const delegation = run.delegationTokens > 0 ? 'Delegation' : delegationPending ? 'Delegation off' : null;
+  const delegation = run.delegationTokens > 0 ? 'Subplanners on' : delegationPending ? 'Subplanners off' : null;
   const level = SUPERVISOR_LEVEL_LABEL[run.supervisorLevel];
   const actual = !isExecuting || !runSettings ? null
     : runSettings.unsupervised ? 'unsupervised'
@@ -152,6 +153,8 @@ export default function App({ layout = 'chat', selection, readBack }: {
   // has since closed, so none is drawn until they open one again.
   const childLeft = useRef(false);
   const childOpener = useRef<HTMLElement | null>(null);
+  /** The claims of the note on subplanners the host has still to answer. */
+  const noteClaims = useRef(new Map<string, (show: boolean) => void>());
   /** What to land on in the child being opened. */
   const [land, setLand] = useState<PanelLanding & { childId: string }>();
   /** The row whose child plans are listed. */
@@ -326,6 +329,11 @@ export default function App({ layout = 'chat', selection, readBack }: {
       if (msg.type === 'childConversation') { setChildConversation((current) => applyConversationPatch(current, msg.message)); return; }
       if (msg.type === 'childNotice') { setChildNotice({ childId: msg.childId, message: msg.message }); return; }
       if (msg.type === 'childMessageResult') return;
+      if (msg.type === 'subplannerNoteClaimed') {
+        noteClaims.current.get(msg.requestId)?.(msg.show);
+        noteClaims.current.delete(msg.requestId);
+        return;
+      }
       // The login is this surface's own state, not the session's: it ends here
       // rather than in the reducer that mirrors the host.
       if (msg.type === 'plannerLoginEnded') {
@@ -963,6 +971,19 @@ export default function App({ layout = 'chat', selection, readBack }: {
     bridge.post({ type: 'setPlannerModel', provider: planner.provider, modelId: assignment.modelId, effort: assignment.thinkingEffort });
   }, [planner.provider]);
 
+  const billedRunners = useMemo(() => runnerList.map((r) => ({ id: r.id, name: r.displayName, enabled: runners.includes(r.id), perToken: r.perToken })), [runnerList, runners]);
+  const note = useSubplannerNote({
+    // The plan beside a conversation draws none: the conversation does.
+    about: layout === 'plan' || !host.runSettings || !runnersKnown ? null : subplannerNoteAbout(host.runSettings.run, delegationOffered, billedRunners),
+    session: host.conversationEpoch,
+    // The plan as loaded can still read approved in a run: the run's own word tells.
+    running: isExecuting || activity.starting || activity.running || activity.scheduled || host.sessionLoading,
+    claim: (ids) => new Promise((resolve) => {
+      const requestId = `${choiceRequestPrefix.current}-note-${nextChoiceRequest.current++}`;
+      noteClaims.current.set(requestId, resolve);
+      bridge.post({ type: 'claimSubplannerNote', runners: ids, requestId });
+    }),
+  });
   const handleSettingsChange = useCallback((change: SettingsChange) => {
     bridge.post({ type: 'changeSettings', change });
   }, []);
@@ -1404,6 +1425,10 @@ export default function App({ layout = 'chat', selection, readBack }: {
     onDismiss={childAnswers.dismiss}
   />;
 
+  const subplannerNote = note.open && host.runSettings
+    ? <SubplannerNote note={note} run={host.runSettings.run} onChange={(change) => handleSettingsChange({ run: change })} />
+    : null;
+
   if (layout === 'plan') {
     return (
       <RunnerNamesContext.Provider value={runnerLabelMap}>
@@ -1631,7 +1656,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
                 <span className={`runner-pill-item${canLogIn ? ' has-login' : ''}`} key={r.id} data-runner={r.id}>
                   <span className={`runner-pill-group${on ? ' on' : ' disabled'}${r.id in pendingRunners ? ' pending' : ''}${signedOut ? ' signed-out' : ''}`}>
                     <button className={`runner-pill ${on ? 'on' : 'disabled'}${r.id in pendingRunners ? ' pending' : ''}${signedOut ? ' signed-out' : ''}`}
-                      onClick={() => { if (!last && !refused) handleRunnerPill(r.id, !on); }}
+                      onClick={() => { if (last || refused) return; handleRunnerPill(r.id, !on); if (!on) note.picked(r.id); }}
                       aria-pressed={on}
                       aria-disabled={refused ? true : undefined}
                       aria-describedby={choice?.text ? statusId : undefined}
@@ -1660,11 +1685,14 @@ export default function App({ layout = 'chat', selection, readBack }: {
               </span>
             )}
           </div>
+          {note.beside !== undefined && subplannerNote}
         </section>
 
-        {host.runSettings && <RunSettingsBlock ref={runSettingsRef} value={host.runSettings} supervisorStopped={plan?.runSettings?.unsupervised} supervisorPausedUntil={plan?.runSettings?.pausedUntil} expanded={runExpanded} onToggle={() => setRunExpanded((v) => !v)} onChange={handleSettingsChange} />}
+        {host.runSettings && <RunSettingsBlock ref={runSettingsRef} value={host.runSettings} perToken={perTokenRunners(billedRunners).map((r) => r.name)} supervisorStopped={plan?.runSettings?.unsupervised} supervisorPausedUntil={plan?.runSettings?.pausedUntil} expanded={runExpanded} onToggle={() => setRunExpanded((v) => !v)} onChange={handleSettingsChange} />}
         </div></div>
       </div>}
+
+      <div ref={note.place} className="subplanner-note-strip">{note.beside === undefined && subplannerNote}</div>
 
       {slashOutput && (
         <div className="slash-output">

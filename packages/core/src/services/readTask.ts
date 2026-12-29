@@ -2,11 +2,11 @@ import { flattenTasks, type Task } from '../models/Task';
 import type { TaskLogEvent } from '../models/TaskLog';
 import { voidsReport } from '../models/settleFromLog';
 import type { TaskNumbers } from './TaskNumbers';
-import { artifactLines, byGoneId, findingLines, goneRefText, handoffFrom, handoffLines, nodeText, openingLines, parseListingPage, parsePlanPath, readableTaskIds, removedAttempt, resolveWrittenRef, wordsFrom, type HandoffDigest, type HandoffLogs, type HandoffTaskName, type StoredHandoff } from '../models/Handoff';
+import { artifactLines, byGoneId, findingLines, goneRefText, handoffFrom, handoffLines, nodeText, openingLines, parseFindingRef, parseListingPage, parsePlanPath, readableTaskIds, removedAttempt, resolveWrittenRef, wordsFrom, type HandoffDigest, type HandoffLogs, type HandoffTaskName, type StoredHandoff } from '../models/Handoff';
 import type { McpToolReply, ReadTaskArgs } from './mcp/tools';
 import { listed } from './harness/ordewellBinding';
 import type { CarriedHandoff } from './promptAugment';
-import { subtreeListing, type NodePlan, type Subtree } from './Subtree';
+import { restOfSubtree, subtreeListing, withStillOpen, type NodePlan, type Subtree } from './Subtree';
 import { taskRefOf, titledTaskRefOf } from './TaskRefs';
 
 /** The session's saved task logs, as `read` reads them (ADR-0018, P1). */
@@ -157,8 +157,10 @@ function namesIn({ plan, path }: ReadScope): HandoffTaskName {
 
 /** A logged handoff as a read gives it, what a report left out after it. `at` is the attempt as this reader names it, which is how it asks for more. */
 function wholeHandoff(handoff: StoredHandoff, of: string, at: string, args: ReadTaskArgs, scope: ReadScope): McpToolReply {
-  const lines = storedLines(handoff, args.include_report === true, namesIn(scope));
-  return { text: [handoffFrom(handoff, of), '', ...lines, ...(handoff.subtree ? subtreeListing(handoff.subtree, scope.subtree, at, 1) : [])].join('\n') };
+  const { subtree } = handoff;
+  const shown = subtree ? { ...handoff, subtree: withStillOpen(subtree, scope.subtree) } : handoff;
+  const lines = storedLines(shown, args.include_report === true, namesIn(scope), { at, asked: parseFindingRef(String(args.task)).finding });
+  return { text: [handoffFrom(handoff, of), '', ...lines, ...(shown.subtree ? restOfSubtree(shown.subtree, scope.subtree, at) : [])].join('\n') };
 }
 
 /**
@@ -207,9 +209,9 @@ export function loggedHandoff(events: readonly TaskLogEvent[]): StoredHandoff | 
 }
 
 /** A logged handoff whole, its report only when asked for and otherwise named, so the reader knows to ask. */
-function storedLines(handoff: StoredHandoff, includeReport: boolean, taskName: HandoffTaskName): string[] {
+function storedLines(handoff: StoredHandoff, includeReport: boolean, taskName: HandoffTaskName, asking: Parameters<typeof handoffLines>[2] = {}): string[] {
   const { report, ...rest } = handoff;
-  const lines = handoffLines(includeReport ? handoff : rest, taskName);
+  const lines = handoffLines(includeReport ? handoff : rest, taskName, asking);
   if (!report || includeReport) return lines;
   return [...lines, '', `Its report of ${report.length} characters is left out: include_report: true reads it.`];
 }

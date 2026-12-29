@@ -18,6 +18,8 @@ import { THEME_CHOICES, type ThemePref } from '../../frame/themePref';
 import { daemonHost, type DaemonHost } from '../../session/DaemonHost';
 import { plannerRunnerFor } from '@ordewell/ui/host';
 import { useSession } from '../../session/useSession';
+import { SubplannerNote, useSubplannerNote } from '@ordewell/ui/design';
+import { baseRunnerOf, perTokenRunners, subplannerNoteAbout } from '@ordewell/core/plan-utils';
 import { all } from '../Stub';
 import { AgentAccounts } from './Accounts';
 import NumberField from './NumberField';
@@ -227,6 +229,14 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
     settings, runners, runnersLoading, runnersError, savingRunners, models, modelsLoading, modelsError, prefs, busy, loading, error, backends, accounts, accountsError, accountsBusy,
   } = view;
   // Held here as well as in the prefs so the disclosure answers the click at once, not after the write.
+  const note = useSubplannerNote({
+    about: settings && !runnersLoading ? subplannerNoteAbout(settings.run, settings.delegationOffered === true, runners) : null,
+    claim: (ids) => host.claimSubplannerNote(ids),
+  });
+  const switchRunner = (id: string, enabled: boolean): void => {
+    void setRunner(id, enabled);
+    if (enabled) note.picked(id);
+  };
   const [advancedChoice, setAdvancedChoice] = useState<boolean | undefined>(undefined);
   const advancedOpen = advancedChoice ?? prefs?.settingsAdvancedOpen ?? false;
   if (loading && !settings) return <LoadingState label="Loading settings…" />;
@@ -364,8 +374,11 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
                   checked={row.enabled}
                   disabled={!row.installed || savingRunners.includes(row.id)}
                   hint={runnerHint(row) || undefined}
-                  onChange={(enabled) => { void setRunner(row.id, enabled); }}
+                  onChange={(enabled) => switchRunner(row.id, enabled)}
                 />
+                {note.open && note.beside !== undefined && baseRunnerOf(note.beside) === row.id && (
+                  <SubplannerNote note={note} run={settings.run} disabled={busy} onChange={(change) => { void updateRun(change); }} />
+                )}
                 {row.installed && ((!models && modelsLoading) || (modelsLoading && models?.pendingRunners?.includes(row.id))) ? <LoadingState inline label={`Loading ${row.name} models…`} /> : row.installed && !models && modelsError ? null : row.installed ? (
                   <ModelAllowlist
                     runnerId={row.id}
@@ -403,7 +416,7 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
                     onAdd={(label, home) => addAccount(row.id, label, home)}
                     onRename={renameAccount}
                     onRemove={removeAccount}
-                    onEnable={(id, enabled) => { void setRunner(id, enabled); }}
+                    onEnable={switchRunner}
                     onSignedIn={() => host.accountsChanged()}
                   />
                 )}
@@ -565,11 +578,10 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
               onCommit={(wakeUpReadBudget) => { void updateRun({ wakeUpReadBudget }); }}
             />
           )}
-          {/* Settings that are not ready for everyone; the daemon says whether it offers subplanners at all. */}
+          {/* The daemon says whether it offers subplanners at all. */}
           {settings.delegationOffered === true && (
             <div className="settings-group">
-              <h4>Experimental</h4>
-              <Subplanners run={settings.run} pending={settings.delegationPending === true} busy={busy} onChange={updateRun} />
+              <Subplanners run={settings.run} perToken={perTokenRunners(runners).map((r) => r.name)} pending={settings.delegationPending === true} busy={busy} onChange={updateRun} />
             </div>
           )}
         </div>

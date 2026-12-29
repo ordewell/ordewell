@@ -36,7 +36,7 @@ describe('run settings over /api/settings', () => {
   it('answers the run settings, each at its default until the user sets it', async () => {
     const body = await (await app.request('/api/settings')).json() as SettingsResponse;
 
-    expect(body.run).toEqual({ supervisorLevel: 'watch', mergeAtGatesAutomatically: false, plannedWithTrailer: true, tasksUseClaudeAiConnectors: false, logCleanupDays: 60, sessionDeletionDays: 0, autorun: false, supervisorRetryLimit: 2, wakeUpReadBudget: 12, delegationTokens: 0, delegationBudget: 0, delegationUnlimited: false, delegationDepth: 2 });
+    expect(body.run).toEqual({ supervisorLevel: 'watch', mergeAtGatesAutomatically: false, plannedWithTrailer: true, tasksUseClaudeAiConnectors: false, logCleanupDays: 60, sessionDeletionDays: 0, autorun: false, supervisorRetryLimit: 2, wakeUpReadBudget: 12, delegationTokens: 200_000_000, delegationBudget: 200_000_000, delegationUnlimited: false, delegationDepth: 2 });
   });
 
   it('says whether this daemon offers delegation: in any build, unless ORDEWELL_DELEGATION=0 (ADR-0055 D21)', async () => {
@@ -52,13 +52,25 @@ describe('run settings over /api/settings', () => {
     }
   });
 
-  it('keeps a budget saved without its confirmation off until a write turns it on (ADR-0056 M9)', async () => {
-    fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ delegationTokens: 5_000_000 }));
+  it('keeps subplanners off for who switched them off, and on for who never did (ADR-0055 D21)', async () => {
+    fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ delegationTokens: 0, delegationBudget: 5_000_000 }));
     expect(((await (await app.request('/api/settings')).json()) as SettingsResponse).run).toMatchObject({ delegationTokens: 0, delegationBudget: 5_000_000 });
 
     const on = await patch({ run: { delegationTokens: 5_000_000 } });
     expect(((await on.json()) as SettingsResponse).run.delegationTokens).toBe(5_000_000);
     expect(new SettingsService().getRunSettings().delegationTokens).toBe(5_000_000);
+  });
+
+  it('lets one surface show the note on subplanners, once for each runner it is about (ADR-0055 D22)', async () => {
+    const claim = async (body: unknown) => {
+      const res = await app.request('/api/settings/subplanner-note', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      return [res.status, (await res.json() as { show?: boolean }).show];
+    };
+    expect(await claim({ runners: ['openrouter'] })).toEqual([200, true]);
+    expect(await claim({ runners: ['openrouter'] })).toEqual([200, false]);
+    expect(await claim({ runners: ['openrouter', 'openai'] })).toEqual([200, true]);
+    expect(await claim({ runners: ['no-such-runner'] })).toEqual([200, false]);
+    expect(await claim({ runners: 'openrouter' })).toEqual([400, undefined]);
   });
 
   it('saves a change for every session and answers the settings as they now stand', async () => {

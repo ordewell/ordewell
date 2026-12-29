@@ -2304,17 +2304,15 @@ This app, then Advanced. Every field in a card takes the `inset` surface.
   asks inline before it turns on, in the same box as Subplanners, and Cancel
   saves nothing), "Planned-with line in commits",
   "Let tasks use my claude.ai connectors" (off by default),
-  "Wake-up reads" (only while the supervisor is on) and the Experimental group,
-  for settings that are not ready for everyone.
+  "Wake-up reads" (only while the supervisor is on) and Subplanners.
   "Check for new versions", the daily version check's switch (ADR-0048), is
   in This app rather than here: it is on by default, and an off switch belongs
   where a person looks for it.
-- **Subplanners.** The Experimental group's one switch, its label followed by a
-  neutral `Badge` reading "Experimental" (amber is Needs you's), and a one-line
-  hint. Turning it on asks inline, in a bordered `inset` box under the label:
+- **Subplanners.** One switch, on by default, and a one-line hint, followed while an agent
+  that may be billed per token is on by one sentence that names it. Turning it back on asks inline, in a bordered `inset` box under the label:
   "Turn Subplanners on?", what a subplanner may do with no person reading its plan, and
   the limit it starts with, then Turn on and Cancel. That limit is the one chosen last,
-  200M tokens the first time, so nobody types a number to turn it on. Cancel saves
+  or else 200M tokens, so nobody types a number to turn it on. Cancel saves
   nothing. Turning off writes only the limit's 0, so the daemon keeps the limit and the
   depth for next time. While it is on, two rows sit indented under it: the limit
   (ui's `SubplannerLimit`, the same in the chat's Run block and on the phone) and Maximum
@@ -2324,11 +2322,17 @@ This app, then Advanced. Every field in a card takes the `inset` surface.
   tokens (decimals taken, a full count read as tokens), with Save and Cancel; Enter saves,
   Escape cancels, and leaving the box does neither. Under 3 million is refused under the
   box, and under 30 million is warned of there and under the line.
-  The whole group shows only where the daemon says it offers delegation
+  It shows only where the daemon says it offers delegation
   (`delegationOffered`, every daemon but one under `ORDEWELL_DELEGATION=0`). Under
   the hint, a second line says a change applies to this session with the
   next message, is the default for new ones and reaches no other open session; until
   that message, one more line says the change still waits for it.
+- **The subplanner note.** Who turns on an agent that may be billed per token is told once
+  that subplanners are on (ADR-0055 D22): ui's `SubplannerNote`, set off by a line in the
+  accent at its left, in the runner's row, or at the top of the chat as a session opens. A title, two sentences, then OK,
+  Turn subplanners off and Change limit, which opens the limit's row inside it. Turned off, it says so and what
+  a subplanner at work does, with OK alone. It is neutral, not amber,
+  takes no focus, and nothing waits for it.
 
 ### Radii, elevation and motion
 

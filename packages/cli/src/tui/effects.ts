@@ -107,6 +107,8 @@ export interface EffectDeps {
   claimFirstRunFeedback?(): boolean;
   /** Whether `workspace` still owes the hint to `ordewell report` after a merge, claiming it if so (core's `claimShareHint`). Absent, it never shows. */
   claimShareHint?(workspace: string): boolean;
+  /** Whether this computer still owes the note on subplanners for `runners`, claiming it if so (ADR-0055 D22). Absent, it never shows. */
+  claimSubplannerNote?(runners: string[]): Promise<boolean>;
   /** Opens `url` in the person's browser, resolving to whether one could be started. Absent, none can. */
   openLink?(url: string): Promise<boolean>;
   /**
@@ -1275,6 +1277,10 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
     // Held in place, like the feedback notice, and said once per workspace.
     case 'shareHint':
       if (deps.claimShareHint?.(deps.workspace)) dispatch({ type: 'notice', message: SHARE_HINT, holdPlace: true });
+      return;
+
+    case 'subplannerNote':
+      if (await deps.claimSubplannerNote?.(effect.runners)) dispatch({ type: 'notice', message: effect.message, holdPlace: true });
       return;
 
     case 'openLink':

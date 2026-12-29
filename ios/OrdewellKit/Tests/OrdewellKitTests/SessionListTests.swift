@@ -141,10 +141,12 @@ struct SessionListTests {
 
     @Test func aReadGivenUpForAnotherScreenLeavesTheRowsAsTheyStood() async throws {
         let phone = try await PairedPhone()
-        let slow = Flag()
+        let slow = Flag(), withheld = Flag()
         phone.daemon.answers = { call in
             if call.path == "/api/workspaces" { return (200, #"{"workspaces":["/a"]}"#) }
-            return slow.isSet ? nil : (200, #"[{"id":"s1","goal":"One","run":{"live":true}}]"#)
+            guard slow.isSet else { return (200, #"[{"id":"s1","goal":"One","run":{"live":true}}]"#) }
+            withheld.isSet = true
+            return nil
         }
         let list = SessionList(channel: phone.channel, sleep: { try await Task.sleep(for: .seconds($0 == SessionList.liveSeconds ? 0.05 : 3600)) })
         list.setShowing(true)
@@ -152,8 +154,7 @@ struct SessionListTests {
 
         // A session is opened while its folder is being read again, and left at once: nothing was lost.
         slow.isSet = true
-        let asked = phone.daemon.calls.count
-        #expect(await waitUntil { phone.daemon.calls.count > asked })
+        #expect(await waitUntil { withheld.isSet })
         var seen: [Bool] = []
         let watch = list.$sessions.sink { seen += $0.map(\.isCurrent) }
         list.setShowing(false)
@@ -174,7 +175,8 @@ struct SessionListTests {
             default: return stuck.isSet ? nil : (200, #"[{"id":"s2","goal":"Two","planner":{"live":true}}]"#)
             }
         }
-        let list = SessionList(channel: phone.channel, sleep: { try await Task.sleep(for: .seconds($0 == SessionList.answerSeconds ? 0.3 : 3600)) })
+        let clock = StillClock()
+        let list = SessionList(channel: phone.channel, sleep: { try await clock.sleep($0) })
         list.setShowing(true)
         #expect(await waitUntil { !list.isCatchingUp })
 
@@ -182,9 +184,90 @@ struct SessionListTests {
         phone.relay.setComputerOnline(false)
         #expect(await waitUntil { list.isCatchingUp })
         phone.relay.setComputerOnline(true)
+        // Every other answer is in, however long it took, and one alone is waited for.
+        #expect(await waitUntil { list.sessions.map(\.isCurrent) == [true, false] && clock.waiting(SessionList.answerSeconds) == 1 })
+        #expect(list.isCatchingUp && list.problem == nil)
+        clock.pass(SessionList.answerSeconds)
         #expect(await waitUntil { !list.isCatchingUp })
         #expect(list.sessions.map(\.isCurrent) == [true, false])
         #expect(list.problem != nil)
+    }
+
+    /// One folder with a list too long for one message, which the computer sends as the test says.
+    private func longList(_ clock: StillClock) async throws -> (phone: PairedPhone, list: SessionList) {
+        let phone = try await PairedPhone()
+        let rows = #"[{"id":"s1","goal":"One"}"# + String(repeating: " ", count: 150_000) + "]"
+        phone.daemon.answers = { call in call.path == "/api/workspaces" ? (200, #"{"workspaces":["/a"]}"#) : (200, rows) }
+        phone.daemon.holds = { $0.path.hasPrefix("/api/sessions?") }
+        let list = SessionList(channel: phone.channel, sleep: { try await clock.sleep($0) })
+        list.setShowing(true)
+        #expect(await waitUntil { phone.daemon.piecesHeld > 2 && clock.waiting(SessionList.answerSeconds) == 1 })
+        return (phone, list)
+    }
+
+    /// The next message of the held answer, read by the phone: what is asked after it is answered after it.
+    private func sendPiece(_ phone: PairedPhone) async throws {
+        try phone.say(phone.daemon.nextPiece())
+        guard case .answer = await phone.channel.call(.get, "/api/server") else { return #expect(Bool(false), "the connection holds") }
+    }
+
+    @Test func aFolderWhoseLongListIsStillComingIsNotGivenUp() async throws {
+        let clock = StillClock()
+        let (phone, list) = try await longList(clock)
+        while phone.daemon.piecesHeld > 1 {
+            try await sendPiece(phone)
+            clock.pass(SessionList.answerSeconds)
+            #expect(await waitUntil { clock.waiting(SessionList.answerSeconds) == 1 })
+            #expect(list.isCatchingUp && list.problem == nil)
+        }
+        try await sendPiece(phone)
+        #expect(await waitUntil { !list.isCatchingUp })
+        #expect(list.sessions.map(\.goal) == ["One"] && list.problem == nil)
+    }
+
+    @Test func aFolderWhoseAnswerStopsHalfwayIsGivenUp() async throws {
+        let clock = StillClock()
+        let (phone, list) = try await longList(clock)
+        try await sendPiece(phone)
+        clock.pass(SessionList.answerSeconds)
+        #expect(await waitUntil { clock.waiting(SessionList.answerSeconds) == 1 })
+        #expect(list.isCatchingUp)
+        clock.pass(SessionList.answerSeconds)
+        #expect(await waitUntil { !list.isCatchingUp })
+        #expect(list.sessions.isEmpty && list.problem != nil)
+    }
+}
+
+/// A clock that stands still: a wait ends when the test passes it, or with its task.
+private final class StillClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var waits: [UUID: (seconds: Double, end: CheckedContinuation<Void, Error>)] = [:]
+
+    func sleep(_ seconds: Double) async throws {
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { end in
+                let gone = lock.withLock {
+                    if !Task.isCancelled { waits[id] = (seconds, end) }
+                    return waits[id] == nil
+                }
+                if gone { end.resume(throwing: CancellationError()) }
+            }
+        } onCancel: {
+            lock.withLock { waits.removeValue(forKey: id) }?.end.resume(throwing: CancellationError())
+        }
+    }
+
+    func waiting(_ seconds: Double) -> Int { lock.withLock { waits.values.count { $0.seconds == seconds } } }
+
+    /// So long has gone by for all that wait for it now.
+    func pass(_ seconds: Double) {
+        let over = lock.withLock {
+            let over = waits.filter { $0.value.seconds == seconds }
+            for id in over.keys { waits[id] = nil }
+            return over.values.map(\.end)
+        }
+        for end in over { end.resume() }
     }
 }
 
