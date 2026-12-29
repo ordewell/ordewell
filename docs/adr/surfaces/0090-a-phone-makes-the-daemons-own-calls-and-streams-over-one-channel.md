@@ -496,3 +496,6 @@ stream at once.
   table has not got, and a page that may move to another session.
 - 2026-12-26: a picture or PDF sent with a message is opened again, small in the chat
   and large over it.
+- 2026-12-29: the app's list gives a folder up after a minute in which nothing of its answer
+  came, where it was a minute in all: a long list over a slow connection is no longer dropped
+  while it still comes.

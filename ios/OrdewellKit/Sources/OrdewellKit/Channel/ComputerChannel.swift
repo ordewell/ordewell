@@ -61,6 +61,8 @@ public final class ComputerChannel: ObservableObject {
     private var calls: [UInt32: CheckedContinuation<Outcome, Never>] = [:]
     /// Who hears how much of a call's body has gone.
     private var progress: [UInt32: (Double) -> Void] = [:]
+    /// Who hears that more of a call's answer came, and how much had when they last did.
+    private var arriving: [UInt32: (had: Int, tell: () -> Void)] = [:]
     /// The calls whose first message was handed to the link.
     private var departed: Set<UInt32> = []
     private var streams: [UInt32: (token: StreamToken, listener: (StreamEvent) -> Void)] = [:]
@@ -87,8 +89,10 @@ public final class ComputerChannel: ObservableObject {
 
     /// One daemon route. Answered once: with what the daemon said, or with what is known of a call that got no answer.
     /// A cancelled task gives it up: its answer is not sent, or stops coming, and what the computer already took it still does.
-    /// `sent` hears how much of the body has gone, 0 to 1.
-    public func call(_ method: ChannelMethod, _ path: String, body: Data = Data(), sent: ((Double) -> Void)? = nil) async -> Outcome {
+    /// `sent` hears how much of the body has gone, 0 to 1, and `arrives` each time more of an answer comes that is not whole yet.
+    public func call(
+        _ method: ChannelMethod, _ path: String, body: Data = Data(), sent: ((Double) -> Void)? = nil, arrives: (() -> Void)? = nil
+    ) async -> Outcome {
         if let standIn {
             let outcome = await standIn.call(method, path, body: body)
             sent?(1)
@@ -105,7 +109,13 @@ public final class ComputerChannel: ObservableObject {
         }
         let session = generation
         progress[id] = sent
-        defer { if session == generation { progress[id] = nil } }
+        arriving[id] = arrives.map { (0, $0) }
+        defer {
+            if session == generation {
+                progress[id] = nil
+                arriving[id] = nil
+            }
+        }
         let outcome = await withTaskCancellationHandler {
             await withCheckedContinuation {
                 calls[id] = $0
@@ -189,6 +199,7 @@ public final class ComputerChannel: ObservableObject {
         self.streams = [:]
         self.departed = []
         progress = [:]
+        arriving = [:]
         for (id, call) in calls { call.resume(returning: departed.contains(id) ? .unanswered(Self.broke) : .notMade(Self.away)) }
         for stream in streams.values { stream.listener(.closed(code: Self.broken, reason: Self.broke)) }
     }
@@ -217,6 +228,12 @@ public final class ComputerChannel: ObservableObject {
         guard current == generation, let channel else { return }
         heard += 1
         for event in channel.receive(message) where current == generation { act(event) }
+        for (id, call) in arriving {
+            let has = channel.arrived(id)
+            guard has > call.had else { continue }
+            arriving[id]?.had = has
+            call.tell()
+        }
         pump()
     }
 
