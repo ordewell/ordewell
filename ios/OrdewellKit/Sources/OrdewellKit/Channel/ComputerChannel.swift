@@ -106,7 +106,7 @@ public final class ComputerChannel: ObservableObject {
         let session = generation
         progress[id] = sent
         defer { if session == generation { progress[id] = nil } }
-        return await withTaskCancellationHandler {
+        let outcome = await withTaskCancellationHandler {
             await withCheckedContinuation {
                 calls[id] = $0
                 pump()
@@ -114,6 +114,9 @@ public final class ComputerChannel: ObservableObject {
         } onCancel: {
             Task { @MainActor [weak self] in self?.giveUp(id, session) }
         }
+        // It may be read before the send that carried the last of the body has returned, which then has nobody left to tell.
+        if case .answer = outcome { sent?(1) }
+        return outcome
     }
 
     /// `session`: ids start again in each, so one of the last is not this one's to close.
