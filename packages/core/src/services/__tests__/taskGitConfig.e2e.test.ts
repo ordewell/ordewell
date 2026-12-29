@@ -349,21 +349,36 @@ describe.skipIf(!hasGit)('the config watch', () => {
     expect(next.recover([root])).toBeNull();
   });
 
-  it('leaves what another process that still runs holds, and never puts its agent\'s name back', async () => {
-    const root = kims();
-    // Written by a process that is alive: the one that started this test's.
+  /** A record of a process that is alive, the one that started this test's, whose agent set a name. */
+  const another = (root: string) => {
     write(root, { [`.git/ordewell-config-${process.ppid}.json`]: JSON.stringify({ seen: [readFileSync(join(root, '.git', 'config'), 'utf8')], calls: ['git config user.name Agent'] }) });
     git(root, 'config', 'user.name', 'Agent');
+  };
+
+  it('never puts back the name another process\'s agent set, which was there as its own task began', async () => {
+    const root = kims();
+    another(root);
     const one = watch();
-    expect(one.recover([root])).toBeNull();
-    expect(git(root, 'config', 'user.name')).toBe('Agent');
     const first = {};
     one.begin([root], first);
     // That process ends its task first.
     git(root, 'config', 'user.name', 'Kim');
-    expect(one.end([root], first)).toBeNull();
+    await one.end([root], first);
     expect(git(root, 'config', 'user.name')).toBe('Kim');
     expect(recordOf(root)).toEqual([`ordewell-config-${process.ppid}.json`]);
+  });
+
+  it('puts the identity back where the number of the process that died was handed on, and tells of nothing else', async () => {
+    const root = kims();
+    another(root);
+    git(root, 'config', 'core.hooksPath', '.husky/_');
+    const one = watch();
+    expect(await one.recover([root])).toEqual([{ root, identity: [{ key: 'user.name', value: 'Agent', was: 'Kim' }], left: [], others: [] }]);
+    expect(git(root, 'config', 'user.name')).toBe('Kim');
+    expect(await one.recover([root])).toEqual([]);
+    git(root, 'config', 'user.name', 'Kim at work');
+    expect(await one.recover([root])).toEqual([]);
+    expect(git(root, 'config', 'user.name')).toBe('Kim at work');
   });
 
   it('reads past a record that is no record', async () => {
@@ -413,7 +428,7 @@ describe.skipIf(!hasGit)('a session opened after the one before it died in the m
     expect(git(root, 'config', 'user.name')).toBe('Agent');
 
     const { notices } = harness(root, [change('t1', 1)], {});
-    await vi.waitFor(() => expect(notices.filter((n) => n.level === 'warn').map((n) => n.message)).toEqual([expect.stringMatching(/^Before Ordewell last stopped[\s\S]*user\.name was set to "Agent"\. Ordewell put it back as it was\./)]));
+    await vi.waitFor(() => expect(notices.filter((n) => n.level === 'warn').map((n) => n.message)).toEqual([expect.stringMatching(/^Before this session opened[\s\S]*user\.name was set to "Agent"\. Ordewell put it back as it was\./)]));
     expect(configOf(root)).toEqual(before);
   });
 });

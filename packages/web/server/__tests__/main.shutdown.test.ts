@@ -48,6 +48,11 @@ function preload(file: string, starts: string): void {
     `  appendFileSync(${JSON.stringify(starts)}, JSON.stringify({ task: opts.taskId, resumes: opts.resumeSessionId ?? null }) + '\\n');`,
     '  const session = new FakeRunnerSession(`fake-${process.pid}-${++count}`, opts.taskId, `native-${opts.taskId}`);',
     '  setTimeout(() => {',
+    "    if (opts.taskId === 'names' && !opts.resumeSessionId) {",
+    "      const args = ['config', 'user.name', 'Ordewell Agent'];",
+    "      session.emitEvent({ type: 'tool_call', id: 'c1', name: 'Bash', args: { command: 'git config user.name \\'Ordewell Agent\\'' } });",
+    "      require('child_process').execFileSync('git', args, { cwd: opts.cwd });",
+    '    }',
     "    session.emitEvent({ type: 'assistant_text_delta', runId: 'r1', text: 'Working on it' });",
     "    if (opts.taskId.startsWith('asks')) void session.callCheckpoint('Which region?').catch(() => undefined);",
     '  }, 20);',
@@ -204,22 +209,24 @@ const everyKind = (): Task[] => [
 
 const statuses = (tasks: readonly Task[]) => Object.fromEntries(tasks.map((t) => [t.id, t.awaitingReason ? `${t.status}/${t.awaitingReason}` : t.status]));
 
-describe('a git identity a task\'s agent wrote, when the daemon is stopped under it', () => {
-  it('is put back before the daemon is gone', { timeout: patient(60_000) }, async ({ expect, onTestFinished }) => {
-    const { workspace, started, daemon } = machine(onTestFinished);
+describe.concurrent('a git name a task\'s agent set, when the daemon goes under it', () => {
+  it.for(['shutDown', 'kill'] as const)('%s: the person\'s own is back, at the latest as the next daemon opens the session', { timeout: patient(90_000) }, async (end, { expect, onTestFinished }) => {
+    const { workspace, daemon } = machine(onTestFinished);
+    const name = () => git(workspace, 'config', '--local', 'user.name').toString().trim();
     const now = new Date().toISOString();
-    saveSession({ tasks: [task('ai', 1)], generatedAt: now, lastUpdated: now, status: 'approved', runners: ['claude-code'] } as LegacyPlanState, 'the goal', workspace, SESSION);
+    saveSession({ tasks: [task('names', 1)], generatedAt: now, lastUpdated: now, status: 'approved', runners: ['claude-code'] } as LegacyPlanState, 'the goal', workspace, SESSION);
     const first = await daemon();
     await first.load();
     await first.call('POST', `plans/${SESSION}/execute`);
-    await vi.waitFor(() => expect(started().map((s) => s.task)).toEqual(['ai']), WAIT);
-    git(workspace, 'config', 'user.name', 'Ordewell Agent');
-    git(workspace, 'config', 'user.email', 'agent@example.com');
+    await vi.waitFor(() => expect(name()).toBe('Ordewell Agent'), WAIT);
 
-    await first.shutDown();
+    await first[end]();
 
-    expect(git(workspace, 'config', '--local', 'user.name').toString().trim()).toBe('T');
-    expect(git(workspace, 'config', '--local', 'user.email').toString().trim()).toBe('t@example.com');
+    if (end === 'kill') {
+      expect(name()).toBe('Ordewell Agent');
+      await (await daemon()).loadAfterKill(first.pid);
+    }
+    await vi.waitFor(() => expect(name()).toBe('T'), WAIT);
   });
 });
 

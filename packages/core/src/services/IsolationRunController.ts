@@ -1913,11 +1913,11 @@ export class IsolationRunController {
     return ended && ended.then((changes) => this.tellGitConfig(`While task "${watching.title}" ran`, watching.repos, changes));
   }
 
-  /** The same for the tasks of a process that died before they ended, as the next one opens a session here. */
+  /** The same for the tasks of a process that died before they ended, as a session opens here. */
   private recoverGitConfig(): Promise<unknown> | null {
     const repos = this.reposByFiles();
     const recovered = this.isolation.configWatch?.recover(repos.map((repo) => repo.root));
-    return recovered ? recovered.then((changes) => this.tellGitConfig('Before Ordewell last stopped without ending its tasks', repos, changes)).catch(() => undefined) : null;
+    return recovered ? recovered.then((changes) => this.tellGitConfig('Before this session opened', repos, changes)).catch(() => undefined) : null;
   }
 
   private tellGitConfig(when: string, repos: readonly { path: string; root: string }[], changes: readonly GitConfigChange[]): string | null {

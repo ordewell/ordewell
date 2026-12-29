@@ -47,8 +47,12 @@ interface Kept {
   calls: string[];
 }
 
-/** `turn` is the settling under way. */
-interface Watched extends Kept { holders: Set<object>; turn: Promise<unknown> | null }
+/**
+ * `lent` is what processes that still answer have seen, which only tells what
+ * an identity was: what else changed is theirs to tell. `turn` is the settling
+ * under way.
+ */
+interface Watched extends Kept { lent: string[]; holders: Set<object>; turn: Promise<unknown> | null }
 
 /**
  * Every config watched in this process, by its file. One list for all
@@ -88,7 +92,8 @@ export class GitConfigWatch {
       if (text === null) continue;
       // What another process holds an end to, this one does too: the file may hold what an agent of its wrote.
       const records = recordsBeside(file);
-      const entry: Watched = { seen: [...records.flatMap(({ kept }) => kept.seen), text], calls: records.flatMap(({ kept }) => kept.calls), holders: new Set([holder]), turn: null };
+      const seenBy = (dead: boolean) => records.filter((record) => record.dead === dead).flatMap(({ kept }) => kept.seen);
+      const entry: Watched = { lent: seenBy(false), seen: [...seenBy(true), text], calls: records.flatMap(({ kept }) => kept.calls), holders: new Set([holder]), turn: null };
       watched.set(file, entry);
       if (keep(file, entry)) for (const record of records) if (record.dead) remove(record.path);
     }
@@ -120,7 +125,7 @@ export class GitConfigWatch {
         watched.delete(file);
         remove(recordPath(file));
       };
-      if (!entry.turn && readText(file) === entry.seen[0]) {
+      if (!entry.turn && entry.lent.length === 0 && readText(file) === entry.seen[0]) {
         letGo();
         continue;
       }
@@ -134,11 +139,17 @@ export class GitConfigWatch {
     return settling.length === 0 ? null : Promise.all(settling).then((changes) => changes.filter((change): change is GitConfigChange => change !== null));
   }
 
-  /** The end a process that died never came to, for its tasks in the repositories at `roots`. Null where none was cut short. */
+  /**
+   * The end a process that died never came to, for its tasks in the
+   * repositories at `roots`. Null where no process left a record. One whose
+   * number still answers is asked too, since the system may have handed that
+   * on: where it does run, its agent's identity goes back early, which it
+   * would have at its task's end.
+   */
   recover(roots: readonly string[]): Promise<GitConfigChange[]> | null {
     const cut = roots.filter((root) => {
       const file = configFileOf(root);
-      return file !== null && !watched.has(file) && recordsBeside(file).some(({ dead }) => dead);
+      return file !== null && !watched.has(file) && recordsBeside(file).length > 0;
     });
     if (cut.length === 0) return null;
     const holder = {};
@@ -148,9 +159,9 @@ export class GitConfigWatch {
 
   private async settle(root: string, file: string, entry: Watched): Promise<GitConfigChange | null> {
     const text = readText(file);
-    if (text === null || text === entry.seen[0]) return null;
-    const [now, ...seen] = await Promise.all([text, ...entry.seen].map((each) => this.read(root, each)));
-    const before = seen[0];
+    if (text === null || (text === entry.seen[0] && entry.lent.length === 0)) return null;
+    const [now, ...seen] = await Promise.all([text, ...entry.lent, ...entry.seen].map((each) => this.read(root, each)));
+    const before = seen[entry.lent.length];
     if (!now || !before) return null;
     // A task of another process may have run a command since this one began.
     const calls = [...entry.calls, ...recordsBeside(file).flatMap(({ kept }) => kept.calls)];
@@ -161,7 +172,7 @@ export class GitConfigWatch {
     for (const key of changed.filter((each) => IDENTITY.test(each))) {
       const agents = showsSetting(calls, key, now.get(key));
       // The last that no agent's call shows, so one the person set before an agent did comes back too.
-      const from = agents ? [...seen].reverse().find((config) => config && !showsSetting(calls, key, config.get(key))) ?? before : before;
+      const from = agents ? [...seen].reverse().find((config) => config && !showsSetting(calls, key, config.get(key))) ?? seen[0] ?? before : before;
       if (same(from.get(key), now.get(key))) continue;
       (agents ? identity : left).push({ key, value: now.get(key)?.at(-1) ?? null, was: from.get(key)?.at(-1) ?? null });
       if (agents) back.set(key, from);
@@ -173,6 +184,7 @@ export class GitConfigWatch {
     const after = settled === null ? null : await this.read(root, settled);
     const stands = (key: string): boolean => !IDENTITY.test(key) || same(after?.get(key), (back.get(key) ?? now).get(key));
     if (settled !== null && after && !refused && [...changed, ...after.keys()].every(stands)) {
+      entry.lent = [];
       entry.seen = [settled];
       keep(file, entry);
     }
