@@ -106,6 +106,7 @@ export const GOOSE_PROFILE: AcpProfile = {
     const tool = gooseTool(report);
     return tool?.extensionName === ORDEWELL_MCP_SERVER_NAME && tool.toolName.startsWith(SERVER_PREFIX) ? tool.toolName.slice(SERVER_PREFIX.length) : null;
   },
+  mcpTool: { none: 'A planner starts in a goose home of its own, where none of the extensions the user set up are.' },
   toolName: (tool) => `${SERVER_PREFIX}${tool}`,
   kindOf: ({ report }) => {
     const tool = gooseTool(report);

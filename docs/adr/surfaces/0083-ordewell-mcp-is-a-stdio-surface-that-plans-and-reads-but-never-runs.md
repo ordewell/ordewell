@@ -125,9 +125,9 @@ to tell the person.
      Harness and Goose start with a config home or server list of the start's
      own; Gemini's policy denies every server but Ordewell's; and a call to it
      through Antigravity's `call_mcp_tool` is refused by the server's name.
-     Cursor's config folder is moved too, but whether its `mcp.json` moves with
-     it is unconfirmed; the planner's envelope refuses such a call when Cursor
-     asks about it. A read-only task has its agent's restricted start as well.
+     Cursor's config folder is moved too, but its `mcp.json` does not move with
+     it (read from its 2026.10.22 bundle), so the start refuses every call of the
+     user's servers that Cursor asks about. A read-only task has its agent's restricted start as well.
      Their tasks that write rest on layers 1 and 2 to keep `start_plan` from
      them, on Windows on layer 1 alone, which reaches a server only where the
      agent passes the marker on; the read tools can answer there. Cline is the
@@ -223,3 +223,4 @@ or no enabled runner is refused with the CLI's own words.
 - 2026-12-04 — `start_plan`, `plan_status`, the prompts and the daemon's ancestry check (S4 layer 2); planning starts as a dialogue with an unattended first turn.
 - 2026-12-04 — review fixes: the unattended turn refuses every execution tool; Copilot gets layer 3 and Cursor's config forwards the marker; layer 2 reads leases above the workspace and refuses an unreadable chain; daemon contract 5 for `plans.start`.
 - 2026-12-27 — S4 layer 3: Qwen Code gets the switch too, since it asks nothing about a server set `trust: true` (checked live on 0.26.6); the text now says which agents have no switch and what holds for them.
+- 2026-12-28 — S4 layer 3: Cursor's `mcp.json` is read by the home directory and does not move with its config folder, which the text had left open.

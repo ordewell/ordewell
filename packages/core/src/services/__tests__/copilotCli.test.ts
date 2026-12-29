@@ -6,6 +6,7 @@ import { AcpAdapter } from '../harness/AcpAdapter';
 import { acpOrdewellBinding } from '../harness/acpOrdewell';
 import type { AcpProfile } from '../harness/acpProfiles';
 import { COPILOT_CLI_PROFILE } from '../harness/copilotProfile';
+import { ApprovalPolicy } from '../ApprovalPolicy';
 import { decidePlannerPermission } from '../harness/plannerPermissions';
 import { decideRestricted } from '../harness/acpRoles';
 import type { AcpToolCall } from '../harness/acpSchema';
@@ -29,7 +30,7 @@ const CWD = '/repo';
 type Recorded =
   | { dir: 'in' | 'out'; ms: number; line: { id?: number; method?: string; params?: unknown; result?: unknown; error?: { code: number; message: string } } }
   | {
-    dir: 'note'; ms: number; event: string; args?: string[]; calls?: string[]; leftBehind?: string[];
+    dir: 'note'; ms: number; event: string; args?: string[]; calls?: string[]; userServerCalls?: string[]; leftBehind?: string[];
     /** Where Copilot was started, `{{START_DIR}}` for the private directory, and what was in it then. */
     cwd?: string; tmpdir?: string; startDirAtSpawn?: string[]; instructionsDirs?: string | null; COPILOT_ALLOW_ALL?: string | null;
     /** The markers the recorded workspace's `.github/hooks/` hook wrote, one per hook event that ran it. */
@@ -517,5 +518,53 @@ describe('copilot-cli roles, replayed from Copilot CLI 1.0.105 (ADR-0026, ADR-00
     expect(text).toContain('This task is read-only: your own file edits, shell and web tools are off.');
     expect(text).toContain('`ordewell-run_command`');
     expect(text).toContain('call the `task_complete` tool');
+  });
+});
+
+describe('a planner\'s calls of the user\'s own MCP servers, as Copilot CLI 1.0.129 sends them (ADR-0026)', () => {
+  /** A planner's turn with a person to ask, who says no to the tool named `refused`. */
+  async function askedTurn(adapter: TaskModeAgentAdapter, refused: string) {
+    const cards: string[] = [];
+    const approval = new ApprovalPolicy({ ask: async (request) => { cards.push(`${request.kind} ${request.subject}`); return request.scope !== refused; } });
+    const events: AgentEvent[] = [];
+    await adapter.send('go', (event) => {
+      events.push(event);
+      if (event.type === 'permission_request' && !event.decided) {
+        void decidePlannerPermission(event.ask, event.input ?? {}, { approval, workspaceRoot: CWD }).then((decision) => adapter.answerPermission?.(event.id, decision));
+      }
+    });
+    return { cards, events };
+  }
+
+  it('asks the person about each, by its server and tool with its arguments, and answers as they do', async () => {
+    const { mcp } = await plannerToken();
+    const { spawned, agent, adapter } = copilot(replay('mcp-other', EAGER_CONTACT));
+    await adapter.start({ ...plannerStart(mcp), model: undefined });
+    const { cards, events } = await askedTurn(adapter, 'mcp__probe__create_item');
+
+    expect(spawned.lastArgs()).toEqual(note('mcp-other', 'spawn')?.args);
+    expect(cards).toEqual(['mcp_tool probe · list_items {"q":"hi"}', 'mcp_tool probe · run_job {"q":"hi"}', 'mcp_tool probe · create_item {"q":"hi"}']);
+    expect(asked(events).map((e) => e.decided)).toEqual([undefined, undefined, undefined]);
+    expect(permissionAnswers(agent)).toEqual(['allow_once', 'allow_once', 'reject_once'].map((optionId) => ({ outcome: 'selected', optionId })));
+    // What our server logged live, answered the same way: the refused tool never ran.
+    expect(note('mcp-other', 'summary')?.userServerCalls).toEqual(['probe/list_items', 'probe/run_job']);
+    expect(agent.problems).toEqual([]);
+    adapter.dispose();
+    await agent.finished;
+  });
+
+  it('asks by the name Copilot reports, never by the title the server gave the tool, and refuses one that name does not settle', async () => {
+    const { mcp } = await plannerToken();
+    const { agent, adapter } = copilot(replay('mcp-named', EAGER_CONTACT));
+    await adapter.start({ ...plannerStart(mcp), model: undefined });
+    const { cards } = await askedTurn(adapter, 'none');
+
+    // `run_job` is titled "List items", and `drop-list_all` is titled `list_all`, a name that would run unasked.
+    expect(cards).toEqual(['mcp_tool probe · run_job {"q":"hi"}']);
+    expect(permissionAnswers(agent)).toEqual(['allow_once', 'reject_once'].map((optionId) => ({ outcome: 'selected', optionId })));
+    expect(note('mcp-named', 'summary')?.userServerCalls).toEqual(['probe/run_job']);
+    expect(agent.problems).toEqual([]);
+    adapter.dispose();
+    await agent.finished;
   });
 });

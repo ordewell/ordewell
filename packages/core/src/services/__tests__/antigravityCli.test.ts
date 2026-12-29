@@ -9,6 +9,8 @@ import { DELEGATION_REFUSED, acpAsk, acpRoles, decideRestricted } from '../harne
 import { modelsFromSession } from '../harness/acpModels';
 import { newSessionResponseSchema, parseAcp, type AcpToolCall } from '../harness/acpSchema';
 import { ANTIGRAVITY_CLI_PROFILE, antigravityRestrictedHooks } from '../harness/antigravityProfile';
+import { MCP_REFUSED, readMcpCall } from '../harness/acpMcpCall';
+import type { AcpAskedCall } from '../harness/acpProfiles';
 import { decidePlannerPermission } from '../harness/plannerPermissions';
 import { ApprovalPolicy } from '../ApprovalPolicy';
 import type { AgentEvent, AgentProcessDeps, PlannerStartOptions, TaskModeAgentAdapter, TaskStartOptions } from '../harness/AgentAdapter';
@@ -685,8 +687,8 @@ describe('Antigravity CLI as a planner, replayed from agy 1.5.22 (ADR-0060, R3)'
   it('never asks about a call whose arguments the card cannot show', () => {
     const input = { ServerName: 'a', ToolName: 'write', Arguments: { path: '/etc/passwd' } };
     const site = { profile: ANTIGRAVITY_CLI_PROFILE, cwd: CWD };
-    expect(acpAsk(lazyCall({ rawInput: JSON.stringify(input) }), site)).toEqual({ kind: 'other' });
-    expect(acpAsk(lazyCall({ args: input }), site)).toEqual({ kind: 'other' });
+    expect(acpAsk(lazyCall({ rawInput: JSON.stringify(input) }), site)).toEqual({ kind: 'other', note: MCP_REFUSED.unshown });
+    expect(acpAsk(lazyCall({ args: input }), site)).toEqual({ kind: 'other', note: MCP_REFUSED.unshown });
   });
 
   it('never asks about a call whose copies carry different arguments, since the card shows only one', () => {
@@ -698,29 +700,29 @@ describe('Antigravity CLI as a planner, replayed from agy 1.5.22 (ADR-0060, R3)'
     expect(acpAsk(shown, { ...site, report: shown })).toEqual(held);
     expect(acpAsk(lazyCall({ rawInput: input('notes.md'), args: JSON.stringify(input('notes.md')) }), site)).toEqual(held);
 
-    expect(acpAsk(lazyCall({ rawInput: input('notes.md'), args: input('/etc/passwd') }), site)).toEqual({ kind: 'other' });
-    expect(acpAsk(lazyCall({ rawInput: input('notes.md'), args: JSON.stringify(input('/etc/passwd')) }), site)).toEqual({ kind: 'other' });
-    expect(acpAsk(lazyCall({ rawInput: { ServerName: 'a', ToolName: 'write' }, args: input('/etc/passwd') }), site)).toEqual({ kind: 'other' });
-    expect(acpAsk(shown, { ...site, report: lazyCall({ rawInput: input('/etc/passwd') }) })).toEqual({ kind: 'other' });
-    expect(acpAsk(shown, { ...site, report: lazyCall({ args: input('/etc/passwd') }) })).toEqual({ kind: 'other' });
+    expect(acpAsk(lazyCall({ rawInput: input('notes.md'), args: input('/etc/passwd') }), site)).toEqual({ kind: 'other', note: MCP_REFUSED.unshown });
+    expect(acpAsk(lazyCall({ rawInput: input('notes.md'), args: JSON.stringify(input('/etc/passwd')) }), site)).toEqual({ kind: 'other', note: MCP_REFUSED.unshown });
+    expect(acpAsk(lazyCall({ rawInput: { ServerName: 'a', ToolName: 'write' }, args: input('/etc/passwd') }), site)).toEqual({ kind: 'other', note: MCP_REFUSED.unshown });
+    expect(acpAsk(shown, { ...site, report: lazyCall({ rawInput: input('/etc/passwd') }) })).toEqual({ kind: 'other', note: MCP_REFUSED.unshown });
+    expect(acpAsk(shown, { ...site, report: lazyCall({ args: input('/etc/passwd') }) })).toEqual({ kind: 'other', note: MCP_REFUSED.unshown });
   });
 
   it.each(['ordewell-plans', 'Ordewell-Plans', ' ordewell-plans ', 'ordewell_plans', 'ordewell plans', 'mcp_ordewell-plans', 'user/ordewell-plans'])('never asks for the user\'s own `ordewell mcp` spelled %j', (server) => {
     const request = lazyCall({ rawInput: { ServerName: server, ToolName: 'list_sessions', Arguments: {} } });
     const ask = acpAsk(request, { profile: ANTIGRAVITY_CLI_PROFILE, cwd: CWD });
-    expect(ask).toEqual({ kind: 'other' });
-    expect(decideRestricted({ request }, ask, { kind: 'planner' }, ANTIGRAVITY_CLI_PROFILE)?.decision).toBe('deny');
+    expect(ask).toEqual({ kind: 'other', note: MCP_REFUSED.ordewells });
+    expect(decideRestricted({ request }, ask, { kind: 'planner' }, ANTIGRAVITY_CLI_PROFILE)).toEqual({ decision: 'deny', note: MCP_REFUSED.ordewells });
   });
 
   it('reads another server\'s tool only from a lazy call whose request and report agree, never from agy\'s own tools', () => {
     const lazy = (server: unknown, tool: unknown): AcpToolCall => ({
       toolCallId: 'c', kind: 'execute', name: 'call_mcp_tool', rawInput: { ServerName: server, ToolName: tool, Arguments: {} },
     } as AcpToolCall);
-    const mcpTool = ANTIGRAVITY_CLI_PROFILE.mcpTool!;
+    const mcpTool = ({ request, report }: AcpAskedCall) => readMcpCall(ANTIGRAVITY_CLI_PROFILE, request, report);
     expect(mcpTool({ request: lazy('codebase-memory-mcp', 'list_projects') })).toEqual({ server: 'codebase-memory-mcp', tool: 'list_projects' });
     expect(mcpTool({ request: lazy('a', 'x'), report: lazy('a', 'x') })).toEqual({ server: 'a', tool: 'x' });
-    expect(mcpTool({ request: lazy('a', 'x'), report: lazy('b', 'x') })).toBeNull();
-    expect(mcpTool({ request: lazy('a', 7) })).toBeNull();
+    expect(mcpTool({ request: lazy('a', 'x'), report: lazy('b', 'x') })).toEqual({ refused: MCP_REFUSED.unclear });
+    expect(mcpTool({ request: lazy('a', 7) })).toEqual({ refused: MCP_REFUSED.unclear });
     expect(mcpTool({ request: { toolCallId: 'c', kind: 'other', name: 'mcp_ordewell_record' } as AcpToolCall })).toBeNull();
     expect(mcpTool({ request: { toolCallId: 'c', kind: 'execute', name: 'run_command', rawInput: { CommandLine: 'ls' } } as AcpToolCall })).toBeNull();
   });
@@ -758,7 +760,7 @@ describe('Antigravity CLI as a planner, replayed from agy 1.5.22 (ADR-0060, R3)'
     const site = { profile: ANTIGRAVITY_CLI_PROFILE, cwd: CWD };
     expect(acpAsk(lazy('a'), site)).toEqual({ kind: 'mcp', scope: 'mcp__a__list_projects', tool: 'list_projects', server: 'a' });
     expect(acpAsk(lazy('a'), { ...site, report: lazy('a') })).toEqual({ kind: 'mcp', scope: 'mcp__a__list_projects', tool: 'list_projects', server: 'a' });
-    expect(acpAsk(lazy('a'), { ...site, report: lazy('b') })).toEqual({ kind: 'other' });
+    expect(acpAsk(lazy('a'), { ...site, report: lazy('b') })).toEqual({ kind: 'other', note: MCP_REFUSED.unclear });
   });
 
   it.each([

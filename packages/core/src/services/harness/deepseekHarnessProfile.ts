@@ -118,6 +118,7 @@ export const DEEPSEEK_HARNESS_PROFILE: AcpProfile = {
     const title = titleOf(call);
     return title?.startsWith(ORDEWELL_PREFIX) ? title.slice(ORDEWELL_PREFIX.length) : null;
   },
+  mcpTool: { none: 'A planner starts in a dsh home of its own, and dsh takes its servers only from there.' },
   toolName: (tool) => `${ORDEWELL_PREFIX}${tool}`,
   kindOf: (call) => KIND_OF_TOOL[titleOf(call) ?? ''],
   repoConfig: DEEPSEEK_HARNESS_REPO_CONFIG,

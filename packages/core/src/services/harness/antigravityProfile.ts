@@ -1,7 +1,8 @@
 import { join } from 'path';
 import { isDeepStrictEqual } from 'util';
 import { ANTIGRAVITY_ACP_ARGS, ANTIGRAVITY_CLI_MANIFEST } from '../../plugins/builtin/antigravity-cli.manifest';
-import { MCP_SURFACE_SERVER_NAME, ORDEWELL_MCP_SERVER_NAME } from '../mcp/clientConfig';
+import { ORDEWELL_MCP_SERVER_NAME } from '../mcp/clientConfig';
+import { MCP_REFUSED } from './acpMcpCall';
 import type { AcpAskedCall, AcpProfile } from './acpProfiles';
 import type { AcpToolCall } from './acpSchema';
 import { levelFilesRepoConfig } from './repoConfig';
@@ -82,16 +83,6 @@ function askedTarget({ request, report }: AcpAskedCall): CalledTarget | null {
   if (target === null || report === undefined) return target;
   const reported = calledTarget(report);
   return reported !== null && sameTarget(target, reported) ? target : null;
-}
-
-/**
- * Whether a lazy call names the user's own `ordewell mcp`, however it is
- * spelled: the name is the model's text, and no recording shows how loosely
- * agy matches it to a server.
- */
-function namesSurface(server: string): boolean {
-  const letters = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]/g, '');
-  return letters(server).includes(letters(MCP_SURFACE_SERVER_NAME));
 }
 
 /**
@@ -237,11 +228,11 @@ export const ANTIGRAVITY_CLI_PROFILE: AcpProfile = {
   // A lazy call is the only way agy reaches a server other than Ordewell's,
   // which alone is eager, so only a lazy one is read as another server's tool.
   mcpTool: (call) => {
+    if (calledName(call.request) !== LAZY_TOOL) return null;
     const target = askedTarget(call);
-    // The user's own `ordewell mcp` stays off in a planner (ADR-0083 S4.3).
-    if (target?.kind !== 'lazy' || namesSurface(target.server)) return null;
+    if (target?.kind !== 'lazy') return { refused: MCP_REFUSED.unclear };
     // A call the card cannot show is not put to the person.
-    if (!showsItsInput(call)) return null;
+    if (!showsItsInput(call)) return { refused: MCP_REFUSED.unshown };
     return { server: target.server, tool: target.tool };
   },
   toolName: (tool) => `${SERVER_PREFIX}${tool}`,
