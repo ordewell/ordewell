@@ -50,6 +50,7 @@ export function run(
         maxBuffer: MAX_OUTPUT_BYTES,
         encoding: 'utf8',
         shell: opts.shell,
+        windowsHide: true,
         // The host's, or the one handed, as any shell Ordewell starts gets it: never with a provider key Ordewell saved (#511).
         env: childEnv('research shell', { host: opts.env ?? process.env }),
         // A sealed run's wall-time limit is a kill, not a request it may trap

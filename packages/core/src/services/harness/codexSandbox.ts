@@ -281,7 +281,7 @@ async function runProbe(
 
     try {
       proc = spawnInOwnGroup((detached) => deps.spawn(placed?.command ?? 'codex', placed?.args ?? args, {
-        env: { ...env, ...placed?.env }, stdio: ['pipe', 'pipe', 'pipe'], cwd, detached,
+        env: { ...env, ...placed?.env }, stdio: ['pipe', 'pipe', 'pipe'], cwd, windowsHide: true, detached,
       }), deps.platform);
     } catch {
       finish(null);

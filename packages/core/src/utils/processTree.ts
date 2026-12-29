@@ -266,7 +266,7 @@ function hookHostTeardown(): void {
 }
 
 function defaultExecFile(file: string, args: string[], cb: (err: Error | null) => void): void {
-  execFile(file, args, (err) => cb(err ?? null));
+  execFile(file, args, { windowsHide: true }, (err) => cb(err ?? null));
 }
 
 /**

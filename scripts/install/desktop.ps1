@@ -101,18 +101,22 @@ function Invoke-OrdewellDesktop {
         Fail "no Ordewell desktop build for the $arch architecture"
     }
 
+    # The folder of the per-user install, or nothing. The uninstaller's own path
+    # names it: electron-builder writes no InstallLocation beside it.
     function Get-OrdewellInstall {
         $root = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
         if (-not (Test-Path -LiteralPath $root)) { return $null }
         foreach ($key in Get-ChildItem -LiteralPath $root) {
             $item = Get-ItemProperty -LiteralPath $key.PSPath
             $props = $item.PSObject.Properties.Name
-            if ($props -notcontains 'DisplayName' -or $props -notcontains 'InstallLocation') { continue }
+            if ($props -notcontains 'DisplayName' -or $props -notcontains 'UninstallString') { continue }
             # electron-builder names the entry "<product> <version>"; the
             # uninstaller's file name makes sure it is this app's.
             if ($item.DisplayName -notmatch '^Ordewell( [0-9].*)?$') { continue }
-            if (-not (Test-Path -LiteralPath (Join-Path $item.InstallLocation 'Uninstall Ordewell.exe'))) { continue }
-            return $item
+            if ($item.UninstallString -notmatch '^"(.+)\\Uninstall Ordewell\.exe"') { continue }
+            $folder = $Matches[1]
+            if (-not (Test-Path -LiteralPath "$folder\Uninstall Ordewell.exe")) { continue }
+            return $folder
         }
         return $null
     }
@@ -120,16 +124,15 @@ function Invoke-OrdewellDesktop {
     if ($uninstall) {
         if ($dryRun) { Write-Host 'Would remove the per-user Ordewell install.'; return }
         if (-not $onWindows) { Fail 'this installer is for Windows; use scripts/install/desktop.sh on macOS and Linux' }
-        $entry = Get-OrdewellInstall
-        if ($null -eq $entry) {
+        $dir = Get-OrdewellInstall
+        if ($null -eq $dir) {
             Write-Host 'No per-user Ordewell install found, so nothing was removed.'
             return
         }
         if (Get-Process -Name 'Ordewell' -ErrorAction SilentlyContinue) {
             Fail 'Ordewell is running; quit it and run this again'
         }
-        $dir = $entry.InstallLocation.TrimEnd('\')
-        $uninstaller = Join-Path $dir 'Uninstall Ordewell.exe'
+        $uninstaller = "$dir\Uninstall Ordewell.exe"
         # `_?=` makes the uninstaller run in place, so -Wait waits for it; it
         # then leaves itself and the folder behind, which are removed below.
         $process = Start-Process -FilePath $uninstaller -ArgumentList "/S /currentuser _?=$dir" -Wait -PassThru
@@ -139,7 +142,7 @@ function Invoke-OrdewellDesktop {
             Remove-Item -LiteralPath $dir -Force
         }
         Write-Host "Removed Ordewell from $dir"
-        Write-Host 'Your sessions and settings in %APPDATA%\Ordewell and ~\.ordewell were left in place.'
+        Write-Host 'Your sessions and settings in %APPDATA%\@ordewell\desktop and ~\.ordewell were left in place.'
         return
     }
 
@@ -251,9 +254,8 @@ function Invoke-OrdewellDesktop {
         $process = Start-Process -FilePath $installer -ArgumentList $installArguments -Wait -PassThru
         if ($process.ExitCode -ne 0) { Fail "the installer exited with $($process.ExitCode)" }
 
-        $entry = Get-OrdewellInstall
-        $where = 'the Start menu'
-        if ($null -ne $entry) { $where = $entry.InstallLocation }
+        $where = Get-OrdewellInstall
+        if ($null -eq $where) { $where = 'the Start menu' }
         Write-Host "Installed $label to $where"
         Write-Host 'Start it from the Start menu, or run Ordewell.exe from that folder.'
         Write-Host ''

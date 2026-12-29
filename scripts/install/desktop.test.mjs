@@ -668,6 +668,31 @@ describe('desktop.ps1', () => {
     assert.match(run.stderr + run.stdout, /no checksum for Ordewell-win-x64\.exe/);
   });
 
+  // The registry is stood in for, so the test reads and removes no real install. The entry is one
+  // electron-builder wrote: it holds no InstallLocation.
+  const onWindowsWith = (folder, args) => {
+    const script = join(scratch('ps1'), 'run.ps1');
+    writeFileSync(script, `\uFEFF
+$env:OS = 'Windows_NT'; $env:PROCESSOR_ARCHITECTURE = 'AMD64'
+function Test-Path { $true }
+function Get-ChildItem { param($LiteralPath) if ($LiteralPath -like 'HKCU:*') { [pscustomobject]@{ PSPath = 'entry' } } }
+function Get-ItemProperty { [pscustomobject]@{ DisplayName = 'Ordewell 1.2.3'; UninstallString = '"${folder}\\Uninstall Ordewell.exe" /currentuser' } }
+function Get-Process { }
+function Remove-Item { }
+function Start-Process { param($FilePath, $ArgumentList, [switch]$Wait, [switch]$PassThru) Write-Host "started: $FilePath $ArgumentList"; [pscustomobject]@{ ExitCode = 0 } }
+& ([scriptblock]::Create([IO.File]::ReadAllText('${PS1}'))) @args
+`);
+    return spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-File', script, ...args], { env: { ...process.env, ORDEWELL_VERSION: '' }, encoding: 'utf8' });
+  };
+
+  it('-Uninstall finds the per-user install by the uninstaller Windows lists, in a folder with a space', { skip }, () => {
+    const folder = 'C:\\Users\\Ana Maria\\AppData\\Local\\Programs\\Ordewell';
+    const run = onWindowsWith(folder, ['-Uninstall']);
+    assert.equal(run.status, 0, run.stderr);
+    assert.ok(run.stdout.includes(`started: ${folder}\\Uninstall Ordewell.exe /S /currentuser _?=${folder}`), run.stdout);
+    assert.ok(run.stdout.includes(`Removed Ordewell from ${folder}`), run.stdout);
+  });
+
   it('works under `| iex`: no param block, no exit', () => {
     const text = readFileSync(PS1, 'utf8');
     const code = text
