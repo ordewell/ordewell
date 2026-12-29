@@ -446,6 +446,16 @@ so Ordewell hands them its instruction files as text:
 `.claude/CLAUDE.md`, `GEMINI.md` and the `*.instructions.md` files under
 `.github/instructions/`.
 
+## Cline
+
+[Cline CLI](https://docs.cline.bot/getting-started/installing-cline) 3.0.74 or later (`cline`)
+runs tasks over its own ACP server (`cline --acp`), and plans. It needs a provider's API key, not
+a Cline account: run `cline auth`, choose a provider such as OpenRouter and enter its key, or save
+that provider's key with `/key-set`. A key in Cline for the provider it used last wins.
+[Cline credits, ClinePass and Cline sign-in end on January 15, 2027](https://docs.cline.bot/joining-replit).
+If Cline last used its Cline or ClinePass provider, run `cline auth` and pick another before then.
+Cline also asks you to update: older versions fail on ended credits without saying why.
+
 ## Cursor
 
 Ordewell's Cursor runner drives the earlier Cursor CLI (`cursor-agent`), which
