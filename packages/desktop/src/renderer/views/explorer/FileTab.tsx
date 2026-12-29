@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { FileQuestion, FileText, FileWarning, FileX, FolderOpen, Save, SquareArrowOutUpRight } from 'lucide-react';
 import { Badge, Button, EmptyState, IconButton } from '@ordewell/ui/design';
 import { describeError, filesApi, FilesError, type FileContent, type FileLink, type ReadTarget } from '../../files/api';
@@ -9,8 +9,9 @@ import { useDaemonReturns } from '../../useDaemonReturns';
 import { daemonHost } from '../../session/DaemonHost';
 import { scopeName } from '../scope/scopeStore';
 import { useScope } from '../scope/useScope';
-import { clearDraft, getDraft, setDraft, stripDirtyMark, withDirtyMark } from './drafts';
+import { getDraft, stripDirtyMark } from './drafts';
 import { EditorPane } from './EditorPane';
+import { fileBufferFor } from './fileBuffer';
 import { Banner, EditorSkeleton, FileHeader, formatSize, LinkNote, ScopeBadge } from './fileView';
 import { hasAnchor, hasLine, linkOfTab, onAnchorRequest, onLineRequest, openFile, parseFileTabId, takeAnchor, takeLine } from './fileTabs';
 import { placeName } from './links';
@@ -25,21 +26,6 @@ import { editorLabel, revealLabel } from './shellLabels';
 import './explorer.css';
 
 const CHECKOUT: ViewScope = { kind: 'checkout' };
-
-type Load =
-  | { status: 'loading' }
-  | { status: 'error'; message: string; gone: boolean }
-  | { status: 'ready'; content: FileContent };
-
-/** What the user is told when the file on disk is not the one the buffer was read from. */
-type Conflict = 'changed' | 'stale';
-
-/**
- * The save each tab has out, settled once it is answered and what was typed
- * meanwhile is kept. A file in both split panes is never here: its two views
- * share one draft, and a save of one must not touch what the other holds.
- */
-const outgoing = new Map<string, Promise<void>>();
 
 /** The header's line on a link, for a tab on the link or one a link opened; undefined for any other file. */
 function useLinkNote(api: FrameApi, tab: Tab, link: FileLink | undefined, edits: boolean): JSX.Element | undefined {
@@ -74,128 +60,21 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
   // Reveal acts on this machine, where a remote window's file is not (ADR-0084 M10).
   const local = api.host === undefined;
   const openLabel = editorLabel(api, useEditors());
-  const { store, state } = useScope(api);
-  const target: ReadTarget = { workspace: api.workspace, repo, scope };
-  const targetRef = useRef(target);
-  targetRef.current = target;
-
-  const [load, setLoad] = useState<Load>({ status: 'loading' });
-  // What the editor shows, which is the file's text on disk until the user types.
-  const [text, setText] = useState('');
-  const [dirty, setDirty] = useState(false);
-  const [conflict, setConflict] = useState<Conflict>();
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string>();
+  const { state } = useScope(api);
+  // By its key: a new title is no other file.
+  const buffer = useMemo(() => fileBufferFor(api, tab), [api, tab.key]);
+  const { load, text, reloads, dirty, conflict, saving, saveError } = useSyncExternalStore(buffer.subscribe, buffer.getSnapshot);
   const editor = useRef<EditorHandle>();
   const focusOnReady = useRef(focus);
-  const baseHash = useRef<string | null>(null);
-  const savedText = useRef('');
-  // The buffer as last typed: the editor is already gone when the tab's own cleanup runs.
-  const typed = useRef<string>();
   const baseTitle = stripDirtyMark(tab.title);
 
   const content = load.status === 'ready' ? load.content : undefined;
   const canEdit = editable && content?.kind === 'text';
   const linkNote = useLinkNote(api, tab, content?.link, canEdit);
 
-  const retitle = useCallback((marked: boolean): void => {
-    api.openTab({ kind: tab.kind, id: tab.id, title: withDirtyMark(baseTitle, marked), ...(tab.scope ? { scope: tab.scope } : {}) }, { preview: false });
-  }, [api, tab.kind, tab.id, tab.scope, baseTitle]);
-
-  const dirtyNow = useRef(false);
-  const markDirty = useCallback((now: boolean): void => {
-    if (dirtyNow.current === now) return;
-    dirtyNow.current = now;
-    setDirty(now);
-    retitle(now);
-  }, [retitle]);
-
-  const mounted = useRef(false);
-  useEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; };
-  }, []);
-  const onePane = (): boolean => !api.inBothPanes(tab);
-  /** An edit kept after the tab was left (save, below) could not mark its title then. */
-  const markKept = (): void => {
-    if (mounted.current && onePane() && tab.title !== withDirtyMark(baseTitle, true)) retitle(true);
-  };
-  // Through a ref, or a new title would read the file again.
-  const latest = useRef({ onePane, markKept });
-  latest.current = { onePane, markKept };
-
-  /** Reads the file, and with it any draft left by a tab that was looked away from (drafts.ts). */
-  const read = useCallback(async (): Promise<void> => {
-    try {
-      // A tab come back to while its save is out: the answer decides what is on disk and what is a draft.
-      if (latest.current.onePane()) await outgoing.get(tab.key);
-      const content = await filesApi.content(targetRef.current, path);
-      if (content.kind !== 'text') { setLoad({ status: 'ready', content }); return; }
-      const draft = editable ? getDraft(tab.key) : undefined;
-      if (draft) {
-        savedText.current = content.text;
-        typed.current = draft.text;
-        baseHash.current = draft.baseHash;
-        setText(draft.text);
-        dirtyNow.current = true;
-        setDirty(true);
-        latest.current.markKept();
-        // The edits began from another version of the file than the one on disk now.
-        if (draft.baseHash !== content.hash) setConflict('changed');
-        setLoad({ status: 'ready', content });
-        return;
-      }
-      baseHash.current = content.hash;
-      savedText.current = content.text;
-      typed.current = undefined;
-      setText(content.text);
-      // `text` may not change (a revert to what was loaded), so the editor is told directly.
-      editor.current?.setText(content.text);
-      dirtyNow.current = false;
-      setDirty(false);
-      setConflict(undefined);
-      setLoad({ status: 'ready', content });
-    } catch (error) {
-      const gone = error instanceof FilesError && error.code === 'gone';
-      if (gone) store.fallBack(repo, describeError(error));
-      setLoad({ status: 'error', message: describeError(error), gone });
-    }
-  }, [editable, path, repo, store, tab.key]);
-
+  useEffect(() => buffer.attach(), [buffer]);
   const returns = useDaemonReturns(load.status === 'error');
-  useEffect(() => {
-    setLoad({ status: 'loading' });
-    void read();
-    // A tab is one file in one scope; a change of either is a different tab.
-  }, [read, returns]);
-
-  // The checkout changes under the user's feet; look again when they come back to the window.
-  useEffect(() => {
-    if (!editable) return;
-    const onFocus = (): void => {
-      void (async () => {
-        try {
-          const content = await filesApi.content(targetRef.current, path);
-          // A save that is out changes the file itself.
-          if (content.kind !== 'text' || content.hash === baseHash.current || (latest.current.onePane() && outgoing.has(tab.key))) return;
-          if ((typed.current ?? savedText.current) !== savedText.current) { setConflict('changed'); return; }
-          // Nothing unsaved: take the disk's version quietly and say so.
-          baseHash.current = content.hash;
-          savedText.current = content.text;
-          setText(content.text);
-          setLoad({ status: 'ready', content });
-          api.announce(`${baseTitle} reloaded: it changed on disk.`);
-        } catch { /* a file that went away is reported when it is next saved */ }
-      })();
-    };
-    window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
-  }, [editable, path, api, baseTitle, tab.key]);
-
-  // A draft outlives the tab being looked away from (drafts.ts).
-  useEffect(() => () => {
-    if (typed.current !== undefined && typed.current !== savedText.current) setDraft(tab.key, { text: typed.current, baseHash: baseHash.current });
-  }, [tab.key]);
+  useEffect(() => { if (returns > 0) buffer.retry(); }, [buffer, returns]);
 
   useEffect(() => {
     const show = (key: string): void => {
@@ -208,65 +87,8 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
     return onLineRequest(show);
   }, [tab.key, load.status]);
 
-  const onChange = (value: string): void => {
-    typed.current = value;
-    const changed = value !== savedText.current;
-    markDirty(changed);
-    if (changed) setDraft(tab.key, { text: value, baseHash: baseHash.current });
-    else clearDraft(tab.key);
-  };
-
-  const save = async (overwrite = false): Promise<void> => {
-    const current = editor.current;
-    if (!editable || !current || saving) return;
-    const next = current.getText();
-    const alone = onePane();
-    let answered = (): void => {};
-    if (alone) outgoing.set(tab.key, new Promise((resolve) => { answered = resolve; }));
-    setSaving(true);
-    try {
-      let hash = baseHash.current;
-      if (overwrite) {
-        // The user chose to replace what is on disk: save against what is there now.
-        const onDisk = await filesApi.content(targetRef.current, path);
-        hash = onDisk.kind === 'text' ? onDisk.hash : null;
-      }
-      await filesApi.save(api.workspace, repo, path, next, hash);
-      // The save route answers no hash; read it back so the next save has its base.
-      const content = await filesApi.content(targetRef.current, path);
-      // Another program may have written since: its version is not one this text was edited from, so the old base stays and the next save is refused.
-      if (content.kind === 'text' && (!alone || content.text === next)) baseHash.current = content.hash;
-      savedText.current = next;
-      const later = alone && (onePane() || !mounted.current) ? typed.current : undefined;
-      if (later !== undefined && later !== next) {
-        // Typed since the save was sent: still unsaved, and edited from what the save wrote.
-        setDraft(tab.key, { text: later, baseHash: baseHash.current });
-        // Marking opens the tab, so one looked away from or closed is left where it is.
-        if (mounted.current) markDirty(true);
-      } else {
-        typed.current = undefined;
-        clearDraft(tab.key);
-        markDirty(false);
-      }
-      setConflict(undefined);
-      setSaveError(undefined);
-      api.announce(`Saved ${baseTitle}.`);
-    } catch (error) {
-      if (error instanceof FilesError && error.code === 'stale') setConflict('stale');
-      else { api.announce(describeError(error)); setSaveError(describeError(error)); }
-    } finally {
-      if (alone) { outgoing.delete(tab.key); answered(); }
-      setSaving(false);
-    }
-  };
-
-  const discardEdits = (): void => {
-    clearDraft(tab.key);
-    typed.current = undefined;
-    setConflict(undefined);
-    markDirty(false);
-    setSaveError(undefined);
-    void read();
+  const save = (overwrite = false): void => {
+    if (editor.current) void buffer.save(editor.current.getText(), overwrite);
   };
 
   const reveal = async (): Promise<void> => {
@@ -332,8 +154,8 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
         actions={(
           <>
             {toggle?.node}
-            {canEdit && dirty && <Button size="sm" onClick={discardEdits}>Revert</Button>}
-            {canEdit && <Button variant="primary" size="sm" icon={Save} disabled={!dirty || saving} onClick={() => void save()}>Save</Button>}
+            {canEdit && dirty && <Button size="sm" onClick={buffer.discard}>Revert</Button>}
+            {canEdit && <Button variant="primary" size="sm" icon={Save} disabled={!dirty || saving} onClick={() => save()}>Save</Button>}
             {editable && openLabel && <IconButton icon={SquareArrowOutUpRight} label={openLabel} onClick={openOutside} />}
             {editable && local && <IconButton icon={FolderOpen} label={revealLabel(api.platform)} onClick={() => void reveal()} />}
           </>
@@ -350,8 +172,8 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
           role="alert"
           actions={(
             <>
-              <Button size="sm" onClick={discardEdits}>Reload from disk</Button>
-              <Button size="sm" variant="danger" onClick={() => void save(true)}>Overwrite the file</Button>
+              <Button size="sm" onClick={buffer.discard}>Reload from disk</Button>
+              <Button size="sm" variant="danger" onClick={() => save(true)}>Overwrite the file</Button>
             </>
           )}
         >
@@ -366,10 +188,11 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
           modelKey={tab.key}
           path={path}
           text={text}
+          reloads={reloads}
           readOnly={!editable}
           handle={editor}
-          onChange={onChange}
-          onSave={() => void save()}
+          onChange={buffer.type}
+          onSave={() => save()}
           {...(toggle ? { onTogglePreview: toggle.flip } : {})}
           onReady={() => {
             const line = takeLine(tab.key);
@@ -407,6 +230,8 @@ function FileNotice({ content, action }: { content: Exclude<FileContent, { kind:
 function SourceFallback({ target, path, tabKey }: { target: ReadTarget; path: string; tabKey: string }): JSX.Element {
   const [content, setContent] = useState<FileContent | { kind: 'failed'; message: string }>();
   const handle = useRef<EditorHandle>();
+  // Each pane reads the file for itself, so each has its own buffer.
+  const id = useId();
   const targetRef = useRef(target);
   targetRef.current = target;
   const returns = useDaemonReturns(content?.kind === 'failed');
@@ -421,7 +246,7 @@ function SourceFallback({ target, path, tabKey }: { target: ReadTarget; path: st
   if (content === undefined) return <EditorSkeleton label="Loading…" />;
   if (content.kind === 'failed') return <div className="fv-state"><EmptyState icon={FileWarning} title="The file could not be read" body={<span role="alert">{content.message}</span>} /></div>;
   if (content.kind !== 'text') return <FileNotice content={content} />;
-  return <EditorPane modelKey={`${tabKey}:fallback`} path={path} text={content.text} readOnly handle={handle} />;
+  return <EditorPane modelKey={`${tabKey}:fallback${id}`} path={path} text={content.text} readOnly handle={handle} />;
 }
 
 type PreviewLoad =

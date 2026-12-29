@@ -39,6 +39,7 @@ function movingTurn() {
 function fakePool(overrides: Partial<OrchestratorPool> = {}): OrchestratorPool {
   return {
     adoptSavedSession: vi.fn().mockReturnValue({ tasks: [{ id: 't1' }], runners: ['opencode'] }),
+    isOpening: () => false,
     getGoal: vi.fn().mockReturnValue('Rate limiting'),
     getPlan: vi.fn().mockReturnValue(null),
     getPlanState: vi.fn().mockReturnValue(null),
@@ -332,6 +333,17 @@ describe('POST /api/sessions/:id/load', () => {
 
     expect(res.status).toBe(404);
     expect(((await res.json()) as { error?: string }).error).toBe('Session not found');
+  });
+
+  it('says so when the first message is here and its session is yet to open', async () => {
+    const pool = fakePool({ adoptSavedSession: vi.fn().mockImplementation(() => { throw new SessionNotFoundError(); }), isOpening: () => true });
+    const app2 = new Hono();
+    app2.route('/api/sessions', sessionsRoute(pool));
+
+    const res = await app2.request('/api/sessions/s1/load', { method: 'POST' });
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'Session not found', code: 'session_not_found', opening: true });
   });
 
   // ADR-0049: a session another live host runs is refused with a code a client

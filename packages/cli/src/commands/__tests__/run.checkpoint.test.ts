@@ -50,6 +50,25 @@ describe('ordewell run when a task asks a checkpoint', () => {
     expect(out).toContain('· 1/2:#3 Pick a table: Checkpoint: Old or new? Its subplanner has not answered it: `ordewell checkpoint 1/2:#3 approve|reject [reason]` answers it.\n');
   });
 
+  it('says the control characters of what a runner asks to do, or asks, too', async () => {
+    const wait = (kind: string, reason: string) => ({ id: `${kind}:t1:1`, kind, task: { id: 't1', ref: '#1', title: 'Build' }, reason, options: [] });
+    const out = await said({ type: 'status_update', tasks: [], escalations: [wait('approval', 'Its runner asks: Bash(a \x1b]0; b)'), wait('input', 'It asks: \u202ewhich?')] } as unknown as Event);
+
+    expect(out).toContain('· Waiting for approval: #1 Build: Its runner asks: Bash(a <U+001B>]0; b)');
+    expect(out).toContain('· Waiting for input: #1 Build: It asks: <U+202E>which?');
+  });
+
+  it('starts no line of its own with the words of a title, a request or a question', async () => {
+    const wait = (kind: string, title: string, reason: string) => ({ id: `${kind}:t1:1`, kind, task: { id: 't1', ref: '#1', title }, reason, options: [] });
+    const out = await said({ type: 'status_update', tasks: [], escalations: [
+      wait('approval', 'Build\n\x1b[2Kit', 'Its runner asks: Bash(a\nb)'), wait('input', 'Build', 'It asks: Which?\nOld or new?'), wait('on-hold', 'Build', 'On hold: held\x1b[1A back'),
+    ] } as unknown as Event);
+
+    expect(out).toContain('· Waiting for approval: #1 Build it: Its runner asks: Bash(a\n    b): ');
+    expect(out).toContain('· Waiting for input: #1 Build: It asks: Which?\n    Old or new?: ');
+    expect(out).toContain('· On hold: #1 Build: held back: ');
+  });
+
   it('says the control characters of a question too, in the root\'s plan and below it', async () => {
     const out = await said(
       { type: 'checkpoint', taskId: 't1', taskTitle: 'Migrate the schema', summary: 'open\tosc \x1b]0; tail' },

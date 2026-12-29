@@ -50,7 +50,7 @@ const MANIFEST: RunnerManifest = {
 } as RunnerManifest;
 
 const PROFILE: AcpProfile = {
-  manifest: MANIFEST,
+  manifest: MANIFEST, limits: { messages: [], none: 'A fake agent has no limits.' },
   args: ['--acp'],
   ordewellTool: ({ request, report }) => {
     const title = (report ?? request).title;

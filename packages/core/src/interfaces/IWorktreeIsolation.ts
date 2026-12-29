@@ -621,7 +621,8 @@ export interface IsolationMergeBlock {
 
 /**
  * How "Merge all" went.
- * - `merged`: every repo with work on its integration branch took it.
+ * - `merged`: every repo with work on its integration branch took it. `nothing`
+ *   is set where none had any its branch lacked, so no branch moved.
  * - `blocked` names the repos that could not take their merge and why.
  *   If preflight blocks the group, nothing merges. A repo can also block
  *   the merge itself, even in a group of one.
@@ -633,7 +634,7 @@ export interface IsolationMergeBlock {
  * merged. They stay merged. The field is absent if none merged (ADR-0014).
  */
 export type IsolationMergeResult =
-  | { outcome: 'merged' }
+  | { outcome: 'merged'; nothing?: true }
   | ({ outcome: 'blocked'; blocked: IsolationMergeBlock[]; landed?: string[] } | { outcome: 'conflict' | 'failed'; repo: string; files?: string[]; landed?: string[]; error?: string }) & {
     /** The task that repairs the conflict it met, on the run's side (ADR-0015): a later merge goes through once it landed. */
     repairedBy?: { taskId: string; title: string };

@@ -282,7 +282,8 @@ short of finding the run each reuses, a failed lookup included, runs everything:
   `reuse-main-proof`, and the scope job finds that run, selects nothing and
   names it in its summary. Either is the proof of that exact commit; a run of
   any other SHA proves nothing. A queue run counts though it skipped `ios`: no
-  release ships the iOS app. The queue's run lets a tag cut right
+  release ships the iOS app. An app update is sent by hand, with the steps in
+  [ios/README.md](ios/README.md#update-the-app). The queue's run lets a tag cut right
   after a merge skip the full run while `main`'s push run is still queued.
 - A push to `main` of the commit the merge queue's run of `ci.yml` passed. The
   queue moves `main` to the very commit it tested, so the scope job names that
@@ -777,12 +778,16 @@ carefully, and keep all versions in lockstep.
   `task_complete` bound to the attempt's token. Never make the model the
   tie-breaker.
 - **README.md is authoritative.** The `README.*.md` translations may lag it, and
-  each names the commit it was translated from.
+  each names the commit it was translated from. No further README languages for
+  now, since each wording change has to be made in all of them.
 
 ## Pull requests
 
 - Branch from `main`.
 - Keep the diff to one concern.
+- The [pull request template](.github/PULL_REQUEST_TEMPLATE.md) asks three
+  short questions about who met the problem, where else it could happen and what
+  the change costs to keep; "I don't know" is a fine answer.
 - While iterating, `npm run test:changed` runs what a pull request owes that
   this machine can prove, at CI's tiers: full suites with their coverage
   floors, quick suites, and the steps every change owes, with the rest named

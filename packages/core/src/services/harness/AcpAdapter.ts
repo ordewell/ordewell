@@ -44,7 +44,8 @@ import { acpPrivateDir, checkFileNames, sameFile, type AcpPrivateDir } from './a
 import { dirname } from 'path';
 import { spawnedCommand } from '../../plugins/types';
 import { taskCompletionContract, type McpClientConfig } from '../mcp';
-import { TurnOutcome } from './turnOutcome';
+import { TurnOutcome, type TurnError } from './turnOutcome';
+import { declaredLimit, limitInReply } from './limitMessages';
 import { UsageRecordBuilder } from './usageBuilder';
 import type { RunnerSessionCost } from '../../models/Usage';
 import { fileBase64, placeFiles, type TurnFile } from './turnFiles';
@@ -889,17 +890,36 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
           ? { stopReason: parsed.value.stopReason, usage: parsed.value.usage ?? this.metaUsage(parsed.value._meta) }
           : { stopReason: { unreadable: parsed.error }, usage: undefined };
         const background = this.restricted && !this.outcome.requested && subagentStillWorking(turn);
-        for (const event of endTurn(turn, stopReason, usage, this.outcome, this.statesCost)) if (!(background && event.type === 'turn_end')) this.announce(event);
+        const refused = stopReason === 'end_turn' && !this.outcome.requested ? this.limitEnding(turn) : null;
+        for (const event of endTurn(turn, stopReason, usage, this.outcome, this.statesCost)) {
+          if (event.type !== 'turn_end') this.announce(event);
+          else if (!background) this.announce(refused ? { type: 'error', ...refused } : event);
+        }
         if (background) this.failBackgroundSubagent();
       } else if (this.outcome.requested) {
         // Some agents answer a cancelled prompt with an error rather than a
         // `cancelled` stop: it is still the interrupt we asked for.
         for (const event of endTurn(turn, 'cancelled', undefined, this.outcome)) this.announce(event);
       } else {
-        this.announce(this.outcome.settle('completed', { message: isAuthRequired(response) ? this.signedOut() : `${this.name} could not run the turn: ${this.reason(response)}` }));
+        // Read before the code: an agent whose vendor answers a used-up plan with a 403 reports a missing sign-in (Kimi Code).
+        const failure = this.limited(`${this.name} could not run the turn: ${this.reason(response)}`);
+        this.announce(this.outcome.settle('completed', isAuthRequired(response) && failure.usageLimit === undefined ? { message: this.signedOut() } : failure));
       }
     }
     answered?.(true);
+  }
+
+  /** A failure in the agent's words, with what its profile says they mean for a limit. */
+  private limited(message: string): TurnError {
+    const usageLimit = declaredLimit(this.profile, message, new Date());
+    return usageLimit === undefined ? { message } : { message, usageLimit };
+  }
+
+  /** The failure of a turn the agent called completed though its reply ends with its own limit notice, or null. */
+  private limitEnding(turn: AcpTurn): TurnError | null {
+    // A call after the message closed its run: the agent went on, so the message was no ending.
+    const said = turn.messageOpen ? limitInReply(this.profile.limits, turn.messages.at(-1)?.text ?? '') : null;
+    return said === null ? null : this.limited(`${this.name} ended the turn: ${said}`);
   }
 
   /** The turn's tokens where the profile says the agent puts them in the answer's `_meta`; nothing it cannot read. */

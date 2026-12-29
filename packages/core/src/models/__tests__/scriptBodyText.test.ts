@@ -18,6 +18,8 @@ describe('commandLine', () => {
     // A right-to-left override would make the rest of the word display backwards.
     expect(commandLine(['git', 'tag', 'v1‮2'])).toBe("git tag $'v1\\u202E2'");
     expect(commandLine(['echo', 'tab\there'])).toBe("echo $'tab\\there'");
+    // A letter that is drawn as nothing; what picks an emoji's look is left with it.
+    expect(commandLine(['echo', 'a\u3164b', '\u2764\ufe0f'])).toBe("echo $'a\\u3164b' '\u2764\ufe0f'");
   });
 });
 
@@ -29,6 +31,7 @@ describe('scriptBodyText', () => {
   it('shows a script as written, but for a character a reader cannot see', () => {
     expect(scriptBodyText({ script: 'set -e\r\nfor f in *; do\n\techo "$f"\ndone‮', timeoutMs: 90_000 }))
       .toBe('set -e\r\nfor f in *; do\n\techo "$f"\ndone<U+202E>\n\nTime limit: 90 seconds.');
+    expect(scriptBodyText({ script: 'echo a\u3164b \u2764\ufe0f', timeoutMs: 90_000 })).toContain('echo a<U+3164>b \u2764\ufe0f\n');
   });
 });
 

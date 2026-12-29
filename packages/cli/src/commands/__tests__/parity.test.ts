@@ -31,7 +31,7 @@ const CLI_ONLY = [
   'web', 'setup', 'models', 'skills', 'tui', 'status', 'report',
   'stop-server', 'run-task', 'mark-complete', 'plan',
   // The headless form of the `/settings` panel's rows.
-  'auto', 'supervisor', 'automerge', 'trailer', 'autorun', 'connectors', 'delegation', 'parallel',
+  'auto', 'supervisor', 'automerge', 'trailer', 'autorun', 'connectors', 'delegation', 'parallel', 'traces',
   // The headless form of `/planner`'s model and effort steps.
   'model', 'planner-effort',
   // A checkout's own setup, for the daemon's Docker; a task's container is not a thing to manage from a run.

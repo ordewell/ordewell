@@ -19,6 +19,12 @@ describe("PlannerResend: the planner's usage-limit line", () => {
   }
   const said = { kind: 'usage-limit', output: 'limit reached' } as unknown as TurnFailure;
 
+  it('names an API planner by its provider', () => {
+    const plan = { tasks: [] } as unknown as LegacyPlanState;
+    const api = new PlannerResend({ plan: () => plan, plannerRunner: () => null, plannerName: () => 'Google Gemini', due: () => {}, changed: () => {}, notice: () => {} });
+    expect(api.limited(said).text).toMatch(/^Google Gemini usage limit; it did not say when it resets\./);
+  });
+
   it("names an account's runner as the account, not by its id", () => {
     addRunnerAccount({ runner: 'claude-code', label: 'Work' });
 

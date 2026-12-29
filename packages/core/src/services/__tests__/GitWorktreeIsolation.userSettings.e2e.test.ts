@@ -268,8 +268,33 @@ describe.skipIf(!hasGit)('WorktreeIsolation under a user\'s own git settings', (
 
       git(root, 'merge', '-q', run.repos[0].integrationBranch);
 
-      expect(await iso.mergeIntoCheckedOut(run, watching())).toEqual({ outcome: 'merged' });
+      expect(await iso.mergeIntoCheckedOut(run, watching())).toEqual({ outcome: 'merged', nothing: true });
       expect(readFileSync(join(root, 'a.txt'), 'utf8')).toBe('run\n');
+    });
+
+    it('stops at merge.ff=only for no run that has nothing to merge, though it took in their commits', async () => {
+      const root = repo({ 'a.txt': 'a\n' });
+      configured(['merge.ff', 'only']);
+      const iso = isolation();
+      const run = await iso.startRun(root);
+      writeFileSync(join(root, 'a.txt'), 'mine\n');
+      git(root, 'commit', '-qam', 'mine');
+      const watch = watching();
+      const t = task(1, 'Changes nothing');
+      await iso.prepare(t, run, 'fresh', { takeIn: watch });
+      expect(watch.said).toEqual([[{ repo: '.', branch: 'main', commits: 1 }]]);
+      expect(await iso.integrate(t, run)).toBe('merged');
+      const head = git(root, 'rev-parse', 'HEAD');
+
+      expect(await iso.mergeBlocks!(run)).toEqual([]);
+      expect(await iso.mergeIntoCheckedOut(run, watching())).toEqual({ outcome: 'merged', nothing: true });
+      expect(git(root, 'rev-parse', 'HEAD')).toBe(head);
+
+      // The same with their commit taken back: it does not return, and there is still nothing to stop.
+      git(root, 'reset', '-q', '--hard', 'HEAD~1');
+      const back = git(root, 'rev-parse', 'HEAD');
+      expect(await iso.mergeIntoCheckedOut(run, watching())).toEqual({ outcome: 'merged', nothing: true });
+      expect(git(root, 'rev-parse', 'HEAD')).toBe(back);
     });
 
     it('merges a child plan into its delegated task\'s branch, which is Ordewell\'s own, whatever they say', async () => {

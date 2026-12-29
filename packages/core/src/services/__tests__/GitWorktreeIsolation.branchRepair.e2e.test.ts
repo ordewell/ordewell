@@ -192,7 +192,7 @@ describe.skipIf(!hasGit)('WorktreeIsolation: a conflict with the user\'s branch'
     mergeBy(cwd, integrationOf(run), { 'README.md': 'as the agent has it\n' });
     expect(await iso.integrate(repair, run)).toBe('merged');
 
-    expect(await iso.mergeIntoCheckedOut(run, watching())).toEqual({ outcome: 'merged' });
+    expect(await iso.mergeIntoCheckedOut(run, watching())).toEqual({ outcome: 'merged', nothing: true });
     expect(readFileSync(join(dir, 'README.md'), 'utf8')).toBe('as the user has it\n');
     expect(await iso.findInHead(run)).toEqual(['task-1', repair.id]);
   });

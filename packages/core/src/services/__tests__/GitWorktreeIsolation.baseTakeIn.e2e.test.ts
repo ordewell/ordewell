@@ -112,12 +112,16 @@ describe.skipIf(!hasGit)('WorktreeIsolation: a run takes in what is new on the u
 
       expect(await iso.holdsUnmergedWork(run)).toBe(false);
       expect(await iso.userBranchHolds(run)).toBe(true);
-      expect(await iso.mergeIntoCheckedOut(run)).toEqual({ outcome: 'merged' });
+      expect(await iso.mergeIntoCheckedOut(run)).toEqual({ outcome: 'merged', nothing: true });
       expect(git(dir, 'rev-parse', 'HEAD')).toBe(theirs);
 
       // Even where the user has taken that commit back since.
       git(dir, 'reset', '-q', '--hard', 'HEAD~1');
+      const before = git(dir, 'rev-parse', 'HEAD');
       expect(await iso.holdsUnmergedWork(run)).toBe(false);
+      expect(await iso.mergeIntoCheckedOut(run, watching())).toEqual({ outcome: 'merged', nothing: true });
+      expect(git(dir, 'rev-parse', 'HEAD')).toBe(before);
+      expect(existsSync(join(dir, 'user.txt'))).toBe(false);
       await iso.discard(run, { integration: 'delete-merged' });
       expect(branches(dir)).toEqual([]);
     });
@@ -131,7 +135,7 @@ describe.skipIf(!hasGit)('WorktreeIsolation: a run takes in what is new on the u
       const theirs = userCommits(dir, { 'user.txt': 'user\n' });
       await iso.prepare(task(2, 'Next'), run, 'fresh', { takeIn: watching() });
 
-      expect(await iso.mergeIntoCheckedOut(run, watching())).toEqual({ outcome: 'merged' });
+      expect(await iso.mergeIntoCheckedOut(run, watching())).toEqual({ outcome: 'merged', nothing: true });
       expect(git(dir, 'rev-parse', 'HEAD')).toBe(theirs);
     });
   });

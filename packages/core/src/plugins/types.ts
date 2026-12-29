@@ -217,8 +217,24 @@ export interface RunnerFilesDir {
   subdir(name: string): string;
 }
 
-/** What an ACP agent answered when asked for its models: its list, `signed-out`, or null on any other failure. */
-export type RunnerAcpModelsAnswer = DiscoveredModel[] | 'signed-out' | null;
+/** What an ACP agent answered when asked for its models: its list, `signed-out`, `model-refused` for the one it was started on, or null on any other failure. */
+export type RunnerAcpModelsAnswer = DiscoveredModel[] | 'signed-out' | 'model-refused' | null;
+
+/**
+ * A server of the agent's own that says which models its account runs, asked
+ * with one request behind `Content-Length` headers and no session opened.
+ * `read` answers null for anything but a list it knows; an empty list is an
+ * account that runs no model by name, asked by a start on the automatic one.
+ */
+export interface RunnerAccountModels {
+  args: string[];
+  method: string;
+  read(result: Record<string, unknown>): DiscoveredModel[] | null;
+  /** What its error says when the agent's vendor could not be reached. */
+  unreached: RegExp;
+  /** Variables that put the agent on models of the user's own, which its account's list does not name: set, the server is not asked. */
+  unlessEnv: readonly string[];
+}
 
 /** What a key route's listing may use: the runner's environment, discovery's fetch, and an ACP ask of the agent itself. */
 export interface RunnerKeyRouteContext {
@@ -363,11 +379,15 @@ export interface RunnerModelDiscovery {
      * whether or not its account runs any (Copilot): with
      * `fallbackNeedsSession`, the other methods' catalog is then listed only
      * once a start on one of its models opens a session, and those starts are
-     * its handshake: no session is opened with no model. Copilot 1.0.121 on a
-     * GitHub token with no Copilot access opened one on `auto` alone, refusing
-     * every model `help config` printed.
+     * its handshake: no session is opened with no model. `automatic` is the
+     * alias that lets the agent choose, which a plan may include alone
+     * (Copilot Student and Free refuse every model `help config` prints and
+     * open on `auto`, #940): where no other model opens it is listed by
+     * itself, and a refused model is never read as a missing sign-in.
      */
-    modelStart?: { args(model: string): string[]; refused: RegExp };
+    modelStart?: { args(model: string): string[]; refused: RegExp; automatic: string };
+    /** Asked before `modelStart`, whose starts answer where this does not. An empty list leaves only the automatic choice to start. */
+    accountModels?: RunnerAccountModels;
     /**
      * A request the agent answers before any session, whose answer says
      * whether it is signed in, for an agent whose `session/new` writes a

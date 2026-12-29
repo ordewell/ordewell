@@ -51,7 +51,9 @@ async function fakeDaemon(state: {
       };
 
       if (req.url?.startsWith('/api/settings')) {
-        if (req.method === 'PATCH') Object.assign(settings, body ?? {});
+        if (req.method === 'PATCH') {
+          Object.assign(settings, body ?? {});
+        }
         return json(settings);
       }
       if (req.url?.startsWith('/api/models')) {
@@ -556,6 +558,33 @@ describe('ordewell parallel', () => {
     expect(stderr).toContain('Usage: ordewell parallel');
     expect(d.sent).toEqual([]);
     d.close();
+  });
+});
+
+describe('ordewell traces', () => {
+  it('changes port and path independently of the switch and shows the current values', async () => {
+    const d = await fakeDaemon({ settings: { traces: { enabled: false, port: 6006, path: '/x' } } });
+    try {
+      const { handleTraces } = await import('../traces');
+      const { readEnvFile } = await import('@ordewell/core');
+      const api = new ApiClient(d.port);
+      const call = (...args: string[]) => capture(() => handleTraces(args, api));
+      expect((await call()).stdout).toBe('Trace export: Off (http://127.0.0.1:6006/x)');
+      expect(d.sent).toHaveLength(0);
+      await call('--port', '14318', '--path', '/collector');
+      expect(d.sent[0]?.body.env).toEqual({ ORDEWELL_TRACES_PORT: '14318', ORDEWELL_TRACES_PATH: '/collector' });
+      await call('on');
+      expect(d.sent[1]?.body.env).toEqual({ ORDEWELL_TRACES: 'true' });
+      await call('off');
+      expect(readEnvFile(findEnvFile())).toMatchObject({ ORDEWELL_TRACES: 'false', ORDEWELL_TRACES_PORT: '14318', ORDEWELL_TRACES_PATH: '/collector' });
+      expect((await call('--port', '0')).exitCode).toBe(1);
+      expect((await call('--path', '//host')).exitCode).toBe(1);
+      expect(d.sent).toHaveLength(3);
+      await call('on', '--port=', '--path=');
+      expect(d.sent[3]?.body.env).toEqual({ ORDEWELL_TRACES: 'true', ORDEWELL_TRACES_PORT: '4318', ORDEWELL_TRACES_PATH: '/v1/traces' });
+    } finally {
+      d.close();
+    }
   });
 });
 

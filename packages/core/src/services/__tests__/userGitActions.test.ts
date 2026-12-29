@@ -156,6 +156,22 @@ describe.skipIf(!hasGit)('user git actions (ADR-0062)', () => {
       expect(porcelain(workspace)).toEqual([' D b.txt', '?? moved.txt']);
     });
 
+    // Bug: the old name reached the actions cut short, and git refused to stage a file it does not know.
+    it('stages, and discards, every unstaged change with a rename marked with `git add -N` among them', async () => {
+      const rename = async () => {
+        fs.renameSync(path.join(workspace, 'b.txt'), path.join(workspace, 'moved.txt'));
+        git(workspace, 'add', '-N', 'moved.txt');
+        return (await reader.status(at())).unstaged.map((change) => change.path);
+      };
+      await userGit().stage(at(), { paths: await rename() });
+      expect(porcelain(workspace)).toEqual(['R  b.txt -> moved.txt']);
+      git(workspace, 'reset', '-q', '--hard');
+      const files = await rename();
+      await userGit().discard(at(), { paths: files, confirm: { files } });
+      expect(porcelain(workspace)).toEqual([]);
+      expect(fs.readFileSync(path.join(workspace, 'b.txt'), 'utf8')).toBe('b\n');
+    });
+
     it('stages and unstages one hunk of a file', async () => {
       const lines = Array.from({ length: 20 }, (_, i) => `line ${i}`);
       write(workspace, { 'long.txt': `${lines.join('\n')}\n` });

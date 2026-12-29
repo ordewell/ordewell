@@ -2,6 +2,8 @@ import { QWEN_ACP_ARGS, QWEN_CODE_MANIFEST } from '../../plugins/builtin/qwen.ma
 import { MCP_SURFACE_SERVER_NAME, ORDEWELL_MCP_SERVER_NAME } from '../mcp/clientConfig';
 import type { AcpProfile } from './acpProfiles';
 import { QWEN_KEY_ROUTE, qwenVendorModel } from './qwenKeyRoute';
+import { lastMatch } from '../../utils/wallTime';
+import type { LimitMessages } from './limitMessages';
 
 /**
  * Qwen 0.27.1's tools that start or steer another agent (its `ToolNames`).
@@ -16,6 +18,49 @@ const AGENT_TOOLS = ['agent', 'create_sub_session', 'list_agents', 'send_message
 /** Qwen names an MCP tool `mcp__<server>__<tool>`, in what it shows the model and in `_meta.toolName` of its requests. */
 const SERVER_PREFIX = `mcp__${ORDEWELL_MCP_SERVER_NAME}__`;
 
+const QWEN_CODE_LIMITS: LimitMessages = {
+  messages: [
+    {
+      means: 'usage-limit',
+      example: 'Quota exhausted: Your token-plan 1-week quota has been exhausted. The quota will reset at 07-27 09:25:00 UTC.\nPlease retry after the reset time, or switch to another API key / auth method.',
+      says: /\bQuota exhausted: /,
+      source: 'Qwen Code 0.26.6 (formatQuotaExhaustedMessage) and its quotaErrorDetection.test.ts',
+    },
+    {
+      means: 'usage-limit',
+      example: 'hour allocated quota exceeded',
+      says: /\b(?:hour|week|month) allocated quota exceeded\b/i,
+      source: 'https://www.alibabacloud.com/help/en/model-studio/coding-plan-faq',
+    },
+    {
+      means: 'throttle',
+      example: 'concurrency allocated quota exceeded',
+      says: /\bconcurrency allocated quota exceeded\b/i,
+      source: 'https://www.alibabacloud.com/help/en/model-studio/coding-plan-faq',
+    },
+    {
+      means: 'plan',
+      example: 'Qwen OAuth free tier has been discontinued as of 2026-04-15.',
+      says: /\bQwen OAuth free tier (?:has been|was) discontinued\b/,
+      source: 'Qwen Code 0.26.6, retryWithBackoff',
+    },
+  ],
+};
+
+const QWEN_RESET_RE = /\b[Rr]eset at (?:(\d{4})-)?(\d{2})-(\d{2}) (\d{2}):(\d{2})(?::\d{2})? UTC/g;
+
+/** "The quota will reset at 07-27 09:25:00 UTC": the year only when the provider names it. */
+function qwenUsageLimitReset(text: string, now: Date): Date | null {
+  const m = lastMatch(QWEN_RESET_RE, text);
+  if (!m) return null;
+  const [, year, mon, day, hour, minute] = m;
+  const at = (y: number) => new Date(Date.UTC(y, Number(mon) - 1, Number(day), Number(hour), Number(minute)));
+  if (year) return at(Number(year));
+  // With no year it is the nearest such date, on either side of New Year.
+  const away = (d: Date) => Math.abs(d.getTime() - now.getTime());
+  return [-1, 0, 1].map((y) => at(now.getUTCFullYear() + y)).reduce((a, b) => (away(b) < away(a) ? b : a));
+}
+
 /**
  * Qwen Code over ACP (`qwen --acp`), the second ACP runner after Copilot
  * (ADR-0060), checked against the recordings in
@@ -23,6 +68,8 @@ const SERVER_PREFIX = `mcp__${ORDEWELL_MCP_SERVER_NAME}__`;
  */
 export const QWEN_CODE_PROFILE: AcpProfile = {
   manifest: QWEN_CODE_MANIFEST,
+  limits: QWEN_CODE_LIMITS,
+  usageLimitReset: qwenUsageLimitReset,
   // Qwen loads the user's servers on every start, a planner's too, and runs
   // the tools of one set `trust: true` without asking, so nothing would reach
   // the envelope: the user's `ordewell mcp` is switched off (ADR-0083 S4.3).

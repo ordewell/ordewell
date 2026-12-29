@@ -2,6 +2,7 @@ import { createHash } from 'crypto';
 import * as path from 'path';
 import { resolveHandoffReferences } from './handoffReferences';
 import { readSavedPatch } from './taskDiffRead';
+import { traceRun } from '../telemetry/trace';
 import { afterAllReader } from './AfterAll';
 import { savedPatchOf } from '../models/Handoff';
 import { createAiService, type IAiService } from './AiService';
@@ -67,7 +68,7 @@ import { PlannerReadLimit, plannerReadLimitOf } from './plannerReadLimit';
 import { sharedWebResponseCache, type WebResponseCache } from './WebResponseCache';
 import { sharedSearchBackends } from './searchBackend';
 import { WEB_SEARCH_KEY_ENV } from './webSearchEnv';
-import { PROVIDER_PRIORITY, runnerForProvider } from './ProviderRegistry';
+import { PROVIDER_LABEL, PROVIDER_PRIORITY, runnerForProvider } from './ProviderRegistry';
 import { RUNNER_LABELS } from './runnerCatalog';
 import { VENDORS } from './apiProviders';
 import type { HeldValue } from '../utils/redactSecrets';
@@ -91,6 +92,7 @@ import { digestTaskLog, type TaskLogEvent } from '../models/TaskLog';
 import { TaskLogRecorder } from './TaskLogRecorder';
 import { ScriptRunner, type ScriptRunnerDeps } from './ScriptRunner';
 import { rewrittenScripts } from '../models/ScriptTask';
+import { outgrownTasks } from './outgrownTasks';
 import { taskRefOf } from './TaskRefs';
 import type { SpendReading } from './SpendNews';
 import { heldBehindRefusal } from './modeRefusal';
@@ -886,6 +888,8 @@ export class Session {
   private readonly config: IConfig;
   private readonly catalog: SessionCatalog;
   private plan: LegacyPlanState | null = null;
+  private trace: ReturnType<typeof traceRun>;
+  private parentTask?: import('../telemetry/protobuf').Ref;
   private goal = '';
   /** The code root: what its planner and runners read and git works in. See {@link stateRoot} for Ordewell's own files. */
   private workspace: string;
@@ -1283,6 +1287,7 @@ export class Session {
       notice: (message) => this.notice('error', message),
       wakeUpsRefused: (err) => this.supervision.wakeUpsRefused(err),
       plannerRunner: () => runnerForProvider(this.config.aiProvider),
+      plannerName: () => PROVIDER_LABEL[this.config.aiProvider] ?? 'Planner',
     });
 
     this.supervision = new RunSupervision({
@@ -1471,7 +1476,7 @@ export class Session {
   /** What a merge says of the first-run feedback notice: nothing while the run goes on, whose end says it (ADR-0075). */
   private mergeFeedback(result: IsolationMergeResult, endFollows = false): { feedbackDue?: true } {
     const over = !endFollows && !this.orchestrator.activity.advancesOnItsOwn && !this.supervision.endUnsettled;
-    return result.outcome === 'merged' && over && this.feedbackDue() ? { feedbackDue: true } : {};
+    return result.outcome === 'merged' && !result.nothing && over && this.feedbackDue() ? { feedbackDue: true } : {};
   }
 
   /** Whether the run as it stands, ended, is one to show the first-run feedback notice at (ADR-0075). */
@@ -2278,6 +2283,7 @@ export class Session {
       },
       child: (spec) => {
         const child = this.childSession(spec);
+        child.parentTask = this.trace?.task(spec.task.id);
         return {
           load: (plan, goal) => child.loadPlan(plan, goal, spec.cwd, { sessionId: spec.placement.sessionId }),
           asNode: (task, mandate) => child.seat.asNode(task, mandate),
@@ -2541,6 +2547,11 @@ export class Session {
     const relay = this.events.observer(() => this.plan);
     return this.saves.observe({
       ...relay,
+      onAttemptStep: step => this.trace?.step(step),
+      onRunEnded: ({ stopped, woundDown }) => {
+        void this.trace?.end(stopped, woundDown);
+        this.trace = undefined;
+      },
       onRunStarted: () => {
         if (this.plan) this.announcePlan();
       },
@@ -2549,7 +2560,7 @@ export class Session {
         const taskId = trigger.kind === 'gate' ? trigger.taskId : undefined;
         // Saved either way: the run record changed with the merge.
         this.mutatePlan(() => {
-          if (result.outcome === 'merged') {
+          if (result.outcome === 'merged' && !result.nothing) {
             this.conversation.append('assistant', taskId === undefined
               ? 'Ordewell setting: auto-merged at the end of the run'
               : `Ordewell setting: auto-merged for task ${this.store.get(taskId)?.order ?? taskId}`, { kind: 'system', actor: 'Ordewell setting' });
@@ -2558,7 +2569,7 @@ export class Session {
         });
         this.broadcast({ type: 'isolation_merge', result, trigger, ...this.mergeFeedback(result, endFollows) });
         // No confirmation was asked of an automatic merge, so the trailer is disclosed beside it (ADR-0030).
-        if (result.outcome === 'merged' && claimTrailerDisclosure({ trailerOn: this.plannedWithTrailer() })) this.notice('info', TRAILER_DISCLOSURE);
+        if (result.outcome === 'merged' && !result.nothing && claimTrailerDisclosure({ trailerOn: this.plannedWithTrailer() })) this.notice('info', TRAILER_DISCLOSURE);
         this.announceClosed();
         // One the user's checkout alone stopped is looked at again by itself: nothing for the supervisor to do.
         if (result.outcome !== 'merged' && !waitedOut) this.supervision.observe({ kind: 'auto_merge_stopped', ...(taskId === undefined ? {} : { taskId }), detail: mergeStopped(result) });
@@ -2604,6 +2615,7 @@ export class Session {
       },
     }, {
       onRunStarted: ({ origin }) => {
+        if (this.plan) this.trace = traceRun(this.config.traces, this.sessionId, this.store, this.parentTask);
         if (this.plan) this.supervision.runStarted(origin);
       },
       onTaskSettled: ({ taskId }) => {
@@ -3592,12 +3604,12 @@ export class Session {
     // Below the root nobody presses Execute on what an edit adds, so it starts as a submitted plan does (ADR-0056 M7).
     if (how === 'edit' && this.position.answersToParent && this.addsTasks(before, coerced)) this.turnEffects.landed('commit', this.orchestrator.admittedNow());
     this.supervision.edited(before, coerced, this.guardedEditor() !== undefined);
-    // Consent is to a body (ADR-0035): a script that will run something else
-    // than what was approved waits for approval again, read before any rule
-    // below approves what this edit wrote.
-    const rewritten = rewrittenScripts(before, coerced);
+    // Consent is to a task as it would have run (ADR-0035): a script that will run
+    // something else, or a task that may now do more, waits for approval again,
+    // read before any rule below approves what this edit wrote.
+    const past = [...rewrittenScripts(before, coerced), ...outgrownTasks(before, coerced, this.catalog.edit().runnerModes)];
     this.orchestrator.adoptEdit(coerced, runners, numbers);
-    this.record.withdraw([...rewritten, ...this.commands.newlyHeld(before, coerced)]);
+    this.record.withdraw([...past, ...this.commands.newlyHeld(before, coerced)]);
     // Once they are in the plan: approval is only ever of a task the plan holds.
     if (bySupervisor) this.record.approve(this.commands.unheld(added));
     // With autorun on the user said they need not approve what the planner writes; read as it lands, so turning it off first holds the task.

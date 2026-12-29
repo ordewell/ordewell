@@ -85,6 +85,20 @@ describe('blockNotice — one repo, one line', () => {
   });
 });
 
+describe('a Merge all that had nothing to merge', () => {
+  it.each([
+    [false, false, 'Nothing was merged: no landed work is waiting for your checked-out branch.'],
+    [true, false, 'Nothing was merged: no landed work is waiting for the checked-out branch of every repository.'],
+    [false, true, "Nothing was merged: no landed work is waiting for its delegated task's branch."],
+  ])('never says "Merged" (group %s, child plan %s)', (group, inChildPlan, message) => {
+    expect(describeMergeResult({ outcome: 'merged', nothing: true }, 'ordewell/r1/integration', group, [repairedTask(1, ['a.ts'])], inChildPlan)).toEqual({ level: 'info', message });
+  });
+
+  it('is no failure', () => {
+    expect(mergeOutcome({ outcome: 'merged', nothing: true }, 'ordewell/r1/integration', false).ok).toBe(true);
+  });
+});
+
 describe('describeMergeResult — repaired tasks (ADR-0015)', () => {
   const repaired: IsolationLandedTask[] = [
     { taskId: 'r', order: 1, title: 'Task r', repairedFiles: ['a.ts', 'b.ts'] },
